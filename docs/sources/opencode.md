@@ -92,10 +92,12 @@ already stored is left as it is.
 
 The JSONL is, in order:
 
-1. `{"type":"session_usage","data":{tokens_*, cost}}` when the session
+1. `{"type":"session","data":{id, parent_id, directory, model, time_created, time_updated}}`.
+2. `{"type":"session_usage","data":{tokens_*, cost}}` when the session
    row or its messages carry usage.
-2. One line per message: `id`, `type`, `seq`, `time_created`, `data`.
-3. One line per part of that message: `message_id`, `ordinal`, `type`,
+3. One line per message: `id`, `type`, `seq`, `time_created`, `data`.
+   A malformed `data` value is stored as `null` and its parts still follow.
+4. One line per part of that message: `message_id`, `ordinal`, `type`,
    `data`.
 
 `data` is the stored JSON. The `credential`, `blob`, `permission`,
@@ -118,8 +120,9 @@ Usage folds the five counters into the canonical aggregate:
 `InputTokens` is input + cache read + cache write, `OutputTokens` is
 output + reasoning, `CacheReadTokens` and `CachedTokens` are cache
 read, `CacheCreationTokens` is cache write. One request is taken from
-each `step-finish` that has `tokens`. When a session has no
-`step-finish`, each assistant message `tokens` object is a request.
+each `step-finish` that has `tokens`. An assistant message with no
+`step-finish` contributes its own `tokens` object. The request's
+`PromptTokens` is the cache-inclusive input.
 The session-row counters are the aggregate when they are positive.
 Coverage is `complete` when the requests sum to that aggregate,
 `partial` when they do not, and `none` when only the row has counters.

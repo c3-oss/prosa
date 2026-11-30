@@ -127,6 +127,7 @@ func TestImportV2ProjectsSession(t *testing.T) {
 	require.Equal(t, session.RequestCoverageComplete, got.RequestCoverage)
 	require.Len(t, got.Requests, 1)
 	require.Equal(t, "msg_asst", got.Requests[0].ID)
+	require.Equal(t, int64(15), *got.Requests[0].PromptTokens)
 	require.Equal(t, "anthropic", *got.Requests[0].Provider)
 	require.Equal(t, got.Usage, &got.Requests[0].Usage)
 
@@ -261,7 +262,9 @@ func TestImportMalformedRowDoesNotDropTheSession(t *testing.T) {
 		 VALUES ('ses_bad', 1700000000000, 0, 0, 0, 0, 0)`,
 		`INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES
 			('msg_good', 'ses_bad', 'user', 0, 1700000000000, '{"text":"still here"}'),
-			('msg_bad', 'ses_bad', 'user', 1, 1700000001000, 'not-json')`,
+			('msg_bad', 'ses_bad', 'assistant', 1, 1700000001000, 'not-json')`,
+		`INSERT INTO session_part (message_id, session_id, ordinal, type, data) VALUES
+			('msg_bad', 'ses_bad', 0, 'text', '{"type":"text","text":"kept part"}')`,
 	})
 	sink := importertest.NewSink()
 	_, err := New().Import(context.Background(), db, sink, importer.ImportOptions{
@@ -269,6 +272,7 @@ func TestImportMalformedRowDoesNotDropTheSession(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "still here", *sink.Sessions["ses_bad"].FirstPrompt)
+	require.Equal(t, "kept part", sink.Turns["ses_bad"][1].Content)
 	require.Contains(t, logs.String(), "malformed JSON rows dropped")
 	require.Contains(t, logs.String(), "msg_bad")
 }
@@ -287,6 +291,81 @@ func TestImportSkipsExplicitZeroUsage(t *testing.T) {
 	require.True(t, res.Skipped)
 	require.Equal(t, importer.SkipReasonNoUsage, res.SkipReason)
 	require.NotContains(t, sink.Sessions, "ses_zero")
+}
+
+func TestImportMetadataChangeRewritesTheSession(t *testing.T) {
+	t.Setenv("PROSA_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "opencode.db")
+	db := buildDB(t, path, v2Schema(), []string{
+		`INSERT INTO session_v2 (id, directory, time_created, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write)
+		 VALUES ('ses_meta', '/old', 1714521600000, 1, 0, 0, 0, 0)`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES
+			('msg_u', 'ses_meta', 'user', 0, 1714000000000, '{"text":"hello","model":{"id":"user-model"}}'),
+			('msg_a', 'ses_meta', 'assistant', 1, 1714600000000, '{"model":{"id":"assistant-model"},"tokens":{"input":1,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}')`,
+	})
+	sink := &countingSink{Sink: importertest.NewSink(), writes: map[string]int{}}
+	_, err := New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "/old", *sink.Sessions["ses_meta"].ProjectPath)
+	require.Equal(t, "assistant-model", *sink.Sessions["ses_meta"].Model)
+	require.Equal(t, time.UnixMilli(1714521600000).UTC(), sink.Sessions["ses_meta"].StartedAt)
+
+	sqlDB, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = sqlDB.Exec(`UPDATE session_v2 SET directory = '/new' WHERE id = 'ses_meta'`)
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	_, err = New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 2, sink.writes["ses_meta"])
+	require.Equal(t, "/new", *sink.Sessions["ses_meta"].ProjectPath)
+}
+
+func TestImportMixesStepFinishAndMessageTokens(t *testing.T) {
+	t.Setenv("PROSA_HOME", t.TempDir())
+	db := buildDB(t, filepath.Join(t.TempDir(), "opencode.db"), v2Schema()+v1Schema(), []string{
+		`INSERT INTO session (id, time_created, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write)
+		 VALUES ('ses_mix', 1700000000000, 6, 1, 0, 0, 0)`,
+		`INSERT INTO message (id, session_id, time_created, data) VALUES
+			('msg_step', 'ses_mix', 1700000000000, '{"role":"assistant","tokens":{"input":99,"output":99,"reasoning":0,"cache":{"read":0,"write":0}}}'),
+			('msg_plain', 'ses_mix', 1700000001000, '{"role":"assistant","tokens":{"input":4,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}')`,
+		`INSERT INTO part (id, message_id, session_id, time_created, data) VALUES
+			('prt_zero', 'msg_step', 'ses_mix', 1700000000000, '{"type":"step-finish","tokens":{"input":2,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}')`,
+	})
+	sink := importertest.NewSink()
+	_, err := New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+	got := sink.Sessions["ses_mix"]
+	require.Len(t, got.Requests, 2)
+	require.Equal(t, int64(6), got.Usage.InputTokens)
+	require.Equal(t, session.RequestCoverageComplete, got.RequestCoverage)
+}
+
+func TestImportCredentialChangeSkipsWhenSessionsMatch(t *testing.T) {
+	t.Setenv("PROSA_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "opencode.db")
+	db := buildDB(t, path, v2Schema()+`CREATE TABLE credential (id TEXT PRIMARY KEY, secret TEXT);`, []string{
+		`INSERT INTO credential (id, secret) VALUES ('cred', 'one')`,
+		`INSERT INTO session_v2 (id, time_created, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write)
+		 VALUES ('ses_same', 1700000000000, 1, 0, 0, 0, 0)`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES
+			('msg_u', 'ses_same', 'user', 0, 1700000000000, '{"text":"same"}')`,
+	})
+	sink := &countingSink{Sink: importertest.NewSink(), writes: map[string]int{}}
+	_, err := New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+
+	sqlDB, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = sqlDB.Exec(`UPDATE credential SET secret = 'two' WHERE id = 'cred'`)
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	res, err := New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+	require.True(t, res.Skipped)
+	require.Equal(t, 1, sink.writes["ses_same"])
 }
 
 func TestImportRejectsNonDatabase(t *testing.T) {

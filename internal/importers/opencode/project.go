@@ -61,20 +61,22 @@ func projectSession(src sourceSession) (session.Session, []session.Turn, []sessi
 	var turns []session.Turn
 	toolCounts := map[string]int{}
 	firstPromptSet := false
+	rowStarted := src.created > 0
+	rowUpdated := src.updated > 0
 	for _, msg := range src.messages {
 		ts := msTime(msg.created)
 		if ts.IsZero() {
 			ts = timeFromData(msg.data)
 		}
 		if !ts.IsZero() {
-			if sess.StartedAt.IsZero() || ts.Before(sess.StartedAt) {
+			if !rowStarted && (sess.StartedAt.IsZero() || ts.Before(sess.StartedAt)) {
 				sess.StartedAt = ts
 			}
-			if ts.After(sess.LastActivityAt) {
+			if !rowUpdated && ts.After(sess.LastActivityAt) {
 				sess.LastActivityAt = ts
 			}
 		}
-		if sess.Model == nil {
+		if sess.Model == nil && msg.typ == "assistant" {
 			if id, _ := modelFromMessage(msg.data); id != "" {
 				sess.Model = &id
 			}
@@ -114,13 +116,16 @@ func projectSession(src sourceSession) (session.Session, []session.Turn, []sessi
 }
 
 func collectRequests(src sourceSession) ([]session.RequestUsage, tokenCounts) {
-	if counts := stepFinishRequests(src); counts != nil {
-		return counts.requests, counts.sum
-	}
 	var requests []session.RequestUsage
 	var sum tokenCounts
 	for _, msg := range src.messages {
 		if msg.typ != "assistant" {
+			continue
+		}
+		ts := msTime(msg.created)
+		if reqs, counts, ok := stepFinishForMessage(msg, ts); ok {
+			sum = sum.add(counts)
+			requests = append(requests, reqs...)
 			continue
 		}
 		counts, ok := tokensFromJSON(msg.data)
@@ -128,59 +133,55 @@ func collectRequests(src sourceSession) ([]session.RequestUsage, tokenCounts) {
 			continue
 		}
 		sum = sum.add(counts)
-		requests = append(requests, requestFrom(msg.id, msg.data, msTime(msg.created), counts))
+		requests = append(requests, requestFrom(msg.id, msg.data, ts, counts))
 	}
 	return requests, sum
 }
 
-type stepFinishSet struct {
-	requests []session.RequestUsage
-	sum      tokenCounts
-}
-
-func stepFinishRequests(src sourceSession) *stepFinishSet {
-	var set stepFinishSet
+func stepFinishForMessage(msg sourceMessage, ts time.Time) ([]session.RequestUsage, tokenCounts, bool) {
+	var requests []session.RequestUsage
+	var sum tokenCounts
 	found := false
-	for _, msg := range src.messages {
-		ts := msTime(msg.created)
-		for _, part := range msg.parts {
-			if part.typ != "step-finish" {
-				continue
-			}
-			counts, ok := tokensFromJSON(part.data)
-			if !ok {
-				continue
-			}
-			found = true
-			set.sum = set.sum.add(counts)
-			id := msg.id
-			if part.ordinal > 0 {
-				id = fmt.Sprintf("%s/%d", msg.id, part.ordinal)
-			}
-			set.requests = append(set.requests, requestFrom(id, msg.data, ts, counts))
+	for _, part := range msg.parts {
+		if part.typ != "step-finish" {
+			continue
 		}
-		for _, item := range contentItems(msg.data) {
-			if item.Type != "step-finish" || item.Tokens == nil {
-				continue
-			}
-			counts := item.Tokens.counts()
-			found = true
-			set.sum = set.sum.add(counts)
-			set.requests = append(set.requests, requestFrom(msg.id, msg.data, ts, counts))
+		counts, ok := tokensFromJSON(part.data)
+		if !ok {
+			continue
 		}
+		found = true
+		sum = sum.add(counts)
+		id := msg.id
+		if part.ordinal > 0 {
+			id = fmt.Sprintf("%s/%d", msg.id, part.ordinal)
+		}
+		requests = append(requests, requestFrom(id, msg.data, ts, counts))
 	}
-	if !found {
-		return nil
+	if found {
+		return requests, sum, true
 	}
-	return &set
+	for _, item := range contentItems(msg.data) {
+		if item.Type != "step-finish" || item.Tokens == nil {
+			continue
+		}
+		counts := item.Tokens.counts()
+		found = true
+		sum = sum.add(counts)
+		requests = append(requests, requestFrom(msg.id, msg.data, ts, counts))
+	}
+	return requests, sum, found
 }
 
 func requestFrom(id string, data json.RawMessage, ts time.Time, counts tokenCounts) session.RequestUsage {
 	model, provider := modelFromMessage(data)
+	usage := counts.usage()
+	prompt := usage.InputTokens
 	req := session.RequestUsage{
-		ID:    id,
-		Model: model,
-		Usage: counts.usage(),
+		ID:           id,
+		Model:        model,
+		Usage:        usage,
+		PromptTokens: &prompt,
 	}
 	if !ts.IsZero() {
 		t := ts
@@ -532,6 +533,20 @@ func parseIntString(s string) int64 {
 	return n
 }
 
+type sessionLine struct {
+	Type string      `json:"type"`
+	Data sessionMeta `json:"data"`
+}
+
+type sessionMeta struct {
+	ID          string          `json:"id"`
+	ParentID    string          `json:"parent_id,omitempty"`
+	Directory   string          `json:"directory,omitempty"`
+	Model       json.RawMessage `json:"model,omitempty"`
+	TimeCreated int64           `json:"time_created,omitempty"`
+	TimeUpdated int64           `json:"time_updated,omitempty"`
+}
+
 type usageLine struct {
 	Type string    `json:"type"`
 	Data usageData `json:"data"`
@@ -562,7 +577,22 @@ type partLine struct {
 }
 
 func projectionLines(src sourceSession, usage tokenCounts, includeUsage bool) ([]json.RawMessage, error) {
-	lines := make([]json.RawMessage, 0, 1+len(src.messages))
+	lines := make([]json.RawMessage, 0, 2+len(src.messages))
+	header, err := marshalLine(sessionLine{
+		Type: "session",
+		Data: sessionMeta{
+			ID:          src.id,
+			ParentID:    src.parent,
+			Directory:   src.directory,
+			Model:       modelRaw(src.model),
+			TimeCreated: src.created,
+			TimeUpdated: src.updated,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	lines = append(lines, header)
 	if includeUsage {
 		line, err := marshalLine(usageLine{
 			Type: "session_usage",
@@ -606,6 +636,21 @@ func projectionLines(src sourceSession, usage tokenCounts, includeUsage bool) ([
 		}
 	}
 	return lines, nil
+}
+
+func modelRaw(raw string) json.RawMessage {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if json.Valid([]byte(raw)) && (raw[0] == '{' || raw[0] == '[') {
+		return json.RawMessage(raw)
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	return encoded
 }
 
 func marshalLine(v any) (json.RawMessage, error) {

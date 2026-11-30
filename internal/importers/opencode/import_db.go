@@ -2,7 +2,10 @@ package opencode
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/device"
@@ -21,7 +24,10 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("hash %s: %w", path, err)
 	}
-	synthetic := "opencode-db-" + hash[:12]
+	synthetic, err := databaseMarker(path)
+	if err != nil {
+		return importer.ImportResult{}, err
+	}
 
 	if !opts.Overwrite {
 		seen, err := importer.PreviouslySkipped(ctx, sink, synthetic, hash, importer.SkipReasonStateSeen)
@@ -38,16 +44,11 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 		}
 	}
 
-	sessions, err := readDatabase(ctx, path)
-	if err != nil {
-		return importer.ImportResult{}, fmt.Errorf("read %s: %w", path, err)
-	}
-
 	imported := 0
 	noUsageSkipped := 0
-	for _, src := range sessions {
+	err = forEachSession(ctx, path, func(src sourceSession) error {
 		if err := ctx.Err(); err != nil {
-			return importer.ImportResult{}, err
+			return err
 		}
 		if src.malformed > 0 {
 			log.Warn("opencode: malformed JSON rows dropped",
@@ -58,37 +59,37 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 		}
 		if err := session.ValidateID(src.id); err != nil {
 			log.Warn("opencode: session id rejected", "session", src.id, "err", err)
-			continue
+			return nil
 		}
 
 		sess, turns, tools, lines, state, err := projectSession(src)
 		if err != nil {
-			return importer.ImportResult{}, fmt.Errorf("project session %s: %w", src.id, err)
+			return fmt.Errorf("project session %s: %w", src.id, err)
 		}
 		projHash, projSize := importerutil.HashProjectedLines(lines)
 
 		if !opts.Overwrite {
 			prev, found, err := sink.LastHash(ctx, src.id)
 			if err != nil {
-				return importer.ImportResult{}, fmt.Errorf("read last hash %s: %w", src.id, err)
+				return fmt.Errorf("read last hash %s: %w", src.id, err)
 			}
 			if found && prev == projHash {
-				continue
+				return nil
 			}
 			if _, ok, err := importpolicy.PreviouslySkippedNoUsage(ctx, sink, src.id, projHash, projSize); err != nil {
-				return importer.ImportResult{}, fmt.Errorf("read import skip %s: %w", src.id, err)
+				return fmt.Errorf("read import skip %s: %w", src.id, err)
 			} else if ok {
 				noUsageSkipped++
-				continue
+				return nil
 			}
 		}
 
 		if importpolicy.ClassifyForImport(state) == importpolicy.DecisionSkipNoUsage {
 			if _, err := importpolicy.RecordNoUsageSkip(ctx, sink, src.id, projHash, projSize); err != nil {
-				return importer.ImportResult{}, fmt.Errorf("record import skip %s: %w", src.id, err)
+				return fmt.Errorf("record import skip %s: %w", src.id, err)
 			}
 			noUsageSkipped++
-			continue
+			return nil
 		}
 
 		sess.ProjectionVersion = session.ProjectionVersion
@@ -116,9 +117,13 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 			return nil
 		})
 		if err != nil {
-			return importer.ImportResult{}, err
+			return err
 		}
 		imported++
+		return nil
+	})
+	if err != nil {
+		return importer.ImportResult{}, err
 	}
 
 	if err := importer.RecordSkip(ctx, sink, synthetic, hash, importer.SkipReasonStateSeen); err != nil {
@@ -127,6 +132,15 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 	if imported == 0 && noUsageSkipped > 0 {
 		return importpolicy.ImportSkippedNoUsageResult(synthetic, hash, size), nil
 	}
+	if imported == 0 {
+		return importer.ImportResult{
+			SessionID: synthetic,
+			RawHash:   hash,
+			RawSize:   size,
+			Skipped:   true,
+			Synthetic: true,
+		}, nil
+	}
 	return importer.ImportResult{
 		SessionID: synthetic,
 		RawHash:   hash,
@@ -134,4 +148,16 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 		Skipped:   false,
 		Synthetic: true,
 	}, nil
+}
+
+// databaseMarker identifies one source file across content changes. The
+// stored hash is the latest import, so restoring an older copy of the same
+// file is not treated as already seen.
+func databaseMarker(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("abs %s: %w", path, err)
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(abs)))
+	return "opencode-db-" + hex.EncodeToString(sum[:])[:12], nil
 }

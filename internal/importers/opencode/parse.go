@@ -80,43 +80,31 @@ type sourcePart struct {
 	data    json.RawMessage
 }
 
-func readDatabase(ctx context.Context, path string) ([]sourceSession, error) {
+// forEachSession visits one session at a time. Legacy rows whose id is
+// already in session_v2 are excluded in SQL, so their message payloads
+// are not loaded.
+func forEachSession(ctx context.Context, path string, fn func(sourceSession) error) error {
 	db, err := importerutil.OpenSQLiteReadOnly(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = db.Close() }()
 
 	tables, err := tableSet(ctx, db)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	var out []sourceSession
-	seen := map[string]struct{}{}
 	if tables["session_v2"] {
-		rows, err := loadLayout(ctx, db, true)
-		if err != nil {
-			return nil, err
+		if err := eachLayout(ctx, db, true, false, fn); err != nil {
+			return err
 		}
-		for _, row := range rows {
-			seen[row.id] = struct{}{}
-		}
-		out = append(out, rows...)
 	}
 	if tables["session"] && tables["message"] {
-		rows, err := loadLayout(ctx, db, false)
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			if _, ok := seen[row.id]; ok {
-				continue
-			}
-			out = append(out, row)
+		if err := eachLayout(ctx, db, false, tables["session_v2"], fn); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func tableSet(ctx context.Context, db *sql.DB) (map[string]bool, error) {
@@ -169,7 +157,7 @@ func colExpr(cols map[string]bool, name, fallback string) string {
 	return fallback + " AS " + name
 }
 
-func loadLayout(ctx context.Context, db *sql.DB, v2 bool) ([]sourceSession, error) {
+func eachLayout(ctx context.Context, db *sql.DB, v2, excludeShadowed bool, fn func(sourceSession) error) error {
 	sessionTable := "session"
 	messageTable := "message"
 	partTable := "part"
@@ -181,42 +169,51 @@ func loadLayout(ctx context.Context, db *sql.DB, v2 bool) ([]sourceSession, erro
 
 	sessionCols, err := columnSet(ctx, db, sessionTable)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !sessionCols["id"] {
-		return nil, fmt.Errorf("%s has no id column", sessionTable)
+		return fmt.Errorf("%s has no id column", sessionTable)
 	}
-
-	sessions, err := loadSessionRows(ctx, db, sessionTable, sessionCols)
+	where := ""
+	if excludeShadowed {
+		where = " WHERE id NOT IN (SELECT id FROM session_v2)"
+	}
+	sessions, err := loadSessionRows(ctx, db, sessionTable, sessionCols, where)
 	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]*sourceSession, len(sessions))
-	for i := range sessions {
-		byID[sessions[i].id] = &sessions[i]
+		return err
 	}
 
 	msgCols, err := columnSet(ctx, db, messageTable)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := loadMessages(ctx, db, messageTable, msgCols, v2, byID); err != nil {
-		return nil, err
-	}
-
 	partCols, err := columnSet(ctx, db, partTable)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if partCols["message_id"] && partCols["data"] {
-		if err := loadParts(ctx, db, partTable, partCols, v2, byID); err != nil {
-			return nil, err
+	loadPartsToo := partCols["message_id"] && partCols["data"]
+	for _, header := range sessions {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		sess := header
+		byID := map[string]*sourceSession{sess.id: &sess}
+		if err := loadMessages(ctx, db, messageTable, msgCols, v2, sess.id, byID); err != nil {
+			return err
+		}
+		if loadPartsToo {
+			if err := loadParts(ctx, db, partTable, partCols, v2, sess.id, byID); err != nil {
+				return err
+			}
+		}
+		if err := fn(sess); err != nil {
+			return err
 		}
 	}
-	return sessions, nil
+	return nil
 }
 
-func loadSessionRows(ctx context.Context, db *sql.DB, table string, cols map[string]bool) ([]sourceSession, error) {
+func loadSessionRows(ctx context.Context, db *sql.DB, table string, cols map[string]bool, where string) ([]sourceSession, error) {
 	query := "SELECT id, " +
 		colExpr(cols, "parent_id", "NULL") + ", " +
 		colExpr(cols, "directory", "NULL") + ", " +
@@ -229,7 +226,7 @@ func loadSessionRows(ctx context.Context, db *sql.DB, table string, cols map[str
 		colExpr(cols, "tokens_reasoning", "0") + ", " +
 		colExpr(cols, "tokens_cache_read", "0") + ", " +
 		colExpr(cols, "tokens_cache_write", "0") +
-		" FROM " + table + " ORDER BY time_created, id"
+		" FROM " + table + where + " ORDER BY time_created, id"
 	if !cols["time_created"] {
 		query = strings.Replace(query, "ORDER BY time_created, id", "ORDER BY id", 1)
 	}
@@ -282,7 +279,7 @@ func loadSessionRows(ctx context.Context, db *sql.DB, table string, cols map[str
 	return out, nil
 }
 
-func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string]bool, v2 bool, byID map[string]*sourceSession) error {
+func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string]bool, v2 bool, sessionID string, byID map[string]*sourceSession) error {
 	if !cols["id"] || !cols["session_id"] || !cols["data"] {
 		return fmt.Errorf("%s is missing id, session_id, or data", table)
 	}
@@ -296,8 +293,8 @@ func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string
 		colExpr(cols, "type", "''") + ", " +
 		colExpr(cols, "seq", "0") + ", " +
 		colExpr(cols, "time_created", "0") + ", data FROM " + table +
-		" ORDER BY " + order
-	rows, err := db.QueryContext(ctx, query)
+		" WHERE session_id = ? ORDER BY " + order
+	rows, err := db.QueryContext(ctx, query, sessionID)
 	if err != nil {
 		return fmt.Errorf("query %s: %w", table, err)
 	}
@@ -322,12 +319,13 @@ func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string
 			continue
 		}
 		raw := strings.TrimSpace(data.String)
-		if raw == "" || !json.Valid([]byte(raw)) {
+		valid := raw != "" && json.Valid([]byte(raw))
+		if !valid {
 			sess.malformed++
 			if sess.firstBad == "" {
 				sess.firstBad = strings.TrimSpace(id.String)
 			}
-			continue
+			raw = "null"
 		}
 		msg := sourceMessage{
 			id:      strings.TrimSpace(id.String),
@@ -336,7 +334,7 @@ func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string
 			created: asInt64(created),
 			data:    json.RawMessage(raw),
 		}
-		if msg.typ == "" {
+		if msg.typ == "" && valid {
 			msg.typ = roleOf(msg.data)
 		}
 		if !v2 {
@@ -351,7 +349,7 @@ func loadMessages(ctx context.Context, db *sql.DB, table string, cols map[string
 	return nil
 }
 
-func loadParts(ctx context.Context, db *sql.DB, table string, cols map[string]bool, v2 bool, byID map[string]*sourceSession) error {
+func loadParts(ctx context.Context, db *sql.DB, table string, cols map[string]bool, v2 bool, sessionID string, byID map[string]*sourceSession) error {
 	order := "session_id, message_id, id"
 	if v2 && cols["ordinal"] {
 		order = "session_id, message_id, ordinal"
@@ -365,8 +363,8 @@ func loadParts(ctx context.Context, db *sql.DB, table string, cols map[string]bo
 	query := "SELECT " + idExpr + ", message_id, session_id, " +
 		colExpr(cols, "ordinal", "0") + ", " +
 		colExpr(cols, "type", "''") + ", data FROM " + table +
-		" ORDER BY " + order
-	rows, err := db.QueryContext(ctx, query)
+		" WHERE session_id = ? ORDER BY " + order
+	rows, err := db.QueryContext(ctx, query, sessionID)
 	if err != nil {
 		return fmt.Errorf("query %s: %w", table, err)
 	}

@@ -466,8 +466,8 @@ The full reference is `docs/sources/opencode.md`.
 | `Model` | `model.id`. Fallback: first assistant `model.id` or `modelID` |
 | `ParentSessionID` | `parent_id` |
 | `Usage` | session-row counters when any of them is positive: `InputTokens` = `tokens_input + tokens_cache_read + tokens_cache_write`, `OutputTokens` = `tokens_output + tokens_reasoning`, cache read and cache write map onto the cache fields. `tokens_input` is the cache miss and `tokens_reasoning` is separate from `tokens_output`. With no positive row, the sum of the requests is the aggregate. A row of zeros and no `tokens` object is unknown usage |
-| `Requests` | one per `step-finish` that carries `tokens`. With no `step-finish`, one per assistant message `tokens` object. Coverage is `complete` when that sum equals the session-row aggregate, `partial` when both exist and differ, `none` when only the row has counters |
-| `RawPath` / `RawHash` / `RawSize` | per-session JSONL at `$PROSA_HOME/raw/opencode/<YYYY>/<MM>/<id>.jsonl`. The artifact is a `session_usage` line when usage was observed, then each message and its parts. `RawHash` is the hash of that JSONL |
+| `Requests` | one per `step-finish` that carries `tokens` on that assistant message. A message with no `step-finish` contributes its own `tokens` object. `PromptTokens` is the cache-inclusive input. Coverage is `complete` when that sum equals the session-row aggregate, `partial` when both exist and differ, `none` when only the row has counters |
+| `RawPath` / `RawHash` / `RawSize` | per-session JSONL at `$PROSA_HOME/raw/opencode/<YYYY>/<MM>/<id>.jsonl`. The artifact starts with the session row (`id`, `parent_id`, `directory`, `model`, timestamps), then a `session_usage` line when usage was observed, then each message and its parts. `RawHash` is the hash of that JSONL |
 
 ### `session.Turn`
 
