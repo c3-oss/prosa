@@ -11,6 +11,7 @@ func TestDisplayAgent(t *testing.T) {
 		{"hermes", "Hermes"},
 		{"cursor", "Cursor"},
 		{"grok-build", "Grok Build"},
+		{"opencode", "OpenCode"},
 		{"", ""},
 	}
 	for _, c := range cases {

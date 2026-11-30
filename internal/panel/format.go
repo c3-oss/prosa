@@ -137,6 +137,9 @@ func displayAgent(raw string) string {
 	if s == "" {
 		return s
 	}
+	if s == "opencode" {
+		return "OpenCode"
+	}
 	return titleWords(s)
 }
 
