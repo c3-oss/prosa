@@ -464,7 +464,7 @@ func validatePushedSessionID(id string) error {
 
 func validatePushedAgent(agent string) error {
 	switch agent {
-	case "claude-code", "codex", "cursor", "gemini", "antigravity", "hermes", "grok-build":
+	case "claude-code", "codex", "cursor", "gemini", "antigravity", "hermes", "grok-build", "opencode":
 		return nil
 	case "":
 		return missingFields("session.agent")
@@ -491,7 +491,7 @@ func rawKey(deviceID, agent, sessionID string, started time.Time) string {
 
 func extForAgent(agent string) string {
 	switch agent {
-	case "claude-code", "codex", "hermes", "grok-build":
+	case "claude-code", "codex", "hermes", "grok-build", "opencode":
 		return ".jsonl"
 	case "gemini":
 		return ".json"
