@@ -18,6 +18,22 @@ func UserHome() (string, error) {
 	return home, nil
 }
 
+// DataHome returns the XDG data directory, without a prosa suffix.
+// Importers use it to find another application's store (for example
+// OpenCode's $XDG_DATA_HOME/opencode). Resolution order:
+//  1. $XDG_DATA_HOME
+//  2. $HOME/.local/share
+func DataHome() (string, error) {
+	if v := os.Getenv("XDG_DATA_HOME"); v != "" {
+		return v, nil
+	}
+	home, err := UserHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share"), nil
+}
+
 // Home returns the prosa data root. Resolution order:
 //  1. $PROSA_HOME if set (escape hatch for tests and exotic installs).
 //  2. $XDG_DATA_HOME/prosa  (or $HOME/.local/share/prosa if XDG_DATA_HOME is unset).
