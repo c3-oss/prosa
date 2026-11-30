@@ -201,6 +201,7 @@ is the `default` profile's scan root; other profiles scan
 | `antigravity` | `internal/importers/antigravity/` | `~/.gemini/antigravity-cli/conversations/` |
 | `hermes` | `internal/importers/hermes/` | `~/.hermes/sessions/` |
 | `grok-build` | `internal/importers/grokbuild/` | `~/.grok/sessions/` |
+| `opencode` | `internal/importers/opencode/` | `$XDG_DATA_HOME/opencode/` or `~/.local/share/opencode/` |
 
 For per-agent source format details, see [`../sources/`](../sources/).
 

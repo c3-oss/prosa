@@ -108,7 +108,7 @@ Useful flags everywhere:
 - `--since 2026-01-01` — anchored lower bound, UTC.
 - `--between 2026-01-01..2026-03-15` — closed UTC range.
 - `--project <name>` — project filter.
-- `--agent claude-code|codex|cursor|gemini|antigravity|hermes|grok-build` — agent filter.
+- `--agent claude-code|codex|cursor|gemini|antigravity|hermes|grok-build|opencode` — agent filter.
 - `--device <name-or-id>` — device filter; matches a device id or friendly name.
 - `--remote` — query the server instead of the local store.
 - `--json` — machine-readable NDJSON output.
