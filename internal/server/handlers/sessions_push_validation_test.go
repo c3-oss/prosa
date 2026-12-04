@@ -3,6 +3,7 @@ package handlers
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -37,8 +38,13 @@ func TestValidatePushedSessionID(t *testing.T) {
 	}
 }
 
+func TestRawKeyOpenCodeUsesJSONL(t *testing.T) {
+	started := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, "dev/opencode/2026/05/ses_a.jsonl", rawKey("dev", "opencode", "ses_a", started))
+}
+
 func TestValidatePushedAgent(t *testing.T) {
-	for _, agent := range []string{"claude-code", "codex", "cursor", "gemini", "antigravity", "hermes", "grok-build"} {
+	for _, agent := range []string{"claude-code", "codex", "cursor", "gemini", "antigravity", "hermes", "grok-build", "opencode"} {
 		t.Run("valid "+agent, func(t *testing.T) {
 			require.NoError(t, validatePushedAgent(agent))
 		})

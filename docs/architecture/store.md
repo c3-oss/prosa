@@ -129,7 +129,7 @@ deletes those rows. Rows with an empty `machine_id` stay in place.
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | TEXT PRIMARY KEY | Agent-assigned session ID |
-| `agent` | TEXT | `claude-code`, `codex`, `cursor`, `gemini`, `antigravity`, `hermes`, `grok-build` |
+| `agent` | TEXT | `claude-code`, `codex`, `cursor`, `gemini`, `antigravity`, `hermes`, `grok-build`, `opencode` |
 | `device_id` | TEXT FK | → `devices.id` |
 | `project_path` | TEXT NULL | cwd when discoverable |
 | `project_remote` | TEXT NULL | Git remote origin URL |

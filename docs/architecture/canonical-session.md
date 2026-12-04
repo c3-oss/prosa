@@ -49,9 +49,9 @@ stays excluded.
 | `CacheCreation5mTokens`, `CacheCreation1hTokens` | Optional separate cache-write counters |
 
 `Session.RequestCoverage` is `none`, `partial`, or `complete`. Complete
-collections reconcile with the session aggregate. Claude Code, Codex, Gemini
-and Antigravity project measured inferences. Hermes and Grok Build preserve
-their aggregate usage; Cursor records sessions without token usage.
+collections reconcile with the session aggregate. Claude Code, Codex, Gemini,
+Antigravity, and OpenCode project measured inferences. Hermes and Grok Build
+preserve their aggregate usage; Cursor records sessions without token usage.
 
 SQLite and Postgres replace `session_requests` with the rest of a session's
 projection in one transaction. The cost engine prices complete collections
@@ -445,3 +445,60 @@ depth 3 with a uuid-shaped parent dir; `importer.go` builds the raw
 projection in memory, hashes it before any write (`importerutil.HashProjectedLines`),
 and preserves it via `importerutil.PreserveProjectedJSONL`; `parse.go` owns
 the chat/usage decoding, including grok's own content-block shapes.
+
+## OpenCode
+
+Source: `$XDG_DATA_HOME/opencode/opencode.db` (fallback
+`~/.local/share/opencode/opencode.db`), plus `opencode-<channel>.db`.
+The full reference is `docs/sources/opencode.md`.
+
+### `session.Session`
+
+| Field | Source |
+| --- | --- |
+| `ID` | `session_v2.id`, or `session.id` for a legacy row whose id is absent from `session_v2` |
+| `Agent` | constant `"opencode"` |
+| `DeviceID` | `device.IDOnce()` |
+| `ProjectPath` | `directory`, then `projectid.Apply` |
+| `StartedAt` | `time_created` (epoch milliseconds → UTC). Fallback: earliest message time |
+| `LastActivityAt` | `time_updated` when set; otherwise the latest message time |
+| `FirstPrompt` | first `user` text, through `sessiontext.BuildFirstPrompt` (200 runes) |
+| `Model` | `model.id`. Fallback: first assistant `model.id` or `modelID` |
+| `ParentSessionID` | `parent_id` |
+| `Usage` | session-row counters when any of them is positive: `InputTokens` = `tokens_input + tokens_cache_read + tokens_cache_write`, `OutputTokens` = `tokens_output + tokens_reasoning`, cache read and cache write map onto the cache fields. `tokens_input` is the cache miss and `tokens_reasoning` is separate from `tokens_output`. With no positive row, the sum of the requests is the aggregate. A row of zeros and no `tokens` object is unknown usage |
+| `Requests` | one per `step-finish` that carries `tokens` on an assistant or compaction message. A message with no `step-finish` contributes its own `tokens` object. `PromptTokens` is the cache-inclusive input. Coverage is `complete` when that sum equals the session-row aggregate, `partial` when both exist and differ, `none` when only the row has counters |
+| `RawPath` / `RawHash` / `RawSize` | per-session JSONL at `$PROSA_HOME/raw/opencode/<YYYY>/<MM>/<id>.jsonl`. The artifact starts with the session row (`id`, `parent_id`, `directory`, `model`, timestamps), then a `session_usage` line when usage was observed, then each message and its parts. `RawHash` is the hash of that JSONL |
+
+### `session.Turn`
+
+| Role | Source |
+| --- | --- |
+| `user` | `user` text, from `data.text` or `text` parts |
+| `assistant` | assistant `text` items, joined when adjacent |
+| `assistant` (thinking) | `reasoning` text, preview-truncated, `KindThinking` |
+| `tool` | tool `state.output` or a string `state.error`, and `shell` output, as `KindToolResult` |
+
+### `session.ToolUsage`
+
+| Field | Source |
+| --- | --- |
+| `Name` | tool `name`, legacy tool `tool`, or `shell` |
+| `Count` | aggregated per name within the session |
+
+### Kept in the raw
+
+`synthetic`, `system`, `skill`, `compaction`, `idle`, and `*-switched`
+messages are preserved in the JSONL and do not become turns. A
+`compaction` is a summarization call, so its `tokens` still yield a
+request. The `credential`, `blob`, `permission`, `todo`, and `event`
+tables stay in the source database.
+
+### Implementation pointer
+
+`internal/importers/opencode/` follows the Hermes multi-session shape:
+`walk.go` yields `opencode.db` and `opencode-<channel>.db`; `parse.go`
+reads `session_v2` / `session_message` / `session_part` and legacy
+`session` / `message` / `part`, skipping a legacy id that `session_v2`
+already holds; `project.go` builds turns, requests, and the JSONL;
+`import_db.go` hashes the database for the file-level skip and hashes
+each JSONL before `PreserveProjectedJSONL`.

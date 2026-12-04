@@ -18,6 +18,7 @@ change, the corresponding file here gets updated and the importer adapts.
 | Gemini CLI | [gemini.md](gemini.md) | `internal/importers/gemini/` |
 | Grok Build | [grok-build.md](grok-build.md) | `internal/importers/grokbuild/` |
 | Hermes | [hermes.md](hermes.md) | `internal/importers/hermes/` |
+| OpenCode | [opencode.md](opencode.md) | `internal/importers/opencode/` |
 
 ## What each file covers
 

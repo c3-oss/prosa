@@ -11,6 +11,7 @@ import (
 	"github.com/c3-oss/prosa/internal/importers/gemini"
 	"github.com/c3-oss/prosa/internal/importers/grokbuild"
 	"github.com/c3-oss/prosa/internal/importers/hermes"
+	"github.com/c3-oss/prosa/internal/importers/opencode"
 	"github.com/c3-oss/prosa/pkg/importer"
 )
 
@@ -23,6 +24,7 @@ func registeredImporters() []importer.Importer {
 		antigravity.New(),
 		hermes.New(),
 		grokbuild.New(),
+		opencode.New(),
 	}
 }
 

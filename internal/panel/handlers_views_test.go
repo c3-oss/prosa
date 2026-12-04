@@ -226,6 +226,7 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	require.Contains(t, rowTag, `hx-target="#side-panel"`)
 	require.Contains(t, rowTag, `hx-push-url="`+openURL+`"`)
 	require.Contains(t, rowTag, `href="`+openURL+`"`)
+	require.Contains(t, html, `value="opencode"`)
 }
 
 func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {

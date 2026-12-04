@@ -7,7 +7,7 @@
 > What did I work on in the last few days?
 
 It imports local sessions from AI coding agents — Claude Code, Codex,
-Cursor, Gemini, Antigravity, Hermes, Grok Build — and consolidates them
+Cursor, Gemini, Antigravity, Hermes, Grok Build, OpenCode — and consolidates them
 into a single, searchable timeline.
 The user is not trying to manage chats; they want to recover work context
 fast.
