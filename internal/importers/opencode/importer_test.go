@@ -342,6 +342,43 @@ func TestImportMixesStepFinishAndMessageTokens(t *testing.T) {
 	require.Equal(t, session.RequestCoverageComplete, got.RequestCoverage)
 }
 
+func TestImportCountsCompactionUsage(t *testing.T) {
+	t.Setenv("PROSA_HOME", t.TempDir())
+	compaction := `'{"model":{"id":"kimi-k3","providerID":"openrouter"},"summary":"recap","tokens":{"input":50,"output":3,"reasoning":1,"cache":{"read":0,"write":0}}}'`
+	db := buildDB(t, filepath.Join(t.TempDir(), "opencode.db"), v2Schema(), []string{
+		`INSERT INTO session_v2 (id, model, time_created, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write) VALUES
+			('ses_row', '{"id":"claude-sonnet","providerID":"anthropic"}', 1700000000000, 60, 5, 1, 0, 0),
+			('ses_zero', NULL, 1700000000000, 0, 0, 0, 0, 0)`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES
+			('msg_row_u', 'ses_row', 'user', 0, 1700000000000, '{"text":"keep going"}'),
+			('msg_row_a', 'ses_row', 'assistant', 1, 1700000001000, '{"model":{"id":"claude-sonnet","providerID":"anthropic"},"content":[{"type":"text","text":"ok"}],"tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}}'),
+			('msg_row_c', 'ses_row', 'compaction', 2, 1700000002000, ` + compaction + `),
+			('msg_zero_a', 'ses_zero', 'assistant', 0, 1700000001000, '{"model":{"id":"claude-sonnet"},"tokens":{"input":4,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}'),
+			('msg_zero_c', 'ses_zero', 'compaction', 1, 1700000002000, ` + compaction + `)`,
+	})
+	sink := importertest.NewSink()
+	_, err := New().Import(context.Background(), db, sink, importer.ImportOptions{})
+	require.NoError(t, err)
+
+	row := sink.Sessions["ses_row"]
+	require.Equal(t, session.RequestCoverageComplete, row.RequestCoverage)
+	require.Len(t, row.Requests, 2)
+	require.Equal(t, "msg_row_c", row.Requests[1].ID)
+	require.Equal(t, "kimi-k3", row.Requests[1].Model)
+	require.Equal(t, "openrouter", *row.Requests[1].Provider)
+	require.Equal(t, int64(50), *row.Requests[1].PromptTokens)
+	require.Equal(t, "claude-sonnet", *row.Model)
+	for _, turn := range sink.Turns["ses_row"] {
+		require.NotContains(t, turn.Content, "recap")
+	}
+
+	zero := sink.Sessions["ses_zero"]
+	require.Equal(t, session.RequestCoverageComplete, zero.RequestCoverage)
+	require.Equal(t, int64(54), zero.Usage.InputTokens)
+	require.Equal(t, int64(5), zero.Usage.OutputTokens)
+	require.Equal(t, "claude-sonnet", *zero.Model)
+}
+
 func TestImportCredentialChangeSkipsWhenSessionsMatch(t *testing.T) {
 	t.Setenv("PROSA_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "opencode.db")

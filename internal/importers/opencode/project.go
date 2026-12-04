@@ -119,7 +119,8 @@ func collectRequests(src sourceSession) ([]session.RequestUsage, tokenCounts) {
 	var requests []session.RequestUsage
 	var sum tokenCounts
 	for _, msg := range src.messages {
-		if msg.typ != "assistant" {
+		// A compaction record is a summarization call with its own tokens.
+		if msg.typ != "assistant" && msg.typ != "compaction" {
 			continue
 		}
 		ts := msTime(msg.created)
