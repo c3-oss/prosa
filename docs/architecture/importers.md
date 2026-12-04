@@ -72,6 +72,12 @@ multi-session `.db` file. See `docs/sources/hermes.md` for the projection
 contract and issue #235 for the disk-exhaustion failure mode that drove
 the projection.
 
+OpenCode `opencode.db` is bespoke for the same reason: one database holds
+every session, and each session's raw artifact is a per-session JSONL
+projected from its session, message, and part rows. The database also
+holds credentials, which stay in the source file. See
+`docs/sources/opencode.md` for the projection contract.
+
 Grok Build is bespoke for the inverse reason: one session spans **many
 source files** (`summary.json`, `chat_history.jsonl`, `updates.jsonl`,
 optional subagent `meta.json`). Its raw artifact is a canonical projection
@@ -93,7 +99,10 @@ An importer must:
    transcript files, `session_id` is the real agent session id and the
    reason is `no_usage`; for Hermes `state.db` rows that are shadowed by a
    sibling transcript, `session_id` is a synthetic
-   `hermes-state-<hash[:12]>` marker with reason `state_seen`. Do not assume
+   `hermes-state-<hash[:12]>` marker with reason `state_seen`; for an
+   OpenCode database, `session_id` is a synthetic
+   `opencode-db-<path-hash[:12]>` marker with reason `state_seen` that holds
+   the database hash of the latest import. Do not assume
    `import_skips.session_id` joins to `sessions.id` without checking the
    reason.
 4. Parse the file and obtain a `session.UsageState` from the parser. Call
@@ -123,8 +132,9 @@ Side effects an importer must perform:
   `paths.RawRoot(agent)/<YYYY>/<MM>/<session-id>.jsonl`. The hash must
   match what was on disk. Two source shapes are authorized to preserve a
   **canonical per-session JSONL projection** instead of a verbatim copy:
-  multi-session containers (Hermes `state.db` — copying the container per
-  session exhausts disk) and multi-file session directories (Grok Build —
+  multi-session containers (Hermes `state.db`, OpenCode `opencode.db` —
+  copying the container per session exhausts disk) and multi-file session
+  directories (Grok Build —
   a single file cannot carry the session, and usage/cost provenance lives
   only in `updates.jsonl`). In both cases `RawHash` describes the
   projected artifact, and `sync --overwrite` re-imports from the source
@@ -223,8 +233,8 @@ stored in `sessions.profile`, pushed to the server, and queryable by
 
 A new importer needs no profile-specific code beyond implementing
 `RootsUnder`. `importerutil.RunSingleFile` stamps `opts.Profile` onto the
-session automatically; bespoke importers (Hermes `state.db`, Grok Build)
-stamp it themselves.
+session automatically; bespoke importers (Hermes `state.db`, OpenCode
+`opencode.db`, Grok Build) stamp it themselves.
 
 ## Adding a new importer
 

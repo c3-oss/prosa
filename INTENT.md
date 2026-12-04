@@ -79,9 +79,10 @@ informally. Prosa lets you have a conversation with your own work history.
   locally until an explicit `prosa prune` hands custody of old, already
   synced raws to the server — the bytes themselves are never rewritten. Two source shapes carry
   a canonical per-session JSONL **projection** instead of a verbatim copy:
-  multi-session containers (Hermes `state.db` — copying the container N
-  times has exhausted disk in real installs) and multi-file session
-  directories (Grok Build — a session spans summary, chat, and a usage
+  multi-session containers (Hermes `state.db`, OpenCode `opencode.db` —
+  copying the container N times has exhausted disk in real installs) and
+  multi-file session directories (Grok Build — a session spans summary,
+  chat, and a usage
   ledger, and no single file captures it). Projections are complete: every
   source line that informs the canonical session, including usage/cost
   provenance, lands in the projected artifact verbatim. Every other agent
