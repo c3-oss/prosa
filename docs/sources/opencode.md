@@ -64,9 +64,11 @@ A user message carries `text`. An assistant message carries `model`,
 `content` with the body in `session_part` rows ordered by `ordinal`.
 Observed part types are `text`, `reasoning`, and `tool`. A tool part's
 name is `name`. Its `state` holds `status`, `input`, `output`, and
-`error`.
+`error`. A `compaction` record is a summarization call: it carries
+`model`, `tokens`, `cost`, and `summary`, and the session-row counters
+include its tokens.
 
-`tokens` on an assistant message:
+`tokens` on an assistant or compaction message:
 
 ```json
 {"input": 10, "output": 3, "reasoning": 2, "cache": {"read": 4, "write": 1}}
@@ -114,14 +116,15 @@ Turns:
 | `shell` | tool name `shell`. A string output, or `stdout` / `text` / `output` on an object, is a `tool_result` |
 
 `synthetic`, `system`, `skill`, `compaction`, `idle`, and the
-`*-switched` records stay in the raw and do not become turns.
+`*-switched` records stay in the raw and do not become turns. A
+compaction's `tokens` still count as a request.
 
 Usage folds the five counters into the canonical aggregate:
 `InputTokens` is input + cache read + cache write, `OutputTokens` is
 output + reasoning, `CacheReadTokens` and `CachedTokens` are cache
 read, `CacheCreationTokens` is cache write. One request is taken from
-each `step-finish` that has `tokens`. An assistant message with no
-`step-finish` contributes its own `tokens` object. The request's
+each `step-finish` that has `tokens`. An assistant or compaction
+message with no `step-finish` contributes its own `tokens` object. The request's
 `PromptTokens` is the cache-inclusive input.
 The session-row counters are the aggregate when they are positive.
 Coverage is `complete` when the requests sum to that aggregate,
