@@ -61,8 +61,14 @@ docs/
 │
 ├── sources/                  per-agent JSONL formats
 │   ├── README.md
+│   ├── antigravity.md
 │   ├── claude-code.md
-│   └── codex.md
+│   ├── codex.md
+│   ├── cursor.md
+│   ├── gemini.md
+│   ├── grok-build.md
+│   ├── hermes.md
+│   └── opencode.md
 │
 └── distribution/             how prosa ships
     ├── README.md
