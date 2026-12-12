@@ -1,4 +1,4 @@
-# @c3-oss/prosa
+# `@c3-oss/prosa`
 
 Unified history of AI agent sessions across devices.
 
