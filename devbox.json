@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/main/.schema/devbox.schema.json",
   "packages": [
-    "go@1.26",
+    "go@1.26.12",
     "buf@1.70",
     "protobuf@34.1",
     "golangci-lint@2.12",
