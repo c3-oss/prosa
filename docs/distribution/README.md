@@ -29,6 +29,7 @@ git push --tags                               │  human step
 .github/workflows/release.yml triggers        ┐
    ├─ goreleaser release --clean              │
    │    ├─ build 12 binaries (3 × 2 × 2)      │
+   │    ├─ sign + notarize macOS binaries     │
    │    ├─ tar.gz archives                    │
    │    ├─ sha256 checksums.txt               │  one workflow run
    │    ├─ GitHub Release with notes          │
@@ -58,6 +59,11 @@ Required GitHub Actions repository secrets:
 | Secret | Used by | Notes |
 | --- | --- | --- |
 | `HOMEBREW_TAP_TOKEN` | GoReleaser brew step | Classic PAT with `repo` scope on the external tap repo. Rotated ~every 6 months. |
+| `MACOS_SIGN_P12` | macOS signing | Base64-encoded Developer ID Application certificate and private key. |
+| `MACOS_SIGN_PASSWORD` | macOS signing | Password for the P12 export. |
+| `MACOS_NOTARY_ISSUER_ID` | Apple notarization | Issuer UUID from App Store Connect. |
+| `MACOS_NOTARY_KEY_ID` | Apple notarization | Key ID for the team API key. |
+| `MACOS_NOTARY_KEY` | Apple notarization | Base64-encoded P8 file for that key. |
 | `GITHUB_TOKEN` | GoReleaser + Docker push | Auto-provisioned by Actions; no rotation needed. |
 
 `GITHUB_TOKEN` gets `packages: write` permission on the release workflow so
