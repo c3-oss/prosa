@@ -31,7 +31,7 @@ Run from a clean checkout of `master`:
    - `git diff --exit-code` — no uncommitted regen.
 
 2. **`just snapshot`** — local GoReleaser dry-run.
-   - Builds the full matrix into `dist/`.
+   - Builds the full matrix into `dist/` without signing or contacting Apple.
    - Renders archives + checksums.
    - Does **not** push to the Homebrew tap or GitHub.
    - Use to confirm there are no GoReleaser config errors before the real
@@ -81,6 +81,8 @@ GitHub Actions runs `.github/workflows/release.yml`. One job, multi-step:
 `goreleaser release --clean` runs in the Actions runner.
 
 - Builds the 12 binaries (3 binaries × 2 OS × 2 arch).
+- Signs the six macOS executables with Developer ID Application and waits
+  for Apple to accept each one before archiving. Linux builds skip this step.
 - Publishes one tar.gz per binary × OS × arch
   (`prosa_<v>_<os>_<arch>.tar.gz`,
   `prosa-server_<v>_<os>_<arch>.tar.gz`,
@@ -95,8 +97,10 @@ GitHub Actions runs `.github/workflows/release.yml`. One job, multi-step:
   `brew install c3-oss/prosa/prosa`, `brew install c3-oss/prosa/prosa-server`,
   and `brew install c3-oss/prosa/prosa-panel`.
 
-Secrets used: `GITHUB_TOKEN` (auto), `HOMEBREW_TAP_TOKEN` (manual,
-6-month rotation).
+Keep the [release secrets](README.md#secrets) in GitHub Actions. The
+[GoReleaser macOS integration](https://www.goreleaser.com/customization/sign/notarize/)
+runs on Linux. Homebrew uses the same archives as GitHub Releases, and
+npm copies the signed CLI from the build directory.
 
 ### Step 2 — npm publish
 
@@ -171,7 +175,13 @@ GitHub Release.
 
 ### GoReleaser step fails
 
-The most common cause is an expired `HOMEBREW_TAP_TOKEN`. Symptom: the
+If signing fails, check that the P12 includes the private key and that
+its export password is current. For notarization errors, check the team
+issuer UUID and the key ID against the P8 file. If Apple is still processing
+a submission when the 20-minute signing step expires, check its status
+before retrying the job.
+
+Another possible cause is an expired `HOMEBREW_TAP_TOKEN`. Symptom: the
 GitHub Release succeeds, but the brew step errors with a 401. Fix:
 rotate the token (see [homebrew.md](homebrew.md#homebrew_tap_token)),
 re-run the workflow job.
