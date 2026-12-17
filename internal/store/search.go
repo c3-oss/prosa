@@ -96,23 +96,20 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		args = append(args, *f.DeviceName, *f.DeviceName)
 	}
 
-	// SQLite FTS5's snippet() only works when the query is a direct
-	// turns_fts MATCH — wrapping it in a CTE that joins another table
-	// and then references the snippet from the outer query throws
-	// "unable to use function snippet in the requested context".
-	//
-	// So we run a flat query ordered by rank and dedupe by session_id
-	// in Go (rows already arrive in rank order, so the first hit per
-	// session is the best). To make sure we have enough candidate rows
-	// to reach `limit` unique sessions even when one session dominates
-	// the FTS results, we ask SQLite for limit*50 (floored at 500).
-	sqlLimit := limit * 50
-	if sqlLimit < 500 {
-		sqlLimit = 500
-	}
-
+	// SQLite takes the bare t.id from a row with the minimum rank.
+	// The outer MATCH lets FTS5 build snippets only for those winners.
 	q := fmt.Sprintf(
 		`
+		WITH best AS MATERIALIZED (
+		    SELECT t.id, min(turns_fts.rank) AS score
+		    FROM turns_fts
+		    JOIN turns t ON t.id = turns_fts.rowid
+		    JOIN sessions s ON s.id = t.session_id%s
+		    WHERE turns_fts MATCH ? AND %s
+		    GROUP BY t.session_id
+		    ORDER BY score, t.id
+		    LIMIT ?
+		)
 		SELECT s.id, s.agent, s.device_id, s.project_path,
 		       s.project_remote, s.project_marker,
 		       s.started_at, s.last_activity_at,
@@ -123,20 +120,19 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens,
 		       t.id, t.ts, t.role, t.kind, t.tool_name,
 		       snippet(turns_fts, 1, '%s', '%s', '…', 16) AS snippet,
-		       rank
-		FROM turns_fts
-		JOIN turns t ON t.id = turns_fts.rowid
+		       best.score
+		FROM best
+		CROSS JOIN turns_fts ON turns_fts.rowid = best.id
+		JOIN turns t ON t.id = best.id
 		JOIN sessions s ON s.id = t.session_id
-		LEFT JOIN session_usage su ON su.session_id = s.id%s
-		WHERE turns_fts MATCH ? AND %s
-		ORDER BY rank
-		LIMIT ?
+		LEFT JOIN session_usage su ON su.session_id = s.id
+		WHERE turns_fts MATCH ?
+		ORDER BY best.score, best.id
 	`,
+		join, strings.Join(conds, " AND "),
 		SnippetMarkStart, SnippetMarkEnd,
-		join,
-		strings.Join(conds, " AND "),
 	)
-	args = append(args, sqlLimit)
+	args = append(args, limit, matchQuery)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -147,8 +143,7 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 	}
 	defer rows.Close()
 
-	seen := make(map[string]struct{}, limit)
-	out := make([]SearchHit, 0, limit)
+	out := make([]SearchHit, 0, min(limit, 64))
 	for rows.Next() {
 		var (
 			h             SearchHit
@@ -185,11 +180,6 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		); err != nil {
 			return nil, err
 		}
-		if _, dup := seen[h.Session.ID]; dup {
-			continue
-		}
-		seen[h.Session.ID] = struct{}{}
-
 		if t, ok := parseTime(turnTS); ok {
 			h.TurnTS = t
 		}
@@ -240,9 +230,6 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 			}
 		}
 		out = append(out, h)
-		if len(out) >= limit {
-			break
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
