@@ -247,6 +247,10 @@ s, err := store.Open(ctx, paths.StorePath())
 defer s.Close()
 ```
 
+The timeline reads session summaries with aggregate usage and request
+coverage. Pricing uses `ListSessions` to load each request alongside
+those summaries.
+
 Selected functions (full list in `internal/store/`):
 
 | Function | What it does |

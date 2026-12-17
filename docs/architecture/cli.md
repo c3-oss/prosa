@@ -126,7 +126,8 @@ Each query funnels into a small set of functions:
 
 | Function | Used by |
 | --- | --- |
-| `ListSessions(ctx, SessionFilter)` | `nu`, parts of `analytics`, JSON output |
+| `ListSessionSummaries(ctx, SessionFilter)` | Local timeline in terminal, plain and JSON output |
+| `ListSessions(ctx, SessionFilter)` | Usage reports with per-request pricing |
 | `Search(ctx, query, SessionFilter, limit)` | `search` |
 | `GetSession`, `GetTurns`, `GetSessionTools` | `show`, panel-side reads |
 | `WriteSession`, `LastHash` | `sync` (importer `Sink`) |
