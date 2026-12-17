@@ -277,7 +277,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	// handleHome so the HTMX swap and the bookmarked-deep-link path
 	// share one rendering codepath.
 	if sid := q.Get("session"); sid != "" {
-		sp, err := p.loadSidePanel(r.Context(), sid)
+		sp, err := p.loadSidePanel(r.Context(), sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
 		} else {
