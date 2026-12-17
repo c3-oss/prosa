@@ -17,6 +17,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -174,4 +175,25 @@ func TestTimelineSessionPayloadUsesStableJSONSchema(t *testing.T) {
 	require.NotContains(t, row, "ID")
 	require.NotContains(t, row, "StartedAt")
 	require.NotContains(t, row, "DeviceID")
+}
+
+func TestTimelineProjectSubstringShowsDistinctMatches(t *testing.T) {
+	scope := ResolveProjectScope(t.Context(), globalFlags{Project: "api"}, nil)
+	first, second := "/work/api-one", "/work/api-two"
+	items := []render.TimelineItem{
+		{Session: session.Session{ProjectPath: &first}},
+		{Session: session.Session{ProjectPath: &second}},
+	}
+	slots, uniform := render.ResolveSlots(items, scope.timelineLayout())
+	require.True(t, slots.Project)
+	require.Empty(t, scope.uniformProjectSegment(uniform))
+
+	slots, uniform = render.ResolveSlots(items[:1], scope.timelineLayout())
+	require.False(t, slots.Project)
+	require.Equal(t, "api-one", scope.uniformProjectSegment(uniform))
+	exact := ResolveProjectScope(t.Context(), globalFlags{Project: "api-one"}, nil)
+	require.Empty(t, exact.uniformProjectSegment(uniform))
+	detected := ProjectScope{Match: Match{Found: true, Path: first}}
+	require.Equal(t, render.TimelineScoped, detected.timelineLayout())
+	require.Empty(t, detected.uniformProjectSegment(uniform))
 }
