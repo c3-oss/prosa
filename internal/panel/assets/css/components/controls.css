@@ -174,7 +174,7 @@
 }
 
 .filter-bar select:focus,
-.filter-bar input:focus {
+.filter-bar input:not([type="checkbox"], [type="radio"]):focus {
   outline: none;
   border-color: var(--accent);
 }

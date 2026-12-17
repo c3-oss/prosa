@@ -10,6 +10,7 @@
       <form class="sessions-search" method="get" action="/sessions">
         <input id="search" type="search" name="q" value="{{.Q}}"
                aria-label="Search sessions" placeholder="Search sessions…" title="Press Enter to search" enterkeyhint="search" autofocus>
+        <button type="submit" class="btn">Search</button>
         {{if .Last}}<input type="hidden" name="last" value="{{.Last}}">{{end}}
         {{range $a, $sel := .AgentsSelected}}{{if $sel}}<input type="hidden" name="agent" value="{{$a}}">{{end}}{{end}}
         {{range $p, $sel := .ProjectsSelected}}{{if $sel}}<input type="hidden" name="project" value="{{$p}}">{{end}}{{end}}
