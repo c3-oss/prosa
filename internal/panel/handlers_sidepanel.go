@@ -21,7 +21,7 @@ import (
 
 // turnPageSize bounds how many turns the side panel renders per page.
 // The transcript opens on the tail (most recent window) and pages
-// backwards via the "load earlier turns" HTMX anchor, so a session
+// backwards via the "load earlier turns" HTMX button, so a session
 // with hundreds of thousands of turns never lands in the DOM at once.
 const turnPageSize = 200
 
@@ -50,7 +50,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 // transcriptPageData feeds the transcript_page partial: one page of
-// turn groups plus the (possibly absent) anchor to the page before it.
+// turn groups plus the (possibly absent) button to the page before it.
 // Field names match sidePanelData so the shared turn-group templates
 // bind against either.
 type transcriptPageData struct {
@@ -62,7 +62,7 @@ type transcriptPageData struct {
 // handleTranscriptPage serves GET /sessions/<id>/turns?before=N — the
 // window of up to turnPageSize turns immediately preceding chronological
 // index N. HTMX swaps the fragment in place of the "load earlier turns"
-// anchor, so older pages stack above the already-rendered transcript.
+// button, so older pages stack above the already-rendered transcript.
 func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid string) {
 	if sid == "" {
 		http.NotFound(w, r)

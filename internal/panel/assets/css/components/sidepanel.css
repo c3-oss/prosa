@@ -276,9 +276,11 @@
   border-color: var(--accent-soft);
 }
 
-/* "Load earlier turns" anchor — the transcript opens on its tail and
+/* "Load earlier turns" button — the transcript opens on its tail and
    this pulls the preceding page in place via HTMX. */
 .transcript-older {
+  background: transparent;
+  width: 100%;
   align-self: stretch;
   display: block;
   text-align: center;
@@ -303,6 +305,7 @@
 
 .transcript-search {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-4);
@@ -355,9 +358,8 @@
 }
 
 .transcript-search .ts-count {
-  flex-shrink: 0;
-  min-width: 56px;
-  text-align: right;
+  flex: 1 0 100%;
+  min-height: 1.45em;
   font-size: var(--text-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
