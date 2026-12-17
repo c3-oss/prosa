@@ -96,21 +96,8 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		args = append(args, *f.DeviceName, *f.DeviceName)
 	}
 
-	// SQLite FTS5's snippet() only works when the query is a direct
-	// turns_fts MATCH — wrapping it in a CTE that joins another table
-	// and then references the snippet from the outer query throws
-	// "unable to use function snippet in the requested context".
-	//
-	// So we run a flat query ordered by rank and dedupe by session_id
-	// in Go (rows already arrive in rank order, so the first hit per
-	// session is the best). To make sure we have enough candidate rows
-	// to reach `limit` unique sessions even when one session dominates
-	// the FTS results, we ask SQLite for limit*50 (floored at 500).
-	sqlLimit := limit * 50
-	if sqlLimit < 500 {
-		sqlLimit = 500
-	}
-
+	// FTS5 snippet() needs a direct MATCH. Stream in rank order until
+	// we have enough distinct sessions, regardless of turns per session.
 	q := fmt.Sprintf(
 		`
 		SELECT s.id, s.agent, s.device_id, s.project_path,
@@ -130,13 +117,11 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		LEFT JOIN session_usage su ON su.session_id = s.id%s
 		WHERE turns_fts MATCH ? AND %s
 		ORDER BY rank
-		LIMIT ?
 	`,
 		SnippetMarkStart, SnippetMarkEnd,
 		join,
 		strings.Join(conds, " AND "),
 	)
-	args = append(args, sqlLimit)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {

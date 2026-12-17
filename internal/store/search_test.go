@@ -181,8 +181,6 @@ func TestSearchFilterByProjectExact(t *testing.T) {
 func TestSearchOnePerSession(t *testing.T) {
 	t.Parallel()
 	ctx, s, now := seedSearchStore(t)
-	// Add a second matching turn into session "a" so we can prove the
-	// CTE row_number dedup keeps only one row per session.
 	require.NoError(t, s.InsertTurns(ctx, "a", []session.Turn{
 		{Role: "user", Content: "explain quantum entanglement in plain terms", Timestamp: now.Add(-time.Hour)},
 		{Role: "assistant", Content: "quantum is the unit of light energy", Timestamp: now.Add(-time.Hour + time.Minute)},
@@ -197,6 +195,28 @@ func TestSearchOnePerSession(t *testing.T) {
 	}
 	for id, n := range ids {
 		require.Equal(t, 1, n, "session %s should appear once, got %d", id, n)
+	}
+}
+
+func TestSearchLimitCountsDistinctSessions(t *testing.T) {
+	t.Parallel()
+	ctx, s, now := seedSearchStore(t)
+	turns := make([]session.Turn, 1100)
+	for i := range turns {
+		turns[i] = session.Turn{Role: "user", Content: "quantum", Timestamp: now}
+	}
+	require.NoError(t, s.InsertTurns(ctx, "a", turns))
+
+	filter := SessionFilter{Since: now.Add(-24 * time.Hour), Until: now}
+	for _, limit := range []int{2, 20} {
+		hits, err := s.Search(ctx, "quantum", filter, limit)
+		require.NoError(t, err)
+		require.Len(t, hits, 2)
+		require.Equal(t, "a", hits[0].Session.ID)
+		require.Equal(t, "c", hits[1].Session.ID)
+		require.Less(t, hits[0].Rank, hits[1].Rank)
+		require.Equal(t, "assistant", hits[1].Role)
+		require.Contains(t, hits[1].Snippet, "«quantum»")
 	}
 }
 
