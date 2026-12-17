@@ -89,10 +89,7 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		}
 		items[i] = render.TimelineItem{Session: sessions[i], Tools: tools}
 	}
-	layout := render.TimelineGlobal
-	if g.Project != "" || filter.ProjectExact != nil || filter.ProjectRemote != nil || filter.ProjectMarker != nil {
-		layout = render.TimelineScoped
-	}
+	layout := projectScope.timelineLayout()
 	slots, uniform := render.ResolveSlots(items, layout)
 	deviceLabels, derr := s.ListDevicesMap(ctx)
 	if derr != nil {
@@ -108,7 +105,7 @@ func runNu(cmd *cobra.Command, _ []string) error {
 			Last:           w.LastLabel,
 			Since:          w.SinceLabel,
 			Between:        w.BetweenLabel,
-			UniformProject: uniformProjectSegment(uniform, layout),
+			UniformProject: projectScope.uniformProjectSegment(uniform),
 			UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
 		}))
 	}
@@ -137,10 +134,15 @@ func runNu(cmd *cobra.Command, _ []string) error {
 	})
 }
 
-// uniformProjectSegment names the single project behind a suppressed
-// column. Scoped layouts skip it — the scope label already names it.
-func uniformProjectSegment(uniform render.UniformValues, layout render.TimelineLayout) string {
-	if layout == render.TimelineScoped {
+func (s ProjectScope) timelineLayout() render.TimelineLayout {
+	if s.Match.Found {
+		return render.TimelineScoped
+	}
+	return render.TimelineGlobal
+}
+
+func (s ProjectScope) uniformProjectSegment(uniform render.UniformValues) string {
+	if s.Match.Found || s.Label == uniform.Project {
 		return ""
 	}
 	return uniform.Project
@@ -197,10 +199,7 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 	for i := range sessions {
 		items[i] = render.TimelineItem{Session: sessions[i]}
 	}
-	layout := render.TimelineGlobal
-	if g.Project != "" || req.ProjectPath != "" || req.ProjectRemote != "" || req.ProjectMarker != "" {
-		layout = render.TimelineScoped
-	}
+	layout := projectScope.timelineLayout()
 	slots, uniform := render.ResolveSlots(items, layout)
 	deviceLabels := remoteDeviceLabels(ctx, auth)
 
@@ -213,7 +212,7 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 			Last:           w.LastLabel,
 			Since:          w.SinceLabel,
 			Between:        w.BetweenLabel,
-			UniformProject: uniformProjectSegment(uniform, layout),
+			UniformProject: projectScope.uniformProjectSegment(uniform),
 			UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
 		}))
 	}

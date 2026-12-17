@@ -170,9 +170,10 @@ the context line instead. Applies to:
 
 - `device`: dropped when there's only one distinct device id in the
   rendered set.
-- `project`: dropped when the layout is scoped (the context line
-  already names the project), or when there's only one distinct
-  project label across rows.
+- `project`: shown in the global row order for distinct projects, including
+  multiple matches for a `--project` substring. Path-only projects with the
+  same basename include parent directories. The column collapses for a
+  single project or an auto-detected scope.
 
 A dropped column's value is not lost: the context line grows a
 trailing `project <label>` / `device <label>` segment naming the
@@ -182,8 +183,9 @@ uniform value, e.g.
 prosa · local · all projects · last 1d · project mz-codes/mz-operator-1 · device tbox
 ```
 
-The `project` segment is skipped in scoped layouts (the scope label
-already names it) and when the uniform label is `(unscoped)`.
+For a single substring match, the context line names the project when
+its label differs from the filter. An auto-detected scope names the
+project once. The `(unscoped)` placeholder stays out of the context line.
 
 `agent` is never dropped, even when it's uniform — agent identity is
 central enough that repetition is preferable to absence.
