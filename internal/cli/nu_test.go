@@ -188,6 +188,21 @@ func TestTimelineProjectSubstringShowsDistinctMatches(t *testing.T) {
 	require.True(t, slots.Project)
 	require.Empty(t, scope.uniformProjectSegment(uniform))
 
+	var output bytes.Buffer
+	opts := render.TimelineOptions{Interactive: true, Layout: scope.timelineLayout(), Slots: slots, Width: 90}
+	require.NoError(t, render.TimelineItems(&output, items, time.Now(), opts))
+	require.Contains(t, output.String(), "api-one")
+	require.Contains(t, output.String(), "api-two")
+
+	first, second = "/work/a/api", "/work/b/api"
+	opts.Slots, uniform = render.ResolveSlots(items, scope.timelineLayout())
+	require.Empty(t, uniform.Project)
+	output.Reset()
+	require.NoError(t, render.TimelineItems(&output, items, time.Now(), opts))
+	require.Contains(t, output.String(), "a/api")
+	require.Contains(t, output.String(), "b/api")
+
+	first = "/work/api-one"
 	slots, uniform = render.ResolveSlots(items[:1], scope.timelineLayout())
 	require.False(t, slots.Project)
 	require.Equal(t, "api-one", scope.uniformProjectSegment(uniform))

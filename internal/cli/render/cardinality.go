@@ -7,8 +7,9 @@ package render
 // column, render that column once in the context line and drop it
 // from the rows.
 type RowSlots struct {
-	Device  bool
-	Project bool
+	Device    bool
+	Project   bool
+	ambiguous map[string]bool
 }
 
 // UniformValues carries the value shared by every row when a column
@@ -25,20 +26,28 @@ type UniformValues struct {
 //   - TimelineScoped implies omit-project regardless of cardinality
 //     (the context line already names the project).
 //   - 1 distinct device id → omit device.
-//   - 1 distinct project label → omit project.
+//   - 1 distinct project → omit project.
 //
 // Agent is never a slot — it's central enough that we always render
 // it, even when uniform.
 func ResolveSlots(items []TimelineItem, layout TimelineLayout) (RowSlots, UniformValues) {
 	devices := map[string]struct{}{}
-	projects := map[string]struct{}{}
+	projects := map[string]string{}
+	ambiguous := map[string]bool{}
 	for _, it := range items {
-		devices[it.Session.DeviceID] = struct{}{}
-		projects[projectLabel(it.Session)] = struct{}{}
+		s := it.Session
+		devices[s.DeviceID] = struct{}{}
+		label := projectLabel(s)
+		path := pathOnlyProject(s)
+		if prev, ok := projects[label]; ok && prev != path {
+			ambiguous[label] = true
+		}
+		projects[label] = path
 	}
 	slots := RowSlots{
-		Device:  len(devices) > 1,
-		Project: len(projects) > 1,
+		Device:    len(devices) > 1,
+		Project:   len(projects) > 1 || len(ambiguous) > 0,
+		ambiguous: ambiguous,
 	}
 	if layout == TimelineScoped {
 		slots.Project = false
@@ -48,7 +57,7 @@ func ResolveSlots(items []TimelineItem, layout TimelineLayout) (RowSlots, Unifor
 		if len(devices) == 1 {
 			uniform.DeviceID = items[0].Session.DeviceID
 		}
-		if label := projectLabel(items[0].Session); len(projects) == 1 && label != unscopedProjectLabel {
+		if label := projectLabel(items[0].Session); len(projects) == 1 && !ambiguous[label] && label != unscopedProjectLabel {
 			uniform.Project = label
 		}
 	}

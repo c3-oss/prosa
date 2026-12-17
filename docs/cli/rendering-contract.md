@@ -170,8 +170,10 @@ the context line instead. Applies to:
 
 - `device`: dropped when there's only one distinct device id in the
   rendered set.
-- `project`: shown for distinct labels matched by a `--project` substring.
-  The column collapses for a single label or an auto-detected project.
+- `project`: shown in the global row order for distinct projects, including
+  multiple matches for a `--project` substring. Path-only projects with the
+  same basename include parent directories. The column collapses for a
+  single project or an auto-detected scope.
 
 A dropped column's value is not lost: the context line grows a
 trailing `project <label>` / `device <label>` segment naming the

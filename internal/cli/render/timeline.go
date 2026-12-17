@@ -116,7 +116,7 @@ func renderSessionTTY(w io.Writer, item TimelineItem, now time.Time, opts Timeli
 	agent := padTrunc(agentLabel(s.Agent), widths.agent)
 	project := ""
 	if opts.Slots.Project {
-		project = padRight(fitProjectLabel(projectLabel(s), widths.project), widths.project)
+		project = padRight(opts.Slots.timelineProject(s, widths.project), widths.project)
 	}
 
 	first := ""
@@ -194,7 +194,11 @@ func timelineColumnWidths(items []TimelineItem, opts TimelineOptions) timelineWi
 		}
 		w.agent = max(w.agent, lipgloss.Width(agentLabel(s.Agent)))
 		if opts.Slots.Project {
-			w.project = max(w.project, lipgloss.Width(projectLabel(s)))
+			label := projectLabel(s)
+			if path := pathOnlyProject(s); opts.Slots.ambiguous[label] && path != "" {
+				label = AbbreviateHome(path)
+			}
+			w.project = max(w.project, lipgloss.Width(label))
 		}
 	}
 	w.device = min(w.device, deviceMaxWidth)
@@ -227,6 +231,21 @@ func shrinkColumn(cur, floor, deficit int) (int, int) {
 		give = deficit
 	}
 	return cur - give, deficit - give
+}
+
+func pathOnlyProject(s session.Session) string {
+	if stringPtrValue(s.ProjectMarker) != "" || stringPtrValue(s.ProjectRemote) != "" {
+		return ""
+	}
+	return stringPtrValue(s.ProjectPath)
+}
+
+func (slots RowSlots) timelineProject(s session.Session, width int) string {
+	label := projectLabel(s)
+	if path := pathOnlyProject(s); slots.ambiguous[label] && path != "" {
+		return truncateWidthLeft(AbbreviateHome(path), width)
+	}
+	return fitProjectLabel(label, width)
 }
 
 // fitProjectLabel shortens a project label to n columns keeping the
