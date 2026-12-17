@@ -5,7 +5,9 @@
 
   function syncBackground() {
     const panel = document.getElementById("side-panel");
-    const covered = mobile.matches && !!panel?.firstElementChild;
+    if (!panel) return;
+    panel.inert = !panel.firstElementChild;
+    const covered = mobile.matches && !panel.inert;
     document.querySelectorAll(".app > :not(#side-panel)").forEach(el => {
       el.inert = covered;
     });
@@ -21,7 +23,7 @@
     if (id && panel?.firstElementChild) panel.focus();
   }
 
-  function closeSidePanel(restoreFocus) {
+  function closeSidePanel(restoreFocus, preventScroll = false) {
     const panel = document.querySelector("#side-panel");
     if (!panel?.firstElementChild) return;
     panel.replaceChildren();
@@ -30,10 +32,10 @@
     url.searchParams.delete("session");
     window.history.replaceState({}, "", url);
     if (restoreFocus && !document.activeElement.matches(feedLink)) {
-      if (opener?.isConnected) opener.focus();
-      else document.querySelector("#search")?.focus();
+      if (opener?.isConnected) opener.focus({ preventScroll });
+      else document.querySelector("#search")?.focus({ preventScroll });
+      opener = null;
     }
-    opener = null;
   }
 
   mobile.addEventListener("change", syncBackground);
@@ -41,7 +43,9 @@
   restorePanel();
 
   document.addEventListener("keydown", function (ev) {
-    if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.defaultPrevented || ev.isComposing || ev.metaKey) return;
+    const altGraphSlash = ev.key === "/" && ev.getModifierState("AltGraph");
+    if ((ev.ctrlKey || ev.altKey) && !altGraphSlash) return;
     const target = ev.target;
     if (target.isContentEditable || target.closest("input, textarea, select")) {
       if (ev.key === "Escape" && target.matches("input, textarea")) target.blur();
@@ -76,8 +80,8 @@
 
   document.addEventListener("htmx:afterSwap", function (ev) {
     if (ev.target.id !== "side-panel") return;
-    const source = ev.detail.requestConfig.elt;
-    if (source.matches(feedLink)) opener = source;
+    const source = ev.detail.requestConfig?.elt;
+    if (source?.matches(feedLink)) opener = source;
     syncBackground();
     if (mobile.matches || document.activeElement === source || document.activeElement === document.body) {
       ev.target.scrollTop = 0;
@@ -87,7 +91,7 @@
 
   document.addEventListener("click", function (ev) {
     if (ev.target.closest(".sp-close")) {
-      closeSidePanel(true);
+      closeSidePanel(true, ev.detail > 0);
       return;
     }
     if (ev.target.closest('#side-panel, a[href*="session="]')) return;
