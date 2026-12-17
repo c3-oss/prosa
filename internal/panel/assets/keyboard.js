@@ -33,7 +33,6 @@
     window.history.replaceState({}, "", url);
     if (restoreFocus && !document.activeElement.matches(feedLink)) {
       if (opener?.isConnected) opener.focus({ preventScroll });
-      else document.querySelector("#search")?.focus({ preventScroll });
       opener = null;
     }
   }
@@ -66,13 +65,14 @@
       }
       return;
     }
-    if (ev.shiftKey || (ev.key !== "j" && ev.key !== "k")) return;
+    const key = ev.key.toLowerCase();
+    if (ev.shiftKey || (key !== "j" && key !== "k")) return;
     const links = Array.from(document.querySelectorAll(feedLink));
     if (!links.length) return;
     ev.preventDefault();
     const index = links.indexOf(target.closest(feedLink) || opener);
     if (mobile.matches) closeSidePanel(false);
-    const next = ev.key === "j" ? index + 1 : index - 1;
+    const next = key === "j" ? index + 1 : index - 1;
     const link = links[Math.max(0, Math.min(links.length - 1, next))];
     link.focus({ preventScroll: true });
     link.scrollIntoView({ block: "nearest" });
@@ -88,6 +88,13 @@
       ev.target.focus();
     }
   });
+
+  // Leave modified feed clicks to the browser before HTMX intercepts them.
+  document.addEventListener("click", function (ev) {
+    if ((ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) && ev.target.closest(feedLink)) {
+      ev.stopPropagation();
+    }
+  }, true);
 
   document.addEventListener("click", function (ev) {
     if (ev.target.closest(".sp-close")) {
