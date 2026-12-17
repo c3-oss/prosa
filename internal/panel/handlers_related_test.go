@@ -14,6 +14,29 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
+func TestSessionPagerDropsSelection(t *testing.T) {
+	p := newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse: &prosav1.ListResponse{
+			Sessions:   []*prosav1.Session{pricedPanelSession("one", "hello", 20)},
+			TotalCount: 150,
+		},
+	})
+	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=total_tokens&dir=asc&limit=50"
+	req := httptest.NewRequest(http.MethodGet, "/sessions?"+query+"&page=2&session=child-a", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	body := html.UnescapeString(rec.Body.String())
+	want, err := url.ParseQuery(query)
+	require.NoError(t, err)
+	for page, label := range map[string]string{"1": "← prev", "3": "next →"} {
+		want.Set("page", page)
+		require.Contains(t, body, `href="?`+want.Encode()+`">`+label)
+	}
+}
+
 func TestRelatedSessionLinksPreserveListQuery(t *testing.T) {
 	const current = "/sessions?last=7d&agent=codex&agent=gemini&project=A%26B&page=2&sort=cost&dir=asc&q=x%2By&session=one&session=two"
 	req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
