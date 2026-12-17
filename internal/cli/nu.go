@@ -50,7 +50,6 @@ func runNu(cmd *cobra.Command, _ []string) error {
 	}
 	defer func() { _ = s.Close() }()
 
-	interactive := IsInteractive()
 	filter := store.SessionFilter{
 		Since: w.Since,
 		Until: w.Until,
@@ -80,6 +79,9 @@ func runNu(cmd *cobra.Command, _ []string) error {
 	if g.JSON {
 		return emitTimelineJSON(os.Stdout, sessions)
 	}
+	if !IsInteractive() {
+		return emitTimelinePlain(sessions, w)
+	}
 
 	items := make([]render.TimelineItem, len(sessions))
 	for i := range sessions {
@@ -96,37 +98,31 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		deviceLabels = nil // render falls back to truncated hex
 	}
 
-	if interactive {
-		fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
-			Command:        "prosa",
-			Source:         "local",
-			Scope:          projectScope.Scope,
-			ScopeLabel:     projectScope.Label,
-			Last:           w.LastLabel,
-			Since:          w.SinceLabel,
-			Between:        w.BetweenLabel,
-			UniformProject: projectScope.uniformProjectSegment(uniform),
-			UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
-		}))
-	}
+	fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
+		Command:        "prosa",
+		Source:         "local",
+		Scope:          projectScope.Scope,
+		ScopeLabel:     projectScope.Label,
+		Last:           w.LastLabel,
+		Since:          w.SinceLabel,
+		Between:        w.BetweenLabel,
+		UniformProject: projectScope.uniformProjectSegment(uniform),
+		UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
+	}))
 
 	if len(sessions) == 0 {
-		if interactive {
-			if projectScope.Label != "" {
-				fmt.Fprintf(os.Stderr, "no sessions found for %s\n", projectScope.Label)
-				fmt.Fprintln(os.Stderr, "use `prosa --all` to show every project")
-				return nil
-			}
-			fmt.Fprintln(os.Stderr, "no sessions found")
-			fmt.Fprintln(os.Stderr, "run `prosa sync` to import local agent history")
+		if projectScope.Label != "" {
+			fmt.Fprintf(os.Stderr, "no sessions found for %s\n", projectScope.Label)
+			fmt.Fprintln(os.Stderr, "use `prosa --all` to show every project")
 			return nil
 		}
-		fmt.Fprintf(os.Stderr, "no sessions %s\n", WindowDescriptor(w))
+		fmt.Fprintln(os.Stderr, "no sessions found")
+		fmt.Fprintln(os.Stderr, "run `prosa sync` to import local agent history")
 		return nil
 	}
 
 	return render.TimelineItems(os.Stdout, items, now, render.TimelineOptions{
-		Interactive:  interactive,
+		Interactive:  true,
 		Width:        TerminalWidth(),
 		Layout:       layout,
 		Slots:        slots,
@@ -180,8 +176,6 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		req.Profile = g.Profile
 	}
 
-	interactive := IsInteractive()
-
 	client := rpc.Sessions(auth.Server, auth.Token)
 	resp, err := client.List(ctx, connect.NewRequest(req))
 	if err != nil {
@@ -194,6 +188,9 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 	if g.JSON {
 		return emitTimelineJSON(os.Stdout, sessions)
 	}
+	if !IsInteractive() {
+		return emitTimelinePlain(sessions, w)
+	}
 
 	items := make([]render.TimelineItem, len(sessions))
 	for i := range sessions {
@@ -203,36 +200,30 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 	slots, uniform := render.ResolveSlots(items, layout)
 	deviceLabels := remoteDeviceLabels(ctx, auth)
 
-	if interactive {
-		fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
-			Command:        "prosa",
-			Source:         "remote",
-			Scope:          projectScope.Scope,
-			ScopeLabel:     projectScope.Label,
-			Last:           w.LastLabel,
-			Since:          w.SinceLabel,
-			Between:        w.BetweenLabel,
-			UniformProject: projectScope.uniformProjectSegment(uniform),
-			UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
-		}))
-	}
+	fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
+		Command:        "prosa",
+		Source:         "remote",
+		Scope:          projectScope.Scope,
+		ScopeLabel:     projectScope.Label,
+		Last:           w.LastLabel,
+		Since:          w.SinceLabel,
+		Between:        w.BetweenLabel,
+		UniformProject: projectScope.uniformProjectSegment(uniform),
+		UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
+	}))
 
 	if len(sessions) == 0 {
-		if interactive {
-			if projectScope.Label != "" {
-				fmt.Fprintf(os.Stderr, "no sessions found for %s\n", projectScope.Label)
-				fmt.Fprintln(os.Stderr, "use `prosa --all` to show every project")
-				return nil
-			}
-			fmt.Fprintln(os.Stderr, "no sessions found")
+		if projectScope.Label != "" {
+			fmt.Fprintf(os.Stderr, "no sessions found for %s\n", projectScope.Label)
+			fmt.Fprintln(os.Stderr, "use `prosa --all` to show every project")
 			return nil
 		}
-		fmt.Fprintf(os.Stderr, "no sessions %s\n", WindowDescriptor(w))
+		fmt.Fprintln(os.Stderr, "no sessions found")
 		return nil
 	}
 
 	return render.TimelineItems(os.Stdout, items, now, render.TimelineOptions{
-		Interactive:  interactive,
+		Interactive:  true,
 		Width:        TerminalWidth(),
 		Layout:       layout,
 		Slots:        slots,
@@ -269,6 +260,14 @@ type timelineUsageJSON struct {
 	CachedTokens        int64 `json:"cached_tokens"`
 	CacheReadTokens     int64 `json:"cache_read_tokens"`
 	CacheCreationTokens int64 `json:"cache_creation_tokens"`
+}
+
+func emitTimelinePlain(sessions []session.Session, w Window) error {
+	if len(sessions) == 0 {
+		fmt.Fprintf(os.Stderr, "no sessions %s\n", WindowDescriptor(w))
+		return nil
+	}
+	return render.TimelinePlain(os.Stdout, sessions)
 }
 
 func emitTimelineJSON(w io.Writer, sessions []session.Session) error {
