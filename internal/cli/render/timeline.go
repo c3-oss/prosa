@@ -72,7 +72,7 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 		for i := range items {
 			sessions[i] = items[i].Session
 		}
-		return timelinePlain(w, sessions)
+		return TimelinePlain(w, sessions)
 	}
 	if opts.Width <= 0 {
 		opts.Width = 80
@@ -354,7 +354,8 @@ func topTools(tools []session.ToolUsage, limit int) string {
 	return strings.Join(names, ", ")
 }
 
-func timelinePlain(w io.Writer, sessions []session.Session) error {
+// TimelinePlain writes tab-separated session summaries.
+func TimelinePlain(w io.Writer, sessions []session.Session) error {
 	for _, s := range sessions {
 		project := "-"
 		if s.ProjectPath != nil {

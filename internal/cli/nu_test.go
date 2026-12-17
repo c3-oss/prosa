@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,9 +48,11 @@ func (f *fakeNuSessions) List(_ context.Context, req *connect.Request[prosav1.Li
 
 type fakeNuDevices struct {
 	prosav1connect.UnimplementedDevicesServiceHandler
+	calls atomic.Int32
 }
 
-func (f fakeNuDevices) List(context.Context, *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
+func (f *fakeNuDevices) List(context.Context, *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
+	f.calls.Add(1)
 	return connect.NewResponse(&prosav1.DevicesServiceListResponse{
 		Devices: []*prosav1.Device{{Id: "device-b", FriendlyName: "tbox"}},
 	}), nil
@@ -59,10 +60,8 @@ func (f fakeNuDevices) List(context.Context, *connect.Request[prosav1.DevicesSer
 
 func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	originalFlags := g
-	originalStdout := os.Stdout
 	t.Cleanup(func() {
 		g = originalFlags
-		os.Stdout = originalStdout
 	})
 	t.Setenv("PROSA_CONFIG_HOME", t.TempDir())
 	t.Setenv("PROSA_HOME", t.TempDir())
@@ -71,7 +70,8 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	mux := http.NewServeMux()
 	sessionsPath, sessionsHandler := prosav1connect.NewSessionsServiceHandler(sessions)
 	mux.Handle(sessionsPath, sessionsHandler)
-	devicesPath, devicesHandler := prosav1connect.NewDevicesServiceHandler(fakeNuDevices{})
+	devices := &fakeNuDevices{}
+	devicesPath, devicesHandler := prosav1connect.NewDevicesServiceHandler(devices)
 	mux.Handle(devicesPath, devicesHandler)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -97,17 +97,10 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 		LastLabel: "24h",
 	}
 
-	r, wpipe, err := os.Pipe()
+	var err error
+	stdout, stderr := captureStdoutStderr(t, func() { err = runNuRemote(t.Context(), w, now) })
 	require.NoError(t, err)
-	os.Stdout = wpipe
-	err = runNuRemote(context.Background(), w, now)
-	require.NoError(t, wpipe.Close())
-	require.NoError(t, err)
-
-	var out bytes.Buffer
-	_, err = io.Copy(&out, r)
-	require.NoError(t, err)
-	require.NoError(t, r.Close())
+	require.Empty(t, stderr)
 
 	require.NotNil(t, sessions.got)
 	require.Equal(t, "codex", sessions.got.Agent)
@@ -116,12 +109,19 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	require.Equal(t, int32(1), sessions.got.Limit)
 
 	var row map[string]any
-	require.NoError(t, json.Unmarshal(bytes.TrimSpace(out.Bytes()), &row))
+	require.NoError(t, json.Unmarshal([]byte(stdout), &row))
 	require.Equal(t, "remote-session", row["id"])
 	require.Equal(t, "device-b", row["device_id"])
 	require.Equal(t, "work", row["profile"])
 	require.NotContains(t, row, "ID")
 	require.NotContains(t, row, "DeviceID")
+	require.Zero(t, devices.calls.Load())
+	g.JSON = false
+	stdout, stderr = captureStdoutStderr(t, func() { err = runNuRemote(t.Context(), w, now) })
+	require.NoError(t, err)
+	require.Empty(t, stderr)
+	require.Equal(t, "2026-06-22T12:00:00Z\tdevice-b\tcodex\t/Users/cai/Projects/prosa\t1min\tremote timeline work\n", stdout)
+	require.Zero(t, devices.calls.Load())
 }
 
 func TestTimelineSessionPayloadUsesStableJSONSchema(t *testing.T) {
@@ -211,4 +211,13 @@ func TestTimelineProjectSubstringShowsDistinctMatches(t *testing.T) {
 	detected := ProjectScope{Match: Match{Found: true, Path: first}}
 	require.Equal(t, render.TimelineScoped, detected.timelineLayout())
 	require.Empty(t, detected.uniformProjectSegment(uniform))
+}
+
+func TestEmptyPipedTimelineUsesStderr(t *testing.T) {
+	var err error
+	w := Window{LastLabel: "7d"}
+	stdout, stderr := captureStdoutStderr(t, func() { err = emitTimelinePlain(nil, w) })
+	require.NoError(t, err)
+	require.Empty(t, stdout)
+	require.Equal(t, "no sessions "+WindowDescriptor(w)+"\n", stderr)
 }
