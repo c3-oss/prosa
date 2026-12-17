@@ -316,7 +316,7 @@ filter what it forwards.
 
 ## HTMX patterns in use
 
-- **Sidepanel session detail**: each row in the `/sessions` table has
+- **Sidepanel session detail**: each link in the `/sessions` feed has
   `hx-get` → `/sessions/<id>`, `hx-target` → `#side-panel`, `hx-swap` →
   `innerHTML`, `hx-push-url` → updates the query string with
   `?session=<id>`. The side panel opens in place; a refresh preserves

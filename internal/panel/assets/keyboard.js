@@ -14,7 +14,7 @@
   }
 
   document.addEventListener("keydown", function (ev) {
-    if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+    if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     const target = ev.target;
     if (target.isContentEditable || target.closest("input, textarea, select")) {
       if (ev.key === "Escape" && target.matches("input, textarea")) target.blur();
@@ -24,19 +24,23 @@
       closeSidePanel(true);
       return;
     }
-    if (target.closest("button, [role=button], #side-panel")) return;
     if (ev.key === "/") {
       ev.preventDefault();
       const search = document.querySelector("#search");
-      if (search) search.focus();
-      else window.location.href = "/sessions";
+      if (search) {
+        closeSidePanel(false);
+        search.focus();
+      } else {
+        window.location.href = "/sessions";
+      }
       return;
     }
-    if (ev.key !== "j" && ev.key !== "k") return;
+    if (ev.shiftKey || (ev.key !== "j" && ev.key !== "k")) return;
     const links = Array.from(document.querySelectorAll(feedLink));
     if (!links.length) return;
     ev.preventDefault();
-    const index = links.indexOf(document.activeElement);
+    const index = links.indexOf(target.closest("#side-panel") ? opener : document.activeElement);
+    closeSidePanel(false);
     const next = ev.key === "j" ? index + 1 : index - 1;
     const link = links[Math.max(0, Math.min(links.length - 1, next))];
     link.focus({ preventScroll: true });
@@ -48,7 +52,9 @@
   });
 
   document.addEventListener("htmx:afterSwap", function (ev) {
-    if (ev.target.id === "side-panel") ev.target.querySelector(".sp-close")?.focus();
+    if (ev.target.id !== "side-panel") return;
+    if (document.activeElement !== opener && document.activeElement !== document.body) return;
+    ev.target.querySelector(".sp-close")?.focus();
   });
 
   document.addEventListener("click", function (ev) {
