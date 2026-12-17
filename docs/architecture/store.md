@@ -262,7 +262,8 @@ Selected functions (full list in `internal/store/`):
 | `GetSession(ctx, id)` | Read one session |
 | `GetTurns(ctx, sessionID)` | Read all turns (with kind/tool_name) |
 | `GetSessionTools(ctx, sessionID)` | Read tool aggregates |
-| `ListSessions(ctx, filter)` | Timeline list; honors `SessionFilter.Limit` |
+| `ListSessionSummaries(ctx, filter)` | Timeline metadata, aggregate usage and kinds, newest first, up to `SessionFilter.Limit` |
+| `ListSessions(ctx, filter)` | Session summaries with per-request usage for pricing |
 | `Search(ctx, query, filter, limit)` | FTS5 query → `SearchHit` (snippet + turn metadata + rank) |
 | `ListSessionsWithBoilerplatePrompt(ctx, limit)` | Denoise sweep — iterates `internal/sessiontext.Prefixes` so SQL stays in lockstep with the Go classifier; skips pruned rows |
 | `ListSessionsManifest(ctx, deviceID, after, limit)` | Reconcile cursor; carries `Pruned` and `PushedHash` per row |

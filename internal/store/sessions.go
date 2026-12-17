@@ -257,10 +257,20 @@ func (s *Store) ListSessionsByRange(ctx context.Context, since, until time.Time)
 	return s.ListSessions(ctx, SessionFilter{Since: since, Until: until})
 }
 
-// ListSessions runs the configurable session query. It assembles the
-// WHERE clause from the populated filter fields and returns sessions
-// ordered newest first. Empty result is not an error.
+// ListSessions includes per-request usage for cost calculations.
 func (s *Store) ListSessions(ctx context.Context, f SessionFilter) ([]session.Session, error) {
+	list, err := s.ListSessionSummaries(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if err := attachRequests(ctx, s.db, list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListSessionSummaries returns session metadata, aggregate usage and kinds, newest first.
+func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]session.Session, error) {
 	conds := []string{"s.started_at >= ?", "s.started_at <= ?"}
 	args := []any{formatTime(f.Since), formatTime(f.Until)}
 
@@ -328,9 +338,6 @@ func (s *Store) ListSessions(ctx context.Context, f SessionFilter) ([]session.Se
 		return nil, err
 	}
 	if err := attachKinds(ctx, s.db, list); err != nil {
-		return nil, err
-	}
-	if err := attachRequests(ctx, s.db, list); err != nil {
 		return nil, err
 	}
 	return list, nil

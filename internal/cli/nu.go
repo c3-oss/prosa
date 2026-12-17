@@ -72,7 +72,7 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		filter.Profile = &p
 	}
 
-	sessions, err := s.ListSessions(ctx, filter)
+	sessions, err := s.ListSessionSummaries(ctx, filter)
 	if err != nil {
 		return err
 	}

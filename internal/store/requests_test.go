@@ -139,3 +139,28 @@ func TestRequestProjectionLoadsMultipleBatchesAndCascades(t *testing.T) {
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_requests`).Scan(&n))
 	require.Zero(t, n)
 }
+
+func TestListSessionSummariesKeepsAggregatesAndSkipsRequests(t *testing.T) {
+	t.Parallel()
+	ctx, s := newStore(t)
+	at := time.Now().UTC()
+	sess := newSession("summary", at)
+	sess.Kinds = []string{"goal"}
+	sess.Usage = &session.TokenUsage{TotalTokens: 25, InputTokens: 20, OutputTokens: 5}
+	sess.Requests = []session.RequestUsage{{ID: "req", Usage: *sess.Usage}}
+	sess.RequestCoverage = session.RequestCoverageComplete
+	require.NoError(t, s.UpsertSession(ctx, sess, nil))
+	require.NoError(t, s.UpsertSession(ctx, newSession("older", at.Add(-time.Hour)), nil))
+
+	f := SessionFilter{Since: at.Add(-24 * time.Hour), Until: at, Limit: 1}
+	full, err := s.ListSessions(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, full, 1)
+	require.Equal(t, sess.Requests, full[0].Requests)
+	require.Equal(t, sess.Kinds, full[0].Kinds)
+	require.Equal(t, sess.Usage, full[0].Usage)
+	full[0].Requests = nil
+	summaries, err := s.ListSessionSummaries(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, full, summaries)
+}
