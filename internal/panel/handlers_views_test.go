@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/panel/assets"
 	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
@@ -306,6 +307,11 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	require.NotEqual(t, -1, rowEnd)
 	rowTag := html[rowStart : rowStart+rowEnd]
 
+	keyboard, err := assets.FS.ReadFile("keyboard.js")
+	require.NoError(t, err)
+	require.Contains(t, string(keyboard), ".session-feed a.feed-row[href]")
+	require.Contains(t, html, `id="side-panel" tabindex="-1" aria-label="Session details"`)
+	require.Contains(t, html, `class="session-feed"`)
 	require.Contains(t, rowTag, `hx-get="/sessions/s1"`)
 	require.Contains(t, rowTag, `hx-target="#side-panel"`)
 	require.Contains(t, rowTag, `hx-push-url="`+openURL+`"`)

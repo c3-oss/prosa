@@ -143,13 +143,6 @@
    live in css/components/controls.css. Templates only need `<form
    class="filter-bar">`. */
 
-/* Session row keyboard-nav highlight. The base row chrome (display,
-   padding, hover) lives in sessions-table.css; this rule only handles
-   the j/k "active" outline because keyboard.js owns that class. */
-.session-row.active {
-  outline: 1px solid var(--accent);
-}
-
 /* Side panel (right drawer) */
 #side-panel {
   position: fixed;

@@ -193,7 +193,10 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   and rhythm.
 - `css/base.css` — reset, body baseline, `:focus-visible` ring,
   `prefers-reduced-motion` overrides.
-- `keyboard.js` — small keyboard handlers (`/`, `j/k`, `Esc`).
+- `keyboard.js` — `/` focuses search and `j`/`k` move focus between
+  session links. Enter opens the focused link. Esc closes the detail
+  panel and restores focus to the opening link. On mobile, the full-screen
+  panel makes the background inert. Moving to the feed or search closes it.
 - `sse.js` — listens on `/events`, updates the "new sessions" badge.
 - `widgets.js` — vanilla helpers (device dropdown, heatmap tooltip,
   inline rename).
@@ -314,7 +317,7 @@ filter what it forwards.
 
 ## HTMX patterns in use
 
-- **Sidepanel session detail**: each row in the `/sessions` table has
+- **Sidepanel session detail**: each link in the `/sessions` feed has
   `hx-get` → `/sessions/<id>`, `hx-target` → `#side-panel`, `hx-swap` →
   `innerHTML`, `hx-push-url` → updates the query string with
   `?session=<id>`. The side panel opens in place; a refresh preserves
