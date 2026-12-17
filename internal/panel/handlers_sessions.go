@@ -225,10 +225,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	prevURL := ""
 	nextURL := ""
 	if page > 1 {
-		prevURL = "?" + appendKey(stripQuery(r.URL.Query(), "page"), "page", strconv.Itoa(page-1))
+		prevURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page-1))
 	}
 	if page < pageCount {
-		nextURL = "?" + appendKey(stripQuery(r.URL.Query(), "page"), "page", strconv.Itoa(page+1))
+		nextURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page+1))
 	}
 
 	activeFilters := buildSessionsActiveFilters(r.URL.Query(), queryStr, lastRaw, defaultLast, agents, projects, devices, profilesSel, kindsSel)
