@@ -96,10 +96,20 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		args = append(args, *f.DeviceName, *f.DeviceName)
 	}
 
-	// FTS5 snippet() needs a direct MATCH. Stream in rank order until
-	// we have enough distinct sessions, regardless of turns per session.
+	// SQLite takes the bare t.id from a row with the minimum rank.
+	// The outer MATCH lets FTS5 build snippets only for those winners.
 	q := fmt.Sprintf(
 		`
+		WITH best AS MATERIALIZED (
+		    SELECT t.id, min(turns_fts.rank) AS score
+		    FROM turns_fts
+		    JOIN turns t ON t.id = turns_fts.rowid
+		    JOIN sessions s ON s.id = t.session_id%s
+		    WHERE turns_fts MATCH ? AND %s
+		    GROUP BY t.session_id
+		    ORDER BY score, t.id
+		    LIMIT ?
+		)
 		SELECT s.id, s.agent, s.device_id, s.project_path,
 		       s.project_remote, s.project_marker,
 		       s.started_at, s.last_activity_at,
@@ -110,18 +120,19 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens,
 		       t.id, t.ts, t.role, t.kind, t.tool_name,
 		       snippet(turns_fts, 1, '%s', '%s', '…', 16) AS snippet,
-		       rank
-		FROM turns_fts
-		JOIN turns t ON t.id = turns_fts.rowid
+		       best.score
+		FROM best
+		CROSS JOIN turns_fts ON turns_fts.rowid = best.id
+		JOIN turns t ON t.id = best.id
 		JOIN sessions s ON s.id = t.session_id
-		LEFT JOIN session_usage su ON su.session_id = s.id%s
-		WHERE turns_fts MATCH ? AND %s
-		ORDER BY rank
+		LEFT JOIN session_usage su ON su.session_id = s.id
+		WHERE turns_fts MATCH ?
+		ORDER BY best.score, best.id
 	`,
+		join, strings.Join(conds, " AND "),
 		SnippetMarkStart, SnippetMarkEnd,
-		join,
-		strings.Join(conds, " AND "),
 	)
+	args = append(args, limit, matchQuery)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -132,8 +143,7 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 	}
 	defer rows.Close()
 
-	seen := make(map[string]struct{}, limit)
-	out := make([]SearchHit, 0, limit)
+	out := make([]SearchHit, 0, min(limit, 64))
 	for rows.Next() {
 		var (
 			h             SearchHit
@@ -170,11 +180,6 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		); err != nil {
 			return nil, err
 		}
-		if _, dup := seen[h.Session.ID]; dup {
-			continue
-		}
-		seen[h.Session.ID] = struct{}{}
-
 		if t, ok := parseTime(turnTS); ok {
 			h.TurnTS = t
 		}
@@ -225,9 +230,6 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 			}
 		}
 		out = append(out, h)
-		if len(out) >= limit {
-			break
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

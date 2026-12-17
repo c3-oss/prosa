@@ -205,6 +205,7 @@ func TestSearchLimitCountsDistinctSessions(t *testing.T) {
 	for i := range turns {
 		turns[i] = session.Turn{Role: "user", Content: "quantum", Timestamp: now}
 	}
+	turns[0] = session.Turn{Role: "assistant", Content: "quantum " + strings.Repeat("other ", 40), Timestamp: now.Add(-time.Minute)}
 	require.NoError(t, s.InsertTurns(ctx, "a", turns))
 
 	filter := SessionFilter{Since: now.Add(-24 * time.Hour), Until: now}
@@ -214,6 +215,8 @@ func TestSearchLimitCountsDistinctSessions(t *testing.T) {
 		require.Len(t, hits, 2)
 		require.Equal(t, "a", hits[0].Session.ID)
 		require.Equal(t, "c", hits[1].Session.ID)
+		require.Equal(t, "user", hits[0].Role)
+		require.Equal(t, "«quantum»", hits[0].Snippet)
 		require.Less(t, hits[0].Rank, hits[1].Rank)
 		require.Equal(t, "assistant", hits[1].Role)
 		require.Contains(t, hits[1].Snippet, "«quantum»")
