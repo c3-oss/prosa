@@ -703,11 +703,12 @@ URL. Slide-in 180 ms from the right.
   `N turns · M tools` count and a "Collapse all" / "Expand all" toggle
   that folds every message at once.
 - Transcript search (`.transcript-search`): an in-panel box that
-  highlights matches across the loaded transcript with a match counter
-  and prev/next navigation.
+  highlights matches across the loaded transcript. The counter indicates
+  when earlier turns are available and refreshes as each page arrives.
+  Enter and Shift+Enter step forward and backward through matches.
 - Transcript windowing: the panel renders the **last 200 turns**
   (`turnPageSize`) and opens on the tail of the conversation. When the
-  session has more, a "↑ load earlier turns (N more)" anchor
+  session has more, a "↑ load earlier turns (N more)" button
   (`.transcript-older`) at the top of the transcript HTMX-swaps in the
   preceding 200-turn page (`GET /sessions/<id>/turns?before=N`),
   stacking older pages above what's on screen until turn 0 is reached.

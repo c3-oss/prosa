@@ -96,10 +96,7 @@ func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	}
 }
 
-// TestTranscriptPageRendersOlderAnchor covers the transcript paging
-// partial: bubbles render without per-message Alpine state, and the
-// "load earlier turns" anchor points at the preceding window.
-func TestTranscriptPageRendersOlderAnchor(t *testing.T) {
+func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
 
@@ -115,11 +112,11 @@ func TestTranscriptPageRendersOlderAnchor(t *testing.T) {
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))
 	html := out.String()
 	require.Contains(t, html, `hx-get="/sessions/abc/turns?before=200"`)
+	require.Contains(t, html, `<button class="transcript-older" type="button"`)
 	require.Contains(t, html, "200 more")
 	require.Contains(t, html, `class="bubble bubble-user"`)
 	require.NotContains(t, html, "x-data")
 
-	// Without an OlderURL (window reached turn 0) the anchor is gone.
 	out.Reset()
 	data.OlderURL = ""
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))

@@ -104,30 +104,53 @@
 
     {{if .TurnGroups}}
       <div class="transcript-search"
+           @htmx:after-request.window="pageLoaded($event)"
            x-data="{
+             partial: {{if .OlderURL}}true{{else}}false{{end}},
              query: '',
              matches: [],
              activeIndex: -1,
              debounceId: null,
+             pending: false,
+             get transcript() {
+               return this.$root.closest('.sp-body')?.querySelector('section.transcript');
+             },
              init() {
                this.$watch('query', () => {
+                 this.pending = !!this.query.trim();
                  clearTimeout(this.debounceId);
                  this.debounceId = setTimeout(() => this.runSearch(), 200);
                });
+             },
+             destroy() {
+               clearTimeout(this.debounceId);
+             },
+             pageLoaded(event) {
+               if (!event.detail.successful || !event.detail.target?.matches('.transcript-older')) return;
+               if (event.target !== this.transcript) return;
+               const older = event.target.querySelector('.transcript-older');
+               this.partial = !!older;
+               if (document.activeElement === document.body) {
+                 (older || this.$refs.search).focus({ preventScroll: true });
+               }
+               clearTimeout(this.debounceId);
+               if (this.query.trim() || this.matches.length) this.runSearch();
              },
              runSearch() {
                this.clearHighlights();
                this.matches = [];
                this.activeIndex = -1;
                const q = (this.query || '').trim();
+               this.pending = !!q;
                if (!q) return;
                window.dispatchEvent(new CustomEvent('messages-toggle-all', { detail: { collapsed: false } }));
                window.dispatchEvent(new CustomEvent('transcript-expand-groups'));
                this.$nextTick(() => {
-                 const root = document.querySelector('section.transcript');
-                 if (!root) return;
+                 const root = this.transcript;
+                 if (!root?.isConnected || this.query.trim() !== q) return;
                  root.querySelectorAll('details.tool-entry').forEach(d => { d.open = true; });
                  root.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body').forEach(el => this.highlightIn(el, q));
+                 this.pending = false;
                  if (this.matches.length) {
                    this.activeIndex = 0;
                    this.focusActive();
@@ -163,8 +186,8 @@
                });
              },
              clearHighlights() {
-               const root = document.querySelector('section.transcript');
-               if (!root) return;
+               const root = this.transcript;
+               if (!root || !this.matches.length) return;
                root.querySelectorAll('mark.search-match').forEach(m => {
                  const text = document.createTextNode(m.textContent);
                  m.parentNode.replaceChild(text, m);
@@ -177,12 +200,12 @@
                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
              },
              next() {
-               if (!this.matches.length) return;
+               if (this.pending || !this.matches.length) return;
                this.activeIndex = (this.activeIndex + 1) % this.matches.length;
                this.focusActive();
              },
              prev() {
-               if (!this.matches.length) return;
+               if (this.pending || !this.matches.length) return;
                this.activeIndex = (this.activeIndex - 1 + this.matches.length) % this.matches.length;
                this.focusActive();
              },
@@ -194,23 +217,23 @@
              }
            }">
         <input type="search" placeholder="Search in transcript…"
-               x-model="query" aria-label="Search in transcript"
-               @keydown.enter.prevent="next()"
-               @keydown.shift.enter.prevent="prev()"
+               x-model="query" x-ref="search" aria-label="Search in transcript"
+               @keydown.enter.prevent="$event.shiftKey ? prev() : next()"
                @keydown.escape.stop="clear()">
         <button type="button" class="ts-btn" @click="prev()"
-                :disabled="!matches.length"
+                :disabled="pending || !matches.length"
                 aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
         <button type="button" class="ts-btn" @click="next()"
-                :disabled="!matches.length"
+                :disabled="pending || !matches.length"
                 aria-label="Next match" title="Next (Enter)">↓</button>
-        <span class="ts-count" x-show="query">
+        <span class="ts-count" role="status" aria-atomic="true" x-cloak x-show="query.trim() &amp;&amp; !pending">
           <template x-if="matches.length">
             <span><span x-text="activeIndex + 1"></span>/<span x-text="matches.length"></span></span>
           </template>
           <template x-if="!matches.length">
             <span class="ts-empty">no matches</span>
           </template>
+          <span x-show="partial">in loaded turns</span>
         </span>
       </div>
     {{end}}
@@ -239,16 +262,12 @@
 </article>
 {{end}}
 
-{{/* transcript_older is the HTMX anchor that pulls the page of turns
-     preceding the rendered window. Swapped outerHTML: the response
-     (an earlier page + its own anchor) replaces it in place, so older
-     turns stack above the transcript that's already on screen. */}}
 {{define "transcript_older"}}
 {{if .OlderURL}}
-  <a class="transcript-older" role="button"
+  <button class="transcript-older" type="button"
      hx-get="{{.OlderURL}}" hx-target="this" hx-swap="outerHTML">
     ↑ load earlier turns ({{.OlderCount}} more)
-  </a>
+  </button>
 {{end}}
 {{end}}
 
