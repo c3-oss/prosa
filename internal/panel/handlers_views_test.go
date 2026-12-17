@@ -252,6 +252,7 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	require.NotEqual(t, -1, rowEnd)
 	rowTag := html[rowStart : rowStart+rowEnd]
 
+	require.Contains(t, html, `class="session-feed"`)
 	require.Contains(t, rowTag, `hx-get="/sessions/s1"`)
 	require.Contains(t, rowTag, `hx-target="#side-panel"`)
 	require.Contains(t, rowTag, `hx-push-url="`+openURL+`"`)

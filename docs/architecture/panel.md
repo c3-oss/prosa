@@ -193,7 +193,9 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   and rhythm.
 - `css/base.css` — reset, body baseline, `:focus-visible` ring,
   `prefers-reduced-motion` overrides.
-- `keyboard.js` — small keyboard handlers (`/`, `j/k`, `Esc`).
+- `keyboard.js` — `/` focuses search and `j`/`k` move focus between
+  session links. Enter opens the focused link. Esc closes the detail
+  panel and restores focus to the link that opened it.
 - `sse.js` — listens on `/events`, updates the "new sessions" badge.
 - `widgets.js` — vanilla helpers (device dropdown, heatmap tooltip,
   inline rename).
