@@ -737,9 +737,9 @@ URL. Slide-in 180 ms from the right.
   driven by delegated listeners in `transcript.js` — a constant number
   of listeners regardless of transcript length, so huge sessions stay
   responsive.
-- Raw transcript in `<pre class="raw">` at font-mono 11 px, white-space
-  pre-wrap, kept as the verbatim source-of-truth panel; "load more" is
-  an HTMX link with `hx-swap="beforeend"`.
+- The raw transcript uses `<pre class="raw">` in 11 px monospace with
+  pre-wrapped text. The “load more” button loads the next 64 KiB and
+  disappears when the transcript is complete.
 
 `Esc` closes. Clicking outside also closes.
 

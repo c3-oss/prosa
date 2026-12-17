@@ -58,6 +58,13 @@
     if (all) toggleAllMessages(all.getAttribute('aria-pressed') !== 'true');
   });
 
+  document.addEventListener('htmx:afterRequest', function (ev) {
+    const button = ev.detail.target;
+    if (!button?.matches('.raw-more') || document.activeElement !== document.body) return;
+    const next = button.isConnected ? button : ev.target.querySelector('pre.raw:last-of-type');
+    next?.focus({ preventScroll: true });
+  });
+
   function highlightIn(el, re, matches) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: node => (node.parentElement && node.parentElement.tagName === 'MARK'

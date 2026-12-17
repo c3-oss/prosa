@@ -131,14 +131,7 @@
 
     <details class="raw-toggle">
       <summary>View raw transcript</summary>
-      <div id="raw-stream">
-        <pre class="raw">{{.Chunk}}</pre>
-        {{if not .EOF}}
-          <a class="raw-more" hx-get="{{.NextURL}}" hx-target="#raw-stream" hx-swap="beforeend">
-            load more ({{.Progress}} / {{.Total}})
-          </a>
-        {{end}}
-      </div>
+      <div id="raw-stream">{{template "raw_chunk" .}}</div>
     </details>
   </div>
 </article>

@@ -71,7 +71,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
 		{"side_panel", ""},
-		{"raw_chunk", "raw_chunk.html"},
+		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
 	}
 	shared, err := template.New("").Funcs(templateFuncs()).ParseFS(
@@ -79,6 +79,7 @@ func loadViews() (map[string]*template.Template, error) {
 		"base.html",
 		"icons.html",
 		"side_panel.html",
+		"raw_chunk.html",
 		"dashboard_filters.html",
 	)
 	if err != nil {
