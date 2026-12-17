@@ -103,143 +103,25 @@
     </div>
 
     {{if .TurnGroups}}
-      <div class="transcript-search"
-           @htmx:after-request.window="pageLoaded($event)"
-           x-data="{
-             partial: {{if .OlderURL}}true{{else}}false{{end}},
-             query: '',
-             matches: [],
-             activeIndex: -1,
-             debounceId: null,
-             pending: false,
-             get transcript() {
-               return this.$root.closest('.sp-body')?.querySelector('section.transcript');
-             },
-             init() {
-               this.$watch('query', () => {
-                 this.pending = !!this.query.trim();
-                 clearTimeout(this.debounceId);
-                 this.debounceId = setTimeout(() => this.runSearch(), 200);
-               });
-             },
-             destroy() {
-               clearTimeout(this.debounceId);
-             },
-             pageLoaded(event) {
-               if (!event.detail.successful || !event.detail.target?.matches('.transcript-older')) return;
-               if (event.target !== this.transcript) return;
-               const older = event.target.querySelector('.transcript-older');
-               this.partial = !!older;
-               if (document.activeElement === document.body) {
-                 (older || this.$refs.search).focus({ preventScroll: true });
-               }
-               clearTimeout(this.debounceId);
-               if (this.query.trim() || this.matches.length) this.runSearch();
-             },
-             runSearch() {
-               this.clearHighlights();
-               this.matches = [];
-               this.activeIndex = -1;
-               const q = (this.query || '').trim();
-               this.pending = !!q;
-               if (!q) return;
-               window.dispatchEvent(new CustomEvent('messages-toggle-all', { detail: { collapsed: false } }));
-               window.dispatchEvent(new CustomEvent('transcript-expand-groups'));
-               this.$nextTick(() => {
-                 const root = this.transcript;
-                 if (!root?.isConnected || this.query.trim() !== q) return;
-                 root.querySelectorAll('details.tool-entry').forEach(d => { d.open = true; });
-                 root.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body').forEach(el => this.highlightIn(el, q));
-                 this.pending = false;
-                 if (this.matches.length) {
-                   this.activeIndex = 0;
-                   this.focusActive();
-                 }
-               });
-             },
-             highlightIn(el, query) {
-               const escapedQ = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-               const re = new RegExp(escapedQ, 'gi');
-               const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-                 acceptNode: node => (node.parentElement && node.parentElement.tagName === 'MARK'
-                   ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
-               });
-               const nodes = [];
-               while (walker.nextNode()) nodes.push(walker.currentNode);
-               nodes.forEach(node => {
-                 const text = node.nodeValue;
-                 if (!re.test(text)) return;
-                 re.lastIndex = 0;
-                 const frag = document.createDocumentFragment();
-                 let last = 0, m;
-                 while ((m = re.exec(text)) !== null) {
-                   if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-                   const mark = document.createElement('mark');
-                   mark.className = 'search-match';
-                   mark.textContent = m[0];
-                   frag.appendChild(mark);
-                   this.matches.push(mark);
-                   last = re.lastIndex;
-                 }
-                 if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-                 node.parentNode.replaceChild(frag, node);
-               });
-             },
-             clearHighlights() {
-               const root = this.transcript;
-               if (!root || !this.matches.length) return;
-               root.querySelectorAll('mark.search-match').forEach(m => {
-                 const text = document.createTextNode(m.textContent);
-                 m.parentNode.replaceChild(text, m);
-               });
-               root.normalize();
-             },
-             focusActive() {
-               this.matches.forEach((m, i) => m.classList.toggle('is-active', i === this.activeIndex));
-               const el = this.matches[this.activeIndex];
-               if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-             },
-             next() {
-               if (this.pending || !this.matches.length) return;
-               this.activeIndex = (this.activeIndex + 1) % this.matches.length;
-               this.focusActive();
-             },
-             prev() {
-               if (this.pending || !this.matches.length) return;
-               this.activeIndex = (this.activeIndex - 1 + this.matches.length) % this.matches.length;
-               this.focusActive();
-             },
-             clear() {
-               this.query = '';
-               this.clearHighlights();
-               this.matches = [];
-               this.activeIndex = -1;
-             }
-           }">
+      <div class="transcript-search" x-data="transcriptSearch"
+           @htmx:after-request.window="pageLoaded($event)">
         <input type="search" placeholder="Search in transcript…"
-               x-model="query" x-ref="search" aria-label="Search in transcript"
-               @keydown.enter.prevent="$event.shiftKey ? prev() : next()"
-               @keydown.escape.stop="clear()">
-        <button type="button" class="ts-btn" @click="prev()"
+               x-model="query" aria-label="Search in transcript"
+               @keydown.enter.prevent="select(activeIndex + ($event.shiftKey ? -1 : 1))"
+               @keydown.escape.stop="query ? query = '' : $el.blur()">
+        <button type="button" class="ts-btn" @click="select(activeIndex - 1)"
                 :disabled="pending || !matches.length"
                 aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
-        <button type="button" class="ts-btn" @click="next()"
+        <button type="button" class="ts-btn" @click="select(activeIndex + 1)"
                 :disabled="pending || !matches.length"
                 aria-label="Next match" title="Next (Enter)">↓</button>
-        <span class="ts-count" role="status" aria-atomic="true" x-cloak x-show="query.trim() &amp;&amp; !pending">
-          <template x-if="matches.length">
-            <span><span x-text="activeIndex + 1"></span>/<span x-text="matches.length"></span></span>
-          </template>
-          <template x-if="!matches.length">
-            <span class="ts-empty">no matches</span>
-          </template>
-          <span x-show="partial">in loaded turns</span>
-        </span>
+        <span class="ts-count" role="status" aria-atomic="true"
+              :class="{ 'ts-empty': !matches.length }" x-text="status"></span>
       </div>
     {{end}}
 
     {{if .TurnGroups}}
-      <section class="transcript" aria-label="session transcript">
+      <section class="transcript" aria-label="session transcript" tabindex="-1">
         {{template "transcript_older" .}}
         {{template "turn_groups" .TurnGroups}}
       </section>

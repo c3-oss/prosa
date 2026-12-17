@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/render"
@@ -121,6 +122,26 @@ func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	data.OlderURL = ""
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))
 	require.NotContains(t, out.String(), "transcript-older")
+}
+
+func TestTranscriptSearchStatusAndPaging(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	for _, older := range []string{"", "/sessions/one/turns?before=1"} {
+		data := sidePanelData{
+			Session:    &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
+			TurnGroups: render.GroupTurns([]render.Turn{{Role: "user", Body: template.HTML("<p>message</p>")}}),
+			OlderURL:   older,
+		}
+		var out bytes.Buffer
+		require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
+		body := out.String()
+		require.Contains(t, body, `x-data="transcriptSearch"`)
+		require.Contains(t, body, `@htmx:after-request.window="pageLoaded($event)"`)
+		require.Contains(t, body, `role="status" aria-atomic="true"`)
+		require.Contains(t, body, `aria-label="session transcript" tabindex="-1"`)
+		require.Equal(t, older != "", strings.Contains(body, `class="transcript-older"`))
+	}
 }
 
 func TestProfilesTemplateRendersRows(t *testing.T) {

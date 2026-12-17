@@ -704,7 +704,8 @@ URL. Slide-in 180 ms from the right.
   that folds every message at once.
 - Transcript search (`.transcript-search`): an in-panel box that
   highlights matches across the loaded transcript. The counter indicates
-  when earlier turns are available and refreshes as each page arrives.
+  when earlier turns are available. Each page adds its matches and keeps
+  the current match selected.
   Enter and Shift+Enter step forward and backward through matches.
 - Transcript windowing: the panel renders the **last 200 turns**
   (`turnPageSize`) and opens on the tail of the conversation. When the
