@@ -145,7 +145,7 @@ search · local · scoped to c3-oss/prosa · "sqlite"
 │   user       can FTS5 rank «sqlite» snippets by recency too?
 │   session    "search ranking"
 
-3 matches · `prosa show <id>` · add `--raw` for JSONL
+3 matches · `prosa show <id>` · add `--raw` for the original file
 ```
 
 Scope-aware suppression at work: project is dropped because the
@@ -156,6 +156,7 @@ segment in the header.
 
 The header shows the complete session id. Copy it into `prosa show <id>`
 to read the transcript or `prosa show <id> --raw` for the raw session.
+Remote results include `--remote` in the suggested command.
 
 Plain output strips highlight markers and uses tab-separated rows.
 

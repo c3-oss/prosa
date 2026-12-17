@@ -263,6 +263,7 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 	hideDevice := countDistinctDevices(hits) <= 1
 	hideProject := projectScope.Scope == render.ScopeScoped && countDistinctProjects(hits) <= 1
 	return render.SearchHitsWithOptions(os.Stdout, hits, w.Until, render.SearchOptions{
+		Remote:       true,
 		Interactive:  interactive,
 		Width:        TerminalWidth(),
 		DeviceLabels: deviceLabels,

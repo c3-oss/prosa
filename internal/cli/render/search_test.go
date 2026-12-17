@@ -36,8 +36,8 @@ Utilize newrelic, se quiser.`,
 	out := b.String()
 
 	require.Contains(t, out, "│")
-	require.Contains(t, out, hits[0].Session.ID)
-	require.Contains(t, out, "`prosa show <id>` · add `--raw` for JSONL")
+	require.Contains(t, strings.SplitN(out, "\n", 2)[0], StyleAccent.Render(hits[0].Session.ID)+"  "+StyleProject.Render("prosa"))
+	require.Contains(t, out, "`prosa show <id>` · add `--raw` for the original file")
 	require.Contains(t, out, "prosa")
 	require.Contains(t, out, "codex")
 	require.Contains(t, out, "laptop")
@@ -60,11 +60,12 @@ func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
 		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16338", Agent: "codex", StartedAt: now}},
 	}
 	var b bytes.Buffer
-	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Width: 40, HideProject: true, HideDevice: true}))
+	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Width: 40, HideProject: true, HideDevice: true}))
 	for _, h := range hits {
-		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n")
+		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n"+StyleRail.Render("│")+"   "+StyleAgent.Render("codex"))
 	}
 	require.Contains(t, b.String(), "2 matches")
+	require.Contains(t, b.String(), "`prosa show <id> --remote`")
 }
 
 func TestSearchHitsPlainStripsMarkers(t *testing.T) {

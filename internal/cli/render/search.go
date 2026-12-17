@@ -23,6 +23,7 @@ const (
 
 type SearchOptions struct {
 	Interactive bool
+	Remote      bool
 	Width       int
 	// DeviceLabels maps device_id → friendly_name so search hits show
 	// "Studio M4" instead of the raw fingerprint hex.
@@ -125,7 +126,11 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 		if len(hits) == 1 {
 			count = "1 match"
 		}
-		fmt.Fprintf(w, "%s · `prosa show <id>` · add `--raw` for JSONL\n", StyleMuted.Render(count))
+		show := "prosa show <id>"
+		if opts.Remote {
+			show += " --remote"
+		}
+		fmt.Fprintf(w, "%s · `%s` · add `--raw` for the original file\n", StyleMuted.Render(count), show)
 	}
 	return nil
 }
