@@ -279,15 +279,15 @@ Compression rules:
 Interactive search renders one evidence block per hit:
 
 ```text
-│ <short-id>  prosa · codex · laptop · Today 13:42
+│ <session-id>  prosa · codex · laptop · Today 13:42
 │   user       add a local sqlite store for session metadata and FTS
 │   session    "index importer sessions"
 ```
 
 Rules:
 
-- the session id is the first segment of the header line, truncated to
-  its first 12 runes (no trailing ellipsis — prefix is recognizable);
+- the header starts with the full session id for copying into `prosa show`.
+  Metadata moves to the following line when the header exceeds terminal width.
 - show project, agent, device, and timestamp in `·`-separated metadata;
 - show the matching role, such as `user` or `assistant`, in the body;
 - the body uses plain indent (no `├` / `└` branches) for visual quietness;

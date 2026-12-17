@@ -36,10 +36,8 @@ Utilize newrelic, se quiser.`,
 	out := b.String()
 
 	require.Contains(t, out, "│")
-	// ID is shortened into the header line.
-	require.Contains(t, out, "57f476a0-8e1")
-	require.NotContains(t, out, "57f476a0-8e11-4f6d-83a0-5b1e4df16337",
-		"full UUID should be shortened in the header")
+	require.Contains(t, strings.SplitN(out, "\n", 2)[0], StyleAccent.Render(hits[0].Session.ID)+"  "+StyleProject.Render("prosa"))
+	require.Contains(t, out, "`prosa show <id>` · add `--raw` for the original file")
 	require.Contains(t, out, "prosa")
 	require.Contains(t, out, "codex")
 	require.Contains(t, out, "laptop")
@@ -49,10 +47,25 @@ Utilize newrelic, se quiser.`,
 	require.NotContains(t, out, "\n\nUtilize")
 	require.Contains(t, out, "session")
 	require.Contains(t, out, `"index importer sessions"`)
-	require.Contains(t, out, "1 matches")
+	require.Contains(t, out, "1 match ·")
 	// New shape: no ├/└ branches in the body — only the rail │.
 	require.NotContains(t, out, "├",
 		"new search body should not use ├ branches")
+}
+
+func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
+	now := time.Now()
+	hits := []store.SearchHit{
+		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", StartedAt: now}},
+		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16338", Agent: "codex", StartedAt: now}},
+	}
+	var b bytes.Buffer
+	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Width: 40, HideProject: true, HideDevice: true}))
+	for _, h := range hits {
+		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n"+StyleRail.Render("│")+"   "+StyleAgent.Render("codex"))
+	}
+	require.Contains(t, b.String(), "2 matches")
+	require.Contains(t, b.String(), "`prosa show <id> --remote`")
 }
 
 func TestSearchHitsPlainStripsMarkers(t *testing.T) {

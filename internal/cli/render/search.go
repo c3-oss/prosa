@@ -21,18 +21,9 @@ const (
 	searchLabelWidth = 9
 )
 
-// shortenID returns up to the first 12 runes of an id, trimming the
-// trailing UUID hex past that. Keeps the search header from being
-// dominated by a 36-char UUID.
-func shortenID(id string) string {
-	if len(id) <= 12 {
-		return id
-	}
-	return id[:12]
-}
-
 type SearchOptions struct {
 	Interactive bool
+	Remote      bool
 	Width       int
 	// DeviceLabels maps device_id → friendly_name so search hits show
 	// "Studio M4" instead of the raw fingerprint hex.
@@ -78,7 +69,6 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 		}
 
 		if opts.Interactive {
-			idShort := shortenID(h.Session.ID)
 			segs := []string{}
 			if !opts.HideProject {
 				segs = append(segs, StyleProject.Render(project))
@@ -88,12 +78,14 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 				segs = append(segs, StyleDevice.Render(DeviceLabel(opts.DeviceLabels, h.Session.DeviceID)))
 			}
 			segs = append(segs, StyleMuted.Render(date))
-			fmt.Fprintf(
-				w, "%s %s  %s\n",
-				StyleRail.Render("│"),
-				StyleAccent.Render(idShort),
-				strings.Join(segs, " · "),
-			)
+			rail := StyleRail.Render("│")
+			id := StyleAccent.Render(h.Session.ID)
+			meta := strings.Join(segs, " · ")
+			if lipgloss.Width(id)+lipgloss.Width(meta)+4 > opts.Width {
+				fmt.Fprintf(w, "%s %s\n%s   %s\n", rail, id, rail, meta)
+			} else {
+				fmt.Fprintf(w, "%s %s  %s\n", rail, id, meta)
+			}
 			fmt.Fprintf(
 				w, "%s   %s %s\n",
 				StyleRail.Render("│"),
@@ -130,8 +122,15 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 		}
 	}
 	if opts.Interactive {
-		fmt.Fprintf(w, "%s · use `prosa show <id>` for raw JSONL\n",
-			StyleMuted.Render(fmt.Sprintf("%d matches", len(hits))))
+		count := fmt.Sprintf("%d matches", len(hits))
+		if len(hits) == 1 {
+			count = "1 match"
+		}
+		show := "prosa show <id>"
+		if opts.Remote {
+			show += " --remote"
+		}
+		fmt.Fprintf(w, "%s · `%s` · add `--raw` for the original file\n", StyleMuted.Render(count), show)
 	}
 	return nil
 }
