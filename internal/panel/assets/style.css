@@ -781,7 +781,7 @@ tr:hover {
     align-items: stretch;
   }
 
-  .sessions-filter-bar > label {
+  .filter-bar:not(.dashboard-filters-form) > label {
     flex: 1 1 150px;
   }
 
@@ -901,7 +901,15 @@ tr:hover {
     gap: 8px 12px;
   }
 
+  .login-box .btn {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+  }
+
   #side-panel {
+    overscroll-behavior: contain;
     top: 0;
     left: 0;
     width: 100%;
