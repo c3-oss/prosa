@@ -221,3 +221,19 @@ func TestEmptyPipedTimelineUsesStderr(t *testing.T) {
 	require.Empty(t, stdout)
 	require.Equal(t, "no sessions "+WindowDescriptor(w)+"\n", stderr)
 }
+
+func TestLocalPipedTimelineSkipsToolLookup(t *testing.T) {
+	original := g
+	t.Cleanup(func() { g = original })
+	s := openPruneCommandStore(t)
+	seedCommandSession(t, s, "plain-session", time.Hour, []byte("raw"))
+	_, err := s.DB().ExecContext(t.Context(), "DROP TABLE session_tools")
+	require.NoError(t, err)
+
+	cmd := newRootCmd()
+	g.All = true
+	stdout, stderr := captureStdoutStderr(t, func() { err = runNu(cmd, nil) })
+	require.NoError(t, err)
+	require.Empty(t, stderr)
+	require.Contains(t, stdout, "\tclaude-code\t")
+}
