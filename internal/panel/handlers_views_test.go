@@ -16,6 +16,29 @@ import (
 	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
+func TestRawPageBytesKeepsSplitCharactersIntact(t *testing.T) {
+	const limit = 64 * 1024
+	for _, char := range []string{"é", "€", "🚀"} {
+		for split := 1; split < len(char); split++ {
+			prefix := strings.Repeat("a", limit-split)
+			input := []byte(prefix + char + " fim")
+			first := rawPageBytes(&prosav1.GetRawResponse{Chunk: input[:limit]})
+			require.Len(t, first, len(prefix))
+			last := rawPageBytes(&prosav1.GetRawResponse{Chunk: input[len(first):], Eof: true})
+			require.False(t, isBinaryChunk(last))
+			require.Equal(t, char+" fim", string(last))
+		}
+	}
+}
+
+func TestRawPageBytesKeepsCompleteAndBinaryPages(t *testing.T) {
+	for _, b := range [][]byte{nil, []byte("ok"), []byte("ação 🚀"), {0, 0xff, 0x80}} {
+		require.Equal(t, b, rawPageBytes(&prosav1.GetRawResponse{Chunk: b}))
+	}
+	end := []byte{'a', 0xc3}
+	require.Equal(t, end, rawPageBytes(&prosav1.GetRawResponse{Chunk: end, Eof: true}))
+}
+
 func TestIsBinaryChunkDetectsSQLiteMagic(t *testing.T) {
 	// SQLite databases (Cursor's store.db) begin with this 16-byte
 	// magic. The Cursor importer preserves the file verbatim, so the
