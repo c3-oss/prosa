@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -107,10 +106,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	sortDirRaw := q.Get("dir")
 	activeSort, activeDir := resolveSessionsSort(sortBy, sortDirRaw)
 	queryStr := strings.TrimSpace(q.Get("q"))
-	// Group subagents (default ON). Off via ?group_subagents=off. When
-	// on, the listing is filtered to top-level sessions; children are
-	// attached to each parent for inline expansion. FTS search disables
-	// grouping because the search hit may be inside a child.
+	// Grouped lists contain parents and counts. A search may match a child.
 	// Read the last value for group_subagents so the hidden+checkbox
 	// pattern in the form template works: hidden=off, checkbox=on. When
 	// the checkbox is unchecked only "off" is sent; checked sends both
@@ -458,6 +454,7 @@ func (p *Panel) listSessionsSortedByCost(
 	offset := int32(0)
 	for {
 		req := cloneListRequest(base)
+		req.IncludeChildCosts = req.TopLevelOnly
 		req.Limit = sessionsListBatch
 		req.Offset = offset
 		req.SortBy = ""
@@ -476,10 +473,15 @@ func (p *Panel) listSessionsSortedByCost(
 		}
 	}
 	rows := make([]costSortRow, len(all))
-	includeChildren := base.GetTopLevelOnly()
 	for i, s := range all {
-		cost, ok := p.sessionCostForSort(ctx, s, includeChildren)
-		rows[i] = costSortRow{session: s, cost: cost, ok: ok}
+		cost := sessionCostSummary(s).USD
+		if base.GetTopLevelOnly() && s.GetGroupedCost() != nil {
+			cost = s.GroupedCost.Usd
+		}
+		rows[i].session = s
+		if cost != nil {
+			rows[i].cost, rows[i].ok = *cost, true
+		}
 	}
 	costDesc := costDir != "asc"
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -524,28 +526,6 @@ func (p *Panel) listSessionsSortedByCost(
 		out = append(out, r.session)
 	}
 	return out, total, pageCount, nil
-}
-
-// sessionCostForSort degrades to the parent's own cost when the children
-// lookup fails, so one transient error does not break the whole page.
-func (p *Panel) sessionCostForSort(ctx context.Context, s *prosav1.Session, includeChildren bool) (float64, bool) {
-	cost := sessionCostSummary(s)
-	if includeChildren && s != nil {
-		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: s.Id}))
-		if err != nil {
-			slog.Warn("sessions.listChildren cost sort failed", "id", s.Id, "err", err)
-		} else {
-			costs := []session.CostSummary{cost}
-			for _, child := range resp.Msg.Sessions {
-				costs = append(costs, sessionCostSummary(child))
-			}
-			cost = pricing.CombineCosts(costs...)
-		}
-	}
-	if cost.USD == nil {
-		return 0, false
-	}
-	return *cost.USD, true
 }
 
 func sessionStartedAt(s *prosav1.Session) time.Time {
@@ -710,21 +690,22 @@ func cloneListRequest(in *prosav1.ListRequest) *prosav1.ListRequest {
 		return &prosav1.ListRequest{}
 	}
 	out := &prosav1.ListRequest{
-		Since:         in.Since,
-		Until:         in.Until,
-		ProjectPath:   in.ProjectPath,
-		ProjectMatch:  in.ProjectMatch,
-		ProjectRemote: in.ProjectRemote,
-		ProjectMarker: in.ProjectMarker,
-		Agent:         in.Agent,
-		DeviceName:    in.DeviceName,
-		Profile:       in.Profile,
-		Query:         in.Query,
-		SortBy:        in.SortBy,
-		SortDir:       in.SortDir,
-		Limit:         in.Limit,
-		Offset:        in.Offset,
-		TopLevelOnly:  in.TopLevelOnly,
+		Since:             in.Since,
+		Until:             in.Until,
+		ProjectPath:       in.ProjectPath,
+		ProjectMatch:      in.ProjectMatch,
+		ProjectRemote:     in.ProjectRemote,
+		ProjectMarker:     in.ProjectMarker,
+		Agent:             in.Agent,
+		DeviceName:        in.DeviceName,
+		Profile:           in.Profile,
+		Query:             in.Query,
+		SortBy:            in.SortBy,
+		SortDir:           in.SortDir,
+		Limit:             in.Limit,
+		Offset:            in.Offset,
+		TopLevelOnly:      in.TopLevelOnly,
+		IncludeChildCosts: in.IncludeChildCosts,
 	}
 	if len(in.DeviceNames) > 0 {
 		out.DeviceNames = append([]string(nil), in.DeviceNames...)

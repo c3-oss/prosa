@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -178,7 +179,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		}
 		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC", sortDir)
 	} else {
-		orderBy = fmt.Sprintf("s.started_at %s", sortDir)
+		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)
 	}
 	q := fmt.Sprintf(`
 		SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
@@ -223,6 +224,11 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if req.Msg.TopLevelOnly {
 		if err := attachChildCounts(ctx, h.Pool, out.Sessions); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if req.Msg.IncludeChildCosts {
+			if err := attachGroupedCosts(ctx, h.Pool, out.Sessions); err != nil {
+				slog.Warn("using parent costs for list", "err", err)
+			}
 		}
 	}
 

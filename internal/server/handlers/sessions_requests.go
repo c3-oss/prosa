@@ -157,7 +157,69 @@ func attachSessionCosts(ctx context.Context, pool *pgxpool.Pool, list []*prosav1
 		cost := pricing.SessionCost(facts[i])
 		s.ProjectionVersion = int32(facts[i].ProjectionVersion)
 		s.RequestCoverage = facts[i].RequestCoverage
-		s.Cost = &prosav1.CostSummary{Usd: cost.USD, Status: cost.Status, PricedTokens: cost.PricedTokens, UnpricedTokens: cost.UnpricedTokens}
+		s.Cost = protoCost(cost)
+	}
+	return nil
+}
+
+func protoCost(cost session.CostSummary) *prosav1.CostSummary {
+	return &prosav1.CostSummary{Usd: cost.USD, Status: cost.Status, PricedTokens: cost.PricedTokens, UnpricedTokens: cost.UnpricedTokens}
+}
+
+func attachGroupedCosts(ctx context.Context, pool *pgxpool.Pool, parents []*prosav1.Session) error {
+	var ids []string
+	costs := make(map[string][]session.CostSummary)
+	for _, parent := range parents {
+		if parent.ChildCount == 0 {
+			continue
+		}
+		ids = append(ids, parent.Id)
+		c := parent.Cost
+		costs[parent.Id] = []session.CostSummary{{USD: c.Usd, Status: c.Status, PricedTokens: c.PricedTokens, UnpricedTokens: c.UnpricedTokens}}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := pool.Query(ctx, `
+		SELECT s.id, s.parent_session_id, s.model, s.started_at, su.session_id,
+		       COALESCE(su.total_tokens, 0), COALESCE(su.input_tokens, 0), COALESCE(su.output_tokens, 0),
+		       COALESCE(su.cached_tokens, 0), COALESCE(su.cache_read_tokens, 0), COALESCE(su.cache_creation_tokens, 0)
+		FROM sessions s LEFT JOIN session_usage su ON su.session_id = s.id
+		WHERE s.parent_session_id = ANY($1)
+		ORDER BY s.started_at, s.id`, ids)
+	if err != nil {
+		return fmt.Errorf("list subagent usage: %w", err)
+	}
+	var children []session.Session
+	for rows.Next() {
+		var child session.Session
+		var usageID *string
+		var usage session.TokenUsage
+		if err := rows.Scan(&child.ID, &child.ParentSessionID, &child.Model, &child.StartedAt, &usageID,
+			&usage.TotalTokens, &usage.InputTokens, &usage.OutputTokens, &usage.CachedTokens, &usage.CacheReadTokens, &usage.CacheCreationTokens); err != nil {
+			rows.Close()
+			return err
+		}
+		if usageID != nil {
+			child.Usage = &usage
+		}
+		children = append(children, child)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := loadRequestFacts(ctx, pool, children); err != nil {
+		return err
+	}
+	for _, child := range children {
+		id := *child.ParentSessionID
+		costs[id] = append(costs[id], pricing.SessionCost(child))
+	}
+	for _, parent := range parents {
+		if group := costs[parent.Id]; len(group) > 0 {
+			parent.GroupedCost = protoCost(pricing.CombineCosts(group...))
+		}
 	}
 	return nil
 }
