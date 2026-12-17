@@ -114,7 +114,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	chunk := resp.Msg.Chunk
+	chunk := rawPageBytes(resp.Msg)
 	progress := offset + int64(len(chunk))
 	chunkText := string(chunk)
 	eof := resp.Msg.Eof
@@ -211,7 +211,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	if err != nil {
 		return sidePanelData{}, err
 	}
-	chunk := rawResp.Msg.Chunk
+	chunk := rawPageBytes(rawResp.Msg)
 	chunkText := string(chunk)
 	eof := rawResp.Msg.Eof
 	if isBinaryChunk(chunk) {
@@ -416,6 +416,24 @@ func userExtrasFromParsed(p sessiontext.UserMessage) *render.UserExtras {
 		GoalBudget:              p.GoalBudget,
 		GoalScaffold:            p.GoalScaffold,
 	}
+}
+
+func rawPageBytes(msg *prosav1.GetRawResponse) []byte {
+	b := msg.Chunk
+	if msg.Eof {
+		return b
+	}
+	// Start the next request at a trailing partial rune.
+	for i := len(b) - 1; i > 0 && len(b)-i < utf8.UTFMax; i-- {
+		if !utf8.RuneStart(b[i]) {
+			continue
+		}
+		if !utf8.FullRune(b[i:]) {
+			return b[:i]
+		}
+		break
+	}
+	return b
 }
 
 // isBinaryChunk reports whether b looks like binary content unfit for a
