@@ -2,8 +2,10 @@ package panel
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,18 +18,18 @@ import (
 
 func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	parent := pricedPanelSession("parent", "parent prompt", 1000)
-	child := pricedPanelSession("child", "child prompt", 2000)
-	unpriced := unpricedPanelSession("unpriced", "unpriced child")
+	parent.ChildCount = 2
+	parents := []*prosav1.Session{parent}
+	for i := 1; i < 50; i++ {
+		parents = append(parents, pricedPanelSession(fmt.Sprintf("other-%d", i), "another prompt", 100))
+	}
 
 	var listReqs []*prosav1.ListRequest
 	var childReqs []*prosav1.ListChildrenRequest
 	p := newPanelWithFakeSessions(t, fakeSessionsService{
 		listResponse: &prosav1.ListResponse{
-			Sessions:   []*prosav1.Session{parent},
-			TotalCount: 1,
-		},
-		children: map[string][]*prosav1.Session{
-			"parent": {child, unpriced},
+			Sessions:   parents,
+			TotalCount: int64(len(parents)),
 		},
 		onList: func(req *prosav1.ListRequest) {
 			listReqs = append(listReqs, req)
@@ -45,18 +47,13 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotEmpty(t, listReqs)
 	require.True(t, listReqs[0].TopLevelOnly)
-	require.Len(t, childReqs, 1)
-	require.Equal(t, "parent", childReqs[0].ParentId)
+	require.Empty(t, childReqs)
 
 	body := rec.Body.String()
-	// The grouped feed is parent-only: the orchestrator appears with a
-	// subagent count; its children are reached from the detail panel, not
-	// rendered as feed rows. (Cost rollup itself is covered by
-	// TestListSessionsSortedByCostUsesGroupedCost.)
+	require.Equal(t, 50, strings.Count(body, `class="feed-row`))
+	require.Equal(t, 1, strings.Count(body, `class="feed-subs"`))
 	require.Contains(t, body, "parent prompt")
 	require.Contains(t, body, "2 ⤵")
-	require.NotContains(t, body, "child prompt")
-	require.NotContains(t, body, "unpriced child")
 }
 
 func TestSessionsUngroupedFeedShowsFlatRows(t *testing.T) {

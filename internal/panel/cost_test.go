@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/pkg/session"
 	"github.com/stretchr/testify/require"
 )
@@ -33,16 +33,12 @@ func TestRollupSessionCostPreservesQuality(t *testing.T) {
 	parent.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated, PricedTokens: 1000}
 	child := unpricedPanelSession("child", "prompt")
 	child.Cost = &prosav1.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 1000}
-	row := buildSessionRow(parent, &url.URL{Path: "/sessions"}, nil)
-	row.Children = []sessionRow{buildSessionRow(child, &url.URL{Path: "/sessions"}, nil)}
-	rollUpSessionRowCost(&row)
-	require.Equal(t, "$1.00 (partial)", row.Cost)
-	require.Equal(t, int64(1000), row.costSummary.UnpricedTokens)
+	cost := pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child))
+	require.Equal(t, "$1.00 (partial)", costSummaryLabel(cost))
+	require.Equal(t, int64(1000), cost.UnpricedTokens)
 	child.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostEstimated, PricedTokens: 1000}
-	row = buildSessionRow(parent, &url.URL{Path: "/sessions"}, nil)
-	row.Children = []sessionRow{buildSessionRow(child, &url.URL{Path: "/sessions"}, nil)}
-	rollUpSessionRowCost(&row)
-	require.Equal(t, "~$2.00", row.Cost)
+	cost = pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child))
+	require.Equal(t, "~$2.00", costSummaryLabel(cost))
 }
 
 func TestCostSortPricesEveryBatchBeforePaging(t *testing.T) {

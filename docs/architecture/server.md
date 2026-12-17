@@ -126,6 +126,10 @@ Project identity filters are split deliberately: `project_path`,
 may scan the project columns. CLI cwd auto-scoping and sync identity use the
 exact fields when they can.
 
+With `top_level_only`, List returns `child_count` for each parent on the
+page. A single grouped query counts direct children across all windows.
+The detail panel loads their full sessions through ListChildren.
+
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual
 projection version. The panel consumes this summary for display and cost

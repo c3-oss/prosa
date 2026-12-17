@@ -60,10 +60,6 @@ func resolveSessionsLimit(raw string) int {
 // sessionRow is one row of the Sessions table, pre-formatted for the
 // template so the view stays declarative. Cost is "$x.xx" or "n/a",
 // Tokens* are comma-grouped strings, StartedAt* are display timestamps.
-// Children, when non-empty, are subagent rows rendered indented under
-// this parent; IsChild marks rows rendered inside a parent's expansion
-// (used only when group_subagents=off so the flat list can still flag
-// them visually).
 type sessionRow struct {
 	Id              string
 	Agent           string
@@ -77,7 +73,6 @@ type sessionRow struct {
 	TokensIn        string
 	TokensOut       string
 	Cost            string
-	costSummary     session.CostSummary
 	Device          string
 	StartedAt       string
 	StartedAtFull   string
@@ -85,8 +80,7 @@ type sessionRow struct {
 	StartedDay      string
 	OpenURL         string
 	Kinds           []string
-	IsChild         bool
-	Children        []sessionRow
+	ChildCount      int64
 }
 
 // handleSessions renders the Sessions surface: FTS search, multi-select
@@ -223,26 +217,6 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	rows := make([]sessionRow, 0, len(sessions))
 	for _, s := range sessions {
 		rows = append(rows, buildSessionRow(s, r.URL, deviceLookup))
-	}
-	// When grouping is on, fan out ListChildren for each parent row so
-	// the template can render an expandable indented block. Failures
-	// degrade silently to a parent without children — the row is still
-	// usable on its own.
-	if groupSubagents {
-		for i := range rows {
-			childResp, childErr := p.clients.Sessions.ListChildren(r.Context(),
-				connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: rows[i].Id}))
-			if childErr != nil {
-				slog.Warn("sessions.listChildren failed", "id", rows[i].Id, "err", childErr)
-				continue
-			}
-			for _, child := range childResp.Msg.Sessions {
-				childRow := buildSessionRow(child, r.URL, deviceLookup)
-				childRow.IsChild = true
-				rows[i].Children = append(rows[i].Children, childRow)
-			}
-			rollUpSessionRowCost(&rows[i])
-		}
 	}
 
 	// URL helpers: BaseQuery preserves the current filter set so links
@@ -623,7 +597,7 @@ func buildSessionRow(s *prosav1.Session, current *url.URL, deviceLookup map[stri
 		TokensIn:        formatPanelInt(usage.InputTokens),
 		TokensOut:       formatPanelInt(usage.OutputTokens),
 		Cost:            costSummaryLabel(costSummary),
-		costSummary:     costSummary,
+		ChildCount:      s.ChildCount,
 		Device:          device,
 		StartedAt:       startedRel,
 		StartedAtFull:   startedFull,
@@ -654,18 +628,6 @@ func dayBucket(t time.Time) string {
 	default:
 		return t.In(time.Local).Format("Mon, Jan 2, 2006")
 	}
-}
-
-func rollUpSessionRowCost(row *sessionRow) {
-	if row == nil {
-		return
-	}
-	costs := []session.CostSummary{row.costSummary}
-	for _, child := range row.Children {
-		costs = append(costs, child.costSummary)
-	}
-	row.costSummary = pricing.CombineCosts(costs...)
-	row.Cost = costSummaryLabel(row.costSummary)
 }
 
 // loadDeviceLookup returns the dropdown-ready sorted list of device

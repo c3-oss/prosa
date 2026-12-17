@@ -220,6 +220,12 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
+	if req.Msg.TopLevelOnly {
+		if err := attachChildCounts(ctx, h.Pool, out.Sessions); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+
 	var total int64
 	if err := h.Pool.QueryRow(ctx, totalQ, totalArgs...).Scan(&total); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("count: %w", err))
