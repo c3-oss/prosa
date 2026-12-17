@@ -103,8 +103,7 @@ func dashboardReportRequest(report string, since, until time.Time, agents, proje
 	return req
 }
 
-func dashboardProjectOptions(rows []*prosav1.AnalyticsRow, selected []string) []string {
-	names := projectLabelsFromRows(rows)
+func dashboardOptions(names, selected []string) []string {
 	if len(selected) == 0 {
 		return names
 	}

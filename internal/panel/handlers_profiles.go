@@ -78,8 +78,8 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("profiles devices.list failed", "err", err)
 	}
-	projectNames := dashboardProjectOptions(out.projects.Rows, projects)
-	profileNames := profileLabelsFromUsageRows(out.usage.Rows)
+	projectNames := dashboardOptions(projectLabelsFromRows(out.projects.Rows), projects)
+	profileNames := dashboardOptions(profileLabelsFromUsageRows(out.usage.Rows), profilesSel)
 
 	windowNote := ""
 	if trendClamped {

@@ -173,9 +173,9 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	projectNames := projectLabelsFromRows(out.projects.Rows)
 	projectOptions := projectNames
 	if out.projectOptions != nil {
-		projectOptions = dashboardProjectOptions(out.projectOptions.Rows, projects)
+		projectOptions = dashboardOptions(projectLabelsFromRows(out.projectOptions.Rows), projects)
 	}
-	profileNames := profileLabelsFromRows(out.profiles.Rows)
+	profileNames := dashboardOptions(profileLabelsFromRows(out.profiles.Rows), profilesSel)
 
 	heatmap := buildHeatmap(out.heatmap.Rows)
 	usageRows, usageTokens, usageCost, usagePriced := buildUsage(out.usage.Rows)

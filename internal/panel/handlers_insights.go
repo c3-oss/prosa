@@ -116,8 +116,8 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("insights devices.list failed", "err", err)
 	}
-	projectNames := dashboardProjectOptions(out.projects.Rows, projects)
-	profileNames := profileLabelsFromRows(out.profiles.Rows)
+	projectNames := dashboardOptions(projectLabelsFromRows(out.projects.Rows), projects)
+	profileNames := dashboardOptions(profileLabelsFromRows(out.profiles.Rows), profilesSel)
 
 	windowNote := ""
 	if trendClamped {

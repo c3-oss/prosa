@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
@@ -244,8 +245,36 @@ func TestHomeRendersIssuesAndCharts(t *testing.T) {
 	require.Equal(t, 1, options)
 	require.Equal(t, 2, projectTotals)
 
+	for _, path := range []string{"/", "/insights", "/profiles"} {
+		reports = nil
+		req := httptest.NewRequest(http.MethodGet, path+"?profile=missing&agent=codex&agent=claude-code&project=proj-a&project=proj-c", nil)
+		req.AddCookie(cookieFor(t, p, "owner@example.com"))
+		rec := httptest.NewRecorder()
+		p.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, path)
+		require.Contains(t, rec.Body.String(), `name="profile" value="missing" checked`, path)
+		require.Contains(t, rec.Body.String(), `name="project" value="proj-c" checked`, path)
+		require.NotEmpty(t, reports)
+		for _, report := range reports {
+			require.Equal(t, agents, report.Agents, path)
+			require.Equal(t, []string{"missing"}, report.Profiles, path)
+			if report.Report != "projects" {
+				require.Equal(t, projects, report.ProjectMatches, path)
+			}
+		}
+	}
+
 	// The old dumb Errors table must be gone.
 	require.NotContains(t, body, "latest 20 sessions matching error heuristic")
+}
+
+func TestDashboardSingleSelectionUsesScalarFields(t *testing.T) {
+	now := time.Now()
+	req := dashboardReportRequest("usage", now.Add(-time.Hour), now, []string{"codex"}, []string{"prosa"}, nil, nil)
+	require.Equal(t, "codex", req.Agent)
+	require.Empty(t, req.Agents)
+	require.Equal(t, "prosa", req.ProjectMatch)
+	require.Empty(t, req.ProjectMatches)
 }
 
 // TestProfilesRendersDashboard drives the real handleProfiles against a fake
