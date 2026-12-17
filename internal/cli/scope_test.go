@@ -32,6 +32,7 @@ func TestResolveProjectScopeExplicitProject(t *testing.T) {
 	searchReq := &prosav1.SearchRequest{}
 	scope.ApplySearchRequest(searchReq)
 	require.Equal(t, "prosa", searchReq.ProjectMatch)
+	require.Empty(t, searchReq.ProjectPath)
 	require.Empty(t, searchReq.ProjectRemote)
 	require.Empty(t, searchReq.ProjectMarker)
 }
@@ -74,12 +75,14 @@ func TestResolveProjectScopeAutoDetectedPath(t *testing.T) {
 
 	searchReq := &prosav1.SearchRequest{}
 	scope.ApplySearchRequest(searchReq)
+	require.Equal(t, root, searchReq.ProjectPath)
+	require.Empty(t, searchReq.ProjectMatch)
 	require.Empty(t, searchReq.ProjectRemote)
 	require.Empty(t, searchReq.ProjectMarker)
 }
 
 func TestProjectScopeAppliesRemoteIdentity(t *testing.T) {
-	scope := ProjectScope{Match: Match{Remote: "git@example.com:c3/prosa.git", Found: true}}
+	scope := ProjectScope{Match: Match{Remote: "git@example.com:c3/prosa.git", Path: "/work/prosa", Found: true}}
 
 	filter := store.SessionFilter{}
 	scope.ApplySessionFilter(&filter)
@@ -92,11 +95,12 @@ func TestProjectScopeAppliesRemoteIdentity(t *testing.T) {
 
 	searchReq := &prosav1.SearchRequest{}
 	scope.ApplySearchRequest(searchReq)
+	require.Empty(t, searchReq.ProjectPath)
 	require.Equal(t, "git@example.com:c3/prosa.git", searchReq.ProjectRemote)
 }
 
 func TestProjectScopeAppliesMarkerIdentity(t *testing.T) {
-	scope := ProjectScope{Match: Match{Marker: "c3-oss/prosa", Found: true}}
+	scope := ProjectScope{Match: Match{Marker: "c3-oss/prosa", Path: "/work/prosa", Found: true}}
 
 	filter := store.SessionFilter{}
 	scope.ApplySessionFilter(&filter)
@@ -109,5 +113,6 @@ func TestProjectScopeAppliesMarkerIdentity(t *testing.T) {
 
 	searchReq := &prosav1.SearchRequest{}
 	scope.ApplySearchRequest(searchReq)
+	require.Empty(t, searchReq.ProjectPath)
 	require.Equal(t, "c3-oss/prosa", searchReq.ProjectMarker)
 }

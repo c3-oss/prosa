@@ -76,4 +76,14 @@ func TestSessionsSearchProjectMatchFiltersPathRemoteOrMarker(t *testing.T) {
 	}
 	sort.Strings(ids)
 	require.Equal(t, []string{"marker-match", "path-match", "remote-match"}, ids)
+
+	push("path-prefix", "/work/prosa-kit", "", "", 4*time.Minute)
+	exact := connect.NewRequest(&prosav1.SearchRequest{
+		Query: "needle", Since: req.Msg.Since, Until: req.Msg.Until, ProjectPath: "/work/prosa",
+	})
+	exact.Header().Set("Authorization", "Bearer "+bearer)
+	resp, err = client.Search(ctx, exact)
+	require.NoError(t, err)
+	require.Len(t, resp.Msg.Hits, 1)
+	require.Equal(t, "path-match", resp.Msg.Hits[0].Session.Id)
 }

@@ -355,6 +355,9 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 		args = append(args, val)
 		idx++
 	}
+	if req.Msg.ProjectPath != "" {
+		addEq("project_path", req.Msg.ProjectPath)
+	}
 	if req.Msg.ProjectRemote != "" {
 		addEq("project_remote", req.Msg.ProjectRemote)
 	}
