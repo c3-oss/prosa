@@ -117,9 +117,10 @@ parallax, no scroll-jacking, no entrance animation on page load.
 
 ## Principal surface
 
-The principal experience is desktop browser, full window (≥ 1280 px). The
-panel does **not** need to be mobile-responsive in this phase: it is the
-first-screen-of-the-day on a laptop.
+The primary layout targets a full desktop browser window (≥ 1280 px).
+At widths up to 760 px, navigation wraps above the content, the Sessions
+feed stacks project and time below the prompt, and session details fill
+the viewport. Sign-in and CLI approval forms fit the available width.
 
 Accessibility:
 

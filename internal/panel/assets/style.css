@@ -573,7 +573,8 @@ tr:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100vh;
+  min-height: 100vh;
+  padding: var(--space-4);
 }
 
 .login-box {
@@ -583,13 +584,14 @@ tr:hover {
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   padding: 40px 36px;
   width: 360px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
 /* Wider variant for the CLI authorize page. */
 .login-box-wide {
   width: 420px;
-  max-width: 420px;
 }
 
 .login-box h1 {
@@ -783,7 +785,14 @@ tr:hover {
     flex: 1 1 150px;
   }
 
-  .filter-bar input:not([type="checkbox"]),
+  .filter-bar .dropdown-toggle,
+  .filter-bar .dropdown-menu {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .filter-bar input:not([type="checkbox"], [type="radio"]),
   .filter-bar select {
     width: 100%;
     min-width: 0;
@@ -893,6 +902,7 @@ tr:hover {
   }
 
   #side-panel {
+    top: 0;
     left: 0;
     width: 100%;
   }

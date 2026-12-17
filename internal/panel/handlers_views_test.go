@@ -85,6 +85,16 @@ func TestLoadViewsParsesAllTemplates(t *testing.T) {
 	}
 }
 
+func TestStandaloneViewsUseDeviceViewport(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	for _, name := range []string{"login", "cli_authorize"} {
+		var out bytes.Buffer
+		require.NoError(t, views[name].ExecuteTemplate(&out, name, nil))
+		require.Contains(t, out.String(), `<meta name="viewport" content="width=device-width, initial-scale=1">`)
+	}
+}
+
 func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
