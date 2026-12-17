@@ -42,7 +42,7 @@
     <main class="main">
       {{block "content" .}}{{end}}
     </main>
-    <aside id="side-panel">{{block "side" .}}{{end}}</aside>
+    <aside id="side-panel" tabindex="-1" aria-label="Session details">{{block "side" .}}{{end}}</aside>
   </div>
   <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
   <script defer src="{{assetPath "alpine.min.js"}}"></script>

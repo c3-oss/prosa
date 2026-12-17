@@ -1,17 +1,44 @@
 (function () {
   const feedLink = ".session-feed a.feed-row[href]";
+  const mobile = window.matchMedia("(max-width: 760px)");
   let opener;
+
+  function syncBackground() {
+    const panel = document.getElementById("side-panel");
+    const covered = mobile.matches && !!panel?.firstElementChild;
+    document.querySelectorAll(".app > :not(#side-panel)").forEach(el => {
+      el.inert = covered;
+    });
+    if (covered && !panel.contains(document.activeElement)) panel.focus();
+  }
+
+  function restorePanel() {
+    const id = new URLSearchParams(window.location.search).get("session");
+    opener = id && Array.from(document.querySelectorAll(feedLink))
+      .find(link => new URL(link.href).searchParams.get("session") === id);
+    syncBackground();
+    const panel = document.getElementById("side-panel");
+    if (id && panel?.firstElementChild) panel.focus();
+  }
 
   function closeSidePanel(restoreFocus) {
     const panel = document.querySelector("#side-panel");
-    if (!panel || !panel.innerHTML.trim()) return;
+    if (!panel?.firstElementChild) return;
     panel.replaceChildren();
+    syncBackground();
     const url = new URL(window.location);
     url.searchParams.delete("session");
     window.history.replaceState({}, "", url);
-    if (restoreFocus && opener?.isConnected) opener.focus();
+    if (restoreFocus && !document.activeElement.matches(feedLink)) {
+      if (opener?.isConnected) opener.focus();
+      else document.querySelector("#search")?.focus();
+    }
     opener = null;
   }
+
+  mobile.addEventListener("change", syncBackground);
+  document.addEventListener("htmx:historyRestore", restorePanel);
+  restorePanel();
 
   document.addEventListener("keydown", function (ev) {
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
@@ -28,7 +55,7 @@
       ev.preventDefault();
       const search = document.querySelector("#search");
       if (search) {
-        closeSidePanel(false);
+        if (mobile.matches) closeSidePanel(false);
         search.focus();
       } else {
         window.location.href = "/sessions";
@@ -39,22 +66,23 @@
     const links = Array.from(document.querySelectorAll(feedLink));
     if (!links.length) return;
     ev.preventDefault();
-    const index = links.indexOf(target.closest("#side-panel") ? opener : document.activeElement);
-    closeSidePanel(false);
+    const index = links.indexOf(target.closest(feedLink) || opener);
+    if (mobile.matches) closeSidePanel(false);
     const next = ev.key === "j" ? index + 1 : index - 1;
     const link = links[Math.max(0, Math.min(links.length - 1, next))];
     link.focus({ preventScroll: true });
     link.scrollIntoView({ block: "nearest" });
   });
 
-  document.addEventListener("htmx:beforeRequest", function (ev) {
-    if (ev.target.matches(feedLink)) opener = ev.target;
-  });
-
   document.addEventListener("htmx:afterSwap", function (ev) {
     if (ev.target.id !== "side-panel") return;
-    if (document.activeElement !== opener && document.activeElement !== document.body) return;
-    ev.target.querySelector(".sp-close")?.focus();
+    const source = ev.detail.requestConfig.elt;
+    if (source.matches(feedLink)) opener = source;
+    syncBackground();
+    if (mobile.matches || document.activeElement === source || document.activeElement === document.body) {
+      ev.target.scrollTop = 0;
+      ev.target.focus();
+    }
   });
 
   document.addEventListener("click", function (ev) {

@@ -195,7 +195,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   `prefers-reduced-motion` overrides.
 - `keyboard.js` — `/` focuses search and `j`/`k` move focus between
   session links. Enter opens the focused link. Esc closes the detail
-  panel and restores focus to the link that opened it.
+  panel and restores focus to the opening link. On mobile, the full-screen
+  panel makes the background inert. Moving to the feed or search closes it.
 - `sse.js` — listens on `/events`, updates the "new sessions" badge.
 - `widgets.js` — vanilla helpers (device dropdown, heatmap tooltip,
   inline rename).
