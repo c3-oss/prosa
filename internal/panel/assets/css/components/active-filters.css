@@ -21,6 +21,7 @@
 
 .active-filter-chip {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: var(--space-2);
   height: 24px;
@@ -45,10 +46,15 @@
 }
 
 .active-filter-chip .value {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-1);
 }
 
 .active-filter-chip .remove {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;

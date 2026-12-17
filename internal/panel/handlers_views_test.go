@@ -85,6 +85,16 @@ func TestLoadViewsParsesAllTemplates(t *testing.T) {
 	}
 }
 
+func TestStandaloneViewsUseDeviceViewport(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	for _, name := range []string{"login", "cli_authorize"} {
+		var out bytes.Buffer
+		require.NoError(t, views[name].ExecuteTemplate(&out, name, nil))
+		require.Contains(t, out.String(), `<meta name="viewport" content="width=device-width, initial-scale=1">`)
+	}
+}
+
 func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
@@ -216,6 +226,8 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, views["sessions"].ExecuteTemplate(&out, "sessions", data))
 	html := out.String()
+	require.Contains(t, html, `<meta name="viewport" content="width=device-width, initial-scale=1">`)
+	require.Contains(t, html, `aria-label="Search sessions" placeholder="Search sessions…"`)
 	rowStart := strings.Index(html, `<a class="feed-row`)
 	require.NotEqual(t, -1, rowStart)
 	rowEnd := strings.Index(html[rowStart:], ">")

@@ -12,6 +12,9 @@
 }
 
 .sessions-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -22,7 +25,8 @@
 }
 
 .sessions-search input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-md);
   background: var(--bg-elev-1);
@@ -577,12 +581,18 @@
 .feed-dot[data-agent="grok"] { background: var(--agent-grok); }
 
 @media (max-width: 760px) {
+  .sessions-search button {
+    display: none;
+  }
   .feed-row {
     grid-template-columns: 12px minmax(0, 1fr) auto;
     gap: var(--space-2) var(--space-3);
   }
-  .feed-project {
+  .feed-msg {
     grid-column: 2 / -1;
+  }
+  .feed-project {
+    grid-column: 2;
     font-size: var(--text-xs);
   }
   .feed-tokens {

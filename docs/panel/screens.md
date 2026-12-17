@@ -366,12 +366,10 @@ Sessions
 
 ### Search
 
-A prominent full-width `<input name="q" type="search">` sits above the
-table inside a GET form pointing at `/sessions`. Submission preserves
-every other filter via hidden inputs so search composes with the
-window, agent, project, device, profile, sort, columns, and page state.
-
-The `/` global shortcut focuses this input (the topbar search is gone).
+The `/` shortcut focuses the search field above the feed. Press Enter
+or use the desktop Search button to submit the `/sessions` form. The
+field requests the search action on mobile keyboards. Hidden inputs
+preserve the window, agent, project, device, profile and kind filters.
 
 Server side, a non-empty `q` switches `Sessions.List` into FTS mode —
 the proto's `query` field joins on `turns.content_tsv` and ranks by
@@ -671,8 +669,8 @@ URL. Slide-in 180 ms from the right.
 +----------------------------------+
 ```
 
-- Width 44% of main, max 720 px; background `--bg-elev-1`, 1 px left
-  divider.
+- The panel occupies 44% of the desktop viewport and the full screen
+  at widths up to 760 px. It uses `--bg-elev-1` and a 1 px left divider.
 - Sticky header (`.sp-header`): the agent badge and any session-kind
   badges (goal / workflow / orchestrator / …) on the left, a `×` close
   button (`Esc`) on the right.
