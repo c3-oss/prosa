@@ -192,13 +192,13 @@
         <div class="feed-day">{{$session.StartedDay}}</div>
         {{$lastDay = $session.StartedDay}}
       {{end}}
-      <a class="feed-row{{if $session.Children}} is-orchestrator{{end}}" href="{{$session.OpenURL}}"
+      <a class="feed-row{{if $session.ChildCount}} is-orchestrator{{end}}" href="{{$session.OpenURL}}"
          hx-get="/sessions/{{$session.Id}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{$session.OpenURL}}"
          title="{{$session.FirstPromptFull}}">
         <span class="feed-dot" data-agent="{{$session.Agent}}" title="{{$session.Agent}}"></span>
         <span class="feed-msg">
           <span class="feed-msg-text">{{or $session.FirstPrompt "(no prompt)"}}</span>
-          {{if $session.Children}}<span class="feed-subs" title="{{len $session.Children}} subagents">{{len $session.Children}} ⤵</span>{{end}}
+          {{if $session.ChildCount}}<span class="feed-subs" title="{{$session.ChildCount}} subagents">{{$session.ChildCount}} ⤵</span>{{end}}
         </span>
         <span class="feed-project">{{$session.ProjectLabel}}</span>
         <span class="feed-tokens" title="{{$session.TokensTotalFull}}">{{$session.TokensTotal}}</span>

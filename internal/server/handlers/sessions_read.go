@@ -185,6 +185,36 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 	return connect.NewResponse(out), nil
 }
 
+func attachChildCounts(ctx context.Context, pool *pgxpool.Pool, parents []*prosav1.Session) error {
+	if len(parents) == 0 {
+		return nil
+	}
+	ids := make([]string, len(parents))
+	byID := make(map[string]*prosav1.Session, len(parents))
+	for i, parent := range parents {
+		ids[i] = parent.Id
+		byID[parent.Id] = parent
+	}
+	rows, err := pool.Query(ctx, `
+		SELECT parent_session_id, COUNT(*)
+		FROM sessions
+		WHERE parent_session_id = ANY($1)
+		GROUP BY parent_session_id`, ids)
+	if err != nil {
+		return fmt.Errorf("count subagents: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var count int64
+		if err := rows.Scan(&id, &count); err != nil {
+			return err
+		}
+		byID[id].ChildCount = count
+	}
+	return rows.Err()
+}
+
 // attachSessionKinds batch-loads session_kinds for every session in the
 // slice and assigns them onto Session.Kinds. One query (no per-row N+1);
 // a no-op for an empty slice.

@@ -85,6 +85,8 @@ message Session {
   int32 projection_version = 18;
   string request_coverage = 19;
   CostSummary cost = 20;
+  // Direct subagents across all windows, populated by top-level List.
+  int64 child_count = 21;
 }
 
 message RequestUsage {
