@@ -94,7 +94,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		{"session_kinds", sharedReq("session_kinds"), &out.sessionKinds},
 		{"heatmap", dashboardReportRequest("heatmap", heatmapSince, heatmapUntil, agents, projects, devices, profilesSel), &out.heatmapTrail},
 		{"heatmap_window", trendReq("heatmap"), &out.heatmapWindow},
-		{"projects", sharedReq("projects"), &out.projects},
+		{"projects", dashboardReportRequest("projects", since, until, agents, nil, devices, profilesSel), &out.projects},
 		{"profiles", sharedReq("profiles"), &out.profiles},
 	} {
 		g.Go(func() error {
@@ -116,8 +116,8 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("insights devices.list failed", "err", err)
 	}
-	projectNames := projectLabelsFromRows(out.projects.Rows)
-	profileNames := profileLabelsFromRows(out.profiles.Rows)
+	projectNames := dashboardOptions(projectLabelsFromRows(out.projects.Rows), projects)
+	profileNames := dashboardOptions(profileLabelsFromRows(out.profiles.Rows), profilesSel)
 
 	windowNote := ""
 	if trendClamped {

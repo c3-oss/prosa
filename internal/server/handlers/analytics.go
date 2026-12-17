@@ -156,12 +156,27 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	if msg.ProjectPath != "" {
 		addEq("project_path", msg.ProjectPath)
 	}
-	if msg.ProjectMatch != "" {
-		conds = append(conds, fmt.Sprintf("s.project_path LIKE $%d", idx))
-		args = append(args, "%"+msg.ProjectMatch+"%")
+	projects := msg.ProjectMatches
+	if len(projects) == 0 && msg.ProjectMatch != "" {
+		projects = []string{msg.ProjectMatch}
+	}
+	if len(projects) > 0 {
+		patterns := make([]string, len(projects))
+		for i, project := range projects {
+			patterns[i] = "%" + project + "%"
+		}
+		conds = append(conds, fmt.Sprintf(
+			"(s.project_path LIKE ANY($%[1]d) OR s.project_remote LIKE ANY($%[1]d) OR s.project_marker LIKE ANY($%[1]d))", idx,
+		))
+		args = append(args, patterns)
 		idx++
 	}
-	if msg.Agent != "" {
+	switch {
+	case len(msg.Agents) > 0:
+		conds = append(conds, fmt.Sprintf("s.agent = ANY($%d)", idx))
+		args = append(args, msg.Agents)
+		idx++
+	case msg.Agent != "":
 		addEq("agent", msg.Agent)
 	}
 	switch {
