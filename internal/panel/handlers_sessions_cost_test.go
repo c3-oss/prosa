@@ -192,7 +192,7 @@ func TestSessionCostPricesSonnet5ByStartedAt(t *testing.T) {
 	require.InDelta(t, 2.0, *standardCost.USD, 0.00000001)
 }
 
-func newPanelWithFakeSessions(t *testing.T, svc fakeSessionsService) *Panel {
+func newPanelWithFakeSessions(t *testing.T, svc prosav1connect.SessionsServiceHandler) *Panel {
 	t.Helper()
 
 	mux := http.NewServeMux()
