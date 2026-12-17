@@ -803,12 +803,12 @@ SUBAGENTS · 3
 └──────────────────────────────────────────────┘
 ```
 
-- Each card is an `<a>` with `hx-get="/sessions/<child-id>"` +
-  `hx-target="#side-panel"` + `hx-push-url="?session=<child-id>"`,
-  so clicking it HTMX-swaps the sidepanel to the child without
-  losing the URL state.
-- The link has an `href` fallback (the same `?session=<id>` URL)
-  for keyboard users and browsers that lose HTMX mid-flight.
+- Each card is an `<a>` with `hx-get="/sessions/<child-id>"` and
+  `hx-target="#side-panel"`. Parent, child and sibling links share the
+  same URL for `href` and `hx-push-url`. Each replaces `session` and
+  keeps repeated filters, search, window, page and sort on `/sessions`.
+- A full page uses its own query. HTMX requests use the query from
+  `HX-Current-URL` when the current path is `/sessions`.
 - Visual: `--bg-elev-1` surface with `--divider` border; hover
   lifts to `--bg-elev-2` and borders to `--accent-soft`. First
   prompt clamped to 2 lines with `-webkit-line-clamp`.

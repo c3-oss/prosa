@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	sp, err := p.loadSidePanel(r.Context(), sid)
+	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -141,6 +142,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 // dedicated "Subagents" disclosure when it's non-empty. All derived in
 // loadSidePanel so the template stays declarative.
 type sidePanelData struct {
+	listQuery       url.Values
 	Session         *prosav1.Session
 	Kinds           []string
 	Project         projectDisplay
@@ -180,7 +182,19 @@ type sidePanelData struct {
 	NextSiblingId string
 }
 
-func (p *Panel) loadSidePanel(ctx context.Context, id string) (sidePanelData, error) {
+func sessionListQuery(r *http.Request) url.Values {
+	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || current.Path != "/sessions" {
+		return nil
+	}
+	return current.Query()
+}
+
+func (sp sidePanelData) RelatedURL(id string) string {
+	return "/sessions?" + appendKey(cloneValues(sp.listQuery), "session", id)
+}
+
+func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Values) (sidePanelData, error) {
 	getResp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
 		Id:        id,
 		TurnLimit: turnPageSize,
@@ -260,6 +274,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string) (sidePanelData, er
 		olderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
 	}
 	sp := sidePanelData{
+		listQuery:       listQuery,
 		Session:         sess,
 		Kinds:           sess.GetKinds(),
 		Project:         projectDisplayFromSession(sess),
