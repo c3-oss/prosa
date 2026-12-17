@@ -87,6 +87,8 @@ message Session {
   CostSummary cost = 20;
   // Direct subagents across all windows, populated by top-level List.
   int64 child_count = 21;
+  // Parent plus direct subagents when List requests include_child_costs.
+  CostSummary grouped_cost = 22;
 }
 
 message RequestUsage {
@@ -243,6 +245,8 @@ message ListRequest {
   // listed classifications ("goal", "workflow", "ralph-loop",
   // "orchestrator"). OR semantics; empty means no kind filter.
   repeated string kinds = 20;
+  // Populate grouped_cost for parents with children in top-level lists.
+  bool include_child_costs = 21;
 }
 
 message ListResponse {

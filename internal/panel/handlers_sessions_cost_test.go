@@ -47,6 +47,7 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotEmpty(t, listReqs)
 	require.True(t, listReqs[0].TopLevelOnly)
+	require.False(t, listReqs[0].IncludeChildCosts)
 	require.Empty(t, childReqs)
 
 	body := rec.Body.String()
@@ -89,33 +90,62 @@ func TestSessionsUngroupedFeedShowsFlatRows(t *testing.T) {
 	require.Contains(t, body, "child prompt")
 }
 
+func TestSessionsGroupedCostFeedUsesListOnly(t *testing.T) {
+	var childCalls int
+	var requests []*prosav1.ListRequest
+	parent := pricedPanelSession("parent", "parent prompt", 1000)
+	parent.ChildCount = 1
+	usd := 2.0
+	parent.GroupedCost = &prosav1.CostSummary{Usd: &usd}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{parent}, TotalCount: 1},
+		onList:         func(req *prosav1.ListRequest) { requests = append(requests, req) },
+		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
+	})
+	req := httptest.NewRequest(http.MethodGet, "/sessions?sort=cost", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "1 ⤵")
+	require.Len(t, requests, 1)
+	require.True(t, requests[0].IncludeChildCosts)
+	require.Zero(t, childCalls)
+}
+
 func TestListSessionsSortedByCostUsesGroupedCost(t *testing.T) {
 	lowParent := pricedPanelSession("low-parent", "low parent", 1000)
-	highChild := pricedPanelSession("high-child", "high child", 10000)
 	midParent := pricedPanelSession("mid-parent", "mid parent", 5000)
-
+	lowParent.ChildCount = 1
+	usd := 100.0
+	lowParent.GroupedCost = &prosav1.CostSummary{Usd: &usd}
+	unknown := unpricedPanelSession("unknown", "unpriced")
+	var childCalls int
+	var requests []*prosav1.ListRequest
 	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse: &prosav1.ListResponse{
-			Sessions:   []*prosav1.Session{midParent, lowParent},
-			TotalCount: 2,
-		},
-		children: map[string][]*prosav1.Session{
-			"low-parent": {highChild},
-		},
+		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{unknown, midParent, lowParent}, TotalCount: 3},
+		onList:         func(req *prosav1.ListRequest) { requests = append(requests, req) },
+		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
 	})
 
-	got, total, pageCount, err := p.listSessionsSortedByCost(
-		context.Background(),
-		&prosav1.ListRequest{TopLevelOnly: true},
-		1,
-		10,
-		"desc",
-	)
-
-	require.NoError(t, err)
-	require.Equal(t, int64(2), total)
-	require.Equal(t, 1, pageCount)
-	require.Equal(t, []string{"low-parent", "mid-parent"}, panelSessionIDs(got))
+	for _, tc := range []struct {
+		dir  string
+		want []string
+	}{
+		{"desc", []string{"low-parent", "mid-parent", "unknown"}},
+		{"asc", []string{"mid-parent", "low-parent", "unknown"}},
+	} {
+		got, total, pages, err := p.listSessionsSortedByCost(t.Context(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 10, tc.dir)
+		require.NoError(t, err)
+		require.Equal(t, int64(3), total)
+		require.Equal(t, 1, pages)
+		require.Equal(t, tc.want, panelSessionIDs(got))
+	}
+	require.Len(t, requests, 2)
+	for _, req := range requests {
+		require.True(t, req.IncludeChildCosts)
+	}
+	require.Zero(t, childCalls)
 }
 
 func TestListSessionsSortedByCostUngroupedUsesOwnCost(t *testing.T) {

@@ -131,6 +131,10 @@ exact fields when they can.
 With `top_level_only`, List returns `child_count` for each parent on the
 page. A single grouped query counts direct children across all windows.
 The detail panel loads their full sessions through ListChildren.
+For grouped cost sorting, `include_child_costs` also loads the children's
+usage and request facts in batches and returns `grouped_cost` alongside
+each parent's own `cost`. A failed child usage lookup logs a warning and
+leaves the parent costs available.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual

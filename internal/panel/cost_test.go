@@ -3,7 +3,6 @@ package panel
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -47,12 +46,21 @@ func TestCostSortPricesEveryBatchBeforePaging(t *testing.T) {
 		usd := float64(i)
 		all = append(all, &prosav1.Session{Id: fmt.Sprintf("session-%04d", i), Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}})
 	}
+	high := 10000.0
+	all[0].GroupedCost = &prosav1.CostSummary{Usd: &high}
+	all[0].ChildCount = 1
+	var grouped []bool
+	var childCalls int
 	var offsets []int32
-	p := newPanelWithFakeSessions(t, fakeSessionsService{listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
-		offsets = append(offsets, req.Offset)
-		end := min(int(req.Offset+req.Limit), len(all))
-		return &prosav1.ListResponse{Sessions: all[int(req.Offset):end], TotalCount: int64(len(all))}
-	}})
+	p := newPanelWithFakeSessions(t, fakeSessionsService{
+		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
+		listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
+			grouped = append(grouped, req.IncludeChildCosts)
+			offsets = append(offsets, req.Offset)
+			end := min(int(req.Offset+req.Limit), len(all))
+			return &prosav1.ListResponse{Sessions: all[int(req.Offset):end], TotalCount: int64(len(all))}
+		},
+	})
 	got, total, pages, err := p.listSessionsSortedByCost(context.Background(), &prosav1.ListRequest{}, 2, 10, "desc")
 	require.NoError(t, err)
 	require.Equal(t, []int32{0, 1000}, offsets)
@@ -61,12 +69,18 @@ func TestCostSortPricesEveryBatchBeforePaging(t *testing.T) {
 	require.Len(t, got, 10)
 	require.Equal(t, "session-1194", got[0].Id)
 	require.Equal(t, "session-1185", got[9].Id)
+	got, _, _, err = p.listSessionsSortedByCost(t.Context(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 1, "desc")
+	require.NoError(t, err)
+	require.Equal(t, []string{"session-0000"}, panelSessionIDs(got))
+	require.Equal(t, []int32{0, 1000, 0, 1000}, offsets)
+	require.Equal(t, []bool{false, false, true, true}, grouped)
+	require.Zero(t, childCalls)
 }
 
-func TestCostSortChildFailureDegradesToParentCostAndTiesUseID(t *testing.T) {
+func TestCostSortWithoutGroupedCostUsesParentCostAndTiesUseID(t *testing.T) {
 	usd := 1.0
 	rows := []*prosav1.Session{{Id: "b", Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}}, {Id: "a", Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}}}
-	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: rows, TotalCount: 2}, childrenErr: errors.New("child lookup failed")})
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: rows, TotalCount: 2}})
 	got, _, _, err := p.listSessionsSortedByCost(context.Background(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 10, "desc")
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b"}, panelSessionIDs(got))
