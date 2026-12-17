@@ -181,13 +181,6 @@
   border-radius: 4px;
 }
 
-.raw-more {
-  display: block;
-  text-align: center;
-  padding: 8px 0;
-  color: var(--text-2);
-}
-
 .panel-section-title {
   font-size: var(--text-sm);
   font-variant: small-caps;

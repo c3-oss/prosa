@@ -107,6 +107,37 @@ func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	}
 }
 
+func TestRawTranscriptPaging(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	data := sidePanelData{
+		Session:  &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
+		Chunk:    "first <part>",
+		Progress: 65536,
+		Total:    131076,
+		NextURL:  "/raw/one?offset=65536",
+	}
+	var out bytes.Buffer
+	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
+	require.Contains(t, out.String(), `first &lt;part&gt;`)
+	require.Contains(t, out.String(), `hx-get="/raw/one?offset=65536"`)
+	require.Contains(t, out.String(), `<button class="raw-more" type="button"`)
+
+	out.Reset()
+	data.Chunk, data.Progress, data.NextURL = "middle", 131072, "/raw/one?offset=131072"
+	require.NoError(t, views["raw_chunk"].ExecuteTemplate(&out, "raw_chunk", data))
+	require.Contains(t, out.String(), `hx-get="/raw/one?offset=131072"`)
+	require.Contains(t, out.String(), `tabindex="-1"`)
+	require.Contains(t, out.String(), `hx-swap="outerHTML"`)
+	require.Contains(t, out.String(), "131072 / 131076")
+
+	out.Reset()
+	data.Chunk, data.Progress, data.EOF = "last", data.Total, true
+	require.NoError(t, views["raw_chunk"].ExecuteTemplate(&out, "raw_chunk", data))
+	require.Contains(t, out.String(), "last")
+	require.NotContains(t, out.String(), "raw-more")
+}
+
 func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)

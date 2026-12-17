@@ -1,8 +1,9 @@
 {{define "raw_chunk"}}
-  <pre class="raw">{{.Chunk}}</pre>
+  <pre class="raw" tabindex="-1">{{.Chunk}}</pre>
   {{if not .EOF}}
-    <a class="raw-more" hx-get="{{.NextURL}}" hx-target="#raw-stream" hx-swap="beforeend" hx-swap-oob="true:.raw-more">
+    <button class="raw-more" type="button" hx-get="{{.NextURL}}"
+            hx-target="this" hx-swap="outerHTML" hx-disabled-elt="this">
       load more ({{.Progress}} / {{.Total}})
-    </a>
+    </button>
   {{end}}
 {{end}}

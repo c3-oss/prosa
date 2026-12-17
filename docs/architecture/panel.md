@@ -95,7 +95,7 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /settings/theme` — save the owner theme preference
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/reset` — reset panel UI preferences
-- `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX append-mode)
+- `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX fragment)
 - `GET /cli/authorize` — CLI login confirmation (session required)
 - `POST /cli/authorize/approve` — approve CLI device, redirect to localhost callback
 - `POST /logout` — clear the panel session
@@ -319,9 +319,9 @@ filter what it forwards.
   `innerHTML`, `hx-push-url` → updates the query string with
   `?session=<id>`. The side panel opens in place; a refresh preserves
   it. Row clicks originate from the Sessions list.
-- **Raw transcript pagination**: a `Load more` link near the end of
-  `raw_chunk.html` has `hx-get` → `/raw/<id>?offset=N`, `hx-swap` →
-  `beforeend`. Each chunk is at most 64 KB.
+- **Raw transcript pagination** uses one `Load more` button at the end
+  of the stream. HTMX replaces the button with up to 64 KiB of raw text
+  from `/raw/<id>?offset=N` and a new button when more bytes remain.
 - **Subagents drill-down**: when the open session has children, each
   child card in the side panel HTMX-swaps the panel to the child
   session, preserving the URL via `hx-push-url`.

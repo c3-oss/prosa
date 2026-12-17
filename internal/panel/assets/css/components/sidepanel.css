@@ -276,8 +276,7 @@
   border-color: var(--accent-soft);
 }
 
-/* "Load earlier turns" button — the transcript opens on its tail and
-   this pulls the preceding page in place via HTMX. */
+.raw-more,
 .transcript-older {
   background: transparent;
   width: 100%;
@@ -296,6 +295,7 @@
               border-color var(--duration-fast) var(--ease);
 }
 
+.raw-more:hover,
 .transcript-older:hover {
   color: var(--text-1);
   border-color: var(--text-3);
