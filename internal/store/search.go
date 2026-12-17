@@ -97,17 +97,22 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 	}
 
 	// SQLite takes the bare t.id from a row with the minimum rank.
+	score, ordering := "min(turns_fts.rank)", "GROUP BY t.session_id ORDER BY score, t.id"
+	if limit == 1 {
+		// The first eligible turn in FTS5 rank order wins across all sessions.
+		score, ordering = "turns_fts.rank", "ORDER BY score"
+	}
+
 	// The outer MATCH lets FTS5 build snippets only for those winners.
 	q := fmt.Sprintf(
 		`
 		WITH best AS MATERIALIZED (
-		    SELECT t.id, min(turns_fts.rank) AS score
+		    SELECT t.id, %s AS score
 		    FROM turns_fts
 		    JOIN turns t ON t.id = turns_fts.rowid
 		    JOIN sessions s ON s.id = t.session_id%s
 		    WHERE turns_fts MATCH ? AND %s
-		    GROUP BY t.session_id
-		    ORDER BY score, t.id
+		    %s
 		    LIMIT ?
 		)
 		SELECT s.id, s.agent, s.device_id, s.project_path,
@@ -129,7 +134,7 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 		WHERE turns_fts MATCH ?
 		ORDER BY best.score, best.id
 	`,
-		join, strings.Join(conds, " AND "),
+		score, join, strings.Join(conds, " AND "), ordering,
 		SnippetMarkStart, SnippetMarkEnd,
 	)
 	args = append(args, limit, matchQuery)

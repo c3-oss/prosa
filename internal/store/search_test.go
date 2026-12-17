@@ -226,11 +226,37 @@ func TestSearchLimitCountsDistinctSessions(t *testing.T) {
 func TestSearchLimit(t *testing.T) {
 	t.Parallel()
 	ctx, s, now := seedSearchStore(t)
-	hits, err := s.Search(ctx, "quantum", SessionFilter{
-		Since: now.Add(-24 * time.Hour), Until: now,
-	}, 1)
+	require.NoError(t, s.InsertTurns(ctx, "b", []session.Turn{
+		{Role: "user", Content: "quantum", Timestamp: now},
+	}))
+	require.NoError(t, s.InsertTurns(ctx, "c", []session.Turn{
+		{Role: "assistant", Content: "quantum", Timestamp: now},
+	}))
+	all := SessionFilter{Since: now.Add(-24 * time.Hour), Until: now}
+	filtered := all
+	filtered.ProjectMatch = ptr("alpha")
+	filtered.DeviceName = ptr("local")
+
+	for _, tc := range []struct {
+		filter SessionFilter
+		want   string
+	}{
+		{all, "b"},
+		{filtered, "c"},
+	} {
+		page, err := s.Search(ctx, "quantum", tc.filter, 20)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(page), 2)
+		require.Equal(t, tc.want, page[0].Session.ID)
+		hits, err := s.Search(ctx, "quantum", tc.filter, 1)
+		require.NoError(t, err)
+		require.Equal(t, page[:1], hits)
+	}
+
+	filtered.DeviceName = ptr("missing")
+	hits, err := s.Search(ctx, "quantum", filtered, 1)
 	require.NoError(t, err)
-	require.Len(t, hits, 1)
+	require.Empty(t, hits)
 }
 
 func TestSearchEmptyQuery(t *testing.T) {
