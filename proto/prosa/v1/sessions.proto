@@ -298,6 +298,8 @@ message SearchRequest {
   // project_match is the CLI --project substring filter. It matches
   // project_path, project_remote, or project_marker.
   string project_match = 11;
+  // Exact path for projects identified from the working directory.
+  string project_path = 12;
 }
 
 message SearchHit {

@@ -69,7 +69,10 @@ prosa search "deploy" --remote        # cross-device, via the server
 
 Local search uses SQLite's FTS5 (porter + unicode61). `--remote` uses the
 server's Postgres `tsvector` (simple tokenizer) — useful when you want to
-search across machines.
+search across machines. Auto-scoping uses the Git remote, project marker,
+or exact local path in that order. For path-only projects checked out in
+different directories, use `--all` to search across paths or `--project`
+to match a shared substring.
 
 ### Read a session
 

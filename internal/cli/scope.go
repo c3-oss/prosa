@@ -105,5 +105,7 @@ func (s ProjectScope) ApplySearchRequest(req *prosav1.SearchRequest) {
 		req.ProjectRemote = s.Match.Remote
 	case s.Match.Marker != "":
 		req.ProjectMarker = s.Match.Marker
+	case s.Match.Path != "":
+		req.ProjectPath = s.Match.Path
 	}
 }
