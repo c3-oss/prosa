@@ -3,6 +3,7 @@ package panel
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,10 +82,6 @@ func parseDashboardWindow(lastRaw string, now time.Time) (since, until time.Time
 	return now.Add(-window), until, nil
 }
 
-// dashboardReportRequest builds the GetReportRequest shared by the home,
-// insights, and profiles dashboards. agent/project_match are single-valued on
-// the wire, so a multi-select falls back to "any" and the cards reflect the
-// full window; devices and profiles are repeated and filter fully.
 func dashboardReportRequest(report string, since, until time.Time, agents, projects, devices, profiles []string) *prosav1.GetReportRequest {
 	req := &prosav1.GetReportRequest{
 		Report:      report,
@@ -95,11 +92,25 @@ func dashboardReportRequest(report string, since, until time.Time, agents, proje
 	}
 	if len(agents) == 1 {
 		req.Agent = agents[0]
+	} else {
+		req.Agents = agents
 	}
 	if len(projects) == 1 {
 		req.ProjectMatch = projects[0]
+	} else {
+		req.ProjectMatches = projects
 	}
 	return req
+}
+
+func dashboardProjectOptions(rows []*prosav1.AnalyticsRow, selected []string) []string {
+	names := projectLabelsFromRows(rows)
+	if len(selected) == 0 {
+		return names
+	}
+	names = append(names, selected...)
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // buildDashboardActiveFilters renders one removal chip per active filter,

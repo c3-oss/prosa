@@ -62,37 +62,33 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	trendReq := dashboardReportRequest("heatmap", trendSince, until, agents, projects, devices, profilesSel)
 
-	// limit=1 yields the unfiltered total cheaply for the sessions KPI.
+	// Only the filtered total is needed for the sessions KPI.
 	sessionsListReq := func(s, u time.Time) *prosav1.ListRequest {
-		req := &prosav1.ListRequest{
-			Since:       timestamppb.New(s),
-			Until:       timestamppb.New(u),
-			Limit:       1,
-			DeviceNames: devices,
-			Profiles:    profilesSel,
+		return &prosav1.ListRequest{
+			Since:          timestamppb.New(s),
+			Until:          timestamppb.New(u),
+			Limit:          1,
+			Agents:         agents,
+			ProjectMatches: projects,
+			DeviceNames:    devices,
+			Profiles:       profilesSel,
 		}
-		if len(agents) == 1 {
-			req.Agent = agents[0]
-		}
-		if len(projects) == 1 {
-			req.ProjectMatch = projects[0]
-		}
-		return req
 	}
 
 	type fan struct {
-		sessions      *prosav1.ListResponse
-		tools         *prosav1.GetReportResponse
-		models        *prosav1.GetReportResponse
-		errors        *prosav1.GetReportResponse
-		usage         *prosav1.GetReportResponse
-		heatmap       *prosav1.GetReportResponse
-		projects      *prosav1.GetReportResponse // Projects KPI + chart + dropdown
-		profiles      *prosav1.GetReportResponse // profile dropdown options
-		usageByModel  *prosav1.GetReportResponse // tokens & cost per model card
-		errorsByModel *prosav1.GetReportResponse // errors per model (Issues)
-		hours         *prosav1.GetReportResponse // activity by hour card
-		trend         *prosav1.GetReportResponse // daily activity trend card
+		sessions       *prosav1.ListResponse
+		tools          *prosav1.GetReportResponse
+		models         *prosav1.GetReportResponse
+		errors         *prosav1.GetReportResponse
+		usage          *prosav1.GetReportResponse
+		heatmap        *prosav1.GetReportResponse
+		projects       *prosav1.GetReportResponse // Projects KPI + chart
+		projectOptions *prosav1.GetReportResponse
+		profiles       *prosav1.GetReportResponse // profile dropdown options
+		usageByModel   *prosav1.GetReportResponse // tokens & cost per model card
+		errorsByModel  *prosav1.GetReportResponse // errors per model (Issues)
+		hours          *prosav1.GetReportResponse // activity by hour card
+		trend          *prosav1.GetReportResponse // daily activity trend card
 
 		// Previous window of equal length, for the KPI deltas.
 		prevSessions *prosav1.ListResponse
@@ -128,6 +124,9 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		{"errors_by_model", sharedReq("errors_by_model"), &out.errorsByModel},
 		{"hours", sharedReq("hours"), &out.hours},
 		{"trend", trendReq, &out.trend},
+	}
+	if len(projects) > 0 {
+		specs = append(specs, reportSpec{"project_options", dashboardReportRequest("projects", since, until, agents, nil, devices, profilesSel), &out.projectOptions})
 	}
 	compare := lastRaw != "all"
 	if compare {
@@ -172,6 +171,10 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("home devices.list failed", "err", err)
 	}
 	projectNames := projectLabelsFromRows(out.projects.Rows)
+	projectOptions := projectNames
+	if out.projectOptions != nil {
+		projectOptions = dashboardProjectOptions(out.projectOptions.Rows, projects)
+	}
 	profileNames := profileLabelsFromRows(out.profiles.Rows)
 
 	heatmap := buildHeatmap(out.heatmap.Rows)
@@ -227,7 +230,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		"DefaultWindow":    defaultLast,
 		"Agents":           panelAgents,
 		"AgentsSelected":   selectionSet(agents),
-		"Projects":         projectNames,
+		"Projects":         projectOptions,
 		"ProjectsSelected": selectionSet(projects),
 		"Devices":          deviceNames,
 		"DevicesSelected":  selectionSet(devices),

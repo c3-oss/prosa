@@ -62,8 +62,10 @@ server-side change only (no proto schema change). The CLI-facing
 reports (`sessions`, `tools`, `models`, `projects`, `profiles`,
 `errors`, `heatmap`, `usage`, `hours`, `usage_by_model`,
 `errors_by_model`, `subagents`) mirror `internal/store/analytics.go`
-against SQLite. Every report honors the request's filter set, including
-the `profile`/`profiles` fields. The insights reports feed the panel
+against SQLite. Reports match any value in each of `agents`,
+`project_matches`, `device_names` and `profiles`. Each nonempty list takes
+precedence over its single-value field. Project substrings match the
+path, remote or marker. Reports combine the active filters with AND. The insights reports feed the panel
 only and have **no SQLite/CLI mirror**:
 
 | Report | Shape | Powers |

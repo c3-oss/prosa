@@ -57,7 +57,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	}{
 		{"profile_usage", dashboardReportRequest("profile_usage", since, until, agents, projects, devices, profilesSel), &out.usage},
 		{"profiles_by_day", dashboardReportRequest("profiles_by_day", trendSince, until, agents, projects, devices, profilesSel), &out.byDay},
-		{"projects", dashboardReportRequest("projects", since, until, agents, projects, devices, profilesSel), &out.projects},
+		{"projects", dashboardReportRequest("projects", since, until, agents, nil, devices, profilesSel), &out.projects},
 	} {
 		g.Go(func() error {
 			resp, err := p.clients.Analytics.GetReport(gctx, connect.NewRequest(spec.req))
@@ -78,7 +78,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("profiles devices.list failed", "err", err)
 	}
-	projectNames := projectLabelsFromRows(out.projects.Rows)
+	projectNames := dashboardProjectOptions(out.projects.Rows, projects)
 	profileNames := profileLabelsFromUsageRows(out.usage.Rows)
 
 	windowNote := ""

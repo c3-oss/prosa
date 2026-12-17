@@ -90,7 +90,10 @@ When open it reveals five controls:
 The block submits as a plain GET form. The whole page re-renders; no
 HTMX. State lives in the URL so bookmarks reproduce the view.
 
-The heatmap card ignores `window` by design; everything else honors it.
+Each dashboard accepts any selected value within a filter and combines
+filters with AND. Project choices stay available while a project is
+selected. The same filters apply to the comparison period. The heatmap
+uses its own 53-week window.
 
 ### KPI strip
 

@@ -44,6 +44,9 @@ message GetReportRequest {
   // When non-empty, the server matches any of the listed profiles
   // (profile is ignored).
   repeated string profiles = 12;
+  // Nonempty lists take precedence over the corresponding single filter.
+  repeated string agents = 13;
+  repeated string project_matches = 14;
 }
 
 message GetReportResponse {

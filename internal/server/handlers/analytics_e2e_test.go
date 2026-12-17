@@ -527,3 +527,47 @@ func TestDelegationAndProfileReportsEndToEnd(t *testing.T) {
 	require.Equal(t, "claude-code", deflt.Rows[0].Values[0])
 	require.Equal(t, "3", deflt.Rows[0].Values[1])
 }
+
+func TestAnalyticsMultiSelectFilters(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "test-bearer")
+	at := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
+	_, err := pool.Exec(ctx, `
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
+ SELECT id,agent,'device-a',path,remote,marker,$1,$1,'raw',id,1 FROM (VALUES
+ ('path','codex','/work/alpha',NULL,NULL),
+ ('remote','claude-code',NULL,'git@example.com:org/beta.git',NULL),
+ ('marker','codex',NULL,NULL,'org/beta'),
+ ('wrong-agent','gemini','/work/alpha',NULL,NULL),
+ ('wrong-project','codex','/work/gamma',NULL,NULL)
+ ) AS sample(id,agent,path,remote,marker)`, at)
+	require.NoError(t, err)
+
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewAnalyticsServiceHandler(NewAnalyticsHandler(pool), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test")))))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client := prosav1connect.NewAnalyticsServiceClient(server.Client(), server.URL)
+	report := func(msg *prosav1.GetReportRequest) map[string]string {
+		t.Helper()
+		msg.Since = timestamppb.New(at.Add(-time.Hour))
+		msg.Until = timestamppb.New(at.Add(time.Hour))
+		req := connect.NewRequest(msg)
+		req.Header().Set("Authorization", "Bearer test-bearer")
+		resp, err := client.GetReport(ctx, req)
+		require.NoError(t, err)
+		counts := map[string]string{}
+		for _, row := range resp.Msg.Rows {
+			counts[row.Values[0]] = row.Values[1]
+		}
+		return counts
+	}
+	for _, name := range []string{"sessions", "usage"} {
+		require.Equal(t, map[string]string{"codex": "2", "claude-code": "1"}, report(&prosav1.GetReportRequest{
+			Report: name, Agents: []string{"codex", "claude-code"}, ProjectMatches: []string{"alpha", "beta"},
+			Agent: "gemini", ProjectMatch: "gamma", DeviceNames: []string{"device-a"}, Profiles: []string{"default"},
+		}))
+	}
+	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Agent: "codex", ProjectMatch: "beta"}))
+}
