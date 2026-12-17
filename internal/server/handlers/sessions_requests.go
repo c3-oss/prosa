@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -102,10 +103,10 @@ func replaceSessionRequests(ctx context.Context, tx pgx.Tx, id string, requests 
 	return nil
 }
 
+const requestFactsBatchSize = 500
+
 func loadRequestFacts(ctx context.Context, pool *pgxpool.Pool, sessions []session.Session) error {
-	const batchSize = 500
-	for start := 0; start < len(sessions); start += batchSize {
-		batch := sessions[start:min(start+batchSize, len(sessions))]
+	for batch := range slices.Chunk(sessions, requestFactsBatchSize) {
 		ids := make([]string, len(batch))
 		byID := make(map[string]int, len(batch))
 		for i := range batch {
@@ -209,12 +210,15 @@ func attachGroupedCosts(ctx context.Context, pool *pgxpool.Pool, parents []*pros
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if err := loadRequestFacts(ctx, pool, children); err != nil {
-		return err
-	}
-	for _, child := range children {
-		id := *child.ParentSessionID
-		costs[id] = append(costs[id], pricing.SessionCost(child))
+	for batch := range slices.Chunk(children, requestFactsBatchSize) {
+		if err := loadRequestFacts(ctx, pool, batch); err != nil {
+			return err
+		}
+		for _, child := range batch {
+			id := *child.ParentSessionID
+			costs[id] = append(costs[id], pricing.SessionCost(child))
+		}
+		clear(batch)
 	}
 	for _, parent := range parents {
 		if group := costs[parent.Id]; len(group) > 0 {

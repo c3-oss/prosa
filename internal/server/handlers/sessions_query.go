@@ -227,7 +227,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		}
 		if req.Msg.IncludeChildCosts {
 			if err := attachGroupedCosts(ctx, h.Pool, out.Sessions); err != nil {
-				slog.Warn("using parent costs for list", "err", err)
+				slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
 			}
 		}
 	}

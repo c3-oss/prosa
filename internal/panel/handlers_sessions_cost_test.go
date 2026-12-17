@@ -90,6 +90,29 @@ func TestSessionsUngroupedFeedShowsFlatRows(t *testing.T) {
 	require.Contains(t, body, "child prompt")
 }
 
+func TestSessionsGroupedCostFeedUsesListOnly(t *testing.T) {
+	var childCalls int
+	var requests []*prosav1.ListRequest
+	parent := pricedPanelSession("parent", "parent prompt", 1000)
+	parent.ChildCount = 1
+	usd := 2.0
+	parent.GroupedCost = &prosav1.CostSummary{Usd: &usd}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{parent}, TotalCount: 1},
+		onList:         func(req *prosav1.ListRequest) { requests = append(requests, req) },
+		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
+	})
+	req := httptest.NewRequest(http.MethodGet, "/sessions?sort=cost", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "1 ⤵")
+	require.Len(t, requests, 1)
+	require.True(t, requests[0].IncludeChildCosts)
+	require.Zero(t, childCalls)
+}
+
 func TestListSessionsSortedByCostUsesGroupedCost(t *testing.T) {
 	lowParent := pricedPanelSession("low-parent", "low parent", 1000)
 	midParent := pricedPanelSession("mid-parent", "mid parent", 5000)
