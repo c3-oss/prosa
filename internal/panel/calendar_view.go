@@ -1,0 +1,614 @@
+package panel
+
+import (
+	"fmt"
+	"html/template"
+	"math"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	calTilePx   = 23.0 // the shortest block, one line of text
+	calLinePx   = 17.0
+	calPadPx    = 12.0
+	calTitleGap = 5.0
+	calOpenMax  = 2
+)
+
+type calRow struct {
+	Clock, Title, Full, URL string
+	Plain                   bool
+	Length, Tokens          string
+	Subagents               int
+	Land, Place             string // set when the list holds several projects
+}
+
+// calPopover lists the sessions behind a block.
+type calPopover struct {
+	ID, Name, Land, Range, Note string
+	ProjectURL                  string
+	Rows                        []calRow
+}
+
+type calLine struct{ Land, Name, Value string }
+
+// calTile is a block as drawn. URL is set when it holds one session, Pop when
+// it opens a list.
+type calTile struct {
+	Name, Land, Slug     string
+	URL, Pop             string
+	Length, Note, Aria   string
+	Titles               []workLine
+	Clamp                int
+	Lines                []calLine // a group's projects
+	Style                template.CSS
+	Short, Narrow, Group bool
+	Wrap                 bool // the name breaks into two lines
+	Before, Next         bool
+}
+
+// calEntry is a block as a line of the agenda.
+type calEntry struct {
+	Clock, Name, Land, URL string
+	Length, Count, Pop     string
+	Titles                 []workLine
+	More                   int
+}
+
+type calColumn struct {
+	Weekday, Num, URL string
+	Today, Weekend    bool
+	Hours, Sessions   string
+	Label             string
+	Tiles             []calTile
+	Entries           []calEntry
+	Now               template.CSS
+}
+
+type calMark struct {
+	Label string
+	Style template.CSS
+}
+
+type calBar struct {
+	Title, Length, URL, Land, Aria string
+	Plain                          bool
+	Before, Next                   bool
+	Style                          template.CSS
+}
+
+// calGrid is the day and week view.
+type calGrid struct {
+	Columns  []calColumn
+	Marks    []calMark
+	Quiet    []calMark
+	Bars     []calBar
+	Bare     bool // nothing to draw on the hours
+	Open     int
+	OpenList string
+	Style    template.CSS
+	Day      bool
+	Pops     []calPopover
+}
+
+type calDate struct {
+	Num, URL, Title string
+	Today, Weekend  bool
+	Outside, Future bool
+	Sessions, Hours string
+	Rows            []calLine
+	Rest            int
+	Land            string
+	Level           int
+}
+
+type calMonthView struct {
+	Weekdays []string
+	Weeks    [][]calDate
+	Name     string
+	Hours    string
+	URL      string
+	Future   bool
+}
+
+type calShare struct {
+	Name, Land, Slug, URL, Title string
+	Value                        string
+	Grow                         float64
+}
+
+// calDrawing holds what every view needs to draw the work of a period.
+type calDrawing struct {
+	period calPeriod
+	work   *calWork
+	fam    *families
+	links  calLinks
+	carry  url.Values
+	pops   []calPopover
+}
+
+func calClock(t time.Time) string { return t.In(time.Local).Format("15:04") }
+
+func calRange(a, b time.Time) string {
+	if calClock(a) == calClock(b) && b.Sub(a) < time.Hour {
+		return calClock(a)
+	}
+	return calClock(a) + " to " + calClock(b)
+}
+
+// windowSince is the shortest window that reaches back to t.
+func windowSince(t, now time.Time) string {
+	switch age := now.Sub(t); {
+	case age < 7*24*time.Hour:
+		return "7d"
+	case age < 30*24*time.Hour:
+		return "30d"
+	case age < 365*24*time.Hour:
+		return "365d"
+	}
+	return "all"
+}
+
+func (d *calDrawing) sessionURL(f *fact) string {
+	return "/sessions?" + url.Values{
+		"last": {windowSince(f.Start, d.period.Now)}, "place": {f.Place.Slug}, "session": {f.ID},
+	}.Encode()
+}
+
+func (d *calDrawing) projectURL(pl *place) string {
+	return withQuery(placeURL(pl.Slug), d.carry, "last", windowSince(d.period.Start, d.period.Now))
+}
+
+func (d *calDrawing) rows(items []*calItem, withPlace bool) []calRow {
+	out := make([]calRow, 0, len(items))
+	for _, it := range items {
+		title, plain := promptTitle(it.Prompt)
+		row := calRow{
+			Clock: calClock(it.Start), Title: title, Full: it.Prompt, Plain: plain, URL: d.sessionURL(it.fact),
+			Length: calLength(it.length()), Subagents: it.Subagents,
+		}
+		if it.Tokens > 0 {
+			row.Tokens = formatTokensCompact(it.Tokens)
+		}
+		if withPlace {
+			row.Land, row.Place = d.fam.land(*it.Place), it.Place.Name
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func (d *calDrawing) popover(p calPopover) string {
+	p.ID = fmt.Sprintf("cal-list-%d", len(d.pops)+1)
+	d.pops = append(d.pops, p)
+	return p.ID
+}
+
+// countItems counts the sessions the owner started and all their subagents.
+func countItems(items []*calItem) (own, subagents int) {
+	for _, it := range items {
+		subagents += it.Subagents
+		if it.Apart {
+			subagents++
+		} else {
+			own++
+		}
+	}
+	return own, subagents
+}
+
+func calSessions(items []*calItem) string {
+	own, subagents := countItems(items)
+	if own == 0 {
+		return pluralizeInt(subagents, "subagent", "subagents")
+	}
+	return pluralizeInt(own, "session", "sessions")
+}
+
+// startedLabel counts a day's sessions. A day with work may have started none.
+func startedLabel(items []*calItem) string {
+	if len(items) == 0 {
+		return "subagents only"
+	}
+	return pluralizeInt(len(items), "session", "sessions")
+}
+
+func calCount(items []*calItem) string {
+	own, subagents := countItems(items)
+	if own == 0 || subagents == 0 {
+		return calSessions(items)
+	}
+	return calSessions(items) + ", " + pluralizeInt(subagents, "subagent", "subagents")
+}
+
+func (d *calDrawing) blockPopover(b *calBlock) string {
+	return d.popover(calPopover{
+		Name: b.Place.Name, Land: d.fam.land(*b.Place), Range: calRange(b.Start, b.End),
+		Note: calCount(b.Items) + ", " + calLength(b.End.Sub(b.Start)), ProjectURL: d.projectURL(b.Place), Rows: d.rows(b.Items, false),
+	})
+}
+
+func calFacts(items []*calItem) []*fact {
+	out := make([]*fact, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.fact)
+	}
+	return out
+}
+
+// grid draws a day or a week.
+func (d *calDrawing) grid() *calGrid {
+	p := d.period
+	day := p.View == calDay
+	limit, hourPx, least, most := 2, 620.0, 46.0, 74.0
+	if day {
+		limit, hourPx, least, most = 3, 660.0, 52.0, 96.0
+	}
+	segs := d.work.segments(p.Start, p.End)
+	var all []*calSegment
+	for _, s := range segs {
+		all = append(all, s...)
+	}
+	now := -1.0
+	if p.Current() {
+		now = clockHours(p.Now)
+	}
+	axis := newCalAxis(all, now)
+	hourPx = math.Round(min(most, max(least, hourPx/max(1, axis.rows()))))
+	g := &calGrid{Day: day, Bare: len(all) == 0 && now < 0, Style: template.CSS(fmt.Sprintf("--hour:%.0fpx;--rows:%.3f;--days:%d", hourPx, axis.rows(), len(p.Days())))}
+
+	skip := map[int]bool{}
+	for _, q := range axis.quiet {
+		for h := q[0] + 1; h < q[1]; h++ {
+			skip[h] = true
+		}
+		g.Quiet = append(g.Quiet, calMark{
+			Label: fmt.Sprintf("Nothing from %02d:00 to %02d:00", q[0], q[1]%24),
+			Style: template.CSS(fmt.Sprintf("--t:%.3f;--h:%.3f", axis.at[q[0]], quietRow)),
+		})
+	}
+	for h := axis.First; h < axis.Last; h++ {
+		if !skip[h] {
+			g.Marks = append(g.Marks, calMark{fmt.Sprintf("%02d:00", h), template.CSS(fmt.Sprintf("--t:%.3f", axis.at[h]))})
+		}
+	}
+
+	for _, date := range p.Days() {
+		next := date.AddDate(0, 0, 1)
+		list := segs[date.Format(time.DateOnly)]
+		c := calColumn{
+			Weekday: date.Format("Mon"), Num: date.Format("2"), URL: d.links.day(date), Label: date.Format("Monday, 2 January"),
+			Today: date.Equal(p.Today), Weekend: isWeekend(date),
+		}
+		started := d.work.startedIn(date, next)
+		if len(started) > 0 || len(list) > 0 {
+			c.Sessions = startedLabel(started)
+		}
+		if len(list) > 0 {
+			c.Hours = calHours(d.work.hoursIn(date, next))
+		}
+		if c.Today {
+			c.Now = template.CSS(fmt.Sprintf("--t:%.3f", axis.row(now)))
+		}
+		pops := map[*calBlock]string{}
+		for _, s := range list {
+			if len(s.Items) > 1 {
+				pops[s.calBlock] = d.blockPopover(s.calBlock)
+			}
+		}
+		c.Entries = d.entries(date, list, started, pops)
+		axis.place(list, calTilePx/hourPx)
+		for _, spot := range layoutLanes(list, limit, (calPadPx+2*calLinePx)/hourPx) {
+			c.Tiles = append(c.Tiles, d.tile(spot, hourPx, !day, pops))
+		}
+		g.Columns = append(g.Columns, c)
+	}
+	d.bars(g)
+	g.Pops = d.pops
+	return g
+}
+
+func isWeekend(t time.Time) bool { return t.Weekday() == time.Saturday || t.Weekday() == time.Sunday }
+
+func (l calLinks) day(date time.Time) string {
+	return withQuery("/calendar", l.q, "view", calDay, "date", date.Format(time.DateOnly))
+}
+
+func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*calBlock]string) calTile {
+	top, bottom := spot.bounds()
+	px := (bottom - top) * hourPx
+	t := calTile{
+		Style: template.CSS(fmt.Sprintf("--t:%.3f;--h:%.3f;--x:%.4f;--w:%.4f", top, bottom-top, spot.X, spot.W)),
+		Short: px < calPadPx+2*calLinePx, Narrow: tight && spot.Lanes > 1 && spot.Span == 1,
+	}
+	if len(spot.Segs) > 1 {
+		d.group(&t, spot, px)
+		return t
+	}
+
+	s := spot.Segs[0]
+	t.Name, t.Land, t.Slug = s.Place.Name, d.fam.land(*s.Place), s.Place.Slug
+	t.Before, t.Next = s.Before, s.Next
+	t.Length = calLength(s.End.Sub(s.Start))
+	t.Note = calSessions(s.Items)
+	if len(s.Items) == 1 {
+		t.URL, t.Note = d.sessionURL(s.Items[0].fact), calClock(s.Start)
+	} else {
+		t.Pop = pops[s.calBlock]
+	}
+	t.Aria = fmt.Sprintf("%s, %s, %s, %s", t.Name, calRange(s.Start, s.End), calCount(s.Items), t.Length)
+
+	room := px - calPadPx - 2*calLinePx
+	if t.Narrow && len(t.Name) > 10 && room >= calLinePx && strings.ContainsAny(t.Name, "- ") {
+		t.Wrap = true
+		room -= calLinePx
+	}
+	if t.Narrow && !t.Short {
+		t.Note = ""
+	}
+	lines := int((room - calTitleGap) / calLinePx)
+	if lines < 1 {
+		return t
+	}
+	t.Clamp = 2
+	if t.Narrow {
+		t.Clamp = 4
+	}
+	fit := int(room / (float64(t.Clamp)*calLinePx + calTitleGap))
+	t.Titles = largestWorks(calFacts(s.Items), min(10, max(1, fit)), d.sessionURL)
+	t.Clamp = min(t.Clamp, lines)
+	if len(t.Titles) == 1 {
+		t.Clamp = min(lines, 8)
+	}
+	return t
+}
+
+// group draws the blocks that share a lane as one tile that lists them.
+func (d *calDrawing) group(t *calTile, spot calSpot, px float64) {
+	var items []*calItem
+	start, end := spot.Segs[0].Start, spot.Segs[0].End
+	seen := map[string]bool{}
+	for _, s := range spot.Segs {
+		if s.End.After(end) {
+			end = s.End
+		}
+		for _, it := range s.Items {
+			if !seen[it.ID] {
+				seen[it.ID] = true
+				items = append(items, it)
+			}
+		}
+	}
+	sortItems(items)
+	ranked := d.work.rankPlaces(spot.Segs, nil, start, end)
+	t.Group, t.Land = true, "f0 t1"
+	t.Name = pluralizeInt(len(ranked), "project", "projects")
+	if len(ranked) == 1 {
+		t.Name, t.Land, t.Slug = ranked[0].Place.Name, d.fam.land(*ranked[0].Place), ranked[0].Place.Slug
+	}
+	t.Note = calSessions(items)
+	room := int((px - calPadPx - 2*calLinePx) / 19)
+	if t.Short {
+		room = 4
+	}
+	for i, ph := range ranked {
+		if i == room {
+			break
+		}
+		t.Lines = append(t.Lines, calLine{Land: d.fam.land(*ph.Place), Name: ph.Place.Name})
+	}
+	t.Pop = d.popover(calPopover{
+		Name: t.Name, Land: "", Range: calRange(start, end), Note: calCount(items), Rows: d.rows(items, true),
+	})
+	t.Aria = fmt.Sprintf("%s at once, %s, %s", t.Name, calRange(start, end), t.Note)
+	if t.Short && t.Narrow && len(ranked) > 1 {
+		t.Name = strconv.Itoa(len(ranked))
+	}
+}
+
+func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calItem, pops map[*calBlock]string) []calEntry {
+	var out []calEntry
+	limit := 2
+	if d.period.View == calDay {
+		limit = 4
+	}
+	for _, s := range segs {
+		e := calEntry{
+			Clock: calClock(s.Start), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
+			Length: calLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s.calBlock],
+			Titles: largestWorks(calFacts(s.Items), limit, d.sessionURL),
+		}
+		if s.Before {
+			e.Clock = "00:00"
+			e.Length += " from " + s.Start.In(time.Local).Format("Mon 15:04")
+		}
+		if e.More = len(s.Items) - len(e.Titles); e.More == 0 {
+			e.Pop = ""
+		}
+		out = append(out, e)
+	}
+	for _, it := range started {
+		if !it.leftOpen() {
+			continue
+		}
+		e := calEntry{
+			Clock: calClock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
+			Length: "left open for " + calLength(it.length()), Titles: largestWorks([]*fact{it.fact}, 1, d.sessionURL),
+		}
+		at := 0
+		for at < len(out) && out[at].Clock <= e.Clock {
+			at++
+		}
+		out = append(out[:at], append([]calEntry{e}, out[at:]...)...)
+	}
+	return out
+}
+
+// bars draws the sessions left open for half a day or more above the hours,
+// those started on these days first. The list behind the gutter has them all.
+func (d *calDrawing) bars(g *calGrid) {
+	p := d.period
+	open := d.work.openIn(p.Start, p.End)
+	if len(open) == 0 {
+		return
+	}
+	g.Open = len(open)
+	rows := d.rows(open, true)
+	for i, it := range open {
+		rows[i].Clock = it.Start.In(time.Local).Format("2 Jan")
+	}
+	g.OpenList = d.popover(calPopover{
+		Name: "Left open for 12 hours or more", Note: "These count as sessions, and their hours are left out.", Rows: rows,
+	})
+
+	sort.SliceStable(open, func(i, j int) bool { return !open[i].Start.Before(p.Start) && open[j].Start.Before(p.Start) })
+	var taken [calOpenMax][]bool
+	for i := range taken {
+		taken[i] = make([]bool, len(g.Columns))
+	}
+	for _, it := range open {
+		from, to := max(0, calDaysBetween(p.Start, it.Start)), min(len(g.Columns)-1, calDaysBetween(p.Start, it.End))
+		row := 0
+		for row < calOpenMax && slices.Contains(taken[row][from:to+1], true) {
+			row++
+		}
+		if row == calOpenMax {
+			continue
+		}
+		for i := from; i <= to; i++ {
+			taken[row][i] = true
+		}
+		title, plain := promptTitle(it.Prompt)
+		length := calLength(it.length())
+		g.Bars = append(g.Bars, calBar{
+			Title: title, Plain: plain, Length: length, URL: d.sessionURL(it.fact), Land: d.fam.land(*it.Place),
+			Before: it.Start.Before(p.Start), Next: it.End.After(p.End),
+			Aria:  fmt.Sprintf("%s, left open for %s: %s", it.Place.Name, length, title),
+			Style: template.CSS(fmt.Sprintf("grid-area:%d/%d/auto/span %d", row+1, from+2, to-from+1)),
+		})
+	}
+}
+
+func calDaysBetween(from, to time.Time) int {
+	return int(math.Floor(localDay(to).Sub(localDay(from)).Hours()/24 + 0.5))
+}
+
+// date draws one cell of the month and year views.
+func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate {
+	next := day.AddDate(0, 0, 1)
+	started := d.work.startedIn(day, next)
+	c := calDate{
+		Num: day.Format("2"), Today: day.Equal(d.period.Today), Weekend: isWeekend(day), Future: day.After(d.period.Today),
+	}
+	if c.Future {
+		return c
+	}
+	c.URL, c.Title = d.links.day(day), day.Format("Mon, 2 January")
+	if len(started) == 0 && len(segs) == 0 {
+		c.Title += ": nothing"
+		return c
+	}
+	hours := d.work.hoursIn(day, next)
+	c.Sessions = startedLabel(started)
+	if len(segs) > 0 {
+		c.Hours = calHours(hours)
+	}
+	var open []*calItem
+	for _, it := range started {
+		if it.leftOpen() {
+			open = append(open, it)
+		}
+	}
+	ranked := d.work.rankPlaces(segs, open, day, next)
+	c.Land = d.fam.land(*ranked[0].Place)
+	c.Level = 1
+	for i, from := range calLevels {
+		if hours >= from {
+			c.Level = i + 2
+		}
+	}
+	var names []string
+	for i, ph := range ranked {
+		if i < 3 {
+			names = append(names, ph.Place.Name)
+		}
+		if i < limit || len(ranked) == limit+1 {
+			c.Rows = append(c.Rows, calLine{d.fam.land(*ph.Place), ph.Place.Name, ph.label()})
+		}
+	}
+	c.Rest = len(ranked) - len(c.Rows)
+	c.Title += ": " + c.Sessions
+	if c.Hours != "" {
+		c.Title += ", " + c.Hours
+	}
+	c.Title += ". " + strings.Join(names, ", ")
+	return c
+}
+
+// calLevels are the hours from which a day of the year gets a fuller color.
+var calLevels = []float64{1, 3, 6}
+
+var calWeekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+
+func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit int) calMonthView {
+	end := first.AddDate(0, 1, 0)
+	v := calMonthView{
+		Weekdays: calWeekdays, Name: first.Format("January"), URL: d.links.at(calMonth, end.AddDate(0, 0, -1)),
+		Future: first.After(d.period.Today), Hours: calHours(d.work.hoursIn(first, end)),
+	}
+	day := first.AddDate(0, 0, -((int(first.Weekday()) + 6) % 7))
+	for day.Before(end) {
+		week := make([]calDate, 0, 7)
+		for range 7 {
+			if day.Before(first) || !day.Before(end) {
+				week = append(week, calDate{Num: day.Format("2"), Outside: true})
+			} else {
+				week = append(week, d.date(day, segs[day.Format(time.DateOnly)], limit))
+			}
+			day = day.AddDate(0, 0, 1)
+		}
+		v.Weeks = append(v.Weeks, week)
+	}
+	return v
+}
+
+const calShares = 7
+
+// shares splits the hours of the period by project.
+func (d *calDrawing) shares(segs map[string][]*calSegment) []calShare {
+	var all []*calSegment
+	for _, s := range segs {
+		all = append(all, s...)
+	}
+	ranked := d.work.rankPlaces(all, nil, d.period.Start, d.period.End)
+	var out []calShare
+	rest := calShare{Land: "f0 t0"}
+	var restHours float64
+	n := 0
+	for i, ph := range ranked {
+		if ph.Hours <= 0 {
+			continue
+		}
+		if i >= calShares {
+			restHours += ph.Hours
+			n++
+			continue
+		}
+		value := calHours(ph.Hours)
+		out = append(out, calShare{
+			Name: ph.Place.Name, Land: d.fam.land(*ph.Place), Slug: ph.Place.Slug, URL: d.projectURL(ph.Place), Value: value,
+			Title: ph.Place.Name + ": " + value + ", " + pluralizeInt(ph.Sessions, "session", "sessions"), Grow: math.Round(ph.Hours*1000) / 1000,
+		})
+	}
+	if n > 0 {
+		rest.Name, rest.Value, rest.Grow = pluralizeInt(n, "other", "others"), calHours(restHours), math.Round(restHours*1000)/1000
+		rest.Title = pluralizeInt(n, "other project", "other projects") + ": " + rest.Value
+		out = append(out, rest)
+	}
+	return out
+}

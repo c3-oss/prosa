@@ -14,6 +14,7 @@
       <a class="brand" href="/">prosa</a>
       <nav class="nav" aria-label="Main">
         <a href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
+        <a href="/calendar"{{if eq .Nav "calendar"}} aria-current="page"{{end}}>Calendar</a>
         <a href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
         <a href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>Projects</a>
         <a class="nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>
@@ -59,6 +60,7 @@
   <script defer src="{{assetPath "frappe-charts.min.umd.js"}}"></script>
   <script defer src="{{assetPath "charts-init.js"}}"></script>
   <script src="{{assetPath "charts.js"}}"></script>
+  {{if eq .Nav "calendar"}}<script src="{{assetPath "calendar.js"}}"></script>{{end}}
   <script src="{{assetPath "transcript.js"}}"></script>
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </body>
