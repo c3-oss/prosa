@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -25,10 +26,10 @@ type Panel struct {
 	cookie  *session.Manager
 	clients *rpc.Clients
 
-	// themeCache memoizes the per-owner theme so full-page renders don't
-	// hit the server on every request; handleSetTheme invalidates it.
-	themeMu    sync.RWMutex
-	themeCache map[string]string
+	// lookCache memoizes the per-owner theme and shape so full-page renders
+	// don't hit the server on every request; saving either one updates it.
+	lookMu    sync.RWMutex
+	lookCache map[string]look
 
 	index   *sessionIndex
 	reports *reportCache // set by Serve; nil means every report is fetched
@@ -88,6 +89,8 @@ func loadViews() (map[string]*template.Template, error) {
 		"side_panel.html",
 		"raw_chunk.html",
 		"dashboard_filters.html",
+		"filters.html",
+		"charts.html",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
@@ -121,10 +124,23 @@ func (p *Panel) Serve(ctx context.Context) error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
+	p.reports = &reportCache{}
+	go p.warm(ctx)
 	slog.Info("prosa-panel listening",
 		"addr", p.cfg.ListenAddr, "server", p.cfg.ServerURL,
 		"dev_login", p.cfg.DevLoginEmail != "")
 	return httpserver.Run(ctx, srv, 5*time.Second)
+}
+
+// warm loads what the first pages need, recent sessions first.
+func (p *Panel) warm(ctx context.Context) {
+	now := nowFn().UTC()
+	for _, days := range []int{65, 100 * 366} {
+		if _, err := p.index.Facts(ctx, now.AddDate(0, 0, -days)); err != nil {
+			slog.Warn("session index warm-up failed", "err", err)
+			return
+		}
+	}
 }
 
 func (p *Panel) routes() {
@@ -169,6 +185,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/profiles", p.requireSession(p.handleProfiles))
 	p.mux.HandleFunc("/settings", p.requireSession(p.handleSettings))
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
+	p.mux.HandleFunc("/settings/shape", p.requireSession(p.csrfProtected(p.handleSetShape)))
 	p.mux.HandleFunc("/settings/window", p.requireSession(p.csrfProtected(p.handleSetDefaultWindow)))
 	p.mux.HandleFunc("/settings/app-tokens", p.requireSession(p.csrfProtected(p.handleCreateAppToken)))
 	p.mux.HandleFunc("/settings/app-tokens/revoke", p.requireSession(p.csrfProtected(p.handleRevokeAppToken)))
@@ -237,14 +254,13 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page":
 		root = name
 	}
-	// Full-page (base layout) renders resolve the owner's theme so
-	// <html data-theme> is correct on first paint. Partial swaps and
-	// pre-auth pages skip the lookup. A handler may preset "Theme".
+	// Full-page (base layout) renders resolve the owner's look so
+	// <html data-theme data-shape> is correct on first paint. Partial swaps
+	// and pre-auth pages skip the lookup.
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
-			if _, set := m["Theme"]; !set {
-				m["Theme"] = p.currentTheme(r)
-			}
+			l := p.currentLook(r)
+			m["Theme"], m["Shape"] = l.Theme, l.Shape
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {
@@ -257,15 +273,21 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
 		"hasPrefix":           strings.HasPrefix,
-		"pluralize":           pluralize,
+		"pluralize":           func(n any, one, many string) string { return pluralize(reflect.ValueOf(n).Int(), one, many) },
 		"agentBadge":          agentBadge,
-		"agentShortLabel":     agentShortLabel,
 		"kindBadge":           kindBadge,
 		"assetPath":           assetPath,
 		"projectLink":         projectLink,
 		"projectDisplayLabel": projectDisplayFromLabel,
 		"displayModel":        displayModel,
 		"displayAgent":        displayAgent,
+		"agentShortLabel":     displayAgent,
+		"windowTitle":         windowTitle,
+		"grouped":             grouped,
+		"fileSize":            fileSize,
+		"costValue":           costValue,
+		"costNote":            costNote,
+		"list":                func(v ...any) []any { return v },
 	}
 }
 
@@ -274,25 +296,21 @@ func templateFuncs() template.FuncMap {
 // 1-session day in a 7d heatmap and the 200-session day in a 1y view.
 func pluralize(n int64, singular, plural string) string {
 	if n == 1 {
-		return fmt.Sprintf("%d %s", n, singular)
+		return "1 " + singular
 	}
-	return fmt.Sprintf("%d %s", n, plural)
+	return formatPanelInt(n) + " " + plural
 }
 
-// agentBadge renders an agent name as the small colored pill the
-// templates use in tables, the sidepanel header, and dashboard cards.
-// The data-agent attribute drives per-agent colors via agent-badge.css;
-// the title attribute carries the full original name so a hover reveals
-// it even when the visible label is shortened.
+// agentBadge renders an agent's display name with the raw id on hover.
 func agentBadge(agent string) template.HTML {
 	a := template.HTMLEscapeString(strings.TrimSpace(agent))
-	short := template.HTMLEscapeString(agentShortLabel(agent))
+	label := template.HTMLEscapeString(displayAgent(agent))
 	if a == "" {
 		return ""
 	}
 	return template.HTML(fmt.Sprintf(
 		`<span class="agent-badge" data-agent="%s" title="%s">%s</span>`,
-		a, a, short,
+		a, a, label,
 	))
 }
 
@@ -326,21 +344,5 @@ func kindShortLabel(kind string) string {
 		return "orch"
 	default:
 		return kind
-	}
-}
-
-// agentShortLabel collapses the on-the-wire agent name to a compact
-// visible label so the badge fits the table column. Unknown agents
-// pass through unchanged.
-func agentShortLabel(agent string) string {
-	switch strings.TrimSpace(agent) {
-	case "claude-code":
-		return "claude"
-	case "antigravity":
-		return "antigrav"
-	case "grok-build":
-		return "grok"
-	default:
-		return agent
 	}
 }

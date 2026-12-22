@@ -1,0 +1,442 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+}
+
+.sheet .btn,
+.sp .btn,
+.setting-body .btn,
+.gate-box .btn {
+  background: var(--bg-elev-2);
+}
+
+.sheet .btn:hover,
+.sp .btn:hover,
+.setting-body .btn:hover,
+.gate-box .btn:hover {
+  background: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+}
+
+.btn.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.btn-primary:hover {
+  background: color-mix(in oklab, var(--accent) 86%, var(--text-1));
+}
+
+.btn.btn-quiet {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.btn.btn-quiet:hover {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.btn.btn-danger {
+  color: var(--bad);
+}
+
+.btn.btn-danger:hover {
+  background: var(--danger);
+  color: var(--bg-elev-1);
+}
+
+.btn-large {
+  width: 100%;
+  min-height: 44px;
+  font-size: var(--text-base);
+}
+
+.input,
+.select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in oklab, var(--text-2) 55%, transparent);
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+}
+
+.input::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.input:focus-visible,
+.select:focus-visible {
+  outline-offset: -1px;
+}
+
+/* Filter row */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+
+.windows {
+  display: flex;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+}
+
+.windows a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+  text-decoration: none;
+}
+
+.windows a:hover {
+  color: var(--text-1);
+  background: var(--bg-elev-2);
+}
+
+.windows a[aria-current] {
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+.menus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.menu {
+  position: relative;
+}
+
+.menu > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  max-width: 260px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu > summary:hover,
+.menu[open] > summary {
+  background: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+}
+
+.menu.is-active > summary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menu-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(420px, 92vw);
+  padding: 8px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.16);
+}
+
+.menu-find {
+  margin-bottom: 6px;
+}
+
+.menu-list {
+  max-height: min(340px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menu-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 3px 8px;
+  border-radius: var(--radius-small);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.menu-option:hover {
+  background: var(--bg-elev-2);
+}
+
+.menu-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.menu-option span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.menu-empty {
+  padding: 8px;
+  color: var(--text-2);
+}
+
+.menu-foot {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+  font-size: var(--text-xs);
+  text-decoration: none;
+}
+
+.chip:hover {
+  background: color-mix(in oklab, var(--bg-elev-1) 88%, var(--text-1));
+}
+
+.chip-label {
+  color: var(--text-2);
+}
+
+.chip-value {
+  overflow: hidden;
+  font-weight: var(--w-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clear-all {
+  padding: 0 6px;
+  font-size: var(--text-sm);
+}
+
+.sorts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.sorts > span {
+  margin-right: 6px;
+  color: var(--text-2);
+}
+
+.sorts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sorts a:hover {
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+}
+
+.sorts a[aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+}
+
+.notice {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  color: var(--good);
+  font-weight: var(--w-medium);
+}
+
+.is-bad {
+  color: var(--bad);
+}
+
+.empty {
+  padding: var(--space-4) 0;
+  color: var(--text-2);
+}
+
+.empty-page {
+  padding: var(--space-8) var(--space-4);
+  font-size: var(--text-md);
+  text-align: center;
+}
+
+.show-more {
+  margin-top: var(--space-2);
+}
+
+.agent-badge {
+  font-weight: var(--w-medium);
+}
+
+.kind-badges {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.kind-badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  /* One row that scrolls sideways; the open menu is a sheet, so it is free of it. */
+  .menus {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-inline: -16px;
+    padding: 2px 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .filters,
+  .menus {
+    max-width: calc(100% + 32px);
+  }
+
+  .menu {
+    flex: none;
+  }
+
+  .list-tools .sorts,
+  .feed-tools .sorts {
+    flex-wrap: nowrap;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .list-tools .sorts {
+    max-width: calc(100% + 32px);
+  }
+
+  .sorts a,
+  .sorts > span {
+    flex: none;
+  }
+
+  .sorts a {
+    min-height: 40px;
+  }
+
+  .menu > summary {
+    max-width: 56vw;
+    min-height: 40px;
+  }
+
+  .windows {
+    width: 100%;
+  }
+
+  .windows a {
+    flex: 1;
+    min-height: 40px;
+  }
+
+  .menu-pop {
+    position: fixed;
+    inset: auto 0 0;
+    width: auto;
+    max-width: none;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+  }
+
+  .menu-list {
+    max-height: 52vh;
+  }
+
+  .menu-option {
+    min-height: 42px;
+    font-size: var(--text-base);
+  }
+
+  .menu-foot .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  .input,
+  .select {
+    min-height: 40px;
+    font-size: 16px;
+  }
+}

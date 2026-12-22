@@ -427,7 +427,7 @@ func TestInsightsRendersCharts(t *testing.T) {
 		"/sessions?session=sess-1",      // top delegator deep link
 		"busiest model Opus 4.5",        // across-the-day subtitle (prettified)
 		`action="/insights"`,            // filter drawer posts back here
-		`class="sidebar"`,               // base chrome rendered
+		`class="nav"`,                   // base chrome rendered
 	} {
 		require.Contains(t, body, want, "insights page should render %q", want)
 	}

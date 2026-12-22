@@ -25,7 +25,7 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{
 		"Title":           "Login",
-		"Tagline":         "your work log",
+		"Tagline":         "The map of your work with AI agents.",
 		"DevLoginEnabled": p.cfg.DevLoginEmail != "",
 		"DevLoginEmail":   p.cfg.DevLoginEmail,
 		"Error":           r.URL.Query().Get("error"),

@@ -1,39 +1,31 @@
 {{define "cli_authorize"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="atlas">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Authorize CLI · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
 </head>
-<body>
-  <div class="center">
-    <div class="login-box login-box-wide">
-      <h1>Authorize CLI</h1>
-      <p class="text-muted">
-        A device is requesting access to your prosa server.
-      </p>
-      <dl>
-        <dt class="text-muted">Hostname</dt>
-        <dd class="text-mono">{{.Hostname}}</dd>
-        <dt class="text-muted">Device ID</dt>
-        <dd class="text-mono" style="word-break: break-all">{{.Fingerprint}}</dd>
-        <dt class="text-muted">Expires</dt>
-        <dd>{{.ExpiresAt}}</dd>
-      </dl>
-      {{if .Error}}
-        <p style="color: var(--danger)">{{.Error}}</p>
-      {{else}}
-        <form method="post" action="/cli/authorize/approve">
-          <input type="hidden" name="request_id" value="{{.RequestID}}">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="btn btn-primary btn-full" type="submit">Authorize this device</button>
-        </form>
-        <p style="text-align: center">
-          <a class="text-muted" href="/">Cancel</a>
-        </p>
-      {{end}}
-    </div>
-  </div>
+<body class="gate">
+  {{template "gate-map"}}
+  <main class="gate-box">
+    <h1>Authorize CLI</h1>
+    <p>A device is asking for access to your prosa server. Approve it only if you started this login.</p>
+    <dl class="gate-facts">
+      <dt>Hostname</dt><dd>{{.Hostname}}</dd>
+      <dt>Device ID</dt><dd class="mono">{{.Fingerprint}}</dd>
+      <dt>Expires</dt><dd>{{.ExpiresAt}}</dd>
+    </dl>
+    {{if .Error}}
+      <p class="notice is-bad" role="alert">{{.Error}}</p>
+    {{else}}
+      <form method="post" action="/cli/authorize/approve">
+        <input type="hidden" name="request_id" value="{{.RequestID}}">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-primary btn-large" type="submit">Authorize this device</button>
+      </form>
+      <a class="btn btn-quiet btn-large" href="/">Cancel</a>
+    {{end}}
+  </main>
 </body>
 </html>{{end}}

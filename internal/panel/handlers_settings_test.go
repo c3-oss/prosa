@@ -225,7 +225,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 		windowPageKey(windowPageHome): "12h",
 	}
 	fake.mu.Unlock()
-	p.cacheTheme("dev@localhost", "dracula")
+	p.cacheLook("dev@localhost", look{"dracula", shapeRound})
 
 	cookie := issueTestSessionCookie(t, p)
 	req := httptest.NewRequest(http.MethodPost, "/settings/reset",
@@ -250,7 +250,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	require.Contains(t, body, `data-theme="almanac"`)
+	require.Contains(t, body, `data-theme="atlas"`)
 	require.Contains(t, body, `value="30d" selected`)
 }
 
@@ -265,15 +265,15 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	require.Contains(t, body, `data-theme="almanac"`)
-	require.Contains(t, body, "theme-swatch")
+	require.Contains(t, body, `data-theme="atlas"`)
+	for _, theme := range Themes {
+		require.Contains(t, body, `data-theme="`+theme.ID+`"`)
+	}
+	require.Contains(t, body, "theme-map")
 	require.Contains(t, body, `value="dracula"`)
 	require.Contains(t, body, "Solarized Dark")
 	require.Contains(t, body, `action="/settings/reset"`)
 	require.Contains(t, body, `fetch('/settings/window'`)
 	require.Contains(t, body, "Default window")
-	// Swatch hexes survive html/template's CSS sanitizer (not replaced by
-	// its ZgotmplZ placeholder).
-	require.Contains(t, body, "#bd93f9")
 	require.NotContains(t, body, "ZgotmplZ")
 }
