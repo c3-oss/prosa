@@ -1,9 +1,13 @@
 package panel
 
 import (
+	"fmt"
 	"math"
+	"reflect"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func parsePanelInt(s string) int64 {
@@ -202,4 +206,109 @@ func formatUSD(v float64) string {
 		fracStr = "0" + fracStr
 	}
 	return sign + "$" + formatPanelInt(whole) + "." + fracStr
+}
+
+// formatUSDShort drops the cents once they no longer matter ("$8,924").
+func formatUSDShort(v float64) string {
+	if math.Abs(v) < 100 {
+		return formatUSD(v)
+	}
+	s := formatUSD(math.Round(v))
+	return strings.TrimSuffix(s, ".00")
+}
+
+// formatHours prints minutes below one hour and whole hours from ten up.
+func formatHours(h float64) string {
+	switch {
+	case h <= 0:
+		return "0h"
+	case h < 1:
+		return strconv.Itoa(max(1, int(math.Round(h*60)))) + "m"
+	case h < 10:
+		return formatCompactDecimal(math.Round(h*10)/10) + "h"
+	}
+	return formatPanelInt(int64(math.Round(h))) + "h"
+}
+
+// formatShare prints a part of a whole, keeping small parts visible.
+func formatShare(part, whole float64) string {
+	if whole <= 0 || part <= 0 {
+		return "0%"
+	}
+	pct := part / whole * 100
+	switch {
+	case pct < 0.1:
+		return "<0.1%"
+	case pct < 0.95:
+		return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	}
+	return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
+}
+
+const partialMark = " (partial)"
+
+// costValue and costNote split a cost label so the caveat can be set smaller
+// than the amount.
+func costValue(label string) string { return strings.TrimSuffix(label, partialMark) }
+
+func costNote(label string) string {
+	if strings.HasSuffix(label, partialMark) {
+		return "estimated, some tokens have no price"
+	}
+	return "estimated"
+}
+
+func sortedKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// grouped writes a whole number of any integer type with thousands separators.
+func grouped(n any) string { return formatPanelInt(reflect.ValueOf(n).Int()) }
+
+func fileSize(n int64) string {
+	v, unit := float64(n), "B"
+	for _, next := range []string{"KB", "MB", "GB"} {
+		if v < 1024 {
+			break
+		}
+		v, unit = v/1024, next
+	}
+	if v < 10 && unit != "B" {
+		return formatCompactDecimal(math.Round(v*10)/10) + " " + unit
+	}
+	return strconv.FormatFloat(v, 'f', 0, 64) + " " + unit
+}
+
+func formatOpen(d time.Duration) string {
+	if d < time.Minute {
+		return "<1m"
+	}
+	return formatHours(d.Hours())
+}
+
+func calLength(d time.Duration) string {
+	if d < time.Minute {
+		return "<1m"
+	}
+	return humanDuration(d.Round(time.Minute))
+}
+
+// calHours prints the hours of something that has blocks. The sum never turns
+// into days.
+func calHours(h float64) string {
+	mins := int(math.Round(h * 60))
+	switch {
+	case mins < 60:
+		return calLength(time.Duration(mins) * time.Minute)
+	case mins >= 100*60:
+		return formatHours(h)
+	case mins%60 == 0:
+		return fmt.Sprintf("%dh", mins/60)
+	}
+	return fmt.Sprintf("%dh %dm", mins/60, mins%60)
 }

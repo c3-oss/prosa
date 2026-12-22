@@ -29,6 +29,12 @@ type Panel struct {
 	// hit the server on every request; handleSetTheme invalidates it.
 	themeMu    sync.RWMutex
 	themeCache map[string]string
+
+	index   *sessionIndex
+	reports *reportCache // set by Serve; nil means every report is fetched
+
+	familyMu sync.Mutex
+	families *families
 }
 
 // New parses the embedded templates and wires every route. Each view gets
@@ -46,6 +52,7 @@ func New(cfg Config) (*Panel, error) {
 		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
+	p.index = newSessionIndex(p.clients.Sessions)
 	p.routes()
 	return p, nil
 }

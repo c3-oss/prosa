@@ -1,0 +1,532 @@
+package panel
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/pkg/session"
+)
+
+const (
+	indexFresh       = 30 * time.Second
+	indexServeStale  = 5 * time.Minute
+	indexTail        = 72 * time.Hour
+	indexFullRefresh = 6 * time.Hour
+	indexConcurrency = 4
+)
+
+// fact is the part of a session the map and the project pages add up.
+type fact struct {
+	S                                                   *prosav1.Session
+	ID, Parent, Agent, Model, DeviceID, Profile, Prompt string
+	Remote, Marker, Path                                string
+	Raw                                                 string // the label the projects report uses
+	Place                                               *place
+	Kinds                                               []string
+	Start, End                                          time.Time
+	Tokens                                              int64
+	Cost                                                session.CostSummary
+	Children                                            int64
+}
+
+// sessionIndex keeps the session list in memory so pages can group it by
+// project, a cut the server reports do not offer for tokens, spend or hours.
+type sessionIndex struct {
+	list func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error)
+
+	load    chan struct{} // holds one token: one loader at a time
+	mu      sync.RWMutex
+	filled  chan struct{} // closed when new facts are in, then replaced
+	facts   []*fact       // newest first
+	since   time.Time
+	freshAt time.Time
+	fullAt  time.Time
+	busy    bool
+}
+
+func newSessionIndex(client interface {
+	List(context.Context, *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error)
+},
+) *sessionIndex {
+	return &sessionIndex{load: make(chan struct{}, 1), filled: make(chan struct{}), list: func(ctx context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+		resp, err := client.List(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg, nil
+	}}
+}
+
+// Facts returns every session started at or after since, newest first.
+func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, error) {
+	x.mu.RLock()
+	covered := !x.freshAt.IsZero() && !since.Before(x.since)
+	age := time.Since(x.freshAt)
+	x.mu.RUnlock()
+
+	switch {
+	case !covered:
+		if err := x.reload(ctx, since); err != nil {
+			return nil, err
+		}
+	case age > indexServeStale:
+		if err := x.refreshTail(ctx); err != nil {
+			return nil, err
+		}
+	case age > indexFresh:
+		x.refreshInBackground(ctx)
+	}
+
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	n, _ := slices.BinarySearchFunc(x.facts, since, func(f *fact, t time.Time) int {
+		if f.Start.Before(t) {
+			return 1
+		}
+		return -1
+	})
+	return x.facts[:n:n], nil
+}
+
+// covers reports whether everything since is already in memory.
+func (x *sessionIndex) covers(since time.Time) bool {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return !x.freshAt.IsZero() && !since.Before(x.since)
+}
+
+// regionRank sums the regions loaded so far, busiest first.
+func (x *sessionIndex) regionRank() []*regionSum {
+	x.mu.RLock()
+	facts := x.facts
+	x.mu.RUnlock()
+	_, regions := sumPlaces(facts, measureSessions)
+	return regions
+}
+
+func (x *sessionIndex) refreshInBackground(ctx context.Context) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.busy {
+		return
+	}
+	x.busy = true
+	full, since := time.Since(x.fullAt) > indexFullRefresh, x.since
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		var err error
+		if full {
+			err = x.reloadFrom(ctx, since)
+		} else {
+			err = x.refreshTail(ctx)
+		}
+		if err != nil {
+			slog.Warn("session index refresh failed", "err", err)
+		}
+		x.mu.Lock()
+		x.busy = false
+		x.mu.Unlock()
+	}()
+}
+
+func (x *sessionIndex) acquire(ctx context.Context) error {
+	select {
+	case x.load <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (x *sessionIndex) release() { <-x.load }
+
+// reload fills the index back to since. While another load runs, it returns as
+// soon as what is in memory reaches that far.
+func (x *sessionIndex) reload(ctx context.Context, since time.Time) error {
+	for {
+		x.mu.RLock()
+		covered, filled := !x.freshAt.IsZero() && !since.Before(x.since), x.filled
+		x.mu.RUnlock()
+		if covered {
+			return nil
+		}
+		select {
+		case x.load <- struct{}{}:
+			defer x.release()
+			if x.covers(since) {
+				return nil
+			}
+			return x.fill(ctx, since)
+		case <-filled:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (x *sessionIndex) reloadFrom(ctx context.Context, since time.Time) error {
+	if err := x.acquire(ctx); err != nil {
+		return err
+	}
+	defer x.release()
+	return x.fill(ctx, since)
+}
+
+func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
+	facts, err := x.fetch(ctx, since)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	x.mu.Lock()
+	x.facts, x.since, x.freshAt, x.fullAt = facts, since, now, now
+	close(x.filled)
+	x.filled = make(chan struct{})
+	x.mu.Unlock()
+	return nil
+}
+
+// refreshTail re-reads the last days, where sessions still change.
+func (x *sessionIndex) refreshTail(ctx context.Context) error {
+	if err := x.acquire(ctx); err != nil {
+		return err
+	}
+	defer x.release()
+	x.mu.RLock()
+	from := x.freshAt.Add(-indexTail)
+	if from.Before(x.since) {
+		from = x.since
+	}
+	old := x.facts
+	x.mu.RUnlock()
+
+	recent, err := x.fetch(ctx, from)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(recent))
+	for _, f := range recent {
+		seen[f.ID] = true
+	}
+	merged := make([]*fact, 0, len(old)+16)
+	merged = append(merged, recent...)
+	for _, f := range old {
+		if f.Start.Before(from) && !seen[f.ID] {
+			merged = append(merged, f)
+		}
+	}
+	x.mu.Lock()
+	x.facts, x.freshAt = merged, time.Now()
+	x.mu.Unlock()
+	return nil
+}
+
+func (x *sessionIndex) fetch(ctx context.Context, since time.Time) ([]*fact, error) {
+	until := nowFn().UTC().Add(time.Minute)
+	page := func(ctx context.Context, offset int) (*prosav1.ListResponse, error) {
+		return x.list(ctx, &prosav1.ListRequest{
+			Since: timestamppb.New(since), Until: timestamppb.New(until),
+			Limit: sessionsListBatch, Offset: int32(offset),
+		})
+	}
+	first, err := page(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	pages := make([]*prosav1.ListResponse, 1+max(0, int(first.TotalCount)-1)/sessionsListBatch)
+	pages[0] = first
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(indexConcurrency)
+	for i := 1; i < len(pages) && len(first.Sessions) == sessionsListBatch; i++ {
+		g.Go(func() error {
+			resp, err := page(gctx, i*sessionsListBatch)
+			pages[i] = resp
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	places := map[string]*place{}
+	seen := map[string]bool{}
+	var out []*fact
+	for _, resp := range pages {
+		for _, s := range resp.GetSessions() {
+			if seen[s.Id] {
+				continue
+			}
+			seen[s.Id] = true
+			out = append(out, newFact(s, places))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *fact) int { return b.Start.Compare(a.Start) })
+	return out, nil
+}
+
+func newFact(s *prosav1.Session, places map[string]*place) *fact {
+	raw := firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)
+	pl := places[raw]
+	if pl == nil {
+		v := placeOf(raw)
+		pl = &v
+		places[raw] = pl
+	}
+	f := &fact{
+		S: s, ID: s.Id, Parent: s.ParentSessionId, Agent: s.Agent, Model: s.Model,
+		DeviceID: s.DeviceId, Profile: s.Profile, Prompt: s.FirstPrompt,
+		Remote: s.ProjectRemote, Marker: s.ProjectMarker, Path: s.ProjectPath,
+		Raw: raw, Place: pl, Kinds: s.Kinds, Start: sessionStartedAt(s),
+		Tokens: s.GetUsage().GetTotalTokens(), Cost: sessionCostSummary(s), Children: s.ChildCount,
+	}
+	f.End = f.Start
+	// Some transcripts carry a clock that is decades ahead.
+	if end := s.LastActivityAt.AsTime(); s.LastActivityAt != nil && end.After(f.Start) && end.Before(nowFn().Add(24*time.Hour)) {
+		f.End = end
+	}
+	return f
+}
+
+// factFilter mirrors the filters the server applies to lists and reports.
+type factFilter struct {
+	Agents, Projects, Devices, Profiles, Kinds []string
+	Since, Until                               time.Time
+	TopLevel                                   bool
+	DeviceNames                                map[string]string
+}
+
+func (ff factFilter) match(f *fact) bool {
+	in := func(set []string, v string) bool { return len(set) == 0 || slices.Contains(set, v) }
+	if f.Start.Before(ff.Since) || (!ff.Until.IsZero() && f.Start.After(ff.Until)) {
+		return false
+	}
+	if ff.TopLevel && f.Parent != "" {
+		return false
+	}
+	if !in(ff.Agents, f.Agent) || !in(ff.Profiles, f.Profile) {
+		return false
+	}
+	if len(ff.Devices) > 0 && !slices.Contains(ff.Devices, f.DeviceID) && !slices.Contains(ff.Devices, ff.DeviceNames[f.DeviceID]) {
+		return false
+	}
+	if len(ff.Kinds) > 0 && !slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(ff.Kinds, k) }) {
+		return false
+	}
+	return len(ff.Projects) == 0 || slices.ContainsFunc(ff.Projects, f.inProject)
+}
+
+// inProject applies the ?project= rule: a substring of any project field.
+func (f *fact) inProject(match string) bool {
+	return strings.Contains(f.Path, match) || strings.Contains(f.Remote, match) || strings.Contains(f.Marker, match)
+}
+
+func (ff factFilter) apply(facts []*fact) []*fact {
+	out := make([]*fact, 0, len(facts))
+	for _, f := range facts {
+		if ff.match(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// openCutoff separates work from sessions left open: one that lasts this long
+// was waiting for most of it, so it adds no hours.
+const openCutoff = 12 * time.Hour
+
+type span struct{ from, to time.Time }
+
+// spans is the time covered by sessions, as disjoint stretches from the latest
+// to the earliest.
+type spans []span
+
+// add covers one more session, which must not start after those before it.
+func (s *spans) add(f *fact) {
+	if d := f.End.Sub(f.Start); d <= 0 || d >= openCutoff {
+		return
+	}
+	next, open := span{f.Start, f.End}, *s
+	for len(open) > 0 && !open[len(open)-1].from.After(next.to) {
+		if last := open[len(open)-1]; last.to.After(next.to) {
+			next.to = last.to
+		}
+		open = open[:len(open)-1]
+	}
+	*s = append(open, next)
+}
+
+func (s spans) total() time.Duration {
+	var d time.Duration
+	for _, one := range s {
+		d += one.to.Sub(one.from)
+	}
+	return d
+}
+
+// within is the time covered in [from, to).
+func (s spans) within(from, to time.Time) time.Duration {
+	var d time.Duration
+	for i := sort.Search(len(s), func(i int) bool { return s[i].from.Before(to) }); i < len(s) && s[i].to.After(from); i++ {
+		start, end := s[i].from, s[i].to
+		if start.Before(from) {
+			start = from
+		}
+		if end.After(to) {
+			end = to
+		}
+		d += end.Sub(start)
+	}
+	return d
+}
+
+// tally adds sessions up. Add facts newest first, so that time shared by
+// overlapping sessions counts once.
+type tally struct {
+	Sessions int64
+	Tokens   int64
+	Cost     session.CostSummary
+	First    time.Time
+	Last     time.Time
+	open     spans
+}
+
+func (t *tally) add(f *fact) {
+	t.Sessions++
+	t.Tokens += f.Tokens
+	if t.Sessions == 1 {
+		t.Cost = f.Cost
+	} else {
+		t.Cost = pricing.CombineCosts(t.Cost, f.Cost)
+	}
+	if f.End.After(t.Last) {
+		t.Last = f.End
+	}
+	t.First = f.Start
+	t.open.add(f)
+}
+
+// Busy is the time with at least one session running.
+func (t *tally) Busy() time.Duration { return t.open.total() }
+
+func (t *tally) usd() float64 {
+	if t.Cost.USD == nil {
+		return 0
+	}
+	return *t.Cost.USD
+}
+
+// amount returns the chosen measure as a number that areas can be cut from.
+func (t *tally) amount(measure string) float64 {
+	switch measure {
+	case measureTokens:
+		return float64(t.Tokens)
+	case measureSpend:
+		return t.usd()
+	case measureHours:
+		return t.Busy().Hours()
+	}
+	return float64(t.Sessions)
+}
+
+const (
+	measureSessions = "sessions"
+	measureHours    = "hours"
+	measureTokens   = "tokens"
+	measureSpend    = "spend"
+)
+
+func validMeasure(m string) string {
+	switch m {
+	case measureHours, measureTokens, measureSpend:
+		return m
+	}
+	return measureSessions
+}
+
+// formatAmount prints a measure at map and list size.
+func formatAmount(measure string, v float64) string {
+	switch measure {
+	case measureTokens:
+		return formatTokensCompact(int64(v))
+	case measureSpend:
+		return formatUSDShort(v)
+	case measureHours:
+		return formatHours(v)
+	}
+	return formatPanelInt(int64(v))
+}
+
+// openHours splits the time with a session running into local days or hours,
+// whichever key formats. Facts must be newest first.
+func openHours(facts []*fact, key string) map[string]float64 {
+	var open spans
+	for _, f := range facts {
+		open.add(f)
+	}
+	out := map[string]float64{}
+	for _, one := range open {
+		start, end := one.from.In(time.Local), one.to.In(time.Local)
+		for start.Before(end) {
+			y, m, d := start.Date()
+			next := time.Date(y, m, d+1, 0, 0, 0, 0, time.Local)
+			if key == hourKey {
+				next = start.Truncate(time.Hour).Add(time.Hour)
+			}
+			stop := end
+			if next.Before(stop) {
+				stop = next
+			}
+			out[start.Format(key)] += stop.Sub(start).Hours()
+			start = stop
+		}
+	}
+	return out
+}
+
+// groupedCosts prices each session, adding its subagents when grouped.
+func (x *sessionIndex) groupedCosts(in []*prosav1.Session, grouped bool) map[string]float64 {
+	usd := func(c session.CostSummary) float64 {
+		if c.USD == nil {
+			return 0
+		}
+		return *c.USD
+	}
+	out := make(map[string]float64, len(in))
+	for _, s := range in {
+		out[s.Id] = usd(sessionCostSummary(s))
+	}
+	if !grouped {
+		return out
+	}
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	for _, f := range x.facts {
+		if _, ok := out[f.Parent]; ok {
+			out[f.Parent] += usd(f.Cost)
+		}
+	}
+	return out
+}
+
+func (x *sessionIndex) byID(id string) *fact {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	for _, f := range x.facts {
+		if f.ID == id {
+			return f
+		}
+	}
+	return nil
+}

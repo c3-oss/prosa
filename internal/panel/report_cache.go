@@ -1,0 +1,161 @@
+package panel
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+)
+
+const (
+	reportFresh    = time.Minute
+	reportStaleMin = 15 * time.Minute
+	reportStaleMax = 12 * time.Hour
+)
+
+// reportCache keeps recent reports so moving between pages is quick. A stale
+// report is shown once more while a new one loads.
+type reportCache struct {
+	flight  singleflight.Group
+	mu      sync.Mutex
+	entries map[string]*cachedReport
+}
+
+type cachedReport struct {
+	resp  *prosav1.GetReportResponse
+	at    time.Time
+	stale time.Duration
+	busy  bool
+}
+
+// staleAfter is how long a report may still be shown. The longer its window,
+// the less a few hours change it.
+func staleAfter(req *prosav1.GetReportRequest) time.Duration {
+	window := req.Until.AsTime().Sub(req.Since.AsTime())
+	return min(reportStaleMax, max(reportStaleMin, window/200))
+}
+
+type reportSpec struct {
+	name string
+	req  *prosav1.GetReportRequest
+	dst  **prosav1.GetReportResponse
+}
+
+// loadReports runs every report at once and stores each in its dst.
+func (p *Panel) loadReports(ctx context.Context, specs []reportSpec) error {
+	g, gctx := errgroup.WithContext(ctx)
+	for _, spec := range specs {
+		g.Go(func() error {
+			resp, err := p.report(gctx, spec.req)
+			if err != nil {
+				return fmt.Errorf("analytics %s: %w", spec.name, err)
+			}
+			*spec.dst = resp
+			return nil
+		})
+	}
+	return g.Wait()
+}
+
+func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
+	if p.reports == nil {
+		return p.fetchReport(ctx, req)
+	}
+	key := reportKey(req)
+	p.reports.mu.Lock()
+	hit := p.reports.entries[key]
+	if hit != nil {
+		age := time.Since(hit.at)
+		if age < reportFresh || (age < hit.stale && hit.busy) {
+			p.reports.mu.Unlock()
+			return hit.resp, nil
+		}
+		if age < hit.stale {
+			hit.busy = true
+			p.reports.mu.Unlock()
+			go p.refreshReport(context.WithoutCancel(ctx), key, req)
+			return hit.resp, nil
+		}
+	}
+	p.reports.mu.Unlock()
+
+	// Pages that need the same report wait for one request, which goes on if
+	// they are closed.
+	done := p.reports.flight.DoChan(key, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		resp, err := p.fetchReport(ctx, req)
+		if err == nil {
+			p.reports.put(key, req, resp)
+		}
+		return resp, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*prosav1.GetReportResponse), nil
+	}
+}
+
+func (p *Panel) refreshReport(ctx context.Context, key string, req *prosav1.GetReportRequest) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	resp, err := p.fetchReport(ctx, req)
+	if err != nil {
+		slog.Warn("report refresh failed", "report", req.Report, "err", err)
+		p.reports.mu.Lock()
+		if e := p.reports.entries[key]; e != nil {
+			e.busy = false
+		}
+		p.reports.mu.Unlock()
+		return
+	}
+	p.reports.put(key, req, resp)
+}
+
+func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
+	resp, err := p.clients.Analytics.GetReport(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
+func (c *reportCache) put(key string, req *prosav1.GetReportRequest, resp *prosav1.GetReportResponse) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]*cachedReport{}
+	}
+	for k, e := range c.entries {
+		if time.Since(e.at) > e.stale {
+			delete(c.entries, k)
+		}
+	}
+	c.entries[key] = &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)}
+}
+
+// reportKey names a report by its filters and by its window relative to now,
+// so "last 30 days" keeps one key as the clock moves.
+func reportKey(req *prosav1.GetReportRequest) string {
+	since, until := req.Since.AsTime(), req.Until.AsTime()
+	return strings.Join([]string{
+		req.Report,
+		until.Sub(since).Round(6 * time.Hour).String(),
+		nowFn().Sub(until).Round(6 * time.Hour).String(),
+		req.Agent, req.ProjectMatch, req.ProjectRemote, req.ProjectMarker, req.ProjectPath,
+		fmt.Sprintf("%q %q %q %q", req.Agents, req.ProjectMatches, req.DeviceNames, req.Profiles),
+	}, "|")
+}
