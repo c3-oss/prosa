@@ -1,0 +1,323 @@
+package panel
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/pkg/session"
+)
+
+// newInsightsPanel serves atlasSessions, each with a model and a price, and
+// records the reports the panel asks for.
+func newInsightsPanel(t *testing.T) (*Panel, func() []*prosav1.GetReportRequest) {
+	t.Helper()
+	var (
+		mu    sync.Mutex
+		asked []*prosav1.GetReportRequest
+	)
+	usd := 2.5
+	sessions := atlasSessions()
+	for _, s := range sessions {
+		s.Model = "claude-opus-4-5"
+		s.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated, PricedTokens: s.Usage.TotalTokens}
+	}
+	mux := http.NewServeMux()
+	sp, sh := prosav1connect.NewSessionsServiceHandler(fakeSessionsService{
+		listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))},
+	})
+	mux.Handle(sp, sh)
+	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
+	mux.Handle(dp, dh)
+	ap, ah := prosav1connect.NewAnalyticsServiceHandler(fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, req)
+	}})
+	mux.Handle(ap, ah)
+	upstream := httptest.NewServer(mux)
+	t.Cleanup(upstream.Close)
+
+	p, err := New(Config{
+		ServerURL:     upstream.URL,
+		AdminToken:    "secret",
+		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		OwnerEmails:   []string{"owner@example.com"},
+		ListenAddr:    ":0",
+		PublicBaseURL: "http://panel.test",
+	})
+	require.NoError(t, err)
+	return p, func() []*prosav1.GetReportRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		out := asked
+		asked = nil
+		return out
+	}
+}
+
+// TestInsightsTopics opens every topic. A missing template key renders as
+// nothing, so each figure and chart is named here.
+func TestInsightsTopics(t *testing.T) {
+	p, asked := newInsightsPanel(t)
+	for _, tc := range []struct {
+		path    string
+		reports []string
+		want    []string
+	}{
+		{"/insights", []string{"errors_by_model", "tools"}, []string{
+			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
+			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
+			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
+			"About <strong>$15.00</strong>", "<strong>Opus 4.5</strong> ran every session.",
+			"<strong>Read</strong> was the most used tool, with 10 calls.",
+			"<strong>50% of your sessions</strong> mention an error, 3 in all.", `class="topic-picture mini-plot"`,
+		}},
+		{"/insights/time", []string{"duration_stats", "durations"}, []string{
+			">Punch card<", ">Hour of day<", `data-chart="hour-of-day"`, ">Busiest hour<", ">Busiest weekday<",
+			">Outside 09–18h<", ">Weekend sessions<", ">The last 53 weeks<", "heatmap-cell relief level-",
+			">Current streak<", ">Longest streak<", ">Active days in this window<", "1 / 31 days",
+			">Session duration<", ">Median<", ">Average<", ">9 in 10 under<", ">Longest<",
+		}},
+		{"/insights/spend", nil, []string{
+			">Estimated spend<", `data-chart="spend"`, "$15.00", ">Tokens<", `data-chart="tokens"`,
+			">Read from cache<", ">Usage by agent<", ">Measured<", ">Cached<",
+		}},
+		{"/insights/models", []string{"usage_by_day", "usage_by_hour", "usage_by_model"}, []string{
+			">Model share<", "Share of sessions each day", `data-chart="model-share"`, ">Every model<",
+			`class="table models-board"`, "models-row", ">Across the day<", `data-chart="day-models"`, "busiest model Opus 4.5",
+		}},
+		{"/insights/tools", []string{"session_kinds", "tools"}, []string{
+			">Activity by agent<", `data-chart="activity-trend"`, ">Tools<", ">Session kinds<",
+		}},
+		{"/insights/delegation", []string{"subagent_parents", "subagents"}, []string{
+			">Share of tokens delegated<", `data-chart="delegation-trend"`, ">Tokens delegated<", ">Subagent spend<",
+			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
+			">Top delegating sessions<", "/sessions?session=sess-1", ">By parent agent<", "subagents-table",
+		}},
+		{"/insights/issues", []string{"errors", "errors_by_model", "errors_by_model"}, []string{
+			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Compared with the 30 days before",
+			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
+		}},
+	} {
+		asked()
+		body := getPage(t, p, tc.path+"?last=30d")
+		for _, want := range tc.want {
+			require.Contains(t, body, want, tc.path)
+		}
+		require.Contains(t, body, `action="`+tc.path+`"`, "filters keep the topic")
+		require.Equal(t, 1, strings.Count(body, `aria-current="page">`)-strings.Count(body, `aria-current="page">Insights`), tc.path)
+		var names []string
+		for _, req := range asked() {
+			names = append(names, req.Report)
+		}
+		slices.Sort(names)
+		require.Equal(t, tc.reports, names, "%s asks only for what it shows", tc.path)
+	}
+}
+
+func TestInsightsUnknownTopicIsNotFound(t *testing.T) {
+	p, _ := newInsightsPanel(t)
+	for path, want := range map[string]int{
+		"/insights/": http.StatusOK, "/insights/nope": http.StatusNotFound, "/insights/time/more": http.StatusNotFound,
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(cookieFor(t, p, "owner@example.com"))
+		rec := httptest.NewRecorder()
+		p.mux.ServeHTTP(rec, req)
+		require.Equal(t, want, rec.Code, path)
+	}
+}
+
+func TestInsightsKeepsFilters(t *testing.T) {
+	p, asked := newInsightsPanel(t)
+	const query = "?last=7d&profile=default&agent=codex&agent=claude-code&project=acme%2Frocket&project=acme%2Fanvil"
+	for _, path := range []string{"/insights", "/insights/time", "/insights/models", "/insights/issues"} {
+		asked()
+		body := getPage(t, p, path+query)
+		require.Contains(t, body, `name="profile" value="default" checked`, path)
+		require.Contains(t, body, `name="project" value="acme/rocket" checked`, path)
+		require.Contains(t, body, `href="/insights/spend?agent=codex&amp;agent=claude-code&amp;last=7d&amp;profile=default&amp;project=acme%2Frocket&amp;project=acme%2Fanvil"`, path)
+		reports := asked()
+		require.NotEmpty(t, reports, path)
+		for _, req := range reports {
+			require.Equal(t, []string{"codex", "claude-code"}, req.Agents, path)
+			require.Equal(t, []string{"default"}, req.Profiles, path)
+			if req.Report != "projects" {
+				require.Equal(t, []string{"acme/rocket", "acme/anvil"}, req.ProjectMatches, path)
+			}
+		}
+	}
+
+	body := getPage(t, p, "/insights/spend?profile=missing")
+	require.Contains(t, body, "No sessions match.")
+	require.Contains(t, body, `name="profile" value="missing" checked`)
+	require.Contains(t, getPage(t, p, "/insights/time?profile=missing"), ">The last 53 weeks<")
+}
+
+func TestWarmInsightsCoversEveryTopic(t *testing.T) {
+	p, asked := newInsightsPanel(t)
+	p.warmInsights(t.Context(), filterChoice{}, "30d")
+	var names []string
+	for _, req := range asked() {
+		names = append(names, req.Report)
+	}
+	slices.Sort(names)
+	require.Equal(t, []string{
+		"duration_stats", "durations", "errors", "errors_by_model", "errors_by_model", "session_kinds",
+		"subagent_parents", "subagents", "tools", "usage_by_day", "usage_by_hour", "usage_by_model",
+	}, names)
+}
+
+func TestReportsShareOneRequest(t *testing.T) {
+	p, asked := newInsightsPanel(t)
+	p.reports = &reportCache{}
+	now := time.Now()
+	req := dashboardReportRequest("tools", now.AddDate(-1, 0, 0), now, nil, nil, nil, nil)
+
+	closed, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := p.report(closed, req)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Eventually(t, func() bool {
+		p.reports.mu.Lock()
+		defer p.reports.mu.Unlock()
+		return len(p.reports.entries) == 1
+	}, 5*time.Second, 5*time.Millisecond, "the request goes on after its page closed")
+	_, err = p.report(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, asked(), 1)
+
+	require.Equal(t, 12*time.Hour, staleAfter(req))
+	req = dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
+	require.Equal(t, 15*time.Minute, staleAfter(req))
+}
+
+func plain(parts []textPart) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Text)
+	}
+	return b.String()
+}
+
+func TestSentencesNameTheFinding(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, []textPart{{Text: "In "}, {Text: "a*b", Strong: true}, {Text: ", 5%."}}, sentence("In *%s*, 5%%.", "a*b"))
+
+	var grid punchcardGrid
+	require.Equal(t, "No sessions in this window.", plain(timeSentence(grid)))
+	grid[time.Tuesday][23] = 2
+	require.Equal(t, "2 sessions in this window, on Tuesday.", plain(timeSentence(grid)))
+	grid[time.Tuesday][1], grid[time.Friday][12] = 30, 28
+	require.Equal(t, "More than half of your sessions start between 22h and 02h. Tuesday is the busiest weekday.", plain(timeSentence(grid)))
+
+	usd := 700.0
+	total := &tally{Sessions: 9, Tokens: 2_500_000_000}
+	require.Equal(t, "2.5 billion tokens, with no known price.", plain(spendSentence(total, nil)))
+	total.Cost.USD = &usd
+	days := map[string]float64{"2026-03-01": 50, "2026-03-02": 50, "2026-03-03": 50, "2026-03-04": 500}
+	require.Equal(t, "About $700 for 2.5 billion tokens.", plain(spendSentence(total, days)), "four days are too few")
+	days["2026-03-05"] = 50
+	require.Contains(t, plain(spendSentence(total, days)), "March 4")
+	require.Contains(t, plain(spendSentence(total, days)), "cost the most, $500, 10 times a typical day.")
+
+	days["2026-03-04"] = 5000
+	require.True(t, strings.HasSuffix(plain(spendSentence(total, days)), "cost the most, $5,000."))
+
+	models := []modelUse{{"A", 60, 1}, {"B", 40, 9}}
+	require.Equal(t, "A ran 60% of your sessions. B cost the most, 90% of the spend.", plain(modelSentence(models)))
+	models[0].Spend = 31
+	require.Equal(t, "A ran 60% of your sessions and took 78% of the spend.", plain(modelSentence(models)))
+	models[0].Spend, models[1].Spend = 0, 0
+	require.Equal(t, "A and B each ran 50% of your sessions.", plain(modelSentence([]modelUse{{"A", 1, 0}, {"B", 1, 0}})))
+	require.Equal(t, "A ran 60% of your sessions, ahead of B with 40%.", plain(modelSentence(models)))
+
+	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions, up from 40% in the 30 days before.", plain(delegationSentence(9, .68, .4, "30d")))
+	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions.", plain(delegationSentence(9, .68, .66, "30d")))
+	require.Equal(t, "Subagents used 68% of your tokens in 1 session.", plain(delegationSentence(1, .68, -1, "all")))
+	require.Equal(t, "Subagents ran 9 sessions.", plain(delegationSentence(9, 0, 0, "30d")))
+}
+
+func insightsFacts(now time.Time) []*fact {
+	priced, unpriced := 1.25, session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 100}
+	mk := func(id string, daysAgo int, tokens int64, parent string, cost session.CostSummary) *fact {
+		f := testFact(id, "github.com/a/x", now.AddDate(0, 0, -daysAgo), time.Hour, tokens)
+		f.Parent, f.Cost, f.Model = parent, cost, "model-"+id[:1]
+		return f
+	}
+	return []*fact{ // newest first
+		mk("b2", 1, 100, "b1", unpriced),
+		mk("b1", 1, 900, "", session.CostSummary{USD: &priced, Status: session.CostCalculated, PricedTokens: 900}),
+		mk("a1", 3, 500, "a0", session.CostSummary{USD: &priced, Status: session.CostCalculated, PricedTokens: 500}),
+	}
+}
+
+func TestTopicsKeepCostCoverage(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	w, err := newInsightsWindow("7d", now)
+	require.NoError(t, err)
+	facts := insightsFacts(now)
+	s := &insightsScope{insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}}
+
+	spend := s.spendTopic()
+	require.Equal(t, "$2.50 (partial)", spend.SpendTotal)
+	require.Equal(t, "100", spend.Unpriced)
+	require.Equal(t, 1500.0, sum(spend.Tokens.Datasets[0].Values))
+	require.InDelta(t, 2.5, sum(spend.Spend.Datasets[0].Values), 1e-9)
+	require.Len(t, spend.Agents, 1)
+	require.Equal(t, "$2.50 (partial)", spend.Agents[0].Cost)
+	require.Nil(t, spend.SpendDelta)
+
+	delegation := s.delegationTopic()
+	require.Equal(t, "$1.25 (partial)", delegation.Spend)
+	require.Equal(t, "40%", delegation.Share) // 600 of 1500 tokens
+	require.Equal(t, int64(2), delegation.Children)
+	require.Equal(t, []float64{0, 0, 0, 0, 100, 0, 10, 0}, delegation.Trend.Datasets[0].Values)
+}
+
+func TestIndexRowsMatchTheReports(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 20, 15, 0, 0, 0, time.Local) // a Wednesday
+	facts := insightsFacts(now)
+	facts[2].Agent = "claude-code"
+
+	rows := dayRows(facts, now.AddDate(0, 0, -4), now)
+	var got [][]string
+	for _, r := range rows {
+		got = append(got, r.Values)
+	}
+	require.Equal(t, [][]string{
+		{"2026-05-16", "", "0"},
+		{"2026-05-17", "claude-code", "1"},
+		{"2026-05-18", "", "0"},
+		{"2026-05-19", "codex", "2"},
+		{"2026-05-20", "", "0"},
+	}, got)
+
+	_, grid := buildPunchcardTZ(slotRows(facts), 0)
+	require.Equal(t, int64(2), grid[time.Tuesday][15])
+	require.Equal(t, []string{"15", "3"}, hourRows(grid)[15].Values)
+
+	require.Equal(t, time.Sunday, heatmapStart(now).Weekday())
+	require.Equal(t, "2025-05-18", heatmapStart(now).Format(time.DateOnly))
+}
+
+func TestFlaggedModelsShowTheirRate(t *testing.T) {
+	t.Parallel()
+	facts := insightsFacts(time.Now())
+	rows := []*prosav1.AnalyticsRow{aRow("model-b", "1"), aRow("gone", "1200")}
+	got := flaggedModels(facts, rows, 8)
+	require.Equal(t, []string{"1,200", ""}, []string{got[0].Count, got[0].Rate})
+	require.Equal(t, []string{"1", "50%"}, []string{got[1].Count, got[1].Rate})
+}

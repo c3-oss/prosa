@@ -13,21 +13,6 @@ func aRow(vals ...string) *prosav1.AnalyticsRow {
 	return &prosav1.AnalyticsRow{Values: vals}
 }
 
-func TestBuildProjectBarsAggregatesAcrossAgents(t *testing.T) {
-	t.Parallel()
-	rows := []*prosav1.AnalyticsRow{
-		aRow("proj-a", "claude-code", "3"),
-		aRow("proj-a", "codex", "2"),
-		aRow("proj-b", "claude-code", "4"),
-	}
-	bars := buildProjectBars(rows, 10)
-	require.Len(t, bars, 2)
-	require.Equal(t, "proj-a", bars[0].Label) // 5 = 3+2, ranks first
-	require.Equal(t, "5", bars[0].Count)
-	require.Equal(t, "proj-b", bars[1].Label)
-	require.Equal(t, "4", bars[1].Count)
-}
-
 func TestBuildModelBoardJoinsSessionsTokensCost(t *testing.T) {
 	t.Parallel()
 	rows := []*prosav1.AnalyticsRow{
@@ -180,7 +165,7 @@ func TestBuildActivityTrendStacksByAgent(t *testing.T) {
 	require.Equal(t, "claude-code", v.Legend[0].Model) // highest volume first
 	require.Equal(t, "5", v.Legend[0].Sessions)
 	require.Equal(t, 0, v.Legend[0].ColorIdx)
-	require.Equal(t, "bar", v.Chart.Type)
+	require.Equal(t, "line", v.Chart.Type)
 	require.True(t, v.Chart.Stacked)
 	require.Len(t, v.Chart.Datasets, 2) // claude-code + codex
 }

@@ -90,28 +90,11 @@ func TestCostSortWithoutGroupedCostUsesParentCostAndTiesUseID(t *testing.T) {
 }
 
 func TestReportsUseServerCostAndCoverage(t *testing.T) {
-	trend := buildSpendTrend([]*prosav1.AnalyticsRow{
-		aRow("2026-10-14", "mystery-model", "1", "1", "1000", "1000", "0", "0", "0", "0", "1.25", "calculated", "1000", "0"),
-	}, pricingTimeFromDay("2026-10-14"), pricingTimeFromDay("2026-10-15"))
-	require.Equal(t, "$1.25", trend.TotalSpend)
 	costs := usageReportCost([]*prosav1.AnalyticsRow{
 		aRow("codex", "1", "1", "1000", "1000", "0", "0", "1.25", "calculated", "1000", "0"),
 		aRow("hermes", "1", "1", "100", "100", "0", "0", "", "unavailable", "0", "100"),
 	})
 	require.Equal(t, "$1.25 (partial)", costSummaryLabel(costs))
-}
-
-func TestAuthoritativeUnmeasuredReportRowsKeepCostCoverage(t *testing.T) {
-	trend := buildSpendTrend([]*prosav1.AnalyticsRow{
-		aRow("2026-10-14", "model", "1", "0", "1000", "1000", "0", "0", "0", "0", "1.25", "calculated", "1000", "0"),
-		aRow("2026-10-14", "unknown", "1", "0", "100", "100", "0", "0", "0", "0", "", "unavailable", "0", "100"),
-	}, pricingTimeFromDay("2026-10-14"), pricingTimeFromDay("2026-10-15"))
-	require.Equal(t, "$1.25 (partial)", trend.TotalSpend)
-	delegation := buildDelegationKPIs([]*prosav1.AnalyticsRow{
-		aRow("2026-10-14", "subagent", "model", "1", "0", "1000", "1000", "0", "0", "0", "0", "1.25", "calculated", "1000", "0"),
-		aRow("2026-10-14", "subagent", "unknown", "1", "0", "100", "100", "0", "0", "0", "0", "", "unavailable", "0", "100"),
-	}, nil)
-	require.Equal(t, "$1.25 (partial)", delegation.SubagentSpend)
 }
 
 func TestSidePanelRendersCostQualityMarkers(t *testing.T) {

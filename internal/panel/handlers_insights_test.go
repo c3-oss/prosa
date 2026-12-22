@@ -1,15 +1,12 @@
 package panel
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 )
 
 func TestBuildPunchcardTZRotatesWithDayCarry(t *testing.T) {
@@ -36,7 +33,7 @@ func TestBuildPunchcardLevelsAndLabels(t *testing.T) {
 	require.Equal(t, int64(9), view.Total)
 	mon := view.Rows[1]
 	require.Equal(t, "Mon", mon.Label)
-	require.Equal(t, 4, mon.Cells[9].Level)
+	require.Equal(t, reliefSteps, mon.Cells[9].Level)
 	require.Equal(t, 1, mon.Cells[10].Level)
 	require.Equal(t, 0, mon.Cells[11].Level)
 	require.Equal(t, "Mon 09h: 8 sessions", mon.Cells[9].Label)
@@ -131,70 +128,6 @@ func TestBuildDurationsEmpty(t *testing.T) {
 	require.Equal(t, "—", d.Longest)
 }
 
-func TestBuildSpendTrendPricesOnlyMeasuredRows(t *testing.T) {
-	t.Parallel()
-	since := time.Date(2026, 5, 29, 0, 0, 0, 0, time.UTC)
-	until := time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC)
-	rows := []*prosav1.AnalyticsRow{
-		// Priced: claude-opus-4-5 at 1M input + 100k output = $5.00 + $2.50.
-		aRow("2026-05-30", "claude-opus-4-5", "2", "2", "1100000", "1000000", "100000", "0", "0", "0"),
-		// Measured but unknown model → tokens counted, no spend.
-		aRow("2026-05-30", "mystery-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-		// Known model but zero measured sessions → not priced.
-		aRow("2026-05-31", "claude-opus-4-5", "1", "0", "0", "0", "0", "0", "0", "0"),
-	}
-	v := buildSpendTrend(rows, since, until)
-	require.True(t, v.HasData)
-	require.Equal(t, "$7.50 (partial)", v.TotalSpend)
-	require.Equal(t, "1.1m", v.TotalTokens)
-	require.Equal(t, "per day", v.BucketLabel)
-	require.Equal(t, "05-29", v.StartLabel)
-	require.Equal(t, "05-31", v.EndLabel)
-	// One axis-mixed chart: spend bars + tokens line, each normalized to a
-	// share of its own peak (the busiest bucket reads 100).
-	require.Equal(t, "axis-mixed", v.Chart.Type)
-	require.Len(t, v.Chart.Datasets, 2)
-	require.Equal(t, "est. spend", v.Chart.Datasets[0].Name)
-	require.Equal(t, "bar", v.Chart.Datasets[0].ChartType)
-	require.Equal(t, "tokens", v.Chart.Datasets[1].Name)
-	require.Equal(t, "line", v.Chart.Datasets[1].ChartType)
-	require.Contains(t, v.Chart.Datasets[0].Values, float64(100)) // peak spend day
-	require.Contains(t, v.Chart.Datasets[1].Values, float64(100)) // peak tokens day
-}
-
-func TestBuildSpendTrendPricesSonnet5ByDay(t *testing.T) {
-	t.Parallel()
-	since := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
-	until := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-08-31", "claude-sonnet-5", "1", "1", "1000000", "1000000", "0", "0", "0", "0"),
-		aRow("2026-09-01", "claude-sonnet-5", "1", "1", "1000000", "1000000", "0", "0", "0", "0"),
-	}
-	v := buildSpendTrend(rows, since, until)
-	require.True(t, v.HasData)
-	require.Equal(t, "~$4.00", v.TotalSpend)
-	require.Equal(t, "2m", v.TotalTokens)
-}
-
-func TestBuildSpendTrendUnpricedIsNA(t *testing.T) {
-	t.Parallel()
-	since := time.Date(2026, 5, 30, 0, 0, 0, 0, time.UTC)
-	v := buildSpendTrend([]*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "mystery-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-	}, since, since)
-	require.Equal(t, "n/a", v.TotalSpend)
-	require.Equal(t, "500", v.TotalTokens)
-}
-
-func TestBuildSpendTrendWeeklyCutover(t *testing.T) {
-	t.Parallel()
-	until := time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC)
-	since := until.AddDate(0, 0, -200)
-	v := buildSpendTrend(nil, since, until)
-	require.Equal(t, "per week", v.BucketLabel)
-	require.False(t, v.HasData)
-}
-
 func TestBuildModelShareTopNPlusOther(t *testing.T) {
 	t.Parallel()
 	// Nine models so the top-7 each get a series and the rest fold into "other".
@@ -215,10 +148,10 @@ func TestBuildModelShareTopNPlusOther(t *testing.T) {
 	require.Equal(t, "Model A", v.Legend[0].Model) // raw id prettified for display
 	require.Equal(t, "other", v.Legend[modelShareTopN].Model)
 	require.Equal(t, "5", v.Legend[modelShareTopN].Sessions) // model-h (3) + model-i (2)
-	// 05-25 and 05-26 share an ISO week (Monday 05-25); 06-01..06-07 share Monday 06-01.
+	require.Equal(t, "day", v.Step)
 	require.Equal(t, "05-25", v.StartLabel)
-	require.Equal(t, "06-01", v.EndLabel)
-	require.Equal(t, "bar", v.Chart.Type)
+	require.Equal(t, "06-07", v.EndLabel)
+	require.Len(t, v.Chart.Labels, 14, "quiet days keep their place")
 	require.True(t, v.Chart.Stacked)
 	require.Equal(t, "%", v.Chart.ValueSuffix)
 	for w := range v.Chart.Labels {
@@ -248,64 +181,6 @@ func TestBuildSubagentsTotals(t *testing.T) {
 	require.Equal(t, "3", v.MaxFan)
 	require.Len(t, v.Rows, 2)
 	require.Contains(t, string(v.Rows[0].Agent), "claude-code")
-}
-
-func TestBuildDaySpan(t *testing.T) {
-	t.Parallel()
-	days := buildDaySpan(
-		time.Date(2026, 5, 30, 18, 0, 0, 0, time.UTC),
-		time.Date(2026, 6, 2, 3, 0, 0, 0, time.UTC),
-	)
-	require.Equal(t, []string{"2026-05-30", "2026-05-31", "2026-06-01", "2026-06-02"}, days)
-}
-
-func TestBuildDelegationKPIs(t *testing.T) {
-	t.Parallel()
-	usage := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "direct", "claude-opus-4-5", "2", "2", "1500", "1200", "300", "0", "0", "0"),
-		aRow("2026-05-30", "subagent", "claude-opus-4-5", "2", "2", "500", "400", "100", "0", "0", "0"),
-	}
-	parents := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30 09:00", "claude-code", "(unscoped)", "p1", "2"),
-		aRow("2026-05-30 11:00", "claude-code", "(unscoped)", "p2", "5"),
-	}
-	v := buildDelegationKPIs(usage, parents)
-	require.True(t, v.HasData)
-	require.Equal(t, "2", v.Spawning)
-	require.Equal(t, "7", v.Children)
-	require.Equal(t, "25%", v.DelegatedPct) // 500 of 2000 tokens
-	require.Equal(t, "5", v.MaxFan)
-	require.NotEqual(t, "n/a", v.SubagentSpend) // opus is a priced model
-
-	// Unknown model → tokens count but spend stays honest.
-	unpriced := buildDelegationKPIs([]*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "subagent", "some-local-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-	}, nil)
-	require.Equal(t, "n/a", unpriced.SubagentSpend)
-	require.Equal(t, "100%", unpriced.DelegatedPct)
-
-	empty := buildDelegationKPIs(nil, nil)
-	require.False(t, empty.HasData)
-	require.Equal(t, "—", empty.DelegatedPct)
-}
-
-func TestBuildDelegationTrendWeeklyShare(t *testing.T) {
-	t.Parallel()
-	// Two ISO weeks: 2026-05-25 (Mon) and 2026-06-01 (Mon).
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "direct", "m", "1", "1", "900", "0", "0", "0", "0", "0"),
-		aRow("2026-05-30", "subagent", "m", "1", "1", "100", "0", "0", "0", "0", "0"),
-		aRow("2026-06-02", "direct", "m", "1", "1", "500", "0", "0", "0", "0", "0"),
-		aRow("2026-06-02", "subagent", "m", "1", "1", "500", "0", "0", "0", "0", "0"),
-	}
-	v := buildDelegationTrend(rows)
-	require.True(t, v.HasData)
-	require.Equal(t, []string{"05-25", "06-01"}, v.Chart.Labels)
-	require.Equal(t, []float64{10, 50}, v.Chart.Datasets[0].Values)
-
-	// No subagent tokens at all → empty card, not a flat zero line.
-	flat := buildDelegationTrend(rows[:1])
-	require.False(t, flat.HasData)
 }
 
 func TestBuildFanoutBuckets(t *testing.T) {
@@ -369,66 +244,4 @@ func TestBuildDayByModelRotation(t *testing.T) {
 	require.Len(t, v.Legend, 2)
 
 	require.False(t, buildDayByModelTZ(nil, 0).HasData)
-}
-
-// TestInsightsRendersCharts asserts every card renders, guarding against
-// handler↔template key mismatches.
-func TestInsightsRendersCharts(t *testing.T) {
-	mux := http.NewServeMux()
-	sp, sh := prosav1connect.NewSessionsServiceHandler(fakeSessionsService{})
-	mux.Handle(sp, sh)
-	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
-	mux.Handle(dp, dh)
-	ap, ah := prosav1connect.NewAnalyticsServiceHandler(fakeAnalyticsService{})
-	mux.Handle(ap, ah)
-	upstream := httptest.NewServer(mux)
-	t.Cleanup(upstream.Close)
-
-	p, err := New(Config{
-		ServerURL:     upstream.URL,
-		AdminToken:    "secret",
-		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		OwnerEmails:   []string{"owner@example.com"},
-		ListenAddr:    ":0",
-		PublicBaseURL: "http://panel.test",
-	})
-	require.NoError(t, err)
-
-	req := httptest.NewRequest(http.MethodGet, "/insights", nil)
-	req.AddCookie(cookieFor(t, p, "owner@example.com"))
-	rec := httptest.NewRecorder()
-	p.mux.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	body := rec.Body.String()
-
-	for _, want := range []string{
-		"Spend &amp; tokens",            // trend card
-		">Model share<",                 // share card
-		">Punch card<",                  // punch card card
-		">Session duration<",            // durations card
-		">Across the day<",              // hour-of-day model/token card
-		">Delegation<",                  // delegation card
-		">Fan-out<",                     // fan-out histogram card
-		">Top delegating sessions<",     // top delegators card
-		">By parent agent<",             // per-agent breakdown card
-		"current streak",                // rhythm KPI
-		"busiest weekday",               // schedule KPI
-		"outside 09–18h",                // schedule KPI
-		`data-chart="spend-tokens"`,     // merged spend+tokens overlay chart
-		`data-chart="model-share"`,      // share chart container
-		`data-chart="day-models"`,       // across-the-day stacked chart
-		`data-chart="delegation-trend"`, // delegated-share trend chart
-		"heatmap-cell level-",           // punch card cells
-		"subagents-table",               // per-agent breakdown
-		"max fan-out",                   // delegation KPI
-		"tokens delegated",              // delegation KPI
-		"est. subagent spend",           // delegation KPI
-		"/sessions?session=sess-1",      // top delegator deep link
-		"busiest model Opus 4.5",        // across-the-day subtitle (prettified)
-		`action="/insights"`,            // filter drawer posts back here
-		`class="nav"`,                   // base chrome rendered
-	} {
-		require.Contains(t, body, want, "insights page should render %q", want)
-	}
 }

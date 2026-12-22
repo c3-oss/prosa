@@ -90,7 +90,6 @@ func loadViews() (map[string]*template.Template, error) {
 		"icons.html",
 		"side_panel.html",
 		"raw_chunk.html",
-		"dashboard_filters.html",
 		"filters.html",
 		"charts.html",
 		"fleet.html",
@@ -144,6 +143,9 @@ func (p *Panel) warm(ctx context.Context) {
 			return
 		}
 	}
+	for _, last := range []string{defaultWindowValue, "7d", "365d", "all"} {
+		p.warmInsights(ctx, filterChoice{}, last)
+	}
 }
 
 func (p *Panel) routes() {
@@ -182,6 +184,7 @@ func (p *Panel) routes() {
 	// minding the other.
 	p.mux.HandleFunc("/", p.requireSession(p.handleHome))
 	p.mux.HandleFunc("/insights", p.requireSession(p.handleInsights))
+	p.mux.HandleFunc("/insights/", p.requireSession(p.handleInsights))
 	p.mux.HandleFunc("/calendar", p.requireSession(p.handleCalendar))
 	p.mux.HandleFunc("/sessions", p.requireSession(p.handleSessions))
 	p.mux.HandleFunc("/sessions/", p.requireSession(p.handleSessionDetail))
@@ -286,7 +289,6 @@ func templateFuncs() template.FuncMap {
 		"projectDisplayLabel": projectDisplayFromLabel,
 		"displayModel":        displayModel,
 		"displayAgent":        displayAgent,
-		"agentShortLabel":     displayAgent,
 		"windowTitle":         windowTitle,
 		"grouped":             grouped,
 		"fileSize":            fileSize,

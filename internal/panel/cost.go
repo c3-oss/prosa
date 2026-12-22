@@ -3,7 +3,6 @@ package panel
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
@@ -53,13 +52,6 @@ func reportCost(values []string, index int, totalTokens int64) session.CostSumma
 		out.UnpricedTokens = parsePanelInt(values[index+3])
 	}
 	return out
-}
-
-func reportTailCost(values []string, baseColumns int, model string, usage session.TokenUsage, startedAt time.Time) session.CostSummary {
-	if len(values) >= baseColumns+4 {
-		return reportCost(values, len(values)-4, usage.TotalTokens)
-	}
-	return pricing.SessionCost(session.Session{Model: &model, Usage: &usage, StartedAt: startedAt})
 }
 
 func usageReportCost(rows []*prosav1.AnalyticsRow) session.CostSummary {

@@ -42,7 +42,7 @@ func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
 
 // barsFromPairs builds a sorted, capped bar leaderboard from parallel
 // label/count slices, formatting each count with the given formatter. It is
-// the shared core behind buildBarRows, buildProjectBars, and the per-model
+// the shared core behind buildBarRows and the per-model
 // token bars (whose counts live in a column other than 1, or want compact
 // formatting). Empty labels and non-positive counts are dropped; each bar
 // gets a minimum 3% width so a non-zero value is always visible.
@@ -96,59 +96,6 @@ func clampRows(rows []*prosav1.AnalyticsRow, limit int) []*prosav1.AnalyticsRow 
 	return rows
 }
 
-// projectLabelsFromRows extracts unique project labels (first column
-// of each analytics-projects row) for use as the project dropdown
-// option set. Sorted alphabetically; empties dropped.
-func projectLabelsFromRows(rows []*prosav1.AnalyticsRow) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) == 0 {
-			continue
-		}
-		v := strings.TrimSpace(row.Values[0])
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// profileLabelsFromRows extracts unique profile labels (third column of
-// each analytics-profiles row) for use as the profile dropdown option
-// set. Sorted alphabetically; empties dropped.
-func profileLabelsFromRows(rows []*prosav1.AnalyticsRow) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 3 {
-			continue
-		}
-		v := strings.TrimSpace(row.Values[2])
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// heatmapWindow returns the fixed trailing-year window used by the
-// heatmap report: 53 weeks aligned to Sunday in UTC (52 prior weeks
-// plus the current one). Mirror of internal/cli/window.go HeatmapWindow.
-// Canonical spec: docs/panel/screens.md (heatmap).
-func heatmapWindow(now time.Time) (since, until time.Time) {
-	u := now.UTC()
-	today := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
-	startOfThisWeek := today.AddDate(0, 0, -int(today.Weekday()))
-	return startOfThisWeek.AddDate(0, 0, -52*7), u
-}
-
 type heatmapCell struct {
 	Date   string
 	Count  int64
@@ -174,6 +121,7 @@ type heatmapView struct {
 	Columns  int
 	Total    int64
 	Max      int64
+	Scale    relief
 }
 
 // heatmapMonth is one band of the month axis. Span is the number of
@@ -241,6 +189,7 @@ func buildHeatmap(rows []*prosav1.AnalyticsRow) heatmapView {
 		Weekdays: []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
 		Total:    total,
 		Max:      max,
+		Scale:    newRelief(max),
 	}
 
 	var leadingBlanks int
@@ -254,17 +203,10 @@ func buildHeatmap(rows []*prosav1.AnalyticsRow) heatmapView {
 	}
 	for _, date := range order {
 		b := buckets[date]
-		level := 0
-		if max > 0 && b.total > 0 {
-			level = int((b.total*4 + max - 1) / max)
-			if level > 4 {
-				level = 4
-			}
-		}
 		view.Cells = append(view.Cells, heatmapCell{
 			Date:   date,
 			Count:  b.total,
-			Level:  level,
+			Level:  view.Scale.level(b.total),
 			Agents: b.agents,
 		})
 	}
@@ -411,40 +353,12 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 	return out, totalTokens, totalCost, priced
 }
 
-// buildProjectBars folds the projects report's per-(project, agent) rows into
-// one bar per project (sessions summed across agents), labeled with the
-// friendly project display (owner/repo or ~/path). Chart: most worked-on
-// projects.
-func buildProjectBars(rows []*prosav1.AnalyticsRow, limit int) []barRow {
-	totals := map[string]int64{}
-	order := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 3 {
-			continue
-		}
-		project := strings.TrimSpace(row.Values[0])
-		if project == "" {
-			continue
-		}
-		if _, seen := totals[project]; !seen {
-			order = append(order, project)
-		}
-		totals[project] += parsePanelInt(row.Values[2])
-	}
-	labels := make([]string, 0, len(order))
-	counts := make([]int64, 0, len(order))
-	for _, project := range order {
-		labels = append(labels, projectDisplayFromLabel(project).Label)
-		counts = append(counts, totals[project])
-	}
-	return barsFromPairs(labels, counts, limit, formatPanelInt)
-}
-
 // modelBoardRow is one row of the Home "Models" leaderboard: a palette index
 // for the dot, the model name, its formatted sessions/tokens/cost, and the
 // session count as a percentage of the busiest model so the row draws a bar.
 type modelBoardRow struct {
 	ColorIdx   int
+	Class      string // chart color
 	Model      string
 	ModelRaw   string // exact model id, revealed on hover
 	Sessions   string
@@ -522,16 +436,6 @@ type hourChartView struct {
 	PeakLabel string
 }
 
-// buildHourChart folds the hours report (UTC HOUR, SESSIONS) into a 24-slot
-// array, rotates it into the panel's local zone for display, and renders an
-// area chart. The rotation is whole-hour and DST-naive (it uses the current
-// local offset, honoring the standard TZ env) — fine for "what hours do I
-// work" at MVP. The report itself stays canonically UTC.
-func buildHourChart(rows []*prosav1.AnalyticsRow) hourChartView {
-	_, offsetSec := nowFn().In(time.Local).Zone()
-	return buildHourChartTZ(rows, offsetSec/3600)
-}
-
 // buildHourChartTZ is buildHourChart with the local hour offset injected, so
 // the rotation is unit-testable without mutating the process timezone.
 func buildHourChartTZ(rows []*prosav1.AnalyticsRow, offsetHours int) hourChartView {
@@ -590,6 +494,8 @@ type issueRow struct {
 	Project template.HTML
 	When    string
 	URL     string
+	ID      string
+	Ref     sessionRef
 }
 
 // issuesView powers the Issues section: an error-rate indicator, the top
@@ -643,6 +549,7 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 			Project: projectLabel(projectDisplayFromLabel(row.Values[2])),
 			When:    row.Values[0],
 			URL:     "/sessions?session=" + url.QueryEscape(id),
+			ID:      id,
 		})
 	}
 	perModelBars := buildBarRows(errModelRows, 8)
@@ -677,15 +584,6 @@ func errorRatePct(flagged, totalSessions int64) float64 {
 		return 0
 	}
 	return float64(flagged) / float64(totalSessions) * 100
-}
-
-// kpiView is one entry of the KPI strip: a value plus an optional delta badge.
-// Title, when set, is the exact value revealed on hover (for humanized values).
-type kpiView struct {
-	Value string
-	Title string
-	Label string
-	Delta *kpiDelta
 }
 
 // kpiDelta is the movement badge beside a KPI value.
@@ -846,7 +744,7 @@ func buildActivityTrend(rows []*prosav1.AnalyticsRow) trendView {
 
 	return trendView{
 		Chart: charts.Spec{
-			Type:        "bar",
+			Type:        "line",
 			Labels:      labels,
 			Datasets:    datasets,
 			Stacked:     true,
