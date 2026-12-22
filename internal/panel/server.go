@@ -73,6 +73,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"insights", "insights.html"},
 		{"sessions", "sessions.html"},
 		{"projects", "projects.html"},
+		{"place", "place.html"},
 		{"profiles", "profiles.html"},
 		{"settings", "settings.html"},
 		{"devices", "devices.html"},
@@ -182,6 +183,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/sessions", p.requireSession(p.handleSessions))
 	p.mux.HandleFunc("/sessions/", p.requireSession(p.handleSessionDetail))
 	p.mux.HandleFunc("/projects", p.requireSession(p.handleProjects))
+	p.mux.HandleFunc("/projects/", p.requireSession(p.handlePlace))
 	p.mux.HandleFunc("/profiles", p.requireSession(p.handleProfiles))
 	p.mux.HandleFunc("/settings", p.requireSession(p.handleSettings))
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
