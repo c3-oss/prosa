@@ -56,7 +56,7 @@ func TestWindowPreferencePersistsPerPage(t *testing.T) {
 	rec = httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), `value="7d"   selected`)
+	require.Contains(t, rec.Body.String(), `aria-current="true">7d</a>`)
 
 	req = httptest.NewRequest(http.MethodGet, "/projects", nil)
 	req.AddCookie(cookie)
@@ -80,5 +80,5 @@ func TestWindowPreferenceClearFallsBackToDefault(t *testing.T) {
 
 	prefs := fake.snapshotPrefs()
 	require.NotContains(t, prefs, windowPageKey(windowPageHome))
-	require.Contains(t, rec.Body.String(), `value="30d"  selected`)
+	require.Contains(t, rec.Body.String(), `aria-current="true">30d</a>`)
 }

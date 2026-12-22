@@ -1,0 +1,350 @@
+/* The year: a column per week, a row per weekday */
+.year {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 40px;
+  align-items: center;
+  margin-bottom: 30px;
+}
+
+.year.is-loading {
+  display: grid;
+  place-items: center;
+  height: 122px;
+  color: var(--text-2);
+}
+
+.year-grid {
+  display: grid;
+  grid-template-rows: 18px repeat(7, 11px) 5px;
+  grid-template-columns: 34px repeat(var(--weeks), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.year-weekday,
+.year-month {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 14px;
+}
+
+.year-weekday {
+  grid-column: 1;
+  align-self: center;
+  line-height: 11px;
+}
+
+.year-month {
+  grid-row: 1;
+  white-space: nowrap;
+}
+
+.year-day {
+  border-radius: min(var(--radius-small), 4px);
+}
+
+.year-day:hover,
+.year-day.is-marked {
+  z-index: 1;
+  outline: 2px solid var(--text-1);
+}
+
+.year-window {
+  grid-row: 9;
+  height: 4px;
+  margin-top: 1px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+}
+
+.year-facts {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.day-pick label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.day-pick .input {
+  width: auto;
+  flex: 1;
+  color-scheme: inherit;
+}
+
+/* Days */
+.days-and-means {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 40px;
+  scroll-margin-top: 64px;
+}
+
+.days-from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  margin-bottom: 14px;
+  padding: 9px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+}
+
+.day {
+  padding: 16px 20px 18px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+}
+
+.day + .day {
+  margin-top: 12px;
+}
+
+.day-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 24px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.day-head h2 a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.day-head h2 a:hover {
+  text-decoration: underline;
+}
+
+.day-head h2 span {
+  margin-left: 6px;
+  color: var(--text-2);
+  font-size: var(--text-base);
+  font-weight: var(--w-regular);
+}
+
+.day-figures {
+  display: flex;
+  gap: 18px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-figures b {
+  color: var(--text-1);
+}
+
+.day-figures .is-current b {
+  font-weight: var(--w-bold);
+}
+
+.day-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 10px 0 8px;
+}
+
+.day-bar span {
+  flex: 1 1 0;
+  min-width: 3px;
+  border-radius: min(var(--radius-small), 4px);
+  background: var(--land);
+}
+
+.day-place {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 18px;
+  padding: 5px 0;
+}
+
+.day-place h3 {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.day-place h3 span {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.works a {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 88px 52px;
+  gap: 12px;
+  align-items: baseline;
+  margin-inline: -8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-small);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.works a:hover {
+  background: var(--bg-elev-2);
+}
+
+.works time,
+.work-agent,
+.work-length {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.work-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-length {
+  text-align: right;
+}
+
+.works .works-more a {
+  display: inline-block;
+  margin-left: 46px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.works .works-more a:hover {
+  color: var(--text-1);
+}
+
+.is-tool {
+  color: var(--text-2) !important;
+}
+
+.day-also {
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.day-also a {
+  color: var(--text-1);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.day-also a:hover {
+  text-decoration: underline;
+}
+
+.day-also .swatch {
+  width: 10px;
+  height: 10px;
+  margin: 0 5px 0 4px;
+}
+
+.days-more {
+  margin-top: 16px;
+}
+
+.page-home .index-list {
+  margin-left: -4px;
+}
+
+@media (max-width: 1180px) {
+  .year,
+  .days-and-means {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .days-and-means {
+    gap: 34px;
+  }
+
+  .year-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    align-items: center;
+  }
+
+  .days-and-means .means {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .year {
+    margin-bottom: 18px;
+  }
+
+  /* Laid out right to left, the strip opens on the latest weeks. */
+  .year-scroll {
+    direction: rtl;
+    margin-inline: -16px;
+    padding: 0 16px 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .year-grid {
+    direction: ltr;
+    grid-template-rows: 18px repeat(7, 14px) 5px;
+    grid-template-columns: 30px repeat(var(--weeks), 14px);
+    width: max-content;
+  }
+
+  .day {
+    margin-inline: -16px;
+    padding: 14px 16px;
+    border-radius: 0;
+  }
+
+  .day + .day {
+    margin-top: 8px;
+  }
+
+  .day-figures {
+    flex-wrap: wrap;
+    gap: 0 14px;
+  }
+
+  .day-place {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 8px 0;
+  }
+
+  .works a {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding-block: 7px;
+  }
+
+  .work-agent {
+    display: none;
+  }
+
+  .days-and-means .means {
+    display: flex;
+  }
+
+  .days-more .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
