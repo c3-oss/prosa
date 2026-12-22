@@ -1,5 +1,5 @@
-// Package charts builds chart specs serialized to a JSON island and
-// rendered client-side by Frappe Charts (see assets/charts-init.js).
+// Package charts builds chart specs and lays them out for the
+// server-rendered chart template.
 package charts
 
 import (
@@ -8,8 +8,7 @@ import (
 	"html/template"
 )
 
-// Spec is one chart. Type is a Frappe Charts type: "bar", "line",
-// "donut", or "axis-mixed".
+// Spec is one chart. Type is "bar" or "line"; lines are drawn as areas.
 type Spec struct {
 	Type        string    `json:"type"`
 	Labels      []string  `json:"labels,omitempty"`
@@ -27,6 +26,7 @@ type Dataset struct {
 	Name      string    `json:"name,omitempty"`
 	Values    []float64 `json:"values"`
 	ChartType string    `json:"chartType,omitempty"` // "bar" | "line"
+	Class     string    `json:"class,omitempty"`     // CSS classes that color the series
 }
 
 // HasData reports whether the spec carries at least one non-empty series.
