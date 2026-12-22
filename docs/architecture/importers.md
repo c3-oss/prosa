@@ -276,7 +276,7 @@ against:
 5. Parser tests cover representative + malformed records.
 
 Skill backing the reviewer:
-`.codex/skills/prosa-importer-session/SKILL.md`.
+`.agents/skills/prosa-importer-session/SKILL.md`.
 
 ## What importers must not do
 

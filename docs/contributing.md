@@ -212,7 +212,8 @@ that.
 
 ## Working with AI agents on this repo
 
-Project-specific subagents and skills live in `.codex/` and `.claude/`.
+Project-specific subagents and skills live in `.agents/`, with adapters in
+`.codex/` and `.claude/`.
 Their orientation is in [agents.md](agents.md). If you spawn an agent that
 should follow project rules, point it at INTENT first.
 

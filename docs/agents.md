@@ -13,7 +13,7 @@ When two documents disagree, the higher one wins:
 2. **[`../README.md`](../README.md)** — entry point.
 3. **[`README.md`](README.md)** + the rest of `docs/` — operational manual.
 4. **[`../AGENTS.md`](../AGENTS.md)** — short repo guide.
-5. **`.codex/` and `.claude/`** — specialist subagents, skills, prompts.
+5. **`.agents/`, `.codex/` and `.claude/`** — specialist subagents, skills, prompts.
 
 If your work needs to override INTENT to make sense, you're proposing a
 direction change. Surface that explicitly; don't do it silently.
@@ -47,40 +47,40 @@ before writing the code. Discomfort is usually the right design feedback.
 - Read [architecture/canonical-session.md](architecture/canonical-session.md)
   — the contract every importer must satisfy.
 - Read the relevant [sources/<agent>.md](sources/) for source format.
-- Skill: `.codex/skills/prosa-importer-session/SKILL.md`.
+- Skill: `.agents/skills/prosa-importer-session/SKILL.md`.
 - Specialist agent: `prosa-importer-reviewer`.
 
 ### CLI
 
 - Read [architecture/cli.md](architecture/cli.md).
 - Read [cli/](cli/) — design brief, motion, rendering contract, screens.
-- Skill: `.codex/skills/prosa-cli-rendering/SKILL.md`.
+- Skill: `.agents/skills/prosa-cli-rendering/SKILL.md`.
 - Specialist agent: `prosa-cli-ux-reviewer`.
 
 ### Server
 
 - Read [architecture/server.md](architecture/server.md).
-- Skill: `.codex/skills/prosa-dev-workflow/SKILL.md`.
+- Skill: `.agents/skills/prosa-dev-workflow/SKILL.md`.
 - Specialist agent: `prosa-architect` (no separate server reviewer).
 
 ### Panel
 
 - Read [architecture/panel.md](architecture/panel.md).
 - Read [panel/](panel/) — design brief, screens, components, mock prompts.
-- Skill: `.codex/skills/prosa-panel-rendering/SKILL.md`.
+- Skill: `.agents/skills/prosa-panel-rendering/SKILL.md`.
 - Specialist agent: `prosa-panel-ui-reviewer`.
 
 ### Store + sync
 
 - Read [architecture/store.md](architecture/store.md).
 - Read [concepts.md#push-only-sync](concepts.md#push-only-sync).
-- Skill: `.codex/skills/prosa-dev-workflow/SKILL.md`.
+- Skill: `.agents/skills/prosa-dev-workflow/SKILL.md`.
 
 ### Distribution + release
 
 - Read [distribution/](distribution/) (per-channel docs) and
   [distribution/release.md](distribution/release.md) (runbook).
-- Prompt: `.codex/prompts/release-check.md`.
+- Prompt: `.agents/prompts/release-check.md`.
 
 ### Documentation itself
 
@@ -125,8 +125,17 @@ If you catch yourself, delete the change and write a smaller one.
 
 ## Specialist agents
 
-Each subagent below has both `.codex/agents/<name>.toml` and
-`.claude/agents/<name>.md` mirrors. They share scope; the format differs.
+Edit each role in `.agents/agents/<name>.md` and the common review
+procedure in [`.agents/review.md`](../.agents/review.md). Paths in role
+instructions start at the repository root. Tools with file access can
+follow a role directly.
+
+Codex discovers `.codex/agents/<name>.toml` and Claude Code discovers
+`.claude/agents/<name>.md`. Both adapters give the role a name, a short
+description and a pointer to its instructions. Keep these in sync when
+adding or renaming a role. Codex inherits the session model and sets
+reasoning effort per role. Claude Code sets tools, model and skill preloads
+in front matter.
 
 | Agent | Scope | Writes code? | Read first |
 | --- | --- | --- | --- |
@@ -137,16 +146,19 @@ Each subagent below has both `.codex/agents/<name>.toml` and
 | `prosa-docs-reviewer` | Drift between docs and code, hierarchy of truth | no | this file, INTENT |
 | `prosa-test-runner` | Run the validation suite, report concisely | no | dev-workflow skill |
 
-When in doubt about which to invoke: if you're changing one lane, invoke the
-matching reviewer. If you're spanning lanes, invoke `prosa-architect`. If
-you're not sure the change passes tests, invoke `prosa-test-runner`.
+For a focused review, supply the matching reviewer with the files or
+comparison range. Use `prosa-test-runner` for independent validation.
+Read-only roles are a task constraint. Execution permissions come from
+the host session.
 
 ## Skills
 
-Reusable skills (in `.codex/skills/`):
+Reusable skills live in `.agents/skills/`. `.claude/skills` is a symlink to
+that directory, so Codex and Claude Code load the same files. The prosa
+skills are:
 
-- **prosa-dev-workflow** — repository orientation, command selection,
-  the justfile, stdlib-first defaults.
+- **prosa-dev-workflow** — toolchain, validation lanes per change type,
+  generated code, commit rules.
 - **prosa-importer-session** — the canonical session contract, source-format
   expectations, raw preservation, hash idempotency.
 - **prosa-cli-rendering** — TTY vs plain vs JSON output, color tokens,
@@ -156,7 +168,7 @@ Reusable skills (in `.codex/skills/`):
 
 ## Prompts
 
-Task-shaped prompts (in `.codex/prompts/`):
+Task-shaped prompts (in `.agents/prompts/`):
 
 - **importer-change.md** — checklist when planning or reviewing importer
   work.
@@ -180,11 +192,12 @@ If you must do any of those, say so first.
 
 ## When the work spans lanes
 
-For changes that touch multiple subsystems — for example, a proto edit that
-changes the CLI command surface and adds a server-side handler — invoke
-`prosa-architect` first. It coordinates the right read-only reviewers
-afterwards. Don't chain reviewers manually unless you know what you're
-doing.
+For a change spanning subsystems, start with `prosa-architect` to identify
+the contracts and affected files. When delegating, the parent assigns
+distinct scopes, waits for results and reconciles findings. Give each
+edited file one owner. Independent reviews can run in parallel once the
+change is ready. For example, a new CLI flag can get separate CLI and
+documentation reviews of the same diff.
 
 ## When the work is purely documentation
 
@@ -194,7 +207,10 @@ of truth defined here. It does not write code.
 
 ## Settings
 
-`.claude/settings.json` configures Claude Code in this repo:
+In a trusted project, `.codex/config.toml` enables subagents and allows
+two concurrent subagent threads per session.
+
+`.claude/settings.json` configures Claude Code in this repo.
 
 - `SessionStart` hook surfaces the current MVP boundaries from INTENT so
   every session begins oriented.

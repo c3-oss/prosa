@@ -198,7 +198,8 @@ If you are an AI agent working on this repo, orient yourself in this order:
 3. [`docs/agents.md`](docs/agents.md) — deeper orientation, decision
    checklist, where each specialist agent lives.
 
-Specialist agents and skills are in `.codex/` and `.claude/`. They all point
+Specialist agents and skills are in `.agents/`, with adapters in
+`.codex/` and `.claude/`. They all point
 back to `INTENT.md` and `docs/`; if you find a path reference that doesn't
 exist, that is a bug — report it.
 

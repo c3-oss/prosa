@@ -18,7 +18,7 @@ When two documents disagree, the higher one in this list wins:
 3. **`docs/`** — operational manual (this tree).
 4. **[`../AGENTS.md`](../AGENTS.md)** — short repo guide for contributors and
    AI agents, pointing back into INTENT and `docs/`.
-5. **`.codex/` and `.claude/`** — specialist subagents, skills, prompts.
+5. **`.agents/`, `.codex/` and `.claude/`** — specialist subagents, skills, prompts.
 
 `docs/` never contradicts INTENT. If it does, INTENT wins and `docs/` needs
 to be updated.

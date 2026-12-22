@@ -132,12 +132,14 @@ INTENT and updating it.
 
 ## Specialist agents and skills
 
-- `.codex/agents/` and `.claude/agents/` — specialist subagents
+- `.agents/agents/` — shared specialist instructions
   (`prosa-architect`, `prosa-cli-ux-reviewer`, `prosa-importer-reviewer`,
   `prosa-test-runner`, `prosa-panel-ui-reviewer`, `prosa-docs-reviewer`).
-- `.codex/skills/` — reusable skills (CLI rendering, dev workflow, importer
-  session, panel rendering).
-- `.codex/prompts/` — task-shaped prompts (importer change, release check).
+- `.codex/agents/` and `.claude/agents/` — native definitions that load the
+  shared roles. `.codex/config.toml` sets Codex concurrency.
+- `.agents/skills/` — reusable skills (CLI rendering, dev workflow, importer
+  session, panel rendering). `.claude/skills` is a symlink to it.
+- `.agents/prompts/` — task-shaped prompts (importer change, release check).
 - `.claude/settings.json` — Claude Code project settings.
 
 When and how to invoke each is in [`docs/agents.md`](docs/agents.md).
