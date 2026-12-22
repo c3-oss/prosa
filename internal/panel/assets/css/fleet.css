@@ -1,0 +1,576 @@
+/* Profiles and Devices: a list on the left, the detail beside it. */
+.fleet {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.fleet-sprite {
+  position: absolute;
+}
+
+.mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  vertical-align: -4px;
+}
+
+.mark-letter {
+  vertical-align: -3px;
+  border-radius: var(--radius-small);
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+  font-size: 12px;
+  font-weight: var(--w-bold);
+  line-height: 1;
+}
+
+.fleet-list {
+  position: sticky;
+  top: 62px;
+  max-height: calc(100dvh - 78px);
+  margin-left: -10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.fleet-list ul {
+  display: grid;
+  gap: 2px;
+}
+
+.fleet-list h2 {
+  margin: 20px 10px 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--w-regular);
+}
+
+.fleet-link {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 0 11px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: var(--radius-box);
+  color: var(--text-1);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.fleet-link:not(:has(.mark)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.fleet-link .mark {
+  grid-row: span 2;
+}
+
+.fleet-link:hover {
+  background: color-mix(in oklab, var(--bg-elev-1) 60%, transparent);
+}
+
+.fleet-link[aria-current] {
+  background: var(--bg-elev-1);
+}
+
+.fleet-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.fleet-name {
+  overflow: hidden;
+  font-weight: var(--w-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-link[aria-current] .fleet-name {
+  font-weight: var(--w-bold);
+}
+
+.fleet-value {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-link small {
+  grid-column: -3 / -1;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-quiet .fleet-name,
+.is-quiet .mark {
+  color: var(--text-2);
+}
+
+.fleet-hint {
+  margin: 14px 10px 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.fleet-detail,
+.fleet-column,
+.fleet-device {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+}
+
+.fleet-device + .fleet-device {
+  margin-top: 40px;
+}
+
+.fleet-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-height: 48px;
+}
+
+.fleet-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fleet-head > .mark {
+  width: 38px;
+  height: 38px;
+}
+
+.fleet-head > .mark-letter {
+  vertical-align: -3px;
+  font-size: 24px;
+}
+
+.fleet-head h2 {
+  font-size: var(--text-xl);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.fleet-head p {
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+/* Four figures in four columns, each note on its own line. */
+.page-fleet .figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 24px;
+}
+
+.page-fleet .figure-note {
+  flex: 1 0 100%;
+}
+
+.fleet-detail > .figures {
+  margin: 2px 0 4px;
+}
+
+.fleet .sheet h3 {
+  font-size: var(--text-md);
+}
+
+.fleet-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* A bar and its figure in one table cell. */
+.fleet-bar {
+  width: 40%;
+}
+
+.fleet-bar,
+.fleet-bar a {
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.fleet-bar a:hover span {
+  text-decoration: underline;
+}
+
+.fleet-bar i {
+  display: inline-block;
+  min-width: 2px;
+  max-width: calc(100% - 62px);
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+  background: var(--land);
+  vertical-align: -1px;
+}
+
+/* Land colors are pale as a map; bars and columns need more contrast. */
+.page-fleet .chart :is(.t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7) {
+  fill: color-mix(in oklab, var(--land) 72%, var(--text-1));
+}
+
+.page-fleet :is(.fleet-bar i, .legend .key):is(.t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7) {
+  background: color-mix(in oklab, var(--land) 72%, var(--text-1));
+}
+
+.fleet-projects tbody th,
+.fleet-projects td,
+.fleet-rank tbody th,
+.fleet-rank td {
+  vertical-align: middle;
+}
+
+.fleet-projects th:first-child {
+  max-width: 200px;
+}
+
+.fleet-projects .plate {
+  vertical-align: middle;
+}
+
+.fleet-rank .fleet-bar {
+  width: 56%;
+}
+
+.fleet-rank a,
+.fleet-devices a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.fleet-rank a:hover b,
+.fleet-devices a:hover {
+  text-decoration: underline;
+}
+
+.fleet-rank .mark,
+.fleet-devices .mark {
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  vertical-align: -3px;
+}
+
+.fleet-rank small {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-size: inherit;
+}
+
+.fleet-devices tr + .is-first td {
+  padding-top: 20px;
+}
+
+/* Repeats the device for screen readers only. */
+.fleet-on .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.fleet-devices td:first-child {
+  font-weight: var(--w-medium);
+}
+
+.fleet-sessions li a {
+  display: grid;
+  grid-template-columns: 124px 168px minmax(0, 1fr) auto 62px 84px;
+  gap: 14px;
+  align-items: center;
+  min-height: 36px;
+  margin-inline: -8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-small);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.fleet-sessions li a:hover {
+  background: var(--bg-elev-2);
+}
+
+.fleet-sessions time,
+.fleet-meta {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.fleet-sessions .plate {
+  justify-self: start;
+}
+
+.fleet-title {
+  overflow: hidden;
+  font-size: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-facts {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 10px 28px;
+  justify-content: space-between;
+}
+
+.fleet-facts dt {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.fleet-facts dd {
+  overflow-wrap: anywhere;
+}
+
+.fleet-facts small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.fleet-device .sheet .figures {
+  margin-bottom: 18px;
+}
+
+.fleet-device.is-revoked .rename-name {
+  color: var(--text-2);
+}
+
+.fleet-state {
+  font-weight: var(--w-medium);
+}
+
+.rename-view {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.rename-form {
+  display: flex;
+  gap: 6px;
+  max-width: 460px;
+}
+
+.page-devices .notice {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 1180px) {
+  .fleet {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .fleet-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fleet-facts {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .fleet-sessions li a {
+    grid-template-columns: 112px 140px minmax(0, 1fr) 84px;
+  }
+
+  .fleet-meta,
+  .fleet-tokens {
+    display: none;
+  }
+}
+
+/* The list becomes one row that scrolls sideways, the open entry first. */
+@media (max-width: 760px) {
+  .fleet {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .fleet-list {
+    position: static;
+    display: flex;
+    gap: 6px;
+    max-height: none;
+    margin-inline: -16px;
+    padding: 2px 16px;
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+
+  .fleet-list ul {
+    display: flex;
+    gap: 6px;
+  }
+
+  .fleet-list h2,
+  .fleet-hint {
+    display: none;
+  }
+
+  .fleet-list li {
+    display: grid;
+    flex: none;
+  }
+
+  .fleet-list li:has([aria-current]) {
+    order: -1;
+  }
+
+  .fleet-link {
+    max-width: 220px;
+    background: color-mix(in oklab, var(--bg-elev-1) 45%, var(--bg));
+  }
+
+  .fleet-head {
+    flex-wrap: wrap;
+  }
+
+  .fleet-head > .btn {
+    flex: 1 0 100%;
+    min-height: 40px;
+  }
+
+  .fleet-head .rename-form {
+    flex-wrap: wrap;
+  }
+
+  .fleet-facts,
+  .page-fleet .figures {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .fleet-wide {
+    display: none;
+  }
+
+  /* The bar runs under its figure, over the whole cell. */
+  .fleet-bar :is(i, span) {
+    display: block;
+  }
+
+  .fleet-bar i {
+    max-width: none;
+    height: 5px;
+    margin: 0;
+  }
+
+  .fleet-bar a,
+  .fleet-rank td.fleet-bar {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 2px;
+    align-items: start;
+  }
+
+  .fleet-rank td.fleet-bar {
+    width: auto;
+    padding-block: 9px;
+  }
+
+  .fleet-projects th:first-child {
+    max-width: 128px;
+  }
+
+  .fleet-projects th,
+  .fleet-projects td {
+    padding-right: 10px;
+  }
+
+  .fleet-projects .fleet-bar {
+    width: 32%;
+  }
+
+  .fleet-rank small {
+    display: block;
+    margin-left: 26px;
+    font-size: var(--text-xs);
+  }
+
+  .fleet-rank .fleet-bar {
+    width: 44%;
+  }
+
+  .fleet-sessions li a {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 3px 12px;
+    padding-block: 9px;
+  }
+
+  .fleet-sessions .plate {
+    order: -1;
+  }
+
+  .fleet-title {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  /* One heading per device, then agent over profile beside the figures. */
+  .fleet-devices,
+  .fleet-devices :is(thead, tbody, th, td) {
+    display: block;
+  }
+
+  .fleet-devices tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 56px 58px 84px;
+    gap: 0 8px;
+    align-items: center;
+    padding-block: 6px;
+  }
+
+  .fleet-devices :is(th, td),
+  .fleet-devices tr + .is-first td {
+    padding: 0;
+  }
+
+  .fleet-devices .fleet-wide,
+  .fleet-devices thead :is(.fleet-on, .fleet-profile),
+  .fleet-devices tr:not(.is-first) .fleet-on {
+    display: none;
+  }
+
+  .fleet-devices .is-first .fleet-on {
+    grid-column: 1 / -1;
+    padding-bottom: 8px;
+  }
+
+  .fleet-devices tr + .is-first {
+    margin-top: 18px;
+  }
+
+  .fleet-devices .n {
+    grid-row: 2 / span 2;
+    white-space: normal;
+  }
+
+  .fleet-devices .fleet-agent {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .fleet-devices tr .fleet-profile.fleet-profile {
+    grid-row: 3;
+    grid-column: 1;
+    padding-left: 26px;
+    color: var(--text-2);
+    font-size: var(--text-sm);
+  }
+}

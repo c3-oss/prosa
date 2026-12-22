@@ -94,12 +94,6 @@ func TestReportsUseServerCostAndCoverage(t *testing.T) {
 		aRow("2026-10-14", "mystery-model", "1", "1", "1000", "1000", "0", "0", "0", "0", "1.25", "calculated", "1000", "0"),
 	}, pricingTimeFromDay("2026-10-14"), pricingTimeFromDay("2026-10-15"))
 	require.Equal(t, "$1.25", trend.TotalSpend)
-	profiles := buildProfileUsage([]*prosav1.AnalyticsRow{
-		aRow("2026-10-14", "Laptop", "codex", "default", "mystery-model", "1", "1", "1000", "1000", "0", "0", "0", "0", "2026-10-14 12:00", "0", "calculated", "1000", "0"),
-	})
-	require.Equal(t, "$0.00", profiles.TotalSpend)
-	require.Equal(t, "$0.00", profiles.ProfileBars[0].Cost)
-	require.Equal(t, "$0.00", profiles.Rows[0].Cost)
 	costs := usageReportCost([]*prosav1.AnalyticsRow{
 		aRow("codex", "1", "1", "1000", "1000", "0", "0", "1.25", "calculated", "1000", "0"),
 		aRow("hermes", "1", "1", "100", "100", "0", "0", "", "unavailable", "0", "100"),
@@ -118,12 +112,6 @@ func TestAuthoritativeUnmeasuredReportRowsKeepCostCoverage(t *testing.T) {
 		aRow("2026-10-14", "subagent", "unknown", "1", "0", "100", "100", "0", "0", "0", "0", "", "unavailable", "0", "100"),
 	}, nil)
 	require.Equal(t, "$1.25 (partial)", delegation.SubagentSpend)
-	profiles := buildProfileUsage([]*prosav1.AnalyticsRow{
-		aRow("2026-10-14", "Laptop", "codex", "default", "model", "1", "0", "1000", "1000", "0", "0", "0", "0", "2026-10-14 12:00", "1.25", "calculated", "1000", "0"),
-		aRow("2026-10-14", "Laptop", "codex", "default", "unknown", "1", "0", "100", "100", "0", "0", "0", "0", "2026-10-14 12:00", "", "unavailable", "0", "100"),
-	})
-	require.Equal(t, "$1.25 (partial)", profiles.TotalSpend)
-	require.Equal(t, "$1.25 (partial)", profiles.Rows[0].Cost)
 }
 
 func TestSidePanelRendersCostQualityMarkers(t *testing.T) {

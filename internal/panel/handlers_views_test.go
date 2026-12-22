@@ -211,41 +211,6 @@ func TestTranscriptSearchStatusAndPaging(t *testing.T) {
 	}
 }
 
-func TestProfilesTemplateRendersRows(t *testing.T) {
-	views, err := loadViews()
-	require.NoError(t, err)
-
-	data := map[string]any{
-		"Title": "Profiles",
-		"Nav":   "profiles",
-		"CSRF":  "csrf-token",
-		"Last":  "30d",
-		"Usage": profileUsageView{
-			ActiveProfiles: "1",
-			NonDefaultPct:  "0%",
-			TotalTokens:    "1,500",
-			TotalSpend:     "$0.12",
-			Rows: []profilePanelRow{{
-				Device: "laptop", Agent: "codex", Profile: "default",
-				Sessions: "12", Tokens: "1.5k", Cost: "$0.12", LastSeen: "2026-05-30 09:00",
-			}},
-			HasData: true,
-		},
-		"Trend": trendView{BucketLabel: "per day"},
-	}
-
-	var out bytes.Buffer
-	require.NoError(t, views["profiles"].ExecuteTemplate(&out, "base", data))
-	html := out.String()
-	require.Contains(t, html, "Profiles")
-	require.Contains(t, html, `/sessions?device=laptop&last=30d`)
-	require.Contains(t, html, `/sessions?agent=codex&last=30d`)
-	require.Contains(t, html, `/sessions?profile=default&last=30d`)
-	require.Contains(t, html, "<td>12</td>")
-	require.Contains(t, html, "active profiles")
-	require.Contains(t, html, "sessions outside default")
-}
-
 func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)

@@ -93,6 +93,7 @@ func loadViews() (map[string]*template.Template, error) {
 		"dashboard_filters.html",
 		"filters.html",
 		"charts.html",
+		"fleet.html",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
