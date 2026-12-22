@@ -6,7 +6,7 @@
   "packageManager": "pnpm@12.16.1",
   "scripts": {
     "commitlint": "commitlint --config commitlint.config.cjs",
-    "lint:agents": "agnix .claude .codex",
+    "lint:agents": "just lint-agents",
     "lint:links": "just lint-links",
     "lint:md": "just lint-md",
     "lint:staged": "lint-staged",

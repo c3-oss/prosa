@@ -1,0 +1,88 @@
+---
+name: prosa-panel-rendering
+description: Use when implementing or reviewing prosa panel routes, auth, templates, HTMX interactions, charts or styles.
+---
+
+# Prosa Panel Rendering
+
+The panel ships as one Go binary with embedded assets, so every choice below
+keeps `go build` as the only build step.
+
+## Where things live
+
+| Path | Contents |
+| --- | --- |
+| `internal/panel/server.go` | routes (`routes()`) and view parsing (`loadViews()`) |
+| `internal/panel/handlers_*.go` | one file per page or feature |
+| `internal/panel/templates/` | `html/template` files |
+| `internal/panel/assets/` | JS, fonts, `style.css`, and the `css/` modules |
+| `internal/panel/charts/` | `charts.Spec` builders |
+| `internal/panel/render/` | markdown and turn grouping |
+| `internal/panel/session/` | signed session cookie |
+
+`routes()` is the authoritative route list; `docs/architecture/panel.md`
+describes each route. Analytics reports appear as cards on `/`, `/insights`,
+and `/profiles`.
+
+## Which tool for which job
+
+- **Data state: server and HTMX.** Handlers call `prosa-server` through
+  Connect and render HTML. HTMX swaps the smallest block that changes.
+- **UI state: Alpine.** Toggles, modals, filter drawers, transcript search.
+- **Repeated transcript elements: delegated vanilla JS** in
+  `assets/transcript.js`. Transcripts can be long, and one document listener
+  stays cheap where per-turn components do not.
+- **Charts: Frappe Charts.** The handler emits a `charts.Spec` as a JSON
+  island and `assets/charts-init.js` draws it with the `--chart-*` tokens.
+  Heatmap, punch card, and bar leaderboards are server-rendered HTML.
+- **Live updates: SSE** at `/events`, proxied from the server.
+
+Client-side routing, global stores, bundlers, `npm install`, and a second
+charting library are outside the panel's design. Vendoring one prebuilt file
+through `embed.FS` is fine.
+
+## CSS
+
+Colors come from the tokens in `assets/css/tokens.css`, so all themes stay
+complete. Neutral shadows, rings, scrims, and white mixed into a token are the
+accepted literals. `theme.go` holds the swatches shown in Settings.
+The transcript bubbles have a settled look: preserve it unless the task asks
+for a visual change there.
+
+## Auth and CSRF
+
+- App pages go through `requireSession`.
+- State-changing routes also go through `csrfProtected`, and their forms carry
+  the token.
+- The session cookie is HMAC-signed, `HttpOnly`, `SameSite=Lax`, and `Secure`
+  when `PROSA_PANEL_COOKIE_SECURE` is set.
+- `PROSA_PANEL_DEV_LOGIN` enables `/dev-login` for local work, logs a warning
+  at boot, and is rejected together with secure cookies.
+
+## Adding something
+
+- **Route:** register it in `routes()`, choose its gates, and document it in
+  `docs/architecture/panel.md`. Keep `/sessions` and `/sessions/` both
+  registered: list and detail are separate patterns.
+- **Page template:** add the file and an entry in `loadViews()`.
+- **Chart:** build the `charts.Spec`, test its JSON in `spec_test.go`, and add
+  the `[data-chart]` container and JSON island.
+- **Env var:** add it to `config.go` and `docs/self-hosting.md`.
+- **Asset:** drop it into `internal/panel/assets/`. `embed.go` covers
+  top-level `*.js` and `*.css` plus `css/` and `fonts/`; other file types need
+  a new embed pattern. New fonts also need an `@font-face` in
+  `css/fonts.css`.
+
+## Validation
+
+1. Run `go test -race ./internal/panel/...`.
+2. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
+   affected pages in a browser, and look at screenshots. Passing tests do not
+   prove layout.
+3. Exercise the side panel, including `Esc`, when session views change.
+
+## References
+
+- `docs/architecture/panel.md`: routes, auth, SSE proxy, assets.
+- `docs/panel/screens.md` and `docs/panel/components.md`: design contract.
+- `docs/panel/design-brief.md`: visual direction.

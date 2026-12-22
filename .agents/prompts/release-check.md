@@ -7,7 +7,7 @@ Use this prompt before cutting a `v*` tag. The full runbook lives in
    build, plus `git diff --exit-code`.
 2. Run `just snapshot`. GoReleaser dry-run; verifies the full archive
    matrix (linux/darwin × amd64/arm64) without pushing.
-3. Build the local image with `docker build -t prosa:local .`.
+3. Build the local images with `just docker-build`.
    `docker run --rm prosa:local --version` should print the same
    metadata as `./bin/prosa --version`.
 4. Verify `./bin/prosa --version` prints the expected build metadata
