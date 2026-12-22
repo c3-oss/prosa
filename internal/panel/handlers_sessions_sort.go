@@ -77,21 +77,3 @@ func buildSessionsSortURLs(base url.Values, activeSort, activeDir string) map[st
 	}
 	return out
 }
-
-func buildSessionsSortArrows(activeSort, activeDir string) map[string]string {
-	out := make(map[string]string, len(sessionsSortableCols))
-	for _, col := range sessionsSortableCols {
-		out[col] = sortArrow(activeSort, activeDir, col)
-	}
-	return out
-}
-
-func sortArrow(activeSort, activeDir, col string) string {
-	if activeSort != col {
-		return ""
-	}
-	if activeDir == "asc" {
-		return "▴"
-	}
-	return "▾"
-}

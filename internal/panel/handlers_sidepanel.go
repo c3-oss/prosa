@@ -44,6 +44,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	p.locate(r, &sp)
 	p.render(w, r, "side_panel", map[string]any{
 		"SidePanel": sp,
 	})
@@ -180,6 +181,17 @@ type sidePanelData struct {
 	SiblingCount  int
 	PrevSiblingId string
 	NextSiblingId string
+
+	Title      string
+	Plain      bool
+	DeviceName string
+	Branches   branchMap
+
+	// Filled by locate.
+	Place      place
+	Land       string
+	RegionLand string
+	Folder     string
 }
 
 func sessionListQuery(r *http.Request) url.Values {
@@ -235,6 +247,8 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	parentID := sess.GetParentSessionId()
 	var sibIndex, sibCount int
 	var prevSib, nextSib string
+	family := children
+	trunk := sess
 	if parentID != "" {
 		sibResp, sibErr := p.clients.Sessions.ListChildren(ctx,
 			connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: parentID}))
@@ -242,6 +256,12 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 			slog.Warn("side panel list siblings failed", "id", id, "parent", parentID, "err", sibErr)
 		} else {
 			sibs := sibResp.Msg.Sessions
+			if len(children) == 0 {
+				family, trunk = sibs, nil
+				if f := p.index.byID(parentID); f != nil {
+					trunk = f.S
+				}
+			}
 			sibCount = len(sibs)
 			for i, s := range sibs {
 				if s.Id == id {
@@ -301,6 +321,12 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		EOF:             eof,
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
+	}
+	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
+	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
+	sp.DeviceName = sess.GetDeviceId()
+	if _, names, err := p.loadDeviceLookup(ctx); err == nil {
+		sp.DeviceName = firstNonEmpty(names[sess.GetDeviceId()], sess.GetDeviceId())
 	}
 	if !sp.EOF {
 		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)

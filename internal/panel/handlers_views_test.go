@@ -3,6 +3,8 @@ package panel
 import (
 	"bytes"
 	"html/template"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -138,7 +140,7 @@ func TestRawTranscriptPaging(t *testing.T) {
 		Session:  &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
 		Chunk:    "first <part>",
 		Progress: 65536,
-		Total:    131076,
+		Total:    200000,
 		NextURL:  "/raw/one?offset=65536",
 	}
 	var out bytes.Buffer
@@ -153,7 +155,7 @@ func TestRawTranscriptPaging(t *testing.T) {
 	require.Contains(t, out.String(), `hx-get="/raw/one?offset=131072"`)
 	require.Contains(t, out.String(), `tabindex="-1"`)
 	require.Contains(t, out.String(), `hx-swap="outerHTML"`)
-	require.Contains(t, out.String(), "131072 / 131076")
+	require.Contains(t, out.String(), "Load more (128 KB of 195 KB)")
 
 	out.Reset()
 	data.Chunk, data.Progress, data.EOF = "last", data.Total, true
@@ -250,33 +252,11 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 
 	openURL := "/sessions?session=s1"
 	data := map[string]any{
-		"Title":            "Sessions",
-		"Nav":              "sessions",
-		"Last":             "30d",
-		"WindowLabel":      "30d",
-		"Agents":           panelAgents,
-		"AgentsSelected":   map[string]bool{},
-		"Projects":         []string{},
-		"ProjectsSelected": map[string]bool{},
-		"Devices":          []string{},
-		"DevicesSelected":  map[string]bool{},
-		"SortURLs": map[string]string{
-			"agent":        "/sessions?sort=agent",
-			"project":      "/sessions?sort=project",
-			"total_tokens": "/sessions?sort=total_tokens",
-			"cost":         "/sessions?sort=cost",
-			"device":       "/sessions?sort=device",
-			"started_at":   "/sessions?sort=started_at",
-		},
-		"SortArrows": map[string]string{},
-		"Cols": map[string]bool{
-			"agent":        true,
-			"project":      true,
-			"first_prompt": true,
-			"tokens":       true,
-			"cost":         true,
-			"device":       true,
-		},
+		"Title": "Sessions",
+		"Nav":   "sessions",
+		"Last":  "30d",
+		"Filters": newPageFilters(httptest.NewRequest(http.MethodGet, "/sessions", nil), "/sessions", "30d", nil, "30d",
+			newFilterMenu("agent", "Agent", "All agents", "", panelAgents, nil, nil)),
 		"Sessions": []sessionRow{{
 			Id:              "s1",
 			Agent:           "codex",
@@ -293,7 +273,7 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 		}},
 		"Page":       1,
 		"PageCount":  1,
-		"TotalCount": 1,
+		"TotalCount": int64(1),
 	}
 
 	var out bytes.Buffer

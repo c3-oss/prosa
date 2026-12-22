@@ -3,221 +3,77 @@
 {{define "side"}}{{- if .SidePanel}}{{template "side_panel_body" .SidePanel}}{{end -}}{{end}}
 
 {{define "content"}}
-  <h1>Sessions</h1>
-
-  <div class="sessions-controls" x-data="{ open: false }">
-    <div class="sessions-search-row">
-      <form class="sessions-search" method="get" action="/sessions">
-        <input id="search" type="search" name="q" value="{{.Q}}"
-               aria-label="Search sessions" placeholder="Search sessions…" title="Press Enter to search" enterkeyhint="search" autofocus>
-        <button type="submit" class="btn">Search</button>
-        {{if .Last}}<input type="hidden" name="last" value="{{.Last}}">{{end}}
-        {{range $a, $sel := .AgentsSelected}}{{if $sel}}<input type="hidden" name="agent" value="{{$a}}">{{end}}{{end}}
-        {{range $p, $sel := .ProjectsSelected}}{{if $sel}}<input type="hidden" name="project" value="{{$p}}">{{end}}{{end}}
-        {{range $d, $sel := .DevicesSelected}}{{if $sel}}<input type="hidden" name="device" value="{{$d}}">{{end}}{{end}}
-        {{range $pr, $sel := .ProfilesSelected}}{{if $sel}}<input type="hidden" name="profile" value="{{$pr}}">{{end}}{{end}}
-        {{range $k, $sel := .KindsSelected}}{{if $sel}}<input type="hidden" name="kind" value="{{$k}}">{{end}}{{end}}
-        <input type="hidden" name="group_subagents" value="on">
-      </form>
-      <button type="button" class="sessions-filters-toggle"
-              @click="open = !open" :aria-expanded="open.toString()">
-        Filters{{if .ActiveFilters}} · {{len .ActiveFilters}}{{end}}
-        <span class="caret" :class="{ 'is-open': open }" aria-hidden="true">▾</span>
-      </button>
+<div class="gazetteer{{if not .Index}} is-plain{{end}}">
+  {{if .Index}}<aside class="gaz-index" aria-label="Projects in this list">
+    {{if .Map}}{{if .Map.Regions}}{{template "minimap" .Map}}{{end}}{{end}}
+    <div class="index-head">
+      <h2>Where</h2>
+      <input class="input" type="search" placeholder="Find a project" aria-label="Find a project" data-find-in="#gaz-list" autocomplete="off">
     </div>
-    {{if .ActiveFilters}}
-      <div class="active-filters" aria-label="active filters">
-        {{range .ActiveFilters}}
-          <a class="active-filter-chip" href="{{.RemoveURL}}" title="remove this filter">
-            <span class="label">{{.Label}}</span>
-            <span class="value">{{.Value}}</span>
-            <span class="remove" aria-hidden="true">×</span>
-          </a>
-        {{end}}
-        {{if .ClearFiltersURL}}
-          <a class="active-filters-clear" href="{{.ClearFiltersURL}}">Clear all</a>
-        {{end}}
-      </div>
-    {{end}}
-
-  <form class="filter-bar sessions-filter-bar" method="get" action="/sessions"
-        x-show="open" x-collapse x-cloak @change="$el.requestSubmit()">
-    <input type="hidden" name="q" value="{{.Q}}">
-    <input type="hidden" name="group_subagents" value="on">
-
-    <label>
-      Window
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">{{.WindowLabel}} ▾</button>
-        <div class="dropdown-menu" hidden>
-          {{$last := .Last}}
-          <label class="dropdown-item"><input type="radio" name="last" value="12h" {{if eq $last "12h"}}checked{{end}}><span>12h</span></label>
-          <label class="dropdown-item"><input type="radio" name="last" value="7d" {{if eq $last "7d"}}checked{{end}}><span>7d</span></label>
-          <label class="dropdown-item"><input type="radio" name="last" value="30d" {{if or (eq $last "") (eq $last "30d")}}checked{{end}}><span>30d</span></label>
-          <label class="dropdown-item"><input type="radio" name="last" value="365d" {{if eq $last "365d"}}checked{{end}}><span>1y</span></label>
-          <label class="dropdown-item"><input type="radio" name="last" value="all" {{if eq $last "all"}}checked{{end}}><span>all</span></label>
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Agent
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">
-          {{- $n := 0 -}}
-          {{- range $a, $sel := .AgentsSelected}}{{if $sel}}{{$n = 1}}{{end}}{{end -}}
-          {{- if eq $n 0}}all agents{{else}}selected{{end}} ▾
-        </button>
-        <div class="dropdown-menu" hidden>
-          {{$sel := .AgentsSelected}}
-          {{range .Agents}}
-            <label class="dropdown-item">
-              <input type="checkbox" name="agent" value="{{.}}" {{if index $sel .}}checked{{end}}>
-              <span>{{.}}</span>
-            </label>
-          {{end}}
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Project
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">
-          {{- $n := 0 -}}
-          {{- range $p, $sel := .ProjectsSelected}}{{if $sel}}{{$n = 1}}{{end}}{{end -}}
-          {{- if eq $n 0}}all projects{{else}}selected{{end}} ▾
-        </button>
-        <div class="dropdown-menu" hidden>
-          {{if .Projects}}
-            {{$sel := .ProjectsSelected}}
-            {{range .Projects}}
-              <label class="dropdown-item">
-                <input type="checkbox" name="project" value="{{.}}" {{if index $sel .}}checked{{end}}>
-                <span>{{.}}</span>
-              </label>
-            {{end}}
-          {{else}}
-            <div class="dropdown-empty">no projects in window</div>
-          {{end}}
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Device
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">
-          {{- $n := 0 -}}
-          {{- range $d, $sel := .DevicesSelected}}{{if $sel}}{{$n = 1}}{{end}}{{end -}}
-          {{- if eq $n 0}}all devices{{else}}selected{{end}} ▾
-        </button>
-        <div class="dropdown-menu" hidden>
-          {{if .Devices}}
-            {{$sel := .DevicesSelected}}
-            {{range .Devices}}
-              <label class="dropdown-item">
-                <input type="checkbox" name="device" value="{{.}}" {{if index $sel .}}checked{{end}}>
-                <span>{{.}}</span>
-              </label>
-            {{end}}
-          {{else}}
-            <div class="dropdown-empty">no devices yet</div>
-          {{end}}
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Profile
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">
-          {{- $n := 0 -}}
-          {{- range $pr, $sel := .ProfilesSelected}}{{if $sel}}{{$n = 1}}{{end}}{{end -}}
-          {{- if eq $n 0}}all profiles{{else}}selected{{end}} ▾
-        </button>
-        <div class="dropdown-menu" hidden>
-          {{if .Profiles}}
-            {{$sel := .ProfilesSelected}}
-            {{range .Profiles}}
-              <label class="dropdown-item">
-                <input type="checkbox" name="profile" value="{{.}}" {{if index $sel .}}checked{{end}}>
-                <span>{{.}}</span>
-              </label>
-            {{end}}
-          {{else}}
-            <div class="dropdown-empty">no profiles in window</div>
-          {{end}}
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Kind
-      <div class="dropdown">
-        <button type="button" class="dropdown-toggle">
-          {{- $n := 0 -}}
-          {{- range $k, $sel := .KindsSelected}}{{if $sel}}{{$n = 1}}{{end}}{{end -}}
-          {{- if eq $n 0}}all kinds{{else}}selected{{end}} ▾
-        </button>
-        <div class="dropdown-menu" hidden>
-          {{$sel := .KindsSelected}}
-          {{range .KindOptions}}
-            <label class="dropdown-item">
-              <input type="checkbox" name="kind" value="{{.}}" {{if index $sel .}}checked{{end}}>
-              <span>{{kindBadge .}}</span>
-            </label>
-          {{end}}
-        </div>
-      </div>
-    </label>
-
-    <label>
-      Per page
-      <select name="limit" aria-label="rows per page">
-        {{$cur := .PageLimit}}
-        {{range .PageSizes}}
-          <option value="{{.}}" {{if eq . $cur}}selected{{end}}>{{.}}</option>
-        {{end}}
-      </select>
-    </label>
-
-    <noscript><button class="btn" type="submit">Apply</button></noscript>
-  </form>
-  </div>
-
-  <div class="session-feed">
-    {{$lastDay := ""}}
-    {{range $session := .Sessions}}
-      {{if ne $session.StartedDay $lastDay}}
-        <div class="feed-day">{{$session.StartedDay}}</div>
-        {{$lastDay = $session.StartedDay}}
+    <ol class="index-list" id="gaz-list">
+      {{if .Place}}<li class="index-all"><a href="{{.AllPlacesURL}}">Everywhere</a></li>{{end}}
+      {{range .Index}}
+        <li data-find="{{.Find}}"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span class="swatch {{.Land}}"></span><span class="index-name">{{.Name}}<small>{{.Region}}</small></span><span class="index-value">{{.Value}}</span></a></li>
       {{end}}
-      <a class="feed-row{{if $session.ChildCount}} is-orchestrator{{end}}" href="{{$session.OpenURL}}"
-         hx-get="/sessions/{{$session.Id}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{$session.OpenURL}}"
-         title="{{$session.FirstPromptFull}}">
-        <span class="feed-dot" data-agent="{{$session.Agent}}" title="{{$session.Agent}}"></span>
-        <span class="feed-msg">
-          <span class="feed-msg-text">{{or $session.FirstPrompt "(no prompt)"}}</span>
-          {{if $session.ChildCount}}<span class="feed-subs" title="{{$session.ChildCount}} subagents">{{$session.ChildCount}} ⤵</span>{{end}}
-        </span>
-        <span class="feed-project">{{$session.ProjectLabel}}</span>
-        <span class="feed-tokens" title="{{$session.TokensTotalFull}}">{{$session.TokensTotal}}</span>
-        <span class="feed-when"><time title="{{$session.StartedAtFull}}">{{$session.StartedRel}}</time></span>
-      </a>
-    {{else}}
-      <div class="empty">
-        nothing matched these filters.
-        {{if .ClearFiltersURL}}<a href="{{.ClearFiltersURL}}">Clear all filters</a> to start over.{{end}}
-      </div>
-    {{end}}
-  </div>
+    </ol>
+    <p class="find-empty" hidden>No project has that name in this list.</p>
+  </aside>{{end}}
 
-  <div class="sessions-pagination">
-    <span>Page {{.Page}} of {{.PageCount}} · {{.TotalCount}} sessions</span>
-    <span>
-      {{if .PrevURL}}<a href="{{.PrevURL}}">← prev</a>{{end}}
-      {{if .NextURL}}<a href="{{.NextURL}}">next →</a>{{end}}
-    </span>
-  </div>
+  <section class="feed" aria-label="Sessions">
+    <header class="feed-head">
+      <h1>Sessions</h1>
+      <form class="search" method="get" action="/sessions" role="search">
+        <input class="input" id="search" type="search" name="q" value="{{.Q}}"
+               aria-label="Search sessions" placeholder="Search sessions…" enterkeyhint="search">
+        {{range .SearchFields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+        <button type="submit" class="btn">Search</button>
+      </form>
+      {{with .Filters}}{{template "filters" .}}{{end}}
+      <button class="feed-toggle" type="button" aria-expanded="false">Filter and sort</button>
+      <div class="feed-tools">
+        <p class="feed-count"><b>{{grouped .TotalCount}}</b> {{if .Q}}match{{if ne .TotalCount 1}}es{{end}} for “{{.Q}}”{{else}}session{{if ne .TotalCount 1}}s{{end}}{{end}}{{if .Place}} in {{.Place}} <a href="{{.PlaceURL}}">Open project page</a>{{end}}</p>
+        <div class="sorts" role="group" aria-label="Sort by">
+          {{$sort := .Sort}}{{$dir := .Dir}}{{$urls := .SortURLs}}
+          {{range .Sorts}}<a href="{{index $urls .Key}}"{{if eq $sort .Key}} aria-current="true" title="Sorted {{if eq $dir "asc"}}up{{else}}down{{end}}. Click to change."{{end}}>{{.Label}}{{if eq $sort .Key}}{{if eq $dir "asc"}}{{template "i-up"}}{{else}}{{template "i-down"}}{{end}}{{end}}</a>{{end}}
+        </div>
+      </div>
+    </header>
+
+    <div class="session-feed{{if .Place}} is-one-place{{end}}">
+      {{$lastDay := ""}}
+      {{range $session := .Sessions}}
+        {{if and $session.StartedDay (ne $session.StartedDay $lastDay)}}
+          <div class="feed-day"><h2>{{$session.StartedDay}}</h2>{{with $session.DayCount}}<span>{{.}}</span>{{end}}</div>
+          {{$lastDay = $session.StartedDay}}
+        {{end}}
+        <a class="feed-row{{if $session.Current}} is-open{{end}}" href="{{$session.OpenURL}}"
+           hx-get="/sessions/{{$session.Id}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{$session.OpenURL}}"
+           title="{{$session.FirstPromptFull}}">
+          <time class="feed-when" title="{{$session.StartedAtFull}}">{{$session.Clock}}</time>
+          <span class="feed-place {{$session.Land}}" title="{{$session.ProjectLabel}}"><span>{{or $session.Place $session.ProjectLabel}}</span></span>
+          <span class="feed-title{{if not $session.Plain}} is-tool{{end}}">{{or $session.Title $session.FirstPrompt "(no prompt)"}}</span>
+          <span class="feed-marks">{{template "kindBadges" $session.Kinds}}{{if $session.ChildCount}}<span class="feed-subs" title="{{pluralize $session.ChildCount "subagent" "subagents"}}">{{template "i-branch"}}{{$session.ChildCount}}</span>{{end}}</span>
+          <span class="feed-agent">{{displayAgent $session.Agent}}</span>
+          <span class="feed-device">{{$session.Device}}</span>
+          <span class="feed-tokens" title="{{$session.TokensTotalFull}} tokens">{{$session.TokensTotal}}</span>
+          <span class="feed-cost" title="Cost of {{$session.CostTitle}}">{{$session.Cost}}</span>
+        </a>
+      {{else}}
+        <div class="empty empty-page">
+          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else}}No sessions match these filters.{{end}}
+          {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">Clear all filters</a>{{end}}{{end}}
+        </div>
+      {{end}}
+    </div>
+
+    <footer class="pager">
+      <span>Page {{grouped .Page}} of {{grouped .PageCount}}</span>
+      <span class="pager-links">
+        {{if .PrevURL}}<a class="btn" href="{{.PrevURL}}">Previous</a>{{end}}
+        {{if .NextURL}}<a class="btn" href="{{.NextURL}}">Next</a>{{end}}
+      </span>
+      <span class="pager-size">Per page {{range .PageSizes}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Size}}</a>{{end}}</span>
+    </footer>
+  </section>
+</div>
 {{end}}

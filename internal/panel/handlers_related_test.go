@@ -31,7 +31,7 @@ func TestSessionPagerDropsSelection(t *testing.T) {
 	body := html.UnescapeString(rec.Body.String())
 	want, err := url.ParseQuery(query)
 	require.NoError(t, err)
-	for page, label := range map[string]string{"1": "← prev", "3": "next →"} {
+	for page, label := range map[string]string{"1": "Previous", "3": "Next"} {
 		want.Set("page", page)
 		require.Contains(t, body, `href="?`+want.Encode()+`">`+label)
 	}
@@ -54,6 +54,7 @@ func TestRelatedSessionLinksPreserveListQuery(t *testing.T) {
 		ParentId:  "parent", PrevSiblingId: "prev", NextSiblingId: "next",
 		Children: []*prosav1.Session{{Id: "child & 1", StartedAt: timestamppb.Now()}},
 	}
+	sp.Branches = buildBranchMap(sp.Session, sp.Children, "one", sp.RelatedURL)
 	var out bytes.Buffer
 	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", sp))
 	body := html.UnescapeString(out.String())

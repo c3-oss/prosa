@@ -148,7 +148,14 @@ func TestSidePanelRendersCostQualityMarkers(t *testing.T) {
 			data := sidePanelData{Session: source, Cost: costSummaryLabel(sessionCostSummary(source))}
 			var out bytes.Buffer
 			require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
-			require.Contains(t, out.String(), `<div class="stat-value">`+tc.label+`</div>`)
+			body := out.String()
+			if tc.status == session.CostUnavailable {
+				require.Contains(t, body, `<dt>Estimated cost</dt><dd>No price for this model</dd>`)
+				require.NotContains(t, body, `title="Estimated cost"`)
+				return
+			}
+			require.Contains(t, body, `<span title="Estimated cost"><b>`+tc.label+`</b></span>`)
+			require.Contains(t, body, `<dt>Estimated cost</dt><dd>`+tc.label+`</dd>`)
 		})
 	}
 }

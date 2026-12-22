@@ -4,6 +4,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
 func TestResolveSessionsSort(t *testing.T) {
@@ -74,15 +78,16 @@ func TestNextSortURL_threeState_ascDefault(t *testing.T) {
 	}
 }
 
-func TestSortArrow(t *testing.T) {
-	t.Parallel()
-	if sortArrow("started_at", "desc", "started_at") != "▾" {
-		t.Fatal("desc arrow")
-	}
-	if sortArrow("agent", "asc", "agent") != "▴" {
-		t.Fatal("asc arrow")
-	}
-	if sortArrow("agent", "asc", "project") != "" {
-		t.Fatal("inactive column")
+func TestSessionsPageMarksTheActiveSort(t *testing.T) {
+	p := newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{pricedPanelSession("one", "hello", 20)}, TotalCount: 1},
+	})
+	for query, want := range map[string]string{
+		"":                    `aria-current="true" title="Sorted down. Click to change.">Time`,
+		"?sort=agent&dir=asc": `aria-current="true" title="Sorted up. Click to change.">Agent`,
+	} {
+		body := getPage(t, p, "/sessions"+query)
+		require.Contains(t, body, want)
+		require.Equal(t, 1, strings.Count(body, `title="Sorted `))
 	}
 }

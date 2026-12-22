@@ -56,35 +56,38 @@ func resolveSessionsLimit(raw string) int {
 	return sessionsPageLimitDefault
 }
 
-// sessionRow is one row of the Sessions table, pre-formatted for the
-// template so the view stays declarative. Cost is "$x.xx" or "n/a",
-// Tokens* are comma-grouped strings, StartedAt* are display timestamps.
+// sessionRow is one line of the Sessions list, formatted for the template.
 type sessionRow struct {
 	Id              string
 	Agent           string
 	ProjectLabel    string
-	ProjectURL      string
-	ProjectProvider string
+	Place           string
+	Region          string
+	Land            string
+	Title           string
+	Plain           bool
 	FirstPrompt     string
 	FirstPromptFull string
 	TokensTotal     string
 	TokensTotalFull string
-	TokensIn        string
-	TokensOut       string
 	Cost            string
+	CostTitle       string
 	Device          string
-	StartedAt       string
+	Duration        string
+	Clock           string
 	StartedAtFull   string
 	StartedRel      string
 	StartedDay      string
+	DayCount        string // set on the first row of a day
 	OpenURL         string
 	Kinds           []string
 	ChildCount      int64
+	Current         bool
 }
 
-// handleSessions renders the Sessions surface: FTS search, multi-select
-// filters, sortable headers, column chooser, paginated table. URL
-// querystring carries every piece of state so views are bookmarkable.
+// handleSessions renders the Sessions list with its project index: search,
+// filters, sorting and paging. The query string carries all of it, so every
+// view can be bookmarked.
 func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
@@ -96,70 +99,58 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Filters.
-	agents := pickMulti(q, "agent")
-	projects := pickMulti(q, "project")
-	devices := pickDeviceNames(q)
-	profilesSel := pickMulti(q, "profile")
+	choice := pickFilters(q)
 	kindsSel := pickMulti(q, "kind")
-	sortBy := q.Get("sort")
-	sortDirRaw := q.Get("dir")
+	placeSel := strings.Trim(q.Get("place"), "/ ")
+	sortBy, sortDirRaw := q.Get("sort"), q.Get("dir")
 	activeSort, activeDir := resolveSessionsSort(sortBy, sortDirRaw)
 	queryStr := strings.TrimSpace(q.Get("q"))
-	// Grouped lists contain parents and counts. A search may match a child.
-	// Read the last value for group_subagents so the hidden+checkbox
-	// pattern in the form template works: hidden=off, checkbox=on. When
-	// the checkbox is unchecked only "off" is sent; checked sends both
-	// in order so the last value ("on") wins. Default ON when absent.
+	// Grouped lists hold parents and counts. A search may match a child.
 	groupSubagents := lastValueOrDefault(q["group_subagents"], "on") != "off" && queryStr == ""
 
-	// Page (1-based) → offset.
 	page, _ := strconv.Atoi(q.Get("page"))
 	if page < 1 {
 		page = 1
 	}
 	pageLimit := resolveSessionsLimit(q.Get("limit"))
 
+	// Every filter goes to the server so narrowing happens before paging.
 	baseReq := &prosav1.ListRequest{
-		Since:        timestamppb.New(since),
-		Until:        timestamppb.New(until),
-		DeviceNames:  devices,
-		Query:        queryStr,
-		TopLevelOnly: groupSubagents,
+		Since: timestamppb.New(since), Until: timestamppb.New(until),
+		Agents: choice.Agents, ProjectMatches: choice.Projects, DeviceNames: choice.Devices,
+		Profiles: choice.Profiles, Kinds: kindsSel, Query: queryStr, TopLevelOnly: groupSubagents,
 	}
-	// Push the full multi-select to the server so narrowing happens before
-	// pagination. Filtering only the current page client-side (the old
-	// len==1 path) silently dropped matches on later pages and left the
-	// pagination footer showing the unfiltered totals. See issue #79.
-	if len(agents) > 0 {
-		baseReq.Agents = agents
-	}
-	if len(projects) > 0 {
-		baseReq.ProjectMatches = projects
-	}
-	if len(profilesSel) > 0 {
-		baseReq.Profiles = profilesSel
-	}
-	if len(kindsSel) > 0 {
-		baseReq.Kinds = kindsSel
+
+	deviceNames, deviceLookup := p.deviceLookup(r)
+	ff := factFilter{
+		Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
+		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: deviceLookup,
 	}
 
 	var (
 		sessions  []*prosav1.Session
 		total     int64
 		pageCount int
+		matches   []*prosav1.Session // every search match, when a search runs
 	)
-	if sortBy == "cost" && queryStr == "" {
-		sessions, total, pageCount, err = p.listSessionsSortedByCost(r.Context(), baseReq, page, pageLimit, activeDir)
-	} else {
-		serverSort := sortBy
-		if sortBy == "cost" {
-			serverSort = ""
+	switch {
+	case placeSel != "":
+		matches, err = p.placeSessions(r.Context(), baseReq, ff, placeSel)
+		if err == nil {
+			p.sortSessions(matches, activeSort, activeDir, groupSubagents)
+			total = int64(len(matches))
+			sessions, page, pageCount = pageOf(matches, page, pageLimit)
 		}
+	case sortBy == "cost" && queryStr == "":
+		sessions, total, pageCount, err = p.listSessionsSortedByCost(r.Context(), baseReq, page, pageLimit, activeDir)
+	default:
 		req := cloneListRequest(baseReq)
 		req.Limit = int32(pageLimit)
 		req.Offset = int32((page - 1) * pageLimit)
-		req.SortBy = serverSort
+		req.SortBy = sortBy
+		if sortBy == "cost" {
+			req.SortBy = ""
+		}
 		req.SortDir = sortDirRaw
 		resp, listErr := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
 		if listErr != nil {
@@ -167,13 +158,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		} else {
 			sessions = resp.Msg.Sessions
 			total = resp.Msg.TotalCount
-			pageCount = int((total + int64(pageLimit) - 1) / int64(pageLimit))
-			if pageCount < 1 {
-				pageCount = 1
-			}
-			if page > pageCount {
-				page = pageCount
-			}
+			pageCount = max(1, int((total+int64(pageLimit)-1)/int64(pageLimit)))
 		}
 	}
 	if err != nil {
@@ -181,49 +166,56 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	if page > pageCount {
-		page = pageCount
-	}
+	page = min(page, pageCount)
 
-	cols := buildColsMap(pickMulti(q, "cols"))
-
-	// Dropdown option lists. Devices come from Devices.List; projects
-	// come from the analytics "projects" report scoped to the same
-	// window so the dropdown stays roughly relevant. Failures here
-	// degrade the dropdown to empty rather than 502 the page.
-	deviceNames, deviceLookup, err := p.loadDeviceLookup(r.Context())
+	// The project index and the option lists degrade to empty on failure.
+	all, err := p.index.Facts(r.Context(), since)
 	if err != nil {
-		slog.Warn("sessions devices.list failed", "err", err)
+		slog.Warn("sessions index failed", "err", err)
 	}
-	projectNames, err := p.listProjectLabels(r.Context(), since, until)
-	if err != nil {
-		slog.Warn("sessions projects.list failed", "err", err)
+	window := factFilter{Since: since, Until: until}.apply(all)
+	scoped := ff.apply(all)
+	if queryStr != "" {
+		scoped, err = p.searchFacts(r.Context(), baseReq)
+		if err != nil {
+			slog.Warn("sessions search index failed", "err", err)
+		}
 	}
-	profileNames, err := p.listProfileLabels(r.Context(), since, until)
-	if err != nil {
-		slog.Warn("sessions profiles.list failed", "err", err)
+	places, regions := sumPlaces(scoped, measureSessions)
+	names := make([]string, 0, len(regions))
+	for _, rs := range regions {
+		names = append(names, rs.Name)
 	}
+	fam := p.familiesFor(r, names)
 
-	agentsSelected := selectionSet(agents)
-	projectsSelected := selectionSet(projects)
-	devicesSelected := selectionSet(devices)
-	profilesSelected := selectionSet(profilesSel)
-	kindsSelected := selectionSet(kindsSel)
-
+	var dayCounts map[string]int
+	if activeSort == "started_at" {
+		dayCounts = map[string]int{}
+		for _, f := range scoped {
+			if placeSel == "" || f.Place.Holds(placeSel) {
+				dayCounts[dayBucket(f.Start)]++
+			}
+		}
+	}
 	rows := make([]sessionRow, 0, len(sessions))
+	lastDay := ""
 	for _, s := range sessions {
-		rows = append(rows, buildSessionRow(s, r.URL, deviceLookup))
+		row := buildSessionRow(s, r.URL, deviceLookup)
+		row.Land = fam.land(placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)))
+		row.Current = s.Id == q.Get("session")
+		if dayCounts == nil {
+			row.Clock = s.GetStartedAt().AsTime().In(time.Local).Format("Jan 2")
+			row.StartedDay = ""
+		} else if row.StartedDay != lastDay {
+			lastDay = row.StartedDay
+			row.DayCount = pluralizeInt(dayCounts[lastDay], "session", "sessions")
+		}
+		rows = append(rows, row)
 	}
 
-	// URL helpers: BaseQuery preserves the current filter set so links
-	// can append `&sort=` or `&page=` without re-encoding. SortURLs map
-	// header click targets to ?sort=<col>; prev/next pre-flip the
-	// page param.
-	base := stripQuery(r.URL.Query(), "page", "sort", "dir", "session")
-	sortURLs := buildSessionsSortURLs(base, activeSort, activeDir)
-	sortArrows := buildSessionsSortArrows(activeSort, activeDir)
-	prevURL := ""
-	nextURL := ""
+	// BaseQuery keeps the filter set so links can swap page, sort or place.
+	base := stripQuery(q, "page", "sort", "dir", "session")
+	prevURL, nextURL := "", ""
 	if page > 1 {
 		prevURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page-1))
 	}
@@ -231,66 +223,188 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		nextURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page+1))
 	}
 
-	activeFilters := buildSessionsActiveFilters(r.URL.Query(), queryStr, lastRaw, defaultLast, agents, projects, devices, profilesSel, kindsSel)
-	clearURL := ""
-	if len(activeFilters) > 0 {
-		clearURL = clearFiltersTarget("/sessions", lastRaw, defaultLast)
+	active := buildSessionsActiveFilters(q, queryStr, lastRaw, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles, kindsSel)
+	if placeSel != "" {
+		active = append(active, activeFilter{Label: "In", Value: placeSel, RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
+	}
+	menus := p.menus(r, choice, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
+		return filterOption{Label: kindShortLabel(v), Hint: v}
+	}))
+
+	placeLink := func(slug string) string {
+		if slug == placeSel {
+			slug = ""
+		}
+		return withQuery("/sessions", stripQuery(q, "page", "session"), "place", slug, "last", lastRaw)
+	}
+	opts := mapOptions{
+		Measure: measureSessions, Families: fam, Total: float64(len(scoped)), PlaceURL: placeLink,
+		RegionURL: func(string) string { return "" },
+	}
+	if placeSel != "" {
+		if here, _, ok := p.index.find(placeSel); ok {
+			opts.Here = here
+		}
+	}
+	index := buildIndex(places, opts)
+	for i, ps := range places {
+		index[i].Current = ps.Slug == placeSel
 	}
 
 	data := map[string]any{
-		"Title":            "Sessions",
-		"Nav":              "sessions",
-		"CSRF":             p.csrfFromRequest(r),
-		"Q":                queryStr,
-		"Last":             lastRaw,
-		"DefaultWindow":    defaultLast,
-		"Agents":           panelAgents,
-		"AgentsSelected":   agentsSelected,
-		"Projects":         projectNames,
-		"ProjectsSelected": projectsSelected,
-		"Devices":          deviceNames,
-		"DevicesSelected":  devicesSelected,
-		"Profiles":         profileNames,
-		"ProfilesSelected": profilesSelected,
-		"KindOptions":      panelKinds,
-		"KindsSelected":    kindsSelected,
-		"Sort":             sortBy,
-		"Dir":              sortDirRaw,
-		"Cols":             cols,
-		"Sessions":         rows,
-		"Page":             page,
-		"PageCount":        pageCount,
-		"TotalCount":       total,
-		"PrevURL":          prevURL,
-		"NextURL":          nextURL,
-		"SortURLs":         sortURLs,
-		"SortArrows":       sortArrows,
-		"ActiveFilters":    activeFilters,
-		"ClearFiltersURL":  clearURL,
-		"WindowLabel":      windowLabel(lastRaw),
-		"GroupSubagents":   groupSubagents,
-		"PageLimit":        pageLimit,
-		"PageSizes":        sessionsAllowedLimits,
+		"Title":          "Sessions",
+		"Nav":            "sessions",
+		"CSRF":           p.csrfFromRequest(r),
+		"Filters":        newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
+		"SearchFields":   searchFields(q, lastRaw),
+		"Q":              queryStr,
+		"Sort":           activeSort,
+		"Dir":            activeDir,
+		"Sessions":       rows,
+		"Page":           page,
+		"PageCount":      pageCount,
+		"TotalCount":     total,
+		"PrevURL":        prevURL,
+		"NextURL":        nextURL,
+		"SortURLs":       buildSessionsSortURLs(base, activeSort, activeDir),
+		"Sorts":          sessionSorts,
+		"GroupSubagents": groupSubagents,
+		"PageLimit":      pageLimit,
+		"PageSizes":      pageSizeLinks(q, pageLimit),
+		"Index":          index,
+		"Map":            buildMap(regions, opts),
+		"Place":          placeSel,
+		"PlaceURL":       withQuery(placeURL(placeSel), url.Values{"last": {lastRaw}}),
+		"AllPlacesURL":   withQuery("/sessions", stripQuery(q, "page", "session"), "place", ""),
+		"Window":         windowTitle(lastRaw),
 	}
 
-	// Side panel inline render when ?session=<id> — same pattern as
-	// handleHome so the HTMX swap and the bookmarked-deep-link path
-	// share one rendering codepath.
+	// ?session=<id> renders the opened session in the same response the HTMX
+	// swap would fetch, so a shared link lands on it.
 	if sid := q.Get("session"); sid != "" {
 		sp, err := p.loadSidePanel(r.Context(), sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
 		} else {
+			p.locate(r, &sp)
 			data["SidePanel"] = sp
+			data["Title"] = sp.Title
 		}
 	}
 	p.render(w, r, "sessions", data)
 }
 
-// activeFilter is one chip in the "what's narrowing the result set"
-// row above the table. RemoveURL drops just this filter and resets
-// the page so the user lands on a coherent set; Label/Value carry
-// the rendered text.
+type sortOption struct{ Key, Label string }
+
+var sessionSorts = []sortOption{
+	{"started_at", "Time"},
+	{"project", "Project"},
+	{"agent", "Agent"},
+	{"device", "Device"},
+	{"total_tokens", "Tokens"},
+	{"cost", "Cost"},
+}
+
+// searchFields repeats the current filters in the search form.
+func searchFields(q url.Values, last string) []hiddenField {
+	out := []hiddenField{{"last", last}}
+	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit"} {
+		for _, v := range pickMulti(q, key) {
+			out = append(out, hiddenField{key, v})
+		}
+	}
+	return out
+}
+
+type pageSizeLink struct {
+	Size    int
+	URL     string
+	Current bool
+}
+
+func pageSizeLinks(q url.Values, current int) []pageSizeLink {
+	out := make([]pageSizeLink, 0, len(sessionsAllowedLimits))
+	for _, n := range sessionsAllowedLimits {
+		out = append(out, pageSizeLink{n, withQuery("/sessions", stripQuery(q, "page", "session"), "limit", strconv.Itoa(n)), n == current})
+	}
+	return out
+}
+
+// placeSessions lists what matches the filters inside one place. The server
+// matches projects by substring only, so the exact cut happens here.
+func (p *Panel) placeSessions(ctx context.Context, base *prosav1.ListRequest, ff factFilter, slug string) ([]*prosav1.Session, error) {
+	var facts []*fact
+	var err error
+	if base.Query != "" {
+		facts, err = p.searchFacts(ctx, base)
+	} else {
+		facts, err = p.index.Facts(ctx, ff.Since)
+		facts = ff.apply(facts)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []*prosav1.Session
+	for _, f := range facts {
+		if f.Place.Holds(slug) {
+			out = append(out, f.S)
+		}
+	}
+	return out, nil
+}
+
+// searchFacts returns the matches of a full-text search, up to one batch.
+func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*fact, error) {
+	req := cloneListRequest(base)
+	req.Limit = sessionsListBatch
+	resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, err
+	}
+	places := map[string]*place{}
+	out := make([]*fact, 0, len(resp.Msg.Sessions))
+	for _, s := range resp.Msg.Sessions {
+		out = append(out, newFact(s, places))
+	}
+	return out, nil
+}
+
+func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, grouped bool) {
+	var totals map[string]float64
+	if by == "cost" {
+		totals = p.index.groupedCosts(in, grouped)
+	}
+	sort.SliceStable(in, func(i, j int) bool {
+		a, b := in[i], in[j]
+		if dir == "asc" {
+			a, b = b, a
+		}
+		switch by {
+		case "total_tokens":
+			return a.GetUsage().GetTotalTokens() > b.GetUsage().GetTotalTokens()
+		case "agent":
+			return a.Agent > b.Agent
+		case "project":
+			return a.ProjectPath > b.ProjectPath
+		case "device":
+			return a.DeviceId > b.DeviceId
+		case "cost":
+			return totals[a.Id] > totals[b.Id]
+		}
+		return sessionStartedAt(a).After(sessionStartedAt(b))
+	})
+}
+
+func pageOf(in []*prosav1.Session, page, limit int) (out []*prosav1.Session, current, count int) {
+	count = max(1, (len(in)+limit-1)/limit)
+	current = min(page, count)
+	start := (current - 1) * limit
+	return in[start:min(start+limit, len(in))], current, count
+}
+
+// activeFilter is one removable chip of the filter row. RemoveURL drops just
+// this filter and returns to the first page.
 type activeFilter struct {
 	Label     string
 	Value     string
@@ -405,34 +519,6 @@ func selectionSet(in []string) map[string]bool {
 	return out
 }
 
-// buildColsMap turns repeated cols query params into a map of known
-// column keys → enabled. Empty input picks the default cols (id omitted).
-func buildColsMap(cols []string) map[string]bool {
-	known := []string{"agent", "project", "first_prompt", "tokens", "cost", "device", "id"}
-	defaults := map[string]bool{
-		"agent":        true,
-		"project":      true,
-		"first_prompt": true,
-		"tokens":       true,
-		"cost":         true,
-		"device":       true,
-		"id":           false,
-	}
-	if len(cols) == 0 {
-		return defaults
-	}
-	out := make(map[string]bool, len(known))
-	for _, k := range known {
-		out[k] = false
-	}
-	for _, v := range cols {
-		if _, ok := out[v]; ok {
-			out[v] = true
-		}
-	}
-	return out
-}
-
 const sessionsListBatch = 1000
 
 type costSortRow struct {
@@ -535,57 +621,42 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 	return s.StartedAt.AsTime()
 }
 
-// buildSessionRow projects one *prosav1.Session into the row shape the
-// template renders. The OpenURL preserves the current querystring and
-// adds ?session=<id> so clicking a row keeps every filter intact.
-// deviceLookup maps device IDs to friendly names so the table shows the
-// human label instead of an opaque UUID; falls back to the raw ID when
-// the device isn't in the lookup.
+// buildSessionRow shapes one session for the list. OpenURL keeps the current
+// query and adds ?session=<id>. Devices show their friendly name when known.
 func buildSessionRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]string) sessionRow {
 	if s == nil {
 		return sessionRow{}
 	}
 	usage := tokenUsageFromProto(s.Usage)
-	costSummary := sessionCostSummary(s)
-	startedFull := ""
-	startedRel := ""
-	startedDay := ""
+	cost := sessionCostSummary(s)
+	costTitle := "this session"
+	if s.GetGroupedCost() != nil {
+		cost = session.CostSummary{USD: s.GroupedCost.Usd, Status: s.GroupedCost.Status}
+		costTitle = "with its subagents"
+	}
+	pl := placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath))
+	title, plain := promptTitle(s.FirstPrompt)
+	row := sessionRow{
+		Id: s.Id, Agent: s.Agent, ProjectLabel: projectDisplayFromSession(s).Label,
+		Place: pl.Name, Region: pl.Region, Title: title, Plain: plain,
+		FirstPrompt: s.FirstPrompt, FirstPromptFull: s.FirstPrompt,
+		TokensTotal: formatTokensCompact(usage.TotalTokens), TokensTotalFull: formatPanelInt(usage.TotalTokens),
+		Cost: costSummaryLabel(cost), CostTitle: costTitle, ChildCount: s.ChildCount,
+		Device:  firstNonEmpty(deviceLookup[s.DeviceId], s.DeviceId),
+		Kinds:   append([]string(nil), s.Kinds...),
+		OpenURL: withQuery(current.Path, current.Query(), "session", s.Id),
+	}
 	if s.StartedAt != nil {
 		t := s.StartedAt.AsTime().In(time.Local)
-		startedFull = t.Format("2006-01-02 15:04:05")
-		startedRel = relativeTime(t)
-		startedDay = dayBucket(t)
+		row.Clock = t.Format("15:04")
+		row.StartedAtFull = t.Format("2006-01-02 15:04:05")
+		row.StartedRel = relativeTime(t)
+		row.StartedDay = dayBucket(t)
+		if s.LastActivityAt != nil {
+			row.Duration = humanDuration(s.LastActivityAt.AsTime().Sub(s.StartedAt.AsTime()))
+		}
 	}
-	device := s.DeviceId
-	if name, ok := deviceLookup[s.DeviceId]; ok && name != "" {
-		device = name
-	}
-	proj := projectDisplayFromSession(s)
-	openVals := cloneValues(current.Query())
-	openVals.Set("session", s.Id)
-	openURL := current.Path + "?" + openVals.Encode()
-	return sessionRow{
-		Id:              s.Id,
-		Agent:           s.Agent,
-		ProjectLabel:    proj.Label,
-		ProjectURL:      proj.URL,
-		ProjectProvider: proj.Provider,
-		FirstPrompt:     s.FirstPrompt,
-		FirstPromptFull: s.FirstPrompt,
-		TokensTotal:     formatTokensCompact(usage.TotalTokens),
-		TokensTotalFull: formatPanelInt(usage.TotalTokens),
-		TokensIn:        formatPanelInt(usage.InputTokens),
-		TokensOut:       formatPanelInt(usage.OutputTokens),
-		Cost:            costSummaryLabel(costSummary),
-		ChildCount:      s.ChildCount,
-		Device:          device,
-		StartedAt:       startedRel,
-		StartedAtFull:   startedFull,
-		StartedRel:      startedRel,
-		StartedDay:      startedDay,
-		OpenURL:         openURL,
-		Kinds:           append([]string(nil), s.Kinds...),
-	}
+	return row
 }
 
 // dayBucket labels a start time as the feed's day header: "Today",
@@ -723,49 +794,4 @@ func cloneListRequest(in *prosav1.ListRequest) *prosav1.ListRequest {
 		out.Kinds = append([]string(nil), in.Kinds...)
 	}
 	return out
-}
-
-// listProjectLabels resolves the project dropdown choices by reading
-// the analytics "projects" report for the window in play. The first
-// column of every row is the human label; dedupe + alpha-sort so the
-// dropdown looks tidy. A failure here is non-fatal — the caller logs
-// and renders an empty dropdown.
-func (p *Panel) listProjectLabels(ctx context.Context, since, until time.Time) ([]string, error) {
-	resp, err := p.clients.Analytics.GetReport(ctx, connect.NewRequest(&prosav1.GetReportRequest{
-		Report: "projects",
-		Since:  timestamppb.New(since),
-		Until:  timestamppb.New(until),
-	}))
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
-	out := make([]string, 0, len(resp.Msg.Rows))
-	for _, row := range resp.Msg.Rows {
-		if len(row.Values) == 0 {
-			continue
-		}
-		label := strings.TrimSpace(row.Values[0])
-		if label == "" || seen[label] {
-			continue
-		}
-		seen[label] = true
-		out = append(out, label)
-	}
-	sort.Strings(out)
-	return out, nil
-}
-
-// listProfileLabels resolves the profile dropdown choices from the analytics
-// "profiles" report (profile name is the third column). Non-fatal on failure.
-func (p *Panel) listProfileLabels(ctx context.Context, since, until time.Time) ([]string, error) {
-	resp, err := p.clients.Analytics.GetReport(ctx, connect.NewRequest(&prosav1.GetReportRequest{
-		Report: "profiles",
-		Since:  timestamppb.New(since),
-		Until:  timestamppb.New(until),
-	}))
-	if err != nil {
-		return nil, err
-	}
-	return profileLabelsFromRows(resp.Msg.Rows), nil
 }

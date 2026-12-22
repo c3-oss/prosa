@@ -1,0 +1,441 @@
+/* Three columns that scroll on their own: where, list, session. */
+.app[data-nav="sessions"] {
+  display: grid;
+  grid-template: 54px minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.app[data-nav="sessions"] .bar {
+  grid-column: 1 / -1;
+}
+
+.app[data-nav="sessions"] .main {
+  min-width: 0;
+  min-height: 0;
+}
+
+#side-panel:empty {
+  display: none;
+}
+
+.app[data-nav="sessions"]:has(#side-panel > *) {
+  grid-template-columns: clamp(300px, 28vw, 430px) minmax(0, 1fr);
+}
+
+.gazetteer {
+  display: grid;
+  grid-template-columns: 262px minmax(0, 1fr);
+  height: 100%;
+}
+
+.gazetteer.is-plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app:has(#side-panel > *) .gazetteer {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app:has(#side-panel > *) .gaz-index {
+  display: none;
+}
+
+.gaz-index {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 0 0 28px;
+}
+
+.gaz-index .minimap {
+  flex: none;
+  margin-bottom: 10px;
+}
+
+.gaz-index .index-list a {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+
+.gaz-index .index-all a {
+  display: block;
+  padding-top: 6px;
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.feed {
+  container: feed / inline-size;
+  min-width: 0;
+  padding: 12px 28px 40px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.feed-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feed-head h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.search {
+  display: flex;
+  gap: 6px;
+}
+
+.search .input {
+  min-height: 42px;
+  font-size: var(--text-md);
+}
+
+.search .btn {
+  min-height: 42px;
+}
+
+.feed-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.feed-count a {
+  margin-left: 8px;
+}
+
+.feed-toggle {
+  display: none;
+  align-self: start;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.session-feed {
+  display: grid;
+  grid-template-columns: 48px minmax(110px, 176px) minmax(0, 1fr) auto auto auto auto auto;
+  column-gap: 14px;
+}
+
+.session-feed.is-one-place {
+  grid-template-columns: 48px 12px minmax(0, 1fr) auto auto auto auto auto;
+}
+
+.feed-day,
+.feed-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.feed-day {
+  position: sticky;
+  z-index: 2;
+  top: -12px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-top: 8px;
+  padding: 14px 0 6px;
+  background: var(--bg);
+}
+
+.feed-day h2 {
+  font-size: var(--text-md);
+}
+
+.feed-day span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.feed-row {
+  align-items: center;
+  min-height: 34px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: calc(var(--radius-tile) * 0.8);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+/* A row without marks gives their column to the title. */
+@container feed (min-width: 620.1px) {
+  .feed-row:not(:has(.feed-marks > *)) .feed-title {
+    grid-column: span 2;
+  }
+
+  .feed-row .feed-marks:not(:has(*)) {
+    display: none;
+  }
+}
+
+.feed-row:hover {
+  background: color-mix(in oklab, var(--bg-elev-1) 62%, transparent);
+}
+
+.feed-row.is-open {
+  background: var(--bg-elev-1);
+}
+
+.feed-row:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+
+.feed-when,
+.feed-agent,
+.feed-device {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.feed-place {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  margin-block: var(--plate-inset);
+  padding: 0 9px;
+  border-bottom: 1px solid var(--bg);
+  border-radius: calc(var(--radius-tile) * 0.6);
+  background: var(--land) padding-box;
+  font-weight: var(--w-medium);
+}
+
+.feed-place span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One place fills the list, so its color is enough. */
+.is-one-place .feed-place {
+  padding: 0;
+}
+
+.is-one-place .feed-place span {
+  display: none;
+}
+
+.session-feed > .empty {
+  grid-column: 1 / -1;
+}
+
+.feed-title {
+  overflow: hidden;
+  font-size: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-marks {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.feed-subs {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.feed-tokens,
+.feed-cost {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+  margin-top: 24px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.pager-links {
+  display: flex;
+  gap: 6px;
+}
+
+.pager-size {
+  margin-left: auto;
+}
+
+.pager-size a {
+  padding: 6px;
+}
+
+.pager-size a[aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+  text-decoration: none;
+}
+
+@container feed (max-width: 900px) {
+  .feed-device {
+    display: none;
+  }
+
+  .session-feed {
+    grid-template-columns: 48px minmax(100px, 150px) minmax(0, 1fr) auto auto auto auto;
+  }
+
+  .session-feed.is-one-place {
+    grid-template-columns: 48px 12px minmax(0, 1fr) auto auto auto auto;
+  }
+}
+
+/* Narrow list: place and time above, title below. */
+@container feed (max-width: 620px) {
+  .session-feed {
+    display: block;
+  }
+
+  .feed-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 4px 10px;
+    align-items: baseline;
+    padding-block: 9px;
+  }
+
+  .feed-place {
+    grid-row: 1;
+    grid-column: 1;
+    max-width: 210px;
+    margin-block: 0;
+    padding: 1px 8px;
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  .is-one-place .feed-place {
+    width: 28px;
+    height: 12px;
+    align-self: center;
+  }
+
+  .feed-when {
+    grid-row: 1;
+    grid-column: 4;
+  }
+
+  .feed-marks {
+    grid-row: 1;
+    grid-column: 2 / 4;
+  }
+
+  .feed-title {
+    display: -webkit-box;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    line-height: 1.35;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .feed-agent {
+    grid-row: 3;
+    grid-column: 1 / 3;
+  }
+
+  .feed-tokens {
+    grid-row: 3;
+    grid-column: 3;
+    color: var(--text-2);
+  }
+
+  .feed-cost {
+    grid-row: 3;
+    grid-column: 4;
+  }
+
+  .search .btn {
+    display: none;
+  }
+
+  .feed-toggle {
+    display: block;
+  }
+
+  .feed-head:not(.is-filtering) :is(.menus, .sorts) {
+    display: none;
+  }
+
+  .feed-tools {
+    order: 1;
+  }
+}
+
+@media (max-width: 1100px) {
+  .gazetteer {
+    grid-template-columns: 204px minmax(0, 1fr);
+  }
+
+  .gaz-index .index-name small {
+    display: none;
+  }
+
+  .feed {
+    padding-inline: 20px;
+  }
+
+  .gaz-index {
+    padding-left: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app[data-nav="sessions"] {
+    display: block;
+    height: auto;
+  }
+
+  .gazetteer {
+    display: block;
+  }
+
+  .gaz-index {
+    display: none;
+  }
+
+  .feed {
+    padding: 4px 16px 110px;
+    overflow: visible;
+  }
+
+  .feed-day {
+    top: 0;
+  }
+
+  .feed-row {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+
+  .pager-links .btn {
+    min-height: 42px;
+  }
+}
