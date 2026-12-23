@@ -326,6 +326,7 @@ step=store	value=/Users/upsetbit/.local/share/prosa
 step=agents	value=claude-code,codex,cursor,gemini
 step=server	value=https://prosa.c3.do
 step=auth	status=cached
+step=auth	person=Marlow Reyes, Harborline
 step=scheduler	status=installed	kind=LaunchAgent	interval=15m0s
 step=first_scan	status=skipped
 status	ready

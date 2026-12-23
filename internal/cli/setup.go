@@ -164,6 +164,14 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 }
 
 // runSetupAuth fast-paths when auth.json already names the same server.
+func printSetupOwner(owner string, interactive bool) {
+	if interactive {
+		fmt.Fprintf(os.Stdout, "%s person       %s\n", render.StyleSuccess.Render("✓"), owner)
+	} else {
+		fmt.Fprintf(os.Stdout, "step=auth\tperson=%s\n", owner)
+	}
+}
+
 func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 	if existing, err := rpc.LoadAuth(); err == nil {
 		if rpc.NormalizeServerURL(existing.Server) == rpc.NormalizeServerURL(server) {
@@ -173,6 +181,10 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 					render.StyleMuted.Render("already approved"))
 			} else {
 				fmt.Fprintln(os.Stdout, "step=auth\tstatus=cached")
+			}
+			// Someone in two organizations has to see where the sessions go.
+			if owner := deviceOwner(ctx, existing.Server, existing.Token); owner != "" {
+				printSetupOwner(owner, interactive)
 			}
 			return nil
 		}
@@ -205,14 +217,11 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
 				render.StyleSuccess.Render("✓"),
 				render.StyleSuccess.Render("approved"))
-			if owner != "" {
-				fmt.Fprintf(os.Stdout, "%s person       %s\n", render.StyleSuccess.Render("✓"), owner)
-			}
 		} else {
 			fmt.Fprintln(os.Stdout, "step=auth\tstatus=approved")
-			if owner != "" {
-				fmt.Fprintf(os.Stdout, "step=auth\tperson=%s\n", owner)
-			}
+		}
+		if owner != "" {
+			printSetupOwner(owner, interactive)
 		}
 	}
 	return pkceLogin(ctx, server, onPending, onApproved)
