@@ -189,7 +189,8 @@ place, so their header is filled with the project's color.
 
 A session has the same columns in every list: time, title, agent, length,
 tokens and spend. Narrow lists fold them into one line under the title, with the
-marks beside the title. Where the agent's name has no room, its icon stands
+marks beside the title. A list without room for a title beside its columns takes
+the width where they fold. Where the agent's name has no room, its icon stands
 alone. In the list of Sessions the project's color fills the cell that names it,
 because that list is read by project.
 

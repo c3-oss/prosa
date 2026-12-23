@@ -580,8 +580,12 @@
   container: lines / inline-size;
 }
 
+/* These have the most columns. Below 920 px they take the width at which the
+   columns fold, so the title keeps its room. */
 .is-dated {
   --when: var(--w-stamp);
+
+  max-width: max(min(100%, 620px), (100% - 920px) * 999);
 }
 
 .line {
@@ -958,30 +962,30 @@
     display: none;
   }
 
-  .project-row {
-    grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+  .project-row:not(.project-head) {
+    display: flex;
+    flex-wrap: wrap;
     gap: 3px 14px;
     padding-block: 8px;
   }
 
   .project-name {
-    grid-column: 1 / 4;
+    flex: 1;
   }
 
   .project-list .project-row .project-last {
     display: block;
-    grid-row: 1;
-    grid-column: 4;
+    order: 1;
     color: var(--text-2);
   }
 
   .project-bar {
-    grid-row: 2;
-    grid-column: 1 / -1;
+    flex: 1 0 100%;
+    order: 2;
   }
 
   .project-row > :is(.by-sessions, .by-hours, .by-tokens, .by-spend) {
-    grid-row: 3;
+    order: 3;
     color: var(--text-2);
     font-size: var(--text-xs);
     font-weight: var(--w-regular);
