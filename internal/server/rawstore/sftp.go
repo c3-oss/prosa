@@ -150,6 +150,9 @@ func (f *remoteFolder) Prepare(ctx context.Context, create bool) error {
 		if !info.IsDir() {
 			return &Problem{Kind: Gone, Say: f.dir + " on " + f.host + " is a file, not a folder.", Fix: "Choose another path."}
 		}
+		if _, err := c.Stat(path.Join(f.dir, markName)); err != nil && !create {
+			return nil // as in a local folder
+		}
 		if err := c.MkdirAll(path.Join(f.dir, partDir)); err != nil {
 			return err
 		}

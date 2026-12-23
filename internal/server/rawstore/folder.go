@@ -56,6 +56,10 @@ func (f *folder) Prepare(_ context.Context, create bool) error {
 	if err != nil {
 		return err
 	}
+	// Without its mark this may be the bare mount point of a missing disk: leave it alone.
+	if _, err := root.Stat(markName); err != nil && !create {
+		return nil
+	}
 	if err := root.MkdirAll(partDir, 0o700); err != nil {
 		return f.explain(err)
 	}

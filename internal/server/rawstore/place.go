@@ -95,6 +95,9 @@ func (p *Place) readMark(ctx context.Context) (mark, error) {
 }
 
 func (p *Place) writeMark(ctx context.Context, id string) error {
+	if err := p.backend.Prepare(ctx, true); err != nil {
+		return err
+	}
 	body, _ := json.MarshalIndent(mark{About: "prosa keeps the raw files of sessions here and knows the place by this file. Leave it.", ID: id, Made: time.Now().UTC()}, "", "  ")
 	return p.backend.Put(ctx, markName, bytes.NewReader(append(body, '\n')), int64(len(body)+1))
 }
