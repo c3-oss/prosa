@@ -113,14 +113,20 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		scoped    []*fact // every session that matches, on any page
 	)
 	switch {
-	case placeSel != "":
-		scoped, err = p.matching(r.Context(), baseReq, ff)
+	case placeSel != "" || queryStr != "":
+		// The projects beside the feed need every match, so one search
+		// serves both.
+		req := cloneListRequest(baseReq)
+		if activeSort != sortRelevance && activeSort != "cost" {
+			req.SortBy, req.SortDir = activeSort, activeDir
+		}
+		scoped, err = p.matching(r.Context(), req, ff)
 		if err == nil {
 			matches := sessionsIn(scoped, placeSel)
 			if groupSubagents {
 				matches = p.index.group(matches)
 			}
-			if activeSort != sortRelevance {
+			if queryStr == "" || activeSort == "cost" {
 				p.sortSessions(matches, activeSort, activeDir, devices)
 			}
 			total = int64(len(matches))
@@ -133,9 +139,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		req.Limit = int32(pageLimit)
 		req.Offset = int32((page - 1) * pageLimit)
 		req.IncludeChildCosts = groupSubagents
-		if activeSort != sortRelevance {
-			req.SortBy, req.SortDir = activeSort, activeDir
-		}
+		req.SortBy, req.SortDir = activeSort, activeDir
 		resp, listErr := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
 		if listErr != nil {
 			err = listErr
@@ -158,7 +162,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("sessions index failed", "err", err)
 	}
 	window := factFilter{Since: since, Until: until}.apply(all)
-	if placeSel == "" {
+	if placeSel == "" && queryStr == "" {
 		scoped, err = p.matching(r.Context(), baseReq, ff)
 		if err != nil {
 			slog.Warn("sessions index failed", "err", err)
@@ -352,11 +356,12 @@ func (p *Panel) matching(ctx context.Context, base *prosav1.ListRequest, ff fact
 }
 
 // sessionsIn returns the sessions of one repository, or of one folder and the
-// folders below it. The server matches projects by substring only.
+// folders below it. The server matches projects by substring only. No slug is
+// every place.
 func sessionsIn(facts []*fact, slug string) []*prosav1.Session {
 	var out []*prosav1.Session
 	for _, f := range facts {
-		if f.Place.Holds(slug) {
+		if slug == "" || f.Place.Holds(slug) {
 			out = append(out, f.S)
 		}
 	}

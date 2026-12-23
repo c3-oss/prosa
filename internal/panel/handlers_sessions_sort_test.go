@@ -118,6 +118,13 @@ func TestSearchKeepsTheChosenOrder(t *testing.T) {
 	}
 	for _, place := range []string{"", "&place=acme%2Frocket"} {
 		first, sort, _, body := order(place)
+		searches := 0
+		for _, req := range asked {
+			if req.Query != "" {
+				searches++
+			}
+		}
+		require.Equal(t, 1, searches, "the feed and the projects beside it share a search")
 		require.Equal(t, []string{"older", ""}, []string{first, sort})
 		require.Contains(t, body, `aria-current="true" title="Best matches first">Relevance`)
 		require.NotContains(t, body, `class="feed-day"`, "days would split a list that is not in order of time")
