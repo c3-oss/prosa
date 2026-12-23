@@ -105,7 +105,7 @@ func galleryBasics() []part {
 	const group = "Basics"
 	return []part{
 		{
-			ID: "colors", Name: "Colors", Group: group,
+			ID: "colors", Name: "Colors", Also: "palette, contrast, tokens", Group: group,
 			To:    "choose a color by its role",
 			When:  "Always through a token, so that all twelve themes follow. Ask what the color says, not how it looks.",
 			Not:   "A literal color in a style sheet. A test refuses it.",
@@ -117,7 +117,7 @@ func galleryBasics() []part {
 			},
 		},
 		{
-			ID: "type", Name: "Type", Group: group,
+			ID: "type", Name: "Type", Also: "font, typography, text size", Group: group,
 			To:    "set a text",
 			When:  "Seven sizes and three weights. Sharp is set in Overpass, Round in Nunito, and code, IDs and hashes in Overpass Mono.",
 			Not:   "A size of its own. Titles are h1 to h3, whose size comes with them.",
@@ -129,7 +129,7 @@ func galleryBasics() []part {
 			},
 		},
 		{
-			ID: "space", Name: "Space and corners", Group: group,
+			ID: "space", Name: "Space and corners", Also: "spacing, padding, radius, motion, animation", Group: group,
 			To:    "place things and round them",
 			When:  "Blocks of a page are 16 px apart and sections 32. Corners come from the shape. Something moves for 90 ms when it is pressed and for 160 when it opens.",
 			Not:   "Motion that says nothing. prefers-reduced-motion turns all of it off.",
@@ -141,7 +141,7 @@ func galleryBasics() []part {
 			},
 		},
 		{
-			ID: "icons", Name: "Icons", Group: group, Small: true,
+			ID: "icons", Name: "Icons", Also: "svg, glyph", Group: group, Small: true,
 			To:       "add a small drawing",
 			When:     "Beside words, or alone in a button that everybody knows: close, back, forward.",
 			Not:      "Decoration. An icon that needs an explanation is a word.",
@@ -150,7 +150,7 @@ func galleryBasics() []part {
 			Examples: iconExamples(),
 		},
 		{
-			ID: "words", Name: "Words", Group: group,
+			ID: "words", Name: "Words", Also: "copywriting, tone, glossary, translation", Group: group,
 			To:    "write a text of the panel",
 			When:  "Plain, short and friendly. Say what happened and what to do. A button is a verb, an empty page says the next step.",
 			Not:   "Jargon, exclamation marks, filler, or a sentence put together from pieces.",

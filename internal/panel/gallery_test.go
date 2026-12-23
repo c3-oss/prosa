@@ -256,6 +256,7 @@ func partsText() string {
 				b.WriteString("No screen has it yet.\n\n")
 			}
 			fmt.Fprintf(&b, "- **Use it:** %s\n", p.When)
+			fmt.Fprintf(&b, "- **Also called:** %s\n", p.Also)
 			if p.Not != "" {
 				fmt.Fprintf(&b, "- **Not for:** %s\n", p.Not)
 			}

@@ -12,7 +12,7 @@ func galleryContent() []part {
 	const page, list = "Page", "Lists and figures"
 	return []part{
 		{
-			ID: "page-head", Name: "Page head", Group: page,
+			ID: "page-head", Name: "Page head", Also: "title, header", Group: page,
 			To:    "say what a page is about",
 			When:  "At the top of every page: one h1 that is a sentence or a name, then the filter row.",
 			Not:   "A part of a page (sheet head).",
@@ -33,7 +33,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "sheet", Name: "Sheet", Group: page, Defines: []string{"sheet-head"},
+			ID: "sheet", Name: "Sheet", Also: "card, box, surface, panel", Group: page, Defines: []string{"sheet-head"},
 			To:    "hold a chart, a table or a list",
 			When:  "Around everything that is not a title or a control. Its head says what it shows and what that counts.",
 			Not:   "A sheet inside a sheet. A card that is pressed as a whole.",
@@ -45,7 +45,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "empty", Name: "Empty", Group: page, Defines: []string{"nothing", "none-started"},
+			ID: "empty", Name: "Empty", Also: "empty state, no results", Group: page, Defines: []string{"nothing", "none-started"},
 			To:    "say why there is nothing, and what to do next",
 			When:  "Whenever a list, a sheet or a page has nothing to show. A page always offers the next step.",
 			Not:   "Something that did not load (notice).",
@@ -60,7 +60,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "notice", Name: "Notice", Group: page, Defines: []string{"reason"}, Scripted: []string{"failure"},
+			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason"}, Scripted: []string{"failure"},
 			To:    "say how something ended",
 			When:  "After an action, or where a part did not load. It says what happened and what to do. What a program answered is folded below it.",
 			Not:   "Advice that is always there (note), or a problem with one field (text field).",
@@ -73,7 +73,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "tag", Name: "Tag", Group: page, Small: true,
+			ID: "tag", Name: "Tag", Also: "badge, label, pill", Group: page, Small: true,
 			To:    "mark a kind, a count or a state",
 			When:  "Beside a name, one or two words. kindBadge draws the kinds of a session with their explanation in a balloon.",
 			Not:   "Something to press (chip or button).",
@@ -86,7 +86,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "facts", Name: "Facts", Group: page,
+			ID: "facts", Name: "Facts", Also: "description list, details, metadata", Group: page,
 			To:    "list what is known about one thing",
 			When:  "For names and values that are read and not compared: a device, a session, a request.",
 			Not:   "Numbers that matter (figures), or the same facts about several things (table).",
@@ -97,7 +97,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "figures", Name: "Figures", Group: list, Defines: []string{"figures", "figure-choices", "delta"},
+			ID: "figures", Name: "Figures", Also: "stats, metrics, numbers, KPI", Group: list, Defines: []string{"figures", "figure-choices", "delta"},
 			To:    "show the numbers that matter",
 			When:  "Up to four per row, under the filter row. As figure-choices, pressing one redraws the page by it.",
 			Not:   "More than eight numbers (table), or a number that needs its history (chart).",
@@ -111,7 +111,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "bars", Name: "Bars", Group: list, Defines: []string{"bars", "bar-row"},
+			ID: "bars", Name: "Bars", Also: "bar chart, progress, ranking", Group: list, Defines: []string{"bars", "bar-row"},
 			To:    "rank names by one number",
 			When:  "For up to about ten names in order of size. .strip is one bar cut into its parts.",
 			Not:   "Change over time (chart), or more than two numbers per name (table).",
@@ -135,7 +135,7 @@ func galleryContent() []part {
 			Scripted: []string{"show-more"},
 		},
 		{
-			ID: "table", Name: "Table", Group: list, Scripted: []string{"th-sort"},
+			ID: "table", Name: "Table", Also: "grid, columns, sort", Group: list, Scripted: []string{"th-sort"},
 			To:    "compare several numbers per name",
 			When:  "For rows with the same three or more columns.",
 			Not:   "Sessions and projects, which have lists of their own.",
@@ -150,7 +150,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "sessions", Name: "List of sessions", Group: list, Defines: []string{"sessions-list", "dated-sessions", "session-line", "session-cells"},
+			ID: "sessions", Name: "List of sessions", Also: "feed, history, rows", Group: list, Defines: []string{"sessions-list", "dated-sessions", "session-line", "session-cells"},
 			To:    "list sessions",
 			When:  "Everywhere sessions are listed, so that they have the same columns. dated-sessions adds the date and the project, for lists that mix them.",
 			Not:   "Anything that is not a session.",
@@ -170,7 +170,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "day", Name: "Day", Group: list,
+			ID: "day", Name: "Day", Also: "timeline, log", Group: list,
 			To:    "tell what was done on a day",
 			When:  "On Home and on the page of a project: the name of the day, its figures and its sessions.",
 			Hears: "The day as a heading, its figures, then the list.",
@@ -188,7 +188,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "projects", Name: "List of projects", Group: list, Defines: []string{"projects-list", "project-head", "project-sorts", "project-row", "repo", "sort-arrow", "icon-github", "icon-gitlab"},
+			ID: "projects", Name: "List of projects", Also: "rows", Group: list, Defines: []string{"projects-list", "project-head", "project-sorts", "project-row", "repo", "sort-arrow", "icon-github", "icon-gitlab"},
 			To:    "list projects",
 			When:  "Everywhere projects are listed with their figures. project-sorts is a head whose names sort the list.",
 			Not:   "A few names to go to (plate or side list).",
@@ -213,7 +213,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "side-list", Name: "Side list", Group: list, Defines: []string{"side-item"},
+			ID: "side-list", Name: "Side list", Also: "master and detail, sidebar", Group: list, Defines: []string{"side-item"},
 			To:    "pick one of many things and see it beside the list",
 			When:  "Beside the content, for profiles, devices or projects. .is-quiet sets those apart that were not used.",
 			Not:   "Views of the same thing (tabs).",

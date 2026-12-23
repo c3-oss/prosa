@@ -49,7 +49,7 @@
       <section class="gal-group" data-find-group>
         <h2 lang="en">{{.Name}}</h2>
         <ul class="gal-tiles">
-          {{range .Parts}}<li class="gal-tile" data-find="{{.Name}} {{.To}} {{.ID}}">
+          {{range .Parts}}<li class="gal-tile" data-find="{{.Name}} {{.To}} {{.ID}} {{.Also}}">
             <div class="gal-sample{{if .Wide}} is-wide{{end}}" inert aria-hidden="true"><div>{{index $.Tiles .ID}}</div></div>
             <h3 lang="en"><a href="/design/{{.ID}}{{$.Query}}">{{.Name}}</a>{{if .Proposal}} <span class="tag">New</span>{{end}}</h3>
             <p lang="en">To {{.To}}</p>
@@ -58,7 +58,7 @@
       </section>
     {{end}}
   </div>
-  <p class="find-empty empty" lang="en" hidden>No part has that name.</p>
+  <p class="find-empty empty" lang="en" hidden>No part has that name. Try what it does, such as “save” or “filter”.</p>
 </div>
 {{end}}
 

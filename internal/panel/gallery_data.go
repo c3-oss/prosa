@@ -9,7 +9,7 @@ func galleryData() []part {
 	const group = "Data and color"
 	return []part{
 		{
-			ID: "chart", Name: "Chart", Group: group, Defines: []string{"chart", "legend", "legend-names", "legend-name"}, Scripted: []string{"tip", "tip-count"},
+			ID: "chart", Name: "Chart", Also: "graph, plot, line, area", Group: group, Defines: []string{"chart", "legend", "legend-names", "legend-name"}, Scripted: []string{"tip", "tip-count"},
 			To:    "show change over time",
 			When:  "For one measure over hours, days or weeks, whole or split into up to about seven series.",
 			Not:   "A ranking (bars), or a single number (figures).",
@@ -25,7 +25,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "land", Name: "Colors of projects", Group: group,
+			ID: "land", Name: "Colors of projects", Also: "swatch, plate, region", Group: group,
 			To:    "say which project something belongs to",
 			When:  "Wherever a project is named or drawn. A region has a family of tints and each project a tone in it, the same on every page.",
 			Not:   "Anything that is not a project or a region. A kind or a state has a tag.",
@@ -49,7 +49,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "minimap", Name: "Small map", Group: group, Defines: []string{"minimap"},
+			ID: "minimap", Name: "Small map", Also: "treemap", Group: group, Defines: []string{"minimap"},
 			To:    "show where a project lies among the others",
 			When:  "In the head of a project. The large map is the page of projects.",
 			Not:   "Reading amounts, because it has no text.",
@@ -59,7 +59,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "relief", Name: "Relief", Group: group, Defines: []string{"relief-key"},
+			ID: "relief", Name: "Relief", Also: "heatmap, legend, calendar of the year", Group: group, Defines: []string{"relief-key"},
 			To:    "show counts by day or by hour",
 			When:  "For a grid of days or hours. Six tints above zero, each from a round number, so one huge day leaves the others readable.",
 			Not:   "Naming a project (colors of projects).",
@@ -72,7 +72,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "balloon", Name: "Balloon", Group: group, Small: true, Scripted: []string{"is-balloon", "is-under", "is-land", "is-wide"},
+			ID: "balloon", Name: "Balloon", Also: "tooltip, hint, title, popover", Group: group, Small: true, Scripted: []string{"is-balloon", "is-under", "is-land", "is-wide"},
 			To:    "say what a color, a figure or an icon stands for",
 			When:  "Where something has no words of its own, or its words are cut.",
 			Not:   "Something people need to know in order to go on. Not everybody sees a balloon.",
@@ -86,7 +86,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "agents", Name: "Agents", Group: group, Defines: []string{"agent-marks"},
+			ID: "agents", Name: "Agents", Also: "logo, brand, Claude Code, Codex", Group: group, Defines: []string{"agent-marks"},
 			To:    "name an agent",
 			When:  "The logo stands wherever the name of an agent stands.",
 			Write: "agentMark in Go or in a template. The page carries the drawings once, in agent-marks. An agent without a logo gets its first letter.",
@@ -97,7 +97,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "gate", Name: "Sign-in map", Group: group, Defines: []string{"gate-map"},
+			ID: "gate", Name: "Sign-in map", Also: "login, background", Group: group, Defines: []string{"gate-map"},
 			To:    "fill the ground of a page without a session",
 			When:  "Behind the box of the pages for signing in and for a new device.",
 			Not:   "Any page with work on it.",
@@ -107,7 +107,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "tools", Name: "Tools", Group: group, Defines: []string{"tool-icon"},
+			ID: "tools", Name: "Tools", Also: "tool calls, icons", Group: group, Defines: []string{"tool-icon"},
 			To:    "say what a tool of an agent does",
 			When:  "Before the name of a tool in a transcript. The eleven kinds are in tool_calls.go.",
 			Write: "Dot is the kind of a render.ToolCall.",

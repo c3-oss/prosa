@@ -19,6 +19,7 @@ of these with their states, at `/design`. The view types are in
 ### Colors
 
 - **Use it:** Always through a token, so that all twelve themes follow. Ask what the color says, not how it looks.
+- **Also called:** palette, contrast, tokens
 - **Not for:** A literal color in a style sheet. A test refuses it.
 - **Write it:** A container that paints a surface sets --btn, --btn-hover and --hover, and the controls on it only read them. Words use --link, --good and --bad. The accent, --ok and --danger are for areas and marks, because small text would be too pale in some themes.
 - **Heard:** Nothing. Whatever a color says, a word or a shape says too.
@@ -26,6 +27,7 @@ of these with their states, at `/design`. The view types are in
 ### Type
 
 - **Use it:** Seven sizes and three weights. Sharp is set in Overpass, Round in Nunito, and code, IDs and hashes in Overpass Mono.
+- **Also called:** font, typography, text size
 - **Not for:** A size of its own. Titles are h1 to h3, whose size comes with them.
 - **Write it:** Weights come from --w-regular, --w-medium and --w-bold, because the two typefaces need other values for the same emphasis. Numbers that stand in a column have class n.
 - **Heard:** The order of the headings, so none is left out for its size.
@@ -33,6 +35,7 @@ of these with their states, at `/design`. The view types are in
 ### Space and corners
 
 - **Use it:** Blocks of a page are 16 px apart and sections 32. Corners come from the shape. Something moves for 90 ms when it is pressed and for 160 when it opens.
+- **Also called:** spacing, padding, radius, motion, animation
 - **Not for:** Motion that says nothing. prefers-reduced-motion turns all of it off.
 - **Write it:** Controls are --control tall: 34 px, and 40 on phones. Columns of a list take --w-clock, --w-length and the others, which fit the longest value of a language.
 - **Heard:** Nothing.
@@ -40,6 +43,7 @@ of these with their states, at `/design`. The view types are in
 ### Icons
 
 - **Use it:** Beside words, or alone in a button that everybody knows: close, back, forward.
+- **Also called:** svg, glyph
 - **Not for:** Decoration. An icon that needs an explanation is a word.
 - **Write it:** They are templates that draw 12 by 12 in the color of the text: {{template "i-check"}}. A new one goes to icons.html with the same line, and shows up here.
 - **Heard:** Nothing. The button around it has an aria-label.
@@ -72,6 +76,7 @@ of these with their states, at `/design`. The view types are in
 ### Words
 
 - **Use it:** Plain, short and friendly. Say what happened and what to do. A button is a verb, an empty page says the next step.
+- **Also called:** copywriting, tone, glossary, translation
 - **Not for:** Jargon, exclamation marks, filler, or a sentence put together from pieces.
 - **Write it:** English is the key: {{t "Save"}}. Portuguese and Spanish stand in internal/i18n, and docs/panel/languages.md has the whole glossary and the tone. Leave room for words a third longer.
 - **Heard:** The same words. The page says its language.
@@ -102,6 +107,7 @@ of these with their states, at `/design`. The view types are in
 ### Button
 
 - **Use it:** For an action: save, revoke, load more. One primary button per page at most, for the one main thing. Quiet beside a title. Danger only for what cannot be undone, always with a question before.
+- **Also called:** action, submit, danger, waiting, loading
 - **Not for:** Moving inside running text (link button), choosing one of a few values (segments), or folding a part of the page (fold).
 - **Write it:** A link that acts as a button is an &lt;a class="btn"&gt;. The words are a verb, and what it acts on when that is not clear. A button with only an icon needs aria-label and title.
 - **Keys:** Enter presses it; Space presses it. On a link it scrolls, as everywhere.
@@ -135,6 +141,7 @@ of these with their states, at `/design`. The view types are in
 No screen has it yet.
 
 - **Use it:** Under a form, a question or a text that asks for a decision. The main action comes first.
+- **Also called:** form actions, toolbar
 - **Not for:** One button. More than three actions, because then nothing stands out.
 - **Heard:** Each button in turn. The row has no name of its own.
 
@@ -148,6 +155,7 @@ No screen has it yet.
 ### Link button
 
 - **Use it:** For a small action that belongs to a sentence, or to open what is folded below it (a <summary>).
+- **Also called:** text button, unfold
 - **Not for:** The main action of a page or a form (button). Going to another page from a sentence (a plain <a>).
 - **Keys:** Enter or Space presses it.
 - **Heard:** Its words and “button”. On a <summary> also “collapsed” or “expanded”.
@@ -167,6 +175,7 @@ No screen has it yet.
 ### Segments
 
 - **Use it:** For two to five short values that fit side by side and that people switch between. All of them stay in view.
+- **Also called:** toggle, segmented control, radio group
 - **Not for:** Long names or more than five values (dropdown), or moving to another view of a page (tabs).
 - **Write it:** choices takes the name of the row and a []choice, whose links redraw the page. Keep saves the choice as a preference. Inside a form, pick-one sends the value under its name instead.
 - **Keys:** Tab goes from one link to the next, or into the row of a form; Arrow keys move between the values of a form; Enter takes a link.
@@ -184,6 +193,7 @@ No screen has it yet.
 ### Tabs
 
 - **Use it:** When each view has content of its own and an address. The swatch is for regions of the map.
+- **Also called:** navigation
 - **Not for:** Changing one value of what is shown (segments).
 - **Keys:** Tab goes from one to the next, as they are links.
 - **Heard:** The name of the row and “navigation”, then each view as a link, and “current page” on the open one.
@@ -198,6 +208,7 @@ No screen has it yet.
 ### Text field
 
 - **Use it:** For a name, an address or a search. The label stands above it and stays.
+- **Also called:** input, form, validation, error
 - **Not for:** One of the values that prosa knows (dropdown or segments). A placeholder is no label.
 - **Write it:** Wrap the input in .field with its label in a &lt;span&gt;. required, pattern and minlength work as in HTML, and fields.js says what is wrong below the field, in the language of the page. autocomplete="off" keeps the list of the browser away.
 - **Keys:** Enter sends the form.
@@ -224,6 +235,7 @@ No screen has it yet.
 No screen has it yet.
 
 - **Use it:** For a prompt, a note or a description.
+- **Also called:** textarea, multiline
 - **Not for:** A name or anything that fits one line (text field).
 - **Write it:** It grows with the text up to 60% of the window, so it has no handle to pull. A browser without field-sizing shows the rows it asks for.
 - **Keys:** Enter starts a line; Tab leaves the field.
@@ -241,6 +253,7 @@ No screen has it yet.
 No screen has it yet.
 
 - **Use it:** For something that is counted or paid and that people move up and down: hours, dollars, runs.
+- **Also called:** stepper, spinner, amount
 - **Not for:** A code, a year or an ID (text field with inputmode="numeric").
 - **Write it:** Write a plain number input with min, max and step. fields.js puts the buttons for less and more on it, and the arrows of the browser are gone. data-by is what one press adds, where that is not the step.
 - **Keys:** Up and Down one step more or less.
@@ -254,6 +267,7 @@ No screen has it yet.
 ### Find box
 
 - **Use it:** Above a list of more than about ten names that are already on the page.
+- **Also called:** search, filter a list
 - **Not for:** Searching what is on the server (the search in the top bar).
 - **Write it:** data-find-in names the list. Each entry has its words in data-find, small letters, and a group that empties has data-find-group. A .find-empty after the list says that nothing matches.
 - **Keys:** Enter opens the first match; Esc empties it.
@@ -273,6 +287,7 @@ No screen has it yet.
 No screen has it yet.
 
 - **Use it:** For more than five values, or names too long to stand side by side.
+- **Also called:** select, combobox, list, menu
 - **Not for:** Two to five short values (segments), several values at once (menu), or anything with a list of the browser (<datalist> fails a test).
 - **Write it:** Write a plain &lt;select class="input"&gt;. select.js puts a button over it and draws the list. The select keeps the value, so forms, required, hx-get and change work as usual. More than ten options get a find box.
 - **Keys:** Up, Down, Enter or Space open it; Letters lead to an option; Enter or Tab takes it; Esc leaves the value as it was.
@@ -295,6 +310,7 @@ No screen has it yet.
 ### Filter row
 
 - **Use it:** On every page of data, under its title: the window of time, a menu per dimension and a chip per filter that is on.
+- **Also called:** menu, search, window of time
 - **Not for:** Settings, or a choice that is only about how the page looks (segments).
 - **Write it:** Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a &lt;button class="menu-option"&gt;.
 - **Keys:** Enter or Space opens a menu, and ticks an option; Esc closes the menu.
@@ -322,6 +338,7 @@ No screen has it yet.
 ### Chip
 
 - **Use it:** Under the filter row, one per filter that is on. The row draws them.
+- **Also called:** pill, remove a filter
 - **Not for:** A kind, a count or a state (tag). A chip can always be pressed.
 - **Heard:** What it filters by, and “link”. The balloon says “Remove this filter”.
 
@@ -335,6 +352,7 @@ No screen has it yet.
 No screen has it yet.
 
 - **Use it:** For a setting that goes with the rest of a form. Radio buttons when each choice needs a line that explains it.
+- **Also called:** switch, toggle, option
 - **Not for:** Short values that need no explanation (segments).
 - **Write it:** A real input in a &lt;label class="tick"&gt;. Several stand in a &lt;fieldset class="ticks"&gt; with a &lt;legend&gt;. Checkboxes in the menus of the filter row have the same drawing.
 - **Keys:** Space ticks it; Arrow keys move between radio buttons.
@@ -356,6 +374,7 @@ No screen has it yet.
 ### Fold
 
 - **Use it:** For a block that some people want out of the way every day. The choice is saved as a preference.
+- **Also called:** accordion, collapse, disclosure
 - **Not for:** Something that is opened once (a <details> with a link button).
 - **Write it:** Dot is (list label id preference folded). The part with that id has is-folded while it is folded.
 - **Keys:** Enter or Space folds or opens it.
@@ -371,6 +390,7 @@ No screen has it yet.
 ### Day picker
 
 - **Use it:** To jump to a day in a long history.
+- **Also called:** calendar, date picker
 - **Not for:** A day everybody knows by heart, such as a birthday (three text fields).
 - **Write it:** Dot is a dayPick. day.js draws the calendar, with the first day of the week and the order of a date from the language. A day can also be written, so nobody depends on the calendar.
 - **Keys:** Arrow keys a day or a week; Page Up and Page Down a month, with Shift a year; Home and End the ends of the week; Enter goes there; Esc closes it.
@@ -384,6 +404,7 @@ No screen has it yet.
 ### Steps
 
 - **Use it:** Between neighbours of the same kind: weeks, subagents, matches.
+- **Also called:** pagination, previous, next
 - **Not for:** Pages of a list with a known end (Previous and Next as words).
 - **Write it:** Icon buttons in a .steps. At an end, a &lt;span class="btn btn-icon is-off"&gt; keeps the place, so the other button does not move.
 - **Heard:** The name of the row, then “Previous week, link” and “Next week, link”. The end that is off is left out.
@@ -404,6 +425,7 @@ No screen has it yet.
 ### Question
 
 - **Use it:** Before an action that destroys something or cuts somebody off.
+- **Also called:** dialog, modal, confirm, prompt, alert
 - **Not for:** Anything that can be undone. Do it, and offer the way back.
 - **Write it:** Put data-confirm on the form or on one of its buttons. The question names the thing and says what happens. The dialog repeats the words of the button. A script asks with window.ask(question, yes, danger). confirm(), alert() and prompt() fail a test.
 - **Keys:** Tab stays inside the question; Enter presses the button with the focus, which is Cancel at first; Esc cancels.
@@ -421,6 +443,7 @@ No screen has it yet.
 No screen has it yet.
 
 - **Use it:** For a token, a command or an address that belongs in another window.
+- **Also called:** clipboard, code, command, token
 - **Not for:** A text that people only read.
 - **Keys:** Enter or Space copies it.
 - **Heard:** The text, “Copy, button”, and “Copied” after it worked.
@@ -444,6 +467,7 @@ No screen has it yet.
 ### Page head
 
 - **Use it:** At the top of every page: one h1 that is a sentence or a name, then the filter row.
+- **Also called:** title, header
 - **Not for:** A part of a page (sheet head).
 - **Write it:** Give the title room for two lines. A .head-line puts something small on the same line.
 - **Heard:** “Heading level 1”. The skip link lands just before it.
@@ -467,6 +491,7 @@ No screen has it yet.
 ### Sheet
 
 - **Use it:** Around everything that is not a title or a control. Its head says what it shows and what that counts.
+- **Also called:** card, box, surface, panel
 - **Not for:** A sheet inside a sheet. A card that is pressed as a whole.
 - **Write it:** sheet-head takes (list title note). A sheet sets the colors of the controls on it.
 - **Heard:** “Heading level 3”, then the note.
@@ -481,6 +506,7 @@ No screen has it yet.
 ### Empty
 
 - **Use it:** Whenever a list, a sheet or a page has nothing to show. A page always offers the next step.
+- **Also called:** empty state, no results
 - **Not for:** Something that did not load (notice).
 - **Write it:** nothing takes (list sentence pageFilters) and offers to clear the filters only when some are on. none-started is for a window in which only earlier sessions ran.
 - **Heard:** The sentence and its link.
@@ -499,6 +525,7 @@ No screen has it yet.
 ### Notice
 
 - **Use it:** After an action, or where a part did not load. It says what happened and what to do. What a program answered is folded below it.
+- **Also called:** alert, message, error, warning, toast, banner
 - **Not for:** Advice that is always there (note), or a problem with one field (text field).
 - **Write it:** role="status" for good news, role="alert" for bad. reason takes the text that the server answered. When a part of a page does not load, feedback.js shows its own notice with Try again.
 - **Heard:** The text at once, because of its role.
@@ -515,6 +542,7 @@ No screen has it yet.
 ### Tag
 
 - **Use it:** Beside a name, one or two words. kindBadge draws the kinds of a session with their explanation in a balloon.
+- **Also called:** badge, label, pill
 - **Not for:** Something to press (chip or button).
 - **Heard:** Its words, as part of the sentence it stands in.
 
@@ -532,6 +560,7 @@ No screen has it yet.
 ### Facts
 
 - **Use it:** For names and values that are read and not compared: a device, a session, a request.
+- **Also called:** description list, details, metadata
 - **Not for:** Numbers that matter (figures), or the same facts about several things (table).
 - **Heard:** Each name with its value, as a description list.
 
@@ -555,6 +584,7 @@ No screen has it yet.
 ### Figures
 
 - **Use it:** Up to four per row, under the filter row. As figure-choices, pressing one redraws the page by it.
+- **Also called:** stats, metrics, numbers, KPI
 - **Not for:** More than eight numbers (table), or a number that needs its history (chart).
 - **Write it:** figures takes a []figure. (figure label value note) builds one inside a template. A figure without a value is left out.
 - **Heard:** Each name, its value, the change and the note. As choices they are links, and “current” on the one that is on.
@@ -569,6 +599,7 @@ No screen has it yet.
 ### Bars
 
 - **Use it:** For up to about ten names in order of size. .strip is one bar cut into its parts.
+- **Also called:** bar chart, progress, ranking
 - **Not for:** Change over time (chart), or more than two numbers per name (table).
 - **Write it:** Dot is a []barRow, with Percent of the largest. A longer list is &lt;ul class="bars" data-more="8"&gt; around bar-row. .is-danger colors bars of something bad.
 - **Heard:** A list with each name and its number. The bar itself is not read.
@@ -587,6 +618,7 @@ No screen has it yet.
 ### Table
 
 - **Use it:** For rows with the same three or more columns.
+- **Also called:** grid, columns, sort
 - **Not for:** Sessions and projects, which have lists of their own.
 - **Write it:** Numbers have class n. data-sort lets the names of the columns sort it, by data-worth where the text does not. A wide table stands in a .table-scroll. A bar and its number share a .bar-cell.
 - **Keys:** Enter or Space on the name of a column sorts by it, and again turns the order.
@@ -603,6 +635,7 @@ No screen has it yet.
 ### List of sessions
 
 - **Use it:** Everywhere sessions are listed, so that they have the same columns. dated-sessions adds the date and the project, for lists that mix them.
+- **Also called:** feed, history, rows
 - **Not for:** Anything that is not a session.
 - **Write it:** Build the rows with newSessionLine, and inPlace for the dated ones. session-cells are the cells alone, for a row that is another element. The columns fold by the width of the list, not of the window.
 - **Keys:** Enter opens the session.
@@ -620,6 +653,7 @@ No screen has it yet.
 ### Day
 
 - **Use it:** On Home and on the page of a project: the name of the day, its figures and its sessions.
+- **Also called:** timeline, log
 - **Write it:** An entry of &lt;ol class="days"&gt;. The link after a list says how many sessions are left, in a .day-rest.
 - **Heard:** The day as a heading, its figures, then the list.
 
@@ -639,6 +673,7 @@ No screen has it yet.
 ### List of projects
 
 - **Use it:** Everywhere projects are listed with their figures. project-sorts is a head whose names sort the list.
+- **Also called:** rows
 - **Not for:** A few names to go to (plate or side list).
 - **Write it:** projects-list goes by sessions. A list by another measure has its own .project-list with role="table" and a name, and data-by says which figure is set strong.
 - **Keys:** Enter on the name opens the project, on the number of sessions its sessions.
@@ -656,6 +691,7 @@ No screen has it yet.
 ### Side list
 
 - **Use it:** Beside the content, for profiles, devices or projects. .is-quiet sets those apart that were not used.
+- **Also called:** master and detail, sidebar
 - **Not for:** Views of the same thing (tabs).
 - **Write it:** Dot is a sideItem. Mark is the logo of an agent, Land the color of a project, Note a second line.
 - **Heard:** A list of links with name and number, and “current” on the open one.
@@ -683,6 +719,7 @@ No screen has it yet.
 ### Chart
 
 - **Use it:** For one measure over hours, days or weeks, whole or split into up to about seven series.
+- **Also called:** graph, plot, line, area
 - **Not for:** A ranking (bars), or a single number (figures).
 - **Write it:** A handler builds a charts.Spec and the template takes (list plot name id). Series are colored by s1 to s8, or by the classes of a region. The legend stands above it and picks a series out. legend-names is for a card that is a link as a whole.
 - **Keys:** Left and Right move the line from point to point; Home and End the first and the last point; Esc closes the balloon.
@@ -708,6 +745,7 @@ No screen has it yet.
 ### Colors of projects
 
 - **Use it:** Wherever a project is named or drawn. A region has a family of tints and each project a tone in it, the same on every page.
+- **Also called:** swatch, plate, region
 - **Not for:** Anything that is not a project or a region. A kind or a state has a tag.
 - **Write it:** families.land(place) returns the classes, such as f3 t2. plate is a name on its color, swatch a small square before a name.
 - **Heard:** The name. A color says nothing by itself.
@@ -724,6 +762,7 @@ No screen has it yet.
 ### Small map
 
 - **Use it:** In the head of a project. The large map is the page of projects.
+- **Also called:** treemap
 - **Not for:** Reading amounts, because it has no text.
 - **Heard:** Each area with its name and amount.
 
@@ -735,6 +774,7 @@ No screen has it yet.
 ### Relief
 
 - **Use it:** For a grid of days or hours. Six tints above zero, each from a round number, so one huge day leaves the others readable.
+- **Also called:** heatmap, legend, calendar of the year
 - **Not for:** Naming a project (colors of projects).
 - **Write it:** newRelief(peak) makes the scale, level(n) the tint. The grid takes one Tab stop, and arrow keys move between its cells.
 - **Keys:** Arrow keys move between cells; Home and End its ends.
@@ -748,6 +788,7 @@ No screen has it yet.
 ### Balloon
 
 - **Use it:** Where something has no words of its own, or its words are cut.
+- **Also called:** tooltip, hint, title, popover
 - **Not for:** Something people need to know in order to go on. Not everybody sees a balloon.
 - **Write it:** title is all it needs. data-tip with an aria-label opens it at once, and the text in data-tip is set in bold. tips.js draws it, so the browser never shows its own.
 - **Keys:** Tab opens it on a block, an icon or anything with data-tip; Esc closes it.
@@ -765,6 +806,7 @@ No screen has it yet.
 ### Agents
 
 - **Use it:** The logo stands wherever the name of an agent stands.
+- **Also called:** logo, brand, Claude Code, Codex
 - **Write it:** agentMark in Go or in a template. The page carries the drawings once, in agent-marks. An agent without a logo gets its first letter.
 - **Heard:** The name. The logo is hidden from it.
 
@@ -776,6 +818,7 @@ No screen has it yet.
 ### Sign-in map
 
 - **Use it:** Behind the box of the pages for signing in and for a new device.
+- **Also called:** login, background
 - **Not for:** Any page with work on it.
 - **Heard:** Nothing. It is an ornament.
 
@@ -787,6 +830,7 @@ No screen has it yet.
 ### Tools
 
 - **Use it:** Before the name of a tool in a transcript. The eleven kinds are in tool_calls.go.
+- **Also called:** tool calls, icons
 - **Write it:** Dot is the kind of a render.ToolCall.
 - **Heard:** Nothing. The name of the tool follows.
 

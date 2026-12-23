@@ -18,7 +18,7 @@ func galleryControls() []part {
 	const group = "Controls"
 	return []part{
 		{
-			ID: "button", Name: "Button", Group: group, Small: true,
+			ID: "button", Name: "Button", Also: "action, submit, danger, waiting, loading", Group: group, Small: true,
 			To:    "do something",
 			When:  "For an action: save, revoke, load more. One primary button per page at most, for the one main thing. Quiet beside a title. Danger only for what cannot be undone, always with a question before.",
 			Not:   "Moving inside running text (link button), choosing one of a few values (segments), or folding a part of the page (fold).",
@@ -43,7 +43,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "buttons", Name: "Button row", Group: group, Proposal: true,
+			ID: "buttons", Name: "Button row", Also: "form actions, toolbar", Group: group, Proposal: true,
 			To:    "offer two or three actions together",
 			When:  "Under a form, a question or a text that asks for a decision. The main action comes first.",
 			Not:   "One button. More than three actions, because then nothing stands out.",
@@ -54,7 +54,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "link-button", Name: "Link button", Group: group, Small: true,
+			ID: "link-button", Name: "Link button", Also: "text button, unfold", Group: group, Small: true,
 			To:    "act or unfold inside text",
 			When:  "For a small action that belongs to a sentence, or to open what is folded below it (a <summary>).",
 			Not:   "The main action of a page or a form (button). Going to another page from a sentence (a plain <a>).",
@@ -69,7 +69,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "segments", Name: "Segments", Group: group,
+			ID: "segments", Name: "Segments", Also: "toggle, segmented control, radio group", Group: group,
 			To:      "pick one of a few values",
 			When:    "For two to five short values that fit side by side and that people switch between. All of them stay in view.",
 			Not:     "Long names or more than five values (dropdown), or moving to another view of a page (tabs).",
@@ -86,7 +86,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "tabs", Name: "Tabs", Group: group, Defines: []string{"tabs"},
+			ID: "tabs", Name: "Tabs", Also: "navigation", Group: group, Defines: []string{"tabs"},
 			To:    "move between views of a page",
 			When:  "When each view has content of its own and an address. The swatch is for regions of the map.",
 			Not:   "Changing one value of what is shown (segments).",
@@ -103,7 +103,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "field", Name: "Text field", Group: group,
+			ID: "field", Name: "Text field", Also: "input, form, validation, error", Group: group,
 			To:       "write something short",
 			When:     "For a name, an address or a search. The label stands above it and stays.",
 			Not:      "One of the values that prosa knows (dropdown or segments). A placeholder is no label.",
@@ -123,7 +123,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "textarea", Name: "Long text field", Group: group, Proposal: true,
+			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group, Proposal: true,
 			To:    "write more than a line",
 			When:  "For a prompt, a note or a description.",
 			Not:   "A name or anything that fits one line (text field).",
@@ -136,7 +136,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "number", Name: "Number field", Group: group, Proposal: true,
+			ID: "number", Name: "Number field", Also: "stepper, spinner, amount", Group: group, Proposal: true,
 			To:       "write an amount",
 			When:     "For something that is counted or paid and that people move up and down: hours, dollars, runs.",
 			Not:      "A code, a year or an ID (text field with inputmode=\"numeric\").",
@@ -151,7 +151,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "find", Name: "Find box", Group: group, Defines: []string{"find-project"},
+			ID: "find", Name: "Find box", Also: "search, filter a list", Group: group, Defines: []string{"find-project"},
 			To:    "narrow a list by name",
 			When:  "Above a list of more than about ten names that are already on the page.",
 			Not:   "Searching what is on the server (the search in the top bar).",
@@ -166,7 +166,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "dropdown", Name: "Dropdown", Group: group, Proposal: true,
+			ID: "dropdown", Name: "Dropdown", Also: "select, combobox, list, menu", Group: group, Proposal: true,
 			To:       "pick one of many values",
 			When:     "For more than five values, or names too long to stand side by side.",
 			Not:      "Two to five short values (segments), several values at once (menu), or anything with a list of the browser (<datalist> fails a test).",
@@ -187,7 +187,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "filters", Name: "Filter row", Group: group, Defines: []string{"filters"},
+			ID: "filters", Name: "Filter row", Also: "menu, search, window of time", Group: group, Defines: []string{"filters"},
 			To:    "choose what a page is about",
 			When:  "On every page of data, under its title: the window of time, a menu per dimension and a chip per filter that is on.",
 			Not:   "Settings, or a choice that is only about how the page looks (segments).",
@@ -211,7 +211,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "chip", Name: "Chip", Group: group, Small: true,
+			ID: "chip", Name: "Chip", Also: "pill, remove a filter", Group: group, Small: true,
 			To:    "show a filter and take it away",
 			When:  "Under the filter row, one per filter that is on. The row draws them.",
 			Not:   "A kind, a count or a state (tag). A chip can always be pressed.",
@@ -224,7 +224,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "tick", Name: "Checkbox and radio", Group: group, Proposal: true,
+			ID: "tick", Name: "Checkbox and radio", Also: "switch, toggle, option", Group: group, Proposal: true,
 			To:    "say yes or no, or choose with an explanation",
 			When:  "For a setting that goes with the rest of a form. Radio buttons when each choice needs a line that explains it.",
 			Not:   "Short values that need no explanation (segments).",
@@ -243,7 +243,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "fold", Name: "Fold", Group: group, Defines: []string{"fold"},
+			ID: "fold", Name: "Fold", Also: "accordion, collapse, disclosure", Group: group, Defines: []string{"fold"},
 			To:    "fold a part of a page and remember it",
 			When:  "For a block that some people want out of the way every day. The choice is saved as a preference.",
 			Not:   "Something that is opened once (a <details> with a link button).",
@@ -256,7 +256,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "day-pick", Name: "Day picker", Group: group, Defines: []string{"day-pick"},
+			ID: "day-pick", Name: "Day picker", Also: "calendar, date picker", Group: group, Defines: []string{"day-pick"},
 			To:       "go to a date",
 			When:     "To jump to a day in a long history.",
 			Not:      "A day everybody knows by heart, such as a birthday (three text fields).",
@@ -272,7 +272,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "steps", Name: "Steps", Group: group, Small: true,
+			ID: "steps", Name: "Steps", Also: "pagination, previous, next", Group: group, Small: true,
 			To:    "go back and forward",
 			When:  "Between neighbours of the same kind: weeks, subagents, matches.",
 			Not:   "Pages of a list with a known end (Previous and Next as words).",
@@ -290,7 +290,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "question", Name: "Question", Group: group,
+			ID: "question", Name: "Question", Also: "dialog, modal, confirm, prompt, alert", Group: group,
 			To:       "ask before something that cannot be undone",
 			When:     "Before an action that destroys something or cuts somebody off.",
 			Not:      "Anything that can be undone. Do it, and offer the way back.",
@@ -305,7 +305,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "copy", Name: "Text to copy", Group: group, Defines: []string{"copy"}, Proposal: true,
+			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy"}, Proposal: true,
 			To:    "take a text elsewhere",
 			When:  "For a token, a command or an address that belongs in another window.",
 			Not:   "A text that people only read.",

@@ -25,6 +25,7 @@ import (
 // part is one entry. Its texts are documentation, in English like docs/.
 type part struct {
 	ID, Name, Group string
+	Also            string // what others call it, to be found by
 	To              string // what somebody wants when they need it
 	When, Not       string
 	Write           string // what the markup does not say
