@@ -269,6 +269,7 @@ var esES = &Locale{
 		"No devices yet.":                           "Aún no hay dispositivos.",
 		"Find":                                      "Buscar",
 		"Find in {menu}":                            "Buscar en {menu}",
+		"Nothing has that name.":                    "Nada tiene ese nombre.",
 		"Apply":                                     "Aplicar",
 		"Clear":                                     "Quitar",
 		"Active filters":                            "Filtros activos",

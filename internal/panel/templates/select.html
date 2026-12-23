@@ -1,0 +1,14 @@
+{{/* What select.js builds the list of a dropdown from. */}}
+{{define "pick-parts"}}
+<template id="pick-parts">
+  <span class="pick"><button class="pick-open" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false"></button>{{template "i-chevron"}}</span>
+  <div class="pop menu-pop pick-pop" popover="manual">
+    <p class="pick-name"></p>
+    <input class="input pick-find" type="search" placeholder="{{t "Find"}}" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="pick-list">
+    <div class="menu-list" id="pick-list" role="listbox"></div>
+    <p class="menu-empty" hidden>{{t "Nothing has that name."}}</p>
+  </div>
+  <div role="group"><p class="pick-group" aria-hidden="true"></p></div>
+  <div class="menu-option" role="option"><span></span>{{template "i-check"}}</div>
+</template>
+{{end}}

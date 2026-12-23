@@ -16,6 +16,7 @@
   <script defer src="{{assetPath "sse.js"}}"></script>
   <script defer src="{{assetPath "feedback.js"}}"></script>
   <script defer src="{{assetPath "widgets.js"}}"></script>
+  <script defer src="{{assetPath "select.js"}}"></script>
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
@@ -64,5 +65,6 @@
     </main>
     <aside id="side-panel" tabindex="-1" aria-label="{{t "Session details"}}">{{block "side" .}}{{end}}</aside>
   </div>
+  {{template "pick-parts"}}
 </body>
 </html>{{end}}
