@@ -366,7 +366,8 @@ language, and the one picked there is saved with the login.
 
 An invitation says who invited, with which role and teams, and who would read the
 sessions of the person and who would see figures, and what those are. They accept,
-decline, or log out.
+decline, or log out. Someone new who came to approve a computer gets back to that
+after they accept.
 
 Someone without an organization or an invitation gets a page that says that this
 address has no access, and names nothing.

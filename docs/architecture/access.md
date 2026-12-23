@@ -83,7 +83,9 @@ edited, and it keeps the names of its time. Members do not see the addresses of
 people who were invited.
 
 Each organization knows a person by the address they came with. It never shows
-another one of theirs.
+another one of theirs. Two people with one name go by that address too, wherever
+they are named. Nobody can give two of their own organizations one name. When an
+invitation brings a second one, the panel adds the address of its owner.
 
 Several people can manage at once, and a page can stay open for days. So whatever
 changes, removes, deletes or shares goes with what the page was drawn from, and
@@ -108,9 +110,11 @@ another one, and whether that includes sessions. For each call:
 1. `auth.Rules` says who may call the procedure: which role in the panel, a
    device, an app token. A procedure without a rule is refused, and fails
    `TestEveryProcedureHasARule`.
-2. The interceptor finds the caller and their `Scope`: whose sessions they read,
-   and of whom they see figures. Nothing of this is kept between calls, so a
-   change holds from the next one on. Live events look again before each batch.
+2. The interceptor finds the caller. `Caller.Look` then finds their role and their
+   `Scope`: whose sessions they read, and of whom they see figures. It runs in the
+   same snapshot as what is read, so nobody gets something of today with a role of
+   yesterday. Nothing of this is kept between calls. Live events look again before
+   each batch.
 3. Whatever saves a session, or gives out a token, looks once more under a lock
    that a change to the organization also takes (`auth.Hold`). So nothing that was
    on its way lands after someone was removed.
@@ -152,17 +156,19 @@ and a new one has to be on one of two lists there.
 - A **device** belongs to one person in one organization. The same computer can
   log in for another one, and gets a second entry. On approval in a shared
   organization, the person chooses if what the computer has from before, and
-  prosa does not, is only for them. That is what is marked at first.
+  prosa does not, is only for them. That is what is marked at first, and what
+  happens when the page did not ask because nobody else was there yet.
 - A **session** stays in the organization where it was first sent. After the
   computer logs in to another one, sync says how many it leaves where they are.
   For that, a device gets the IDs of its person's sessions from the same computer
   in every organization, also in one they left. It gets nothing else about them.
-- Two **people on one computer** each send what is not on the server yet. For what
-  is, a device can ask which of the sessions it holds the other person sent from
-  there. It gets a yes for those, and nothing about sessions of other computers.
+- Two **people on one computer** each send what is not on the server yet. A device
+  can ask which of the sessions it holds are there from another login, also when
+  it has a copy from another computer. It gets a yes for those and nothing else,
+  the same as when it sends one and is refused.
   `prosa setup` keeps the login that a computer has, so the panel gives the command
-  to log in first. Only the first person of a server, while nobody else is there and
-  they have one organization, gets `prosa setup` by itself.
+  to log in first. Only someone with one organization, on a server where nobody
+  else has ever signed in, gets `prosa setup` by itself.
 - **Renaming** changes only the name. **Deleting a team** deletes its rules, so it
   never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration

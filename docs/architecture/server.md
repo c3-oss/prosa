@@ -189,8 +189,8 @@ last_synced_at)` for a device. The CLI uses it during `prosa sync` to
 detect what's missing or stale on the server. A session of the same person and
 computer that is in another organization comes with `elsewhere` and without a
 hash: sync does not send it again, and `prosa prune` keeps its file. With
-`ask_ids` the device names sessions that no page had, and those that another
-person sent from the same computer come back the same way.
+`ask_ids` the device names sessions that no page had, and those that are there
+from any other login come back the same way.
 
 ### GetRaw
 
@@ -237,9 +237,9 @@ A Connect interceptor runs on every request:
   context.
 - Otherwise rejects with `Unauthenticated`.
 
-Handlers take the caller and their **scope** from the context: whose sessions they
-read, and of whom they see only figures. Every query over sessions runs through
-`Scope.Reader`, so a filter or a count cannot tell anything about the rest.
+Handlers take the caller from the context, and their **scope** from the snapshot
+they read in: whose sessions they read, and of whom they see only figures. Every
+query over sessions runs through `Scope.Reader`, so a filter or a count cannot tell anything about the rest.
 [access.md](access.md) has the rules and how they are applied.
 
 A device and an app token read what their own person has in their own
