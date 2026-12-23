@@ -268,14 +268,6 @@ func TestCalendarPages(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/?view=month&date="+date), "/?date="+date+"&amp;view=day")
 	require.Contains(t, getPage(t, p, "/?view=year&date="+date), "/?date="+date+"&amp;view=day")
 
-	year := getPage(t, p, "/?view=year&date="+date)
-	months := strings.Split(year, `<section class="cal-mini`)[1:]
-	require.Len(t, months, 12)
-	for _, month := range months {
-		head, dates, _ := strings.Cut(month, "</h2>")
-		require.Equal(t, strings.Contains(dates, "is-level-"), regexp.MustCompile(`<span>[^<]+</span>`).MatchString(head), "only a month with work has hours: %s", head)
-	}
-
 	filtered := getPage(t, p, "/?view=week&agent=claude-code")
 	require.Contains(t, filtered, "prompt two")
 	require.NotContains(t, filtered, "prompt three")
@@ -287,6 +279,23 @@ func TestCalendarPages(t *testing.T) {
 	empty = getPage(t, p, "/?view=day&date="+started.AddDate(0, 0, 1).Format(time.DateOnly)+"&agent=claude-code&project=acme/anvil")
 	require.Contains(t, empty, "No sessions here")
 	require.Contains(t, empty, "Clear the filters")
+}
+
+func TestOnlyAMonthWithWorkHasHours(t *testing.T) {
+	now := time.Date(2026, 6, 15, 15, 0, 0, 0, time.Local)
+	setNow(t, now)
+	s := atlasSessions()[0]
+	s.StartedAt, s.LastActivityAt = timestamppb.New(now.Add(-26*time.Hour)), timestamppb.New(now.Add(-25*time.Hour))
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{s}, TotalCount: 1}})
+
+	months := strings.Split(getPage(t, p, "/?view=year&date=2026-06-15"), `<section class="cal-mini`)[1:]
+	require.Len(t, months, 12)
+	for i, month := range months {
+		month, _, _ = strings.Cut(month, "</section>")
+		head, dates, _ := strings.Cut(month, "</h2>")
+		require.Equal(t, i == 5, strings.Contains(dates, "is-level-"), "month %d", i+1)
+		require.Equal(t, i == 5, regexp.MustCompile(`<span>[^<]+</span>`).MatchString(head), "month %d: %s", i+1, head)
+	}
 }
 
 func TestCalendarFindsTheLastDayWithWork(t *testing.T) {
