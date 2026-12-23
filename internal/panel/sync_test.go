@@ -550,6 +550,22 @@ func TestAnOpenSubagentShowsItsParentOfNow(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/sessions/one"), render.HumanDuration(3*time.Hour))
 }
 
+// The head and the time axis of an open session show the same length.
+func TestAnOpenSubagentIsFromOneRead(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("lead", "", testRocket, noon, 1)
+	server.push("one", "lead", testRocket, noon.Add(time.Minute), 1)
+	server.push("two", "lead", testRocket, noon.Add(2*time.Minute), 1)
+	before := server.one("one")
+	server.byID["one"].LastActivityAt = timestamppb.New(noon.Add(3 * time.Hour))
+	rel := p.relativesOf(t.Context(), before)
+	require.Len(t, rel.siblings, 2)
+	require.Same(t, before, rel.siblings[slices.IndexFunc(rel.siblings, func(s *prosav1.Session) bool { return s.Id == "one" })])
+}
+
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))

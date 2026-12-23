@@ -365,6 +365,9 @@ func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
 	rel := relatives{self: s, children: childrenOf(s.Id)}
 	if s.ParentSessionId != "" {
 		rel.siblings = childrenOf(s.ParentSessionId)
+		if i := slices.IndexFunc(rel.siblings, func(one *prosav1.Session) bool { return one.Id == s.Id }); i >= 0 {
+			rel.siblings[i] = s // the page shows it from one read
+		}
 	}
 	return rel
 }
