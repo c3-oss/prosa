@@ -2,7 +2,7 @@
 {{define "side"}}{{end}}
 {{define "content"}}
 <div class="page page-settings">
-  <header class="head"><h1>Settings</h1></header>
+  <header class="head"><h1>Settings</h1>{{template "tabs" (list "Settings" .Tabs)}}</header>
 
   <section class="setting" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
     <div class="setting-about">

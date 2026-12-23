@@ -1,0 +1,120 @@
+package panel
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+)
+
+type fakeStorageService struct {
+	prosav1connect.UnimplementedStorageServiceHandler
+	storage *prosav1.GetStorageResponse
+	started []*prosav1.StartStorageJobRequest
+	refuse  error
+}
+
+func (f *fakeStorageService) GetStorage(context.Context, *connect.Request[prosav1.GetStorageRequest]) (*connect.Response[prosav1.GetStorageResponse], error) {
+	return connect.NewResponse(f.storage), nil
+}
+
+func (f *fakeStorageService) GetStorageJob(context.Context, *connect.Request[prosav1.GetStorageJobRequest]) (*connect.Response[prosav1.GetStorageJobResponse], error) {
+	return connect.NewResponse(&prosav1.GetStorageJobResponse{Job: f.storage.Job}), nil
+}
+
+func (f *fakeStorageService) StartStorageJob(_ context.Context, req *connect.Request[prosav1.StartStorageJobRequest]) (*connect.Response[prosav1.StartStorageJobResponse], error) {
+	f.started = append(f.started, req.Msg)
+	return connect.NewResponse(&prosav1.StartStorageJobResponse{}), f.refuse
+}
+
+func newStoragePanel(t *testing.T, svc *fakeStorageService) *Panel {
+	t.Helper()
+	p := newPanelWithFakeSessions(t, &fakeSessionsService{})
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewStorageServiceHandler(svc))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	p.clients.Storage = prosav1connect.NewStorageServiceClient(server.Client(), server.URL)
+	return p
+}
+
+func askStorage(t *testing.T, p *Panel, method, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	issued := httptest.NewRecorder()
+	require.NoError(t, p.cookie.Issue(issued, "owner@example.com"))
+	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(issued.Result().Cookies()[0])
+	if form != nil && form.Get("csrf") == "" {
+		form.Set("csrf", p.csrfFromRequest(r))
+		r = httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(issued.Result().Cookies()[0])
+	}
+	w := httptest.NewRecorder()
+	p.mux.ServeHTTP(w, r)
+	return w
+}
+
+func TestStoragePageSaysWhatIsWrong(t *testing.T) {
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{
+		{
+			Name: "main", Kind: "Folder", Where: "/data/raw", Variable: "PROSA_STORAGE", Main: true, Current: true, Files: 3, RawBytes: 4096, StoredBytes: 1024, Latency: durationpb.New(3 * time.Millisecond),
+			Trouble: &prosav1.StorageTrouble{Kind: "full", Say: "The disk of /data/raw is full.", Fix: "Free some space."},
+		},
+		{Name: "next", Kind: "MinIO", Where: "bucket raw", Variable: "PROSA_STORAGE_NEXT"},
+	}, Problems: []*prosav1.StorageProblem{{SessionId: "s1", Kind: "damaged", Detail: "It has 2 bytes and should have 3.", Uri: "file:///data/raw/s1", FoundAt: timestamppb.Now()}}, ProblemCount: 1}}
+	p := newStoragePanel(t, svc)
+	page := askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String()
+	require.Contains(t, page, "The disk of /data/raw is full.")
+	require.Contains(t, page, "Free some space.")
+	require.Contains(t, page, "3 files, 4 KB, 1 KB compressed.")
+	require.Contains(t, page, `href="/settings/storage/move?to=next"`)
+	require.NotContains(t, page, `href="/settings/storage/move?to=main"`, "all of them are there")
+	require.Contains(t, page, "It has 2 bytes and should have 3.")
+}
+
+func TestStorageChangesNeedTheForm(t *testing.T) {
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{{Name: "main", Current: true, Files: 1}}}}
+	p := newStoragePanel(t, svc)
+	for _, path := range []string{"move", "check", "clean", "state", "test"} {
+		w := askStorage(t, p, http.MethodPost, "/settings/storage/"+path, url.Values{"csrf": {"forged"}})
+		require.Equal(t, http.StatusForbidden, w.Code, path)
+	}
+	require.Empty(t, svc.started)
+
+	w := askStorage(t, p, http.MethodPost, "/settings/storage/move", url.Values{"to": {"next"}, "what": {"all"}, "remove": {"1"}})
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Equal(t, "next", svc.started[0].To)
+	require.True(t, svc.started[0].RemoveOld)
+
+	svc.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("another storage job is running"))
+	w = askStorage(t, p, http.MethodPost, "/settings/storage/check", url.Values{"whole": {"1"}})
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), "another storage job is running")
+}
+
+// The controls of a job depend on its state, so the page starts over when that
+// changes.
+func TestStorageProgress(t *testing.T) {
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Job: &prosav1.StorageJob{Id: 7, Kind: "move", State: "running", TotalFiles: 10, DoneFiles: 5, TotalBytes: 100, DoneBytes: 50, Busy: durationpb.New(10 * time.Second)}}}
+	p := newStoragePanel(t, svc)
+	w := askStorage(t, p, http.MethodGet, "/settings/storage/job?id=7&state=running", nil)
+	require.Contains(t, w.Body.String(), `aria-valuenow="50"`)
+	require.Contains(t, w.Body.String(), "Less than a minute left.")
+	require.Empty(t, w.Header().Get("HX-Refresh"))
+	w = askStorage(t, p, http.MethodGet, "/settings/storage/job?id=7&state=paused", nil)
+	require.Equal(t, "true", w.Header().Get("HX-Refresh"))
+}

@@ -180,6 +180,7 @@ type sidePanelData struct {
 	TurnsCount      int
 	ToolsCount      int
 	DurationLabel   string
+	RawTrouble      string // why the raw file cannot be read now
 	Chunk           string
 	NextURL         string
 	EOF             bool
@@ -246,8 +247,12 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Offset: 0,
 		Limit:  65536,
 	}))
+	rawTrouble := ""
 	if err != nil {
-		return sidePanelData{}, err
+		if rawTrouble = storageTrouble(err); rawTrouble == "" {
+			return sidePanelData{}, err
+		}
+		rawResp = connect.NewResponse(&prosav1.GetRawResponse{Eof: true})
 	}
 	chunk := rawPageBytes(rawResp.Msg)
 	chunkText := string(chunk)
@@ -329,6 +334,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		SiblingCount:    len(rel.siblings),
 		PrevSiblingId:   prevSib,
 		NextSiblingId:   nextSib,
+		RawTrouble:      rawTrouble,
 		Chunk:           chunkText,
 		EOF:             eof,
 		Total:           rawResp.Msg.TotalSize,

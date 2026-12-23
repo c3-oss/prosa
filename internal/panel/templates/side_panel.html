@@ -69,7 +69,7 @@
       <details class="raw-toggle">
         <summary class="link-btn">View raw transcript</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
         <p class="note mono raw-hash">SHA-256 {{.Session.RawHash}}</p>
-        <div id="raw-stream">{{template "raw_chunk" .}}</div>
+        {{if .RawTrouble}}<p class="notice is-bad">{{.RawTrouble}} <a href="/settings/storage">See Storage</a></p>{{else}}<div id="raw-stream">{{template "raw_chunk" .}}</div>{{end}}
       </details>
     </div>
 

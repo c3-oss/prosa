@@ -1,0 +1,134 @@
+/* Settings, Storage */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: start;
+}
+
+.page-storage .sheet > * + .btn-row {
+  margin-top: var(--space-4);
+}
+
+.page-storage .sheet p {
+  max-width: 78ch;
+  overflow-wrap: anywhere;
+}
+
+.storage-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-4);
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--divider);
+}
+
+.storage-place:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.storage-place h4 {
+  display: flex;
+  margin: 0 0 2px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.storage-place .note {
+  margin-top: 2px;
+}
+
+.storage-test {
+  grid-column: 1 / -1;
+}
+
+.storage-test:empty {
+  display: none;
+}
+
+.storage-bad {
+  margin-top: var(--space-2);
+  color: var(--bad);
+}
+
+.storage-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+
+.storage-steps .i {
+  color: var(--good);
+}
+
+.storage-took {
+  color: var(--text-2);
+}
+
+.storage-add {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--divider);
+}
+
+.storage-add > * + * {
+  margin-top: var(--space-3);
+}
+
+.storage-add pre {
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.storage-meter {
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+}
+
+.storage-meter .bar {
+  background: var(--accent);
+  transition: width 600ms linear;
+}
+
+.storage-problems {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.storage-problems .note {
+  margin-top: 2px;
+}
+
+.storage-how {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--control);
+  cursor: pointer;
+}
+
+#growth .named {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 760px) {
+  .storage-place {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

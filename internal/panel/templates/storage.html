@@ -1,0 +1,127 @@
+{{define "storage"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-storage stack">
+  <header class="head"><h1>Settings</h1>{{template "tabs" (list "Settings" .Tabs)}}</header>
+
+  {{if .Failure}}<p class="notice is-bad" role="alert">{{.Failure}}</p>{{end}}
+  {{if .Outcome}}<p class="notice" role="status">{{.Outcome}}</p>{{end}}
+
+  {{with .Job}}
+  <section class="sheet">
+    {{template "sheet-head" (list .Title)}}
+    <div id="storage-progress" hx-get="/settings/storage/job?id={{.Id}}&state={{.State}}" hx-trigger="every {{if eq .State "running"}}1s{{else}}5s{{end}}" hx-swap="innerHTML">{{template "storage_progress" .}}</div>
+    <div class="btn-row">
+      {{if eq .State "running"}}{{template "storage-state" (list $.CSRF .Id "paused" "Pause" "")}}{{else}}{{template "storage-state" (list $.CSRF .Id "running" "Continue" "")}}{{end}}
+      {{template "storage-state" (list $.CSRF .Id "stopped" "Stop" .StopAsk)}}
+    </div>
+    <p class="note">You can leave this page and keep using prosa.</p>
+  </section>
+  {{end}}
+
+  <section class="sheet">
+    {{template "sheet-head" (list "Where the raw files are")}}
+    <ul class="storage-places">
+      {{range .Places}}
+      <li class="storage-place">
+        <div>
+          <h4>{{or .Kind "A place that is not set up"}}{{if .Current}} <span class="tag is-on">New files go here</span>{{end}}</h4>
+          <p>{{.Where}}</p>
+          {{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{end}}
+          <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} Set by <code>{{.Variable}}</code>.{{end}}</p>
+          {{if and .Trouble .Trouble.Cause}}<details><summary class="link-btn">What it answered</summary><p class="note mono">{{.Trouble.Cause}}</p></details>{{end}}
+        </div>
+        {{if .Set}}<div class="btn-row">
+          <form hx-post="/settings/storage/test" hx-target="#test-{{.Name}}" hx-disabled-elt="find button">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button class="btn" type="submit">Test it</button>
+          </form>
+          {{if and $.Choices (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">Move the files here</a>{{end}}
+        </div>
+        <div class="storage-test" id="test-{{.Name}}" role="status"></div>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    <details class="storage-add"{{if not .Choices}} open{{end}}>
+      <summary class="link-btn">Add another place</summary>
+      <p>Add a line like one of these to the settings of the server and restart it. The place then shows up here, and you can test it before you use it. The name after <code>PROSA_STORAGE_</code> is yours to choose.</p>
+      <pre>PROSA_STORAGE_DISK=file:///mnt/disk/prosa
+PROSA_STORAGE_CLOUD=s3://my-bucket?endpoint=https://s3.example.com
+PROSA_STORAGE_GOOGLE=gs://my-bucket
+PROSA_STORAGE_AZURE=azblob://my-account/my-container
+PROSA_STORAGE_NAS=sftp://prosa@nas.local/backup/prosa</pre>
+      <p class="note">Keys and passwords go in lines of their own, such as <code>PROSA_STORAGE_CLOUD_KEY</code> and <code>PROSA_STORAGE_CLOUD_SECRET</code>. The panel never shows or asks for them.</p>
+    </details>
+  </section>
+
+  {{if not .Files}}<p class="sheet empty">No files yet. Run <code>prosa sync</code> on a machine to send its sessions.</p>{{else}}
+  <section class="sheet">{{template "figures" .Figures}}</section>
+
+  <section class="sheet">
+    {{template "sheet-head" (list "Check the files")}}
+    <p>{{if .CheckSaid}}{{.CheckSaid}} That was <time title="{{.CheckedAt}}">{{.Checked}}</time>.{{else}}Not checked yet. A check finds files that are missing or damaged.{{end}}</p>
+    {{if .Problems}}
+    <ul class="storage-problems">
+      {{range .Problems}}<li><p><span class="tag is-bad">{{.Kind}}</span> <a href="{{.URL}}">{{.Title}}</a></p><p class="note">{{.Detail}} {{.Next}}</p><p class="note mono">{{.Address}}</p></li>{{end}}
+    </ul>
+    {{if gt .ProblemCount (len .Problems)}}<p class="note">The newest of {{grouped .ProblemCount}}.</p>{{end}}
+    {{end}}
+    {{if not .Job}}<form class="btn-row" method="post" action="/settings/storage/check">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn" type="submit" name="whole" value="1">Read and compare every file</button>
+      <button class="btn btn-quiet" type="submit">Only look at sizes</button>
+    </form>{{end}}
+  </section>
+
+  {{if and .OldCopies (not .Job)}}
+  <section class="sheet setting-row">
+    <div>
+      {{template "sheet-head" (list "Old copies")}}
+      <p>{{pluralize .OldCopies "old copy is" "old copies are"}} still in the place the files were moved from, {{fileSize .OldBytes}} in all. If a file in the new place goes bad, a check repairs it from there.</p>
+    </div>
+    <form method="post" action="/settings/storage/clean" data-confirm="Remove {{pluralize .OldCopies "old copy" "old copies"}}? The files in the new place stay.">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn btn-danger" type="submit">Remove them</button>
+    </form>
+  </section>
+  {{end}}
+
+  {{if .Growth}}
+  <section class="sheet" id="growth">
+    {{template "sheet-head" (list "How it grows" (printf "Size of the files before compression, in%s" .Growth.Chart.ValueSuffix))}}
+    {{template "named-choices" (list "By" .GrowthBy)}}
+    {{template "legend" .Growth.Legend}}
+    {{template "chart" (list .Growth.Chart.Plot "Size of the raw files over time" "storage")}}
+  </section>
+  <section class="sheet">
+    {{template "sheet-head" (list "Largest sessions")}}
+    {{template "bars" .Largest}}
+  </section>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{/* storage-state changes a job. Dot is (list csrf id state label question). */}}
+{{define "storage-state"}}
+<form method="post" action="/settings/storage/state"{{if index . 4}} data-confirm="{{index . 4}}"{{end}}>
+  <input type="hidden" name="csrf" value="{{index . 0}}">
+  <input type="hidden" name="id" value="{{index . 1}}">
+  <input type="hidden" name="state" value="{{index . 2}}">
+  <button class="btn{{if index . 4}} btn-danger{{end}}" type="submit">{{index . 3}}</button>
+</form>
+{{end}}
+
+{{define "storage_progress"}}
+<div class="storage-meter" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{printf "%.0f" .Percent}}"><i class="bar" style="width: {{printf "%.1f" .Percent}}%"></i></div>
+<p>{{.Progress}}.{{if .Left}} {{.Left}}.{{end}}{{if eq .State "paused"}} Paused.{{end}}</p>
+{{if .Note}}<p class="storage-bad">{{if eq .State "running"}}<b>Waiting.</b> {{end}}{{.Note}}{{if eq .State "running"}} It goes on by itself when the place answers again.{{end}}</p>{{end}}
+{{if .FailedFiles}}<p class="note">{{pluralize .FailedFiles "file" "files"}} could not be read so far.</p>{{end}}
+{{end}}
+
+{{define "storage_test"}}
+<p><b>{{if .Passed}}It works.{{else}}It does not work.{{end}}</b></p>
+<ul class="storage-steps">{{range .Steps}}<li>{{if .Trouble}}<span class="tag is-bad">Failed</span>{{else}}{{template "i-check"}}{{end}} {{.Name}}{{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{else}} <span class="storage-took">{{.Took}}</span>{{end}}</li>{{end}}</ul>
+{{end}}

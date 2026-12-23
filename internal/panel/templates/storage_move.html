@@ -1,0 +1,48 @@
+{{define "storage_move"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-storage stack">
+  <header class="head">
+    <h1>Move the files</h1>
+    <p>Nothing has changed yet. This is what a move does.</p>
+  </header>
+
+  <section class="sheet">
+    {{template "sheet-head" (list "To")}}
+    <p>{{.To.Kind}}, {{.To.Where}}</p>
+    <p class="note">{{.To.Free}}{{if .Plan.AlreadyThere}} {{pluralize .Plan.AlreadyThere "file is" "files are"}} there already.{{end}}</p>
+    <div class="storage-test" role="status" hx-post="/settings/storage/test" hx-trigger="load" hx-vals='{"csrf": "{{.CSRF}}", "name": "{{.To.Name}}"}'><p class="note">Testing the place</p></div>
+  </section>
+
+  {{if .Plan.Trouble}}<p class="notice is-bad" role="alert"><b>{{.Plan.Trouble.Say}}</b> {{.Plan.Trouble.Fix}}</p>{{end}}
+
+  <section class="sheet">
+    {{template "sheet-head" (list "What moves")}}
+    {{if .From}}<ul class="storage-problems">{{range .From}}<li><p>{{or .Kind "A place that is not set up"}}, {{.Where}}</p><p class="note">{{.Size}}</p></li>{{end}}</ul>
+    {{template "figures" (list (figure "Files" (grouped .Plan.Files)) (figure "Size" (fileSize .Plan.RawBytes)) (figure "Room it needs" (fileSize .Plan.NeedBytes) .Need))}}
+    {{else}}<p>Every file is there already.</p>{{end}}
+    {{if .Plan.OutOfReach}}<p class="storage-bad">{{pluralize .Plan.OutOfReach "file is" "files are"}} in a place that is not set up, so {{if eq .Plan.OutOfReach 1}}it stays{{else}}they stay{{end}} there.</p>{{end}}
+  </section>
+
+  {{if not .Plan.Trouble}}
+  <form class="sheet" method="post" action="/settings/storage/move">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="to" value="{{.To.Name}}">
+    {{template "sheet-head" (list "How it goes")}}
+    <ol class="storage-how">
+      <li>New files go to the new place from now on.</li>
+      <li>Each file is copied, read back and compared with its hash. Only then does prosa use the new copy.</li>
+      <li>People can keep reading and syncing. If the server restarts, the move goes on where it was.</li>
+    </ol>
+    <label class="check"><input type="checkbox" name="remove" value="1"> Remove each old copy once its file has moved</label>
+    <p class="note">Without this the old copies stay, and you can remove them later.</p>
+    <div class="btn-row">
+      {{if .From}}<button class="btn btn-primary" type="submit" name="what" value="all">Move {{pluralize .Plan.Files "file" "files"}}</button>{{end}}
+      {{if not .Plan.NewFilesThere}}<button class="btn" type="submit" name="what" value="new">Only send new files there</button>{{end}}
+      <a class="btn btn-quiet" href="/settings/storage">Cancel</a>
+    </div>
+  </form>
+  {{else}}<p><a class="btn" href="/settings/storage">Back to Storage</a></p>{{end}}
+</div>
+{{end}}

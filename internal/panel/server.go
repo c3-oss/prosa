@@ -86,6 +86,10 @@ func loadViews() (map[string]*template.Template, error) {
 		{"place", "place.html"},
 		{"profiles", "profiles.html"},
 		{"settings", "settings.html"},
+		{"storage", "storage.html"},
+		{"storage_move", "storage_move.html"},
+		{"storage_progress", "storage.html"},
+		{"storage_test", "storage.html"},
 		{"devices", "devices.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
@@ -219,6 +223,14 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/settings/app-tokens", p.requireSession(p.csrfProtected(p.handleCreateAppToken)))
 	p.mux.HandleFunc("/settings/app-tokens/revoke", p.requireSession(p.csrfProtected(p.handleRevokeAppToken)))
 	p.mux.HandleFunc("/settings/reset", p.requireSession(p.csrfProtected(p.handleResetPreferences)))
+	p.mux.HandleFunc(storagePath, p.requireSession(p.handleStorage))
+	p.mux.HandleFunc(storagePath+"/job", p.requireSession(p.handleStorageJob))
+	p.mux.HandleFunc("GET "+storagePath+"/move", p.requireSession(p.handleStorageMove))
+	p.mux.HandleFunc("POST "+storagePath+"/move", p.requireSession(p.csrfProtected(p.handleStorageMove)))
+	p.mux.HandleFunc(storagePath+"/test", p.requireSession(p.csrfProtected(p.handleStorageTest)))
+	p.mux.HandleFunc(storagePath+"/check", p.requireSession(p.csrfProtected(p.handleStorageCheck)))
+	p.mux.HandleFunc(storagePath+"/clean", p.requireSession(p.csrfProtected(p.handleStorageClean)))
+	p.mux.HandleFunc(storagePath+"/state", p.requireSession(p.csrfProtected(p.handleStorageState)))
 	p.mux.HandleFunc("/raw/", p.requireSession(p.handleRawChunk))
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
 	p.mux.HandleFunc("/devices/", p.requireSession(p.csrfProtected(p.handleDevicesAction)))
@@ -281,7 +293,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "storage_progress", "storage_test":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so

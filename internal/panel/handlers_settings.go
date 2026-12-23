@@ -32,6 +32,7 @@ func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSe
 	return map[string]any{
 		"Title":         "Settings",
 		"Nav":           "settings",
+		"Tabs":          settingsTabs("general"),
 		"Email":         email,
 		"CSRF":          p.csrfFromRequest(r),
 		"Themes":        Themes,
