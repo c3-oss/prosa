@@ -8,7 +8,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -23,51 +22,45 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
-	row := h.Pool.QueryRow(ctx, `
-		SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens
-		FROM sessions s
-		LEFT JOIN session_usage su ON su.session_id = s.id
-		WHERE s.id = $1
-	`, req.Msg.Id)
-	s, err := scanSessionRow(row)
+	out := &prosav1.GetResponse{}
+	err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) (err error) {
+		out.Session, err = scanSessionRow(tx.QueryRow(ctx, `
+			SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
+			       s.started_at, s.last_activity_at, s.first_prompt, s.model,
+			       s.raw_uri, s.raw_hash, s.raw_size,
+			       s.parent_session_id, s.profile,
+			       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
+			       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens
+			FROM sessions s
+			LEFT JOIN session_usage su ON su.session_id = s.id
+			WHERE s.id = $1
+		`, req.Msg.Id))
+		if err != nil {
+			return err
+		}
+		if err := attachSessionKinds(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
+			return err
+		}
+		if err := attachSessionCosts(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
+			return err
+		}
+		if out.TotalTurns, out.MessageTurns, err = selectTurnCounts(ctx, tx, req.Msg.Id); err != nil {
+			return err
+		}
+		window := turnWindow{limit: req.Msg.TurnLimit, offset: req.Msg.TurnOffset, tail: req.Msg.TurnTail, total: out.TotalTurns}
+		if out.Turns, err = selectTurns(ctx, tx, req.Msg.Id, window); err != nil {
+			return err
+		}
+		out.Tools, err = selectTools(ctx, tx, req.Msg.Id)
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
 	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if err := attachSessionKinds(ctx, h.Pool, []*prosav1.Session{s}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := attachSessionCosts(ctx, h.Pool, []*prosav1.Session{s}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	totalTurns, messageTurns, err := selectTurnCounts(ctx, h.Pool, req.Msg.Id)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	window := turnWindow{limit: req.Msg.TurnLimit, offset: req.Msg.TurnOffset, tail: req.Msg.TurnTail, total: totalTurns}
-	turns, err := selectTurns(ctx, h.Pool, req.Msg.Id, window)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	tools, err := selectTools(ctx, h.Pool, req.Msg.Id)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	return connect.NewResponse(&prosav1.GetResponse{
-		Session:      s,
-		Turns:        turns,
-		Tools:        tools,
-		TotalTurns:   totalTurns,
-		MessageTurns: messageTurns,
-	}), nil
+	return connect.NewResponse(out), nil
 }
 
 func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[prosav1.ManifestRequest]) (*connect.Response[prosav1.ManifestResponse], error) {
@@ -282,8 +275,8 @@ func (w turnWindow) resolve() (offset, limit int64, all bool) {
 // selectTurnCounts returns the session's full turn count alongside the
 // conversational subset (kind not in tool_result/operational — the
 // panel's "turns" KPI definition).
-func selectTurnCounts(ctx context.Context, pool *pgxpool.Pool, sessionID string) (total, messages int64, err error) {
-	err = pool.QueryRow(
+func selectTurnCounts(ctx context.Context, db querier, sessionID string) (total, messages int64, err error) {
+	err = db.QueryRow(
 		ctx,
 		`SELECT COUNT(*), COUNT(*) FILTER (WHERE kind NOT IN ('tool_result', 'operational'))
 		 FROM turns WHERE session_id = $1`,
@@ -292,14 +285,14 @@ func selectTurnCounts(ctx context.Context, pool *pgxpool.Pool, sessionID string)
 	return total, messages, err
 }
 
-func selectTurns(ctx context.Context, pool *pgxpool.Pool, sessionID string, window turnWindow) ([]*prosav1.Turn, error) {
+func selectTurns(ctx context.Context, db querier, sessionID string, window turnWindow) ([]*prosav1.Turn, error) {
 	q := `SELECT role, content, ts, kind, tool_name FROM turns WHERE session_id = $1 ORDER BY ts ASC, id ASC`
 	args := []any{sessionID}
 	if offset, limit, all := window.resolve(); !all {
 		q += ` OFFSET $2 LIMIT $3`
 		args = append(args, offset, limit)
 	}
-	rows, err := pool.Query(ctx, q, args...)
+	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -328,8 +321,8 @@ func selectTurns(ctx context.Context, pool *pgxpool.Pool, sessionID string, wind
 	return out, rows.Err()
 }
 
-func selectTools(ctx context.Context, pool *pgxpool.Pool, sessionID string) ([]*prosav1.ToolUsage, error) {
-	rows, err := pool.Query(
+func selectTools(ctx context.Context, db querier, sessionID string) ([]*prosav1.ToolUsage, error) {
+	rows, err := db.Query(
 		ctx,
 		`SELECT name, count FROM session_tools WHERE session_id = $1 ORDER BY count DESC, name ASC`,
 		sessionID,

@@ -539,3 +539,44 @@ func randomHandlersHex(t *testing.T, n int) string {
 	require.NoError(t, err)
 	return hex.EncodeToString(b)
 }
+
+// What a session answers is from one moment, so that its turns fit their count.
+func TestGetReadsASessionAtOnce(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	push := kindSessionPush("bearer-a", "one", "", "raw")
+	push.Msg.Tools = []*prosav1.ToolUsage{{Name: "Bash", Count: 1}}
+	_, err := client.Push(ctx, push)
+	require.NoError(t, err)
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	_, err = tx.Exec(ctx, `LOCK TABLE session_tools IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	got := make(chan *prosav1.GetResponse, 1)
+	failed := make(chan error, 1)
+	go func() {
+		req := connect.NewRequest(&prosav1.GetRequest{Id: "one"})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := client.Get(ctx, req)
+		if err != nil {
+			failed <- err
+			return
+		}
+		got <- resp.Msg
+	}()
+	waitForOther(t, ctx, pool, tx, failed) // the turns are read
+	_, err = tx.Exec(ctx, `UPDATE session_tools SET count = 2`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	select {
+	case one := <-got:
+		require.Len(t, one.Turns, 1)
+		require.EqualValues(t, 1, one.Tools[0].Count)
+	case err := <-failed:
+		t.Fatal(err)
+	}
+}

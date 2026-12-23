@@ -168,9 +168,9 @@ push is dated shortly before it commits, so a session pushed in that minute
 comes back once more.
 
 A list, its `total_count` and all that comes with its sessions are read in one
-`REPEATABLE READ` transaction, so they describe one moment. A client that reads a
-long list page after page passes the start and the ID of the last session it got
-as `until` and `after_id`. Each page begins there, so every session that stays as
+`REPEATABLE READ` transaction, so they describe one moment, and so are a session,
+its turns and their count in Get. A client that reads a long list page after page
+passes the start and the ID of the last session it got as `until` and `after_id`. Each page begins there, so every session that stays as
 it is while the client reads is on one of the pages, however many others move.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
