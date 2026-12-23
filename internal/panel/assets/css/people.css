@@ -81,6 +81,7 @@
 
 .person-forms {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   margin-block: 6px 10px;
   padding: 14px 16px;
@@ -96,7 +97,9 @@
 }
 
 .field.is-fit {
+  grid-template-columns: minmax(0, auto);
   width: auto;
+  max-width: 100%;
 }
 
 .team-new {
