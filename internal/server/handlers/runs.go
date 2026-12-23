@@ -239,6 +239,16 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	if err != nil {
 		return nil, err
 	}
+	// The same request again gets its run, which may have the session by now.
+	if id, err := askedBefore(ctx, h.pool, msg.RequestId); err != nil {
+		return nil, internal(err)
+	} else if id != "" {
+		run, err := h.find(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&prosav1.CreateRunResponse{Run: run}), nil
+	}
 	m, err := h.machine(ctx, msg.DeviceId)
 	if err != nil {
 		return nil, err
@@ -266,6 +276,19 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	}
 
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		if run.ResumeSessionId != "" {
+			// Two people who continue one session at once get one run.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, run.ResumeSessionId); err != nil {
+				return err
+			}
+			if id, err := askedBefore(ctx, tx, msg.RequestId); err != nil || id != "" {
+				run.Id = id
+				return err
+			}
+			if err := sessionIsFree(ctx, tx, run.ResumeSessionId); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO runs(id, request_id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, limit_usd,
 			                 state, session_id, resume_session_id, context_session_id, asked_by, asked_via)
@@ -293,6 +316,27 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 		return nil, err
 	}
 	return connect.NewResponse(&prosav1.CreateRunResponse{Run: run}), nil
+}
+
+// askedBefore is the run a request made, or nothing.
+func askedBefore(ctx context.Context, q querier, request string) (id string, err error) {
+	if request == "" {
+		return "", nil
+	}
+	err = q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE request_id = $1), '')`, request).Scan(&id)
+	return id, err
+}
+
+// sessionIsFree refuses a session that a run has already.
+func sessionIsFree(ctx context.Context, q querier, session string) error {
+	var other string
+	if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE session_id = $1 LIMIT 1), '')`, session).Scan(&other); err != nil {
+		return internal(err)
+	}
+	if other != "" {
+		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("this session belongs to run %s. Reply there", other))
+	}
+	return nil
 }
 
 func checkPrompt(body string) (string, error) {
@@ -337,14 +381,6 @@ func (h *RunsHandler) checkSource(ctx context.Context, run *prosav1.Run) error {
 	}
 	if device != run.DeviceId {
 		return refused("this session is on another machine. Hand it over as text instead")
-	}
-	var other string
-	err = h.pool.QueryRow(ctx, `SELECT id FROM runs WHERE session_id = $1 LIMIT 1`, run.ResumeSessionId).Scan(&other)
-	if err == nil {
-		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("this session belongs to run %s. Reply there", other))
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return internal(err)
 	}
 	run.Agent, run.Profile, run.Folder, run.SessionId = agent, profile, path.Clean(folder), run.ResumeSessionId
 	return nil
@@ -530,7 +566,10 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 		}
 		freedom := req.Msg.Freedom
 		if freedom == "" {
-			freedom = run.Freedom
+			// Full freedom is asked for each time.
+			if freedom = run.Freedom; freedom == runs.Full {
+				freedom = runs.Edit
+			}
 		}
 		if err := checkFreedom(m, freedom); err != nil {
 			return err
@@ -603,7 +642,7 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			return err
 		case runs.OrderStop:
 			// What is still in the queue never starts.
-			if _, err := tx.Exec(ctx, `UPDATE run_messages SET outcome = 'stopped', finished_at = NOW() WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL`, run.Id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run was stopped.', finished_at = NOW() WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL`, run.Id); err != nil {
 				return err
 			}
 			var sent int

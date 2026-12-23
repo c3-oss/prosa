@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,6 +98,16 @@ func (l *runsLab) get(t *testing.T, id string) *prosav1.GetRunResponse {
 	res, err := l.owner.GetRun(l.ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id}))
 	require.NoError(t, err)
 	return res.Msg
+}
+
+// done is a run that got to its end.
+func (l *runsLab) done(t *testing.T, freedom string) *prosav1.Run {
+	t.Helper()
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", freedom, "one"))
+	l.poll(t, l.poll(t)[0].Key)
+	l.report(t, 1, l.get(t, run.Id).Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Done, SessionId: "s1"})
+	return run
 }
 
 func TestRunsStayInsideWhatTheMachineOffers(t *testing.T) {
@@ -290,6 +301,96 @@ func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
 	got := l.get(t, run.Id).Run
 	require.Equal(t, runs.Saved, got.State)
 	require.Contains(t, got.Error, "12 hours")
+}
+
+func TestALateReplyIsNotSent(t *testing.T) {
+	l := newRunsLab(t)
+	run := l.done(t, runs.Edit)
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "and this"}))
+	require.NoError(t, err)
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours' WHERE sent_at IS NULL`)
+	require.NoError(t, err)
+	require.Empty(t, l.poll(t))
+	got := l.get(t, run.Id)
+	require.Equal(t, runs.Done, got.Run.State, "the run is how it was")
+	require.Contains(t, got.Run.Error, "was not sent")
+	require.False(t, got.Run.Seen)
+	require.Equal(t, runs.Stopped, got.Messages[1].Outcome)
+}
+
+func TestAReplyIsNotLostToAnEndThatComesAgain(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	for _, state := range []string{runs.Failed, runs.Interrupted, runs.Done} {
+		run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+		l.poll(t, l.poll(t)[0].Key)
+		m := l.get(t, run.Id).Messages[0].Id
+		end := &prosav1.Run{Id: run.Id, State: state, Error: "why", SessionId: "s-" + state, CostUsd: 1, Review: runs.ReviewOpen}
+		l.report(t, 5, m, end)
+		_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+		require.NoError(t, err)
+
+		end.Review = runs.ReviewKept
+		l.report(t, 6, m, end)
+		got := l.get(t, run.Id)
+		require.Equal(t, runs.Queued, got.Run.State, state)
+		require.Empty(t, got.Run.Error)
+		require.Equal(t, runs.ReviewKept, got.Run.Review)
+		require.Equal(t, state, got.Messages[0].Outcome)
+		orders := l.poll(t)
+		require.Len(t, orders, 1)
+		require.Equal(t, "two", orders[0].Message.Body)
+		l.poll(t, orders[0].Key)
+		l.report(t, 7, orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Done})
+	}
+}
+
+func TestFullFreedomDoesNotCarryOver(t *testing.T) {
+	l := newRunsLab(t)
+	l.offer.MaxFreedom = runs.Full
+	run := l.done(t, runs.Full)
+	for _, want := range []string{"", runs.Full} {
+		_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "more", Freedom: want}))
+		require.NoError(t, err)
+	}
+	messages := l.get(t, run.Id).Messages
+	require.Equal(t, runs.Edit, messages[1].Freedom)
+	require.Equal(t, runs.Full, messages[2].Freedom)
+}
+
+func TestOneSessionGetsOneRun(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	_, err := l.pool.Exec(l.ctx, `
+		INSERT INTO sessions(id, agent, device_id, project_path, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
+		VALUES ('s', 'claude-code', 'studio', '/w/shop', NOW(), NOW(), '', '', 0)
+	`)
+	require.NoError(t, err)
+	ids, refusals := make(chan string, 8), make(chan error, 8)
+	var all sync.WaitGroup
+	for i := range 8 {
+		all.Go(func() {
+			req := l.ask("", "", "go on")
+			req.ResumeSessionId, req.RequestId = "s", []string{"one", "two"}[i%2]
+			res, err := l.owner.CreateRun(l.ctx, connect.NewRequest(req))
+			if err != nil {
+				refusals <- err
+				return
+			}
+			ids <- res.Msg.Run.Id
+		})
+	}
+	all.Wait()
+	close(ids)
+	close(refusals)
+	require.Len(t, ids, 4, "the request that came first gets its run each time")
+	first := <-ids
+	for id := range ids {
+		require.Equal(t, first, id)
+	}
+	for err := range refusals {
+		require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+	}
 }
 
 func TestHandoverIsTheEndOfTheConversation(t *testing.T) {

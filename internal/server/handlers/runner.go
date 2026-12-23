@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
@@ -202,6 +203,38 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 			return err
 		}
 	}
+	return h.lateReplies(ctx, tx, device)
+}
+
+// lateReplies are not sent, and their runs are again how they were.
+func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device string) error {
+	const why = "The machine was away for more than 12 hours, so your last message was not sent."
+	rows, err := tx.Query(ctx, `
+		UPDATE run_messages m SET outcome = 'stopped', error = $3, finished_at = NOW() FROM runs r
+		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NOT NULL
+		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
+		  AND NOT EXISTS (SELECT 1 FROM runs b WHERE b.device_id = $1 AND b.state IN ('running', 'waiting'))
+		RETURNING m.run_id
+	`, device, runs.StartWaits.Seconds(), why)
+	if err != nil {
+		return err
+	}
+	late, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range late {
+		if _, err := tx.Exec(ctx, `
+			UPDATE runs SET error = $2, seen = FALSE, updated_at = NOW(), state = COALESCE(
+				(SELECT outcome FROM run_messages WHERE run_id = $1 AND outcome <> '' AND sent_at IS NOT NULL ORDER BY id DESC LIMIT 1), 'stopped')
+			WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND outcome = '')
+		`, id, why); err != nil {
+			return err
+		}
+		if err := tellRun(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -324,7 +357,7 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 	if !ok {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only a machine reports its runs"))
 	}
-	r := req.Msg.Run
+	r := proto.CloneOf(req.Msg.Run)
 	if r == nil || r.Id == "" {
 		return nil, invalid("missing run")
 	}
@@ -346,6 +379,22 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		}
 	}
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		var state, outcome string
+		err := tx.QueryRow(ctx, `
+			SELECT state, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
+		`, r.Id, device, req.Msg.MessageId).Scan(&state, &outcome)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // a run of another machine
+		}
+		if err != nil {
+			return err
+		}
+		// The end of a message comes again when changes are settled or an answer
+		// got lost. A reply that waits by then is not touched.
+		again := outcome != "" && runs.Ended(r.State)
+		if again && state == runs.Queued {
+			r.State, r.Error, r.Activity = runs.Queued, "", ""
+		}
 		// seen turns off when a run comes to need its owner, or ends.
 		tag, err := tx.Exec(ctx, `
 			UPDATE runs SET
@@ -360,9 +409,14 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		`, r.Id, device, req.Msg.Seq, r.State, r.SessionId, r.Activity, r.LiveText, question, r.Error,
 			r.CostUsd, r.Branch, r.Review, r.FilesChanged, r.LinesAdded, r.LinesRemoved, req.Msg.HasChanges, changes)
 		if err != nil || tag.RowsAffected() == 0 {
-			return err // an older report, or a run of another machine
+			return err // an older report
 		}
-		if err := h.settleMessage(ctx, tx, req.Msg); err != nil {
+		if again {
+			_, err = tx.Exec(ctx, `UPDATE run_messages SET cost_usd = $3 WHERE id = $1 AND run_id = $2`, req.Msg.MessageId, r.Id, req.Msg.MessageCostUsd)
+		} else {
+			err = h.settleMessage(ctx, tx, req.Msg)
+		}
+		if err != nil {
 			return err
 		}
 		return tellMachine(ctx, tx, device, r.Id)
@@ -397,7 +451,7 @@ func (h *RunnerHandler) settleMessage(ctx context.Context, tx pgx.Tx, msg *prosa
 	if r.State != runs.Done {
 		// Nothing that waits behind a run that did not go well starts by itself.
 		_, err := tx.Exec(ctx, `
-			UPDATE run_messages SET outcome = 'stopped', error = 'Not sent, because the run ended before it.', finished_at = NOW()
+			UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run ended before it.', finished_at = NOW()
 			WHERE run_id = $1 AND outcome = '' AND (sent_at IS NULL OR started_at IS NULL) AND id <> $2
 		`, r.Id, msg.MessageId)
 		return err
