@@ -102,12 +102,13 @@ func TestPlainTextEmpty(t *testing.T) {
 
 func TestReportLoadsNoImages(t *testing.T) {
 	for in, want := range map[string]string{
-		"![a chart](https://example.com/a.png)":              `<a href="https://example.com/a.png" rel="noreferrer">a chart</a>`,
-		"![](https://example.com/a.png)":                     `<a href="https://example.com/a.png" rel="noreferrer">https://example.com/a.png</a>`,
-		"[![badge](https://example.com/b.svg)](https://x.y)": `<a href="https://x.y">badge</a>`,
-		"[![](https://example.com/b.svg)](https://x.y)":      `<a href="https://x.y">https://example.com/b.svg</a>`,
-		"![](javascript:alert(1))":                           `<a href="" rel="noreferrer">image</a>`,
-		"![x](javascript:alert(1))":                          `<a href="" rel="noreferrer">x</a>`,
+		"![a chart](https://example.com/a.png)":                 `<a href="https://example.com/a.png" rel="noreferrer">a chart</a>`,
+		"![](https://example.com/a.png)":                        `<a href="https://example.com/a.png" rel="noreferrer">https://example.com/a.png</a>`,
+		"[![badge](https://example.com/b.svg)](https://x.y)":    `<a href="https://x.y">badge</a>`,
+		"[![](https://example.com/b.svg)](https://x.y)":         `<a href="https://x.y">https://x.y</a>`,
+		"[![](https://example.com/b.svg)](javascript:alert(1))": `<a href="">image</a>`,
+		"![](javascript:alert(1))":                              `<a href="" rel="noreferrer">image</a>`,
+		"![x](javascript:alert(1))":                             `<a href="" rel="noreferrer">x</a>`,
 	} {
 		if got := string(Report(in)); !strings.Contains(got, want) || strings.Contains(got, "<img") {
 			t.Fatalf("%s became %s", in, got)

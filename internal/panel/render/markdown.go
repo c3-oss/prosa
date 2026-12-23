@@ -50,13 +50,16 @@ type imageLinks struct{}
 
 func (imageLinks) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(ast.KindImage, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-		before, after := "", ""
-		to := util.URLEscape(n.(*ast.Image).Destination, true)
-		if gmhtml.IsDangerousURL(to) {
+		before, after, to := "", "", n.(*ast.Image).Destination
+		link := linkAround(n)
+		if link != nil {
+			to = link.Destination
+		}
+		if to = util.URLEscape(to, true); gmhtml.IsDangerousURL(to) {
 			to = nil
 		}
 		to = util.EscapeHTML(to)
-		if !inLink(n) {
+		if link == nil {
 			before, after = fmt.Sprintf(`<a href="%s" rel="noreferrer">`, to), "</a>"
 		}
 		if !entering {
@@ -71,14 +74,14 @@ func (imageLinks) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	})
 }
 
-// inLink is true for an image that is part of a link, which holds no other.
-func inLink(n ast.Node) bool {
+// linkAround is the link that an image is part of, which holds no other.
+func linkAround(n ast.Node) *ast.Link {
 	for up := n.Parent(); up != nil; up = up.Parent() {
-		if up.Kind() == ast.KindLink {
-			return true
+		if link, ok := up.(*ast.Link); ok {
+			return link
 		}
 	}
-	return false
+	return nil
 }
 
 func convert(md goldmark.Markdown, s string) template.HTML {
