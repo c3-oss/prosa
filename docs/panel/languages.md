@@ -78,7 +78,8 @@ The English text is the key. A template reads as the page does:
 
 - Scripts have `t('…', {name: value})` and `tn(count, '…')`. The page carries
   their messages, and `assets/words.js` reads them.
-- `i18n.Msg("…")` marks a text in a table that `l.T` translates later.
+- `i18n.Msg("…")` marks a text in a table that `l.T` translates later, or `l.N`
+  when it has a form for one and a form for more.
 - A note for the translator follows ` // ` and never shows:
   `"Time // column: when a session started"`. The same word with another note is
   another message.

@@ -130,7 +130,8 @@ func (l *Locale) RichN(n any, msg string, args ...any) template.HTML {
 	return template.HTML(l.fill(form, args, markup)) //nolint:gosec // fill escapes text and values
 }
 
-// Msg marks a message that T gets later, for the tests that look for them.
+// Msg marks a message that T gets later, or N when it has a bar, for the tests
+// that look for them.
 func Msg(msg string) string { return msg }
 
 // word is the message in this language, or in English while it has none.

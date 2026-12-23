@@ -125,7 +125,8 @@ func messages(t *testing.T) []message {
 	var out []message
 	add := func(call, text, where string) {
 		marks := strings.HasPrefix(strings.ToLower(call), "rich") || link.MatchString(text) // Msg does not tell how a text is used
-		out = append(out, message{text, where, strings.EqualFold(call, "n") || strings.EqualFold(call, "richn"), marks})
+		forms := strings.EqualFold(call, "n") || strings.EqualFold(call, "richn") || call == "Msg" && strings.Contains(text, "|")
+		out = append(out, message{text, where, forms, marks})
 	}
 	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
 		ast.Inspect(file, func(node ast.Node) bool {
@@ -276,6 +277,14 @@ func destinations(text string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func TestAMessageForLaterHasItsForms(t *testing.T) {
+	t.Parallel()
+	all := messages(t)
+	i := slices.IndexFunc(all, func(m message) bool { return m.text == "{n} command|{n} commands" })
+	require.GreaterOrEqual(t, i, 0)
+	require.Equal(t, "the number is missing", wrong(all[i], "{n} comando|", 3))
 }
 
 func TestWrongTranslationsAreFound(t *testing.T) {
