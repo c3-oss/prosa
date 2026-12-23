@@ -770,6 +770,7 @@ var esES = &Locale{
 		"Find out why the test for saving a game fails, and fix it":                                          "Averigua por qué falla la prueba de guardar la partida y arréglalo",
 		"Goes on in the same session: [{title}]({url})":                                                      "Continúa en la misma sesión: [{title}]({url})",
 		"Starts a new session that knows what was said in [{title}]({url})":                                  "Empieza una sesión nueva que sabe lo que se dijo en [{title}]({url})",
+		"That session belongs to [a run]({url}). Reply there to go on in the same one.":                      "Esa sesión pertenece a [una ejecución]({url}). Responde en ella para continuar en la misma sesión.",
 		"{project} is not among the projects that agents may work in on {machine}, so choose where to work.": "{project} no está entre los proyectos en los que pueden trabajar los agentes en {machine}. Elige dónde trabajar.",
 		"To go on in the same session, open its folder to agents first. Run on that machine: `{command}`":    "Para continuar en la misma sesión, abre antes su carpeta a los agentes. Ejecuta en esa máquina: `{command}`",
 		"{project} is not open to agents any more, so choose where to work.":                                 "{project} ya no está abierto a los agentes. Elige dónde trabajar.",

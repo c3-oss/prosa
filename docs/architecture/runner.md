@@ -210,6 +210,8 @@ chose.
 - A choice in the form for a new run is sent to the server to draw the rest. What
   was chosen meanwhile is asked again. Starting waits for the answer, and stops
   when it changed something that was in sight.
+- A form that goes on with a session sends how it said it would: in the same one,
+  or in a new one that knows it. When that does not fit any more, nothing starts.
 - A form that somebody writes in stays while the page around it changes.
 - A button that came or moved in the last 0.7 seconds takes no click, because it
   is not the one that somebody aimed at.

@@ -762,6 +762,7 @@ var ptBR = &Locale{
 		"Find out why the test for saving a game fails, and fix it":                                          "Descubra por que o teste de salvar o jogo falha e corrija",
 		"Goes on in the same session: [{title}]({url})":                                                      "Continua na mesma sessão: [{title}]({url})",
 		"Starts a new session that knows what was said in [{title}]({url})":                                  "Começa uma sessão nova que sabe o que foi dito em [{title}]({url})",
+		"That session belongs to [a run]({url}). Reply there to go on in the same one.":                      "Essa sessão pertence a [uma execução]({url}). Responda nela para continuar na mesma sessão.",
 		"{project} is not among the projects that agents may work in on {machine}, so choose where to work.": "{project} não está entre os projetos em que os agentes podem trabalhar em {machine}. Escolha onde trabalhar.",
 		"To go on in the same session, open its folder to agents first. Run on that machine: `{command}`":    "Para continuar na mesma sessão, abra antes a pasta dela aos agentes. Rode nessa máquina: `{command}`",
 		"{project} is not open to agents any more, so choose where to work.":                                 "{project} não está mais aberto a agentes. Escolha onde trabalhar.",

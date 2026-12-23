@@ -203,15 +203,50 @@ func TestGoingOnWithASession(t *testing.T) {
 	p := newAgentsPanel(t, f)
 	require.Contains(t, getPage(t, p, "/agents?session=s-1"), "Goes on in the same session")
 
-	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}}
+	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
 	postForm(t, p, "/agents/start", form, false)
 	require.Equal(t, "s-1", f.created.ResumeSessionId)
 	require.Empty(t, f.created.ContextSessionId)
 
 	form.Set("agent", "codex")
+	form.Set("goes", "new")
 	postForm(t, p, "/agents/start", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
+}
+
+// A form does what it said, or nothing.
+func TestAContinuationNeverTurnsIntoANewConversation(t *testing.T) {
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
+	p := newAgentsPanel(t, f)
+	require.Contains(t, getPage(t, p, "/agents?session=s-1"), `name="goes" value="same"`)
+	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
+
+	// Another tab was faster, so the server has to say no.
+	f.runs = []*prosav1.Run{{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", State: "running", SessionId: "s-1", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now()}}
+	f.refuse = connect.NewError(connect.CodeAlreadyExists, errors.New("this session belongs to run r1. Reply there"))
+	rec := postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, "s-1", f.created.ResumeSessionId, "the same request again still gets its run")
+	require.Empty(t, f.created.ContextSessionId)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), ">More</textarea>")
+	require.Contains(t, rec.Body.String(), "This session belongs to run r1. Reply there.")
+	require.Contains(t, rec.Body.String(), `That session belongs to <a href="/agents/runs/r1">a run</a>.`)
+	require.Contains(t, rec.Body.String(), "Starts a new session")
+	require.Contains(t, rec.Body.String(), `name="goes" value="new"`, "and the next press means that")
+	f.refuse = nil
+	form.Set("goes", "new")
+	postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, "s-1", f.created.ContextSessionId)
+
+	// Without a script the settings can be others than the page was drawn for.
+	f.created, f.runs = nil, nil
+	form.Set("goes", "same")
+	form.Set("agent", "codex")
+	require.Contains(t, postForm(t, p, "/agents/start", form, false).Body.String(), "The settings changed with what you chose.")
+	form.Del("goes")
+	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/agents/start", form, false).Code)
+	require.Nil(t, f.created)
 }
 
 func TestChangingASavedRunIsNotANewOne(t *testing.T) {
@@ -230,7 +265,7 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 
 	form := url.Values{
 		"prompt": {"Go on, and test it"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"edit"},
-		"session": {"s-1"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
+		"session": {"s-1"}, "goes": {"same"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
 	}
 	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code)
 	require.Nil(t, f.created, "there is one run, the one that was saved")
@@ -279,7 +314,7 @@ func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	page := getPage(t, p, "/agents?again=r1")
 	require.Contains(t, page, "Starts a new session that knows what was said in")
 	require.Contains(t, page, `value="look" checked`, "full freedom was for one time")
-	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}}, false)
+	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"new"}}, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId)
 }

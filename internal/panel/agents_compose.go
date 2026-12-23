@@ -66,8 +66,9 @@ type runSource struct {
 	Same                  bool // the same agent goes on in the same session
 	Lost                  string
 	Place                 string
-	Elsewhere             bool // its project is not on the chosen machine
-	taken                 bool // it belongs to another run
+	Elsewhere             bool   // its project is not on the chosen machine
+	RunURL                string // the run that it belongs to already
+	fits                  bool   // what is chosen is what the session has
 	device, agent, folder string
 	model, repo           string
 }
@@ -83,6 +84,19 @@ func newRunSource(l *i18n.Locale, s *prosav1.Session) *runSource {
 		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).label(l),
 		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(), repo: repo,
 	}
+}
+
+// How a form says that it goes on, so that sending it does that or nothing.
+const (
+	goesSame = "same" // in the same session
+	goesNew  = "new"  // in a new one that knows it
+)
+
+func (s *runSource) Goes() string {
+	if s.Same {
+		return goesSame
+	}
+	return goesNew
 }
 
 func sessionURL(id string) string { return withQuery("/sessions", url.Values{"session": {id}}) }
@@ -119,9 +133,10 @@ func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, s
 	c.chooseFreedom(form.Get("freedom"))
 	c.chooseLimit(form.Get("limit"))
 	if source != nil {
-		source.Same = !source.taken && source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
+		source.fits = source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
+		source.Same = source.fits && source.RunURL == ""
 		worktree := strings.Contains(source.folder, "/worktrees/")
-		if source.device == c.at.DeviceId && !source.Same && !source.taken && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
+		if source.device == c.at.DeviceId && !source.Same && source.RunURL == "" && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
 			source.Lost = "prosa runner allow " + shortenHomePath(source.folder)
 		}
 	}
@@ -403,10 +418,13 @@ func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunReques
 		LimitUsd: limit, Prompt: form.Get("prompt"), SaveOnly: form.Get("then") == "save", AskedBy: by, RequestId: form.Get("request"),
 	}
 	if c.Source != nil {
-		if c.Source.Same {
+		switch goes := form.Get("goes"); {
+		case goes == goesSame && c.Source.fits: // the server refuses it when another run has it by now
 			req.ResumeSessionId = c.Source.ID
-		} else {
+		case goes == goesNew:
 			req.ContextSessionId = c.Source.ID
+		default:
+			return nil, errors.New(c.l.T(errOtherTerms))
 		}
 	}
 	return req, nil

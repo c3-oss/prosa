@@ -184,6 +184,11 @@ knows what was said before. On another machine prosa chooses the project for you
 only when exactly one there is the same repository. So you can begin with Claude Code on one machine and
 go on with Codex on another.
 
+The form says which of the two it does. When that is not possible any more, such
+as after you continued the session in another tab, nothing starts and the form
+says what it would do now. `prosa run --continue` only goes on in the same
+session, and `--with` always starts a new one.
+
 prosa does not go on with a session that somebody used in the last 20 seconds,
 so two agents never write to one conversation.
 

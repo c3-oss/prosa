@@ -216,7 +216,9 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		if err != nil {
 			return nil, err
 		}
-		source.taken = len(theirs.Msg.Runs) > 0 && theirs.Msg.Runs[0].Id != change
+		if of := theirs.Msg.Runs; len(of) > 0 && of[0].Id != change {
+			source.RunURL = "/agents/runs/" + of[0].Id
+		}
 	}
 	c := newComposer(langOf(r), form, machines, source, last)
 	c.Change, c.Behind = change, behind
