@@ -5,7 +5,7 @@
   <header class="sp-header">
     <div class="sp-bar">
       <p class="sp-path">
-        {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .RegionName .PlaceName}}<span class="sp-region">{{.RegionName}} / </span>{{end}}<b>{{.PlaceName}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
+        {{if .Place.Slug}}<a href="{{.PlaceURL}}" title="{{.PlaceName}}">{{if ne .RegionName .PlaceName}}<span class="sp-region">{{.RegionName}} / </span>{{end}}<b>{{.PlaceName}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
         {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="{{t "Open repository"}}" aria-label="{{t "Open repository"}}">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
       {{if .GoOnURL}}<a class="btn" href="{{.GoOnURL}}">{{.GoOn}}</a>{{end}}

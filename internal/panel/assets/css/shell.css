@@ -105,13 +105,13 @@ html.is-waiting::before {
   width: 210px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1060px) {
   .top-search {
     display: none;
   }
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 1180px) {
   .top {
     padding-inline: 16px;
   }
@@ -140,7 +140,7 @@ html.is-waiting::before {
     z-index: 30;
     inset: auto 0 0;
     display: grid;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-columns: minmax(max-content, 1fr);
     grid-auto-flow: column;
     gap: 0;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom));

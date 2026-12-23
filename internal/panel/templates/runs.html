@@ -6,7 +6,7 @@
   <span class="line-title">{{.Title}}</span>
   <span class="line-meta">
     <span class="line-marks">{{if not .Status.Done}}{{template "run-status" .}}{{end}}</span>
-    <span class="line-agent">{{.Mark}}{{.AgentName}}</span>
+    <span class="line-agent">{{.Mark}}<span>{{.AgentName}}</span></span>
     <span class="line-device">{{.Machine}}</span>
     <span class="line-length">{{.Length}}</span>
     <span class="line-spend">{{.Spend}}</span>

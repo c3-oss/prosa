@@ -37,7 +37,7 @@
 <section class="sheet" aria-label="{{t "Needs you // a list of runs"}}">
   {{template "sheet-head" (list (t "Needs you // a list of runs"))}}
   <ol class="run-list">{{range .Needs}}<li class="run-card">
-    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}">{{.Title}}</a></p>
+    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}" title="{{.Title}}">{{.Title}}</a></p>
     {{with .Ask}}{{template "run-ask" .}}{{else}}
       <p class="run-now">{{if .Settling}}<span class="run-pulse"></span>{{if .Away}}{{t "{activity}. This waits for {machine}, which is away." "activity" .Activity "machine" .Machine}}{{else}}{{.Activity}}{{end}}{{else}}{{.Mark}}{{rich "{agent} is done and changed {changes}. [Look at the changes]({url})" "agent" .AgentName "changes" .Changes "url" (print .URL "#changes")}}{{end}}</p>
     {{end}}
@@ -50,7 +50,7 @@
 {{if .Working}}<section class="sheet" aria-label="{{t "Working // a list of runs"}}">
   {{template "sheet-head" (list (t "Working // a list of runs"))}}
   <ol class="run-list">{{range .Working}}<li class="run-card">
-    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}">{{.Title}}</a></p>
+    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}" title="{{.Title}}">{{.Title}}</a></p>
     <p class="run-now"><span class="run-pulse"></span>{{.Mark}}{{if .Away}}{{t "{machine} is away, so this may be old" "machine" .Machine}}{{else}}{{or .Activity (t "Working // a run")}}{{end}}{{with .Spend}} <small>{{.}}</small>{{end}}</p>
   </li>{{end}}</ol>
 </section>{{end}}

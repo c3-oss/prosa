@@ -456,6 +456,14 @@
 
 .tool-entry-time {
   margin-left: auto;
+  white-space: nowrap;
+}
+
+/* What a tool was used on says more than how long its answer is. */
+@container session (max-width: 340px) {
+  .tool-entry-summary small {
+    display: none;
+  }
 }
 
 /* Subagents: a card in the project's color, on the agent's side. */

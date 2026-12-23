@@ -490,6 +490,10 @@
     margin-left: 0;
   }
 
+  .run-ask .run-buttons .input {
+    flex-basis: 100%;
+  }
+
   .run-page {
     padding-inline: 0;
   }
