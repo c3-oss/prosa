@@ -34,17 +34,15 @@ type Backend interface {
 }
 
 // tidier is a backend that needs a corner of its own to write. Tidy makes it when it
-// is missing and removes what interrupted writes left there. It asks same whether the
-// place is still the right one, and undoes what it made when it is not.
+// is missing and removes what interrupted writes left there.
 type tidier interface {
-	Tidy(ctx context.Context, id string, same func(context.Context) error) error
+	Tidy(ctx context.Context) error
 }
 
-// holder is a backend on a disk, where another disk can come to the same address at any
-// moment. What Hold returns writes and removes only on the disk of the place with this
-// id, once that was seen there. Close lets it go.
+// holder is a folder, where another disk can come to the same path at any moment. What
+// Hold returns stays on the disk that was there. Close lets it go.
 type holder interface {
-	Hold(id string) (Backend, error)
+	Hold() (Backend, error)
 }
 
 // roomer is a backend that knows how much more it can take.
@@ -70,8 +68,9 @@ const (
 	Unclaimed   Kind = "unclaimed"   // it has no mark yet, and one cannot be written safely
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
-	Unset       Kind = "unset"   // files are there and the settings do not name it
-	Foreign     Kind = "foreign" // the file came there without prosa
+	Unset       Kind = "unset"    // files are there and the settings do not name it
+	Foreign     Kind = "foreign"  // the file came there without prosa
+	Unproven    Kind = "unproven" // what is read there is no reason to delete anything
 	Other       Kind = "other"
 
 	// Why something cannot be done now.

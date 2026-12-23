@@ -167,14 +167,14 @@ func TestMoveKeepsEveryByte(t *testing.T) {
 			h.requireWhole(h.files)
 			require.Equal(t, 150, inside(t, h.new))
 
-			left, _, err := h.files.Copies(t.Context())
+			left, err := h.files.Copies(t.Context())
 			require.NoError(t, err)
 			if removeOld {
-				require.Zero(t, left)
+				require.Zero(t, left.Files)
 				require.Zero(t, inside(t, h.old))
 				return
 			}
-			require.EqualValues(t, 150, left)
+			require.EqualValues(t, 150, left.Files)
 			require.Equal(t, 150, inside(t, h.old), "the old files stay until someone asks")
 			job, err = h.files.Clean(t.Context())
 			require.NoError(t, err)

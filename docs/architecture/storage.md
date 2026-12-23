@@ -66,24 +66,15 @@ The mark is read again before every write, read and removal. A job reads it once
 before it believes what it found out about a file, because it may remove another copy
 for that reason.
 
-A folder or an SFTP server can lead to another disk at any moment, also between the look
-at the mark and the write, and that disk may be a copy with the same files. So what prosa
-changes there is tied to the disk that has the mark (`Hold`):
-
-- A folder is opened once, and the mark, the write and the removal go through that handle.
-- SFTP has no such handle. There each place has a work folder that is called like its ID,
-  `.parts/<place-id>`. A new file is written there and renamed, and a file is renamed into
-  it before it is removed. On the disk of another place that folder is missing, so the
-  renaming fails and no file changes. A copy of a whole disk has the folder too, so prosa
-  reads the mark again after the renaming, and takes it back when that is another one. The
-  same goes for making the folder. What the other place finds in it later, it puts back.
+A folder can lead to another disk at any moment, also between the look at the mark and the
+write, and that disk may be a copy with the same files. So a folder is opened once, and the
+mark, the write and the removal go through that handle (`Hold`). SFTP has no such handle.
+What follows from that is [below](#what-sftp-cannot-prove).
 
 The name of each file begins with the ID of its place too, and on a disk prosa deletes only
 files named like that. A file that came there in another way, such as with a bucket that was
 copied to a folder, is left for the owner to delete. In `.parts` it removes only what has
-the names that prosa gives, a day after it was written. The work folder of another place
-comes with a copy of its disk. Unfinished writes in it go at once, and a file that was on its
-way out gets its name back.
+the names that prosa gives, a day after it was written.
 
 A place can be inside another one, such as a folder in the folder of another place. Its
 `base` then gets a part with its ID, so that no file of one looks like one of the other.
@@ -122,7 +113,36 @@ before does not: the server runs without it and recovers by itself. One that can
 and not written, such as a disk that turned read-only, stays open for reading.
 
 A place that sends nothing for a minute in the middle of a file, or takes nothing for five
-while a file is sent to it, is given up and counts as one that does not answer.
+while a file is sent to it, is given up and counts as one that does not answer. Closing a
+file has a minute too.
+
+## What SFTP cannot prove
+
+Every request over SFTP names a path, and the disk behind that path can be swapped between
+two of them. Looking at the mark more often makes that moment shorter and never closes it.
+So one rule holds instead: **what prosa reads over SFTP is no reason to delete a file
+anywhere.** Such a place is `Unproven`.
+
+- `ConfirmRaw` does not confirm a file there, and `Manifest` says so beforehand. `prosa
+  prune` keeps the file of the device.
+- A move to SFTP keeps the old copies, and refuses to remove them on the way.
+- Clean leaves an old copy while the file of its session is over SFTP, and does not count it
+  in the job.
+- A push that goes to SFTP leaves the version before it as an old copy when that one is in
+  another kind of place. One that was over SFTP too is replaced.
+
+The panel and the command line say this before the move, the clean or the prune starts.
+Files over SFTP are deleted as in any other place, when the file that counts is in one that
+can prove it.
+
+What stays possible: when the disk behind the SSH server is swapped during a write or a
+removal, that write or removal happens on the disk that is there. A file can then be missing
+on the right disk, and a private transcript or a gap can stay on the wrong one, where prosa
+does not look for it. A check finds what is missing, and the device still has it to send
+again.
+
+A folder that is mounted from another machine, with SMB or sshfs, can be swapped on that
+machine in the same way. prosa cannot see that, and treats it as any folder.
 
 ## Compression
 
@@ -146,7 +166,8 @@ disks and clouds encrypt already, and a lost key would lose every file.
 `Manifest` tells a device which hashes the server has. It leaves out the hash of a
 session whose file has a problem, and of every session in a place that no setting
 names or that has no mark (`Held`). The device then keeps its copy and sends it
-again.
+again. For a file over SFTP it lists the hash and sets `unproven`: nothing is sent again, and
+the device keeps its copy.
 
 `ConfirmRaw` goes further: the server reads the file whole and compares it, there and
 then. `prosa prune` asks this for each session right before it deletes the local file.
@@ -169,10 +190,13 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
    `kept_files` and stays for Clean.
 
 **Check** reads every file, or only looks at sizes. One that is missing or damaged, or
-that cannot be read, is repaired from an old copy when a good one is left. Otherwise it
-goes into `storage_problems`, and `sync_state.last_hash` of its session is emptied. From then
-on the manifest no longer confirms the file: `prosa prune` keeps the device's copy,
-and the next `prosa sync` sends it again. Only a whole read clears a problem.
+that cannot be read, is repaired from an old copy when a good one is left. Its bytes are
+stored under a new key where new files go, and read back. The old copy itself is never used
+again, because a removal of it whose answer was lost may still arrive. When there is no good
+copy, or it cannot be stored, the file goes into `storage_problems`, and
+`sync_state.last_hash` of its session is emptied. From then on the manifest no longer
+confirms the file: `prosa prune` keeps the device's copy, and the next `prosa sync` sends it
+again. Only a whole read clears a problem.
 
 All numbers survive a server that dies: what is done is counted from the sessions or from
 the copies that are left, a repair is counted where it is written, and the failed files are
@@ -180,7 +204,8 @@ saved together with the point that the job has reached.
 
 **Clean** removes old copies. It reads the file that took the place of each one
 first, because this may be the last good copy, and looks again when the session gets another
-file meanwhile. It goes over the copies that were there when it began. A copy that prosa did not write, or whose
+file meanwhile. When it begins, it writes its `job_id` on the copies that are there, and goes
+over those. A copy that prosa did not write, or whose
 place is not set up, is counted in `kept_files`, stays, and can still repair a file. One that
 its place refuses to delete is counted there too, after a few tries.
 
@@ -201,9 +226,6 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `(2, 0)` | choosing a place, starting a move | waits for those pushes, so a move sees their files |
 | `(3, 0)` | giving a place its ID | two servers that start together agree on one |
 | `(4, 0)` | applying a migration | of two servers that start together, one applies it and the other goes on |
-
-A file is marked `going` in `storage_copies` before it is removed. A removal whose
-answer was lost may still arrive, so a repair does not use such a copy.
 
 ## Tables
 

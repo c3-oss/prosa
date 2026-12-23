@@ -36,6 +36,9 @@ type Place struct {
 	Setting
 	Kind, Where, Address string
 	Pack                 bool
+	// Unproven is a place whose disk can be swapped without prosa noticing. What is read
+	// there is no reason to delete a file anywhere.
+	Unproven bool
 
 	backend Backend
 	base0   string // the base that the address asks for
@@ -189,24 +192,22 @@ func (p *Place) arrive(ctx context.Context, accept *acceptance) error {
 func (p *Place) tidy(ctx context.Context, id string) error {
 	b := p.backend
 	if h, ok := b.(holder); ok {
-		held, err := h.Hold(id)
+		held, err := h.Hold()
 		if err != nil {
 			return err
 		}
 		defer func() { _ = held.Close() }()
+		if m, err := p.markIn(ctx, held); errors.Is(err, ErrNotFound) || (err == nil && m.ID != id) {
+			return p.swapped()
+		} else if err != nil {
+			return err
+		}
 		b = held
 	}
-	t, ok := b.(tidier)
-	if !ok {
-		return nil
+	if t, ok := b.(tidier); ok {
+		return t.Tidy(ctx)
 	}
-	return t.Tidy(ctx, id, func(ctx context.Context) error {
-		m, err := p.markIn(ctx, b)
-		if errors.Is(err, ErrNotFound) || (err == nil && m.ID != id) {
-			return p.swapped()
-		}
-		return err
-	})
+	return nil
 }
 
 // identify says which place is at the address. Its mark decides. One that this
@@ -535,7 +536,7 @@ func (p *Place) take(ctx context.Context, base string) (grip, error) {
 	}
 	for range 2 {
 		if id, now := p.who(); now == base {
-			if held, err := h.Hold(id); err == nil {
+			if held, err := h.Hold(); err == nil {
 				if m, err := p.markIn(ctx, held); err == nil && m.ID == id {
 					return grip{held, true}, nil
 				}
@@ -549,26 +550,14 @@ func (p *Place) take(ctx context.Context, base string) (grip, error) {
 	return grip{}, p.swapped()
 }
 
-// hold does something with a grip on the place. When the work folder is gone, it is made
-// again on the disk that has the mark.
+// hold does something with a grip on the place.
 func (p *Place) hold(ctx context.Context, base string, do func(grip) error) error {
-	for try := 0; ; try++ {
-		g, err := p.take(ctx, base)
-		if err != nil {
-			return err
-		}
-		err = do(g)
-		g.release()
-		if !errors.Is(err, errNoWork) || try > 0 {
-			return err
-		}
-		ready, cancel := context.WithTimeout(ctx, joinTimeout)
-		err = p.tidy(ready, p.ID())
-		cancel()
-		if err != nil {
-			return err
-		}
+	g, err := p.take(ctx, base)
+	if err != nil {
+		return err
 	}
+	defer g.release()
+	return do(g)
 }
 
 func (p *Place) swapped() error {
@@ -608,7 +597,7 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		sending, w := p.watch(ctx)
 		defer w.end()
 		err := w.why(g.Put(sending, key, w.body(body), size))
-		if err != nil && unclear(err) && !errors.Is(err, errNoWork) {
+		if err != nil && unclear(err) {
 			p.undo(ctx, g, base, key)
 		}
 		return err
@@ -675,7 +664,7 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 		}
 		g = grip{Backend: p.backend}
 		if h, ok := p.backend.(holder); ok {
-			held, err := h.Hold(p.ID())
+			held, err := h.Hold()
 			if err != nil {
 				return nil, 0, err
 			}
@@ -791,8 +780,8 @@ func (s *sent) Read(b []byte) (int, error) {
 	return s.ReadSeeker.Read(b)
 }
 
-// timed runs the clock while a file is opened and while a part of it is awaited, and not
-// while whoever reads it takes their time.
+// timed runs the clock while a file is opened or closed and while a part of it is awaited,
+// and not while whoever reads it takes their time.
 type timed struct {
 	Backend
 	w *watched
@@ -810,7 +799,11 @@ func (t timed) Open(ctx context.Context, key string, offset, length int64) (io.R
 		t.w.timer.Reset(stall)
 		defer t.w.timer.Stop()
 		return rc.Read(b)
-	}), rc}, nil
+	}), closerFunc(func() error {
+		t.w.timer.Reset(stall)
+		defer t.w.timer.Stop()
+		return rc.Close()
+	})}, nil
 }
 
 // reading tells a connection that ends in the middle of a file from trouble with the
@@ -966,6 +959,9 @@ func (p *Place) Test(ctx context.Context) []Step {
 	if err == nil {
 		err = p.try(ctx, &steps)
 	}
+	if last := &steps[len(steps)-1]; last.Err == nil {
+		last.Err = AsProblem(err) // it went away between two steps
+	}
 	if err == nil {
 		p.mu.Lock()
 		p.stuck = false
@@ -986,16 +982,7 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 	if !strings.HasPrefix(p.trial, id+"-") {
 		p.trial = id + "-" + strings.ToLower(rand.Text()) + ".test"
 	}
-	found := 0
-	if steps != nil {
-		found = len(*steps)
-	}
-	return p.hold(ctx, base, func(g grip) error {
-		if steps != nil {
-			*steps = (*steps)[:found]
-		}
-		return p.tryOn(ctx, g, base, steps)
-	})
+	return p.hold(ctx, base, func(g grip) error { return p.tryOn(ctx, g, base, steps) })
 }
 
 func (p *Place) tryOn(ctx context.Context, g grip, base string, steps *[]Step) error {
@@ -1032,7 +1019,7 @@ func (p *Place) tryOn(ctx context.Context, g grip, base string, steps *[]Step) e
 	}{
 		{"Write 1 MB", func() error {
 			err := g.Put(ctx, key, bytes.NewReader(body), testSize)
-			wrote = err == nil || (unclear(err) && !errors.Is(err, errNoWork))
+			wrote = err == nil || unclear(err)
 			return err
 		}},
 		{"Read it back", func() error { return read(0, -1) }},

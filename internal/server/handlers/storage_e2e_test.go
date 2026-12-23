@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -182,4 +185,65 @@ func TestPushesAndAMove(t *testing.T) {
 	}
 	require.Equal(t, len(bodies), stored(next), "one file for each session")
 	require.Zero(t, stored(old), "and nothing is left behind")
+}
+
+// A device keeps its file when the server keeps its own over SFTP, and hears it beforehand.
+func TestADeviceKeepsWhatIsOverSFTP(t *testing.T) {
+	at := os.Getenv("PROSA_TEST_SFTP")
+	if at == "" {
+		t.Skip("PROSA_TEST_SFTP is not set")
+	}
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	far := rawstore.Setting{Name: "far", Var: "PROSA_STORAGE", Main: true, Address: at + "/raw/" + strings.ToLower(rand.Text()), Secret: "prosa"}
+	_, err := rawstore.Open(ctx, pool, []rawstore.Setting{far})
+	require.Error(t, err)
+	_, key, _ := strings.Cut(err.Error(), "hostkey=")
+	far.Address += "?hostkey=" + strings.Fields(key)[0]
+	near := rawstore.Setting{Name: "near", Var: "PROSA_STORAGE_NEAR", Address: "file://" + t.TempDir()}
+	files, err := rawstore.Open(ctx, pool, []rawstore.Setting{far, near})
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	client := newPushClient(t, pool, files, "admin-token")
+
+	for name, unproven := range map[string]bool{"far": true, "near": false} {
+		place, err := files.Named(name)
+		require.NoError(t, err)
+		require.NoError(t, files.Choose(ctx, place))
+		push := kindSessionPush("bearer-a", name, "", "body of "+name)
+		_, err = client.Push(ctx, push)
+		require.NoError(t, err)
+
+		ask := connect.NewRequest(&prosav1.ConfirmRawRequest{Id: name, RawHash: push.Msg.Session.RawHash})
+		ask.Header().Set("Authorization", "Bearer bearer-a")
+		said, err := client.ConfirmRaw(ctx, ask)
+		require.NoError(t, err)
+		require.Equal(t, unproven, said.Msg.Unproven)
+		require.Equal(t, !unproven, said.Msg.Held)
+
+		list := connect.NewRequest(&prosav1.ManifestRequest{})
+		list.Header().Set("Authorization", "Bearer bearer-a")
+		manifest, err := client.Manifest(ctx, list)
+		require.NoError(t, err)
+		i := slices.IndexFunc(manifest.Msg.Entries, func(e *prosav1.ManifestEntry) bool { return e.Id == name })
+		require.Equal(t, unproven, manifest.Msg.Entries[i].Unproven)
+		require.Equal(t, push.Msg.Session.RawHash, manifest.Msg.Entries[i].RawHash, "nothing is sent again")
+	}
+
+	// A newer version over SFTP takes the place of one over SFTP, and of no other.
+	place, err := files.Named("far")
+	require.NoError(t, err)
+	require.NoError(t, files.Choose(ctx, place))
+	for _, body := range []string{"second", "third"} {
+		for _, id := range []string{"near", "far"} {
+			_, err = client.Push(ctx, kindSessionPush("bearer-a", id, "", body))
+			require.NoError(t, err)
+		}
+	}
+	var stays string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(uri, ' ') FROM storage_copies`).Scan(&stays))
+	require.True(t, strings.HasPrefix(stays, near.Address), stays)
+	require.NotContains(t, stays, " ")
+	require.FileExists(t, strings.TrimPrefix(stays, "file://"))
 }

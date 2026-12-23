@@ -235,7 +235,11 @@ func (h *SessionsHandler) has(ctx context.Context, q queries, sess *prosav1.Sess
 		return false, fmt.Errorf("read sync_state: %w", err)
 	}
 	held, err := h.Raw.Held(ctx, q)
-	return err == nil && held(uri), err
+	if err != nil {
+		return false, err
+	}
+	there, _ := held(uri)
+	return there, nil
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -453,7 +457,11 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
 	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
-		unnamed = oldURI
+		if h.Raw.Outlives(ctx, oldURI, uri) {
+			h.noteCopy(ctx, sess.Id, oldURI)
+		} else {
+			unnamed = oldURI
+		}
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
@@ -475,10 +483,14 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 	defer cancel()
 	if err := h.Raw.Remove(ctx, uri); err != nil {
 		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
-		// So that removing old copies gets it once its place answers.
-		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
-			slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
-		}
+		h.noteCopy(ctx, id, uri)
+	}
+}
+
+// noteCopy writes down a file that stays, so that removing old copies gets it later.
+func (h *SessionsHandler) noteCopy(ctx context.Context, id, uri string) {
+	if _, err := h.Pool.Exec(context.WithoutCancel(ctx), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
+		slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
 	}
 }
 

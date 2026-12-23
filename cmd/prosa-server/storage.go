@@ -27,7 +27,8 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage test [name]        write, read and remove a small file
   prosa-server storage move <name>        move every file to a place
       --dry-run                           only say what a move would do, and move nothing
-      --remove-old                        remove each old copy once its file has moved
+      --remove-old                        remove each old copy once its file has moved, but
+                                          not in a move to SFTP
   prosa-server storage use <name>         send only new files to a place
   prosa-server storage check              read every file and compare it with its hash
       --sizes                             only look whether each is there with its right size
@@ -35,6 +36,10 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage accept <name>      say that a place is the right one, and that no
                                           other prosa uses it or starts in it now
   prosa-server storage pause|continue|stop
+
+A disk behind SFTP can be swapped without prosa noticing, so prosa deletes nothing because
+of a file there: clean leaves the old copies of those files, and prosa prune leaves the
+files that devices have.
 
 Every command opens the places first. A new one gets a small file that says whose it is.
 A move, a check and a clean go on when this command is interrupted, as long as a server runs.
@@ -119,6 +124,9 @@ func runStorage(args []string) error {
 	case "test":
 		return c.test(ctx, place)
 	case "use":
+		if place.Unproven {
+			c.say("%s", unprovenMove)
+		}
 		if err := files.Choose(ctx, place); err != nil {
 			return err
 		}
@@ -141,8 +149,7 @@ func runStorage(args []string) error {
 		job, err := files.Check(ctx, !*sizes)
 		return c.follow(ctx, job, err)
 	case "clean":
-		job, err := files.Clean(ctx)
-		return c.follow(ctx, job, err)
+		return c.clean(ctx)
 	case "pause", "continue", "stop":
 		return c.set(ctx, map[string]string{"pause": rawstore.Paused, "continue": rawstore.Running, "stop": rawstore.Stopped}[verb])
 	}
@@ -205,12 +212,12 @@ func (c storageCommand) status(ctx context.Context) error {
 	for _, p := range troubles {
 		c.say("\n%s", p)
 	}
-	copies, bytes, err := c.files.Copies(ctx)
+	copies, err := c.files.Copies(ctx)
 	if err != nil {
 		return fmt.Errorf("count the old copies: %w", err)
 	}
-	if copies > 0 {
-		c.say("\n%s left from a move, %s. prosa-server storage clean removes them.", files(copies, "old copy is", "old copies are"), size(bytes))
+	if copies.Files > 0 {
+		c.say("\n%s left from a move, %s.%s", files(copies.Files, "old copy is", "old copies are"), size(copies.Bytes), cleaning(copies))
 	}
 	list, total, err := c.files.Troubles(ctx)
 	if err != nil {
@@ -228,6 +235,29 @@ func (c storageCommand) status(ctx context.Context) error {
 	}
 	c.say("\n%s", progress(job))
 	return nil
+}
+
+// cleaning is what a clean does with the old copies.
+func cleaning(c rawstore.OldCopies) string {
+	switch c.Stay {
+	case 0:
+		return " prosa-server storage clean removes them."
+	case c.Files:
+		return " " + rawstore.ErrUnproven.Error()
+	}
+	return fmt.Sprintf(" prosa-server storage clean removes %d of them. %s", c.Files-c.Stay, rawstore.ErrUnproven)
+}
+
+func (c storageCommand) clean(ctx context.Context) error {
+	copies, err := c.files.Copies(ctx)
+	if err != nil {
+		return fmt.Errorf("count the old copies: %w", err)
+	}
+	if copies.Stay > 0 && copies.Stay < copies.Files {
+		c.say("%s. %s", files(copies.Stay, "old copy stays", "old copies stay"), rawstore.ErrUnproven)
+	}
+	job, err := c.files.Clean(ctx)
+	return c.follow(ctx, job, err)
 }
 
 func (c storageCommand) test(ctx context.Context, only *rawstore.Place) error {
@@ -252,6 +282,9 @@ func (c storageCommand) test(ctx context.Context, only *rawstore.Place) error {
 	return nil
 }
 
+const unprovenMove = `Stays:  the old copies, and the files that devices have. A disk behind SFTP can be
+        swapped without prosa noticing, so prosa deletes nothing because of a file there.`
+
 func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, removeOld bool) error {
 	plan, err := c.files.PlanMove(ctx, to)
 	if err != nil {
@@ -274,8 +307,14 @@ func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, remov
 	if plan.OutOfReach > 0 {
 		c.say("%s in a place that is not set up, so what is there stays.", files(plan.OutOfReach, "file is", "files are"))
 	}
+	if to.Unproven {
+		c.say("%s", unprovenMove)
+	}
 	if plan.Why != nil {
 		return plan.Why
+	}
+	if removeOld && to.Unproven {
+		return errors.New("a move to SFTP does not remove old copies. Start it without --remove-old")
 	}
 	if dry {
 		c.say("No file was moved, and new files go where they went before.")
@@ -358,9 +397,9 @@ func ending(j *rawstore.Job) error {
 	if j.Kept > 0 {
 		kept, next = files(j.Kept, "old copy", "old copies")+" could not be removed", ". prosa-server storage clean tries again"
 		if j.Kind == rawstore.JobClean {
-			next = ", because prosa did not write it, or its place is not set up or does not let prosa delete it. Delete it by hand"
+			next = ", because prosa did not write it, its place is not set up or does not let prosa delete it, or the file in use went to SFTP meanwhile. Find out which before you delete it by hand"
 			if j.Kept > 1 {
-				next = ", because prosa did not write them, or their place is not set up or does not let prosa delete them. Delete them by hand"
+				next = ", because prosa did not write them, their place is not set up or does not let prosa delete them, or the files in use went to SFTP meanwhile. Find out which before you delete them by hand"
 			}
 		}
 	}

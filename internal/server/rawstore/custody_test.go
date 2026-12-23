@@ -49,7 +49,8 @@ func (h *house) held(f *Files, id string) bool {
 	h.Helper()
 	held, err := f.Held(h.Context(), h.pool)
 	require.NoError(h, err)
-	return held(h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id)) && h.text(`SELECT last_hash FROM sync_state WHERE session_id = $1`, id) != ""
+	there, _ := held(h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id))
+	return there && h.text(`SELECT last_hash FROM sync_state WHERE session_id = $1`, id) != ""
 }
 
 func TestConfirmReadsTheFile(t *testing.T) {
@@ -100,16 +101,15 @@ func (c *calls) next() {
 	c.n++
 }
 
-// swapped is a folder, and swappedFar one behind SSH, where other disks come and go
-// between the calls.
+// swapped is a folder where other disks come and go between the calls.
 type swapped struct {
 	*folder
 	*calls
 }
 
-func (s swapped) Hold(id string) (Backend, error) {
+func (s swapped) Hold() (Backend, error) {
 	s.next()
-	held, err := s.folder.Hold(id)
+	held, err := s.folder.Hold()
 	if err != nil {
 		return nil, err
 	}
@@ -131,42 +131,11 @@ func (s swapped) Remove(ctx context.Context, key string) error {
 	return s.folder.Remove(ctx, key)
 }
 
-type swappedFar struct {
-	*remoteFolder
-	*calls
-}
-
-func (s swappedFar) Hold(id string) (Backend, error) {
-	s.next()
-	held, err := s.remoteFolder.Hold(id)
-	return heldSwapped{held.(heldFar), s.calls}, err
-}
-
-type heldSwapped struct {
-	heldFar
-	*calls
-}
-
-func (s heldSwapped) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
-	s.next()
-	return s.heldFar.Open(ctx, key, offset, length)
-}
-
-func (s heldSwapped) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
-	s.next()
-	return s.heldFar.Put(ctx, key, body, size)
-}
-
-func (s heldSwapped) Remove(ctx context.Context, key string) error {
-	s.next()
-	return s.heldFar.Remove(ctx, key)
-}
-
 // disks is a place and another one of the same prosa that can take its address.
 type disks struct {
 	*house
 	place *Place
-	right Backend
+	right *folder
 	dir   string // what is at the address, and next to it the one that is away
 	calls *calls
 }
@@ -189,7 +158,7 @@ func newDisks(t *testing.T, far bool) *disks {
 	t.Cleanup(files.Close)
 	h.files, d.place = files, h.place(files, "new")
 	require.NoError(t, d.place.Health().Problem.orNil())
-	d.right = d.place.backend
+	d.right, _ = d.place.backend.(*folder)
 	return d
 }
 
@@ -201,14 +170,11 @@ func (p *Problem) orNil() error {
 }
 
 // copied makes the other disk: the same files with a mark of its own. prosa has opened it
-// once as a place. A whole copy has the work folder too.
-func (d *disks) copied(whole bool) {
+// once as a place.
+func (d *disks) copied() {
 	d.Helper()
 	require.NoError(d, os.CopyFS(d.dir+"-other", os.DirFS(d.dir)))
 	require.NoError(d, os.WriteFile(filepath.Join(d.dir+"-other", markName), []byte(`{"id":"other"}`), 0o600))
-	if !whole {
-		require.NoError(d, os.RemoveAll(filepath.Join(d.dir+"-other", partDir)))
-	}
 	d.exec(`INSERT INTO storage_places(id, base, address, name) VALUES ('other', 'file:///other/', 'other', 'other')`)
 }
 
@@ -224,12 +190,7 @@ func (d *disks) between(swaps ...int) {
 	for _, at := range swaps {
 		d.calls.do[at] = turn
 	}
-	switch b := d.right.(type) {
-	case *folder:
-		d.place.backend = swapped{b, d.calls}
-	case *remoteFolder:
-		d.place.backend = swappedFar{b, d.calls}
-	}
+	d.place.backend = swapped{d.right, d.calls}
 }
 
 // settle puts the right disk back.
@@ -247,23 +208,20 @@ func (d *disks) settle() (other string) {
 // Another disk comes at any moment of a write, and in half of the cases goes again.
 func TestADiskSwappedDuringAWrite(t *testing.T) {
 	t.Parallel()
-	for _, kind := range [][2]bool{{false, false}, {true, false}, {true, true}} {
-		far, whole := kind[0], kind[1]
-		d := newDisks(t, far)
-		d.copied(whole)
-		for at := range 7 {
-			for back := at + 1; back < 8; back++ {
-				d.between(at, back)
-				uri, _, err := d.place.put(t.Context(), "", fmt.Sprintf("dev/%d-%d", at, back), strings.NewReader("body"), 4, "")
-				other := d.settle()
-				require.Zero(t, inside(t, other), "far %v, %d %d", far, at, back)
-				if err != nil {
-					continue
-				}
-				body, err := os.ReadFile(filepath.Join(d.dir, strings.TrimPrefix(uri, d.place.Base())))
-				require.NoError(t, err, "far %v, %d %d", far, at, back)
-				require.Equal(t, "body", string(body))
+	d := newDisks(t, false)
+	d.copied()
+	for at := range 7 {
+		for back := at + 1; back < 8; back++ {
+			d.between(at, back)
+			uri, _, err := d.place.put(t.Context(), "", fmt.Sprintf("dev/%d-%d", at, back), strings.NewReader("body"), 4, "")
+			other := d.settle()
+			require.Zero(t, inside(t, other), "%d %d", at, back)
+			if err != nil {
+				continue
 			}
+			body, err := os.ReadFile(filepath.Join(d.dir, strings.TrimPrefix(uri, d.place.Base())))
+			require.NoError(t, err, "%d %d", at, back)
+			require.Equal(t, "body", string(body))
 		}
 	}
 }
@@ -271,26 +229,102 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 // The other disk is a copy, so a file with the same name is there.
 func TestADiskSwappedDuringARemoval(t *testing.T) {
 	t.Parallel()
-	for _, kind := range [][2]bool{{false, false}, {true, false}, {true, true}} {
-		far, whole := kind[0], kind[1]
-		d := newDisks(t, far)
-		uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "")
-		require.NoError(t, err)
-		key := strings.TrimPrefix(uri, d.place.Base())
-		d.copied(whole)
-		for at := range 8 {
-			for back := at + 1; back < 9; back++ {
-				d.between(at, back)
-				_ = d.files.Remove(t.Context(), uri)
-				other := d.settle()
-				require.FileExists(t, filepath.Join(other, key), "far %v, %d %d", far, at, back)
-				require.NoError(t, d.files.Remove(t.Context(), uri))
-				require.Zero(t, inside(t, d.dir), "far %v, %d %d", far, at, back)
-				require.NoError(t, os.MkdirAll(filepath.Join(d.dir, "dev"), 0o700))
-				require.NoError(t, os.WriteFile(filepath.Join(d.dir, key), []byte("body"), 0o600))
-			}
+	d := newDisks(t, false)
+	uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "")
+	require.NoError(t, err)
+	key := strings.TrimPrefix(uri, d.place.Base())
+	d.copied()
+	for at := range 8 {
+		for back := at + 1; back < 9; back++ {
+			d.between(at, back)
+			_ = d.files.Remove(t.Context(), uri)
+			other := d.settle()
+			require.FileExists(t, filepath.Join(other, key), "%d %d", at, back)
+			require.NoError(t, d.files.Remove(t.Context(), uri))
+			require.Zero(t, inside(t, d.dir), "%d %d", at, back)
+			require.NoError(t, os.MkdirAll(filepath.Join(d.dir, "dev"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(d.dir, key), []byte("body"), 0o600))
 		}
 	}
+}
+
+// A disk behind SFTP can be swapped at any moment, so no reading there makes a file go.
+func TestWhatIsReadOverSFTPDeletesNothing(t *testing.T) {
+	t.Parallel()
+	d := newDisks(t, true)
+	near := d.files.places[0]
+	d.push("s000", "first")
+	d.push("s001", "second")
+	hash := d.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`)
+	old := d.path("s000")
+	proven := func() bool {
+		held, err := d.files.Held(t.Context(), d.pool)
+		require.NoError(t, err)
+		there, proven := held(d.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`))
+		require.True(t, there)
+		return proven
+	}
+	require.True(t, proven())
+
+	_, err := d.files.Move(t.Context(), d.place, true)
+	require.Equal(t, Unproven, AsProblem(err).Kind)
+	active, err := d.files.Active(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, active, "it is said before anything begins")
+	job := d.do(d.files.Move(t.Context(), d.place, false))
+	require.EqualValues(t, 2, job.DoneFiles)
+	d.requireWhole(d.files)
+	require.False(t, proven())
+	held, err := d.files.Confirm(t.Context(), "s000", hash)
+	require.ErrorIs(t, err, ErrUnproven)
+	require.False(t, held)
+
+	at := d.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the client of the push is gone
+	require.True(t, d.files.Outlives(ctx, "file://"+old, at))
+	require.False(t, d.files.Outlives(ctx, at, "file://"+old))
+	require.False(t, d.files.Outlives(ctx, at, at))
+
+	copies, err := d.files.Copies(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, copies.Files)
+	require.EqualValues(t, 2, copies.Stay)
+	_, err = d.files.Clean(t.Context())
+	require.ErrorIs(t, err, ErrUnproven)
+	active, err = d.files.Active(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, active)
+
+	// The file of one session comes back to the folder, and only its old copies go. The other
+	// one goes to SFTP when the clean has begun.
+	require.NoError(t, d.files.Choose(t.Context(), near))
+	d.push("s000", "first")
+	d.push("s001", "second")
+	job, err = d.files.Clean(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, job.TotalFiles)
+	require.NoError(t, d.files.Choose(t.Context(), d.place))
+	d.push("s001", "second")
+	second := d.text(`SELECT uri FROM storage_copies WHERE session_id = 's001'`)
+	job = d.run(d.files, job)
+	require.Equal(t, Done, job.State, job.Note)
+	require.EqualValues(t, 1, job.DoneFiles)
+	require.EqualValues(t, 1, job.Kept)
+	require.NoFileExists(t, old)
+	require.FileExists(t, strings.TrimPrefix(second, "file://"))
+
+	job = d.do(d.files.Move(t.Context(), near, true))
+	require.Equal(t, Done, job.State, job.Note)
+	require.Zero(t, job.Kept)
+	held, err = d.files.Confirm(t.Context(), "s000", hash)
+	require.NoError(t, err)
+	require.True(t, held)
+	d.do(d.files.Clean(t.Context()))
+	copies, err = d.files.Copies(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, copies.Files)
+	d.requireWhole(d.files)
 }
 
 // A file that has not the name prosa gives may be in use elsewhere under the same one.
@@ -993,15 +1027,35 @@ func TestOneConnectionIsEnoughToStart(t *testing.T) {
 	require.Less(t, time.Since(started), 10*time.Second)
 }
 
-func TestACopyThatIsGoingIsNotUsed(t *testing.T) {
+// The answer to a removal was lost, and the next try was refused. The first one can still
+// arrive after a repair.
+func TestARemovalThatArrivesLateTakesNoRepairedFile(t *testing.T) {
 	h := newHouse(t, 1)
+	old := h.path("s000")
 	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
-	h.exec(`UPDATE storage_copies SET going = TRUE`) // its removal may still arrive
+	p := h.files.places[0]
+	right := p.backend
+	for _, answer := range []Kind{Unreachable, Denied} {
+		p.backend = answering{right, answer}
+		uri := h.text(`SELECT raw_uri FROM sessions`)
+		_, err := h.files.discard(t.Context(), "s000", h.text(`SELECT uri FROM storage_copies`), uri)
+		require.Equal(t, answer, AsProblem(err).Kind)
+	}
+	p.backend = right
 	h.spoil(h.path("s000"))
-	job := h.do(h.files.Check(t.Context(), true))
-	require.EqualValues(t, 1, job.Failed)
-	require.Contains(t, h.path("s000"), h.new)
+	require.NoError(t, h.files.Choose(t.Context(), p), "the old copy is where new files go")
+	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), true)).Fixed)
+	require.NoError(t, os.Remove(old))
+	h.requireWhole(h.files)
 }
+
+// answering answers a removal with trouble of a kind.
+type answering struct {
+	Backend
+	kind Kind
+}
+
+func (a answering) Remove(context.Context, string) error { return &Problem{Kind: a.kind, Say: "No."} }
 
 // The size of a damaged file can be right, also after its place was away.
 func TestAQuickLookDoesNotClearDamage(t *testing.T) {
@@ -1297,8 +1351,8 @@ func TestAPlaceThatKeepsEverythingTakesNewFiles(t *testing.T) {
 // lazy takes its time to remove a file.
 type lazy struct{ *folder }
 
-func (l lazy) Hold(id string) (Backend, error) {
-	held, err := l.folder.Hold(id)
+func (l lazy) Hold() (Backend, error) {
+	held, err := l.folder.Hold()
 	if err != nil {
 		return nil, err
 	}
@@ -1616,13 +1670,14 @@ func TestADiskWithoutAWorkFolderCanBeRead(t *testing.T) {
 	require.NoError(t, d.files.Choose(t.Context(), d.place))
 	d.push("s000", "abc")
 	parts := filepath.Join(d.dir, partDir)
-	require.NoError(t, os.RemoveAll(filepath.Join(parts, d.place.ID())))
-	require.NoError(t, os.Chmod(parts, 0o500))
+	require.NoError(t, os.Remove(parts))
+	require.NoError(t, os.Chmod(d.dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(d.dir, 0o700) })
 	d.place.joined = false
 	require.NoError(t, d.place.join(t.Context()))
 	require.Equal(t, Denied, d.place.Health().Problem.Kind)
 	d.requireWhole(d.files)
-	require.NoError(t, os.Chmod(parts, 0o700))
+	require.NoError(t, os.Chmod(d.dir, 0o700))
 	d.place.look(t.Context())
 	require.Nil(t, d.place.Health().Problem)
 	d.push("s001", "def")
@@ -1632,7 +1687,7 @@ func TestADiskWithoutAWorkFolderCanBeRead(t *testing.T) {
 // endless is a backend whose corner is never ready.
 type endless struct{ Backend }
 
-func (endless) Tidy(ctx context.Context, _ string, _ func(context.Context) error) error {
+func (endless) Tidy(ctx context.Context) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -1764,26 +1819,59 @@ func TestACleanLeavesTheCopiesThatCameAfterIt(t *testing.T) {
 	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
 }
 
-// Somebody cleared the hidden folders of a server.
+// The time of a row is the one at which its transaction began.
+func TestACleanLeavesACopyThatIsCommittedLater(t *testing.T) {
+	h := newHouse(t, 3)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	tx, err := h.pool.Begin(t.Context())
+	require.NoError(t, err)
+	_, err = tx.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, 's000', '', 5)`, h.files.places[0].Base()+"dev/later")
+	require.NoError(t, err)
+	job, err := h.files.Clean(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
+	job = h.run(h.files, job)
+	require.EqualValues(t, 3, job.TotalFiles)
+	require.EqualValues(t, 3, job.DoneFiles)
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
+}
+
+// Somebody cleared the hidden folder of a server.
 func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
 	t.Parallel()
 	d := newDisks(t, true)
 	require.NoError(t, d.files.Choose(t.Context(), d.place))
+	require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir)))
+	_, _, err := d.files.Put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
+	require.Error(t, err)
+	d.place.look(t.Context())
+	require.Nil(t, d.place.Health().Problem)
 	d.push("s000", "abc")
-	gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
-	gone()
-	d.push("s001", "def")
-	require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
-	gone()
-	for _, step := range d.place.Test(t.Context()) {
-		require.Nil(t, step.Err, step.Name)
+	d.requireWhole(d.files)
+}
+
+// The place goes away right after it was found.
+func TestATestThatLosesThePlaceDoesNotPass(t *testing.T) {
+	h := newHouse(t, 1)
+	p := h.place(h.files, "new")
+	at := filepath.Join(h.new, markName)
+	mark, err := os.ReadFile(at)
+	require.NoError(t, err)
+	right := p.backend
+	lose := func() {
+		require.NoError(t, os.WriteFile(at, mark, 0o600))
+		require.NoError(t, p.join(t.Context()))
+		var next func()
+		next = func() { next = func() { require.NoError(t, os.Remove(at)) } }
+		p.backend = marking{right, &next}
 	}
-	d.do(d.files.Move(t.Context(), d.files.places[0], false))
-	gone()
-	job := d.do(d.files.Clean(t.Context()))
-	require.Equal(t, Done, job.State, job.Note)
-	require.EqualValues(t, 2, job.DoneFiles)
-	require.Zero(t, inside(t, d.dir))
+	lose()
+	steps := p.Test(t.Context())
+	require.NotNil(t, steps[len(steps)-1].Err)
+	lose()
+	_, err = h.files.Move(t.Context(), p, false)
+	require.Error(t, err)
+	require.Zero(t, inside(t, h.new))
 }
 
 // A place that lets nobody delete does not hold up the job.

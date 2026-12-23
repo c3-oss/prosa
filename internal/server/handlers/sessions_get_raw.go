@@ -70,6 +70,9 @@ func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[p
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
 	}
 	held, err := h.Raw.Confirm(ctx, req.Msg.Id, req.Msg.RawHash)
+	if errors.Is(err, rawstore.ErrUnproven) {
+		return connect.NewResponse(&prosav1.ConfirmRawResponse{Unproven: true}), nil
+	}
 	if err != nil {
 		return nil, storageError("read the raw file", err)
 	}

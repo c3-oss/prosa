@@ -504,9 +504,6 @@ func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 	}
 }
 
-// stays says that no other disk came.
-func stays(context.Context) error { return nil }
-
 // The folder may be one that somebody else keeps files in.
 func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 	t.Parallel()
@@ -518,11 +515,7 @@ func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 		Backend
 		tidier
 	}{near: newFolder(near), "/" + at: mustOpen(t, subject{setting: far}).(*remoteFolder)} {
-		id := strings.ToLower(rand.Text())
 		work := filepath.Join(dir, partDir)
-		if dir != near {
-			work = filepath.Join(work, id)
-		}
 		require.NoError(t, os.MkdirAll(work, 0o700))
 		long := time.Now().Add(-48 * time.Hour)
 		for name, there := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
@@ -530,7 +523,7 @@ func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 			require.NoError(t, os.WriteFile(file, nil, 0o600))
 			require.NoError(t, os.Chtimes(file, long, long))
 			require.NoError(t, b.Prepare(t.Context(), true))
-			require.NoError(t, b.Tidy(t.Context(), id, stays))
+			require.NoError(t, b.Tidy(t.Context()))
 			_, err := os.Stat(file)
 			require.Equal(t, there, err == nil, name)
 		}
@@ -578,163 +571,113 @@ func TestAReadThatHangsCanBeGivenUp(t *testing.T) {
 	require.Less(t, time.Since(started), 2*sshPatience)
 }
 
-// On the disk of another place the work folder is missing, so nothing changes there.
-func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
-	t.Parallel()
-	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
-	mine, theirs := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
-	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Tidy(t.Context(), theirs, stays))
-	held, err := b.Hold(mine)
-	require.NoError(t, err)
-	require.NoError(t, b.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
-	require.ErrorContains(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1), "Another disk")
-	require.ErrorContains(t, held.Remove(t.Context(), "dev/k"), "Another disk")
-	require.ErrorContains(t, held.Remove(t.Context(), "dev/codex/2026/k"), "Another disk")
-	require.NoDirExists(t, path.Join(b.dir, partDir, mine), "a removal does not make it")
-	_, err = b.Size(t.Context(), "dev/k")
-	require.NoError(t, err)
-	_, err = b.Size(t.Context(), "dev/new")
-	require.ErrorIs(t, err, ErrNotFound)
-
-	require.ErrorIs(t, b.Tidy(t.Context(), mine, func(context.Context) error { return errNo }), errNo)
-	require.ErrorContains(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1), "Another disk", "its folder does not stay")
-	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
-	require.NoError(t, err)
-
-	require.NoError(t, b.Tidy(t.Context(), mine, stays), "it is the disk of this place now")
-	marked(t, b, mine)
-	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
-	require.ErrorIs(t, err, ErrNotFound)
-	long := "dev/" + strings.Repeat("a", 200) + "/" + strings.Repeat("b", 200)
-	require.NoError(t, held.Put(t.Context(), long, strings.NewReader("x"), 1))
-	require.NoError(t, held.Remove(t.Context(), long))
-	id := "0f8fad5b-d9cd-469f-a165-70867728950e"
-	usual := NewKey(id, "claude-code", id, time.Now())
-	require.NoError(t, held.Put(t.Context(), usual, strings.NewReader("x"), 1))
-	require.NoError(t, held.Remove(t.Context(), usual))
-	names := strings.Split(goneName(path.Dir(usual)+"/"+strings.ToLower(rand.Text())+"-"+rand.Text()+".jsonl.zst"), "/")
-	require.Len(t, names, 2, "one folder for all of an agent")
-	for _, name := range names {
-		require.LessOrEqual(t, len(name), 143)
-	}
-	_, err = b.Size(t.Context(), long)
-	require.ErrorIs(t, err, ErrNotFound)
-	require.NoError(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1))
-	require.NoError(t, held.Remove(t.Context(), "dev/k"))
-	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
-	_, err = b.Size(t.Context(), "dev/k")
-	require.ErrorIs(t, err, ErrNotFound)
-}
-
-// marked gives a backend the mark of a place.
-func marked(t *testing.T, b Backend, id string) {
-	t.Helper()
-	body := `{"id":"` + id + `"}`
-	require.NoError(t, b.Put(t.Context(), markName, strings.NewReader(body), int64(len(body))))
-}
-
-// clinging is a server that renames files and does not delete them.
+// clinging is a server that does not delete files, and counts what it renames.
 type clinging struct {
 	sftp.FileCmder
-	lets  *atomic.Bool
-	plain *atomic.Bool // without the renaming that replaces a file
+	lets    *atomic.Bool
+	renamed *atomic.Int64
 }
 
 func (c clinging) Filecmd(r *sftp.Request) error {
 	if r.Method == "Remove" && !c.lets.Load() {
 		return sftp.ErrSSHFxPermissionDenied
 	}
+	if r.Method == "Rename" {
+		c.renamed.Add(1)
+	}
 	return c.FileCmder.Filecmd(r)
 }
 
 func (c clinging) PosixRename(r *sftp.Request) error {
-	if c.plain.Load() {
-		return sftp.ErrSSHFxOpUnsupported
-	}
+	c.renamed.Add(1)
 	return c.FileCmder.(sftp.PosixRenameFileCmder).PosixRename(r)
 }
 
-func TestSFTPSaysWhatItCannotRemove(t *testing.T) {
+// A removal that is interrupted leaves the file under its name.
+func TestSFTPRemovesAFileWhereItIs(t *testing.T) {
 	t.Parallel()
-	var lets, plain atomic.Bool
+	var lets atomic.Bool
+	var renamed atomic.Int64
 	n := sftp.InMemHandler()
-	n.FileCmd = clinging{n.FileCmd, &lets, &plain}
+	n.FileCmd = clinging{n.FileCmd, &lets, &renamed}
 	b := mustOpen(t, subject{setting: startSFTP(t, &n)}).(*remoteFolder)
-	id := strings.ToLower(rand.Text())
 	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.dir) }))
 	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Tidy(t.Context(), id, stays))
-	marked(t, b, id)
-	held, err := b.Hold(id)
+	require.NoError(t, b.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
+	before := renamed.Load()
+	require.Equal(t, Denied, AsProblem(b.Remove(t.Context(), "dev/k")).Kind)
+	_, err := b.Size(t.Context(), "dev/k")
 	require.NoError(t, err)
-	require.NoError(t, held.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
-	for range 2 {
-		require.Equal(t, Denied, AsProblem(held.Remove(t.Context(), "dev/k")).Kind)
-		_, err = b.Size(t.Context(), "dev/k")
-		require.NoError(t, err, "it keeps its name")
-	}
-	part := path.Join(b.dir, partDir, id, goneName("dev/k"))
-	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.PosixRename(path.Join(b.dir, "dev/k"), part) }))
-	require.Error(t, held.Remove(t.Context(), "dev/k"))
-	_, err = b.Size(t.Context(), "dev/k")
-	require.NoError(t, err, "it gets it back from an earlier try")
-	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.PosixRename(path.Join(b.dir, "dev/k"), part) }))
 	lets.Store(true)
-	require.NoError(t, held.Remove(t.Context(), "dev/k"), "it goes on with a removal that was interrupted")
-	require.ErrorIs(t, b.with(t.Context(), func(c *sftp.Client) error { _, err := c.Stat(part); return err }), ErrNotFound)
-	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
-
-	plain.Store(true)
-	for _, at := range []string{"dev/k", path.Join(partDir, id, goneName("dev/k"))} {
-		require.NoError(t, b.Put(t.Context(), at, strings.NewReader("x"), 1))
-	}
-	require.NoError(t, held.Remove(t.Context(), "dev/k"), "an interrupted one is not in the way")
+	require.NoError(t, b.Remove(t.Context(), "dev/k"))
+	require.NoError(t, b.Remove(t.Context(), "dev/k"), "there is none")
+	require.Equal(t, before, renamed.Load())
 }
 
-// Another place renamed files here before it saw that this is not its disk.
-func TestSFTPPutsBackWhatAnotherPlaceTook(t *testing.T) {
-	t.Parallel()
-	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
-	mine, theirs := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
-	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Tidy(t.Context(), theirs, stays))
-	marked(t, b, mine)
-	take := func(key string) {
-		require.NoError(t, b.Put(t.Context(), key, strings.NewReader("x"), 1))
-		at := path.Join(b.dir, partDir, theirs, goneName(key))
-		require.NoError(t, os.MkdirAll(path.Dir(at), 0o700))
-		require.NoError(t, os.Rename(path.Join(b.dir, key), at))
-	}
-	take("dev/codex/2026/a b%2F")
-	held, err := b.Hold(theirs)
-	require.NoError(t, err)
-	require.ErrorIs(t, held.Remove(t.Context(), "dev/codex/2026/a b%2F"), errOtherDisk, "its first try did not end")
-	require.NoDirExists(t, path.Dir(path.Join(b.dir, partDir, theirs, goneName("dev/codex/2026/a b%2F"))))
-	_, err = b.Size(t.Context(), "dev/codex/2026/a b%2F")
-	require.NoError(t, err)
-
-	take("dev/codex/2026/c d%2F")
-	require.NoError(t, b.Tidy(t.Context(), mine, stays))
-	_, err = b.Size(t.Context(), "dev/codex/2026/c d%2F")
-	require.NoError(t, err)
-	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
-	require.ErrorIs(t, err, ErrNotFound)
+// clutching gives all the bytes of a file and then does not close it.
+type clutching struct {
+	sftp.FileReader
+	until <-chan struct{}
+	on    *atomic.Bool
 }
 
-// The disk changes after the bytes were sent.
-func TestSFTPMakesNoFoldersOnAnotherDisk(t *testing.T) {
+func (c clutching) Fileread(r *sftp.Request) (io.ReaderAt, error) {
+	file, err := c.FileReader.Fileread(r)
+	if err != nil || !c.on.Load() || strings.HasSuffix(r.Filepath, markName) {
+		return file, err
+	}
+	return unclosed{file, c.until}, nil
+}
+
+type unclosed struct {
+	io.ReaderAt
+	until <-chan struct{}
+}
+
+func (u unclosed) Close() error {
+	<-u.until
+	return nil
+}
+
+func TestAFileThatDoesNotCloseIsLeft(t *testing.T) {
 	t.Parallel()
-	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
-	id := strings.ToLower(rand.Text())
-	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Tidy(t.Context(), id, stays))
-	held, err := b.Hold(id)
-	require.NoError(t, err)
-	body := &swapping{Reader: strings.NewReader("x"), swap: func() { _ = os.RemoveAll(path.Join(b.dir, partDir, id)) }}
-	require.ErrorContains(t, held.Put(t.Context(), "dev/new", body, 1), "Another disk")
-	_, err = b.Size(t.Context(), "dev")
-	require.ErrorIs(t, err, ErrNotFound)
+	for _, pack := range []string{"on", "off"} {
+		var on atomic.Bool
+		n := sftp.InMemHandler()
+		n.FileGet = clutching{n.FileGet, t.Context().Done(), &on}
+		setting := startSFTP(t, &n)
+		setting.Address += "&compress=" + pack
+		files, err := Fixed(setting)
+		require.NoError(t, err)
+		b := files.places[0].backend.(*remoteFolder)
+		require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.dir) }))
+		require.NoError(t, b.Prepare(t.Context(), true))
+		body := noise(3 << 20)
+		uri, _, err := files.Put(t.Context(), "dev/k", bytes.NewReader(body), int64(len(body)), "")
+		require.NoError(t, err)
+		files.stall = 200 * time.Millisecond
+		on.Store(true)
+		ended := make(chan []byte, 1)
+		go func() {
+			rc, _, err := files.OpenURI(t.Context(), uri, 0, -1)
+			if err != nil {
+				ended <- nil
+				return
+			}
+			got, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			ended <- got
+		}()
+		select {
+		case got := <-ended:
+			if pack == "off" {
+				require.True(t, bytes.Equal(body, got), "all of it came")
+			}
+		case <-time.After(4 * sshPatience):
+			require.Fail(t, "it waits forever", "compress=%s", pack)
+		}
+		go files.Close()
+	}
 }
 
 // opening does something while a file is opened.

@@ -219,6 +219,9 @@ func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
 
 // Move sends new files to a place and moves all the others there.
 func (f *Files) Move(ctx context.Context, to *Place, removeOld bool) (*Job, error) {
+	if removeOld && to.Unproven {
+		return nil, &Problem{Kind: Unproven, Say: "prosa does not remove the old copies of files that it keeps over SFTP. A disk there can be swapped without prosa noticing.", Fix: "Move the files without removing the old copies."}
+	}
 	if active, err := f.Active(ctx); err != nil || active != nil {
 		return nil, cmpErr(err, ErrBusy)
 	}
@@ -262,23 +265,44 @@ func (f *Files) check(ctx context.Context, q querier, whole bool) (*Job, error) 
 	return f.start(ctx, q, j)
 }
 
-// Copies says how many old copies moves have left, and their size.
-func (f *Files) Copies(ctx context.Context) (files, bytes int64, err error) {
-	err = f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies`).Scan(&files, &bytes)
-	return files, bytes, err
+// OldCopies are the files that moves have left.
+type OldCopies struct {
+	Files, Bytes int64
+	Stay         int64 // how many of them no clean removes, for the reason of ErrUnproven
 }
 
-// Clean removes the old copies that moves have left.
+// removableCopy is a copy c that a clean may remove. $1 are the places that are unproven.
+const removableCopy = `NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = c.session_id AND s.raw_uri <> c.uri AND ` + inPlace + ` = ANY($1))`
+
+func (f *Files) Copies(ctx context.Context) (c OldCopies, err error) {
+	err = f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint, count(*) FILTER (WHERE NOT `+removableCopy+`) FROM storage_copies c`, f.unproven()).Scan(&c.Files, &c.Bytes, &c.Stay)
+	return c, err
+}
+
+// Clean removes the old copies that moves have left. It takes the ones that are there now
+// for its own. One whose transaction ends later is not among them, whatever its time says.
 func (f *Files) Clean(ctx context.Context) (*Job, error) {
 	var job *Job
-	err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error { // the job begins at the moment of the count
-		j := Job{Kind: JobClean}
-		err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies WHERE copied_at <= NOW()`).Scan(&j.TotalFiles, &j.TotalBytes)
+	err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) (err error) {
+		if job, err = f.start(ctx, tx, Job{Kind: JobClean}); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE storage_copies c SET job_id = $2 WHERE `+removableCopy, f.unproven(), job.ID); err != nil {
+			return fmt.Errorf("list the old copies: %w", err)
+		}
+		job, err = scanJob(tx.QueryRow(ctx, `UPDATE storage_jobs SET (total_files, total_bytes) = (SELECT count(*), COALESCE(sum(size), 0) FROM storage_copies WHERE job_id = $1)
+			WHERE id = $1 RETURNING `+jobColumns, job.ID))
 		if err != nil {
 			return fmt.Errorf("count the old copies: %w", err)
 		}
-		job, err = f.start(ctx, tx, j)
-		return err
+		if job.TotalFiles > 0 {
+			return nil
+		}
+		var left bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_copies)`).Scan(&left); err != nil || !left {
+			return err
+		}
+		return ErrUnproven
 	})
 	if err != nil {
 		return nil, err
@@ -565,7 +589,7 @@ func asFault(err error) error {
 		return &fault{"missing", "It is not where it was stored."}
 	case errors.Is(err, ErrDamaged):
 		return &fault{"damaged", "Its content is not what the agent wrote."}
-	case errors.As(err, &p) && (p.Kind == Unset || p.Kind == Foreign):
+	case errors.As(err, &p) && (p.Kind == Unset || p.Kind == Foreign || p.Kind == Unproven):
 		return &fault{"unset", p.Error()}
 	}
 	return err
@@ -606,7 +630,8 @@ func (r *run) verify(ctx context.Context, o one, whole bool) error {
 }
 
 // Confirm reads the file of a session whole, now, and says whether it is what the
-// hash says. A device asks this before it deletes its own copy.
+// hash says. A device asks this before it deletes its own copy. It is ErrUnproven for a
+// file that is no reason to do so, however it reads.
 func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 	for tries := 0; ; tries++ {
 		var o one
@@ -618,6 +643,9 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 		}
 		if err != nil {
 			return false, fmt.Errorf("read the session: %w", err)
+		}
+		if err := f.proven(ctx, o.uri); errors.Is(err, ErrUnproven) {
+			return false, err
 		}
 		err = f.copyOut(ctx, o, io.Discard)
 		var bad *fault
@@ -682,11 +710,15 @@ const anyFile = "*"
 var errNewer = errors.New("the session has another file by now")
 
 // discard removes a file that its session does not use, and says whether it was
-// free to go. It is marked first, so that no repair uses it while the removal is on
-// its way, also when this server never hears how that ended. A copy that has to stay is
-// not marked, because it is still good for a repair. now is the file that makes it free to
-// go. When the session has another one by then, the answer is errNewer.
+// free to go. It is noted first, so that Clean gets it when this server never hears how
+// that ended. now is the file that was read and makes it free to go. When the session has
+// another one by then, the answer is errNewer.
 func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, err error) {
+	if now != anyFile {
+		if err := f.proven(ctx, now); err != nil {
+			return false, err
+		}
+	}
 	stays := f.removable(ctx, uri)
 	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		named, err := names(ctx, tx, id)
@@ -700,23 +732,17 @@ func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, er
 			return stays
 		}
 		free = true
-		_, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size, going) VALUES ($1, $2, '', 0, TRUE)
-			ON CONFLICT (uri) DO UPDATE SET going = TRUE`, uri, id)
+		_, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id)
 		return err
 	})
 	if err != nil || !free {
 		return false, err
 	}
-	err = f.Remove(ctx, uri)
-	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // so that it is counted
-	defer cancel()
-	if err != nil {
-		if kind := AsProblem(err).Kind; kind == Denied || kind == ReadOnly { // it stays for certain
-			_, e := f.pool.Exec(last, `UPDATE storage_copies SET going = FALSE WHERE uri = $1`, uri)
-			err = cmpErr(err, e)
-		}
+	if err := f.Remove(ctx, uri); err != nil {
 		return true, err
 	}
+	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // so that it is counted
+	defer cancel()
 	_, err = f.pool.Exec(last, `DELETE FROM storage_copies WHERE uri = $1`, uri)
 	return true, err
 }
@@ -859,7 +885,7 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 	if err != nil {
 		return err
 	}
-	now, err := r.f.shift(ctx, o, r.to, r.base, &s)
+	now, err := r.f.shift(ctx, o, r.to, r.base, &s, 0)
 	if err != nil {
 		return err
 	}
@@ -879,8 +905,9 @@ func (r *run) did(o one) {
 
 // shift stores what s holds in a place, reads it back, and makes it the file of
 // the session. The one before becomes an old copy. A push may have replaced that
-// one meanwhile, and then nothing changes and now is empty.
-func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool) (now string, err error) {
+// one meanwhile, and then nothing changes and now is empty. For a check, repairs is its
+// job, which counts the file in the same transaction.
+func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool, repairs int64) (now string, err error) {
 	key := NewKey(o.device, o.agent, o.id, o.started)
 	uri, stored, err := to.put(ctx, base, key, s.Reader(), s.size, o.hash)
 	if err != nil {
@@ -920,7 +947,10 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT (uri) DO NOTHING`, o.uri, o.id, o.hash, was)
+		if _, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT (uri) DO NOTHING`, o.uri, o.id, o.hash, was); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE storage_jobs SET fixed_files = fixed_files + 1 WHERE id = $1`, repairs)
 		return err
 	})
 	if replaced {
@@ -1023,10 +1053,10 @@ func (f *Files) verify(ctx context.Context, o one, whole bool) error {
 	return f.sure(ctx, o.uri, err)
 }
 
-// putBack uses the newest copy that a move has left and that is whole. The job counts it
-// in the same transaction.
+// putBack repairs a file from the newest old copy that is whole. The bytes are stored anew,
+// because a removal of that copy may still be on its way.
 func (f *Files) putBack(ctx context.Context, o one, job int64) (bool, error) {
-	rows, err := f.pool.Query(ctx, `SELECT uri FROM storage_copies WHERE session_id = $1 AND raw_hash = $2 AND uri <> $3 AND NOT going ORDER BY copied_at DESC`, o.id, o.hash, o.uri)
+	rows, err := f.pool.Query(ctx, `SELECT uri FROM storage_copies WHERE session_id = $1 AND raw_hash = $2 AND uri <> $3 ORDER BY copied_at DESC`, o.id, o.hash, o.uri)
 	if err != nil {
 		return false, err
 	}
@@ -1035,73 +1065,46 @@ func (f *Files) putBack(ctx context.Context, o one, job int64) (bool, error) {
 		return false, err
 	}
 	for _, uri := range copies {
-		old := o
-		old.uri = uri
-		if err := f.copyOut(ctx, old, io.Discard); err != nil {
-			if ctx.Err() != nil {
-				return false, ctx.Err()
-			}
-			continue // this one is no help
+		now, err := f.renew(ctx, o, uri, job)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
 		}
-		done := false
-		err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
-			if now, err := names(ctx, tx, o.id); err != nil || now != o.uri {
-				return err
-			}
-			tag, err := tx.Exec(ctx, `UPDATE sessions SET raw_uri = $2, raw_stored = c.size FROM storage_copies c WHERE id = $1 AND c.uri = $2 AND NOT c.going`, o.id, uri)
-			if err != nil || tag.RowsAffected() == 0 {
-				return err
-			}
-			done = true
-			if _, err := tx.Exec(ctx, `UPDATE storage_jobs SET fixed_files = fixed_files + 1 WHERE id = $1`, job); err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, uri)
-			return err
-		})
 		if err != nil {
-			return false, err
+			f.log.Warn("storage: an old copy did not repair a file", "session", o.id, "copy", uri, "err", err)
+			continue
 		}
-		if done {
-			if err := f.settle(ctx, old); err != nil {
-				return true, err
-			}
-			return true, f.bring(ctx, old, o.uri)
+		if now == "" {
+			return true, nil // a push did meanwhile
 		}
+		if _, err := f.discard(ctx, o.id, o.uri, now); err != nil && ctx.Err() == nil {
+			f.log.Warn("storage: a damaged file stays behind", "uri", o.uri, "err", err)
+		}
+		return true, ctx.Err()
 	}
 	return false, nil
 }
 
-// bring moves a copy that is in use again to where new files go, and removes the
-// damaged file it stands in for. When it does not work, the copy stays in use.
-func (f *Files) bring(ctx context.Context, o one, damaged string) error {
-	if _, err := f.discard(ctx, o.id, damaged, anyFile); err != nil && ctx.Err() == nil {
-		f.log.Warn("storage: a damaged file stays behind", "uri", damaged, "err", err)
+// renew stores what an old copy holds where new files go, as the file of the session.
+func (f *Files) renew(ctx context.Context, o one, from string, job int64) (now string, err error) {
+	var s spool
+	defer s.Close()
+	old := o
+	old.uri = from
+	if err := f.copyOut(ctx, old, &s); err != nil {
+		return "", err
 	}
 	to, err := f.Current(ctx)
 	if err != nil {
-		return ctx.Err() // the copy is in use, and that is what counts
+		return "", err
 	}
-	base := to.Base()
-	if strings.HasPrefix(o.uri, base) {
-		return nil
-	}
-	var s spool
-	defer s.Close()
-	if err = f.copyOut(ctx, o, &s); err == nil {
-		_, err = f.shift(ctx, o, to, base, &s)
-	}
-	if err != nil && ctx.Err() == nil {
-		f.log.Warn("storage: a repaired file stays where its old copy was", "uri", o.uri, "err", err)
-	}
-	return ctx.Err()
+	return f.shift(ctx, o, to, "", &s, job)
 }
 
 // recount is what a clean has done: the copies that were there when it began and are not
 // known anymore.
 func (r *run) recount(ctx context.Context) error {
 	var files, bytes int64
-	if err := r.f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies WHERE copied_at <= $1`, r.job.Created).Scan(&files, &bytes); err != nil {
+	if err := r.f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies WHERE job_id = $1`, r.job.ID).Scan(&files, &bytes); err != nil {
 		return err
 	}
 	r.doneFiles.Store(max(0, r.job.TotalFiles-files))
@@ -1114,7 +1117,7 @@ func (r *run) clean(ctx context.Context) error {
 		return err
 	}
 	for after := r.job.cursor; ; {
-		rows, err := r.f.pool.Query(ctx, `SELECT uri, session_id, size FROM storage_copies WHERE uri > $1 AND copied_at <= $3 ORDER BY uri LIMIT $2`, after, jobBatch, r.job.Created)
+		rows, err := r.f.pool.Query(ctx, `SELECT uri, session_id, size FROM storage_copies WHERE uri > $1 AND job_id = $3 ORDER BY uri LIMIT $2`, after, jobBatch, r.job.ID)
 		if err != nil {
 			return err
 		}

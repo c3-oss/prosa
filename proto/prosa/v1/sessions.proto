@@ -364,6 +364,9 @@ message ManifestEntry {
   string raw_hash = 2;
   google.protobuf.Timestamp last_synced_at = 3;
   int32 projection_version = 4;
+  // The device keeps its own file, because where the server keeps this one (SFTP), a disk
+  // can be swapped without prosa noticing.
+  bool unproven = 5;
 }
 
 message ManifestResponse {
@@ -380,6 +383,8 @@ message ConfirmRawRequest {
 message ConfirmRawResponse {
   // The server has this file and it is whole.
   bool held = 1;
+  // The same as in ManifestEntry. The file was not read.
+  bool unproven = 2;
 }
 
 message GetRawRequest {

@@ -43,7 +43,7 @@ func left(part fs.FileInfo) bool {
 func newFolder(dir string) *folder { return &folder{dir: dir, dirs: new(sync.Mutex)} }
 
 // Hold keeps the folder open, so it stays the same one.
-func (f *folder) Hold(string) (Backend, error) {
+func (f *folder) Hold() (Backend, error) {
 	root, err := f.openRoot()
 	if err != nil {
 		return nil, err
@@ -81,12 +81,8 @@ func (f *folder) Prepare(_ context.Context, create bool) error {
 	return err
 }
 
-// Tidy is for a folder that is held. No other one can come in its place.
-func (f *folder) Tidy(ctx context.Context, _ string, same func(context.Context) error) error {
+func (f *folder) Tidy(context.Context) error {
 	root, err := f.open()
-	if err == nil {
-		err = same(ctx)
-	}
 	if err != nil {
 		return err
 	}

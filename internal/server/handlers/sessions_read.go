@@ -110,7 +110,8 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		if err := rows.Scan(&id, &uri, &hash, &synced, &version); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
-		if !held(uri) {
+		there, proven := held(uri)
+		if !there {
 			hash = "" // the device keeps its copy, and sends it again
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
@@ -118,6 +119,7 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			RawHash:           hash,
 			LastSyncedAt:      timestamppb.New(synced),
 			ProjectionVersion: version,
+			Unproven:          !proven,
 		})
 	}
 	if err := rows.Err(); err != nil {

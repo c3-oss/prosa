@@ -44,7 +44,7 @@ func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, 
 			f.Close()
 			return nil, fmt.Errorf("%s: %w", s.Var, err)
 		}
-		f.places = append(f.places, &Place{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, base0: a.Base, backend: b, files: f, health: Health{Free: -1}})
+		f.places = append(f.places, &Place{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, Unproven: a.Unproven, base0: a.Base, backend: b, files: f, health: Health{Free: -1}})
 	}
 	// One after the other, so that two settings of one place always end the same way.
 	for i, p := range f.places {
@@ -73,7 +73,7 @@ func Fixed(s Setting) (*Files, error) {
 		return nil, err
 	}
 	f := newFiles(nil)
-	f.places = []*Place{{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, backend: b, files: f, id: "fixed", base: a.Base, joined: true}}
+	f.places = []*Place{{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, Unproven: a.Unproven, backend: b, files: f, id: "fixed", base: a.Base, joined: true}}
 	return f, nil
 }
 
@@ -162,18 +162,19 @@ func (f *Files) current(ctx context.Context, q querier) (*Place, error) {
 }
 
 // Held answers whether the file under a raw_uri can be counted on. It cannot when its
-// place is not set up, or is there without its mark.
-func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, error) {
+// place is not set up, or is there without its mark. A device may delete its own copy only
+// when it is proven too.
+func (f *Files) Held(ctx context.Context, q querier) (func(uri string) (held, proven bool), error) {
 	if f.pool == nil {
-		return func(string) bool { return true }, nil
+		return func(string) (bool, bool) { return true, true }, nil
 	}
 	rows, err := q.Query(ctx, `SELECT id, base FROM storage_places ORDER BY length(base) DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("read storage_places: %w", err)
 	}
 	type known struct {
-		base string
-		well bool
+		base         string
+		well, proven bool
 	}
 	places, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (k known, err error) {
 		var id string
@@ -183,20 +184,59 @@ func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, err
 		if p := f.byID(id); p != nil {
 			problem := p.Health().Problem
 			k.well = problem == nil || (!problem.Kind.unsure() && problem.Kind != Gone && problem.Kind != Stranger)
+			k.proven = k.well && !p.Unproven
 		}
 		return k, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read storage_places: %w", err)
 	}
-	return func(uri string) bool {
+	return func(uri string) (held, proven bool) {
 		for _, k := range places {
 			if strings.HasPrefix(uri, k.base) {
-				return k.well
+				return k.well, k.proven
 			}
 		}
-		return uri == ""
+		return uri == "", uri == ""
 	}, nil
+}
+
+// ErrUnproven says why a file stays although another one took its place.
+var ErrUnproven = &Problem{
+	Kind: Unproven, Say: "An old copy stays while the file in use is kept over SFTP. A disk there can be swapped without prosa noticing, so prosa deletes nothing because of a file there.",
+	Fix: "Move the files to another kind of place first.",
+}
+
+// proven is ErrUnproven for a file that is no reason to delete another one.
+func (f *Files) proven(ctx context.Context, uri string) error {
+	if uri == "" {
+		return nil // a session that is gone
+	}
+	p, _, err := f.find(ctx, uri)
+	if err == nil && p.Unproven {
+		return ErrUnproven
+	}
+	return err
+}
+
+// Outlives says whether the file that a push replaced stays as an old copy. It does when the
+// newer one is kept over SFTP and the old one is not, and when that cannot be found out.
+func (f *Files) Outlives(ctx context.Context, old, now string) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := f.proven(ctx, now)
+	return err != nil && (!errors.Is(err, ErrUnproven) || !errors.Is(f.proven(ctx, old), ErrUnproven))
+}
+
+// unproven are the ids of the places whose files are no such reason.
+func (f *Files) unproven() []string {
+	ids := []string{}
+	for _, p := range f.places {
+		if id := p.ID(); p.Unproven && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Choose sends new files to p from now on, when it takes them.

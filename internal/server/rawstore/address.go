@@ -33,7 +33,9 @@ type address struct {
 	Kind  string // "Folder", "Cloudflare R2"
 	Where string // the folder or bucket, and the host when it matters
 	Pack  bool
-	open  func() (Backend, error)
+	// Unproven is said at Place.
+	Unproven bool
+	open     func() (Backend, error)
 }
 
 const (
@@ -291,6 +293,7 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 			dir = home
 		}
 		a.Kind, a.Where, a.Base = "SFTP", dir+" on "+u.Host, "sftp://"+u.User.Username()+"@"+u.Host+"/"+prefix
+		a.Unproven = true // SFTP cannot keep a folder open
 		a.open = func() (Backend, error) {
 			return newSFTP(host, u.User.Username(), s.Secret, q.Get("hostkey"), dir, s.Var)
 		}

@@ -52,14 +52,14 @@ CREATE TABLE storage_problems (
   found_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Files that a move has copied and left where they were. One that is going may be
--- gone at any moment, so nothing uses it again.
+-- Files that a move has copied and left where they were. job_id is the clean that takes
+-- them away.
 CREATE TABLE storage_copies (
   uri        TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
   raw_hash   TEXT NOT NULL,
   size       BIGINT NOT NULL,
-  going      BOOLEAN NOT NULL DEFAULT FALSE,
+  job_id     BIGINT,
   copied_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
