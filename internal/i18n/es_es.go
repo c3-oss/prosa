@@ -738,7 +738,7 @@ var esES = &Locale{
 		"What each page shows until you choose another window there.": "El periodo de cada página, hasta que elijas otro en ella.",
 		"App tokens":                     "Tokens de acceso",
 		"Your preferences did not load.": "Tus preferencias no se han cargado.",
-		"The app tokens did not load. Reload the page to try again.":               "Los tokens de acceso no se han cargado. Recarga la página para intentarlo de nuevo.",
+		"The app tokens did not load.":   "Los tokens de acceso no se han cargado.",
 		"Let another program read your analytics. A token cannot change anything.": "Deja que otro programa lea tus análisis. El token solo permite leer.",
 		"Give the token a name.":                         "Ponle un nombre al token.",
 		"The token was not created. Try again.":          "El token no se ha creado. Inténtalo de nuevo.",

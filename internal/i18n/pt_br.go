@@ -730,7 +730,7 @@ var ptBR = &Locale{
 		"What each page shows until you choose another window there.": "O período de cada página, até você escolher outro nela.",
 		"App tokens":                     "Tokens de acesso",
 		"Your preferences did not load.": "Suas preferências não carregaram.",
-		"The app tokens did not load. Reload the page to try again.":               "Os tokens de acesso não carregaram. Recarregue a página para tentar de novo.",
+		"The app tokens did not load.":   "Os tokens de acesso não carregaram.",
 		"Let another program read your analytics. A token cannot change anything.": "Deixe outro programa ler as suas análises. O token só lê, não altera nada.",
 		"Give the token a name.":                         "Dê um nome ao token.",
 		"The token was not created. Try again.":          "O token não foi criado. Tente de novo.",

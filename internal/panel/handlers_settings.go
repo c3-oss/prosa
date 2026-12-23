@@ -33,9 +33,10 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 		slog.Warn("preferences.get failed", "email", email, "err", unread)
 	}
 	appTokens, err := p.appTokens(r.Context(), l)
+	noTokens := "" // why there is no list
 	if err != nil {
 		slog.Error("app_tokens.list failed", "err", err)
-		appTokenTrouble = trouble{Text: l.T("The app tokens did not load. Reload the page to try again."), Reason: err.Error()}
+		noTokens = err.Error()
 	}
 	return map[string]any{
 		"Title":           l.T("Settings"),
@@ -49,6 +50,7 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 		"AppTokens":       appTokens,
 		"NewAppToken":     newAppTokenSecret,
 		"AppTokenTrouble": appTokenTrouble,
+		"NoTokens":        noTokens,
 		"Language":        p.savedLanguage(r),
 		"Languages":       p.offeredLanguages(r),
 		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),

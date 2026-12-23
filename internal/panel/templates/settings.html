@@ -78,6 +78,12 @@
       <button class="btn" type="submit">{{t "Create token"}}</button>
     </form>
 
+    {{if .NoTokens}}
+      <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="/settings">{{t "Try again"}}</a></p><details>
+        <summary class="link-btn">{{t "What the panel got"}}</summary>
+        <pre>{{.NoTokens}}</pre>
+      </details></div>
+    {{else}}
     <ul class="tokens">
       {{range .AppTokens}}
         <li class="setting-row">
@@ -94,6 +100,7 @@
         <li class="note">{{t "No app tokens yet."}}</li>
       {{end}}
     </ul>
+    {{end}}
     </div>
   </section>
 

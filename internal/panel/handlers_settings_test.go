@@ -300,6 +300,9 @@ func TestSettingsDoNotShowDefaultsAsChoices(t *testing.T) {
 		require.Contains(t, rr.Body.String(), "Your preferences did not load.")
 		require.NotRegexp(t, `name="(window|shape|theme|language)"`, rr.Body.String())
 		require.Contains(t, rr.Body.String(), `name="name"`, "the tokens still work")
+		require.Contains(t, rr.Body.String(), "The app tokens did not load.")
+		require.NotContains(t, rr.Body.String(), "No app tokens yet.")
+		require.Equal(t, req == token, strings.Contains(rr.Body.String(), "Give the token a name."))
 	}
 }
 
