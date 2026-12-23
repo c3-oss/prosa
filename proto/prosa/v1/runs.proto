@@ -153,6 +153,8 @@ message RunMessage {
   // -1 until the machine hands it over, also when it never did. Missing when the
   // machine does not say, such as one with an older prosa.
   optional int64 turns_before = 13;
+  // It was sent to the machine, which did not say yet that it has it.
+  bool on_its_way = 14;
 }
 
 message RunQuestion {

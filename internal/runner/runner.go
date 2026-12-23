@@ -91,10 +91,6 @@ func New(o Options) (*Runner, error) {
 
 // Run works until ctx ends, and then stops the agents in an orderly way.
 func (r *Runner) Run(ctx context.Context) error {
-	// Whoever looks between the lock and the first status knows by this time that
-	// the status is about an earlier runner.
-	now := time.Now()
-	_ = os.Chtimes(r.disk.path("lock"), now, now)
 	lock, err := lockFile(r.disk.path("lock"))
 	for range 20 { // a look at the status holds it for a moment
 		if !errors.Is(err, ErrAlreadyOn) || ctx.Err() != nil {
@@ -107,6 +103,10 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
+	// Whoever looks between the lock and the first status knows by this time that
+	// the status is about an earlier runner.
+	now := time.Now()
+	_ = os.Chtimes(r.disk.path("lock"), now, now)
 	_ = os.Remove(r.disk.path("status.json")) // it is about an earlier one
 	if _, err := LoadConfig(); err != nil {
 		return err

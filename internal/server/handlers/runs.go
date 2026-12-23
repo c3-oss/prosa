@@ -358,6 +358,19 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 	if err != nil {
 		return nil, err
 	}
+	old, err := h.find(ctx, req.Msg.Id)
+	if err != nil {
+		return nil, err
+	}
+	// The same request again gets its answer, whatever its machine takes by now.
+	if done, err := askedBefore(ctx, h.pool, msg.RequestId); err != nil {
+		return nil, internal(err)
+	} else if done == old.Id {
+		if old, err = h.change(ctx, old.Id, msg.AskedBy, func(pgx.Tx, *prosav1.Run, *prosav1.Machine, asker) error { return nil }); err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&prosav1.ChangeRunResponse{Run: old}), nil
+	}
 	prompt, err := checkPrompt(msg.Prompt)
 	if err != nil {
 		return nil, err
@@ -659,7 +672,8 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 	return connect.NewResponse(out), nil
 }
 
-const messageColumns = `id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd, turns_before`
+const messageColumns = `id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd, turns_before,
+	outcome = '' AND sent_at IS NOT NULL AND started_at IS NULL`
 
 func scanRunMessage(row pgx.Row) (*prosav1.RunMessage, error) {
 	var (
@@ -667,7 +681,7 @@ func scanRunMessage(row pgx.Row) (*prosav1.RunMessage, error) {
 		created           time.Time
 		started, finished *time.Time
 	)
-	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd, &m.TurnsBefore); err != nil {
+	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd, &m.TurnsBefore, &m.OnItsWay); err != nil {
 		return nil, err
 	}
 	m.CreatedAt, m.StartedAt, m.FinishedAt = timestamppb.New(created), stampOrNil(started), stampOrNil(finished)

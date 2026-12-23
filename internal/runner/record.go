@@ -63,16 +63,16 @@ func (d disk) prepare() error { return os.MkdirAll(d.path("runs"), 0o700) }
 func (d disk) save(r *record) error { return writeJSON(d.path("runs", r.Run.Id+".json"), r) }
 
 func (d disk) load() ([]*record, error) {
-	files, err := filepath.Glob(d.path("runs", "*.json"))
+	files, err := os.ReadDir(d.path("runs"))
 	if err != nil {
 		return nil, err
 	}
 	var out []*record
 	for _, f := range files {
-		if strings.Contains(filepath.Base(f), ".shim.") {
+		if name := f.Name(); !strings.HasSuffix(name, ".json") || strings.Contains(name, ".shim.") {
 			continue
 		}
-		body, err := os.ReadFile(f)
+		body, err := os.ReadFile(d.path("runs", f.Name()))
 		if err != nil {
 			return nil, err
 		}

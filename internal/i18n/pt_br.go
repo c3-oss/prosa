@@ -1064,5 +1064,9 @@ var ptBR = &Locale{
 
 		// a page that is behind
 		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Suas máquinas mudaram desde que esta página foi aberta. Copie o que você escreveu antes de carregá-la de novo.",
+
+		// a run whose machine went away
+		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} saiu do ar enquanto isto ia para lá, então pode ter começado. Se não houver notícia até {time}, termina como interrompida.",
+		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Isto não pode mais ser enviado daqui. Copie o que você escreveu se quiser guardar.",
 	},
 }

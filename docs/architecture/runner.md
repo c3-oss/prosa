@@ -93,7 +93,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - A start that was sent and never acknowledged may be at work on the machine. After
   the same 12 hours, or when the machine leaves the list, the run is **Cut off** and
   says so. It stays with that machine, does not go out again and cannot be
-  deleted, so nothing starts twice unless somebody asks for it again. When the
+  deleted, so nothing starts twice unless somebody asks for it again. That is also so
+  for a reply behind it that waits too long: the run does not go to Later. When the
   machine says later that it has it, that counts, and the run goes on from there.
 - A request that comes again, such as after an answer that got lost, gets the run
   that it made or changed, and changes nothing. A change does not make the run
@@ -107,8 +108,9 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
 (every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
-about where a run works, where its messages are in the conversation, which
-requests changed it, and who let a saved message start.
+about where a run works and where its messages are in the conversation, and
+`0043_run_releases` the ones about which requests changed it and who let a saved
+message start.
 
 ## Copies of a project
 

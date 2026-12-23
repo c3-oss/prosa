@@ -657,6 +657,29 @@ func TestARunnerThatFindsNoAgentSaysSo(t *testing.T) {
 	require.Nil(t, st.Agents)
 }
 
+func TestARunnerThatCannotStartChangesNothing(t *testing.T) {
+	l := newLab(t, nil)
+	dir := filepath.Join(l.home, "prosa", "runner")
+	require.Eventually(t, func() bool { st, on := ReadStatus(dir); return on && st.Agents != nil }, 10*time.Second, 20*time.Millisecond)
+	before, err := os.Stat(filepath.Join(dir, "lock"))
+	require.NoError(t, err)
+	second, err := New(Options{Client: l.s})
+	require.NoError(t, err)
+	require.ErrorIs(t, second.Run(t.Context()), ErrAlreadyOn)
+	after, err := os.Stat(filepath.Join(dir, "lock"))
+	require.NoError(t, err)
+	require.Equal(t, before.ModTime(), after.ModTime())
+}
+
+func TestRecordsInAFolderWithBrackets(t *testing.T) {
+	d := disk{dir: filepath.Join(t.TempDir(), "[id]", "prosa")}
+	require.NoError(t, d.prepare())
+	require.NoError(t, d.save(&record{Run: &runJSON{Run: &prosav1.Run{Id: "kept01"}}}))
+	recs, err := d.load()
+	require.NoError(t, err)
+	require.Len(t, recs, 1)
+}
+
 func TestSessionsOfOthers(t *testing.T) {
 	l := newLab(t, nil)
 	folder := filepath.Join(l.home, "claude", "projects", "x")

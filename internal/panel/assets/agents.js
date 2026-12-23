@@ -111,10 +111,31 @@
     el.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.defaultChecked = field.value === value; });
   }
 
+  // What somebody wrote stays when its form is not on the page any more, such as
+  // after its machine was taken off the list. It cannot be sent from there.
+  const wrote = form => [...form.querySelectorAll('textarea, [type="text"]')].some(field => field.value.trim() && field.value !== field.defaultValue);
+  const isOver = form => !!form.querySelector('[data-over]');
+  function setOver(form, over) {
+    if (isOver(form) === over) return;
+    form.querySelectorAll('button:not([type="button"])').forEach(button => { button.disabled = over; });
+    if (!over) return form.querySelector('[data-over]').remove();
+    const p = document.createElement('p');
+    p.className = 'notice';
+    p.dataset.over = '';
+    p.setAttribute('role', 'status');
+    p.textContent = t('This cannot be sent from here any more. Copy what you wrote if you want to keep it.');
+    (form.querySelector('.run-buttons') || form.lastElementChild).before(p);
+  }
+
   function replace(part, next) {
-    const html = next.innerHTML, kept = new Map();
+    const html = next.innerHTML, kept = new Map(), over = new Set();
     part.querySelectorAll('[data-draft]').forEach(form => {
-      const news = inUse(form) && next.querySelector('[data-draft="' + CSS.escape(form.dataset.draft) + '"]');
+      let news = inUse(form) && next.querySelector('[data-draft="' + CSS.escape(form.dataset.draft) + '"]');
+      if (!news && wrote(form)) {
+        news = form.cloneNode();
+        next.append(news);
+        over.add(form);
+      }
       if (news) kept.set(form, news);
     });
     if (sent.get(part) === html && (kept.size || !older.has(part))) return false;
@@ -123,6 +144,7 @@
     const giveBack = hold(part), had = chosen(part);
     const open = [...part.querySelectorAll('details')].map(details => details.open);
     renew(part, next, kept);
+    kept.forEach((_, form) => setOver(form, over.has(form)));
     part.querySelectorAll('details').forEach((details, i) => { if (open[i]) details.open = true; });
     if (had && may.indexOf(chosen(part)) > may.indexOf(had)) settleFreedom(part, had);
     sent.set(part, html);
@@ -393,6 +415,7 @@
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
     if (ev.defaultPrevented) return;
+    if (isOver(form)) return ev.preventDefault();
     if (drawing.has(form) || stale.has(form)) {
       ev.preventDefault();
       return startWhenDrawn(form, button);

@@ -300,6 +300,21 @@ func TestANewRunFollowsItsOwnPrompt(t *testing.T) {
 	require.Contains(t, out.String(), "here is the map")
 }
 
+func TestARunThatGoesToLaterDidNotGoWell(t *testing.T) {
+	s := &scriptedRuns{
+		states:   []*prosav1.Run{{Id: "r", State: "queued"}, {Id: "r", State: "saved", Error: "This waited for its machine for too long."}},
+		messages: [][]*prosav1.RunMessage{{{Id: 1, Body: "draw a map"}}, {{Id: 1, Body: "draw a map"}}},
+	}
+	w := s.watcher(t, io.Discard, io.Discard)
+	w.message = opening
+	_, err := w.follow(t.Context())
+	require.ErrorContains(t, err, "waited for its machine")
+
+	s = &scriptedRuns{states: []*prosav1.Run{{Id: "r", State: "saved"}}, messages: [][]*prosav1.RunMessage{{{Id: 1}}}}
+	_, err = s.watcher(t, io.Discard, io.Discard).follow(t.Context())
+	require.NoError(t, err, "somebody who looks at a saved run sees that it is saved")
+}
+
 // Two messages with the same words, seconds apart, and an answer that comes later
 // than the message.
 func TestAQuickReplyDoesNotShowTheAnswerBeforeIt(t *testing.T) {

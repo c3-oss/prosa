@@ -576,6 +576,9 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 	case runs.Queued:
 		if run.Away && run.WaitsUntil != nil {
 			until := deadline(l, run.WaitsUntil.AsTime())
+			if slices.ContainsFunc(messages, func(m *prosav1.RunMessage) bool { return m.OnItsWay }) {
+				return "", &runSay{Text: l.T("{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.", "machine", run.Machine, "time", until)}
+			}
 			if run.StartedAt != nil {
 				return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", until)}
 			}
