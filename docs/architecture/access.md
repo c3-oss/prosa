@@ -85,9 +85,19 @@ people who were invited.
 Each organization knows a person by the address they came with. It never shows
 another one of theirs.
 
-Several people can manage at once. A form about a person, a team or a rule says
-what it was drawn with, and the server refuses it when that has changed since. So
-an old page never gives back what someone else took away.
+Several people can manage at once, and a page can stay open for days. So whatever
+changes, removes, deletes or shares goes with what the page was drawn from, and
+the server compares it under the lock of the organization:
+
+| Asked | Refused when this has changed |
+|---|---|
+| Change or remove a person, delete the sessions of one who left | their role, their teams, or when they came and left |
+| Change or delete a team | its name, its people, or a rule about it |
+| Change a rule, or add one | what the rule says, or that there was none |
+| Share sessions that are Only you | who sees the person, and how much |
+| Accept an invitation | its role, its teams, or who would see the person |
+
+An invitation cannot be changed, only withdrawn and made again.
 
 ## Where it is applied
 
@@ -127,12 +137,14 @@ and a new one has to be on one of two lists there.
 
 - An **invitation** is for an address, with a role and teams. It opens nothing by
   itself. The person signs in with a verified address, reads who would see their
-  sessions, and accepts or declines. Changing an invitation makes it a new one,
-  and a change of who would see them asks for the answer again, so nobody accepts
-  what they did not read.
+  sessions, and accepts or declines. A change of who would see them asks for the
+  answer again, so nobody accepts what they did not read. Declining tells the
+  organization that the address said no, and not whose it is.
 - Someone who **leaves** or is removed loses the panel, their devices and their
   app tokens at once, and any invitation or login that is not finished. Their
-  sessions stay, for whoever could see them. An owner can delete those for good.
+  sessions stay, for whoever could see them, and stay under the rules of the teams
+  the person was in. The page of teams names who left them. An owner can delete
+  those sessions for good.
   The person's computer has its own copy until `prosa prune` deletes it there. One
   that is sent again is Only you. Coming back takes a new invitation and a new
   login on each device.
@@ -147,10 +159,15 @@ and a new one has to be on one of two lists there.
 - Two **people on one computer** each send what is not on the server yet. For what
   is, a device can ask which of the sessions it holds the other person sent from
   there. It gets a yes for those, and nothing about sessions of other computers.
+  `prosa setup` keeps the login that a computer has, so the panel gives everyone
+  but a person who is alone the command to log in first.
 - **Renaming** changes only the name. **Deleting a team** deletes its rules, so it
   never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration
-  `0030` gives them everything there was.
+  `0030` gives them everything there was. Their organization learns the address
+  that the variable names, when they first sign in with it. Migrating down stops
+  when there are other people, private sessions or deleted ones, because the
+  version before shows them all.
 
 ## What a single sign-on needs
 

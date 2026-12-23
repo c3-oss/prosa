@@ -246,7 +246,8 @@ psql "$PROSA_DB_URL" -1 -f migrations/server/0030_organizations.down.sql \
 ```
 
 With other people, or sessions marked Only you, the older version would show all
-of them to the owner. The file stops and says so. To go on anyway, put
+of them to the owner. It would also forget which sessions were deleted, so that a
+computer that sends them again shares them. The file stops and says so. To go on anyway, put
 `-c "SET prosa.show_everything = 'yes'"` before `-f`. The tokens of the others stop
 working. Take a backup first: who had what is not kept.
 

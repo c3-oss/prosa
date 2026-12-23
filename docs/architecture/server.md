@@ -312,7 +312,9 @@ long it takes and whatever the clocks say. All batches of a read end at the
 moment of the first one, and what is pushed in between comes with the next read.
 A moment is the `id` of the events before it. A browser that connects again
 sends its last one as `Last-Event-ID` and is served by the same read, so it gets
-what it would have got live. A new page starts at the present moment.
+what it would have got live. A new page starts at the present moment. The stream
+also names each moment in a `moment` event, for a page that the browser keeps
+while someone is elsewhere.
 
 ## Concurrency
 

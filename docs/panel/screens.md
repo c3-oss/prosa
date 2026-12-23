@@ -29,7 +29,8 @@ Every signed-in page has a bar on top and one column of content below it.
   bar, and Sessions has its own.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
-  catches up after a lost connection.
+  catches up after a lost connection or a way back to the page. On phones it is
+  at the top, too.
 - With other people in the organization, **People** is the last tab. In two
   organizations, or with an invitation waiting, the name of the current one
   stands beside **prosa** and opens a menu to go to another. A number there counts
@@ -165,8 +166,9 @@ On phones the session takes the full screen.
   duration, turns, tool calls, tokens and cost, each when it has a value. A
   subagent also has a link back to its parent and arrows to its siblings.
 - **Whose**: a session of someone else has their name in the header and on their
-  turns. One of the viewer says who can read it, with **Only you** to stop that and
-  **Share it again** to undo it. Subagents follow their session.
+  turns. One of the viewer says who can read it, with **Only you** to stop that. One
+  that is Only you says who could read it after **Share it again**. Subagents
+  follow their session.
 - **Transcript**: a chat with your turns on the right and the agent's on the
   left. The last 200 turns load first, and a button on top brings the 200
   before them. A run of tool calls is a line of counts, and subagents are a card
@@ -299,15 +301,19 @@ invite the first other one, and the page has only that.
   pass on, since prosa sends no mail. Someone who left stays in the list while
   their sessions do, and an owner can delete those.
 - **Teams and access** `/people/access`: the rules as sentences, "Platform can see
-  Orders' sessions". A new one is a sentence with three choices. Everyone reads
-  this page, and owners and admins change it. The teams and their people are
-  below.
+  the sessions of Orders". A new one is a sentence with three choices. Everyone
+  reads this page, and owners and admins change it. The teams and their people are
+  below. A team and a rule name who left while their sessions are still seen.
 - **Who sees you** `/people/you`: the people who read the viewer's sessions, those
   who see figures, and why. **Keep everything until now to yourself** marks all
   as Only you, and **Share them all again** undoes that, also for those marked one
-  by one. The way to leave is here too.
+  by one, unless what started them is Only you in another organization: it says
+  how many. The way to leave is here too.
 - **Activity** `/people/activity`: every change of people, teams and rules, with
   who made it. Everyone reads it.
+
+When someone else was faster, a form is refused, says so, and the page shows how
+things are now. For any other reason it keeps what was chosen.
 
 ---
 
@@ -358,8 +364,8 @@ language, and the one picked there is saved with the login.
 ## Join `/join` and no access
 
 An invitation says who invited, with which role and teams, and who would read the
-sessions of the person and who would see figures, and what those are. They accept, decline, or log
-out.
+sessions of the person and who would see figures, and what those are. They accept,
+decline, or log out.
 
 Someone without an organization or an invitation gets a page that says that this
 address has no access, and names nothing.

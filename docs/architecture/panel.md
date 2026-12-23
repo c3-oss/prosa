@@ -365,7 +365,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
   change, each one once. It closes the stream when the page is left, since a
-  browser allows only a few open connections to one host.
+  browser allows only a few open connections to one host. On the way back it asks
+  for what came meanwhile.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.
@@ -481,8 +482,8 @@ rendered defaults are `atlas`, `sharp` and `30d`.
 The `/events` route is a proxy: the panel opens an SSE stream to the
 server's `/sse/events` and re-emits the bytes to the browser. This
 preserves origin (browser → panel only) and gives the panel a chance to
-filter what it forwards. `Last-Event-ID` goes to the server, which first sends
-what was pushed since. While the server is away the stream ends without an error
+filter what it forwards. `Last-Event-ID`, or `?after=` from a page that the browser
+kept, goes to the server, which first sends what was pushed since. While the server is away the stream ends without an error
 status, and the browser tries again every ten seconds.
 
 ## HTMX patterns in use
