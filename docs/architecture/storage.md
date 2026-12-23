@@ -98,6 +98,7 @@ again.
 
 `ConfirmRaw` goes further: the server reads the file whole and compares it, there and
 then. `prosa prune` asks this for each session right before it deletes the local file.
+When an older server lacks the call, the device reads the whole copy itself.
 
 ## Jobs
 

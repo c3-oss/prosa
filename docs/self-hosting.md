@@ -86,7 +86,9 @@ variable says where:
   without `hostkey` prints the one that the host shows.
 - `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`,
   `PROSA_S3_SECRET_KEY`, `PROSA_S3_REGION` and `PROSA_S3_USE_SSL` describe a
-  place too, called `s3`, without compression.
+  place too, called `s3`, without compression. They are enough on their own.
+  With `PROSA_STORAGE` set as well, new files go to that one until you choose
+  another on the Storage page.
 
 A server whose main place has never worked does not start, and says what to fix.
 
@@ -155,7 +157,7 @@ nginx, Traefik, a CDN — whatever you trust).
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `PROSA_DB_URL` | yes | `postgres://user:pass@host:port/db?sslmode=…` |
-| `PROSA_STORAGE` | yes | Where the raw files go. See [above](#where-the-raw-files-go). |
+| `PROSA_STORAGE` | yes, unless the `PROSA_S3_*` variables are set | Where the raw files go. See [above](#where-the-raw-files-go). |
 | `PROSA_ADMIN_TOKEN` | yes | Used by the panel (`Authorization: Admin`). Treat as a secret. |
 | `PROSA_PANEL_BASE_URL` | yes | Public panel URL; server builds CLI authorize links as `<base>/cli/authorize?request_id=...`. |
 | `PROSA_LISTEN_ADDR` | optional (default `:7070`) | Bind address. |
@@ -300,9 +302,11 @@ Take both while no device pushes, as here with the server stopped. The dump
 names the files of its moment, and a push replaces the one of its session. After
 a restore, a check on the Storage page tells whether every file is there.
 
-The local store is per-device (no central source of truth for it). If you
-lose the SQLite store on a device, the next `prosa sync` rebuilds it from
-the server's manifest.
+Each device has a local store of its own. If you lose it, the next `prosa sync`
+builds a new one from the session files that the agents still have on that
+device. Older sessions are not copied back: they stay on the server, where the
+panel and `--remote` find them. To keep them on the device too, back up
+`PROSA_HOME`.
 
 ## Observability
 
