@@ -100,8 +100,6 @@ func lastWork(facts []*fact, open spans, at time.Time) time.Time {
 	return last
 }
 
-func localDate(t time.Time) string { return t.In(time.Local).Format(time.DateOnly) }
-
 func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 	date := day.Format(time.DateOnly)
 	e := dayEntry{Date: date, Label: day.Format("Monday"), Full: day.Format("2 January"), URL: o.CalendarURL(date), Figures: dayFigures(sel.sum(), o.Measure)}

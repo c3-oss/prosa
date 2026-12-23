@@ -542,12 +542,20 @@ func (s spans) split(key string) map[string]float64 {
 	return out
 }
 
+// bucket names the local day or hour that a moment belongs to.
+func bucket(t time.Time, key string) string {
+	if key == hourKey {
+		return t.In(time.Local).Format(key)
+	}
+	return localDay(t).Format(key)
+}
+
 func (s span) split(key string, add func(at string, hours float64)) {
 	start, end := s.from.In(time.Local), s.to.In(time.Local)
 	for start.Before(end) {
-		at, next := localDay(start).Format(key), nextDay(start)
+		at, next := bucket(start, key), nextDay(start)
 		if key == hourKey {
-			at, next = start.Format(key), nextHour(start)
+			next = nextHour(start)
 		}
 		stop := end
 		if next.Before(stop) {

@@ -29,20 +29,15 @@ func dayRows(facts []*fact, since, until time.Time) []*prosav1.AnalyticsRow {
 	counts := map[key]int64{}
 	agents := map[string][]string{}
 	for _, f := range facts {
-		k := key{f.Start.In(time.Local).Format(time.DateOnly), f.Agent}
+		k := key{localDate(f.Start), f.Agent}
 		if counts[k] == 0 {
 			agents[k.day] = append(agents[k.day], k.agent)
 		}
 		counts[k]++
 	}
 	var out []*prosav1.AnalyticsRow
-	y, m, d := since.In(time.Local).Date()
-	end := until.In(time.Local).Format(time.DateOnly)
-	for i := 0; ; i++ {
-		day := time.Date(y, m, d+i, 12, 0, 0, 0, time.Local).Format(time.DateOnly)
-		if day > end {
-			return out
-		}
+	for at := localDay(since); !at.After(until); at = nextDay(at) {
+		day := at.Format(time.DateOnly)
 		if len(agents[day]) == 0 {
 			out = append(out, reportRow(day, "", "0"))
 			continue
@@ -52,6 +47,7 @@ func dayRows(facts []*fact, since, until time.Time) []*prosav1.AnalyticsRow {
 			out = append(out, reportRow(day, a, count(counts[key{day, a}])))
 		}
 	}
+	return out
 }
 
 // slotRows counts sessions per local weekday and hour.
@@ -152,7 +148,7 @@ func spendByDay(facts []*fact) map[string]float64 {
 	out := map[string]float64{}
 	for _, f := range facts {
 		if f.Cost.USD != nil {
-			out[f.Start.In(time.Local).Format(time.DateOnly)] += *f.Cost.USD
+			out[localDate(f.Start)] += *f.Cost.USD
 		}
 	}
 	return out

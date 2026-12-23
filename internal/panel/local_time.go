@@ -7,12 +7,18 @@ import "time"
 // to one day, which lasts until the next one starts.
 
 func localDay(t time.Time) time.Time {
-	y, m, d := t.In(time.Local).Date()
+	t = t.In(time.Local)
+	y, m, d := t.Date()
+	if start, _ := t.ZoneBounds(); start.IsZero() || t.Sub(start) > 24*time.Hour {
+		return dayOf(y, m, d)
+	}
 	if next := dayOf(y, m, d+1); !next.After(t) { // the clock went back over midnight
 		return next
 	}
 	return dayOf(y, m, d)
 }
+
+func localDate(t time.Time) string { return localDay(t).Format(time.DateOnly) }
 
 // dayOf is the first moment of a date. Out of range values carry over.
 func dayOf(y int, m time.Month, d int) time.Time {
@@ -34,8 +40,13 @@ func dayOf(y int, m time.Month, d int) time.Time {
 }
 
 func addDays(t time.Time, n int) time.Time {
-	y, m, d := localDay(t).Date()
-	return dayOf(y, m, d+n)
+	from := localDay(t)
+	y, m, d := from.Date()
+	to := dayOf(y, m, d+n)
+	if n < 0 && !to.Before(from) { // that date was skipped
+		return localDay(from.Add(-1))
+	}
+	return to
 }
 
 func parseDay(s string) (time.Time, bool) {
@@ -58,4 +69,22 @@ func nextHour(t time.Time) time.Time {
 		return end
 	}
 	return next
+}
+
+// repeated reports a time that the clock shows twice because it goes back.
+func repeated(t time.Time) bool {
+	t = t.In(time.Local)
+	_, now := t.Zone()
+	start, end := t.ZoneBounds()
+	if !start.IsZero() {
+		_, before := start.Add(-1).Zone()
+		if t.Before(start.Add(time.Duration(before-now) * time.Second)) {
+			return true
+		}
+	}
+	if end.IsZero() {
+		return false
+	}
+	_, after := end.In(time.Local).Zone()
+	return !t.Before(end.Add(-time.Duration(now-after) * time.Second))
 }

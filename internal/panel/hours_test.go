@@ -330,3 +330,28 @@ func TestAChosenDayStopsNow(t *testing.T) {
 		require.NotContains(t, body, "rocket: 40m", page)
 	}
 }
+
+func TestDaysGoBackOverASkippedDate(t *testing.T) {
+	loc := zone(t, "Pacific/Apia") // without 30 December 2011
+	last := dayOf(2011, 12, 31)
+	require.Equal(t, dayOf(2011, 12, 29), addDays(last, -1))
+	require.Equal(t, last, addDays(last, 0))
+	period := newCalPeriod(calDay, "2011-12-31", time.Date(2012, 2, 1, 0, 0, 0, 0, loc))
+	require.Equal(t, dayOf(2011, 12, 29), period.PrevStart)
+	require.Contains(t, calLinks{today: period.Today}.nav(period).Prev, "date=2011-12-29")
+}
+
+// St. John's went from 00:01 on 7 November 2010 back to 23:01.
+func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
+	zone(t, "America/St_Johns")
+	at := time.Date(2010, 11, 7, 3, 0, 0, 0, time.UTC)
+	setNow(t, at.Add(12*time.Hour))
+	f := testFact("night", "github.com/a/x", at, time.Hour, 7)
+	tl := newTimeline([]*fact{f}, at.AddDate(0, 0, -3), at.AddDate(0, 0, 1))
+	for _, measure := range []string{measureSessions, measureHours, measureTokens} {
+		require.Equal(t, tl.values([]*fact{f}, measureSessions)[3] > 0, tl.values([]*fact{f}, measure)[3] > 0, measure)
+		require.Positive(t, tl.values([]*fact{f}, measure)[3], measure)
+	}
+	require.Equal(t, "Today", dayBucket(at))
+	require.Equal(t, []string{"2010-11-07", "codex", "1"}, dayRows([]*fact{f}, at, at)[0].Values)
+}

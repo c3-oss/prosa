@@ -301,24 +301,37 @@ func commas(parts ...string) string {
 
 func clock(t time.Time) string { return t.In(time.Local).Format("15:04") }
 
+// exactClock names the zone of a time that the clock shows twice.
+func exactClock(t time.Time) string {
+	if repeated(t) {
+		return t.In(time.Local).Format("15:04 MST")
+	}
+	return clock(t)
+}
+
 // stamp is a date and time in full.
 func stamp(t time.Time) string { return t.In(time.Local).Format("2 Jan 2006, 15:04") }
 
-func stampSeconds(t time.Time) string { return t.In(time.Local).Format("2 Jan 2006, 15:04:05") }
+func stampSeconds(t time.Time) string {
+	if repeated(t) {
+		return t.In(time.Local).Format("2 Jan 2006, 15:04:05 MST")
+	}
+	return t.In(time.Local).Format("2 Jan 2006, 15:04:05")
+}
 
 // dayBucket names a local day: "Today", "Yesterday", or a dated weekday, with
 // the year when it is not the current one.
 func dayBucket(t time.Time) string {
-	now, t := nowFn().In(time.Local), t.In(time.Local)
-	switch midnight := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }; {
-	case midnight(t).Equal(midnight(now)):
+	day, today := localDay(t), localDay(nowFn())
+	switch {
+	case day.Equal(today):
 		return "Today"
-	case midnight(t).Equal(midnight(now).AddDate(0, 0, -1)):
+	case day.Equal(addDays(today, -1)):
 		return "Yesterday"
-	case t.Year() == now.Year():
-		return t.Format("Mon, 2 Jan")
+	case day.Year() == today.Year():
+		return day.Format("Mon, 2 Jan")
 	}
-	return t.Format("Mon, 2 Jan 2006")
+	return day.Format("Mon, 2 Jan 2006")
 }
 
 // dayTime dates a session in a list that is not split by day.

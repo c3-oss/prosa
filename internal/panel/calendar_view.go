@@ -126,10 +126,11 @@ type calDrawing struct {
 }
 
 func calRange(a, b time.Time) string {
-	if clock(a) == clock(b) && b.Sub(a) < time.Hour {
-		return clock(a)
+	from, to := exactClock(a), exactClock(b)
+	if from == to && b.Sub(a) < time.Hour {
+		return from
 	}
-	return clock(a) + " to " + clock(b)
+	return from + " to " + to
 }
 
 // windowSince is the shortest window that reaches back to t.

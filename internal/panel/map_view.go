@@ -498,7 +498,7 @@ func (tl timeline) split(groups map[string][]*fact, measure string) map[string]m
 		out[name] = map[string]float64{}
 		for _, f := range facts {
 			t := tally{Sessions: 1, Tokens: f.Tokens, Cost: f.Cost}
-			out[name][f.Start.In(time.Local).Format(tl.key)] += t.amount(measure)
+			out[name][bucket(f.Start, tl.key)] += t.amount(measure)
 		}
 	}
 	return out
@@ -536,16 +536,11 @@ func trendDays(facts []*fact, since, until time.Time) ([]string, string) {
 			since, note = first, ""
 		}
 	}
-	since, until = since.In(time.Local), until.In(time.Local)
-	y, m, d := since.Date()
 	var out []string
-	for day := time.Date(y, m, d, 12, 0, 0, 0, time.Local); ; day = day.AddDate(0, 0, 1) {
-		label := day.Format(time.DateOnly)
-		if label > until.Format(time.DateOnly) {
-			return out, note
-		}
-		out = append(out, label)
+	for day := localDay(since); !day.After(until); day = nextDay(day) {
+		out = append(out, day.Format(time.DateOnly))
 	}
+	return out, note
 }
 
 // bucketDays groups days into chart buckets: days, or weeks on long windows.
