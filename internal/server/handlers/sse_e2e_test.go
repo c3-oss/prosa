@@ -90,10 +90,13 @@ func TestSSEDropsAConnectionNobodyWaitsFor(t *testing.T) {
 	name := "sse-" + randomHandlersHex(t, 8)
 	cfg.ConnConfig.RuntimeParams["application_name"] = name
 	dialing, proceed := make(chan struct{}), make(chan struct{})
-	dial := cfg.ConnConfig.DialFunc
+	dial, first := cfg.ConnConfig.DialFunc, sync.Once{}
 	cfg.ConnConfig.DialFunc = func(_ context.Context, network, addr string) (net.Conn, error) {
-		close(dialing)
-		<-proceed
+		first.Do(func() { close(dialing) }) // pgx may try several addresses
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+		}
 		return dial(ctx, network, addr)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -107,10 +110,21 @@ func TestSSEDropsAConnectionNobodyWaitsFor(t *testing.T) {
 		_, _, err := feed.join(page)
 		left <- err
 	}()
-	<-dialing
+	select {
+	case <-dialing:
+	case err := <-left:
+		t.Fatalf("left before the connection opened: %v", err)
+	case <-ctx.Done():
+		t.Fatal("no connection was tried")
+	}
 	run := currentRun(feed)
 	leave()
-	require.ErrorIs(t, <-left, context.Canceled)
+	select {
+	case err := <-left:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-ctx.Done():
+		t.Fatal("the page is still waiting")
+	}
 	close(proceed)
 	select {
 	case <-run.done:
