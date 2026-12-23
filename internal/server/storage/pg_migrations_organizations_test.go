@@ -83,14 +83,24 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	require.Equal(t, "org-1 person-1 false", owners)
 
 	withLate := all()
+	body, err := fs.ReadFile(migrations.FS, down)
+	require.NoError(t, err)
+
+	// One private session of the only person there is enough to stop it.
+	exec(`UPDATE sessions SET private = TRUE WHERE id = 'two'`)
+	_, err = pool.Exec(ctx, string(body))
+	require.ErrorContains(t, err, "shows the sessions of everyone")
+	var private bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT private FROM sessions WHERE id = 'two'`).Scan(&private))
+	require.True(t, private)
+	exec(`UPDATE sessions SET private = FALSE WHERE id = 'two'`)
+
 	exec(`INSERT INTO people(id, name) VALUES ('bia', 'Bia')`)
 	exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'bia', 'member')`)
 	exec(`UPDATE sessions SET person_id = 'bia', private = TRUE WHERE id = 'two'`)
 	exec(`INSERT INTO app_tokens(id, name, token_hash, organization_id, person_id) VALUES ('hers', 'Hers', 'hers', 'org-1', 'bia')`)
 
 	// It does not show what Bia has by accident, nor leave her a way in.
-	body, err := fs.ReadFile(migrations.FS, down)
-	require.NoError(t, err)
 	_, err = pool.Exec(ctx, string(body))
 	require.ErrorContains(t, err, "shows the sessions of everyone")
 	exec(`SET prosa.show_everything = 'yes'; ` + string(body))
