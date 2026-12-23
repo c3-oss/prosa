@@ -393,7 +393,6 @@ func newFact(s *prosav1.Session, places map[string]*place) *fact {
 type factFilter struct {
 	Agents, Projects, Devices, Profiles []string
 	Since, Until                        time.Time
-	DeviceNames                         deviceNames
 }
 
 func (ff factFilter) match(f *fact) bool {
@@ -401,10 +400,7 @@ func (ff factFilter) match(f *fact) bool {
 	if f.Start.Before(ff.Since) || (!ff.Until.IsZero() && f.Start.After(ff.Until)) {
 		return false
 	}
-	if !in(ff.Agents, f.Agent) || !in(ff.Profiles, f.Profile) {
-		return false
-	}
-	if len(ff.Devices) > 0 && !slices.Contains(ff.Devices, f.DeviceID) && !slices.Contains(ff.Devices, ff.DeviceNames[f.DeviceID]) {
+	if !in(ff.Agents, f.Agent) || !in(ff.Profiles, f.Profile) || !in(ff.Devices, f.DeviceID) {
 		return false
 	}
 	return len(ff.Projects) == 0 || slices.ContainsFunc(ff.Projects, f.inProject)

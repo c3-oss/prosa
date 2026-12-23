@@ -41,6 +41,21 @@ func (p *Panel) deviceNames(r *http.Request) deviceNames {
 	return names
 }
 
+// withDevices returns the names for a page, and its request with IDs in the
+// place of names, so that every part of the page means the same devices.
+func (p *Panel) withDevices(r *http.Request) (*http.Request, deviceNames) {
+	names := p.deviceNames(r)
+	q := r.URL.Query()
+	chosen := pickDeviceNames(q)
+	if len(chosen) == 0 {
+		return r, names
+	}
+	q["device"] = names.ids(chosen)
+	r = r.Clone(r.Context())
+	r.URL.RawQuery = q.Encode()
+	return r, names
+}
+
 // of names a device. Two devices with one name are told apart by their ID.
 func (d deviceNames) of(id string) string {
 	name := firstNonEmpty(d[id], id)

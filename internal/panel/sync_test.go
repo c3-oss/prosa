@@ -295,3 +295,36 @@ func TestSearchDoesWithoutTheIndex(t *testing.T) {
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusBadGateway, rec.Code)
 }
+
+// A name in an address means the same devices in the menus, in the list and in
+// what the server is asked.
+func TestDeviceNamesBecomeIDs(t *testing.T) {
+	server := &fakeServer{}
+	var mu sync.Mutex
+	var searched, reported [][]string
+	server.fail = func(req *prosav1.ListRequest) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if req.Query != "" {
+			searched = append(searched, req.DeviceNames)
+		}
+		return nil
+	}
+	analytics := fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+		mu.Lock()
+		defer mu.Unlock()
+		reported = append(reported, req.DeviceNames)
+	}}
+	p := newPanelWithFakes(t, server, analytics, &prosav1.Device{Id: "aaaa1111", Hostname: "Laptop"})
+	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
+
+	want := []string{"aaaa1111", "dev-1"}
+	require.Contains(t, getPage(t, p, "/sessions?device=Laptop"), "one prompt")
+	getPage(t, p, "/sessions?device=Laptop&q=prompt")
+	getPage(t, p, "/insights/tools?device=Laptop")
+	require.Equal(t, [][]string{want}, searched)
+	require.NotEmpty(t, reported)
+	for _, asked := range reported {
+		require.Equal(t, want, asked)
+	}
+}

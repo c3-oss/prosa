@@ -80,7 +80,7 @@ type profileDetail struct {
 // handleProfiles lists every agent and profile pair beside the detail of all
 // of them, or of the one that ?agent= and ?profile= name.
 func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
-	devices := p.deviceNames(r)
+	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
 	win, err := p.loadWindow(r, last)
@@ -91,7 +91,6 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	c := pickFilters(q)
 	ff := factFilter{
 		Agents: c.Agents, Projects: c.Projects, Devices: c.Devices, Profiles: c.Profiles, Since: win.Since, Until: win.Until,
-		DeviceNames: devices,
 	}
 	var one *profileKey
 	if len(c.Agents) == 1 && len(c.Profiles) == 1 {

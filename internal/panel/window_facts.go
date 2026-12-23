@@ -152,7 +152,7 @@ type pageFacts struct {
 // loadPage reads the page's window and filters and picks its sessions. It
 // answers the request itself when it returns nil.
 func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action string) *pageFacts {
-	devices := p.deviceNames(r)
+	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, page)
 	win, err := p.loadWindow(r, last)
@@ -166,7 +166,6 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 		factWindow: win, Last: last, choice: choice,
 		Scope: factFilter{
 			Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
-			DeviceNames: devices,
 		},
 	}
 	wf.Now, wf.Prev = win.now(wf.Scope), win.before(wf.Scope)

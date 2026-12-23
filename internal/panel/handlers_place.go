@@ -35,7 +35,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/projects", http.StatusFound)
 		return
 	}
-	machines := p.deviceNames(r)
+	r, machines := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPagePlace)
 	since, until, err := parseDashboardWindow(last, nowFn().UTC())
@@ -55,7 +55,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	sel := pickFilters(q)
 	sel.Projects = nil
-	ff := factFilter{Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until, DeviceNames: machines}
+	ff := factFilter{Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until}
 	inside := func(f *fact) bool { return f.Place.Holds(slug) }
 	window := ff.pick(all)
 	now, prev := window.where(inside).folded(), selection{}

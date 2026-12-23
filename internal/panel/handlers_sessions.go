@@ -78,7 +78,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	devices := p.deviceNames(r)
+	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	sel := pickFilters(q)
 	kindsSel := pickMulti(q, "kind")
@@ -126,7 +126,6 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		filtered := factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until,
-			DeviceNames: devices,
 		}.apply(window)
 		rows := func(in []*fact) (out []*fact, subagents int) {
 			for _, f := range in {

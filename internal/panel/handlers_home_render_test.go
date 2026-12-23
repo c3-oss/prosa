@@ -45,11 +45,12 @@ func (s fakeSessionsService) ListChildren(_ context.Context, req *connect.Reques
 
 type fakeDevicesService struct {
 	prosav1connect.UnimplementedDevicesServiceHandler
+	devices []*prosav1.Device
 }
 
-func (fakeDevicesService) List(context.Context, *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
+func (s fakeDevicesService) List(context.Context, *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
 	return connect.NewResponse(&prosav1.DevicesServiceListResponse{
-		Devices: []*prosav1.Device{{Id: "dev-1", FriendlyName: "Laptop"}},
+		Devices: append(s.devices, &prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"}),
 	}), nil
 }
 

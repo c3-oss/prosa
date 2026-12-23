@@ -151,7 +151,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	devices := p.deviceNames(r)
+	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPageInsights)
 	win, err := newInsightsWindow(last, nowFn().UTC())
@@ -183,7 +183,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	s.pick = func(since, until time.Time) []*fact {
 		return factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-			Since: since, Until: until, DeviceNames: devices,
+			Since: since, Until: until,
 		}.apply(all)
 	}
 	s.facts = foldSubagents(s.pick(win.since, win.until))

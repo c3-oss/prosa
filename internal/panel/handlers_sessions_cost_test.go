@@ -183,13 +183,13 @@ func newPanelWithFakeSessions(t *testing.T, svc prosav1connect.SessionsServiceHa
 	return newPanelWithFakes(t, svc, fakeAnalyticsService{})
 }
 
-func newPanelWithFakes(t *testing.T, svc prosav1connect.SessionsServiceHandler, analytics prosav1connect.AnalyticsServiceHandler) *Panel {
+func newPanelWithFakes(t *testing.T, svc prosav1connect.SessionsServiceHandler, analytics prosav1connect.AnalyticsServiceHandler, devices ...*prosav1.Device) *Panel {
 	t.Helper()
 
 	mux := http.NewServeMux()
 	sp, sh := prosav1connect.NewSessionsServiceHandler(svc)
 	mux.Handle(sp, sh)
-	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
+	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{devices: devices})
 	mux.Handle(dp, dh)
 	ap, ah := prosav1connect.NewAnalyticsServiceHandler(analytics)
 	mux.Handle(ap, ah)
