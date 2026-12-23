@@ -10,9 +10,18 @@
     badge.classList.toggle("zero", seen.size === 0);
   }
 
-  new EventSource("/events").addEventListener("session.changed", event => {
-    seen.add(event.data);
-    paint();
-  });
+  let events;
+  function listen() {
+    events = new EventSource("/events");
+    events.addEventListener("session.changed", event => {
+      seen.add(event.data);
+      paint();
+    });
+  }
+  listen();
+  // A page that the browser keeps for the way back would hold its connection,
+  // and a browser opens only six to one address.
+  window.addEventListener("pagehide", () => events.close());
+  window.addEventListener("pageshow", event => { if (event.persisted) listen(); });
   document.addEventListener("htmx:historyRestore", paint);
 })();
