@@ -23,6 +23,9 @@
     return plus(first, Math.min(day.getUTCDate(), last) - 1);
   };
 
+  const earliest = read('1970-01-01');
+  const within = (day, last) => day <= last ? (day < earliest ? earliest : day) : last; // no date is the last day
+
   let open = null; // { form, pop, at, last }
 
   const make = (tag, className, text) => {
@@ -44,7 +47,8 @@
     const { form, pop, at, last } = open;
     const chosen = form.querySelector('[data-day]').value, today = form.dataset.max;
     pop.querySelector('h2').textContent = monthName(at);
-    pop.querySelector('[data-months="1"]').disabled = code(months(at, 1)).slice(0, 7) > code(last).slice(0, 7);
+    pop.querySelector('[data-months="-1"]').disabled = code(at).slice(0, 7) === code(earliest).slice(0, 7);
+    pop.querySelector('[data-months="1"]').disabled = code(at).slice(0, 7) === code(last).slice(0, 7);
     const first = plus(at, 1 - at.getUTCDate());
     const start = plus(first, -((first.getUTCDay() - Number(form.dataset.week) + 7) % 7));
     const body = make('tbody');
@@ -68,9 +72,9 @@
   }
 
   function go(day, focus) {
-    open.at = day > open.last ? open.last : day;
+    open.at = within(day, open.last);
     draw();
-    if (focus) open.pop.querySelector('.day-one[tabindex="0"]').focus();
+    if (focus || open.pop.querySelector('[data-months]:disabled:focus')) open.pop.querySelector('.day-one[tabindex="0"]').focus();
   }
 
   function build(form) {
@@ -98,6 +102,7 @@
     input.placeholder = shortDay(open.last);
     input.inputMode = 'numeric';
     input.autocomplete = 'off';
+    input.addEventListener('input', () => input.setCustomValidity(''));
     field.append(make('span', '', t('Or write it')), input);
     pop.append(head, table, field);
     return pop;
@@ -106,13 +111,15 @@
   function place() {
     const { button, pop } = open, at = button.getBoundingClientRect();
     const up = at.bottom + 4 + pop.offsetHeight > innerHeight && at.top - 4 > pop.offsetHeight;
+    const y = up ? at.top - pop.offsetHeight - 4 : Math.max(8, Math.min(at.bottom + 4, innerHeight - pop.offsetHeight - 8));
     pop.style.setProperty('--x', Math.max(8, Math.min(at.left, document.documentElement.clientWidth - pop.offsetWidth - 8)) + 'px');
-    pop.style.setProperty('--y', (up ? at.top - pop.offsetHeight - 4 : at.bottom + 4) + 'px');
+    pop.style.setProperty('--y', y + 'px');
   }
 
   function choose(date) {
     const { form, pop } = open;
     form.querySelector('[data-day]').value = date;
+    pop.querySelector('input').setCustomValidity('');
     pop.hidePopover();
     form.requestSubmit();
   }
@@ -123,9 +130,9 @@
     if (digits.length !== 3) return null;
     if (digits[0].length === 4) digits.push(...digits.splice(0, 3).map((_, i, all) => all[order.map(type => ['year', 'month', 'day'].indexOf(type))[i]]));
     const part = Object.fromEntries(order.map((type, i) => [type, Number(digits[i])]));
-    if (part.year < 100) part.year += 2000;
+    if (digits[order.indexOf('year')].length <= 2) part.year += 2000;
     const day = new Date(Date.UTC(part.year, part.month - 1, part.day));
-    return day.getUTCMonth() === part.month - 1 && day.getUTCDate() === part.day ? day : null;
+    return part.year >= 1970 && day.getUTCMonth() === part.month - 1 && day.getUTCDate() === part.day ? day : null;
   }
 
   function take(input) {
@@ -133,24 +140,16 @@
     const problem = !day ? t('Write a day like {example}.', { example: shortDay(open.last) })
       : day > open.last ? t('That day is still to come.') : '';
     if (!problem) return choose(code(day));
-    let words = input.parentElement.querySelector('.problem');
-    if (!words) {
-      words = make('small', 'problem');
-      words.id = 'day-problem';
-      words.setAttribute('role', 'alert');
-      input.parentElement.append(words);
-      input.setAttribute('aria-describedby', words.id);
-    }
-    words.textContent = problem;
-    input.ariaInvalid = 'true';
+    input.setCustomValidity(problem);
+    input.reportValidity(); // fields.js writes it below the field
   }
 
   document.addEventListener('click', ev => {
-    const button = ev.target.closest('.day-pick .btn');
+    const button = ev.target.closest('.day-pick > .btn');
     if (button) {
       if (open?.pop.matches(':popover-open')) return open.pop.hidePopover();
       const form = button.form, last = read(form.dataset.max), chosen = form.querySelector('[data-day]').value;
-      open = { form, button, last, at: chosen ? read(chosen) : last };
+      open = { form, button, last, at: within(read(chosen), last) };
       const pop = open.pop = build(form);
       pop.addEventListener('toggle', state => {
         if (state.newState === 'open') return;

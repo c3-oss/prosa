@@ -118,7 +118,7 @@
 
     open = { button, select, pop, items, at: null };
     if (items.length > LONG) open.find = find; else find.remove();
-    document.body.append(pop);
+    floor(button).append(pop);
     pop.showPopover();
     button.ariaExpanded = 'true';
     button.setAttribute('aria-controls', 'pick-list');

@@ -11,6 +11,12 @@
     return el;
   };
 
+  // What floats has the theme of what it came from.
+  window.floor = from => {
+    const themed = from?.closest('[data-theme]');
+    return themed && themed !== document.documentElement ? themed : document.body;
+  };
+
   // --- a question ----------------------------------------------------------------
   // ask('Revoke it? It stops working.', 'Revoke') answers true or false. The first
   // sentence is the question and the rest says what happens.
@@ -40,7 +46,7 @@
     box.addEventListener('click', ev => { if (ev.target === box) box.close(); }); // beside it
     box.addEventListener('keydown', ev => ev.stopPropagation()); // no shortcut of the page
     box.addEventListener('close', () => { box.remove(); resolve(answer); });
-    document.body.append(box);
+    floor(document.activeElement).append(box);
     box.showModal();
   });
 
@@ -61,7 +67,18 @@
   }, true);
 
   // --- what is wrong with a field --------------------------------------------------
-  let count = 0;
+  let count = 0, heard;
+
+  // For a field that already has the focus, so nothing else is read aloud.
+  function say(words) {
+    if (!heard?.isConnected) {
+      heard = make('p', 'sr-only');
+      heard.setAttribute('role', 'alert');
+      document.body.append(heard);
+    }
+    heard.textContent = '';
+    requestAnimationFrame(() => { heard.textContent = words; });
+  }
 
   function why(field) {
     const v = field.validity;
@@ -111,7 +128,8 @@
     ev.preventDefault();
     const same = field.type === 'radio' ? field.form.elements[field.name][0] ?? field : field;
     if (same === field) complain(field);
-    if ([...field.form.elements].find(one => one.willValidate && !one.validity.valid) === field) field.focus();
+    if ([...field.form.elements].find(one => one.willValidate && !one.validity.valid) !== field) return;
+    if (field === document.activeElement) say(why(field)); else field.focus();
   }, true);
 
   document.addEventListener('input', ev => {

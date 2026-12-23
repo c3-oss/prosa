@@ -777,8 +777,10 @@ a.menu-option {
   width: max-content;
   min-width: 0;
   max-width: none;
+  max-height: calc(100dvh - 16px);
   margin: 0;
   padding: 10px 12px 12px;
+  overflow-y: auto;
 }
 
 .day-pop:popover-open {
@@ -1054,7 +1056,7 @@ a.menu-option {
   }
 
   .day-pop {
-    max-height: none;
+    max-height: 100dvh;
     padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
   }
 
