@@ -92,8 +92,12 @@ You choose this each time. It starts at the safest.
 | | Claude Code | Codex and Grok Build |
 | --- | --- | --- |
 | **Look** | reads and answers. A command that does more than read is refused | reads in the agent's own sandbox |
-| **Edit** | changes files in a copy of the project, and asks you before a command | changes files in a copy, and runs commands in the agent's own sandbox |
+| **Edit** | changes files, and asks you before a command that does more than read | changes files, and runs commands in the agent's own sandbox without asking |
 | **Full** | does anything on the machine without asking | the same |
+
+In a git project, an agent that may change files works in a copy, unless you ask
+for the project itself. In a folder without git there is no copy. See
+[Decide about its changes](#decide-about-its-changes).
 
 Full is only there when the machine allows it with `--freedom full`, and it is
 never chosen for you.
@@ -146,7 +150,17 @@ the same time. The copy begins at the last commit, so it does not have what you
 have not committed. Files that git ignores are not part of the changes. They go
 away with the copy, and Claude Code is told so.
 
-When it is done, the run shows every changed line.
+When it is done, the run shows what changed, line by line. Three things are left
+out, and the run still names each of these files:
+
+- the lines of a file whose change is longer than 200 KiB
+- the lines of all further files after the first 500, or after 2 MiB of changes
+- what is not text
+
+To see them before you decide, look at the copy on that machine. In the project,
+`git worktree list` says where it is. In the copy, with `main` for the branch
+that your project is on, `git diff --merge-base main` shows the lines and
+`git status` names the new files.
 
 - **Keep the changes** commits them and merges them into the branch that your
   project is on. When they do not fit, nothing changes and the run says where.
