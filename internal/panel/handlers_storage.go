@@ -149,7 +149,7 @@ func outcome(j *prosav1.StorageJob, old int64) string {
 	case j.Kind == "clean" && stopped:
 		return "Stopped after " + files + "."
 	case j.Kind == "clean" && j.FailedFiles > 0:
-		return pluralize(j.FailedFiles, "old copy stays", "old copies stay") + ". Either its place is not set up, or the file that replaced it is not well. Check the files to repair them."
+		return pluralize(j.FailedFiles, "old copy stays", "old copies stay") + ". Its place is not set up, the file came there without prosa, or the one that replaced it is not well. A check of the files repairs that last kind."
 	case j.Kind == "clean":
 		return "The old copies are removed."
 	}

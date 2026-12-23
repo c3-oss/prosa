@@ -32,7 +32,7 @@
           <p>{{.Where}}</p>
           {{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{end}}
           <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} Set by <code>{{.Variable}}</code>.{{end}}</p>
-          {{if and .Set .Trouble (eq .Trouble.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="Is this the right disk, folder or bucket, and does no other prosa use it or start in it now? prosa then uses it again and reads every file. Devices that still have what is missing send it again.">
+          {{if and .Set .Trouble (eq .Trouble.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="Is this the right disk, folder or bucket, and does no other prosa use it or start in it now? prosa then uses it again and reads every file that sessions have there. Devices that still have what is missing send it again.">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">This is the right place</button>

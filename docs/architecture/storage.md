@@ -66,12 +66,11 @@ The mark is read again before every write, read and removal. A job reads it once
 before it believes what it found out about a file, because it may remove another copy
 for that reason.
 
-A disk can be swapped at any moment. A write or removal in a folder uses the same open
-handle that the mark was read with, and after a write the address has to lead there
-still. SFTP has no such handle. There a file gets a new, random name before it is
-removed, and the mark is read in between, so on another disk nothing is under that name.
-When the server ends in between, a file named `*.removing-*` stays behind. No session uses
-it, and it can be deleted by hand.
+A folder or an SFTP server can lead to another disk at any moment, and that one may be a
+copy with the same files. So the name of each file begins with the ID of its place, and
+no other place uses a file with that name. On a disk prosa deletes only files named like
+that, and reads the mark again afterwards. A file that came there in another way, such as
+with a bucket that was copied to a folder, is left for the owner to delete.
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
@@ -84,7 +83,7 @@ Read only means that sessions can still be opened. Nothing is written or removed
 wait, and the server vouches for no file there. `Accept` ends that. In one transaction it
 notes every session in the place as missing and starts a check of every file, which takes
 those notes back one by one. Then it writes the mark. While another job is active, it
-refuses.
+refuses. When no session has a file there, it only writes the mark.
 
 This also refuses places that would have worked, such as a bucket whose mark was
 deleted by mistake. A copy of the database knows the same marks, so it needs settings
@@ -92,7 +91,7 @@ that name other places.
 
 **`raw_uri`** in `sessions` is the only record of where a file is. It is the `base`
 of a place followed by the key,
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`. Reads go wherever it
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<place-id>-<random>.<ext>`. Reads go wherever it
 points. Files under any other key are found too.
 
 **The current place** takes new files. It is the main one until the owner chooses
@@ -145,7 +144,8 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
 2. writes it under a new key, reads it back and compares again,
 3. changes the row if it still names the old file, and notes the old copy in
    `storage_copies`,
-4. removes the old copy, if that was asked.
+4. removes the old copy, if that was asked. One that could not be removed is counted in
+   `kept_files` and stays for Clean.
 
 **Check** reads every file, or only looks at sizes. One that is missing or damaged is
 repaired from an old copy when a good one is left. Otherwise it goes into
@@ -186,9 +186,10 @@ answer was lost may still arrive, so a repair does not use such a copy.
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
 Going back to the version before these tables is refused while any file is where that
-version cannot read it: in Postgres, packed, outside one S3 bucket, or in a place that
-got another address. Move the files to
-the bucket of `PROSA_S3_*` first.
+version cannot read it: in Postgres, packed, outside one bucket of one S3 service, or in
+a place that got another address. Move the files to the bucket of `PROSA_S3_*` first.
+`storage_places` stays when the other tables go, so the next upgrade knows the mark that
+is in the bucket.
 
 ## Not here
 

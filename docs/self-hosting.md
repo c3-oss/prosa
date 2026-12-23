@@ -174,7 +174,7 @@ With Compose, put `docker compose exec server /usr/local/bin/` in front.
 - **A place has lost its `prosa-place.json`**, such as when a disk is not mounted.
   prosa only reads from it. If it is the right place all the same, say so on the
   Storage page or with `prosa-server storage accept <name>`. prosa then reads every
-  file, and devices send again what is missing.
+  file that sessions have there, and devices send again what is missing.
 - **Several servers on one database** need the same `PROSA_STORAGE*` lines.
 
 ## Production: server (`prosa-server`)
