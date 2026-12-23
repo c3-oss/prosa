@@ -109,5 +109,8 @@
 {{/* find narrows a list as you type. Dot is the list's selector. */}}
 {{define "find-project"}}<input class="input input-find" type="search" placeholder="{{t "Find a project"}}" aria-label="{{t "Find a project"}}" data-find-in="{{.}}" autocomplete="off">{{end}}
 
+{{/* storage-unproven says what prosa does not do with files that it keeps over SFTP. */}}
+{{define "storage-unproven"}}<p class="note">{{rich "A disk on that server can be swapped without prosa noticing, so prosa deletes nothing because of a file there. Old copies stay, and `prosa prune` leaves the files on each device."}}</p>{{end}}
+
 {{/* storage-said folds what the server or a place said in English. Dot is a *storageTrouble. */}}
 {{define "storage-said"}}{{with .}}{{if .Said}}<details><summary class="link-btn">{{t "What it answered"}}</summary><p class="note mono storage-said" lang="en">{{.Said}}</p></details>{{end}}{{end}}{{end}}

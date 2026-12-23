@@ -39,9 +39,10 @@
       <li>{{t "Each file is copied, read back and compared with its hash. Only then does prosa use the new copy."}}</li>
       <li>{{t "People can keep reading and syncing. If the server restarts, the move goes on where it was."}}</li>
     </ol>
-    <label class="check"><input type="checkbox" name="remove" value="1"> {{t "Remove each old copy once its file has moved"}}</label>
-    <p class="note">{{t "Without this the old copies stay, and you can remove them later."}}</p>
+    {{if not .Plan.To.Unproven}}<label class="check"><input type="checkbox" name="remove" value="1"> {{t "Remove each old copy once its file has moved"}}</label>
+    <p class="note">{{t "Without this the old copies stay, and you can remove them later."}}</p>{{end}}
     {{end}}
+    {{if .Plan.To.Unproven}}{{template "storage-unproven"}}{{end}}
     <div class="btn-row">
       {{if and .From (not .Tight)}}<button class="btn btn-primary" type="submit" name="what" value="all">{{n .Plan.Files "Move {n} file|Move {n} files"}}</button>{{end}}
       {{if not .Plan.NewFilesThere}}<button class="btn" type="submit" name="what" value="new">{{t "Only send new files there"}}</button>{{end}}

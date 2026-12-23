@@ -63,6 +63,7 @@ var troubleWords = map[string][2]string{
 	"read-only":   {i18n.Msg("The place takes no changes now."), i18n.Msg("Check that prosa may write there. Disks also turn read-only when they fail.")},
 	"unset":       {i18n.Msg("The place is not set up anymore."), i18n.Msg("Add it to the settings of the server again, as PROSA_STORAGE_OLD.")},
 	"foreign":     {i18n.Msg("A file came there without prosa, so prosa does not delete it."), i18n.Msg("Delete it by hand.")},
+	"unproven":    {i18n.Msg("prosa deletes nothing because of a file that it keeps over SFTP."), i18n.Msg("Move the files to another kind of place first.")},
 	"other":       {i18n.Msg("The place answered with an error."), ""},
 	"busy":        {i18n.Msg("Another job is running or paused."), i18n.Msg("Finish or stop it first.")},
 	"ended":       {i18n.Msg("This job has already ended."), ""},
@@ -311,7 +312,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 	data := map[string]any{
 		"Title": l.T("Storage // where the raw files are"), "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Tabs": settingsTabs(l, "storage"), "Failure": failure,
 		"Trouble": tellTrouble(l, msg.Trouble), "Places": places, "Files": files, "Job": newStorageJob(l, msg.Job, places),
-		"OldCopies": msg.OldCopies, "OldBytes": msg.OldCopyBytes, "ProblemCount": msg.ProblemCount,
+		"OldCopies": msg.OldCopies, "OldStay": msg.OldCopiesStaying, "OldGo": msg.OldCopies - msg.OldCopiesStaying, "OldBytes": msg.OldCopyBytes, "ProblemCount": msg.ProblemCount,
 		"Examples": storageExamples, "ComposeExamples": storageComposeExamples,
 		"Choices": len(slices.DeleteFunc(slices.Clone(places), func(p storagePlace) bool { return !p.Set })) > 1,
 	}

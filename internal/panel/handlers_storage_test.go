@@ -212,3 +212,32 @@ func TestAMoveTellsOnlyOfItsOwnCopies(t *testing.T) {
 	job.KeptFiles, job.FailedFiles = 1, 1
 	require.Contains(t, page(), "1 file could not be read, see below. 1 old copy is still there, see below.")
 }
+
+// What prosa does not delete is said where somebody decides, not after it.
+func TestStorageSaysWhatStaysWithSFTP(t *testing.T) {
+	const says = "prosa deletes nothing because of a file there"
+	far := &prosav1.StoragePlace{Name: "far", Kind: "SFTP", Where: "/raw on nas.local"}
+	svc := &fakeStorageService{
+		plan:    &prosav1.PlanStorageMoveResponse{To: far, From: []*prosav1.StoragePlace{{Name: "main", Files: 9}}, Files: 9},
+		storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{far}, OldCopies: 3},
+	}
+	p := newStoragePanel(t, svc)
+	page := func(path string) string { return askStorage(t, p, http.MethodGet, path, nil).Body.String() }
+	for _, path := range []string{"/settings/storage", "/settings/storage/move?to=far"} {
+		far.Unproven = false
+		require.NotContains(t, page(path), says)
+		far.Unproven = true
+		require.Contains(t, page(path), says)
+	}
+	require.NotContains(t, page("/settings/storage/move?to=far"), `name="remove"`)
+	svc.plan.Trouble = &prosav1.StorageTrouble{Kind: "full", Say: "There is not enough room."}
+	require.Contains(t, page("/settings/storage/move?to=far"), says, "also when only new files go there")
+
+	require.Contains(t, page("/settings/storage"), "Remove 3 old copies?")
+	svc.storage.OldCopiesStaying = 1
+	require.Contains(t, page("/settings/storage"), "Remove 2 old copies?")
+	require.Contains(t, page("/settings/storage"), "1 of them stays, because")
+	svc.storage.OldCopiesStaying = 3
+	require.NotContains(t, page("/settings/storage"), "Remove them")
+	require.Contains(t, page("/settings/storage"), "They stay while the files that took their place")
+}
