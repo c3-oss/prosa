@@ -42,9 +42,14 @@ func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, 
 	// One after the other, so that two settings of one place always end the same way.
 	for i, p := range f.places {
 		err := p.join(ctx)
-		if err != nil && i == 0 && p.ID() == "" {
+		if err != nil && i == 0 && p.ID() == "" && AsProblem(err).Kind != Emptied {
 			f.Close()
 			return nil, fmt.Errorf("%s: %w", p.Var, err)
+		}
+	}
+	for _, p := range f.places { // the files that one misses may be in one after it
+		if h := p.Health(); p.ID() == "" && h.Problem != nil && h.Problem.Kind == Emptied {
+			_ = p.join(ctx)
 		}
 	}
 	return f, nil

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -55,6 +56,8 @@ func TestConfirmReadsTheFile(t *testing.T) {
 	require.True(t, h.held(h.files, "s001"), "nobody has looked yet")
 	require.False(t, confirm(hash))
 	require.False(t, h.held(h.files, "s001"), "the next sync sends it again")
+	h.exec(`UPDATE sessions SET raw_uri = (SELECT raw_uri FROM sessions WHERE id = 's000'), raw_hash = (SELECT raw_hash FROM sessions WHERE id = 's000') WHERE id = 's001'`)
+	require.False(t, confirm(h.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`)), "the file is whole, and a check has taken its word back")
 	held, err := h.files.Confirm(t.Context(), "nobody", hash)
 	require.NoError(t, err)
 	require.False(t, held)
@@ -97,29 +100,127 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 	}
 }
 
-func TestAFewLostFilesDoNotHideABucket(t *testing.T) {
-	h := newHouse(t, 12)
+// forget leaves the database as it was before there were places.
+func (h *house) forget() {
+	h.Helper()
 	h.exec(`DELETE FROM storage_choice`)
 	h.exec(`DELETE FROM storage_places`)
-	rows, err := h.pool.Query(t.Context(), `SELECT raw_uri FROM sessions ORDER BY md5(id) LIMIT 8`)
+	_ = os.Remove(filepath.Join(h.old, markName))
+}
+
+func TestOneFileThatIsLeftShowsWhoseTheBucketIs(t *testing.T) {
+	h := newHouse(t, 80)
+	h.forget()
+	last := h.text(`SELECT raw_uri FROM sessions ORDER BY md5(id) DESC LIMIT 1`)
+	rows, err := h.pool.Query(t.Context(), `SELECT raw_uri FROM sessions WHERE raw_uri <> $1`, last)
 	require.NoError(t, err)
 	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	for _, uri := range uris {
 		require.NoError(t, os.Remove(strings.TrimPrefix(uri, "file://")))
 	}
-	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
 	require.Equal(t, "file://"+h.old+"/", h.place(h.open(), "main").Base())
 }
 
+// An upgrade on a folder or bucket without a single one of the recorded files.
+func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
+	h := newHouse(t, 3)
+	h.forget()
+	require.NoError(t, os.Rename(h.old, h.old+"-away"))
+	require.NoError(t, os.Mkdir(h.old, 0o700))
+	files := h.open()
+	main := h.place(files, "main")
+	require.Equal(t, Emptied, main.Health().Problem.Kind)
+	require.False(t, h.held(files, "s000"))
+	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.Equal(t, Emptied, AsProblem(err).Kind)
+
+	// Put back, they are found again.
+	require.NoError(t, os.RemoveAll(h.old))
+	require.NoError(t, os.Rename(h.old+"-away", h.old))
+	files = h.open()
+	require.Equal(t, "file://"+h.old+"/", h.place(files, "main").Base())
+	h.requireWhole(files)
+
+	// Or the owner starts over, and the old names stay free for the place that has them.
+	h.forget()
+	require.NoError(t, os.Rename(h.old, h.old+"-away"))
+	require.NoError(t, os.Mkdir(h.old, 0o700))
+	files = h.open()
+	main = h.place(files, "main")
+	require.NoError(t, main.AcceptEmpty(t.Context()))
+	require.Contains(t, main.Base(), "~")
+	require.False(t, h.held(files, "s000"))
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.NoError(t, err)
+}
+
 func TestSFTPFilesArePrivate(t *testing.T) {
-	setting := startSFTP(t)
+	setting := startSFTP(t, nil)
 	b := mustOpen(t, subject{setting: setting})
 	require.NoError(t, b.Prepare(t.Context(), true))
 	require.NoError(t, b.Put(t.Context(), "a/b", strings.NewReader("x"), 1))
 	info, err := os.Stat(filepath.Join(b.(*remoteFolder).dir, "a/b"))
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+// noChmod is a server in memory that shows its folders with a mode and cannot change it.
+type noChmod struct {
+	sftp.Handlers
+	folder os.FileMode
+}
+
+func (n noChmod) Filecmd(r *sftp.Request) error {
+	if r.Method == "Setstat" {
+		return sftp.ErrSSHFxOpUnsupported
+	}
+	return n.FileCmd.Filecmd(r)
+}
+
+func (n noChmod) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	l, err := n.FileList.Filelist(r)
+	return modes{l, n.folder}, err
+}
+
+type modes struct {
+	sftp.ListerAt
+	folder os.FileMode
+}
+
+func (m modes) ListAt(to []os.FileInfo, offset int64) (int, error) {
+	n, err := m.ListerAt.ListAt(to, offset)
+	for i := range to[:n] {
+		if to[i].IsDir() {
+			to[i] = shown{to[i], os.ModeDir | m.folder}
+		}
+	}
+	return n, err
+}
+
+type shown struct {
+	os.FileInfo
+	mode os.FileMode
+}
+
+func (s shown) Mode() os.FileMode { return s.mode }
+
+func TestSFTPWithoutChmod(t *testing.T) {
+	for mode, fine := range map[os.FileMode]bool{0o755: false, 0o700: true} {
+		n := noChmod{sftp.InMemHandler(), mode}
+		b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: n.FileGet, FilePut: n.FilePut, FileCmd: n, FileList: n})})
+		require.NoError(t, b.(*remoteFolder).with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.(*remoteFolder).dir) }))
+		require.NoError(t, b.Prepare(t.Context(), true))
+		err := b.Put(t.Context(), "a/b", strings.NewReader("x"), 1)
+		if fine {
+			require.NoError(t, err)
+			continue
+		}
+		require.Equal(t, Denied, AsProblem(err).Kind)
+		require.ErrorContains(t, err, "chmod 700")
+		_, err = b.Size(t.Context(), "a/b")
+		require.ErrorIs(t, err, ErrNotFound)
+	}
 }
 
 // Another disk of prosa is mounted where the files go.

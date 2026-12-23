@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -182,7 +183,7 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 				_ = c.Remove(part)
 			}
 		}()
-		if err := file.Chmod(0o600); err != nil && !unsupported(err) {
+		if err := f.private(c, file); err != nil {
 			return err
 		}
 		n, err := file.ReadFrom(io.LimitReader(body, size+1))
@@ -211,6 +212,25 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 		}
 		return c.Rename(part, name)
 	})
+}
+
+// private keeps a file from the other users of the host. Without chmod there, the
+// file or the folder has to be closed to them already.
+func (f *remoteFolder) private(c *sftp.Client, file *sftp.File) error {
+	err := file.Chmod(0o600)
+	if !unsupported(err) {
+		return err
+	}
+	for _, stat := range []func() (os.FileInfo, error){file.Stat, func() (os.FileInfo, error) { return c.Stat(f.dir) }} {
+		info, err := stat()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm()&0o077 == 0 {
+			return nil
+		}
+	}
+	return &Problem{Kind: Denied, Say: "Other users of " + f.host + " could read the files in " + f.dir + ".", Fix: "Close the folder to them there: chmod 700. prosa cannot do it, because the server does not support that."}
 }
 
 func unsupported(err error) bool {

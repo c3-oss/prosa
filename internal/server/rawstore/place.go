@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 )
 
 // markName is the file that tells a place apart from any other. Without it a
@@ -42,6 +43,9 @@ type Place struct {
 	tried  time.Time
 	health Health
 	stuck  bool // the last write failed, so looking at it means writing
+
+	searched time.Time // when every recorded file was last looked for
+	vacant   bool      // the owner said that they are not here
 }
 
 const (
@@ -49,6 +53,8 @@ const (
 	lookSick    = 5 * time.Second
 	joinTimeout = 20 * time.Second
 	rejoinAfter = 2 * time.Second
+	searchFor   = 10 * time.Minute
+	searchAgain = time.Hour
 	testSize    = 1 << 20
 )
 
@@ -118,10 +124,11 @@ func (p *Place) ready(ctx context.Context) error {
 
 // join finds out which place is at the address, and gives a new one its mark.
 func (p *Place) join(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
-	defer cancel()
 	started := time.Now()
-	id, base, err := p.identify(ctx)
+	id, base, isNew, err := p.identify(ctx)
+	if err == nil && isNew {
+		base, err = p.register(ctx, id)
+	}
 	if errors.Is(err, context.Canceled) {
 		return err
 	}
@@ -138,11 +145,14 @@ func (p *Place) join(ctx context.Context) error {
 	return nil
 }
 
-func (p *Place) identify(ctx context.Context) (id, base string, err error) {
+// identify returns isNew for a place that is not in Postgres under its address.
+func (p *Place) identify(ctx context.Context) (id, base string, isNew bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
 	var known bool
 	err = p.files.pool.QueryRow(ctx, `SELECT id, base FROM storage_places WHERE address = $1 ORDER BY seen_at DESC LIMIT 1`, p.Address).Scan(&id, &base)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("read storage_places: %w", err)
+		return "", "", false, fmt.Errorf("read storage_places: %w", err)
 	}
 	if known = err == nil; known {
 		p.mu.Lock()
@@ -150,7 +160,7 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		p.mu.Unlock()
 	}
 	if err := p.backend.Prepare(ctx, !known); err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	m, err := p.readMark(ctx)
 	// Without the right to list a bucket, S3 says "denied" for a file that is not there.
@@ -161,62 +171,68 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		// Two servers that start together would each write a mark of their own.
 		conn, e := pgx.ConnectConfig(ctx, p.files.pool.Config().ConnConfig.Copy())
 		if e != nil {
-			return "", "", fmt.Errorf("connect to postgres: %w", e)
+			return "", "", false, fmt.Errorf("connect to postgres: %w", e)
 		}
 		defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 		if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(3, 0)`); err != nil {
-			return "", "", fmt.Errorf("lock the mark of the place: %w", err)
+			return "", "", false, fmt.Errorf("lock the mark of the place: %w", err)
 		}
 		m, err = p.readMark(ctx)
 	}
 	if missing(err) && AsProblem(err).Kind == Denied {
 		if e := p.try(ctx, nil); e != nil { // it is not only the mark that cannot be read
-			return "", "", err
+			return "", "", false, err
 		}
 	}
 	switch {
 	case err != nil && !missing(err):
-		return "", "", err
+		return "", "", false, err
 	case missing(err) && known:
 		there, all, err := p.sample(ctx, base)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 		gone := &Problem{Kind: Emptied, Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back, or until you say that it is meant to be empty."}
 		switch {
 		case all > 0 && !there:
 			gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
-			return "", "", gone
+			return "", "", false, gone
 		case all == 0 && p.onDisk():
 			gone.Say = fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName)
-			return "", "", gone
+			return "", "", false, gone
 		}
-		return id, base, p.writeMark(ctx, id)
+		return id, base, false, p.writeMark(ctx, id)
 	case missing(err):
 		id = strings.ToLower(rand.Text())
 		if err := p.writeMark(ctx, id); err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 	default:
 		id = m.ID
 	}
 	if twin := p.files.byID(id); twin != nil && twin != p {
-		return "", "", &Problem{
+		return "", "", false, &Problem{
 			Kind: Stranger, Say: fmt.Sprintf("%s and %s are the same place.", twin.Var, p.Var),
 			Fix: "Remove one of the two. If this is a copy that should be a place of its own, delete " + markName + " in it.",
 		}
 	}
-	base, err = p.register(ctx, id)
-	return id, base, err
+	return id, "", true, nil
 }
 
 // AcceptEmpty takes a place whose files are gone for the same place, when the owner
 // says that this is right: the disk was replaced, or was emptied on purpose.
 func (p *Place) AcceptEmpty(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
-	defer cancel()
+	p.mu.Lock()
+	p.searched = time.Time{}
+	p.mu.Unlock()
 	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Emptied {
 		return cmpErr(err, errors.New(p.subject()+" has its files, so there is nothing to accept"))
+	}
+	if p.ID() == "" { // the sessions keep naming the place that has their files
+		p.mu.Lock()
+		p.vacant = true
+		p.mu.Unlock()
+		return p.join(ctx)
 	}
 	// Devices have to keep what was here before the place counts again.
 	err := pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
@@ -244,6 +260,13 @@ func (p *Place) register(ctx context.Context, id string) (base string, err error
 	if err != nil {
 		return "", fmt.Errorf("register the place: %w", err)
 	}
+	if all > 0 && !there {
+		if there, err = p.owns(ctx, id, all); err != nil {
+			return "", err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('storage_places'))`); err != nil {
 			return err
@@ -268,6 +291,77 @@ func (p *Place) register(ctx context.Context, id string) (base string, err error
 		return "", fmt.Errorf("register the place: %w", err)
 	}
 	return base, nil
+}
+
+// owns settles whether a new place is the one that sessions name, when a sample of
+// their files is not in it. Under another base those files could not be found again,
+// so either one of them turns up or the owner decides.
+func (p *Place) owns(ctx context.Context, id string, all int64) (bool, error) {
+	var settled bool
+	if err := p.files.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE id = $1 OR base = $2)`, id, p.base0).Scan(&settled); err != nil {
+		return false, fmt.Errorf("read storage_places: %w", err)
+	}
+	p.mu.Lock()
+	vacant, before := p.vacant, p.searched
+	search := !settled && !vacant && time.Since(before) > searchAgain
+	if search {
+		p.searched = time.Now() // one search is enough for all who ask meanwhile
+	}
+	p.mu.Unlock()
+	if settled || vacant {
+		return false, nil
+	}
+	if search {
+		p.files.log.Info("storage: looking for the files of all sessions", "place", p.Name, "at", p.Address, "files", all)
+		there, err := p.search(ctx, p.base0)
+		if there || err != nil {
+			p.mu.Lock()
+			p.searched = before
+			p.mu.Unlock()
+			return there, err
+		}
+	}
+	return false, &Problem{
+		Kind: Emptied, Say: fmt.Sprintf("%s answers, but none of the %s that sessions have there is in it.", p.subject(), count(all, "file")),
+		Fix: "Check that the address leads to the right one, or put the files back. Nothing is written until then, or until you say that it is meant to be empty.",
+	}
+}
+
+// search looks for any of the files that sessions have under base.
+func (p *Place) search(ctx context.Context, base string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, searchFor)
+	defer cancel()
+	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1)`, base)
+	if err != nil {
+		return false, err
+	}
+	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	errFound := errors.New("found")
+	g, each := errgroup.WithContext(ctx)
+	g.SetLimit(16)
+	for _, uri := range uris {
+		if each.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			_, err := p.backend.Size(each, strings.TrimPrefix(uri, base))
+			if err == nil {
+				return errFound
+			}
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return err
+		})
+	}
+	err = g.Wait()
+	if errors.Is(err, errFound) {
+		return true, nil
+	}
+	return false, cmpErr(err, ctx.Err())
 }
 
 // sample looks for a few of the files that sessions have under base.

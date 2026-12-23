@@ -40,7 +40,7 @@ func subjects(t *testing.T) map[string]subject {
 	badSecret := func(s *Setting) { s.Secret = base64.StdEncoding.EncodeToString([]byte("not the secret")) }
 	all := map[string]subject{
 		"folder":        {setting: Setting{Address: "file://" + filepath.Join(t.TempDir(), "raw")}},
-		"sftp-built-in": {setting: startSFTP(t), wrong: badSecret},
+		"sftp-built-in": {setting: startSFTP(t, nil), wrong: badSecret},
 	}
 	if pool := testPool(t); pool != nil {
 		all["postgres"] = subject{setting: Setting{Address: "postgres:"}, pool: pool}
@@ -347,7 +347,7 @@ func (b *breaking) Seek(offset int64, whence int) (int64, error) {
 }
 
 // startSFTP serves a temporary folder with the server of pkg/sftp.
-func startSFTP(t *testing.T) Setting {
+func startSFTP(t *testing.T, handlers *sftp.Handlers) Setting {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -369,13 +369,13 @@ func startSFTP(t *testing.T) Setting {
 			if err != nil {
 				return
 			}
-			go serveSFTP(wire, config)
+			go serveSFTP(wire, config, handlers)
 		}
 	}()
 	return Setting{Address: "sftp://prosa@" + l.Addr().String() + path.Join(t.TempDir(), "raw") + "?hostkey=" + ssh.FingerprintSHA256(signer.PublicKey()), Secret: "prosa"}
 }
 
-func serveSFTP(wire net.Conn, config *ssh.ServerConfig) {
+func serveSFTP(wire net.Conn, config *ssh.ServerConfig, handlers *sftp.Handlers) {
 	conn, channels, requests, err := ssh.NewServerConn(wire, config)
 	if err != nil {
 		return
@@ -392,6 +392,10 @@ func serveSFTP(wire net.Conn, config *ssh.ServerConfig) {
 				_ = r.Reply(r.Type == "subsystem", nil)
 			}
 		}()
+		if handlers != nil {
+			go func() { _ = sftp.NewRequestServer(channel, *handlers).Serve(); _ = channel.Close() }()
+			continue
+		}
 		server, err := sftp.NewServer(channel)
 		if err != nil {
 			return

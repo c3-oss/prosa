@@ -523,6 +523,11 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 		if err != nil && !errors.As(err, &bad) {
 			return false, err
 		}
+		if err == nil { // it can go while it is read
+			if err = f.verify(ctx, o, false); err != nil && !errors.As(err, &bad) {
+				return false, err
+			}
+		}
 		if changed, err := f.changed(ctx, o); err != nil {
 			return false, err
 		} else if changed {
@@ -532,7 +537,11 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 			return false, nil
 		}
 		if bad == nil {
-			return true, nil
+			err := f.pool.QueryRow(ctx, `SELECT y.last_hash FROM sessions s JOIN sync_state y ON y.session_id = s.id WHERE s.id = $1 AND s.raw_uri = $2 AND s.raw_hash = $3`, id, o.uri, hash).Scan(&synced)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			return err == nil && synced == hash, err // a check may have found a fault meanwhile
 		}
 		f.log.Warn("storage: a raw file is not what the agent wrote", "found", bad.kind, "session", o.id, "uri", o.uri)
 		return false, f.report(ctx, o, bad)
