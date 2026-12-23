@@ -24,7 +24,7 @@
   <a class="btn skip" href="#main">Skip to the content</a>
   {{template "agent-marks"}}
   <div class="app" data-nav="{{.Nav}}">
-    <header class="top">
+    <header class="top{{if .Frame.People}} with-people{{end}}">
       <a class="brand" href="/">prosa</a>
       {{with .Frame.Organization}}{{template "switcher" $}}{{end}}
       <nav class="nav" aria-label="Main">
@@ -42,9 +42,9 @@
             <a href="/profiles">Profiles</a>
             <a href="/devices">Devices</a>
             {{if .Frame.People}}<a href="/people">People</a>{{end}}
-            <a href="/settings">Settings</a>
-            {{if .Frame.Become}}<a href="/login?switch=1">Become someone else</a>{{end}}
-            <form method="post" action="/logout">
+            <a class="on-phone" href="/settings">Settings</a>
+            {{if .Frame.Become}}<a class="on-phone" href="/login?switch=1">Become someone else</a>{{end}}
+            <form class="on-phone" method="post" action="/logout">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <button type="submit">Log out</button>
             </form>

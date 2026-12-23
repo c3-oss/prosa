@@ -25,7 +25,8 @@ Every signed-in page has a bar on top and one column of content below it.
 - The bar scrolls with the page. On phones the tabs stand at the bottom, always
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
-  It folds away up to 960 px wide, and Sessions has its own.
+  It folds away up to 960 px wide, or 1290 px with an organization's name in the
+  bar, and Sessions has its own.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
@@ -33,7 +34,8 @@ Every signed-in page has a bar on top and one column of content below it.
   organizations, or with an invitation waiting, the name of the current one
   stands beside **prosa** and opens a menu to go to another.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
-  into a **More** menu.
+  into a **More** menu. With **People**, the tabs after Projects are under
+  **More** on a tablet too.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
