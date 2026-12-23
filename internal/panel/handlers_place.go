@@ -143,7 +143,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	})
 
 	active := buildDashboardActiveFilters(stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
-	menus := p.menus(r, sel, all, machines)
+	menus := p.menus(r, sel, factFilter{Since: since, Until: until}.pick(all).where(inside).every(), machines)
 	menus = append(menus[:1], menus[2:]...)
 
 	p.render(w, r, "place", map[string]any{

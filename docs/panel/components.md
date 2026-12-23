@@ -269,9 +269,9 @@ sessions is bad, more spend is neutral.
 
 - **Window**: `12h`, `7d`, `30d`, `1y` and `all`, as links.
 - **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**. They
-  list what ran in the window, and a menu with one option is left out. The button
-  names the current choice, and only the dimension on phones while nothing is
-  chosen. Long menus have a search box.
+  list what ran in the window. Device has every device, and Kind every kind. A
+  menu with one option is left out. The button names the current choice, and only
+  the dimension on phones while nothing is chosen. Long menus have a search box.
 - **Chips**: one per active filter. Each removes itself, and **Clear all**
   removes the rest.
 

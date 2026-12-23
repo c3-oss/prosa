@@ -276,9 +276,39 @@ func TestCalendarPages(t *testing.T) {
 	require.Contains(t, empty, "No sessions here")
 	require.Contains(t, empty, "Go to the day before", "nothing ran before it")
 	empty = getPage(t, p, "/?view=day&date="+started.AddDate(0, 0, 1).Format(time.DateOnly)+"&agent=claude-code&project=acme/anvil")
-	if strings.Contains(empty, "No sessions here") {
-		require.Contains(t, empty, "Clear the filters")
+	require.Contains(t, empty, "No sessions here")
+	require.Contains(t, empty, "Clear the filters")
+}
+
+func TestCalendarFindsTheLastDayWithWork(t *testing.T) {
+	loc := zone(t, "America/Sao_Paulo")
+	setNow(t, time.Date(2026, 6, 23, 15, 0, 0, 0, loc))
+	pageWith := func(from, to time.Time) string {
+		s := atlasSessions()[0]
+		s.StartedAt, s.LastActivityAt = timestamppb.New(from), timestamppb.New(to)
+		p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{s}, TotalCount: 1}})
+		return getPage(t, p, "/?view=day&date=2026-06-23")
 	}
+	late := pageWith(time.Date(2026, 6, 22, 22, 0, 0, 0, loc), time.Date(2026, 6, 22, 22, 30, 0, 0, loc))
+	require.Contains(t, late, `href="/?date=2026-06-22&amp;view=day#days">Go to the last day with work`, "it is the next day in UTC")
+	overnight := pageWith(time.Date(2026, 6, 20, 23, 0, 0, 0, loc), time.Date(2026, 6, 21, 1, 0, 0, 0, loc))
+	require.Contains(t, overnight, `href="/?date=2026-06-21&amp;view=day#days">Go to the last day with work`)
+}
+
+func TestMenusCountWhatWasAlreadyRunning(t *testing.T) {
+	loc := zone(t, "America/Sao_Paulo")
+	setNow(t, time.Date(2026, 6, 23, 15, 0, 0, 0, loc))
+	night, morning := atlasSessions()[2], atlasSessions()[3] // Claude Code and Codex
+	night.StartedAt, night.LastActivityAt = timestamppb.New(time.Date(2026, 6, 22, 23, 50, 0, 0, loc)), timestamppb.New(time.Date(2026, 6, 23, 0, 30, 0, 0, loc))
+	morning.StartedAt, morning.LastActivityAt = timestamppb.New(time.Date(2026, 6, 23, 9, 0, 0, 0, loc)), timestamppb.New(time.Date(2026, 6, 23, 10, 0, 0, 0, loc))
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{morning, night}, TotalCount: 2}})
+	require.Contains(t, getPage(t, p, "/?view=day&date=2026-06-23"), `name="agent" value="claude-code"`)
+
+	setNow(t, time.Date(2026, 6, 23, 12, 10, 0, 0, loc))
+	for _, page := range []string{"/?view=log&last=12h", "/projects?last=12h", "/profiles?last=12h"} {
+		require.Contains(t, getPage(t, p, page), `name="agent" value="claude-code"`, page)
+	}
+	require.NotContains(t, getPage(t, p, "/sessions?last=12h"), `name="agent" value="claude-code"`, "that list has the sessions that started")
 }
 
 func TestCalendarShowsSessionsLeftOpen(t *testing.T) {

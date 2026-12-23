@@ -31,6 +31,9 @@ func (ff factFilter) pick(facts []*fact) selection {
 	return sel
 }
 
+// every is all of a selection, for what lists names and not amounts.
+func (s selection) every() []*fact { return slices.Concat(s.Facts, s.Running) }
+
 func (s selection) where(keep func(*fact) bool) selection {
 	filter := func(in []*fact) (out []*fact) {
 		for _, f := range in {
@@ -181,7 +184,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 
 	wf := p.pageOf(q, win, last)
 	choice := wf.choice
-	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
+	window := win.now(factFilter{}).every()
 	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
 	menus := p.menus(r, choice, window, devices)
 	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
