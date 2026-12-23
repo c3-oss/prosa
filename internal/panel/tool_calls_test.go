@@ -125,6 +125,37 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 	require.True(t, groupTurns(turns)[0].Fleet.Inherited)
 }
 
+// Claude Code leaves out the start of the ID, and other agents do not.
+func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	self := pricedPanelSession("self", "Do it", 1)
+	self.StartedAt = timestamppb.New(noon)
+	links := func(children ...string) (out []string, title string) {
+		rel := relatives{self: self}
+		for _, id := range children {
+			child := pricedPanelSession(id, "Part of it", 1)
+			child.StartedAt, child.LastActivityAt = timestamppb.New(noon.Add(time.Minute)), timestamppb.New(noon.Add(2*time.Minute))
+			rel.children = append(rel.children, child)
+		}
+		var in []*prosav1.Turn
+		for _, id := range []string{"a", "agent-a"} {
+			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"` + id + `"}`, Ts: timestamppb.New(noon.Add(time.Minute))})
+		}
+		turns := buildDisplayTurns(in, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, rel, func(id string) string { return id })
+		for _, turn := range turns {
+			out = append(out, turn.Tool.Agent.URL)
+		}
+		return out, groupTurns(turns)[0].Fleet.Title
+	}
+	both, title := links("a", "agent-a")
+	require.Equal(t, []string{"a", "agent-a"}, both)
+	require.Equal(t, "2 subagents", title)
+	one, title := links("agent-a")
+	require.Equal(t, []string{"agent-a", "agent-a"}, one)
+	require.Equal(t, "1 subagent", title)
+}
+
 func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	p := newAtlasPanel(t, nil)
