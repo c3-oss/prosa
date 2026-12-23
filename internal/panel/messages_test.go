@@ -243,8 +243,10 @@ func reads(text string) bool {
 var sameEverywhere = []string{"prosa", "SHA-256", "ID", "default"}
 
 var (
-	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|placeholder|alt|data-confirm|data-tip|data-short|data-unit|data-label|aria-roledescription)="([^"]*)"`)
-	hiddenParts  = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<!--.*?-->`)
+	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|aria-description|aria-valuetext|aria-roledescription|placeholder|alt|label|data-confirm|data-tip|data-short|data-unit|data-label)=("[^"]*"|'[^']*'|[^\s"'>]+)`)
+	buttonValues = regexp.MustCompile(`<input[^>]*type=["']?(?:submit|button|reset)\b[^>]*>`)
+	valueAttr    = regexp.MustCompile(`\svalue=("[^"]*"|'[^']*')`)
+	hiddenParts  = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<!--.*?-->`)
 	tags         = regexp.MustCompile(`(?s)<(?:"[^"]*"|'[^']*'|[^>"'])*>`)
 	entities     = regexp.MustCompile(`&\w+;`)
 )
@@ -273,6 +275,52 @@ func plainText(node parse.Node, out *strings.Builder) {
 	}
 }
 
+// looseInMarkup lists the texts of a page that nobody translated.
+func looseInMarkup(markup string) []string {
+	markup = hiddenParts.ReplaceAllString(markup, "")
+	texts := strings.Split(tags.ReplaceAllString(markup, "\x00"), "\x00")
+	attrs := visibleAttrs.FindAllStringSubmatch(markup, -1)
+	for _, button := range buttonValues.FindAllString(markup, -1) {
+		attrs = append(attrs, valueAttr.FindAllStringSubmatch(button, -1)...)
+	}
+	for _, m := range attrs {
+		texts = append(texts, strings.Trim(m[1], `"'`))
+	}
+	var loose []string
+	for _, text := range texts {
+		if slices.ContainsFunc(strings.Fields(entities.ReplaceAllString(text, "")), func(word string) bool {
+			return reads(word) && !slices.Contains(sameEverywhere, word)
+		}) {
+			loose = append(loose, strings.TrimSpace(text))
+		}
+	}
+	return loose
+}
+
+func TestLooseTextIsFound(t *testing.T) {
+	t.Parallel()
+	for markup, want := range map[string]string{
+		`<p class="a">Hello</p>`:                            "Hello",
+		`<button aria-label='Show details'></button>`:       "Show details",
+		`<input class="btn" type="submit" value="Save it">`: "Save it",
+		`<svg viewBox="0 0 1 1"><title>Spend</title></svg>`: "Spend",
+		`<optgroup label="Agents"></optgroup>`:              "Agents",
+	} {
+		require.Equal(t, []string{want}, looseInMarkup(markup))
+	}
+	require.Empty(t, looseInMarkup(`<input type="hidden" value="some name"><script>const a = "Text";</script><b>12 %</b>`))
+
+	for script, want := range map[string]string{
+		"button.textContent = `Show ${count} more`;":        "Show  more",
+		"button.textContent = 'retry';":                     "retry",
+		"box.setAttribute('aria-label', open ? 'a' : 'b');": "a",
+		"const label = 'Try again';":                        "Try again",
+	} {
+		require.Contains(t, looseInScript(script), want)
+	}
+	require.Empty(t, looseInScript("button.textContent = tn(n, 'one|{n} more'); el.className = `row ${kind}`; // Not this"))
+}
+
 // A template writes words only with t, n, rich and richn.
 func TestTemplatesHoldNoLooseText(t *testing.T) {
 	t.Parallel()
@@ -282,15 +330,8 @@ func TestTemplatesHoldNoLooseText(t *testing.T) {
 		}
 		var b strings.Builder
 		plainText(tree.Root, &b)
-		text := hiddenParts.ReplaceAllString(b.String(), "")
-		loose := visibleAttrs.FindAllStringSubmatch(text, -1)
-		for _, part := range strings.Split(tags.ReplaceAllString(text, "\x00"), "\x00") {
-			loose = append(loose, []string{"", part})
-		}
-		for _, m := range loose {
-			for _, word := range strings.Fields(entities.ReplaceAllString(m[1], "")) {
-				require.True(t, !reads(word) || slices.Contains(sameEverywhere, word), "%s: %q is not translated: use {{t}}", name, strings.TrimSpace(m[1]))
-			}
+		for _, text := range looseInMarkup(b.String()) {
+			t.Errorf("%s: %q is not translated: use {{t}}", name, text)
 		}
 		eachCommand(tree.Root, func(cmd *parse.CommandNode) {
 			for i, arg := range cmd.Args {
@@ -397,10 +438,10 @@ func silentCall(call *ast.CallExpr) bool {
 var sameInCode = []string{
 	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn show-more", "n project-last",
 	// drawings, logs and the event stream
-	"grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
+	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
 	// models, agents and themes
-	"GPT-", "Gemini", "OpenCode", "Atlas", "Almanac", "Nord", "Solarized Dark", "Solarized Light", "Dracula", "Gruvbox",
+	"GPT-", "Gemini", "OpenCode", "Atlas", "Nord", "Solarized Dark", "Solarized Light", "Dracula", "Gruvbox",
 	// what agents write in a transcript
 	"user request", "Async agent launched", "Subagent started in background", "Fork started", "The user doesn't want to", "Error:", "Workflow", "Launching skill:",
 	// regions and series, which addresses name; the page has their labels
@@ -411,7 +452,35 @@ var (
 	jsComments = regexp.MustCompile(`(?m)//.*$|/\*(?s:.*?)\*/`)
 	jsCalls    = regexp.MustCompile(`\btn?\((?:[^'"()]*,\s*)?'[^']*'`)
 	jsStrings  = regexp.MustCompile("'([^'\n]*)'|\"([^\"\n]*)\"|`([^`]*)`")
+	jsValues   = regexp.MustCompile(`\$\{[^{}]*\}`)
+
+	// What a reader sees or hears, so not even one small word is loose here.
+	jsShown = regexp.MustCompile(`(?:\.(?:textContent|innerText|innerHTML|title|placeholder|ariaLabel|status) = |setAttribute\('(?:title|aria-label|aria-description|placeholder|alt)', |\b(?:confirm|alert)\()([^;]*)`)
 )
+
+func looseInScript(script string) []string {
+	script = jsComments.ReplaceAllString(jsCalls.ReplaceAllString(script, ""), "")
+	texts := func(code string) (out []string) {
+		for _, m := range jsStrings.FindAllStringSubmatch(code, -1) {
+			out = append(out, m[1]+m[2]+jsValues.ReplaceAllString(m[3], ""))
+		}
+		return out
+	}
+	var loose []string
+	for _, text := range texts(script) {
+		if prose(text) {
+			loose = append(loose, text)
+		}
+	}
+	for _, m := range jsShown.FindAllStringSubmatch(script, -1) {
+		for _, text := range texts(m[1]) {
+			if reads(text) {
+				loose = append(loose, text)
+			}
+		}
+	}
+	return loose
+}
 
 // A script writes words only with t and tn.
 func TestScriptsHoldNoLooseText(t *testing.T) {
@@ -424,12 +493,8 @@ func TestScriptsHoldNoLooseText(t *testing.T) {
 		}
 		text, err := fs.ReadFile(assets.FS, name)
 		require.NoError(t, err)
-		rest := jsCalls.ReplaceAllString(string(text), "")
-		rest = jsComments.ReplaceAllString(rest, "")
-		for _, m := range jsStrings.FindAllStringSubmatch(rest, -1) {
-			if text := m[1] + m[2] + m[3]; prose(text) {
-				t.Errorf("%s: %q is not translated: use t()", name, text)
-			}
+		for _, loose := range looseInScript(string(text)) {
+			t.Errorf("%s: %q is not translated: use t()", name, loose)
 		}
 	}
 }
