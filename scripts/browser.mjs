@@ -59,7 +59,10 @@ export async function newTab({ base, jar }) {
   await say('Page.enable');
   await say('Emulation.setFocusEmulationEnabled', { enabled: true });
   for (const [name, value] of jar) await say('Network.setCookie', { name, value, url: base });
-  const loaded = () => new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
+  const loaded = () => new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error('No page opened within 30 seconds.')), 30_000);
+    waiting.set(sessionId + 'Page.loadEventFired', () => { clearTimeout(late); resolve(); });
+  });
   return {
     say, loaded, problems: problems.get(sessionId),
     async run(expression) {

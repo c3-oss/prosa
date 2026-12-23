@@ -71,9 +71,7 @@ const flows = {
       await p.press('Enter');
       await p.is(`${why} says what is wrong`, `document.querySelector('.day-pop .problem')?.textContent && document.querySelector('.day-pop input').ariaInvalid === 'true'`);
     }
-    const loaded = p.loaded();
-    await p.click('.day-pop .day-one:not(:disabled)');
-    await loaded;
+    await Promise.all([p.loaded(), p.click('.day-pop .day-one:not(:disabled)')]);
     await p.is('a day opens', `/day=\\d{4}-\\d\\d-01/.test(location.search)`);
   },
   async 'a day to come in the address'(p) {
