@@ -1397,5 +1397,9 @@ var ptBR = &Locale{
 		// cards that depend on others
 		"{card} uses the limits of this card. Delete that one first.":                               "{card} usa os limites deste cartão. Exclua aquele primeiro.",
 		"The board of this card works somewhere else by now. Ask {agent} in a comment on the card.": "O quadro deste cartão agora trabalha em outro lugar. Chame {agent} em um comentário no cartão.",
+
+		// a run whose machine went away
+		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} saiu do ar enquanto isto ia para lá, então pode ter começado. Se não houver notícia até {time}, termina como interrompida.",
+		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Isto não pode mais ser enviado daqui. Copie o que você escreveu se quiser guardar.",
 	},
 }

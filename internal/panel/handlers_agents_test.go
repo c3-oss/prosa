@@ -545,6 +545,9 @@ func TestARunSaysUntilWhenItWaits(t *testing.T) {
 	run.StartedAt = timestamppb.New(now)
 	_, say = runNews(i18n.English, run, messages)
 	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text)
+	messages[0].OnItsWay = true
+	_, say = runNews(i18n.English, run, messages)
+	require.Contains(t, say.Text, "it may have started. If there is no news until 7:00 PM, it ends as cut off.")
 }
 
 func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {

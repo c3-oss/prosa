@@ -132,6 +132,8 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 			switch {
 			case ctx.Err() != nil:
 				return run, ctx.Err()
+			case run.State == runs.Saved && mine != nil:
+				return run, errors.New(orWords(run.Error, "this went to Later, so it did not start"))
 			case run.State == runs.Saved:
 				return run, nil
 			case !runs.Ended(run.State) || waits:

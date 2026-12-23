@@ -603,6 +603,31 @@ func TestSettlingChangesDoesNotHideWhatMayHaveStarted(t *testing.T) {
 	require.Contains(t, got.Error, "may have started there")
 }
 
+func TestWhatMayHaveStartedNeverGoesToLater(t *testing.T) {
+	for _, why := range []string{"taken off the list", "more than 12 hours"} {
+		t.Run(why, func(t *testing.T) {
+			l := newRunsLab(t)
+			l.poll(t)
+			run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+			key := l.poll(t)[0].Key
+			require.True(t, l.get(t, run.Id).Messages[0].OnItsWay)
+			l.giveUp(t)["more than 12 hours"]()
+			require.False(t, l.get(t, run.Id).Messages[0].OnItsWay)
+			_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+			require.NoError(t, err)
+			l.giveUp(t)[why]()
+			got := l.get(t, run.Id)
+			require.Equal(t, runs.Interrupted, got.Run.State)
+			require.Equal(t, runs.Stopped, got.Messages[1].Outcome)
+			_, err = l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: l.ask("/w/shop", runs.Edit, "one")}))
+			require.Error(t, err)
+			l.poll(t, key)
+			l.report(t, 1, got.Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Done})
+			require.Equal(t, runs.Done, l.get(t, run.Id).Run.State, "what its machine says later counts")
+		})
+	}
+}
+
 func TestAnOldReplyDoesNotEndWhatWasJustSent(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)
@@ -871,6 +896,11 @@ func TestARepeatedRequestChangesNothing(t *testing.T) {
 	all, err := l.owner.ListRuns(l.ctx, connect.NewRequest(&prosav1.ListRunsRequest{}))
 	require.NoError(t, err)
 	require.Len(t, all.Msg.Runs, 1)
+
+	l.giveUp(t)["taken off the list"]()
+	change("c", "three")
+	res, err := l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: ask("d", "four")}))
+	require.Error(t, err, "a new one needs the machine: %v", res)
 }
 
 // A run that waited too long for its machine may have replies behind it.

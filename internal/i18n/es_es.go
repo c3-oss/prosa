@@ -1405,5 +1405,9 @@ var esES = &Locale{
 		// cards that depend on others
 		"{card} uses the limits of this card. Delete that one first.":                               "{card} usa los límites de esta tarjeta. Elimina primero esa.",
 		"The board of this card works somewhere else by now. Ask {agent} in a comment on the card.": "El tablero de esta tarjeta ahora trabaja en otro lugar. Pídeselo a {agent} en un comentario de la tarjeta.",
+
+		// a run whose machine went away
+		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} perdió la conexión mientras esto iba hacia allí, así que puede haber empezado. Si no hay noticias hasta {time}, termina como interrumpida.",
+		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Esto ya no se puede enviar desde aquí. Copia lo que escribiste si quieres guardarlo.",
 	},
 }

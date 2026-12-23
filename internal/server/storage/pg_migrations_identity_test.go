@@ -99,10 +99,27 @@ func TestDatabasesAtVersion40GetTheRunPlaces(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.NoError(t, migratePG(ctx, pool))
-			_, err := pool.Exec(ctx, `SELECT r.in_place, r.unsent, r.change_requests, m.turns_before, m.released_at, m.released_by, m.released_via FROM runs r JOIN run_messages m ON m.run_id = r.id`)
+			_, err := pool.Exec(ctx, `SELECT r.in_place, r.unsent, m.turns_before FROM runs r JOIN run_messages m ON m.run_id = r.id`)
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestDatabasesAtVersion41GetTheReleases(t *testing.T) {
+	ctx := t.Context()
+	pool, _ := newMigrationPool(t, ctx)
+	for _, pair := range serverMigrationPairs(t) {
+		if pair.version <= 41 {
+			applyServerMigration(t, ctx, pool, pair.up)
+			recordServerMigration(t, ctx, pool, pair.version)
+		}
+	}
+	const all = `SELECT r.change_requests, m.released_at, m.released_by, m.released_via FROM runs r JOIN run_messages m ON m.run_id = r.id`
+	_, err := pool.Exec(ctx, all)
+	require.Error(t, err, "0041 stays as it was when it was first applied")
+	require.NoError(t, migratePG(ctx, pool))
+	_, err = pool.Exec(ctx, all)
+	require.NoError(t, err)
 }
 
 func TestServerUsageSortIndexMigration(t *testing.T) {

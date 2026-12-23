@@ -212,7 +212,7 @@ so two agents never write to one conversation.
 | --- | --- |
 | `prosa run <what to do>` | starts and shows it |
 | `prosa run --later <what to do>` | saves it for later |
-| `prosa run --continue <session>` | goes on in a session, where it is |
+| `prosa run --continue <session> <what to do>` | goes on in a session, where it is |
 | `prosa run --with <session> <what to do>` | starts a new one that knows an earlier one |
 | `prosa runs` | the latest runs, `--needs-you` for the ones that wait for you |
 | `prosa runs <run>` | one run |

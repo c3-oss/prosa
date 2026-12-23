@@ -201,7 +201,7 @@ func (h *RunsHandler) stopOnTheWay(ctx context.Context, tx pgx.Tx, ids []string)
 func asBefore(ctx context.Context, tx pgx.Tx, run, why string) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE runs SET error = $2, activity = '', seen = FALSE, updated_at = NOW(), state = COALESCE(
-			(SELECT outcome FROM run_messages WHERE run_id = $1 AND outcome <> '' AND started_at IS NOT NULL ORDER BY id DESC LIMIT 1), 'stopped')
+			(SELECT outcome FROM run_messages WHERE run_id = $1 AND outcome <> '' AND (started_at IS NOT NULL OR outcome = 'interrupted') ORDER BY id DESC LIMIT 1), 'stopped')
 		WHERE id = $1 AND state = 'queued' AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND outcome = '')
 	`, run, why); err != nil {
 		return err
@@ -275,8 +275,8 @@ func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, 
 }
 
 const (
-	// begun is for a run r of which its machine took something.
-	begun = `(r.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM run_messages b WHERE b.run_id = r.id AND b.started_at IS NOT NULL))`
+	// begun is for a run r of which its machine took something, or may have.
+	begun = `(r.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM run_messages b WHERE b.run_id = r.id AND (b.started_at IS NOT NULL OR b.outcome = 'interrupted')))`
 	// waitsSince is when a message m came to wait for nothing but its machine. The
 	// time that the agent needed for the message before it does not count, and
 	// while the machine has that one or it is on its way, there is no such time.
