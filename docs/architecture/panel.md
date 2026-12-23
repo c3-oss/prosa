@@ -234,8 +234,10 @@ then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
 page and gives both the feed and the counts of the projects beside it. When a
-push moves a match between two reads, the search starts again. The filter menus
-wait up to two seconds for the index and then list what is in memory.
+push moves a match between two reads, the search starts again, twice at most.
+After that the page shows what it has, and a match that moved can be missing until
+a reload. The filter menus wait up to two seconds for the index and then list what
+is in memory.
 
 ### Figures of a session
 
@@ -249,9 +251,8 @@ subagents count.
 `lineage` knows the parent of every subagent in memory. A subagent counts for
 the nearest session above it that is in the list, also when the one between them
 is filtered out. Sessions that name each other as parent stand alone: in memory
-they have no parent, so every page takes them for the owner's, and so do a search
-and the open session. The list keeps the parent each named, and works the
-families out again after every change.
+they have no parent, so every list takes them for the owner's. The list keeps the
+parent each named, and works the families out again after every change.
 
 The day log on Home splits work by project and day, and its rows add up to
 both. A row there has only the subagents that started in the same project on the

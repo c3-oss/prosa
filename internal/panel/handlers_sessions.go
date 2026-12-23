@@ -338,19 +338,22 @@ func factsIn(facts []*fact, slug string) []*fact {
 }
 
 // searchFacts returns every match of a full-text search, best first. A push can
-// move a match between two pages, so it reads them again when one comes twice.
+// move a match between two pages, so it reads them again when one comes twice or
+// their number changes. What the last try finds will do.
 func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out []*fact, err error) {
 	for range indexLooks {
 		var again bool
 		if out, again, err = p.searchOnce(ctx, base); err != nil || !again {
-			break
+			return out, err
 		}
 	}
-	return out, err
+	slog.Warn("search changed while it was read", "matches", len(out))
+	return out, nil
 }
 
 func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, again bool, err error) {
 	places, seen := map[string]*place{}, map[string]bool{}
+	var total int64
 	for offset := 0; ; {
 		req := proto.Clone(base).(*prosav1.ListRequest)
 		req.Limit, req.Offset = sessionsListBatch, int32(offset)
@@ -358,6 +361,8 @@ func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out 
 		if err != nil {
 			return nil, false, err
 		}
+		again = again || offset > 0 && resp.Msg.TotalCount != total
+		total = resp.Msg.TotalCount
 		for _, s := range resp.Msg.Sessions {
 			if seen[s.Id] {
 				again = true
@@ -367,7 +372,7 @@ func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out 
 			out = append(out, newFact(s, places))
 		}
 		offset += len(resp.Msg.Sessions)
-		if len(resp.Msg.Sessions) < sessionsListBatch || int64(offset) >= resp.Msg.TotalCount {
+		if len(resp.Msg.Sessions) < sessionsListBatch || int64(offset) >= total {
 			return out, again, nil
 		}
 	}

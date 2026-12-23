@@ -486,23 +486,34 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 func TestSearchListsEveryMatchOnce(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
-	server := &fakeServer{}
-	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
-	for i := range sessionsListBatch + 1 {
-		server.push(fmt.Sprintf("s%04d", i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
-	}
-	var moved sync.Once
-	server.reading = func(req *prosav1.ListRequest) {
-		if req.Query != "" {
-			moved.Do(func() { server.push(fmt.Sprintf("s%04d", sessionsListBatch), "", testRocket, noon.Add(time.Minute), 1) })
+	name := func(i int) string { return fmt.Sprintf("s%04d", i) }
+	search := func(between func(*fakeServer)) []string {
+		server := &fakeServer{}
+		p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+		for i := range sessionsListBatch + 1 {
+			server.push(name(i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
 		}
+		var once sync.Once
+		server.reading = func(req *prosav1.ListRequest) {
+			if req.Query != "" {
+				once.Do(func() { between(server) })
+			}
+		}
+		found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
+		require.NoError(t, err)
+		return ids(found)
 	}
-	found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
-	require.NoError(t, err)
-	got := ids(found)
-	require.Equal(t, "s1000", got[0])
-	slices.Sort(got)
-	require.Len(t, slices.Compact(got), sessionsListBatch+1)
+	var all []string
+	for i := range sessionsListBatch + 1 {
+		all = append(all, name(i))
+	}
+	last := name(sessionsListBatch)
+	require.Equal(t, append([]string{last}, all[:sessionsListBatch]...), search(func(s *fakeServer) {
+		s.push(last, "", testRocket, noon.Add(time.Minute), 1)
+	}), "the last one comes first")
+	require.Equal(t, all[1:], search(func(s *fakeServer) {
+		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
+	}), "the first one is no match any more")
 }
 
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {
