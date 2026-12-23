@@ -205,7 +205,7 @@ func (s *people) session(_ context.Context, req *connect.Request[prosav1.GetRequ
 	now := timestamppb.New(time.Now().Add(-time.Hour))
 	one := &prosav1.Session{Id: req.Msg.Id, Agent: "codex", PersonId: "ana", StartedAt: now, LastActivityAt: now, Private: true}
 	one.ParentSessionId = map[string]string{"below": "top", "one": "two", "two": "one", "under": "one"}[one.Id]
-	return connect.NewResponse(&prosav1.GetResponse{Session: one}), nil
+	return connect.NewResponse(&prosav1.GetResponse{Session: one, ParentHere: one.Id != "top" && one.Id != "below", BeginsFamily: one.Id != "under"}), nil
 }
 
 // newPeople is a panel in front of people, and a browser for each of them.
@@ -494,12 +494,12 @@ func TestRefusedFormKeepsItsChoices(t *testing.T) {
 		return regexp.MustCompile(`name="` + name + `" value="` + value + `" checked`).MatchString(page)
 	}
 	s.refuse = connect.CodeAlreadyExists
-	page := send("/people/invite", url.Values{"from": {"/people"}, "email": {"x@example.com"}, "role": {"admin"}, "team": {"docs"}})
+	page := send("/people/invite", url.Values{"from": {"/people"}, "email": {"x@example.com"}, "role": {"admin"}, "team": {"docs docs-then"}})
 	require.Contains(t, page, `value="x@example.com"`)
 	invite, rest, _ := strings.Cut(page, `<ul class="people">`)
 	require.True(t, checked(invite, "role", "admin"))
-	require.True(t, checked(invite, "team", "docs"))
-	require.False(t, checked(rest, "team", "docs"), "only in the form that was sent")
+	require.True(t, checked(invite, "team", "docs docs-then"), "as it was when they chose it")
+	require.False(t, checked(rest, "team", "docs docs-now"), "only in the form that was sent")
 
 	page = send("/people/team", url.Values{"from": {"/people/access"}, "name": {"Pay"}, "person": {"caio"}, "level": {"sessions"}})
 	_, page, _ = strings.Cut(page, "New team")
@@ -507,22 +507,28 @@ func TestRefusedFormKeepsItsChoices(t *testing.T) {
 	require.True(t, checked(page, "person", "caio"))
 	require.True(t, checked(page, "level", "sessions"))
 
-	person := url.Values{"from": {"/people"}, "id": {"bia"}, "role": {"admin"}, "team": {"docs"}, "version": {"bia-then"}}
+	person := url.Values{"from": {"/people"}, "id": {"bia"}, "role": {"admin"}, "team": {"docs docs-now"}, "version": {"bia-then"}}
 	page = send("/people/update", person)
 	require.Contains(t, page, `<details class="person-change" open>`)
 	require.Contains(t, page, `value="bia-then"`)
-	require.True(t, checked(page, "team", "docs"))
+	require.True(t, checked(page, "team", "docs docs-now"))
 
 	s.refuse = connect.CodeAborted
 	page = send("/people/update", person)
 	require.Contains(t, page, `<details class="person-change" open>`)
 	require.Contains(t, page, `value="bia-now"`)
-	require.True(t, checked(page, "team", "orders"), "as it is now")
-	require.False(t, checked(page, "team", "docs"))
+	require.True(t, checked(page, "team", "orders orders-now"), "as it is now")
+	require.False(t, checked(page, "team", "docs docs-now"))
 	page = send("/people/rule", url.Values{"from": {"/people/access"}, "viewer": {"docs"}, "seen": {"orders"}, "level": {""}, "before": {"sessions"}})
 	require.Contains(t, page, `<b>Docs</b> can see the <b>sessions</b> of <b>Orders</b></span>`)
 	last := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceSetAccessRequest)
 	require.Equal(t, "sessions", last.GetBefore())
+
+	// A team goes with the version that the page showed.
+	send("/people/invite", url.Values{"from": {"/people"}, "email": {"x@example.com"}, "team": {"docs docs-then"}})
+	invited := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceInviteRequest)
+	require.Equal(t, []string{"docs"}, invited.TeamIds)
+	require.Equal(t, "docs-then", invited.TeamVersions["docs"])
 }
 
 // What changes someone or a team, or shares, goes with what the page was drawn
@@ -543,6 +549,8 @@ func TestFormsSayWhatTheyWereDrawnFrom(t *testing.T) {
 				require.Contains(t, form, `name="audience" value="audience-now"`)
 			case strings.Contains(form, `name="seen" value=`):
 				require.Contains(t, form, `name="before" value="sessions"`)
+				require.Contains(t, form, `name="viewer" value="docs docs-now"`)
+				require.Contains(t, form, `name="seen" value="orders orders-now"`)
 			}
 			count[action]++
 		}
@@ -614,8 +622,10 @@ func TestOneNameForTwoOrganizations(t *testing.T) {
 	c := &prosav1.Organization{Id: "c", Name: "Engineering", Owner: "ana@example.com"}
 	other := &prosav1.Organization{Id: "d", Name: "Other", Owner: "ana@example.com"}
 	require.Equal(t, []string{"Engineering", "Other"}, called(a, other))
+	posing := &prosav1.Organization{Id: "e", Name: "Engineering (ana@example.com)", Owner: "eve@example.com"}
+	require.Equal(t, []string{"Engineering (ana@example.com)", "engineering (bia@example.com)", "Engineering (ana@example.com) (eve@example.com)"}, called(a, b, posing))
 	require.Equal(t, []string{"Engineering (ana@example.com)", "engineering (bia@example.com)", "Other"}, called(a, b, other))
-	require.Equal(t, []string{"Engineering (1)", "engineering (bia@example.com)", "Engineering (2)"}, called(a, b, c))
+	require.Equal(t, []string{"Engineering (ana@example.com) (1)", "engineering (bia@example.com)", "Engineering (ana@example.com) (2)"}, called(a, b, c))
 }
 
 // Someone new who came to approve a computer gets back to it after they join.

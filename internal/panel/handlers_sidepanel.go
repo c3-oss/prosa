@@ -352,7 +352,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 	}
 	p.linkAgents(ctx, read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, l, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(l, turns)
-	p.sayWhose(ctx, l, &sp)
+	p.sayWhose(ctx, l, &sp, getResp.Msg.ParentHere, getResp.Msg.BeginsFamily)
 	sp.Title, sp.Plain = promptTitle(l, sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(l, trunk, family, id, sp.RelatedURL)
 	names, err := p.allDeviceNames(ctx)
@@ -367,18 +367,14 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 }
 
 // sayWhose tells whose session it is, or who else reads one of the viewer.
-func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData) {
+func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData, parentHere, begins bool) {
 	v := viewerFrom(ctx)
 	sp.Person = speaker(ctx, l, sp.Session)
-	first := sp.ParentId == "" // Only you is for those that began a family
-	if !first {
-		here, loop := p.startedHere(ctx, sp.Session)
-		if !here {
-			sp.ParentId = ""
-		}
-		first = !here || loop
+	if !parentHere { // one whose parent is not here is on its own
+		sp.ParentId = ""
 	}
-	if sp.Person != "" || v.alone() || !first {
+	// Alone there is nobody to keep it from, but it can be marked from before.
+	if sp.Person != "" || !begins || (v.alone() && !sp.Session.GetPrivate()) {
 		return
 	}
 	sp.Own, sp.Private = true, sp.Session.GetPrivate()
@@ -394,24 +390,6 @@ func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData)
 		names = append(names, r.Name)
 	}
 	sp.Seen, sp.Audience = naming(l, names, 3), o.Audience
-}
-
-// startedHere says whether the parent that a session names is here, and whether it
-// was itself started by this one.
-func (p *Panel) startedHere(ctx context.Context, s *prosav1.Session) (here, loop bool) {
-	passed := map[string]bool{}
-	for id := s.GetParentSessionId(); id != "" && !passed[id] && len(passed) < 20; {
-		if id == s.GetId() {
-			return true, true
-		}
-		passed[id] = true
-		above, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1}))
-		if err != nil {
-			return len(passed) > 1 || connect.CodeOf(err) != connect.CodeNotFound, false
-		}
-		id = above.Msg.Session.GetParentSessionId()
-	}
-	return true, false
 }
 
 // speaker is whose session it is, "" for one of the viewer.

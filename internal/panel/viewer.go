@@ -393,26 +393,31 @@ func organizationName(l *i18n.Locale, o *prosav1.Organization) string {
 }
 
 // nameOf is what the viewer calls an organization of theirs. Of two with one name
-// it also says whose they are, or else which came first.
+// it also says whose they are, and numbers those that still look the same.
 func (v *viewer) nameOf(l *i18n.Locale, o *prosav1.Organization) string {
-	name := organizationName(l, o)
-	var same, owned, before int
-	for _, other := range v.All {
-		if !strings.EqualFold(organizationName(l, other), name) {
-			continue
+	labels, count := make([]string, len(v.All)), map[string]int{}
+	for i, one := range v.All {
+		labels[i] = organizationName(l, one)
+		count[strings.ToLower(labels[i])]++
+	}
+	taken := map[string]int{}
+	for i, one := range v.All {
+		if name := labels[i]; one.GetOwner() != "" && (count[strings.ToLower(name)] > 1 || strings.Contains(name, "@")) {
+			labels[i] = name + " (" + one.GetOwner() + ")"
 		}
-		same++
-		if other.GetOwner() == o.GetOwner() {
-			if owned++; other.GetId() == o.GetId() {
-				before = owned
+		taken[strings.ToLower(labels[i])]++
+	}
+	for i, one := range v.All {
+		name := labels[i]
+		for n := 1; taken[strings.ToLower(labels[i])] > 1; n++ {
+			if next := fmt.Sprintf("%s (%d)", name, n); taken[strings.ToLower(next)] == 0 {
+				labels[i] = next
+				taken[strings.ToLower(next)]++
 			}
 		}
+		if one.GetId() == o.GetId() {
+			return labels[i]
+		}
 	}
-	switch {
-	case same < 2:
-		return name
-	case owned < 2 && o.GetOwner() != "":
-		return name + " (" + o.GetOwner() + ")"
-	}
-	return fmt.Sprintf("%s (%d)", name, before)
+	return organizationName(l, o)
 }

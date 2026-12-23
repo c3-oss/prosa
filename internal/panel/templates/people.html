@@ -78,7 +78,7 @@
         <span class="person-name"><b>{{.Email}}</b><small>{{t "Invited by {name} on {date}" "name" .By "date" .At}}</small></span>
         <span class="person-role">{{.Role}}</span>
         <span class="person-teams">{{or .Teams (t "No team")}}</span>
-        <form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit" aria-label="{{t "Withdraw the invitation of {email}" "email" .Email}}">{{t "Withdraw"}}</button></form>
+        {{if .CanWithdraw}}<form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit" aria-label="{{t "Withdraw the invitation of {email}" "email" .Email}}">{{t "Withdraw"}}</button></form>{{end}}
       </li>{{end}}
     </ul>
   </section>
@@ -124,6 +124,16 @@
         {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="{{t "Delete every session of {name} for good? This cannot be undone." "name" .Name}}">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button class="btn btn-danger" type="submit" aria-label="{{t "Delete the sessions of {name}" "name" .Name}}">{{t "Delete their sessions"}}</button></form>{{end}}
       </li>{{end}}
     </ul>
+  </section>
+  {{end}}
+
+  {{if and .Alone .PrivateSessions}}
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Only you"))}}
+    <p>{{n .OwnSessions "You have {n} session here, and {private} only you see.|You have {n} sessions here, and {private} only you see." "private" .PrivateSessions}} {{t "That stays so when you invite someone. Open a session to change that for one."}}</p>
+    <div class="people-actions">
+      <form method="post" action="/people/keep">{{template "form-of" .}}<input type="hidden" name="audience" value="{{.Audience}}"><button class="btn" type="submit" name="private" value="no">{{t "Share them all again"}}</button></form>
+    </div>
   </section>
   {{end}}
 

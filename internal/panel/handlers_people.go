@@ -49,7 +49,7 @@ type personRow struct {
 
 // ruleRow is one sentence about who sees whom.
 type ruleRow struct {
-	Viewer, Seen string // team IDs
+	Viewer, Seen string // values of teams
 	Level        string
 	Text         template.HTML
 	Who          string // the people who see
@@ -129,10 +129,40 @@ func (o *peoplePage) roles(current string) []choice {
 	return out
 }
 
+// teamValue is a team in a form, with the version that the page shows.
+func (o *peoplePage) teamValue(id string) string {
+	for _, t := range o.Teams {
+		if t.Id == id {
+			return t.Id + " " + t.Version
+		}
+	}
+	return id
+}
+
+// teamsIn takes the values of teams in a form apart.
+func teamsIn(values ...string) (ids []string, versions map[string]string) {
+	versions = map[string]string{}
+	for _, value := range values {
+		id, version, _ := strings.Cut(value, " ")
+		ids, versions[id] = append(ids, id), version
+	}
+	return ids, versions
+}
+
+// teamChoices are all teams. Those chosen, by ID or as a form sent them, are
+// current, and keep the version that was sent.
 func (o *peoplePage) teamChoices(chosen []string) []choice {
 	out := make([]choice, 0, len(o.Teams))
 	for _, t := range o.Teams {
-		out = append(out, choice{Value: t.Id, Label: t.Name, Current: slices.Contains(chosen, t.Id)})
+		one := choice{Value: o.teamValue(t.Id), Label: t.Name}
+		for _, value := range chosen {
+			if id, version, _ := strings.Cut(value, " "); id == t.Id {
+				if one.Current = true; version != "" {
+					one.Value = value
+				}
+			}
+		}
+		out = append(out, one)
 	}
 	return out
 }
@@ -238,7 +268,7 @@ func (o *peoplePage) rules() []ruleRow {
 	out := make([]ruleRow, 0, len(in))
 	for _, a := range in {
 		viewer, seen, texts := o.teamName(a.ViewerTeam), o.teamName(a.SeenTeam), ruleTexts[a.Level]
-		row := ruleRow{Viewer: a.ViewerTeam, Seen: a.SeenTeam, Level: a.Level, Text: l.Rich(texts[1], "viewer", viewer, "seen", seen), Who: naming(l, o.members(a.ViewerTeam), 4), Former: o.former(a.SeenTeam)}
+		row := ruleRow{Viewer: o.teamValue(a.ViewerTeam), Seen: o.teamValue(a.SeenTeam), Level: a.Level, Text: l.Rich(texts[1], "viewer", viewer, "seen", seen), Who: naming(l, o.members(a.ViewerTeam), 4), Former: o.former(a.SeenTeam)}
 		if a.ViewerTeam == a.SeenTeam {
 			row.Text = l.Rich(texts[0], "team", viewer)
 		}
@@ -389,7 +419,7 @@ func doneText(l *i18n.Locale, q url.Values) string {
 		return ""
 	}
 	if kept, _ := strconv.Atoi(q.Get("kept")); done == "shared" && kept > 0 {
-		return l.N(kept, "Done, except for {n} session. What started it is Only you in another organization of yours.|Done, except for {n} sessions. What started them is Only you in another organization of yours.")
+		return l.N(kept, "Done, except for {n} session. What started it is still Only you: it is in another organization of yours, or has a date that is yet to come.|Done, except for {n} sessions. What started them is still Only you: it is in another organization of yours, or has a date that is yet to come.")
 	}
 	return l.T(said[done])
 }
@@ -445,10 +475,13 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 	switch tab {
 	case peoplePath:
 		here, left := o.people()
-		data["People"], data["Left"], data["Invitations"] = here, left, invitationRows(l, o.Invitations)
+		data["People"], data["Left"], data["Invitations"] = here, left, invitationRows(l, o.Invitations, v.Person.Role == roleOwner)
 		sent := o.form.of("/people/invite", "")
 		data["Roles"], data["TeamChoices"] = o.roles(cmp.Or(sent.Get("role"), roleMember)), o.teamChoices(sent["team"])
 		data["Email"], data["OrganizationName"] = sent.Get("email"), sent.Get("organization")
+		if v.alone() {
+			data["OwnSessions"], data["PrivateSessions"], data["Audience"] = int64(o.OwnSessions), int64(o.PrivateSessions), o.Audience
+		}
 		data["NewOrganization"] = o.form.of("/organization/start", "").Get("name")
 	case accessPath:
 		data["Rules"], data["Teams"], data["Managers"] = o.rules(), o.teams(), o.managers()
@@ -479,12 +512,13 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 
 type invitationRow struct {
 	ID, Email, Role, Teams, By, At string
+	CanWithdraw                    bool // only an owner takes back that of an owner
 }
 
-func invitationRows(l *i18n.Locale, in []*prosav1.Invitation) []invitationRow {
+func invitationRows(l *i18n.Locale, in []*prosav1.Invitation, owner bool) []invitationRow {
 	out := make([]invitationRow, 0, len(in))
 	for _, i := range in {
-		out = append(out, invitationRow{ID: i.Id, Email: i.Email, Role: roleTitle(l, i.Role), Teams: strings.Join(i.TeamNames, ", "), By: i.InvitedBy, At: day(l, i.CreatedAt)})
+		out = append(out, invitationRow{ID: i.Id, Email: i.Email, Role: roleTitle(l, i.Role), Teams: strings.Join(i.TeamNames, ", "), By: i.InvitedBy, At: day(l, i.CreatedAt), CanWithdraw: owner || i.Role != roleOwner})
 	}
 	return out
 }
@@ -546,8 +580,9 @@ func (p *Panel) change(do func(ctx context.Context, r *http.Request) (done strin
 }
 
 func (p *Panel) invite(ctx context.Context, r *http.Request) (string, error) {
+	teams, versions := teamsIn(r.Form["team"]...)
 	_, err := p.clients.Organizations.Invite(ctx, connect.NewRequest(&prosav1.OrganizationsServiceInviteRequest{
-		Email: r.FormValue("email"), Role: cmp.Or(r.FormValue("role"), roleMember), TeamIds: r.Form["team"],
+		Email: r.FormValue("email"), Role: cmp.Or(r.FormValue("role"), roleMember), TeamIds: teams, TeamVersions: versions,
 		OrganizationName: r.FormValue("organization"),
 	}))
 	return "invited", err
@@ -559,8 +594,9 @@ func (p *Panel) withdraw(ctx context.Context, r *http.Request) (string, error) {
 }
 
 func (p *Panel) updatePerson(ctx context.Context, r *http.Request) (string, error) {
+	teams, versions := teamsIn(r.Form["team"]...)
 	_, err := p.clients.Organizations.UpdatePerson(ctx, connect.NewRequest(&prosav1.OrganizationsServiceUpdatePersonRequest{
-		PersonId: r.FormValue("id"), Role: r.FormValue("role"), TeamIds: r.Form["team"], Version: r.FormValue("version"),
+		PersonId: r.FormValue("id"), Role: r.FormValue("role"), TeamIds: teams, TeamVersions: versions, Version: r.FormValue("version"),
 	}))
 	return "changed", err
 }
@@ -594,8 +630,9 @@ func (p *Panel) deleteTeam(ctx context.Context, r *http.Request) (string, error)
 
 func (p *Panel) setAccess(ctx context.Context, r *http.Request) (string, error) {
 	level := r.FormValue("level")
+	teams, versions := teamsIn(r.FormValue("viewer"), r.FormValue("seen"))
 	_, err := p.clients.Organizations.SetAccess(ctx, connect.NewRequest(&prosav1.OrganizationsServiceSetAccessRequest{
-		ViewerTeam: r.FormValue("viewer"), SeenTeam: r.FormValue("seen"), Level: level, Before: r.FormValue("before"),
+		ViewerTeam: teams[0], SeenTeam: teams[1], Level: level, Before: r.FormValue("before"), TeamVersions: versions,
 	}))
 	if level == "" {
 		return "rule-gone", err
