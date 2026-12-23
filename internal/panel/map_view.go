@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
@@ -24,7 +24,6 @@ const (
 	mapRegionShare = 0.016  // smaller regions are drawn as one tile each
 	regionGap      = 7.0
 	regionStrip    = 24.0
-	smallRegions   = "Smaller regions"
 )
 
 // placeSum is one place with everything that happened there.
@@ -140,6 +139,7 @@ func moreOf(a, b *tally, measure string, tie bool) bool {
 }
 
 type mapOptions struct {
+	l         *i18n.Locale
 	Measure   string
 	Zoom      string
 	True      bool
@@ -164,7 +164,7 @@ func (o mapOptions) share(v float64) string {
 	if o.Measure == measureHours {
 		return ""
 	}
-	return formatShare(v, o.Total)
+	return o.l.Share(v, o.Total)
 }
 
 type mapCell struct {
@@ -190,11 +190,11 @@ func buildMap(regions []*regionSum, o mapOptions) mapView {
 	}
 
 	var lands []*land
-	small := &land{mapRegion: mapRegion{Name: smallRegions}}
+	small := &land{mapRegion: mapRegion{Name: o.l.T("Smaller regions")}}
 	for _, rs := range regions {
 		amount := rs.amount(o.Measure)
-		l := &land{mapRegion: mapRegion{
-			Name: rs.Name, Value: formatAmount(o.Measure, amount), Share: o.share(amount),
+		lot := &land{mapRegion: mapRegion{
+			Name: regionName(o.l, rs.Name), Value: formatAmount(o.l, o.Measure, amount), Share: o.share(amount),
 			URL: o.RegionURL(rs.Name), Land: o.Families.region(rs.Name),
 		}}
 		var tail float64
@@ -212,29 +212,29 @@ func buildMap(regions []*regionSum, o mapOptions) mapView {
 				tailHere = tailHere || ps.Slug == o.Here.Slug
 				continue
 			}
-			l.cells = append(l.cells, mapCell{w, o.placeTile(ps, v)})
-			l.weight += w
+			lot.cells = append(lot.cells, mapCell{w, o.placeTile(ps, v)})
+			lot.weight += w
 		}
 		if tailCount > 0 {
 			w := max(o.weight(tail), all*mapTileShare)
 			t := o.tailTile(rs, tailCount, tail)
 			t.Here = tailHere
-			l.cells = append(l.cells, mapCell{w, t})
-			l.weight += w
+			lot.cells = append(lot.cells, mapCell{w, t})
+			lot.weight += w
 		}
-		if o.Zoom == "" && l.weight < all*mapRegionShare && len(regions) > 3 {
-			if l.weight == 0 {
+		if o.Zoom == "" && lot.weight < all*mapRegionShare && len(regions) > 3 {
+			if lot.weight == 0 {
 				continue
 			}
 			w := max(o.weight(amount), all*mapTileShare)
 			small.cells = append(small.cells, mapCell{w, mapTile{
-				Name: rs.Name, Value: l.Value, Share: l.Share, URL: l.URL, Land: l.Land,
-				Title: tileTitle(rs.Name, "", l.Value, l.Share, o.Measure), Here: rs.Name == o.Here.Region,
+				Name: lot.Name, Value: lot.Value, Share: lot.Share, URL: lot.URL, Land: lot.Land,
+				Title: tileTitle(o.l, lot.Name, "", amountWords(o.l, o.Measure, amount), lot.Share), Here: rs.Name == o.Here.Region,
 			}})
 			small.weight += w
 			continue
 		}
-		lands = append(lands, l)
+		lands = append(lands, lot)
 	}
 	if small.weight > 0 {
 		lands = append(lands, small)
@@ -242,24 +242,24 @@ func buildMap(regions []*regionSum, o mapOptions) mapView {
 	sort.SliceStable(lands, func(i, j int) bool { return lands[i].weight > lands[j].weight })
 
 	weights := make([]float64, len(lands))
-	for i, l := range lands {
-		weights[i] = l.weight
+	for i, lot := range lands {
+		weights[i] = lot.weight
 	}
 	outer := box{-regionGap / 2, -regionGap / 2, mapWidth + regionGap, mapHeight + regionGap}
 	for i, b := range squarify(weights, outer) {
-		l := lands[i]
+		lot := lands[i]
 		b = b.inset(regionGap / 2)
 		inner := b
-		title := l.Name + "  " + l.Value
-		if o.Zoom == "" && textWidth(l.Name, 14) < b.W-8 && b.H > 74 {
-			l.Strip = true
+		title := lot.Name + "  " + lot.Value
+		if o.Zoom == "" && textWidth(lot.Name, 14) < b.W-8 && b.H > 74 {
+			lot.Strip = true
 			inner.Y += regionStrip
 			inner.H -= regionStrip
 			if textWidth(title, 14) > b.W-8 {
-				l.Value = ""
+				lot.Value = ""
 			}
 		}
-		slices.SortStableFunc(l.cells, func(a, c mapCell) int {
+		slices.SortStableFunc(lot.cells, func(a, c mapCell) int {
 			if a.weight > c.weight {
 				return -1
 			}
@@ -268,20 +268,20 @@ func buildMap(regions []*regionSum, o mapOptions) mapView {
 			}
 			return 0
 		})
-		tw := make([]float64, len(l.cells))
-		for j, c := range l.cells {
+		tw := make([]float64, len(lot.cells))
+		for j, c := range lot.cells {
 			tw[j] = c.weight
 		}
 		for j, tb := range squarify(tw, inner) {
-			t := l.cells[j].tile
+			t := lot.cells[j].tile
 			t.label(tb)
 			t.X, t.Y, t.W, t.H = percent(tb)
 			t.Band = bandHeight(tb, bandRoom, 50)
-			l.Tiles = append(l.Tiles, t)
+			lot.Tiles = append(lot.Tiles, t)
 		}
-		l.X, l.Y, l.W, l.H = percent(b)
-		l.Band = bandHeight(b, bandRoom, 66)
-		view.Regions = append(view.Regions, l.mapRegion)
+		lot.X, lot.Y, lot.W, lot.H = percent(b)
+		lot.Band = bandHeight(b, bandRoom, 66)
+		view.Regions = append(view.Regions, lot.mapRegion)
 	}
 	return view
 }
@@ -322,60 +322,58 @@ func (t *mapTile) label(b box) {
 }
 
 func (o mapOptions) placeTile(ps *placeSum, v float64) mapTile {
-	value, share := formatAmount(o.Measure, v), o.share(v)
+	name, share := ps.label(o.l), o.share(v)
 	return mapTile{
-		Name: ps.Name, Value: value, Share: share, URL: o.PlaceURL(ps.Slug), Land: o.Families.land(ps.place),
-		Title: tileTitle(ps.Name, ps.Region, value, share, o.Measure), Here: ps.Slug == o.Here.Slug,
+		Name: name, Value: formatAmount(o.l, o.Measure, v), Share: share, URL: o.PlaceURL(ps.Slug), Land: o.Families.land(ps.place),
+		Title: tileTitle(o.l, name, regionName(o.l, ps.Region), amountWords(o.l, o.Measure, v), share), Here: ps.Slug == o.Here.Slug,
 	}
 }
 
 func (o mapOptions) tailTile(rs *regionSum, n int, v float64) mapTile {
-	name := pluralize(int64(n), "smaller", "smaller")
 	target := o.RegionURL(rs.Name)
 	if o.Zoom != "" {
 		target = "#list"
 	}
-	value, share := formatAmount(o.Measure, v), o.share(v)
+	share := o.share(v)
 	return mapTile{
-		Name: name, Value: value, Share: share, URL: target, Land: o.Families.region(rs.Name), Tail: true,
-		Title: tileTitle(pluralize(int64(n), "smaller project", "smaller projects"), rs.Name, value, share, o.Measure),
+		Name: o.l.N(n, "{n} smaller|{n} smaller // projects"), Value: formatAmount(o.l, o.Measure, v), Share: share, URL: target, Land: o.Families.region(rs.Name), Tail: true,
+		Title: tileTitle(o.l, o.l.N(n, "{n} smaller project|{n} smaller projects"), regionName(o.l, rs.Name), amountWords(o.l, o.Measure, v), share),
 	}
 }
 
-func tileTitle(name, region, value, share, measure string) string {
-	out := name
+func tileTitle(l *i18n.Locale, name, region, amount, share string) string {
 	if region != "" && region != name {
-		out += " in " + region
+		name = l.T("{project} in {region}", "project", name, "region", region)
 	}
-	out += ": " + withUnit(value, measure)
 	if share != "" {
-		out += ", " + share + " of the total"
+		amount = l.T("{amount}, {share} of the total", "amount", amount, "share", share)
 	}
-	return out
+	return name + ": " + amount
 }
 
-// withUnit names what a figure counts when its format does not say.
-func withUnit(value, measure string) string {
-	switch {
-	case measure == measureSessions && value == "1":
-		return "1 session"
-	case measure == measureSessions, measure == measureTokens:
-		return value + " " + measure
+// amountWords is formatAmount with the name of what it counts, where the
+// format does not say.
+func amountWords(l *i18n.Locale, measure string, v float64) string {
+	switch measure {
+	case measureSessions:
+		return l.N(int64(math.Round(v)), "{n} session|{n} sessions")
+	case measureTokens:
+		return l.N(l.CompactNum(int64(math.Round(v))), "{n} token|{n} tokens")
 	}
-	return value
+	return formatAmount(l, measure, v)
 }
 
 func buildIndex(places []*placeSum, o mapOptions) []sideItem {
 	out := make([]sideItem, 0, len(places))
 	for _, ps := range places {
 		v := ps.amount(o.Measure)
-		region := ps.Region
-		if region == ps.Name {
+		name, region := ps.label(o.l), regionName(o.l, ps.Region)
+		if region == name {
 			region = ""
 		}
 		out = append(out, sideItem{
-			Name: ps.Name, Region: region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
-			Value: formatAmount(o.Measure, v), Share: o.share(v), Find: strings.ToLower(ps.Region + " " + ps.Name),
+			Name: name, Region: region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
+			Value: formatAmount(o.l, o.Measure, v), Share: o.share(v), Find: strings.ToLower(regionName(o.l, ps.Region) + " " + name),
 		})
 	}
 	return out
@@ -397,17 +395,10 @@ func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Tim
 	if o.Measure == measureHours {
 		facts = sel.all()
 	}
-	tl := newTimeline(facts, since, until)
+	tl := newTimeline(o.l, facts, since, until)
 	out := tl.trend()
 	out.Chart.Stacked, out.Chart.Height = true, 190
-	switch o.Measure {
-	case measureSessions, measureTokens:
-		out.Chart.ValueSuffix = " " + o.Measure
-	case measureHours:
-		out.Chart.ValueSuffix = "h"
-	case measureSpend:
-		out.Chart.ValuePrefix = "$"
-	}
+	out.Chart.Unit = measureUnits[o.Measure]
 
 	byRegion := map[string][]*fact{}
 	for _, f := range facts {
@@ -415,17 +406,17 @@ func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Tim
 	}
 	amounts := tl.split(byRegion, o.Measure)
 	if o.Measure == measureHours && len(byRegion) > 1 {
-		out.Note = commas(out.Note, "time when several ran at once is split between them")
+		out.Note = commas(out.Note, o.l.T("time when several ran at once is split between them"))
 	}
 	add := func(name, land, href string, amounts map[string]float64) {
 		values := tl.fill(amounts)
 		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: values, Class: land})
-		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: formatAmount(o.Measure, sum(values)), URL: href})
+		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: formatAmount(o.l, o.Measure, sum(values)), URL: href})
 	}
 	other := map[string]float64{}
 	for i, rs := range regions {
 		if i < trendRegions {
-			add(rs.Name, o.Families.region(rs.Name), o.RegionURL(rs.Name), amounts[rs.Name])
+			add(regionName(o.l, rs.Name), o.Families.region(rs.Name), o.RegionURL(rs.Name), amounts[rs.Name])
 			continue
 		}
 		for at, v := range amounts[rs.Name] {
@@ -433,15 +424,27 @@ func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Tim
 		}
 	}
 	if n := len(regions) - trendRegions; n > 0 {
-		add(pluralizeInt(n, "other region", "other regions"), "f0 t0", "", other)
+		add(o.l.N(n, "{n} other region|{n} other regions"), "f0 t0", "", other)
 	}
 	return out
+}
+
+var mapLabels = map[string]string{
+	measureSessions: i18n.Msg("Map of projects by sessions"),
+	measureHours:    i18n.Msg("Map of projects by hours"),
+	measureTokens:   i18n.Msg("Map of projects by tokens"),
+	measureSpend:    i18n.Msg("Map of projects by spend"),
+}
+
+var measureUnits = map[string]charts.Unit{
+	measureSessions: charts.Sessions, measureTokens: charts.Tokens, measureHours: charts.Hours, measureSpend: charts.Dollars,
 }
 
 const hourKey = "2006-01-02 15 -0700"
 
 // timeline is a trend's axis: hours, days or weeks, by the window's length.
 type timeline struct {
+	l      *i18n.Locale
 	labels []string
 	index  map[string]int // bucket by local day, or by local hour
 	key    string         // time layout of the index
@@ -450,21 +453,21 @@ type timeline struct {
 	note   string
 }
 
-func newTimeline(facts []*fact, since, until time.Time) timeline {
+func newTimeline(l *i18n.Locale, facts []*fact, since, until time.Time) timeline {
 	if until.Sub(since) <= 24*time.Hour {
-		tl := timeline{index: map[string]int{}, key: hourKey, until: until, step: "hour"}
+		tl := timeline{l: l, index: map[string]int{}, key: hourKey, until: until, step: "hour"}
 		for t := since.In(time.Local); !t.After(until); t = nextHour(t) {
 			tl.index[t.Format(hourKey)] = len(tl.labels)
-			tl.labels = append(tl.labels, wall(t, "15h"))
+			tl.labels = append(tl.labels, wall(l, t, l.Dates.Hour))
 		}
 		return tl
 	}
-	days, note := trendDays(facts, since, until)
-	tl := timeline{key: time.DateOnly, until: until, step: "day", note: note}
+	days, note := trendDays(l, facts, since, until)
+	tl := timeline{l: l, key: time.DateOnly, until: until, step: "day", note: note}
 	if len(days) > weeklyBucketCutoverDays {
 		tl.step = "week"
 	}
-	tl.labels, tl.index = bucketDays(days)
+	tl.labels, tl.index = bucketDays(l, days)
 	return tl
 }
 
@@ -474,9 +477,21 @@ func (tl timeline) trend() regionTrend {
 		shape = "bar"
 	}
 	return regionTrend{
-		Chart:  charts.Spec{Type: shape, Labels: tl.labels},
-		Bucket: "per " + tl.step, Step: tl.step + " by " + tl.step, Note: tl.note,
+		Chart:  charts.Spec{Type: shape, Lang: tl.l, Labels: tl.labels},
+		Bucket: tl.per(), Step: tl.l.T(tl.words()[1]), Note: tl.note,
 	}
+}
+
+func (tl timeline) per() string { return tl.l.T(tl.words()[0]) }
+
+func (tl timeline) words() [2]string {
+	switch tl.step {
+	case "hour":
+		return [2]string{i18n.Msg("per hour"), i18n.Msg("hour by hour")}
+	case "week":
+		return [2]string{i18n.Msg("per week"), i18n.Msg("week by week")}
+	}
+	return [2]string{i18n.Msg("per day"), i18n.Msg("day by day")}
 }
 
 func (tl timeline) values(facts []*fact, measure string) []float64 {
@@ -525,11 +540,11 @@ func sum(values []float64) (total float64) {
 
 // trendDays lists the local days a trend covers. "All" starts at the first
 // session, at most a year back.
-func trendDays(facts []*fact, since, until time.Time) ([]string, string) {
+func trendDays(l *i18n.Locale, facts []*fact, since, until time.Time) ([]string, string) {
 	note := ""
 	if limit := until.AddDate(0, 0, -insightsTrendClampDays); since.Before(limit) {
 		since = limit
-		note = "last 365 days"
+		note = l.T("last 365 days")
 	}
 	if len(facts) > 0 {
 		if first := facts[len(facts)-1].Start; first.After(since) && until.Sub(since) > 90*24*time.Hour {
@@ -544,25 +559,28 @@ func trendDays(facts []*fact, since, until time.Time) ([]string, string) {
 }
 
 // bucketDays groups days into chart buckets: days, or weeks on long windows.
-func bucketDays(days []string) (labels []string, index map[string]int) {
+func bucketDays(l *i18n.Locale, days []string) (labels []string, index map[string]int) {
 	weekly := len(days) > weeklyBucketCutoverDays
 	index = make(map[string]int, len(days))
 	last := ""
 	for _, day := range days {
-		label := day[5:]
-		if weekly {
-			label = weekStartLabel(day)
+		at, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			continue
 		}
-		if label != last {
-			labels = append(labels, label)
-			last = label
+		if weekly {
+			at = at.AddDate(0, 0, -l.Into(at.Weekday()))
+		}
+		if first := at.Format(time.DateOnly); first != last {
+			labels = append(labels, l.Format(at, l.Dates.Day))
+			last = first
 		}
 		index[day] = len(labels) - 1
 	}
 	return labels, index
 }
 
-func countBy(facts []*fact, limit int, key func(*fact) string, row func(key string) barRow) (rows []barRow, distinct int) {
+func countBy(l *i18n.Locale, facts []*fact, limit int, key func(*fact) string, row func(key string) barRow) (rows []barRow, distinct int) {
 	counts := map[string]int64{}
 	for _, f := range facts {
 		if k := key(f); k != "" {
@@ -584,15 +602,11 @@ func countBy(facts []*fact, limit int, key func(*fact) string, row func(key stri
 			break
 		}
 		r := row(k)
-		r.Value = formatPanelInt(counts[k])
+		r.Value = l.Int(counts[k])
 		r.Percent = math.Round(float64(counts[k])/float64(counts[keys[0]])*1000) / 10
 		rows = append(rows, r)
 	}
 	return rows, len(keys)
-}
-
-func pluralizeInt(n int, one, many string) string {
-	return pluralize(int64(n), one, many)
 }
 
 // withQuery returns path with q changed by set; empty values drop the key.
@@ -609,19 +623,4 @@ func withQuery(path string, q url.Values, set ...string) string {
 		return path + "?" + enc
 	}
 	return path
-}
-
-func ordinal(n int) string {
-	suffix := "th"
-	if n%100 < 11 || n%100 > 13 {
-		switch n % 10 {
-		case 1:
-			suffix = "st"
-		case 2:
-			suffix = "nd"
-		case 3:
-			suffix = "rd"
-		}
-	}
-	return strconv.Itoa(n) + suffix
 }

@@ -11,7 +11,7 @@
     var meta = bubble.querySelector('.bubble-meta');
     if (meta) {
       meta.setAttribute('aria-expanded', String(!collapsed));
-      meta.setAttribute('aria-label', collapsed ? 'Expand message' : 'Collapse message');
+      meta.setAttribute('aria-label', collapsed ? t('Expand message') : t('Collapse message'));
     }
     var caret = bubble.querySelector('.bubble-caret');
     if (caret) caret.classList.toggle('is-open', !collapsed);
@@ -36,8 +36,8 @@
     var btn = document.querySelector('#side-panel .sp-collapse-all');
     if (btn) {
       btn.setAttribute('aria-pressed', String(collapsed));
-      btn.textContent = collapsed ? 'Expand all' : 'Collapse all';
-      btn.title = collapsed ? 'Expand all messages' : 'Collapse all messages';
+      btn.textContent = collapsed ? t('Expand all') : t('Collapse all');
+      btn.title = collapsed ? t('Expand all messages') : t('Collapse all messages');
     }
   }
 
@@ -52,7 +52,7 @@
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'bubble-more';
-      more.textContent = 'Show the whole message';
+      more.textContent = t('Show the whole message');
       body.after(more);
     });
   }
@@ -163,8 +163,9 @@
 
       get status() {
         if (!this.query.trim() || this.pending) return '';
-        const count = this.matches.length ? (this.activeIndex + 1) + '/' + this.matches.length : 'no matches';
-        return count + (this.partial ? ' in loaded turns' : '');
+        const values = { at: this.activeIndex + 1, all: this.matches.length };
+        if (!values.all) return this.partial ? t('no matches in loaded turns') : t('no matches');
+        return this.partial ? t('{at}/{all} in loaded turns // matches', values) : values.at + '/' + values.all;
       },
 
       pageLoaded(event) {

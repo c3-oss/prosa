@@ -1,5 +1,5 @@
 {{define "base"}}<!doctype html>
-<html lang="en" data-theme="{{or .Theme "atlas"}}" data-shape="{{or .Shape "sharp"}}">
+<html lang="{{lang}}" data-theme="{{or .Theme "atlas"}}" data-shape="{{or .Shape "sharp"}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,9 @@
   <link rel="preload" href="{{if eq .Shape "round"}}{{assetPath "fonts/nunito-latin.woff2"}}{{else}}{{assetPath "fonts/overpass-latin.woff2"}}{{end}}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
   <meta name="htmx-config" content='{"historyCacheSize": 0}'>
+  <script id="words" type="application/json">{{scriptWords}}</script>
   <script src="{{assetPath "htmx.min.js"}}"></script>
+  <script src="{{assetPath "words.js"}}"></script>
   {{/* Pages hold transcripts, so HTMX keeps no copies of them in the browser and asks the server when it goes back. It replaces the body, so scripts stay out of it. */}}
   <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
   <script defer src="{{assetPath "keyboard.js"}}"></script>
@@ -21,46 +23,46 @@
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
 <body>
-  <a class="btn skip" href="#main">Skip to the content</a>
+  <a class="btn skip" href="#main">{{t "Skip to the content"}}</a>
   {{template "agent-marks"}}
   <div class="app" data-nav="{{.Nav}}">
     <header class="top">
       <a class="brand" href="/">prosa</a>
-      <nav class="nav" aria-label="Main">
-        <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
-        <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
-        <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>Projects</a>
-        <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>
-        <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>Profiles</a>
-        <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>Devices</a>
+      <nav class="nav" aria-label="{{t "Main"}}">
+        <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{t "Home"}}</a>
+        <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>{{t "Sessions"}}</a>
+        <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>{{t "Projects"}}</a>
+        <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>{{t "Insights"}}</a>
+        <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>{{t "Profiles"}}</a>
+        <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>{{t "Devices"}}</a>
         <details class="nav-more" data-popup>
-          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "settings")}} is-current{{end}}">More</summary>
+          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "settings")}} is-current{{end}}">{{t "More"}}</summary>
           <div class="pop nav-more-pop">
-            <a href="/insights">Insights</a>
-            <a href="/profiles">Profiles</a>
-            <a href="/devices">Devices</a>
-            <a href="/settings">Settings</a>
+            <a href="/insights">{{t "Insights"}}</a>
+            <a href="/profiles">{{t "Profiles"}}</a>
+            <a href="/devices">{{t "Devices"}}</a>
+            <a href="/settings">{{t "Settings"}}</a>
             <form method="post" action="/logout">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
-              <button type="submit">Log out</button>
+              <button type="submit">{{t "Log out"}}</button>
             </form>
           </div>
         </details>
       </nav>
       <div class="top-end">
         {{if ne .Nav "sessions"}}<form class="top-search has-key" action="/sessions" role="search">
-          <input class="input" id="site-search" type="search" name="q" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off"><kbd aria-hidden="true">/</kbd>
+          <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}
-        <a class="top-link news" href="/sessions?last=12h" title="Sessions that arrived or changed while this page was open">
-          <span id="new-sessions-count" class="tag is-on zero">0</span> new
+        <a class="top-link news" href="/sessions?last=12h" title="{{t "Sessions that arrived or changed while this page was open"}}">
+          <span id="new-sessions-count" class="tag is-on zero">0</span> <span id="new-sessions-word">{{n 0 "new|new // sessions, after their number"}}</span>
         </a>
-        <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+        <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{t "Settings"}}</a>
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
       {{block "content" .}}{{end}}
     </main>
-    <aside id="side-panel" tabindex="-1" aria-label="Session details">{{block "side" .}}{{end}}</aside>
+    <aside id="side-panel" tabindex="-1" aria-label="{{t "Session details"}}">{{block "side" .}}{{end}}</aside>
   </div>
 </body>
 </html>{{end}}

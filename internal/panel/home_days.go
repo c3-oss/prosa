@@ -1,12 +1,14 @@
 package panel
 
 import (
-	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -50,6 +52,7 @@ type dayPlace struct {
 }
 
 type dayOptions struct {
+	l           *i18n.Locale
 	Measure     string
 	Up          lineage
 	Families    *families
@@ -106,13 +109,18 @@ func lastWork(facts []*fact, open spans, at time.Time) time.Time {
 }
 
 func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
-	date := day.Format(time.DateOnly)
-	e := dayEntry{Date: date, Label: day.Format("Monday"), Full: day.Format("2 January"), URL: o.CalendarURL(date), Figures: dayFigures(sel.sum(), o.Measure)}
-	if b := dayBucket(day); b == "Today" || b == "Yesterday" {
-		e.Label, e.Full = b, day.Format("Monday, 2 January")
-	}
-	if day.Year() != localDay(nowFn()).Year() {
-		e.Full += day.Format(" 2006")
+	l, date := o.l, day.Format(time.DateOnly)
+	e := dayEntry{Date: date, Label: i18n.Upper(l.Dates.Days[day.Weekday()]), URL: o.CalendarURL(date), Figures: dayFigures(l, sel.sum(), o.Measure)}
+	near, thisYear := nearDay(l, day), day.Year() == localDay(nowFn()).Year()
+	switch {
+	case near != "" && thisYear:
+		e.Label, e.Full = near, i18n.Upper(l.Format(day, l.Dates.FullDay))
+	case near != "":
+		e.Label, e.Full = near, i18n.Upper(l.Format(day, l.Dates.FullDayYear))
+	case thisYear:
+		e.Full = l.Format(day, l.Dates.LongDay)
+	default:
+		e.Full = l.Format(day, l.Dates.LongDayYear)
 	}
 
 	o.Measure = sel.measure(o.Measure)
@@ -139,32 +147,34 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 	var rest []string
 	for i, ps := range places {
 		v, cut := ps.amount(o.Measure), part(ps)
-		title := tileTitle(ps.Name, "", formatAmount(o.Measure, cut), "", o.Measure)
+		amount := amountWords(l, o.Measure, cut)
 		if o.Measure == measureHours {
-			title += " of " + formatHours(whole)
+			amount = l.T("{part} of {whole} // hours", "part", amount, "whole", l.Hours(whole))
 		}
+		name := ps.label(l)
+		title := tileTitle(l, name, "", amount, "")
 		if whole > 0 && cut/whole >= 0.006 {
 			e.Bars = append(e.Bars, dayBar{o.Families.land(ps.place), title, math.Round(cut/whole*1e4) / 100})
 		}
-		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
+		dp := dayPlace{Name: name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(l, o.Measure, v)}
 		if whole > 0 {
 			dp.Part = title
 		}
 		switch {
 		case i < dayPlaces || len(places) == dayPlaces+1:
-			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, o.SessionURL)
+			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, l, o.SessionURL)
 			for i := range works {
 				if works[i].With != "" { // on later days they are rows of their own
-					works[i].With += " in this project that day"
+					works[i].With = l.T(", with its subagents in this project that day")
 				}
 			}
 			if dp.Works = works; rest > 0 {
-				dp.More = pluralizeInt(rest, "more session", "more sessions")
+				dp.More = l.N(rest, "{n} more session|{n} more sessions")
 			}
 			if ps.Sessions == 0 {
-				dp.More = "Started earlier that day"
+				dp.More = l.T("Started earlier that day")
 				if overnight[ps.Slug] {
-					dp.More = "Continued from the day before"
+					dp.More = l.T("Continued from the day before")
 				}
 			}
 			e.Places = append(e.Places, dp)
@@ -172,33 +182,32 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 			e.Also = append(e.Also, dp)
 		default:
 			e.AlsoN++
-			rest = append(rest, ps.Name+" "+withUnit(formatAmount(o.Measure, cut), o.Measure))
+			rest = append(rest, name+" "+amountWords(l, o.Measure, cut))
 		}
 	}
 	if len(rest) > 0 {
-		e.Rest = fmt.Sprintf("%d more: %s", len(rest), strings.Join(rest, ", "))
+		e.Rest = l.N(len(rest), "{n} more: {projects}|{n} more: {projects}", "projects", strings.Join(rest, ", "))
 	}
 	return e
 }
 
-func dayFigures(t *tally, measure string) []dayFigure {
-	unit := "sessions"
-	if t.Sessions == 1 {
-		unit = "session"
+func dayFigures(l *i18n.Locale, t *tally, measure string) []dayFigure {
+	out := []dayFigure{
+		{l.Int(t.Sessions), l.N(t.Sessions, "session|sessions // after the number"), "", measure == measureSessions},
+		{calHours(l, t.Busy().Hours()), l.T("running // after hours: 3h 20m"), l.T("Time with at least one session running. Sessions left open for 12 hours or more do not count."), measure == measureHours},
+		{l.Compact(t.Tokens), l.N(l.CompactNum(t.Tokens), "token|tokens // after the number"), l.Int(t.Tokens), measure == measureTokens},
+		{spendLabel(l, t.Cost), "", costSummaryLabel(l, t.Cost), measure == measureSpend},
 	}
-	return []dayFigure{
-		{formatPanelInt(t.Sessions), unit, "", measure == measureSessions},
-		{calHours(t.Busy().Hours()), "running", "Time with at least one session running. Sessions left open for 12 hours or more do not count.", measure == measureHours},
-		{formatTokensCompact(t.Tokens), "tokens", formatPanelInt(t.Tokens), measure == measureTokens},
-		{spendLabel(t.Cost), "", costSummaryLabel(t.Cost), measure == measureSpend},
-	}
+	known := []bool{t.Sessions > 0, true, t.Tokens > 0, t.Cost.USD != nil}
+	i := -1
+	return slices.DeleteFunc(out, func(dayFigure) bool { i++; return !known[i] })
 }
 
-func dayHeading(day time.Time, given bool) string {
+func dayHeading(l *i18n.Locale, day time.Time, given bool) string {
 	if !given {
 		return ""
 	}
-	return "Up to " + day.Format("Monday, 2 January 2006")
+	return l.T("Up to {day}", "day", l.Format(day, l.Dates.FullDayYear))
 }
 
 // dayFormFields carries the page's state through the form that picks a day.

@@ -27,6 +27,16 @@
   padding: var(--space-3) max(28px, (100% - 1504px) / 2) 40px;
 }
 
+/* Without room for a title beside its columns, the page takes the width where
+   they fold. A list by day needs less than one with dates. */
+.feed:has(.line) {
+  max-width: max(min(100%, 650px), (100% - 800px) * 999);
+}
+
+.feed:has(.is-dated) {
+  max-width: max(min(100%, 650px), (100% - 976px) * 999);
+}
+
 .feed > .notice {
   margin-bottom: var(--space-3);
 }
@@ -104,11 +114,12 @@
 /* The list is one block of land: each project's color fills its rows. */
 .session-feed {
   container: lines / inline-size;
-  --when: 42px;
+  --when: var(--w-clock);
 }
 
 .session-feed.is-dated {
-  --when: 104px;
+  max-width: none;
+  --when: var(--w-stamp);
 }
 
 .feed-row {

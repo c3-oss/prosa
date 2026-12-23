@@ -16,12 +16,12 @@ func TestSessionSummaryAuthoritativeAndLegacyFallback(t *testing.T) {
 	usd := 12.34
 	s := pricedPanelSession("parent", "prompt", 1000)
 	s.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated, PricedTokens: 1000}
-	require.Equal(t, "$12.34", costSummaryLabel(sessionCostSummary(s)))
+	require.Equal(t, "$12.34", costSummaryLabel(en, sessionCostSummary(s)))
 	s.Cost = &prosav1.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 1000}
-	require.Equal(t, "n/a", costSummaryLabel(sessionCostSummary(s)))
+	require.Equal(t, "n/a", costSummaryLabel(en, sessionCostSummary(s)))
 	s.Cost = nil
 	require.Equal(t, session.CostEstimated, sessionCostSummary(s).Status)
-	require.Contains(t, costSummaryLabel(sessionCostSummary(s)), "~$")
+	require.Contains(t, costSummaryLabel(en, sessionCostSummary(s)), "~$")
 }
 
 func TestRollupSessionCostPreservesQuality(t *testing.T) {
@@ -31,11 +31,11 @@ func TestRollupSessionCostPreservesQuality(t *testing.T) {
 	child := unpricedPanelSession("child", "prompt")
 	child.Cost = &prosav1.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 1000}
 	cost := pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child))
-	require.Equal(t, "$1.00 (partial)", costSummaryLabel(cost))
+	require.Equal(t, "$1.00 (partial)", costSummaryLabel(en, cost))
 	require.Equal(t, int64(1000), cost.UnpricedTokens)
 	child.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostEstimated, PricedTokens: 1000}
 	cost = pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child))
-	require.Equal(t, "~$2.00", costSummaryLabel(cost))
+	require.Equal(t, "~$2.00", costSummaryLabel(en, cost))
 }
 
 func TestReportsUseServerCostAndCoverage(t *testing.T) {
@@ -43,7 +43,7 @@ func TestReportsUseServerCostAndCoverage(t *testing.T) {
 		aRow("codex", "1", "1", "1000", "1000", "0", "0", "1.25", "calculated", "1000", "0"),
 		aRow("hermes", "1", "1", "100", "100", "0", "0", "", "unavailable", "0", "100"),
 	})
-	require.Equal(t, "$1.25 (partial)", costSummaryLabel(costs))
+	require.Equal(t, "$1.25 (partial)", costSummaryLabel(en, costs))
 }
 
 func TestSidePanelRendersCostQualityMarkers(t *testing.T) {
@@ -66,7 +66,7 @@ func TestSidePanelRendersCostQualityMarkers(t *testing.T) {
 				source.Cost.Usd = nil
 			}
 			cost := sessionCostSummary(source)
-			data := sidePanelData{Session: source, Cost: costSummaryLabel(cost), Spend: spendLabel(cost)}
+			data := sidePanelData{Session: source, Priced: cost.USD != nil, TokensN: 1, Cost: costSummaryLabel(en, cost), Spend: spendLabel(en, cost)}
 			var out bytes.Buffer
 			require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
 			body := out.String()

@@ -135,7 +135,7 @@ func (p *Panel) windowFailed(w http.ResponseWriter, r *http.Request, win factWin
 		return // the page was closed
 	}
 	if win.badWindow {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
+		p.badWindow(w, r)
 		return
 	}
 	slog.Error("session index failed", "err", err)
@@ -185,7 +185,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 	wf := p.pageOf(q, win, last)
 	choice := wf.choice
 	window := win.now(factFilter{}).every()
-	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
+	active := buildDashboardActiveFilters(langOf(r), q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
 	menus := p.menus(r, choice, window, devices)
 	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
 	return wf

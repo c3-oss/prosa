@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/c3-oss/prosa/internal/httpserver"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/rpc"
 	"github.com/c3-oss/prosa/internal/panel/session"
 	"github.com/c3-oss/prosa/internal/panel/templates"
@@ -24,8 +24,7 @@ import (
 type Panel struct {
 	cfg     Config
 	mux     *http.ServeMux
-	views   map[string]*template.Template
-	round   map[string]*template.Template // views for the Round shape
+	views   map[look]func() (views, error) // by shape and language
 	cookie  *session.Manager
 	clients *rpc.Clients
 
@@ -47,19 +46,14 @@ type Panel struct {
 // its own clone so per-view `{{define "content"}}` / `{{define "side"}}`
 // blocks don't collide, while shared templates are parsed once.
 func New(cfg Config) (*Panel, error) {
-	views, err := loadViews()
+	views, err := allViews()
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
-	}
-	round, err := roundViews(views)
-	if err != nil {
-		return nil, fmt.Errorf("clone templates: %w", err)
 	}
 	p := &Panel{
 		cfg:     cfg,
 		mux:     http.NewServeMux(),
 		views:   views,
-		round:   round,
 		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
@@ -68,12 +62,15 @@ func New(cfg Config) (*Panel, error) {
 	return p, nil
 }
 
+// views has a template tree for each page.
+type views map[string]*template.Template
+
 // loadViews builds one template tree per top-level view. Shared templates
 // (base layout, icons, side-panel body) are parsed once, then cloned before
 // each view-specific file is parsed into the clone. That keeps the current
 // per-view content/side block isolation without requiring every view spec to
 // remember which shared partials it indirectly references.
-func loadViews() (map[string]*template.Template, error) {
+func loadViews() (views, error) {
 	type viewSpec struct {
 		name string
 		file string
@@ -94,7 +91,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
 	}
-	shared, err := template.New("").Funcs(templateFuncs()).ParseFS(
+	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(
 		templates.FS,
 		"base.html",
 		"icons.html",
@@ -108,7 +105,7 @@ func loadViews() (map[string]*template.Template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
 	}
-	out := make(map[string]*template.Template, len(specs))
+	out := make(views, len(specs))
 	for _, sp := range specs {
 		parsed, err := shared.Clone()
 		if err != nil {
@@ -125,15 +122,28 @@ func loadViews() (map[string]*template.Template, error) {
 	return out, nil
 }
 
-// roundViews are the views with charts drawn soft.
-func roundViews(views map[string]*template.Template) (map[string]*template.Template, error) {
-	out := make(map[string]*template.Template, len(views))
-	for name, view := range views {
-		c, err := view.Clone()
-		if err != nil {
-			return nil, err
+// allViews binds the pages to each language, and to each shape because charts
+// are drawn differently. A pair is made when somebody first uses it.
+func allViews() (map[look]func() (views, error), error) {
+	parsed, err := loadViews()
+	if err != nil {
+		return nil, err
+	}
+	out := map[look]func() (views, error){}
+	for _, l := range append([]*i18n.Locale{i18n.Pseudo}, i18n.All...) {
+		for _, shape := range Shapes {
+			out[look{Shape: shape.ID, Lang: l.Tag}] = sync.OnceValues(func() (views, error) {
+				own := make(views, len(parsed))
+				for name, view := range parsed {
+					one, err := view.Clone()
+					if err != nil {
+						return nil, fmt.Errorf("clone %s: %w", name, err)
+					}
+					own[name] = one.Funcs(templateFuncs(l, shape.ID == shapeRound))
+				}
+				return own, nil
+			})
 		}
-		out[name] = c.Funcs(template.FuncMap{"soft": func() bool { return true }})
 	}
 	return out, nil
 }
@@ -214,6 +224,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/settings", p.requireSession(p.handleSettings))
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
 	p.mux.HandleFunc("/settings/shape", p.requireSession(p.csrfProtected(p.handleSetShape)))
+	p.mux.HandleFunc("/settings/language", p.requireSession(p.csrfProtected(p.handleSetLanguage)))
 	p.mux.HandleFunc("/settings/keep", p.requireSession(p.csrfProtected(p.handleKeep)))
 	p.mux.HandleFunc("/settings/window", p.requireSession(p.csrfProtected(p.handleSetDefaultWindow)))
 	p.mux.HandleFunc("/settings/app-tokens", p.requireSession(p.csrfProtected(p.handleCreateAppToken)))
@@ -262,6 +273,9 @@ func (p *Panel) requireSession(next http.HandlerFunc) http.HandlerFunc {
 			http.Redirect(w, r, nextURL, http.StatusFound)
 			return
 		}
+		if r = withLanguage(r, p.language(r)); staleLanguage(w, r) {
+			return
+		}
 		next(w, r)
 	}
 }
@@ -270,13 +284,16 @@ func (p *Panel) requireSession(next http.HandlerFunc) http.HandlerFunc {
 // template tree so block redefinitions ("content", "search", "side")
 // in sibling views don't shadow each other.
 func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data any) {
-	t, ok := p.views[name]
+	l, seen := langOf(r), p.currentLook(r)
+	own, err := p.views[look{Shape: seen.Shape, Lang: l.Tag}]()
+	t, ok := own[name]
 	if !ok {
-		slog.Error("template not found", "name", name)
+		slog.Error("template not found", "name", name, "err", err)
 		http.Error(w, "internal panel error", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", l.Tag)
 	// Layered views render via "base"; standalone helpers render their
 	// own top-level define directly.
 	root := "base"
@@ -289,11 +306,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// and pre-auth pages skip the lookup.
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
-			l := p.currentLook(r)
-			m["Theme"], m["Shape"] = l.Theme, l.Shape
-			if l.Shape == shapeRound {
-				t = p.round[name]
-			}
+			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {
@@ -316,14 +329,25 @@ func (p *Panel) answer(w http.ResponseWriter, r *http.Request, status int, t tro
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", langOf(r).Tag)
 	w.WriteHeader(status)
 	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
 }
 
 func (p *Panel) missing(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
 	p.answer(w, r, http.StatusNotFound, trouble{
-		Title: "There is nothing at this address", Text: "The address may be mistyped, or what it named is gone.",
-		URL: "/", Action: "Go to Home",
+		Title: l.T("There is nothing at this address"), Text: l.T("The address may be mistyped, or what it named is gone."),
+		URL: "/", Action: l.T("Go to Home"),
+	})
+}
+
+// badWindow answers an address whose window makes no sense.
+func (p *Panel) badWindow(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
+	p.answer(w, r, http.StatusBadRequest, trouble{
+		Title: l.T("There is no such time window"), Text: l.T("The address asks for a window that prosa does not know."),
+		URL: withQuery(r.URL.Path, stripQuery(r.URL.Query(), "last")), Action: l.T("Open the page without it"),
 	})
 }
 
@@ -333,63 +357,60 @@ func (p *Panel) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 		p.missing(w, r)
 		return
 	}
+	l := langOf(r)
 	t := trouble{
-		Title: "The prosa server did not answer", Text: "Check that it is running and that this panel can reach it.",
-		Reason: err.Error(), URL: "/", Action: "Go to Home",
+		Title: l.T("The prosa server did not answer"), Text: l.T("Check that it is running and that this panel can reach it."),
+		Reason: err.Error(), URL: "/", Action: l.T("Go to Home"),
 	}
 	if r.Method == http.MethodGet {
-		t.URL, t.Action = r.URL.RequestURI(), "Try again"
+		t.URL, t.Action = r.URL.RequestURI(), l.T("Try again")
 	}
 	p.answer(w, r, http.StatusBadGateway, t)
 }
 
-// templateFuncs are the helpers exposed to every template.
-func templateFuncs() template.FuncMap {
+// templateFuncs are the helpers exposed to every template, bound to a language.
+func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 	return template.FuncMap{
+		"t":            l.T,
+		"n":            l.N,
+		"rich":         l.Rich,
+		"richn":        l.RichN,
+		"lang":         func() string { return l.Tag },
+		"scriptWords":  func() template.JS { return scriptWords(l) },
 		"hasPrefix":    strings.HasPrefix,
-		"pluralize":    func(n any, one, many string) string { return pluralize(reflect.ValueOf(n).Int(), one, many) },
-		"kindBadge":    kindBadge,
+		"kindBadge":    func(kind string) template.HTML { return kindBadge(l, kind) },
 		"assetPath":    assetPath,
-		"projectLink":  projectLink,
-		"displayModel": displayModel,
+		"displayModel": func(raw string) string { return displayModel(l, raw) },
 		"displayAgent": displayAgent,
 		"agentMark":    agentMark,
-		"windowTitle":  windowTitle,
-		"grouped":      grouped,
-		"fileSize":     fileSize,
+		"grouped":      l.Whole,
+		"fileSize":     l.Size,
+		"hours":        l.HoursOf,
+		"hour":         l.HourOf,
+		"compact":      l.CompactNum,
 		"figure":       newFigure,
 		"commas":       commas,
-		"clockSeconds": clockSeconds,
-		"stamp":        stamp,
-		"stampSeconds": stampSeconds,
-		"soft":         func() bool { return false },
+		"clockSeconds": func(t time.Time) string { return clockSeconds(l, t) },
+		"stamp":        func(t time.Time) string { return stamp(l, t) },
+		"stampSeconds": func(t time.Time) string { return stampSeconds(l, t) },
+		"soft":         func() bool { return soft },
 		"list":         func(v ...any) []any { return v },
 		// A word joiner after a hyphen keeps a name on one line.
 		"unbroken": func(s string) string { return strings.ReplaceAll(s, "-", "-\u2060") },
 	}
 }
 
-// pluralize returns "<n> <singular>" when n == 1 and "<n> <plural>" otherwise.
-// Used by templates so user-facing strings stay grammatical for both the
-// 1-session day in a week and the 200-session day in a 1y view.
-func pluralize(n int64, singular, plural string) string {
-	if n == 1 {
-		return "1 " + singular
-	}
-	return formatPanelInt(n) + " " + plural
-}
-
 // kindBadge renders a special-session classification as a small tag. The
 // title carries the full kind; unknown kinds pass through as they are.
-func kindBadge(kind string) template.HTML {
+func kindBadge(l *i18n.Locale, kind string) template.HTML {
 	k := template.HTMLEscapeString(strings.TrimSpace(kind))
 	if k == "" {
 		return ""
 	}
 	short := template.HTMLEscapeString(kindShortLabel(kind))
 	return template.HTML(fmt.Sprintf(
-		`<span class="tag" data-kind="%s" title="%s session">%s</span>`,
-		k, k, short,
+		`<span class="tag" data-kind="%s" title="%s">%s</span>`,
+		k, template.HTMLEscapeString(l.T("{kind} session // kind: workflow, goal", "kind", strings.TrimSpace(kind))), short,
 	))
 }
 

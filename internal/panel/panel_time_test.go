@@ -3,6 +3,8 @@ package panel
 import (
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestRelativeTime(t *testing.T) {
@@ -11,20 +13,17 @@ func TestRelativeTime(t *testing.T) {
 	nowFn = func() time.Time { return now }
 	t.Cleanup(func() { nowFn = prev })
 
-	if relativeTime(now.Add(-30*time.Second)) != "just now" {
+	if relativeTime(en, now.Add(-30*time.Second)) != "just now" {
 		t.Fatal("expected just now")
 	}
-	if relativeTime(now.Add(-2*time.Hour)) != "2h ago" {
+	if relativeTime(en, now.Add(-2*time.Hour)) != "2h ago" {
 		t.Fatal("expected 2h ago")
 	}
 }
 
-func TestWindowLabel(t *testing.T) {
+func TestWindowShort(t *testing.T) {
 	t.Parallel()
-	if windowLabel("365d") != "1y" {
-		t.Fatal(windowLabel("365d"))
-	}
-	if windowLabel("") != "30d" {
-		t.Fatal(windowLabel(""))
+	for value, want := range map[string]string{"12h": "12h", "30d": "30d", "365d": "1y", "all": "all"} {
+		require.Equal(t, want, windowShort(en, value))
 	}
 }

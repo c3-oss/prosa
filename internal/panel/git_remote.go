@@ -125,35 +125,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// projectLink renders a project so the NAME filters sessions for that project,
-// with a small trailing provider icon that opens the external repo. The name
-// no longer navigates off-site — only the trailing icon does.
-func projectLink(d projectDisplay) template.HTML {
-	if d.Label == "" {
-		d.Label = "(unscoped)"
-	}
-	label := template.HTMLEscapeString(d.Label)
-	var b strings.Builder
-	if d.Filter != "" && d.Label != "(unscoped)" {
-		fmt.Fprintf(
-			&b,
-			`<a class="project-link" href="/sessions?project=%s" title="view sessions"><span>%s</span></a>`,
-			url.QueryEscape(d.Filter), label,
-		)
-	} else {
-		fmt.Fprintf(&b, `<span class="project-link"><span>%s</span></span>`, label)
-	}
-	if d.URL != "" {
-		icon := providerIcon(d.Provider)
-		fmt.Fprintf(
-			&b,
-			` <a class="project-external-link" href="%s" target="_blank" rel="noopener" title="open repository">%s</a>`,
-			template.HTMLEscapeString(d.URL), icon,
-		)
-	}
-	return template.HTML(b.String())
-}
-
 func providerIcon(provider string) template.HTML {
 	switch provider {
 	case "github":

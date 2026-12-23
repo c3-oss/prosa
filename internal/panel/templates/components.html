@@ -27,13 +27,13 @@
 
 {{/* figure-choices are numbers that also pick what the page shows. */}}
 {{define "figure-choices"}}
-<nav class="stats is-choice" aria-label="Show the page by">
+<nav class="stats is-choice" aria-label="{{t "Show the page by"}}">
   {{range .}}<a class="stat" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span>{{.Label}}</span><span class="stat-value"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}</span>{{template "delta" .Delta}}<span class="stat-note">{{.Note}}</span></a>{{end}}
 </nav>
 {{range .}}{{if .Current}}<p class="stat-now">{{.Label}}: {{.Note}}</p>{{end}}{{end}}
 {{end}}
 
-{{define "delta"}}{{with .}}<span class="delta" data-tone="{{.Tone}}" title="Change from the window before">{{if eq .Text "+0%"}}about the same{{else}}{{.Text}}{{end}}</span>{{end}}{{end}}
+{{define "delta"}}{{with .}}<span class="delta" data-tone="{{.Tone}}" title="{{t "Change from the window before"}}">{{.Text}}</span>{{end}}{{end}}
 
 {{/* bars is a ranked list. Dot is []barRow. */}}
 {{define "bars"}}
@@ -41,14 +41,14 @@
 {{end}}
 {{define "bar-row"}}<li>{{if .Badge}}<span class="bars-name">{{.Badge}}</span>{{else if .URL}}<a class="bars-name" href="{{.URL}}" title="{{or .Title .Name}}">{{.Name}}</a>{{else}}<span class="bars-name" title="{{or .Title .Name}}">{{.Name}}</span>{{end}}<span class="bars-track"><i class="bar" style="width: {{.Percent}}%"></i></span><span class="bars-value">{{.Value}}</span>{{if .Rate}}<span class="bars-rate">{{.Rate}}</span>{{end}}</li>{{end}}
 
-{{/* none-started stands in for lists of sessions when only earlier ones ran. Dot says where. */}}
-{{define "none-started"}}<p class="sheet empty">No session started {{.}} in this window. The hours are from earlier ones that were still running.</p>{{end}}
+{{/* none-started stands in for lists of sessions when only earlier ones ran. Dot says so. */}}
+{{define "none-started"}}<p class="sheet empty">{{.}} {{t "The hours are from earlier ones that were still running."}}</p>{{end}}
 
 {{/* legend names the series of a chart, and its swatches pick one out. Dot is
      []legendRow. */}}
 {{define "legend"}}
 <ul class="legend">
-  {{range $i, $_ := .}}<li data-series="{{$i}}"><button class="legend-pick" type="button" aria-pressed="false" aria-label="Pick out {{.Name}}"><span class="swatch {{.Class}}"></span></button>{{template "legend-name" .}}</li>{{end}}
+  {{range $i, $_ := .}}<li data-series="{{$i}}"><button class="legend-pick" type="button" aria-pressed="false" aria-label="{{t "Pick out {name}" "name" .Name}}"><span class="swatch {{.Class}}"></span></button>{{template "legend-name" .}}</li>{{end}}
 </ul>
 {{end}}
 {{/* legend-names is for a card that is a link as a whole. */}}
@@ -69,27 +69,27 @@
 {{define "session-line"}}<li><a class="line" href="{{.URL}}" title="{{.Full}}">{{template "session-cells" .}}</a></li>{{end}}
 {{define "session-cells"}}<time class="line-when"{{if .WhenFull}} title="{{.WhenFull}}"{{end}}>{{.When}}</time>
   {{if .Place}}<span class="line-place"><span class="plate {{.Land}}" title="{{.Place}}">{{.Place}}</span></span>{{end}}
-  <span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full "(no prompt)"}}</span>
+  <span class="line-what"><span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full}}</span>
+    {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{n .Subagents "{n} subagent|{n} subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}</span>
   <span class="line-meta">
-    {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{pluralize .Subagents "subagent" "subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}
-    <span class="line-agent">{{.Mark}}{{.Agent}}</span>
+    <span class="line-agent">{{.Mark}}<span>{{.Agent}}</span></span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>
-    <span class="line-tokens" title="{{.TokensFull}} tokens{{.With}}">{{if ne .Tokens "0"}}{{.Tokens}}{{end}}</span>
-    <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{if ne .Spend "n/a"}}{{.Spend}}{{end}}</span>
+    <span class="line-tokens" title="{{.TokensFull}}{{.With}}">{{if ne .Tokens "0"}}{{.Tokens}}{{end}}</span>
+    <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{.Spend}}</span>
   </span>{{end}}
 
 {{/* project-rows lists projects under project-head. Dot is []projectRow. */}}
-{{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">Project</span><span></span><span class="n by-sessions" role="columnheader">Sessions</span><span class="n by-hours" role="columnheader">Hours</span><span class="n by-tokens" role="columnheader">Tokens</span><span class="n by-spend" role="columnheader">Spend</span><span class="n project-last" role="columnheader">Last active</span><span class="project-agents" role="columnheader">Agents</span></div>{{end}}
+{{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">{{t "Project"}}</span><span></span><span class="n by-sessions" role="columnheader">{{t "Sessions"}}</span><span class="n by-hours" role="columnheader">{{t "Hours"}}</span><span class="n by-tokens" role="columnheader">{{t "Tokens"}}</span><span class="n by-spend" role="columnheader">{{t "Spend"}}</span><span class="n project-last" role="columnheader">{{t "Last active"}}</span><span class="project-agents" role="columnheader">{{t "Agents"}}</span></div>{{end}}
 {{/* project-sorts is a project-head whose names sort the list. Dot is []sessionHead. */}}
-{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Label "Project"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="Sort by this">{{.Label}}{{if .Current}}{{template "i-down"}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
+{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Arrow "up"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{t "Sort by this"}}">{{.Label}}{{if .Current}}{{template "i-down"}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
 {{define "project-row"}}
 <div class="project-row" role="row"{{if .Find}} data-find="{{.Find}}"{{end}}>
   <span class="project-name" role="rowheader"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a>{{if .RepoURL}}{{template "repo" .}}{{end}}</span>
   <span class="project-bar" aria-hidden="true"><i class="bar {{.Land}}" style="width: {{.Percent}}%"></i></span>
-  <span class="n by-sessions" role="cell"><a href="{{.SessionsURL}}" title="See these sessions">{{.Sessions}}</a></span>
+  <span class="n by-sessions" role="cell" data-unit="{{.SessionsUnit}}"><a href="{{.SessionsURL}}" title="{{t "See these sessions"}}">{{.Sessions}}</a></span>
   <span class="n by-hours" role="cell">{{.Hours}}</span>
-  <span class="n by-tokens" role="cell">{{.Tokens}}</span>
+  <span class="n by-tokens" role="cell" data-unit="{{.TokensUnit}}">{{.Tokens}}</span>
   <span class="n by-spend" role="cell" title="{{.SpendFull}}">{{.Spend}}</span>
   <span class="n project-last" role="cell"><time title="{{.LastFull}}">{{.Last}}</time></span>
   <span class="project-agents" role="cell" title="{{.Agents}}">{{range .Marks}}{{.}}{{end}}<span class="sr-only">{{.Agents}}</span></span>
@@ -97,14 +97,14 @@
 {{end}}
 
 {{/* repo opens a project's repository. Dot has RepoURL, Provider and Name. */}}
-{{define "repo"}}<a class="repo" href="{{.RepoURL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open {{.Name}} repository">{{if eq .Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
+{{define "repo"}}<a class="repo" href="{{.RepoURL}}" target="_blank" rel="noopener" title="{{t "Open repository"}}" aria-label="{{t "Open the repository of {project}" "project" .Name}}">{{if eq .Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
 
 {{/* head is the title of a sheet, with what it shows. Dot is (list title note). */}}
 {{define "sheet-head"}}<header class="sheet-head"><h3>{{index . 0}}</h3>{{if gt (len .) 1}}<p>{{index . 1}}</p>{{end}}</header>{{end}}
 
 {{/* nothing says why a page is empty and how to widen it. Dot is
      (list sentence pageFilters). */}}
-{{define "nothing"}}{{$filters := index . 1}}<p class="empty empty-page">{{index . 0}} {{if $filters.Active}}<a href="{{$filters.Clear}}">Clear the filters</a> or choose a longer window.{{else}}Choose a longer window.{{end}}</p>{{end}}
+{{define "nothing"}}{{$filters := index . 1}}<p class="empty empty-page">{{index . 0}} {{if $filters.Active}}{{rich "[Clear the filters]({url}) or choose a longer window." "url" $filters.Clear}}{{else}}{{t "Choose a longer window."}}{{end}}</p>{{end}}
 
 {{/* find narrows a list as you type. Dot is the list's selector. */}}
-{{define "find-project"}}<input class="input input-find" type="search" placeholder="Find a project" aria-label="Find a project" data-find-in="{{.}}" autocomplete="off">{{end}}
+{{define "find-project"}}<input class="input input-find" type="search" placeholder="{{t "Find a project"}}" aria-label="{{t "Find a project"}}" data-find-in="{{.}}" autocomplete="off">{{end}}

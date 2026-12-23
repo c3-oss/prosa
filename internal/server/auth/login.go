@@ -95,6 +95,9 @@ type LoginRequest struct {
 	State       string
 }
 
+// ErrUnknownRequest means that no login has this request_id.
+var ErrUnknownRequest = errors.New("unknown request_id")
+
 // GetRequest returns metadata for the panel confirmation page.
 func (s *Service) GetRequest(ctx context.Context, requestID string) (LoginRequest, error) {
 	var (
@@ -106,7 +109,7 @@ func (s *Service) GetRequest(ctx context.Context, requestID string) (LoginReques
 		FROM auth_codes WHERE request_id = $1
 	`, requestID).Scan(&hostname, &fingerprint, &state, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return LoginRequest{}, fmt.Errorf("unknown request_id")
+		return LoginRequest{}, ErrUnknownRequest
 	}
 	if err != nil {
 		return LoginRequest{}, err
@@ -143,7 +146,7 @@ func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult,
 		FROM auth_codes WHERE request_id = $1
 	`, requestID).Scan(&state, &redirectURI, &clientState, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ApproveResult{}, fmt.Errorf("unknown request_id")
+		return ApproveResult{}, ErrUnknownRequest
 	}
 	if err != nil {
 		return ApproveResult{}, err

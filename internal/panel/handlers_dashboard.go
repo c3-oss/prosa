@@ -3,13 +3,13 @@ package panel
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"math"
 	"slices"
 	"sort"
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -17,7 +17,7 @@ import (
 // buildBarRows turns analytics rows whose first column is the label and
 // second column is a count into bar rows, sorted desc and capped at limit.
 // Each bar gets a minimum width so a small value is always visible.
-func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
+func buildBarRows(l *i18n.Locale, rows []*prosav1.AnalyticsRow, limit int) []barRow {
 	type parsed struct {
 		label string
 		count int64
@@ -55,7 +55,7 @@ func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
 				percent = 3
 			}
 		}
-		out = append(out, barRow{Name: x.label, Value: formatPanelInt(x.count), Percent: float64(percent)})
+		out = append(out, barRow{Name: x.label, Value: l.Int(x.count), Count: x.count, Percent: float64(percent)})
 	}
 	return out
 }
@@ -78,7 +78,7 @@ type usagePanelRow struct {
 	CostN                            string
 }
 
-func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, bool) {
+func buildUsage(l *i18n.Locale, rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, bool) {
 	type parsedRow struct {
 		values usagePanelRow
 		total  int64
@@ -115,15 +115,15 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 			priced: priced,
 			values: usagePanelRow{
 				Agent:     row.Values[0],
-				Sessions:  formatPanelInt(parsePanelInt(row.Values[1])),
-				Measured:  formatPanelInt(parsePanelInt(row.Values[2])),
-				Total:     formatTokensCompact(total),
-				TotalFull: formatPanelInt(total),
-				Input:     formatTokensCompact(parsePanelInt(row.Values[4])),
-				Output:    formatTokensCompact(parsePanelInt(row.Values[5])),
-				Cached:    formatTokensCompact(parsePanelInt(row.Values[6])),
-				Cost:      spendLabel(summary),
-				CostFull:  costSummaryLabel(summary),
+				Sessions:  l.Int(parsePanelInt(row.Values[1])),
+				Measured:  l.Int(parsePanelInt(row.Values[2])),
+				Total:     l.Compact(total),
+				TotalFull: l.Int(total),
+				Input:     l.Compact(parsePanelInt(row.Values[4])),
+				Output:    l.Compact(parsePanelInt(row.Values[5])),
+				Cached:    l.Compact(parsePanelInt(row.Values[6])),
+				Cost:      spendLabel(l, summary),
+				CostFull:  costSummaryLabel(l, summary),
 				TotalN:    total,
 				InputN:    parsePanelInt(row.Values[4]),
 				OutputN:   parsePanelInt(row.Values[5]),
@@ -176,7 +176,7 @@ type modelBoardRow struct {
 // buildModelBoard lists every model, most sessions first. A session counts
 // for its main model; tokens and spend, from the usage_by_model report, count
 // every model that ran in it.
-func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardRow {
+func buildModelBoard(l *i18n.Locale, facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardRow {
 	names, groups := splitFacts(facts, factModel)
 	type used struct {
 		tokens int64
@@ -203,15 +203,15 @@ func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardR
 		}
 		return a < b
 	})
-	colors := modelColors(names[:ranked])
+	colors := modelColors(l, names[:ranked])
 	board := make([]modelBoardRow, 0, len(names))
 	for _, name := range names {
 		n, u := int64(len(groups[name])), by[name]
 		board = append(board, modelBoardRow{
-			Model: displayModel(name), ModelRaw: name, Class: colors.of(displayModel(name)),
-			Sessions: formatPanelInt(n), Percent: percentOf(n, int64(len(groups[names[0]]))),
-			Tokens: formatTokensCompact(u.tokens), TokensFull: formatPanelInt(u.tokens),
-			Cost: spendLabel(u.cost), CostFull: costSummaryLabel(u.cost),
+			Model: displayModel(l, name), ModelRaw: name, Class: colors.of(displayModel(l, name)),
+			Sessions: l.Int(n), Percent: percentOf(n, int64(len(groups[names[0]]))),
+			Tokens: l.Compact(u.tokens), TokensFull: l.Int(u.tokens),
+			Cost: spendLabel(l, u.cost), CostFull: costSummaryLabel(l, u.cost),
 			TokensN: u.tokens, CostN: exactCost(u.cost),
 		})
 	}
@@ -227,7 +227,7 @@ type hourChartView struct {
 
 // buildHourChartTZ is buildHourChart with the local hour offset injected, so
 // the rotation is unit-testable without mutating the process timezone.
-func buildHourChartTZ(rows []*prosav1.AnalyticsRow, offsetHours int) hourChartView {
+func buildHourChartTZ(l *i18n.Locale, rows []*prosav1.AnalyticsRow, offsetHours int) hourChartView {
 	var utc [24]int64
 	for _, row := range rows {
 		if len(row.Values) < 2 {
@@ -251,25 +251,25 @@ func buildHourChartTZ(rows []*prosav1.AnalyticsRow, offsetHours int) hourChartVi
 	peakHour := 0
 	var peakVal int64
 	for h := range 24 {
-		labels[h] = fmt.Sprintf("%02dh", h)
+		labels[h] = l.HourOf(h)
 		values[h] = float64(local[h])
 		if local[h] > peakVal {
 			peakVal = local[h]
 			peakHour = h
 		}
 	}
-	peakLabel := "no activity"
+	peakLabel := l.T("no activity")
 	if total > 0 {
-		peakLabel = fmt.Sprintf("peak %02dh local", peakHour)
+		peakLabel = l.T("peak {hour}", "hour", l.HourOf(peakHour))
 	}
 	return hourChartView{
 		Chart: charts.Spec{
-			Type:        "line",
-			Labels:      labels,
-			Datasets:    []charts.Dataset{{Name: "sessions", Values: values}},
-			RegionFill:  true,
-			ValueSuffix: " sessions",
-			Height:      240,
+			Type:       "line",
+			Lang:       l,
+			Labels:     labels,
+			Datasets:   []charts.Dataset{{Name: l.T("sessions // a series in a chart"), Values: values}},
+			RegionFill: true,
+			Height:     240,
 		},
 		PeakLabel: peakLabel,
 	}
@@ -290,7 +290,7 @@ type issuesView struct {
 // buildIssues derives the Issues section from error_rates (the per-model
 // flagged counts and latest sessions), plus the total session count for the
 // rate.
-func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
+func buildIssues(l *i18n.Locale, errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
 	flagged := flaggedTotal(errModelRows)
 	var topCount int64
 	topModel := ""
@@ -303,19 +303,16 @@ func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issu
 			topModel = strings.TrimSpace(row.Values[0])
 		}
 	}
-	rate := "0%"
-	if totalSessions > 0 {
-		rate = fmt.Sprintf("%.0f%%", errorRatePct(flagged, totalSessions))
-	}
+	rate := l.Percent(errorRatePct(flagged, totalSessions), 0)
 	rawTopModel := topModel
 	if topModel == "" {
 		topModel = "—"
 	} else {
-		topModel = displayModel(topModel)
+		topModel = displayModel(l, topModel)
 	}
-	perModelBars := buildBarRows(errModelRows, 8)
+	perModelBars := buildBarRows(l, errModelRows, 8)
 	for i := range perModelBars {
-		perModelBars[i].Name = displayModel(perModelBars[i].Name)
+		perModelBars[i].Name = displayModel(l, perModelBars[i].Name)
 	}
 	return issuesView{
 		Flagged:      flagged,
@@ -329,14 +326,14 @@ func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issu
 const recentFlagged = 8
 
 // flaggedLines are the latest flagged sessions of each model.
-func flaggedLines(rows []*prosav1.AnalyticsRow) (out []sessionLine) {
+func flaggedLines(l *i18n.Locale, rows []*prosav1.AnalyticsRow) (out []sessionLine) {
 	for _, row := range rows {
 		var latest [][4]string
 		if len(row.Values) < 5 || json.Unmarshal([]byte(row.Values[4]), &latest) != nil {
 			continue
 		}
 		for _, one := range latest {
-			out = append(out, reportLine(one[3], one[1], one[2], one[0]))
+			out = append(out, reportLine(l, one[3], one[1], one[2], one[0]))
 		}
 	}
 	return out
@@ -385,17 +382,19 @@ const (
 
 // buildKPIDelta compares a KPI against the previous window. Nil when both
 // windows are zero; "new" when the metric only exists in the current window.
-func buildKPIDelta(curr, prev float64, tone deltaTone) *kpiDelta {
+func buildKPIDelta(l *i18n.Locale, curr, prev float64, tone deltaTone) *kpiDelta {
 	if curr == 0 && prev == 0 {
 		return nil
 	}
 	d := &kpiDelta{}
 	if prev == 0 {
-		d.Text = "new"
+		d.Text = l.T("new // nothing before to compare with")
 		d.Dir = "up"
 	} else {
 		pct := int(math.Round((curr - prev) / prev * 100))
-		d.Text = fmt.Sprintf("%+d%%", pct)
+		if d.Text = l.Change(pct); pct == 0 {
+			d.Text = l.T("about the same // as before")
+		}
 		switch {
 		case pct > 0:
 			d.Dir = "up"

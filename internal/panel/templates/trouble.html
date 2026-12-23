@@ -10,7 +10,7 @@
   </header>
   <p><a class="btn btn-primary" href="{{.URL}}">{{.Action}}</a></p>
   {{if .Reason}}<details>
-    <summary class="link-btn">What the panel got</summary>
+    <summary class="link-btn">{{t "What the panel got"}}</summary>
     <pre>{{.Reason}}</pre>
   </details>{{end}}
 </div>

@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // deviceNames maps the ID of each device to the name it was given.
@@ -68,6 +69,11 @@ func (d deviceNames) of(id string) string {
 
 func (d deviceNames) compare(a, b string) int {
 	return cmp.Or(strings.Compare(d.of(a), d.of(b)), strings.Compare(a, b))
+}
+
+// byName orders ids by the names of their devices, in the order of a language.
+func (d deviceNames) byName(l *i18n.Locale) func(a, b string) int {
+	return func(a, b string) int { return cmp.Or(l.Compare(d.of(a), d.of(b)), strings.Compare(a, b)) }
 }
 
 // ids are the devices a filter means. A link may carry a name, which counts

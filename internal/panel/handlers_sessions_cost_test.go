@@ -103,7 +103,7 @@ func TestFeedRowsCountTheirSubagents(t *testing.T) {
 		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{other, child, parent}, TotalCount: 3},
 		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
 	})
-	with := spendLabel(pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child)))
+	with := spendLabel(en, pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child)))
 	for _, query := range []string{"", "&sort=cost", "&sort=total_tokens", "&sort=agent", "&place=acme%2Frocket"} {
 		body := getPage(t, p, "/sessions?last=7d"+query)
 		require.Contains(t, body, `class="subs" title="1 subagent"`, query)
@@ -159,7 +159,7 @@ func TestSortFacts(t *testing.T) {
 		{"project", "desc", true, "new a b old"},
 	} {
 		in := slices.Clone(rows)
-		sortFacts(in, tc.by, tc.dir, devices, tc.grouped)
+		sortFacts(en, in, tc.by, tc.dir, devices, tc.grouped)
 		var got []string
 		for _, f := range in {
 			got = append(got, f.ID)

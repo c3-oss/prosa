@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // filterMenu is one dropdown of the filter row. Its button names the current
@@ -43,36 +45,40 @@ type pageFilters struct {
 }
 
 var windowTitles = map[string]string{
-	"12h": "Last 12 hours", "7d": "Last 7 days", "30d": "Last 30 days", "365d": "Last year", "all": "All time",
+	"12h": i18n.Msg("Last 12 hours"), "7d": i18n.Msg("Last 7 days"), "30d": i18n.Msg("Last 30 days"),
+	"365d": i18n.Msg("Last year // the last 365 days"), "all": i18n.Msg("All time"),
 }
 
-func windowTitle(last string) string {
+func windowTitle(l *i18n.Locale, last string) string {
 	if t := windowTitles[last]; t != "" {
-		return t
+		return l.T(t)
 	}
-	return "Last " + last
+	if d, err := parseWindow(last); err == nil {
+		return l.T("Last {length}", "length", l.Duration(d))
+	}
+	return last
 }
 
 // filterParams are the parts of an address that the filter menus set.
 var filterParams = []string{"agent", "project", "profile", "device", "device_name", "device_id"}
 
 func newPageFilters(r *http.Request, action, last string, active []activeFilter, defaultLast string, menus ...filterMenu) pageFilters {
-	q := stripQuery(r.URL.Query(), "page", "session", "day", "year")
-	pf := pageFilters{Action: action, Window: windowTitle(last)}
+	l, q := langOf(r), stripQuery(r.URL.Query(), "page", "session", "day", "year")
+	pf := pageFilters{Action: action, Window: windowTitle(l, last)}
 	for _, m := range menus {
 		if len(m.Options) > 1 || m.Active { // one option filters nothing
 			pf.Menus = append(pf.Menus, m)
 		}
 	}
 	for _, a := range active {
-		if a.Label != "Window" { // the window row shows it already
+		if a.Param != "last" { // the window row shows it already
 			pf.Active = append(pf.Active, a)
 		}
 	}
 	for _, o := range windowOptions {
 		pf.Windows = append(pf.Windows, choice{
-			Value: o.Value, Label: o.Label, Title: windowTitle(o.Value), Current: o.Value == last,
-			URL: withQuery(action, q, "last", o.Value),
+			Value: o, Label: windowShort(l, o), Title: windowTitle(l, o), Current: o == last,
+			URL: withQuery(action, q, "last", o),
 		})
 	}
 	owned := map[string]bool{"last": true}
@@ -96,7 +102,7 @@ func newPageFilters(r *http.Request, action, last string, active []activeFilter,
 	for i, a := range pf.Active {
 		for _, m := range menus {
 			for _, o := range m.Options {
-				if o.Checked && o.Value == a.Value && strings.EqualFold(m.Param, a.Label) {
+				if o.Checked && o.Value == a.Value && m.Param == a.Param {
 					pf.Active[i].Value = o.Label
 				}
 			}
@@ -108,8 +114,8 @@ func newPageFilters(r *http.Request, action, last string, active []activeFilter,
 	return pf
 }
 
-func newFilterMenu(param, label, all, empty string, options, selected []string, show func(string) filterOption) filterMenu {
-	m := filterMenu{Param: param, Label: label, Summary: all, Short: label + "s", Empty: empty, Search: len(options) > 12}
+func newFilterMenu(l *i18n.Locale, m filterMenu, options, selected []string, show func(string) filterOption) filterMenu {
+	m.Search = len(options) > 12
 	chosen := selectionSet(selected)
 	for _, v := range options {
 		o := filterOption{Label: v}
@@ -128,7 +134,7 @@ func newFilterMenu(param, label, all, empty string, options, selected []string, 
 		}
 		m.Summary = first.Label
 		if len(selected) > 1 {
-			m.Summary += " and " + pluralizeInt(len(selected)-1, "more", "more")
+			m.Summary = l.N(len(selected)-1, "{first} and {n} more|{first} and {n} more", "first", m.Summary)
 		}
 	}
 	return m
@@ -150,9 +156,13 @@ func pickFilters(q url.Values) filterChoice {
 // menus builds the four dropdowns the pages share. facts are the sessions of
 // the window before any filter.
 func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices deviceNames) []filterMenu {
+	l := langOf(r)
 	machines, projects := devices.ids(c.Devices), busiestProjects(facts)
 	agents := distinct(facts, func(f *fact) string { return f.Agent })
 	profiles := distinct(facts, func(f *fact) string { return f.Profile })
+	slices.SortFunc(profiles, l.Compare)
+	owned := devices.all()
+	slices.SortFunc(owned, devices.byName(l))
 	ran := slices.DeleteFunc(slices.Clone(panelAgents), func(a string) bool {
 		return !slices.Contains(agents, a) && !slices.Contains(c.Agents, a)
 	})
@@ -160,12 +170,20 @@ func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices de
 		ran = panelAgents
 	}
 	return []filterMenu{
-		newFilterMenu("agent", "Agent", "All agents", "", ran, c.Agents, func(v string) filterOption {
+		newFilterMenu(l, filterMenu{
+			Param: "agent", Label: l.T("Agent"), Short: l.T("Agents"), Summary: l.T("All agents"),
+		}, ran, c.Agents, func(v string) filterOption {
 			return filterOption{Label: displayAgent(v)}
 		}),
-		newFilterMenu("project", "Project", "All projects", "No projects in this window.", dashboardOptions(projects, c.Projects), c.Projects, p.projectOption(r, projects)),
-		newFilterMenu("profile", "Profile", "All profiles", "No profiles in this window.", dashboardOptions(profiles, c.Profiles), c.Profiles, nil),
-		newFilterMenu("device", "Device", "All devices", "No devices yet.", dashboardOptions(devices.all(), machines), machines, func(id string) filterOption {
+		newFilterMenu(l, filterMenu{
+			Param: "project", Label: l.T("Project"), Short: l.T("Projects"), Summary: l.T("All projects"), Empty: l.T("No projects in this window."),
+		}, dashboardOptions(projects, c.Projects), c.Projects, p.projectOption(r, projects)),
+		newFilterMenu(l, filterMenu{
+			Param: "profile", Label: l.T("Profile"), Short: l.T("Profiles"), Summary: l.T("All profiles"), Empty: l.T("No profiles in this window."),
+		}, dashboardOptions(profiles, c.Profiles), c.Profiles, nil),
+		newFilterMenu(l, filterMenu{
+			Param: "device", Label: l.T("Device"), Short: l.T("Devices"), Summary: l.T("All devices"), Empty: l.T("No devices yet."),
+		}, dashboardOptions(owned, machines), machines, func(id string) filterOption {
 			return filterOption{Label: devices.of(id), Hint: id}
 		}),
 	}

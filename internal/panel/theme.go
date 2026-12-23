@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // defaultTheme applies when the owner has never picked a theme or the stored
@@ -22,16 +23,17 @@ const (
 )
 
 var Shapes = []ThemeMeta{
-	{shapeSharp, "Sharp", "Straight edges, tiles side by side"},
-	{shapeRound, "Round", "Soft corners, tiles apart"},
+	{shapeSharp, i18n.Msg("Sharp // a shape"), i18n.Msg("Straight edges, tiles side by side")},
+	{shapeRound, i18n.Msg("Round // a shape"), i18n.Msg("Soft corners, tiles apart")},
 }
 
 func validShape(id string) bool { return id == shapeSharp || id == shapeRound }
 
-// look is how the owner chose to see the panel.
-type look struct{ Theme, Shape string }
+// look is how the owner chose to see the panel. Lang is empty while the browser
+// decides.
+type look struct{ Theme, Shape, Lang string }
 
-var defaultLook = look{defaultTheme, shapeSharp}
+var defaultLook = look{Theme: defaultTheme, Shape: shapeSharp}
 
 // themePrefKey is the panel_preferences row key the theme lives under.
 const themePrefKey = "theme"
@@ -48,18 +50,18 @@ type ThemeMeta struct {
 // renders from it and the Set handler validates against it, so the two
 // can never drift. Order here is the order shown on the Settings page.
 var Themes = []ThemeMeta{
-	{"atlas", "Atlas", "Daylight map (default)"},
-	{"atlas-night", "Night map", "Atlas after dark"},
-	{"almanac", "Almanac", "Warm editorial"},
-	{"colorblind", "Colorblind", "Colorblind-safe Okabe-Ito"},
-	{"light", "Light", "Always light"},
-	{"nord", "Nord", "Cool arctic"},
-	{"solarized-dark", "Solarized Dark", "Solarized dark"},
-	{"solarized-light", "Solarized Light", "Solarized light"},
-	{"dracula", "Dracula", "Purple night"},
-	{"gruvbox", "Gruvbox", "Warm retro"},
-	{"high-contrast", "High Contrast", "Maximum contrast"},
-	{"system", "System", "Follow OS preference"},
+	{"atlas", "Atlas", i18n.Msg("Daylight map (default)")},
+	{"atlas-night", i18n.Msg("Night map"), i18n.Msg("Atlas after dark")},
+	{"almanac", i18n.Msg("Almanac // a theme"), i18n.Msg("Warm editorial")},
+	{"colorblind", i18n.Msg("Colorblind // a theme"), i18n.Msg("Colorblind-safe Okabe-Ito")},
+	{"light", i18n.Msg("Light // a theme"), i18n.Msg("Always light")},
+	{"nord", "Nord", i18n.Msg("Cool arctic")},
+	{"solarized-dark", "Solarized Dark", i18n.Msg("Solarized, dark")},
+	{"solarized-light", "Solarized Light", i18n.Msg("Solarized, light")},
+	{"dracula", "Dracula", i18n.Msg("Purple night")},
+	{"gruvbox", "Gruvbox", i18n.Msg("Warm retro")},
+	{"high-contrast", i18n.Msg("High Contrast // a theme"), i18n.Msg("Maximum contrast")},
+	{"system", i18n.Msg("System // a theme"), i18n.Msg("Follow OS preference")},
 }
 
 // validTheme reports whether id is a known theme id.
@@ -109,7 +111,7 @@ func (p *Panel) loadLook(ctx context.Context, email string) (look, error) {
 	if err != nil {
 		return defaultLook, err
 	}
-	l := look{resp.Msg.Preferences[themePrefKey], resp.Msg.Preferences[shapePrefKey]}
+	l := look{resp.Msg.Preferences[themePrefKey], resp.Msg.Preferences[shapePrefKey], resp.Msg.Preferences[languagePrefKey]}
 	if !validTheme(l.Theme) {
 		l.Theme = defaultLook.Theme
 	}

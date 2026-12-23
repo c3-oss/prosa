@@ -80,6 +80,9 @@ func GitHubExchange(ctx context.Context, a ExchangeArgs) (string, error) {
 	return out.AccessToken, nil
 }
 
+// ErrNoVerifiedEmail means that the account has no address to know it by.
+var ErrNoVerifiedEmail = errors.New("no verified email on github account")
+
 // GitHubPrimaryEmail returns the verified primary email of the
 // authenticated user.
 func GitHubPrimaryEmail(ctx context.Context, accessToken string) (string, error) {
@@ -118,5 +121,5 @@ func GitHubPrimaryEmail(ctx context.Context, accessToken string) (string, error)
 			return e.Email, nil
 		}
 	}
-	return "", errors.New("no verified email on github account")
+	return "", ErrNoVerifiedEmail
 }

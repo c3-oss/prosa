@@ -40,6 +40,8 @@ cmd/prosa-panel/main.go                 thin entrypoint
    ├─ internal/panel/render/            markdown and turn grouping
    ├─ internal/panel/rpc/client.go      Connect clients for the server's services
    ├─ internal/panel/session/           cookie signing
+   ├─ internal/panel/language.go        the language of a request
+   ├─ internal/i18n/                    words, numbers and dates of each language
    ├─ internal/panel/templates/         HTML templates via embed.FS
    ├─ internal/panel/assets/            JS, CSS, fonts via embed.FS
    └─ internal/panel/config.go          env-driven configuration
@@ -70,7 +72,7 @@ Routes (current MVP cut), all served from the same mux:
 
 **Public:**
 - `GET /healthz`
-- `GET /login`
+- `GET /login` — `?lang=` picks the language before there is an owner
 - `GET /oauth/github/callback`
 - `POST /dev-login` (only when `PROSA_PANEL_DEV_LOGIN` is set)
 - `GET /assets/*` — embedded static assets
@@ -94,7 +96,10 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /devices/<id>/rename`
 - `POST /devices/<id>/revoke`
 - `GET /settings` — identity, logout, appearance, app tokens and preferences
-- `POST /settings/theme` and `POST /settings/shape` — save the look
+- `POST /settings/theme`, `POST /settings/shape` and `POST /settings/language` —
+  save the look and the language
+- `GET /settings/language` — a page that the back button brings back asks here
+  whether its language changed
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`
@@ -282,9 +287,11 @@ separately:
 var FS embed.FS
 ```
 
-At startup, `server.loadViews()` parses each page as its own template tree
-on top of the shared files, so the `content` and `side` blocks of two pages
-never collide. Handlers execute a view by name.
+`server.loadViews()` parses each page as its own template tree on top of the
+shared files, so the `content` and `side` blocks of two pages never collide.
+There is one set of views for each shape and language, parsed when it is first
+used, because the functions that write words belong to a language. Handlers
+execute a view by name.
 
 Shared by every page:
 
@@ -321,6 +328,9 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   keys of reliefs, the day picker, what is folded, and the rename form.
 - `feedback.js` — the line on top while the server works, the pulse of the control
   that was used, and the notice when a part of a page does not load.
+- `words.js` — `t` and `tn`, which give the other scripts their texts. The page
+  carries the messages as JSON. It also reloads a page that comes back in an old
+  language.
 - `tips.js` — the balloon that opens on everything with a `title`, on blocks
   of color and on charts.
 - `charts.js` — the line and tooltip of a chart, by pointer or arrow keys, and the
@@ -328,7 +338,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `calendar.js` — places the calendar's session lists. Loaded on Home only.
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
-  change, each one once.
+  change, each one once. It closes the stream when the page is left, since a
+  browser allows only a few open connections to one host.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.
@@ -360,6 +371,27 @@ dependency is justified because the alternative — rendering markdown
 ourselves — would balloon to hundreds of lines for marginal value;
 the assistant content *is* markdown and treating it as anything else
 loses information.
+
+## Language
+
+`internal/i18n` has a `Locale` for each language: its words, with the English
+text as the key, and its numbers, dates and lengths.
+[`../panel/languages.md`](../panel/languages.md) describes how texts are written
+and why the package exists.
+
+`requireSession` finds the language of a request and puts it in the context:
+
+1. the owner's `language` preference;
+2. without one, `Accept-Language`.
+
+Before the login, and while the preference cannot be read, the cookie
+`prosa_panel_lang` comes first. It keeps the last choice made in this browser. A
+`+` before the tag marks a choice from the login page, which the login saves as
+the preference. The reset removes the cookie.
+
+Answers carry `Content-Language`. HTMX sends the language of the open page in
+`X-Prosa-Language`. When it is no longer the owner's, the answer is `HX-Refresh`,
+so no page mixes two languages.
 
 ## Auth
 
@@ -403,9 +435,9 @@ POST forms (`/logout`, `/cli/authorize/approve`, and device actions).
 
 `PreferencesService` stores panel UI preferences in the
 `panel_preferences` Postgres table, keyed by owner email. Stored keys
-cover the theme, the shape, the view of Home, what is folded there, the calendar
+cover the theme, the shape, the language, the view of Home, what is folded there, the calendar
 period, the default time window, each page's saved time window, and the colors given to regions and
-projects. The panel resolves the owner's theme and shape on every full-page render — cached
+projects. The panel resolves the owner's theme, shape and language on every full-page render — cached
 in-process, updated on write — and stamps them onto
 `<html data-theme data-shape>` server-side, so the first paint is correct
 with no flash. Window filters resolve from `?last=`, then the page preference,
@@ -466,4 +498,6 @@ applies that posture to the panel's visual direction.
   [`../panel/components.md`](../panel/components.md). When none fits, add it to
   `components.html` with its style in `components.css` and describe it there.
 - New chart → build a `charts.Spec` and call the `chart` template.
+- New text → write it with `t`, `n` or `rich` and translate it in
+  `internal/i18n`. A test names what is missing.
 - New panel-level decision → consider invoking `prosa-panel-ui-reviewer`.

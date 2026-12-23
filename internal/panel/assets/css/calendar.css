@@ -8,7 +8,7 @@
 
 /* Day and week */
 .cal {
-  --gutter: 58px;
+  --gutter: 64px;
   min-width: 0;
   border-radius: var(--radius-box);
   background: var(--bg-elev-1);
@@ -92,8 +92,10 @@ a.cal-day:hover strong {
   grid-area: 1 / 1;
   place-self: center end;
   min-height: 0;
-  padding-right: 8px;
+  padding-right: 6px;
   font-size: var(--text-xs);
+  line-height: 1.25;
+  text-align: right;
 }
 
 .is-day .cal-open {
@@ -520,6 +522,10 @@ a.cal-date:hover {
   white-space: nowrap;
 }
 
+.cal-date-head .is-short {
+  display: none;
+}
+
 /* The full count stays in the title of the date. */
 @container date (max-width: 165px) {
   .cal-date small {
@@ -727,7 +733,15 @@ a.cal-date:hover {
     justify-content: center;
     justify-items: center;
     padding: 0;
-    white-space: nowrap;
+    text-align: center;
+  }
+
+  .cal-date-head b:not(.is-short) {
+    display: none;
+  }
+
+  .cal-date-head .is-short {
+    display: inline;
   }
 
   .cal-date.is-today strong {
@@ -741,6 +755,7 @@ a.cal-date:hover {
 
   .cal-date-head b {
     font-size: 11px;
+    line-height: 1.15;
     font-weight: var(--w-regular);
   }
 

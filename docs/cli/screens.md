@@ -331,6 +331,10 @@ step=first_scan	status=skipped
 status	ready
 ```
 
+The browser ends on a page that says the device is approved, in the language of
+the browser. The terminal says whether the login worked. What the CLI prints is
+always in English.
+
 `prosa login` plain mode keeps the auth handshake intermediate
 states explicit:
 
