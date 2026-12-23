@@ -508,13 +508,13 @@ type fault struct{ kind, detail string }
 
 func (e *fault) Error() string { return e.detail }
 
-// patiently repeats look until it says something about the file under uri. A file that
-// alone cannot be read, while its place answers, does not hold up the others: after a few
-// tries that is a fault too.
-func (f *Files) patiently(ctx context.Context, uri string, look func() error) error {
+// patiently repeats do until it says something about the file under uri. A file that alone
+// cannot be read or removed, while its place answers, does not hold up the others: after a
+// few tries that is a fault too.
+func (f *Files) patiently(ctx context.Context, uri string, do func() error) error {
 	for wait := f.retry; ; wait *= 2 {
-		err := look()
-		var no unread
+		err := do()
+		var no ofFile
 		if !errors.As(err, &no) || ctx.Err() != nil || f.still(ctx, uri) != nil {
 			return err
 		}
@@ -676,7 +676,7 @@ func names(ctx context.Context, tx pgx.Tx, id string) (uri string, err error) {
 	return uri, err
 }
 
-// anyFile is for a file that was never the one of its session.
+// anyFile is for a file that may go whatever its session has.
 const anyFile = "*"
 
 var errNewer = errors.New("the session has another file by now")
@@ -735,10 +735,22 @@ func (r *run) move(ctx context.Context) error {
 
 // sweep removes the old copies that an interruption of this move left behind.
 func (r *run) sweep(ctx context.Context) error {
+	failed := r.failed.Load()
+	for {
+		again, err := r.sweepOnce(ctx)
+		if err != nil || !again {
+			return err
+		}
+		r.failed.Store(failed)
+	}
+}
+
+// sweepOnce says whether a session got another file meanwhile, which is to be read first.
+func (r *run) sweepOnce(ctx context.Context) (again bool, err error) {
 	rows, err := r.f.pool.Query(ctx, `SELECT s.id, s.raw_uri, s.raw_hash, s.raw_size, c.uri FROM storage_copies c JOIN sessions s ON s.id = c.session_id
 		WHERE c.copied_at >= $1`, r.job.Created)
 	if err != nil {
-		return err
+		return false, err
 	}
 	type leftover struct {
 		now one
@@ -748,7 +760,7 @@ func (r *run) sweep(ctx context.Context) error {
 		return l, row.Scan(&l.now.id, &l.now.uri, &l.now.hash, &l.now.size, &l.old)
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	var kept int64
 	for _, l := range all {
@@ -756,22 +768,24 @@ func (r *run) sweep(ctx context.Context) error {
 		var bad *fault
 		if errors.As(err, &bad) {
 			if _, err := r.report(ctx, l.now, bad); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if err == nil {
 			_, err = r.f.discard(ctx, l.now.id, l.old, l.now.uri)
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		if err != nil {
+		if errors.Is(err, errNewer) {
+			again = true
+		} else if err != nil {
 			kept++
 			r.f.log.Warn("storage: an old copy stays behind", "uri", l.old, "err", err)
 		}
 	}
 	r.kept.Store(kept)
-	return nil
+	return again, nil
 }
 
 func (r *run) moveAll(ctx context.Context) error {
@@ -1056,7 +1070,7 @@ func (f *Files) putBack(ctx context.Context, o one, job int64) (bool, error) {
 // bring moves a copy that is in use again to where new files go, and removes the
 // damaged file it stands in for. When it does not work, the copy stays in use.
 func (f *Files) bring(ctx context.Context, o one, damaged string) error {
-	if _, err := f.discard(ctx, o.id, damaged, o.uri); err != nil && ctx.Err() == nil {
+	if _, err := f.discard(ctx, o.id, damaged, anyFile); err != nil && ctx.Err() == nil {
 		f.log.Warn("storage: a damaged file stays behind", "uri", damaged, "err", err)
 	}
 	to, err := f.Current(ctx)
@@ -1137,11 +1151,16 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 			return err
 		}
 	}
-	free, err := r.f.discard(ctx, old.id, old.uri, now.uri)
+	free := false
+	err = r.f.patiently(ctx, old.uri, func() (err error) {
+		free, err = r.f.discard(ctx, old.id, old.uri, now.uri)
+		return err
+	})
 	if errors.Is(err, errNewer) { // and that one was not read yet
 		return r.cleanOne(ctx, old)
 	}
-	if errors.As(asFault(err), &bad) { // its place is not set up, or prosa did not write it
+	if errors.As(asFault(err), &bad) { // its place is not set up or keeps it, or prosa did not write it
+		r.f.log.Warn("storage: an old copy stays", "uri", old.uri, "err", bad)
 		r.kept.Add(1)
 		return nil
 	}

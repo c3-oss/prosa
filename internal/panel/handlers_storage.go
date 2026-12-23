@@ -269,7 +269,7 @@ func outcome(l *i18n.Locale, j *prosav1.StorageJob) string {
 			return l.T("The old copies are removed.")
 		}
 		out = append(out, l.N(j.FailedFiles+j.KeptFiles, "{n} old copy stays.|{n} old copies stay."),
-			l.T("Its place is not set up, the file came there without prosa, or the one that replaced it is not well. A check of the files repairs that last kind."))
+			l.T("Its place is not set up or does not let prosa delete it, the file came there without prosa, or the one that replaced it is not well. A check of the files repairs that last kind."))
 	default:
 		if stopped {
 			return l.N(j.DoneFiles, "The check was stopped after {n} file.|The check was stopped after {n} files.")

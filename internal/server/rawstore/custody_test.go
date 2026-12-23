@@ -1774,10 +1774,45 @@ func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
 	gone()
 	d.push("s001", "def")
 	require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
+	gone()
+	for _, step := range d.place.Test(t.Context()) {
+		require.Nil(t, step.Err, step.Name)
+	}
 	d.do(d.files.Move(t.Context(), d.files.places[0], false))
 	gone()
 	job := d.do(d.files.Clean(t.Context()))
 	require.Equal(t, Done, job.State, job.Note)
 	require.EqualValues(t, 2, job.DoneFiles)
 	require.Zero(t, inside(t, d.dir))
+}
+
+// A place that lets nobody delete does not hold up the job.
+func TestACleanGoesOnWhenACopyCannotBeDeleted(t *testing.T) {
+	h := newHouse(t, 3)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	p := h.files.places[0]
+	p.backend = keeping{p.backend}
+	job := h.do(h.files.Clean(t.Context()))
+	require.Equal(t, Done, job.State, job.Note)
+	require.EqualValues(t, 3, job.Kept)
+	require.Zero(t, job.DoneFiles)
+	require.Equal(t, 3, inside(t, h.old))
+	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM storage_copies`), "the next one tries again")
+}
+
+func TestAMoveLooksAgainWhenAPushCameMeanwhile(t *testing.T) {
+	h := newHouse(t, 1)
+	to := h.place(h.files, "new")
+	h.do(h.files.Move(t.Context(), to, false))
+	job, err := h.files.Move(t.Context(), to, true)
+	require.NoError(t, err)
+	h.exec(`UPDATE storage_copies SET copied_at = NOW()`)
+	push := func() { h.push("s000", "another version") }
+	p := h.files.places[0]
+	p.backend = marking{p.backend, &push}
+	job = h.run(h.files, job)
+	require.Equal(t, Done, job.State)
+	require.Zero(t, job.Kept)
+	require.Zero(t, inside(t, h.old))
+	h.requireWhole(h.files)
 }

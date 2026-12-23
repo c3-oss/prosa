@@ -724,7 +724,7 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 		if !p.local() && broken(err) {
 			err = p.brokeOff(err)
 		}
-		return nil, 0, unread{err}
+		return nil, 0, ofFile{err}
 	}
 	body := rc
 	rc = limited{p.reading(body, w), closerFunc(func() error {
@@ -734,11 +734,11 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 	return rc, total, nil
 }
 
-// unread is an error of a file in a place that is there. It is neither one of the place nor
-// one of storing what was read.
-type unread struct{ error }
+// ofFile is an error of reading or removing one file in a place that is there. It is neither
+// one of the place nor one of storing what was read.
+type ofFile struct{ error }
 
-func (u unread) Unwrap() error { return u.error }
+func (o ofFile) Unwrap() error { return o.error }
 
 // local is a folder of this machine. There is no connection to lose.
 func (p *Place) local() bool {
@@ -826,7 +826,7 @@ func (p *Place) reading(r io.Reader, w *watched) readerFunc {
 		if !p.local() && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
 			err = p.brokeOff(err)
 		}
-		return n, unread{err}
+		return n, ofFile{err}
 	}
 }
 
@@ -880,7 +880,12 @@ func (p *Place) remove(ctx context.Context, base, key string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, startStalls*p.files.stall)
 	defer cancel()
-	return p.hold(ctx, base, func(g grip) error { return g.Remove(ctx, key) })
+	return p.hold(ctx, base, func(g grip) error {
+		if err := g.Remove(ctx, key); err != nil {
+			return ofFile{err}
+		}
+		return nil
+	})
 }
 
 // look asks the place how it is.
@@ -981,12 +986,20 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 	if !strings.HasPrefix(p.trial, id+"-") {
 		p.trial = id + "-" + strings.ToLower(rand.Text()) + ".test"
 	}
-	key, body := p.trial, make([]byte, testSize)
-	g, err := p.take(ctx, base)
-	if err != nil {
-		return err
+	found := 0
+	if steps != nil {
+		found = len(*steps)
 	}
-	defer g.release()
+	return p.hold(ctx, base, func(g grip) error {
+		if steps != nil {
+			*steps = (*steps)[:found]
+		}
+		return p.tryOn(ctx, g, base, steps)
+	})
+}
+
+func (p *Place) tryOn(ctx context.Context, g grip, base string, steps *[]Step) error {
+	key, body := p.trial, make([]byte, testSize)
 	_, _ = rand.Read(body)
 	read := func(offset, length int64) error {
 		rc, err := g.Open(ctx, key, offset, length)
@@ -1019,7 +1032,7 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 	}{
 		{"Write 1 MB", func() error {
 			err := g.Put(ctx, key, bytes.NewReader(body), testSize)
-			wrote = err == nil || unclear(err)
+			wrote = err == nil || (unclear(err) && !errors.Is(err, errNoWork))
 			return err
 		}},
 		{"Read it back", func() error { return read(0, -1) }},
