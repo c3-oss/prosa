@@ -193,6 +193,13 @@
   margin: 0;
 }
 
+/* The email of the dev login can be long. */
+.gate-box .btn {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .gate-languages {
   display: flex;
   flex-wrap: wrap;

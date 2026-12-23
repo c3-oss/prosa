@@ -52,7 +52,7 @@ type ThemeMeta struct {
 var Themes = []ThemeMeta{
 	{"atlas", "Atlas", i18n.Msg("Daylight map (default)")},
 	{"atlas-night", i18n.Msg("Night map"), i18n.Msg("Atlas after dark")},
-	{"almanac", "Almanac", i18n.Msg("Warm editorial")},
+	{"almanac", i18n.Msg("Almanac // a theme"), i18n.Msg("Warm editorial")},
 	{"colorblind", i18n.Msg("Colorblind // a theme"), i18n.Msg("Colorblind-safe Okabe-Ito")},
 	{"light", i18n.Msg("Light // a theme"), i18n.Msg("Always light")},
 	{"nord", "Nord", i18n.Msg("Cool arctic")},

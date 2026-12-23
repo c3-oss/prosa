@@ -120,6 +120,9 @@ func subagentCount(facts []*fact) int {
 
 func sessionsNote(l *i18n.Locale, facts []*fact) string {
 	sub := subagentCount(facts)
+	if len(facts) == 0 {
+		return l.T("none in this window // sessions")
+	}
 	if sub == 0 {
 		return l.T("all started by you // sessions")
 	}

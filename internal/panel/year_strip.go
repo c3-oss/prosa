@@ -21,6 +21,7 @@ type yearStrip struct {
 	Streak         int
 	Longest        int // days in a row with sessions
 	Peak           yearDay
+	PeakText       string
 	Scale          []reliefKey
 }
 
@@ -109,7 +110,7 @@ func buildYearStrip(l *i18n.Locale, facts []*fact, from time.Time, window span, 
 			Level: scale.level(int64(math.Ceil(v * step))), Weekday: i%7 + 2, Week: i/7 + 2, Marked: date == marked,
 		}
 		if v > 0 && v == peak {
-			s.Peak = yd
+			s.Peak, s.PeakText = yd, l.Format(day, l.Dates.WeekdayYear)+" ("+value+")"
 		}
 		s.Days = append(s.Days, yd)
 	}
