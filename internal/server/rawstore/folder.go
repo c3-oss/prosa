@@ -29,7 +29,7 @@ const (
 
 func newFolder(dir string) *folder { return &folder{dir: dir} }
 
-func (f *folder) Prepare(_ context.Context, create bool) error {
+func (f *folder) Prepare(ctx context.Context, create bool) error {
 	info, err := os.Stat(f.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {
@@ -52,13 +52,17 @@ func (f *folder) Prepare(_ context.Context, create bool) error {
 	if create && isLayer(f.dir) {
 		return &Problem{Kind: Gone, Say: "The folder " + f.dir + " is inside the container, so the files would be lost with it.", Fix: "Mount a volume or a folder of the host there."}
 	}
+	if create {
+		return f.Tidy(ctx)
+	}
+	_, err = f.open()
+	return err
+}
+
+func (f *folder) Tidy(context.Context) error {
 	root, err := f.open()
 	if err != nil {
 		return err
-	}
-	// Without its mark this may be the bare mount point of a missing disk: leave it alone.
-	if _, err := root.Stat(markName); err != nil && !create {
-		return nil
 	}
 	if err := root.MkdirAll(partDir, 0o700); err != nil {
 		return f.explain(err)

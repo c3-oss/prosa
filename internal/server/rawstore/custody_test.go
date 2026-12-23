@@ -129,11 +129,15 @@ func TestOneFileThatIsLeftShowsWhoseTheBucketIs(t *testing.T) {
 }
 
 // refusing is a bucket whose key may not list: a missing file looks forbidden.
-type refusing struct{ Backend }
+type refusing struct {
+	Backend
+	missing string // only these keys look forbidden, when set
+	all     bool   // reading is forbidden altogether
+}
 
 func (r refusing) Size(ctx context.Context, key string) (int64, error) {
 	n, err := r.Backend.Size(ctx, key)
-	if errors.Is(err, ErrNotFound) {
+	if r.all || errors.Is(err, ErrNotFound) && strings.Contains(key, r.missing) {
 		err = &Problem{Kind: Denied, Say: "no", Err: errors.New("AccessDenied")}
 	}
 	return n, err
@@ -152,7 +156,7 @@ func TestABucketThatDoesNotSayWhatIsMissing(t *testing.T) {
 	require.NoError(t, os.Remove(strings.TrimPrefix(first, "file://")))
 	h.forget()
 	p := h.files.places[0]
-	p.backend, p.id, p.base, p.joined = refusing{p.backend}, "", "", false
+	p.backend, p.id, p.base, p.joined = refusing{Backend: p.backend}, "", "", false
 	require.NoError(t, p.join(t.Context()))
 	require.Equal(t, "file://"+h.old+"/", p.Base())
 
@@ -161,6 +165,52 @@ func TestABucketThatDoesNotSayWhatIsMissing(t *testing.T) {
 	p.id, p.base, p.joined = "", "", false
 	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind, "it cannot tell whether they are gone")
 	require.NoFileExists(t, filepath.Join(h.old, markName))
+}
+
+// The key of a known bucket without sessions may write and no longer read.
+func TestAMarkThatCannotBeReadStays(t *testing.T) {
+	h := newHouse(t, 0)
+	p := h.files.places[0]
+	before, err := os.ReadFile(filepath.Join(h.old, markName))
+	require.NoError(t, err)
+	p.backend, p.joined = struct{ Backend }{refusing{Backend: p.backend, all: true}}, false
+	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind)
+	after, err := os.ReadFile(filepath.Join(h.old, markName))
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+// What the whole search said counts until the next one.
+func TestARefusalIsNotForgotten(t *testing.T) {
+	h := newHouse(t, 70)
+	last := h.text(`SELECT id FROM sessions ORDER BY md5(id) DESC LIMIT 1`)
+	p := h.files.places[0]
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	p.backend, p.joined = refusing{Backend: p.backend, missing: last}, false
+	for range 3 {
+		require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind)
+	}
+}
+
+func TestAKnownDiskWithTheMarkOfAnotherProsa(t *testing.T) {
+	h := newHouse(t, 2)
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, partDir)))
+	mark := []byte(`{"id":"somebodyelse"}`)
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
+	main := h.place(h.open(), "main")
+	require.Equal(t, Stranger, main.Health().Problem.Kind)
+	require.Error(t, main.AcceptEmpty(t.Context()))
+	after, err := os.ReadFile(filepath.Join(h.old, markName))
+	require.NoError(t, err)
+	require.Equal(t, mark, after)
+	require.NoDirExists(t, filepath.Join(h.old, partDir))
+
+	h.forget() // the same on an upgrade
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
+	require.Equal(t, Emptied, h.place(h.open(), "main").Health().Problem.Kind)
+	require.NoDirExists(t, filepath.Join(h.old, partDir))
 }
 
 // An upgrade on a folder or bucket without a single one of the recorded files.

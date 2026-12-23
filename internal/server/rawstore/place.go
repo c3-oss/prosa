@@ -46,6 +46,7 @@ type Place struct {
 	stuck  bool // the last write failed, so looking at it means writing
 
 	searched time.Time // when every recorded file was last looked for
+	refusal  *Problem  // what kept that search from an answer
 	vacant   bool      // the owner said that they are not here
 }
 
@@ -130,6 +131,9 @@ func (p *Place) join(ctx context.Context) error {
 	if err == nil && isNew {
 		base, err = p.register(ctx, id)
 	}
+	if t, ok := p.backend.(tidier); ok && err == nil {
+		err = t.Tidy(ctx)
+	}
 	if errors.Is(err, context.Canceled) {
 		return err
 	}
@@ -195,6 +199,12 @@ func (p *Place) identify(whole context.Context) (id, base string, isNew bool, er
 				Kind: Emptied, Say: fmt.Sprintf("%s answers, but none of the %s that sessions have there is in it.", p.subject(), count(all, "file")),
 				Fix: "Check that the address leads to the right one, or put the files back. Nothing is written until then, or until you say that it is meant to be empty.",
 			}
+			if known && err == nil {
+				return fail(&Problem{
+					Kind: Stranger, Say: p.subject() + " has the mark of another prosa, and none of the files that this one keeps in it.",
+					Fix: "Put the right one back. If this one should be used from now on, delete " + markName + " in it.",
+				})
+			}
 			if known {
 				gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
 				gone.Fix = emptiedFix
@@ -211,6 +221,11 @@ func (p *Place) identify(whole context.Context) (id, base string, isNew bool, er
 				return fail(err)
 			}
 			return fail(&Problem{Kind: Emptied, Say: fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName), Fix: emptiedFix})
+		}
+		if !errors.Is(err, ErrNotFound) {
+			if e := p.try(ctx, nil); e != nil { // it is not only the mark that cannot be read
+				return fail(err)
+			}
 		}
 		return id, base, false, p.writeMark(ctx, id)
 	}
@@ -354,20 +369,26 @@ func (p *Place) find(ctx context.Context, base string, all int64) (bool, error) 
 	}
 	p.mu.Lock()
 	search := time.Since(p.searched) > searchAgain
-	if search {
-		p.searched = time.Now() // one search is enough for all who ask meanwhile
+	if search { // one search is enough for all who ask meanwhile
+		p.searched = time.Now()
+		p.refusal = &Problem{Kind: Other, Say: "prosa is looking for its files in " + p.Where + ".", Fix: "Wait until it has asked for all of them."}
 	}
+	refusal := p.refusal
 	p.mu.Unlock()
 	if !search {
+		if refusal != nil {
+			return false, refusal
+		}
 		return false, err
 	}
 	p.files.log.Info("storage: looking for the files of all sessions", "place", p.Name, "at", p.Address, "files", all)
 	there, err = p.ask(ctx, base, ``)
-	if there || (err != nil && AsProblem(err).Kind != Denied) {
-		p.mu.Lock()
-		p.searched = time.Time{}
-		p.mu.Unlock()
+	p.mu.Lock()
+	p.refusal = AsProblem(err)
+	if there || (err != nil && p.refusal.Kind != Denied) {
+		p.searched, p.refusal = time.Time{}, nil
 	}
+	p.mu.Unlock()
 	return there, err
 }
 
@@ -551,15 +572,15 @@ func (p *Place) remove(ctx context.Context, key string) error {
 
 // look asks the place how it is.
 func (p *Place) look(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
-	defer cancel()
 	p.mu.Lock()
 	joined, stuck := p.joined, p.stuck
 	p.mu.Unlock()
 	if !joined {
-		_ = p.join(ctx)
+		_ = p.join(ctx) // it has limits of its own
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
 	started := time.Now()
 	err := p.confirm(ctx)
 	took := time.Since(started)

@@ -135,7 +135,7 @@ func lost(err error) bool {
 }
 
 func (f *remoteFolder) Prepare(ctx context.Context, create bool) error {
-	return f.with(ctx, func(c *sftp.Client) error {
+	err := f.with(ctx, func(c *sftp.Client) error {
 		info, err := c.Stat(f.dir)
 		if errors.Is(err, ErrNotFound) && create {
 			if err = c.Mkdir(f.dir); err == nil {
@@ -151,9 +151,16 @@ func (f *remoteFolder) Prepare(ctx context.Context, create bool) error {
 		if !info.IsDir() {
 			return &Problem{Kind: Gone, Say: f.dir + " on " + f.host + " is a file, not a folder.", Fix: "Choose another path."}
 		}
-		if _, err := c.Stat(path.Join(f.dir, markName)); err != nil && !create {
-			return nil // as in a local folder
-		}
+		return nil
+	})
+	if err != nil || !create {
+		return err
+	}
+	return f.Tidy(ctx)
+}
+
+func (f *remoteFolder) Tidy(ctx context.Context) error {
+	return f.with(ctx, func(c *sftp.Client) error {
 		if err := c.MkdirAll(path.Join(f.dir, partDir)); err != nil {
 			return err
 		}

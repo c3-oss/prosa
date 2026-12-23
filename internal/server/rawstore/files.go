@@ -7,11 +7,11 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/sync/errgroup"
 )
 
 // Files is every place that the settings name. New files go to one of them, and
@@ -73,20 +73,22 @@ func Fixed(s Setting) (*Files, error) {
 // Watch looks at every place now and then until ctx ends, and more often at one
 // that has a problem.
 func (f *Files) Watch(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(lookSick):
-		}
-		var g errgroup.Group
-		for _, p := range f.places {
-			if h := p.Health(); h.Problem != nil || time.Since(h.Checked) >= lookEvery {
-				g.Go(func() error { p.look(ctx); return nil })
+	var g sync.WaitGroup
+	for _, p := range f.places {
+		g.Go(func() { // one that takes long does not hold up the others
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(lookSick):
+				}
+				if h := p.Health(); h.Problem != nil || time.Since(h.Checked) >= lookEvery {
+					p.look(ctx)
+				}
 			}
-		}
-		_ = g.Wait()
+		})
 	}
+	g.Wait()
 }
 
 func (f *Files) Close() {

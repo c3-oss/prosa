@@ -14,8 +14,8 @@ import (
 // Backend keeps files under keys such as "device/agent/2026/01/id/random.jsonl".
 // Every implementation passes the tests in conformance_test.go.
 type Backend interface {
-	// Prepare checks that the folder or bucket is there. With create it makes a
-	// missing one.
+	// Prepare checks that the folder or bucket is there. With create it makes what is
+	// missing, and without it changes nothing.
 	Prepare(ctx context.Context, create bool) error
 	// Put stores size bytes under key. The file is seen whole or not at all, and
 	// replaces the one before.
@@ -28,6 +28,13 @@ type Backend interface {
 	// Remove deletes a file. It is no error when there is none.
 	Remove(ctx context.Context, key string) error
 	Close() error
+}
+
+// tidier is a backend that needs a corner of its own to write. Tidy makes it when it
+// is missing and removes what interrupted writes left there. It is only for a place
+// that is known to be the right one.
+type tidier interface {
+	Tidy(ctx context.Context) error
 }
 
 // roomer is a backend that knows how much more it can take.
