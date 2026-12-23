@@ -34,8 +34,7 @@ type deviceDetail struct {
 // handleDevices renders one device beside the list of all: the one that
 // ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
-	resp, err := p.clients.Devices.List(r.Context(),
-		connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
+	mine, err := p.listDevices(r.Context())
 	if err != nil {
 		slog.Error("devices.list failed", "err", err)
 		p.unavailable(w, r, err)
@@ -47,7 +46,7 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		p.windowFailed(w, r, win, err)
 		return
 	}
-	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)
+	devices := p.deviceDetails(r, mine, win, last)
 	at := max(0, slices.IndexFunc(devices, func(d deviceDetail) bool { return d.ID == r.URL.Query().Get("device") }))
 	list := make([]sideItem, 0, len(devices))
 	for i, d := range devices {

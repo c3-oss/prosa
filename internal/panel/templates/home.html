@@ -37,7 +37,7 @@
         <div class="year-facts">
           {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
           {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
-          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions{{if eq .Streak .Longest}}, your longest run{{end}}</p>{{end}}
+          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions{{if eq .Streak .Longest}}{{if $.Own}}, your longest run{{else}}, the longest run{{end}}{{end}}</p>{{end}}
           {{if gt .Longest .Streak}}<p>Longest run: {{pluralize .Longest "day" "days"}} in a row</p>{{end}}
         </div>
       </section>

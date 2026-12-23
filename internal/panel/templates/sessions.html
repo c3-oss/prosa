@@ -11,7 +11,7 @@
         <button class="btn feed-toggle" type="button" aria-expanded="false">Filter and sort</button>
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">Open project page</a>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{.Subagents}} not listed. <a href="{{.SubagentsURL}}">List them too</a></p>{{end}}
-        {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">Only sessions you started</a></p>{{end}}
+        {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">{{if .Own}}Only sessions you started{{else}}Only sessions a person started{{end}}</a></p>{{end}}
         {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>Sort by device{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</p>{{end}}
         <form class="search" method="get" action="/sessions" role="search">
           <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
@@ -31,12 +31,13 @@
           <div class="feed-day"><h2>{{.Day}}</h2>{{with .DayCount}}<span>{{.}}</span>{{end}}</div>
           {{$lastDay = .Day}}
         {{end}}
-        <a class="feed-row line{{if .Open}} is-open{{end}}" href="{{.URL}}"
+        {{if .Hidden}}<div class="feed-row line">{{template "session-cells" .}}</div>
+        {{else}}<a class="feed-row line{{if .Open}} is-open{{end}}" href="{{.URL}}"
            hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}"
-           title="{{.Full}}">{{template "session-cells" .}}</a>
+           title="{{.Full}}">{{template "session-cells" .}}</a>{{end}}
       {{else}}
         <div class="empty empty-page">
-          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else if .Subagents}}You started no sessions with these filters. <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
+          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else if .Subagents}}{{if .Own}}You started no sessions with these filters.{{else}}No person started a session with these filters.{{end}} <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
           {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">Clear all filters</a>{{end}}{{end}}
         </div>
       {{end}}

@@ -121,10 +121,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		matches = factsIn(scoped, placeSel)
-		if held, err = p.index.soon(r.Context(), since); err != nil {
+		if held, err = p.memory(r.Context()).index.soon(r.Context(), since); err != nil {
 			slog.Warn("filter menus go by an older list", "err", err)
 		}
-	} else if held, err = p.index.Read(r.Context(), since); err != nil {
+	} else if held, err = p.memory(r.Context()).index.Read(r.Context(), since); err != nil {
 		slog.Error("sessions index failed", "err", err)
 		p.unavailable(w, r, err)
 		return
@@ -187,6 +187,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		row.Open = f.ID == q.Get("session")
 		if len(devices.all()) < 2 {
 			row.Device = ""
+		} else if row.Hidden {
+			row.Device = "\u00a0" // the column stays
 		}
 		if dayCounts == nil {
 			row.When, row.Day = dayTime(row.at), ""
@@ -219,13 +221,14 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 	sorts := sortChoices(base, activeSort, activeDir)
 	onePlace := placeSel != "" && !slices.ContainsFunc(matches, func(f *fact) bool { return f.Place.Slug != matches[0].Place.Slug })
-	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, onePlace)
+	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, onePlace, viewerFrom(r.Context()).Who != "")
 	var deviceHead *sessionHead // for the width that has no room for the column
 	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
 		deviceHead = &heads[i]
 	}
 	data := map[string]any{
 		"Title":        "Sessions",
+		"Own":          viewerFrom(r.Context()).Who == "",
 		"Nav":          "sessions",
 		"CSRF":         p.csrfFromRequest(r),
 		"Filters":      newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
@@ -309,7 +312,7 @@ type sessionHead struct {
 	Class string
 }
 
-func sessionHeads(sorts []choice, byDay, devices, onePlace bool) []sessionHead {
+func sessionHeads(sorts []choice, byDay, devices, onePlace, people bool) []sessionHead {
 	by := map[string]choice{}
 	for _, c := range sorts {
 		by[c.Value] = c
@@ -331,11 +334,15 @@ func sessionHeads(sorts []choice, byDay, devices, onePlace bool) []sessionHead {
 		{when, "line-when"},
 		{project, "line-place"},
 		{prompt, "line-title"},
+		{choice{Label: "Person"}, "line-person"},
 		{by["agent"], "line-agent"},
 		{by["device"], "line-device"},
 		{by["length"], "line-length"},
 		{by["total_tokens"], "line-tokens"},
 		{by["cost"], "line-spend"},
+	}
+	if !people {
+		heads = slices.DeleteFunc(heads, func(h sessionHead) bool { return h.Class == "line-person" })
 	}
 	if !devices {
 		heads = slices.DeleteFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" })
@@ -346,7 +353,7 @@ func sessionHeads(sorts []choice, byDay, devices, onePlace bool) []sessionHead {
 // searchFields repeats the current filters in the search form.
 func searchFields(q url.Values, last string) []hiddenField {
 	out := []hiddenField{{"last", last}}
-	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
+	for _, key := range []string{"who", "agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
 		for _, v := range pickMulti(q, key) {
 			out = append(out, hiddenField{key, v})
 		}
@@ -386,10 +393,11 @@ func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*f
 	if got := len(resp.Msg.Sessions); int64(got) < resp.Msg.TotalCount {
 		return nil, fmt.Errorf("the server sent %d of %d matches, so it is older than the panel", got, resp.Msg.TotalCount)
 	}
-	places := map[string]*place{}
+	places, names := map[string]*place{}, viewerFrom(ctx).names()
 	out := make([]*fact, len(resp.Msg.Sessions))
 	for i, s := range resp.Msg.Sessions {
 		out[i] = newFact(s, places)
+		out[i].Who = names[s.PersonId]
 	}
 	return out, nil
 }
@@ -397,7 +405,7 @@ func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*f
 // placeQuery is the part of a feed's query that a project page understands.
 func placeQuery(q url.Values) url.Values {
 	out := url.Values{}
-	for _, key := range []string{"last", "agent", "profile", "device"} {
+	for _, key := range []string{"last", "who", "agent", "profile", "device"} {
 		if v := q[key]; len(v) > 0 {
 			out[key] = v
 		}

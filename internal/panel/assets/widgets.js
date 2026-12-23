@@ -60,6 +60,14 @@
     }
   });
 
+  // A menu in a form of People names what is ticked.
+  document.addEventListener('change', ev => {
+    const menu = ev.target.closest?.('.pick-many');
+    if (!menu) return;
+    const names = Array.from(menu.querySelectorAll(':checked'), box => box.parentElement.textContent.trim());
+    menu.querySelector('.menu-value').textContent = names.join(', ') || menu.dataset.none;
+  });
+
   // Runs before keyboard.js so Escape closes a menu and leaves the session open.
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape') return;
@@ -299,6 +307,7 @@
         body: new URLSearchParams({ [field]: value, csrf }),
       }).then(response => {
         if (response.status === 204) return 'Saved';
+        if (response.status === 403) return 'Not saved. Reload the page.';
         return response.type === 'opaqueredirect' ? 'Not saved. Reload the page to log in.' : 'Not saved. Try again.';
       }, () => 'Not saved. Try again.');
 
@@ -328,7 +337,7 @@
   function setRenaming(cell, on) {
     cell.querySelector('.rename-view').hidden = on;
     cell.querySelector('.rename-form').hidden = !on;
-    const input = cell.querySelector('input[name=friendly_name]');
+    const input = cell.querySelector('.rename-form .input');
     if (on) input.select();
     else cell.querySelector('.rename-edit').focus();
   }

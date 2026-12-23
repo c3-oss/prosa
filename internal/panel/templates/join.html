@@ -1,0 +1,34 @@
+{{define "join"}}<!doctype html>
+<html lang="en" data-theme="atlas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invitation · prosa</title>
+  <link rel="stylesheet" href="{{assetPath "style.css"}}">
+</head>
+<body class="gate gate-wide">
+  {{template "gate-map"}}
+  <main class="gate-box">
+    {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+    {{range .Invitations}}
+      <section class="stack">
+        <h1>Join {{.Name}}</h1>
+        <p>{{.By}} invited {{$.Email}} as {{.Role}}{{with .Teams}}, in {{.}}{{end}}. prosa keeps your sessions with AI agents from all your devices.</p>
+        <dl class="facts">
+          <dt>Who will read your sessions</dt><dd>{{or .Readers "Nobody but you."}}</dd>
+          <dt>Who will see your figures, but not the conversations</dt><dd>{{or .Counters "Nobody else."}}</dd>
+        </dl>
+        <p class="note">You can mark any session as Only you. If the rules change, People shows who sees you and everyone can read what was changed.</p>
+        <form method="post" action="/join/answer">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+          <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">Join {{.Name}}</button>
+          <button class="btn btn-quiet btn-large" type="submit" name="answer" value="no">Decline</button>
+        </form>
+      </section>
+    {{else}}
+      <h1>No invitations</h1>
+    {{end}}
+    {{if .Home}}<a class="btn btn-large" href="/">Not now</a>{{else}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-large" type="submit">Log out</button></form>{{end}}
+  </main>
+</body>
+</html>{{end}}

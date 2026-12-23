@@ -24,6 +24,7 @@
     {{end}}
     <h2 class="sp-prompt{{if not .Plain}} is-tool{{end}}" title="{{.Session.FirstPrompt}}">{{or .Title .Session.FirstPrompt "(no prompt)"}}</h2>
     <p class="sp-facts">
+      {{with .Person}}<b>{{.}}</b>{{end}}
       <span>{{agentMark .Session.Agent}}{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
       <time title="{{stampSeconds .Session.StartedAt.AsTime}}">{{stamp .Session.StartedAt.AsTime}}</time>
       {{if ne .DurationLabel "—"}}<span><b>{{.DurationLabel}}</b></span>{{end}}
@@ -33,6 +34,12 @@
       {{if ne .Spend "n/a"}}<span title="{{.Cost}}"><b>{{.Spend}}</b> spend</span>{{end}}
       {{range .Kinds}}{{kindBadge .}}{{end}}
     </p>
+    {{if .Own}}<form class="sp-seen" method="post" action="/private">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Session.Id}}"><input type="hidden" name="back" value="{{.Back}}">
+      <span>{{if .Private}}<b>Only you</b> see this session.{{else if .Seen}}{{.Seen}} can read this.{{else}}Nobody else reads this.{{end}}</span>
+      {{if .Private}}<button class="link-btn" type="submit" name="private" value="no">Share it again</button>
+      {{else}}<button class="link-btn" type="submit" name="private" value="yes" title="Nobody else sees it any more, not even in a total">Only you</button>{{end}}
+    </form>{{end}}
   </header>
 
   <div class="sp-body">
@@ -148,7 +155,7 @@
                 <button type="button" class="bubble-meta"
                         aria-expanded="true" aria-label="Collapse message">
                   <span class="bubble-caret is-open" aria-hidden="true">{{template "i-chevron"}}</span>
-                  <span class="bubble-role">{{if eq .Role "user"}}You{{else if eq .Role "assistant"}}Agent{{else}}{{.Role}}{{end}}</span>
+                  <span class="bubble-role">{{if eq .Role "user"}}{{or .Speaker "You"}}{{else if eq .Role "assistant"}}Agent{{else}}{{.Role}}{{end}}</span>
                   {{if eq .Kind "tool_result"}}<span class="bubble-tool-name">{{.ToolName}}</span>{{end}}
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
                     <span class="cmd-chip" title="/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>

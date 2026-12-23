@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
 // handleSSE proxies the server's /sse/events stream to the browser.
@@ -33,7 +35,7 @@ func (p *Panel) handleSSE(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	req.Header.Set("Authorization", "Admin "+p.cfg.AdminToken)
+	rpc.Stamp(req, p.cfg.AdminToken)
 	req.Header.Set("Accept", "text/event-stream")
 	if last := r.Header.Get("Last-Event-ID"); last != "" { // the browser connects again
 		req.Header.Set("Last-Event-ID", last)

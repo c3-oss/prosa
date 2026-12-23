@@ -656,6 +656,18 @@
   flex-basis: 106px;
 }
 
+.line-person {
+  flex: 0 0 104px;
+  overflow: hidden;
+  font-weight: var(--w-medium);
+  text-overflow: ellipsis;
+}
+
+span.line:hover,
+div.line:not(.line-heads):hover {
+  background: none;
+}
+
 :is(.line-agent, .sp-facts) .mark {
   width: 14px;
   height: 14px;

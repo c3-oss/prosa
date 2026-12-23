@@ -53,10 +53,10 @@ func (s *insightsScope) summary() []topicPanel {
 
 	punch, grid := buildPunchcardTZ(slotRows(s.facts), 0)
 	when := panel(topicTime)
-	when.Text, when.Grid = timeSentence(grid), &punch
+	when.Text, when.Grid = s.tell(timeSentence(grid)), &punch
 
 	spend := panel(topicSpend)
-	spend.Text = spendSentence(s.total, spendByDay(s.facts))
+	spend.Text = s.tell(spendSentence(s.total, spendByDay(s.facts)))
 	spend.Plot = newMiniPlot(charts.Spec{
 		Type: "line", Labels: tl.labels, RegionFill: true, ValuePrefix: "$",
 		Datasets: []charts.Dataset{{Name: "spend", Values: tl.values(s.facts, measureSpend)}},
@@ -64,10 +64,11 @@ func (s *insightsScope) summary() []topicPanel {
 
 	models := panel(topicModels)
 	models.Text, models.Bars = summaryModels(s.facts)
+	models.Text = s.tell(models.Text)
 
 	tools := panel(topicTools)
 	trend, legend, _ := agentTrend(s.facts, tl, summaryAgents)
-	tools.Text = toolSentence(s.facts, buildBarRows(s.reports.tools.GetRows(), 1))
+	tools.Text = s.tell(toolSentence(s.facts, buildBarRows(s.reports.tools.GetRows(), 1)))
 	tools.Plot, tools.Legend = newMiniPlot(trend, tl), legend
 
 	delegation := panel(topicDelegation)
@@ -76,7 +77,7 @@ func (s *insightsScope) summary() []topicPanel {
 	issues := panel(topicIssues)
 	ran := s.checked()
 	flagged := buildIssues(s.flagged(), ran)
-	issues.Text = issueSentence(flagged, ran)
+	issues.Text = s.tell(issueSentence(flagged, ran))
 	issues.Bars = flagged.PerModelBars[:min(summaryIssueBars, len(flagged.PerModelBars))]
 
 	return []topicPanel{when, spend, models, tools, delegation, issues}

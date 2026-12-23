@@ -90,6 +90,30 @@
     </div>
   </section>
 
+  {{with .Organization}}
+  <section class="setting" id="organization">
+    <div class="setting-about"><h2>{{if .Shared}}Organization{{else}}Other people{{end}}</h2></div>
+    <div class="setting-body stack">
+      {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+      {{with $.OrganizationError}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+      <div class="setting-row">
+        <p>{{if .Shared}}You are {{.Role}} in <b>{{.Name}}</b>.{{else}}Only you use this prosa. You can invite others, each with sessions of their own.{{end}}</p>
+        <a class="btn" href="/people">{{if .Shared}}People and access{{else}}Invite someone{{end}}</a>
+      </div>
+      {{if .CanStart}}<form class="setting-form" method="post" action="/organization/start">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <label class="field"><span>Start another organization</span><input class="input" name="name" placeholder="Its name" required maxlength="80" autocomplete="off"></label>
+        <button class="btn" type="submit">Start</button>
+      </form>{{end}}
+      {{if .CanDelete}}<form class="setting-form" method="post" action="/organization/delete" data-confirm="Delete {{.Name}} and every session in it for good?">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <label class="field"><span>To delete {{.Name}} and all its sessions, type its name</span><input class="input" name="name" required autocomplete="off"></label>
+        <button class="btn btn-danger" type="submit">Delete</button>
+      </form>{{end}}
+    </div>
+  </section>
+  {{end}}
+
   <section class="setting">
     <div class="setting-about">
       <h2>Reset</h2>

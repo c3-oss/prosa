@@ -24,6 +24,17 @@
       <form method="post" action="/cli/authorize/approve">
         <input type="hidden" name="request_id" value="{{.RequestID}}">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
+        {{if .Places}}
+          <fieldset class="gate-choice"><legend>Its sessions go to</legend>
+            {{range .Places}}<label><input type="radio" name="organization" value="{{.Value}}"{{if .Current}} checked{{end}}> <span>{{.Label}}</span></label>{{end}}
+          </fieldset>
+        {{end}}
+        {{if .Shared}}
+          <fieldset class="gate-choice"><legend>Sessions already on this device</legend>
+            <label><input type="radio" name="earlier" value="keep" checked> <span>Only you see them<small>What you did before today stays yours alone. New sessions follow the rules.</small></span></label>
+            <label><input type="radio" name="earlier" value="share"> <span>Share them like new ones<small>The people who can see your sessions see these too.</small></span></label>
+          </fieldset>
+        {{end}}
         <button class="btn btn-primary btn-large" type="submit">Authorize this device</button>
       </form>
       <a class="btn btn-quiet btn-large" href="/">Cancel</a>

@@ -32,7 +32,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	}
 
 	from := addDays(per.PrevStart, -calLookBack)
-	held, err := p.index.Read(r.Context(), from)
+	held, err := p.memory(r.Context()).index.Read(r.Context(), from)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -61,7 +61,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 
 	data := map[string]any{
 		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
-		"Headline": homeHeadline(per.Phrase(), measureHours, places, wf.Now.sum()),
+		"Headline": viewerFrom(r.Context()).tell(homeHeadline(per.Phrase(), measureHours, places, wf.Now.sum())),
 		"View":     per.View, "Views": homeViews(q, homeCalendar, q.Get("date")),
 		"Filters":  p.calendarFilters(r, per, links, wf.choice, devices, factFilter{Since: per.Start, Until: until}.pick(all).every()),
 		"Calendar": true, "Heading": per.Title(), "Steps": links.nav(per),

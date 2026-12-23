@@ -46,6 +46,7 @@ type fact struct {
 	Tokens                                              int64
 	Cost                                                session.CostSummary
 	Subs                                                subagentSum
+	Who                                                 string // whose it is, on pages about others
 }
 
 // namedParent is the parent in the transcript of a session.
@@ -127,6 +128,8 @@ func (l *sessionList) since(t time.Time) []*fact {
 // sessionIndex keeps the session list in memory so pages can group it by
 // project, a cut the server reports do not offer for tokens, spend or hours.
 type sessionIndex struct {
+	names map[string]string // of the people a page is about
+
 	list func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error)
 
 	load chan struct{} // held by the one full read that runs
@@ -440,7 +443,9 @@ func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) (out
 	for _, s := range sessions {
 		if !seen[s.Id] {
 			seen[s.Id] = true
-			out = append(out, newFact(s, places))
+			f := newFact(s, places)
+			f.Who = x.names[s.PersonId]
+			out = append(out, f)
 		}
 	}
 	slices.SortStableFunc(out, newer)

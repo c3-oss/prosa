@@ -47,7 +47,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if compare {
 		loadFrom = since.Add(-until.Sub(since))
 	}
-	held, err := p.index.Read(r.Context(), loadFrom.Add(-openCutoff))
+	held, err := p.memory(r.Context()).index.Read(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
 		p.unavailable(w, r, err)
@@ -159,7 +159,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"RegionURL":   opts.RegionURL(here.Region),
 		"RepoIcon":    providerIcon(here.Provider),
 		"Figures":     placeFigures(sum, prev.sum(), total, compare),
-		"Standing":    placeStanding(rank, len(ranked), here.Slug == slug),
+		"Standing":    viewerFrom(r.Context()).tell(placeStanding(rank, len(ranked), here.Slug == slug)),
 		"LastSeen":    lastSeen,
 		"LastSeenRel": relativeTime(lastSeen),
 		"Known":       known,

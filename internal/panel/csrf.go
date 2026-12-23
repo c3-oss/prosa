@@ -15,11 +15,35 @@ const loginCSRFName = "prosa_panel_login_csrf"
 func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && !p.validCSRF(r) {
-			http.Error(w, "invalid csrf token", http.StatusForbidden)
+			p.staleForm(w, r)
 			return
 		}
 		next(w, r)
 	}
+}
+
+// posted keeps a handler that changes something away from links.
+func posted(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// staleForm answers a form of a page from before the last sign-in or the last
+// change of organization.
+func (p *Panel) staleForm(w http.ResponseWriter, r *http.Request) {
+	if viewerFrom(r.Context()).Email == "" {
+		http.Error(w, "This page is out of date. Go back, load it again and try once more.", http.StatusForbidden)
+		return
+	}
+	p.answer(w, r, http.StatusForbidden, trouble{
+		Title: "That page was out of date", Text: "You signed in again or changed organization after you opened it, so nothing was saved. Go back, load the page again and repeat the change.",
+		URL: "/", Action: "Go to Home",
+	})
 }
 
 func (p *Panel) validCSRF(r *http.Request) bool {

@@ -164,6 +164,78 @@
   outline: 4px solid var(--bg);
 }
 
+.gate-wide .gate-box {
+  width: min(760px, 100%);
+}
+
+.gate-box fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.gate-choice legend {
+  margin-bottom: 6px;
+  font-weight: var(--w-medium);
+}
+
+.gate-choice label {
+  display: flex;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.gate-choice small {
+  display: block;
+}
+
+.gate-choice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+/* The development login lists everyone to become. */
+.gate-box h2 {
+  font-size: var(--text-md);
+}
+
+.become h3 {
+  margin-block: 14px 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.become ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px;
+}
+
+.become-person {
+  display: grid;
+  gap: 0;
+  justify-content: start;
+  width: 100%;
+  min-height: 50px;
+  padding-block: 6px;
+  text-align: left;
+  white-space: normal;
+}
+
+.become-person[aria-current] {
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+.become-person[aria-current] small {
+  color: inherit;
+}
+
 .gate-box h1 {
   font-size: var(--text-2xl);
   font-weight: 800;

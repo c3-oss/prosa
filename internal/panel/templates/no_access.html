@@ -1,0 +1,18 @@
+{{define "no_access"}}<!doctype html>
+<html lang="en" data-theme="atlas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>No access · prosa</title>
+  <link rel="stylesheet" href="{{assetPath "style.css"}}">
+</head>
+<body class="gate">
+  {{template "gate-map"}}
+  <main class="gate-box">
+    <h1>No access</h1>
+    <p>{{if .Email}}<b>{{.Email}}</b> has no access to this prosa.{{else}}This account has no access to this prosa.{{end}}</p>
+    <p>Ask the person who runs it for an invitation to that address, then sign in again.</p>
+    <a class="btn btn-primary btn-large" href="/login">Use another account</a>
+  </main>
+</body>
+</html>{{end}}

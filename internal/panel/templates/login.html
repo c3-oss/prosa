@@ -6,7 +6,7 @@
   <title>Login · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
 </head>
-<body class="gate">
+<body class="gate{{if .Accounts}} gate-wide{{end}}">
   {{template "gate-map"}}
   <main class="gate-box">
     <h1>prosa</h1>
@@ -16,7 +16,17 @@
     {{if .DevLoginEnabled}}
       <form method="post" action="/dev-login">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="btn btn-large{{if not .GitHubURL}} btn-primary{{end}}" type="submit">Dev login as {{.DevLoginEmail}}</button>
+        {{if .Accounts}}
+          <h2>Become someone</h2>
+          {{range .Accounts}}
+            <section class="become">
+              <h3>{{.Name}}</h3>
+              <ul>{{range .People}}<li><button class="btn become-person" type="submit" name="as" value="{{.Email}} {{.Organization}}"{{if .Current}} aria-current="true"{{end}}><b>{{.Name}}</b><small>{{.Note}}</small></button></li>{{end}}</ul>
+            </section>
+          {{end}}
+        {{else}}
+          <button class="btn btn-large{{if not .GitHubURL}} btn-primary{{end}}" type="submit">Dev login as {{.DevLoginEmail}}</button>
+        {{end}}
       </form>
       <p class="note"><code>PROSA_PANEL_DEV_LOGIN</code> is set, so sign-in is skipped on this machine. Do not use it in production.</p>
     {{end}}

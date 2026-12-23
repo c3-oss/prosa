@@ -84,7 +84,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		{Label: "Last active", URL: withQuery("/projects", q, "sort", "last") + "#list", Current: sortKey == "last"},
 		{Label: "Name", URL: withQuery("/projects", q, "sort", "name") + "#list", Current: sortKey == "name"},
 	}
-	measures := buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure)
+	measures := viewerFrom(r.Context()).tellNotes(buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure))
 	// The list below is the menu of projects.
 	wf.Filters.Menus = slices.DeleteFunc(wf.Filters.Menus, func(m filterMenu) bool { return m.Param == "project" && !m.Active })
 	p.render(w, r, "projects", map[string]any{
@@ -92,7 +92,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Nav":      "projects",
 		"CSRF":     p.csrfFromRequest(r),
 		"Filters":  wf.Filters,
-		"Headline": projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, scoped.sum()),
+		"Headline": viewerFrom(r.Context()).tell(projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, scoped.sum())),
 		"Measures": measures,
 		"Measure":  measure,
 		"Regions":  regionTabs(regions, opts, q, zoom),

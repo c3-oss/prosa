@@ -41,6 +41,28 @@ func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSe
 		"AppTokens":     appTokens,
 		"NewAppToken":   newAppTokenSecret,
 		"AppTokenError": appTokenError,
+		"Organization":  organizationSetting(viewerFrom(ctx)),
+		"Notice":        said[r.URL.Query().Get("done")],
+	}
+}
+
+// organizationView is what Settings says of the organization the viewer is in.
+type organizationView struct {
+	Name, Role                  string
+	Shared, CanStart, CanDelete bool
+}
+
+// organizationSetting is nil on a server without organizations, and for someone
+// alone who could not invite anyone.
+func organizationSetting(v *viewer) *organizationView {
+	if v.Organization.Id == "" {
+		return nil
+	}
+	owner := v.Person.Role == roleOwner
+	return &organizationView{
+		Name: organizationName(v.Organization), Role: article(v.Person.Role), Shared: !v.alone(),
+		CanStart:  !v.alone() && owner,
+		CanDelete: v.alone() && owner && len(v.All) > 1,
 	}
 }
 

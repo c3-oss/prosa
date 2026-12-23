@@ -143,9 +143,11 @@ func windowSince(t, now time.Time) string {
 }
 
 func (d *calDrawing) sessionURL(f *fact) string {
-	return "/sessions?" + url.Values{
-		"last": {windowSince(f.Start, d.period.Now)}, "place": {f.Place.Slug}, "session": {f.ID},
-	}.Encode()
+	q := url.Values{"last": {windowSince(f.Start, d.period.Now)}, "place": {f.Place.Slug}}
+	if f.S.GetFiguresOnly() {
+		return withQuery("/sessions", q, "who", d.carry.Get("who"))
+	}
+	return withQuery("/sessions", q, "session", f.ID, "who", d.carry.Get("who"))
 }
 
 func (d *calDrawing) projectURL(pl *place) string {
@@ -452,7 +454,7 @@ func (d *calDrawing) bars(g *calGrid) {
 		for i := from; i <= to; i++ {
 			taken[row][i] = true
 		}
-		title, plain := promptTitle(it.Prompt)
+		title, plain := it.title()
 		length := formatLength(it.length())
 		g.Bars = append(g.Bars, calBar{
 			Title: title, Plain: plain, Length: length, URL: d.sessionURL(it.fact), Land: d.fam.land(*it.Place),

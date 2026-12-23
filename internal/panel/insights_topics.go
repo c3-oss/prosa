@@ -39,7 +39,7 @@ func (s *insightsScope) topDelegators(limit int) []sessionLine {
 	top := s.delegators()
 	out := make([]sessionLine, 0, limit)
 	for _, f := range top[:min(limit, len(top))] {
-		out = append(out, s.line(f, "/sessions?session="+url.QueryEscape(f.ID)))
+		out = append(out, s.line(f, withQuery("/sessions", url.Values{"session": {f.ID}}, "who", s.viewer.who())))
 	}
 	return out
 }
@@ -73,7 +73,7 @@ func (s *insightsScope) timeTopic() timeView {
 	}
 	active, note := activeDays(dayRows(s.facts, since, s.until))
 	return timeView{
-		Text: timeSentence(grid), Punchcard: punch, Schedule: buildScheduleKPIs(grid),
+		Text: s.tell(timeSentence(grid)), Punchcard: punch, Schedule: buildScheduleKPIs(grid),
 		Hours: hours.Chart, PeakHour: hours.Chart.Labels[peak],
 		PeakSessions: pluralize(int64(hours.Chart.Datasets[0].Values[peak]), "session", "sessions"),
 		Active:       active, ActiveNote: note,
@@ -109,7 +109,7 @@ func (s *insightsScope) spendTopic() spendView {
 	usage, _ := sumUsage(s.facts)
 	spend, note := spendFigure(s.total)
 	v := spendView{
-		Text: spendSentence(s.total, spendByDay(s.facts)), Step: "per " + tl.step, Note: tl.note,
+		Text: s.tell(spendSentence(s.total, spendByDay(s.facts))), Step: "per " + tl.step, Note: tl.note,
 		Spend: line("spend", measureSpend, 260), SpendTotal: spend, SpendNote: note, SpendFull: costSummaryLabel(s.total.Cost),
 		Tokens: line("tokens", measureTokens, 160), TokensTotal: formatTokensCompact(s.total.Tokens),
 		TokensFull: formatPanelInt(s.total.Tokens),
@@ -149,7 +149,7 @@ func (s *insightsScope) modelsTopic() modelsView {
 		}
 	}
 	return modelsView{
-		Text: modelSentence(modelUses(s.facts, spend)), Step: tl.step, Note: tl.note,
+		Text: s.tell(modelSentence(modelUses(s.facts, spend))), Step: tl.step, Note: tl.note,
 		Share: buildModelShare(s.facts, tl), Board: buildModelBoard(s.facts, usage), Day: buildDayByModel(s.facts),
 	}
 }
@@ -169,7 +169,7 @@ func (s *insightsScope) toolsTopic() toolsView {
 	trend, legend, total := agentTrend(s.facts, tl, len(s.facts))
 	tools := buildBarRows(s.reports.tools.GetRows(), 12)
 	return toolsView{
-		Text: toolSentence(s.facts, tools), Step: "per " + tl.step, Note: tl.note, Total: total,
+		Text: s.tell(toolSentence(s.facts, tools)), Step: "per " + tl.step, Note: tl.note, Total: total,
 		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(s.reports.kinds.GetRows()),
 	}
 }
@@ -216,7 +216,7 @@ func (s *insightsScope) delegationText() []textPart {
 	if s.before.Tokens > 0 {
 		before = delegatedShare(s.prev)
 	}
-	return delegationSentence(int64(len(subagentFacts(s.facts))), delegatedShare(s.facts), before, s.last)
+	return s.tell(delegationSentence(int64(len(subagentFacts(s.facts))), delegatedShare(s.facts), before, s.last))
 }
 
 type issuesTopicView struct {
@@ -255,7 +255,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 		issuesView: buildIssues(byModel, ran),
 		Models:     flaggedModels(byModel, 10),
 	}
-	v.Text = issueSentence(v.issuesView, ran)
+	v.Text = s.tell(issueSentence(v.issuesView, ran))
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
 		v.Before = formatPanelInt(before) + " flagged in " + windowBefore(s.last)

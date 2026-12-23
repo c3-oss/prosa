@@ -117,6 +117,7 @@ func sessionSpan(s *prosav1.Session) (from, to time.Time) {
 // locate adds where the session belongs on the map.
 func (p *Panel) locate(r *http.Request, sp *sidePanelData) {
 	s := sp.Session
+	sp.CSRF, sp.Back = p.csrfFromRequest(r), sp.RelatedURL(s.GetId())
 	here := placeOf(firstNonEmpty(s.GetProjectRemote(), s.GetProjectMarker(), s.GetProjectPath()))
 	fam := p.familiesFor(r, []string{here.Region})
 	sp.Place, sp.Land, sp.RegionLand = here, fam.land(here), fam.region(here.Region)

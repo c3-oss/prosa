@@ -66,12 +66,13 @@
      dated-sessions is for lists that mix days and projects. */}}
 {{define "sessions-list"}}<ol class="lines">{{range .}}{{template "session-line" .}}{{end}}</ol>{{end}}
 {{define "dated-sessions"}}<ol class="lines is-dated">{{range .}}{{template "session-line" .}}{{end}}</ol>{{end}}
-{{define "session-line"}}<li><a class="line" href="{{.URL}}" title="{{.Full}}">{{template "session-cells" .}}</a></li>{{end}}
+{{define "session-line"}}<li>{{if .Hidden}}<span class="line">{{template "session-cells" .}}</span>{{else}}<a class="line" href="{{.URL}}" title="{{.Full}}">{{template "session-cells" .}}</a>{{end}}</li>{{end}}
 {{define "session-cells"}}<time class="line-when"{{if .WhenFull}} title="{{.WhenFull}}"{{end}}>{{.When}}</time>
   {{if .Place}}<span class="line-place"><span class="plate {{.Land}}" title="{{.Place}}">{{.Place}}</span></span>{{end}}
-  <span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full "(no prompt)"}}</span>
+  <span class="line-title{{if not .Plain}} is-tool{{end}}"{{if .Hidden}} title="You see when, how long, tokens and spend. The conversation is theirs."{{end}}>{{or .Title .Full "(no prompt)"}}</span>
   <span class="line-meta">
     {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{pluralize .Subagents "subagent" "subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}
+    {{if .Person}}<span class="line-person" title="{{.Person}}">{{.Person}}</span>{{end}}
     <span class="line-agent">{{.Mark}}{{.Agent}}</span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>

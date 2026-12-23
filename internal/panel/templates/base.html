@@ -26,6 +26,7 @@
   <div class="app" data-nav="{{.Nav}}">
     <header class="top">
       <a class="brand" href="/">prosa</a>
+      {{with .Frame.Organization}}{{template "switcher" $}}{{end}}
       <nav class="nav" aria-label="Main">
         <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
         <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
@@ -33,13 +34,16 @@
         <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>
         <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>Profiles</a>
         <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>Devices</a>
+        {{if .Frame.People}}<a class="tab nav-second" href="/people"{{if eq .Nav "people"}} aria-current="page"{{end}}>People</a>{{end}}
         <details class="nav-more" data-popup>
-          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "settings")}} is-current{{end}}">More</summary>
+          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "people") (eq .Nav "settings")}} is-current{{end}}">More</summary>
           <div class="pop nav-more-pop">
             <a href="/insights">Insights</a>
             <a href="/profiles">Profiles</a>
             <a href="/devices">Devices</a>
+            {{if .Frame.People}}<a href="/people">People</a>{{end}}
             <a href="/settings">Settings</a>
+            {{if .Frame.Become}}<a href="/login?switch=1">Become someone else</a>{{end}}
             <form method="post" action="/logout">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <button type="submit">Log out</button>
@@ -55,6 +59,7 @@
           <span id="new-sessions-count" class="tag is-on zero">0</span> new
         </a>
         <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+        {{if .Frame.Become}}<a class="top-link" href="/login?switch=1" title="Become someone else, with the development login">{{.Frame.Name}}</a>{{end}}
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
@@ -64,3 +69,18 @@
   </div>
 </body>
 </html>{{end}}
+
+{{/* switcher goes to another organization, for someone in more than one. */}}
+{{define "switcher"}}
+<details class="menu switcher" data-popup>
+  <summary aria-label="Organization: {{.Frame.Organization}}"><span class="menu-value">{{.Frame.Organization}}</span>{{template "i-chevron"}}</summary>
+  <form class="pop menu-pop" method="post" action="/organization">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="menu-list">
+      <p class="menu-group">You are in {{.Frame.Organization}}</p>
+      {{range .Frame.Others}}<button class="menu-option" type="submit" name="organization" value="{{.Value}}">Go to {{.Label}}</button>{{end}}
+      {{if .Frame.Invitations}}<a class="menu-option" href="/join">{{pluralize .Frame.Invitations "invitation" "invitations"}}</a>{{end}}
+    </div>
+  </form>
+</details>
+{{end}}

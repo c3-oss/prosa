@@ -157,8 +157,10 @@ func TestLoginSetsOAuthStateCookieForGitHubCallback(t *testing.T) {
 
 func TestDevLoginRequiresLoginCSRF(t *testing.T) {
 	t.Parallel()
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
 	p, err := New(Config{
-		ServerURL:     "http://server.test",
+		ServerURL:     server.URL,
 		AdminToken:    "secret",
 		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		OwnerEmails:   []string{"dev@localhost"},
@@ -218,7 +220,7 @@ func TestFaviconDoesNotRefreshLoginCSRF(t *testing.T) {
 func issueTestSessionCookie(t *testing.T, p *Panel) *http.Cookie {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	require.NoError(t, p.cookie.Issue(rec, "dev@localhost"))
+	require.NoError(t, p.cookie.Issue(rec, "dev@localhost", ""))
 	res := rec.Result()
 	defer res.Body.Close()
 	for _, c := range res.Cookies() {

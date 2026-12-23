@@ -400,7 +400,39 @@
   cursor: pointer;
 }
 
-.menu-option:hover {
+a.menu-option {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+button.menu-option {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  text-align: left;
+}
+
+.menu-option small {
+  margin-left: auto;
+}
+
+.menu-option[aria-current] {
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+.menu-option[aria-current] small {
+  color: inherit;
+}
+
+.menu-group {
+  padding: 8px 8px 2px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.menu-option:not([aria-current]):hover {
   background: var(--hover);
 }
 

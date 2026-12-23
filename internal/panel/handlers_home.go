@@ -84,7 +84,7 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 			from = since
 		}
 		from = from.Add(-openCutoff)
-		if !p.index.covers(from) && !dayGiven && asked.Get("year") == "" {
+		if !p.memory(r.Context()).index.covers(from) && !dayGiven && asked.Get("year") == "" {
 			return since
 		}
 		loadFrom = from
@@ -108,7 +108,7 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 		Measure: measure, Up: wf.held.up, Families: fam,
 		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), wf.Query) },
 		SessionURL: func(f *fact) string {
-			return "/sessions?" + url.Values{"last": {coveringWindow(f.Start)}, "place": {f.Place.Slug}, "session": {f.ID}}.Encode()
+			return withQuery("/sessions", url.Values{"last": {coveringWindow(f.Start)}, "place": {f.Place.Slug}, "session": {f.ID}}, "who", q.Get("who"))
 		},
 		CalendarURL: func(date string) string {
 			return withQuery("/", stripQuery(q, "last", "day"), "view", calDay, "date", date) + "#days"
@@ -136,10 +136,11 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 	total := wf.Now.sum()
 	data := map[string]any{
 		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
-		"Headline": homeHeadline(windowPhrase(wf.Last), measure, places, total),
+		"Headline": viewerFrom(r.Context()).tell(homeHeadline(windowPhrase(wf.Last), measure, places, total)),
 		"View":     homeLog, "Views": homeViews(q, homeLog, chosen), "Filters": wf.Filters,
-		"Measures": buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure), "Measure": measure, "Scale": strings.ToUpper(measure[:1]) + measure[1:] + " from",
+		"Measures": viewerFrom(r.Context()).tellNotes(buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure)), "Measure": measure, "Scale": strings.ToUpper(measure[:1]) + measure[1:] + " from",
 		"TotalsFolded": prefs[homeTotalsKey] == partFolded, "YearFolded": folded,
+		"Own":     viewerFrom(r.Context()).Who == "",
 		"YearURL": withQuery("/", q, "year", "1"),
 	}
 	if ready && (!folded || wf.Params.Get("year") != "") {
@@ -152,7 +153,7 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 		data["EarlierURL"] = withQuery("/", q, "day", earlier)
 	}
 	p.render(w, r, "home", data)
-	if p.reports != nil && len(wf.Now.Facts) > 0 {
+	if p.memory(r.Context()).reports != nil && len(wf.Now.Facts) > 0 {
 		go p.warmInsights(context.WithoutCancel(r.Context()), wf.choice, wf.Last)
 	}
 }

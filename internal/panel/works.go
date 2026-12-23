@@ -189,6 +189,9 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out 
 	})
 	seen := map[string]bool{}
 	for _, f := range sorted {
+		if f.S.GetFiguresOnly() {
+			continue
+		}
 		title, plain := promptTitle(f.Prompt)
 		if !plain && len(out) > 0 && out[0].Plain {
 			continue

@@ -20,6 +20,7 @@ import (
 // with no wrappers.
 type Turn struct {
 	Role       string
+	Speaker    string // the name to show for a user who is not the reader
 	Kind       string
 	ToolName   string
 	Ts         time.Time
