@@ -105,8 +105,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
 (every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
-about where a run works, where its messages are in the conversation, and which
-requests changed it.
+about where a run works, where its messages are in the conversation, which
+requests changed it, and who let a saved message start.
 
 ## Copies of a project
 
@@ -194,7 +194,9 @@ that you do not trust, run the runner as another user or in a virtual machine.
 `runner/log.jsonl` in prosa's data folder has every start, refusal, answer and
 end with who asked and from where. Only the machine writes it, so a server that
 was taken over cannot change it. `prosa runner log` shows it. The server keeps
-who asked for each message of a run, and a run that started cannot be deleted.
+who asked for each message of a run, from where and when. Starting a saved run
+does not change that: who started it, and when, is kept next to it, and the
+machine's log names that person. A run that started cannot be deleted.
 
 The server gets the names of the folders you allow and the addresses of their
 repositories, without the names, passwords and tokens that some people keep in

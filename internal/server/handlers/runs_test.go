@@ -874,6 +874,50 @@ func TestChangingASavedRunLeavesItsRepliesAlone(t *testing.T) {
 	require.Empty(t, l.poll(t))
 }
 
+func TestStartingASavedRunKeepsWhoAskedForWhat(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		l := newRunsLab(t)
+		l.offer.AcceptDevices = true
+		l.poll(t)
+		made, err := l.laptop.CreateRun(l.ctx, connect.NewRequest(l.ask("/w/shop", "", "one")))
+		require.NoError(t, err)
+		id := made.Msg.Run.Id
+		_, err = l.laptop.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: id, Body: "two"}))
+		require.NoError(t, err)
+		_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours'`)
+		require.NoError(t, err)
+		require.Empty(t, l.poll(t))
+		before := l.get(t, id)
+		require.Equal(t, runs.Saved, before.Run.State)
+
+		if change {
+			_, err = l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: id, Run: l.ask("/w/shop", "", "another one")}))
+		} else {
+			_, err = l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: id, Action: "start", AskedBy: "Marlow"}))
+		}
+		require.NoError(t, err)
+		after := l.get(t, id)
+		require.WithinDuration(t, time.Now().Add(runs.StartWaits), after.Run.WaitsUntil.AsTime(), time.Minute, "the 12 hours begin again")
+		for i, m := range after.Messages {
+			if i == 0 && change {
+				require.Equal(t, []string{"Marlow", "panel"}, []string{m.AskedBy, m.AskedVia}, "these are the words of the change")
+				continue
+			}
+			require.Equal(t, []string{"Laptop", "cli"}, []string{m.AskedBy, m.AskedVia})
+			require.Equal(t, before.Messages[i].CreatedAt.AsTime(), m.CreatedAt.AsTime())
+		}
+
+		for i := range after.Messages {
+			orders := l.poll(t)
+			require.Len(t, orders, 1)
+			require.Equal(t, []string{"Marlow", "Marlow", "panel"}, []string{orders[0].AskedBy, orders[0].Message.AskedBy, orders[0].Message.AskedVia},
+				"the log of the machine names who let it start")
+			l.poll(t, orders[0].Key)
+			l.report(t, int64(i+1), orders[0].Message.Id, &prosav1.Run{Id: id, State: runs.Done, SessionId: "s1"})
+		}
+	}
+}
+
 func TestHandoverIsTheEndOfTheConversation(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)

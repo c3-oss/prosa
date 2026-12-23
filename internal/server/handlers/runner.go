@@ -247,7 +247,7 @@ const (
 	// time that the agent needed for the message before it does not count, and
 	// while the machine has that one or it is on its way, there is no such time.
 	waitsSince = `CASE WHEN NOT EXISTS (SELECT 1 FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id AND p.outcome = '' AND p.sent_at IS NOT NULL)
-		THEN GREATEST(m.created_at, m.sent_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) END`
+		THEN GREATEST(m.created_at, m.released_at, m.sent_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) END`
 )
 
 // takeOff removes a machine from the list. When it comes back, it starts nothing
@@ -432,6 +432,12 @@ func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, ro
 		}
 		if !s.sent {
 			busy++
+		}
+		// The log of the machine names who let it start.
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(released_by, asked_by), COALESCE(released_via, asked_via) FROM run_messages WHERE id = $1
+		`, m.Id).Scan(&m.AskedBy, &m.AskedVia); err != nil {
+			return err
 		}
 		o := &prosav1.RunOrder{Key: fmt.Sprintf("m%d", m.Id), Kind: runs.OrderStart, Run: run, Message: m, AskedBy: m.AskedBy}
 		if run.ContextSessionId != "" && run.SessionId == "" {

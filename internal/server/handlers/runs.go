@@ -430,9 +430,10 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 	return connect.NewResponse(&prosav1.ChangeRunResponse{Run: run}), nil
 }
 
-// letGo puts all that a saved run has to say in the queue.
+// letGo puts all that a saved run has to say in the queue. Who asked for it, and
+// when, stays as it was.
 func letGo(ctx context.Context, tx pgx.Tx, run string, who asker) error {
-	_, err := tx.Exec(ctx, `UPDATE run_messages SET held = FALSE, created_at = NOW(), asked_by = $2, asked_via = $3 WHERE run_id = $1 AND held`, run, who.by, who.from)
+	_, err := tx.Exec(ctx, `UPDATE run_messages SET held = FALSE, released_at = NOW(), released_by = $2, released_via = $3 WHERE run_id = $1 AND held`, run, who.by, who.from)
 	return err
 }
 
