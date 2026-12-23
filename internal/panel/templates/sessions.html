@@ -4,7 +4,7 @@
 
 {{define "content"}}
   <section class="feed" aria-label="Sessions">
-    {{with .Notice}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+    {{with .Notice}}<p class="notice is-bad" id="missing-session" role="alert">{{.}}</p>{{end}}
     <header class="head feed-head">
       <div class="head-line">
         <h1>{{grouped .TotalCount}} {{if .Q}}{{if eq .TotalCount 1}}match{{else}}matches{{end}} for “{{.Q}}”{{else}}{{if eq .TotalCount 1}}session{{else}}sessions{{end}}{{end}}{{if .Place}} in {{.Place}}{{end}}</h1>

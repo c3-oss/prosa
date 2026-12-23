@@ -8,7 +8,7 @@
     if (!panel) return;
     panel.inert = !panel.firstElementChild;
     const covered = mobile.matches && !panel.inert;
-    document.querySelectorAll(".app > :not(#side-panel)").forEach(el => {
+    document.querySelectorAll(".skip, .app > :not(#side-panel)").forEach(el => {
       el.inert = covered;
     });
     if (covered && !panel.contains(document.activeElement)) panel.focus();
@@ -68,21 +68,21 @@
 
   // The bar above leaves with the page. While the list is at its top, reading
   // the session beside it moves the bar too.
-  const side = document.getElementById("side-panel"), bar = document.querySelector(".top");
+  // Going back replaces both, so they are looked up each time.
+  const barHeight = () => document.querySelector(".top")?.offsetHeight || 0;
   function fitPanel() {
-    side.style.setProperty("--bar", Math.max(0, bar.offsetHeight - window.scrollY) + "px");
+    document.getElementById("side-panel")?.style.setProperty("--bar", Math.max(0, barHeight() - window.scrollY) + "px");
   }
-  if (side && bar) {
-    fitPanel();
-    window.addEventListener("scroll", fitPanel, { passive: true });
-    window.addEventListener("resize", fitPanel, { passive: true });
-    side.addEventListener("scroll", () => {
-      if (!mobile.matches && window.scrollY <= bar.offsetHeight) window.scrollTo(0, Math.min(side.scrollTop, bar.offsetHeight));
-    }, { passive: true });
-  }
+  fitPanel();
+  window.addEventListener("scroll", fitPanel, { passive: true });
+  window.addEventListener("resize", fitPanel, { passive: true });
+  document.addEventListener("scroll", ev => {
+    if (ev.target.id !== "side-panel" || mobile.matches || window.scrollY > barHeight()) return;
+    window.scrollTo(0, Math.min(ev.target.scrollTop, barHeight()));
+  }, { capture: true, passive: true });
 
   mobile.addEventListener("change", syncBackground);
-  document.addEventListener("htmx:historyRestore", restorePanel);
+  document.addEventListener("htmx:historyRestore", () => { fitPanel(); restorePanel(); });
   restorePanel();
   if (window.location.hash === "#search") document.getElementById("search")?.focus();
 
@@ -131,6 +131,7 @@
   document.addEventListener("htmx:afterSwap", function (ev) {
     if (ev.target.id !== "side-panel") return;
     putBack?.();
+    document.getElementById("missing-session")?.remove();
     const source = ev.detail.requestConfig?.elt;
     if (source?.matches(feedLink)) opener = source;
     else opener = linkFor(ev.detail.pathInfo?.requestPath.split("/").pop()) || opener;
