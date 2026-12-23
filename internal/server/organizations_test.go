@@ -97,15 +97,28 @@ func (w *world) shared(as who, id string) string {
 	return fmt.Sprintf(`{%s,"audience":%q}`, which, field(w.t, w.can(as, organizations+"Get", `{}`), "audience"))
 }
 
-func rule(viewer, seen, level, before string) string {
-	return fmt.Sprintf(`{"viewerTeam":%q,"seenTeam":%q,"level":%q,"before":%q}`, viewer, seen, level, before)
+// in is what a form about acme sends of the teams that were chosen in it.
+func (w *world) in(teams ...string) string {
+	w.t.Helper()
+	versions := map[string]string{}
+	for _, id := range teams {
+		versions[id] = w.version(id)
+	}
+	out, err := json.Marshal(versions)
+	require.NoError(w.t, err)
+	return `"teamVersions":` + string(out)
+}
+
+func (w *world) rule(viewer, seen, level, before string) string {
+	w.t.Helper()
+	return fmt.Sprintf(`{"viewerTeam":%q,"seenTeam":%q,"level":%q,"before":%q,%s}`, viewer, seen, level, before, w.in(viewer, seen))
 }
 
 func (w *world) updated(person, role string, teams ...string) string {
 	w.t.Helper()
 	ids, err := json.Marshal(append([]string{}, teams...))
 	require.NoError(w.t, err)
-	return fmt.Sprintf(`{"personId":%q,"role":%q,"teamIds":%s,"version":%q}`, person, role, ids, w.version(person))
+	return fmt.Sprintf(`{"personId":%q,"role":%q,"teamIds":%s,"version":%q,%s}`, person, role, ids, w.version(person), w.in(teams...))
 }
 
 func field(t *testing.T, answer, name string) string {
@@ -186,7 +199,7 @@ func TestInvitations(t *testing.T) {
 	}
 
 	require.NotContains(t, w.can(itself, organizations+"SignIn", signIn(`"new@example.com"`)), "personId", "nobody invited them")
-	w.can(ana, organizations+"Invite", `{"email":" New@Example.com ","role":"member","teamIds":["payments"]}`)
+	w.can(ana, organizations+"Invite", `{"email":" New@Example.com ","role":"member","teamIds":["payments"],`+w.in("payments")+`}`)
 	require.Contains(t, w.can(itself, organizations+"SignIn", signIn(`"old@example.com","NEW@example.com"`)), `"email":"new@example.com"`)
 	require.Equal(t, "nothing", w.told(newcomer("acme"), "bia"), "an invitation opens nothing by itself")
 
@@ -200,9 +213,9 @@ func TestInvitations(t *testing.T) {
 		return strings.Split(strings.Split(w.can(newcomer(""), organizations+"Me", `{}`), `"terms":"`)[1], `"`)[0]
 	}
 	read := terms()
-	w.can(ana, organizations+"SetAccess", rule("support", "payments", "sessions", ""))
+	w.can(ana, organizations+"SetAccess", w.rule("support", "payments", "sessions", ""))
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true,"terms":"`+read+`"}`, "has just changed")
-	w.can(ana, organizations+"SetAccess", rule("support", "payments", "", "sessions"))
+	w.can(ana, organizations+"SetAccess", w.rule("support", "payments", "", "sessions"))
 	require.Equal(t, read, terms())
 	w.joins(newcomer(""), id)
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
@@ -441,7 +454,7 @@ func TestStampNeverReturns(t *testing.T) {
 	seen := map[string]bool{stamp(): true}
 	before := ""
 	for _, level := range []string{"sessions", "", "sessions", ""} {
-		w.can(ana, organizations+"SetAccess", rule("payments", "platform", level, before))
+		w.can(ana, organizations+"SetAccess", w.rule("payments", "platform", level, before))
 		before = level
 		require.False(t, seen[stamp()], level)
 		seen[stamp()] = true
@@ -468,8 +481,8 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	ana := panel("ana", "acme")
-	w.can(ana, organizations+"SetAccess", rule("payments", "platform", "sessions", ""))
-	w.can(ana, organizations+"SetAccess", rule("payments", "platform", "sessions", ""))
+	w.can(ana, organizations+"SetAccess", w.rule("payments", "platform", "sessions", ""))
+	w.can(ana, organizations+"SetAccess", w.rule("payments", "platform", "sessions", ""))
 	require.Equal(t, "sessions", w.told(panel("bia", "acme"), "davi"))
 	w.can(ana, organizations+"UpdatePerson", w.updated("gil", "member", "platform"))
 	w.can(ana, organizations+"DeleteTeam", fmt.Sprintf(`{"id":"payments","version":%q}`, w.version("payments")))
@@ -647,6 +660,43 @@ func TestOnlyYouCoversALoop(t *testing.T) {
 	require.Equal(t, "id-bia,id-child-bia", w.one(`SELECT string_agg(id, ',' ORDER BY id) FROM sessions WHERE person_id = 'bia' AND private`))
 }
 
+// A loop can go through two organizations. Neither part is shared while the other is
+// Only you, so nobody reads what a private session started.
+func TestOnlyYouInALoopOfTwoOrganizations(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	acme, other := panel("gil", "acme"), panel("gil", "other")
+	for _, s := range [][3]string{{"gil", "a", "b"}, {"gil-other", "b", "a"}} {
+		status, answer := w.push(s[0], s[1], s[2])
+		require.Equal(t, http.StatusOK, status, answer)
+	}
+	w.can(acme, setPrivate, `{"id":"a","private":true}`)
+	w.cannot(acme, setPrivate, w.shared(acme, "a"), "Share that one")
+	w.cannot(other, setPrivate, w.shared(other, "b"), "Share that one")
+	require.Equal(t, "2", w.one(`SELECT COUNT(*) FROM sessions WHERE id IN ('a', 'b') AND private`))
+}
+
+// What the panel needs to know of a family comes with the session.
+func TestSessionSaysWhereItsFamilyBegins(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for i := range 30 {
+		status, answer := w.push("bia", fmt.Sprint("loop-", i), fmt.Sprint("loop-", (i+1)%30))
+		require.Equal(t, http.StatusOK, status, answer)
+	}
+	status, answer := w.push("bia", "under", "loop-0")
+	require.Equal(t, http.StatusOK, status, answer)
+	status, answer = w.push("bia", "lost", "nowhere")
+	require.Equal(t, http.StatusOK, status, answer)
+	for id, want := range map[string][2]bool{ // the parent is here, it begins a family
+		"id-bia": {false, true}, "id-child-bia": {true, false}, "loop-7": {true, true}, "under": {true, false}, "lost": {false, true},
+	} {
+		var got struct{ ParentHere, BeginsFamily bool }
+		require.NoError(t, json.Unmarshal([]byte(w.can(panel("bia", "acme"), "/prosa.v1.SessionsService/Get", `{"id":"`+id+`"}`)), &got))
+		require.Equal(t, want, [2]bool{got.ParentHere, got.BeginsFamily}, id)
+	}
+}
+
 // A computer that two people use: the second one's sync leaves what the first one
 // sent. The same goes for what someone sent from another computer.
 func TestOneComputerOfTwoPeople(t *testing.T) {
@@ -683,20 +733,41 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 	w.cannot(rui, organizations+"SaveTeam", rename("", `"rui"`), `changed the team {team}`)
 
 	// A rule that was taken away does not come back as a smaller one.
-	w.can(ana, organizations+"SetAccess", rule("platform", "payments", "", "sessions"))
-	w.cannot(rui, organizations+"SetAccess", rule("platform", "payments", "figures", "sessions"), "changed this rule")
+	w.can(ana, organizations+"SetAccess", w.rule("platform", "payments", "", "sessions"))
+	w.cannot(rui, organizations+"SetAccess", w.rule("platform", "payments", "figures", "sessions"), "changed this rule")
 	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
-	w.can(rui, organizations+"SetAccess", rule("platform", "payments", "figures", ""))
+	w.can(rui, organizations+"SetAccess", w.rule("platform", "payments", "figures", ""))
 	// Nor does a new one replace what was decided meanwhile.
-	w.cannot(ana, organizations+"SetAccess", rule("platform", "payments", "sessions", ""), "already a line")
+	w.cannot(ana, organizations+"SetAccess", w.rule("platform", "payments", "sessions", ""), "already a line")
 	require.Equal(t, "figures", w.told(panel("davi", "acme"), "bia"))
 
 	// A team that is deleted is the one that was read, with its rules.
 	remove := func(version string) string { return fmt.Sprintf(`{"id":"payments","version":%q}`, version) }
 	form = w.version("payments")
-	w.can(ana, organizations+"SetAccess", rule("support", "payments", "figures", ""))
+	w.can(ana, organizations+"SetAccess", w.rule("support", "payments", "figures", ""))
 	w.cannot(rui, organizations+"DeleteTeam", remove(form), "changed the team payments")
 	w.can(rui, organizations+"DeleteTeam", remove(w.version("payments")))
+}
+
+// A team in a form is the one that the page showed, by its name, people and rules.
+func TestAnOldFormMissesAnotherTeam(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, rui := panel("ana", "acme"), panel("rui", "acme")
+	more := w.rule("support", "platform", "", "sessions")
+	add := w.rule("platform", "support", "sessions", "figures")
+	put := w.updated("gil", "member", "support")
+	invite := `{"email":"x@example.com","role":"member","teamIds":["support"],` + w.in("support") + `}`
+	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"support","name":"Contractors","personIds":["caio"],"version":%q}`, w.version("support")))
+	for procedure, form := range map[string]string{"SetAccess": add, "UpdatePerson": put, "Invite": invite} {
+		w.cannot(rui, organizations+procedure, form, "changed the team Contractors")
+	}
+	w.cannot(rui, organizations+"SetAccess", more, "changed the team Contractors")
+	w.can(rui, organizations+"UpdatePerson", w.updated("gil", "member", "support"))
+	// Teams that someone was in already are not asked about.
+	kept := w.updated("gil", "admin", "support")
+	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"support","name":"Help","personIds":["gil"],"version":%q}`, w.version("support")))
+	w.can(rui, organizations+"UpdatePerson", kept)
 }
 
 // What was asked about someone's stay holds for that stay only.
@@ -705,7 +776,7 @@ func TestAnOldFormMissesWhoCameBack(t *testing.T) {
 	w := newWorld(t)
 	ana, rui := panel("ana", "acme"), panel("rui", "acme")
 	again := func() {
-		w.can(rui, organizations+"Invite", `{"email":"davi@example.com","role":"member","teamIds":["platform"]}`)
+		w.can(rui, organizations+"Invite", `{"email":"davi@example.com","role":"member","teamIds":["platform"],`+w.in("platform")+`}`)
 		w.joins(panel("davi", ""), w.one(`SELECT id FROM invitations`))
 	}
 	here := w.about(ana, "davi")
@@ -781,6 +852,8 @@ func TestOneNameForTwoPeople(t *testing.T) {
 	require.Contains(t, names(), "Alex Silva,", "the other one is not in this organization")
 	w.exec(`UPDATE people SET name = 'alex silva' WHERE id = 'caio'`)
 	require.Contains(t, names(), "Alex Silva (bia@example.com),alex silva (caio@example.com),")
+	w.exec(`UPDATE people SET name = 'Alex Silva (bia@example.com)' WHERE id = 'davi'`)
+	require.Contains(t, names(), "Alex Silva (bia@example.com) (davi@example.com),", "nor by the name of the other with their address")
 	w.can(ana, organizations+"RemovePerson", w.about(ana, "bia"))
 	require.Contains(t, w.can(ana, organizations+"ListActivity", `{}`), "Alex Silva (bia@example.com)")
 
@@ -788,6 +861,17 @@ func TestOneNameForTwoPeople(t *testing.T) {
 	w.cannot(ana, organizations+"Create", `{"name":"ACME"}`, "Choose another name")
 	w.can(ana, organizations+"Create", `{"name":"Labs"}`)
 	w.cannot(ana, organizations+"Rename", `{"name":"labs"}`, "Choose another name")
+	made := make(chan int, 4)
+	for range cap(made) {
+		go func() {
+			status, _ := w.call(ana, organizations+"Create", `{"name":"Twice"}`)
+			made <- status
+		}()
+	}
+	for range cap(made) {
+		<-made
+	}
+	require.Equal(t, "1", w.one(`SELECT COUNT(*) FROM organizations WHERE name = 'Twice'`))
 	require.Contains(t, w.can(ana, organizations+"Me", `{}`), `"ana@example.com"`)
 }
 
@@ -806,10 +890,13 @@ func TestInvitationThatNames(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	fay := panel("fay", "other")
+	w.exec(`UPDATE organizations SET name = '' WHERE id = 'other'`)
 	w.cannot(fay, organizations+"Invite", `{"email":"gil@example.com","role":"member","organizationName":"New name"}`, "already in the organization")
-	require.Equal(t, "Other", w.one(`SELECT name FROM organizations WHERE id = 'other'`))
+	require.Empty(t, w.one(`SELECT name FROM organizations WHERE id = 'other'`))
 	w.can(fay, organizations+"Invite", `{"email":"new@example.com","role":"member","organizationName":"New name"}`)
 	require.Equal(t, "New name", w.one(`SELECT name FROM organizations WHERE id = 'other'`))
+	w.cannot(fay, organizations+"Invite", `{"email":"next@example.com","role":"member","organizationName":"Studio"}`, "called New name by now")
+	require.Equal(t, "1", w.one(`SELECT COUNT(*) FROM invitations`))
 }
 
 // Who shares was told with whom.

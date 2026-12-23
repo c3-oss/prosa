@@ -261,16 +261,14 @@ func (f *sessionFeed) readable(ctx context.Context, caller auth.Caller, mine boo
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
 	defer cancel()
-	_, scope, err := caller.Look(ctx, f.pool)
-	if err != nil {
-		return nil, err
-	}
+	var people []string
 	if mine {
-		scope = scope.Only([]string{caller.Person})
+		people = []string{caller.Person}
 	}
-	rows, err := scope.Reader(f.pool).Query(ctx, `SELECT id FROM sessions WHERE id = ANY($1) AND readable ORDER BY id`, sessions)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	var out []string
+	err := readAtOnce(auth.WithCaller(ctx, caller), f.pool, people, func(db auth.Reader) (err error) {
+		out, err = collect(ctx, db, pgx.RowTo[string], `SELECT id FROM sessions WHERE id = ANY($1) AND readable ORDER BY id`, sessions)
+		return err
+	})
+	return out, err
 }

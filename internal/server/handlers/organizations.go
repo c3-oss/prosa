@@ -40,7 +40,8 @@ func addressIn(organization, person string) string {
 }
 
 // nameIn is what an organization calls a person p. Two people with one name are
-// told apart by their addresses, wherever they are named.
+// told apart by their addresses, wherever they are named. So is one whose name has
+// an address in it, which can be that of someone else.
 func nameIn(organization string) string {
 	email := addressIn(organization, "p.id")
 	other := `EXISTS (SELECT 1 FROM people q JOIN organization_people oq ON oq.person_id = q.id
@@ -48,7 +49,7 @@ func nameIn(organization string) string {
 	return `CASE
 		WHEN p.name = '' AND ` + other + `COALESCE(NULLIF(q.name, ''), split_part(oq.email, '@', 1))) = split_part(` + email + `, '@', 1)) THEN ` + email + `
 		WHEN p.name = '' THEN split_part(` + email + `, '@', 1)
-		WHEN ` + other + `q.name) = lower(p.name)) THEN p.name || ' (' || ` + email + ` || ')'
+		WHEN p.name LIKE '%@%' OR ` + other + `q.name) = lower(p.name)) THEN p.name || ' (' || ` + email + ` || ')'
 		ELSE p.name END`
 }
 

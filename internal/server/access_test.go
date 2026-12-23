@@ -551,6 +551,9 @@ func TestEveryProcedureHasARule(t *testing.T) {
 	}
 	w.exec(`INSERT INTO people(id, name) VALUES ('alone', 'alone')`)
 	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('alone@example.com', 'alone')`)
+	// The last, since a device ends its own access, and then people leave.
+	last := []string{"/prosa.v1.DevicesService/Revoke", "/prosa.v1.OrganizationsService/Leave"}
+	procedures = append(slices.DeleteFunc(procedures, func(p string) bool { return slices.Contains(last, p) }), last...)
 	for _, p := range procedures {
 		if p == "/sse/events" {
 			continue // TestLiveEventsAreOnlyOfWhatIsRead
@@ -564,9 +567,6 @@ func TestEveryProcedureHasARule(t *testing.T) {
 			if one.as[auth.EmailHeader] != "" || one.kind == "panel" {
 				reached = reached || allowed
 				allowed = reached
-			}
-			if allowed && slices.Contains([]string{"Leave", "Revoke", "Delete"}, p[strings.LastIndex(p, "/")+1:]) {
-				continue // it would change who is there
 			}
 			status, answer := w.call(one.as, p, `{}`)
 			refused := status == http.StatusUnauthorized || status == http.StatusForbidden || strings.Contains(answer, "not in this organization")

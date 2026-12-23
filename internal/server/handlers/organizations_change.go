@@ -305,8 +305,28 @@ func (c change) rename(ctx context.Context, name string) error {
 	return c.log(ctx, "organization.renamed", "organization", name)
 }
 
-// nameIsNew keeps people from giving two of their organizations one name.
+// firstName names an organization that has no name. When someone was faster, the
+// name on the page is not the one to invite to.
+func (c change) firstName(ctx context.Context, name string) error {
+	var now string
+	if err := c.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, c.caller.Organization).Scan(&now); err != nil {
+		return err
+	}
+	switch now {
+	case "":
+		return c.rename(ctx, name)
+	case cleanName(name):
+		return nil
+	}
+	return refuse(connect.CodeFailedPrecondition, "The organization is called {name} by now. Invite them again if that is right.", "name", now)
+}
+
+// nameIsNew keeps people from giving two of their organizations one name. Of two
+// at a time, the second waits for the first.
 func (c change) nameIsNew(ctx context.Context, name string) error {
+	if _, err := c.Exec(ctx, `SELECT pg_advisory_xact_lock(6, hashtext($1))`, c.caller.Person); err != nil {
+		return err
+	}
 	var taken bool
 	err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op JOIN organizations o ON o.id = op.organization_id
 		WHERE op.person_id = $1 AND op.left_at IS NULL AND o.id <> $2 AND lower(o.name) = lower($3))`, c.caller.Person, c.caller.Organization, name).Scan(&taken)
@@ -327,11 +347,14 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 			return err
 		}
 		if req.Msg.OrganizationName != "" {
-			if err := c.rename(ctx, req.Msg.OrganizationName); err != nil {
+			if err := c.firstName(ctx, req.Msg.OrganizationName); err != nil {
 				return err
 			}
 		}
 		teams := unique(req.Msg.TeamIds)
+		if err := c.teamsAre(ctx, teams, req.Msg.TeamVersions); err != nil {
+			return err
+		}
 		names, err := c.teamNames(ctx, teams)
 		if err != nil {
 			return err
@@ -425,6 +448,10 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 		}
 		had, err := collect(ctx, c.Tx, pgx.RowTo[string], `SELECT team_id FROM team_people WHERE organization_id = $1 AND person_id = $2`, c.caller.Organization, person)
 		if err != nil || slices.Equal(unique(had), teams) {
+			return err
+		}
+		fresh := slices.DeleteFunc(slices.Clone(teams), func(id string) bool { return slices.Contains(had, id) })
+		if err := c.teamsAre(ctx, fresh, req.Msg.TeamVersions); err != nil {
 			return err
 		}
 		before, err := c.teamNames(ctx, unique(had))
@@ -557,6 +584,17 @@ func (c change) team(ctx context.Context, id, read string) (string, error) {
 	return name, err
 }
 
+// teamsAre refuses to put someone in teams, or to let them see and be seen, when
+// one of these is not what the page showed any more.
+func (c change) teamsAre(ctx context.Context, ids []string, read map[string]string) error {
+	for _, id := range ids {
+		if _, err := c.team(ctx, id, read[id]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c change) nameTeam(ctx context.Context, name, query string, args ...any) error {
 	_, err := c.Exec(ctx, query, args...)
 	var taken *pgconn.PgError
@@ -608,6 +646,9 @@ func (h *OrganizationsHandler) DeleteTeam(ctx context.Context, req *connect.Requ
 
 func (h *OrganizationsHandler) SetAccess(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSetAccessRequest]) (*connect.Response[prosav1.OrganizationsServiceSetAccessResponse], error) {
 	err := h.change(ctx, func(c change) error {
+		if err := c.teamsAre(ctx, unique([]string{req.Msg.ViewerTeam, req.Msg.SeenTeam}), req.Msg.TeamVersions); err != nil {
+			return err
+		}
 		return c.setAccess(ctx, req.Msg.ViewerTeam, req.Msg.SeenTeam, req.Msg.Level, req.Msg.Before)
 	})
 	return connect.NewResponse(&prosav1.OrganizationsServiceSetAccessResponse{}), err

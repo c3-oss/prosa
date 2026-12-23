@@ -55,10 +55,10 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 			if !found {
 				return noSession(req.Msg.Id)
 			}
-			// A private session has nothing below it that others read. When two name each
-			// other as the one that started them, either one shares both.
+			// A private session has nothing below it that others read. When two here name
+			// each other as the one that started them, either one shares both.
 			var inside bool
-			if err := tx.QueryRow(ctx, familyOf(`id = $1`, false)+`SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON `+startedBy+`
+			if err := tx.QueryRow(ctx, familyOf(`id = $1`, true)+`SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON `+startedBy+`
 				WHERE s.id = $1 AND o.private AND o.id NOT IN (SELECT id FROM family))`, req.Msg.Id).Scan(&inside); err != nil {
 				return err
 			}

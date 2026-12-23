@@ -42,8 +42,18 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 		if out.Turns, err = selectTurns(ctx, db, req.Msg.Id, window); err != nil {
 			return err
 		}
-		out.Tools, err = selectTools(ctx, db, req.Msg.Id)
-		return err
+		if out.Tools, err = selectTools(ctx, db, req.Msg.Id); err != nil {
+			return err
+		}
+		return db.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM sessions o WHERE o.id = s.parent_session_id AND o.readable),
+			       NOT EXISTS (SELECT 1 FROM sessions o WHERE `+startedBy+`)
+			       OR EXISTS (WITH RECURSIVE above AS (
+			           SELECT s.parent_session_id AS id
+			           UNION
+			           SELECT o.parent_session_id FROM sessions o JOIN above ON o.id = above.id WHERE o.person_id = s.person_id
+			       ) SELECT 1 FROM above WHERE above.id = s.id)
+			FROM sessions s WHERE s.id = $1`, req.Msg.Id).Scan(&out.ParentHere, &out.BeginsFamily)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, noSession(req.Msg.Id)

@@ -223,8 +223,10 @@ message OrganizationsServiceInviteRequest {
   string email = 1;
   string role = 2;
   repeated string team_ids = 3;
-  // organization_name also names the organization, "" leaves it as it is.
+  // organization_name also names an organization that has no name yet.
   string organization_name = 4;
+  // team_versions has the version of each of these teams.
+  map<string, string> team_versions = 5;
 }
 message OrganizationsServiceInviteResponse {
   Invitation invitation = 1;
@@ -242,6 +244,8 @@ message OrganizationsServiceUpdatePersonRequest {
   string role = 2;
   repeated string team_ids = 3;
   string version = 4;
+  // team_versions has the version of each team that they are put in.
+  map<string, string> team_versions = 5;
 }
 message OrganizationsServiceUpdatePersonResponse {}
 
@@ -275,6 +279,8 @@ message OrganizationsServiceSetAccessRequest {
   string level = 3; // "" takes the rule away
   // before is what the rule said when it was read, "" when there was none.
   string before = 4;
+  // team_versions has the version of both teams.
+  map<string, string> team_versions = 5;
 }
 message OrganizationsServiceSetAccessResponse {}
 

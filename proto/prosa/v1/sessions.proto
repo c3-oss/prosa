@@ -328,6 +328,11 @@ message GetResponse {
   // tool_result/operational), ignoring any window. Feeds the panel's
   // "turns" KPI so it stays exact even when turns are windowed.
   int64 message_turns = 5;
+  // parent_here means that the caller can open the session named as the parent.
+  bool parent_here = 6;
+  // begins_family means that nothing of the same person here started it, or that
+  // it leads back to itself. Only you is set on those, and covers what is below.
+  bool begins_family = 7;
 }
 
 message SearchRequest {
