@@ -405,10 +405,8 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run) error {
 	if !runs.ValidModel(run.Model) {
 		return invalid("%q does not look like the name of a model", run.Model)
 	}
-	if run.ResumeSessionId == "" {
-		if err := checkFits(m, at, run); err != nil {
-			return err
-		}
+	if err := checkFits(m, at, run); err != nil {
+		return err
 	}
 	if err := checkFreedom(m, run.Freedom); err != nil {
 		return err
@@ -439,10 +437,11 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run) error {
 }
 
 // checkFits refuses a model or a profile that belongs to another agent of the
-// machine, which a form may still have after the agent changed.
+// machine, which a form may still have after the agent changed. A session goes on
+// in the profile it has, also when the machine does not list that one.
 func checkFits(m *prosav1.Machine, at int, run *prosav1.Run) error {
 	a := m.Agents[at]
-	if run.Profile != "" && run.Profile != session.DefaultProfile && !slices.Contains(a.Profiles, run.Profile) {
+	if run.ResumeSessionId == "" && run.Profile != "" && run.Profile != session.DefaultProfile && !slices.Contains(a.Profiles, run.Profile) {
 		return invalid("this agent has no profile called %q", run.Profile)
 	}
 	if run.Model == "" || slices.Contains(a.Models, run.Model) {
