@@ -223,7 +223,6 @@ func (x *sessionIndex) reloadAll(ctx context.Context) error {
 }
 
 func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
-	seenAt := time.Now()
 	facts, asOf, err := x.fetch(ctx, &prosav1.ListRequest{Since: timestamppb.New(since)})
 	if err != nil {
 		return err
@@ -232,17 +231,12 @@ func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
 		return err
 	}
 	defer func() { <-x.look }()
-	x.mu.RLock()
-	behind := x.seenAt.After(seenAt)
-	x.mu.RUnlock()
-	if behind { // changes came in during the read
-		seenAt = time.Now()
-		var changed []*fact
-		if changed, asOf, err = x.changes(ctx, asOf); err != nil {
-			return err
-		}
-		facts = merge(facts, changed, since)
+	seenAt := time.Now()
+	changed, asOf, err := x.changes(ctx, asOf) // during the read
+	if err != nil {
+		return err
 	}
+	facts = merge(facts, changed, since)
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.facts, x.up = facts, lineageOf(facts)
@@ -322,95 +316,91 @@ func merge(old, changed []*fact, since time.Time) []*fact {
 var indexUntil = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // fetch reads every session that req asks for, newest first, and where the
-// next look for changes starts.
+// next look for changes starts. A push meanwhile can hide only the session it
+// changes, and that look finds it.
 func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) ([]*fact, time.Time, error) {
 	req.Until, req.Limit = timestamppb.New(indexUntil), sessionsListBatch
-	sessions, asOf, whole, err := x.readAtOnce(ctx, req)
-	if err == nil && !whole {
-		sessions, err = x.readInTurn(ctx, req)
-	}
+	asOf := time.Now()
+	first, err := x.list(ctx, req)
 	if err != nil {
 		return nil, asOf, err
 	}
-	places := map[string]*place{}
+	if first.AsOf != nil {
+		asOf = first.AsOf.AsTime()
+	}
+	sessions := first.Sessions
+	if len(sessions) == sessionsListBatch {
+		rest, err := x.fetchRest(ctx, req, sessions[len(sessions)-1], int(first.TotalCount)-len(sessions))
+		if err != nil {
+			return nil, asOf, err
+		}
+		sessions = append(sessions, rest...)
+	}
+	places, seen := map[string]*place{}, make(map[string]bool, len(sessions))
 	out := make([]*fact, 0, len(sessions))
 	for _, s := range sessions {
-		out = append(out, newFact(s, places))
+		if !seen[s.Id] {
+			seen[s.Id] = true
+			out = append(out, newFact(s, places))
+		}
 	}
 	slices.SortStableFunc(out, newer)
 	return out, asOf, nil
 }
 
-// readAtOnce reads the pages of a list side by side. A push in between moves
-// sessions from one page to another, and then the list is not whole.
-func (x *sessionIndex) readAtOnce(ctx context.Context, req *prosav1.ListRequest) (out []*prosav1.Session, asOf time.Time, whole bool, err error) {
-	page := func(ctx context.Context, offset int) (*prosav1.ListResponse, error) {
-		one := proto.Clone(req).(*prosav1.ListRequest)
-		one.Offset = int32(offset)
-		return x.list(ctx, one)
-	}
-	asOf = time.Now()
-	first, err := page(ctx, 0)
-	if err != nil {
-		return nil, asOf, false, err
-	}
-	if first.AsOf != nil {
-		asOf = first.AsOf.AsTime()
-	}
-	if len(first.Sessions) < sessionsListBatch {
-		return first.Sessions, asOf, true, nil
-	}
-	pages := make([]*prosav1.ListResponse, 1+max(0, int(first.TotalCount)-1)/sessionsListBatch)
-	pages[0] = first
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(indexConcurrency)
-	for i := 1; i < len(pages); i++ {
-		g.Go(func() error {
-			resp, err := page(gctx, i*sessionsListBatch)
-			pages[i] = resp
+// fetchRest reads the sessions after last, about count of them, in stretches
+// side by side. Each stretch begins where the one before it ends, so it makes
+// no difference where they are cut.
+func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, last *prosav1.Session, count int) ([]*prosav1.Session, error) {
+	stretches := min(indexConcurrency, 1+max(0, count)/sessionsListBatch)
+	ends := make([]*timestamppb.Timestamp, stretches)
+	cuts, cctx := errgroup.WithContext(ctx)
+	for i := range ends {
+		ends[i] = req.Since
+		if i == stretches-1 {
+			break
+		}
+		cuts.Go(func() error {
+			one := proto.Clone(req).(*prosav1.ListRequest)
+			one.Limit, one.Offset = 1, int32(sessionsListBatch+count*(i+1)/stretches)
+			resp, err := x.list(cctx, one)
+			if err == nil && len(resp.Sessions) > 0 {
+				ends[i] = resp.Sessions[0].StartedAt
+			}
 			return err
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return nil, asOf, false, err
+	if err := cuts.Wait(); err != nil {
+		return nil, err
 	}
-	seen := make(map[string]bool, first.TotalCount)
-	whole = true
-	for _, resp := range pages {
-		whole = whole && resp.TotalCount == first.TotalCount
-		for _, s := range resp.Sessions {
-			seen[s.Id] = true
-			out = append(out, s)
-		}
-	}
-	return out, asOf, whole && len(seen) == len(out) && int64(len(out)) == first.TotalCount, nil
-}
 
-// readInTurn reads a list from the latest session back. Each page begins where
-// the last one ended, so that no push can move a session past it.
-func (x *sessionIndex) readInTurn(ctx context.Context, req *prosav1.ListRequest) (out []*prosav1.Session, err error) {
-	next, seen := proto.Clone(req).(*prosav1.ListRequest), map[string]bool{}
-	for {
-		resp, err := x.list(ctx, proto.Clone(next).(*prosav1.ListRequest))
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range resp.Sessions {
-			if !seen[s.Id] {
-				seen[s.Id] = true
-				out = append(out, s)
-			}
-		}
-		if len(resp.Sessions) < sessionsListBatch {
-			return out, nil
-		}
-		last := resp.Sessions[len(resp.Sessions)-1].StartedAt
-		if last.AsTime().Equal(next.Until.AsTime()) { // more than a page began at this moment
-			next.Offset += sessionsListBatch
+	read := make([][]*prosav1.Session, stretches)
+	g, gctx := errgroup.WithContext(ctx)
+	for i, end := range ends {
+		next := proto.Clone(req).(*prosav1.ListRequest)
+		next.Since = end
+		if i == 0 {
+			next.Until, next.AfterId = last.StartedAt, last.Id
 		} else {
-			next.Until, next.Offset = last, 0
+			next.Until = ends[i-1]
 		}
+		g.Go(func() error {
+			for {
+				resp, err := x.list(gctx, next)
+				if err != nil {
+					return err
+				}
+				read[i] = append(read[i], resp.Sessions...)
+				if len(resp.Sessions) < sessionsListBatch {
+					return nil
+				}
+				last := resp.Sessions[len(resp.Sessions)-1]
+				next.Until, next.AfterId = last.StartedAt, last.Id
+			}
+		})
 	}
+	err := g.Wait()
+	return slices.Concat(read...), err
 }
 
 func newFact(s *prosav1.Session, places map[string]*place) *fact {

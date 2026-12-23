@@ -73,7 +73,7 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 	}
 	for id, one := range s.byID {
 		at := one.StartedAt.AsTime()
-		if changed[id] && !at.Before(req.Since.AsTime()) && !at.After(req.Until.AsTime()) && (req.Query == "" || strings.Contains(one.FirstPrompt, req.Query)) {
+		if changed[id] && !at.Before(req.Since.AsTime()) && !at.After(req.Until.AsTime()) && (req.AfterId == "" || at.Before(req.Until.AsTime()) || id > req.AfterId) && (req.Query == "" || strings.Contains(one.FirstPrompt, req.Query)) {
 			copied := &prosav1.Session{
 				Id: one.Id, Agent: one.Agent, DeviceId: one.DeviceId, FirstPrompt: one.FirstPrompt, Model: one.Model, Usage: one.Usage,
 				Profile: one.Profile, ParentSessionId: one.ParentSessionId, ProjectRemote: one.ProjectRemote, StartedAt: one.StartedAt, LastActivityAt: one.LastActivityAt,
@@ -197,8 +197,9 @@ func TestIndexKeepsWhatChangedDuringAFullRead(t *testing.T) {
 	require.Equal(t, []string{"second", "first"}, ids(x.loaded()))
 }
 
-// A session that arrives between two pages of a list moves the others on.
-func TestIndexMissesNothingWhileSessionsArrive(t *testing.T) {
+// Sessions that move while a long list is read hide no other one, whether they
+// were read already or not.
+func TestIndexMissesNothingWhileSessionsMove(t *testing.T) {
 	t.Parallel()
 	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for name, start := range map[string]func(i int) time.Time{
@@ -208,14 +209,21 @@ func TestIndexMissesNothingWhileSessionsArrive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			server := &fakeServer{}
-			const count = 2*sessionsListBatch + 7
+			const count = 6*sessionsListBatch + 7
+			id := func(i int) string { return fmt.Sprintf("s%05d", i) }
 			for i := range count {
-				server.push(fmt.Sprintf("s%04d", i), "", testRocket, start(i), 1)
+				server.push(id(i), "", testRocket, start(i), 1)
 			}
-			moved := fmt.Sprintf("s%04d", count-1)
-			var once sync.Once
+			var mu sync.Mutex
+			lists := 0
 			server.reading = func(*prosav1.ListRequest) {
-				once.Do(func() { server.push(moved, "", testRocket, at.Add(time.Minute), 2) })
+				mu.Lock()
+				defer mu.Unlock()
+				if lists++; lists < 12 { // the first ones, the last ones, and out of the window
+					server.push(id(lists), "", testRocket, at.Add(time.Minute), 2)
+					server.push(id(count-lists), "", testRocket, at.Add(time.Minute), 2)
+					server.push(id(count/2+lists), "", testRocket, at.AddDate(0, -1, 0), 2)
+				}
 			}
 			x := newSessionIndex(server.client(t))
 			facts, err := x.Facts(t.Context(), at.AddDate(0, 0, -1))
@@ -224,9 +232,13 @@ func TestIndexMissesNothingWhileSessionsArrive(t *testing.T) {
 			for _, f := range facts {
 				seen[f.ID] = true
 			}
-			require.Len(t, seen, count)
-			require.Len(t, facts, count)
-			require.Equal(t, moved, facts[0].ID)
+			require.Len(t, seen, len(facts))
+			gone := min(lists, 11)
+			require.Len(t, facts, count-gone)
+			for i := range count {
+				require.Equal(t, i <= count/2 || i > count/2+gone, seen[id(i)], id(i))
+			}
+			require.Equal(t, at.Add(time.Minute), facts[2*gone-1].Start.Local())
 		})
 	}
 }

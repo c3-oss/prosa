@@ -28,7 +28,7 @@ func TestProjectsDrawsTheMapAndTheList(t *testing.T) {
 	} {
 		require.Contains(t, body, want)
 	}
-	require.Len(t, requests, 1)
+	require.Len(t, requests, 2, "the list, and what changed meanwhile")
 	require.Equal(t, int32(sessionsListBatch), requests[0].Limit)
 
 	require.Contains(t, getPage(t, p, "/projects?by=tokens"), `data-by="tokens"`)
@@ -38,7 +38,7 @@ func TestProjectsDrawsTheMapAndTheList(t *testing.T) {
 	require.Contains(t, body, "acme holds 67% of your sessions, in 2 projects")
 	require.NotContains(t, body, `href="/projects/~/Projects/alpha`)
 	require.Less(t, strings.Index(body, `data-find="acme anvil"`), strings.Index(body, `data-find="acme rocket"`))
-	require.Len(t, requests, 1, "zooming and switching the measure reuse the loaded index")
+	require.Len(t, requests, 2, "zooming and switching the measure reuse the loaded index")
 }
 
 func TestPlacePage(t *testing.T) {

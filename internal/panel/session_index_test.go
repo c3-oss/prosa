@@ -393,10 +393,10 @@ func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 	require.Eventually(t, func() bool { return !x.fullDue() }, 5*time.Second, time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	require.Len(t, asked, 3, "the first load, what changed, and everything")
-	require.WithinDuration(t, seen, asked[1].SyncedSince.AsTime(), 0)
-	require.Nil(t, asked[2].SyncedSince)
-	require.WithinDuration(t, asked[0].Since.AsTime(), asked[2].Since.AsTime(), 0)
+	require.Len(t, asked, 5, "everything, what changed, and everything again, each load with what changed meanwhile")
+	require.WithinDuration(t, seen, asked[2].SyncedSince.AsTime(), 0)
+	require.Nil(t, asked[3].SyncedSince)
+	require.WithinDuration(t, asked[0].Since.AsTime(), asked[3].Since.AsTime(), 0)
 }
 
 func TestHoursCountOverlapsOnce(t *testing.T) {

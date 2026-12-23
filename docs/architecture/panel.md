@@ -127,9 +127,10 @@ from the index. Every page uses the same sums, so their figures agree.
 
 - It loads the sessions of a window on the first request that needs them. A
   page waits only until its own window is in.
-- A list longer than a page is read in parallel. When a push moved sessions
-  between the pages, it is read again from the latest session back, each page
-  from where the last one ended.
+- A list longer than a page is cut into stretches of time that are read side by
+  side. In a stretch each page begins after the last session of the one before
+  (`after_id`). A session pushed meanwhile may be missing, and no other one can
+  be, so a load ends with a look for what was pushed since it began.
 - Then every page asks the server what was pushed since the last look
   (`synced_since`) and puts it in place, whenever the session started. Pages
   within one second share a look. The times are the server's (`as_of`).
