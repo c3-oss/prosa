@@ -20,10 +20,12 @@ a folder, reachable from this machine only.
    curl -fsSLO https://raw.githubusercontent.com/c3-oss/prosa/master/docker-compose.yml
    ```
 
-2. Write `.env` with two random keys and your email:
+2. Write `.env` with a name for this installation, two random keys and your
+   email. A `.env` that is already there stays as it is:
 
    ```sh
-   cat > .env <<END
+   test -e .env || cat > .env <<END
+   COMPOSE_PROJECT_NAME=prosa-$(openssl rand -hex 3)
    PROSA_ADMIN_TOKEN=$(openssl rand -hex 32)
    PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32)
    PROSA_OWNER_EMAILS=you@example.com
@@ -48,6 +50,11 @@ a folder, reachable from this machine only.
 only this machine can reach the panel. When a port is taken, set
 `PROSA_PANEL_PORT` or `PROSA_SERVER_PORT` in `.env`; another panel port also
 needs `PROSA_PANEL_PUBLIC_URL=http://localhost:<port>`.
+
+`COMPOSE_PROJECT_NAME` is how Docker tells this installation from others on the
+machine: its containers and volumes begin with that name. Keep it. With another
+name, Compose starts a new and empty installation, and the data of this one stays
+in the volumes of the old name. `docker compose ls -a` lists the names in use.
 
 ### Open it to your other machines
 
@@ -297,6 +304,8 @@ docker compose exec -T postgres pg_dump -U prosa prosa > prosa.sql
 docker compose cp server:/var/lib/prosa/raw ./raw
 docker compose start server panel
 ```
+
+Keep a copy of `.env` too: it has the name of the installation and its keys.
 
 Take both while no device pushes, as here with the server stopped. The dump
 names the files of its moment, and a push replaces the one of its session. After

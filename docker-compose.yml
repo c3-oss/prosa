@@ -3,6 +3,11 @@
 #
 # Only this machine can reach it. PROSA_BIND in .env opens it to others: put HTTPS in
 # front first, and take PROSA_PANEL_DEV_LOGIN out.
+#
+# The name keeps the containers and volumes of each installation apart. Without it
+# Compose would use the name of this folder, and take over another one called the same.
+name: ${COMPOSE_PROJECT_NAME:?each installation needs a name of its own in .env. Step 2 in docs/self-hosting.md writes one}
+
 services:
   server:
     image: ghcr.io/c3-oss/prosa-server:${PROSA_VERSION:-latest}

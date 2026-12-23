@@ -159,7 +159,9 @@ mounted in this snippet; add `-v` if you want one.
 
 `docker-compose.yml` runs the server, the panel, Postgres and a folder for the raw
 files. [`../self-hosting.md`](../self-hosting.md#start-here-five-minutes) walks
-through it. `PROSA_VERSION` in `.env` pins a version.
+through it. `COMPOSE_PROJECT_NAME` in `.env` names the installation, and Compose
+refuses to start without it, so that two of them never share containers or volumes.
+`PROSA_VERSION` pins a version.
 
 `docker-compose.test.yml` starts Postgres and one server for each kind of place, for
 the tests (`just emulators`).
