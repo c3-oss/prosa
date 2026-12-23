@@ -281,9 +281,16 @@ part is new for each push. `sessions.raw_uri` says which object a session has, s
 under any other key is found too. One bucket for all organizations: only the
 server reads it, and it looks up the row of a session within the scope first.
 
-A file that no session has any more is removed at once. When the storage does not
-do it, its address stays in `raw_removals`, and the server tries again when it
-starts and every five minutes.
+A raw file that no session has any more is removed at once. What the storage does
+not do stays in `raw_removals`:
+
+- Deleting sessions puts their files on this list in the same transaction. The
+  request then removes files for two seconds, and the server goes on with the rest.
+- Every file is tried on its own. One that fails waits a minute, then two, then
+  four, up to six hours, and is in the way of no other.
+- A file leaves the list only when the storage says that it is gone. One in a bucket
+  that the server does not have now stays, and the log says how many there are. It
+  goes once `PROSA_S3_BUCKET` names that bucket again.
 
 The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
 that URI is only meaningful inside the deployment — the panel always

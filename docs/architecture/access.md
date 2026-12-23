@@ -155,9 +155,9 @@ and a new one has to be on one of two lists there.
   app tokens at once, and any invitation or login that is not finished. Their
   sessions stay, for whoever could see them, and stay under the rules of the teams
   the person was in. The page of teams names who left them. An owner can delete
-  those sessions for good. Their raw files go too. The server keeps a list of
-  those that the storage did not remove, tries them again every five minutes, and
-  the panel says that some are left.
+  those sessions for good. Their raw files go too. The server keeps a
+  [list](server.md#s3-layout) of those that are not removed yet and goes on by
+  itself, and the panel says that some are left.
   The person's computer has its own copy until `prosa prune` deletes it there. One
   that is sent again is Only you. Coming back takes a new invitation and a new
   login on each device.
@@ -184,7 +184,8 @@ and a new one has to be on one of two lists there.
   `0030` gives them everything there was. Their organization learns the address
   that the variable names, when they first sign in with it. Migrating down stops
   when there are other people, private sessions or deleted ones, because the
-  version before shows them all.
+  version before shows them all. It also stops while raw files wait to be removed,
+  because nothing else knows of them.
 
 ## What a single sign-on needs
 

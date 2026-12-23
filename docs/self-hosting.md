@@ -251,6 +251,19 @@ computer that sends them again shares them. The file stops and says so. To go on
 `-c "SET prosa.show_everything = 'yes'"` before `-f`. The tokens of the others stop
 working. Take a backup first: who had what is not kept.
 
+The file also stops while raw files of deleted or replaced sessions wait to be
+removed, since only the table `raw_removals` knows of them. Let the server run until
+the table is empty. If the storage never lets go of a file, remove it there yourself
+and delete its row.
+
+## Files that wait to be removed
+
+`SELECT * FROM raw_removals` lists raw files that no session has any more and that
+the storage has not removed: since when, after how many tries, and when the next one
+is. Before you change `PROSA_S3_BUCKET` or `PROSA_S3_ENDPOINT`, wait until it is
+empty. The list has the name of the bucket and not its address, so on another service
+with a bucket of the same name the server would take the files for gone.
+
 ## Observability
 
 - The server logs to stderr in `log/slog` text format.
