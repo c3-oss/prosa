@@ -227,6 +227,10 @@ func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {
 	byID := report(deviceB)
 	require.Len(t, byID.Rows, 1)
 	require.Equal(t, []string{"codex", "1", "1"}, byID.Rows[0].Values)
+
+	_, err = pool.Exec(ctx, `UPDATE devices SET friendly_name = $1 WHERE id = $2`, deviceB, deviceA)
+	require.NoError(t, err)
+	require.Equal(t, []string{"codex", "1", "1"}, report(deviceB).Rows[0].Values, "the ID of one device, though another is named so")
 }
 
 // TestInsightsReportsEndToEnd validates the panel-only insights reports

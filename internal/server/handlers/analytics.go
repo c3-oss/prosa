@@ -196,14 +196,9 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	case msg.Profile != "":
 		addEq("profile", msg.Profile)
 	}
-	switch {
-	case len(msg.DeviceNames) > 0:
-		conds = append(conds, fmt.Sprintf("s.device_id IN (SELECT id FROM devices WHERE id = ANY($%d) OR friendly_name = ANY($%d))", idx, idx))
-		args = append(args, msg.DeviceNames)
-		idx++
-	case msg.DeviceName != "":
-		conds = append(conds, fmt.Sprintf("s.device_id IN (SELECT id FROM devices WHERE id = $%d OR friendly_name = $%d)", idx, idx))
-		args = append(args, msg.DeviceName)
+	if devices := chosenDevices(msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
 	}
 	return "WHERE " + strings.Join(conds, " AND "), args, nil

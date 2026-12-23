@@ -105,17 +105,9 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		args = append(args, req.Msg.Kinds)
 		idx++
 	}
-	join := ""
-	switch {
-	case len(req.Msg.DeviceNames) > 0:
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = ANY($%d) OR d.friendly_name = ANY($%d))", idx, idx))
-		args = append(args, req.Msg.DeviceNames)
-		idx++
-	case req.Msg.DeviceName != "":
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = $%d OR d.friendly_name = $%d)", idx, idx))
-		args = append(args, req.Msg.DeviceName)
+	if devices := chosenDevices(req.Msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
 	}
 	if req.Msg.TopLevelOnly {
@@ -155,9 +147,9 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	// because the FTS JOIN can otherwise multiply rows per session.
 	totalQ := fmt.Sprintf(`
 		SELECT COUNT(DISTINCT s.id)
-		FROM sessions s%s%s
+		FROM sessions s%s
 		WHERE %s
-	`, join, ftsJoin, joinAnd(conds))
+	`, ftsJoin, joinAnd(conds))
 	totalArgs := append([]any{}, args...)
 
 	var (
@@ -165,8 +157,8 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		selectExtra string
 		groupBy     string
 	)
-	byDevice := sortBy == "device"
-	if byDevice && join == "" {
+	join, byDevice := "", sortBy == "device"
+	if byDevice {
 		join = " LEFT JOIN devices d ON d.id = s.device_id"
 	}
 	if ftsQuery != "" {
@@ -412,17 +404,9 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	if req.Msg.Profile != "" {
 		addEq("profile", req.Msg.Profile)
 	}
-	join := ""
-	switch {
-	case len(req.Msg.DeviceNames) > 0:
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = ANY($%d) OR d.friendly_name = ANY($%d))", idx, idx))
-		args = append(args, req.Msg.DeviceNames)
-		idx++
-	case req.Msg.DeviceName != "":
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = $%d OR d.friendly_name = $%d)", idx, idx))
-		args = append(args, req.Msg.DeviceName)
+	if devices := chosenDevices(req.Msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
 	}
 
@@ -441,11 +425,11 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 		       ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) AS rank
 		FROM sessions s
 		JOIN turns t ON t.session_id = s.id
-		LEFT JOIN session_usage su ON su.session_id = s.id%s
+		LEFT JOIN session_usage su ON su.session_id = s.id
 		WHERE %s
 		ORDER BY s.id, ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) DESC
 		LIMIT $%d
-	`, join, joinAnd(conds), idx)
+	`, joinAnd(conds), idx)
 	args = append(args, limit)
 
 	rows, err := h.Pool.Query(ctx, q, args...)
