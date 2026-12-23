@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // How much freedom an agent gets.
@@ -50,6 +51,10 @@ const (
 	Choice     = "choice"
 )
 
+// StartWaits is how long a start may wait for a machine that is away. An old
+// request should not start by itself when a laptop opens days later.
+const StartWaits = 12 * time.Hour
+
 var freedoms = []string{Look, Edit, Full}
 
 // ValidFreedom reports whether f is a freedom.
@@ -69,6 +74,12 @@ func Ended(state string) bool {
 		return true
 	}
 	return false
+}
+
+// NeedsYou reports whether a run waits for an answer, or for a decision about
+// what it changed.
+func NeedsYou(state, review string) bool {
+	return state == Waiting || review == ReviewOpen && Ended(state)
 }
 
 // Title is the first line of a prompt, cut at a word.

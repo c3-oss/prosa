@@ -184,7 +184,7 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
 		  AND NOT EXISTS (SELECT 1 FROM runs b WHERE b.device_id = $1 AND b.state IN ('running', 'waiting'))
 		RETURNING m.run_id
-	`, device, orderWaits.Seconds())
+	`, device, runs.StartWaits.Seconds())
 	if err != nil {
 		return err
 	}

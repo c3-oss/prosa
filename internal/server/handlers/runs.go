@@ -29,9 +29,6 @@ const (
 	// machineAway is how long a machine may be silent. It asks for orders at
 	// least every half minute.
 	machineAway = 50 * time.Second
-	// orderWaits is how long a start may wait for a machine that is away. An
-	// old request should not start by itself when a laptop opens days later.
-	orderWaits = 12 * time.Hour
 )
 
 // RunsHandler implements RunsService and RunnerService.
@@ -417,8 +414,9 @@ func (h *RunsHandler) ListRuns(ctx context.Context, req *connect.Request[prosav1
 	rows, err := h.pool.Query(ctx, `
 		SELECT `+runColumns+` FROM runs
 		WHERE (cardinality($1::text[]) = 0 OR state = ANY($1)) AND ($2 = '' OR session_id = $2) AND ($3 = '' OR device_id = $3)
+		  AND (NOT $5 OR state = 'waiting' OR (review = 'open' AND state IN ('done', 'failed', 'stopped', 'interrupted')))
 		ORDER BY updated_at DESC, id LIMIT $4
-	`, nonNil(req.Msg.States), req.Msg.SessionId, req.Msg.DeviceId, limit)
+	`, nonNil(req.Msg.States), req.Msg.SessionId, req.Msg.DeviceId, limit, req.Msg.NeedsYou)
 	if err != nil {
 		return nil, internal(err)
 	}

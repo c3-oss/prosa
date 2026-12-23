@@ -220,6 +220,8 @@ message ListRunsRequest {
   string session_id = 2;
   string device_id = 3;
   int32 limit = 4;
+  // Only runs that wait for an answer or for a decision about their changes.
+  bool needs_you = 5;
 }
 
 message ListRunsResponse {
