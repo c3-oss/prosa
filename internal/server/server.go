@@ -67,6 +67,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerDevices(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
+	s.registerStorage(authed...)
 	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken)
 	s.mux.Handle("/sse/events", s.events)
 	return s, nil
@@ -108,6 +109,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
 	go s.raw.Watch(ctx)
+	go s.raw.Work(ctx)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
@@ -148,6 +150,11 @@ func (s *Server) registerAnalytics(opts ...connect.HandlerOption) {
 func (s *Server) registerPreferences(opts ...connect.HandlerOption) {
 	h := handlers.NewPreferencesHandler(s.pool)
 	path, handler := prosav1connect.NewPreferencesServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerStorage(opts ...connect.HandlerOption) {
+	path, handler := prosav1connect.NewStorageServiceHandler(handlers.NewStorageHandler(s.raw), opts...)
 	s.mux.Handle(path, handler)
 }
 
