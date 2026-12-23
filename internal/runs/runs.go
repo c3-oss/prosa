@@ -3,6 +3,7 @@
 package runs
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -90,3 +91,9 @@ func Title(prompt string) string {
 func Below(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
+
+var model = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99})?$`)
+
+// ValidModel reports whether name can be the name of a model. An empty one
+// leaves the choice to the agent.
+func ValidModel(name string) bool { return model.MatchString(name) }

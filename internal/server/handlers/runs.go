@@ -366,6 +366,9 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run, inPlace bool) error {
 	if e := m.Agents[at].Efforts; run.Effort != "" && !slices.Contains(e, run.Effort) {
 		return invalid("this agent has no effort called %q", run.Effort)
 	}
+	if !runs.ValidModel(run.Model) {
+		return invalid("%q does not look like the name of a model", run.Model)
+	}
 	if err := checkFreedom(m, run.Freedom); err != nil {
 		return err
 	}

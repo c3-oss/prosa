@@ -395,10 +395,11 @@ func (h *RunnerHandler) settleMessage(ctx context.Context, tx pgx.Tx, msg *prosa
 		return nil
 	}
 	if r.State != runs.Done {
+		// Nothing that waits behind a run that did not go well starts by itself.
 		_, err := tx.Exec(ctx, `
 			UPDATE run_messages SET outcome = 'stopped', error = 'Not sent, because the run ended before it.', finished_at = NOW()
-			WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL
-		`, r.Id)
+			WHERE run_id = $1 AND outcome = '' AND (sent_at IS NULL OR started_at IS NULL) AND id <> $2
+		`, r.Id, msg.MessageId)
 		return err
 	}
 	_, err := tx.Exec(ctx, `

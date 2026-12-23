@@ -119,6 +119,7 @@ func TestRunsStayInsideWhatTheMachineOffers(t *testing.T) {
 			func(r *prosav1.CreateRunRequest) { r.Agent = "codex" }, "not logged in",
 		},
 		"unknown effort": {func(r *prosav1.CreateRunRequest) { r.Effort = "--yolo" }, "no effort"},
+		"flag as model":  {func(r *prosav1.CreateRunRequest) { r.Model = "--settings=x" }, "name of a model"},
 		"over the limit": {func(r *prosav1.CreateRunRequest) { r.LimitUsd = 3 }, "$2.00"},
 		"nothing asked":  {func(r *prosav1.CreateRunRequest) { r.Prompt = " \n" }, "write what"},
 		"unknown source": {func(r *prosav1.CreateRunRequest) { r.ResumeSessionId = "nope" }, "not here"},
