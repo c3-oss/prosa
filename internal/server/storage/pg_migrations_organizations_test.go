@@ -3,12 +3,15 @@ package storage
 import (
 	"context"
 	"crypto/rand"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	migrations "github.com/c3-oss/prosa/migrations/server"
 )
 
 // An installation with data moves to organizations by itself, keeps everything,
@@ -80,7 +83,14 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	exec(`INSERT INTO people(id, name) VALUES ('bia', 'Bia')`)
 	exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'bia', 'member')`)
 	exec(`UPDATE sessions SET person_id = 'bia', private = TRUE WHERE id = 'two'`)
-	applyServerMigration(t, ctx, pool, down)
+	exec(`INSERT INTO app_tokens(id, name, token_hash, organization_id, person_id) VALUES ('hers', 'Hers', 'hers', 'org-1', 'bia')`)
+
+	// It does not show what Bia has by accident, nor leave her a way in.
+	body, err := fs.ReadFile(migrations.FS, down)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(body))
+	require.ErrorContains(t, err, "shows the sessions of everyone")
+	exec(`SET prosa.show_everything = 'yes'; ` + string(body))
 	require.Equal(t, withLate, all())
 	exec(session("back"))
 	applyServerMigration(t, ctx, pool, up)

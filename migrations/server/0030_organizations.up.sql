@@ -110,6 +110,7 @@ ALTER TABLE app_tokens ADD FOREIGN KEY (organization_id, person_id) REFERENCES o
 ALTER TABLE auth_codes ADD COLUMN organization_id TEXT;
 ALTER TABLE auth_codes ADD COLUMN person_id TEXT;
 ALTER TABLE auth_codes ADD COLUMN private_before TIMESTAMPTZ;
+UPDATE auth_codes SET organization_id = 'org-1', person_id = 'person-1' WHERE state = 'APPROVED';
 
 -- The defaults fill the rows without writing the table again. They go, so that
 -- a session never lands with the founder by mistake.

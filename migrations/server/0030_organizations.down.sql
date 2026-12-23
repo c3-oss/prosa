@@ -1,5 +1,23 @@
--- Keeps every session, device and app token. The version before shows all of
--- them to every address in PROSA_OWNER_EMAILS.
+-- Keeps every session. The version before shows all of them to every address in
+-- PROSA_OWNER_EMAILS, so with other people or private sessions this stops, until
+-- SET prosa.show_everything = 'yes' in the same connection says that it is meant.
+DO $$
+BEGIN
+  IF COALESCE(current_setting('prosa.show_everything', TRUE), '') <> 'yes' AND (
+    EXISTS (SELECT 1 FROM sessions WHERE private OR person_id <> 'person-1' OR organization_id <> 'org-1')
+    OR EXISTS (SELECT 1 FROM organization_people WHERE person_id <> 'person-1' OR organization_id <> 'org-1')
+  ) THEN
+    RAISE EXCEPTION 'going back shows the sessions of everyone to the owner of the server'
+      USING HINT = 'SET prosa.show_everything = ''yes'' to do it anyway';
+  END IF;
+END $$;
+
+-- That version lets a token read everything, so only those of the owner stay.
+DELETE FROM device_tokens WHERE device_id IN (SELECT id FROM devices WHERE person_id <> 'person-1');
+UPDATE devices SET revoked_at = NOW() WHERE revoked_at IS NULL AND person_id <> 'person-1';
+DELETE FROM app_tokens WHERE person_id <> 'person-1';
+DELETE FROM auth_codes WHERE person_id <> 'person-1';
+
 DROP TRIGGER IF EXISTS prosa_sessions_owner ON sessions;
 DROP FUNCTION IF EXISTS prosa_session_owner();
 
