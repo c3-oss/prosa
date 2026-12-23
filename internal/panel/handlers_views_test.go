@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -431,4 +433,28 @@ func TestFormatTokensCompact(t *testing.T) {
 			require.Equal(t, tc.want, formatTokensCompact(tc.n))
 		})
 	}
+}
+
+// folderService opens a session that ran in its folder.
+type folderService struct {
+	rawPagesService
+	folder string
+}
+
+func (s folderService) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	return connect.NewResponse(&prosav1.GetResponse{Session: &prosav1.Session{Id: req.Msg.Id, Agent: "codex", ProjectPath: s.folder, StartedAt: timestamppb.Now()}}), nil
+}
+
+func TestSessionDetailsNameTheFolderThatThePlaceLeavesOut(t *testing.T) {
+	open := func(folder string) string {
+		return getPage(t, newPanelWithFakeSessions(t, folderService{folder: folder}), "/sessions?last=all&session=one")
+	}
+	require.Contains(t, open("/Users/someone/Projects/alpha/web"), `<dt>Folder</dt><dd class="mono">~/Projects/alpha/web</dd>`)
+	require.NotContains(t, open("/Users/someone/Projects/alpha"), "<dt>Folder</dt>", "the header says it")
+}
+
+func TestSessionsOfOnePlaceDoNotSortByProject(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	require.Contains(t, getPage(t, p, "/sessions?last=all"), `<a class="line-place" href=`)
+	require.Contains(t, getPage(t, p, "/sessions?last=all&place=acme/rocket"), `<span class="line-place"></span>`)
 }

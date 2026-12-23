@@ -12,6 +12,7 @@
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">Open project page</a>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{.Subagents}} not listed. <a href="{{.SubagentsURL}}">List them too</a></p>{{end}}
         {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">Only sessions you started</a></p>{{end}}
+        {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>Sort by device</a>{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</p>{{end}}
         <form class="search" method="get" action="/sessions" role="search">
           <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
                  aria-label="Search sessions" placeholder="Search sessions…" enterkeyhint="search"><kbd aria-hidden="true">/</kbd></span>

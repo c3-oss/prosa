@@ -122,7 +122,8 @@ The list has the whole width, and an open session stands beside it.
   two or more. A narrow list drops it first and then stacks.
 - **Columns**: their names stay on top while the list scrolls, and sort it.
   Choosing the current one reverses it. Days divide the list when it is sorted
-  by time. A narrow list has the same orders under **Filter and sort**.
+  by time. **Sort by device** stands above a list too narrow for that column. A
+  narrower one has every order under **Filter and sort**.
 - **Search** is full text over prompts and transcripts, sorted by
   **Relevance** until another order is chosen. Results are not grouped by
   parent, so a match inside a subagent shows up.

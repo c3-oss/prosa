@@ -217,6 +217,11 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}))
 
 	sorts := sortChoices(base, activeSort, activeDir)
+	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, placeSel != "")
+	var deviceHead *sessionHead // for the width that has no room for the column
+	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
+		deviceHead = &heads[i]
+	}
 	data := map[string]any{
 		"Title":        "Sessions",
 		"Nav":          "sessions",
@@ -231,7 +236,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
 		"Sorts":        sorts,
-		"Heads":        sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1),
+		"Heads":        heads,
+		"DeviceHead":   deviceHead,
 		"Paged":        total > sessionsAllowedLimits[0],
 		"Subagents":    subagents,
 		"SubagentsURL": subagentsURL,
@@ -300,7 +306,7 @@ type sessionHead struct {
 	Class string
 }
 
-func sessionHeads(sorts []choice, byDay, devices bool) []sessionHead {
+func sessionHeads(sorts []choice, byDay, devices, onePlace bool) []sessionHead {
 	by := map[string]choice{}
 	for _, c := range sorts {
 		by[c.Value] = c
@@ -314,9 +320,13 @@ func sessionHeads(sorts []choice, byDay, devices bool) []sessionHead {
 	if !byDay {
 		when.Label = "Started"
 	}
+	project := by["project"]
+	if onePlace {
+		project = choice{} // its column is a strip of color
+	}
 	heads := []sessionHead{
 		{when, "line-when"},
-		{by["project"], "line-place"},
+		{project, "line-place"},
 		{prompt, "line-title"},
 		{by["agent"], "line-agent"},
 		{by["device"], "line-device"},
