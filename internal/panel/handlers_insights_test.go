@@ -1,6 +1,8 @@
 package panel
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -98,35 +100,61 @@ func TestBuildStreaksQuietTodayFallsBackToYesterday(t *testing.T) {
 	require.Equal(t, "2 days", s.Current)
 }
 
-func TestBuildDurationsKeepsCanonicalOrder(t *testing.T) {
+func TestBuildDurations(t *testing.T) {
 	t.Parallel()
-	buckets := []*prosav1.AnalyticsRow{
-		aRow(">2h", "1"),
-		aRow("<5m", "4"),
-		aRow("1-2h", "2"),
+	at := time.Now().Add(-24 * time.Hour)
+	var facts []*fact
+	for _, length := range []time.Duration{0, 30 * time.Second, 5*time.Minute - time.Second, 5 * time.Minute, 90 * time.Minute, 3 * time.Hour} {
+		facts = append(facts, testFact(length.String(), "", at, length, 1))
 	}
-	stats := []*prosav1.AnalyticsRow{aRow("600", "8640", "3408", "10800")}
-	d := buildDurations(buckets, stats)
+	d := buildDurations(facts)
 	require.True(t, d.HasData)
-	require.Len(t, d.Bars, 6)
-	require.Equal(t, "<5m", d.Bars[0].Name) // canonical order, not count order
-	require.Equal(t, "4", d.Bars[0].Value)
+	var bars []string
+	for _, bar := range d.Bars {
+		bars = append(bars, bar.Name+" "+bar.Value)
+	}
+	require.Equal(t, []string{"<5m 3", "5-15m 1", "15-30m 0", "30-60m 0", "1-2h 1", ">2h 1"}, bars)
 	require.InDelta(t, 100, d.Bars[0].Percent, 0.01)
-	require.Equal(t, "5-15m", d.Bars[1].Name)
-	require.Zero(t, d.Bars[1].Percent) // zero bucket still listed
-	require.Equal(t, ">2h", d.Bars[5].Name)
-	require.Equal(t, "10m", d.Median)
-	require.Equal(t, "2h 24m", d.P90)
-	require.Equal(t, "56m", d.Avg)
-	require.Equal(t, "3h", d.Longest)
+	require.InDelta(t, 34, d.Bars[1].Percent, 0.01)
+	require.Zero(t, d.Bars[2].Percent, "an empty bar is listed")
+	require.Equal(t, []string{"5m", "2h 15m", "46m", "3h"}, []string{d.Median, d.P90, d.Avg, d.Longest})
 }
 
 func TestBuildDurationsEmpty(t *testing.T) {
 	t.Parallel()
-	d := buildDurations(nil, nil)
+	d := buildDurations(nil)
 	require.False(t, d.HasData)
+	require.Len(t, d.Bars, 6)
 	require.Equal(t, "—", d.Median)
 	require.Equal(t, "—", d.Longest)
+}
+
+func TestOtherAgentsHaveTheirOwnColor(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	var facts []*fact
+	for i, agent := range []string{"codex", "claude-code", "cursor", "gemini", "hermes", "opencode"} {
+		for range 9 - i {
+			f := testFact(agent, "", now.Add(-time.Hour), time.Minute, 1)
+			f.Agent = agent
+			facts = append(facts, f)
+		}
+	}
+	class := func(facts []*fact) map[string]string {
+		chart, legend, _ := agentTrend(facts, newTimeline(facts, now.Add(-6*time.Hour), now), summaryAgents)
+		out := map[string]string{}
+		for i, row := range legend {
+			require.Equal(t, row.Class, chart.Datasets[i].Class)
+			require.NotContains(t, slices.Collect(maps.Values(out)), row.Class, row.Name)
+			out[row.Name] = row.Class
+		}
+		return out
+	}
+	require.Equal(t, map[string]string{"Codex": "s2", "Claude Code": "s1", "Cursor": otherSeries, "Gemini": "s7", "Other": "s6"}, class(facts))
+	facts = slices.DeleteFunc(facts, func(f *fact) bool { return f.Agent == "cursor" })
+	facts = append(facts, modelFact("grok", "", now.Add(-time.Hour)))
+	facts[len(facts)-1].Agent = "grok-build"
+	require.Equal(t, otherSeries, class(facts)["Other"], "its usual one when no agent has it")
 }
 
 func delegator(id, agent string, subagents int) *fact {

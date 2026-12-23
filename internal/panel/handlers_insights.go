@@ -55,6 +55,7 @@ type insightsWindow struct {
 }
 
 func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
+	now = now.Truncate(time.Microsecond) // as exact as the server's times
 	since, until, err := parseDashboardWindow(last, now)
 	if err != nil {
 		return insightsWindow{}, err
@@ -69,9 +70,8 @@ func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
 // insightsReports holds the figures only the server has. Everything else is
 // added up from the session index.
 type insightsReports struct {
-	tools, kinds, usageByModel        *prosav1.GetReportResponse
-	errors, errorsByModel, prevErrors *prosav1.GetReportResponse
-	durations, durationStats          *prosav1.GetReportResponse
+	tools, kinds, usageByModel *prosav1.GetReportResponse
+	errors, prevErrors         *prosav1.GetReportResponse // error_rates of this window and the one before
 }
 
 // specs lists the reports the topics need, each one once.
@@ -91,16 +91,15 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 			add(report, []**prosav1.GetReportResponse{dst}, ask(report, w.since, w.until))
 		}
 	}
-	window("durations", &out.durations, topicTime)
-	window("duration_stats", &out.durationStats, topicTime)
 	window("usage_by_model", &out.usageByModel, topicModels)
 	window("tools", &out.tools, topicSummary, topicTools)
 	window("session_kinds", &out.kinds, topicTools)
-	if need(topicSummary, topicIssues) { // the list stands beside the counts
-		add("errors", []**prosav1.GetReportResponse{&out.errorsByModel, &out.errors}, ask("error_rates", w.since, w.until), ask("errors", w.since, w.until))
-	}
-	if need(topicIssues) && !w.prevSince.IsZero() {
-		add("error_rates_prev", []**prosav1.GetReportResponse{&out.prevErrors}, ask("error_rates", w.prevSince, w.since))
+	if need(topicSummary, topicIssues) {
+		dsts, reqs := []**prosav1.GetReportResponse{&out.errors}, []*prosav1.GetReportRequest{ask("error_rates", w.since, w.until)}
+		if !w.prevSince.IsZero() { // compared with these, so of the same age
+			dsts, reqs = append(dsts, &out.prevErrors), append(reqs, ask("error_rates", w.prevSince, w.since.Add(-time.Microsecond)))
+		}
+		add("error_rates", dsts, reqs...)
 	}
 	return specs
 }

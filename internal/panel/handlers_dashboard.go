@@ -1,8 +1,11 @@
 package panel
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,16 +60,6 @@ func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
 		out = append(out, barRow{Name: x.label, Value: formatPanelInt(x.count), Percent: float64(percent)})
 	}
 	return out
-}
-
-// clampRows returns at most limit rows. Convenience for dashboard
-// cards that surface "the last N" without bothering to compute a
-// dedicated query.
-func clampRows(rows []*prosav1.AnalyticsRow, limit int) []*prosav1.AnalyticsRow {
-	if limit > 0 && len(rows) > limit {
-		return rows[:limit]
-	}
-	return rows
 }
 
 type heatmapCell struct {
@@ -456,7 +449,7 @@ func buildHourChartTZ(rows []*prosav1.AnalyticsRow, offsetHours int) hourChartVi
 
 // issuesView powers the Issues section: an error-rate indicator, the top
 // error-prone model, an errors-per-model leaderboard, and the recent flagged
-// sessions. All built from the heuristic error reports — honestly a content
+// sessions. All built from the heuristic error report — honestly a content
 // heuristic, not structured failures.
 type issuesView struct {
 	Flagged      int64
@@ -467,10 +460,10 @@ type issuesView struct {
 	Recent       []sessionLine
 }
 
-// buildIssues derives the Issues section from error_rates (the full
-// per-model flagged counts) and errors (the recent-rows list), plus the total
-// session count for the rate.
-func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
+// buildIssues derives the Issues section from error_rates (the per-model
+// flagged counts and latest sessions), plus the total session count for the
+// rate.
+func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
 	flagged := flaggedTotal(errModelRows)
 	var topCount int64
 	topModel := ""
@@ -493,15 +486,6 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 	} else {
 		topModel = displayModel(topModel)
 	}
-	recentRows := clampRows(errRows, 8)
-	recent := make([]sessionLine, 0, len(recentRows))
-	for _, row := range recentRows {
-		if len(row.Values) < 4 {
-			continue
-		}
-		id := strings.TrimSpace(row.Values[3])
-		recent = append(recent, reportLine(id, row.Values[1], row.Values[2], row.Values[0]))
-	}
 	perModelBars := buildBarRows(errModelRows, 8)
 	for i := range perModelBars {
 		perModelBars[i].Name = displayModel(perModelBars[i].Name)
@@ -512,8 +496,24 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 		TopModel:     topModel,
 		TopModelRaw:  rawTopModel,
 		PerModelBars: perModelBars,
-		Recent:       recent,
+		Recent:       latestFlagged(errModelRows, 8),
 	}
+}
+
+// latestFlagged merges the latest flagged sessions of each model.
+func latestFlagged(rows []*prosav1.AnalyticsRow, limit int) []sessionLine {
+	var out []sessionLine
+	for _, row := range rows {
+		var latest [][4]string
+		if len(row.Values) < 5 || json.Unmarshal([]byte(row.Values[4]), &latest) != nil {
+			continue
+		}
+		for _, one := range latest {
+			out = append(out, reportLine(one[3], one[1], one[2], one[0]))
+		}
+	}
+	slices.SortFunc(out, func(a, b sessionLine) int { return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.ID, b.ID)) })
+	return out[:min(limit, len(out))]
 }
 
 // flaggedTotal sums the per-model flagged-session counts of an error_rates report.

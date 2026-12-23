@@ -18,8 +18,8 @@ func reportLine(id, agent, project, started string) sessionLine {
 		ID: id, URL: "/sessions?session=" + url.QueryEscape(id),
 		When: started, Place: projectDisplayFromLabel(project).Label, Agent: displayAgent(agent),
 	}
-	if at, err := time.Parse("2006-01-02 15:04", started); err == nil {
-		l.When, l.WhenFull = dayTime(at), stamp(at)
+	if at, err := time.Parse(time.RFC3339, started); err == nil {
+		l.at, l.When, l.WhenFull = at, dayTime(at), stamp(at)
 	}
 	return l
 }
@@ -79,7 +79,7 @@ func (s *insightsScope) timeTopic() timeView {
 		PeakSessions: pluralize(int64(hours.Chart.Datasets[0].Values[peak]), "session", "sessions"),
 		Heatmap:      buildHeatmap(year),
 		Streaks:      buildStreaks(year, dayRows(s.facts, since, s.until), localDay(s.now)),
-		Durations:    buildDurations(s.reports.durations.GetRows(), s.reports.durationStats.GetRows()),
+		Durations:    buildDurations(s.facts),
 	}
 }
 
@@ -233,7 +233,7 @@ type issuesTopicView struct {
 // checked is how many sessions the error counts were taken from. It comes from
 // the report, which may be older than the session index.
 func (s *insightsScope) checked() int64 {
-	for _, row := range s.reports.errorsByModel.GetRows() {
+	for _, row := range s.reports.errors.GetRows() {
 		if len(row.Values) > 3 {
 			return parsePanelInt(row.Values[3])
 		}
@@ -244,7 +244,7 @@ func (s *insightsScope) checked() int64 {
 // flagged is the part of that report about models with flagged sessions.
 func (s *insightsScope) flagged() []*prosav1.AnalyticsRow {
 	var out []*prosav1.AnalyticsRow
-	for _, row := range s.reports.errorsByModel.GetRows() {
+	for _, row := range s.reports.errors.GetRows() {
 		if len(row.Values) > 1 && parsePanelInt(row.Values[1]) > 0 {
 			out = append(out, row)
 		}
@@ -255,7 +255,7 @@ func (s *insightsScope) flagged() []*prosav1.AnalyticsRow {
 func (s *insightsScope) issuesTopic() issuesTopicView {
 	byModel, ran := s.flagged(), s.checked()
 	v := issuesTopicView{
-		issuesView: buildIssues(byModel, s.reports.errors.GetRows(), ran),
+		issuesView: buildIssues(byModel, ran),
 		Models:     flaggedModels(byModel, 10),
 		Before:     windowBefore(s.last), Sessions: formatPanelInt(ran),
 	}
@@ -308,6 +308,7 @@ func agentTrend(facts []*fact, tl timeline, limit int) (spec charts.Spec, legend
 		names = append(names[:limit:limit], otherName)
 		drawn[otherName] = rest
 	}
+	colors := agentColors.withOther(names)
 	spec = charts.Spec{Type: "bar", Labels: tl.labels, Stacked: true, ValueSuffix: " sessions", Height: 280}
 	for _, name := range names {
 		n := sum(drawn[name])
@@ -315,6 +316,6 @@ func agentTrend(facts []*fact, tl timeline, limit int) (spec charts.Spec, legend
 		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: drawn[name]})
 		legend = append(legend, legendRow{Name: name, Value: formatAmount(measureSessions, n)})
 	}
-	paintAgents(&spec, legend)
+	colors.paintAgents(&spec, legend)
 	return spec, legend, total
 }

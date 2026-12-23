@@ -153,7 +153,7 @@ func (c *reportCache) put(key string, report *cachedReport) {
 func reportKey(req *prosav1.GetReportRequest) string {
 	since, until := req.Since.AsTime(), req.Until.AsTime()
 	step := 6 * time.Hour
-	if until.Sub(since) < 48*time.Hour {
+	if until.Sub(since).Round(time.Second) < 48*time.Hour {
 		step = time.Minute
 	}
 	return fmt.Sprintf(

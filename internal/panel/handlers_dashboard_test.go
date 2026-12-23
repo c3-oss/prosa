@@ -42,14 +42,10 @@ func TestModelBoardCountsMainModels(t *testing.T) {
 func TestBuildIssuesRateAndRecent(t *testing.T) {
 	t.Parallel()
 	errModel := []*prosav1.AnalyticsRow{
-		aRow("claude-opus-4-5", "3"),
-		aRow("gpt-5-codex", "1"),
+		aRow("claude-opus-4-5", "3", "9", "20", `[["2026-05-30T09:00:00Z", "claude-code", "proj-a", "s1"]]`),
+		aRow("gpt-5-codex", "1", "9", "20", `[["2026-05-30T08:00:00Z", "codex", "proj-b", "s2"]]`),
 	}
-	errRows := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30 09:00", "claude-code", "proj-a", "s1"),
-		aRow("2026-05-30 10:00", "codex", "proj-b", "s2"),
-	}
-	iv := buildIssues(errModel, errRows, 20)
+	iv := buildIssues(errModel, 20)
 	require.Equal(t, int64(4), iv.Flagged)
 	require.Equal(t, "20%", iv.Rate)
 	require.Equal(t, "Opus 4.5", iv.TopModel) // highest flagged count, prettified
@@ -63,7 +59,7 @@ func TestBuildIssuesRateAndRecent(t *testing.T) {
 
 func TestBuildIssuesZeroSessions(t *testing.T) {
 	t.Parallel()
-	iv := buildIssues(nil, nil, 0)
+	iv := buildIssues(nil, 0)
 	require.Equal(t, int64(0), iv.Flagged)
 	require.Equal(t, "0%", iv.Rate)
 	require.Equal(t, "—", iv.TopModel)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -61,8 +62,27 @@ var agentColors = seriesColors{
 	"hermes": "s5", "grok-build": "s6", "gemini": "s7", "cursor": otherSeries,
 }
 
-func paintAgents(chart *charts.Spec, legend []legendRow) {
-	agentColors.paint(chart, legend)
+// withOther gives the series of the remaining agents a color that none of names
+// has.
+func (c seriesColors) withOther(names []string) seriesColors {
+	used := map[string]bool{}
+	for _, name := range names {
+		if name != otherName {
+			used[c.of(name)] = true
+		}
+	}
+	for i := len(c); i > 0 && used[otherSeries]; i-- {
+		if class := "s" + strconv.Itoa(i); !used[class] {
+			c = maps.Clone(c)
+			c[otherName] = class
+			return c
+		}
+	}
+	return c
+}
+
+func (c seriesColors) paintAgents(chart *charts.Spec, legend []legendRow) {
+	c.paint(chart, legend)
 	for i := range chart.Datasets {
 		chart.Datasets[i].Name = displayAgent(chart.Datasets[i].Name)
 	}
@@ -383,52 +403,62 @@ type durationsView struct {
 	HasData bool
 }
 
-// durationBuckets is the canonical bucket order; the server emits unordered pairs keyed by these labels.
-var durationBuckets = []string{"<5m", "5-15m", "15-30m", "30-60m", "1-2h", ">2h"}
+// durationBuckets lists the bars in order, each with where it ends.
+var durationBuckets = []struct {
+	name  string
+	below time.Duration
+}{
+	{"<5m", 5 * time.Minute}, {"5-15m", 15 * time.Minute}, {"15-30m", 30 * time.Minute}, {"30-60m", time.Hour}, {"1-2h", 2 * time.Hour}, {">2h", math.MaxInt64},
+}
 
-// buildDurations shapes the durations + duration_stats reports into the
-// histogram card, keeping the canonical bucket order (not barsFromPairs, which sorts by count).
-func buildDurations(bucketRows, statsRows []*prosav1.AnalyticsRow) durationsView {
-	counts := map[string]int64{}
-	var max, total int64
-	for _, row := range bucketRows {
-		if len(row.Values) < 2 {
-			continue
-		}
-		n := parsePanelInt(row.Values[1])
-		counts[row.Values[0]] = n
-		total += n
-		if n > max {
-			max = n
-		}
-	}
-	bars := make([]barRow, 0, len(durationBuckets))
-	for _, bucket := range durationBuckets {
-		n := counts[bucket]
-		percent := 0
-		if max > 0 && n > 0 {
-			percent = int((n*100 + max - 1) / max)
-			if percent < 3 {
-				percent = 3
+func buildDurations(facts []*fact) durationsView {
+	lengths := make([]time.Duration, 0, len(facts))
+	counts := make([]int64, len(durationBuckets))
+	var total time.Duration
+	for _, f := range facts {
+		d := f.End.Sub(f.Start)
+		lengths, total = append(lengths, d), total+d
+		for i, bucket := range durationBuckets {
+			if d < bucket.below {
+				counts[i]++
+				break
 			}
 		}
-		bars = append(bars, barRow{Name: bucket, Value: formatPanelInt(n), Percent: float64(percent)})
+	}
+	slices.Sort(lengths)
+	most := slices.Max(counts)
+	bars := make([]barRow, 0, len(durationBuckets))
+	for i, bucket := range durationBuckets {
+		percent := 0
+		if n := counts[i]; n > 0 {
+			percent = max(3, int((n*100+most-1)/most))
+		}
+		bars = append(bars, barRow{Name: bucket.name, Value: formatPanelInt(counts[i]), Percent: float64(percent)})
 	}
 
-	stat := func(idx int) string {
-		if len(statsRows) == 0 || len(statsRows[0].Values) <= idx {
+	say := func(d time.Duration) string {
+		if len(lengths) == 0 {
 			return "—"
 		}
-		s := parsePanelInt(statsRows[0].Values[idx])
-		return render.HumanDuration(time.Duration(s) * time.Second)
+		return render.HumanDuration(d.Round(time.Second))
+	}
+	// under is the length that a share of the sessions stays below, between the
+	// two nearest ones.
+	under := func(share float64) time.Duration {
+		if len(lengths) == 0 {
+			return 0
+		}
+		at, part := math.Modf(share * float64(len(lengths)-1))
+		low, high := lengths[int(at)], lengths[min(int(at)+1, len(lengths)-1)]
+		return low + time.Duration(part*float64(high-low))
 	}
 	return durationsView{
 		Bars:    bars,
-		Median:  stat(0),
-		P90:     stat(1),
-		Avg:     stat(2),
-		Longest: stat(3),
-		HasData: total > 0,
+		Median:  say(under(0.5)),
+		P90:     say(under(0.9)),
+		Avg:     say(total / time.Duration(max(1, len(lengths)))),
+		Longest: say(under(1)),
+		HasData: len(lengths) > 0,
 	}
 }
 

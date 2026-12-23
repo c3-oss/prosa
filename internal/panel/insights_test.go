@@ -58,7 +58,7 @@ func TestInsightsTopics(t *testing.T) {
 		reports []string
 		want    []string
 	}{
-		{"/insights", []string{"error_rates", "errors", "tools"}, []string{
+		{"/insights", []string{"error_rates", "error_rates", "tools"}, []string{
 			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
 			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
 			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
@@ -66,7 +66,7 @@ func TestInsightsTopics(t *testing.T) {
 			"<strong>Read</strong> was the most used tool, with 10 calls.",
 			"<strong>50% of your sessions</strong> mention an error, 3 in all.", `class="topic-picture mini-plot"`,
 		}},
-		{"/insights/time", []string{"duration_stats", "durations"}, []string{
+		{"/insights/time", nil, []string{
 			">Punch card<", ">Hour of day<", `data-chart="hour-of-day"`, ">Busiest hour<", ">Busiest weekday<",
 			">Outside 09–18h<", ">Weekend sessions<", ">The last 53 weeks<", "heatmap-cell relief level-",
 			">Current streak<", ">Longest streak<", ">Active days in this window<", "1 / 31 days",
@@ -88,7 +88,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
 			">Top delegating sessions<", "/sessions?session=one\"", ">By parent agent<", "subagents-table",
 		}},
-		{"/insights/issues", []string{"error_rates", "error_rates", "errors"}, []string{
+		{"/insights/issues", []string{"error_rates", "error_rates"}, []string{
 			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",
 			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
 		}},
@@ -125,7 +125,7 @@ func TestInsightsUnknownTopicIsNotFound(t *testing.T) {
 func TestInsightsKeepsFilters(t *testing.T) {
 	p, asked := newInsightsPanel(t)
 	const query = "?last=7d&profile=default&agent=codex&agent=claude-code&project=acme%2Frocket&project=acme%2Fanvil"
-	for _, path := range []string{"/insights", "/insights/time", "/insights/models", "/insights/issues"} {
+	for _, path := range []string{"/insights", "/insights/tools", "/insights/models", "/insights/issues"} {
 		asked()
 		body := getPage(t, p, path+query)
 		require.Contains(t, body, `name="profile" value="default" checked`, path)
@@ -157,8 +157,7 @@ func TestWarmInsightsCoversEveryTopic(t *testing.T) {
 	}
 	slices.Sort(names)
 	require.Equal(t, []string{
-		"duration_stats", "durations", "error_rates", "error_rates", "errors", "session_kinds",
-		"tools", "usage_by_model",
+		"error_rates", "error_rates", "session_kinds", "tools", "usage_by_model",
 	}, names)
 }
 
@@ -234,28 +233,28 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	require.Equal(t, int32(1), asked.Load())
 }
 
-// The flagged sessions and their counts are always of the same age.
-func TestFlaggedListAndCountsRefreshTogether(t *testing.T) {
+// The flagged counts of both windows are always of the same age.
+func TestComparedReportsRefreshTogether(t *testing.T) {
+	win, err := newInsightsWindow("30d", time.Now())
+	require.NoError(t, err)
 	var mu sync.Mutex
-	held := map[string]chan struct{}{}
+	var held chan struct{} // the report about the window before waits for it
 	p := newPanelWithFakes(t, fakeSessionsService{}, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
 		mu.Lock()
-		wait := held[req.Report]
+		wait := held
 		mu.Unlock()
-		if wait != nil {
+		if wait != nil && req.Until.AsTime().Before(win.since) {
 			<-wait
 		}
 	}})
 	p.reports = &reportCache{}
-	win, err := newInsightsWindow("30d", time.Now())
-	require.NoError(t, err)
-	load := func() (counts, list int) {
+	load := func(topic string) (now, before int) {
 		var out insightsReports
-		require.NoError(t, p.loadReports(t.Context(), out.specs(filterChoice{}, win, topicSummary)))
-		return len(out.errorsByModel.Rows), len(out.errors.Rows)
+		require.NoError(t, p.loadReports(t.Context(), out.specs(filterChoice{}, win, topic)))
+		return len(out.errors.Rows), len(out.prevErrors.Rows)
 	}
-	counts, list := load()
-	require.Positive(t, counts*list)
+	now, before := load(topicSummary)
+	require.Positive(t, now*before)
 
 	p.reports.mu.Lock()
 	for key, e := range p.reports.entries { // stale, and empty as they were then
@@ -268,18 +267,31 @@ func TestFlaggedListAndCountsRefreshTogether(t *testing.T) {
 	letGo := sync.OnceFunc(func() { close(wait) })
 	t.Cleanup(letGo)
 	mu.Lock()
-	held["errors"] = wait
+	held = wait
 	mu.Unlock()
-	for range 3 {
-		counts, list = load()
-		require.Equal(t, []int{0, 0}, []int{counts, list})
+	for _, topic := range []string{topicIssues, topicSummary, topicIssues} {
+		now, before = load(topic)
+		require.Equal(t, []int{0, 0}, []int{now, before})
 		time.Sleep(20 * time.Millisecond)
 	}
 	letGo()
 	require.Eventually(t, func() bool {
-		counts, list = load()
-		return counts > 0 && list > 0
+		now, before = load(topicIssues)
+		return now > 0 && before > 0
 	}, 5*time.Second, 5*time.Millisecond)
+}
+
+// The server compares times to the microsecond and includes both ends.
+func TestComparedWindowsDoNotOverlap(t *testing.T) {
+	t.Parallel()
+	win, err := newInsightsWindow("12h", time.Date(2026, 5, 20, 12, 0, 0, 1234, time.UTC))
+	require.NoError(t, err)
+	var out insightsReports
+	specs := out.specs(filterChoice{}, win, topicIssues)
+	require.Len(t, specs, 1)
+	now, before := specs[0].reqs[0], specs[0].reqs[1]
+	require.Equal(t, now.Since.AsTime(), now.Since.AsTime().Truncate(time.Microsecond))
+	require.Equal(t, now.Since.AsTime().Add(-time.Microsecond), before.Until.AsTime())
 }
 
 func TestReportKeysTellWindowsApart(t *testing.T) {
@@ -341,14 +353,18 @@ func TestNoProjectPageAsksForItsTools(t *testing.T) {
 func TestErrorRateComesFromOneReport(t *testing.T) {
 	facts := []*fact{modelFact("known", "m", time.Now().Add(-time.Hour))}
 	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), index: newSessionIndex(nil)}
-	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2", "4", "8"), aRow("clean", "0", "4", "8")}}
+	s.reports.errors = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{
+		aRow("m", "2", "3", "8", `[["2026-05-20T10:00:00Z", "codex", "acme/rocket", "a"], ["2026-05-18T10:00:00Z", "codex", "acme/rocket", "c"]]`),
+		aRow("n", "1", "1", "8", `[["2026-05-19T10:00:00Z", "codex", "acme/rocket", "b"]]`), aRow("clean", "0", "4", "8", "[]"),
+	}}
 	v := s.issuesTopic()
-	require.Equal(t, []string{"25%", "8", "50%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
-	require.Len(t, v.Models, 1)
+	require.Equal(t, []string{"38%", "8", "67%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
+	require.Len(t, v.Models, 2)
+	require.Equal(t, []string{"a", "b", "c"}, []string{v.Recent[0].ID, v.Recent[1].ID, v.Recent[2].ID}, "the latest of every model")
 
 	// A clean report still says how many sessions it read.
 	s.facts = append(facts, modelFact("later", "m", time.Now()))
-	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "0", "1", "1")}}
+	s.reports.errors = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "0", "1", "1", "[]")}}
 	v = s.issuesTopic()
 	require.Equal(t, []string{"0%", "1"}, []string{v.Rate, v.Sessions})
 	require.Empty(t, v.Models)
