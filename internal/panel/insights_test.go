@@ -374,7 +374,13 @@ func TestFlaggedSessionsKeepTheOrderOfTheReport(t *testing.T) {
 	for i := range 10 {
 		id, at := fmt.Sprintf("s%d", i), calTime("2026-05-20", "12:00").Add(-time.Duration(i)*time.Hour)
 		latest = append(latest, fmt.Sprintf(`[%q, "codex", "acme/rocket", %q]`, at.Format(time.RFC3339), id))
-		server.push(id, "", testRocket, at.AddDate(0, 0, -1), 1)
+		if i == 0 {
+			at = at.AddDate(0, 0, -2) // now the oldest
+		}
+		if i == 9 {
+			at = calTime("2026-05-20", "17:00") // now the latest
+		}
+		server.push(id, "", testRocket, at, 1)
 	}
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
 		"error_rates": {Rows: []*prosav1.AnalyticsRow{aRow("m", "11", "20", "20", "["+strings.Join(latest, ",")+"]")}},
@@ -387,7 +393,7 @@ func TestFlaggedSessionsKeepTheOrderOfTheReport(t *testing.T) {
 	require.Equal(t, []string{"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"}, listed)
 	require.Contains(t, body, "s0 prompt")
 	require.Contains(t, body, dayTime(calTime("2026-05-20", "12:00")))
-	require.NotContains(t, body, dayTime(calTime("2026-05-19", "12:00")))
+	require.NotContains(t, body, dayTime(calTime("2026-05-18", "12:00")))
 }
 
 // A session without a main model is part of every share.
