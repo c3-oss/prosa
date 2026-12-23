@@ -402,7 +402,7 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 				cost_usd = $10, branch = $11, review = $12, files_changed = $13, lines_added = $14, lines_removed = $15,
 				changes = CASE WHEN $16 THEN $17::jsonb ELSE changes END,
 				seen = CASE WHEN state <> $4 AND $4 <> 'running' THEN FALSE ELSE seen END,
-				started_at = COALESCE(started_at, NOW()),
+				started_at = CASE WHEN state = 'queued' OR started_at IS NULL THEN NOW() ELSE started_at END,
 				finished_at = CASE WHEN $4 IN ('running', 'waiting') THEN NULL WHEN state <> $4 OR finished_at IS NULL THEN NOW() ELSE finished_at END,
 				seq = $3, updated_at = NOW()
 			WHERE id = $1 AND device_id = $2 AND seq < $3

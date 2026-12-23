@@ -346,7 +346,10 @@ func TestAReplyIsNotLostToAnEndThatComesAgain(t *testing.T) {
 		require.Len(t, orders, 1)
 		require.Equal(t, "two", orders[0].Message.Body)
 		l.poll(t, orders[0].Key)
-		l.report(t, 7, orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Done})
+		began := got.Run.StartedAt.AsTime()
+		l.report(t, 7, orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Running})
+		require.True(t, l.get(t, run.Id).Run.StartedAt.AsTime().After(began), "the time is the time of this message")
+		l.report(t, 8, orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Done})
 	}
 }
 
