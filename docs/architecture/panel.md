@@ -232,7 +232,8 @@ subagents count.
 
 `lineage` knows the parent of every subagent in memory. A subagent counts for
 the nearest session above it that is in the list, also when the one between them
-is filtered out. Sessions that name each other as parent stand alone.
+is filtered out. Sessions that name each other as parent stand alone: in memory
+they have no parent, so every page takes them for the owner's.
 
 The day log on Home splits work by project and day, and its rows add up to
 both. A row there has only the subagents that started in the same project on the

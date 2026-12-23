@@ -341,6 +341,26 @@ func TestIndexShowsChangesFromOneMoment(t *testing.T) {
 	require.Equal(t, []string{"orchestrator"}, held.byID("to").Kinds)
 }
 
+// Sessions that name each other as parent are the owner's on every page.
+func TestSessionsInALoopStandAlone(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("one", "two", testRocket, noon, 100)
+	server.push("two", "one", testRocket, noon.Add(time.Minute), 7)
+	server.push("child", "two", testRocket, noon.Add(2*time.Minute), 9)
+	body := getPage(t, p, "/sessions?last=7d")
+	require.Contains(t, body, "<h1>2 sessions</h1>")
+	require.Contains(t, body, `title="16 tokens, with its subagents"`)
+	require.Contains(t, getPage(t, p, "/?view=day"), "2 sessions, 1 subagent")
+	require.NotContains(t, getPage(t, p, "/insights/delegation?last=7d"), "outside")
+
+	server.age(p.index, 2*time.Minute)
+	server.push("one", "", testRocket, noon, 100)
+	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>1 session</h1>", "the loop is gone")
+}
+
 // The clock of a device may be ahead. Its session comes up when that time has
 // come, also without another push.
 func TestSessionFromAClockAheadShowsUpInTime(t *testing.T) {

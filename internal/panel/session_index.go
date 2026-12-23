@@ -64,8 +64,18 @@ type sessionList struct {
 	up    lineage
 }
 
+// newSessionList takes over facts. Sessions that lead to each other lose their
+// parent there too.
 func newSessionList(facts []*fact) *sessionList {
-	return &sessionList{facts: facts, up: lineageOf(facts)}
+	up := lineageOf(facts)
+	for i, f := range facts {
+		if f.Parent != "" && up[f.ID] == "" {
+			alone := *f
+			alone.Parent = ""
+			facts[i] = &alone
+		}
+	}
+	return &sessionList{facts: facts, up: up}
 }
 
 // started returns the sessions that have started. The clock of a device may be
