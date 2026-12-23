@@ -204,30 +204,6 @@
   font-size: var(--text-xs);
 }
 
-.tip {
-  position: fixed;
-  z-index: 60;
-  max-width: 320px;
-  padding: 8px 11px;
-  border-radius: var(--radius-box);
-  background: var(--text-1);
-  color: var(--bg-elev-1);
-  font-size: var(--text-xs);
-  pointer-events: none;
-}
-
-.tip strong {
-  display: block;
-  font-weight: var(--w-bold);
-}
-
-.tip div {
-  display: grid;
-  grid-template-columns: 12px 1fr auto;
-  gap: 8px;
-  align-items: center;
-}
-
 @media (max-width: 760px) {
   .series {
     stroke-width: 0.5px;

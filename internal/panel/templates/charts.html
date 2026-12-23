@@ -38,8 +38,8 @@
 {{define "minimap"}}
 <div class="minimap" style="aspect-ratio: {{.Width}} / {{.Height}}">
   {{range .Regions}}{{range .Tiles}}
-    {{if .URL}}<a class="mini {{.Land}}{{if .Here}} is-here{{end}}" href="{{.URL}}" title="{{.Title}}" tabindex="-1" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></a>
-    {{else}}<span class="mini {{.Land}}{{if .Here}} is-here{{end}}" title="{{.Title}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></span>{{end}}
+    {{if .URL}}<a class="mini {{.Land}}{{if .Here}} is-here{{end}}" href="{{.URL}}" data-tip="{{.Name}}" aria-label="{{.Title}}" tabindex="-1" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></a>
+    {{else}}<span class="mini {{.Land}}{{if .Here}} is-here{{end}}" data-tip="{{.Name}}" role="img" aria-label="{{.Title}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></span>{{end}}
   {{end}}{{end}}
 </div>
 {{end}}

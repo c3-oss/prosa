@@ -35,6 +35,7 @@ type calTile struct {
 	Name, Land, Slug     string
 	URL, Pop             string
 	Length, Note, Aria   string
+	Place                string // how Aria begins
 	Titles               []sessionLine
 	Clamp                int
 	Lines                []calLine // a group's projects
@@ -70,6 +71,7 @@ type calMark struct {
 
 type calBar struct {
 	Title, Length, URL, Land, Aria string
+	Place                          string // how Aria begins
 	Plain                          bool
 	Before, Next                   bool
 	Style                          template.CSS
@@ -329,6 +331,7 @@ func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*ca
 	} else {
 		t.Pop = pops[s]
 	}
+	t.Place = t.Name
 	t.Aria = fmt.Sprintf("%s, %s, %s, %s", t.Name, calRange(s.Start, s.End), calCount(s.Items), t.Length)
 
 	room := px - calPadPx - 2*calLinePx
@@ -393,6 +396,7 @@ func (d *calDrawing) group(t *calTile, spot calSpot, px float64) {
 	t.Pop = d.popover(calPopover{
 		Name: t.Name, Land: "", Range: calRange(start, end), Note: calCount(items), Rows: d.rows(items, true),
 	})
+	t.Place = t.Name
 	t.Aria = fmt.Sprintf("%s at once, %s, %s", t.Name, calRange(start, end), t.Note)
 	if t.Short && t.Narrow && len(ranked) > 1 {
 		t.Name = strconv.Itoa(len(ranked))
@@ -471,6 +475,7 @@ func (d *calDrawing) bars(g *calGrid) {
 		g.Bars = append(g.Bars, calBar{
 			Title: title, Plain: plain, Length: length, URL: d.sessionURL(it.fact), Land: d.fam.land(*it.Place),
 			Before: it.Start.Before(p.Start), Next: it.End.After(p.End),
+			Place: it.Place.Name,
 			Aria:  fmt.Sprintf("%s, left open for %s: %s", it.Place.Name, length, title),
 			Style: template.CSS(fmt.Sprintf("grid-area:%d/%d/auto/span %d", row+1, from+2, to-from+1)),
 		})

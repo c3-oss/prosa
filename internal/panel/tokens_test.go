@@ -70,6 +70,7 @@ func TestThemesKeepTextReadable(t *testing.T) {
 				{".blk .is-tool", ".blk"},
 				{".blk .is-tool", ".blk:hover"},
 				{".spawn", ".spawn"},
+				{".tip", ".tip.is-land"},
 			} {
 				check(on[0]+" on "+on[1], css.get(on[0], "color"), css.get(on[1], "background"), land)
 			}

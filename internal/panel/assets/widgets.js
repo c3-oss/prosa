@@ -1,73 +1,10 @@
-// Menus, find-as-you-type lists, long-list folding, map tooltips and the
+// Menus, find-as-you-type lists, long-list folding, relief cells and the
 // device rename form. Every listener is delegated, so markup that HTMX swaps
 // in or restores from history works without rebinding.
 (function () {
   'use strict';
 
-  // --- shared tooltip --------------------------------------------------------
-  let tip;
-
-  // rows is [[class, label, value], ...]
-  window.showTip = function (title, rows, x, y) {
-    if (!tip || !tip.isConnected) {
-      tip = document.createElement('div');
-      tip.className = 'tip';
-      tip.setAttribute('role', 'status');
-      document.body.appendChild(tip);
-    }
-    const head = document.createElement('strong');
-    head.textContent = title;
-    tip.replaceChildren(head, ...rows.map(([cls, label, value]) => {
-      const row = document.createElement('div');
-      const key = document.createElement('i');
-      key.className = cls ? 'swatch ' + cls : '';
-      const name = document.createElement('span');
-      name.textContent = label;
-      const num = document.createElement('b');
-      num.textContent = value;
-      row.append(key, name, num);
-      return row;
-    }));
-    tip.hidden = false;
-    const box = tip.getBoundingClientRect();
-    const width = document.documentElement.clientWidth;
-    let left = x + 14;
-    if (left + box.width > width - 6) left = x - box.width - 14;
-    let top = y - box.height - 12;
-    if (top < 6) top = y + 18;
-    tip.style.left = Math.max(6, left) + 'px';
-    tip.style.top = Math.min(top, window.innerHeight - box.height - 6) + 'px';
-  };
-
-  window.hideTip = function () {
-    if (tip) tip.hidden = true;
-  };
-  document.addEventListener('htmx:beforeHistorySave', hideTip);
-
   // --- relief cells ----------------------------------------------------------
-  function showCell(cell) {
-    const total = cell.dataset.total || '0';
-    const rows = (cell.dataset.breakdown || '').split(';').filter(Boolean).map(part => {
-      const cut = part.lastIndexOf(':');
-      return ['', part.slice(0, cut), part.slice(cut + 1)];
-    });
-    const box = cell.getBoundingClientRect();
-    showTip(cell.dataset.date + ', ' + total + (total === '1' ? ' session' : ' sessions'),
-      rows, box.left + box.width / 2, box.top);
-  }
-
-  for (const type of ['mouseover', 'focusin']) {
-    document.addEventListener(type, ev => {
-      const cell = ev.target.closest?.('.heatmap-cell[data-date]');
-      if (cell) showCell(cell);
-    });
-  }
-  for (const type of ['mouseout', 'focusout']) {
-    document.addEventListener(type, ev => {
-      if (ev.target.closest?.('.heatmap-cell')) hideTip();
-    });
-  }
-
   // One cell takes the Tab key and the arrows move from there.
   document.addEventListener('keydown', ev => {
     const cell = ev.target.closest?.('[data-right] .relief');

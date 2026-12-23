@@ -19,7 +19,7 @@
         {{range $i, $region := .Map.Regions}}
           {{if .Strip}}<a class="map-region" href="{{.URL}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%">{{.Name}} <span>{{.Value}}</span></a>{{end}}
           {{range .Tiles}}
-            <a class="tile {{.Land}}{{if .Tail}} is-tail{{end}}{{if not .Lines}} is-blank{{end}}" href="{{.URL}}" title="{{.Title}}" aria-label="{{.Title}}"
+            <a class="tile {{.Land}}{{if .Tail}} is-tail{{end}}{{if not .Lines}} is-blank{{end}}" href="{{.URL}}" data-tip="{{.Name}}" aria-label="{{.Title}}"
                style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%; --size: {{.Size}}">
               {{if .Lines}}<span class="tile-name{{if lt .Size 15.0}} is-small{{end}}">{{range .Lines}}<span>{{.}}</span>{{end}}</span>{{end}}
               {{if .Value}}<span class="tile-value">{{.Value}}</span>{{end}}

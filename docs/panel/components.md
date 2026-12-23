@@ -206,6 +206,25 @@ A relief takes one tab stop. The arrow keys move between its cells, `Home` and
 
 ---
 
+## Balloons
+
+`tips.js` says in a balloon what a block, a figure or an icon stands for. It
+reads the `title` of any element, or the `aria-label` of one with `data-tip`,
+so markup needs nothing else. While the pointer is on an element its `title`
+is set aside, and the browser shows no tooltip of its own.
+
+- On a block of color (the maps, reliefs, the strip of a day, the calendar)
+  and on an icon it opens at once. On text it waits for 120 ms, and on a row
+  of a list for 400 ms, so a passing pointer opens nothing.
+- It stays closed when the element already shows the same text whole.
+- A balloon of a project has the project's color. Its tail touches the block,
+  or follows the pointer over a block larger than 130 px.
+- `data-tip` holds the part of the text to set in bold. What comes after goes
+  to a second line.
+- Blocks and icons open it on keyboard focus too, and `Esc` closes it.
+
+---
+
 ## Measures
 
 Sessions, hours, tokens and spend, in this order on every page that has them.

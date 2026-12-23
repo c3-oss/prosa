@@ -275,8 +275,10 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `keyboard.js` — `/` focuses the search, `j`/`k` move through the session
   feed, `Esc` closes the open session and returns the focus to its row. On
   phones the open session covers the page, which becomes inert.
-- `widgets.js` — menus, find as you type, long lists, tooltips and arrow keys
-  of reliefs, and the rename form.
+- `widgets.js` — menus, find as you type, long lists, the arrow keys of
+  reliefs, and the rename form.
+- `tips.js` — the balloon that opens on everything with a `title`, on blocks
+  of color and on charts.
 - `charts.js` — the line and tooltip of a chart, by pointer or arrow keys.
 - `calendar.js` — places the calendar's session lists and marks the blocks of a
   project. Loaded on Home only.

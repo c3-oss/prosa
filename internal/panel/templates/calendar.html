@@ -35,7 +35,7 @@
     {{if $grid.Open}}
     <div class="cal-open">
       <button class="link-btn cal-gutter" type="button" popovertarget="{{$grid.OpenList}}" title="Sessions left open for 12 hours or more">{{$grid.Open}} open</button>
-      {{range $grid.Bars}}<a class="cal-bar {{.Land}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" title="{{.Aria}}"><span>{{.Title}}</span> <b>{{.Length}}</b></a>{{end}}
+      {{range $grid.Bars}}<a class="cal-bar {{.Land}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}"><span>{{.Title}}</span> <b>{{.Length}}</b></a>{{end}}
     </div>
     {{end}}
     {{if $grid.Bare}}<p class="cal-bare">No other work {{if $grid.Day}}this day{{else}}this week{{end}}.</p>
@@ -83,8 +83,8 @@
 {{end}}
 
 {{define "cal-tile"}}
-{{if .URL}}<a class="blk {{.Land}}{{template "cal-tile-class" .}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" title="{{.Aria}}" data-place="{{.Slug}}">{{template "cal-tile-text" .}}</a>
-{{else}}<button class="blk {{.Land}}{{template "cal-tile-class" .}}" type="button" popovertarget="{{.Pop}}" style="{{.Style}}" aria-label="{{.Aria}}" title="{{.Aria}}"{{if .Slug}} data-place="{{.Slug}}"{{end}}>{{template "cal-tile-text" .}}</button>{{end}}
+{{if .URL}}<a class="blk {{.Land}}{{template "cal-tile-class" .}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}" data-place="{{.Slug}}">{{template "cal-tile-text" .}}</a>
+{{else}}<button class="blk {{.Land}}{{template "cal-tile-class" .}}" type="button" popovertarget="{{.Pop}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}"{{if .Slug}} data-place="{{.Slug}}"{{end}}>{{template "cal-tile-text" .}}</button>{{end}}
 {{end}}
 
 {{define "cal-tile-class"}}{{if .Short}} is-short{{end}}{{if .Narrow}} is-narrow{{end}}{{if .Wrap}} is-wrap{{end}}{{if .Group}} is-group{{end}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}{{end}}
@@ -105,7 +105,7 @@
   {{range .Weeks}}
     <div class="cal-week">
       {{range .}}
-        {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" title="{{.Title}}">
+        {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" data-tip title="{{.Title}}">
           <span class="cal-date-head"><strong>{{.Num}}</strong>{{if .Sessions}}<span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}<small>{{.Sessions}}</small></span>{{end}}</span>
           {{if .Rows}}<span class="cal-date-rows">{{range .Rows}}<span class="{{.Land}}"><span>{{.Name}}</span><b>{{.Value}}</b></span>{{end}}</span>{{end}}
           {{if .Rest}}<span class="cal-date-rest">{{.Rest}} more</span>{{end}}
@@ -126,7 +126,7 @@
         {{range .Weekdays}}<span class="cal-mini-name" aria-hidden="true">{{slice . 0 1}}</span>{{end}}
         {{range .Weeks}}{{range .}}
           {{if .Outside}}<span></span>
-          {{else if .URL}}<a class="{{.Land}}{{if .Level}} is-level-{{.Level}}{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}" title="{{.Title}}">{{.Num}}</a>
+          {{else if .URL}}<a class="{{.Land}}{{if .Level}} is-level-{{.Level}}{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}" data-tip title="{{.Title}}">{{.Num}}</a>
           {{else}}<span class="is-off">{{.Num}}</span>{{end}}
         {{end}}{{end}}
       </div>

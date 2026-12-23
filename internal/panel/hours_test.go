@@ -275,7 +275,7 @@ func TestAProjectIsOnItsOwnMap(t *testing.T) {
 		StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at.Add(time.Hour)), Usage: &prosav1.TokenUsage{TotalTokens: 7},
 	})
 	rocket := getPage(t, p, "/projects/acme/rocket?last=12h")
-	require.Regexp(t, `class="mini [^"]*is-here"[^>]*title="rocket[^"]*30m`, rocket)
+	require.Regexp(t, `class="mini [^"]*is-here"[^>]*aria-label="rocket[^"]*30m`, rocket)
 	require.Contains(t, rocket, "2nd busiest of 2 projects")
 	require.Contains(t, getPage(t, p, "/projects/acme/anvil?last=12h"), "Your busiest project of 1", "by sessions")
 	require.Contains(t, getPage(t, runningPanel(t), "/projects/acme/rocket?last=12h"), "Your busiest project of 1", "by hours")
