@@ -64,6 +64,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 			me.People = []*prosav1.Person{{Id: "caio", Name: "caio", Level: "sessions"}}
 		}
 	case "caio":
+		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Role: "member"}}
 	default:
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("no access"))
 	}
@@ -217,6 +218,15 @@ func TestNobodySeesTheMemoryOfAnother(t *testing.T) {
 	require.GreaterOrEqual(t, rec.Code, 500)
 	require.NotContains(t, rec.Body.String(), "secret of")
 	require.Equal(t, "caio", secrets(caio, "/sessions"), "who sees only their own goes on")
+}
+
+// An invitation is said in the bar, for someone who already has a place here.
+func TestInvitationShowsInTheBar(t *testing.T) {
+	t.Parallel()
+	_, p := newPeople(t)
+	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Organization: Acme, 1 invitation")
+	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Invitation to Other")
+	require.NotContains(t, visit(p, cookieIn(t, p, "ana", "acme"), "/sessions").Body.String(), "nvitation")
 }
 
 // A form belongs to the organization of the page it was on.

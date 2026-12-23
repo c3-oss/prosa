@@ -6,6 +6,7 @@ package panel
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -21,6 +22,11 @@ type Config struct {
 	// ServerURL is the prosa-server Connect base URL.
 	// Env: PROSA_PANEL_SERVER_URL (default "http://localhost:7070").
 	ServerURL string
+
+	// SyncURL is the address of the same server for the computers that sync,
+	// which the panel shows to people who connect one.
+	// Env: PROSA_PANEL_SYNC_URL (default PROSA_PANEL_SERVER_URL on this machine).
+	SyncURL string
 
 	// AdminToken is shared with prosa-server; the panel attaches it as
 	// `Authorization: Admin <token>` on every Connect call so the
@@ -69,6 +75,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		ListenAddr:      envOr("PROSA_PANEL_LISTEN_ADDR", ":8080"),
 		ServerURL:       envOr("PROSA_PANEL_SERVER_URL", "http://localhost:7070"),
+		SyncURL:         os.Getenv("PROSA_PANEL_SYNC_URL"),
 		AdminToken:      os.Getenv("PROSA_ADMIN_TOKEN"),
 		OAuthGHClientID: os.Getenv("PROSA_PANEL_OAUTH_GH_CLIENT_ID"),
 		OAuthGHSecret:   os.Getenv("PROSA_PANEL_OAUTH_GH_SECRET"),
@@ -105,6 +112,10 @@ func Load() (Config, error) {
 		if !cfg.IsOwnerEmail(cfg.DevLoginEmail) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)
 		}
+	}
+	// Elsewhere the panel may know the server by a name that only it can reach.
+	if u, err := url.Parse(cfg.ServerURL); cfg.SyncURL == "" && err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") {
+		cfg.SyncURL = cfg.ServerURL
 	}
 	if cfg.PublicBaseURL == "" {
 		cfg.PublicBaseURL = "http://localhost" + cfg.ListenAddr

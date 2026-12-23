@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 
@@ -15,14 +16,14 @@ type frame struct {
 	Name         string
 	Organization string // the current one, when there is another to go to
 	Others       []choice
-	Invitations  int
-	People       bool // the organization has people to show
-	Become       bool // the development login can make them someone else
+	Invitations  []string // the organizations that wait for an answer
+	People       bool     // the organization has people to show
+	Become       bool     // the development login can make them someone else
 }
 
 func (p *Panel) frameFor(r *http.Request) frame {
 	v := viewerFrom(r.Context())
-	f := frame{Name: v.Person.Name, People: !v.alone(), Invitations: len(v.Invitations)}
+	f := frame{Name: v.Person.Name, People: !v.alone()}
 	f.Become = p.cfg.DevLoginEmail != "" && f.People
 	if len(v.All) > 1 || len(v.Invitations) > 0 {
 		f.Organization = organizationName(v.Organization)
@@ -32,7 +33,14 @@ func (p *Panel) frameFor(r *http.Request) frame {
 			f.Others = append(f.Others, choice{Value: o.Id, Label: organizationName(o)})
 		}
 	}
+	for _, i := range v.Invitations {
+		f.Invitations = append(f.Invitations, invitedTo(i))
+	}
 	return f
+}
+
+func invitedTo(i *prosav1.Invitation) string {
+	return cmp.Or(i.OrganizationName, possessive(i.InvitedBy)+" organization")
 }
 
 // enterOrganization gives the browser a new cookie for another organization. Its
@@ -76,10 +84,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
 	for _, i := range v.Invitations {
-		row := joinRow{ID: i.Id, Name: i.OrganizationName, By: i.InvitedBy, Role: article(i.Role), Teams: naming(i.TeamNames, 6), Readers: naming(i.Readers, 8), Counters: naming(i.Counters, 8)}
-		if row.Name == "" {
-			row.Name = possessive(i.InvitedBy) + " organization"
-		}
+		row := joinRow{ID: i.Id, Name: invitedTo(i), By: i.InvitedBy, Role: article(i.Role), Teams: naming(i.TeamNames, 6), Readers: naming(i.Readers, 8), Counters: naming(i.Counters, 8)}
 		rows = append(rows, row)
 	}
 	if refused != "" {

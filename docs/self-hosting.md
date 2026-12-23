@@ -102,6 +102,7 @@ assets are embedded.
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `PROSA_PANEL_SERVER_URL` | optional (default `http://localhost:7070`) | URL of `prosa-server`. |
+| `PROSA_PANEL_SYNC_URL` | optional | The address of `prosa-server` for the computers that sync. The panel shows it to people who connect one. On one machine it is the one above. |
 | `PROSA_ADMIN_TOKEN` | yes | Same secret the server uses. The panel sends it as `Authorization: Admin <token>`. |
 | `PROSA_PANEL_LISTEN_ADDR` | optional (default `:8080`) | Bind address. |
 | `PROSA_PANEL_PUBLIC_URL` | yes for production | Used as the OAuth callback base. |

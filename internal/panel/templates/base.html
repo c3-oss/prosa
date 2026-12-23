@@ -73,13 +73,13 @@
 {{/* switcher goes to another organization, for someone in more than one. */}}
 {{define "switcher"}}
 <details class="menu switcher" data-popup>
-  <summary aria-label="Organization: {{.Frame.Organization}}"><span class="menu-value">{{.Frame.Organization}}</span>{{template "i-chevron"}}</summary>
+  <summary aria-label="Organization: {{.Frame.Organization}}{{with .Frame.Invitations}}, {{len .}} {{if eq (len .) 1}}invitation{{else}}invitations{{end}}{{end}}"><span class="menu-value">{{.Frame.Organization}}</span>{{with .Frame.Invitations}}<span class="tag is-on">{{len .}}</span>{{end}}{{template "i-chevron"}}</summary>
   <form class="pop menu-pop" method="post" action="/organization">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="menu-list">
       <p class="menu-group">You are in {{.Frame.Organization}}</p>
       {{range .Frame.Others}}<button class="menu-option" type="submit" name="organization" value="{{.Value}}">Go to {{.Label}}</button>{{end}}
-      {{if .Frame.Invitations}}<a class="menu-option" href="/join">{{pluralize .Frame.Invitations "invitation" "invitations"}}</a>{{end}}
+      {{range .Frame.Invitations}}<a class="menu-option" href="/join">Invitation to {{.}}</a>{{end}}
     </div>
   </form>
 </details>

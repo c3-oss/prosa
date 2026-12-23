@@ -32,7 +32,8 @@ Every signed-in page has a bar on top and one column of content below it.
   catches up after a lost connection.
 - With other people in the organization, **People** is the last tab. In two
   organizations, or with an invitation waiting, the name of the current one
-  stands beside **prosa** and opens a menu to go to another.
+  stands beside **prosa** and opens a menu to go to another. A number there counts
+  the invitations.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
   into a **More** menu. With **People**, the tabs after Projects are under
   **More** on a tablet too.
@@ -354,6 +355,8 @@ address has no access, and names nothing.
 ## Empty and error states
 
 - An address that leads nowhere says so and links to Home.
+- Someone with no device yet reads on Home and Devices how to connect a computer,
+  with the command to run there.
 - An empty page says what is missing and links to the way out: clear the
   filters, use a longer window, or go to the last day with work.
 - A value that does not exist reads `n/a`. A cost with unpriced tokens reads

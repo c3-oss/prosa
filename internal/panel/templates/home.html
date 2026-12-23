@@ -5,16 +5,16 @@
 <div class="page page-home">
   <header class="head">
     <div class="head-line home-head">
-      <h1>{{unbroken .Headline}}</h1>
-      {{template "choices" (list "Show the work as" .Views)}}
+      <h1>{{if .Connect}}Nothing here yet{{else}}{{unbroken .Headline}}{{end}}</h1>
+      {{if not .Connect}}{{template "choices" (list "Show the work as" .Views)}}{{end}}
     </div>
     <div class="filter-line">
       {{template "filters" .Filters}}
-      {{if not .Calendar}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
+      {{if not (or .Calendar .Connect)}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
     </div>
   </header>
 
-  {{if .Calendar}}{{template "calendar" .}}{{else}}
+  {{if .Connect}}{{template "connect" .Connect}}{{else if .Calendar}}{{template "calendar" .}}{{else}}
   <div class="totals{{if .TotalsFolded}} is-folded{{end}}" id="totals">{{template "figure-choices" .Measures}}</div>
 
   <div class="with-aside" id="days">

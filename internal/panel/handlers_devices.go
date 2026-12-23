@@ -31,6 +31,23 @@ type deviceDetail struct {
 	Latest                       []sessionLine
 }
 
+// connecting says how to send sessions from a computer.
+type connecting struct {
+	Server string // empty when the panel does not know it
+}
+
+// connect is for the empty page of someone who has no device yet. For anyone else
+// it is nil.
+func (p *Panel) connect(r *http.Request) *connecting {
+	if viewerFrom(r.Context()).Who != "" {
+		return nil
+	}
+	if devices, err := p.listDevices(r.Context()); err != nil || len(devices) > 0 {
+		return nil
+	}
+	return &connecting{Server: p.cfg.SyncURL}
+}
+
 // handleDevices renders one device beside the list of all: the one that
 // ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
@@ -74,10 +91,14 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 			filters.Windows[i].URL = withQuery("/devices", url.Values{"last": {filters.Windows[i].Value}, "device": {one.ID}})
 		}
 	}
-	p.render(w, r, "devices", map[string]any{
+	data := map[string]any{
 		"Title": "Devices", "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
 		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(last),
-	})
+	}
+	if one == nil {
+		data["Connect"] = p.connect(r)
+	}
+	p.render(w, r, "devices", data)
 }
 
 // deviceDetails puts the devices in use first, the last synced on top.

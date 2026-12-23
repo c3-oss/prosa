@@ -72,6 +72,8 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	past := wf.between(held.started(), time.Time{}, before)
 	if last := lastWork(past, spansOf(past, per.Now), before); !last.IsZero() {
 		data["EarlierURL"] = links.at(per.View, localDay(last))
+	} else if len(past) == 0 && data["Empty"] == true {
+		data["Connect"] = p.connect(r)
 	}
 	switch per.View {
 	case calMonth:

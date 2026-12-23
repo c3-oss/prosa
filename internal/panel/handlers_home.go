@@ -151,6 +151,8 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 	data["From"], data["LatestURL"] = dayHeading(day, dayGiven), withQuery("/", q, "day", "")
 	if earlier != "" {
 		data["EarlierURL"] = withQuery("/", q, "day", earlier)
+	} else if len(days) == 0 {
+		data["Connect"] = p.connect(r)
 	}
 	p.render(w, r, "home", data)
 	if p.memory(r.Context()).reports != nil && len(wf.Now.Facts) > 0 {

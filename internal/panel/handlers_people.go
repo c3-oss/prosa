@@ -284,7 +284,7 @@ var said = map[string]string{
 	"shared":      "Done. Your earlier sessions follow the rules again.",
 	"named":       "Saved.",
 	"deleted":     "Their sessions are deleted.",
-	"joined":      "You are in.",
+	"joined":      "You are in. This is who sees you. To send your sessions, open Devices.",
 	"started":     "Your new organization is ready. Invite someone when you like.",
 	"left":        "You left the organization.",
 	"org-deleted": "The organization is deleted.",

@@ -26,3 +26,22 @@ func TestLoadRefusesDevLoginWithSecureCookies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "owner@example.com", cfg.DevLoginEmail)
 }
+
+// The panel often knows the server by a name that no other computer can reach.
+func TestSyncURLIsNeverGuessed(t *testing.T) {
+	t.Setenv("PROSA_ADMIN_TOKEN", "admin")
+	t.Setenv("PROSA_PANEL_COOKIE_KEY", "placeholder-not-a-real-key")
+	t.Setenv("PROSA_OWNER_EMAILS", "owner@example.com")
+	t.Setenv("PROSA_PANEL_DEV_LOGIN", "owner@example.com")
+	for _, one := range []struct{ server, sync, shown string }{
+		{"http://localhost:7070", "", "http://localhost:7070"},
+		{"http://server:7070", "", ""},
+		{"http://server:7070", "https://prosa.example.com", "https://prosa.example.com"},
+	} {
+		t.Setenv("PROSA_PANEL_SERVER_URL", one.server)
+		t.Setenv("PROSA_PANEL_SYNC_URL", one.sync)
+		cfg, err := Load()
+		require.NoError(t, err)
+		require.Equal(t, one.shown, cfg.SyncURL)
+	}
+}
