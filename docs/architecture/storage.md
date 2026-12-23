@@ -62,13 +62,19 @@ so. S3 gives it only to a key that may list the bucket.
 Refused means that prosa neither reads nor writes there. It never replaces or removes a
 mark. Whoever wants to use such a place deletes the file by hand.
 
-The mark is read again before every write and removal, and after a write to a disk,
-which may have been swapped meanwhile.
+The mark is read again before every write, read and removal, and after a write to a
+disk, which may have been swapped meanwhile. A job reads it once more before it believes
+what it found out about a file, because it may remove another copy for that reason.
+
+A mark is written only where there is none (`Create`), so two installations that start
+on one bucket at the same moment cannot replace each other's. Services that do not know
+such a write, as B2, get a normal one, and the mark is read again three seconds later.
 
 Read only means that sessions can still be opened. Nothing is written or removed, jobs
-wait, and the server vouches for no file there. `Accept` ends that. It first notes every
-session in the place as missing, then writes the mark, and a check of every file takes
-those notes back one by one.
+wait, and the server vouches for no file there. `Accept` ends that. In one transaction it
+notes every session in the place as missing and starts a check of every file, which takes
+those notes back one by one. Then it writes the mark. While another job is active, it
+refuses.
 
 This also refuses places that would have worked, such as a bucket whose mark was
 deleted by mistake. A copy of the database knows the same marks, so it needs settings
