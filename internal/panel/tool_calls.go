@@ -279,7 +279,8 @@ func hasAgents(turns []render.Turn) bool {
 // subagent too, a sibling. Codex names a task, and the session is the child
 // that starts at that moment. cut tells whether the session has turns before
 // and after these.
-func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, self *prosav1.Session, children, siblings []*prosav1.Session, link func(string) string) {
+func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link func(string) string) {
+	self, children, siblings := rel.self, rel.children, rel.siblings
 	family := map[string]*prosav1.Session{}
 	for _, s := range slices.Concat(children, siblings) {
 		family[s.Id] = s
@@ -353,7 +354,7 @@ func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *pro
 	}
 	held := p.index.loaded()
 	for _, full := range []string{"agent-" + id, id} {
-		if f := held.byID(full); f != nil {
+		if f := held.ids[full]; f != nil {
 			return f.S
 		}
 	}

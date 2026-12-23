@@ -15,8 +15,8 @@ type lineage map[string]string
 func lineageOf(facts []*fact) lineage {
 	up := lineage{}
 	for _, f := range facts {
-		if f.Parent != "" {
-			up[f.ID] = f.Parent
+		if parent := f.namedParent(); parent != "" {
+			up[f.ID] = parent
 		}
 	}
 	walk := make(map[string]int, len(up))

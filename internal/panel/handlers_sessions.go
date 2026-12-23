@@ -340,7 +340,7 @@ func factsIn(facts []*fact, slug string) []*fact {
 
 // searchFacts returns every match of a full-text search, best first.
 func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*fact, error) {
-	places := map[string]*place{}
+	places, held := map[string]*place{}, p.index.loaded()
 	var out []*fact
 	for {
 		req := proto.Clone(base).(*prosav1.ListRequest)
@@ -350,7 +350,9 @@ func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*
 			return nil, err
 		}
 		for _, s := range resp.Msg.Sessions {
-			out = append(out, newFact(s, places))
+			f := newFact(s, places)
+			f.Parent, f.Kinds = held.relation(s)
+			out = append(out, f)
 		}
 		if len(resp.Msg.Sessions) < sessionsListBatch || int64(len(out)) >= resp.Msg.TotalCount {
 			return out, nil

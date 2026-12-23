@@ -18,6 +18,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -36,12 +37,16 @@ type fact struct {
 	Remote, Marker, Path                                string
 	Raw                                                 string // the label the projects report uses
 	Place                                               *place
+	Loop                                                string // the parent it names when the two lead to each other
 	Kinds                                               []string
 	Start, End                                          time.Time
 	Tokens                                              int64
 	Cost                                                session.CostSummary
 	Subs                                                subagentSum
 }
+
+// namedParent is the parent in the transcript of a session.
+func (f *fact) namedParent() string { return cmp.Or(f.Parent, f.Loop) }
 
 // subagentSum is what the subagents of a session add, at any depth.
 type subagentSum struct {
@@ -61,21 +66,55 @@ func (f *fact) whole() (tokens int64, cost session.CostSummary) {
 // the figures of a page that keeps to one fit together.
 type sessionList struct {
 	facts []*fact // newest first, those dated ahead of the clock too
+	ids   map[string]*fact
 	up    lineage
 }
 
-// newSessionList takes over facts. Sessions that lead to each other lose their
-// parent there too.
+// newSessionList takes over facts. The parent and the kinds of each go by the
+// others in the list, whatever moment the server read them at: sessions that
+// lead to each other have no parent, and those with subagents are orchestrators.
 func newSessionList(facts []*fact) *sessionList {
-	up := lineageOf(facts)
-	for i, f := range facts {
-		if f.Parent != "" && up[f.ID] == "" {
-			alone := *f
-			alone.Parent = ""
-			facts[i] = &alone
-		}
+	l := &sessionList{facts: facts, ids: make(map[string]*fact, len(facts)), up: lineageOf(facts)}
+	leads := map[string]bool{}
+	for _, parent := range l.up {
+		leads[parent] = true
 	}
-	return &sessionList{facts: facts, up: up}
+	for i, f := range facts {
+		parent, kinds := l.up[f.ID], kindsOf(f.Kinds, leads[f.ID])
+		if f.Parent != parent || len(f.Kinds) != len(kinds) {
+			one := *f
+			one.Parent, one.Loop, one.Kinds = parent, "", kinds
+			if parent == "" {
+				one.Loop = f.namedParent()
+			}
+			facts[i] = &one
+		}
+		l.ids[f.ID] = facts[i]
+	}
+	return l
+}
+
+func kindsOf(kinds []string, leads bool) []string {
+	is := func(kind string) bool { return kind == sessionkind.KindOrchestrator }
+	switch {
+	case slices.ContainsFunc(kinds, is) == leads:
+		return kinds
+	case leads:
+		kinds = append(slices.Clone(kinds), sessionkind.KindOrchestrator)
+		slices.Sort(kinds)
+		return kinds
+	}
+	return slices.DeleteFunc(slices.Clone(kinds), is)
+}
+
+// relation gives the parent and the kinds of a session from elsewhere as the list
+// has them.
+func (l *sessionList) relation(s *prosav1.Session) (parent string, kinds []string) {
+	f := l.ids[s.Id]
+	if f == nil || f.namedParent() != s.ParentSessionId {
+		return s.ParentSessionId, s.Kinds
+	}
+	return f.Parent, kindsOf(s.Kinds, slices.Contains(f.Kinds, sessionkind.KindOrchestrator))
 }
 
 // started returns the sessions that have started. The clock of a device may be
@@ -90,15 +129,6 @@ func (l *sessionList) since(t time.Time) []*fact {
 	facts := l.started()
 	n := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(t) })
 	return facts[:n:n]
-}
-
-func (l *sessionList) byID(id string) *fact {
-	for _, f := range l.facts {
-		if f.ID == id {
-			return f
-		}
-	}
-	return nil
 }
 
 // sessionIndex keeps the session list in memory so pages can group it by
@@ -301,8 +331,8 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 }
 
 // changes reads the sessions pushed since a moment, and where the next look
-// starts. Pages of one look can differ on who the parent of a session is, so it
-// looks again from when it began, until all that came since fits in one page.
+// starts. A push can hide a session between two pages, so it looks again from
+// when it began, until all that came since fits in one page.
 func (x *sessionIndex) changes(ctx context.Context, since time.Time) ([]*fact, time.Time, error) {
 	var changed []*fact
 	for range indexLooks {

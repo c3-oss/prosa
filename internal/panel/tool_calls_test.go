@@ -86,7 +86,7 @@ func TestSubagentsOpenTheirSessions(t *testing.T) {
 	link := func(id string) string { return "/sessions?session=" + id }
 
 	turns := buildDisplayTurns(calls, "")
-	p.linkAgents(turns, turnCut{}, self, []*prosav1.Session{named, timed}, nil, link)
+	p.linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{named, timed}}, link)
 	require.Equal(t, "/sessions?session=agent-a1", turns[0].Tool.Agent.URL)
 	require.Equal(t, "/sessions?session=c3", turns[1].Tool.Agent.URL, "the session that began with the call")
 	require.Empty(t, turns[2].Tool.Agent.URL, "each session belongs to one call")
@@ -120,7 +120,7 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 	child := pricedPanelSession("child", "Part of it", 1)
 	child.StartedAt, child.LastActivityAt = timestamppb.New(start), timestamppb.New(start)
 	turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
-	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, self, []*prosav1.Session{child}, nil, func(id string) string { return id })
+	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, func(id string) string { return id })
 	require.Empty(t, turns[0].Tool.Agent.URL)
 	require.True(t, groupTurns(turns)[0].Fleet.Inherited)
 }
@@ -144,7 +144,7 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "Agent", Content: c.output, Ts: timestamppb.New(c.at)})
 		}
 		turns := buildDisplayTurns(in, "")
-		p.linkAgents(turns, turnCut{}, self, children, siblings, func(id string) string { return id })
+		p.linkAgents(turns, turnCut{}, relatives{self, children, siblings}, func(id string) string { return id })
 		var out []string
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)

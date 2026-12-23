@@ -108,6 +108,30 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 	return out, nil
 }
 
+func (s *fakeServer) one(id string) *prosav1.Session {
+	resp, _ := s.list(&prosav1.ListRequest{Since: timestamppb.New(indexFrom), Until: timestamppb.New(indexUntil)})
+	for _, one := range resp.Sessions {
+		if one.Id == id {
+			return one
+		}
+	}
+	return nil
+}
+
+func (s *fakeServer) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	return connect.NewResponse(&prosav1.GetResponse{Session: s.one(req.Msg.Id)}), nil
+}
+
+func (s *fakeServer) GetRaw(context.Context, *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
+	return connect.NewResponse(&prosav1.GetRawResponse{Eof: true}), nil
+}
+
+func (s *fakeServer) ListChildren(_ context.Context, req *connect.Request[prosav1.ListChildrenRequest]) (*connect.Response[prosav1.ListChildrenResponse], error) {
+	resp, err := s.list(&prosav1.ListRequest{Since: timestamppb.New(indexFrom), Until: timestamppb.New(indexUntil)})
+	out := slices.DeleteFunc(resp.Sessions, func(one *prosav1.Session) bool { return one.ParentSessionId != req.Msg.ParentId })
+	return connect.NewResponse(&prosav1.ListChildrenResponse{Sessions: out}), err
+}
+
 // agePushes makes the pushes so far older.
 func (s *fakeServer) agePushes(by time.Duration) {
 	s.mu.Lock()
@@ -336,9 +360,51 @@ func TestIndexShowsChangesFromOneMoment(t *testing.T) {
 	held, err := x.Read(t.Context(), since)
 	require.NoError(t, err)
 	require.Len(t, held.facts, sessionsListBatch+3)
-	require.Equal(t, "to", held.byID("child").Parent)
-	require.Empty(t, held.byID("from").Kinds)
-	require.Equal(t, []string{"orchestrator"}, held.byID("to").Kinds)
+	require.Equal(t, "to", held.ids["child"].Parent)
+	require.Empty(t, held.ids["from"].Kinds)
+	require.Equal(t, []string{"orchestrator"}, held.ids["to"].Kinds)
+}
+
+// When more than a page of sessions is pushed in a minute, no look at the
+// changes fits in one page. A subagent that moves between two pages of the last
+// one is then in one family or the other, whole.
+func TestFamiliesFitTogetherWhilePagesDoNot(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour)
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := at.AddDate(0, 0, -1)
+	server.push("one", "", testRocket, at, 1)
+	_, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+
+	const families = sessionsListBatch/2 + 1
+	parent := func(i int) string { return fmt.Sprintf("p%05d", i) }
+	for i := range families {
+		server.push(parent(i), "", testRocket, at.Add(-2*time.Hour), 1)
+		server.push(fmt.Sprintf("c%05d", i), parent(i), testRocket, at.Add(time.Minute), 1)
+	}
+	x.mu.Lock()
+	x.seenAt = x.seenAt.Add(-time.Minute)
+	x.mu.Unlock()
+	var looks atomic.Int32
+	server.mu.Lock()
+	server.reading = func(req *prosav1.ListRequest) {
+		if req.AfterId == "" && req.Limit > 1 && looks.Add(1) == indexLooks {
+			server.push(fmt.Sprintf("c%05d", families-2), parent(families-1), testRocket, at.Add(time.Minute), 1) // both parents are on the next page
+		}
+	}
+	server.mu.Unlock()
+	held, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+	require.EqualValues(t, indexLooks, looks.Load())
+	leads := map[string]bool{}
+	for _, f := range held.facts {
+		leads[f.Parent] = true
+	}
+	for _, f := range held.facts {
+		require.Equal(t, leads[f.ID], slices.Contains(f.Kinds, "orchestrator"), f.ID)
+	}
 }
 
 // Sessions that name each other as parent are the owner's on every page.
@@ -355,6 +421,21 @@ func TestSessionsInALoopStandAlone(t *testing.T) {
 	require.Contains(t, body, `title="16 tokens, with its subagents"`)
 	require.Contains(t, getPage(t, p, "/?view=day"), "2 sessions, 1 subagent")
 	require.NotContains(t, getPage(t, p, "/insights/delegation?last=7d"), "outside")
+
+	panel := getPage(t, p, "/sessions/one")
+	require.NotContains(t, panel, "Back to parent session")
+	require.NotContains(t, panel, "two prompt")
+	require.NotContains(t, panel, `data-kind="orchestrator"`)
+	panel = getPage(t, p, "/sessions/two")
+	require.NotContains(t, panel, "Back to parent session")
+	require.NotContains(t, panel, "one prompt")
+	require.Contains(t, panel, "child prompt")
+	require.Contains(t, panel, `data-kind="orchestrator"`)
+	require.Contains(t, getPage(t, p, "/sessions/child"), "Back to parent session")
+
+	server.age(p.index, 2*time.Minute)
+	server.push("another", "one", testRocket, noon.Add(3*time.Minute), 9)
+	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>2 sessions</h1>", "the loop is still there")
 
 	server.age(p.index, 2*time.Minute)
 	server.push("one", "", testRocket, noon, 100)

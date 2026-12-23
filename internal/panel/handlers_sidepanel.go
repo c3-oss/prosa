@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/render"
@@ -99,14 +101,10 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
 	end := min(before-from, int64(len(read)))
 	turns := read[min(offset-from, end):end]
-	if self := getResp.Msg.Session; self != nil && hasAgents(turns) {
+	if getResp.Msg.Session != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: sessionListQuery(r)}
-		var siblings []*prosav1.Session
-		if parent := self.GetParentSessionId(); parent != "" {
-			siblings = p.childrenOf(r.Context(), parent)
-		}
 		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
-		p.linkAgents(read, cut, self, p.childrenOf(r.Context(), sid), siblings, sp.RelatedURL)
+		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), sp.RelatedURL)
 	}
 	data := transcriptPageData{
 		TurnGroups: groupTurns(turns),
@@ -260,42 +258,29 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	if getResp.Msg.TotalTurns > 0 {
 		turns = read[max(len(read)-turnPageSize, 0):]
 	}
-	children := p.childrenOf(ctx, id)
-	sess := getResp.Msg.Session
+	rel := p.relativesOf(ctx, getResp.Msg.Session)
+	sess, children := rel.self, rel.children
 	// When this session is a subagent, resolve its position among its
 	// siblings so the panel can offer a parent link + prev/next pager.
 	parentID := sess.GetParentSessionId()
-	var sibIndex, sibCount int
-	var siblings []*prosav1.Session
+	var sibIndex int
 	var prevSib, nextSib string
 	family := children
 	trunk := sess
-	if parentID != "" {
-		sibResp, sibErr := p.clients.Sessions.ListChildren(ctx,
-			connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: parentID}))
-		if sibErr != nil {
-			slog.Warn("side panel list siblings failed", "id", id, "parent", parentID, "err", sibErr)
-		} else {
-			sibs := sibResp.Msg.Sessions
-			siblings = sibs
-			if len(children) == 0 {
-				family, trunk = sibs, nil
-				if f := p.index.loaded().byID(parentID); f != nil {
-					trunk = f.S
-				}
+	if sibs := rel.siblings; len(sibs) > 0 {
+		if len(children) == 0 {
+			family, trunk = sibs, nil
+			if f := p.index.loaded().ids[parentID]; f != nil {
+				trunk = f.S
 			}
-			sibCount = len(sibs)
-			for i, s := range sibs {
-				if s.Id == id {
-					sibIndex = i + 1
-					if i > 0 {
-						prevSib = sibs[i-1].Id
-					}
-					if i < len(sibs)-1 {
-						nextSib = sibs[i+1].Id
-					}
-					break
-				}
+		}
+		if i := slices.IndexFunc(sibs, func(s *prosav1.Session) bool { return s.Id == id }); i >= 0 {
+			sibIndex = i + 1
+			if i > 0 {
+				prevSib = sibs[i-1].Id
+			}
+			if i < len(sibs)-1 {
+				nextSib = sibs[i+1].Id
 			}
 		}
 	}
@@ -336,7 +321,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		OlderCount:      windowStart,
 		ParentId:        parentID,
 		SiblingIndex:    sibIndex,
-		SiblingCount:    sibCount,
+		SiblingCount:    len(rel.siblings),
 		PrevSiblingId:   prevSib,
 		NextSiblingId:   nextSib,
 		Chunk:           chunkText,
@@ -344,7 +329,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
 	}
-	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, sess, children, siblings, sp.RelatedURL)
+	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(turns)
 	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
@@ -359,14 +344,35 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	return sp, nil
 }
 
-// childrenOf lists the subagents of a session, or none when that fails.
-func (p *Panel) childrenOf(ctx context.Context, id string) []*prosav1.Session {
-	resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
-	if err != nil {
-		slog.Warn("side panel list children failed", "id", id, "err", err)
-		return nil
+// relatives is an open session, its subagents, and those its parent started,
+// itself among them.
+type relatives struct {
+	self               *prosav1.Session
+	children, siblings []*prosav1.Session
+}
+
+// relativesOf reads who a session is related to. It has the same parent and
+// kinds there as on the other pages.
+func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
+	held := p.index.loaded()
+	childrenOf := func(id string) []*prosav1.Session {
+		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
+		if err != nil {
+			slog.Warn("side panel list children failed", "id", id, "err", err)
+			return nil
+		}
+		return slices.DeleteFunc(slices.Clone(resp.Msg.Sessions), func(s *prosav1.Session) bool {
+			parent, _ := held.relation(s)
+			return parent != id
+		})
 	}
-	return resp.Msg.Sessions
+	rel := relatives{self: proto.Clone(s).(*prosav1.Session), children: childrenOf(s.Id)}
+	rel.self.ParentSessionId, _ = held.relation(s)
+	rel.self.Kinds = kindsOf(s.Kinds, len(rel.children) > 0)
+	if rel.self.ParentSessionId != "" {
+		rel.siblings = childrenOf(rel.self.ParentSessionId)
+	}
+	return rel
 }
 
 // countMessageDisplayTurns counts user + assistant message turns,

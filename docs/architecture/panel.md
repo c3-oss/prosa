@@ -134,11 +134,12 @@ from the index. Every page uses the same sums, so their figures agree.
 - Then every page asks the server what was pushed since the last look
   (`synced_since`) and puts it in place, whenever the session started. Pages
   within one second share a look. The times are the server's (`as_of`).
-- One page of changes is from one moment, and several may not be: a subagent can
-  move from one session to another between them. Such a look is followed by one
-  for what was pushed since it began, until that fits in a page, or three times
-  at most. While more than a thousand sessions a minute are pushed, a list may
-  mix two moments until the next look.
+- One page of changes is from one moment, and several may not be: a session
+  pushed between them can be missing. Such a look is followed by one for what was
+  pushed since it began, until that fits in a page, or three times at most. A look
+  goes back a minute and brings the parents too, so it takes several pages when
+  more than a thousand of both come together in a minute. A session may then show
+  as it was until the next look.
 - A server that does not know `after_id` repeats a page once more than a
   thousand sessions started at the same moment. The load then fails and says so.
 - A session dated ahead of the clock is in memory and shows when its time comes.
@@ -147,6 +148,9 @@ from the index. Every page uses the same sums, so their figures agree.
 - `warm` fills it when the panel starts, recent sessions first.
 
 What is in memory is a `sessionList`: the sessions and which one started which.
+The parent that a session names decides its family. Whether a session is an
+orchestrator follows from that and not from what the server says of it, so a
+family fits together also when its members were read at different moments.
 A change makes a new list, and an old one stays as it is. A page takes one list
 and adds everything up from it, so its rows, figures and totals fit together
 also while sessions are pushed. Home asks for its window and the year, or an
@@ -237,7 +241,9 @@ subagents count.
 `lineage` knows the parent of every subagent in memory. A subagent counts for
 the nearest session above it that is in the list, also when the one between them
 is filtered out. Sessions that name each other as parent stand alone: in memory
-they have no parent, so every page takes them for the owner's.
+they have no parent, so every page takes them for the owner's, and so do a search
+and the open session. The list keeps the parent each named, and works the
+families out again after every change.
 
 The day log on Home splits work by project and day, and its rows add up to
 both. A row there has only the subagents that started in the same project on the
