@@ -266,6 +266,11 @@ func (l *Locale) HoursOf(number string) string {
 	return strings.Replace(l.Lengths.Hour, "#", number, 1)
 }
 
+// DaysOf is HoursOf for days.
+func (l *Locale) DaysOf(number string) string {
+	return strings.Replace(l.Lengths.Day, "#", number, 1)
+}
+
 // Minutes, for the names of buckets.
 func (l *Locale) Minutes(number string) string {
 	return strings.Replace(l.Lengths.Minute, "#", number, 1)

@@ -1,6 +1,7 @@
 package i18n
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -84,4 +85,60 @@ func TestSpanishJoinsBeforeAnI(t *testing.T) {
 func TestPseudoKeepsWhatIsNotText(t *testing.T) {
 	require.Equal(t, `⟦<a href="/x">Šéé 3</a> (3 möŕé) <code>prosa login</code> one two three four⟧`,
 		string(Pseudo.Rich("[See {n}]({url}) ({n} more) `prosa login`", "n", 3, "url", "/x")))
+}
+
+func TestDurationsHaveTwoParts(t *testing.T) {
+	cases := []struct {
+		in   time.Duration
+		want string
+	}{
+		{0, "—"},
+		{-1 * time.Second, "—"},
+		{30 * time.Second, "30s"},
+		{59 * time.Second, "59s"},
+		{2 * time.Minute, "2m"},
+		{2*time.Minute + 14*time.Second, "2m 14s"},
+		{5 * time.Minute, "5m"},
+		{18 * time.Minute, "18m"},
+		{1 * time.Hour, "1h"},
+		{1*time.Hour + 30*time.Minute, "1h 30m"},
+		{23*time.Hour + 59*time.Minute, "23h 59m"},
+		{24 * time.Hour, "1d"},
+		{4*24*time.Hour + 6*time.Hour, "4d 6h"},
+	}
+	for _, c := range cases {
+		require.Equal(t, c.want, English.Duration(c.in), c.in.String())
+	}
+}
+
+func TestCompactKeepsOneDecimal(t *testing.T) {
+	tests := []struct {
+		n    int64
+		want string
+	}{
+		{0, "0"},
+		{850, "850"},
+		{999, "999"},
+		{1000, "1K"},
+		{1200, "1.2K"},
+		{2000, "2K"},
+		{999_499, "999.5K"},
+		{999_990, "1M"},
+		{1_000_000, "1M"},
+		{1_234_567, "1.2M"},
+		{2_363_628_148, "2.4B"},
+		{-1500, "-1.5K"},
+	}
+	for _, tc := range tests {
+		t.Run(strconv.FormatInt(tc.n, 10), func(t *testing.T) {
+			require.Equal(t, tc.want, English.Compact(tc.n))
+		})
+	}
+}
+
+func TestFileSize(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int64]string{0: "0 B", 1023: "1,023 B", 1536: "1.5 KB", 65536: "64 KB", 105 << 20: "105 MB"} {
+		require.Equal(t, want, English.Size(n))
+	}
 }

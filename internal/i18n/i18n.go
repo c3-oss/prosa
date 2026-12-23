@@ -31,6 +31,9 @@ type Locale struct {
 	// Join writes the word between the last two items of a list.
 	Join func(next string) string
 
+	// Ordinal writes the place in a ranking: "3rd".
+	Ordinal func(n int) string
+
 	// Letters are those that come after another one in the alphabet, written
 	// as that letter and a mark: "ñ" is "n~".
 	Letters map[string]string
@@ -127,6 +130,9 @@ func (l *Locale) RichN(n any, msg string, args ...any) template.HTML {
 	return template.HTML(l.fill(form, args, markup)) //nolint:gosec // fill escapes text and values
 }
 
+// Msg marks a message that T gets later, for the tests that look for them.
+func Msg(msg string) string { return msg }
+
 // word is the message in this language, or in English while it has none.
 func (l *Locale) word(msg string) string {
 	if out, ok := l.Words[msg]; ok {
@@ -137,6 +143,9 @@ func (l *Locale) word(msg string) string {
 	}
 	return Plain(msg)
 }
+
+// Message is a message with its placeholders and forms, for the scripts.
+func (l *Locale) Message(msg string) string { return l.word(msg) }
 
 // Plain is a key without its note to the translator.
 func Plain(msg string) string {
@@ -243,10 +252,9 @@ func (l *Locale) value(v any) string {
 		return string(v)
 	case Num:
 		return v.Text
-	case int:
-		return l.Int(int64(v))
-	case int64:
-		return l.Int(v)
+	}
+	if n := reflect.ValueOf(v); n.CanInt() {
+		return l.Int(n.Int())
 	}
 	return fmt.Sprint(v)
 }

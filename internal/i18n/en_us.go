@@ -1,6 +1,9 @@
 package i18n
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 func one(n float64, _ bool) int {
 	if n == 1 {
@@ -12,6 +15,20 @@ func one(n float64, _ bool) int {
 var enUS = &Locale{
 	Tag: "en-US", Name: "English", Plural: one, Forms: 2, FirstDay: time.Sunday,
 	Join: func(string) string { return "and" },
+	Ordinal: func(n int) string {
+		suffix := "th"
+		if n%100 < 11 || n%100 > 13 {
+			switch n % 10 {
+			case 1:
+				suffix = "st"
+			case 2:
+				suffix = "nd"
+			case 3:
+				suffix = "rd"
+			}
+		}
+		return strconv.Itoa(n) + suffix
+	},
 	Numbers: Numbers{
 		Decimal: ".", Group: ",", GroupFrom: 4, Percent: "#%", USD: "$#",
 		Compact: []Unit{{1e9, 1e9, "B"}, {1e6, 1e6, "M"}, {1e3, 1e3, "K"}},
