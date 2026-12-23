@@ -13,7 +13,7 @@ Every signed-in page has a bar on top and one column of content below it.
 ```
 +--------------------------------------------------------------------+
 | prosa  Home Sessions Projects Insights Profiles Devices            |
-|                       [Search sessions]  0 new  Settings  Log out  |
+|                               [Search sessions  /] 3 new Settings  |
 +--------------------------------------------------------------------+
 | Headline                                                           |
 | 12h 7d 30d 1y all   [Projects v] [Agents v] [Devices v] ...        |
@@ -22,16 +22,21 @@ Every signed-in page has a bar on top and one column of content below it.
 +--------------------------------------------------------------------+
 ```
 
-- The search box opens Sessions with the query. It folds away up to
-  1280 px wide, and Sessions has its own.
+- The bar scrolls with the page. On phones the tabs stand at the bottom, always
+  in view.
+- The search box opens Sessions with the query and shows the key that opens it.
+  It folds away up to 960 px wide, and Sessions has its own.
 - **new** counts the sessions that arrived or changed while the page was open,
-  each one once, and links to the last 12 hours. It catches up after a lost
-  connection.
+  each one once, and links to the last 12 hours. It shows when there is one, and
+  catches up after a lost connection.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
   into a **More** menu.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
+
+While the server works, a line runs along the top and the control that was used
+pulses. A part of a page that does not load leaves a notice with **Try again**.
 
 ### Keyboard
 
@@ -50,36 +55,41 @@ is remembered per page, and `?last=` sets it from the URL.
 
 Answers "what did I work on". The headline says it in one sentence.
 
-![Home: the last year and each day's work](screenshots/home-overview.png)
+![Home: each day's work beside a map of the year](screenshots/home-overview.png)
 
 **Log** and **Calendar**, at the top right, show the same work in two ways: by
-day and project, or at the time it happened. The choice is remembered, and the
-headline, measures, year, filters and side lists are the same in both.
+day and project, or at the time it happened. Both have the headline and the
+filters. The choice is remembered when it is made there, and an address with
+`?view=` leaves it as it is.
 
 - **Measures**: sessions, hours, tokens and spend for the window, each with
   its change from the window before. Choosing one (`?by=`) redraws the whole
-  page by it.
-- **The year**: 53 weeks over the full width, one square per day, tinted by the
-  chosen measure. A line marks the window or period in view. A square moves the
-  log or the calendar to that day, and so does **Go to a day** below, which
-  opens the browser's date picker. The busiest day and the days in a row with
-  sessions stand beside it. The strip loads after the page when the year is not
-  in memory yet.
+  page by it. **Totals** folds them to one line each.
+- **The year** stands to the right of the log and runs the same way: 53 weeks,
+  one per row, the latest on top. A square is a day, tinted by the chosen
+  measure, and a line marks the window. It moves the log to that day, and so
+  does **Go to a day** above, which opens the browser's date picker. Below are
+  the scale, the busiest day, the days in a row with sessions and the longest
+  run. **Last year** folds it, and the log takes the whole width. Up to 1000 px
+  wide it lies above the log, a column per week. It loads after the page when
+  the year is not in memory yet.
 - **The log**: the latest seven days with work. A day has its figures, a bar
   split by project, and up to four projects with the sessions that used the
   most tokens. The tokens and cost of a session include the subagents of that
   project and day. Smaller projects are named below. A project's name tells its
-  part of the bar in a balloon. **Show earlier days** appends seven more.
-- **Side lists**: top projects, agents and models. Projects link to the map
-  and models to Insights.
+  part of the bar in a balloon. **Show earlier days** appends seven more. On an
+  earlier day, **Back to the latest** leads back.
+
+What is folded is remembered.
 
 ### Calendar
 
 Answers "when did I work on it". `?view=` is `day`, `week`, `month` or `year`,
-and `?date=` picks the period. The last one is remembered. The period takes the
-place of the window: every figure on the page is of that period, against the one
-before, cut at the same point while it is still running. `/calendar` leads here
-with its query.
+and `?date=` picks the period. The last one chosen is remembered. The period
+takes the place of the window, and the grid has the whole width. The arrows move
+to the period before and after, and **Go to a day** to any other. The headline
+names the projects with the most hours. An empty period links to the last one
+with work. `/calendar` leads here with its query.
 
 ![Calendar: a week of work](screenshots/calendar-week.png)
 
@@ -92,9 +102,8 @@ with its query.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
   the grid and add no hours.
 - **Month**: each date lists its projects by hours and opens the day.
-- **Year**: twelve small months in place of the strip. A day takes the color of
-  the project with the most hours, and fills in as the hours grow.
-- Pointing at a project in the side list marks its blocks.
+- **Year**: twelve small months. A day takes the color of the project with the
+  most hours, and fills in as the hours grow.
 
 On phones the grid becomes a list in time order.
 
@@ -102,18 +111,18 @@ On phones the grid becomes a list in time order.
 
 ## Sessions `/sessions`
 
-Three columns that scroll on their own: where, what, and the open session.
+The list has the whole width, and an open session stands beside it.
 
 ![Sessions: search and filters](screenshots/sessions-search.png)
 
-- **Where**: a small map and the projects in the list, with a count each.
-  Choosing one narrows the feed (`?place=`). It hides while a session is
-  open.
-- **Feed**: sessions grouped by day. A row has the time, project, title,
-  session kind, number of subagents, agent, device, tokens and cost. The
+- **List**: sessions grouped by day. A row has the time, project, title,
+  session kind, number of subagents, agent, device, length, tokens and cost. The
   title is the first prompt with its boilerplate removed. Tokens and cost
-  include the subagents that match the filters. Narrow columns drop the device
-  first and then stack.
+  include the subagents that match the filters. The device shows when there are
+  two or more. A narrow list drops it first and then stacks.
+- **Columns**: their names stay on top while the list scrolls, and sort it.
+  Choosing the current one reverses it. Days divide the list when it is sorted
+  by time. A narrow list has the same orders under **Filter and sort**.
 - **Search** is full text over prompts and transcripts, sorted by
   **Relevance** until another order is chosen. Results are not grouped by
   parent, so a match inside a subagent shows up.
@@ -121,32 +130,34 @@ Three columns that scroll on their own: where, what, and the open session.
   links to the list with them (`?group_subagents=off`), where each session
   shows its own tokens and cost.
 - **Filters**: agent, project, device, profile and session kind
-  (goal, workflow, ralph-loop, orchestrator).
-- **Sort** by time, project, agent, device, tokens or cost. Choosing the
-  current one reverses it. Days divide the feed when it is sorted by time.
-- **Pages** of 25, 50, 100 or 200.
+  (goal, workflow, ralph-loop, orchestrator). A link with `?place=` lists the
+  sessions of one project or folder and leads to its page.
+- **Pages** of 25, 50, 100 or 200, when there are more than 25 sessions.
 
 ## Open session
 
-A feed row opens the session on the right without leaving the list, and
-`?session=<id>` makes it linkable. It takes the full screen on phones.
+A row opens the session on the right without leaving the list, and
+`?session=<id>` makes it linkable. The session has the full height of the window
+and scrolls on its own. The row keeps its place when a session opens or closes.
+On phones the session takes the full screen.
 
 ![An open session with its subagents](screenshots/sessions-detail.png)
 
 - **Header**, in the project's color: project, title, agent and model, start,
-  duration, turns, tool calls, tokens and cost. A subagent also has a link
-  back to its parent and arrows to its siblings.
+  duration, turns, tool calls, tokens and cost, each when it has a value. A
+  subagent also has a link back to its parent and arrows to its siblings.
 - **Transcript**: a chat with your turns on the right and the agent's on the
   left. The last 200 turns load first, and a button on top brings the 200
   before them. A run of tool calls is a line of counts, and subagents are a card
   that opens each of them. See [the transcript pieces](components.md#transcript).
 - **Search in transcript** steps through matches with `Enter` and
-  `Shift+Enter`, and says when earlier turns are still to load.
+  `Shift+Enter`, and says when earlier turns are still to load. It and
+  **Collapse all** show from the seventh turn on.
 - **Subagents**: each one on a shared time axis, so it is clear which ran at
   the same time. A click opens it in place.
-- **Tools** with the number of calls, and **Details** with dates, project,
-  folder, profile, device, tokens, estimated cost, ID and raw hash.
-- **Raw transcript** loads in pieces of up to 64 KB.
+- **Tools** with the number of calls, and **Details** with dates, folder,
+  profile, device, tokens, estimated cost and ID.
+- **Raw transcript** has its size and hash, and loads in pieces of up to 64 KB.
 
 When the session has less than 860 px, the side column folds behind a
 **Details** button.
@@ -164,11 +175,13 @@ Answers "where did it go".
   owner or a home folder. Choosing a region (`?region=`) zooms in. Areas are
   compressed so small projects stay visible, and a note below the map says
   so and links to true areas (`?scale=true`). Phones show it as bands.
-- **List**: every project by region with sessions, hours, tokens, spend,
-  last activity and agents. It can be sorted and searched by name.
 - **Regions over time**: the chosen measure per hour in windows of up to 24
   hours, then per day, and per week when it shows more than 120 days. The
   legend adds up what the chart draws.
+- **List**: every project by region with sessions, hours, tokens, spend,
+  last activity and the marks of its agents. The names of the columns sort it. A
+  measure sizes the map too. It can be searched by name, so the filters have no
+  menu of projects.
 
 ### Project page `/projects/<slug>`
 
@@ -180,35 +193,38 @@ it. A page for a repository has only its own sessions.
 The header has the repository link, the project's rank and where it sits on
 the map, by sessions, or by hours when none of its own started. Below are the
 figures against the window before, activity over time, the sessions by day, and
-side lists of agents, models, tools, folders, profiles and devices. Other
-projects of the region close the page.
+side lists of agents, models, tools, folders, profiles and devices. A list needs
+two entries. What every session has in common is one sentence, such as "Every
+session here ran in Codex, on Laptop". Other projects of the region close the
+page.
 
 ---
 
 ## Insights `/insights`
 
-The summary has one panel per topic: a sentence with the finding and a small
-picture of it. Each topic has a page, and the filters follow from one to the
-next.
+The topics are tabs at the top. The summary has one panel per topic: a sentence
+with the finding and a small picture of it. The page of a topic has its finding
+as the title, and the filters follow from one to the next.
 
 ![Insights: one finding per topic](screenshots/insights-summary.png)
 
 | Topic | Path | Shows |
 | --- | --- | --- |
-| Time | `/insights/time` | punch card, hour of day, the last 53 weeks, streaks, session duration |
+| Time | `/insights/time` | punch card, hour of day, active days, session duration |
 | Spend and tokens | `/insights/spend` | spend and tokens over time, share read from cache, usage by agent |
 | Models | `/insights/models` | share of sessions over time, every model with tokens and spend, use across the day |
 | Agents and tools | `/insights/tools` | sessions by agent over time, most used tools, session kinds |
 | Delegation | `/insights/delegation` | share of tokens used by subagents, fan-out, parent agents, top delegating sessions |
-| Issues | `/insights/issues` | flagged sessions by model, error rate, recent flagged sessions |
+| Issues | `/insights/issues` | flagged sessions by model, recent flagged sessions |
 
 - Issues are a guess from the text, and the page says so: a session is
   flagged when an answer of the agent mentions error, exception, panic and
   similar words.
 - Delegation counts a session with all the subagents under it. Subagents whose
   session is outside the selection are counted apart.
-- A legend adds up what its chart draws. Agents past the first few share one
-  color, **Other**.
+- A legend adds up what its chart draws, and a name in it picks out its series.
+  Agents past the first few share one color, **Other**.
+- The names of the columns sort a table.
 - A session counts once, for its main model. Tokens and spend count every model
   that ran in it.
 - Series are drawn per hour in windows of up to 24 hours, then per day, and
@@ -223,25 +239,28 @@ next.
 ## Profiles `/profiles`
 
 A profile is one account of an agent. The list on the left has all of them,
-with the ones not used in the window apart.
+with the ones not used in the window apart. It picks the profile, so the filters
+have no menu for it, and the one picked is the title.
 
 ![Profiles: every profile side by side](screenshots/profiles.png)
 
-- **All profiles**: figures, sessions per profile over time, tokens and
-  spend per profile, and a table by device whose names open the sessions,
-  with the page's filters and those of the row. When only earlier sessions were
-  running, it has the hours per profile.
+- **All profiles**: figures, sessions per profile over time, and tokens and
+  spend per profile. With two devices or more, **Show by device** opens a table
+  whose names lead to the sessions, with the page's filters and those of the row.
+  When only earlier sessions were running, it has the hours per profile.
 - **One profile** (`?agent=` and `?profile=`): figures, sessions by project
-  over time, projects, models, devices and latest sessions.
+  over time, projects, latest sessions, and models and devices when there are
+  two or more.
 
 ## Devices `/devices`
 
-One block per device, and a list on the left that jumps to it.
+One device at a time (`?device=`), starting with the last to sync. The list on
+the left picks it, when there are two or more.
 
-- Name with **Rename**, last sync, date added, hostname, ID and sessions of
-  all time.
-- For the window: figures, sessions by agent over time, projects, profiles
-  and latest sessions.
+- Name with **Rename**, last sync and sessions of all time.
+- For the window: figures, sessions by agent over time, projects, profiles when
+  there are two or more, and latest sessions.
+- **This device**: hostname, date added, ID and **Revoke**.
 - Two devices with one name show the start of their ID after it, also in the
   question before revoking.
 - **Revoke** asks first. The device loses access and the sessions it sent
@@ -253,13 +272,14 @@ One block per device, and a list on the left that jumps to it.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
-- **Account**: the signed-in email and Log out.
-- **Shape**: Sharp or Round.
 - **Theme**: twelve, each previewed in its own colors.
+- **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
 - **App tokens**: create and revoke tokens that let another program read the
   analytics.
-- **Reset** clears the saved shape, theme, view of Home, calendar period and time windows.
+- **Account**: the signed-in email and **Log out**.
+- **Reset** clears the saved theme, shape, view of Home and what is folded there,
+  calendar period and time windows.
 
 Shape and theme apply at once and are saved for the owner, so every browser
 gets them.
@@ -278,14 +298,17 @@ approve it.
 
 ## Empty and error states
 
+- An address that leads nowhere says so and links to Home.
 - An empty page says what is missing and links to the way out: clear the
   filters, use a longer window, or go to the last day with work.
 - A value that does not exist reads `n/a`. A cost with unpriced tokens reads
   `(partial)`, and an estimate starts with `~`.
 - When `prosa-server` cannot be reached, a page whose window is in memory shows
   it for up to five minutes. A window that is not, a search, a topic of Insights
-  whose report is not kept, and Devices answer with the error and status 502. So
-  do the parts that load on a click: a session opened from the list, its earlier
-  turns and its raw transcript. A link to an open session shows the list without
-  it, a project says that its tool report did not load, and Settings says why the
+  whose report is not kept, and Devices answer with status 502 and a page that
+  says so, offers **Try again** and has the error folded. The parts that load on a
+  click leave the page as it is and show the notice: a session opened from the
+  list, its earlier turns and its raw transcript. A link to an open session shows
+  the list without it and says that the session did not load or was not found, a
+  project says that its tool report did not load, and Settings says why the
   app tokens are missing.

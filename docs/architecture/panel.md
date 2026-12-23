@@ -90,12 +90,13 @@ Routes (current MVP cut), all served from the same mux:
   `delegation` or `issues`
 - `GET /profiles` — every agent profile, or the one that `?agent=` and
   `?profile=` name
-- `GET /devices` — every device with its activity
+- `GET /devices` — one device with its activity (`?device=`) and the list of all
 - `POST /devices/<id>/rename`
 - `POST /devices/<id>/revoke`
 - `GET /settings` — identity, logout, appearance, app tokens and preferences
 - `POST /settings/theme` and `POST /settings/shape` — save the look
 - `POST /settings/window` — save the owner default time-window preference
+- `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`
 - `POST /settings/reset` — reset panel UI preferences
 - `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX fragment)
@@ -233,9 +234,8 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page and gives both the feed and the counts of the projects beside it. All matches
-come in one answer, so a push cannot move one while they are read. The filter menus
-wait up to two seconds for the index and then list what is in memory.
+page. All matches come in one answer, so a push cannot move one while they are
+read. The filter menus wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 
@@ -298,6 +298,9 @@ Shared by every page:
   transcript.
 - `icons.html` — icons and the marks of the agents.
 
+`trouble.html` is the page for an address that leads nowhere and for a server
+that does not answer.
+
 One per page: `home.html`, `sessions.html`, `projects.html`,
  `place.html` (one project), `insights.html` (the summary
 and every topic), `profiles.html`, `devices.html`, `settings.html`,
@@ -312,15 +315,17 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `alpine.min.js` (~44 KB) and `alpine-collapse.min.js` (~1.5 KB) —
   vendored Alpine.js 3.14.9.
 - `keyboard.js` — `/` focuses the search, `j`/`k` move through the session
-  feed, `Esc` closes the open session and returns the focus to its row. On
-  phones the open session covers the page, which becomes inert.
-- `widgets.js` — menus, find as you type, long lists, the arrow keys of
-  reliefs, and the rename form.
+  feed, `Esc` closes the open session and returns the focus to its row. It keeps
+  the row in its place when a session opens or closes beside the list. On phones the open session covers the page, which becomes inert.
+- `widgets.js` — menus, find as you type, long lists, tables that sort, the arrow
+  keys of reliefs, the day picker, what is folded, and the rename form.
+- `feedback.js` — the line on top while the server works, the pulse of the control
+  that was used, and the notice when a part of a page does not load.
 - `tips.js` — the balloon that opens on everything with a `title`, on blocks
   of color and on charts.
-- `charts.js` — the line and tooltip of a chart, by pointer or arrow keys.
-- `calendar.js` — places the calendar's session lists and marks the blocks of a
-  project. Loaded on Home only.
+- `charts.js` — the line and tooltip of a chart, by pointer or arrow keys, and the
+  series that a legend picks out.
+- `calendar.js` — places the calendar's session lists. Loaded on Home only.
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
   change, each one once.
@@ -398,8 +403,8 @@ POST forms (`/logout`, `/cli/authorize/approve`, and device actions).
 
 `PreferencesService` stores panel UI preferences in the
 `panel_preferences` Postgres table, keyed by owner email. Stored keys
-cover the theme, the shape, the view of Home, the calendar period, the default
-time window, each page's saved time window, and the colors given to regions and
+cover the theme, the shape, the view of Home, what is folded there, the calendar
+period, the default time window, each page's saved time window, and the colors given to regions and
 projects. The panel resolves the owner's theme and shape on every full-page render — cached
 in-process, updated on write — and stamps them onto
 `<html data-theme data-shape>` server-side, so the first paint is correct
