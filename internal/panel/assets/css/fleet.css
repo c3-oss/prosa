@@ -35,8 +35,8 @@
 
 .fleet-list {
   position: sticky;
-  top: 62px;
-  max-height: calc(100dvh - 78px);
+  top: 12px;
+  max-height: calc(100dvh - 24px);
   margin-inline: -8px;
   padding-inline: 8px;
   overflow-y: auto;

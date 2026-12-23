@@ -29,16 +29,32 @@
     const id = new URLSearchParams(window.location.search).get("session");
     opener = linkFor(id);
     markOpen(opener);
-    opener?.scrollIntoView({ block: "center" });
+    opener?.scrollIntoView({ block: "nearest" });
     syncBackground();
     const panel = document.getElementById("side-panel");
-    if (id && panel?.firstElementChild) panel.focus();
+    if (id && panel?.firstElementChild) panel.focus({ preventScroll: true });
+  }
+
+  function inSight(row) {
+    const box = row?.getBoundingClientRect();
+    return box?.height > 0 && box.top >= 72 && box.bottom <= window.innerHeight;
+  }
+
+  // The rows change height when the list gets narrower or wider. Returns what
+  // puts the row the reader sees back where it was. The top stays the top.
+  function holdPlace(row) {
+    if (!window.scrollY) return () => {};
+    if (!inSight(row)) row = Array.from(document.querySelectorAll(feedLink)).find(inSight);
+    const top = row?.getBoundingClientRect().top;
+    return () => row?.isConnected && window.scrollBy(0, row.getBoundingClientRect().top - top);
   }
 
   function closeSidePanel(restoreFocus, preventScroll = false) {
     const panel = document.querySelector("#side-panel");
     if (!panel?.firstElementChild) return;
+    const putBack = holdPlace(opener);
     panel.replaceChildren();
+    putBack();
     markOpen(null);
     syncBackground();
     const url = new URL(window.location);
@@ -48,6 +64,21 @@
       if (opener?.isConnected) opener.focus({ preventScroll });
       opener = null;
     }
+  }
+
+  // The bar above leaves with the page. While the list is at its top, reading
+  // the session beside it moves the bar too.
+  const side = document.getElementById("side-panel"), bar = document.querySelector(".top");
+  function fitPanel() {
+    side.style.setProperty("--bar", Math.max(0, bar.offsetHeight - window.scrollY) + "px");
+  }
+  if (side && bar) {
+    fitPanel();
+    window.addEventListener("scroll", fitPanel, { passive: true });
+    window.addEventListener("resize", fitPanel, { passive: true });
+    side.addEventListener("scroll", () => {
+      if (!mobile.matches && window.scrollY <= bar.offsetHeight) window.scrollTo(0, Math.min(side.scrollTop, bar.offsetHeight));
+    }, { passive: true });
   }
 
   mobile.addEventListener("change", syncBackground);
@@ -92,8 +123,14 @@
     link.scrollIntoView({ block: "nearest" });
   });
 
+  let putBack;
+  document.addEventListener("htmx:beforeSwap", function (ev) {
+    if (ev.target.id === "side-panel") putBack = holdPlace(ev.detail.requestConfig?.elt.closest(feedLink));
+  });
+
   document.addEventListener("htmx:afterSwap", function (ev) {
     if (ev.target.id !== "side-panel") return;
+    putBack?.();
     const source = ev.detail.requestConfig?.elt;
     if (source?.matches(feedLink)) opener = source;
     else opener = linkFor(ev.detail.pathInfo?.requestPath.split("/").pop()) || opener;
@@ -102,7 +139,7 @@
     syncBackground();
     ev.target.scrollTop = 0;
     if (mobile.matches || document.activeElement === source || document.activeElement === document.body) {
-      ev.target.focus();
+      ev.target.focus({ preventScroll: true });
     }
   });
 

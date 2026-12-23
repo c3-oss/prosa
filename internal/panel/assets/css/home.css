@@ -13,10 +13,6 @@
   flex: none;
 }
 
-.page-home > .calendar {
-  scroll-margin-top: 64px;
-}
-
 /* Folded, the totals keep one line each and still choose the measure. */
 .totals.is-folded .stat {
   display: flex;
@@ -102,7 +98,7 @@
 
 .day-finder {
   position: sticky;
-  top: 66px;
+  top: 12px;
   grid-area: 1 / 2;
   align-self: start;
 }

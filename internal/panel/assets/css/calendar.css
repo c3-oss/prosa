@@ -23,7 +23,7 @@
 .cal-days {
   position: sticky;
   z-index: 5;
-  top: 54px;
+  top: 0;
   border-bottom: 1px solid var(--divider);
   border-radius: var(--radius-box) var(--radius-box) 0 0;
   background: var(--bg-elev-1);

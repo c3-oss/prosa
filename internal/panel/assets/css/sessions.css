@@ -1,8 +1,7 @@
-/* Two columns that scroll on their own: the list and a session. */
+/* The list scrolls with the page. A session stands beside it in full height. */
 .app[data-nav="sessions"] {
   display: grid;
-  grid-template: 54px minmax(0, 1fr) / minmax(0, 1fr);
-  height: 100dvh;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .app[data-nav="sessions"] .top {
@@ -11,7 +10,6 @@
 
 .app[data-nav="sessions"] .main {
   min-width: 0;
-  min-height: 0;
 }
 
 #side-panel:empty {
@@ -20,15 +18,13 @@
 
 .app[data-nav="sessions"]:has(#side-panel > *) {
   grid-template-columns: clamp(300px, 28vw, 430px) minmax(0, 1fr);
+  min-height: calc(100dvh + 54px);
 }
 
 .feed {
   container: feed / inline-size;
   min-width: 0;
-  height: 100%;
   padding: var(--space-3) max(28px, (100% - 1504px) / 2) 40px;
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .feed > .notice {
@@ -59,7 +55,7 @@
 .line-heads {
   position: sticky;
   z-index: 3;
-  top: calc(-1 * var(--space-3));
+  top: 0;
   min-height: 34px;
   background: var(--bg);
 }
@@ -141,7 +137,7 @@
 .feed-day {
   position: sticky;
   z-index: 2;
-  top: calc(34px - var(--space-3));
+  top: 34px;
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -198,7 +194,7 @@
   }
 
   .feed-day {
-    top: calc(-1 * var(--space-3));
+    top: 0;
   }
 
   .line-heads + .feed-day {
@@ -251,15 +247,9 @@
 @media (max-width: 760px) {
   .app[data-nav="sessions"] {
     display: block;
-    height: auto;
   }
 
   .feed {
     padding: 4px 16px 110px;
-    overflow: visible;
-  }
-
-  .feed-day {
-    top: 0;
   }
 }
