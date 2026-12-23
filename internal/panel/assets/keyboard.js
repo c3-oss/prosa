@@ -54,6 +54,7 @@
     if (!panel?.firstElementChild) return;
     const putBack = holdPlace(opener);
     panel.replaceChildren();
+    window.failures?.sweep();
     putBack();
     markOpen(null);
     syncBackground();

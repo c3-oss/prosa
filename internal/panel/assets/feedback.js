@@ -34,7 +34,7 @@
       arrive();
       elt.classList.remove('is-used');
       target?.removeAttribute('aria-busy');
-      if (xhr.status >= 200 && xhr.status < 300) settle(target);
+      if (xhr.status >= 200 && xhr.status < 300) failures.settle(target);
     }, { once: true });
   });
 
@@ -51,16 +51,13 @@
   });
 
   // --- no answer -------------------------------------------------------------------
-  const failed = new Map(); // what did not load, and how to ask for it again
+  const failed = new Map(); // by the part that did not load: message, retry, label
   let box;
 
-  function settle(part) {
-    if (failed.delete(part) && !failed.size) box.remove();
-  }
-
-  function fail(part, message, again, label = 'Try again') {
+  function draw() {
     box?.remove();
-    failed.set(part, again);
+    if (!failed.size) return;
+    const [message, , label = 'Try again'] = [...failed.values()].at(-1);
     box = document.createElement('div');
     box.className = 'pop failure';
     box.setAttribute('role', 'alert');
@@ -79,12 +76,30 @@
       box.remove();
       return all;
     };
-    retry.addEventListener('click', () => leave().forEach(ask => ask()));
+    retry.addEventListener('click', () => leave().forEach(([, again]) => again()));
     close.addEventListener('click', leave);
     box.append(words, retry, close);
     document.body.append(box);
   }
-  window.sayFailure = (...what) => fail('', ...what);
+
+  const failures = window.failures = {
+    say(part, ...what) {
+      failed.delete(part); // so that the last one comes last
+      failed.set(part, what);
+      draw();
+    },
+    settle(part) {
+      if (failed.delete(part)) draw();
+    },
+    // What left the page does not need to load anymore.
+    sweep() {
+      const gone = [...failed.keys()].filter(part => part.isConnected === false);
+      gone.forEach(part => failed.delete(part));
+      if (gone.length) draw();
+    },
+  };
+  document.addEventListener('htmx:afterSwap', failures.sweep);
+  document.addEventListener('htmx:historyRestore', () => { failures.sweep(); draw(); });
 
   function reason(status) {
     if (!status) return 'The panel did not answer. Check that it is running.';
@@ -96,7 +111,8 @@
   for (const type of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     document.addEventListener(type, ev => {
       const { elt, target, xhr, requestConfig: asked } = ev.detail;
-      fail(target, reason(xhr?.status), () => {
+      if (!target?.isConnected) return;
+      failures.say(target, reason(xhr?.status), () => {
         if (elt.isConnected) htmx.ajax(asked.verb.toUpperCase(), asked.path, { source: elt, event: asked.triggeringEvent });
         else location.reload();
       });
