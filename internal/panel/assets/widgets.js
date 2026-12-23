@@ -237,35 +237,26 @@
   });
 
   // --- how a page is shown -------------------------------------------------------
-  // The last choice of each kind wins. A link that is also a choice leaves the page
-  // before the answer, so the next page saves what has none yet.
-  const unsaved = 'unsaved.', saving = {};
-  let left = false;
-  window.addEventListener('pagehide', () => { left = true; });
-  window.addEventListener('pageshow', () => { left = false; });
+  // One at a time for each kind, so the last choice wins.
+  const wanted = {}, saving = {};
 
-  async function save(name) {
-    const value = sessionStorage.getItem(unsaved + name);
-    if (value === null) return;
+  async function save(name, value) {
+    if (wanted[name] !== value) return;
     const csrf = document.querySelector('input[name=csrf]')?.value || '';
     const answer = await fetch('/settings/keep', {
       method: 'POST', keepalive: true, redirect: 'manual', body: new URLSearchParams({ name, value, csrf }),
     }).catch(() => null);
-    if (left || sessionStorage.getItem(unsaved + name) !== value) return;
-    sessionStorage.removeItem(unsaved + name);
-    if (answer?.status === 204) failures.settle(name);
-    else if (answer?.type === 'opaqueredirect' || answer?.status === 403) {
+    if (answer?.status === 204) return failures.settle(name);
+    if (wanted[name] !== value) return;
+    if (answer?.type === 'opaqueredirect' || answer?.status === 403) {
       failures.say(name, 'This was not saved, because your login changed.', () => location.reload(), 'Reload');
     } else failures.say(name, 'This was not saved.', () => keep(name, value));
   }
 
   function keep(name, value) {
-    sessionStorage.setItem(unsaved + name, value);
-    saving[name] = (saving[name] || Promise.resolve()).then(() => save(name));
-  }
-
-  for (const key of Object.keys(sessionStorage)) {
-    if (key.startsWith(unsaved)) keep(key.slice(unsaved.length), sessionStorage.getItem(key));
+    wanted[name] = value;
+    failures.settle(name);
+    saving[name] = (saving[name] || Promise.resolve()).then(() => save(name, value));
   }
 
   document.addEventListener('click', ev => {
