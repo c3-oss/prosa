@@ -17,6 +17,7 @@ import (
 	"github.com/c3-oss/codexcw"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/importers/claudecode"
 	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/profiles"
 	"github.com/c3-oss/prosa/internal/runs"
@@ -127,7 +128,7 @@ func (k kind) files(home, id string) []string {
 		dirs, _ := filepath.Glob(below)
 		for _, dir := range dirs {
 			_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-				if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), "agent-") && strings.HasSuffix(d.Name(), ".jsonl") {
+				if err == nil && !d.IsDir() && claudecode.IsSubagentFile(d.Name()) {
 					out = append(out, path)
 				}
 				return nil
