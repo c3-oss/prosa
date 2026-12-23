@@ -27,9 +27,6 @@ type remoteFolder struct {
 	mu     sync.Mutex
 	conn   *ssh.Client
 	client *sftp.Client
-
-	pinned *sftp.Client // of the folder that this one is a view of
-	of     *remoteFolder
 }
 
 const sshTimeout = 10 * time.Second
@@ -113,17 +110,6 @@ func (f *remoteFolder) drop(client *sftp.Client) {
 
 // with runs do on the connection, and once more on a new one when it was lost.
 func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) error {
-	if f.pinned != nil {
-		stop := context.AfterFunc(ctx, func() { f.of.drop(f.pinned) })
-		err := do(f.pinned)
-		if !stop() && ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if lost(err) {
-			f.of.drop(f.pinned)
-		}
-		return f.explain(err)
-	}
 	for try := 0; ; try++ {
 		client, err := f.connect(ctx)
 		if err != nil {
@@ -144,13 +130,9 @@ func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) er
 	}
 }
 
-// Pin stays on one connection. A new one could lead to another host or disk.
-func (f *remoteFolder) Pin(ctx context.Context) (Backend, error) {
-	client, err := f.connect(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &remoteFolder{host: f.host, user: f.user, dir: f.dir, pinned: client, of: f}, nil
+// Rename fails when there is a file under the new key.
+func (f *remoteFolder) Rename(ctx context.Context, from, to string) error {
+	return f.with(ctx, func(c *sftp.Client) error { return c.Rename(path.Join(f.dir, from), path.Join(f.dir, to)) })
 }
 
 func lost(err error) bool {

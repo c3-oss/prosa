@@ -93,6 +93,83 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 		p.Pack = packed
 		_, _, err := p.put(t.Context(), "k", &swapping{Reader: strings.NewReader("body"), swap: h.swap}, 4, "")
 		require.ErrorContains(t, err, "Another place")
+		require.Zero(t, inside(t, h.new), "nothing goes to the other disk")
+		require.Zero(t, inside(t, h.new+"-right"), "nor stays behind on this one")
+	}
+}
+
+func TestAWriteStaysOnTheDiskWhoseMarkWasRead(t *testing.T) {
+	t.Parallel()
+	h := newHouseHere(t, 0)
+	h.other()
+	p := h.place(h.files, "new")
+	require.NoError(t, p.ready(t.Context()))
+	p.backend = swapped{folder: p.backend.(*folder), before: func() {}, after: h.swap}
+	_, _, err := p.put(t.Context(), "k", strings.NewReader("body"), 4, "")
+	require.ErrorContains(t, err, "Another place")
+	require.Zero(t, inside(t, h.new), "nothing goes to the other disk")
+	require.Zero(t, inside(t, h.new+"-right"), "nor stays behind on this one")
+}
+
+// unpinned is a disk that is only reached by whole paths, as over SFTP. swap runs
+// before the call with that number: the renaming, the mark after it, the removal.
+type unpinned struct {
+	Backend
+	dir  string
+	call *int
+	at   int
+	swap func()
+}
+
+func (u unpinned) next() {
+	if *u.call++; *u.call == u.at {
+		u.swap()
+	}
+}
+
+func (u unpinned) Rename(_ context.Context, from, to string) error {
+	u.next()
+	return os.Rename(filepath.Join(u.dir, from), filepath.Join(u.dir, to))
+}
+
+func (u unpinned) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if key == markName && *u.call > 0 {
+		u.next()
+	}
+	return u.Backend.Open(ctx, key, offset, length)
+}
+
+func (u unpinned) Remove(ctx context.Context, key string) error {
+	u.next()
+	return u.Backend.Remove(ctx, key)
+}
+
+func TestARemovalByPathStaysOnTheDiskWithTheMark(t *testing.T) {
+	t.Parallel()
+	for at := range 4 { // 0 is without a swap
+		h := newHouseHere(t, 0)
+		h.other()
+		p := h.place(h.files, "new")
+		uri, _, err := p.put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
+		require.NoError(t, err)
+		require.NoError(t, os.Mkdir(h.new+"-other/dev", 0o700))
+		require.NoError(t, os.WriteFile(h.new+"-other/dev/k"+packExt, []byte("theirs"), 0o600))
+		p.backend = unpinned{Backend: p.backend, dir: h.new, call: new(int), at: at, swap: h.swap}
+		err = h.files.Remove(t.Context(), uri)
+		if at == 0 {
+			require.NoError(t, err)
+			require.Zero(t, inside(t, h.new))
+			continue
+		}
+		theirs, e := os.ReadFile(h.new + "/dev/k" + packExt)
+		require.NoError(t, e, "swapped before call %d", at)
+		require.Equal(t, "theirs", string(theirs))
+		if at < 3 {
+			require.Error(t, err)
+		}
+		if at == 1 {
+			require.FileExists(t, h.new+"-right/dev/k"+packExt)
+		}
 	}
 }
 
@@ -767,13 +844,15 @@ func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
 	_, err = h.place(files, "main").Accept(t.Context())
 	require.Error(t, err)
 	id := fresh.ID()
-	_, err = fresh.Accept(t.Context())
+	other, err := files.Check(t.Context(), true)
 	require.NoError(t, err)
+	require.NoError(t, files.SetState(t.Context(), other.ID, Paused))
+	check, err := fresh.Accept(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, check, "no session has a file there, and the other job is no obstacle")
+	require.NoError(t, files.SetState(t.Context(), other.ID, Stopped))
 	require.Equal(t, id, fresh.ID())
-	job, err := files.Active(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, Done, h.run(files, job).State)
-	job, err = files.Move(t.Context(), fresh, true)
+	job, err := files.Move(t.Context(), fresh, true)
 	require.NoError(t, err)
 	require.Equal(t, Done, h.run(files, job).State)
 	h.requireWhole(files)
@@ -985,6 +1064,12 @@ func TestGoingBackKeepsTheFiles(t *testing.T) {
 		require.ErrorContains(t, back(), "cannot read them", uri)
 	}
 	h.exec(`UPDATE sessions SET raw_uri = 's3://raw/dev/b.jsonl' WHERE id = 'b'`)
+	h.exec(`INSERT INTO storage_blobs(key, part, size, data) VALUES ($1, 0, 1, 'x')`, markName)
+	h.exec(`INSERT INTO storage_places(id, base, address, name) VALUES ('m', 's3://raw/', 's3://raw?endpoint=http%3A%2F%2Fminio%3A9000', 's3')`)
+	require.NoError(t, back(), "every file is in the bucket again")
+	h.exec(`UPDATE storage_places SET address = 's3://restored/raw?endpoint=http%3A%2F%2Fminio%3A9000' WHERE id = 'm'`)
+	require.ErrorContains(t, back(), "cannot read them", "raw_uri says where the files were")
+	h.exec(`UPDATE storage_places SET address = 's3://raw' WHERE id = 'm'`)
 	h.exec(`INSERT INTO storage_blobs(key, part, size, data) VALUES ('left', 0, 1, 'x')`)
 	require.ErrorContains(t, back(), "cannot read them")
 }

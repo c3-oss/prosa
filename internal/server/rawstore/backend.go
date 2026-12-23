@@ -46,6 +46,11 @@ type pinner interface {
 	Pin(ctx context.Context) (Backend, error)
 }
 
+// renamer is one that cannot be pinned, because every call names the whole path.
+type renamer interface {
+	Rename(ctx context.Context, from, to string) error
+}
+
 // roomer is a backend that knows how much more it can take.
 type roomer interface {
 	Room(ctx context.Context) (free int64, err error)

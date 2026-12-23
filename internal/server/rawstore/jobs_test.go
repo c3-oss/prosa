@@ -366,6 +366,28 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	h.requireWhole(next)
 }
 
+// A check that goes on looks at some files again, and counts them once.
+func TestACheckThatGoesOnCountsOnce(t *testing.T) {
+	h := newHouse(t, 1)
+	h.spoil(h.path("s000"))
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	h.push("s001", "in the other place")
+	require.NoError(t, os.Rename(h.new, h.new+"-away"))
+	job, err := h.files.Check(t.Context(), true)
+	require.NoError(t, err)
+	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	h.files.Work(ctx)
+	stop()
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_problems`), "it was found and noted")
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Paused))
+	require.NoError(t, os.Rename(h.new+"-away", h.new))
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Running))
+	job = h.run(h.files, job)
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 1, job.Failed)
+	require.EqualValues(t, 2, job.DoneFiles)
+}
+
 // Unmounting can also take the folder itself away.
 func TestAFolderThatIsGoneSaysNothingAboutItsFiles(t *testing.T) {
 	h := newHouse(t, 3)

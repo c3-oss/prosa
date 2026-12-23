@@ -177,6 +177,16 @@ func conform(t *testing.T, s subject) {
 		require.NoError(t, b.Remove(ctx, "only-one.json"))
 		require.NoError(t, b.Create(ctx, "only-one.json", []byte("again")))
 	})
+	if r, ok := b.(renamer); ok {
+		t.Run("rename", func(t *testing.T) {
+			put(t, "one/a", []byte("a"))
+			require.NoError(t, r.Rename(ctx, "one/a", "one/b"))
+			absent(t, "one/a")
+			require.Equal(t, "a", string(read(t, "one/b", 0, -1)))
+			require.ErrorIs(t, r.Rename(ctx, "one/a", "one/c"), ErrNotFound)
+			require.NoError(t, b.Remove(ctx, "one/b"))
+		})
+	}
 	t.Run("missing and removed", func(t *testing.T) {
 		absent(t, "no/such/file")
 		require.NoError(t, b.Remove(ctx, "no/such/file"))

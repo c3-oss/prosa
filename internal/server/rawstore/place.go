@@ -205,7 +205,7 @@ func (p *Place) identify(ctx context.Context, accept *acceptance) (id, base stri
 	if id, base, err = p.byMark(ctx); !errors.Is(err, ErrNotFound) {
 		return id, base, err // it was not there a moment ago
 	}
-	return p.begin(ctx, known, doubt, accept)
+	return p.begin(ctx, known, all, accept)
 }
 
 const useThisOne = "Put the right one back. If this one should be used, delete " + markName + " in it."
@@ -268,12 +268,12 @@ func (p *Place) unmarked(known bool, all int64) error {
 	if known {
 		return &Problem{
 			Kind: Unmarked, Say: fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName),
-			Fix: check + " prosa writes nothing there until that file is back, or until you say that this is the right place.",
+			Fix: check + " prosa writes nothing there until that file is back, or until you say that this is the right place and that no other prosa uses it.",
 		}
 	}
 	return &Problem{
 		Kind: Unmarked, Say: fmt.Sprintf("%s answers, but prosa looked for some of the %s that sessions have there and found none.", p.subject(), count(all, "file")),
-		Fix: check + " prosa writes nothing there until they are back, or until you say that this is the right place.",
+		Fix: check + " prosa writes nothing there until they are back, or until you say that this is the right place and that no other prosa uses it.",
 	}
 }
 
@@ -294,8 +294,8 @@ func (p *Place) lock(ctx context.Context) (unlock func(), err error) {
 
 // begin registers a place and then gives it its mark, so that a mark is never one
 // that the database does not know.
-func (p *Place) begin(ctx context.Context, known, doubt bool, accept *acceptance) (id, base string, err error) {
-	accepted := doubt && accept != nil
+func (p *Place) begin(ctx context.Context, known bool, all int64, accept *acceptance) (id, base string, err error) {
+	accepted := all > 0 && accept != nil
 	id, base = p.ID(), p.Base()
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if !known {
@@ -482,12 +482,18 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 	if err := p.still(ctx, base); err != nil {
 		return "", 0, err
 	}
-	if err := p.backend.Put(ctx, key, body, size); err != nil {
-		p.undo(ctx, key, err)
+	b, done, err := p.pin(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	defer done()
+	if err := b.Put(ctx, key, body, size); err != nil {
+		p.undo(ctx, b, key, err)
 		return "", 0, err
 	}
 	if p.onDisk() { // it may have been swapped during the write
 		if err := p.still(ctx, base); err != nil {
+			p.undo(ctx, b, key, nil) // no other file has this key
 			return "", 0, err
 		}
 	}
@@ -504,15 +510,17 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 // errOther says that a file changed after its hash was taken.
 var errOther = errors.New("the raw file changed while it was being stored")
 
-// undo removes a file that may have been stored before its write failed.
-func (p *Place) undo(ctx context.Context, key string, err error) {
-	switch AsProblem(err).Kind {
-	case Unreachable, Other:
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if err := p.backend.Remove(ctx, key); err != nil {
-			p.files.log.Warn("storage: a file may stay behind", "place", p.Name, "key", key, "err", err)
+// undo removes a file whose write failed, also when it may have been stored.
+func (p *Place) undo(ctx context.Context, b Backend, key string, err error) {
+	if err != nil {
+		if kind := AsProblem(err).Kind; kind != Unreachable && kind != Other {
+			return
 		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := b.Remove(ctx, key); err != nil {
+		p.files.log.Warn("storage: a file may stay behind", "place", p.Name, "key", key, "err", err)
 	}
 }
 
@@ -566,28 +574,55 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 	return rc, total, err
 }
 
+// remove deletes a file of the place with this base, and never one with the same key
+// on a disk that took its path meanwhile.
 func (p *Place) remove(ctx context.Context, base, key string) error {
 	if err := p.ready(ctx); err != nil {
 		return err
 	}
-	id := p.ID()
 	if err := p.still(ctx, base); err != nil {
 		return err
 	}
-	on, ok := p.backend.(pinner)
-	if !ok {
-		return p.backend.Remove(ctx, key)
-	}
-	// The mark and the file have to be on the same disk, and it can be swapped any time.
-	b, err := on.Pin(ctx)
+	b, done, err := p.pin(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = b.Close() }()
-	if m, err := p.markIn(ctx, b); err != nil || m.ID != id {
-		return p.swapped()
+	defer done()
+	r, ok := b.(renamer)
+	if !ok {
+		return b.Remove(ctx, key)
 	}
-	return b.Remove(ctx, key)
+	// The name is new, so on another disk there is nothing under it to delete.
+	aside := key + ".removing-" + strings.ToLower(rand.Text())
+	if err := r.Rename(ctx, key, aside); errors.Is(err, ErrNotFound) {
+		return p.still(ctx, base)
+	} else if err != nil {
+		return err
+	}
+	if err := p.still(ctx, base); err != nil {
+		if e := r.Rename(context.WithoutCancel(ctx), aside, key); e != nil && !errors.Is(e, ErrNotFound) {
+			p.files.log.Error("storage: a file keeps the name it had for its removal", "place", p.Name, "key", aside, "err", e)
+		}
+		return err
+	}
+	return b.Remove(ctx, aside)
+}
+
+// pin returns the backend for work that has to stay on one disk, after it has looked
+// at the mark there.
+func (p *Place) pin(ctx context.Context) (b Backend, done func(), err error) {
+	on, ok := p.backend.(pinner)
+	if !ok {
+		return p.backend, func() {}, nil
+	}
+	if b, err = on.Pin(ctx); err != nil {
+		return nil, nil, err
+	}
+	if m, err := p.markIn(ctx, b); err != nil || m.ID != p.ID() {
+		_ = b.Close()
+		return nil, nil, p.swapped()
+	}
+	return b, func() { _ = b.Close() }, nil
 }
 
 // look asks the place how it is.

@@ -292,6 +292,10 @@ type run struct {
 
 	doneFiles, doneBytes, failed, fixed atomic.Int64
 
+	// How many had failed when the cursor was last moved. A job that goes on looks at
+	// the files after the cursor again.
+	settled atomic.Int64
+
 	mu   sync.Mutex
 	note string
 	last time.Time
@@ -307,6 +311,7 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 	r.doneFiles.Store(job.DoneFiles)
 	r.doneBytes.Store(job.DoneBytes)
 	r.failed.Store(job.Failed)
+	r.settled.Store(job.Failed)
 	r.fixed.Store(job.Fixed)
 
 	var beat sync.WaitGroup
@@ -381,9 +386,13 @@ func (r *run) save(ctx context.Context) error {
 	r.last = time.Now()
 	cursor := r.job.cursor
 	r.mu.Unlock()
+	failed := r.settled.Load()
+	if r.job.Kind == JobMove { // it has no cursor and counts anew
+		failed = r.failed.Load()
+	}
 	tag, err := r.f.pool.Exec(ctx, `UPDATE storage_jobs SET done_files = $3, done_bytes = $4, failed_files = $5, fixed_files = $6, note = $7, cursor = $8,
 		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval WHERE id = $1 AND runner = $2 AND state = 'running'`,
-		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), r.failed.Load(), r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime)
+		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), failed, r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -401,6 +410,7 @@ func (r *run) reached(cursor string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.job.cursor = cursor
+	r.settled.Store(r.failed.Load())
 }
 
 // one is the file of a session, as its row names it.
