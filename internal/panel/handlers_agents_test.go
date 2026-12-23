@@ -31,6 +31,7 @@ type fakeRuns struct {
 	changes  []*prosav1.RunChange
 	refuse   error
 	created  *prosav1.CreateRunRequest
+	changed  *prosav1.ChangeRunRequest
 	replied  *prosav1.ReplyToRunRequest
 	answered *prosav1.AnswerRunRequest
 	control  *prosav1.ControlRunRequest
@@ -43,7 +44,7 @@ func (f *fakeRuns) ListMachines(context.Context, *connect.Request[prosav1.ListMa
 func (f *fakeRuns) ListRuns(_ context.Context, req *connect.Request[prosav1.ListRunsRequest]) (*connect.Response[prosav1.ListRunsResponse], error) {
 	var out []*prosav1.Run
 	for _, run := range f.runs {
-		if (len(req.Msg.States) == 0 || slices.Contains(req.Msg.States, run.State)) && (!req.Msg.NeedsYou || runs.NeedsYou(run.State, run.Review)) && len(out) < int(req.Msg.Limit) {
+		if (req.Msg.SessionId == "" || req.Msg.SessionId == run.SessionId) && (len(req.Msg.States) == 0 || slices.Contains(req.Msg.States, run.State)) && (!req.Msg.NeedsYou || runs.NeedsYou(run.State, run.Review)) && len(out) < int(req.Msg.Limit) {
 			out = append(out, run)
 		}
 	}
@@ -65,6 +66,11 @@ func (f *fakeRuns) CreateRun(_ context.Context, req *connect.Request[prosav1.Cre
 		return nil, f.refuse
 	}
 	return connect.NewResponse(&prosav1.CreateRunResponse{Run: &prosav1.Run{Id: "new1"}}), nil
+}
+
+func (f *fakeRuns) ChangeRun(_ context.Context, req *connect.Request[prosav1.ChangeRunRequest]) (*connect.Response[prosav1.ChangeRunResponse], error) {
+	f.changed = req.Msg
+	return connect.NewResponse(&prosav1.ChangeRunResponse{Run: &prosav1.Run{Id: req.Msg.Id}}), f.refuse
 }
 
 func (f *fakeRuns) ReplyToRun(_ context.Context, req *connect.Request[prosav1.ReplyToRunRequest]) (*connect.Response[prosav1.ReplyToRunResponse], error) {
@@ -206,6 +212,60 @@ func TestGoingOnWithASession(t *testing.T) {
 	postForm(t, p, "/agents/start", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
+}
+
+func TestChangingASavedRunIsNotANewOne(t *testing.T) {
+	saved := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "edit", State: "saved", Title: "Go on", LimitUsd: 2,
+		SessionId: "s-1", ResumeSessionId: "s-1", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now(),
+	}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{saved}, messages: []*prosav1.RunMessage{{Body: "Go on", CreatedAt: timestamppb.Now()}}}
+	p := newAgentsPanel(t, f)
+	require.Contains(t, getPage(t, p, "/agents/runs/r1"), `href="/agents?change=r1#new"`)
+	page := getPage(t, p, "/agents?change=r1")
+	require.Contains(t, page, `name="change" value="r1"`)
+	require.Contains(t, page, "Goes on in the same session")
+	require.Contains(t, page, `value="edit" checked`)
+	require.Contains(t, page, ">Go on</textarea>")
+
+	form := url.Values{
+		"prompt": {"Go on, and test it"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"edit"},
+		"session": {"s-1"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
+	}
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code)
+	require.Nil(t, f.created, "there is one run, the one that was saved")
+	require.Equal(t, "r1", f.changed.Id)
+	require.Equal(t, "s-1", f.changed.Run.ResumeSessionId)
+	require.True(t, f.changed.Run.SaveOnly)
+
+	// By the time it is sent, the run may have started or may be gone.
+	saved.State = "queued"
+	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("this run has started already"))
+	rec := postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), "This run has started already.")
+	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
+	require.NotContains(t, rec.Body.String(), `name="change"`, "the next try is a run of its own")
+	f.runs, f.refuse = nil, connect.NewError(connect.CodeNotFound, errors.New("no run"))
+	rec = postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
+}
+
+// The session of a run is its own, so another run gets it as text.
+func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
+	old := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "full", State: "done", Title: "Go on",
+		SessionId: "s-1", ResumeSessionId: "s-1", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now(),
+	}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{old}, messages: []*prosav1.RunMessage{{Body: "Go on", CreatedAt: timestamppb.Now()}}}
+	p := newAgentsPanel(t, f)
+	page := getPage(t, p, "/agents?again=r1")
+	require.Contains(t, page, "Starts a new session that knows what was said in")
+	require.Contains(t, page, `value="look" checked`, "full freedom was for one time")
+	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}}, false)
+	require.Empty(t, f.created.ResumeSessionId)
+	require.Equal(t, "s-1", f.created.ContextSessionId)
 }
 
 func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {

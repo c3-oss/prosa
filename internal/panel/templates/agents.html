@@ -13,6 +13,8 @@
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="request" value="{{.RequestID}}">
         {{template "no-enter"}}
+        {{with .Change}}<input type="hidden" name="change" value="{{.}}">
+        <p class="run-source">{{rich "This changes the run that you saved. [Leave it as it was]({url})" "url" (print "/agents/runs/" .)}}</p>{{end}}
         {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
         <label for="run-prompt">{{if .Source}}{{t "What next?"}}{{else}}{{t "What should be done?"}}{{end}}</label>
         <textarea class="input" id="run-prompt" name="prompt" rows="3" required placeholder="{{t "Find out why the test for saving a game fails, and fix it"}}">{{.Prompt}}</textarea>

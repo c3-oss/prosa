@@ -36,6 +36,8 @@ type composer struct {
 	Perhaps  bool // only the machine knows whether it can
 	InPlace  bool
 	Gone     string // the project that was chosen, which is not open anymore
+	Change   string // the saved run that this form changes
+	Terms    string // where the agent changes files and how it runs commands, as the notes of Freedoms say
 
 	l       *i18n.Locale
 	at      *prosav1.Machine
@@ -61,6 +63,7 @@ type runSource struct {
 	Lost                  string
 	Place                 string
 	Elsewhere             bool // its project is not on the chosen machine
+	taken                 bool // it belongs to another run
 	device, agent, folder string
 	model, repo           string
 }
@@ -112,9 +115,9 @@ func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, s
 	c.chooseFreedom(form.Get("freedom"))
 	c.chooseLimit(form.Get("limit"))
 	if source != nil {
-		source.Same = source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
+		source.Same = !source.taken && source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
 		worktree := strings.Contains(source.folder, "/worktrees/")
-		if source.device == c.at.DeviceId && !source.Same && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
+		if source.device == c.at.DeviceId && !source.Same && !source.taken && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
 			source.Lost = "prosa runner allow " + shortenHomePath(source.folder)
 		}
 	}

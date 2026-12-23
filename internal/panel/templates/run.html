@@ -26,7 +26,7 @@
     <p class="sp-path"><a href="/agents">{{t "Agents"}}</a> / <a href="{{.PlaceURL}}"><b>{{.Run.Place}}</b></a></p>
     <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{t "Details"}}</button>
     {{if .CanStop}}<form method="post" action="{{.Run.URL}}/stop" data-send><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{if eq .Run.State "queued"}}{{t "Don’t start"}}{{else}}{{t "Stop // a run"}}{{end}}</button></form>
-    {{else}}<a class="btn" href="/agents?again={{.Run.Id}}#new">{{if eq .Run.State "saved"}}{{t "Change // a saved run"}}{{else}}{{t "Run again"}}{{end}}</a>{{end}}
+    {{else}}{{if eq .Run.State "saved"}}<a class="btn" href="/agents?change={{.Run.Id}}#new">{{t "Change // a saved run"}}</a>{{else}}<a class="btn" href="/agents?again={{.Run.Id}}#new">{{t "Run again"}}</a>{{end}}{{end}}
   </div>
   <h1 class="sp-prompt" title="{{.Run.Title}}">{{.Run.Title}}</h1>
   <p class="sp-facts">

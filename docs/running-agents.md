@@ -133,6 +133,7 @@ many there are.
 - **Stop** ends the agent and everything it started. What was said is saved, and
   a reply goes on from there.
 - **Run again** fills the form with what was asked, so you can change it first.
+- **Change** does the same for a saved run, and what you send takes its place.
 
 The conversation is an ordinary session. It is in Sessions, in search and in
 Insights, once, with the same ID that the agent gives it. The details of a run

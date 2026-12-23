@@ -765,6 +765,7 @@ var esES = &Locale{
 		// Agents: the form that starts a run
 		"What should be done?": "¿Qué hay que hacer?",
 		"What next?":           "¿Y ahora qué?",
+		"This changes the run that you saved. [Leave it as it was]({url})":                                   "Esto modifica la ejecución que guardaste. [Dejarla como estaba]({url})",
 		"Find out why the test for saving a game fails, and fix it":                                          "Averigua por qué falla la prueba de guardar la partida y arréglalo",
 		"Goes on in the same session: [{title}]({url})":                                                      "Continúa en la misma sesión: [{title}]({url})",
 		"Starts a new session that knows what was said in [{title}]({url})":                                  "Empieza una sesión nueva que sabe lo que se dijo en [{title}]({url})",

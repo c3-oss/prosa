@@ -229,7 +229,7 @@ Has the frame of an open session, in the color of the project.
 ![A run that is done, with its changes to decide about](screenshots/agents-run.png)
 
 - **Header**: title, state, agent and model, machine, time, cost and changes, and
-  **Stop**, or **Run again** when it is over.
+  **Stop**, **Run again** when it is over, or **Change** when it is saved.
 - The [transcript](components.md#transcript) grows while the agent works, with
   the text it is writing and what it does now below. The page follows when you
   are at its end.

@@ -164,8 +164,8 @@ func (p *Panel) machines(ctx context.Context) ([]*prosav1.Machine, error) {
 	return resp.Msg.Machines, nil
 }
 
-// compose fills the form for a new run: ?session= goes on with a session and
-// ?again= starts from what another run was asked.
+// compose fills the form for a run: ?session= goes on with a session, ?again=
+// starts from what another run was asked, and ?change= is a saved run itself.
 func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Machine, recent []*prosav1.Run) (*composer, error) {
 	var (
 		source *runSource
@@ -181,17 +181,45 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		}
 		last, form = resp.Msg.Run, againForm(resp.Msg)
 	}
+	change := form.Get("change")
+	if change != "" {
+		resp, err := p.clients.Runs.GetRun(r.Context(), connect.NewRequest(&prosav1.GetRunRequest{Id: change}))
+		switch {
+		case connect.CodeOf(err) == connect.CodeNotFound && form.Has("project"): // what was written is still good for a new run
+			change = ""
+		case err != nil:
+			return nil, err
+		default:
+			if resp.Msg.Run.State != runs.Saved {
+				change = ""
+			}
+			if !form.Has("project") { // the page was just opened
+				last, form = resp.Msg.Run, againForm(resp.Msg)
+				if change != "" {
+					form.Set("freedom", last.Freedom)
+				}
+			}
+		}
+	}
 	if id := form.Get("session"); id != "" {
 		resp, err := p.clients.Sessions.Get(r.Context(), connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1}))
 		if err != nil {
 			return nil, err
 		}
 		source = newRunSource(langOf(r), resp.Msg.Session)
+		theirs, err := p.clients.Runs.ListRuns(r.Context(), connect.NewRequest(&prosav1.ListRunsRequest{SessionId: id, Limit: 1}))
+		if err != nil {
+			return nil, err
+		}
+		source.taken = len(theirs.Msg.Runs) > 0 && theirs.Msg.Runs[0].Id != change
 	}
-	return newComposer(langOf(r), form, machines, source, last), nil
+	c := newComposer(langOf(r), form, machines, source, last)
+	c.Change = change
+	return c, nil
 }
 
-// againForm asks for what a run was asked first. Full freedom is for one time.
+// againForm asks for what a run was asked first. Full freedom is for one time,
+// and a session that the run went on with is its own by now.
 func againForm(old *prosav1.GetRunResponse) url.Values {
 	run, form := old.Run, url.Values{}
 	if len(old.Messages) > 0 {
@@ -206,8 +234,8 @@ func againForm(old *prosav1.GetRunResponse) url.Values {
 	if run.LimitUsd > 0 {
 		form.Set("limit", strconv.FormatFloat(run.LimitUsd, 'f', -1, 64))
 	}
-	if run.ContextSessionId != "" {
-		form.Set("session", run.ContextSessionId)
+	if from := firstNonEmpty(run.ResumeSessionId, run.ContextSessionId); from != "" {
+		form.Set("session", from)
 	}
 	for name, value := range map[string]string{
 		"project": run.DeviceId + "|" + run.Folder, "agent": run.Agent, "model": run.Model, "effort": run.Effort, "profile": run.Profile,
@@ -248,7 +276,11 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		p.agentsPage(w, r, r.PostForm, err.Error())
 		return
 	}
-	resp, err := p.clients.Runs.CreateRun(r.Context(), connect.NewRequest(req))
+	run, err := p.askFor(r.Context(), req, r.PostForm.Get("change"))
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		p.agentsPage(w, r, r.PostForm, langOf(r).T("This is not here anymore."))
+		return
+	}
 	if said, ok := refusal(err); ok {
 		p.agentsPage(w, r, r.PostForm, refusalIn(langOf(r), said))
 		return
@@ -258,11 +290,27 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		p.unavailable(w, r, err)
 		return
 	}
-	to := "/agents/runs/" + resp.Msg.Run.Id
+	to := "/agents/runs/" + run.Id
 	if req.SaveOnly {
 		to = "/agents#later"
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// askFor makes a run, or changes the saved one that the form is about.
+func (p *Panel) askFor(ctx context.Context, req *prosav1.CreateRunRequest, change string) (*prosav1.Run, error) {
+	if change != "" {
+		resp, err := p.clients.Runs.ChangeRun(ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: change, Run: req}))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg.Run, nil
+	}
+	resp, err := p.clients.Runs.CreateRun(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg.Run, nil
 }
 
 func (p *Panel) whoAsks(r *http.Request) string {
