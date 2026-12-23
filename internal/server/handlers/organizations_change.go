@@ -213,10 +213,17 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 		if !req.Msg.Accept {
 			return c.log(ctx, "invitation.declined")
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, $3)
-			ON CONFLICT (organization_id, person_id) DO UPDATE SET role = EXCLUDED.role, joined_at = NOW(), left_at = NULL`,
-			c.caller.Organization, c.caller.Person, role); err != nil {
+		// Someone who is here already, under another address, keeps their role: an
+		// invitation must not be a way to make an owner a member.
+		tag, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, $3)
+			ON CONFLICT (organization_id, person_id) DO UPDATE SET role = EXCLUDED.role, joined_at = NOW(), left_at = NULL
+			WHERE organization_people.left_at IS NOT NULL`,
+			c.caller.Organization, c.caller.Person, role)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
 		}
 		if err := c.setTeams(ctx, c.caller.Person, teams); err != nil {
 			return err

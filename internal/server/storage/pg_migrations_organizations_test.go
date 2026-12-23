@@ -1,0 +1,89 @@
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+// An installation with data moves to organizations by itself, keeps everything,
+// still takes what a server from before writes, and can go back.
+func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
+	dbURL := os.Getenv("PROSA_TEST_PG_URL")
+	if dbURL == "" {
+		t.Skip("set PROSA_TEST_PG_URL to run Postgres migration integration tests")
+	}
+	ctx := t.Context()
+	admin, err := pgxpool.New(ctx, dbURL)
+	require.NoError(t, err)
+	schema := "migration_test_" + strings.ToLower(rand.Text())
+	_, err = admin.Exec(ctx, "CREATE SCHEMA "+schema)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		admin.Close()
+	})
+	pool, err := pgxpool.New(ctx, dbURL+"&search_path="+schema)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	exec := func(sql string) {
+		t.Helper()
+		_, err := pool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	// What the older server knows of, whatever else is in the row.
+	all := func() (out string) {
+		t.Helper()
+		require.NoError(t, pool.QueryRow(ctx, `SELECT concat_ws(' / ',
+			(SELECT string_agg(to_jsonb(s)::text, ',' ORDER BY id) FROM (SELECT id, agent, device_id, project_path, started_at, first_prompt, raw_uri, raw_hash, parent_session_id FROM sessions) s),
+			(SELECT string_agg(to_jsonb(d)::text, ',' ORDER BY id) FROM (SELECT id, hostname, machine_id, friendly_name, revoked_at FROM devices) d),
+			(SELECT string_agg(to_jsonb(a)::text, ',' ORDER BY id) FROM (SELECT id, name, token_hash, revoked_at FROM app_tokens) a),
+			(SELECT COUNT(*) FROM turns), (SELECT COUNT(*) FROM device_tokens), (SELECT string_agg(pref_value, ',') FROM panel_preferences))`).Scan(&out))
+		return out
+	}
+
+	var up, down string
+	for _, pair := range serverMigrationPairs(t) {
+		if pair.version == 30 {
+			up, down = pair.up, pair.down
+			break
+		}
+		applyServerMigration(t, ctx, pool, pair.up)
+		recordServerMigration(t, ctx, pool, pair.version)
+	}
+	require.NotEmpty(t, up)
+	session := func(id string) string {
+		return `INSERT INTO sessions(id, agent, device_id, project_path, started_at, last_activity_at, first_prompt, raw_uri, raw_hash, raw_size, request_coverage)
+			VALUES ('` + id + `', 'codex', 'laptop', '/work', NOW(), NOW(), 'Fix the build', 's3://raw/` + id + `', 'hash', 4, 'none')`
+	}
+	exec(`INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at) VALUES ('laptop', 'laptop', 'laptop', 'Laptop', NOW())`)
+	exec(`INSERT INTO device_tokens(token_hash, device_id) VALUES ('token', 'laptop')`)
+	exec(`INSERT INTO app_tokens(id, name, token_hash) VALUES ('app', 'Bar', 'app')`)
+	exec(session("one"))
+	exec(session("two"))
+	exec(`INSERT INTO turns(session_id, role, content, ts, kind) VALUES ('one', 'user', 'Fix the build', NOW(), 'message')`)
+	before := all()
+
+	applyServerMigration(t, ctx, pool, up)
+	require.Equal(t, before, all())
+	exec(session("late")) // from a server that has not been replaced yet
+	var owners string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(DISTINCT organization_id || ' ' || person_id || ' ' || private, ',') FROM sessions`).Scan(&owners))
+	require.Equal(t, "org-1 person-1 false", owners)
+
+	withLate := all()
+	exec(`INSERT INTO people(id, name) VALUES ('bia', 'Bia')`)
+	exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'bia', 'member')`)
+	exec(`UPDATE sessions SET person_id = 'bia', private = TRUE WHERE id = 'two'`)
+	applyServerMigration(t, ctx, pool, down)
+	require.Equal(t, withLate, all())
+	exec(session("back"))
+	applyServerMigration(t, ctx, pool, up)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(DISTINCT organization_id || ' ' || person_id || ' ' || private, ',') FROM sessions`).Scan(&owners))
+	require.Equal(t, "org-1 person-1 false", owners)
+}

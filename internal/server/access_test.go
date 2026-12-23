@@ -362,6 +362,23 @@ func callers() []who {
 	}
 }
 
+// saysNoSession are the procedures whose answer has nothing of a session.
+var saysNoSession = strings.Fields(`
+	/prosa.v1.HealthService/Check
+	/prosa.v1.AuthService/BeginLogin /prosa.v1.AuthService/ExchangeCode /prosa.v1.AuthService/GetLoginRequest
+	/prosa.v1.AuthService/ApproveLogin /prosa.v1.AuthService/Whoami
+	/prosa.v1.SessionsService/SetPrivate /prosa.v1.SessionsService/Push /prosa.v1.SessionsService/PushChunk /prosa.v1.SessionsService/Manifest
+	/prosa.v1.DevicesService/Rename /prosa.v1.DevicesService/Revoke
+	/prosa.v1.AppTokensService/Create /prosa.v1.AppTokensService/List /prosa.v1.AppTokensService/Revoke
+	/prosa.v1.PreferencesService/Get /prosa.v1.PreferencesService/Set /prosa.v1.PreferencesService/Delete
+	/prosa.v1.OrganizationsService/SignIn /prosa.v1.OrganizationsService/ListAccounts /prosa.v1.OrganizationsService/Me
+	/prosa.v1.OrganizationsService/SetName /prosa.v1.OrganizationsService/AnswerInvitation /prosa.v1.OrganizationsService/Get
+	/prosa.v1.OrganizationsService/ListActivity /prosa.v1.OrganizationsService/Leave /prosa.v1.OrganizationsService/Rename
+	/prosa.v1.OrganizationsService/Invite /prosa.v1.OrganizationsService/WithdrawInvitation /prosa.v1.OrganizationsService/UpdatePerson
+	/prosa.v1.OrganizationsService/RemovePerson /prosa.v1.OrganizationsService/SaveTeam /prosa.v1.OrganizationsService/DeleteTeam
+	/prosa.v1.OrganizationsService/SetAccess /prosa.v1.OrganizationsService/Create /prosa.v1.OrganizationsService/DeleteSessions
+	/prosa.v1.OrganizationsService/Delete /sse/events`)
+
 // Every procedure has a rule, and the rule holds for every kind of caller.
 func TestEveryProcedureHasARule(t *testing.T) {
 	t.Parallel()
@@ -387,6 +404,11 @@ func TestEveryProcedureHasARule(t *testing.T) {
 	require.Len(t, auth.Rules, len(procedures), "a rule has no procedure")
 
 	w := newWorld(t)
+	reads := w.reads("bia")
+	for _, p := range procedures {
+		_, read := reads[p]
+		require.True(t, read != slices.Contains(saysNoSession, p), "%s: put it in reads, so that every row of the table is tried on it, or in saysNoSession", p)
+	}
 	w.exec(`INSERT INTO people(id, name) VALUES ('alone', 'alone')`)
 	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('alone@example.com', 'alone')`)
 	for _, p := range procedures {
