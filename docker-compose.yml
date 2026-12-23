@@ -1,49 +1,61 @@
-# Dev stack for prosa-server: Postgres for metadata + MinIO for raw
-# object storage. Boot with `docker compose up -d`. The Go server runs
-# natively against these (no container needed) — see docs/server.md.
+# The smallest prosa: server, panel, Postgres, and a folder for the raw files.
+# docs/self-hosting.md walks through it.
 #
-# Production deploys swap Postgres for any managed instance and MinIO
-# for R2 / B2 / S3 by changing PROSA_* env vars; the server code path
-# is identical.
-
+# Another place for the raw files is one more line under "server":
+#   PROSA_STORAGE: s3://my-bucket?endpoint=https://s3.example.com
 services:
+  server:
+    image: ghcr.io/c3-oss/prosa-server:${PROSA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PROSA_DB_URL: postgres://prosa:prosa@postgres:5432/prosa?sslmode=disable
+      PROSA_STORAGE: file:///var/lib/prosa/raw
+      PROSA_ADMIN_TOKEN: ${PROSA_ADMIN_TOKEN:?run the command of step 2 in docs/self-hosting.md, it writes .env}
+      PROSA_PANEL_BASE_URL: ${PROSA_PANEL_PUBLIC_URL:-http://localhost:8080}
+    volumes:
+      - raw:/var/lib/prosa/raw
+    ports:
+      - "${PROSA_SERVER_PORT:-127.0.0.1:7070}:7070"
+
+  panel:
+    image: ghcr.io/c3-oss/prosa-panel:${PROSA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      PROSA_PANEL_SERVER_URL: http://server:7070
+      PROSA_PANEL_PUBLIC_URL: ${PROSA_PANEL_PUBLIC_URL:-http://localhost:8080}
+      PROSA_ADMIN_TOKEN: ${PROSA_ADMIN_TOKEN:?}
+      PROSA_PANEL_COOKIE_KEY: ${PROSA_PANEL_COOKIE_KEY:?}
+      PROSA_PANEL_COOKIE_SECURE: ${PROSA_PANEL_COOKIE_SECURE:-false}
+      PROSA_OWNER_EMAILS: ${PROSA_OWNER_EMAILS:?}
+      # A login without a password. Only for a panel that nobody else can reach.
+      PROSA_PANEL_DEV_LOGIN: ${PROSA_PANEL_DEV_LOGIN:-}
+      PROSA_PANEL_OAUTH_GH_CLIENT_ID: ${PROSA_PANEL_OAUTH_GH_CLIENT_ID:-}
+      PROSA_PANEL_OAUTH_GH_SECRET: ${PROSA_PANEL_OAUTH_GH_SECRET:-}
+    ports:
+      - "${PROSA_PANEL_PORT:-127.0.0.1:8080}:8080"
+
   postgres:
     image: postgres:16-alpine
-    container_name: prosa-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: prosa
       POSTGRES_PASSWORD: prosa
       POSTGRES_DB: prosa
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${PROSA_POSTGRES_PORT:-127.0.0.1:5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prosa"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
-
-  minio:
-    image: minio/minio:latest
-    container_name: prosa-minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: prosa
-      MINIO_ROOT_PASSWORD: prosaprosa
-    ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # web console
-    volumes:
-      - miniodata:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
+      retries: 30
 
 volumes:
   pgdata:
-  miniodata:
+  raw:
