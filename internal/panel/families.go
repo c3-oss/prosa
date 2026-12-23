@@ -24,6 +24,7 @@ type families struct {
 	regions map[string]int // 1..familyCount, 0 is neutral
 	tones   map[string]int // by slug, 1..toneCount
 	order   []string       // regions in the order they were added
+	saved   bool           // read from the preferences, so changes may be written back
 }
 
 func newFamilies() *families {
@@ -119,31 +120,43 @@ func (f *families) clone() *families {
 }
 
 // familiesFor returns the owner's colors, adding the regions not seen before.
+// Pass only regions that sessions have: a color stays for good.
 func (p *Panel) familiesFor(r *http.Request, regions []string) *families {
 	s, _ := p.cookie.FromRequest(r)
 	p.familyMu.Lock()
 	defer p.familyMu.Unlock()
-	if p.families == nil {
+	fam := p.families[s.Email]
+	if fam == nil || !fam.saved {
 		prefs, err := p.preferencesFor(r.Context(), s.Email)
+		switch {
+		case err == nil:
+			fam = parseFamilies(prefs[familiesPrefKey])
+			fam.saved = true
+		case fam == nil:
+			fam = newFamilies()
+		}
 		if err != nil {
 			slog.Warn("preferences.get failed", "email", s.Email, "err", err)
 		}
-		p.families = parseFamilies(prefs[familiesPrefKey])
+		if p.families == nil {
+			p.families = map[string]*families{}
+		}
+		p.families[s.Email] = fam
 	}
 	changed := false
-	if len(p.families.tones) == 0 {
+	if len(fam.tones) == 0 {
 		ranked := p.index.regionRank()
 		names := make([]string, 0, len(ranked)+len(regions))
 		for _, rs := range ranked {
 			names = append(names, rs.Name)
 		}
 		regions = append(names, regions...)
-		p.families.rankTones(ranked)
-		changed = len(p.families.tones) > 0
+		fam.rankTones(ranked)
+		changed = len(fam.tones) > 0
 	}
-	changed = p.families.add(regions) || changed
-	if changed && s.Email != "" {
-		p.setPreference(context.WithoutCancel(r.Context()), s.Email, familiesPrefKey, p.families.encode())
+	changed = fam.add(regions) || changed
+	if changed && fam.saved && s.Email != "" {
+		p.setPreference(context.WithoutCancel(r.Context()), s.Email, familiesPrefKey, fam.encode())
 	}
-	return p.families.clone()
+	return fam.clone()
 }

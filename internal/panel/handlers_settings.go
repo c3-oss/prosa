@@ -73,6 +73,8 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
+	p.lookSave.Lock()
+	defer p.lookSave.Unlock()
 	l := p.lookFor(r.Context(), s.Email)
 	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "err", err)
@@ -184,6 +186,8 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
+	p.lookSave.Lock()
+	defer p.lookSave.Unlock()
 	for _, key := range []string{
 		themePrefKey,
 		shapePrefKey,
@@ -195,6 +199,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		windowPageKey(windowPageProjects),
 		windowPageKey(windowPageProfiles),
 		windowPageKey(windowPagePlace),
+		windowPageKey(windowPageDevices),
 	} {
 		if err := p.deletePreferenceValue(r.Context(), s.Email, key); err != nil {
 			slog.Error("preferences.reset failed", "email", s.Email, "key", key, "err", err)

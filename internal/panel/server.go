@@ -29,13 +29,14 @@ type Panel struct {
 	// lookCache memoizes the per-owner theme and shape so full-page renders
 	// don't hit the server on every request; saving either one updates it.
 	lookMu    sync.RWMutex
+	lookSave  sync.Mutex // one change of look at a time
 	lookCache map[string]look
 
 	index   *sessionIndex
 	reports *reportCache // set by Serve; nil means every report is fetched
 
 	familyMu sync.Mutex
-	families *families
+	families map[string]*families // by owner email
 }
 
 // New parses the embedded templates and wires every route. Each view gets

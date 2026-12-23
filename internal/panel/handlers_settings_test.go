@@ -22,11 +22,15 @@ type fakePreferencesService struct {
 	prefs     map[string]string
 	lastEmail string
 	setCalls  int
+	getErr    error
 }
 
 func (f *fakePreferencesService) Get(_ context.Context, req *connect.Request[prosav1.PreferencesServiceGetRequest]) (*connect.Response[prosav1.PreferencesServiceGetResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
 	out := map[string]string{}
 	for k, v := range f.prefs {
 		out[k] = v
@@ -276,4 +280,25 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 	require.Contains(t, body, `setting('window', '30d')`)
 	require.Contains(t, body, "Default window")
 	require.NotContains(t, body, "ZgotmplZ")
+}
+
+// Two settings changed at once both stay.
+func TestThemeAndFinishSaveTogether(t *testing.T) {
+	t.Parallel()
+	for range 20 {
+		p, _ := newPanelWithPreferences(t)
+		cookie := issueTestSessionCookie(t, p)
+		csrf := csrfForTestSessionCookie(t, p, cookie)
+		var wg sync.WaitGroup
+		for key, value := range map[string]string{"theme": "dracula", "shape": "round"} {
+			wg.Go(func() {
+				req := httptest.NewRequest(http.MethodPost, "/settings/"+key, strings.NewReader(url.Values{key: {value}, "csrf": {csrf}}.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.AddCookie(cookie)
+				p.mux.ServeHTTP(httptest.NewRecorder(), req)
+			})
+		}
+		wg.Wait()
+		require.Equal(t, look{"dracula", "round"}, p.lookFor(t.Context(), "dev@localhost"))
+	}
 }

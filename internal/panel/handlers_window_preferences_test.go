@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,4 +82,39 @@ func TestWindowPreferenceClearFallsBackToDefault(t *testing.T) {
 	prefs := fake.snapshotPrefs()
 	require.NotContains(t, prefs, windowPageKey(windowPageHome))
 	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle("30d")+`">30d</a>`)
+}
+
+func TestDevicesRememberTheirWindow(t *testing.T) {
+	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
+	getPage(t, p, "/devices?last=7d")
+	require.Equal(t, "7d", fake.snapshotPrefs()[windowPageKey(windowPageDevices)])
+	require.Contains(t, getPage(t, p, "/devices"), `aria-current="true" title="`+windowTitle("7d")+`">7d</a>`)
+}
+
+func TestColorsBelongToTheirOwner(t *testing.T) {
+	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
+	as := func(email string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookieFor(t, p, email))
+		return req
+	}
+
+	fake.getErr = errors.New("server is away")
+	p.familiesFor(as("a@example.com"), []string{"acme"})
+	require.NotContains(t, fake.snapshotPrefs(), familiesPrefKey, "unread colors are not overwritten")
+
+	fake.getErr = nil
+	p.familiesFor(as("a@example.com"), []string{"acme"})
+	require.Contains(t, fake.snapshotPrefs()[familiesPrefKey], "acme")
+
+	fake.mu.Lock()
+	fake.prefs = map[string]string{}
+	fake.mu.Unlock()
+	require.NotContains(t, p.familiesFor(as("b@example.com"), []string{"globex"}).regions, "acme")
+}
+
+func TestUnknownProjectsTakeNoColor(t *testing.T) {
+	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
+	getPage(t, p, "/projects/nowhere/never")
+	require.NotContains(t, fake.snapshotPrefs()[familiesPrefKey], "nowhere")
 }

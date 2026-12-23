@@ -87,7 +87,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	for _, rs := range regions {
 		names = append(names, rs.Name)
 	}
-	fam := p.familiesFor(r, append(names, here.Region))
+	if known {
+		names = append(names, here.Region)
+	}
+	fam := p.familiesFor(r, names)
 	total, sum := window.sum(), now.sum()
 
 	carry := stripQuery(q, "region", "scale", "by", "project", "session", "page", "place")

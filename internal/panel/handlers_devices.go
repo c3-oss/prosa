@@ -41,8 +41,7 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	defaultLast := p.currentDefaultWindow(r)
-	last := firstNonEmpty(strings.TrimSpace(r.URL.Query().Get("last")), defaultLast)
+	last, defaultLast := p.resolvePageWindow(r, windowPageDevices)
 	win, err := p.loadWindow(r, last)
 	if err != nil {
 		win.fail(w, err)
@@ -90,11 +89,6 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 	facts, total := window.Facts, window.sum()
 	_, regions := window.places(measureSessions)
 	fam := p.familiesFor(r, regionNames(regions))
-	// One color per agent on the whole page.
-	class := map[string]string{}
-	for i, g := range groupFacts(facts, func(f *fact) string { return f.Agent }, strings.Compare) {
-		class[g.Key] = seriesClass(i)
-	}
 
 	out := make([]deviceDetail, 0, len(devices))
 	for _, d := range devices {
@@ -117,7 +111,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		}
 		var series []fleetSeries
 		for _, g := range groupFacts(own, func(f *fact) string { return f.Agent }, strings.Compare) {
-			series = append(series, fleetSeries{Name: displayAgent(g.Key), Class: class[g.Key], URL: withQuery("/sessions", query, "agent", g.Key), Facts: g.Facts})
+			series = append(series, fleetSeries{Name: displayAgent(g.Key), Class: agentColors.of(g.Key), URL: withQuery("/sessions", query, "agent", g.Key), Facts: g.Facts})
 		}
 		v.Trend = fleetTrend(facts, win.Since, win.Until, series)
 		v.Trend.Chart.Height = 170
