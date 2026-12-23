@@ -188,22 +188,25 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "projects", Name: "List of projects", Group: list, Defines: []string{"project-head", "project-sorts", "project-row", "repo", "sort-arrow", "icon-github", "icon-gitlab"},
+			ID: "projects", Name: "List of projects", Group: list, Defines: []string{"projects-list", "project-head", "project-sorts", "project-row", "repo", "sort-arrow", "icon-github", "icon-gitlab"},
 			To:    "list projects",
 			When:  "Everywhere projects are listed with their figures. project-sorts is a head whose names sort the list.",
 			Not:   "A few names to go to (plate or side list).",
-			Write: "The list has role=\"table\" and a name, and data-by says which figure is set strong.",
+			Write: "projects-list goes by sessions. A list by another measure has its own .project-list with role=\"table\" and a name, and data-by says which figure is set strong.",
 			Keys:  [][2]string{{"Enter", "on the name opens the project, on the number of sessions its sessions"}},
 			Hears: "A table with its heads, and each project as a row that begins with its name.",
 			Examples: []example{
-				{Name: "At rest", Markup: `<div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>`, Data: month(func(w sampleWork) any { return w.projects() })},
-				{Name: "One item", Markup: `<div class="project-list" data-by="hours" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>`, Data: month(func(w sampleWork) any { return w.projects()[:1] })},
+				{Name: "At rest", Markup: `{{template "projects-list" .}}`, Data: month(func(w sampleWork) any { return w.projects() })},
+				{Name: "One item, by hours", Markup: `<div class="project-list" data-by="hours" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>`, Data: month(func(w sampleWork) any { return w.projects()[:1] })},
 				{Name: "A head that sorts", Markup: `<div class="project-list" role="table" aria-label="{{t "Projects"}}">{{template "project-sorts" .}}</div>`, Data: func(l *i18n.Locale) any {
 					return []sessionHead{
-						{choice: choice{Label: l.T("Project"), URL: "#"}}, {},
+						{choice: choice{Label: l.T("Project"), URL: "#"}},
+						{},
 						{choice: choice{Label: l.T("Sessions"), URL: "#", Current: true, Arrow: "down"}, Class: "n by-sessions"},
-						{choice: choice{Label: l.T("Hours"), URL: "#"}, Class: "n by-hours"}, {choice: choice{Label: l.T("Tokens"), URL: "#"}, Class: "n by-tokens"},
-						{choice: choice{Label: l.T("Spend"), URL: "#"}, Class: "n by-spend"}, {choice: choice{Label: l.T("Last active"), URL: "#"}, Class: "n project-last"},
+						{choice: choice{Label: l.T("Hours"), URL: "#"}, Class: "n by-hours"},
+						{choice: choice{Label: l.T("Tokens"), URL: "#"}, Class: "n by-tokens"},
+						{choice: choice{Label: l.T("Spend"), URL: "#"}, Class: "n by-spend"},
+						{choice: choice{Label: l.T("Last active"), URL: "#"}, Class: "n project-last"},
 						{choice: choice{Label: l.T("Agents")}, Class: "project-agents"},
 					}
 				}},

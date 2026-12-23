@@ -79,7 +79,8 @@
     <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{.Spend}}</span>
   </span>{{end}}
 
-{{/* project-rows lists projects under project-head. Dot is []projectRow. */}}
+{{/* projects-list lists projects by their sessions. Dot is []projectRow. */}}
+{{define "projects-list"}}<div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>{{end}}
 {{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">{{t "Project"}}</span><span></span><span class="n by-sessions" role="columnheader">{{t "Sessions"}}</span><span class="n by-hours" role="columnheader">{{t "Hours"}}</span><span class="n by-tokens" role="columnheader">{{t "Tokens"}}</span><span class="n by-spend" role="columnheader">{{t "Spend"}}</span><span class="n project-last" role="columnheader">{{t "Last active"}}</span><span class="project-agents" role="columnheader">{{t "Agents"}}</span></div>{{end}}
 {{/* project-sorts is a project-head whose names sort the list. Dot is []sessionHead. */}}
 {{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Arrow "up"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{t "Sort by this"}}">{{.Label}}{{if .Current}}{{template "sort-arrow" .Arrow}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}

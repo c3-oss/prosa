@@ -46,8 +46,13 @@ var colorRoles = []colorRole{
 }
 
 var typeSizes = [][2]template.CSS{
-	{"--text-2xl", "The name of a project on its page"}, {"--text-xl", "Titles of pages and figures"}, {"--text-lg", "Titles of sections"}, {"--text-md", "Titles in a list, and empty pages"},
-	{"--text-base", "Reading"}, {"--text-sm", "Controls, tables and notes"}, {"--text-xs", "Tags, captions and scales"},
+	{"--text-2xl", "The name of a project on its page"},
+	{"--text-xl", "Titles of pages and figures"},
+	{"--text-lg", "Titles of sections"},
+	{"--text-md", "Titles in a list, and empty pages"},
+	{"--text-base", "Reading"},
+	{"--text-sm", "Controls, tables and notes"},
+	{"--text-xs", "Tags, captions and scales"},
 }
 
 var (

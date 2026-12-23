@@ -636,14 +636,14 @@ No screen has it yet.
 
 - **Use it:** Everywhere projects are listed with their figures. project-sorts is a head whose names sort the list.
 - **Not for:** A few names to go to (plate or side list).
-- **Write it:** The list has role="table" and a name, and data-by says which figure is set strong.
+- **Write it:** projects-list goes by sessions. A list by another measure has its own .project-list with role="table" and a name, and data-by says which figure is set strong.
 - **Keys:** Enter on the name opens the project, on the number of sessions its sessions.
 - **Heard:** A table with its heads, and each project as a row that begins with its name.
 
 ```html
 {{/* At rest */}}
-<div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>
-{{/* One item */}}
+{{template "projects-list" .}}
+{{/* One item, by hours */}}
 <div class="project-list" data-by="hours" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>
 {{/* A head that sorts */}}
 <div class="project-list" role="table" aria-label="{{t "Projects"}}">{{template "project-sorts" .}}</div>

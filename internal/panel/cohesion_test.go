@@ -65,13 +65,34 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 	require.Empty(t, odd, "give these controls a shared look")
 }
 
-// The browser draws the list of a datalist, and select.js knows no select that
-// shows several rows.
-func TestTheSiteDrawsItsOwnLists(t *testing.T) {
+// A field that the browser draws looks like the browser, in every theme. The parts
+// of the gallery stand in for these: dropdown, day picker, number, text field.
+// docs/panel/design-system.md lists what is still the browser's, and why.
+var browserDrawn = regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b|<(progress|meter)\b|type="(date|time|datetime-local|month|week|file|color|range)"`)
+
+func TestTheSiteDrawsItsOwnFields(t *testing.T) {
 	t.Parallel()
-	native := regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b`)
 	for name, html := range readAll(t, templates.FS, "*.html") {
-		require.Empty(t, native.FindString(html), name)
+		require.Empty(t, browserDrawn.FindString(html), name)
+	}
+	asks := regexp.MustCompile(`(^|[^\w.])(window\.)?(confirm|alert|prompt)\(`)
+	for name, js := range readAll(t, assets.FS, "*.js") {
+		if !strings.HasSuffix(name, ".min.js") {
+			require.Empty(t, asks.FindString(js), "%s: ask with data-confirm or window.ask", name)
+		}
+	}
+}
+
+// A literal color is right in one theme and wrong in eleven. Shadows and the
+// ground behind a dialog are black in all of them.
+func TestColorsComeFromTokens(t *testing.T) {
+	t.Parallel()
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)|rgb\(0 0 0 / [\d.]+\)|mask-image:[^;]*;`)
+	literal := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla|oklch|oklab|lab)\(\s*[\d.]|:\s*(white|black|red|green|blue|gr[ae]y)\b`)
+	for name, css := range readAll(t, assets.FS, "css/*.css") {
+		if name != "tokens.css" {
+			require.Empty(t, literal.FindString(comment.ReplaceAllString(css, "")), "%s: use a color of tokens.css", name)
+		}
 	}
 }
 

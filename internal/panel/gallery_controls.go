@@ -371,7 +371,8 @@ func sampleFilters(on bool, projects int) func(*i18n.Locale) any {
 		}
 		agent := func(v string) filterOption { return filterOption{Label: displayAgent(v)} }
 		r := withLanguage(&http.Request{URL: &url.URL{}}, l)
-		out := newPageFilters(r, "#", "30d", active, "30d",
+		out := newPageFilters(
+			r, "#", "30d", active, "30d",
 			newFilterMenu(l, filterMenu{Param: "agent", Label: l.T("Agent"), Short: l.T("Agent"), Summary: l.T("All agents")}, sampleAgents[1:5], agents, agent),
 			newFilterMenu(l, filterMenu{Param: "project", Label: l.T("Project"), Short: l.T("Project"), Summary: l.T("All projects")}, names, nil, nil),
 		)
