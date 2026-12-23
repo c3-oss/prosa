@@ -126,7 +126,7 @@ function measure(wide) {
       if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
       if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
     } else if (!scrolls && (box.right > wide + 1 || !layer && box.left < margin - 1.5)) say('outside', el);
-    const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
+    const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind, li > time');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
       if (lines.size > 1 && !button.matches('th, .gate-box .btn')) say('wrapped', button);
