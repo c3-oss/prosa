@@ -145,19 +145,22 @@ func loadRequestFacts(ctx context.Context, db querier, sessions []session.Sessio
 	return nil
 }
 
+// attachSessionCosts holds the requests of one batch at a time: a session can have
+// thousands.
 func attachSessionCosts(ctx context.Context, db querier, list []*prosav1.Session) error {
-	facts := make([]session.Session, len(list))
-	for i, s := range list {
-		facts[i] = domainSession(s)
-	}
-	if err := loadRequestFacts(ctx, db, facts); err != nil {
-		return err
-	}
-	for i, s := range list {
-		cost := pricing.SessionCost(facts[i])
-		s.ProjectionVersion = int32(facts[i].ProjectionVersion)
-		s.RequestCoverage = facts[i].RequestCoverage
-		s.Cost = protoCost(cost)
+	for batch := range slices.Chunk(list, requestFactsBatchSize) {
+		facts := make([]session.Session, len(batch))
+		for i, s := range batch {
+			facts[i] = domainSession(s)
+		}
+		if err := loadRequestFacts(ctx, db, facts); err != nil {
+			return err
+		}
+		for i, s := range batch {
+			s.ProjectionVersion = int32(facts[i].ProjectionVersion)
+			s.RequestCoverage = facts[i].RequestCoverage
+			s.Cost = protoCost(pricing.SessionCost(facts[i]))
+		}
 	}
 	return nil
 }

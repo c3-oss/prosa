@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -125,17 +126,33 @@ func TestListGivesAsManyAsAskedFor(t *testing.T) {
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
 	at := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
-		SELECT 's' || n, 'codex', 'device-a', $1, $1, '', '', 0 FROM generate_series(1, 1200) n`, at)
-	require.NoError(t, err)
-	client := newPushClient(t, pool, nil, "admin-token")
-	for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
-		req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit})
-		req.Header().Set("Authorization", "Admin admin-token")
-		resp, err := client.List(ctx, req)
+	for _, insert := range []string{
+		`INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
+			SELECT 's' || to_char(n, 'FM0000'), 'codex', 'device-a', $1, $1, '', '', 0 FROM generate_series(1, 1200) n`,
+		`INSERT INTO turns(session_id, role, content, ts) SELECT id, 'user', 'a needle', $1 FROM sessions`,
+	} {
+		_, err := pool.Exec(ctx, insert, at)
 		require.NoError(t, err)
-		require.Len(t, resp.Msg.Sessions, want)
-		require.EqualValues(t, 1200, resp.Msg.TotalCount)
+	}
+	var all []string
+	for n := range 1200 {
+		all = append(all, fmt.Sprintf("s%04d", n+1))
+	}
+	client := newPushClient(t, pool, nil, "admin-token")
+	for _, query := range []string{"", "needle"} {
+		for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
+			req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit, Query: query})
+			req.Header().Set("Authorization", "Admin admin-token")
+			resp, err := client.List(ctx, req)
+			require.NoError(t, err)
+			var got []string
+			for _, s := range resp.Msg.Sessions {
+				got = append(got, s.Id)
+				require.NotNil(t, s.Cost)
+			}
+			require.Equal(t, all[:want], got)
+			require.EqualValues(t, 1200, resp.Msg.TotalCount)
+		}
 	}
 }
 
