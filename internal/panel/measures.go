@@ -17,11 +17,20 @@ func windowPhrase(l *i18n.Locale, last string) string {
 	case "all":
 		return l.T("Since the first session")
 	}
-	length, _ := parseWindow(last)
-	if hours := int(length / time.Hour); strings.HasSuffix(last, "h") {
-		return l.N(hours, "In the last hour|In the last {n} hours")
+	n, hours := windowLength(last)
+	if hours {
+		return l.N(n, "In the last hour|In the last {n} hours")
 	}
-	return l.N(int(length/(24*time.Hour)), "In the last day|In the last {n} days")
+	return l.N(n, "In the last day|In the last {n} days")
+}
+
+// windowLength counts a window in the unit it was asked in: hours, or days.
+func windowLength(last string) (n int, hours bool) {
+	length, _ := parseWindow(last)
+	if strings.HasSuffix(last, "h") {
+		return int(length / time.Hour), true
+	}
+	return int(length / (24 * time.Hour)), false
 }
 
 // homeHeadline answers "what did I work on" in one sentence, by the

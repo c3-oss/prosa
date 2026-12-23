@@ -50,13 +50,14 @@ func tokenWords(l *i18n.Locale, n int64) string {
 
 // windowBefore names the window a comparison is made with.
 func windowBefore(l *i18n.Locale, last string) string {
-	switch last {
-	case "12h":
-		return l.T("in the 12 hours before")
-	case "365d":
+	n, hours := windowLength(last)
+	switch {
+	case last == "365d":
 		return l.T("in the year before")
+	case hours:
+		return l.N(n, "in the hour before|in the {n} hours before")
 	}
-	return l.T("in the {days} days before", "days", strings.TrimSuffix(last, "d"))
+	return l.N(n, "in the day before|in the {n} days before")
 }
 
 // onDay has the weekdays from Sunday, as a sentence names them.

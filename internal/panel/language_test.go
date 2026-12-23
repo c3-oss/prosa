@@ -228,6 +228,16 @@ func TestTheWindowInAHeadline(t *testing.T) {
 			require.Equal(t, want[i], windowPhrase(l, last))
 		}
 	}
+	for last, want := range map[string][3]string{
+		"1h":  {"in the hour before", "na hora anterior", "en la hora anterior"},
+		"24h": {"in the 24 hours before", "nas 24 horas anteriores", "en las 24 horas anteriores"},
+		"1d":  {"in the day before", "no dia anterior", "en el día anterior"},
+		"30d": {"in the 30 days before", "nos 30 dias anteriores", "en los 30 días anteriores"},
+	} {
+		for i, l := range []*i18n.Locale{en, pt, es} {
+			require.Equal(t, want[i], windowBefore(l, last))
+		}
+	}
 }
 
 // What a language costs in a page full of words.
