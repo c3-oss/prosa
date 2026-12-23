@@ -543,7 +543,14 @@ func TestALegendNamesTheSeriesOfItsChart(t *testing.T) {
 }
 
 func TestTablesSortByTheExactAmount(t *testing.T) {
-	body := getPage(t, newAtlasPanel(t, nil), "/profiles?last=30d")
-	require.Contains(t, body, `data-worth="200"`)
+	sessions := atlasSessions()
+	sessions[0].Usage.TotalTokens, sessions[2].Usage.TotalTokens = 1_000_001, 1_000_004
+	body := getPage(t, newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))},
+	}), "/profiles?last=30d")
+	rows := regexp.MustCompile(`data-worth="(100000\d)"><i[^>]*></i><span>([^<]*)</span>`).FindAllStringSubmatch(body, -1)
+	require.Len(t, rows, 2)
+	require.Equal(t, rows[0][2], rows[1][2], "they read the same")
+	require.Equal(t, []string{"1000004", "1000001"}, []string{rows[0][1], rows[1][1]})
 	require.Contains(t, body, `data-worth="" title="n/a"`, "no price is not zero")
 }
