@@ -394,7 +394,7 @@ func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Len(t, asked, 3, "the first load, what changed, and everything")
-	require.WithinDuration(t, seen.Add(-indexOverlap), asked[1].SyncedSince.AsTime(), 0)
+	require.WithinDuration(t, seen, asked[1].SyncedSince.AsTime(), 0)
 	require.Nil(t, asked[2].SyncedSince)
 	require.WithinDuration(t, asked[0].Since.AsTime(), asked[2].Since.AsTime(), 0)
 }

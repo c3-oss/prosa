@@ -1,8 +1,10 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -40,6 +42,9 @@ func (s *fakeServer) push(id, parent, project string, start time.Time, tokens in
 	one := pricedPanelSession(id, id+" prompt", tokens)
 	one.ParentSessionId, one.ProjectRemote, one.Profile = parent, project, "work"
 	one.StartedAt, one.LastActivityAt = timestamppb.New(start), timestamppb.New(start.Add(time.Minute))
+	if old := s.byID[id]; old != nil && old.ParentSessionId != parent && s.byID[old.ParentSessionId] != nil {
+		s.pushed[old.ParentSessionId] = time.Now()
+	}
 	s.byID[id], s.pushed[id] = one, time.Now()
 }
 
@@ -58,7 +63,7 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 		}
 	}
 	s.mu.Lock()
-	out := &prosav1.ListResponse{AsOf: timestamppb.Now()}
+	out := &prosav1.ListResponse{AsOf: timestamppb.New(time.Now().Add(-time.Minute))}
 	changed := map[string]bool{}
 	for id, at := range s.pushed {
 		if req.SyncedSince == nil || !at.Before(req.SyncedSince.AsTime()) {
@@ -82,8 +87,14 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 		}
 	}
 	s.mu.Unlock()
-	slices.SortFunc(out.Sessions, func(a, b *prosav1.Session) int { return b.StartedAt.AsTime().Compare(a.StartedAt.AsTime()) })
+	slices.SortFunc(out.Sessions, func(a, b *prosav1.Session) int {
+		return cmp.Or(b.StartedAt.AsTime().Compare(a.StartedAt.AsTime()), strings.Compare(a.Id, b.Id))
+	})
 	out.TotalCount = int64(len(out.Sessions))
+	out.Sessions = out.Sessions[min(int(req.Offset), len(out.Sessions)):]
+	if req.Limit > 0 {
+		out.Sessions = out.Sessions[:min(int(req.Limit), len(out.Sessions))]
+	}
 	if reading != nil {
 		reading(req)
 	}
@@ -184,6 +195,61 @@ func TestIndexKeepsWhatChangedDuringAFullRead(t *testing.T) {
 	require.NoError(t, x.reloadAll(t.Context()))
 	require.False(t, x.fullDue())
 	require.Equal(t, []string{"second", "first"}, ids(x.loaded()))
+}
+
+// A session that arrives between two pages of a list moves the others on.
+func TestIndexMissesNothingWhileSessionsArrive(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for name, start := range map[string]func(i int) time.Time{
+		"one after another": func(i int) time.Time { return at.Add(-time.Duration(i) * time.Second) },
+		"at the same time":  func(int) time.Time { return at },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := &fakeServer{}
+			const count = 2*sessionsListBatch + 7
+			for i := range count {
+				server.push(fmt.Sprintf("s%04d", i), "", testRocket, start(i), 1)
+			}
+			moved := fmt.Sprintf("s%04d", count-1)
+			var once sync.Once
+			server.reading = func(*prosav1.ListRequest) {
+				once.Do(func() { server.push(moved, "", testRocket, at.Add(time.Minute), 2) })
+			}
+			x := newSessionIndex(server.client(t))
+			facts, err := x.Facts(t.Context(), at.AddDate(0, 0, -1))
+			require.NoError(t, err)
+			seen := map[string]bool{}
+			for _, f := range facts {
+				seen[f.ID] = true
+			}
+			require.Len(t, seen, count)
+			require.Len(t, facts, count)
+			require.Equal(t, moved, facts[0].ID)
+		})
+	}
+}
+
+// The clock of a device may be ahead. Its session comes up when that time has
+// come, also without another push.
+func TestSessionFromAClockAheadShowsUpInTime(t *testing.T) {
+	now := time.Now()
+	setNow(t, now)
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	server.push("ahead", "", testRocket, now.Add(30*time.Minute), 1)
+	server.push("one", "", testRocket, now.Add(-time.Hour), 1)
+	read := func() []string {
+		t.Helper()
+		server.age(x, 2*time.Minute)
+		facts, err := x.Facts(t.Context(), now.AddDate(0, 0, -1))
+		require.NoError(t, err)
+		return ids(facts)
+	}
+	require.Equal(t, []string{"one"}, read())
+	setNow(t, now.Add(31*time.Minute))
+	require.Equal(t, []string{"ahead", "one"}, read())
 }
 
 func TestIndexStandsInForAFailingServer(t *testing.T) {
@@ -294,6 +360,31 @@ func TestSearchDoesWithoutTheIndex(t *testing.T) {
 	rec := httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusBadGateway, rec.Code)
+
+	release := make(chan struct{})
+	defer close(release)
+	server.mu.Lock()
+	server.fail = func(req *prosav1.ListRequest) error {
+		if req.Query == "" {
+			<-release
+		}
+		return nil
+	}
+	server.mu.Unlock()
+	req = httptest.NewRequest(http.MethodGet, "/sessions?q=retry", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec = httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.mux.ServeHTTP(rec, req)
+	}()
+	select {
+	case <-done:
+		require.Contains(t, rec.Body.String(), "retry prompt")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a search waited for the index")
+	}
 }
 
 // A name in an address means the same devices in the menus, in the list and in

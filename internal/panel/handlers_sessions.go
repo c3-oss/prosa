@@ -94,11 +94,12 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	pageLimit := resolveSessionsLimit(q.Get("limit"))
 
-	// A search goes to the server and does without the index.
-	all, err := p.index.Facts(r.Context(), since)
-	if err != nil {
-		slog.Error("sessions index failed", "err", err)
-		if queryStr == "" {
+	// A search goes to the server and does not wait for the index, which only
+	// fills the menus then.
+	all := p.index.loaded()
+	if queryStr == "" {
+		if all, err = p.index.Facts(r.Context(), since); err != nil {
+			slog.Error("sessions index failed", "err", err)
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}

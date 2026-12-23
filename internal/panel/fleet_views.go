@@ -177,13 +177,6 @@ func regionNames(regions []*regionSum) []string {
 	return out
 }
 
-// loaded returns every session in memory, newest first.
-func (x *sessionIndex) loaded() []*fact {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	return x.facts
-}
-
 // drawnMarks are the agents whose logo is in the fleet-marks sprite.
 var drawnMarks = map[string]bool{
 	"claude-code": true, "codex": true, "grok-build": true, "opencode": true,

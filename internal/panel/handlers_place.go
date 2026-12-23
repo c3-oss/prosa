@@ -181,11 +181,9 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 // find looks a slug up in everything loaded so far and says when it was
 // last active.
 func (x *sessionIndex) find(slug string) (place, time.Time, bool) {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
 	var out place
 	var last time.Time
-	for _, f := range x.facts {
+	for _, f := range x.loaded() {
 		if !f.Place.Holds(slug) {
 			continue
 		}
