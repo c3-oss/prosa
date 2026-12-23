@@ -324,11 +324,15 @@ to=$(mktemp -d "backup-$(date +%F)-XXXXXX") &&
   docker compose exec -T postgres pg_dump -U prosa prosa > "$to/prosa.sql" &&
   docker compose cp server:/var/lib/prosa/raw "$to/raw" &&
   cp .env "$to/env" &&
-  echo "The backup is whole, in $to"
+  echo "The database and the folder are in $to"
 docker compose start server panel
 ```
 
-Without that last line the backup failed, and the message above it says why. The
+This is the backup of an installation that keeps its files in the folder. When the
+Storage page shows files in another place too, copy that place as well: the dump
+names those files and does not hold them.
+
+Without the line at the end the backup failed, and the message above it says why. The
 server and the panel start again either way.
 
 `.env` has the name of the installation and its keys. Each backup gets a new folder
