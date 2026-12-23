@@ -51,12 +51,22 @@ func (p *Panel) connect(r *http.Request) *connecting {
 	}
 	l := langOf(r)
 	server := cmp.Or(p.cfg.SyncURL, l.T("<address> // stands for the address of a server"))
-	c := &connecting{Command: "prosa setup --server " + server, Known: p.cfg.SyncURL != ""}
-	if v := viewerFrom(r.Context()); len(v.All) > 1 {
+	v := viewerFrom(r.Context())
+	c := &connecting{Command: v.setup(server), Known: p.cfg.SyncURL != ""}
+	if len(v.All) > 1 {
 		c.Here = organizationName(l, v.Organization)
-		c.Command = "prosa login --server " + server + " &&\n" + c.Command
 	}
 	return c
+}
+
+// setup is what connects a computer. It may be logged in for someone else, and
+// prosa setup keeps that, so whoever is not alone here logs in first.
+func (v *viewer) setup(server string) string {
+	command := "prosa setup --server " + server
+	if v.Founder && v.alone() {
+		return command
+	}
+	return "prosa login --server " + server + " &&\n" + command
 }
 
 // handleDevices renders one device beside the list of all: the one that

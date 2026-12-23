@@ -13,7 +13,7 @@
     {{range .Invitations}}
       <section class="stack">
         <h1>{{t "Join {organization}" "organization" .Name}}</h1>
-        <p>{{if .Teams}}{{t "{name} invited {email} as {role}, in {teams}." "name" .By "email" $.Email "role" .Role "teams" .Teams}}{{else}}{{t "{name} invited {email} as {role}." "name" .By "email" $.Email "role" .Role}}{{end}} {{t "prosa keeps your sessions with AI agents from all your devices."}}</p>
+        <p>{{if .Teams}}{{t "{name} invited {email} as {role}, in {teams}." "name" .By "email" .Email "role" .Role "teams" .Teams}}{{else}}{{t "{name} invited {email} as {role}." "name" .By "email" .Email "role" .Role}}{{end}} {{t "prosa keeps your sessions with AI agents from all your devices."}}</p>
         <dl class="facts">
           <dt>{{t "Who will read your sessions"}}</dt><dd>{{or .Readers (t "Nobody but you.")}}</dd>
           <dt>{{t "Who will see your figures: when, how long, agent, model, project, tokens and spend. No words of yours."}}</dt><dd>{{or .Counters (t "Nobody else.")}}</dd>

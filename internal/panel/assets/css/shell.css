@@ -193,7 +193,7 @@ html.is-waiting::before {
     padding: 0 16px;
   }
 
-  .top-link {
+  .top-link:not(.news) {
     display: none;
   }
 

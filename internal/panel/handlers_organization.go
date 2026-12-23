@@ -87,9 +87,9 @@ func (p *Panel) placeOf(ctx context.Context, id string) *prosav1.Organization {
 }
 
 type joinRow struct {
-	ID, Name, By, Role, Teams string
-	Readers, Counters         string
-	Terms                     string
+	ID, Name, By, Email, Role, Teams string
+	Readers, Counters                string
+	Terms                            string
 }
 
 // handleJoin shows the invitations that wait for the viewer, and who would see
@@ -104,7 +104,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
 	for _, i := range v.Invitations {
-		row := joinRow{ID: i.Id, Name: invitedTo(l, i), By: i.InvitedBy, Role: asRole(l, i.Role), Teams: naming(l, i.TeamNames, 6), Readers: naming(l, i.Readers, 8), Counters: naming(l, i.Counters, 8), Terms: i.Terms}
+		row := joinRow{ID: i.Id, Name: invitedTo(l, i), By: i.InvitedBy, Email: i.Email, Role: asRole(l, i.Role), Teams: naming(l, i.TeamNames, 6), Readers: naming(l, i.Readers, 8), Counters: naming(l, i.Counters, 8), Terms: i.Terms}
 		rows = append(rows, row)
 	}
 	if refused != "" {
@@ -112,7 +112,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
 	p.render(w, r, "join", map[string]any{
-		"CSRF": p.csrfFromRequest(r), "Invitations": rows, "Error": refused, "Email": v.Email, "Home": v.Organization.Id != "", "Person": v.Person,
+		"CSRF": p.csrfFromRequest(r), "Invitations": rows, "Error": refused, "Home": v.Organization.Id != "", "Person": v.Person,
 	})
 }
 

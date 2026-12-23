@@ -209,9 +209,10 @@ type sidePanelData struct {
 	Person  string // whose it is, "" for the viewer
 	Own     bool   // the viewer can keep it to themselves
 	Private bool
-	Seen    string // who can read it, when it is the viewer's
+	Seen    string // who can read it, or could if it was shared, when it is the viewer's
 	// SeenUnknown is when the server did not say who can.
 	SeenUnknown bool
+	Audience    string // goes with Seen, to share it with them only
 	CSRF        string
 	Back        string
 
@@ -379,9 +380,6 @@ func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData)
 		return
 	}
 	sp.Own, sp.Private = true, sp.Session.GetPrivate()
-	if sp.Private {
-		return
-	}
 	o, err := p.loadPeople(ctx, l)
 	if err != nil {
 		slog.Warn("readers of a session failed", "err", err)
@@ -393,7 +391,7 @@ func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData)
 	for _, r := range readers {
 		names = append(names, r.Name)
 	}
-	sp.Seen = naming(l, names, 3)
+	sp.Seen, sp.Audience = naming(l, names, 3), o.Audience
 }
 
 // speaker is whose session it is, "" for one of the viewer.

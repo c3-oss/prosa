@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"log/slog"
@@ -37,7 +38,8 @@ func (p *Panel) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 	rpc.Stamp(req, p.cfg.AdminToken)
 	req.Header.Set("Accept", "text/event-stream")
-	if last := r.Header.Get("Last-Event-ID"); last != "" { // the browser connects again
+	// The browser connects again, or shows a page that it kept.
+	if last := cmp.Or(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("after")); last != "" {
 		req.Header.Set("Last-Event-ID", last)
 	}
 

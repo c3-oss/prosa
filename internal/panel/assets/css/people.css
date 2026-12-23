@@ -179,14 +179,18 @@
 
 .activity li {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: var(--w-clock) minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: baseline;
   padding-block: 5px;
   overflow-wrap: anywhere;
 }
 
 .activity time {
   color: var(--text-2);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @media (max-width: 860px) {

@@ -35,9 +35,9 @@
       {{range .Kinds}}{{kindBadge .}}{{end}}
     </p>
     {{if .Own}}<form class="sp-seen" method="post" action="/private">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Session.Id}}"><input type="hidden" name="back" value="{{.Back}}">
-      <span>{{if .Private}}{{rich "*Only you* see this session."}}{{else if .SeenUnknown}}{{t "Who reads this could not be loaded."}}{{else if .Seen}}{{t "{names} can read this." "names" .Seen}}{{else}}{{t "Nobody else reads this."}}{{end}}</span>
-      {{if .Private}}<button class="link-btn" type="submit" name="private" value="no">{{t "Share it again"}}</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Session.Id}}"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="audience" value="{{.Audience}}">
+      <span>{{if .Private}}{{rich "*Only you* see this session."}} {{if .Seen}}{{t "If you share it again, {names} can read it." "names" .Seen}}{{else if not .SeenUnknown}}{{t "If you share it again, nobody else reads it for now."}}{{end}}{{else if .SeenUnknown}}{{t "Who reads this could not be loaded."}}{{else if .Seen}}{{t "{names} can read this." "names" .Seen}}{{else}}{{t "Nobody else reads this."}}{{end}}</span>
+      {{if .Private}}{{if not .SeenUnknown}}<button class="link-btn" type="submit" name="private" value="no">{{t "Share it again"}}</button>{{end}}
       {{else}}<button class="link-btn" type="submit" name="private" value="yes" title="{{t "Nobody else sees it any more, not even in a total"}}">{{t "Only you"}}</button>{{end}}
     </form>{{end}}
   </header>

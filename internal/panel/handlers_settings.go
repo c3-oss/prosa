@@ -56,7 +56,7 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),
 		"Unread":          unread != nil, // the defaults would look like choices
 		"Organization":    organizationSetting(l, viewerFrom(r.Context())),
-		"Notice":          doneText(l, r.URL.Query().Get("done")),
+		"Notice":          doneText(l, r.URL.Query()),
 	}
 }
 
