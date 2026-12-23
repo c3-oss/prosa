@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -369,6 +371,46 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 }
 
 // One visit every ten minutes always finds changes to look for.
+// The panel may start before the server does.
+func TestIndexWarmsUpOnceTheServerAnswers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		x, asked := newSessionIndex(nil), 0
+		x.list = func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+			if asked++; asked <= 3 {
+				return nil, errors.New("not yet")
+			}
+			return &prosav1.ListResponse{AsOf: timestamppb.Now()}, nil
+		}
+		began := time.Now()
+		require.NoError(t, x.warm(t.Context(), began.AddDate(0, 0, -65)))
+		require.Equal(t, 3*indexWarmRetry, time.Since(began))
+		require.True(t, x.covers(indexFrom))
+	})
+}
+
+// A page that opens during the first load has the list as it is after a moment,
+// and the load goes on.
+func TestIndexSettlesInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		x := newSessionIndex(nil)
+		x.list = func(ctx context.Context, _ *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+			select {
+			case <-time.After(5 * time.Second):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return &prosav1.ListResponse{AsOf: timestamppb.Now()}, nil
+		}
+		began := time.Now()
+		require.Empty(t, x.settled(t.Context()).facts)
+		require.Equal(t, indexSettles, time.Since(began))
+		time.Sleep(time.Minute)
+		require.True(t, x.covers(indexFrom))
+	})
+}
+
 func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

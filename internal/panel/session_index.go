@@ -28,6 +28,9 @@ const (
 	indexFullRefresh = 6 * time.Hour
 	indexConcurrency = 4
 	indexLooks       = 3 // at changes that come in several pages
+	indexSettles     = 2 * time.Second
+	indexWarmRetry   = 30 * time.Second
+	indexLoadLimit   = 2 * time.Minute
 )
 
 // fact is the part of a session the map and the project pages add up.
@@ -162,6 +165,26 @@ func newSessionIndex(client interface {
 	}}
 }
 
+// warm loads the sessions since recent, then all there are. It tries again for as
+// long as the server fails.
+func (x *sessionIndex) warm(ctx context.Context, recent time.Time) error {
+	for _, since := range []time.Time{recent, indexFrom} {
+		for {
+			_, err := x.Read(ctx, since)
+			if err == nil {
+				break
+			}
+			slog.Warn("session index warm-up failed", "err", err)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(indexWarmRetry):
+			}
+		}
+	}
+	return nil
+}
+
 // Read returns the sessions as the server has them now, with all that started
 // at or after since. Older ones may be there too.
 func (x *sessionIndex) Read(ctx context.Context, since time.Time) (*sessionList, error) {
@@ -193,6 +216,34 @@ func (x *sessionIndex) loaded() *sessionList {
 	return x.held
 }
 
+// settled returns every session as the server has it now. A page that asked the
+// server itself needs that only to tell loops, so it does not wait for long.
+func (x *sessionIndex) settled(ctx context.Context) *sessionList {
+	ctx, cancel := context.WithTimeout(ctx, indexSettles)
+	defer cancel()
+	if !x.covers(indexFrom) {
+		done := make(chan struct{})
+		go func() { // goes on for the next page
+			defer close(done)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexLoadLimit)
+			defer cancel()
+			if err := x.reload(ctx, indexFrom); err != nil {
+				slog.Warn("session index load failed", "err", err)
+			}
+		}()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	if x.covers(indexFrom) {
+		if held, err := x.Read(ctx, indexFrom); err == nil {
+			return held
+		}
+	}
+	return x.loaded()
+}
+
 // covers reports whether everything since is already in memory.
 func (x *sessionIndex) covers(since time.Time) bool {
 	x.mu.RLock()
@@ -220,7 +271,7 @@ func (x *sessionIndex) reloadInBackground(ctx context.Context) {
 	}
 	x.busy = true
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexLoadLimit)
 		defer cancel()
 		if err := x.reloadAll(ctx); err != nil {
 			slog.Warn("session index reload failed", "err", err)

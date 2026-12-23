@@ -486,24 +486,41 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 	getPage(t, p, "/sessions?last=7d")
 	server.push("child", "lead", testRocket, noon.Add(time.Minute), 1)
 
-	found := getPage(t, p, "/sessions?last=7d&q=prompt&kind=orchestrator")
-	require.Contains(t, found, "<h1>1 match for “prompt”</h1>")
-	require.Contains(t, found, "lead prompt")
-	require.Contains(t, found, orchestratorBadge)
+	for _, p := range []*Panel{p, newPanelWithFakes(t, server, fakeAnalyticsService{})} {
+		found := getPage(t, p, "/sessions?last=7d&q=prompt&kind=orchestrator")
+		require.Contains(t, found, "<h1>1 match for “prompt”</h1>")
+		require.Contains(t, found, "lead prompt")
+		require.Contains(t, found, orchestratorBadge)
+	}
 }
 
-// A panel that has just started has no index yet.
-func TestTwoThatNameEachOtherBeforeTheIndexIsIn(t *testing.T) {
+// An open session is the first thing a panel is asked for, and the family changes
+// while nobody looks at a list.
+func TestAnOpenSessionKnowsTheLoopsOfNow(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
 	server := &fakeServer{}
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 	server.push("one", "two", testRocket, noon, 1)
-	server.push("two", "one", testRocket, noon, 1)
-	panel := getPage(t, p, "/sessions/one")
-	require.NotContains(t, panel, "Back to parent session")
-	require.NotContains(t, panel, "two prompt")
-	require.NotContains(t, panel, orchestratorBadge)
+	server.push("two", "three", testRocket, noon, 1)
+	server.push("three", "one", testRocket, noon, 1)
+	server.push("child", "two", testRocket, noon, 1)
+	for id, parent := range map[string]string{"one": "two", "two": "three", "three": "one"} {
+		panel := getPage(t, p, "/sessions/"+id)
+		require.NotContains(t, panel, "Back to parent session")
+		require.NotContains(t, panel, parent+" prompt")
+		require.Equal(t, id == "two", strings.Contains(panel, orchestratorBadge), id)
+	}
+	panel := getPage(t, p, "/sessions/child")
+	require.Contains(t, panel, "Back to parent session")
+	require.NotContains(t, panel, "one prompt", "what names two as its parent in a loop is no sibling")
+
+	server.age(p.index, 2*time.Minute)
+	server.push("three", "", testRocket, noon, 1)
+	panel = getPage(t, p, "/sessions/three")
+	require.Contains(t, panel, "two prompt")
+	require.Contains(t, panel, orchestratorBadge)
+	require.Contains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
 }
 
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {
@@ -524,8 +541,7 @@ func TestSubagentWithoutADateIsInTheFamily(t *testing.T) {
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 	server.push("lead", "", testRocket, noon, 1)
 	server.push("child", "lead", testRocket, time.Time{}, 1)
-	p.reports = &reportCache{}
-	p.warm(t.Context())
+	require.NoError(t, p.index.warm(t.Context(), noon))
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), orchestratorBadge)
 	require.Contains(t, getPage(t, p, "/sessions?last=all"), "<h1>1 session</h1>")
 }

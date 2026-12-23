@@ -354,7 +354,7 @@ type relatives struct {
 // relativesOf reads who a session is related to. It has the same parent and
 // kinds there as on the other pages.
 func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
-	held := p.index.loaded()
+	held := p.index.settled(ctx)
 	childrenOf := func(id string) (found []*prosav1.Session, ok bool) {
 		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
 		if err != nil {
@@ -369,14 +369,7 @@ func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
 	rel := relatives{self: proto.Clone(s).(*prosav1.Session)}
 	rel.self.ParentSessionId, rel.self.Kinds = held.relation(s)
 	if children, ok := childrenOf(s.Id); ok {
-		// The index may not know yet that the two name each other.
-		loops := func(s *prosav1.Session) bool { return s.Id == rel.self.ParentSessionId }
-		if slices.ContainsFunc(children, loops) {
-			children = slices.DeleteFunc(children, loops)
-			rel.self.ParentSessionId = ""
-		}
-		rel.children = children
-		rel.self.Kinds = kindsOf(s.Kinds, len(children) > 0)
+		rel.children, rel.self.Kinds = children, kindsOf(s.Kinds, len(children) > 0)
 	}
 	if rel.self.ParentSessionId != "" {
 		rel.siblings, _ = childrenOf(rel.self.ParentSessionId)
