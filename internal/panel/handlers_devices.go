@@ -66,8 +66,11 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		list = append(list, link)
 	}
 	notice := ""
-	if r.URL.Query().Get("notice") != "" {
+	switch r.URL.Query().Get("notice") {
+	case "updated":
 		notice = l.T("Device updated.")
+	case "name":
+		notice = l.T("Write a name for the device.")
 	}
 	filters := newPageFilters(r, "/devices", last, nil, defaultLast)
 	var one *deviceDetail
@@ -78,7 +81,7 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.render(w, r, "devices", map[string]any{
-		"Title": l.T("Devices"), "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
+		"Title": l.T("Devices"), "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice, "Problem": r.URL.Query().Get("notice") == "name",
 		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(l, last),
 	})
 }
@@ -160,7 +163,7 @@ func (p *Panel) handleDevicesAction(w http.ResponseWriter, r *http.Request) {
 	case "rename":
 		name := strings.TrimSpace(r.FormValue("friendly_name"))
 		if name == "" {
-			http.Error(w, "friendly_name required", http.StatusBadRequest)
+			http.Redirect(w, r, "/devices?notice=name&device="+url.QueryEscape(id), http.StatusSeeOther)
 			return
 		}
 		if _, err := p.clients.Devices.Rename(r.Context(),

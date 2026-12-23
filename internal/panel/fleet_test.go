@@ -235,7 +235,9 @@ func TestDeviceActionsNeedTheToken(t *testing.T) {
 	rec := post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" Desk "}})
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/devices?notice=updated&device=dev-1", rec.Header().Get("Location"))
-	require.Equal(t, http.StatusBadRequest, post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" "}}).Code)
+	rec = post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" "}})
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Contains(t, getPageWith(t, p, rec.Header().Get("Location"), cookie), "Write a name for the device.")
 	require.Equal(t, http.StatusSeeOther, post("/devices/dev-1/revoke", url.Values{"csrf": {token}}).Code)
 	require.Equal(t, []string{"rename dev-1 Desk", "revoke dev-1"}, calls)
 }

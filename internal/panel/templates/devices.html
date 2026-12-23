@@ -3,7 +3,7 @@
 
 {{define "content"}}
 <div class="page page-fleet page-devices">
-  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .Notice}}<p class="notice{{if .Problem}} is-bad{{end}}" role="{{if .Problem}}alert{{else}}status{{end}}">{{.Notice}}</p>{{end}}
 
   {{if not .Device}}
     <header class="head"><h1>{{t "No devices yet"}}</h1></header>

@@ -201,33 +201,125 @@ func TestEveryMessageIsTranslated(t *testing.T) {
 			}
 			require.NotEmpty(t, strings.TrimSpace(text), "%s: %q", l.Tag, m.text)
 			require.NotContains(t, text, " // ", "%s: the note of %q is for the translator", l.Tag, m.text)
-			forms := []string{text}
-			if m.forms {
-				forms = strings.Split(text, "|")
-				require.LessOrEqual(t, len(forms), l.Forms, "%s: %q", l.Tag, m.text)
-			} else {
-				require.Equal(t, strings.Count(i18n.Plain(m.text), "|"), strings.Count(text, "|"), "%s: %q", l.Tag, m.text)
-			}
-			want := placeholders(i18n.Plain(m.text))
-			for i, form := range forms {
-				got := placeholders(form)
-				if m.forms && i == 0 { // "a session" may say no number
-					got, want = without(got, "{n}"), without(want, "{n}")
-				}
-				require.ElementsMatch(t, want, got, "%s: the values of %q in %q", l.Tag, m.text, form)
-				want = placeholders(i18n.Plain(m.text))
-				if m.marks {
-					require.Equal(t, link.FindAllString(i18n.Plain(m.text), -1) != nil, link.FindAllString(form, -1) != nil, "%s: the link of %q", l.Tag, m.text)
-					require.Zero(t, strings.Count(form, "*")%2, "%s: %q", l.Tag, form)
-					require.Equal(t, strings.Count(i18n.Plain(m.text), "`")/max(1, strings.Count(m.text, "|")+1), strings.Count(form, "`"), "%s: %q", l.Tag, form)
-				}
-			}
+			require.Empty(t, wrong(m, text, l.Forms), "%s: %q says %q", l.Tag, m.text, text)
 		}
 		require.Empty(t, missing, "%s says nothing for these messages. Add them to its Words:\n%s", l.Tag, strings.Join(missing, "\n"))
 		for text := range l.Words {
 			require.True(t, used[text], "%s: no page says %q anymore", l.Tag, text)
 		}
 	}
+}
+
+// wrong tells what a translation loses or changes, or nothing.
+func wrong(m message, text string, most int) string {
+	source := i18n.Plain(m.text)
+	if !m.forms {
+		if strings.Count(source, "|") != strings.Count(text, "|") {
+			return "a bar more or less"
+		}
+		return wrongForm(m, source, text, false)
+	}
+	from, forms := strings.Split(source, "|"), strings.Split(text, "|")
+	if len(forms) > most {
+		return "too many forms"
+	}
+	for i, form := range forms {
+		// "a session" may say no number, when another form says the others.
+		if problem := wrongForm(m, from[min(i, len(from)-1)], form, i == 0 && len(forms) > 1); problem != "" {
+			return problem
+		}
+	}
+	return ""
+}
+
+func wrongForm(m message, source, form string, one bool) string {
+	want, got := placeholders(source), placeholders(form)
+	if one {
+		want, got = without(want, "{n}"), without(got, "{n}")
+	} else if m.forms && strings.Contains(m.text, "{n}") && !slices.Contains(got, "{n}") {
+		return "the number is missing"
+	}
+	switch {
+	case strings.TrimSpace(form) == "":
+		return "an empty form"
+	case !slices.Equal(want, got):
+		return "other values"
+	case !m.marks:
+		return ""
+	case !slices.Equal(destinations(source), destinations(form)):
+		return "other links"
+	case strings.Count(form, "*")%2 != 0, strings.Count(source, "`") != strings.Count(form, "`"):
+		return "other marks"
+	}
+	return ""
+}
+
+// destinations are where the links of a text lead.
+func destinations(text string) []string {
+	var out []string
+	for _, found := range link.FindAllStringSubmatch(text, -1) {
+		out = append(out, found[1])
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestWrongTranslationsAreFound(t *testing.T) {
+	t.Parallel()
+	count := message{text: "{n} session|{n} sessions", forms: true}
+	word := message{text: "new|new // sessions, after their number", forms: true}
+	empty := message{text: "None. [See {subagents}]({url})", marks: true}
+	for _, tc := range []struct {
+		m          message
+		text, want string
+	}{
+		{count, "uma sessão|{n} sessões", ""},
+		{count, "{n} sessão|{n} sessões|{n} de sessões", ""},
+		{count, "uma sessão", "the number is missing"},
+		{count, "{n} sessão|várias sessões", "the number is missing"},
+		{count, "{n} sessão|{n} sessões|{n}|{n}", "too many forms"},
+		{word, "nova|novas", ""},
+		{word, "nova|", "an empty form"},
+		{word, "|novas", "an empty form"},
+		{empty, "Nenhuma. [Ver {subagents}]({url})", ""},
+		{empty, "Nenhuma. [Ver {url}]({subagents})", "other links"},
+		{empty, "Nenhuma. [Ver {subagents}]({url}) ou [{subagents}]({url})", "other links"},
+		{empty, "Nenhuma. {subagents} {url}", "other links"},
+		{message{text: "Page {page}"}, "Página", "other values"},
+		{message{text: "Run `prosa login`", marks: true}, "Rode prosa login", "other marks"},
+	} {
+		require.Equal(t, tc.want, wrong(tc.m, tc.text, 3), "%q as %q", tc.m.text, tc.text)
+	}
+}
+
+// Plain answers are for requests that no page makes, so nobody reads them. A
+// problem that a person can meet is a page or a notice, in their language.
+func TestPlainErrorsAreNotForReaders(t *testing.T) {
+	t.Parallel()
+	known := []string{
+		"internal error", "internal panel error", "invalid before offset", "invalid redirect_uri from server", "method not allowed",
+		"missing token id", "no session", "unknown choice", "unknown language", "unknown window",
+	}
+	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) != 3 {
+				return true
+			}
+			fun, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || fun.Sel.Name != "Error" {
+				return true
+			}
+			if from, ok := fun.X.(*ast.Ident); !ok || from.Name != "http" {
+				return true
+			}
+			if lit, ok := call.Args[1].(*ast.BasicLit); ok {
+				text, _ := strconv.Unquote(lit.Value)
+				require.Contains(t, known, text, "%s: say it with answer or a notice", set.Position(lit.Pos()))
+			}
+			return true
+		})
+	})
 }
 
 func without(list []string, one string) []string {
