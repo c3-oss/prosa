@@ -78,9 +78,11 @@ func (p *Place) Title() string { return p.Kind + ", " + p.Where }
 // subject begins a sentence: "Bucket raw at s3.example.com".
 func (p *Place) subject() string { return strings.ToUpper(p.Where[:1]) + p.Where[1:] }
 
-func (p *Place) readMark(ctx context.Context) (mark, error) {
+func (p *Place) readMark(ctx context.Context) (mark, error) { return p.markIn(ctx, p.backend) }
+
+func (p *Place) markIn(ctx context.Context, b Backend) (mark, error) {
 	var m mark
-	rc, err := p.backend.Open(ctx, markName, 0, -1)
+	rc, err := b.Open(ctx, markName, 0, -1)
 	if err != nil {
 		return m, err
 	}
@@ -125,9 +127,14 @@ func (p *Place) ready(ctx context.Context) error {
 }
 
 // join finds out which place is at the address, and gives a new one its mark.
-func (p *Place) join(ctx context.Context) error { return p.arrive(ctx, false) }
+func (p *Place) join(ctx context.Context) error { return p.arrive(ctx, nil) }
 
-func (p *Place) arrive(ctx context.Context, accept bool) error {
+// acceptance is the word of the owner that a place is the right one.
+type acceptance struct {
+	check *Job // of the files that sessions have there, when there are any
+}
+
+func (p *Place) arrive(ctx context.Context, accept *acceptance) error {
 	started := time.Now()
 	id, base, err := p.identify(ctx, accept)
 	if t, ok := p.backend.(tidier); ok && err == nil {
@@ -153,7 +160,7 @@ func (p *Place) arrive(ctx context.Context, accept bool) error {
 // database knows opens the place that it names. Any other, and one that cannot be
 // read, closes it, and stays as it is. Without a mark, only a new place gets one by
 // itself. Where files are expected, the owner has to accept it once.
-func (p *Place) identify(ctx context.Context, accept bool) (id, base string, err error) {
+func (p *Place) identify(ctx context.Context, accept *acceptance) (id, base string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
 	var known bool
@@ -181,7 +188,7 @@ func (p *Place) identify(ctx context.Context, accept bool) (id, base string, err
 		defer unlock()
 	}
 	doubt := known || all > 0
-	if doubt && !accept {
+	if doubt && accept == nil {
 		there := false
 		if !known {
 			if there, err = p.sample(ctx); err != nil {
@@ -287,8 +294,8 @@ func (p *Place) lock(ctx context.Context) (unlock func(), err error) {
 
 // begin registers a place and then gives it its mark, so that a mark is never one
 // that the database does not know.
-func (p *Place) begin(ctx context.Context, known, doubt, accept bool) (id, base string, err error) {
-	accepted := doubt && accept
+func (p *Place) begin(ctx context.Context, known, doubt bool, accept *acceptance) (id, base string, err error) {
+	accepted := doubt && accept != nil
 	id, base = p.ID(), p.Base()
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if !known {
@@ -316,7 +323,7 @@ func (p *Place) begin(ctx context.Context, known, doubt, accept bool) (id, base 
 		if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id); err != nil {
 			return err
 		}
-		_, err := p.files.check(ctx, tx, true) // it waits until the mark is there
+		accept.check, err = p.files.check(ctx, tx, true) // it waits until the mark is there
 		return err
 	})
 	if errors.Is(err, ErrBusy) {
@@ -325,7 +332,7 @@ func (p *Place) begin(ctx context.Context, known, doubt, accept bool) (id, base 
 	if err != nil {
 		return "", "", fmt.Errorf("register the place: %w", err)
 	}
-	wrote := p.writeMark(ctx, id, accept)
+	wrote := p.writeMark(ctx, id, accept != nil)
 	m, err := p.readMark(ctx) // the answer to the write may have been lost
 	switch {
 	case err == nil && m.ID == id:
@@ -338,8 +345,8 @@ func (p *Place) begin(ctx context.Context, known, doubt, accept bool) (id, base 
 	}
 	if errors.Is(wrote, errNoCreate) {
 		wrote = &Problem{
-			Kind: Unmarked, Say: p.subject() + " is new, and it cannot keep two installations of prosa from starting in it at once.",
-			Fix: "Check that no other prosa uses it. prosa writes nothing there until you say that this is the right place.",
+			Kind: Unclaimed, Say: p.subject() + " is new, and its service cannot keep two installations of prosa from starting in it at once.",
+			Fix: "Make sure that no other prosa uses it or starts in it now, and then accept it. Until then prosa writes nothing there.",
 		}
 	}
 	if err == nil {
@@ -353,13 +360,21 @@ const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM stor
 
 // Accept takes a place without its mark for the right one, because the owner says so.
 // Nothing in it counts before a check has read it whole, and that check begins with
-// it. While another job is active, both are refused.
-func (p *Place) Accept(ctx context.Context) error {
-	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Unmarked {
-		return cmpErr(err, errors.New(p.subject()+" is in use, so there is nothing to accept"))
+// it. While another job is active, both are refused. There is no check when no
+// session has a file there.
+func (p *Place) Accept(ctx context.Context) (check *Job, err error) {
+	if err := p.join(ctx); err == nil || !AsProblem(err).Kind.unsure() {
+		return nil, cmpErr(err, errors.New(p.subject()+" is in use, so there is nothing to accept"))
 	}
-	return p.arrive(ctx, true)
+	var word acceptance
+	if err := p.arrive(ctx, &word); err != nil {
+		return nil, err
+	}
+	return word.check, nil
 }
+
+// unsure is a place that waits for the owner to accept it.
+func (k Kind) unsure() bool { return k == Unmarked || k == Unclaimed }
 
 // sample looks for a few of the files that sessions have at a new address, as on an
 // upgrade from before there were marks. One is enough.
@@ -433,6 +448,10 @@ func (p *Place) is(base string) error {
 	if p.Base() == base {
 		return nil
 	}
+	return p.swapped()
+}
+
+func (p *Place) swapped() error {
 	return &Problem{Kind: Other, Say: "Another place of prosa came to " + p.Where + " meanwhile.", Fix: "Put the right one back, or try again to use this one."}
 }
 
@@ -551,10 +570,24 @@ func (p *Place) remove(ctx context.Context, base, key string) error {
 	if err := p.ready(ctx); err != nil {
 		return err
 	}
+	id := p.ID()
 	if err := p.still(ctx, base); err != nil {
 		return err
 	}
-	return p.backend.Remove(ctx, key)
+	on, ok := p.backend.(pinner)
+	if !ok {
+		return p.backend.Remove(ctx, key)
+	}
+	// The mark and the file have to be on the same disk, and it can be swapped any time.
+	b, err := on.Pin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = b.Close() }()
+	if m, err := p.markIn(ctx, b); err != nil || m.ID != id {
+		return p.swapped()
+	}
+	return b.Remove(ctx, key)
 }
 
 // look asks the place how it is.

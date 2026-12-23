@@ -102,10 +102,12 @@ func SettingsFromEnv(environ []string) ([]Setting, error) {
 	if len(settings) == 0 || !settings[0].Main {
 		return nil, errors.New("PROSA_STORAGE is not set, so there is no place for the raw files. " + examples)
 	}
-	for i := 1; i < len(settings); i++ {
-		if settings[i].Name == settings[i-1].Name {
-			return nil, fmt.Errorf("two places are called %q. Rename %s", settings[i].Name, settings[i].Var)
+	named := map[string]string{}
+	for _, s := range settings {
+		if other, ok := named[s.Name]; ok {
+			return nil, fmt.Errorf("two places are called %q, set by %s and %s. Rename one", s.Name, other, s.Var)
 		}
+		named[s.Name] = s.Var
 	}
 	return settings, nil
 }
@@ -239,7 +241,7 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		if end.Path != "" && end.Path != "/" {
 			return fail("the endpoint has a path. Leave the bucket out of it: s3://my-bucket?endpoint=%s://%s", end.Scheme, end.Host)
 		}
-		a.Kind, a.Where, a.Base = s3Name(end.Host), "bucket "+u.Host, "s3://"+u.Host+"/"+prefix
+		a.Kind, a.Where, a.Base = s3Name(end.Host), "bucket "+strings.TrimSuffix(u.Host+"/"+prefix, "/"), "s3://"+u.Host+"/"+prefix
 		if a.Kind == "S3" {
 			a.Where += " at " + end.Host
 		}
@@ -248,7 +250,7 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		if err := cmpErr(allow("endpoint", "project"), needs("bucket", "gs://my-bucket")); err != nil {
 			return address{}, err
 		}
-		a.Kind, a.Where, a.Base = "Google Cloud Storage", "bucket "+u.Host, "gs://"+u.Host+"/"+prefix
+		a.Kind, a.Where, a.Base = "Google Cloud Storage", "bucket "+strings.TrimSuffix(u.Host+"/"+prefix, "/"), "gs://"+u.Host+"/"+prefix
 		a.open = func() (Backend, error) { return newGCS(endpoint, u.Host, prefix, q.Get("project"), s.Secret, s.Var) }
 	case "azblob":
 		container, rest, _ := strings.Cut(prefix, "/")
@@ -261,7 +263,7 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		if s.Secret == "" {
 			return fail("Azure needs %s_SECRET: an access key of the storage account, or a SAS token", s.Var)
 		}
-		a.Kind, a.Where, a.Base = "Azure Blob Storage", "container "+container+" in "+u.Host, "azblob://"+u.Host+"/"+prefix
+		a.Kind, a.Where, a.Base = "Azure Blob Storage", "container "+strings.TrimSuffix(prefix, "/")+" in "+u.Host, "azblob://"+u.Host+"/"+prefix
 		a.open = func() (Backend, error) { return newAzure(endpoint, u.Host, container, rest, s.Secret, s.Var) }
 	case "sftp":
 		if err := cmpErr(allow("hostkey"), needs("host", "sftp://user@host/path")); err != nil {

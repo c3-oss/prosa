@@ -2,7 +2,11 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -100,4 +104,82 @@ func TestStorageIsForTheOwner(t *testing.T) {
 	}, 10*time.Second, 20*time.Millisecond)
 	require.NoFileExists(t, strings.TrimPrefix(uri, "file://"))
 	require.FileExists(t, filepath.Join(old, "prosa-place.json"))
+}
+
+// A push that began before a move commits after it, by the handler that devices use.
+func TestPushesAndAMove(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	old, next := t.TempDir(), t.TempDir()
+	files, err := rawstore.Open(ctx, pool, []rawstore.Setting{
+		{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + old},
+		{Name: "next", Var: "PROSA_STORAGE_NEXT", Address: "file://" + next},
+	})
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	client := newPushClient(t, pool, files, "admin-token")
+	push := func(id, body string) error {
+		_, err := client.Push(ctx, kindSessionPush("bearer-a", id, "", body))
+		return err
+	}
+	stored := func(dir string) (n int) {
+		require.NoError(t, filepath.WalkDir(filepath.Join(dir, "device-a"), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				n++
+			}
+			return nil
+		}))
+		return n
+	}
+	bodies := map[string]string{"late": "arrives late"}
+	for i := range 8 {
+		id := fmt.Sprintf("s%d", i)
+		bodies[id] = "first " + id
+		require.NoError(t, push(id, bodies[id]))
+	}
+
+	// The upload is over, and the commit waits for its turn.
+	turn, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = turn.Rollback(ctx) }()
+	_, err = turn.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('late'))`)
+	require.NoError(t, err)
+	late := make(chan error, 1)
+	go func() { late <- push("late", bodies["late"]) }()
+	require.Eventually(t, func() bool { return stored(old) == 9 }, 10*time.Second, 10*time.Millisecond)
+
+	to, err := files.Named("next")
+	require.NoError(t, err)
+	job, err := files.Move(ctx, to, true)
+	require.NoError(t, err)
+	go files.Work(ctx)
+	for i := range 4 { // these are replaced while they move
+		id := fmt.Sprintf("s%d", i)
+		bodies[id] = "second " + id
+		require.NoError(t, push(id, bodies[id]))
+	}
+	require.Eventually(t, func() bool {
+		job, err = files.Job(ctx, job.ID)
+		return err == nil && job.State == rawstore.Done
+	}, 10*time.Second, 20*time.Millisecond)
+	require.Empty(t, late, "it waits for the other change of that session")
+	require.NoError(t, turn.Rollback(ctx))
+	require.NoError(t, <-late)
+
+	for id, body := range bodies {
+		var uri, synced string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT raw_uri, last_hash FROM sessions JOIN sync_state ON session_id = id WHERE id = $1`, id).Scan(&uri, &synced))
+		require.True(t, strings.HasPrefix(uri, "file://"+next), "%s is at %s", id, uri)
+		rc, _, err := files.OpenURI(ctx, uri, 0, -1)
+		require.NoError(t, err)
+		got, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.NoError(t, rc.Close())
+		require.Equal(t, body, string(got))
+		sum := sha256.Sum256(got)
+		require.Equal(t, hex.EncodeToString(sum[:]), synced)
+	}
+	require.Equal(t, len(bodies), stored(next), "one file for each session")
+	require.Zero(t, stored(old), "and nothing is left behind")
 }

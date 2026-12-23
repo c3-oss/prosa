@@ -366,6 +366,32 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	h.requireWhole(next)
 }
 
+// Unmounting can also take the folder itself away.
+func TestAFolderThatIsGoneSaysNothingAboutItsFiles(t *testing.T) {
+	h := newHouse(t, 3)
+	away := h.old + "-disk"
+	require.NoError(t, os.Rename(h.old, away))
+	_, err := h.files.Confirm(t.Context(), "s000", h.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`))
+	require.Equal(t, Gone, AsProblem(err).Kind)
+	require.NotErrorIs(t, err, ErrNotFound)
+	for _, whole := range []bool{true, false} {
+		job, err := h.files.Check(t.Context(), whole)
+		require.NoError(t, err)
+		ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		h.files.Work(ctx)
+		stop()
+		job, err = h.files.Job(t.Context(), job.ID)
+		require.NoError(t, err)
+		require.Equal(t, Running, job.State)
+		require.Contains(t, job.Note, "is not there")
+		require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_problems`))
+		require.NoError(t, h.files.SetState(t.Context(), job.ID, Stopped))
+	}
+	require.NoError(t, os.Rename(away, h.old))
+	job := h.do(h.files.Check(t.Context(), true))
+	require.Zero(t, job.Failed)
+}
+
 // The same files under another address are the same place.
 func TestAPlaceThatGetsAnotherAddress(t *testing.T) {
 	h := newHouse(t, 3)
@@ -448,6 +474,13 @@ func TestSettings(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"main", "s3"}, []string{s[0].Name, s[1].Name})
 
+	// Two folders of one bucket are told apart.
+	for _, address := range []string{"s3://archive/team-a?endpoint=https://s3.example.com", "gs://archive/team-a", "azblob://account/archive/team-a"} {
+		a, err := Setting{Address: address, Key: "k", Secret: "s"}.parse(nil)
+		require.NoError(t, err)
+		require.Contains(t, a.Where, "archive/team-a")
+	}
+
 	key := filepath.Join(t.TempDir(), "key")
 	require.NoError(t, os.WriteFile(key, []byte("from a file\n"), 0o600))
 	s, err = read("PROSA_STORAGE=file:///a", "PROSA_STORAGE_BOX=sftp://u@h/raw", "PROSA_STORAGE_BOX_SECRET_FILE="+key)
@@ -467,6 +500,8 @@ func TestSettings(t *testing.T) {
 		{"has no container", "PROSA_STORAGE=azblob://account PROSA_STORAGE_SECRET=x"},
 		{"PROSA_STORAGE_NAS is not", "PROSA_STORAGE=file:///a PROSA_STORAGE_NAS_SECRET=x"},
 		{"a folder of their own", "PROSA_STORAGE=file:///"},
+		{"two places are called \"main\"", "PROSA_STORAGE=file:///a PROSA_STORAGE_ARCHIVE=file:///b PROSA_STORAGE_MAIN=file:///c"},
+		{"two places are called \"s3\"", strings.Join(older, " ") + " PROSA_STORAGE_ARCHIVE=file:///b PROSA_STORAGE_S3=file:///c"},
 	} {
 		_, err := read(strings.Fields(c.env)...)
 		require.ErrorContains(t, err, c.say, c.env)

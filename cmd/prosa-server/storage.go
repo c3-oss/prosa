@@ -26,7 +26,7 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage                    the places, what is in them, and the job that runs
   prosa-server storage test [name]        write, read and remove a small file
   prosa-server storage move <name>        move every file to a place
-      --dry-run                           only say what a move would do
+      --dry-run                           only say what a move would do, and move nothing
       --remove-old                        remove each old copy once its file has moved
   prosa-server storage use <name>         send only new files to a place
   prosa-server storage check              read every file and compare it with its hash
@@ -35,6 +35,7 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage accept <name>      say that a place is the right one, and use it again
   prosa-server storage pause|continue|stop
 
+Every command opens the places first. A new one gets a small file that says whose it is.
 A move, a check and a clean go on when this command ends, as long as the server runs.
 `
 
@@ -123,15 +124,16 @@ func runStorage(args []string) error {
 		c.say("New files go to %s from now on. The others stay where they are.", place.Title())
 		return nil
 	case "accept":
-		if err := place.Accept(ctx); err != nil {
+		job, err := place.Accept(ctx)
+		if err != nil {
 			return err
+		}
+		if job == nil {
+			c.say("%s is in use now. No session has a file there yet.", place.Title())
+			return nil
 		}
 		c.say("%s is in use again. Now reading every file.", place.Title())
-		job, err := files.Active(ctx)
-		if job == nil {
-			return err
-		}
-		return c.follow(ctx, job, err)
+		return c.follow(ctx, job, nil)
 	case "move":
 		return c.move(ctx, place, *dry, *removeOld)
 	case "check":
@@ -246,11 +248,11 @@ func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, remov
 	if err != nil {
 		return err
 	}
-	c.say("To:     %s", to.Title())
+	c.say("To:     %s (%s)", to.Title(), to.Name)
 	for _, h := range plan.From {
 		from := h.Address
 		if p := c.files.ByID(h.PlaceID); p != nil {
-			from = p.Title()
+			from = p.Title() + " (" + p.Name + ")"
 		}
 		c.say("From:   %s, %d files, %s", from, h.Files, size(h.Bytes))
 	}
@@ -267,7 +269,7 @@ func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, remov
 		return plan.Why
 	}
 	if dry {
-		c.say("Nothing was changed.")
+		c.say("No file was moved, and new files go where they went before.")
 		return nil
 	}
 	job, err := c.files.Move(ctx, to, removeOld)
@@ -324,17 +326,27 @@ func (c storageCommand) follow(ctx context.Context, job *rawstore.Job, err error
 			c.say("%s", line)
 		}
 		last = now.Note
-		if over && now.Failed > 0 {
-			return errFound
-		}
 		if over {
-			return nil
+			return ending(now)
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// ending is what a script gets to know: only a job that did everything is no error.
+func ending(j *rawstore.Job) error {
+	switch {
+	case j.State == rawstore.Paused:
+		return fmt.Errorf("the %s is paused and not finished. prosa-server storage continue goes on with it", j.Kind)
+	case j.State == rawstore.Stopped:
+		return fmt.Errorf("the %s was stopped before its end", j.Kind)
+	case j.Failed > 0:
+		return errFound
+	}
+	return nil
 }
 
 func progress(j *rawstore.Job) string {

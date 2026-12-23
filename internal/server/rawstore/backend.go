@@ -40,6 +40,12 @@ type tidier interface {
 	Tidy(ctx context.Context) error
 }
 
+// pinner is a backend whose address can lead to another place from one call to the
+// next. Pin returns the one that is there now, for as long as it is open.
+type pinner interface {
+	Pin(ctx context.Context) (Backend, error)
+}
+
 // roomer is a backend that knows how much more it can take.
 type roomer interface {
 	Room(ctx context.Context) (free int64, err error)
@@ -60,6 +66,7 @@ const (
 	Gone        Kind = "gone"        // the folder or bucket is not there
 	Stranger    Kind = "stranger"    // something else is at the address
 	Unmarked    Kind = "unmarked"    // the mark that should be there is not
+	Unclaimed   Kind = "unclaimed"   // it is new, and a mark cannot be written safely
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
 	Unset       Kind = "unset" // files are there and the settings do not name it
@@ -82,7 +89,13 @@ func (p *Problem) Error() string {
 	return p.Say + " " + p.Fix
 }
 
-func (p *Problem) Unwrap() error { return p.Err }
+// Unwrap keeps a place that is gone from looking like a file that is missing.
+func (p *Problem) Unwrap() error {
+	if errors.Is(p.Err, ErrNotFound) {
+		return nil
+	}
+	return p.Err
+}
 
 // AsProblem finds the problem in err. An error without one is an Other.
 func AsProblem(err error) *Problem {

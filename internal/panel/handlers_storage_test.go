@@ -95,6 +95,19 @@ func TestStoragePageSaysWhatIsWrong(t *testing.T) {
 	require.Contains(t, askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String(), "This is the right place")
 }
 
+// The files can be in a place that no setting names anymore, and one place is left.
+func TestTheLastPlaceCanTakeWhatIsElsewhere(t *testing.T) {
+	left := &prosav1.StoragePlace{Name: "main", Kind: "Folder", Where: "/data/raw", Current: true, Files: 1}
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{left}}}
+	p := newStoragePanel(t, svc)
+	page := func() string { return askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String() }
+	require.NotContains(t, page(), `href="/settings/storage/move?to=main"`, "every file is there")
+	svc.storage.Places = append(svc.storage.Places, &prosav1.StoragePlace{Where: "s3://old", Files: 2})
+	require.Contains(t, page(), `href="/settings/storage/move?to=main"`)
+	left.Trouble = &prosav1.StorageTrouble{Kind: "unclaimed", Say: "It is new."}
+	require.Contains(t, page(), "Accept this place")
+}
+
 func TestStorageChangesNeedTheForm(t *testing.T) {
 	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{{Name: "main", Current: true, Files: 1}}}}
 	p := newStoragePanel(t, svc)

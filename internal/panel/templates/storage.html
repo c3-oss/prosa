@@ -37,6 +37,11 @@
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">This is the right place</button>
           </form>{{end}}
+          {{if and .Set .Trouble (eq .Trouble.Kind "unclaimed")}}<form method="post" action="/settings/storage/accept" data-confirm="Is this place only for this prosa? If another one starts in it at the same moment, one of the two loses track of its files.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button class="btn" type="submit">Accept this place</button>
+          </form>{{end}}
           {{if and .Trouble .Trouble.Cause}}<details><summary class="link-btn">What it answered</summary><p class="note mono">{{.Trouble.Cause}}</p></details>{{end}}
         </div>
         {{if .Set}}<div class="btn-row">
@@ -45,7 +50,7 @@
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">Test it</button>
           </form>
-          {{if and (or $.Choices $.Trouble) (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">Move the files here</a>{{end}}
+          {{if and (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">Move the files here</a>{{end}}
         </div>
         <div class="storage-test" id="test-{{.Name}}" role="status"></div>{{end}}
       </li>

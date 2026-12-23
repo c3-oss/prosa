@@ -42,13 +42,13 @@ func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, 
 	// One after the other, so that two settings of one place always end the same way.
 	for i, p := range f.places {
 		err := p.join(ctx)
-		if err != nil && i == 0 && p.ID() == "" && AsProblem(err).Kind != Unmarked {
+		if err != nil && i == 0 && p.ID() == "" && !AsProblem(err).Kind.unsure() {
 			f.Close()
 			return nil, fmt.Errorf("%s: %w", p.Var, err)
 		}
 	}
 	for _, p := range f.places { // the files that one misses may be in one after it
-		if h := p.Health(); p.ID() == "" && h.Problem != nil && h.Problem.Kind == Unmarked {
+		if h := p.Health(); p.ID() == "" && h.Problem != nil && h.Problem.Kind.unsure() {
 			_ = p.join(ctx)
 		}
 	}
@@ -175,7 +175,7 @@ func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, err
 		}
 		if p := f.byID(id); p != nil {
 			problem := p.Health().Problem
-			k.well = problem == nil || (problem.Kind != Unmarked && problem.Kind != Gone && problem.Kind != Stranger)
+			k.well = problem == nil || (!problem.Kind.unsure() && problem.Kind != Gone && problem.Kind != Stranger)
 		}
 		return k, nil
 	})

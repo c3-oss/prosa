@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/require"
+
+	migrations "github.com/c3-oss/prosa/migrations/server"
 )
 
 // What must never happen: the last good copy of a file goes, or a device is told
@@ -107,6 +110,45 @@ func (h *house) swap() {
 	require.NoError(h, os.Rename(h.new+"-other", h.new))
 }
 
+// swapped puts another folder at the path right before or right after it is pinned.
+type swapped struct {
+	*folder
+	before, after func()
+}
+
+func (s swapped) Pin(ctx context.Context) (Backend, error) {
+	s.before()
+	defer s.after()
+	return s.folder.Pin(ctx)
+}
+
+func TestARemovalStaysOnTheDiskWithTheMark(t *testing.T) {
+	t.Parallel()
+	for _, late := range []bool{false, true} {
+		h := newHouseHere(t, 0)
+		h.other()
+		p := h.place(h.files, "new")
+		uri, _, err := p.put(t.Context(), "k", strings.NewReader("x"), 1, "")
+		require.NoError(t, err)
+		theirs := h.new + "-other/k" + packExt
+		require.NoError(t, os.WriteFile(theirs, []byte("y"), 0o600))
+		s := swapped{folder: p.backend.(*folder), before: h.swap, after: func() {}}
+		if late {
+			s.before, s.after = s.after, s.before
+		}
+		p.backend = s
+		err = h.files.Remove(t.Context(), uri)
+		require.FileExists(t, h.new+"/k"+packExt, "the file of the other place")
+		if late {
+			require.NoError(t, err)
+			require.NoFileExists(t, h.new+"-right/k"+packExt)
+			continue
+		}
+		require.ErrorContains(t, err, "Another place")
+		require.FileExists(t, h.new+"-right/k"+packExt)
+	}
+}
+
 // A key can be the same in two places, so a removal must not end up in the other one.
 func TestADiskSwappedBeforeARemoval(t *testing.T) {
 	h := newHouse(t, 0)
@@ -166,7 +208,8 @@ func TestAMarkThatCannotBeReadStays(t *testing.T) {
 	p.backend, p.joined = refusing{p.backend}, false
 	check := func() {
 		t.Helper()
-		for _, err := range []error{p.join(t.Context()), p.Accept(t.Context())} {
+		_, refused := p.Accept(t.Context())
+		for _, err := range []error{p.join(t.Context()), refused} {
 			require.Equal(t, Denied, AsProblem(err).Kind)
 			require.ErrorContains(t, err, "the right to list")
 		}
@@ -206,7 +249,8 @@ func TestTheMarkOfAnotherProsa(t *testing.T) {
 				t.Cleanup(f.Close)
 				main := f.places[0]
 				require.Equal(t, Stranger, main.Health().Problem.Kind)
-				require.Error(t, main.Accept(t.Context()))
+				_, err = main.Accept(t.Context())
+				require.Error(t, err)
 				_, _, err = f.ReadURI(t.Context(), main.Base()+"dev/x", 0, -1)
 				require.Equal(t, Stranger, AsProblem(err).Kind)
 				_, _, err = f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
@@ -253,7 +297,8 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	require.NoError(t, os.Rename(h.old, h.old+"-away"))
 	require.NoError(t, os.Mkdir(h.old, 0o700))
 	files = h.open()
-	require.NoError(t, h.place(files, "main").Accept(t.Context()))
+	_, err = h.place(files, "main").Accept(t.Context())
+	require.NoError(t, err)
 	require.False(t, h.held(files, "s000"))
 	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.NoError(t, err)
@@ -310,7 +355,8 @@ func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(h.old, markName))
 
 	id := main.ID()
-	require.NoError(t, main.Accept(t.Context()))
+	_, err = main.Accept(t.Context())
+	require.NoError(t, err)
 	require.Equal(t, id, main.ID())
 	require.False(t, h.held(files, "s000"), "no check has read it yet")
 	job, err := files.Active(t.Context())
@@ -318,7 +364,8 @@ func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
 	require.EqualValues(t, 1, h.run(files, job).Failed)
 	require.True(t, h.held(files, "s000"))
 	require.False(t, h.held(files, "s001"))
-	require.Error(t, main.Accept(t.Context()), "there is nothing to accept")
+	_, err = main.Accept(t.Context())
+	require.Error(t, err, "there is nothing to accept")
 }
 
 // The mark goes while the server uses the place.
@@ -423,12 +470,18 @@ func TestAPlaceWithoutConditionsWaitsForTheOwner(t *testing.T) {
 	p := h.files.places[0]
 	p.backend, p.joined = plain{p.backend}, false
 	for range 2 {
-		require.Equal(t, Unmarked, AsProblem(p.join(t.Context())).Kind)
+		require.Equal(t, Unclaimed, AsProblem(p.join(t.Context())).Kind)
 		require.NoFileExists(t, filepath.Join(h.old, markName))
 		require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places`))
 	}
-	require.NoError(t, p.Accept(t.Context()))
-	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	// No session is there, so there is nothing to check, and another job is no obstacle.
+	other, err := h.files.Check(t.Context(), true)
+	require.NoError(t, err)
+	require.NoError(t, h.files.SetState(t.Context(), other.ID, Paused))
+	check, err := p.Accept(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, check)
+	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.NoError(t, err)
 }
 
@@ -469,7 +522,7 @@ func TestTheCheckWaitsForTheAcceptedPlace(t *testing.T) {
 	s := slow{main.backend, make(chan struct{}), make(chan struct{})}
 	main.backend = s
 	accepted := make(chan error, 1)
-	go func() { accepted <- main.Accept(t.Context()) }()
+	go func() { _, err := main.Accept(t.Context()); accepted <- err }()
 	<-s.reached
 	require.NoError(t, os.Rename(h.old+"-dev", filepath.Join(h.old, "dev")))
 	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
@@ -540,12 +593,14 @@ func TestAcceptWaitsForItsTurn(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
 	files := h.open()
 	main := h.place(files, "main")
-	require.ErrorIs(t, main.Accept(t.Context()), ErrBusy)
+	_, err = main.Accept(t.Context())
+	require.ErrorIs(t, err, ErrBusy)
 	require.Equal(t, Unmarked, main.Health().Problem.Kind)
 	require.NoFileExists(t, filepath.Join(h.old, markName))
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_problems`))
 	require.NoError(t, files.SetState(t.Context(), job.ID, Stopped))
-	require.NoError(t, main.Accept(t.Context()))
+	_, err = main.Accept(t.Context())
+	require.NoError(t, err)
 	job, err = files.Active(t.Context())
 	require.NoError(t, err)
 	require.True(t, job.Whole)
@@ -709,9 +764,11 @@ func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
 	_, err = files.Move(t.Context(), fresh, true)
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.Zero(t, inside(t, h.new))
-	require.Error(t, h.place(files, "main").Accept(t.Context()))
+	_, err = h.place(files, "main").Accept(t.Context())
+	require.Error(t, err)
 	id := fresh.ID()
-	require.NoError(t, fresh.Accept(t.Context()))
+	_, err = fresh.Accept(t.Context())
+	require.NoError(t, err)
 	require.Equal(t, id, fresh.ID())
 	job, err := files.Active(t.Context())
 	require.NoError(t, err)
@@ -732,7 +789,8 @@ func TestADiskThatWasReplaced(t *testing.T) {
 	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.False(t, h.held(files, "s000"))
-	require.NoError(t, main.Accept(t.Context()))
+	_, err = main.Accept(t.Context())
+	require.NoError(t, err)
 	require.False(t, h.held(files, "s000"), "also when the check never comes")
 	job, err := files.Active(t.Context())
 	require.NoError(t, err)
@@ -905,4 +963,28 @@ func TestSecretsStayOutOfErrors(t *testing.T) {
 		require.Error(t, err, end)
 		require.NotContains(t, err.Error(), "DISTINCTIVE")
 	}
+}
+
+// The version before 0050 reads one bucket. Going back must not cost a file.
+func TestGoingBackKeepsTheFiles(t *testing.T) {
+	h := newHouse(t, 0)
+	down, err := fs.ReadFile(migrations.FS, "0050_storage.down.sql")
+	require.NoError(t, err)
+	back := func() error {
+		tx, err := h.pool.Begin(t.Context())
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		_, err = tx.Exec(t.Context(), string(down))
+		return err
+	}
+	require.NoError(t, back(), "nothing is stored")
+	h.exec(`INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size) VALUES ('a', 'codex', 'dev', now(), now(), 's3://raw/dev/a.jsonl', '', 1), ('b', 'codex', 'dev', now(), now(), 's3://raw/dev/b.jsonl', '', 1)`)
+	require.NoError(t, back(), "as before 0050")
+	for _, uri := range []string{"file:///data/b.jsonl", "s3://raw/dev/b.jsonl.zst", "s3://other/dev/b.jsonl", "postgres:dev/b.jsonl"} {
+		h.exec(`UPDATE sessions SET raw_uri = $1 WHERE id = 'b'`, uri)
+		require.ErrorContains(t, back(), "cannot read them", uri)
+	}
+	h.exec(`UPDATE sessions SET raw_uri = 's3://raw/dev/b.jsonl' WHERE id = 'b'`)
+	h.exec(`INSERT INTO storage_blobs(key, part, size, data) VALUES ('left', 0, 1, 'x')`)
+	require.ErrorContains(t, back(), "cannot read them")
 }
