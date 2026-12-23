@@ -196,8 +196,9 @@ A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
 its sessions were checked, how many were checked in all, also when none is
 flagged, and the latest flagged ones for the list. A row of that list takes its
-prompt and figures from the index while its session still matches the filters,
-and is as the report has it otherwise. The report brings the window before it too
+prompt, time and figures from the index while its session still matches the
+filters, and is as the report has it otherwise. The list is ordered by the times
+it shows. The report brings the window before it too
 (`compare_since`), counted at the same moment. The length of sessions and
 the figures of Delegation come from the index alone. The tools of a project
 come from one report with its exact remotes and folders (`projects` in the

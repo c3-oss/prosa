@@ -266,11 +266,16 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	}
 	// The report may be older. A session that has left the selection since stays
 	// as the report has it.
+	lines, at := flaggedLines(byModel), map[string]int{}
+	for i, l := range lines {
+		at[l.ID] = i
+	}
 	for _, f := range s.pick(s.since, s.until) {
-		if i := slices.IndexFunc(v.Recent, func(l sessionLine) bool { return l.ID == f.ID }); i >= 0 {
-			v.Recent[i] = s.line(f, v.Recent[i].URL)
+		if i, ok := at[f.ID]; ok {
+			lines[i] = s.line(f, lines[i].URL)
 		}
 	}
+	v.Recent = latestLines(lines, recentFlagged)
 	return v
 }
 

@@ -496,12 +496,14 @@ func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issu
 		TopModel:     topModel,
 		TopModelRaw:  rawTopModel,
 		PerModelBars: perModelBars,
-		Recent:       latestFlagged(errModelRows, 8),
+		Recent:       latestLines(flaggedLines(errModelRows), recentFlagged),
 	}
 }
 
-// latestFlagged merges the latest flagged sessions of each model.
-func latestFlagged(rows []*prosav1.AnalyticsRow, limit int) []sessionLine {
+const recentFlagged = 8
+
+// flaggedLines are the latest flagged sessions of each model.
+func flaggedLines(rows []*prosav1.AnalyticsRow) []sessionLine {
 	var out []sessionLine
 	for _, row := range rows {
 		var latest [][4]string
@@ -512,8 +514,12 @@ func latestFlagged(rows []*prosav1.AnalyticsRow, limit int) []sessionLine {
 			out = append(out, reportLine(one[3], one[1], one[2], one[0]))
 		}
 	}
-	slices.SortFunc(out, func(a, b sessionLine) int { return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.ID, b.ID)) })
-	return out[:min(limit, len(out))]
+	return out
+}
+
+func latestLines(lines []sessionLine, limit int) []sessionLine {
+	slices.SortFunc(lines, func(a, b sessionLine) int { return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.ID, b.ID)) })
+	return lines[:min(limit, len(lines))]
 }
 
 // flaggedTotal sums the per-model flagged-session counts of an error_rates report.
