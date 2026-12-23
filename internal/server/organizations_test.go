@@ -321,33 +321,90 @@ func TestDeletedSessionsComeBackAsOnlyYou(t *testing.T) {
 	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'id-gil-other'`), "sharing it is up to them")
 }
 
-// What was deleted is noted until the storage has removed it.
+// drain has the server work on its list of files to remove until none is due, and
+// what is left is as expected.
+func (w *world) drain(left string) {
+	w.t.Helper()
+	ctx, cancel := context.WithCancel(w.t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		handlers.Removals{Pool: w.pool, Obj: w.raw}.Run(ctx)
+	}()
+	defer func() { cancel(); <-ended }()
+	require.Eventually(w.t, func() bool {
+		return w.one(`SELECT COALESCE(string_agg(uri, ' ' ORDER BY uri), '') || '|' || COUNT(*) FILTER (WHERE next_at <= NOW() AND starts_with(uri, $1)) FROM raw_removals`,
+			"s3://"+w.raw.Bucket+"/") == left+"|0"
+	}, 20*time.Second, 20*time.Millisecond)
+}
+
+// A deleted file is on the list until the storage has removed it, and one that
+// cannot be removed is in the way of no other.
 func TestDeletedFilesAreRemovedLater(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	ana, fay := panel("ana", "acme"), panel("fay", "other")
-	left := func() string { return w.one(`SELECT COUNT(*) FROM raw_removals`) }
-	w.rawDown.Store(true)
+	deleted := []string{"/raw/file-child-eva", "/raw/file-eva", "/raw/file-hidden-eva", "/raw/file-child-fay", "/raw/file-fay", "/raw/file-hidden-fay"}
+	w.files.set(func() { w.files.down = true })
 	require.Equal(t, "3", field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft"))
 	w.can(fay, organizations+"Create", `{"name":"Third"}`)
 	w.can(fay, organizations+"RemovePerson", w.about(fay, "gil"))
 	require.Equal(t, "6", field(t, w.can(fay, organizations+"Delete", `{"name":"Other"}`), "filesLeft"))
-	require.Equal(t, "9", left())
+	require.Equal(t, "9", w.one(`SELECT COUNT(*) FROM raw_removals WHERE tries = 1 AND next_at > NOW()`), "each was tried, and waits")
+	require.Equal(t, deleted, w.files.has(deleted...))
 
-	w.rawDown.Store(false)
-	ctx, cancel := context.WithCancel(t.Context())
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		handlers.RetryRemovals(ctx, w.pool, w.raw)
-	}()
-	require.Eventually(t, func() bool { return left() == "0" }, 10*time.Second, 20*time.Millisecond)
-	cancel()
-	<-ended
+	const stuck = "/raw/file-child-eva" // the first of them
+	w.files.set(func() { w.files.down, w.files.stuck[stuck] = false, true })
+	w.exec(`UPDATE raw_removals SET next_at = NOW()`)
+	w.drain("s3:/" + stuck)
+	require.Equal(t, []string{stuck}, w.files.has(deleted...))
+	require.Equal(t, []string{"/raw/file-davi", "/raw/file-gil"}, w.files.has("/raw/file-davi", "/raw/file-gil"), "nobody deleted these")
+	require.Equal(t, "2 true", w.one(`SELECT tries || ' ' || (next_at > NOW() + interval '90 seconds') FROM raw_removals`), "it waits longer each time")
+	w.exec(`UPDATE raw_removals SET tries = 500, next_at = NOW()`)
+	w.drain("s3:/" + stuck)
+	require.Equal(t, "true", w.one(`SELECT next_at BETWEEN NOW() + interval '5 hours' AND NOW() + interval '6 hours' FROM raw_removals`), "and never for days")
+
+	w.files.set(func() { delete(w.files.stuck, stuck) })
+	w.exec(`UPDATE raw_removals SET next_at = NOW()`)
+	w.drain("")
+	require.Empty(t, w.files.has(deleted...))
 
 	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'davi'`)
 	require.NotContains(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "davi")), "filesLeft")
-	require.Equal(t, "0", left())
+	require.Empty(t, w.files.has("/raw/file-davi"), "at once, when the storage answers")
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM raw_removals`))
+}
+
+// A server that has another bucket now cannot remove these files, and forgets none.
+func TestFilesOfAnotherBucketStayOnTheList(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana := panel("ana", "acme")
+	w.exec(`UPDATE sessions SET raw_uri = 's3://before/file-eva' WHERE id = 'id-eva'`)
+	w.files.set(func() { w.files.have["/before/file-eva"] = true })
+	w.exec(`INSERT INTO raw_removals(uri) VALUES ('s3://raw/file-orphan'), ('odd')`)
+	require.Equal(t, "1", field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft"))
+	w.drain("odd s3://before/file-eva")
+	require.Equal(t, "0", w.one(`SELECT MAX(tries) FROM raw_removals`), "it can go as soon as the bucket is back")
+
+	w.raw.Bucket = "before"
+	w.drain("odd")
+	require.Empty(t, w.files.has("/before/file-eva"))
+}
+
+// Whoever deletes a lot does not wait for all of it.
+func TestDeletingManyFilesTakesNoLonger(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana := panel("ana", "acme")
+	w.exec(`INSERT INTO sessions(id, agent, device_id, project_path, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id, request_coverage)
+		SELECT 'many-' || n, 'codex', 'device-eva', '/work', NOW(), NOW(), 's3://raw/many-' || n, 'hash', 9, 'acme', 'eva', 'none' FROM generate_series(1, 60) n`)
+	w.files.set(func() { w.files.slow = 100 * time.Millisecond }) // over six seconds for all
+	left := field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft")
+	require.NotEqual(t, "63", left, "it began")
+	require.Equal(t, "0", w.one(`SELECT MAX(tries) FROM raw_removals`), "running out of time is no failure of a file")
+	w.files.set(func() { w.files.slow = 0 })
+	w.drain("")
 }
 
 func TestTeamsHaveOnlyWhoIsHere(t *testing.T) {

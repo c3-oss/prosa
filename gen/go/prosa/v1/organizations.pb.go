@@ -2524,8 +2524,8 @@ func (x *OrganizationsServiceDeleteSessionsRequest) GetVersion() string {
 type OrganizationsServiceDeleteSessionsResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Deleted int32                  `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	// files_left are raw files that the storage did not remove yet. The server tries
-	// again until it does.
+	// files_left are raw files that are not removed yet. The server goes on with them
+	// by itself.
 	FilesLeft     int32 `protobuf:"varint,2,opt,name=files_left,json=filesLeft,proto3" json:"files_left,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

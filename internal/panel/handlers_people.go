@@ -415,8 +415,8 @@ var said = map[string]string{
 	"left":        i18n.Msg("You left the organization."),
 	"org-deleted": i18n.Msg("The organization is deleted."),
 
-	"deleted-later":     i18n.Msg("Their sessions are deleted, and nobody can open them. The storage did not remove all the files yet. prosa tries again every few minutes."),
-	"org-deleted-later": i18n.Msg("The organization is deleted, and nobody can open its sessions. The storage did not remove all the files yet. prosa tries again every few minutes."),
+	"deleted-later":     i18n.Msg("Their sessions are deleted, and nobody can open them. prosa is still removing some of the files, and goes on by itself."),
+	"org-deleted-later": i18n.Msg("The organization is deleted, and nobody can open its sessions. prosa is still removing some of the files, and goes on by itself."),
 }
 
 func doneText(l *i18n.Locale, q url.Values) string {

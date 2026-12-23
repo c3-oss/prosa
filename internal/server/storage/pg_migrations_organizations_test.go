@@ -95,6 +95,15 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	require.True(t, private)
 	exec(`UPDATE sessions SET private = FALSE WHERE id = 'two'`)
 
+	// Nothing but the list knows of a file that still has to go, whatever is meant.
+	exec(`INSERT INTO raw_removals(uri) VALUES ('s3://raw/old')`)
+	_, err = pool.Exec(ctx, string(body))
+	require.ErrorContains(t, err, "wait to be removed")
+	exec(`SET prosa.show_everything = 'yes'`)
+	_, err = pool.Exec(ctx, string(body))
+	require.ErrorContains(t, err, "wait to be removed")
+	exec(`RESET prosa.show_everything; DELETE FROM raw_removals`)
+
 	exec(`INSERT INTO people(id, name) VALUES ('bia', 'Bia')`)
 	exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'bia', 'member')`)
 	exec(`UPDATE sessions SET person_id = 'bia', private = TRUE WHERE id = 'two'`)

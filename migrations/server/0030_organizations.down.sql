@@ -2,6 +2,8 @@
 -- PROSA_OWNER_EMAILS and forgets which were deleted, so with other people, private
 -- or deleted sessions this stops, until
 -- SET prosa.show_everything = 'yes' in the same connection says that it is meant.
+LOCK TABLE sessions, raw_removals; -- a server may still be running
+
 DO $$
 BEGIN
   IF COALESCE(current_setting('prosa.show_everything', TRUE), '') <> 'yes' AND (
@@ -11,6 +13,11 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'going back shows the sessions of everyone to the owner of the server'
       USING HINT = 'SET prosa.show_everything = ''yes'' to do it anyway';
+  END IF;
+  -- Nothing else knows which files of deleted sessions are still in the storage.
+  IF EXISTS (SELECT 1 FROM raw_removals) THEN
+    RAISE EXCEPTION 'raw files of deleted or replaced sessions still wait to be removed from the storage'
+      USING HINT = 'Let the server run until raw_removals is empty, or remove the files it lists yourself and empty it.';
   END IF;
 END $$;
 

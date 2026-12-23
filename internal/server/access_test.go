@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,10 +41,59 @@ type world struct {
 	pool *pgxpool.Pool
 	raw  *storage.ObjectStore
 
-	rawDown atomic.Bool // the storage removes nothing
+	files files
 
 	asked sync.Once
 	names []string // of the reports
+}
+
+// files is an object storage that knows which files it has.
+type files struct {
+	sync.Mutex
+	have  map[string]bool // by "/bucket/key"
+	stuck map[string]bool // it refuses to remove these
+	down  bool            // it removes nothing
+	slow  time.Duration   // for one removal
+}
+
+func (f *files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.Lock()
+	defer f.Unlock()
+	name := r.URL.Path
+	switch {
+	case r.Method == http.MethodPut:
+		f.have[name] = true
+		w.Header().Set("ETag", `"etag"`)
+	case r.Method == http.MethodDelete && (f.down || f.stuck[name]):
+		w.WriteHeader(http.StatusForbidden)
+	case r.Method == http.MethodDelete:
+		time.Sleep(f.slow)
+		delete(f.have, name)
+		w.WriteHeader(http.StatusNoContent)
+	case !f.have[name]:
+		w.WriteHeader(http.StatusNotFound)
+	default:
+		w.Header().Set("ETag", `"etag"`)
+		http.ServeContent(w, r, "", time.Unix(1, 0), strings.NewReader("raw text of "+name))
+	}
+}
+
+func (f *files) set(change func()) {
+	f.Lock()
+	defer f.Unlock()
+	change()
+}
+
+// has lists the files that are there, of those asked for.
+func (f *files) has(names ...string) (out []string) {
+	f.set(func() {
+		for _, name := range names {
+			if f.have[name] {
+				out = append(out, name)
+			}
+		}
+	})
+	return out
 }
 
 const adminToken = "admin-token"
@@ -77,19 +125,8 @@ func newWorld(t *testing.T) *world {
 	}())
 	require.NoError(t, err)
 
-	out := &world{t: t, pool: pool}
-	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			if out.rawDown.Load() {
-				w.WriteHeader(http.StatusForbidden)
-			} else {
-				w.WriteHeader(http.StatusNoContent)
-			}
-			return
-		}
-		w.Header().Set("ETag", `"etag"`)
-		http.ServeContent(w, r, "", time.Unix(1, 0), strings.NewReader("raw text of "+r.URL.Path))
-	}))
+	out := &world{t: t, pool: pool, files: files{have: map[string]bool{}, stuck: map[string]bool{}}}
+	raw := httptest.NewServer(&out.files)
 	t.Cleanup(raw.Close)
 	client, err := minio.New(strings.TrimPrefix(raw.URL, "http://"), &minio.Options{Creds: credentials.NewStaticV4("a", "b", ""), Region: "us-east-1"})
 	require.NoError(t, err)
@@ -158,6 +195,7 @@ func (w *world) person(org, name, tag string) {
 				raw_uri, raw_hash, raw_size, profile, organization_id, person_id, parent_session_id, private, request_coverage)
 			VALUES ('id-' || $1, 'codex', 'device-' || $2, '/folder-' || $1, 'https://example.com/repo-' || $1, NOW() - interval '1 hour', NOW(), 'prompt-' || $1, 'model-' || $1,
 				's3://raw/file-' || $1, 'hash-' || $1, 9, 'profile-' || $1, $3, $4, NULLIF('id-' || $5, 'id-'), $1 LIKE 'hidden-%', 'none')`, s.tag, tag, org, name, s.parent)
+		w.files.set(func() { w.files.have["/raw/file-"+s.tag] = true })
 		w.exec(`INSERT INTO turns(session_id, role, content, ts, kind) VALUES ('id-' || $1, 'assistant', 'needle error word-' || $1, NOW(), 'message')`, s.tag)
 		w.exec(`INSERT INTO session_tools(session_id, name, count) VALUES ('id-' || $1, 'tool-' || $1, 1)`, s.tag)
 		w.exec(`INSERT INTO session_kinds(session_id, kind) VALUES ('id-' || $1, 'kind-' || $1)`, s.tag)

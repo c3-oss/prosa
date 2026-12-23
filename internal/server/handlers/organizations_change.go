@@ -725,7 +725,7 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	out.FilesLeft = int32(removeRaw(ctx, h.Pool, h.Obj, uris))
+	out.FilesLeft = int32(Removals{h.Pool, h.Obj}.now(ctx, uris))
 	return connect.NewResponse(out), nil
 }
 
@@ -737,14 +737,16 @@ func (c change) deleteSessions(ctx context.Context, person string) (uris []strin
 		var uri string
 		var private bool
 		err := row.Scan(&uri, &private)
-		uris = append(uris, uri)
+		if uri != "" {
+			uris = append(uris, uri)
+		}
 		if !private {
 			seen++
 		}
 		return struct{}{}, err
 	}, `WITH gone AS (DELETE FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2) RETURNING id, raw_uri, private),
 		noted AS (INSERT INTO deleted_sessions(id) SELECT id FROM gone ON CONFLICT DO NOTHING),
-		files AS (INSERT INTO raw_removals(uri) SELECT raw_uri FROM gone ON CONFLICT DO NOTHING)
+		files AS (INSERT INTO raw_removals(uri) SELECT raw_uri FROM gone WHERE raw_uri <> '' ON CONFLICT DO NOTHING)
 		SELECT raw_uri, private FROM gone`, c.caller.Organization, person)
 	return uris, seen, err
 }
@@ -786,6 +788,6 @@ func (h *OrganizationsHandler) Delete(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	left := removeRaw(ctx, h.Pool, h.Obj, uris)
+	left := Removals{h.Pool, h.Obj}.now(ctx, uris)
 	return connect.NewResponse(&prosav1.OrganizationsServiceDeleteResponse{FilesLeft: int32(left)}), nil
 }

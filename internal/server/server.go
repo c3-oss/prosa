@@ -112,7 +112,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
-	go handlers.RetryRemovals(ctx, s.pool, s.obj)
+	go handlers.Removals{Pool: s.pool, Obj: s.obj}.Run(ctx)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
