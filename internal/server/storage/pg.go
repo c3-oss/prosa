@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	migrations "github.com/c3-oss/prosa/migrations/server"
@@ -53,11 +54,9 @@ func migratePG(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return fmt.Errorf("parse version %s: %w", name, err)
 		}
-		applied, err := versionApplied(ctx, pool, version)
-		if err != nil {
+		if applied, err := versionApplied(ctx, pool, version); err != nil {
 			return err
-		}
-		if applied {
+		} else if applied {
 			continue
 		}
 
@@ -69,6 +68,18 @@ func migratePG(ctx context.Context, pool *pgxpool.Pool) error {
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			return err
+		}
+		// Another server may be applying it. The lock ends with the transaction.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, 0)`); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("lock the migrations: %w", err)
+		}
+		if applied, err := versionApplied(ctx, tx, version); err != nil || applied {
+			_ = tx.Rollback(ctx)
+			if err != nil {
+				return err
+			}
+			continue
 		}
 		if _, err := tx.Exec(ctx, string(body)); err != nil {
 			_ = tx.Rollback(ctx)
@@ -97,9 +108,13 @@ func parseVersion(name string) (int, error) {
 	return strconv.Atoi(name[:underscore])
 }
 
-func versionApplied(ctx context.Context, pool *pgxpool.Pool, version int) (bool, error) {
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func versionApplied(ctx context.Context, q querier, version int) (bool, error) {
 	var exists bool
-	err := pool.QueryRow(
+	err := q.QueryRow(
 		ctx,
 		`SELECT EXISTS (SELECT 1 FROM information_schema.tables
 		                WHERE table_name = 'schema_migrations')`,
@@ -111,7 +126,7 @@ func versionApplied(ctx context.Context, pool *pgxpool.Pool, version int) (bool,
 		return false, nil
 	}
 	var n int
-	if err := pool.QueryRow(
+	if err := q.QueryRow(
 		ctx,
 		`SELECT COUNT(*) FROM schema_migrations WHERE version = $1`, version,
 	).Scan(&n); err != nil {
