@@ -108,7 +108,6 @@ func TestSoftPathsStayWithTheValues(t *testing.T) {
 		{{0, 9, 1, 0, 0, 4}, {5, 0, 0, 0, 3, 3}},
 		{{0, 100, 50, 0}, {0, 0, 50, 0}}, // the total is flat while the layers trade places
 		{{1, 1e6, 0, 3}, {0, 0, 0, 0}, {7, 1e-3, 1e6, 2}},
-		{{4}},
 	} {
 		s := Spec{Stacked: true, Labels: make([]string, len(values[0]))}
 		for _, v := range values {
@@ -117,6 +116,21 @@ func TestSoftPathsStayWithTheValues(t *testing.T) {
 		for k, one := range s.Plot().Series {
 			between("an edge", one.upper.at, func(i int, u float64) float64 { return at(one.upper, i, u) })
 			between("a layer", values[k], func(i int, u float64) float64 { return at(one.upper, i, u) - at(one.lower, i, u) })
+		}
+	}
+}
+
+func TestFewPointsAreColumns(t *testing.T) {
+	for _, values := range [][]float64{{4}, {4, 1}} {
+		p := Spec{Labels: make([]string, len(values)), Datasets: []Dataset{{Values: values}}}.Plot()
+		if !p.Columns {
+			t.Fatalf("%v is an area", values)
+		}
+		for _, soft := range []bool{false, true} {
+			path := p.Series[0].Path(soft)
+			if strings.Count(path, "M") != len(values) || strings.Contains(path, "NaN") || strings.Contains(path, "Inf") {
+				t.Fatalf("%v, soft %v: %q", values, soft, path)
+			}
 		}
 	}
 }
