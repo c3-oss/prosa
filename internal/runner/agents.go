@@ -294,7 +294,7 @@ type plan struct {
 // planFor turns a freedom into the flags of an agent.
 func (k kind) planFor(run *prosav1.Run, freedom, prompt, id string, resume bool, notes string) plan {
 	req := codexcw.Request{
-		Model: run.Model, Effort: run.Effort, Persistent: true, IncludePartialMessages: true,
+		Model: run.Model, Effort: run.Effort, Persistent: true, IncludePartialMessages: k.name != codex,
 	}
 	if resume {
 		req.ResumeID = id
