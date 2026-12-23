@@ -1,0 +1,108 @@
+{{define "gallery"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{/* What the gallery says is documentation, so it is English like docs/. What is
+     inside an example goes through t, as on any screen. */}}
+{{define "content"}}{{with .Gallery}}
+{{if .Bare}}<div class="page gal-bare">{{template "gal-examples" .}}</div>{{else}}
+<div class="page page-fleet page-gallery">
+  <div class="fleet">
+    <nav class="fleet-list" aria-label="Parts" lang="en">
+      {{template "gal-look" .}}
+      <ul class="side-list">
+        <li><a class="side-item" href="/design{{.Query}}"{{if not .Part}} aria-current="true"{{end}}><span class="side-name">All parts</span></a></li>
+      </ul>
+      {{range .Groups}}
+        <h2>{{.Name}}</h2>
+        <ul class="side-list">{{range .Parts}}<li><a class="side-item" href="/design/{{.ID}}{{$.Gallery.Query}}"{{if eq $.Gallery.Current .ID}} aria-current="true"{{end}}><span class="side-name">{{.Name}}</span></a></li>{{end}}</ul>
+      {{end}}
+    </nav>
+    {{if .Part}}{{template "gal-part" .}}{{else}}{{template "gal-overview" .}}{{end}}
+  </div>
+</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "gal-look"}}
+<form class="gal-look" method="get">
+  <label class="field"><span>Theme</span>
+    <select class="input" name="theme">{{range .Themes}}<option value="{{.ID}}"{{if eq .ID $.Theme}} selected{{end}}>{{t .Label}}</option>{{end}}{{if .Part}}<option value="every"{{if eq $.Theme "every"}} selected{{end}}>Every theme at once</option>{{end}}</select></label>
+  <label class="field"><span>Language</span>
+    <select class="input" name="lang">{{range .Langs}}<option value="{{.Tag}}"{{if eq .Tag $.Lang}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <input type="hidden" name="shape" value="{{.Shape}}">
+  <input type="hidden" name="width" value="{{.Width}}">
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+  <div class="gal-choice"><span aria-hidden="true">Shape</span>{{template "choices" (list "Shape" .Shapes)}}</div>
+  {{if .Part}}<div class="gal-choice gal-width"><span aria-hidden="true">Width of the window</span>{{template "choices" (list "Width of the window" .Widths)}}</div>{{end}}
+</form>
+{{end}}
+
+{{define "gal-overview"}}
+<div class="gal-main">
+  <header class="gal-title" lang="en">
+    <h1>What prosa is built from</h1>
+    <p>Every part here is drawn by the templates, styles and scripts of the panel, with made-up data. Nothing you press leaves this page.</p>
+    <input class="input input-find" type="search" placeholder="Find a part" aria-label="Find a part" data-find-in="#gal-parts" autocomplete="off">
+  </header>
+  <div id="gal-parts">
+    {{range .Groups}}
+      <section class="gal-group" data-find-group>
+        <h2 lang="en">{{.Name}}</h2>
+        <ul class="gal-tiles">
+          {{range .Parts}}<li class="gal-tile" data-find="{{.Name}} {{.To}} {{.ID}}">
+            <div class="gal-sample{{if .Wide}} is-wide{{end}}" inert aria-hidden="true"><div>{{index $.Tiles .ID}}</div></div>
+            <h3 lang="en"><a href="/design/{{.ID}}{{$.Query}}">{{.Name}}</a>{{if .Proposal}} <span class="tag">New</span>{{end}}</h3>
+            <p lang="en">To {{.To}}</p>
+          </li>{{end}}
+        </ul>
+      </section>
+    {{end}}
+  </div>
+  <p class="find-empty empty" lang="en" hidden>No part has that name.</p>
+</div>
+{{end}}
+
+{{define "gal-part"}}
+<article class="gal-main">
+  {{with .Part}}<header class="gal-title" lang="en">
+    <h1>{{.Name}}</h1>
+    <p>To {{.To}}.</p>
+    {{if .Proposal}}<p class="notice">New. No screen has it yet.</p>{{end}}
+    {{if or .When .Not}}<dl class="gal-when">
+      {{with .When}}<div><dt>Use it</dt><dd>{{.}}</dd></div>{{end}}
+      {{with .Not}}<div><dt>Not for</dt><dd>{{.}}</dd></div>{{end}}
+    </dl>{{end}}
+  </header>{{end}}
+  {{if .Frame}}<div class="gal-window" style="--window: {{.Width}}px"><iframe src="{{.Frame}}" title="{{.Part.Name}}, {{.Width}} pixels wide"></iframe></div>
+  {{else}}{{template "gal-examples" .}}{{end}}
+  {{with .Part}}{{if or .Write .Keys .Hears}}<section class="sheet gal-about" lang="en">
+    {{with .Write}}<h2>How to write it</h2><p>{{.}}</p>{{end}}
+    {{with .Keys}}<h2>Keys</h2><dl class="gal-keys">{{range .}}<div><dt><kbd>{{index . 0}}</kbd></dt><dd>{{index . 1}}</dd></div>{{end}}</dl>{{end}}
+    {{with .Hears}}<h2>What a screen reader hears</h2><p>{{.}}</p>{{end}}
+  </section>{{end}}{{end}}
+</article>
+{{end}}
+
+{{define "gal-examples"}}
+<div class="gal-examples{{if .Part.Small}} is-small{{end}}{{if eq .Theme "every"}} is-every{{end}}">
+  {{range .Examples}}<section class="gal-example" id="{{.ID}}">
+    <header lang="en"><h2>{{.Name}}</h2>{{with .Note}}<p>{{.}}</p>{{end}}</header>
+    {{$pose := .Pose}}{{$held := .Held}}{{range .Drawings}}<div class="gal-box{{if $held}} is-held{{end}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}}{{with $pose}} data-pose="{{.}}"{{end}}>{{with .Label}}<small class="gal-theme">{{.}}</small>{{end}}{{.HTML}}</div>{{end}}
+    {{if not .Bare}}<details class="gal-code" lang="en">
+      <summary class="link-btn">Markup</summary>
+      <pre>{{.Markup}}</pre>
+      <button class="btn gal-copy" type="button">Copy</button>
+      {{with .Code}}<h3>Its data in Go</h3><pre>{{.}}</pre>{{end}}
+    </details>{{end}}
+  </section>{{end}}
+</div>
+{{end}}
+
+{{/* gal-colors lists the roles. gallery.js writes the contrast into every output. */}}
+{{define "gal-colors"}}<table class="gal-colors" lang="en">
+  <tbody>{{range .}}<tr>
+    <td><i style="background: var({{.Token}})"></i></td>
+    <th><code>{{.Token}}</code><small>{{.Use}}</small></th>
+    <td>{{$role := .}}{{range .On}}<span class="gal-on" style="background: var({{.}}); color: var({{$role.Token}})" data-least="{{$role.Least}}" title="{{$role.Token}} on {{.}}">Aa <output></output></span>{{end}}</td>
+  </tr>{{end}}</tbody>
+</table>{{end}}

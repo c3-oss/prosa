@@ -90,6 +90,7 @@ func loadViews() (views, error) {
 		{"side_panel", ""},
 		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
+		{"gallery", "gallery.html"},
 	}
 	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(
 		templates.FS,
@@ -203,6 +204,8 @@ func (p *Panel) routes() {
 		slog.Warn("dev-login enabled — DO NOT use in production",
 			"email", p.cfg.DevLoginEmail)
 		p.mux.HandleFunc("/dev-login", p.csrfProtected(p.handleDevLogin))
+		p.mux.HandleFunc("/design", p.requireSession(p.handleGallery))
+		p.mux.HandleFunc("/design/", p.requireSession(p.handleGallery))
 	}
 
 	p.mux.HandleFunc("/cli/authorize", p.requireSession(p.handleCliAuthorize))
@@ -308,6 +311,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
+			m["HasGallery"] = p.cfg.DevLoginEmail != ""
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {

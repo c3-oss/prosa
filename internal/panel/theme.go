@@ -77,6 +77,9 @@ func validTheme(id string) bool {
 // currentLook resolves the look for the request's owner, with the defaults
 // for anonymous requests or on any lookup failure.
 func (p *Panel) currentLook(r *http.Request) look {
+	if l, ok := r.Context().Value(lookKey{}).(look); ok { // the gallery tries another
+		return l
+	}
 	s, ok := p.cookie.FromRequest(r)
 	if !ok {
 		return defaultLook

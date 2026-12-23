@@ -1,0 +1,365 @@
+/* The gallery around the parts. The parts bring their own styles. */
+.gal-look {
+  display: grid;
+  gap: 10px;
+  padding-bottom: var(--space-2);
+}
+
+.gal-look .field {
+  width: 100%;
+}
+
+.gal-choice {
+  display: grid;
+  gap: 5px;
+  font-size: var(--text-sm);
+}
+
+.gal-choice .seg {
+  width: 100%;
+}
+
+.gal-choice .seg > * {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.gal-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.gal-title {
+  display: grid;
+  gap: 10px;
+  max-width: 78ch;
+}
+
+.gal-title h1 {
+  min-height: var(--control);
+  align-content: center;
+}
+
+.gal-when {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px 32px;
+}
+
+.gal-when dt {
+  font-weight: var(--w-bold);
+}
+
+.gal-when dd {
+  color: var(--text-2);
+}
+
+/* An example: what it is, the part on the ground of a page, its markup. */
+.gal-examples {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.gal-examples.is-small:not(.is-every) {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+.gal-example {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-content: start;
+}
+
+.gal-example h2 {
+  font-size: var(--text-md);
+}
+
+.gal-example header p {
+  max-width: 78ch;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.gal-box {
+  position: relative;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid color-mix(in oklab, var(--text-2) 30%, transparent);
+  border-radius: var(--radius-box);
+  background: var(--bg);
+  color: var(--text-1);
+}
+
+/* What is fixed to the window stays in the box, with room to open. */
+.gal-box.is-held {
+  min-height: 330px;
+  contain: layout;
+}
+
+.is-every .gal-example {
+  grid-template-rows: auto;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+.is-every:not(.is-small) .gal-example {
+  grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr));
+}
+
+.is-every .gal-example > :is(header, .gal-code) {
+  grid-column: 1 / -1;
+}
+
+.gal-theme {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.gal-code pre {
+  margin: 8px 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--bg-elev-1);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  tab-size: 2;
+}
+
+.gal-code h3 {
+  margin-top: 12px;
+  font-size: var(--text-sm);
+}
+
+.gal-about :is(h2, dt) {
+  font-size: var(--text-base);
+}
+
+.gal-about h2:not(:first-child) {
+  margin-top: var(--space-4);
+}
+
+.gal-about p {
+  max-width: 78ch;
+}
+
+.gal-keys {
+  display: grid;
+  grid-template-columns: fit-content(40%) 1fr;
+  gap: 6px 16px;
+}
+
+.gal-keys > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.gal-keys kbd {
+  font: var(--w-medium) var(--text-sm) / 1.4 var(--font-sans);
+}
+
+/* Colors, type, space */
+.gal-colors {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.gal-colors :is(td, th) {
+  padding: 6px 14px 6px 0;
+  font-weight: var(--w-regular);
+  text-align: left;
+}
+
+.gal-colors small {
+  display: block;
+}
+
+.gal-colors i,
+.gal-tints i,
+.gal-corners i {
+  display: block;
+  width: 44px;
+  height: 34px;
+  border: 1px solid color-mix(in oklab, var(--text-2) 30%, transparent);
+  border-radius: var(--radius-small);
+}
+
+.gal-on {
+  display: inline-block;
+  min-width: 92px;
+  margin: 2px 4px 2px 0;
+  padding: 5px 9px;
+  border-radius: var(--radius-small);
+}
+
+.gal-on output {
+  float: right;
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gal-on.is-low {
+  outline: 2px solid var(--danger);
+}
+
+.gal-tints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gal-tints [class^="s"] {
+  background: var(--mark, var(--land));
+}
+
+.gal-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  align-items: baseline;
+}
+
+.gal-type code {
+  flex: 0 0 104px;
+}
+
+.gal-space {
+  height: 12px;
+  background: var(--accent);
+}
+
+.gal-corners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.gal-corners :is(small, code) {
+  display: block;
+}
+
+.gal-corners i {
+  width: 96px;
+  height: 60px;
+  margin-bottom: 6px;
+  background: var(--bg-elev-1);
+}
+
+.gal-lands {
+  margin-bottom: 6px;
+}
+
+/* The overview */
+.gal-group h2 {
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.gal-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.gal-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+}
+
+.gal-tile:hover {
+  background: var(--btn-hover);
+}
+
+.gal-tile:has(a:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gal-tile h3 {
+  padding: 12px 14px 0;
+}
+
+.gal-tile p {
+  padding: 2px 14px 14px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.gal-tile h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.gal-tile a {
+  outline: none;
+}
+
+.gal-sample {
+  height: 150px;
+  overflow: hidden;
+  background: var(--half);
+  contain: strict;
+}
+
+.gal-sample > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  padding: 14px;
+}
+
+/* Seen from further away, as wide as on a page. */
+.gal-sample.is-wide > div {
+  display: block;
+  width: 760px;
+  padding: 26px;
+  zoom: 0.5;
+}
+
+/* A window of its own, so the rules for narrow screens count. */
+.gal-window {
+  overflow-x: auto;
+}
+
+.gal-window iframe {
+  display: block;
+  width: calc(var(--window) + 2px);
+  height: 760px;
+  border: 1px solid color-mix(in oklab, var(--text-2) 55%, transparent);
+  border-radius: var(--radius-box);
+}
+
+body:has(.gal-bare) :is(.top, .skip) {
+  display: none;
+}
+
+.gal-bare {
+  padding: var(--space-3) 16px var(--space-6);
+}
+
+@media (max-width: 760px) {
+  .page-gallery .fleet-list {
+    display: grid;
+    gap: 10px;
+    overflow: visible;
+  }
+
+  .page-gallery .fleet-list .side-list {
+    display: none;
+  }
+
+  .gal-width {
+    display: none;
+  }
+}

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -76,19 +77,36 @@ func TestTheSiteDrawsItsOwnLists(t *testing.T) {
 
 func TestStylesHaveNoDeadClasses(t *testing.T) {
 	t.Parallel()
-	var used strings.Builder
+	var used, shown strings.Builder // on a screen, and in the gallery
 	for _, files := range []map[string]string{
 		readAll(t, templates.FS, "*.html"), readAll(t, assets.FS, "*.js"), readAll(t, os.DirFS("."), "*.go"), readAll(t, os.DirFS("render"), "*.go"),
 	} {
 		for name, text := range files {
-			if !strings.HasSuffix(name, "_test.go") {
+			switch {
+			case strings.HasSuffix(name, "_test.go"):
+			case strings.HasPrefix(name, "gallery"):
+				shown.WriteString(text)
+			default:
 				used.WriteString(text)
 			}
 		}
 	}
-	words := map[string]bool{}
-	for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(used.String(), -1) {
-		words[w] = true
+	split := func(text string) map[string]bool {
+		words := map[string]bool{}
+		for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(text, -1) {
+			words[w] = true
+		}
+		return words
+	}
+	words, waiting := split(used.String()), map[string]bool{}
+	for _, group := range gallery() {
+		for _, p := range group.Parts {
+			if p.Proposal { // its screens are on their way
+				for _, e := range p.Examples {
+					maps.Copy(waiting, split(e.Markup))
+				}
+			}
+		}
 	}
 	comment := regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)`)
 	selector := regexp.MustCompile(`\.(-?[a-zA-Z][\w-]*)`)
@@ -98,6 +116,9 @@ func TestStylesHaveNoDeadClasses(t *testing.T) {
 	for name, css := range readAll(t, assets.FS, "css/*.css") {
 		for _, m := range selector.FindAllStringSubmatch(comment.ReplaceAllString(css, ""), -1) {
 			built := slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(m[1], strings.TrimSuffix(p, "{{")) })
+			if name == "gallery.css" && strings.Contains(shown.String(), m[1]) || waiting[m[1]] {
+				continue
+			}
 			if !words[m[1]] && !built && !generated.MatchString(m[1]) {
 				dead = append(dead, name+" ."+m[1])
 			}
