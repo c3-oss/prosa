@@ -185,8 +185,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	s.total, s.before = sumFacts(s.facts), sumFacts(s.prev)
 
 	window := factFilter{Since: win.since, Until: win.until}.apply(all)
-	projects := busiestProjects(window)
-	menus := p.menus(r, sel, projects, devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, window, devices)
 	s.fam = p.familiesFor(r, nil)
 	links := stripQuery(q, "page", "session")
 	s.carry = func(path string, set ...string) string { return withQuery(path, links, set...) }

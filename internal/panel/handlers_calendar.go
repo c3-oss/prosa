@@ -101,7 +101,7 @@ func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, 
 		own.Set("date", per.Anchor.Format(time.DateOnly))
 	}
 	active := buildDashboardActiveFilters(own, "/", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
-	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, c, window, devices)
 	pf := newPageFilters(r, "/", "", active, "", menus...)
 	hidden := []hiddenField{{"view", per.View}}
 	for _, h := range pf.Hidden {

@@ -183,7 +183,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 	choice := wf.choice
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
-	menus := p.menus(r, choice, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, choice, window, devices)
 	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
 	return wf
 }

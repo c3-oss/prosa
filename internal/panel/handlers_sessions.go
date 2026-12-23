@@ -208,7 +208,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
-	menus := p.menus(r, sel, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, window, devices)
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))

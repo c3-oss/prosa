@@ -123,7 +123,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 
 	all := sideItem{Name: "All profiles", Value: startedOrRan(everyone.sum()), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
-	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, c, window, devices)
 	data := map[string]any{
 		"Title": "Profiles", "Nav": "profiles", "CSRF": p.csrfFromRequest(r),
 		"All": all, "List": list, "Quiet": quiet, "Window": windowTitle(last),

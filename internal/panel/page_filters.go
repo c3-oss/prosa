@@ -3,6 +3,7 @@ package panel
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -57,7 +58,12 @@ var filterParams = []string{"agent", "project", "profile", "device", "device_nam
 
 func newPageFilters(r *http.Request, action, last string, active []activeFilter, defaultLast string, menus ...filterMenu) pageFilters {
 	q := stripQuery(r.URL.Query(), "page", "session", "day", "year")
-	pf := pageFilters{Action: action, Window: windowTitle(last), Menus: menus}
+	pf := pageFilters{Action: action, Window: windowTitle(last)}
+	for _, m := range menus {
+		if len(m.Options) > 1 || m.Active { // one option filters nothing
+			pf.Menus = append(pf.Menus, m)
+		}
+	}
 	for _, a := range active {
 		if a.Label != "Window" { // the window row shows it already
 			pf.Active = append(pf.Active, a)
@@ -139,11 +145,20 @@ func pickFilters(q url.Values) filterChoice {
 	}
 }
 
-// menus builds the four dropdowns every page shares.
-func (p *Panel) menus(r *http.Request, c filterChoice, projects []string, devices deviceNames, profiles []string) []filterMenu {
-	machines := devices.ids(c.Devices)
+// menus builds the four dropdowns the pages share. facts are the sessions of
+// the window before any filter.
+func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices deviceNames) []filterMenu {
+	machines, projects := devices.ids(c.Devices), busiestProjects(facts)
+	agents := distinct(facts, func(f *fact) string { return f.Agent })
+	profiles := distinct(facts, func(f *fact) string { return f.Profile })
+	ran := slices.DeleteFunc(slices.Clone(panelAgents), func(a string) bool {
+		return !slices.Contains(agents, a) && !slices.Contains(c.Agents, a)
+	})
+	if len(facts) == 0 {
+		ran = panelAgents
+	}
 	return []filterMenu{
-		newFilterMenu("agent", "Agent", "All agents", "", panelAgents, c.Agents, func(v string) filterOption {
+		newFilterMenu("agent", "Agent", "All agents", "", ran, c.Agents, func(v string) filterOption {
 			return filterOption{Label: displayAgent(v)}
 		}),
 		newFilterMenu("project", "Project", "All projects", "No projects in this window.", dashboardOptions(projects, c.Projects), c.Projects, p.projectOption(r, projects)),
