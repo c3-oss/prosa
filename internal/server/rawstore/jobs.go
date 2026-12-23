@@ -553,6 +553,45 @@ func (f *Files) leave(ctx context.Context, id, uri string) {
 }
 
 func (r *run) move(ctx context.Context) error {
+	if err := r.moveAll(ctx); err != nil || !r.job.RemoveOld {
+		return err
+	}
+	return r.sweep(ctx)
+}
+
+// sweep removes the old copies that an interruption of this move left behind.
+func (r *run) sweep(ctx context.Context) error {
+	rows, err := r.f.pool.Query(ctx, `SELECT s.id, s.raw_uri, s.raw_hash, s.raw_size, c.uri FROM storage_copies c JOIN sessions s ON s.id = c.session_id
+		WHERE c.copied_at >= $1`, r.job.Created)
+	if err != nil {
+		return err
+	}
+	type leftover struct {
+		now one
+		old string
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l leftover, err error) {
+		return l, row.Scan(&l.now.id, &l.now.uri, &l.now.hash, &l.now.size, &l.old)
+	})
+	if err != nil {
+		return err
+	}
+	for _, l := range all {
+		err := r.f.verify(ctx, l.now, true)
+		if err == nil {
+			_, err = r.f.discard(ctx, l.now.id, l.old)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			r.f.log.Warn("storage: an old copy stays behind", "uri", l.old, "err", err)
+		}
+	}
+	return nil
+}
+
+func (r *run) moveAll(ctx context.Context) error {
 	if r.to == nil {
 		return &Problem{Kind: Unset, Say: "The place to move to is not set up anymore.", Fix: "Add it to the settings of the server again, or stop the move."}
 	}

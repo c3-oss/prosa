@@ -194,6 +194,16 @@ func TestMoveGoesOnAfterARestart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Running, job.State)
 
+	// The worst moment: the record names the new file, and the old one was not removed.
+	var left one
+	require.NoError(t, h.files.pool.QueryRow(t.Context(), `SELECT id, raw_uri, raw_hash, raw_size FROM sessions WHERE starts_with(raw_uri, $1) LIMIT 1`, "file://"+h.new).
+		Scan(&left.id, &left.uri, &left.hash, &left.size))
+	stale := h.place(h.files, "main").Base() + "left/behind"
+	require.NoError(t, os.MkdirAll(filepath.Join(h.old, "left"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, "left", "behind"), []byte("x"), 0o600))
+	_, err = h.files.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, 1)`, stale, left.id, left.hash)
+	require.NoError(t, err)
+
 	next := h.open()
 	now, err := next.Current(t.Context())
 	require.NoError(t, err)
