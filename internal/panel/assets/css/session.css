@@ -1,8 +1,13 @@
 #side-panel {
+  --bar: 54px; /* what shows of the bar above */
   container: session / inline-size;
+  position: sticky;
+  top: 0;
+  align-self: start;
   min-width: 0;
-  min-height: 0;
+  height: calc(100dvh - var(--bar));
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-top-left-radius: var(--radius-panel);
   background: var(--bg-elev-1);
   scrollbar-width: thin;
@@ -150,7 +155,7 @@
   flex-direction: column;
   gap: 26px;
   align-self: start;
-  max-height: 100dvh;
+  max-height: calc(100dvh - var(--bar));
   padding: 16px 20px 40px;
   overflow-y: auto;
   background: var(--bg-elev-2);
@@ -306,8 +311,9 @@ a.trunk[href]:hover,
     position: fixed;
     z-index: 50;
     inset: 0;
+    align-self: stretch;
+    height: auto;
     border-radius: 0;
-    overscroll-behavior: contain;
   }
 
   .sp-header {

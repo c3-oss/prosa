@@ -91,7 +91,7 @@ func TestSessionsPageMarksTheActiveSort(t *testing.T) {
 	} {
 		body := getPage(t, p, "/sessions"+query)
 		require.Contains(t, body, want)
-		require.Equal(t, 1, strings.Count(body, `title="Sorted `))
+		require.Equal(t, 2, strings.Count(body, `title="Sorted `), "its column and the menu of narrow pages")
 	}
 }
 

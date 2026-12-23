@@ -10,7 +10,7 @@
 > A conversation, a chat, an informal exchange of ideas.
 > Prosa lets you have a conversation with your own work history.
 
-[![Home in the web panel: the last year and each day's work](docs/panel/screenshots/home-overview.png)](docs/panel/screenshots/home-overview.png)
+[![Home in the web panel: each day's work beside a map of the year](docs/panel/screenshots/home-overview.png)](docs/panel/screenshots/home-overview.png)
 
 <p align="center"><a href="#screenshots">More screenshots</a></p>
 
@@ -52,7 +52,7 @@ The web panel, with made-up data. Select an image to open it at full size.
       <b>Projects.</b> A map where size is the work you put in.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/panel/screenshots/sessions-search.png"><img src="docs/panel/screenshots/sessions-search.png" alt="Search results with filters and a map of where they are"></a><br>
+      <a href="docs/panel/screenshots/sessions-search.png"><img src="docs/panel/screenshots/sessions-search.png" alt="Search results with filters and columns that sort them"></a><br>
       <b>Search.</b> Every prompt and answer, with filters.
     </td>
   </tr>

@@ -1,8 +1,7 @@
-/* Three columns that scroll on their own: where, list, session. */
+/* The list scrolls with the page. A session stands beside it in full height. */
 .app[data-nav="sessions"] {
   display: grid;
-  grid-template: 54px minmax(0, 1fr) / minmax(0, 1fr);
-  height: 100dvh;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .app[data-nav="sessions"] .top {
@@ -11,7 +10,6 @@
 
 .app[data-nav="sessions"] .main {
   min-width: 0;
-  min-height: 0;
 }
 
 #side-panel:empty {
@@ -20,60 +18,17 @@
 
 .app[data-nav="sessions"]:has(#side-panel > *) {
   grid-template-columns: clamp(300px, 28vw, 430px) minmax(0, 1fr);
-}
-
-.gazetteer {
-  display: grid;
-  grid-template-columns: 262px minmax(0, 1fr);
-  height: 100%;
-}
-
-.gazetteer.is-plain {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.app:has(#side-panel > *) .gazetteer {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.app:has(#side-panel > *) .gaz-index {
-  display: none;
-}
-
-.gaz-index {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--space-3) 0 0 28px;
-}
-
-.gaz-index .minimap {
-  flex: none;
-  margin-bottom: var(--space-3);
-}
-
-.gaz-head {
-  display: grid;
-  gap: var(--space-2);
-  padding-bottom: var(--space-2);
-}
-
-.gaz-head h2 {
-  font-size: var(--text-md);
-}
-
-.gaz-index .side-list {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  min-height: calc(100dvh + 54px);
 }
 
 .feed {
   container: feed / inline-size;
   min-width: 0;
-  padding: var(--space-3) 28px 40px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  padding: var(--space-3) max(28px, (100% - 1504px) / 2) 40px;
+}
+
+.feed > .notice {
+  margin-bottom: var(--space-3);
 }
 
 .search {
@@ -83,15 +38,56 @@
   margin-left: auto;
 }
 
-.feed-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  align-items: center;
+.search .has-key {
+  flex: 1;
 }
 
-.feed-toggle {
+.feed-head .note {
+  margin: 0;
+}
+
+/* The names of the columns sort the list where there are columns. */
+.feed-toggle,
+.feed-head > .named {
   display: none;
+}
+
+.line-heads {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  min-height: 34px;
+  background: var(--bg);
+}
+
+.line-heads:hover {
+  background: var(--bg);
+}
+
+.line-heads > * {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.line-heads a {
+  text-decoration: none;
+}
+
+.line-heads a:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
+.line-heads [aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+}
+
+:is(.line-heads, .project-head) svg {
+  width: 11px;
+  height: 11px;
+  margin-left: 3px;
 }
 
 /* The list is one block of land: each project's color fills its rows. */
@@ -141,7 +137,7 @@
 .feed-day {
   position: sticky;
   z-index: 2;
-  top: -12px;
+  top: 34px;
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -179,17 +175,43 @@
 }
 
 @container feed (max-width: 620px) {
+  .feed-head :is(.note, .search) {
+    flex: 1 0 100%;
+  }
+
   .feed-toggle {
     display: inline-flex;
+    margin-left: auto;
+  }
+
+  .feed-head > .named,
+  .feed-head > .named .seg {
+    flex-wrap: wrap;
+  }
+
+  .line-heads {
+    display: none;
+  }
+
+  .feed-day {
+    top: 0;
+  }
+
+  .line-heads + .feed-day {
+    margin-top: 0;
+    padding-top: 0;
   }
 
   .search {
     margin-left: 0;
   }
 
-  .search .btn,
-  .feed-head:not(.is-filtering) :is(.menus, .named) {
+  .feed-head:not(.is-filtering) .menus {
     display: none;
+  }
+
+  .feed-head.is-filtering > .named {
+    display: flex;
   }
 }
 
@@ -217,39 +239,17 @@
 }
 
 @media (max-width: 1100px) {
-  .gazetteer {
-    grid-template-columns: 204px minmax(0, 1fr);
-  }
-
   .feed {
     padding-inline: 20px;
-  }
-
-  .gaz-index {
-    padding-left: 20px;
   }
 }
 
 @media (max-width: 760px) {
   .app[data-nav="sessions"] {
     display: block;
-    height: auto;
-  }
-
-  .gazetteer {
-    display: block;
-  }
-
-  .gaz-index {
-    display: none;
   }
 
   .feed {
     padding: 4px 16px 110px;
-    overflow: visible;
-  }
-
-  .feed-day {
-    top: 0;
   }
 }

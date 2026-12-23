@@ -13,14 +13,20 @@
   flex-wrap: wrap;
   gap: 10px var(--space-5);
   align-items: center;
-  margin-top: var(--space-6);
-  scroll-margin-top: 64px;
+  margin-top: var(--space-5);
+}
+
+/* The names of the columns sort the list where there are columns. */
+@media (min-width: 561px) {
+  .list-tools .named {
+    display: none;
+  }
 }
 
 .page-projects .project-head {
   position: sticky;
   z-index: 5;
-  top: 54px;
+  top: 0;
   background: var(--bg);
 }
 

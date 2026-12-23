@@ -24,12 +24,23 @@ func TestProfilesListsEveryPairBesideTheOverview(t *testing.T) {
 	for _, want := range []string{
 		`action="/profiles"`, ">Active profiles<", ">Sessions outside default<", "1 of 6", ">17%<",
 		">Sessions per profile<", `data-chart="profile-trend"`, ">Codex / default<", ">Codex / work<", ">Claude Code / default<",
-		">Tokens and spend per profile<", ">By device<", "/sessions?device=dev-1&amp;last=30d", "/sessions?agent=codex&amp;device=dev-1&amp;last=30d&amp;profile=work",
-		`href="/profiles?agent=codex&amp;last=30d&amp;profile=work"`, `name="profile" value="work"`,
+		">Tokens and spend per profile<",
+		`href="/profiles?agent=codex&amp;last=30d&amp;profile=work"`,
 	} {
 		require.Contains(t, body, want)
 	}
 	require.Contains(t, body, `href="/profiles?last=30d" aria-current="true"`)
+	require.NotContains(t, body, "Show by device", "there is one device")
+}
+
+func TestProfilesByDeviceNeedTwo(t *testing.T) {
+	sessions := atlasSessions()
+	sessions[1].DeviceId = "dev-2"
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))}})
+	body := getPage(t, p, "/profiles")
+	for _, want := range []string{">Show by device<", "/sessions?device=dev-1&amp;last=30d", "/sessions?agent=codex&amp;device=dev-1&amp;last=30d&amp;profile=work"} {
+		require.Contains(t, body, want)
+	}
 }
 
 func TestProfileDetailCoversOnePair(t *testing.T) {
@@ -163,28 +174,34 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	)
 	body := getPage(t, p, "/devices")
 	for _, want := range []string{
-		`href="#device-dev-1"`, `id="device-dev-1"`, "synced 2h ago", "laptop.local", "never synced",
+		`href="/devices?device=dev-1&amp;last=30d" aria-current="true"`, `<h1>Laptop</h1>`, "synced 2h ago", "laptop.local", "never synced",
 		"/sessions?device=dev-1&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?device=dev-1&amp;last=30d"`,
 		`href="/profiles?agent=codex&amp;device=dev-1&amp;last=30d&amp;profile=default"`,
-		`action="/devices/dev-1/rename"`, `action="/devices/dev-1/revoke"`, `action="/devices/dev-9/rename"`,
-		"No sessions from this device in this window.",
+		`action="/devices/dev-1/rename"`, `action="/devices/dev-1/revoke"`,
 	} {
 		require.Contains(t, body, want)
 	}
+	require.NotContains(t, body, "dev-9/rename", "one device at a time")
+	require.Less(t, strings.Index(body, `device=dev-2&amp;last=30d"`), strings.Index(body, `device=dev-9&amp;last=30d"`), "revoked devices come last")
+
+	body = getPage(t, p, "/devices?device=dev-9")
+	require.Contains(t, body, `href="/devices?device=dev-9&amp;last=30d" aria-current="true"`)
+	require.Contains(t, body, `href="/devices?device=dev-9&amp;last=7d"`, "a window keeps the device")
+	require.Contains(t, body, "No sessions from this device in this window.")
+	require.Contains(t, body, `action="/devices/dev-9/rename"`)
 	require.NotContains(t, body, `action="/devices/dev-9/revoke"`)
-	require.Less(t, strings.Index(body, `id="device-dev-1"`), strings.Index(body, `id="device-dev-9"`), "revoked devices come last")
 	require.Contains(t, getPage(t, p, "/devices?notice=updated"), "Device updated.")
 	require.Contains(t, getPage(t, newFleetPanel(t, nil), "/devices"), "prosa login")
 }
 
 func TestDevicesWithOneNameAreToldApart(t *testing.T) {
 	p := newFleetPanel(t, nil, &prosav1.Device{Id: "aaaa1111-x", Hostname: "laptop"}, &prosav1.Device{Id: "bbbb2222-x", FriendlyName: "laptop"})
-	body := getPage(t, p, "/devices")
-	for _, name := range []string{"laptop (aaaa1111)", "laptop (bbbb2222)"} {
-		require.Contains(t, body, "<h2>"+name+"</h2>")
+	for id, name := range map[string]string{"aaaa1111-x": "laptop (aaaa1111)", "bbbb2222-x": "laptop (bbbb2222)"} {
+		body := getPage(t, p, "/devices?device="+id)
+		require.Contains(t, body, "<h1>"+name+"</h1>")
 		require.Contains(t, body, `data-confirm="Revoke `+name+`?`)
 	}
-	require.Contains(t, body, `name="friendly_name" value="laptop"`, "renaming starts from the name alone")
+	require.Contains(t, getPage(t, p, "/devices?device=bbbb2222-x"), `name="friendly_name" value="laptop"`, "renaming starts from the name alone")
 }
 
 func TestProfileTableLinksKeepTheFilters(t *testing.T) {
@@ -216,7 +233,7 @@ func TestDeviceActionsNeedTheToken(t *testing.T) {
 	token, _, _ = strings.Cut(token, `"`)
 	rec := post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" Desk "}})
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "/devices?notice=updated", rec.Header().Get("Location"))
+	require.Equal(t, "/devices?notice=updated&device=dev-1", rec.Header().Get("Location"))
 	require.Equal(t, http.StatusBadRequest, post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" "}}).Code)
 	require.Equal(t, http.StatusSeeOther, post("/devices/dev-1/revoke", url.Values{"csrf": {token}}).Code)
 	require.Equal(t, []string{"rename dev-1 Desk", "revoke dev-1"}, calls)

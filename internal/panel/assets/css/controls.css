@@ -1,5 +1,36 @@
 /* Every control: one height, one type size, colors from the surface. */
 
+/* A control answers the press before the page does. */
+:is(.btn, .tab, .chip, .th-sort, .seg > *, .menu > summary) {
+  transition: background-color var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+  touch-action: manipulation;
+}
+
+:is(.btn, .tab, .chip, .seg > *, .menu > summary):active:not(:disabled) {
+  transform: var(--press);
+}
+
+/* The one that a page or a part of it is on its way for. */
+.is-used {
+  animation: waiting 700ms 150ms ease-in-out infinite alternate;
+  cursor: progress;
+}
+
+@keyframes waiting {
+  to { opacity: 0.5; }
+}
+
+/* A small thing to click has room around it. */
+:is(.link-btn, .top-link, .repo, .legend-pick) {
+  position: relative;
+}
+
+:is(.link-btn, .top-link, .repo, .legend-pick)::after {
+  content: "";
+  position: absolute;
+  inset: -6px -5px;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -222,6 +253,68 @@
   color: var(--text-1);
 }
 
+.menu[open] > .menu-pop,
+.nav-more[open] > .pop {
+  animation: drop var(--duration-base) var(--ease);
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Says that something did not load, over the end of the page. */
+.failure {
+  position: fixed;
+  z-index: 50;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 10px 10px 16px;
+  transform: translateX(-50%);
+}
+
+.failure p {
+  margin-right: 8px;
+}
+
+/* A field that a key opens, and the key. */
+.has-key {
+  position: relative;
+}
+
+.has-key kbd {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  min-width: 20px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-small);
+  color: var(--text-2);
+  font: var(--w-medium) var(--text-xs) / 18px var(--font-sans);
+  text-align: center;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.has-key .input:not(:placeholder-shown) + kbd,
+.has-key .input:focus + kbd {
+  display: none;
+}
+
+@media (hover: none) {
+  .has-key kbd {
+    display: none;
+  }
+}
+
 /* Filter row */
 .filters {
   display: flex;
@@ -409,7 +502,6 @@
 
 @media (max-width: 760px) {
   /* A row that does not fit scrolls sideways, out to the edges. */
-  .menus,
   .tabs,
   .named {
     flex-wrap: nowrap;
@@ -421,22 +513,39 @@
     scrollbar-width: none;
   }
 
-  .menus > *,
   .tabs > *,
   .named > * {
     flex: none;
   }
 
+  /* The four menus share the width. A chosen value takes what it needs. */
   .menus {
-    gap: 6px;
+    gap: 5px;
+    width: 100%;
+  }
+
+  .menus > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .menu > summary {
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 6px 0 8px;
+  }
+
+  .menu-value[data-short] {
+    font-size: 0;
+  }
+
+  .menu-value[data-short]::before {
+    content: attr(data-short);
+    font-size: var(--text-sm);
   }
 
   .tabs .tab[aria-current] {
     scroll-initial-target: nearest;
-  }
-
-  .filters {
-    max-width: calc(100% + 32px);
   }
 
   .filters > .seg {
@@ -448,7 +557,7 @@
   }
 
   .menu > summary {
-    max-width: 56vw;
+    max-width: 100%;
   }
 
   .menu-pop {
@@ -483,5 +592,11 @@
   .link-btn:is(button, summary) {
     min-height: var(--control);
     align-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .menus > * {
+    flex-basis: 40%;
   }
 }

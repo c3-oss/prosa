@@ -16,7 +16,15 @@
 
 html {
   background: var(--bg);
-  scroll-padding-top: 72px;
+}
+
+/* Room for the headings that stay above these, so none covers what has focus. */
+:is(.feed-row, .cal-open a, .cal-hours a, .project-group :is(a, button)) {
+  scroll-margin-top: 72px;
+}
+
+#days {
+  scroll-margin-top: 16px;
 }
 
 body {
@@ -227,7 +235,7 @@ a.plate:hover {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }

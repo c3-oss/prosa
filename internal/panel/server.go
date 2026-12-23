@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/c3-oss/prosa/internal/httpserver"
 	"github.com/c3-oss/prosa/internal/panel/rpc"
 	"github.com/c3-oss/prosa/internal/panel/session"
@@ -85,6 +87,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"profiles", "profiles.html"},
 		{"settings", "settings.html"},
 		{"devices", "devices.html"},
+		{"trouble", "trouble.html"},
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
 		{"side_panel", ""},
@@ -211,6 +214,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/settings", p.requireSession(p.handleSettings))
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
 	p.mux.HandleFunc("/settings/shape", p.requireSession(p.csrfProtected(p.handleSetShape)))
+	p.mux.HandleFunc("/settings/keep", p.requireSession(p.csrfProtected(p.handleKeep)))
 	p.mux.HandleFunc("/settings/window", p.requireSession(p.csrfProtected(p.handleSetDefaultWindow)))
 	p.mux.HandleFunc("/settings/app-tokens", p.requireSession(p.csrfProtected(p.handleCreateAppToken)))
 	p.mux.HandleFunc("/settings/app-tokens/revoke", p.requireSession(p.csrfProtected(p.handleRevokeAppToken)))
@@ -298,6 +302,47 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	}
 }
 
+// trouble is a page that says why there is no other.
+type trouble struct {
+	Title, Text, Reason string
+	URL, Action         string
+}
+
+// answer sends t as a page, or its status alone when only a part of a page
+// was asked for.
+func (p *Panel) answer(w http.ResponseWriter, r *http.Request, status int, t trouble) {
+	if r.Header.Get("HX-Request") != "" {
+		http.Error(w, t.Title, status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
+}
+
+func (p *Panel) missing(w http.ResponseWriter, r *http.Request) {
+	p.answer(w, r, http.StatusNotFound, trouble{
+		Title: "There is nothing at this address", Text: "The address may be mistyped, or what it named is gone.",
+		URL: "/", Action: "Go to Home",
+	})
+}
+
+// unavailable answers for the prosa server when it failed to.
+func (p *Panel) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		p.missing(w, r)
+		return
+	}
+	t := trouble{
+		Title: "The prosa server did not answer", Text: "Check that it is running and that this panel can reach it.",
+		Reason: err.Error(), URL: "/", Action: "Go to Home",
+	}
+	if r.Method == http.MethodGet {
+		t.URL, t.Action = r.URL.RequestURI(), "Try again"
+	}
+	p.answer(w, r, http.StatusBadGateway, t)
+}
+
 // templateFuncs are the helpers exposed to every template.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
@@ -319,12 +364,14 @@ func templateFuncs() template.FuncMap {
 		"stampSeconds": stampSeconds,
 		"soft":         func() bool { return false },
 		"list":         func(v ...any) []any { return v },
+		// A word joiner after a hyphen keeps a name on one line.
+		"unbroken": func(s string) string { return strings.ReplaceAll(s, "-", "-\u2060") },
 	}
 }
 
 // pluralize returns "<n> <singular>" when n == 1 and "<n> <plural>" otherwise.
 // Used by templates so user-facing strings stay grammatical for both the
-// 1-session day in a 7d heatmap and the 200-session day in a 1y view.
+// 1-session day in a week and the 200-session day in a 1y view.
 func pluralize(n int64, singular, plural string) string {
 	if n == 1 {
 		return "1 " + singular

@@ -12,6 +12,7 @@
   <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
   <script defer src="{{assetPath "keyboard.js"}}"></script>
   <script defer src="{{assetPath "sse.js"}}"></script>
+  <script defer src="{{assetPath "feedback.js"}}"></script>
   <script defer src="{{assetPath "widgets.js"}}"></script>
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
@@ -20,6 +21,7 @@
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
 <body>
+  <a class="btn skip" href="#main">Skip to the content</a>
   {{template "agent-marks"}}
   <div class="app" data-nav="{{.Nav}}">
     <header class="top">
@@ -46,20 +48,16 @@
         </details>
       </nav>
       <div class="top-end">
-        {{if ne .Nav "sessions"}}<form class="top-search" action="/sessions" role="search">
-          <input class="input" id="site-search" type="search" name="q" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">
+        {{if ne .Nav "sessions"}}<form class="top-search has-key" action="/sessions" role="search">
+          <input class="input" id="site-search" type="search" name="q" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}
         <a class="top-link news" href="/sessions?last=12h" title="Sessions that arrived or changed while this page was open">
           <span id="new-sessions-count" class="tag is-on zero">0</span> new
         </a>
         <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
-        <form class="top-logout" method="post" action="/logout">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="top-link" type="submit">Log out</button>
-        </form>
       </div>
     </header>
-    <main class="main" id="main">
+    <main class="main" id="main" tabindex="-1">
       {{block "content" .}}{{end}}
     </main>
     <aside id="side-panel" tabindex="-1" aria-label="Session details">{{block "side" .}}{{end}}</aside>

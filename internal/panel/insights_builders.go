@@ -295,53 +295,20 @@ func buildScheduleKPIs(grid punchcardGrid) scheduleView {
 	}
 }
 
-// streaksView powers the consistency KPIs: streaks from the trailing 53-week
-// heatmap, active-day share from the filtered window.
-type streaksView struct {
-	Current    string // "4 days"
-	Longest    string // "11 days"
-	ActivePct  string // "62%"
-	ActiveDays string // "45 / 72 days"
-}
-
-// buildStreaks computes the current streak (active days ending today, or
-// yesterday when today is quiet), the longest streak, and the active-day
-// share over the filtered window. Rows have every day there is up to today.
-func buildStreaks(trailingRows, windowRows []*prosav1.AnalyticsRow) streaksView {
-	trailing := foldDayTotals(trailingRows)
-	days := slices.Sorted(maps.Keys(trailing))
-	var longest, run int64
-	for i, day := range days {
-		if trailing[day] > 0 {
-			run++
-			longest = max(longest, run)
-		} else if i < len(days)-1 {
-			run = 0
-		}
-	}
-
-	window := foldDayTotals(windowRows)
-	var active int64
-	for _, n := range window {
+// activeDays is the share of the window's days with a session, and both counts.
+// Rows have every day there is up to today.
+func activeDays(rows []*prosav1.AnalyticsRow) (share, counts string) {
+	days := foldDayTotals(rows)
+	active := 0
+	for _, n := range days {
 		if n > 0 {
 			active++
 		}
 	}
-	total := int64(len(window))
-	activePct := "—"
-	if total > 0 {
-		activePct = fmt.Sprintf("%.0f%%", float64(active)/float64(total)*100)
-	}
-	return streaksView{
-		Current:    pluralize(run, "day", "days"),
-		Longest:    pluralize(longest, "day", "days"),
-		ActivePct:  activePct,
-		ActiveDays: fmt.Sprintf("%d / %s", active, pluralize(total, "day", "days")),
-	}
+	return formatShare(float64(active), float64(len(days))), fmt.Sprintf("%d / %s", active, pluralizeInt(len(days), "day", "days"))
 }
 
-// foldDayTotals sums heatmap rows per day. The server zero-fills missing days,
-// so the key set spans the whole queried window.
+// foldDayTotals sums the rows of each day.
 func foldDayTotals(rows []*prosav1.AnalyticsRow) map[string]int64 {
 	out := map[string]int64{}
 	for _, row := range rows {

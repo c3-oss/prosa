@@ -47,13 +47,14 @@ type profileDeviceRow struct {
 }
 
 type profilesOverview struct {
-	HasData bool
-	Started bool
-	Figures []figure
-	Trend   regionTrend
-	Rows    []profileRow
-	Devices []profileDeviceRow
-	Hours   []barRow // by profile, when no session started
+	HasData     bool
+	Started     bool
+	Figures     []figure
+	Trend       regionTrend
+	Rows        []profileRow
+	Devices     []profileDeviceRow
+	ManyDevices bool
+	Hours       []barRow // by profile, when no session started
 }
 
 type profileDetail struct {
@@ -86,7 +87,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	last, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
 	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		win.fail(w, r, err)
+		p.windowFailed(w, r, win, err)
 		return
 	}
 	c := pickFilters(q)
@@ -123,13 +124,14 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 
 	all := sideItem{Name: "All profiles", Value: startedOrRan(everyone.sum()), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
-	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, c, window, devices)
 	data := map[string]any{
 		"Title": "Profiles", "Nav": "profiles", "CSRF": p.csrfFromRequest(r),
 		"All": all, "List": list, "Quiet": quiet, "Window": windowTitle(last),
 	}
 	if one == nil {
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, c.Agents, c.Projects, c.Devices, c.Profiles)
+		menus = slices.DeleteFunc(menus, func(m filterMenu) bool { return m.Param == "profile" && !m.Active })
 		data["Filters"] = newPageFilters(r, "/profiles", last, active, defaultLast, menus...)
 		data["Overview"] = newProfilesOverview(mine, prev, win, devices, profileURL, withLast(q, last))
 	} else {
@@ -236,6 +238,7 @@ func newProfilesOverview(now, prev selection, win factWindow, devices deviceName
 	}
 	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.tokens, a.tokens) })
 	v.Devices = profileDevices(facts, devices, query)
+	v.ManyDevices = len(distinct(facts, func(f *fact) string { return f.DeviceID })) > 1
 	return v
 }
 

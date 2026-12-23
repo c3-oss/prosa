@@ -26,10 +26,10 @@
     <p class="sp-facts">
       <span>{{agentMark .Session.Agent}}{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
       <time title="{{stampSeconds .Session.StartedAt.AsTime}}">{{stamp .Session.StartedAt.AsTime}}</time>
-      <span><b>{{.DurationLabel}}</b></span>
+      {{if ne .DurationLabel "—"}}<span><b>{{.DurationLabel}}</b></span>{{end}}
       <span><b>{{.TurnsCount}}</b> {{if eq (print .TurnsCount) "1"}}turn{{else}}turns{{end}}</span>
-      <span><b>{{.ToolsCount}}</b> tool {{if eq (print .ToolsCount) "1"}}call{{else}}calls{{end}}</span>
-      <span title="{{.TokensTotalFull}} tokens"><b>{{.TokensTotal}}</b> tokens</span>
+      {{if .ToolsCount}}<span><b>{{.ToolsCount}}</b> tool {{if eq (print .ToolsCount) "1"}}call{{else}}calls{{end}}</span>{{end}}
+      {{if ne .TokensTotal "0"}}<span title="{{.TokensTotalFull}} tokens"><b>{{.TokensTotal}}</b> tokens</span>{{end}}
       {{if ne .Spend "n/a"}}<span title="{{.Cost}}"><b>{{.Spend}}</b> spend</span>{{end}}
       {{range .Kinds}}{{kindBadge .}}{{end}}
     </p>
@@ -38,7 +38,7 @@
   <div class="sp-body">
     <div class="sp-main">
       {{if .TurnGroups}}
-        <div class="sp-tools">
+        {{if gt .TurnsCount 6}}<div class="sp-tools">
           <div class="transcript-search" x-data="transcriptSearch"
                @htmx:after-request.window="pageLoaded($event)">
             <input class="input" type="search" placeholder="Find in transcript"
@@ -57,7 +57,7 @@
           <button class="btn btn-quiet sp-collapse-all" type="button"
                   aria-pressed="false"
                   title="Collapse all messages">Collapse all</button>
-        </div>
+        </div>{{end}}
         <section class="transcript" aria-label="session transcript" tabindex="-1">
           {{template "transcript_older" .}}
           {{template "turn_groups" .TurnGroups}}
@@ -67,7 +67,8 @@
       {{end}}
 
       <details class="raw-toggle">
-        <summary class="link-btn">View raw transcript</summary>
+        <summary class="link-btn">View raw transcript</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
+        <p class="note mono raw-hash">SHA-256 {{.Session.RawHash}}</p>
         <div id="raw-stream">{{template "raw_chunk" .}}</div>
       </details>
     </div>
@@ -106,14 +107,12 @@
         <dl class="facts">
           <dt>Started</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
           <dt>Last activity</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
-          <dt>Project</dt><dd>{{projectLink .Project}}</dd>
-          {{if .Folder}}<dt>Folder</dt><dd class="mono">{{.Folder}}</dd>{{end}}
+          {{if and .Folder (ne .Folder .Project.Label)}}<dt>Folder</dt><dd class="mono">{{.Folder}}</dd>{{end}}
           <dt>Profile</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
           <dt>Device</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
-          <dt>Tokens</dt><dd>{{.TokensIn}} in<br>{{.TokensOut}} out</dd>
-          <dt>Spend, estimated</dt><dd>{{if eq .Cost "n/a"}}No price for this model{{else}}{{.Cost}}{{end}}</dd>
+          {{if ne .TokensTotal "0"}}<dt>Tokens</dt><dd>{{.TokensIn}} in<br>{{.TokensOut}} out</dd>
+          <dt>Spend, estimated</dt><dd>{{if eq .Cost "n/a"}}No price for this model{{else}}{{.Cost}}{{end}}</dd>{{end}}
           <dt>ID</dt><dd class="mono">{{.Session.Id}}</dd>
-          <dt>Raw</dt><dd class="mono">{{fileSize .Session.RawSize}}<br>{{.Session.RawHash}}</dd>
         </dl>
       </section>
     </aside>
@@ -152,7 +151,7 @@
                   <span class="bubble-role">{{if eq .Role "user"}}You{{else if eq .Role "assistant"}}Agent{{else}}{{.Role}}{{end}}</span>
                   {{if eq .Kind "tool_result"}}<span class="bubble-tool-name">{{.ToolName}}</span>{{end}}
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
-                    <span class="cmd-chip">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
+                    <span class="cmd-chip" title="/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
                   {{end}}
                   {{if not .Ts.IsZero}}<time class="bubble-time">{{clockSeconds .Ts}}</time>{{end}}
                 </button>

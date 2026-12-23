@@ -1,5 +1,9 @@
 .cal-head {
-  margin-bottom: var(--space-3);
+  margin-block: var(--space-4) var(--space-3);
+}
+
+.cal-head .day-tools {
+  margin: 0;
 }
 
 /* Day and week */
@@ -19,7 +23,7 @@
 .cal-days {
   position: sticky;
   z-index: 5;
-  top: 54px;
+  top: 0;
   border-bottom: 1px solid var(--divider);
   border-radius: var(--radius-box) var(--radius-box) 0 0;
   background: var(--bg-elev-1);
@@ -350,10 +354,6 @@ a.cal-day:hover strong {
   display: inline-flex;
   gap: 1px;
   margin-right: 6px;
-}
-
-.is-pointing .blk:not(.is-pointed) {
-  opacity: 0.28;
 }
 
 .cal-now {
@@ -762,7 +762,7 @@ a.cal-date:hover {
   }
 
   .cal-mini-days > * {
-    height: 24px;
-    font-size: 11px;
+    height: 26px;
+    font-size: 12px;
   }
 }

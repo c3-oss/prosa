@@ -279,7 +279,7 @@ func TestPagesShowHoursWhenNothingStarted(t *testing.T) {
 		require.Contains(t, body, "30m", page)
 		if strings.HasPrefix(page, "/projects") {
 			require.Regexp(t, `class="place-locator">\s*<div[^>]*>\s*<`, body, "the map is drawn by hours")
-		} else {
+		} else if strings.HasPrefix(page, "/profiles") {
 			require.Contains(t, body, `<span class="side-value">30m</span>`, page)
 		}
 	}
@@ -470,18 +470,10 @@ func TestDaysGoBackOverASkippedDate(t *testing.T) {
 
 	setNow(t, now)
 	year := buildYearStrip(nil, yearStart(now), span{now, now}, now, measureSessions, "", func(string) string { return "" })
-	heat := buildHeatmap(dayRows(nil, heatmapStart(now), now))
 	for _, day := range year.Days {
 		at, err := time.Parse(time.DateOnly, day.Date)
 		require.NoError(t, err)
-		require.Equal(t, sinceMonday(at)+2, day.Row, day.Date)
-	}
-	for i, cell := range heat.Cells {
-		if !cell.Blank {
-			at, err := time.Parse(time.DateOnly, cell.Date)
-			require.NoError(t, err)
-			require.Equal(t, sinceMonday(at), i%7, cell.Date)
-		}
+		require.Equal(t, sinceMonday(at)+2, day.Weekday, day.Date)
 	}
 }
 

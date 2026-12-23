@@ -2,9 +2,11 @@ package panel
 
 import (
 	"fmt"
+	"html/template"
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -17,6 +19,7 @@ type projectRow struct {
 	Sessions, Hours          string
 	Tokens, Spend, SpendFull string
 	Agents                   string
+	Marks                    []template.HTML
 	Last, LastFull           string
 	Percent                  float64
 	Find                     string
@@ -81,13 +84,16 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		{Label: "Last active", URL: withQuery("/projects", q, "sort", "last") + "#list", Current: sortKey == "last"},
 		{Label: "Name", URL: withQuery("/projects", q, "sort", "name") + "#list", Current: sortKey == "name"},
 	}
+	measures := buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure)
+	// The list below is the menu of projects.
+	wf.Filters.Menus = slices.DeleteFunc(wf.Filters.Menus, func(m filterMenu) bool { return m.Param == "project" && !m.Active })
 	p.render(w, r, "projects", map[string]any{
 		"Title":    "Projects",
 		"Nav":      "projects",
 		"CSRF":     p.csrfFromRequest(r),
 		"Filters":  wf.Filters,
 		"Headline": projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, scoped.sum()),
-		"Measures": buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure),
+		"Measures": measures,
 		"Measure":  measure,
 		"Regions":  regionTabs(regions, opts, q, zoom),
 		"AllURL":   withQuery("/projects", q, "region", ""),
@@ -98,8 +104,28 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Trend":    buildRegionTrend(scoped, scopedRegions, wf.Since, wf.Until, opts),
 		"Groups":   projectGroups(scoped.all(), scopedPlaces, scopedRegions, sortKey, opts, carry),
 		"Sorts":    sorts,
+		"Heads":    projectHeads(sorts, measures, sortKey == ""),
 		"Window":   windowTitle(wf.Last),
 	})
+}
+
+// projectHeads names the columns of the list. The measures sort it by size on
+// the map.
+func projectHeads(sorts []choice, measures []figure, bySize bool) []sessionHead {
+	name, last := sorts[2], sorts[1]
+	name.Label = "Project"
+	heads := []sessionHead{{name, ""}, {choice{}, ""}}
+	for i, m := range measures {
+		class := []string{"n by-sessions", "n by-hours", "n by-tokens", "n by-spend"}[i]
+		heads = append(heads, sessionHead{choice{Label: m.Label, URL: dropSort(m.URL) + "#list", Current: bySize && m.Current}, class})
+	}
+	return append(heads, sessionHead{last, "n project-last"}, sessionHead{choice{Label: "Agents"}, "project-agents"})
+}
+
+func dropSort(link string) string {
+	path, query, _ := strings.Cut(link, "?")
+	q, _ := url.ParseQuery(query)
+	return withQuery(path, q, "sort", "")
 }
 
 func projectsHeadline(measure string, places []*placeSum, regions []*regionSum, total *tally, zoom string, zoomed []*placeSum, scoped *tally) string {
@@ -135,10 +161,11 @@ func projectGroups(facts []*fact, places []*placeSum, regions []*regionSum, sort
 			continue
 		}
 		for _, ps := range rs.Places {
-			used, _ := countBy(byPlace[ps.Slug], 3, func(f *fact) string { return f.Agent }, func(k string) barRow { return barRow{Name: displayAgent(k)} })
+			used, _ := countBy(byPlace[ps.Slug], 3, func(f *fact) string { return f.Agent }, func(k string) barRow { return barRow{Name: displayAgent(k), Badge: agentMark(k)} })
 			var list []string
+			var marks []template.HTML
 			for _, a := range used {
-				list = append(list, a.Name)
+				list, marks = append(list, a.Name), append(marks, a.Badge)
 			}
 			row := projectRow{
 				Name: ps.Name, Region: ps.Region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
@@ -146,7 +173,7 @@ func projectGroups(facts []*fact, places []*placeSum, regions []*regionSum, sort
 				SessionsURL: withQuery("/sessions", carry, "place", ps.Slug),
 				Sessions:    formatPanelInt(ps.Sessions), Hours: formatHours(ps.Busy().Hours()),
 				Tokens: formatTokensCompact(ps.Tokens), Spend: spendLabel(ps.Cost), SpendFull: costSummaryLabel(ps.Cost),
-				Agents: strings.Join(list, ", "), Last: relativeTime(ps.Last), LastFull: stamp(ps.Last),
+				Agents: strings.Join(list, ", "), Marks: marks, Last: relativeTime(ps.Last), LastFull: stamp(ps.Last),
 				Find: strings.ToLower(ps.Region + " " + ps.Name), sum: &ps.tally,
 			}
 			if most > 0 {

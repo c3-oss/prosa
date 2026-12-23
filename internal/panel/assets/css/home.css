@@ -13,84 +13,69 @@
   flex: none;
 }
 
-/* The year: a column per week, a row per weekday */
-.year {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin-block: var(--space-4) var(--space-6);
+/* Folded, the totals keep one line each and still choose the measure. */
+.totals.is-folded .stat {
+  display: flex;
+  gap: 0 8px;
+  padding-block: 5px 8px;
 }
 
-.stat-now + .with-aside {
-  margin-top: var(--space-6);
+.totals.is-folded .stat-value {
+  font-size: var(--text-md);
 }
 
-.year.is-loading {
-  display: grid;
-  place-items: center;
-  height: 174px;
-  color: var(--text-2);
+.totals.is-folded :is(.stat-note, .stat-now) {
+  display: none;
 }
 
-.year-grid {
-  display: grid;
-  grid-template-rows: 18px repeat(7, 13px) 5px;
-  grid-template-columns: 34px repeat(var(--weeks), minmax(0, 1fr));
-  gap: 2px;
-}
-
-.year-weekday,
-.year-month {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  line-height: 14px;
-}
-
-.year-weekday {
-  grid-column: 1;
-  align-self: center;
-  line-height: 13px;
-}
-
-.year-month {
-  grid-row: 1;
-  white-space: nowrap;
-}
-
-.year-day {
-  border-radius: min(var(--radius-small), 4px);
-}
-
-.year-day:hover,
-.year-day.is-marked {
-  z-index: 1;
-  outline: 2px solid var(--text-1);
-}
-
-.year-window {
-  grid-row: 9;
-  height: 4px;
-  margin-top: 1px;
-  border-radius: var(--radius-small);
-  background: var(--accent);
-}
-
-.year-facts {
+/* The filters, and what folds the totals below them. */
+.filter-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 24px;
+  gap: 8px 14px;
   align-items: center;
-  margin-left: 36px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
+}
+
+.filter-line > [data-fold] {
+  margin-left: auto;
+}
+
+.filter-line > .active-filters {
+  order: 1;
+  flex: 1 0 100%;
+}
+
+/* What finds a day: the calendar of the browser and the map of the year. */
+.day-tools,
+.day-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
+.day-tools {
+  gap: 8px;
+  justify-content: space-between;
+}
+
+[data-fold] {
+  gap: 8px;
+}
+
+[data-fold][aria-expanded="true"] .i-chevron {
+  transform: rotate(180deg);
 }
 
 /* The field stays behind the button, where the browser opens its calendar. */
 .day-pick {
   position: relative;
+  display: flex;
+  gap: 8px;
 }
 
-.day-pick [type="date"] {
+.day-pick:not(.is-plain) [type="date"] {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -103,12 +88,126 @@
   gap: 8px;
 }
 
-.days-from {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  margin-bottom: var(--space-3);
+/* The year stands beside the log and runs the same way: the latest week on
+   top, a row per week. */
+.page-home .with-aside {
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 28px;
+  margin-top: var(--space-4);
+}
+
+.day-finder {
+  position: sticky;
+  top: 12px;
+  grid-area: 1 / 2;
+  align-self: start;
+}
+
+.page-home .with-aside:has(.aside.is-folded) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.day-finder:has(> .is-folded) {
+  position: static;
+  grid-area: auto;
+}
+
+.day-finder:has(> .is-folded) .day-tools {
+  justify-content: flex-end;
+}
+
+.page-home .aside {
+  display: block;
+}
+
+.page-home .aside.is-folded {
+  display: none;
+}
+
+.year {
+  --cell: clamp(7px, calc((100vh - 210px) / 53 - 2px), 15px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+/* The days that are on their way, in their place. */
+.year.is-loading {
+  --line: var(--bg) 0 2px, transparent 2px;
+  height: calc((var(--cell) + 2px) * 53);
+  margin: 20px 5px 0 34px;
+  background:
+    repeating-linear-gradient(var(--line) calc(var(--cell) + 2px)),
+    repeating-linear-gradient(90deg, var(--line) calc(100% / 7)),
+    var(--relief-0);
+  animation: waiting 700ms ease-in-out infinite alternate;
+}
+
+.year-grid {
+  --upright: 1;
+  display: grid;
+  grid-template-rows: 18px repeat(var(--weeks), var(--cell));
+  grid-template-columns: 32px repeat(7, minmax(0, 1fr)) 5px;
+  gap: 2px;
+}
+
+.year-weekday,
+.year-month {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.year-weekday {
+  grid-area: 1 / var(--d);
+}
+
+.year-month {
+  grid-area: calc(var(--weeks) + 3 - var(--last)) / 1;
+  align-self: start;
+  line-height: var(--cell);
+}
+
+.year-day {
+  grid-area: calc(var(--weeks) + 3 - var(--w)) / var(--d);
+  border-radius: min(var(--radius-small), 4px);
+}
+
+.year-day:hover,
+.year-day.is-marked {
+  z-index: 1;
+  outline: 2px solid var(--text-1);
+}
+
+.year-window {
+  grid-area: calc(var(--weeks) + 3 - var(--last)) / 9 / calc(var(--weeks) + 4 - var(--first));
+  width: 4px;
+  margin-left: 1px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+}
+
+.year-facts {
+  display: grid;
+  gap: 4px;
+  margin-left: 34px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.year-facts .relief-key {
+  gap: 3px 9px;
+  margin: 0;
+}
+
+.year-facts .relief-step {
+  gap: 5px;
+}
+
+.year-facts .relief-step i {
+  width: 12px;
 }
 
 .day .strip {
@@ -153,9 +252,96 @@
   margin: 0 5px 0 4px;
 }
 
-@media (max-width: 760px) {
-  .home-head {
+/* Without room beside the log the year lies above it, a column per week. */
+@media (max-width: 1000px) {
+  .page-home .with-aside {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+
+  .day-finder {
+    position: static;
+    grid-area: auto;
+    min-width: 0;
+  }
+
+  .day-finder .day-tools {
+    justify-content: flex-end;
+  }
+
+  .year {
+    --cell: 13px;
+  }
+
+  .year.is-loading {
+    height: calc((var(--cell) + 2px) * 7);
+    margin: 20px 0 0 34px;
+    background:
+      repeating-linear-gradient(var(--line) calc(var(--cell) + 2px)),
+      repeating-linear-gradient(90deg, var(--line) calc(100% / 53)),
+      var(--relief-0);
+  }
+
+  .year-grid {
+    --upright: 0;
+    grid-template-rows: 18px repeat(7, var(--cell)) 5px;
+    grid-template-columns: 34px repeat(var(--weeks), minmax(0, 1fr));
+  }
+
+  .year-weekday {
+    grid-area: var(--d) / 1;
+    line-height: var(--cell);
+  }
+
+  .year-month {
+    grid-area: 1 / var(--first) / auto / span 3;
+  }
+
+  .year-month.is-tight {
+    display: none;
+  }
+
+  .year-day {
+    grid-area: var(--d) / var(--w);
+  }
+
+  .year-window {
+    grid-area: 9 / var(--first) / auto / calc(var(--last) + 1);
+    width: auto;
+    height: 4px;
+    margin: 1px 0 0;
+  }
+
+  .year-facts {
+    display: flex;
     flex-wrap: wrap;
+    gap: 4px 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* The views and the totals share the row below the headline. */
+  .page-home .head {
+    flex-flow: row wrap;
+    gap: 8px;
+  }
+
+  .home-head,
+  .filter-line {
+    display: contents;
+  }
+
+  .home-head h1,
+  .filter-line > .filters {
+    flex: 1 0 100%;
+  }
+
+  .filter-line > .filters {
+    order: 1;
+  }
+
+  .filter-line > .active-filters {
+    order: 2;
   }
 
   /* Laid out right to left, the strip opens on the latest weeks. */
@@ -173,9 +359,16 @@
 
   .year-grid {
     direction: ltr;
-    grid-template-rows: 18px repeat(7, 14px) 5px;
-    grid-template-columns: 30px repeat(var(--weeks), 14px);
+    grid-template-columns: 30px repeat(var(--weeks), var(--cell));
     width: max-content;
+  }
+
+  .year {
+    --cell: 14px;
+  }
+
+  .day-finder .day-tools {
+    justify-content: flex-start;
   }
 
   .day-place {

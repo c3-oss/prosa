@@ -11,7 +11,8 @@
     if (!cell || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const grid = cell.closest('[data-right]');
     const cells = [...grid.querySelectorAll('.relief')];
-    const right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    let right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    if (getComputedStyle(grid).getPropertyValue('--upright') === '1') [right, down] = [down, -right];
     const step = {
       ArrowRight: right, ArrowLeft: -right, ArrowDown: down, ArrowUp: -down, Home: -cells.length, End: cells.length,
     }[ev.key];
@@ -150,13 +151,106 @@
   foldLists(document);
   document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
 
+  // --- tables in the order of a column -----------------------------------------
+  const units = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
+
+  // What a cell is worth: 35.2b is more than 803m, and n/a comes last.
+  function worth(cell) {
+    const [, number, unit] = cell.textContent.replace(/[,~$<\s]/g, '').match(/^([\d.]+)([kmbt]?)/) || [];
+    return number ? number * (units[unit] || 1) : NaN;
+  }
+
+  // Bars that stand beside the numbers show the column that gives the order.
+  function drawBars(rows, at) {
+    const values = rows.map(row => worth(row.cells[at]) || 0), most = Math.max(...values);
+    rows.forEach((row, i) => {
+      const bar = row.querySelector('.bar:only-child');
+      if (bar && most) bar.style.width = 100 * values[i] / most + '%';
+    });
+  }
+
+  function sortBy(head) {
+    const table = head.closest('table'), body = table.tBodies[0], at = head.cellIndex;
+    const byNumber = head.matches('.n') || at > 0;
+    const down = head.ariaSort ? head.ariaSort !== 'descending' : byNumber;
+    const rows = [...body.rows], shown = rows.filter(row => !row.hidden).length;
+    rows.sort((a, b) => {
+      const [x, y] = [a, b].map(row => (byNumber ? worth(row.cells[at]) : row.cells[at].textContent.trim()));
+      if (!byNumber) return (down ? -1 : 1) * x.localeCompare(y);
+      return Number.isNaN(x) - Number.isNaN(y) || (down ? y - x : x - y);
+    });
+    rows.forEach((row, i) => { row.hidden = i >= shown; });
+    body.append(...rows);
+    if (byNumber) drawBars(rows, at);
+    table.querySelectorAll('[aria-sort]').forEach(other => other.removeAttribute('aria-sort'));
+    head.ariaSort = down ? 'descending' : 'ascending';
+  }
+
+  // The server's order is by the first column whose numbers only go down.
+  function sortable(root) {
+    root.querySelectorAll('table[data-sort]').forEach(table => {
+      table.removeAttribute('data-sort');
+      const rows = [...table.tBodies[0].rows];
+      if (rows.length < 2) return;
+      let found = false;
+      [...table.tHead.rows[0].cells].forEach((head, at) => {
+        if (!head.textContent) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'th-sort';
+        button.append(...head.childNodes);
+        head.append(button);
+        if (found || at === 0) return;
+        const values = rows.map(row => worth(row.cells[at]));
+        found = values.every((v, i) => !i || !(v > values[i - 1]));
+        if (found) head.ariaSort = 'descending';
+      });
+    });
+  }
+
+  document.addEventListener('click', ev => {
+    const button = ev.target.closest('.th-sort');
+    if (button) sortBy(button.parentElement);
+  });
+
+  sortable(document);
+
   // --- pick a day ----------------------------------------------------------------
   document.addEventListener('click', ev => {
-    ev.target.closest('.day-pick .btn')?.form.querySelector('[type=date]').showPicker();
+    const button = ev.target.closest('.day-pick .btn');
+    if (!button || button.type === 'submit') return;
+    const field = button.form.querySelector('[type=date]');
+    try {
+      field.showPicker();
+    } catch { // no picker here: the date is typed
+      ev.preventDefault();
+      button.form.classList.add('is-plain');
+      button.type = 'submit';
+      field.tabIndex = 0;
+      field.focus();
+    }
   });
 
   document.addEventListener('change', ev => {
-    if (ev.target.matches('.day-pick input[type=date]') && ev.target.value) ev.target.form.requestSubmit();
+    const field = ev.target;
+    if (field.matches('.day-pick:not(.is-plain) [type=date]') && field.value) field.form.requestSubmit();
+  });
+
+  // --- how a page is shown -------------------------------------------------------
+  function keep(name, value) {
+    const csrf = document.querySelector('input[name=csrf]')?.value || '';
+    fetch('/settings/keep', { method: 'POST', keepalive: true, body: new URLSearchParams({ name, value, csrf }) }).catch(() => {});
+  }
+
+  document.addEventListener('click', ev => {
+    const chosen = ev.target.closest('[data-keep]');
+    if (chosen) keep(...chosen.dataset.keep.split('='));
+    const fold = ev.target.closest('[data-fold]');
+    if (!fold) return;
+    const open = fold.getAttribute('aria-expanded') !== 'true';
+    fold.setAttribute('aria-expanded', String(open));
+    document.getElementById(fold.getAttribute('aria-controls')).classList.toggle('is-folded', !open);
+    keep(fold.dataset.fold, open ? 'open' : 'folded');
   });
 
   // --- parts folded away on narrow screens -------------------------------------
@@ -168,20 +262,6 @@
       : toggle.closest('.sp').classList.toggle('is-about');
     toggle.setAttribute('aria-expanded', String(open));
   });
-
-  // --- mark the device in view ---------------------------------------------------
-  const devices = [...document.querySelectorAll('.fleet-device')];
-  const inView = new Set();
-  const spy = new IntersectionObserver(entries => {
-    entries.forEach(e => (e.isIntersecting ? inView.add(e.target) : inView.delete(e.target)));
-    const current = devices.find(d => inView.has(d));
-    if (!current) return;
-    document.querySelectorAll('.page-devices .side-item').forEach(a => {
-      if (a.hash === `#${current.id}`) a.setAttribute('aria-current', 'true');
-      else a.removeAttribute('aria-current');
-    });
-  }, { rootMargin: '-20% 0px -60% 0px' });
-  devices.forEach(d => spy.observe(d));
 
   // --- actions that cannot be undone ----------------------------------------------
   document.addEventListener('submit', ev => {

@@ -8,7 +8,7 @@
     {{range .Menus}}
       {{$param := .Param}}
       <details class="menu{{if .Active}} is-active{{end}}" data-popup data-param="{{.Param}}">
-        <summary aria-label="{{.Label}}: {{.Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
+        <summary aria-label="{{.Label}}: {{.Summary}}"><span class="menu-value"{{if not .Active}} data-short="{{.Short}}"{{end}}>{{.Summary}}</span>{{template "i-chevron"}}</summary>
         <div class="pop menu-pop">
           {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find in {{.Label}}" autocomplete="off">{{end}}
           <div class="menu-list" role="group" aria-label="{{.Label}}">

@@ -117,7 +117,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			slog.Error("sessions search failed", "err", err)
-			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+			p.unavailable(w, r, err)
 			return
 		}
 		matches = factsIn(scoped, placeSel)
@@ -126,7 +126,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if held, err = p.index.Read(r.Context(), since); err != nil {
 		slog.Error("sessions index failed", "err", err)
-		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	window := factFilter{Since: since, Until: until}.apply(held.since(since))
@@ -154,7 +154,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	total := len(matches)
 	listed, page, pageCount := pageOf(matches, page, pageLimit)
-	places, regions := sumPlaces(scoped, measureSessions)
+	_, regions := sumPlaces(scoped, measureSessions)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
@@ -185,6 +185,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		row := buildFeedRow(f, r.URL, devices, groupSubagents)
 		row.Land = fam.land(*f.Place)
 		row.Open = f.ID == q.Get("session")
+		if len(devices.all()) < 2 {
+			row.Device = ""
+		}
 		if dayCounts == nil {
 			row.When, row.Day = dayTime(row.at), ""
 		} else if row.Day != lastDay {
@@ -208,31 +211,12 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
-	menus := p.menus(r, sel, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, window, devices)
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
-	placeLink := func(slug string) string {
-		if slug == placeSel {
-			slug = ""
-		}
-		return withQuery("/sessions", stripQuery(q, "page", "session"), "place", slug, "last", lastRaw)
-	}
-	opts := mapOptions{
-		Measure: measureSessions, Families: fam, Total: float64(len(scoped)), PlaceURL: placeLink,
-		RegionURL: func(string) string { return "" },
-	}
-	if placeSel != "" {
-		if here, _, ok := held.find(placeSel); ok {
-			opts.Here = here
-		}
-	}
-	index := buildIndex(places, opts)
-	for i, ps := range places {
-		index[i].Current = ps.Slug == placeSel
-	}
-
+	sorts := sortChoices(base, activeSort, activeDir)
 	data := map[string]any{
 		"Title":        "Sessions",
 		"Nav":          "sessions",
@@ -246,17 +230,16 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"TotalCount":   total,
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
-		"Sorts":        sortChoices(base, activeSort, activeDir),
+		"Sorts":        sorts,
+		"Heads":        sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1),
+		"Paged":        total > sessionsAllowedLimits[0],
 		"Subagents":    subagents,
 		"SubagentsURL": subagentsURL,
 		"GroupURL":     groupURL,
 		"PageSizes":    pageSizeChoices(q, pageLimit),
 		"ByDay":        dayCounts != nil,
-		"Index":        index,
-		"Map":          buildMap(regions, opts),
 		"Place":        placeSel,
 		"PlaceURL":     withQuery(placeURL(placeSel), placeQuery(q), "last", lastRaw),
-		"AllPlacesURL": withQuery("/sessions", stripQuery(q, "page", "session"), "place", ""),
 		"Window":       windowTitle(lastRaw),
 	}
 
@@ -266,6 +249,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		sp, err := p.loadSidePanel(r.Context(), sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
+			data["Notice"] = "The session in this address did not load."
+			if connect.CodeOf(err) == connect.CodeNotFound {
+				data["Notice"] = "The session in this address was not found."
+			}
 		} else {
 			p.locate(r, &sp)
 			data["SidePanel"] = sp
@@ -280,6 +267,7 @@ var sessionSorts = []struct{ Key, Label string }{
 	{"project", "Project"},
 	{"agent", "Agent"},
 	{"device", "Device"},
+	{"length", "Length"},
 	{"total_tokens", "Tokens"},
 	{"cost", "Spend"},
 }
@@ -304,6 +292,42 @@ func sortChoices(base url.Values, active, dir string) []choice {
 		out = append(out, c)
 	}
 	return out
+}
+
+// sessionHead names a column of the list. One with a URL sorts it.
+type sessionHead struct {
+	choice
+	Class string
+}
+
+func sessionHeads(sorts []choice, byDay, devices bool) []sessionHead {
+	by := map[string]choice{}
+	for _, c := range sorts {
+		by[c.Value] = c
+	}
+	prompt := by[sortRelevance]
+	prompt.Label = "Prompt"
+	if prompt.URL != "" {
+		prompt.Label = "Best match"
+	}
+	when := by["started_at"]
+	if !byDay {
+		when.Label = "Started"
+	}
+	heads := []sessionHead{
+		{when, "line-when"},
+		{by["project"], "line-place"},
+		{prompt, "line-title"},
+		{by["agent"], "line-agent"},
+		{by["device"], "line-device"},
+		{by["length"], "line-length"},
+		{by["total_tokens"], "line-tokens"},
+		{by["cost"], "line-spend"},
+	}
+	if !devices {
+		heads = slices.DeleteFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" })
+	}
+	return heads
 }
 
 // searchFields repeats the current filters in the search form.
@@ -396,6 +420,8 @@ func sortFacts(in []*fact, by, dir string, devices deviceNames, grouped bool) {
 			k.known, k.text = f.Place.Region != regionUnscoped, strings.ToLower(f.Place.Name)+" "+f.Place.Slug
 		case "device":
 			k.text = strings.ToLower(devices.of(f.DeviceID))
+		case "length":
+			k.number = float64(f.End.Sub(f.Start))
 		}
 		keys[f] = k
 	}

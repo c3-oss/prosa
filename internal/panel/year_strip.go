@@ -7,31 +7,33 @@ import (
 
 const yearWeeks = 53
 
-// yearStrip is the last year as one column per week, Monday first. Every day
-// links to its place in the day list.
+// yearStrip is the last year by week and weekday, Monday first. Every day
+// links to its place in the day list. The style sheet lays the weeks out from
+// left to right, or from the latest down.
 type yearStrip struct {
-	Months  []yearMonth
-	Days    []yearDay
-	Weeks   int
-	WinFrom int // grid column where the page's window starts; 0 when it covers all
-	WinTo   int // and the grid line where it ends; -1 is the last
-	Streak  int
-	Peak    yearDay
-	Marked  string
-	Today   string
+	Months         []yearMonth
+	Days           []yearDay
+	Weeks          int
+	WinFrom, WinTo int // the weeks of the page's window; 0 when it covers all
+	Streak         int
+	Longest        int // days in a row with sessions
+	Peak           yearDay
+	Scale          []reliefKey
 }
 
-// Rows and columns are grid lines: the first of each holds the labels.
+// yearMonth has the first and the last week that belong to the month. Weeks
+// and weekdays are grid lines, from 2: the first holds the labels.
 type yearMonth struct {
-	Label  string
-	Column int
+	Label       string
+	First, Last int
+	Tight       bool // no room for the label above the weeks
 }
 
 type yearDay struct {
 	Date, Title, URL string
 	Value            string
 	Level            int
-	Row, Column      int
+	Weekday, Week    int
 	Marked           bool
 	First            bool // the Tab key lands here
 }
@@ -58,7 +60,11 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 	}
 	scale := newRelief(int64(math.Ceil(peak * step)))
 
-	s := &yearStrip{Weeks: yearWeeks, Marked: marked, Today: today}
+	s := &yearStrip{Weeks: yearWeeks, Scale: scale.Legend()}
+	for i, from := range scale {
+		s.Scale[i].From = formatAmount(measure, float64(from)/step)
+	}
+	week := map[string]int{}
 	for i := range yearWeeks * 7 {
 		day := addDays(from, i)
 		if sinceMonday(day) != i%7 { // that date was skipped
@@ -68,14 +74,18 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 		if date > today {
 			break
 		}
-		if day.Day() == 1 || i == 0 && day.Day() < 20 {
-			column := i/7 + 1
-			if i%7 != 0 && day.Day() == 1 {
-				column++
+		week[date] = i/7 + 2
+		if i == 0 || day.Day() == 1 {
+			first := i/7 + 2
+			if i%7 != 0 {
+				first++
 			}
-			if column < yearWeeks {
-				s.Months = append(s.Months, yearMonth{day.Format("Jan"), column + 1})
-			}
+			s.Months = append(s.Months, yearMonth{
+				Label: day.Format("Jan"), First: first, Last: first, Tight: first > yearWeeks-1 || i == 0 && day.Day() >= 20,
+			})
+		}
+		if i%7 == 6 || date == today {
+			s.Months[len(s.Months)-1].Last = i/7 + 2
 		}
 		v := amounts[date]
 		value := "nothing"
@@ -84,7 +94,7 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 		}
 		yd := yearDay{
 			Date: date, Value: value, Title: day.Format("Mon, 2 Jan 2006") + ": " + value, URL: dayURL(date),
-			Level: scale.level(int64(math.Ceil(v * step))), Row: i%7 + 2, Column: i/7 + 2, Marked: date == marked,
+			Level: scale.level(int64(math.Ceil(v * step))), Weekday: i%7 + 2, Week: i/7 + 2, Marked: date == marked,
 		}
 		if v > 0 && v == peak {
 			s.Peak = yd
@@ -94,8 +104,20 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 	if n := len(s.Days); n > 0 {
 		s.Days[n-1].First = true
 	}
+	started := make(map[string]bool, len(amounts))
+	for _, f := range facts {
+		started[localDate(f.Start)] = true
+	}
+	run := 0
+	for _, d := range s.Days {
+		run++
+		if !started[d.Date] {
+			run = 0
+		}
+		s.Longest = max(s.Longest, run)
+	}
 	for i := len(s.Days) - 1; i >= 0; i-- {
-		if amounts[s.Days[i].Date] == 0 {
+		if !started[s.Days[i].Date] {
 			if s.Days[i].Date == today {
 				continue // today may still get its first session
 			}
@@ -103,12 +125,8 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 		}
 		s.Streak++
 	}
-	column := func(t time.Time) int { return int(t.Sub(from).Hours()/24)/7 + 2 }
 	if window.from.After(from) {
-		s.WinFrom, s.WinTo = column(window.from), -1
-		if window.to.Before(until) {
-			s.WinTo = column(window.to) + 1
-		}
+		s.WinFrom, s.WinTo = week[localDate(window.from)], week[localDate(window.to)]
 	}
 	return s
 }

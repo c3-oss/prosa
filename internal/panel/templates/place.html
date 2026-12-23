@@ -49,8 +49,9 @@
     </section>
 
     <aside class="aside">
-      <section><h2>Agents</h2>{{template "bars" .Agents}}</section>
-      <section><h2>Models</h2>{{template "bars" .Models}}</section>
+      {{with .Alone}}<p class="note">{{.}}</p>{{end}}
+      {{if gt (len .Agents) 1}}<section><h2>Agents</h2>{{template "bars" .Agents}}</section>{{end}}
+      {{if gt (len .Models) 1}}<section><h2>Models</h2>{{template "bars" .Models}}</section>{{end}}
       <section>
         <h2>Tools</h2>
         {{if .Tools}}{{template "bars" .Tools}}{{else if not .ToolsNote}}<p class="note">No tool calls recorded.</p>{{end}}

@@ -1,5 +1,4 @@
-// The calendar's session lists open beside the block that was pressed, and
-// the bar of hours by project points out where each one is.
+// The calendar's session lists open beside the block that was pressed.
 (function () {
   'use strict';
 
@@ -24,20 +23,4 @@
     list.style.left = left + 'px';
     list.style.top = Math.max(60, Math.min(from.top, height - box.height - 12)) + 'px';
   }, true);
-
-  const shares = document.querySelector('#days .aside');
-  const cal = document.querySelector('.cal');
-  if (!shares || !cal) return;
-
-  function point(slug) {
-    cal.classList.toggle('is-pointing', Boolean(slug));
-    cal.querySelectorAll('.blk').forEach(block => {
-      block.classList.toggle('is-pointed', block.dataset.place === slug);
-    });
-  }
-  for (const type of ['mouseover', 'focusin']) {
-    shares.addEventListener(type, ev => point(ev.target.closest('[data-place]')?.dataset.place));
-  }
-  shares.addEventListener('mouseleave', () => point());
-  shares.addEventListener('focusout', () => point());
 })();

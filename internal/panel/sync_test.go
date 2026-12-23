@@ -125,7 +125,11 @@ func (s *fakeServer) one(id string) *prosav1.Session {
 }
 
 func (s *fakeServer) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
-	return connect.NewResponse(&prosav1.GetResponse{Session: s.one(req.Msg.Id)}), nil
+	one := s.one(req.Msg.Id)
+	if one == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no session"))
+	}
+	return connect.NewResponse(&prosav1.GetResponse{Session: one}), nil
 }
 
 func (s *fakeServer) GetRaw(context.Context, *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
@@ -725,7 +729,7 @@ func TestSearchDoesWithoutTheIndex(t *testing.T) {
 	body := getPage(t, p, "/sessions?q=retry")
 	require.Contains(t, body, "retry prompt")
 	require.Contains(t, body, "1 match for")
-	require.Contains(t, body, "acme", "its project is listed beside it")
+	require.Contains(t, body, ">rocket<", "its project is named beside it")
 
 	req := httptest.NewRequest(http.MethodGet, "/sessions", nil)
 	req.AddCookie(cookieFor(t, p, "owner@example.com"))

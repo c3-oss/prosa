@@ -114,10 +114,20 @@ does:
 | type | input | `.input`, inside `.field` when it has a label |
 | narrow a list by name | find box | `find-project`, or `.input .input-find` |
 | remove a filter | chip | `.chip` |
+| put a table in the order of a column | the name of the column | `<table data-sort>` |
+| fold a part of a page and remember it | button with an arrow | `fold` |
+| go to a date | day picker | `day-pick` |
 
 Three states look the same everywhere: the pointer darkens the surface, the
 current segment is filled with the text color, and focus is a 2 px ring in the
 accent. A button that cannot be used now is faded with no surface.
+
+A control answers at once. A press moves it by a pixel in Sharp and shrinks it in
+Round. While the server works on it, it pulses (`.is-used`) and a line runs along
+the top of the page (`is-waiting`). When a part of a page does not load,
+`feedback.js` shows a notice with **Try again**. Small links have 6 px of room
+around them that take the click too. The first Tab of a page shows **Skip to the
+content**.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -130,6 +140,7 @@ how an action ended.
 | Tool call in a [transcript](#tool-calls) | a line of the conversation, one of hundreds |
 | [Calendar blocks](#calendar-blocks) and dates | their size and color are the data |
 | Map tiles and bands | the same |
+| Swatch in a [legend](#charts) | it keeps the series that it colors picked out |
 | Tab bar at the bottom on phones | it is reached by thumb, so it is taller and always in view |
 
 ---
@@ -161,7 +172,7 @@ These templates fill it:
 | `legend` | the names and totals of a chart's series |
 | `side-item` | an entry of a list beside the content |
 | `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
-| `project-head`, `project-row` | projects, one per line |
+| `project-head`, `project-row` | projects, one per line. `project-sorts` is a head whose names sort them |
 | `repo` | the link to a repository |
 | `nothing` | why a page is empty and how to widen it |
 
@@ -169,9 +180,9 @@ Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.
 
 A session has the same columns in every list: time, title, agent, length,
-tokens and spend. Narrow lists fold them under the title. In the feed the
-project's color fills the cell that names it, because the feed is read by
-project.
+tokens and spend. Narrow lists fold them under the title. In the list of
+Sessions the project's color fills the cell that names it, because that list is
+read by project.
 
 ---
 
@@ -196,10 +207,9 @@ carries the color inside the element. Three marks use it:
 
 ## Relief
 
-Tints for counts: the year on Home, the punch card and the 53 weeks on
-Insights. There are six tints above zero. Each one starts at a round number
+Tints for counts: the year on Home and the punch card on Insights. There are six tints above zero. Each one starts at a round number
 about the same factor above the last, so one huge day leaves the others
-readable. `relief-key` prints where each tint starts.
+readable. `relief-key` names the measure and prints where each tint starts.
 
 A relief takes one tab stop. The arrow keys move between its cells, `Home` and
 `End` go to its ends, and each cell reads out its date and count.
@@ -258,8 +268,10 @@ sessions is bad, more spend is neutral.
 `filters.html` draws it for every data page from a `pageFilters`.
 
 - **Window**: `12h`, `7d`, `30d`, `1y` and `all`, as links.
-- **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**.
-  The button names the current choice. Long menus have a search box.
+- **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**. They
+  list what ran in the window, and a menu with one option is left out. The button
+  names the current choice, and only the dimension on phones while nothing is
+  chosen. Long menus have a search box.
 - **Chips**: one per active filter. Each removes itself, and **Clear all**
   removes the rest.
 
@@ -297,6 +309,9 @@ charts.Spec{
 - Steps of the scale have as many digits as it takes to tell them apart.
 - `charts.js` adds a line that follows the pointer or the arrow keys, and a
   tooltip with every series at that point.
+- Pointing at a name in the legend picks its series out, and pressing its swatch
+  keeps it. A card that is a link as a whole has `legend-names` with no swatch to
+  press.
 - **Show as table** opens the same data as a table.
 
 `charts.html` also has `relief-key`, the scale of a relief, and `minimap`, the
@@ -344,7 +359,8 @@ opens its list as a native popover.
 ## Fleet
 
 The layout of Profiles and Devices: a list of `side-item` on the left that
-stays in view and the detail beside it. Each agent has a mark, drawn in
+picks one and stays in view, and the detail beside it. With one entry there is no
+list. Each agent has a mark, drawn in
 `icons.html` and used wherever a session names its agent.
 
 ---

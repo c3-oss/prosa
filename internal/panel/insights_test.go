@@ -70,9 +70,8 @@ func TestInsightsTopics(t *testing.T) {
 			"<strong>50% of your sessions</strong> mention an error, 3 in all.", `class="topic-picture mini-plot"`,
 		}},
 		{"/insights/time", nil, []string{
-			">Punch card<", ">Hour of day<", `data-chart="hour-of-day"`, ">Busiest hour<", ">Busiest weekday<",
-			">Outside 09–18h<", ">Weekend sessions<", ">The last 53 weeks<", "heatmap-cell relief level-",
-			">Current streak<", ">Longest streak<", ">Active days in this window<", "1 / 31 days",
+			">Punch card<", ">Hour of day<", `data-chart="hour-of-day"`, ">Busiest hour<", "punchcard-cell relief level-",
+			">Outside 09–18h<", ">Weekend sessions<", ">Active days<", "1 / 31 days",
 			">Session duration<", ">Median<", ">Average<", ">9 in 10 under<", ">Longest<",
 		}},
 		{"/insights/spend", nil, []string{
@@ -87,13 +86,13 @@ func TestInsightsTopics(t *testing.T) {
 			">Activity by agent<", `data-chart="activity-trend"`, ">Tools<", ">Session kinds<",
 		}},
 		{"/insights/delegation", nil, []string{
-			">Share of tokens delegated<", `data-chart="delegation-trend"`, ">Tokens delegated<", ">Subagent spend<",
-			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
+			">Share of tokens delegated<", `data-chart="delegation-trend"`, "in 1 session", ">Subagent spend<",
+			">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
 			">Top delegating sessions<", "/sessions?session=one\"", ">By parent agent<", "subagents-table",
 		}},
 		{"/insights/issues", []string{"error_rates"}, []string{
-			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",
-			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
+			"A guess from the text", ">Flagged by model<", "in all.", "flagged in the 30 days before",
+			">Recent flagged sessions<", "/sessions?session=sess-1",
 		}},
 	} {
 		asked()
@@ -163,7 +162,7 @@ func TestInsightsKeepsFilters(t *testing.T) {
 	body := getPage(t, p, "/insights/spend?profile=missing")
 	require.Contains(t, body, "No sessions match.")
 	require.Contains(t, body, `name="profile" value="missing" checked`)
-	require.Contains(t, getPage(t, p, "/insights/time?profile=missing"), ">The last 53 weeks<")
+	require.Contains(t, getPage(t, p, "/insights/time?profile=missing"), "No sessions match.")
 }
 
 func TestWarmInsightsCoversEveryTopic(t *testing.T) {
@@ -335,15 +334,14 @@ func TestErrorRateComesFromOneReport(t *testing.T) {
 		aRow("n", "1", "1", "8", `[["2026-05-19T10:00:00Z", "codex", "acme/rocket", "b"]]`), aRow("clean", "0", "4", "8", "[]"),
 	}}
 	v := s.issuesTopic()
-	require.Equal(t, []string{"38%", "8", "67%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
+	require.Equal(t, []string{"38%", "67%"}, []string{v.Rate, v.Models[0].Rate})
 	require.Len(t, v.Models, 2)
 	require.Equal(t, []string{"a", "b", "c"}, []string{v.Recent[0].ID, v.Recent[1].ID, v.Recent[2].ID}, "the latest of every model")
 
-	// A clean report still says how many sessions it read.
 	s.facts = append(facts, modelFact("later", "m", time.Now()))
 	s.reports.errors = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "0", "1", "1", "[]")}}
 	v = s.issuesTopic()
-	require.Equal(t, []string{"0%", "1"}, []string{v.Rate, v.Sessions})
+	require.Equal(t, "0%", v.Rate)
 	require.Empty(t, v.Models)
 }
 
@@ -514,9 +512,6 @@ func TestIndexRowsMatchTheReports(t *testing.T) {
 	_, grid := buildPunchcardTZ(slotRows(facts), 0)
 	require.Equal(t, int64(2), grid[time.Tuesday][15])
 	require.Equal(t, []string{"15", "3"}, hourRows(grid)[15].Values)
-
-	require.Equal(t, time.Monday, heatmapStart(now).Weekday())
-	require.Equal(t, "2025-05-19", heatmapStart(now).Format(time.DateOnly))
 }
 
 func TestFlaggedModelsShowTheirRate(t *testing.T) {

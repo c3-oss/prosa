@@ -2,10 +2,46 @@
   min-height: 100dvh;
 }
 
+.main:focus {
+  outline: none;
+}
+
+.skip {
+  position: fixed;
+  z-index: 60;
+  top: 10px;
+  left: 16px;
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* The line across the top while the server works. */
+html.is-waiting::before {
+  content: "";
+  position: fixed;
+  z-index: 70;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent) 40% 60%, transparent);
+  animation: passing 1.1s var(--ease) infinite;
+}
+
+@keyframes passing {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-waiting::before {
+    background: var(--accent);
+    transform: none;
+  }
+}
+
 .top {
-  position: sticky;
-  z-index: 30;
-  top: 0;
   display: flex;
   align-items: center;
   height: 54px;
@@ -61,16 +97,15 @@
   text-decoration: underline;
 }
 
-.news .zero {
-  background: none;
-  color: inherit;
+.news:has(.zero) {
+  display: none;
 }
 
 .top-search .input {
   width: 210px;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 960px) {
   .top-search {
     display: none;
   }
@@ -92,12 +127,10 @@
 
 @media (max-width: 760px) {
   .top {
-    position: static;
     height: 50px;
     padding: 0 16px;
   }
 
-  .top-logout,
   .top-link {
     display: none;
   }

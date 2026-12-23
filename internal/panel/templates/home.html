@@ -5,42 +5,49 @@
 <div class="page page-home">
   <header class="head">
     <div class="head-line home-head">
-      <h1>{{.Headline}}</h1>
+      <h1>{{unbroken .Headline}}</h1>
       {{template "choices" (list "Show the work as" .Views)}}
     </div>
-    {{template "filters" .Filters}}
+    <div class="filter-line">
+      {{template "filters" .Filters}}
+      {{if not .Calendar}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
+    </div>
   </header>
 
-  {{template "figure-choices" .Measures}}
-
-  {{if .NoStrip}}{{else}}{{with .Year}}
-  <section class="year" id="year" aria-label="The last year, day by day">
-    <div class="year-scroll">
-      <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
-        <span class="year-weekday" style="grid-row: 2">Mon</span><span class="year-weekday" style="grid-row: 4">Wed</span><span class="year-weekday" style="grid-row: 6">Fri</span>
-        {{range .Months}}<span class="year-month" style="grid-column: {{.Column}} / span 3">{{.Label}}</span>{{end}}
-        {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="grid-area: {{.Row}} / {{.Column}}"></a>{{end}}
-        {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="grid-column: {{.WinFrom}} / {{.WinTo}}"></span>{{end}}
-      </div>
-    </div>
-    <div class="year-facts">
-      <form class="day-pick" action="/#days" method="get">
-        {{range $.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-        <input type="date" name="{{$.DayField}}" value="{{.Marked}}" max="{{.Today}}" aria-label="Day" tabindex="-1">
-        <button class="btn" type="button">{{template "i-calendar"}}Go to a day</button>
-      </form>
-      {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
-      {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
-    </div>
-  </section>
-  {{else}}
-  <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="load" hx-select="#year" hx-swap="outerHTML">Loading the year</div>
-  {{end}}{{end}}
+  {{if .Calendar}}{{template "calendar" .}}{{else}}
+  <div class="totals{{if .TotalsFolded}} is-folded{{end}}" id="totals">{{template "figure-choices" .Measures}}</div>
 
   <div class="with-aside" id="days">
-    {{if .Calendar}}<section aria-label="{{.Heading}}">{{template "calendar" .}}</section>{{else}}
-    <section aria-label="Day by day">
-      {{if .From}}<p class="days-from"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
+    <div class="day-finder">
+    <div class="day-tools">
+      {{template "fold" (list "Last year" "last-year" "home.year" .YearFolded)}}
+      {{template "day-pick" .Pick}}
+    </div>
+    <aside class="aside{{if .YearFolded}} is-folded{{end}}" id="last-year" aria-label="The last year, day by day">
+      {{with .Year}}
+      <section class="year" id="year">
+        <div class="year-scroll">
+          <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
+            <span class="year-weekday" style="--d: 2">Mon</span><span class="year-weekday" style="--d: 4">Wed</span><span class="year-weekday" style="--d: 6">Fri</span>
+            {{range .Months}}<span class="year-month{{if .Tight}} is-tight{{end}}" style="--first: {{.First}}; --last: {{.Last}}">{{.Label}}</span>{{end}}
+            {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="--w: {{.Week}}; --d: {{.Weekday}}"></a>{{end}}
+            {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="--first: {{.WinFrom}}; --last: {{.WinTo}}"></span>{{end}}
+          </div>
+        </div>
+        <div class="year-facts">
+          {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
+          {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
+          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions{{if eq .Streak .Longest}}, your longest run{{end}}</p>{{end}}
+          {{if gt .Longest .Streak}}<p>Longest run: {{pluralize .Longest "day" "days"}} in a row</p>{{end}}
+        </div>
+      </section>
+      {{else}}
+      <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML"><span class="sr-only">Loading the year</span></div>
+      {{end}}
+    </aside>
+    </div>
+    <section class="day-log" aria-label="Day by day">
+      {{if .From}}<p class="day-bar"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
       {{if .Empty}}
         <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a>{{if .EarlierURL}} or go to <a href="{{.EarlierURL}}#days">the last day with work</a>{{end}}.{{else if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last day with work</a>{{else}}Choose a longer window.{{end}}</p>
       {{else}}
@@ -49,9 +56,9 @@
           <li class="day">
             <header class="day-head">
               <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
-              <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
+              <p class="day-figures">{{range .Figures}}{{if not (or (eq .Value "n/a") (eq .Value "0"))}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}{{end}}</p>
             </header>
-            <div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>
+            {{if gt (len .Bars) 1}}<div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>{{end}}
             {{$day := .}}
             {{range .Places}}
               <section class="day-place">
@@ -69,26 +76,20 @@
       </ol>
       {{end}}
     </section>
-    {{end}}
-
-    <aside class="aside">
-      {{if .Projects}}
-      <section>
-        <h2>Projects</h2>
-        <ol class="side-list">{{range .Projects}}{{template "side-item" .}}{{end}}</ol>
-        <p class="note"><a href="{{.ProjectsURL}}">{{if gt .ProjectCount (len .Projects)}}All {{.ProjectCount}} on the map{{else}}See the map{{end}}</a></p>
-      </section>
-      <section>
-        <h2>Agents</h2>
-        {{template "bars" .Agents}}
-      </section>
-      {{if .Models}}<section>
-        <h2>Models</h2>
-        {{template "bars" .Models}}
-        <p class="note"><a href="{{.ModelsURL}}">{{if gt .ModelCount (len .Models)}}All {{.ModelCount}} models{{else}}See them in Insights{{end}}</a></p>
-      </section>{{end}}
-      {{end}}
-    </aside>
   </div>
+  {{end}}
 </div>
+{{end}}
+
+{{/* fold opens and folds a part of the page and saves it. Dot is
+     (list label id preference folded). */}}
+{{define "fold"}}<button class="btn" type="button" data-fold="{{index . 2}}" aria-controls="{{index . 1}}" aria-expanded="{{if index . 3}}false{{else}}true{{end}}">{{index . 0}}{{template "i-chevron"}}</button>{{end}}
+
+{{/* day-pick opens the browser's calendar. Dot is a dayPick. */}}
+{{define "day-pick"}}
+<form class="day-pick" action="/#days" method="get">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  <input class="input" type="date" name="{{.Name}}" value="{{.Value}}" max="{{.Max}}" aria-label="Day" tabindex="-1">
+  <button class="btn" type="button">{{template "i-calendar"}}Go to a day</button>
+</form>
 {{end}}

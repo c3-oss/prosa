@@ -27,6 +27,8 @@ a repository or a folder, and the whole panel is organized by that place.
   calendar, in a list and in its session. Color is not decoration.
 - **Dense and calm.** A screen shows a lot, and size, weight and space make
   the order clear. Lines and boxes are few.
+- **Each thing once.** A control stands beside what it changes. A filter with
+  one option, a chart with one bar and a value that is not there are left out.
 - **Words for people.** Titles are what you asked for, with the machine text
   removed. Labels name the thing and its unit.
 - **Everything leads somewhere.** A figure, a day, a tile or a name opens

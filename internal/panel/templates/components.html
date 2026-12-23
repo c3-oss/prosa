@@ -4,7 +4,7 @@
 {{/* choices is a row where one option is on. Dot is (list name []choice). */}}
 {{define "choices"}}
 <div class="seg" role="group" aria-label="{{index . 0}}">
-  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{end}}
+  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}{{if .Keep}} data-keep="{{.Keep}}={{.Value}}"{{end}}>{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{end}}
 </div>
 {{end}}
 
@@ -44,15 +44,23 @@
 {{/* none-started stands in for lists of sessions when only earlier ones ran. Dot says where. */}}
 {{define "none-started"}}<p class="sheet empty">No session started {{.}} in this window. The hours are from earlier ones that were still running.</p>{{end}}
 
-{{/* legend names the series of a chart. Dot is []legendRow. */}}
+{{/* legend names the series of a chart, and its swatches pick one out. Dot is
+     []legendRow. */}}
 {{define "legend"}}
 <ul class="legend">
-  {{range .}}<li><span class="swatch {{.Class}}"></span>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Name}}</span>{{end}}{{if .Value}} <b>{{.Value}}</b>{{end}}</li>{{end}}
+  {{range .}}<li data-series="{{.Class}}"><button class="legend-pick" type="button" aria-pressed="false" aria-label="Pick out {{.Name}}"><span class="swatch {{.Class}}"></span></button>{{template "legend-name" .}}</li>{{end}}
 </ul>
 {{end}}
+{{/* legend-names is for a card that is a link as a whole. */}}
+{{define "legend-names"}}
+<ul class="legend">
+  {{range .}}<li data-series="{{.Class}}"><span class="swatch {{.Class}}"></span>{{template "legend-name" .}}</li>{{end}}
+</ul>
+{{end}}
+{{define "legend-name"}}{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Name}}</span>{{end}}{{if .Value}} <b>{{.Value}}</b>{{end}}{{end}}
 
 {{/* side-item is an entry of a list beside the content. Dot is a sideItem. */}}
-{{define "side-item"}}<li{{if .Find}} data-find="{{.Find}}"{{end}}{{if .Slug}} data-place="{{.Slug}}"{{end}}><a class="side-item" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Mark}}{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span class="side-name">{{.Name}}{{if .Region}} <small>{{.Region}}</small>{{end}}</span><span class="side-value">{{.Value}}</span>{{if .Share}}<span class="side-share">{{.Share}}</span>{{end}}{{if .Note}}<small class="side-note">{{.Note}}</small>{{end}}</a></li>{{end}}
+{{define "side-item"}}<li{{if .Find}} data-find="{{.Find}}"{{end}}><a class="side-item" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Mark}}{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span class="side-name" title="{{.Name}}{{if .Region}} {{.Region}}{{end}}">{{.Name}}{{if .Region}} <small>{{.Region}}</small>{{end}}</span><span class="side-value">{{.Value}}</span>{{if .Share}}<span class="side-share">{{.Share}}</span>{{end}}{{if .Note}}<small class="side-note">{{.Note}}</small>{{end}}</a></li>{{end}}
 
 {{/* sessions lists sessions, the same columns everywhere. Dot is []sessionLine;
      dated-sessions is for lists that mix days and projects. */}}
@@ -67,12 +75,14 @@
     <span class="line-agent">{{.Mark}}{{.Agent}}</span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>
-    <span class="line-tokens" title="{{.TokensFull}} tokens{{.With}}">{{.Tokens}}</span>
-    <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{.Spend}}</span>
+    <span class="line-tokens" title="{{.TokensFull}} tokens{{.With}}">{{if ne .Tokens "0"}}{{.Tokens}}{{end}}</span>
+    <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{if ne .Spend "n/a"}}{{.Spend}}{{end}}</span>
   </span>{{end}}
 
 {{/* project-rows lists projects under project-head. Dot is []projectRow. */}}
 {{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">Project</span><span></span><span class="n by-sessions" role="columnheader">Sessions</span><span class="n by-hours" role="columnheader">Hours</span><span class="n by-tokens" role="columnheader">Tokens</span><span class="n by-spend" role="columnheader">Spend</span><span class="n project-last" role="columnheader">Last active</span><span class="project-agents" role="columnheader">Agents</span></div>{{end}}
+{{/* project-sorts is a project-head whose names sort the list. Dot is []sessionHead. */}}
+{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Label "Project"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="Sort by this">{{.Label}}{{if .Current}}{{template "i-down"}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
 {{define "project-row"}}
 <div class="project-row" role="row"{{if .Find}} data-find="{{.Find}}"{{end}}>
   <span class="project-name" role="rowheader"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a>{{if .RepoURL}}{{template "repo" .}}{{end}}</span>
@@ -82,7 +92,7 @@
   <span class="n by-tokens" role="cell">{{.Tokens}}</span>
   <span class="n by-spend" role="cell" title="{{.SpendFull}}">{{.Spend}}</span>
   <span class="n project-last" role="cell"><time title="{{.LastFull}}">{{.Last}}</time></span>
-  <span class="project-agents" role="cell" title="{{.Agents}}">{{.Agents}}</span>
+  <span class="project-agents" role="cell" title="{{.Agents}}">{{range .Marks}}{{.}}{{end}}<span class="sr-only">{{.Agents}}</span></span>
 </div>
 {{end}}
 

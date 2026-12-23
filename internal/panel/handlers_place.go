@@ -50,7 +50,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	held, err := p.index.Read(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	all := held.since(loadFrom.Add(-openCutoff))
@@ -143,7 +143,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	})
 
 	active := buildDashboardActiveFilters(stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
-	menus := p.menus(r, sel, nil, machines, distinct(all, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, all, machines)
 	menus = append(menus[:1], menus[2:]...)
 
 	p.render(w, r, "place", map[string]any{
@@ -168,6 +168,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Days":        buildPlaceDays(facts, held.up, sessionsQuery),
 		"DayLimit":    placeDays,
 		"SessionsURL": withQuery("/sessions", sessionsQuery),
+		"Alone":       allWith(agents, models, profiles, devices),
 		"Agents":      agents,
 		"Models":      models, "ModelCount": modelCount,
 		"Tools": tools, "ToolsNote": toolsNote,
@@ -238,6 +239,24 @@ func placeFigures(sum, prev, total *tally, compare bool) []figure {
 		{Label: "Tokens", Value: formatTokensCompact(sum.Tokens), Title: formatPanelInt(sum.Tokens), Note: formatShare(float64(sum.Tokens), float64(total.Tokens)) + " of all tokens", Delta: delta(measureTokens)},
 		{Label: "Spend", Value: spend, Title: costSummaryLabel(sum.Cost), Note: spendNote, Delta: delta(measureSpend)},
 	}
+}
+
+// allWith says in one line what every session here has in common, where a chart
+// would have a single bar.
+func allWith(agents, models, profiles, devices []barRow) string {
+	var parts []string
+	for _, side := range []struct {
+		rows []barRow
+		lead string
+	}{{agents, "in "}, {models, "with "}, {profiles, "as "}, {devices, "on "}} {
+		if len(side.rows) == 1 && side.rows[0].Name != displayModel(noModel) {
+			parts = append(parts, side.lead+side.rows[0].Name)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Every session here ran " + strings.Join(parts, ", ") + "."
 }
 
 func placeStanding(rank, places int, whole bool) string {

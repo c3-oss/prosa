@@ -202,6 +202,12 @@ func dayHeading(day time.Time, given bool) string {
 }
 
 // dayFormFields carries the page's state through the form that picks a day.
+// dayPick is the control that opens the browser's date picker.
+type dayPick struct {
+	Name, Value, Max string
+	Hidden           []hiddenField
+}
+
 func dayFormFields(q url.Values) []hiddenField {
 	var out []hiddenField
 	for _, key := range []string{"view", "last", "by", "agent", "project", "profile", "device"} {
@@ -210,13 +216,6 @@ func dayFormFields(q url.Values) []hiddenField {
 		}
 	}
 	return out
-}
-
-func measureParam(measure string) string {
-	if measure == measureSessions {
-		return ""
-	}
-	return measure
 }
 
 // coveringWindow is the shortest window that still lists a session.

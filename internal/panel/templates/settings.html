@@ -4,14 +4,13 @@
 <div class="page page-settings">
   <header class="head"><h1>Settings</h1></header>
 
-  <section class="setting">
-    <div class="setting-about"><h2>Account</h2></div>
-    <div class="setting-body setting-row">
-      <p>Logged in as <b>{{.Email}}</b></p>
-      <form method="post" action="/logout">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="btn" type="submit">Log out</button>
-      </form>
+  <section class="setting" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
+    <div class="setting-about">
+      <header class="setting-title"><h2>Theme</h2><p role="status" x-text="status"></p></header>
+      <p>Applies at once and follows you to other browsers.</p>
+    </div>
+    <div class="setting-body theme-options" role="radiogroup" aria-label="Theme">
+      {{range .Themes}}<label class="theme-option" data-theme="{{.ID}}">{{template "theme-option" (list "theme" . (eq .ID $.Theme))}}</label>{{end}}
     </div>
   </section>
 
@@ -22,16 +21,6 @@
     </div>
     <div class="setting-body theme-options shape-options" role="radiogroup" aria-label="Shape">
       {{range .Shapes}}<label class="theme-option" data-shape="{{.ID}}">{{template "theme-option" (list "shape" . (eq .ID $.Shape))}}</label>{{end}}
-    </div>
-  </section>
-
-  <section class="setting" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
-    <div class="setting-about">
-      <header class="setting-title"><h2>Theme</h2><p role="status" x-text="status"></p></header>
-      <p>Applies at once and follows you to other browsers.</p>
-    </div>
-    <div class="setting-body theme-options" role="radiogroup" aria-label="Theme">
-      {{range .Themes}}<label class="theme-option" data-theme="{{.ID}}">{{template "theme-option" (list "theme" . (eq .ID $.Theme))}}</label>{{end}}
     </div>
   </section>
 
@@ -87,6 +76,17 @@
         <li class="note">No app tokens yet.</li>
       {{end}}
     </ul>
+    </div>
+  </section>
+
+  <section class="setting">
+    <div class="setting-about"><h2>Account</h2></div>
+    <div class="setting-body setting-row">
+      <p>Logged in as <b>{{.Email}}</b></p>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn" type="submit">Log out</button>
+      </form>
     </div>
   </section>
 

@@ -126,5 +126,8 @@ func sessionsNote(facts []*fact) string {
 	if sub == 0 {
 		return "all started by you"
 	}
+	if sub == len(facts) {
+		return pluralizeInt(sub, "subagent", "subagents")
+	}
 	return formatPanelInt(int64(len(facts)-sub)) + " started by you, " + pluralizeInt(sub, "subagent", "subagents")
 }

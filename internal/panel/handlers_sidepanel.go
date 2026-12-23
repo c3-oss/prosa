@@ -52,7 +52,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	p.locate(r, &sp)
@@ -94,7 +94,7 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	}))
 	if err != nil {
 		slog.Warn("transcript page load failed", "id", sid, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
@@ -131,7 +131,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 	}))
 	if err != nil {
 		slog.Warn("raw chunk failed", "id", sid, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	chunk := rawPageBytes(resp.Msg)
