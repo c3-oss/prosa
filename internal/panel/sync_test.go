@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -31,6 +33,7 @@ type fakeServer struct {
 	byID    map[string]*prosav1.Session
 	fail    func(*prosav1.ListRequest) error
 	reading func(*prosav1.ListRequest) // called after a list is read
+	old     bool                       // knows neither after_id nor synced_since
 }
 
 func (s *fakeServer) push(id, parent, project string, start time.Time, tokens int64) {
@@ -64,6 +67,10 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 	}
 	s.mu.Lock()
 	out := &prosav1.ListResponse{AsOf: timestamppb.New(time.Now().Add(-time.Minute))}
+	if s.old {
+		req = proto.Clone(req).(*prosav1.ListRequest)
+		req.AfterId, req.SyncedSince, out.AsOf = "", nil, nil
+	}
 	changed := map[string]bool{}
 	for id, at := range s.pushed {
 		if req.SyncedSince == nil || !at.Before(req.SyncedSince.AsTime()) {
@@ -246,6 +253,48 @@ func TestIndexMissesNothingWhileSessionsMove(t *testing.T) {
 				require.Equal(t, i <= count/2 || i > count/2+gone, seen[id(i)], id(i))
 			}
 			require.Equal(t, at.Add(time.Minute), facts[2*gone-1].Start.Local())
+		})
+	}
+}
+
+// A server that does not know after_id gives the same page again once more
+// sessions than that started at one moment.
+func TestIndexEndsWithAServerThatRepeatsAPage(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for _, tc := range []struct {
+		name          string
+		apart, atOnce int
+		repeats       bool
+	}{
+		{"one after another", 2*sessionsListBatch + 5, 0, false},
+		{"a page at once", 0, sessionsListBatch, false},
+		{"more than a page at once", 0, sessionsListBatch + 1, true},
+		{"more than a page at once further on", 3 * sessionsListBatch, sessionsListBatch + 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := &fakeServer{old: true}
+			var lists atomic.Int32
+			server.fail = func(*prosav1.ListRequest) error {
+				if lists.Add(1) > 60 {
+					return errors.New("the index does not stop")
+				}
+				return nil
+			}
+			for i := range tc.apart {
+				server.push(fmt.Sprintf("a%05d", i), "", testRocket, at.Add(time.Duration(i+1)*time.Millisecond), 1)
+			}
+			for i := range tc.atOnce {
+				server.push(fmt.Sprintf("b%05d", i), "", testRocket, at, 1)
+			}
+			held, err := newSessionIndex(server.client(t)).Read(t.Context(), at.AddDate(0, 0, -1))
+			if tc.repeats {
+				require.ErrorContains(t, err, "older than the panel")
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, held.facts, tc.apart+tc.atOnce)
 		})
 	}
 }

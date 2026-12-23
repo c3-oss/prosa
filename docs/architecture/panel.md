@@ -134,6 +134,8 @@ from the index. Every page uses the same sums, so their figures agree.
 - Then every page asks the server what was pushed since the last look
   (`synced_since`) and puts it in place, whenever the session started. Pages
   within one second share a look. The times are the server's (`as_of`).
+- A server that does not know `after_id` repeats a page once more than a
+  thousand sessions started at the same moment. The load then fails and says so.
 - A session dated ahead of the clock is in memory and shows when its time comes.
 - When the server fails, memory stands in for up to 5 minutes.
 - Every 6 hours it loads the full list again in the background.

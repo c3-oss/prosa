@@ -3,6 +3,7 @@ package panel
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sort"
@@ -323,6 +324,11 @@ func merge(old, changed []*fact, since time.Time) []*fact {
 // indexUntil is past every session, also one from a clock that is ahead.
 var indexUntil = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// goesOn reports whether a list has more than this page of it.
+func goesOn(page *prosav1.ListResponse) bool {
+	return len(page.Sessions) == sessionsListBatch && page.TotalCount > sessionsListBatch
+}
+
 // fetch reads every session that req asks for, newest first, and where the
 // next look for changes starts. A push meanwhile can hide only the session it
 // changes, and that look finds it.
@@ -333,16 +339,16 @@ func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) ([]*
 	if err != nil {
 		return nil, asOf, err
 	}
-	if first.AsOf != nil {
-		asOf = first.AsOf.AsTime()
-	}
 	sessions := first.Sessions
-	if len(sessions) == sessionsListBatch {
+	if goesOn(first) {
 		rest, err := x.fetchRest(ctx, req, sessions[len(sessions)-1], int(first.TotalCount)-len(sessions))
 		if err != nil {
 			return nil, asOf, err
 		}
 		sessions = append(sessions, rest...)
+	}
+	if first.AsOf != nil {
+		asOf = first.AsOf.AsTime()
 	}
 	places, seen := map[string]*place{}, make(map[string]bool, len(sessions))
 	out := make([]*fact, 0, len(sessions))
@@ -399,10 +405,13 @@ func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, 
 					return err
 				}
 				read[i] = append(read[i], resp.Sessions...)
-				if len(resp.Sessions) < sessionsListBatch {
+				if !goesOn(resp) {
 					return nil
 				}
 				last := resp.Sessions[len(resp.Sessions)-1]
+				if last.Id == next.AfterId && last.StartedAt.AsTime().Equal(next.Until.AsTime()) {
+					return fmt.Errorf("the server repeats the page that ends with session %s, so it may be older than the panel", last.Id)
+				}
 				next.Until, next.AfterId = last.StartedAt, last.Id
 			}
 		})
