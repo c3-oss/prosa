@@ -5,32 +5,32 @@
   <header class="sp-header">
     <div class="sp-bar">
       <p class="sp-path">
-        {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .Place.Region .Place.Name}}<span class="sp-region">{{.Place.Region}} / </span>{{end}}<b>{{.Place.Name}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
-        {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open repository">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
+        {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .RegionName .PlaceName}}<span class="sp-region">{{.RegionName}} / </span>{{end}}<b>{{.PlaceName}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
+        {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="{{t "Open repository"}}" aria-label="{{t "Open repository"}}">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
-      <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details{{if .Branches.Branches}} and {{len .Branches.Branches}} subagents{{end}}</button>
-      <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="Close (Esc)" title="Close (Esc)">{{template "i-close"}}</button>
+      <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{if .Branches.Branches}}{{n (len .Branches.Branches) "Details and {n} subagent|Details and {n} subagents"}}{{else}}{{t "Details"}}{{end}}</button>
+      <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="{{t "Close (Esc)"}}" title="{{t "Close (Esc)"}}">{{template "i-close"}}</button>
     </div>
     {{if .ParentId}}
-      <nav class="sp-siblings" aria-label="Subagent navigation">
+      <nav class="sp-siblings" aria-label="{{t "Subagent navigation"}}">
         <a href="{{$.RelatedURL .ParentId}}"
-           hx-get="/sessions/{{.ParentId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .ParentId}}" hx-swap="innerHTML">Back to parent session</a>
-        {{if .SiblingCount}}<span>Subagent {{.SiblingIndex}} of {{.SiblingCount}}</span>{{end}}
+           hx-get="/sessions/{{.ParentId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .ParentId}}" hx-swap="innerHTML">{{t "Back to parent session"}}</a>
+        {{if .SiblingCount}}<span>{{t "Subagent {n} of {all}" "n" .SiblingIndex "all" .SiblingCount}}</span>{{end}}
         <span class="steps">
-          {{if .PrevSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .PrevSiblingId}}" hx-get="/sessions/{{.PrevSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .PrevSiblingId}}" hx-swap="innerHTML" title="Previous subagent" aria-label="Previous subagent">{{template "i-up"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-up"}}</span>{{end}}
-          {{if .NextSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .NextSiblingId}}" hx-get="/sessions/{{.NextSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .NextSiblingId}}" hx-swap="innerHTML" title="Next subagent" aria-label="Next subagent">{{template "i-down"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-down"}}</span>{{end}}
+          {{if .PrevSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .PrevSiblingId}}" hx-get="/sessions/{{.PrevSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .PrevSiblingId}}" hx-swap="innerHTML" title="{{t "Previous subagent"}}" aria-label="{{t "Previous subagent"}}">{{template "i-up"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-up"}}</span>{{end}}
+          {{if .NextSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .NextSiblingId}}" hx-get="/sessions/{{.NextSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .NextSiblingId}}" hx-swap="innerHTML" title="{{t "Next subagent"}}" aria-label="{{t "Next subagent"}}">{{template "i-down"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-down"}}</span>{{end}}
         </span>
       </nav>
     {{end}}
-    <h2 class="sp-prompt{{if not .Plain}} is-tool{{end}}" title="{{.Session.FirstPrompt}}">{{or .Title .Session.FirstPrompt "(no prompt)"}}</h2>
+    <h2 class="sp-prompt{{if not .Plain}} is-tool{{end}}" title="{{.Session.FirstPrompt}}">{{or .Title .Session.FirstPrompt}}</h2>
     <p class="sp-facts">
       <span>{{agentMark .Session.Agent}}{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
       <time title="{{stampSeconds .Session.StartedAt.AsTime}}">{{stamp .Session.StartedAt.AsTime}}</time>
       {{if ne .DurationLabel "—"}}<span><b>{{.DurationLabel}}</b></span>{{end}}
-      <span><b>{{.TurnsCount}}</b> {{if eq (print .TurnsCount) "1"}}turn{{else}}turns{{end}}</span>
-      {{if .ToolsCount}}<span><b>{{.ToolsCount}}</b> tool {{if eq (print .ToolsCount) "1"}}call{{else}}calls{{end}}</span>{{end}}
-      {{if ne .TokensTotal "0"}}<span title="{{.TokensTotalFull}} tokens"><b>{{.TokensTotal}}</b> tokens</span>{{end}}
-      {{if ne .Spend "n/a"}}<span title="{{.Cost}}"><b>{{.Spend}}</b> spend</span>{{end}}
+      <span>{{richn .TurnsCount "*{n}* turn|*{n}* turns"}}</span>
+      {{if .ToolsCount}}<span>{{richn .ToolsCount "*{n}* tool call|*{n}* tool calls"}}</span>{{end}}
+      {{if .TokensN}}<span title="{{n .TokensN "{n} token|{n} tokens"}}">{{richn (compact .TokensN) "*{n}* token|*{n}* tokens"}}</span>{{end}}
+      {{if .Priced}}<span title="{{.Cost}}">{{rich "*{amount}* spend" "amount" .Spend}}</span>{{end}}
       {{range .Kinds}}{{kindBadge .}}{{end}}
     </p>
   </header>
@@ -41,45 +41,45 @@
         {{if gt .TurnsCount 6}}<div class="sp-tools">
           <div class="transcript-search" x-data="transcriptSearch"
                @htmx:after-request.window="pageLoaded($event)">
-            <input class="input" type="search" placeholder="Find in transcript"
-                   x-model="query" aria-label="Search in transcript"
+            <input class="input" type="search" placeholder="{{t "Find in transcript"}}"
+                   x-model="query" aria-label="{{t "Search in transcript"}}"
                    @keydown.enter.prevent="select(activeIndex + ($event.shiftKey ? -1 : 1))"
                    @keydown.escape.stop="query ? query = '' : $el.blur()">
             <button type="button" class="btn btn-quiet btn-icon" @click="select(activeIndex - 1)"
                     :disabled="pending || !matches.length"
-                    aria-label="Previous match" title="Previous (Shift+Enter)">{{template "i-up"}}</button>
+                    aria-label="{{t "Previous match"}}" title="{{t "Previous (Shift+Enter)"}}">{{template "i-up"}}</button>
             <button type="button" class="btn btn-quiet btn-icon" @click="select(activeIndex + 1)"
                     :disabled="pending || !matches.length"
-                    aria-label="Next match" title="Next (Enter)">{{template "i-down"}}</button>
+                    aria-label="{{t "Next match"}}" title="{{t "Next (Enter)"}}">{{template "i-down"}}</button>
             <span class="ts-count" role="status" aria-atomic="true"
                   :class="{ 'ts-empty': !matches.length }" x-text="status"></span>
           </div>
           <button class="btn btn-quiet sp-collapse-all" type="button"
                   aria-pressed="false"
-                  title="Collapse all messages">Collapse all</button>
+                  title="{{t "Collapse all messages"}}">{{t "Collapse all"}}</button>
         </div>{{end}}
-        <section class="transcript" aria-label="session transcript" tabindex="-1">
+        <section class="transcript" aria-label="{{t "session transcript"}}" tabindex="-1">
           {{template "transcript_older" .}}
           {{template "turn_groups" .TurnGroups}}
         </section>
       {{else}}
-        <p class="empty empty-page">This session has no readable transcript.</p>
+        <p class="empty empty-page">{{t "This session has no readable transcript."}}</p>
       {{end}}
 
       <details class="raw-toggle">
-        <summary class="link-btn">View raw transcript</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
+        <summary class="link-btn">{{t "View raw transcript"}}</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
         <p class="note mono raw-hash">SHA-256 {{.Session.RawHash}}</p>
-        {{if .RawTrouble}}<p class="notice is-bad">{{.RawTrouble}} <a href="/settings/storage">See Storage</a></p>{{else}}<div id="raw-stream">{{template "raw_chunk" .}}</div>{{end}}
+        {{if .RawTrouble}}<div class="notice is-bad"><p>{{.RawTrouble.Say}} {{.RawTrouble.Fix}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{template "storage-said" .RawTrouble}}</div>{{else}}<div id="raw-stream">{{template "raw_chunk" .}}</div>{{end}}
       </details>
     </div>
 
     <aside class="sp-aside" id="sp-aside">
       {{if .Branches.Branches}}
-        <section class="branches" aria-label="Subagents">
-          <h3>{{if .ParentId}}{{if .Children}}Subagents{{else}}Alongside{{end}}{{else}}Subagents{{end}} <span>{{len .Branches.Branches}} over {{.Branches.Span}}</span></h3>
+        <section class="branches" aria-label="{{t "Subagents"}}">
+          <h3>{{if and .ParentId (not .Children)}}{{t "Alongside // other subagents of the same session"}}{{else}}{{t "Subagents"}}{{end}} <span>{{t "{n} over {length} // subagents, and how long they took together" "n" (len .Branches.Branches) "length" .Branches.Span}}</span></h3>
           {{with .Branches.Trunk}}{{if .ID}}
             <a class="trunk{{if .Current}} is-current{{end}}" {{if not .Current}}href="{{.URL}}" hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-push-url="{{.URL}}" hx-swap="innerHTML"{{end}} title="{{.Full}}">
-              <span class="branch-name">{{if .Current}}This session{{else}}Parent: {{.Title}}{{end}}</span>
+              <span class="branch-name">{{if .Current}}{{t "This session"}}{{else}}{{t "Parent: {title}" "title" .Title}}{{end}}</span>
               <span class="branch-axis"><i style="left: {{.Left}}%; width: {{.Width}}%"></i></span>
             </a>
           {{end}}{{end}}
@@ -96,22 +96,22 @@
       {{end}}
 
       {{if .Tools}}
-        <section aria-label="Tools">
-          <h3>Tools</h3>
-          <ul class="tool-counts" data-more="12">{{range .Tools}}<li><span title="{{.Name}}">{{.Name}}</span><b>{{.Count}}</b></li>{{end}}</ul>
+        <section aria-label="{{t "Tools"}}">
+          <h3>{{t "Tools"}}</h3>
+          <ul class="tool-counts" data-more="12">{{range .Tools}}<li><span title="{{.Name}}">{{.Name}}</span><b>{{grouped .Count}}</b></li>{{end}}</ul>
         </section>
       {{end}}
 
-      <section aria-label="Details">
-        <h3>Details</h3>
+      <section aria-label="{{t "Details"}}">
+        <h3>{{t "Details"}}</h3>
         <dl class="facts">
-          <dt>Started</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
-          <dt>Last activity</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
-          {{if .Folder}}<dt{{if .FolderInHead}} class="sp-folder"{{end}}>Folder</dt><dd class="mono{{if .FolderInHead}} sp-folder{{end}}">{{.Folder}}</dd>{{end}}
-          <dt>Profile</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
-          <dt>Device</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
-          {{if ne .TokensTotal "0"}}<dt>Tokens</dt><dd>{{.TokensIn}} in<br>{{.TokensOut}} out</dd>
-          <dt>Spend, estimated</dt><dd>{{if eq .Cost "n/a"}}No price for this model{{else}}{{.Cost}}{{end}}</dd>{{end}}
+          <dt>{{t "Started"}}</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
+          <dt>{{t "Last activity"}}</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
+          {{if .Folder}}<dt{{if .FolderInHead}} class="sp-folder"{{end}}>{{t "Folder"}}</dt><dd class="mono{{if .FolderInHead}} sp-folder{{end}}">{{.Folder}}</dd>{{end}}
+          <dt>{{t "Profile"}}</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
+          <dt>{{t "Device"}}</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
+          {{if .TokensN}}<dt>{{t "Tokens"}}</dt><dd>{{t "{tokens} in // sent to the model" "tokens" .TokensIn}}<br>{{t "{tokens} out // written by the model" "tokens" .TokensOut}}</dd>
+          <dt>{{t "Spend, estimated"}}</dt><dd>{{if .Priced}}{{.Cost}}{{else}}{{t "No price for this model"}}{{end}}</dd>{{end}}
           <dt>ID</dt><dd class="mono">{{.Session.Id}}</dd>
         </dl>
       </section>
@@ -124,7 +124,7 @@
 {{if .OlderURL}}
   <button class="btn transcript-older" type="button"
      hx-get="{{.OlderURL}}" hx-target="this" hx-swap="outerHTML">
-    Load earlier turns ({{.OlderCount}} more)
+    {{n .OlderCount "Load earlier turns ({n} more)|Load earlier turns ({n} more)"}}
   </button>
 {{end}}
 {{end}}
@@ -146,9 +146,9 @@
             {{with .Turn}}
               <article class="bubble bubble-{{.Role}}{{if eq .Kind "tool_result"}} bubble-tool{{end}}">
                 <button type="button" class="bubble-meta"
-                        aria-expanded="true" aria-label="Collapse message">
+                        aria-expanded="true" aria-label="{{t "Collapse message"}}">
                   <span class="bubble-caret is-open" aria-hidden="true">{{template "i-chevron"}}</span>
-                  <span class="bubble-role">{{if eq .Role "user"}}You{{else if eq .Role "assistant"}}Agent{{else}}{{.Role}}{{end}}</span>
+                  <span class="bubble-role">{{if eq .Role "user"}}{{t "You // who wrote a message"}}{{else if eq .Role "assistant"}}{{t "Agent"}}{{else}}{{.Role}}{{end}}</span>
                   {{if eq .Kind "tool_result"}}<span class="bubble-tool-name">{{.ToolName}}</span>{{end}}
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
                     <span class="cmd-chip" title="/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
@@ -161,19 +161,19 @@
                     {{with .UserExtras}}
                       {{if .Reminders}}
                         <details class="extra-details">
-                          <summary>{{pluralize (len .Reminders) "system reminder" "system reminders"}}</summary>
+                          <summary>{{n (len .Reminders) "{n} system reminder|{n} system reminders"}}</summary>
                           {{range .Reminders}}<pre class="extra-block">{{.}}</pre>{{end}}
                         </details>
                       {{end}}
-                      {{template "extra" (list "Command stdout" .LocalCommandStdout)}}
-                      {{template "extra" (list "Command stderr" .LocalCommandStderr)}}
-                      {{template "extra" (list "Environment context" .EnvContext)}}
-                      {{template "extra" (list "Instructions" .Instructions)}}
-                      {{template "extra" (list "Collaboration mode" .CollaborationMode)}}
-                      {{template "extra" (list "Permissions" .PermissionsInstructions)}}
-                      {{template "extra" (list "Command caveat" .LocalCommandCaveat)}}
-                      {{template "extra" (list "Goal budget" .GoalBudget "open")}}
-                      {{template "extra" (list "Goal scaffolding" .GoalScaffold)}}
+                      {{template "extra" (list (t "Command stdout") .LocalCommandStdout)}}
+                      {{template "extra" (list (t "Command stderr") .LocalCommandStderr)}}
+                      {{template "extra" (list (t "Environment context") .EnvContext)}}
+                      {{template "extra" (list (t "Instructions") .Instructions)}}
+                      {{template "extra" (list (t "Collaboration mode") .CollaborationMode)}}
+                      {{template "extra" (list (t "Permissions") .PermissionsInstructions)}}
+                      {{template "extra" (list (t "Command caveat") .LocalCommandCaveat)}}
+                      {{template "extra" (list (t "Goal budget") .GoalBudget "open")}}
+                      {{template "extra" (list (t "Goal scaffolding") .GoalScaffold)}}
                     {{end}}
                   </div>
                 {{end}}
@@ -186,7 +186,7 @@
                 <button type="button" class="tool-group-summary" aria-expanded="false" title="{{.Summary}}">
                   <span class="tool-group-caret" aria-hidden="true">{{template "i-chevron"}}</span>
                   <span class="tool-group-label">{{or .Counts .Summary}}</span>
-                  {{if .Failed}}<span class="tag is-bad">{{.Failed}} failed</span>{{end}}
+                  {{if .Failed}}<span class="tag is-bad">{{n .Failed "{n} failed|{n} failed // tool calls"}}</span>{{end}}
                   <span class="tool-ticks" aria-hidden="true">{{range .Tools}}{{with .Tool}}<i class="tool-{{.Kind}}{{if .Failed}} is-bad{{end}}"></i>{{end}}{{end}}</span>
                 </button>
               {{end}}
@@ -241,9 +241,9 @@
   <header class="spawn-head">
     {{template "tool-icon" "agent"}}
     <b>{{$fleet.Title}}</b>
-    {{if $fleet.Inherited}}<span>In the history copied from the parent session</span>{{end}}
+    {{if $fleet.Inherited}}<span>{{t "In the history copied from the parent session"}}</span>{{end}}
     {{if $fleet.Model}}<span>{{$fleet.Model}}</span>{{end}}
-    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{end}}
+    {{if $fleet.Axis}}<span>{{t "over {length} // how long subagents took" "length" $fleet.Span}}</span>{{if $fleet.TokensN}}<span>{{n (compact $fleet.TokensN) "{n} token|{n} tokens"}}</span>{{end}}{{end}}
     {{with $fleet.Known}}<span>{{.}}</span>{{end}}
     {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}{{end}}
   </header>
@@ -253,24 +253,24 @@
         {{if .URL}}
           <a class="spawn-agent" href="{{.URL}}" hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-push-url="{{.URL}}" hx-swap="innerHTML" title="{{.Full}}">
             {{.Mark}}
-            <span class="spawn-name">{{if .Name}}<b>{{.Name}}</b> {{end}}<span>{{if .Task}}{{.Task}}{{else if not .Name}}Copy of this session{{end}}</span></span>
-            <span class="spawn-facts">{{if not $fleet.Model}}<span class="spawn-model">{{or .Model .Agent}}</span>{{end}}<span>{{.Duration}}</span><span>{{if .TokensLabel}}{{.TokensLabel}} tokens{{end}}</span><span title="{{.SpendTitle}}">{{.Spend}}</span></span>
+            <span class="spawn-name">{{if .Name}}<b>{{.Name}}</b> {{end}}<span>{{if .Task}}{{.Task}}{{else if not .Name}}{{t "Copy of this session"}}{{end}}</span></span>
+            <span class="spawn-facts">{{if not $fleet.Model}}<span class="spawn-model">{{or .Model .Agent}}</span>{{end}}<span>{{.Duration}}</span><span>{{if .Tokens}}{{n (compact .Tokens) "{n} token|{n} tokens"}}{{end}}</span><span title="{{.SpendTitle}}">{{.Spend}}</span></span>
             {{if $fleet.Axis}}<span class="branch-axis"><i style="left: {{.Left}}%; width: {{.Width}}%"></i></span>{{end}}
           </a>
         {{else}}
           <div class="spawn-agent">
             <span class="mark"></span>
-            <span class="spawn-name{{if $failed}} spawn-reason{{end}}"{{if and $failed (not .Notice)}} data-whole{{end}}>{{if $failed}}{{$failed}}{{else}}<b>{{or .Name "Subagent"}}</b>{{end}}</span>
-            {{$copied := and .Inherited (not $fleet.Inherited)}}{{if $failed}}<span class="tag is-bad">not started{{if $copied}}, copied from the parent session{{end}}</span>{{else if $copied}}<span class="tag">copied from the parent session</span>{{end}}
+            <span class="spawn-name{{if $failed}} spawn-reason{{end}}"{{if and $failed (not .Notice)}} data-whole{{end}}>{{if $failed}}{{$failed}}{{else}}<b>{{or .Name (t "Subagent")}}</b>{{end}}</span>
+            {{$copied := and .Inherited (not $fleet.Inherited)}}{{if $failed}}<span class="tag is-bad">{{if $copied}}{{t "not started, copied from the parent session"}}{{else}}{{t "not started // a subagent"}}{{end}}</span>{{else if $copied}}<span class="tag">{{t "copied from the parent session // a subagent"}}</span>{{end}}
           </div>
         {{end}}
-        {{if .Report}}<details class="tool-entry"><summary class="tool-entry-summary"><span class="tool-entry-name">Its report</span></summary><div class="tool-entry-body spawn-report">{{$turn.Body}}</div></details>{{end}}
+        {{if .Report}}<details class="tool-entry"><summary class="tool-entry-summary"><span class="tool-entry-name">{{t "Its report"}}</span></summary><div class="tool-entry-body spawn-report">{{$turn.Body}}</div></details>{{end}}
       </li>
     {{end}}{{end}}
   </ol>
   {{if $fleet.Notices}}
     <details class="tool-entry spawn-notices">
-      <summary class="tool-entry-summary"><span class="tool-entry-name">What the tool returned</span></summary>
+      <summary class="tool-entry-summary"><span class="tool-entry-name">{{t "What the tool returned"}}</span></summary>
       {{range .Tools}}{{if .Tool.Agent.Notice}}<div class="tool-entry-body">{{.Body}}</div>{{end}}{{end}}
     </details>
   {{end}}

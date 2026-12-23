@@ -27,7 +27,8 @@ service StorageService {
   rpc SetStorageJobState(SetStorageJobStateRequest) returns (SetStorageJobStateResponse);
 }
 
-// StorageTrouble is what is wrong with a place, in words for a person.
+// StorageTrouble is what is wrong with a place, in words for a person. An error of this
+// service, or of a raw file that cannot be read, has one as a detail.
 message StorageTrouble {
   string kind = 1;
   string say = 2;
@@ -72,6 +73,7 @@ message StorageJob {
   google.protobuf.Timestamp created_at = 14;
   google.protobuf.Timestamp finished_at = 15;
   google.protobuf.Duration busy = 16;
+  string note_kind = 17; // the kind of trouble that note tells about
 }
 
 message StorageProblem {

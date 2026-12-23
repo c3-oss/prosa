@@ -56,7 +56,7 @@ func TestRelatedSessionLinksPreserveListQuery(t *testing.T) {
 		ParentId:  "parent", PrevSiblingId: "prev", NextSiblingId: "next",
 		Children: []*prosav1.Session{{Id: "child & 1", StartedAt: timestamppb.Now()}},
 	}
-	sp.Branches = buildBranchMap(sp.Session, sp.Children, "one", sp.RelatedURL)
+	sp.Branches = buildBranchMap(en, sp.Session, sp.Children, "one", sp.RelatedURL)
 	var out bytes.Buffer
 	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", sp))
 	body := html.UnescapeString(out.String())

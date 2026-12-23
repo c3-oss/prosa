@@ -107,7 +107,7 @@ func (h *StorageHandler) named(ctx context.Context, name string) (*rawstore.Plac
 	}
 	p, err := h.Raw.Named(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, err)
+		return nil, troubled(connect.CodeNotFound, err, &prosav1.StorageTrouble{Kind: "unknown"})
 	}
 	return p, nil
 }
@@ -155,11 +155,11 @@ func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Re
 	}
 	for _, step := range p.Test(ctx) {
 		if step.Err != nil {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, step.Err)
+			return nil, refused(step.Err)
 		}
 	}
 	if err := h.Raw.Choose(ctx, p); err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, refused(err)
 	}
 	return connect.NewResponse(&prosav1.ChooseStoragePlaceResponse{}), nil
 }
@@ -170,7 +170,7 @@ func (h *StorageHandler) AcceptStoragePlace(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	if _, err := p.Accept(ctx); err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, refused(err)
 	}
 	return connect.NewResponse(&prosav1.AcceptStoragePlaceResponse{}), nil
 }
@@ -196,7 +196,7 @@ func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("there is no storage job of the kind %q", req.Msg.Kind))
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, refused(err)
 	}
 	return connect.NewResponse(&prosav1.StartStorageJobResponse{Job: h.jobProto(job)}), nil
 }
@@ -211,9 +211,13 @@ func (h *StorageHandler) SetStorageJobState(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a job cannot be made %q", req.Msg.State))
 	}
 	if err := h.Raw.SetState(ctx, req.Msg.Id, req.Msg.State); err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, refused(err)
 	}
 	return connect.NewResponse(&prosav1.SetStorageJobStateResponse{}), nil
+}
+
+func refused(err error) error {
+	return troubled(connect.CodeFailedPrecondition, err, troubleProto(rawstore.AsProblem(err)))
 }
 
 func placeProto(p *rawstore.Place) *prosav1.StoragePlace {
@@ -259,7 +263,7 @@ func (h *StorageHandler) jobProto(j *rawstore.Job) *prosav1.StorageJob {
 	}
 	out := &prosav1.StorageJob{
 		Id: j.ID, Kind: j.Kind, State: j.State, RemoveOld: j.RemoveOld, Whole: j.Whole, TotalFiles: j.TotalFiles, DoneFiles: j.DoneFiles,
-		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, Note: j.Note,
+		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, Note: j.Note, NoteKind: j.NoteKind,
 		CreatedAt: timestamppb.New(j.Created), Busy: durationpb.New(j.Busy),
 	}
 	if p := h.Raw.ByID(j.PlaceID); p != nil {

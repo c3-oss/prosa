@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
@@ -16,13 +17,23 @@ func storageError(doing string, err error) error {
 	var p *rawstore.Problem
 	switch {
 	case errors.As(err, &p) && p.Kind != rawstore.Other:
-		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the server cannot %s. %w", doing, p))
+		return troubled(connect.CodeUnavailable, fmt.Errorf("the server cannot %s. %w", doing, p), troubleProto(p))
 	case errors.Is(err, rawstore.ErrNotFound):
-		return connect.NewError(connect.CodeDataLoss, errors.New("the raw file is missing from the storage of the server"))
+		return troubled(connect.CodeDataLoss, errors.New("the raw file is missing from the storage of the server"), &prosav1.StorageTrouble{Kind: "missing"})
 	case errors.Is(err, rawstore.ErrDamaged):
-		return connect.NewError(connect.CodeDataLoss, errors.New("the raw file on the server is damaged"))
+		return troubled(connect.CodeDataLoss, errors.New("the raw file on the server is damaged"), &prosav1.StorageTrouble{Kind: "damaged"})
 	}
 	return connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", doing, err))
+}
+
+// troubled is an error with what is wrong as a detail, so that the panel can say it in
+// the language of its reader.
+func troubled(code connect.Code, err error, t *prosav1.StorageTrouble) error {
+	out := connect.NewError(code, err)
+	if detail, e := connect.NewErrorDetail(t); e == nil {
+		out.AddDetail(detail)
+	}
+	return out
 }
 
 // missingFields returns an error listing required fields the caller omitted.

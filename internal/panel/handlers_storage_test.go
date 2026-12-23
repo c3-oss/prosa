@@ -17,6 +17,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 type fakeStorageService struct {
@@ -122,10 +123,34 @@ func TestStorageChangesNeedTheForm(t *testing.T) {
 	require.Equal(t, "next", svc.started[0].To)
 	require.True(t, svc.started[0].RemoveOld)
 
-	svc.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("another storage job is running"))
+	refuse := connect.NewError(connect.CodeFailedPrecondition, errors.New("another storage job is running"))
+	detail, err := connect.NewErrorDetail(&prosav1.StorageTrouble{Kind: "busy", Say: "Another storage job is running."})
+	require.NoError(t, err)
+	refuse.AddDetail(detail)
+	svc.refuse = refuse
 	w = askStorage(t, p, http.MethodPost, "/settings/storage/check", url.Values{"whole": {"1"}})
 	require.Equal(t, http.StatusConflict, w.Code)
-	require.Contains(t, w.Body.String(), "another storage job is running")
+	require.Contains(t, w.Body.String(), "Another storage job is running.")
+}
+
+// The server answers in English. Another language says it by the kind and folds that.
+func TestStorageTroubleInTheLanguageOfTheReader(t *testing.T) {
+	t.Parallel()
+	full := &prosav1.StorageTrouble{Kind: "full", Say: "The disk of /data is full.", Fix: "Free some space.", Cause: "ENOSPC"}
+	require.Equal(t, &storageTrouble{Kind: "full", Say: full.Say, Fix: full.Fix, Said: "ENOSPC"}, tellTrouble(i18n.English, full))
+	for tag, want := range map[string]string{"pt-BR": "Não há espaço suficiente.", "es-ES": "No hay espacio suficiente."} {
+		got := tellTrouble(i18n.Find(tag), full)
+		require.Equal(t, want, got.Say)
+		require.Equal(t, "The disk of /data is full. Free some space.\nENOSPC", got.Said)
+	}
+	pt := i18n.Find("pt-BR")
+	require.Equal(t, "O lugar respondeu com um erro.", tellTrouble(pt, &prosav1.StorageTrouble{Kind: "new here"}).Say)
+	for address, want := range map[string]string{
+		"s3://raw/a?endpoint=http://minio:9000": "bucket raw/a em minio:9000", "gs://raw": "bucket raw", "azblob://acc/raw/a": "contêiner raw/a em acc",
+		"sftp://u@nas/~/raw": "raw em nas", "sftp://u@nas/srv/raw": "/srv/raw em nas", "postgres:": "o banco de dados do prosa", "file:///srv/raw": "/srv/raw",
+	} {
+		require.Equal(t, want, whereIs(pt, &prosav1.StoragePlace{Kind: "S3", Where: "/srv/raw", Address: address}))
+	}
 }
 
 // The controls of a job depend on its state, so the page starts over when that

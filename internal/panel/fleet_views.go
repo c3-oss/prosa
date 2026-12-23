@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
@@ -67,11 +68,11 @@ func groupSelection[K comparable](s selection, key func(*fact) K, order func(a, 
 
 // startedOrRan counts the sessions of a group, or its hours when all it had were
 // sessions from before the window.
-func startedOrRan(sum *tally) string {
+func startedOrRan(l *i18n.Locale, sum *tally) string {
 	if hours := sum.Busy().Hours(); sum.Sessions == 0 && hours > 0 {
-		return formatHours(hours)
+		return l.Hours(hours)
 	}
-	return formatPanelInt(sum.Sessions)
+	return l.Int(sum.Sessions)
 }
 
 // fleetSeries is one color of a sessions-over-time chart.
@@ -82,22 +83,22 @@ type fleetSeries struct {
 }
 
 // fleetTrend stacks sessions over time. Series past the limit share one color.
-func fleetTrend(facts []*fact, since, until time.Time, series []fleetSeries) regionTrend {
+func fleetTrend(l *i18n.Locale, facts []*fact, since, until time.Time, series []fleetSeries) regionTrend {
 	if len(series) > fleetSeriesLimit+1 {
-		other := fleetSeries{Name: pluralizeInt(len(series)-fleetSeriesLimit, "other", "others"), Class: fleetNeutralSeries}
+		other := fleetSeries{Name: l.N(len(series)-fleetSeriesLimit, "{n} other|{n} others // profiles or agents"), Class: fleetNeutralSeries}
 		for _, s := range series[fleetSeriesLimit:] {
 			other.Facts = append(other.Facts, s.Facts...)
 		}
 		series = append(slices.Clone(series[:fleetSeriesLimit]), other)
 	}
-	tl := newTimeline(facts, since, until)
+	tl := newTimeline(l, facts, since, until)
 	out := tl.trend()
 	out.Chart.Type, out.Chart.Stacked = "bar", true
-	out.Chart.Height, out.Chart.ValueSuffix = fleetTrendHeight, " sessions"
+	out.Chart.Height = fleetTrendHeight
 	for _, s := range series {
 		values := tl.values(s.Facts, measureSessions)
 		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: values, Class: s.Class})
-		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: formatAmount(measureSessions, sum(values)), URL: s.URL})
+		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: formatAmount(l, measureSessions, sum(values)), URL: s.URL})
 	}
 	return out
 }
@@ -111,36 +112,36 @@ func seriesClass(i int) string {
 
 // fleetFigures sums one profile or device and says what part of the window's
 // total it is.
-func fleetFigures(sum, prev, total *tally, compare bool) []figure {
-	out := placeFigures(sum, prev, total, compare)
-	out[1].Note = "with a session running"
+func fleetFigures(l *i18n.Locale, sum, prev, total *tally, compare bool) []figure {
+	out := placeFigures(l, sum, prev, total, compare)
+	out[1].Note = l.T("with a session running")
 	return out
 }
 
-func spendFigure(t *tally) (value, note string) {
+func spendFigure(l *i18n.Locale, t *tally) (value, note string) {
 	switch {
 	case t.Cost.USD == nil && t.Tokens == 0:
-		return "n/a", "no tokens recorded"
+		return l.T("n/a"), l.T("no tokens recorded")
 	case t.Cost.USD == nil:
-		return "n/a", "no price is known for these models"
+		return l.T("n/a"), l.T("no price is known for these models")
 	}
 	if t.Cost.UnpricedTokens > 0 {
-		return formatUSDShort(t.usd()), "estimated, " + formatShare(float64(t.Cost.UnpricedTokens), float64(t.Cost.UnpricedTokens+t.Cost.PricedTokens)) + " of tokens have no price"
+		return l.USDShort(t.usd()), l.T("estimated, {share} of tokens have no price", "share", l.Share(float64(t.Cost.UnpricedTokens), float64(t.Cost.UnpricedTokens+t.Cost.PricedTokens)))
 	}
-	return formatUSDShort(t.usd()), "estimated"
+	return l.USDShort(t.usd()), l.T("estimated // spend")
 }
 
 // fleetProjects lists the busiest projects of facts. query filters the
 // sessions each count opens.
-func fleetProjects(places []*placeSum, fam *families, limit int, query url.Values) []projectRow {
+func fleetProjects(l *i18n.Locale, places []*placeSum, fam *families, limit int, query url.Values) []projectRow {
 	out := make([]projectRow, 0, limit)
 	for _, ps := range places[:min(limit, len(places))] {
 		out = append(out, projectRow{
-			Name: ps.Name, Land: fam.land(ps.place), URL: withQuery(ps.URL(), placeQuery(query)),
+			Name: ps.label(l), Land: fam.land(ps.place), URL: withQuery(ps.URL(), placeQuery(query)),
 			SessionsURL: withQuery("/sessions", query, "place", ps.Slug),
-			Sessions:    formatPanelInt(ps.Sessions), Hours: formatHours(ps.Busy().Hours()),
-			Tokens: formatTokensCompact(ps.Tokens), Spend: spendLabel(ps.Cost), SpendFull: costSummaryLabel(ps.Cost),
-			Last: relativeTime(ps.Last), LastFull: stamp(ps.Last),
+			Sessions:    l.Int(ps.Sessions), Hours: l.Hours(ps.Busy().Hours()),
+			Tokens: l.Compact(ps.Tokens), Spend: spendLabel(l, ps.Cost), SpendFull: costSummaryLabel(l, ps.Cost),
+			Last: relativeTime(l, ps.Last), LastFull: stamp(l, ps.Last),
 			Percent: percentOf(ps.Sessions, places[0].Sessions),
 		})
 	}
@@ -155,14 +156,14 @@ func percentOf(part, whole int64) float64 {
 }
 
 // latestSessions lists the newest sessions a person started.
-func latestSessions(facts []*fact, fam *families, limit int, query url.Values) []sessionLine {
+func latestSessions(l *i18n.Locale, facts []*fact, fam *families, limit int, query url.Values) []sessionLine {
 	var out []sessionLine
 	for _, f := range facts {
 		if f.Parent != "" {
 			continue
 		}
-		line := newSessionLine(f, withQuery("/sessions", query, "session", f.ID))
-		out = append(out, line.inPlace(f.Place.Name, fam.land(*f.Place)))
+		line := newSessionLine(l, f, withQuery("/sessions", query, "session", f.ID))
+		out = append(out, line.inPlace(l, f.Place.label(l), fam.land(*f.Place)))
 		if len(out) == limit {
 			break
 		}

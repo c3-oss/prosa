@@ -3,8 +3,9 @@ package panel
 import (
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // calLookBack is how many days before the period sessions are loaded from, so
@@ -23,6 +24,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 // homeCalendar draws the work of a day, week, month or year at the time it
 // happened. The period takes the place of the window.
 func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved string) {
+	l := langOf(r)
 	r, devices := p.withDevices(r)
 	q := stripQuery(r.URL.Query(), "session", "page", "year", "region", "last", "day")
 	per := newCalPeriod(calendarView(q.Get("view"), saved), q.Get("date"), nowFn())
@@ -54,25 +56,28 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 
 	links := calLinks{q: stripQuery(q, "view", "date"), today: per.Today}
 	d := &calDrawing{
+		l:      l,
 		period: per, work: newCalWork(foldSubagents(pool, held.up), held.up, per.Now), fam: fam, links: links,
 		carry: stripQuery(links.q, "project", "by"),
 	}
 	segs := d.work.segments(per.Start, per.End)
 
 	data := map[string]any{
-		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
-		"Headline": homeHeadline(per.Phrase(), measureHours, places, wf.Now.sum()),
-		"View":     per.View, "Views": homeViews(q, homeCalendar, q.Get("date")),
+		"Title": l.T("Home"), "Nav": "home", "CSRF": p.csrfFromRequest(r),
+		"Headline": homeHeadline(l, per.Phrase(l), measureHours, places, wf.Now.sum()),
+		"View":     per.View, "Views": homeViews(l, q, homeCalendar, q.Get("date")),
 		"Filters":  p.calendarFilters(r, per, links, wf.choice, devices, factFilter{Since: per.Start, Until: until}.pick(all).every()),
-		"Calendar": true, "Heading": per.Title(), "Steps": links.nav(per),
+		"Calendar": true, "Heading": per.Title(l), "Steps": links.nav(l, per),
 		"Pick":  dayPick{"date", q.Get("date"), localDate(nowFn()), dayFormFields(q)},
 		"Empty": len(wf.Now.Facts) == 0 && len(segs) == 0 && len(d.work.openIn(per.Start, per.End)) == 0,
 	}
 	before := per.Start.Add(-1)
 	past := wf.between(held.started(), time.Time{}, before)
+	elsewhere := l.Rich(calBefore[per.View], "url", links.at(per.View, before)+"#days")
 	if last := lastWork(past, spansOf(past, per.Now), before); !last.IsZero() {
-		data["EarlierURL"] = links.at(per.View, localDay(last))
+		elsewhere = l.Rich(calLastWork[per.View], "url", links.at(per.View, localDay(last))+"#days")
 	}
+	data["Elsewhere"] = elsewhere
 	switch per.View {
 	case calMonth:
 		data["Month"] = d.month(per.Start, segs, 3)
@@ -88,6 +93,26 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	p.render(w, r, "home", data)
 }
 
+var calShows = map[string]string{
+	calDay: i18n.Msg("Show one day"), calWeek: i18n.Msg("Show one week"), calMonth: i18n.Msg("Show one month"), calYear: i18n.Msg("Show one year"),
+}
+
+// calBefore and calLastWork lead away from a period without work.
+var (
+	calBefore = map[string]string{
+		calDay:   i18n.Msg("[Go to the day before]({url})."),
+		calWeek:  i18n.Msg("[Go to the week before]({url})."),
+		calMonth: i18n.Msg("[Go to the month before]({url})."),
+		calYear:  i18n.Msg("[Go to the year before]({url})."),
+	}
+	calLastWork = map[string]string{
+		calDay:   i18n.Msg("[Go to the last day with work]({url})."),
+		calWeek:  i18n.Msg("[Go to the last week with work]({url})."),
+		calMonth: i18n.Msg("[Go to the last month with work]({url})."),
+		calYear:  i18n.Msg("[Go to the last year with work]({url})."),
+	}
+)
+
 // calendarView is the span an address asks for, else the saved one.
 func calendarView(view, saved string) string {
 	for _, v := range []string{view, saved} {
@@ -99,12 +124,13 @@ func calendarView(view, saved string) string {
 }
 
 func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, c filterChoice, devices deviceNames, window []*fact) pageFilters {
+	l := langOf(r)
 	own := cloneValues(links.q)
 	own.Set("view", per.View)
 	if per.Anchor.Before(per.Today) {
 		own.Set("date", per.Anchor.Format(time.DateOnly))
 	}
-	active := buildDashboardActiveFilters(own, "/", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
+	active := buildDashboardActiveFilters(l, own, "/", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
 	menus := p.menus(r, c, window, devices)
 	pf := newPageFilters(r, "/", "", active, "", menus...)
 	hidden := []hiddenField{{"view", per.View}}
@@ -113,10 +139,10 @@ func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, 
 			hidden = append(hidden, h)
 		}
 	}
-	pf.Hidden, pf.Window, pf.Windows = hidden, per.Title(), nil
+	pf.Hidden, pf.Window, pf.Windows = hidden, per.Title(l), nil
 	for _, v := range calViews {
 		pf.Windows = append(pf.Windows, choice{
-			Value: v.Value, Label: v.Label, Title: "Show one " + strings.ToLower(v.Label), URL: links.at(v.Value, addDays(per.End, -1)), Current: v.Value == per.View, Keep: calendarViewKey,
+			Value: v.Value, Label: l.T(v.Label), Title: l.T(calShows[v.Value]), URL: links.at(v.Value, addDays(per.End, -1)), Current: v.Value == per.View, Keep: calendarViewKey,
 		})
 	}
 	if len(active) > 0 {

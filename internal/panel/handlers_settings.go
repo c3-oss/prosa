@@ -10,49 +10,71 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // handleSettings renders the owner settings page. The cookie is already
 // validated by requireSession, so FromRequest should always succeed here.
 func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, "settings", p.settingsData(r.Context(), r, "", ""))
+	p.render(w, r, "settings", p.settingsData(r, "", trouble{}))
 }
 
-func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSecret, appTokenError string) map[string]any {
-	email := "unknown"
+func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appTokenTrouble trouble) map[string]any {
+	l, email := langOf(r), ""
 	if s, ok := p.cookie.FromRequest(r); ok {
 		email = s.Email
 	}
-	defaultWindow := p.currentDefaultWindow(r)
-	appTokens, err := p.appTokens(ctx)
+	prefs, unread := p.preferencesFor(r.Context(), email)
+	defaultWindow := defaultWindowFromPrefs(prefs)
+	if unread == nil {
+		_, unread = p.loadLook(r.Context(), email)
+	}
+	if unread != nil {
+		slog.Warn("preferences.get failed", "email", email, "err", unread)
+	}
+	appTokens, err := p.appTokens(r.Context(), l)
+	noTokens := "" // why there is no list
 	if err != nil {
 		slog.Error("app_tokens.list failed", "err", err)
-		appTokenError = err.Error()
+		noTokens = err.Error()
 	}
 	return map[string]any{
-		"Title":         "Settings",
-		"Nav":           "settings",
-		"Tabs":          settingsTabs("general"),
-		"Email":         email,
-		"CSRF":          p.csrfFromRequest(r),
-		"Themes":        Themes,
-		"Shapes":        Shapes,
-		"DefaultWindow": defaultWindow,
-		"WindowOptions": windowOptions,
-		"AppTokens":     appTokens,
-		"NewAppToken":   newAppTokenSecret,
-		"AppTokenError": appTokenError,
+		"Title":           l.T("Settings"),
+		"Nav":             "settings",
+		"Tabs":            settingsTabs(l, "general"),
+		"Email":           email,
+		"CSRF":            p.csrfFromRequest(r),
+		"Themes":          Themes,
+		"Shapes":          Shapes,
+		"DefaultWindow":   defaultWindow,
+		"Windows":         windowChoices(l, defaultWindow),
+		"AppTokens":       appTokens,
+		"NewAppToken":     newAppTokenSecret,
+		"AppTokenTrouble": appTokenTrouble,
+		"NoTokens":        noTokens,
+		"Language":        p.savedLanguage(r),
+		"Languages":       p.offeredLanguages(r),
+		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),
+		"Unread":          unread != nil, // the defaults would look like choices
 	}
+}
+
+func windowChoices(l *i18n.Locale, current string) []choice {
+	out := make([]choice, 0, len(windowOptions))
+	for _, value := range windowOptions {
+		out = append(out, choice{Value: value, Label: windowShort(l, value), Title: windowTitle(l, value), Current: value == current})
+	}
+	return out
 }
 
 // handleSetTheme and handleSetShape persist one part of the owner's look. The
 // pickers post here on every change; a no-JS submit falls back to a redirect.
 func (p *Panel) handleSetTheme(w http.ResponseWriter, r *http.Request) {
-	p.setLook(w, r, themePrefKey, validTheme, func(l *look, v string) { l.Theme = v })
+	p.setLook(w, r, themePrefKey, validTheme, func(o *look, v string) { o.Theme = v })
 }
 
 func (p *Panel) handleSetShape(w http.ResponseWriter, r *http.Request) {
-	p.setLook(w, r, shapePrefKey, validShape, func(l *look, v string) { l.Shape = v })
+	p.setLook(w, r, shapePrefKey, validShape, func(o *look, v string) { o.Shape = v })
 }
 
 // handleKeep saves how a page is shown, from the control that changed it.
@@ -102,7 +124,7 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 	}
 	p.lookSave.Lock()
 	defer p.lookSave.Unlock()
-	l, unread := p.loadLook(r.Context(), s.Email)
+	saved, unread := p.loadLook(r.Context(), s.Email)
 	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "err", err)
 		p.unavailable(w, r, err)
@@ -111,8 +133,8 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 	if unread != nil {
 		p.forgetLook(s.Email)
 	} else {
-		set(&l, value)
-		p.cacheLook(s.Email, l)
+		set(&saved, value)
+		p.cacheLook(s.Email, saved)
 	}
 	if r.Header.Get("HX-Request") != "" {
 		w.WriteHeader(http.StatusNoContent)
@@ -169,16 +191,17 @@ func (p *Panel) handleCreateAppToken(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	if name == "" {
-		p.render(w, r, "settings", p.settingsData(r.Context(), r, "", "token name is required"))
+		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("Give the token a name.")}))
 		return
 	}
 	resp, err := p.clients.AppTokens.Create(r.Context(),
 		connect.NewRequest(&prosav1.AppTokensServiceCreateRequest{Name: name}))
 	if err != nil {
-		p.render(w, r, "settings", p.settingsData(r.Context(), r, "", err.Error()))
+		slog.Error("app_tokens.create failed", "err", err)
+		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not created. Try again."), Reason: err.Error()}))
 		return
 	}
-	p.render(w, r, "settings", p.settingsData(r.Context(), r, resp.Msg.Secret, ""))
+	p.render(w, r, "settings", p.settingsData(r, resp.Msg.Secret, trouble{}))
 }
 
 func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
@@ -197,7 +220,8 @@ func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := p.clients.AppTokens.Revoke(r.Context(),
 		connect.NewRequest(&prosav1.AppTokensServiceRevokeRequest{Id: id})); err != nil {
-		p.render(w, r, "settings", p.settingsData(r.Context(), r, "", err.Error()))
+		slog.Error("app_tokens.revoke failed", "err", err)
+		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not revoked. Try again."), Reason: err.Error()}))
 		return
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
@@ -222,6 +246,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 	for _, key := range []string{
 		themePrefKey,
 		shapePrefKey,
+		languagePrefKey,
 		homeViewKey,
 		calendarViewKey,
 		homeTotalsKey,
@@ -243,6 +268,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.cacheLook(s.Email, defaultLook)
+	p.rememberLanguage(w, "")
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -251,11 +277,10 @@ type appTokenView struct {
 	Name     string
 	Created  string
 	LastUsed string
-	Status   string
 	Active   bool
 }
 
-func (p *Panel) appTokens(ctx context.Context) ([]appTokenView, error) {
+func (p *Panel) appTokens(ctx context.Context, l *i18n.Locale) ([]appTokenView, error) {
 	resp, err := p.clients.AppTokens.List(ctx, connect.NewRequest(&prosav1.AppTokensServiceListRequest{}))
 	if err != nil {
 		return nil, err
@@ -265,17 +290,13 @@ func (p *Panel) appTokens(ctx context.Context) ([]appTokenView, error) {
 		view := appTokenView{
 			ID:      tok.Id,
 			Name:    tok.Name,
-			Created: tokenTime(tok.CreatedAt),
-			Status:  "active",
+			Created: tokenTime(l, tok.CreatedAt),
 			Active:  true,
 		}
 		if tok.LastUsedAt != nil {
-			view.LastUsed = relativeTime(tok.LastUsedAt.AsTime())
-		} else {
-			view.LastUsed = "never"
+			view.LastUsed = relativeTime(l, tok.LastUsedAt.AsTime())
 		}
 		if tok.RevokedAt != nil {
-			view.Status = "revoked"
 			view.Active = false
 		}
 		out = append(out, view)
@@ -283,7 +304,7 @@ func (p *Panel) appTokens(ctx context.Context) ([]appTokenView, error) {
 	return out, nil
 }
 
-func tokenTime(ts *timestamppb.Timestamp) string {
+func tokenTime(l *i18n.Locale, ts *timestamppb.Timestamp) string {
 	if ts == nil {
 		return ""
 	}
@@ -291,5 +312,5 @@ func tokenTime(ts *timestamppb.Timestamp) string {
 	if t.IsZero() {
 		return ""
 	}
-	return stamp(t)
+	return stamp(l, t)
 }

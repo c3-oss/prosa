@@ -370,7 +370,7 @@ const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM stor
 // session has a file there.
 func (p *Place) Accept(ctx context.Context) (check *Job, err error) {
 	if err := p.join(ctx); err == nil || !AsProblem(err).Kind.unsure() {
-		return nil, cmpErr(err, errors.New(p.subject()+" is in use, so there is nothing to accept"))
+		return nil, cmpErr(err, &Problem{Kind: InUse, Say: p.subject() + " is in use, so there is nothing to accept."})
 	}
 	var word acceptance
 	if err := p.arrive(ctx, &word); err != nil {

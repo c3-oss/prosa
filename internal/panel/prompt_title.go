@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 var (
@@ -17,27 +19,27 @@ var (
 
 // promptTitle turns a session's first prompt into a line that can be read in
 // a list. plain is false when the prompt holds only text added by a tool.
-func promptTitle(raw string) (title string, plain bool) {
+func promptTitle(l *i18n.Locale, raw string) (title string, plain bool) {
 	s := strings.Join(strings.Fields(raw), " ")
 	switch {
 	case s == "":
-		return "(no prompt)", false
+		return l.T("(no prompt)"), false
 	case strings.HasPrefix(s, "# AGENTS.md instructions"), strings.HasPrefix(s, "<INSTRUCTIONS>"):
-		return "Started from project instructions", false
+		return l.T("Started from project instructions"), false
 	case strings.HasPrefix(s, "<task-notification>"):
-		return "Background task report", false
+		return l.T("Background task report"), false
 	case strings.HasPrefix(s, "<fork-boilerplate>"):
-		return "Forked worker", false
+		return l.T("Forked worker"), false
 	case strings.HasPrefix(s, "[IMPORTANT: You are running as a scheduled"):
-		return "Scheduled job", false
+		return l.T("Scheduled job"), false
 	case strings.HasPrefix(s, "[Workflow harness"):
 		if strings.Contains(s[:min(len(s), 60)], "user request") {
-			return "Workflow run from a user request", false
+			return l.T("Workflow run from a user request"), false
 		}
-		return "Workflow task", false
+		return l.T("Workflow task"), false
 	}
 	if m := promptSkill.FindStringSubmatch(s); m != nil {
-		return "Skill: " + m[1], false
+		return l.T("Skill: {name}", "name", m[1]), false
 	}
 	for {
 		cut := promptEndTag.ReplaceAllString(promptTag.ReplaceAllString(s, ""), "")
@@ -57,7 +59,7 @@ func promptTitle(raw string) (title string, plain bool) {
 	s = strings.ReplaceAll(s, "`", "")
 	s = strings.ReplaceAll(s, "**", "")
 	if s == "" {
-		return "(no prompt)", false
+		return l.T("(no prompt)"), false
 	}
 	return s, true
 }

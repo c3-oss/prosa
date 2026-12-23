@@ -66,6 +66,11 @@ const (
 	Unset       Kind = "unset"   // files are there and the settings do not name it
 	Foreign     Kind = "foreign" // the file came there without prosa
 	Other       Kind = "other"
+
+	// Why something cannot be done now.
+	Busy  Kind = "busy"   // another job is active
+	Ended Kind = "ended"  // the job has ended
+	InUse Kind = "in-use" // a place that needs no accepting
 )
 
 // Problem is what is wrong with a place, in words for the owner: what happened

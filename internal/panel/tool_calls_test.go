@@ -35,7 +35,7 @@ func TestDescribeTool(t *testing.T) {
 		{"list_agents", `{"agents":[{"agent_status":"running"},{"agent_status":{"completed":"x"}}]}`, render.ToolCall{Kind: render.ToolWait, Name: "list agents", Detail: "2 agents, 1 running", Title: "2 agents, 1 running"}},
 		{"mcp__slack__users_search", "found", render.ToolCall{Kind: render.ToolOther, Name: "slack users search", Detail: "found", Title: "found", Output: true}},
 	} {
-		require.Equal(t, tc.want, *describeTool(tc.name, tc.output, "/work/app"), tc.name+": "+tc.output)
+		require.Equal(t, tc.want, *describeTool(en, tc.name, tc.output, "/work/app"), tc.name+": "+tc.output)
 	}
 }
 
@@ -56,7 +56,7 @@ func TestDescribeSpawn(t *testing.T) {
 		{"spawn_agent", "collab spawn failed: agent thread limit reached", "agent thread limit reached", render.Spawned{}},
 		{"spawn_agent", "agent path `/root/config` already exists", "agent path `/root/config` already exists", render.Spawned{}},
 	} {
-		c := describeTool(tc.name, tc.output, "")
+		c := describeTool(en, tc.name, tc.output, "")
 		require.Equal(t, tc.failed, c.Failed, tc.output)
 		require.Equal(t, tc.want, *c.Agent, tc.output)
 	}
@@ -86,16 +86,16 @@ func TestSubagentsOpenTheirSessions(t *testing.T) {
 	p := newAtlasPanel(t, nil)
 	link := func(id string) string { return "/sessions?session=" + id }
 
-	turns := buildDisplayTurns(calls, "")
-	p.linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{named, timed}}, link)
+	turns := buildDisplayTurns(en, calls, "")
+	p.linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{named, timed}}, en, link)
 	require.Equal(t, "/sessions?session=agent-a1", turns[0].Tool.Agent.URL)
 	require.Equal(t, "/sessions?session=c3", turns[1].Tool.Agent.URL, "the session that began with the call")
 	require.Empty(t, turns[2].Tool.Agent.URL, "each session belongs to one call")
 	require.Empty(t, turns[3].Tool.Agent.URL)
 
-	groups := groupTurns(turns)
+	groups := groupTurns(en, turns)
 	require.Len(t, groups, 1)
-	require.Equal(t, render.Fleet{Title: "3 subagents", Span: "15m", Tokens: "1.5k", Known: "2 of 3 found", Axis: true, Notices: true}, *groups[0].Fleet)
+	require.Equal(t, render.Fleet{Title: "3 subagents", Span: "15m", TokensN: 1500, Known: "2 of 3 found", Axis: true, Notices: true}, *groups[0].Fleet)
 	first, second := turns[0].Tool.Agent, turns[1].Tool.Agent
 	require.Equal(t, []float64{0, 66.67, 33.33, 66.67}, []float64{first.Left, first.Width, second.Left, second.Width})
 	require.Equal(t, []string{"Check the build", "Check the docs"}, []string{first.Task, second.Task})
@@ -120,10 +120,10 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 	self.ParentSessionId, self.StartedAt = "parent", timestamppb.New(start)
 	child := pricedPanelSession("child", "Part of it", 1)
 	child.StartedAt, child.LastActivityAt = timestamppb.New(start), timestamppb.New(start)
-	turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
-	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, func(id string) string { return id })
+	turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
+	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, en, func(id string) string { return id })
 	require.Empty(t, turns[0].Tool.Agent.URL)
-	require.True(t, groupTurns(turns)[0].Fleet.Inherited)
+	require.True(t, groupTurns(en, turns)[0].Fleet.Inherited)
 }
 
 // Claude Code leaves out the start of the ID, and other agents do not.
@@ -141,15 +141,15 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 			child.StartedAt, child.LastActivityAt = timestamppb.New(noon), timestamppb.New(noon.Add(time.Minute))
 			rel.children = append(rel.children, child)
 		}
-		turns := buildDisplayTurns([]*prosav1.Turn{
+		turns := buildDisplayTurns(en, []*prosav1.Turn{
 			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"a"}`, Ts: timestamppb.New(noon)},
 			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"agent-a","nickname":"agentId: a"}`, Ts: timestamppb.New(noon.Add(3 * time.Second))},
 		}, "")
-		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, rel, func(id string) string { return id })
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, rel, en, func(id string) string { return id })
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)
 		}
-		groups := groupTurns(turns)
+		groups := groupTurns(en, turns)
 		views, err := loadViews()
 		require.NoError(t, err)
 		var page bytes.Buffer
@@ -181,12 +181,12 @@ func TestACardSaysWhichFailedCallsAreCopies(t *testing.T) {
 	self.Agent, self.ParentSessionId, self.StartedAt = "codex", "parent", timestamppb.New(noon)
 	const failed, started = "collab spawn failed: agent thread limit reached", `{"task_name":"/root/a"}`
 	card := func(calls ...*prosav1.Turn) string {
-		turns := buildDisplayTurns(calls, "")
-		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, func(id string) string { return id })
+		turns := buildDisplayTurns(en, calls, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, en, func(id string) string { return id })
 		views, err := loadViews()
 		require.NoError(t, err)
 		var page bytes.Buffer
-		require.NoError(t, views["transcript_page"].ExecuteTemplate(&page, "agent-group", groupTurns(turns)[0]))
+		require.NoError(t, views["transcript_page"].ExecuteTemplate(&page, "agent-group", groupTurns(en, turns)[0]))
 		return page.String()
 	}
 	call := func(output string, after time.Duration) *prosav1.Turn {
@@ -219,8 +219,8 @@ func TestAnEarlyCallIsNotAlwaysACopy(t *testing.T) {
 	} {
 		self := pricedPanelSession("self", "Do it", 1)
 		self.Agent, self.ParentSessionId, self.StartedAt = one.agent, "parent", timestamppb.New(noon)
-		turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon)}}, "")
-		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, func(id string) string { return id })
+		turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon)}}, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, en, func(id string) string { return id })
 		require.Equal(t, one.copied, turns[0].Tool.Agent.Inherited, one)
 		require.Empty(t, turns[0].Tool.Agent.URL, one)
 	}
@@ -253,8 +253,8 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 		for _, c := range calls {
 			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "Agent", Content: c.output, Ts: timestamppb.New(c.at)})
 		}
-		turns := buildDisplayTurns(in, "")
-		p.linkAgents(turns, turnCut{}, relatives{self, children, siblings}, func(id string) string { return id })
+		turns := buildDisplayTurns(en, in, "")
+		p.linkAgents(turns, turnCut{}, relatives{self, children, siblings}, en, func(id string) string { return id })
 		var out []string
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)
@@ -375,9 +375,9 @@ func TestFailedSpawnsKeepTheirOutput(t *testing.T) {
 		{"spawn_agent", "collab spawn failed: agent thread limit reached", "agent thread limit reached", false},
 		{"spawn_agent", "agent path `/root/a` already exists\nPick another", "agent path `/root/a` already exists", true},
 	} {
-		turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: one.tool, Content: one.output}}, "")
+		turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: one.tool, Content: one.output}}, "")
 		require.Equal(t, one.reason, turns[0].Tool.Failed)
-		fleet := groupTurns(turns)[0].Fleet
+		fleet := groupTurns(en, turns)[0].Fleet
 		require.Equal(t, "No subagent started", fleet.Title)
 		require.Equal(t, one.more, fleet.Notices, one.output)
 	}
@@ -392,17 +392,17 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 		{Tool: &render.ToolCall{Agent: &render.Spawned{}, Failed: "No capacity left in this region"}},
 	}
 	f := &render.Fleet{}
-	sumFleet(f, calls)
+	sumFleet(en, f, calls)
 	require.Equal(t, render.Fleet{Title: "2 subagents", Known: "1 of 2 found", Span: "1m"}, *f)
 
 	twice := &render.Fleet{}
 	again := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a", URL: "/a", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}}
-	sumFleet(twice, []render.Turn{again, again})
-	require.Equal(t, []string{"1 subagent", "1k"}, []string{twice.Title, twice.Tokens}, "a subagent that two calls name counts once")
+	sumFleet(en, twice, []render.Turn{again, again})
+	require.Equal(t, []string{"1 subagent", "1K"}, []string{twice.Title, en.Compact(twice.TokensN)}, "a subagent that two calls name counts once")
 
 	unseen := &render.Fleet{}
 	again = render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a"}}}
-	sumFleet(unseen, []render.Turn{again, again, calls[0]})
+	sumFleet(en, unseen, []render.Turn{again, again, calls[0]})
 	require.Equal(t, []string{"2 subagents", "1 of 2 found"}, []string{unseen.Title, unseen.Known}, "also before its session is here")
 	views, err := loadViews()
 	require.NoError(t, err)

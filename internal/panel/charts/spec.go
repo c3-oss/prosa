@@ -2,16 +2,35 @@
 // server-rendered chart template.
 package charts
 
+import "github.com/c3-oss/prosa/internal/i18n"
+
+// Unit is what the values of a chart count.
+type Unit int
+
+const (
+	Sessions Unit = iota
+	Tokens
+	Hours
+	Dollars
+	Percent
+	Bytes
+	Kilobytes
+	Megabytes
+	Gigabytes
+)
+
+var sizeNames = map[Unit]string{Bytes: " B", Kilobytes: " KB", Megabytes: " MB", Gigabytes: " GB"}
+
 // Spec is one chart. Type is "bar" or "line"; lines are drawn as areas.
 type Spec struct {
-	Type        string
-	Labels      []string
-	Datasets    []Dataset
-	Stacked     bool   // bar: stack the datasets
-	RegionFill  bool   // line: fill under the line (area look)
-	ValuePrefix string // tooltip/axis prefix, e.g. "$"
-	ValueSuffix string // tooltip/axis suffix, e.g. "%", " tokens"
-	Height      int    // chart draw height in px
+	Type       string
+	Lang       *i18n.Locale
+	Labels     []string
+	Datasets   []Dataset
+	Unit       Unit
+	Stacked    bool // bar: stack the datasets
+	RegionFill bool // line: fill under the line (area look)
+	Height     int  // chart draw height in px
 }
 
 // Dataset is one series.

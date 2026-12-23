@@ -28,8 +28,8 @@ type Job struct {
 	TotalFiles, DoneFiles int64
 	TotalBytes, DoneBytes int64
 	Failed, Fixed         int64
-	Kept                  int64 // old copies that a move should have removed
-	Note                  string
+	Kept                  int64  // old copies that a move should have removed
+	Note, NoteKind        string // why it waits, and the Kind of that problem
 	Created               time.Time
 	Finished              *time.Time
 	Busy                  time.Duration // time it has worked, without pauses
@@ -58,13 +58,13 @@ const (
 )
 
 const jobColumns = `id, kind, state, COALESCE(place_id, ''), remove_old, whole, cursor, total_files, total_bytes, done_files, done_bytes,
-	failed_files, fixed_files, kept_files, note, created_at, finished_at, busy_seconds`
+	failed_files, fixed_files, kept_files, note, note_kind, created_at, finished_at, busy_seconds`
 
 func scanJob(row pgx.Row) (*Job, error) {
 	var j Job
 	var busy float64
 	err := row.Scan(&j.ID, &j.Kind, &j.State, &j.PlaceID, &j.RemoveOld, &j.Whole, &j.cursor, &j.TotalFiles, &j.TotalBytes, &j.DoneFiles, &j.DoneBytes,
-		&j.Failed, &j.Fixed, &j.Kept, &j.Note, &j.Created, &j.Finished, &busy)
+		&j.Failed, &j.Fixed, &j.Kept, &j.Note, &j.NoteKind, &j.Created, &j.Finished, &busy)
 	j.Busy = time.Duration(busy * float64(time.Second))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -88,7 +88,7 @@ func (f *Files) Job(ctx context.Context, id int64) (*Job, error) {
 }
 
 // ErrBusy says that another job runs or is paused.
-var ErrBusy = errors.New("another storage job is running or paused. Finish or stop it first")
+var ErrBusy = &Problem{Kind: Busy, Say: "Another storage job is running or paused.", Fix: "Finish or stop it first."}
 
 func (f *Files) start(ctx context.Context, q querier, j Job) (*Job, error) {
 	job, err := scanJob(q.QueryRow(ctx, `INSERT INTO storage_jobs(kind, place_id, remove_old, whole, total_files, total_bytes) VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6)
@@ -102,10 +102,10 @@ func (f *Files) start(ctx context.Context, q querier, j Job) (*Job, error) {
 
 // SetState pauses, continues or stops the active job.
 func (f *Files) SetState(ctx context.Context, id int64, state string) error {
-	tag, err := f.pool.Exec(ctx, `UPDATE storage_jobs SET state = $2, note = '', lease_until = CASE WHEN $2 = 'running' THEN NOW() ELSE lease_until END,
+	tag, err := f.pool.Exec(ctx, `UPDATE storage_jobs SET state = $2, note = '', note_kind = '', lease_until = CASE WHEN $2 = 'running' THEN NOW() ELSE lease_until END,
 		finished_at = CASE WHEN $2 = 'stopped' THEN NOW() END WHERE id = $1 AND state IN ('running', 'paused')`, id, state)
 	if err == nil && tag.RowsAffected() == 0 {
-		return errors.New("this job has already ended")
+		return &Problem{Kind: Ended, Say: "This job has already ended."}
 	}
 	return err
 }
@@ -299,7 +299,7 @@ type run struct {
 
 	mu   sync.Mutex // for settled, the cursor and these
 	kept int64
-	note string
+	note *Problem
 	last time.Time
 }
 
@@ -356,10 +356,10 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 		return err
 	case err != nil:
 		f.log.Error("storage: the "+job.Kind+" is paused", "err", err)
-		r.say(AsProblem(err).Error())
+		r.say(AsProblem(err))
 		return r.store(ending, Paused)
 	}
-	r.say("")
+	r.say(nil)
 	if err := r.store(ending, Done); err != nil { // the next one goes on from the cursor and says it again
 		_, _ = f.pool.Exec(ending, `UPDATE storage_jobs SET lease_until = NOW() WHERE id = $1 AND runner = $2`, job.ID, me)
 		return err
@@ -368,7 +368,7 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 	return nil
 }
 
-func (r *run) say(note string) {
+func (r *run) say(note *Problem) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.note = note
@@ -389,8 +389,9 @@ func (r *run) save(ctx context.Context) error {
 func (r *run) store(ctx context.Context, state string) error {
 	r.mu.Lock()
 	note, worked := r.note, time.Since(r.last)
-	if note != "" {
-		worked = 0 // waiting is not working
+	var said, kind string
+	if note != nil {
+		worked, said, kind = 0, note.Error(), string(note.Kind) // waiting is not working
 	}
 	r.last = time.Now()
 	cursor, failed, kept := r.job.cursor, r.settled, r.kept
@@ -399,9 +400,9 @@ func (r *run) store(ctx context.Context, state string) error {
 		failed = r.failed.Load()
 	}
 	tag, err := r.f.pool.Exec(ctx, `UPDATE storage_jobs SET done_files = $3, done_bytes = $4, failed_files = $5, fixed_files = $6, note = $7, cursor = $8,
-		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval, kept_files = $11,
+		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval, kept_files = $11, note_kind = $13,
 		state = $12, finished_at = CASE WHEN $12 = 'done' THEN NOW() END WHERE id = $1 AND runner = $2 AND state = 'running'`,
-		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), failed, r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime, kept, state)
+		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), failed, r.fixed.Load(), said, cursor, worked.Seconds(), leaseTime, kept, state, kind)
 	if err != nil {
 		return fmt.Errorf("save the progress: %w", err)
 	}
@@ -443,7 +444,7 @@ func each[T any](ctx context.Context, r *run, items []T, do func(context.Context
 			for try := 1; ; try++ {
 				err := do(ctx, item)
 				if err == nil {
-					r.say("")
+					r.say(nil)
 					return nil
 				}
 				if ctx.Err() != nil {
@@ -452,7 +453,7 @@ func each[T any](ctx context.Context, r *run, items []T, do func(context.Context
 				if p := AsProblem(err); p.Kind == Other && try >= jobTries {
 					return err
 				} else if p.Kind != Other {
-					r.say(p.Error())
+					r.say(p)
 				}
 				select {
 				case <-ctx.Done():

@@ -5,13 +5,13 @@
 <div class="page page-place">
   <header class="place-head {{.Land}}">
     <div class="place-title">
-      <p class="place-path"><a href="{{.RegionURL}}">{{.Here.Region}}</a>{{with .Parent}} / <a href="{{.URL}}">{{.Label}}</a>{{end}}</p>
-      <h1>{{.Here.Name}}</h1>
+      <p class="place-path"><a href="{{.RegionURL}}">{{.Region}}</a>{{with .Parent}} / <a href="{{.URL}}">{{.Label}}</a>{{end}}</p>
+      <h1>{{.Name}}</h1>
       <p class="place-links">
-        {{if .Here.RepoURL}}<a href="{{.Here.RepoURL}}" target="_blank" rel="noopener">{{.RepoIcon}} Open repository</a>{{end}}
-        <a href="{{.SessionsURL}}">See its sessions</a>
+        {{if .Here.RepoURL}}<a href="{{.Here.RepoURL}}" target="_blank" rel="noopener">{{.RepoIcon}} {{t "Open repository"}}</a>{{end}}
+        <a href="{{.SessionsURL}}">{{t "See its sessions"}}</a>
         {{if .Standing}}<span>{{.Standing}}</span>{{end}}
-        {{if .LastSeenRel}}<span>Last active {{.LastSeenRel}}</span>{{end}}
+        {{if .LastSeenRel}}<span>{{t "Last active {ago}" "ago" .LastSeenRel}}</span>{{end}}
       </p>
     </div>
     {{if .Map.Regions}}<div class="place-locator">{{template "minimap" .Map}}</div>{{end}}
@@ -21,49 +21,49 @@
 
   {{if not .HasData}}
     <p class="empty empty-page">
-      {{if .Known}}Nothing happened here in this window. <a href="{{.AllTimeURL}}">Show all time</a>
-      {{else}}No project has this address. <a href="/projects">Find a project</a>{{end}}
+      {{if .Known}}{{rich "Nothing happened here in this window. [Show all time]({url})" "url" .AllTimeURL}}
+      {{else}}{{rich "No project has this address. [Find a project]({url})" "url" "/projects"}}{{end}}
     </p>
   {{else}}
   {{template "figures" .Figures}}
 
-  {{if not .Days}}{{template "none-started" "here"}}{{else}}
+  {{if not .Days}}{{template "none-started" (t "No session started here in this window.")}}{{else}}
   <section class="sheet">
-    {{template "sheet-head" (list "Activity" (commas (printf "Sessions %s" .Trend.Bucket) .Trend.Note))}}
-    {{template "chart" (list .Trend.Chart.Plot "Sessions over time" "place-activity")}}
+    {{template "sheet-head" (list (t "Activity") (commas (t "Sessions") .Trend.Bucket .Trend.Note))}}
+    {{template "chart" (list .Trend.Chart.Plot (t "Sessions over time") "place-activity")}}
   </section>
 
   <div class="with-aside">
-    <section aria-label="Sessions by day">
-      <h2>What was done here</h2>
+    <section aria-label="{{t "Sessions by day"}}">
+      <h2>{{t "What was done here"}}</h2>
       <ol class="days">
         {{range .Days}}
           <li class="day">
             <header class="day-head"><h3>{{.Label}}</h3><p class="day-figures">{{.Sessions}}</p></header>
             {{template "sessions-list" .Rows}}
-            {{if .More}}<p class="day-rest"><a href="{{.MoreURL}}">{{.More}} more that day</a></p>{{end}}
+            {{if .More}}<p class="day-rest"><a href="{{.MoreURL}}">{{n .More "{n} more that day|{n} more that day"}}</a></p>{{end}}
           </li>
         {{end}}
       </ol>
-      <p class="days-more"><a class="btn" href="{{.SessionsURL}}">See every session here</a></p>
+      <p class="days-more"><a class="btn" href="{{.SessionsURL}}">{{t "See every session here"}}</a></p>
     </section>
 
     <aside class="aside">
       {{with .Alone}}<p class="note">{{.}}</p>{{end}}
-      {{if gt (len .Agents) 1}}<section><h2>Agents</h2>{{template "bars" .Agents}}</section>{{end}}
-      {{if gt (len .Models) 1}}<section><h2>Models</h2>{{template "bars" .Models}}</section>{{end}}
+      {{if gt (len .Agents) 1}}<section><h2>{{t "Agents"}}</h2>{{template "bars" .Agents}}</section>{{end}}
+      {{if gt (len .Models) 1}}<section><h2>{{t "Models"}}</h2>{{template "bars" .Models}}</section>{{end}}
       <section>
-        <h2>Tools</h2>
-        {{if .Tools}}{{template "bars" .Tools}}{{else if not .ToolsNote}}<p class="note">No tool calls recorded.</p>{{end}}
+        <h2>{{t "Tools"}}</h2>
+        {{if .Tools}}{{template "bars" .Tools}}{{else if not .ToolsNote}}<p class="note">{{t "No tool calls recorded."}}</p>{{end}}
         {{if .ToolsNote}}<p class="note">{{.ToolsNote}}</p>{{end}}
       </section>
       {{if .Sites}}
-        <section><h2>Folders</h2>
+        <section><h2>{{t "Folders"}}</h2>
           <ul class="bars" data-more="8">{{range .Sites}}{{template "bar-row" .}}{{end}}</ul>
         </section>
       {{end}}
-      {{if gt (len .Profiles) 1}}<section><h2>Profiles</h2>{{template "bars" .Profiles}}</section>{{end}}
-      {{if gt (len .Devices) 1}}<section><h2>Devices</h2>{{template "bars" .Devices}}</section>{{end}}
+      {{if gt (len .Profiles) 1}}<section><h2>{{t "Profiles"}}</h2>{{template "bars" .Profiles}}</section>{{end}}
+      {{if gt (len .Devices) 1}}<section><h2>{{t "Devices"}}</h2>{{template "bars" .Devices}}</section>{{end}}
     </aside>
   </div>
   {{end}}
@@ -71,7 +71,7 @@
 
   {{if gt (len .Neighbours) 1}}
     <section class="neighbours">
-      <h2>Also in {{.Here.Region}}</h2>
+      <h2>{{t "Also in {region}" "region" .Region}}</h2>
       <ul data-more="24">{{range .Neighbours}}{{if not .Current}}<li><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}} <span>{{.Value}}</span></a></li>{{end}}{{end}}</ul>
     </section>
   {{end}}

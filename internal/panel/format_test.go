@@ -56,7 +56,7 @@ func TestDisplayModel(t *testing.T) {
 		{"cursor-small", "Cursor Small"}, // unknown vendor → title-cased fallback
 	}
 	for _, c := range cases {
-		if got := displayModel(c.raw); got != c.want {
+		if got := displayModel(en, c.raw); got != c.want {
 			t.Errorf("displayModel(%q) = %q, want %q", c.raw, got, c.want)
 		}
 	}

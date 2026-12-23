@@ -21,7 +21,6 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
-	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
 const testRocket, testAnvil = "git@github.com:acme/rocket.git", "git@github.com:acme/anvil.git"
@@ -525,7 +524,7 @@ func TestAnOpenSubagentShowsItsParentOfNow(t *testing.T) {
 	server.push("two", "lead", testRocket, noon.Add(2*time.Minute), 1)
 	getPage(t, p, "/sessions?last=7d")
 	server.byID["lead"].LastActivityAt = timestamppb.New(noon.Add(3 * time.Hour))
-	require.Contains(t, getPage(t, p, "/sessions/one"), render.HumanDuration(3*time.Hour))
+	require.Contains(t, getPage(t, p, "/sessions/one"), en.Duration(3*time.Hour))
 }
 
 // The head, the pager and the time axis of an open session fit together.
@@ -713,7 +712,7 @@ func TestDayLogShowsASubagentOnce(t *testing.T) {
 		}
 		require.Empty(t, place.More)
 	}
-	require.Equal(t, map[string][]string{"rocket": {"parent 109"}, "anvil": {"away 9"}}, shown, "the rows add up to the day")
+	require.Equal(t, map[string][]string{"rocket": {"parent 109 tokens"}, "anvil": {"away 9 tokens"}}, shown, "the rows add up to the day")
 }
 
 func TestSearchDoesWithoutTheIndex(t *testing.T) {

@@ -232,7 +232,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 		windowPageKey(windowPageHome): "12h",
 	}
 	fake.mu.Unlock()
-	p.cacheLook("dev@localhost", look{"dracula", shapeRound})
+	p.cacheLook("dev@localhost", look{"dracula", shapeRound, ""})
 
 	cookie := issueTestSessionCookie(t, p)
 	req := httptest.NewRequest(http.MethodPost, "/settings/reset",
@@ -286,6 +286,26 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 }
 
 // Two settings changed at once both stay.
+func TestSettingsDoNotShowDefaultsAsChoices(t *testing.T) {
+	t.Parallel()
+	p, prefs := newPanelWithPreferences(t)
+	prefs.getErr = errors.New("away")
+	token := httptest.NewRequest(http.MethodPost, "/settings/app-tokens", strings.NewReader("name="))
+	token.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, req := range []*http.Request{httptest.NewRequest(http.MethodGet, "/settings", nil), token} {
+		req.AddCookie(issueTestSessionCookie(t, p))
+		rr := httptest.NewRecorder()
+		http.HandlerFunc(map[string]http.HandlerFunc{"/settings": p.handleSettings, "/settings/app-tokens": p.handleCreateAppToken}[req.URL.Path]).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		require.Contains(t, rr.Body.String(), "Your preferences did not load.")
+		require.NotRegexp(t, `name="(window|shape|theme|language)"`, rr.Body.String())
+		require.Contains(t, rr.Body.String(), `name="name"`, "the tokens still work")
+		require.Contains(t, rr.Body.String(), "The app tokens did not load.")
+		require.NotContains(t, rr.Body.String(), "No app tokens yet.")
+		require.Equal(t, req == token, strings.Contains(rr.Body.String(), "Give the token a name."))
+	}
+}
+
 func TestThemeAndFinishSaveTogether(t *testing.T) {
 	t.Parallel()
 	for range 20 {
@@ -302,7 +322,7 @@ func TestThemeAndFinishSaveTogether(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		require.Equal(t, look{"dracula", "round"}, p.lookFor(t.Context(), "dev@localhost"))
+		require.Equal(t, look{"dracula", "round", ""}, p.lookFor(t.Context(), "dev@localhost"))
 	}
 }
 
@@ -317,10 +337,10 @@ func TestOlderReadDoesNotUndoAChange(t *testing.T) {
 	page := make(chan look)
 	go func() { page <- p.lookFor(t.Context(), owner) }()
 	<-reading
-	p.cacheLook(owner, look{"dracula", shapeRound})
+	p.cacheLook(owner, look{"dracula", shapeRound, ""})
 	close(answer)
-	require.Equal(t, look{"dracula", shapeRound}, <-page)
-	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), owner))
+	require.Equal(t, look{"dracula", shapeRound, ""}, <-page)
+	require.Equal(t, look{"dracula", shapeRound, ""}, p.lookFor(t.Context(), owner))
 }
 
 // The look is read again after a change that could not read the rest of it.
@@ -337,5 +357,5 @@ func TestChangeAfterAFailedReadKeepsTheOtherSetting(t *testing.T) {
 	fake.mu.Lock()
 	fake.getErr = nil
 	fake.mu.Unlock()
-	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), "dev@localhost"))
+	require.Equal(t, look{"dracula", shapeRound, ""}, p.lookFor(t.Context(), "dev@localhost"))
 }

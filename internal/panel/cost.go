@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -21,27 +22,27 @@ func sessionCostSummary(s *prosav1.Session) session.CostSummary {
 	return pricing.SessionCost(session.Session{Model: &model, Usage: &usage, StartedAt: sessionStartedAt(s)})
 }
 
-func costSummaryLabel(cost session.CostSummary) string {
+func costSummaryLabel(l *i18n.Locale, cost session.CostSummary) string {
 	if cost.USD == nil {
-		return "n/a"
+		return l.T("n/a")
 	}
-	label := formatUSD(*cost.USD)
+	label := l.USD(*cost.USD)
 	switch cost.Status {
 	case session.CostEstimated:
 		return "~" + label
 	case session.CostPartial:
-		return label + " (partial)"
+		return l.T("{spend} (partial)", "spend", label)
 	}
 	return label
 }
 
 // spendLabel is the amount in lists and tables. costSummaryLabel, on hover,
 // has the cents and says when tokens are missing from it.
-func spendLabel(cost session.CostSummary) string {
+func spendLabel(l *i18n.Locale, cost session.CostSummary) string {
 	if cost.USD == nil {
-		return "n/a"
+		return l.T("n/a")
 	}
-	label := formatUSDShort(*cost.USD)
+	label := l.USDShort(*cost.USD)
 	if cost.Status == session.CostEstimated {
 		return "~" + label
 	}

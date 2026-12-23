@@ -40,7 +40,8 @@
 
 .project-group > header {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 0 14px;
   align-items: baseline;
   margin-bottom: var(--space-1);
 }

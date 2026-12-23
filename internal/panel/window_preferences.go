@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -28,12 +29,19 @@ type windowOption struct {
 	Label string
 }
 
-var windowOptions = []windowOption{
-	{"12h", "12h"},
-	{"7d", "7d"},
-	{"30d", "30d"},
-	{"365d", "1y"},
-	{"all", "all"},
+var windowOptions = []string{"12h", "7d", "30d", "365d", "all"}
+
+// windowShort is a window as its button names it.
+func windowShort(l *i18n.Locale, value string) string {
+	switch value {
+	case "12h":
+		return l.HoursOf("12")
+	case "365d":
+		return l.T("1y // one year, on a small button")
+	case "all":
+		return l.T("all // sessions of all time, on a small button")
+	}
+	return l.DaysOf(strings.TrimSuffix(value, "d"))
 }
 
 func windowPageKey(page string) string {
@@ -54,19 +62,6 @@ func defaultWindowFromPrefs(prefs map[string]string) string {
 		return prefs[windowDefaultKey]
 	}
 	return defaultWindowValue
-}
-
-func (p *Panel) currentDefaultWindow(r *http.Request) string {
-	s, ok := p.cookie.FromRequest(r)
-	if !ok {
-		return defaultWindowValue
-	}
-	prefs, err := p.preferencesFor(r.Context(), s.Email)
-	if err != nil {
-		slog.Warn("preferences.get failed", "email", s.Email, "err", err)
-		return defaultWindowValue
-	}
-	return defaultWindowFromPrefs(prefs)
 }
 
 func (p *Panel) resolvePageWindow(r *http.Request, page string) (last, defaultLast string) {

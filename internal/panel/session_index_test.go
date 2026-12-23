@@ -166,7 +166,7 @@ func TestPromptTitle(t *testing.T) {
 		{"see https://www.example.com/one/two/three/four/five/last-part-of-it", "see example.com/…/last-part-of-it", true},
 		{`[IMPORTANT: The user has invoked the "deploy" skill, so`, "Skill: deploy", false},
 	} {
-		title, plain := promptTitle(tc.raw)
+		title, plain := promptTitle(en, tc.raw)
 		require.Equal(t, tc.want, title)
 		require.Equal(t, tc.plain, plain, tc.raw)
 	}
@@ -199,18 +199,18 @@ func TestTimelineFollowsTheWindow(t *testing.T) {
 	until := time.Date(2026, 5, 20, 15, 30, 0, 0, time.Local)
 	f := testFact("a", "github.com/a/x", until.Add(-150*time.Minute), 2*time.Hour, 7)
 
-	hours := newTimeline([]*fact{f}, until.Add(-12*time.Hour), until)
+	hours := newTimeline(en, []*fact{f}, until.Add(-12*time.Hour), until)
 	require.Equal(t, "hour by hour", hours.trend().Step)
 	require.Len(t, hours.labels, 13)
 	require.Equal(t, 2.0, sum(hours.values([]*fact{f}, measureHours)))
 	require.Equal(t, 7.0, hours.values([]*fact{f}, measureTokens)[10])
 
-	days := newTimeline([]*fact{f}, until.AddDate(0, 0, -30), until)
+	days := newTimeline(en, []*fact{f}, until.AddDate(0, 0, -30), until)
 	require.Equal(t, "per day", days.trend().Bucket)
 	require.Equal(t, 1.0, days.values([]*fact{f}, measureSessions)[30])
 
 	facts := []*fact{f, testFact("b", "github.com/a/x", until.AddDate(0, 0, -150), 0, 1)}
-	weeks := newTimeline(facts, until.AddDate(-1, 0, 0), until)
+	weeks := newTimeline(en, facts, until.AddDate(-1, 0, 0), until)
 	require.Equal(t, "per week", weeks.trend().Bucket)
 	require.InDelta(t, 22, len(weeks.labels), 1, "a long window starts at the first session")
 	require.Equal(t, 2.0, sum(weeks.values(facts, measureSessions)))
@@ -253,6 +253,7 @@ func TestBuildMapPlacesEverySession(t *testing.T) {
 	fam := newFamilies()
 	fam.add([]string{"a"})
 	view := buildMap(regions, mapOptions{
+		l:       en,
 		Measure: measureTokens, Families: fam, Total: regions[0].amount(measureTokens),
 		PlaceURL: placeURL, RegionURL: func(string) string { return "/" },
 	})
@@ -264,13 +265,6 @@ func TestBuildMapPlacesEverySession(t *testing.T) {
 	for _, tile := range tiles {
 		require.Positive(t, tile.W*tile.H)
 		require.NotEmpty(t, tile.Title)
-	}
-}
-
-func TestFileSize(t *testing.T) {
-	t.Parallel()
-	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KB", 65536: "64 KB", 105 << 20: "105 MB"} {
-		require.Equal(t, want, fileSize(n))
 	}
 }
 
@@ -496,8 +490,8 @@ func TestHourlyTimelineReachesTheLastHour(t *testing.T) {
 		inZone(t, loc)
 		until := time.Date(2026, 5, 20, 18, 10, 0, 0, loc)
 		f := testFact("late", "", until.Add(-5*time.Minute), 4*time.Minute, 0)
-		tl := newTimeline([]*fact{f}, until.Add(-12*time.Hour), until)
-		require.Equal(t, "18h", tl.labels[len(tl.labels)-1], zone)
+		tl := newTimeline(en, []*fact{f}, until.Add(-12*time.Hour), until)
+		require.Equal(t, "6 PM", tl.labels[len(tl.labels)-1], zone)
 		require.Equal(t, 1.0, tl.values([]*fact{f}, measureSessions)[len(tl.labels)-1], zone)
 		require.InDelta(t, 4.0/60, tl.values([]*fact{f}, measureHours)[len(tl.labels)-1], 1e-9, zone)
 	}
@@ -505,7 +499,7 @@ func TestHourlyTimelineReachesTheLastHour(t *testing.T) {
 	require.NoError(t, err)
 	inZone(t, ny)
 	until := time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC) // 01:30 for the second time
-	tl := newTimeline(nil, until.Add(-4*time.Hour), until)
+	tl := newTimeline(en, nil, until.Add(-4*time.Hour), until)
 	require.Len(t, tl.labels, 5, "the hour that comes twice has two columns")
 	require.Len(t, tl.index, 5)
 }

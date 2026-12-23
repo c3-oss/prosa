@@ -18,6 +18,7 @@ keeps `go build` as the only build step.
 | `internal/panel/assets/` | JS, fonts, `style.css`, and the `css/` modules |
 | `internal/panel/session_index.go` | sessions kept in memory; every page adds up its figures from it |
 | `internal/panel/charts/` | `charts.Spec` and its SVG layout |
+| `internal/i18n/` | words, numbers and dates of each language |
 | `internal/panel/render/` | markdown and turn grouping |
 | `internal/panel/session/` | signed session cookie |
 
@@ -56,6 +57,15 @@ look of its own.
 The transcript bubbles have a settled look: preserve it unless the task asks
 for a visual change there.
 
+## Words
+
+The panel speaks three languages. Every text for a reader goes through `t`, `n`,
+`rich` or `richn` in templates, `l.T` and the like in Go, and `t()` or `tn()` in
+scripts, with the English text as the key. Numbers, dates and lengths come from
+the `Locale`. Add the Portuguese and the Spanish to `internal/i18n`, following the
+tone and the glossary in `docs/panel/languages.md`. `messages_test.go` fails on
+what is missing.
+
 ## Auth and CSRF
 
 - App pages go through `requireSession`.
@@ -83,13 +93,17 @@ for a visual change there.
 ## Validation
 
 1. Run `go test -race ./internal/panel/...`.
-2. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
+2. For changes in layout or text, run
+   `node scripts/layout.mjs <address of the panel>`. It measures every page in
+   every language, six widths and both shapes.
+3. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
    affected pages in a browser, and look at screenshots. Passing tests do not
    prove layout.
-3. Exercise the side panel, including `Esc`, when session views change.
+4. Exercise the side panel, including `Esc`, when session views change.
 
 ## References
 
 - `docs/architecture/panel.md`: routes, auth, SSE proxy, assets.
 - `docs/panel/screens.md` and `docs/panel/components.md`: design contract.
+- `docs/panel/languages.md`: how texts are written, glossary and formats.
 - `docs/panel/design-brief.md`: visual direction.

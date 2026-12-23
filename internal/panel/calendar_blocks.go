@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // calBlockGap is the longest pause that still counts as one stretch.
@@ -220,11 +222,11 @@ type placeHours struct {
 	Drawn    bool // has a block, so not only sessions left open
 }
 
-func (ph *placeHours) label() string {
+func (ph *placeHours) label(l *i18n.Locale) string {
 	if !ph.Drawn {
-		return "open"
+		return l.T("open // a session that was left open")
 	}
-	return calHours(ph.Hours)
+	return calHours(l, ph.Hours)
 }
 
 // rankPlaces lists the projects of segments in [from, to) and of the sessions

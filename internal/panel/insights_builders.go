@@ -2,7 +2,6 @@ package panel
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -11,8 +10,8 @@ import (
 	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
-	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
 // insightsTrendClampDays clamps the daily-resolution reports on last=all
@@ -29,11 +28,11 @@ type seriesColors map[string]string
 const otherSeries = "s8"
 
 // modelColors follows the order of names, busiest first.
-func modelColors(names []string) seriesColors {
+func modelColors(l *i18n.Locale, names []string) seriesColors {
 	out := seriesColors{}
 	for i, name := range names[:min(modelShareTopN, len(names))] {
-		if _, ok := out[displayModel(name)]; !ok {
-			out[displayModel(name)] = "s" + strconv.Itoa(i+1)
+		if _, ok := out[displayModel(l, name)]; !ok {
+			out[displayModel(l, name)] = "s" + strconv.Itoa(i+1)
 		}
 	}
 	return out
@@ -80,36 +79,21 @@ func (c seriesColors) withOther(names []string) seriesColors {
 	return c
 }
 
-func (c seriesColors) paintAgents(chart *charts.Spec, legend []legendRow) {
+func (c seriesColors) paintAgents(l *i18n.Locale, chart *charts.Spec, legend []legendRow) {
 	c.paint(chart, legend)
 	for i := range chart.Datasets {
-		chart.Datasets[i].Name = displayAgent(chart.Datasets[i].Name)
+		chart.Datasets[i].Name = seriesName(l, chart.Datasets[i].Name)
 	}
 	for i := range legend {
-		legend[i].Name = displayAgent(legend[i].Name)
+		legend[i].Name = seriesName(l, legend[i].Name)
 	}
 }
 
-// weekStart maps a YYYY-MM-DD day to its ISO week's Monday, with the year so
-// weeks sort correctly across New Year.
-func weekStart(day string) string {
-	t, err := time.Parse(time.DateOnly, day)
-	if err != nil {
-		return day
+func seriesName(l *i18n.Locale, name string) string {
+	if name == otherName {
+		return l.T("Other // agents or models")
 	}
-	return t.AddDate(0, 0, -sinceMonday(t)).Format(time.DateOnly)
-}
-
-// weekStartLabel is weekStart as MM-DD.
-func weekStartLabel(day string) string {
-	return dayAndMonth(weekStart(day))
-}
-
-func dayAndMonth(day string) string {
-	if len(day) == len(time.DateOnly) {
-		return day[5:]
-	}
-	return day
+	return displayAgent(name)
 }
 
 // modelShareTopN caps the model charts at seven models plus "Other", which
@@ -118,25 +102,25 @@ const modelShareTopN = 7
 
 // stackModels draws the busiest models as a series each and the rest as one.
 // A session counts for its main model.
-func stackModels(facts []*fact, values func([]*fact) []float64) (series []charts.Dataset, legend []legendRow) {
+func stackModels(l *i18n.Locale, facts []*fact, values func([]*fact) []float64) (series []charts.Dataset, legend []legendRow) {
 	names, groups := splitFacts(facts, factModel)
 	add := func(title, name string, in []*fact) {
 		drawn := values(in)
 		series = append(series, charts.Dataset{Name: name, Values: drawn})
-		legend = append(legend, legendRow{Name: name, Title: title, Value: formatAmount(measureSessions, sum(drawn))})
+		legend = append(legend, legendRow{Name: name, Title: title, Value: formatAmount(l, measureSessions, sum(drawn))})
 	}
 	top := min(modelShareTopN, len(names))
 	for _, name := range names[:top] {
-		add(name, displayModel(name), groups[name])
+		add(name, displayModel(l, name), groups[name])
 	}
 	var rest []*fact
 	for _, name := range names[top:] {
 		rest = append(rest, groups[name]...)
 	}
 	if len(rest) > 0 {
-		add("", "Other", rest)
+		add("", l.T("Other // agents or models"), rest)
 	}
-	modelColors(names).paint(&charts.Spec{Datasets: series}, legend)
+	modelColors(l, names).paint(&charts.Spec{Datasets: series}, legend)
 	return series, legend
 }
 
@@ -147,8 +131,8 @@ type modelShareView struct {
 	HasData bool
 }
 
-func buildModelShare(facts []*fact, tl timeline) modelShareView {
-	series, legend := stackModels(facts, func(in []*fact) []float64 { return tl.values(in, measureSessions) })
+func buildModelShare(l *i18n.Locale, facts []*fact, tl timeline) modelShareView {
+	series, legend := stackModels(l, facts, func(in []*fact) []float64 { return tl.values(in, measureSessions) })
 	for i := range tl.labels {
 		var all float64
 		for _, d := range series {
@@ -161,7 +145,7 @@ func buildModelShare(facts []*fact, tl timeline) modelShareView {
 		}
 	}
 	return modelShareView{
-		Chart:  charts.Spec{Type: "bar", Labels: tl.labels, Datasets: series, Stacked: true, ValueSuffix: "%", Height: 300},
+		Chart:  charts.Spec{Type: "bar", Lang: l, Labels: tl.labels, Datasets: series, Stacked: true, Unit: charts.Percent, Height: 300},
 		Legend: legend, HasData: len(series) > 0,
 	}
 }
@@ -193,7 +177,7 @@ type punchcardGrid [7][24]int64
 
 // buildPunchcardTZ lays weekday and hour counts out as a grid, moved by
 // offsetHours. Moving past midnight carries into the adjacent weekday.
-func buildPunchcardTZ(rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardView, punchcardGrid) {
+func buildPunchcardTZ(l *i18n.Locale, rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardView, punchcardGrid) {
 	var grid punchcardGrid
 	var total int64
 	for _, row := range rows {
@@ -231,8 +215,8 @@ func buildPunchcardTZ(rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardV
 
 	scale := newRelief(max)
 	view := punchcardView{Total: total, Rows: make([]punchcardRow, 7), Scale: scale}
-	for row, day := range calWeekdays {
-		d := (row + 1) % 7 // the grid counts from Sunday
+	for row, d := range l.Week() {
+		day := l.Dates.ShortDays[d]
 		cells := make([]punchcardCell, 24)
 		for h := range grid[d] {
 			n := grid[d][h]
@@ -240,8 +224,8 @@ func buildPunchcardTZ(rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardV
 				First: row == 0 && h == 0,
 				Count: n,
 				Level: scale.level(n),
-				Slot:  fmt.Sprintf("%s %02dh", day, h),
-				Label: fmt.Sprintf("%s %02dh: %s", day, h, pluralize(n, "session", "sessions")),
+				Slot:  day + " " + l.HourOf(h),
+				Label: day + " " + l.HourOf(h) + ": " + l.N(n, "{n} session|{n} sessions"),
 			}
 		}
 		view.Rows[row] = punchcardRow{Label: day, Cells: cells}
@@ -259,15 +243,11 @@ type scheduleView struct {
 
 // buildScheduleKPIs reduces the punch card grid to weekend share, off-hours
 // share (before 09h or 18h+), and the busiest weekday.
-func buildScheduleKPIs(grid punchcardGrid) scheduleView {
+func buildScheduleKPIs(l *i18n.Locale, grid punchcardGrid) scheduleView {
 	var total, weekend, offHours int64
-	var busiest int64 = -1
-	busiestDay := time.Sunday
 	for d := range grid {
-		var dayTotal int64
 		for h := range grid[d] {
 			n := grid[d][h]
-			dayTotal += n
 			total += n
 			if d == 0 || d == 6 {
 				weekend += n
@@ -276,28 +256,39 @@ func buildScheduleKPIs(grid punchcardGrid) scheduleView {
 				offHours += n
 			}
 		}
-		if dayTotal > busiest {
-			busiest = dayTotal
-			busiestDay = time.Weekday(d)
-		}
 	}
 	if total == 0 {
 		return scheduleView{WeekendPct: "—", OffHoursPct: "—", BusiestDay: "—"}
 	}
 	pct := func(n int64) string {
-		return fmt.Sprintf("%.0f%%", float64(n)/float64(total)*100)
+		return l.Percent(float64(n)/float64(total)*100, 0)
 	}
 	return scheduleView{
 		WeekendPct:  pct(weekend),
 		OffHoursPct: pct(offHours),
-		BusiestDay:  busiestDay.String(),
+		BusiestDay:  i18n.Upper(l.Dates.Days[busiestDay(grid)]),
 		HasData:     true,
 	}
 }
 
+func busiestDay(grid punchcardGrid) time.Weekday {
+	var most int64 = -1
+	busiest := time.Sunday
+	for d, hours := range grid {
+		var all int64
+		for _, n := range hours {
+			all += n
+		}
+		if all > most {
+			most, busiest = all, time.Weekday(d)
+		}
+	}
+	return busiest
+}
+
 // activeDays is the share of the window's days with a session, and both counts.
 // Rows have every day there is up to today.
-func activeDays(rows []*prosav1.AnalyticsRow) (share, counts string) {
+func activeDays(l *i18n.Locale, rows []*prosav1.AnalyticsRow) (share, counts string) {
 	days := foldDayTotals(rows)
 	active := 0
 	for _, n := range days {
@@ -305,7 +296,7 @@ func activeDays(rows []*prosav1.AnalyticsRow) (share, counts string) {
 			active++
 		}
 	}
-	return formatShare(float64(active), float64(len(days))), fmt.Sprintf("%d / %s", active, pluralizeInt(len(days), "day", "days"))
+	return l.Share(float64(active), float64(len(days))), l.N(len(days), "{active} of {n} day|{active} of {n} days", "active", active)
 }
 
 // foldDayTotals sums the rows of each day.
@@ -336,15 +327,10 @@ type durationsView struct {
 	HasData bool
 }
 
-// durationBuckets lists the bars in order, each with where it ends.
-var durationBuckets = []struct {
-	name  string
-	below time.Duration
-}{
-	{"<5m", 5 * time.Minute}, {"5-15m", 15 * time.Minute}, {"15-30m", 30 * time.Minute}, {"30-60m", time.Hour}, {"1-2h", 2 * time.Hour}, {"2h+", math.MaxInt64},
-}
+// durationBuckets lists where each bar ends.
+var durationBuckets = []time.Duration{5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, math.MaxInt64}
 
-func buildDurations(facts []*fact) durationsView {
+func buildDurations(l *i18n.Locale, facts []*fact) durationsView {
 	lengths := make([]time.Duration, 0, len(facts))
 	counts := make([]int64, len(durationBuckets))
 	var total float64 // a duration holds no more than 292 years
@@ -352,7 +338,7 @@ func buildDurations(facts []*fact) durationsView {
 		d := f.End.Sub(f.Start)
 		lengths, total = append(lengths, d), total+float64(d)
 		for i, bucket := range durationBuckets {
-			if d < bucket.below {
+			if d < bucket {
 				counts[i]++
 				break
 			}
@@ -361,19 +347,20 @@ func buildDurations(facts []*fact) durationsView {
 	slices.Sort(lengths)
 	most := slices.Max(counts)
 	bars := make([]barRow, 0, len(durationBuckets))
-	for i, bucket := range durationBuckets {
+	names := []string{l.Minutes("<5"), l.Minutes("5–15"), l.Minutes("15–30"), l.Minutes("30–60"), l.HoursOf("1–2"), l.HoursOf("2") + "+"}
+	for i, name := range names {
 		percent := 0
 		if n := counts[i]; n > 0 {
 			percent = max(3, int((n*100+most-1)/most))
 		}
-		bars = append(bars, barRow{Name: bucket.name, Value: formatPanelInt(counts[i]), Percent: float64(percent)})
+		bars = append(bars, barRow{Name: name, Value: l.Int(counts[i]), Percent: float64(percent)})
 	}
 
 	say := func(d time.Duration) string {
 		if len(lengths) == 0 {
 			return "—"
 		}
-		return render.HumanDuration(d.Round(time.Second))
+		return l.Duration(d.Round(time.Second))
 	}
 	// under is the length that a share of the sessions stays below, between the
 	// two nearest ones.
@@ -420,7 +407,7 @@ type sessionKindsView struct {
 	HasData bool
 }
 
-func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
+func buildSessionKinds(l *i18n.Locale, rows []*prosav1.AnalyticsRow) sessionKindsView {
 	view := sessionKindsView{}
 	type item struct {
 		kind string
@@ -442,8 +429,8 @@ func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
 			pct = int(it.n * 100 / maxCount)
 		}
 		view.Rows = append(view.Rows, barRow{
-			Badge:   kindBadge(it.kind),
-			Value:   formatPanelInt(it.n),
+			Badge:   kindBadge(l, it.kind),
+			Value:   l.Int(it.n),
 			Percent: float64(pct),
 		})
 	}
@@ -452,7 +439,7 @@ func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
 }
 
 // buildSubagents adds up the sessions that used subagents, by their agent.
-func buildSubagents(delegators []*fact) subagentsView {
+func buildSubagents(l *i18n.Locale, delegators []*fact) subagentsView {
 	type sum struct{ parents, children, most int64 }
 	var all sum
 	by := map[string]*sum{}
@@ -466,14 +453,14 @@ func buildSubagents(delegators []*fact) subagentsView {
 		}
 	}
 	view := subagentsView{
-		Parents: formatPanelInt(all.parents), Children: formatPanelInt(all.children), MaxFan: formatPanelInt(all.most), HasData: len(by) > 0,
+		Parents: l.Int(all.parents), Children: l.Int(all.children), MaxFan: l.Int(all.most), HasData: len(by) > 0,
 	}
 	agents := slices.Collect(maps.Keys(by))
 	slices.SortFunc(agents, func(a, b string) int { return cmp.Or(cmp.Compare(by[b].children, by[a].children), cmp.Compare(a, b)) })
 	for _, agent := range agents {
 		one := by[agent]
 		view.Rows = append(view.Rows, subagentPanelRow{
-			Agent: displayAgent(agent), Parents: formatPanelInt(one.parents), Children: formatPanelInt(one.children), MaxFan: formatPanelInt(one.most),
+			Agent: displayAgent(agent), Parents: l.Int(one.parents), Children: l.Int(one.children), MaxFan: l.Int(one.most),
 		})
 	}
 	return view
@@ -495,10 +482,10 @@ type fanoutView struct {
 }
 
 // fanoutBuckets is the canonical bucket order for the fan-out histogram.
-var fanoutBuckets = []string{"1", "2", "3-4", "5-8", "9+"}
+var fanoutBuckets = []string{"1", "2", "3–4", "5–8", "9+"}
 
 // buildFanoutHistogram buckets sessions by how many subagents they have.
-func buildFanoutHistogram(delegators []*fact) fanoutView {
+func buildFanoutHistogram(l *i18n.Locale, delegators []*fact) fanoutView {
 	counts := map[string]int64{}
 	var max, total int64
 	for _, f := range delegators {
@@ -510,9 +497,9 @@ func buildFanoutHistogram(delegators []*fact) fanoutView {
 		case c == 2:
 			bucket = "2"
 		case c <= 4:
-			bucket = "3-4"
+			bucket = "3–4"
 		case c <= 8:
-			bucket = "5-8"
+			bucket = "5–8"
 		default:
 			bucket = "9+"
 		}
@@ -532,7 +519,7 @@ func buildFanoutHistogram(delegators []*fact) fanoutView {
 				percent = 3
 			}
 		}
-		bars = append(bars, barRow{Name: bucket, Value: formatPanelInt(n), Percent: float64(percent)})
+		bars = append(bars, barRow{Name: bucket, Value: l.Int(n), Percent: float64(percent)})
 	}
 	return fanoutView{Bars: bars, HasData: total > 0}
 }
@@ -546,8 +533,8 @@ type dayByModelView struct {
 	HasData      bool
 }
 
-func buildDayByModel(facts []*fact) dayByModelView {
-	series, legend := stackModels(facts, func(in []*fact) []float64 {
+func buildDayByModel(l *i18n.Locale, facts []*fact) dayByModelView {
+	series, legend := stackModels(l, facts, func(in []*fact) []float64 {
 		values := make([]float64, 24)
 		for _, f := range in {
 			values[f.Start.In(time.Local).Hour()]++
@@ -560,7 +547,7 @@ func buildDayByModel(facts []*fact) dayByModelView {
 	labels, all := make([]string, 24), make([]float64, 24)
 	peak := 0
 	for h := range labels {
-		labels[h] = fmt.Sprintf("%02dh", h)
+		labels[h] = l.HourOf(h)
 		for _, d := range series {
 			all[h] += d.Values[h]
 		}
@@ -569,7 +556,7 @@ func buildDayByModel(facts []*fact) dayByModelView {
 		}
 	}
 	return dayByModelView{
-		Chart:  charts.Spec{Type: "bar", Labels: labels, Datasets: series, Stacked: true, ValueSuffix: " sessions", Height: 260},
-		Legend: legend, PeakLabel: "peak " + labels[peak], BusiestModel: series[0].Name, HasData: true,
+		Chart:  charts.Spec{Type: "bar", Lang: l, Labels: labels, Datasets: series, Stacked: true, Height: 260},
+		Legend: legend, PeakLabel: l.T("peak {hour}", "hour", labels[peak]), BusiestModel: series[0].Name, HasData: true,
 	}
 }
