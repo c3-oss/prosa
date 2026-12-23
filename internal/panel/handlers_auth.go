@@ -141,7 +141,11 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	email, err := oauth.GitHubPrimaryEmail(r.Context(), tok)
 	if err != nil {
 		slog.Error("oauth email fetch failed", "err", err)
-		redirectLoginError(w, r, "email")
+		reason := "github"
+		if errors.Is(err, oauth.ErrNoVerifiedEmail) {
+			reason = "email"
+		}
+		redirectLoginError(w, r, reason)
 		return
 	}
 	if !p.cfg.IsOwnerEmail(email) {
