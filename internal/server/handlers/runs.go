@@ -130,14 +130,33 @@ func scanMachine(row pgx.Row) (*prosav1.Machine, error) {
 }
 
 func (h *RunsHandler) machine(ctx context.Context, device string) (*prosav1.Machine, error) {
+	m, err := h.listed(ctx, device)
+	if err == nil && m == nil {
+		return nil, takesNoRuns()
+	}
+	return m, err
+}
+
+// listed is a machine, or nil when it is not on the list.
+func (h *RunsHandler) listed(ctx context.Context, device string) (*prosav1.Machine, error) {
 	m, err := scanMachine(h.pool.QueryRow(ctx, machineQuery+` AND r.device_id = $1`, device))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, refused("this machine does not take runs. Run there: prosa runner on <folder>")
+		return nil, nil //nolint:nilnil // that is an answer
 	}
 	if err != nil {
 		return nil, internal(err)
 	}
 	return m, nil
+}
+
+func takesNoRuns() error {
+	return refused("this machine does not take runs. Run there: prosa runner on <folder>")
+}
+
+// stays keeps a machine on the list until tx ends, and says whether it is there.
+func stays(ctx context.Context, tx pgx.Tx, device string) (bool, error) {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR SHARE`, device)
+	return tag.RowsAffected() > 0, err
 }
 
 func (h *RunsHandler) ListMachines(ctx context.Context, _ *connect.Request[prosav1.ListMachinesRequest]) (*connect.Response[prosav1.ListMachinesResponse], error) {
@@ -163,7 +182,7 @@ func (h *RunsHandler) ForgetMachine(ctx context.Context, req *connect.Request[pr
 	if !who.owner && who.device != req.Msg.DeviceId {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("a device can only forget itself"))
 	}
-	if _, err := h.pool.Exec(ctx, `DELETE FROM runners WHERE device_id = $1`, req.Msg.DeviceId); err != nil {
+	if err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error { return takeOff(ctx, tx, req.Msg.DeviceId) }); err != nil {
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.ForgetMachineResponse{}), nil
@@ -279,6 +298,11 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	}
 
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		if there, err := stays(ctx, tx, run.DeviceId); err != nil {
+			return err
+		} else if !there {
+			return takesNoRuns()
+		}
 		if run.ResumeSessionId != "" {
 			// Two people who continue one session at once get one run.
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, run.ResumeSessionId); err != nil {
@@ -367,6 +391,11 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 		}
 		if old.State != runs.Saved {
 			return refused("this run has started already")
+		}
+		if there, err := stays(ctx, tx, run.DeviceId); err != nil {
+			return err
+		} else if !there {
+			return takesNoRuns()
 		}
 		if run.ResumeSessionId != "" && run.ResumeSessionId != old.SessionId {
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, run.ResumeSessionId); err != nil {
@@ -635,7 +664,8 @@ func scanRunMessage(row pgx.Row) (*prosav1.RunMessage, error) {
 	return &m, nil
 }
 
-// change runs fn on a locked run whose machine the asker may use.
+// change runs fn on a locked run whose machine the asker may use. There is no
+// machine when it is not on the list any more.
 func (h *RunsHandler) change(ctx context.Context, id, askedBy string, fn func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error) (*prosav1.Run, error) {
 	who, err := h.asker(ctx, askedBy)
 	if err != nil {
@@ -645,14 +675,19 @@ func (h *RunsHandler) change(ctx context.Context, id, askedBy string, fn func(tx
 	if err != nil {
 		return nil, err
 	}
-	m, err := h.machine(ctx, run.DeviceId)
+	m, err := h.listed(ctx, run.DeviceId)
 	if err != nil {
 		return nil, err
 	}
-	if err := who.mayUse(m); err != nil {
+	if err := who.mayUse(cmp.Or(m, &prosav1.Machine{DeviceId: run.DeviceId, Name: "this machine"})); err != nil {
 		return nil, err
 	}
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		if there, err := stays(ctx, tx, run.DeviceId); err != nil {
+			return err
+		} else if !there {
+			m = nil
+		}
 		run, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE id = $1 FOR UPDATE`, run.Id))
 		if err != nil {
 			return err
@@ -675,6 +710,9 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 	}
 	var id int64
 	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error {
+		if m == nil {
+			return takesNoRuns()
+		}
 		if run.State == runs.Saved {
 			return refused("this run has not started yet")
 		}
@@ -708,7 +746,10 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 }
 
 func (h *RunsHandler) AnswerRun(ctx context.Context, req *connect.Request[prosav1.AnswerRunRequest]) (*connect.Response[prosav1.AnswerRunResponse], error) {
-	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, who asker) error {
+	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error {
+		if m == nil {
+			return takesNoRuns()
+		}
 		if run.State != runs.Waiting || run.Question == nil || run.Question.Id != req.Msg.QuestionId {
 			return refused("this question has been answered already")
 		}
@@ -767,7 +808,10 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 	if req.Msg.Action == "delete" {
 		return h.deleteRun(ctx, req.Msg)
 	}
-	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, who asker) error {
+	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error {
+		if m == nil && req.Msg.Action != runs.OrderStop { // that one is there when the machine comes back
+			return takesNoRuns()
+		}
 		order := func(activity string) error {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO run_orders(run_id, kind, asked_by)
@@ -842,7 +886,9 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 func (h *RunsHandler) deleteRun(ctx context.Context, msg *prosav1.ControlRunRequest) (*connect.Response[prosav1.ControlRunResponse], error) {
 	run, err := h.change(ctx, msg.Id, msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, _ asker) error {
 		var sent int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND sent_at IS NOT NULL`, run.Id).Scan(&sent); err != nil {
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND (started_at IS NOT NULL OR sent_at IS NOT NULL AND outcome = '')
+		`, run.Id).Scan(&sent); err != nil {
 			return err
 		}
 		if sent > 0 {

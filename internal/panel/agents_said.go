@@ -150,6 +150,8 @@ var problems = sayings(
 	i18n.Msg("Your last message was not sent, because the run was stopped."),
 	i18n.Msg("Your last message was not sent, because it waited for its machine for more than 12 hours."),
 	i18n.Msg("This waited for its machine for more than 12 hours, so it did not start by itself."),
+	i18n.Msg("The machine that this waited for was taken off the list, so it did not start."),
+	i18n.Msg("Your last message was not sent, because its machine was taken off the list."),
 	i18n.Msg("It did not work, and nobody said why."),
 	// what a machine has and allows
 	i18n.Msg("{agent} is here but does not start. Run there: {command}"),

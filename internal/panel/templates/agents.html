@@ -82,7 +82,7 @@
     {{if .Limits}}<dt>{{t "Limits"}}</dt><dd>{{.Limits}}</dd>{{end}}
     <dt>{{t "Open to agents // folders"}}</dt><dd title="{{.FolderList}}">{{.Folders}}</dd>
   </dl>
-  {{if not .Online}}<form method="post" action="/agents/machines/{{.DeviceId}}/forget" data-send data-confirm="{{t "Take {machine} off this list? It comes back when its runner is on again." "machine" .Name}}">
+  {{if not .Online}}<form method="post" action="/agents/machines/{{.DeviceId}}/forget" data-send data-confirm="{{t "Take {machine} off this list? What waits for it goes to Later. It comes back when its runner is on again." "machine" .Name}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link-btn" type="submit">{{t "Take off this list"}}</button>
   </form>{{end}}
 </section>{{end}}

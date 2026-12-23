@@ -85,6 +85,11 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   goes before new starts.
 - The first decision about the changes counts. Another one is refused until the
   machine says how it went.
+- A start that waited for its machine for 12 hours goes to Later. So does one
+  that was sent and never acknowledged, because a machine can go to sleep while
+  an order is on its way.
+- Stopping, deleting and changing what has not started needs no machine. When a
+  machine leaves the list, forgotten or revoked, its queue goes to Later at once.
 - One session has one run. Two requests to continue it at once get the same
   answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as

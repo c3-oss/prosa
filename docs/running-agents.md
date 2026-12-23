@@ -114,6 +114,12 @@ away, a run waits up to 12 hours and then goes to **Later**, so nothing old
 starts by surprise. A reply waits as long, and then the run says that it was not
 sent.
 
+**Take off this list** removes a machine that is away. What waits for it goes to
+Later at once, where you can delete it or move it to another machine with
+**Change**. The machine comes back when its runner is on again, and starts
+nothing of that. `prosa devices revoke` does the same to a machine that you
+revoke.
+
 ## While it works
 
 The Agents page has what needs you on top. The number on the Agents tab says how
