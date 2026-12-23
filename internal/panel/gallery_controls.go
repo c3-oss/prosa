@@ -12,7 +12,7 @@ const deviceField = `<label class="field"><span>{{t "Device name"}}</span><input
 const cutField = `<label class="field"><span>{{t "Device"}}</span>
   <select class="input" name="device">{{range .}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>`
 
-const oneTick = `<label class="tick"><input type="checkbox" name="keep" checked><span>{{t "Active filters"}} <small>{{t "What each page shows until you choose another window there."}}</small></span></label>`
+const oneTick = `<label class="tick"><input type="checkbox" name="keep" checked><span>{{t "Time window"}} <small>{{t "What each page shows until you choose another window there."}}</small></span></label>`
 
 func galleryControls() []part {
 	const group = "Controls"

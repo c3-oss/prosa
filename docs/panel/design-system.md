@@ -156,4 +156,5 @@ for a decision:
 | Link to a repository | list of projects, open session, page of a project | The same icon with other words around it |
 | Previous and next | calendar, subagents | `.steps` is shared, and the markup of the two differs in what HTMX does |
 | Indent of "4 more" below a day | Home, projects, calendar | 54 px fits the clock of Portuguese and Spanish. In English it is 20 px left of the titles |
+| Clock of a narrow list in Round | sessions on phones | "12:09 AM" is 1 px wider than `--w-clock`, so that title starts on a line of its own |
 | A new app token | Settings | It has no Copy button. `copy` has one |

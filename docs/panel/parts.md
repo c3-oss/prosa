@@ -338,7 +338,7 @@ No screen has it yet.
 
 ```html
 {{/* At rest */}}
-<label class="tick"><input type="checkbox" name="keep" checked><span>{{t "Active filters"}} <small>{{t "What each page shows until you choose another window there."}}</small></span></label>
+<label class="tick"><input type="checkbox" name="keep" checked><span>{{t "Time window"}} <small>{{t "What each page shows until you choose another window there."}}</small></span></label>
 {{/* Disabled */}}
 <label class="tick"><input type="checkbox" disabled><span>{{t "Subagents"}}</span></label>
 {{/* One of several */}}
