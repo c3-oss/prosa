@@ -58,8 +58,8 @@
     <div class="lead">
       <div class="lead-main">
         {{template "sheet-head" (list "Punch card" (printf "%s by weekday and local hour" (pluralize .Punchcard.Total "session" "sessions")))}}
-        <div class="punchcard">
-          {{range .Punchcard.Rows}}<span class="punchcard-day">{{.Label}}</span>{{range .Cells}}<span class="heatmap-cell relief level-{{.Level}}" data-date="{{.Slot}}" data-total="{{.Count}}" tabindex="0" aria-label="{{.Label}}"></span>{{end}}{{end}}
+        <div class="punchcard" role="group" aria-label="Sessions by weekday and hour. Arrow keys move between hours." data-right="1" data-down="24">
+          {{range .Punchcard.Rows}}<span class="punchcard-day">{{.Label}}</span>{{range .Cells}}<span class="heatmap-cell relief level-{{.Level}}" data-date="{{.Slot}}" data-total="{{grouped .Count}}" role="img" tabindex="{{if .First}}0{{else}}-1{{end}}" aria-label="{{.Label}}"></span>{{end}}{{end}}
         </div>
         {{template "relief-key" .Punchcard.Scale}}
       </div>
@@ -87,8 +87,8 @@
         <div class="heatmap" style="--columns: {{.Heatmap.Columns}}">
           <div class="heatmap-months" aria-hidden="true">{{range .Heatmap.Months}}<span style="grid-column: span {{.Span}}">{{.Label}}</span>{{end}}</div>
           <div class="heatmap-days" aria-hidden="true">{{range .Heatmap.Weekdays}}<span>{{.}}</span>{{end}}</div>
-          <div class="heatmap-grid">
-            {{range .Heatmap.Cells}}{{if .Blank}}<span class="heatmap-blank"></span>{{else}}<span class="heatmap-cell relief level-{{.Level}}" data-date="{{.Date}}" data-total="{{.Count}}" data-breakdown="{{range $i, $a := .Agents}}{{if $i}},{{end}}{{displayAgent $a.Name}}:{{$a.Count}}{{end}}"></span>{{end}}{{end}}
+          <div class="heatmap-grid" role="group" aria-label="Sessions by day. Arrow keys move between days." data-right="7" data-down="1">
+            {{range .Heatmap.Cells}}{{if .Blank}}<span class="heatmap-blank"></span>{{else}}<span class="heatmap-cell relief level-{{.Level}}" data-date="{{.Day}}" data-total="{{grouped .Count}}" data-breakdown="{{range $i, $a := .Agents}}{{if $i}};{{end}}{{displayAgent $a.Name}}:{{grouped $a.Count}}{{end}}" role="img" tabindex="{{if .First}}0{{else}}-1{{end}}" aria-label="{{.Label}}"></span>{{end}}{{end}}
           </div>
         </div>
         {{template "relief-key" .Heatmap.Scale}}

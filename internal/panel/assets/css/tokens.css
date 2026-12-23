@@ -319,6 +319,7 @@
   --on-accent: #2e3440;
   --ok: #a3be8c;
   --danger: #bf616a;
+  --bad: color-mix(in oklab, var(--danger) 42%, var(--text-1));
   --warn: #ebcb8b;
   --divider: #3b4252;
 
@@ -339,13 +340,14 @@
   --bg-elev-1: #073642;
   --bg-elev-2: #094352;
   --text-1: #eee8d5;
-  --text-2: #93a1a1;
+  --text-2: #a1aeae;
   --text-3: #657b83;
-  --accent: #268bd2;
+  --accent: #4aa3e0;
   --accent-soft: #268bd233;
-  --on-accent: #ffffff;
+  --on-accent: #002b36;
   --ok: #859900;
   --danger: #dc322f;
+  --bad: color-mix(in oklab, var(--danger) 54%, var(--text-1));
   --warn: #b58900;
   --divider: #073642;
 
@@ -366,12 +368,13 @@
   --bg-elev-1: #eee8d5;
   --bg-elev-2: #e8e1cb;
   --text-1: #073642;
-  --text-2: #586e75;
+  --text-2: #4f646b;
   --text-3: #93a1a1;
-  --accent: #268bd2;
+  --accent: #1f76b3;
   --accent-soft: #268bd229;
   --on-accent: #ffffff;
   --ok: #859900;
+  --good: color-mix(in oklab, var(--ok) 54%, var(--text-1));
   --danger: #dc322f;
   --warn: #b58900;
   --divider: #ddd6c1;
@@ -400,6 +403,7 @@
   --on-accent: #282a36;
   --ok: #50fa7b;
   --danger: #ff5555;
+  --bad: color-mix(in oklab, var(--danger) 60%, var(--text-1));
   --warn: #ffb86c;
   --divider: #343746;
 
@@ -427,6 +431,7 @@
   --on-accent: #282828;
   --ok: #b8bb26;
   --danger: #fb4934;
+  --bad: color-mix(in oklab, var(--danger) 40%, var(--text-1));
   --warn: #fe8019;
   --divider: #3c3836;
 

@@ -145,6 +145,7 @@ func buildModelShare(facts []*fact, tl timeline) modelShareView {
 
 // punchcardCell is one (weekday, hour) slot of the punch card grid.
 type punchcardCell struct {
+	First bool // the Tab key lands here
 	Count int64
 	Level int
 	Slot  string // tooltip date label: "Mon 14h"
@@ -213,6 +214,7 @@ func buildPunchcardTZ(rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardV
 		for h := range grid[d] {
 			n := grid[d][h]
 			cells[h] = punchcardCell{
+				First: row == 0 && h == 0,
 				Count: n,
 				Level: scale.level(n),
 				Slot:  fmt.Sprintf("%s %02dh", day, h),

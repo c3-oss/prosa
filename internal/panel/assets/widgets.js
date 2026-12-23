@@ -47,7 +47,7 @@
   // --- relief cells ----------------------------------------------------------
   function showCell(cell) {
     const total = cell.dataset.total || '0';
-    const rows = (cell.dataset.breakdown || '').split(',').filter(Boolean).map(part => {
+    const rows = (cell.dataset.breakdown || '').split(';').filter(Boolean).map(part => {
       const cut = part.lastIndexOf(':');
       return ['', part.slice(0, cut), part.slice(cut + 1)];
     });
@@ -67,6 +67,26 @@
       if (ev.target.closest?.('.heatmap-cell')) hideTip();
     });
   }
+
+  // One cell takes the Tab key and the arrows move from there.
+  document.addEventListener('keydown', ev => {
+    const cell = ev.target.closest?.('.heatmap-cell[tabindex]');
+    if (!cell || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const grid = cell.closest('[data-right]');
+    const cells = [...grid.querySelectorAll('.heatmap-cell')];
+    const right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    const step = {
+      ArrowRight: right, ArrowLeft: -right, ArrowDown: down, ArrowUp: -down, Home: -cells.length, End: cells.length,
+    }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const at = cells.indexOf(cell);
+    const next = cells[ev.key.startsWith('Arrow') ? at + step : Math.min(cells.length - 1, Math.max(0, at + step))];
+    if (!next) return;
+    cell.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+  });
 
   // --- menus -----------------------------------------------------------------
   const chosen = menu => Array.from(menu.querySelectorAll('input[type=checkbox]'), box => box.checked).join();

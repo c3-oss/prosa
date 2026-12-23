@@ -88,10 +88,21 @@ func clampRows(rows []*prosav1.AnalyticsRow, limit int) []*prosav1.AnalyticsRow 
 
 type heatmapCell struct {
 	Date   string
+	Day    string // "Sat, 12 Dec 2026"
+	First  bool   // the Tab key lands here
 	Count  int64
 	Level  int
 	Blank  bool
 	Agents []heatmapAgentSlice
+}
+
+// Label reads the cell out.
+func (c heatmapCell) Label() string {
+	parts := []string{c.Day + ": " + pluralize(c.Count, "session", "sessions")}
+	for _, a := range c.Agents {
+		parts = append(parts, displayAgent(a.Name)+" "+formatPanelInt(a.Count))
+	}
+	return commas(parts...)
 }
 
 // heatmapAgentSlice is one row of the per-day breakdown surfaced in
@@ -191,10 +202,16 @@ func buildHeatmap(rows []*prosav1.AnalyticsRow) heatmapView {
 			}
 		}
 	}
-	for _, date := range order {
+	for i, date := range order {
 		b := buckets[date]
+		day := date
+		if t, err := time.Parse(time.DateOnly, date); err == nil {
+			day = t.Format("Mon, 2 Jan 2006")
+		}
 		view.Cells = append(view.Cells, heatmapCell{
 			Date:   date,
+			Day:    day,
+			First:  i == len(order)-1,
 			Count:  b.total,
 			Level:  view.Scale.level(b.total),
 			Agents: b.agents,

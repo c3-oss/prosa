@@ -44,7 +44,7 @@
 }
 
 .btn-danger:hover {
-  background: var(--danger);
+  background: var(--bad);
   color: var(--bg-elev-1);
 }
 
