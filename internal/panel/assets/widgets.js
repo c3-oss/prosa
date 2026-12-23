@@ -20,7 +20,7 @@
     tip.replaceChildren(head, ...rows.map(([cls, label, value]) => {
       const row = document.createElement('div');
       const key = document.createElement('i');
-      key.className = cls ? 'key ' + cls : '';
+      key.className = cls ? 'swatch ' + cls : '';
       const name = document.createElement('span');
       name.textContent = label;
       const num = document.createElement('b');
@@ -42,6 +42,7 @@
   window.hideTip = function () {
     if (tip) tip.hidden = true;
   };
+  document.addEventListener('htmx:beforeHistorySave', hideTip);
 
   // --- relief cells ----------------------------------------------------------
   function showCell(cell) {
@@ -205,12 +206,36 @@
     entries.forEach(e => (e.isIntersecting ? inView.add(e.target) : inView.delete(e.target)));
     const current = devices.find(d => inView.has(d));
     if (!current) return;
-    document.querySelectorAll('.page-devices .fleet-link').forEach(a => {
+    document.querySelectorAll('.page-devices .side-item').forEach(a => {
       if (a.hash === `#${current.id}`) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     });
   }, { rootMargin: '-20% 0px -60% 0px' });
   devices.forEach(d => spy.observe(d));
+
+  // --- actions that cannot be undone ----------------------------------------------
+  document.addEventListener('submit', ev => {
+    const question = ev.target.dataset.confirm;
+    if (question && !window.confirm(question)) ev.preventDefault();
+  });
+
+  // --- one saved setting ---------------------------------------------------------
+  document.addEventListener('alpine:init', () => {
+    Alpine.data('setting', (field, value) => ({
+      status: '',
+      async save(next) {
+        value = next;
+        if (field !== 'window') document.documentElement.dataset[field] = next;
+        this.status = 'Saving…';
+        const ok = await fetch('/settings/' + field, {
+          method: 'POST',
+          headers: { 'HX-Request': 'true' },
+          body: new URLSearchParams({ [field]: next, csrf: this.$root.dataset.csrf }),
+        }).then(response => response.ok, () => false);
+        if (value === next) this.status = ok ? 'Saved' : 'Not saved. Choose it again.';
+      },
+    }));
+  });
 
   // --- device rename -------------------------------------------------------------
   function setRenaming(cell, on) {
