@@ -174,13 +174,13 @@ type Status struct {
 // ReadStatus tells how the runner of this machine is doing. On says whether
 // one is running now.
 func ReadStatus(dir string) (s Status, on bool) {
+	// The lock comes first: a runner that starts removes what an earlier one said.
+	lock, err := lockFile(filepath.Join(dir, "lock"))
+	if err == nil {
+		_ = lock.Close()
+	}
 	if body, err := os.ReadFile(filepath.Join(dir, "status.json")); err == nil {
 		_ = json.Unmarshal(body, &s)
 	}
-	lock, err := lockFile(filepath.Join(dir, "lock"))
-	if err != nil {
-		return s, err == ErrAlreadyOn
-	}
-	_ = lock.Close()
-	return s, false
+	return s, err == ErrAlreadyOn
 }
