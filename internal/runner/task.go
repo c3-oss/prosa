@@ -23,7 +23,7 @@ type task struct {
 	mu      sync.Mutex
 	rec     *record
 	working bool // something is going on, so nothing new begins
-	started bool // the agent of this message did
+	started bool // the agent of this message did, which only work reads and writes
 	seq     int64
 	dirty   chan struct{}
 	halt    chan ending
@@ -122,12 +122,11 @@ func (t *task) report(ctx context.Context) error {
 		Run: proto.Clone(t.rec.Run.Run).(*prosav1.Run), MessageId: t.rec.Message, Seq: t.seq,
 		MessageCostUsd: max(0, t.rec.Run.CostUsd-t.rec.AtStart), HasChanges: t.newChanges, Changes: t.changes,
 	}
-	folder, ran := t.rec.Run.Folder, t.started
-	if !t.r.config().open(folder) {
+	if folder := t.rec.Run.Folder; !t.r.config().open(folder) {
 		// What was said and changed there stays here, in case it is opened again.
 		req.HasChanges, req.Changes = false, nil
 		req.Run.LiveText, req.Run.Question, req.Run.Activity = "", nil, ""
-		if ran && runs.Ended(req.Run.State) && req.Run.State != runs.Done {
+		if req.Run.Error != "" { // an agent may have written it
 			req.Run.Error = closed(folder)
 		}
 	} else {

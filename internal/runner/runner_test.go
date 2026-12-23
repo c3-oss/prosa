@@ -639,6 +639,25 @@ func TestAClosedFolderStopsItsAgent(t *testing.T) {
 	require.Contains(t, l.wait("closing01", in(runs.Stopped)).Run.Error, "not open to prosa")
 }
 
+func TestAClosedFolderDoesNotSayWhyItsAgentFailed(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("failure01", runs.Look, "say hello\nfail secret words", nil)
+	l.wait("failure01", in(runs.Failed))
+	l.stop()
+	d := disk{dir: filepath.Join(l.home, "prosa", "runner")}
+	recs, err := d.load()
+	require.NoError(t, err)
+	recs[0].Reported = false
+	require.NoError(t, d.save(recs[0]))
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.Folders = nil
+	require.NoError(t, conf.Save())
+	l.start()
+	got := l.wait("failure01", func(r *prosav1.ReportRequest) bool { return strings.Contains(r.Run.Error, "not open to prosa") })
+	require.NotContains(t, got.Run.Error, "secret")
+}
+
 func TestAClosedFolderSendsNothingThatWaited(t *testing.T) {
 	l := newLab(t, nil)
 	away := func(yes bool) {

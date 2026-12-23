@@ -51,6 +51,16 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 	}
 }
 
+func TestAPatternInAFolderWithBrackets(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "[id]")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), nil, 0o600))
+	require.Equal(t, allow, judge(runs.Look, dir, bash("cat ./*.txt")))
+	require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(dir, "b.txt")))
+	require.Equal(t, refuse, judge(runs.Look, dir, bash("cat ./*.txt")))
+	require.Equal(t, refuse, judge(runs.Look, dir, bash("cat "+dir+"/*.txt")))
+}
+
 func TestLookingWithGitStartsNoProgramOfTheProject(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, exec.Command("git", "init", "-q", dir).Run())

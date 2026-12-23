@@ -3,7 +3,9 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -219,13 +221,22 @@ func stays(word, dir string) bool {
 // leaves says whether a path that exists points out of dir through a link. A
 // pattern leaves when one of its matches does.
 func leaves(path, dir string) bool {
-	if root, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = root
+	below, err := filepath.Rel(dir, path)
+	if err != nil {
+		return true
 	}
 	found := []string{path}
-	if strings.ContainsAny(path, "*?[") {
-		more, _ := filepath.Glob(path)
-		found = append(found, more...)
+	if strings.ContainsAny(below, "*?[") { // only here, because the name of dir is no pattern
+		more, err := fs.Glob(os.DirFS(dir), filepath.ToSlash(below))
+		if err != nil {
+			return true
+		}
+		for _, m := range more {
+			found = append(found, filepath.Join(dir, m))
+		}
+	}
+	if root, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = root
 	}
 	return slices.ContainsFunc(found, func(p string) bool {
 		real, err := filepath.EvalSymlinks(p)

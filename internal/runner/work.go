@@ -35,9 +35,7 @@ const (
 func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	end := t.reporting(ctx)
 	t.tell()
-	t.mu.Lock()
 	t.started = false
-	t.mu.Unlock()
 	how := t.drive(ctx, o)
 
 	t.set(func(run *prosav1.Run) { run.Activity, run.Question = "Saving the conversation", nil })
@@ -279,9 +277,7 @@ func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom
 	if err != nil {
 		return failed(fmt.Errorf("%s did not start: %w", k.label, err))
 	}
-	t.mu.Lock()
 	t.started = true
-	t.mu.Unlock()
 	l := &live{t: t, k: k, in: in, dir: s.Dir, freedom: freedom, last: time.Now(), base: "Starting " + k.label}
 	defer l.answered(nil)
 	if in != nil {
