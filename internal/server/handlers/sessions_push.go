@@ -351,6 +351,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	// The transcript may replace an older one, so the metadata has to follow.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushFinishLimit)
 	defer cancel()
+	defer context.AfterFunc(h.closing, cancel)()
 
 	started := sess.StartedAt.AsTime().UTC()
 	key := rawKey(deviceID, sess.Agent, sess.Id, started)

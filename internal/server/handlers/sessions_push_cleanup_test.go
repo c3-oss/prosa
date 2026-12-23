@@ -313,3 +313,39 @@ func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, "two", string(raw))
 }
+
+// A push that waits for another transaction does not hold up a server that
+// stops.
+func TestCloseEndsAPushThatWaits(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	sessions := NewSessionsHandler(pool, obj)
+	_, handler := prosav1connect.NewSessionsServiceHandler(
+		sessions, connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
+	)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client := prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	require.NoError(t, lockFamilies(ctx, tx, "one"))
+	pushed := make(chan error, 1)
+	go func() {
+		_, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
+		pushed <- err
+	}()
+	waitForOther(t, ctx, pool, tx, pushed)
+	sessions.Close()
+	select {
+	case err := <-pushed:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the push still waits")
+	}
+	_, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
+	require.False(t, found)
+}

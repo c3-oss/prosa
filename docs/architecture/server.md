@@ -116,7 +116,8 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 A session keeps its S3 key, so a new transcript replaces the old one before
 Postgres knows of it. A server takes one push of a session at a time, and once
 the push has all its data it goes on without its client, for up to ten minutes.
-When the metadata cannot be written, the row still has the old hash while the object
+A server that stops ends it after the five seconds that open requests have. When
+the metadata cannot be written, the row still has the old hash while the object
 has the new bytes. The next push of the session sets that right, because its hash
 differs from the row's. An object that is new is removed when its metadata fails.
 It stays when the commit itself fails, because Postgres may have committed and
