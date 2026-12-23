@@ -97,6 +97,18 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /agents/start` and `POST /agents/runs/<id>/<action>` — `reply`, `answer`,
   `start`, `stop`, `keep`, `branch`, `discard` or `delete`
 - `POST /agents/machines/<id>/forget`
+- `GET /agents/crew` — the agents that people made
+- `GET /agents/crew/new` — the form of a new one. `?from=<starting point>` and
+  `?copy=<id>` fill it in. Nothing is saved before the form is sent
+- `GET /agents/crew/<id>` — the same form with its versions. `?version=<n>` has an
+  earlier one
+- `GET /agents/crew/how` — models, efforts and profiles again, after what the
+  agent runs on changed
+- `POST /agents/crew/new`, `POST /agents/crew/<id>` and `/remove`
+- `GET /agents/skills`, `/agents/skills/new` and `/agents/skills/<name>`, also with
+  `?version=<n>`
+- `POST /agents/skills/new` and `/agents/skills/<name>` — the text of a skill.
+  `/files` takes a folder, `/back` saves an earlier version again, `/remove`
 - `GET /insights` — one finding per topic
 - `GET /insights/<topic>` — `time`, `spend`, `models`, `tools`,
   `delegation` or `issues`
@@ -353,6 +365,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   connections to one host.
 - `agents.js` — keeps the Agents page and the page of a run up to date, sends
   their forms, and counts the runs that need you.
+- `crew.js` — shows a face while it is chosen, and reads a folder that becomes a
+  skill. Loaded below Agents only.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.

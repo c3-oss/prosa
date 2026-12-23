@@ -9,6 +9,7 @@ import (
 	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/runs"
@@ -27,6 +28,7 @@ type runLine struct {
 	Length, Spend    string
 	Changes          string // "3 files, +10 −2"
 	Ask              *runAsk
+	CardURL          string // the card that it works on
 
 	// These stand before the ones of Run, in the language of the reader.
 	Activity, Error, FreedomName string
@@ -112,6 +114,12 @@ func (l runLines) of(run *prosav1.Run) runLine {
 		Run: run, URL: "/agents/runs/" + run.Id, Place: here.label(in), Land: l.fam.land(here), Away: true,
 		Mark: agentMark(run.Agent), AgentName: displayAgent(run.Agent), Status: statusOf(in, run), Spend: runCost(in, run.CostUsd),
 		Activity: activities.or(in, run.Activity), Error: problems.or(in, run.Error), FreedomName: freedomName(in, run.Freedom),
+	}
+	if run.AgentId != "" {
+		out.Mark, out.AgentName = faceOf(run.AgentFace, run.Agent), run.AgentName
+	}
+	if board, number, ok := boards.ParseRef(run.Card); ok {
+		out.CardURL = cardURL(board, number)
 	}
 	if m := l.machines[run.DeviceId]; m != nil {
 		out.Machine, out.Away = m.Name, !m.Online
@@ -238,12 +246,12 @@ func changeWord(l *i18n.Locale, c *prosav1.RunChange) string {
 	return ""
 }
 
-// newChangeViews opens the files by themselves, as long as they are short. At
-// work they stay closed, below what the agent does.
-func newChangeViews(l *i18n.Locale, in []*prosav1.RunChange, working bool) []changeView {
+// newChangeViews opens the files by themselves, as long as they are short. They
+// stay closed at work and on a card, where the conversation comes after them.
+func newChangeViews(l *i18n.Locale, in []*prosav1.RunChange, closed bool) []changeView {
 	out := make([]changeView, 0, len(in))
 	room := 400
-	if working {
+	if closed {
 		room = 0
 	}
 	for _, c := range in {
@@ -343,11 +351,13 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, from i
 		if m.Outcome != "" && (!whole || guess && from > 0) && !neverSent(messages[i:]) {
 			continue
 		}
-		turn := render.Turn{Role: "user", Body: render.PlainText(m.Body)}
-		if m.StartedAt != nil {
-			turn.Ts = m.StartedAt.AsTime()
+		for _, part := range cardParts(m.Body, "") {
+			turn := render.Turn{Role: "user", From: part.from, Body: render.PlainText(part.text)}
+			if m.StartedAt != nil {
+				turn.Ts = m.StartedAt.AsTime()
+			}
+			out = append(out, render.TurnGroup{Kind: "single", Turn: turn})
 		}
-		out = append(out, render.TurnGroup{Kind: "single", Turn: turn})
 	}
 	return out
 }

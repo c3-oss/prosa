@@ -3,7 +3,9 @@
 (function () {
   'use strict';
 
-  const root = () => document.querySelector('[data-live]');
+  // The parts of a page that ask for themselves: one, or a board and the card
+  // beside it.
+  const roots = () => [...document.querySelectorAll('[data-live]')];
   const parse = html => new DOMParser().parseFromString(html, 'text/html');
 
   // --- what the server sent, before other scripts touch it -----------------------
@@ -14,14 +16,18 @@
       if ('grows' in part.dataset) for (const child of part.children) sent.set(child, child.outerHTML);
     });
   }
-  remember(root());
+  roots().forEach(remember);
+  document.addEventListener('htmx:afterSwap', ev => {
+    if (ev.detail.requestConfig) ev.target.querySelectorAll('[data-live]').forEach(remember);
+  });
 
   // --- parts -----------------------------------------------------------------------
   // What someone is writing or has chosen.
   const touched = field => {
     if (field.type === 'hidden') return false;
     if (field.type === 'radio' || field.type === 'checkbox') return field.checked !== field.defaultChecked;
-    return field === document.activeElement || (field.tagName !== 'SELECT' && field.value !== field.defaultValue);
+    if (field.tagName === 'SELECT') return [...field.options].some(o => o.selected !== o.defaultSelected);
+    return field === document.activeElement || field.value !== field.defaultValue;
   };
   const inUse = form => [...form.querySelectorAll('input, textarea, select')].some(touched);
 
@@ -148,7 +154,8 @@
   }, true);
 
   // --- reading the page again ----------------------------------------------------------
-  let asking = false, again = false, timer;
+  const asking = new WeakSet(), again = new WeakSet();
+  let timer;
 
   // The end of the page, or the question when that would leave it out of sight.
   function toEnd() {
@@ -160,11 +167,12 @@
 
   const atEnd = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
 
-  async function refresh() {
-    const page = root();
-    if (!page) return;
-    if (asking) { again = true; return; }
-    asking = true;
+  const refresh = () => Promise.all(roots().map(renewPage));
+
+  async function renewPage(page) {
+    // What somebody holds stays under their finger.
+    if (asking.has(page) || page.querySelector('[data-held]')) { again.add(page); return; }
+    asking.add(page);
     try {
       const url = new URL(page.dataset.live, location);
       const from = page.querySelector('[data-from]')?.dataset.from;
@@ -172,13 +180,15 @@
       const answer = await fetch(url, { headers: { Accept: 'text/html' } });
       if (answer.status === 404) delete page.dataset.live; // it was deleted
       if (!answer.ok || answer.redirected || !page.isConnected) return;
-      const came = parse(await answer.text()), next = came.querySelector('[data-live]');
+      const came = parse(await answer.text());
+      const next = came.querySelector('[data-live="' + CSS.escape(page.dataset.live) + '"]') || came.querySelector('[data-live]');
       if (!next) return;
       // The language changed on another page. A draft is worth more than that.
-      const other = came.documentElement.lang !== document.documentElement.lang;
+      const other = answer.headers.get('Content-Language') !== document.documentElement.lang;
       if (other && ![...page.querySelectorAll('form')].some(inUse)) return loadAgain();
       // The first machine brings the form, and that takes the whole page.
       if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) return location.reload();
+      if (page.querySelector('[data-held]')) { again.add(page); return; }
       const follow = atEnd() && 'run' in page.dataset, before = places();
       page.dataset.session = next.dataset.session || '';
       let changed = false;
@@ -195,13 +205,13 @@
       guard(before);
     } catch { // the next piece of news tries again
     } finally {
-      asking = false;
-      if (again) {
-        again = false;
-        soon();
-      }
+      asking.delete(page);
+      if (!page.querySelector('[data-held]') && again.delete(page)) soon();
     }
   }
+
+  // Somebody let go of what they held.
+  document.addEventListener('prosa:letgo', () => { if (roots().some(page => again.delete(page))) soon(); });
 
   function soon(wait = 120) {
     clearTimeout(timer);
@@ -219,15 +229,19 @@
 
   let counting;
   document.addEventListener('prosa:news', ev => {
-    const page = root(), { kind, id } = ev.detail;
+    const { kind, id } = ev.detail;
     if (kind === 'again') return catchUp(); // the browser kept this page for a while
-    if (kind === 'run') {
+    if (kind !== 'session') {
       clearTimeout(counting);
       counting = setTimeout(count, 400);
     }
-    if (!page) return;
-    const mine = page.dataset.run;
-    if (kind === 'run' ? !mine || mine === id : mine && page.dataset.session === id) soon();
+    const concerns = page => {
+      const { run, board, card, session } = page.dataset;
+      if (kind === 'card') return board ? id.startsWith(board + '/') : card ? card === id : !run;
+      if (board || card) return false; // the news of the card comes too
+      return kind === 'run' ? !run || run === id : run && session === id;
+    };
+    if (roots().some(concerns)) soon();
   });
 
   // News may get lost on the way, and a machine that goes away sends none.
@@ -396,20 +410,29 @@
       const had = body.get('freedom'), now = chosen(form);
       if (written(new FormData(form, button)) === written(text)) {
         form.reset();
-        document.activeElement?.blur?.();
+        if (!('stay' in form.dataset)) document.activeElement?.blur?.();
       }
       // The next reply starts with what this one had, but never with Full.
       if (now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
       else if (had) settleFreedom(form, had === 'full' ? 'edit' : had);
+      if ('folds' in form.dataset) form.closest('details').open = false;
+      form.dispatchEvent(new CustomEvent('prosa:sent', { bubbles: true, detail: body }));
       refresh();
       return;
+    }
+    const version = answer?.status === 409 && form.elements.version;
+    if (version) {
+      // Somebody else was faster. The page shows theirs above the draft, and
+      // sending it again is meant.
+      await refresh();
+      version.value = form.closest('[data-part]').querySelector('[data-version]').dataset.version;
     }
     const words = answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.');
     failures.say('send', words.trim(), () => location.reload(), t('Reload'));
   });
 
   document.addEventListener('keydown', ev => {
-    if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || !ev.target.matches?.('.run-new textarea')) return;
+    if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || !ev.target.matches?.('.run-new textarea, .card-page textarea')) return;
     ev.preventDefault();
     ev.target.form.requestSubmit(ev.target.form.querySelector('.btn-primary'));
   });

@@ -21,8 +21,9 @@ import (
 // reader. What an agent, git or the system said stays as it is.
 
 // said is a list of sentences with placeholders. Of these, {usd} is a sum, {n}
-// a number, and {doing} what a run does. A command or a reason at the end of a
-// sentence goes without the period that the machine puts after it.
+// a number, {doing} what a run does, and {what} a part of a form. A command or a
+// reason at the end of a sentence goes without the period that the machine puts
+// after it.
 type said func() []saying
 
 type saying struct {
@@ -79,6 +80,8 @@ func (s said) in(l *i18n.Locale, text string) (string, bool) {
 				value = l.USD(v)
 			case "doing":
 				value = activities.within(l, found[i+1])
+			case "what":
+				value = fields.within(l, found[i+1])
 			}
 			args = append(args, name, value)
 		}
@@ -199,6 +202,56 @@ var problems = sayings(
 	i18n.Msg("This was decided already: {doing}."),
 	i18n.Msg("There are no changes to settle."),
 	i18n.Msg("Wait until the agent is done, or stop it first."),
+	// what it refuses about cards
+	i18n.Msg("This card uses the limits of {card}. Change them there."),
+	i18n.Msg("The changes of this card are being put away. Try again in a moment."),
+	i18n.Msg("Choose where the agents of this project work: a machine and a folder."),
+	i18n.Msg("{agent} has the skill {skill}, which is not there any more. Take it away from the agent first."),
+	i18n.Msg("{agent} is at work on this card. Stop it first."),
+	i18n.Msg("Agents are at work on this card already."),
+	i18n.Msg("Agents are at work on this card. Stop them first."),
+	i18n.Msg("The changes of this card wait for a decision. Keep them or throw them away first."),
+	i18n.Msg("Nobody is at work on this card."),
+	i18n.Msg("Wait until the agents are done, or stop them first."),
+	i18n.Msg("{agent} has a newer conversation on {card}. Go on there."),
+	i18n.Msg("This project has a board already: {board}."),
+	i18n.Msg("This card is not there any more."),
+	i18n.Msg("Somebody changed this card in the meantime. Look at it again before you save."),
+	i18n.Msg("A card needs a limit of money, between $0.01 and $1000."),
+	i18n.Msg("A card has room for {n} agents."),
+	i18n.Msg("Choose at least one agent that starts now."),
+	i18n.Msg("Write something first."),
+	// what it refuses about agents and skills
+	i18n.Msg("{what} is missing."),
+	i18n.Msg("{what} has up to {n} characters."),
+	i18n.Msg("{what} is too long. It has room for {n} KB."),
+	i18n.Msg("{what} has characters that cannot be shown."),
+	i18n.Msg("{what} has characters that cannot be stored."),
+	i18n.Msg("An agent cannot be called {name}."),
+	i18n.Msg("There is an agent called {name} already."),
+	i18n.Msg("An agent has up to 20 skills."),
+	i18n.Msg("One of these skills is not there: {names}."),
+	i18n.Msg("This agent is at work on a card. Stop it there first."),
+	i18n.Msg("There is a skill called {name} already. Change that one, or use another name."),
+	i18n.Msg("{names} has this skill. Take it away there first."),
+	i18n.Msg("A skill has up to 1 MB."),
+	i18n.Msg("A skill has up to {most} files, and this one has {n}."),
+	i18n.Msg("A skill needs a file SKILL.md in its folder."),
+	i18n.Msg("A skill cannot have a file called {file}."),
+	i18n.Msg("The skill has two files called {file}."),
+	i18n.Msg("{file} is a file and a folder in this skill."),
+	i18n.Msg("A SKILL.md begins with --- and has its name and description before the next ---."),
+	i18n.Msg("The name of a skill has small letters, digits and hyphens, such as release-notes."),
+	i18n.Msg("The skill needs a description, which tells an agent when to use it."),
+	i18n.Msg("The description of a skill has up to {n} characters."),
+	i18n.Msg("The skill has a name and a description and says nothing else."),
+)
+
+// fields are what the server calls the parts of a form.
+var fields = sayings(
+	i18n.Msg("The name"),
+	i18n.Msg("What it is for"),
+	i18n.Msg("The prompt"),
 )
 
 // asks are what a machine calls the things an agent wants to do.
@@ -248,7 +301,8 @@ func refusal(err error) (string, bool) {
 		return "", false
 	}
 	switch ce.Code() {
-	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeAlreadyExists:
+	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeAlreadyExists,
+		connect.CodeAborted, connect.CodeResourceExhausted:
 		return inWords(ce.Message()), true
 	}
 	return "", false

@@ -30,6 +30,7 @@
   </div>
   <h1 class="sp-prompt" title="{{.Run.Title}}">{{.Run.Title}}</h1>
   <p class="sp-facts">
+    {{if .Run.CardURL}}<a class="btn" href="{{.Run.CardURL}}">{{t "Back to the card"}}</a>{{end}}
     {{template "run-status" .Run}}
     <span>{{.Run.Mark}}{{.Run.AgentName}}{{if .Model}}, {{.Model}}{{end}}</span>
     <span>{{.Run.Machine}}</span>
@@ -65,13 +66,7 @@
       <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-sure="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
     </form>
   {{else}}<p>{{.Settled}}</p>{{end}}
-  {{range .Changes}}
-    <details class="run-file"{{if .Open}} open{{end}}>
-      <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{with .Word}}<small>{{.}}</small>{{end}}<span class="run-count"><ins>+{{.Added}}</ins> <del>−{{.Removed}}</del></span></summary>
-      {{if .Lines}}<div class="run-diff" tabindex="0" role="group" aria-label="{{t "Changes in {file}" "file" .Path}}"><table>{{range .Lines}}<tr{{if eq .Kind "+"}} class="is-added"{{else if eq .Kind "-"}} class="is-removed"{{else if eq .Kind "@"}} class="is-gap"{{end}}><td>{{or .New .Old}}</td><td>{{if eq .Kind "+"}}+{{else if eq .Kind "-"}}−{{end}}</td><td>{{.Text}}</td></tr>{{end}}</table></div>
-      {{else}}<p class="note">{{if eq .LeftOut "binary"}}{{t "This file is not text."}}{{else if eq .LeftOut "large"}}{{t "This change is too long to show here."}}{{else}}{{t "Nothing to show."}}{{end}}</p>{{end}}
-    </details>
-  {{end}}
+  {{template "run-files" .Changes}}
 </section>
 {{end}}{{end}}
 

@@ -472,6 +472,20 @@ so the transcript does not jump.
 
 ---
 
+## Faces
+
+`{{face .Face .RunsOn}}` draws an agent that somebody made: one of twelve drawings
+on one of eight chart colors, with the mark of what it runs on in the corner. Without
+the second value there is no mark. `--face` sets the size, from 20 to 96 px. The name
+always stands beside it, so a face is hidden from screen readers.
+
+- `.crew-draw` and `.crew-colors` choose one. They are radio buttons, so the arrow
+  keys move through them.
+- `.skill-bring` takes a folder. A file input is hidden inside a `.btn`, which also
+  gets the focus ring, and the folder can be dropped on its sheet.
+
+---
+
 ## Subagent axis
 
 `branches.go` lays the parent and its subagents on one time axis. Each row

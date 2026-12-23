@@ -43,6 +43,7 @@ async function findPages() {
     if (!link) console.error(`${path} has no link to follow, so the page behind it is not measured.`);
     return link?.replaceAll('&amp;', '&');
   };
+  const board = await first('/boards', /class="board-tile" href="([^"]+)"/);
   pages = [
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
@@ -51,6 +52,9 @@ async function findPages() {
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     '/agents', await first('/agents', /class="run-name" href="([^"]+)"/), await first('/agents', /<a class="line[^"]*" href="(\/agents\/runs\/[^"]+)"/),
+    '/agents/crew', '/agents/crew/new', await first('/agents/crew', /<h2><a href="(\/agents\/crew\/[^"]+)"/),
+    '/agents/skills', '/agents/skills/new', await first('/agents/skills', /<h2><a href="(\/agents\/skills\/[^"]+)"/),
+    '/boards', board, board && await first(board, /class="board-open"[^>]*href="([^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
@@ -70,7 +74,7 @@ function measure(wide) {
   };
   const say = (kind, el, text) => found.push({ kind, where: name(el), text: (text ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 70) });
   // What people wrote may be cut, with the whole of it a click away.
-  const written = '.cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name';
+  const written = '.cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name, .board-open, .board-wait, .sp-path';
 
   if (root.scrollWidth > wide) {
     const past = [...document.body.querySelectorAll('*')].filter(el => shown(el) && el.getBoundingClientRect().right > wide + 1);

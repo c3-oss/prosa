@@ -153,6 +153,10 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | keep the changes | manter as mudanças | conservar los cambios |
 | leave on a branch | deixar em um branch | dejar en una rama |
 | throw away | descartar | descartar |
+| board, card | quadro, cartão | tablero, tarjeta |
+| face (of an agent) | rosto | cara |
+| what it is for | para que serve | para qué sirve |
+| version, the newest | versão, a mais nova | versión, la más reciente |
 | log out | sair | cerrar sesión |
 | estimated | estimado | estimado |
 | n/a | n/d | n/d |

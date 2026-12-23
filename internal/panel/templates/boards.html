@@ -1,0 +1,37 @@
+{{define "boards"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-boards">
+  <header class="head"><div class="head-line"><h1>{{.Headline}}</h1></div></header>
+  <div class="with-aside">
+    <div>
+      {{if .Boards}}<ul class="board-list">{{range .Boards}}{{template "board-tile" .}}{{end}}</ul>
+      {{else}}<section class="sheet run-first">
+        <p>{{t "A board holds the tasks of one project. Each task is a card, and you can give a card to one agent or to several, who work on it together."}}</p>
+        <ol>
+          <li>{{rich "*Make a board* for a project, or only with a name for one that has no folder yet."}}</li>
+          <li>{{rich "*Write cards.* One line and Enter is enough."}}</li>
+          <li>{{rich "*Give a card to your agents.* They tell each other and you how it goes, on the card."}}</li>
+        </ol>
+        <p class="note">{{t "Writing and moving cards costs nothing. Only starting an agent does, and each card has its limit."}}</p>
+      </section>{{end}}
+    </div>
+    <aside class="aside"><section class="sheet" id="new">
+      {{with .Form}}
+      {{template "sheet-head" (list (or (and .ID (t "Change {name} // a board" "name" .Old)) (t "New board")))}}
+      <form class="stack" method="post" action="/boards">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="request" value="{{.RequestID}}">
+        {{if .ID}}<input type="hidden" name="edit" value="{{.ID}}">{{end}}
+        {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+        <label class="field"><span>{{t "Project // where the agents of a board work"}}</span>
+          <select class="input" name="project">{{range .Projects}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}</select></label>
+        <label class="field"><span>{{t "Name"}}</span><input class="input" type="text" name="name" value="{{.Name}}" maxlength="80" autocomplete="off" placeholder="{{t "As the project"}}"></label>
+        <div class="run-buttons"><button class="btn btn-primary" type="submit">{{if .ID}}{{t "Save"}}{{else}}{{t "Make the board"}}{{end}}</button>{{if .ID}}<a class="btn btn-quiet" href="/boards/{{.ID}}">{{t "Cancel"}}</a>{{end}}</div>
+      </form>
+      {{end}}
+    </section></aside>
+  </div>
+</div>
+{{end}}

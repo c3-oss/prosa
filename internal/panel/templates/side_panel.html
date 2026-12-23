@@ -145,11 +145,11 @@
         {{range .}}
           {{if eq .Kind "single"}}
             {{with .Turn}}
-              <article class="bubble bubble-{{.Role}}{{if eq .Kind "tool_result"}} bubble-tool{{end}}">
+              <article class="bubble bubble-{{.Role}}{{if .From}} is-agents{{end}}{{if eq .Kind "tool_result"}} bubble-tool{{end}}">
                 <button type="button" class="bubble-meta"
                         aria-expanded="true" aria-label="{{t "Collapse message"}}">
                   <span class="bubble-caret is-open" aria-hidden="true">{{template "i-chevron"}}</span>
-                  <span class="bubble-role">{{if eq .Role "user"}}{{t "You // who wrote a message"}}{{else if eq .Role "assistant"}}{{t "Agent"}}{{else}}{{.Role}}{{end}}</span>
+                  <span class="bubble-role">{{if .From}}{{.From}}{{else if eq .Role "user"}}{{t "You // who wrote a message"}}{{else if eq .Role "assistant"}}{{t "Agent"}}{{else}}{{.Role}}{{end}}</span>
                   {{if eq .Kind "tool_result"}}<span class="bubble-tool-name">{{.ToolName}}</span>{{end}}
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
                     <span class="cmd-chip" title="/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
@@ -170,6 +170,7 @@
                       {{template "extra" (list (t "Command stderr") .LocalCommandStderr)}}
                       {{template "extra" (list (t "Environment context") .EnvContext)}}
                       {{template "extra" (list (t "What was said before") .EarlierConversation)}}
+                      {{template "extra" (list (t "What the card said") .Card)}}
                       {{template "extra" (list (t "Instructions") .Instructions)}}
                       {{template "extra" (list (t "Collaboration mode") .CollaborationMode)}}
                       {{template "extra" (list (t "Permissions") .PermissionsInstructions)}}

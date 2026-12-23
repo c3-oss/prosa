@@ -41,7 +41,7 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 	control := regexp.MustCompile(`(?s)<(button|summary|select|textarea|input)\b[^>]*>`)
 	class := regexp.MustCompile(`class="([^"{]*)`)
 	var odd []string
-	inherits := regexp.MustCompile(`type="(hidden|checkbox|radio|date)"`)
+	inherits := regexp.MustCompile(`type="(hidden|checkbox|radio|date|file)"`)
 	for name, html := range readAll(t, templates.FS, "*.html") {
 		for _, at := range control.FindAllStringIndex(html, -1) {
 			tag := html[at[0]:at[1]]

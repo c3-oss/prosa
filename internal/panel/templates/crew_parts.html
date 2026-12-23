@@ -1,0 +1,45 @@
+{{/* What the pages below Agents share. */}}
+
+{{/* agents-tabs move between them. Dot is []choice. */}}
+{{define "agents-tabs"}}<div class="crew-tabs">{{template "tabs" (list (t "Agents") .)}}</div>{{end}}
+
+{{define "crew_how"}}{{template "crew-how" .}}{{end}}
+
+{{/* crew-how is what an agent runs on and the most it may do. Dot is a crewHow. */}}
+{{define "crew-how"}}
+<div class="crew-how" id="crew-how">
+  <input type="hidden" name="drawn_for" value="{{.RunsOn}}">
+  <div class="run-fields">
+    <label class="field" for="crew-runs-on"><span>{{t "Runs on // an agent"}}</span>
+      <select class="input" id="crew-runs-on" name="runs_on" hx-get="/agents/crew/how" hx-include="#crew-how" hx-target="#crew-how" hx-swap="outerHTML">{{template "options" .Agents}}</select></label>
+    <label class="field" for="crew-model"><span>{{t "Model"}}</span>
+      <select class="input" id="crew-model" name="model">{{template "options" .Models}}</select></label>
+    <label class="field" for="crew-effort"><span>{{t "Effort"}}</span>
+      <select class="input" id="crew-effort" name="effort">{{template "options" .Efforts}}</select></label>
+    {{if .Profiles}}<label class="field" for="crew-profile"><span>{{t "Profile"}}</span>
+      <select class="input" id="crew-profile" name="profile">{{template "options" .Profiles}}</select></label>{{end}}
+  </div>
+  {{if .NoMachine}}<p class="note">{{t "Models and profiles come from your machines, and none is here yet. Until then it uses what is set there."}}</p>{{end}}
+  <fieldset class="run-freedom">
+    <legend>{{t "The most it may do // an agent"}}</legend>
+    {{range .Freedoms}}<label><input type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}><b>{{.Label}}</b> <small>{{.Note}}</small></label>{{end}}
+  </fieldset>
+  <p class="note">{{t "A card and a machine can allow less, and never more."}}</p>
+</div>
+{{end}}
+
+{{/* crew-starters are agents to begin with. Dot is []starterView. */}}
+{{define "crew-starters"}}
+<ul class="crew-starters">
+  {{range .}}<li><a class="crew-starter" href="{{.URL}}">{{face .Face ""}}<span><b>{{.Name}}</b> <small>{{.About}}</small></span></a></li>{{end}}
+</ul>
+{{end}}
+
+{{/* crew-theirs is what somebody else saved while a form was open. Dot is a theirs. */}}
+{{define "crew-theirs"}}
+<div class="notice is-bad crew-theirs" role="alert">
+  <p>{{.Said}}</p>
+  {{if .Changed}}<p>{{t "They changed: {parts}." "parts" .Changed}}</p>{{end}}
+  <details><summary class="link-btn">{{t "Show their text"}}</summary><pre class="extra-block" tabindex="0">{{or .Text (t "It is empty. // a text")}}</pre></details>
+</div>
+{{end}}

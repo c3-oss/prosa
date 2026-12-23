@@ -20,13 +20,15 @@
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
   <script defer src="{{assetPath "agents.js"}}"></script>
+  <script defer src="{{assetPath "boards.js"}}"></script>
+  {{if eq .Nav "agents"}}<script defer src="{{assetPath "crew.js"}}"></script>{{end}}
   <script defer src="{{assetPath "transcript.js"}}"></script>
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
 <body>
   <a class="btn skip" href="#main">{{t "Skip to the content"}}</a>
   {{template "agent-marks"}}
-  <div class="app" data-nav="{{.Nav}}">
+  <div class="app" data-nav="{{.Nav}}"{{if eq .Nav "sessions"}} data-beside="sessions"{{else if .Beside}} data-beside="{{.Beside}}"{{end}}>
     <header class="top">
       <a class="brand" href="/">prosa</a>
       <nav class="nav" aria-label="{{t "Main"}}">
@@ -64,7 +66,7 @@
     <main class="main" id="main" tabindex="-1">
       {{block "content" .}}{{end}}
     </main>
-    <aside id="side-panel" tabindex="-1" aria-label="{{t "Session details"}}">{{block "side" .}}{{end}}</aside>
+    <aside id="side-panel" tabindex="-1" aria-label="{{if eq .Beside "board"}}{{t "Card"}}{{else}}{{t "Session details"}}{{end}}">{{block "side" .}}{{end}}</aside>
   </div>
 </body>
 </html>{{end}}

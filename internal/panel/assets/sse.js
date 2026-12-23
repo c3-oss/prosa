@@ -22,6 +22,7 @@
       tell("session", event.data);
     });
     events.addEventListener("run.changed", event => tell("run", event.data));
+    events.addEventListener("card.changed", event => tell("card", event.data));
   }
   listen();
   // A page that the browser keeps for the way back would hold its connection,

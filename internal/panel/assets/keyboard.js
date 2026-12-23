@@ -1,5 +1,5 @@
 (function () {
-  const feedLink = ".session-feed a.feed-row[href]";
+  const feedLink = ":is(.session-feed a.feed-row[href], .board-card:not([hidden]) > a.board-open)";
   const mobile = window.matchMedia("(max-width: 760px)");
   let opener;
 
@@ -14,9 +14,14 @@
     if (covered && !panel.contains(document.activeElement)) panel.focus();
   }
 
+  // What an address shows beside the list: a session, or a card of a board.
+  function shownAt(href) {
+    const url = new URL(href);
+    return url.searchParams.get("session") || (url.pathname.match(/^\/boards\/[^/]+\/(\d+)$/) || [])[1];
+  }
+
   function linkFor(id) {
-    return id && Array.from(document.querySelectorAll(feedLink))
-      .find(link => new URL(link.href).searchParams.get("session") === id);
+    return id && Array.from(document.querySelectorAll(feedLink)).find(link => shownAt(link.href) === id);
   }
 
   // A subagent has no row of its own, so its parent's row stays marked.
@@ -26,7 +31,7 @@
   }
 
   function restorePanel() {
-    const id = new URLSearchParams(window.location.search).get("session");
+    const id = shownAt(window.location.href);
     opener = linkFor(id);
     markOpen(opener);
     opener?.scrollIntoView({ block: "nearest" });
@@ -52,7 +57,7 @@
   function closeSidePanel(restoreFocus, preventScroll = false) {
     const panel = document.querySelector("#side-panel");
     if (!panel?.firstElementChild) return;
-    const putBack = holdPlace(opener);
+    const putBack = holdPlace(opener), { back } = panel.firstElementChild.dataset;
     panel.replaceChildren();
     window.failures?.settle(panel);
     window.failures?.sweep();
@@ -60,6 +65,7 @@
     markOpen(null);
     syncBackground();
     const url = new URL(window.location);
+    if (back) url.pathname = back;
     url.searchParams.delete("session");
     window.history.replaceState({}, "", url);
     if (restoreFocus && !document.activeElement.matches(feedLink)) {

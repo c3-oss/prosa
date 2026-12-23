@@ -1,0 +1,48 @@
+{{define "board"}}{{template "base" .}}{{end}}
+{{define "side"}}{{with .Card}}{{template "card" .}}{{end}}{{end}}
+
+{{define "content"}}
+<div class="board{{if .Card}} has-card{{end}}" data-live="{{.LiveURL}}" data-board="{{.Board.Id}}" data-column="{{.First}}">
+  <header class="board-head">
+    <div class="board-title" data-part="head">{{template "board-head" .}}</div>
+    <input class="input input-find" id="board-find" type="search" placeholder="{{t "Find a card"}}" aria-label="{{t "Find a card"}}" data-find-in="#board-cols" autocomplete="off">
+  </header>
+  <div class="board-tabs" role="group" aria-label="{{t "Columns"}}" data-part="tabs">{{range .Columns}}<button class="tab" type="button" data-show="{{.Id}}">{{.Name}} <small>{{grouped .Count}}</small></button>{{end}}</div>
+  <div class="board-cols" id="board-cols">
+    {{range .Columns}}
+    <section class="board-col" data-col="{{.Id}}" data-name="{{.Name}}" aria-labelledby="col-{{.Id}}">
+      <header data-part="top-{{.Id}}"><h2 id="col-{{.Id}}">{{.Name}}</h2><span>{{grouped .Count}}</span></header>
+      {{if .New}}<form class="board-new" method="post" action="{{$.Board.URL}}/cards" data-send="clear" data-stay autocomplete="off">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="column" value="{{.Id}}">
+        <input class="input" type="text" name="title" required maxlength="200" placeholder="{{t "New card"}}" aria-label="{{t "New card in {column}" "column" .Name}}" enterkeyhint="done">
+        <button class="btn btn-icon" type="submit" aria-label="{{t "Add the card"}}">{{template "i-plus"}}</button>
+      </form>{{end}}
+      <ol class="board-cards" data-part="cards-{{.Id}}" data-list="{{.Id}}">
+        {{range .Cards}}{{template "board-card" .}}{{else}}{{with .Empty}}<li class="note board-none">{{.}}</li>{{end}}{{end}}
+        {{if and .Rest $.AllURL}}<li class="board-rest"><a class="btn" href="{{$.AllURL}}">{{n .Rest "{n} more|{n} more // cards"}}</a></li>{{end}}
+      </ol>
+    </section>
+    {{end}}
+  </div>
+  <p class="find-empty empty" hidden>{{t "No card says that."}}</p>
+  <p class="sr-only" id="board-said" role="status"></p>
+  <p class="sr-only" id="board-keys">{{t "Enter opens the card. Space picks it up, the arrows move it, and Space puts it down. M shows the columns."}}</p>
+  <form class="pop board-move" id="board-move" popover method="post" data-send>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p class="note"></p>
+    {{range .Columns}}<button class="menu-option" type="submit" name="column" value="{{.Id}}">{{.Name}}</button>{{end}}
+  </form>
+</div>
+{{end}}
+
+{{define "board-head"}}{{with .Board}}
+  <h1><span class="swatch {{.Land}}"></span>{{.Name}}</h1>
+  <p class="board-facts">
+    {{if .Working}}<span><span class="run-pulse"></span>{{.Working}}</span>{{end}}
+    {{if .NeedsYou}}<span class="tag is-on">{{.NeedsYou}}</span>{{end}}
+    {{if .Where}}<span title="{{.WhereFull}}">{{.Where}}</span>{{else}}<a href="/boards?edit={{.Id}}#new">{{t "Choose where its agents work"}}</a>{{end}}
+    {{if .PlaceURL}}<a href="{{.PlaceURL}}">{{t "Its sessions // of a project"}}</a>{{end}}
+    <a href="/boards?edit={{.Id}}#new">{{t "Change // a board"}}</a>
+    <a href="/boards">{{t "All boards"}}</a>
+  </p>
+{{end}}{{end}}

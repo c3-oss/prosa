@@ -3,6 +3,7 @@
 
 {{define "content"}}
 <div class="page page-agents" data-live="{{.LiveURL}}">
+  {{template "agents-tabs" .Tabs}}
   <header class="head" data-part="headline"><div class="head-line"><h1>{{.Headline}}</h1>{{if and .Needs .Composer}}<a class="btn" href="#run-prompt">{{t "Start something else"}}</a>{{end}}</div></header>
   {{if .Machines}}
   <div class="with-aside">
@@ -33,10 +34,10 @@
 </div>
 {{end}}
 
-{{define "agents-needs"}}{{if .Needs}}
+{{define "agents-needs"}}{{if or .Cards .Needs}}
 <section class="sheet" aria-label="{{t "Needs you // a list of runs"}}">
   {{template "sheet-head" (list (t "Needs you // a list of runs"))}}
-  <ol class="run-list">{{range .Needs}}<li class="run-card">
+  <ol class="run-list">{{range .Cards}}{{template "card-needs" .}}{{end}}{{range .Needs}}<li class="run-card">
     <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}" title="{{.Title}}">{{.Title}}</a></p>
     {{with .Ask}}{{template "run-ask" .}}{{else}}
       <p class="run-now">{{if .Settling}}<span class="run-pulse"></span>{{if .Away}}{{t "{activity}. This waits for {machine}, which is away." "activity" .Activity "machine" .Machine}}{{else}}{{.Activity}}{{end}}{{else}}{{.Mark}}{{rich "{agent} is done and changed {changes}. [Look at the changes]({url})" "agent" .AgentName "changes" .Changes "url" (print .URL "#changes")}}{{end}}</p>

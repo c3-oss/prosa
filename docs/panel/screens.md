@@ -244,6 +244,28 @@ Has the frame of an open session, in the color of the project.
 An open session has **Continue**, which goes to the form or to the run that the
 session belongs to.
 
+### Your agents `/agents/crew`
+
+Each agent with its face, what it is for, what it runs on, the most it may do, its
+skills, how often it ran and what that cost, and whether it is at work. Without one,
+the page offers four to begin with.
+
+- **The form** has the face, what the agent runs on, the prompt and the skills. The
+  models, efforts and profiles are those of all your machines together.
+- **A change makes a version.** At the side, every version says who saved it, from
+  the panel or the command line, and what changed. An earlier one opens in the form,
+  and saving it puts it back.
+- **When somebody else saved first**, the page says who and what, shows their text,
+  and keeps yours. Saving again replaces theirs.
+
+### Skills `/agents/skills`
+
+Each skill with what it is for, the agents that have it and its size. You write one
+in a form or bring a folder with a `SKILL.md`. Hidden files stay out.
+
+The page of a skill shows its files as text. If it holds more than text, the page
+says that each machine has to allow it first, and has the command.
+
 ---
 
 ## Insights `/insights`

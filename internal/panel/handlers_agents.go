@@ -73,6 +73,7 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 	for _, run := range list {
 		line := lines.of(run)
 		switch {
+		case line.NeedsYou() && line.CardURL != "": // its card says so
 		case line.NeedsYou():
 			needs = append(needs, line)
 		case run.State == runs.Running:
@@ -86,9 +87,14 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 		}
 	}
 	slices.SortStableFunc(next, func(a, b runLine) int { return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime()) })
+	cards, err := p.waitingCards(r, machines)
+	if err != nil {
+		slog.Warn("cards that wait did not load", "err", err)
+	}
 	data := map[string]any{
-		"Title": l.T("Agents"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Headline": agentsHeadline(l, len(needs), len(working), len(machines)),
-		"Needs": needs, "Working": working, "Next": next, "Later": later, "LiveURL": withQuery("/agents", url.Values{}, "all", form.Get("all")),
+		"Title": l.T("Agents"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Headline": agentsHeadline(l, len(needs)+len(cards), len(working), len(machines)),
+		"Cards": cards, "Needs": needs, "Working": working, "Next": next, "Later": later, "LiveURL": withQuery("/agents", url.Values{}, "all", form.Get("all")),
+		"Tabs": agentsTabs(l, "runs"),
 	}
 	if len(finished) > finishedRuns+3 && !all {
 		data["AllURL"] = "/agents?all=yes"
@@ -149,7 +155,7 @@ func agentsHeadline(l *i18n.Locale, needs, working, machines int) string {
 	case machines == 0:
 		return l.T("Start agents from here")
 	case needs > 0:
-		return l.N(needs, "{n} run needs you|{n} runs need you")
+		return l.N(needs, "{n} thing needs you|{n} things need you")
 	case working > 0:
 		return l.N(working, "{n} agent is working|{n} agents are working")
 	}
@@ -345,11 +351,18 @@ func (p *Panel) handleNeedsYou(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) needsYou(ctx context.Context) int {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 99}))
-	if err != nil {
-		return 0
+	n := 0
+	if resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 99})); err == nil {
+		for _, run := range resp.Msg.Runs {
+			if run.Card == "" {
+				n++
+			}
+		}
 	}
-	return len(resp.Msg.Runs)
+	if resp, err := p.clients.Boards.ListCards(ctx, connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true, Limit: 99})); err == nil {
+		n += len(resp.Msg.Cards)
+	}
+	return n
 }
 
 // goOn is where an open session can go on: at the run it belongs to, else as a
@@ -492,7 +505,9 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	case runs.ReviewDiscarded:
 		page.Settled = l.T("Thrown away. Nothing of this is in your project.")
 	default:
-		page.Settled = l.T("The agent worked right in the project, so these changes are there.")
+		if page.Settled = l.T("The agent worked right in the project, so these changes are there."); run.Card != "" {
+			page.Settled = ""
+		}
 	}
 	if i := slices.IndexFunc(machines, func(m *prosav1.Machine) bool { return m.DeviceId == run.DeviceId }); i >= 0 && run.State != runs.Saved {
 		chosen := run.Freedom
@@ -608,6 +623,9 @@ func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
 		from, may, end := l.T("from the panel"), l.T("may look // an agent"), ""
 		if m.AskedVia == "cli" {
 			from = l.T("from the command line")
+		}
+		if m.AskedVia == "run" {
+			from = l.T("an agent, on the card")
 		}
 		switch m.Freedom {
 		case runs.Edit:

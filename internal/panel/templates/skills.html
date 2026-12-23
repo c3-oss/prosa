@@ -1,0 +1,131 @@
+{{define "skills"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-crew">
+  {{template "agents-tabs" .Tabs}}
+  <header class="head"><div class="head-line"><h1>{{.Headline}}</h1>{{if .Skills}}<a class="btn btn-primary" href="/agents/skills/new">{{t "New skill"}}</a>{{end}}</div></header>
+  {{if not .Form}}{{template "skill-list" .}}{{else if .Form.URL}}{{template "skill-page" .}}{{else}}{{template "skill-new" .}}{{end}}
+</div>
+{{end}}
+
+{{define "skill-list"}}
+{{if .Skills}}<ul class="crew-list">
+  {{range .Skills}}<li class="crew-card"><div class="crew-about">
+    <h2><a href="{{.URL}}">{{.Name}}</a>{{if .Scripts}} <span class="tag">{{t "has scripts // a skill"}}</span>{{end}}</h2>
+    <p class="skill-what">{{.Description}}</p>
+    <p class="crew-facts">{{range .Users}}<a class="skill-user" href="{{.URL}}">{{.Face}}{{.Name}}</a>{{else}}<span>{{t "No agent has it yet // a skill"}}</span>{{end}}<span>{{.SizeText}}</span></p>
+  </div></li>{{end}}
+</ul>
+{{else}}<section class="sheet crew-first">
+  <p>{{t "A skill is a folder with instructions for one kind of task, such as writing release notes. An agent that has it reads them when it needs them, so its prompt can stay short."}}</p>
+  <p>{{rich "It is the open format with a `SKILL.md` that Claude Code and Codex use as well, so you can bring the ones you have."}}</p>
+  <p><a class="btn btn-primary" href="/agents/skills/new">{{t "New skill"}}</a></p>
+</section>{{end}}
+{{end}}
+
+{{define "skill-new"}}
+<div class="pair pair-wide-left">
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Write it here // a skill"))}}
+    <form class="stack crew-form" method="post" action="/agents/skills/new" data-crew>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      {{template "no-enter"}}
+      {{with .Form.Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+      <label class="field" for="skill-name"><span>{{t "Name"}}</span>
+        <input class="input" id="skill-name" type="text" name="name" value="{{.Form.Name}}" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="{{t "release-notes // an example of the name of a skill"}}">
+        <small>{{t "Small letters, digits and hyphens."}}</small></label>
+      {{template "skill-fields" .Form}}
+      <div class="run-buttons"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="/agents/skills">{{t "Cancel"}}</a></div>
+    </form>
+  </section>
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Or bring a folder // of a skill"))}}
+    {{template "skill-bring" (list "/agents/skills/new/files" 0 .Form.BringError .CSRF)}}
+  </section>
+</div>
+{{end}}
+
+{{/* skill-fields are the description and the text. Dot is a skillForm. */}}
+{{define "skill-fields"}}
+<label class="field" for="skill-about"><span>{{t "What it is for, and when to use it"}}</span>
+  <textarea class="input crew-short" id="skill-about" name="about" rows="2" maxlength="1024" required placeholder="{{t "Writes release notes from the commits since the last tag. Use it when somebody asks for a release."}}">{{"\n"}}{{.About}}</textarea>
+  <small>{{t "An agent reads only this at first, and decides by it."}}</small></label>
+<label class="field" for="skill-body"><span>{{t "Instructions"}}</span>
+  <textarea class="input" id="skill-body" name="body" rows="14" required>{{"\n"}}{{.Body}}</textarea></label>
+{{end}}
+
+{{/* skill-bring takes a folder. Dot is (list address version problem csrf). */}}
+{{define "skill-bring"}}
+<form class="stack skill-bring" method="post" action="{{index . 0}}" enctype="multipart/form-data" data-bring>
+  <input type="hidden" name="csrf" value="{{index . 3}}">
+  <input type="hidden" name="version" value="{{index . 1}}">
+  <p class="notice is-bad" role="alert" data-problem{{if not (index . 2)}} hidden{{end}}>{{index . 2}}</p>
+  <p>{{rich "Its `SKILL.md` has to be in it. Hidden files stay out."}}</p>
+  <div class="run-buttons">
+    <label class="btn skill-folder"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>
+    <label class="btn btn-quiet"><input class="sr-only" type="file" name="files" multiple>{{t "Choose files"}}</label>
+  </div>
+  <p class="note skill-drop">{{t "Or drop the folder here."}}</p>
+  <div data-chosen aria-live="polite"></div>
+  <div class="run-buttons"><button class="btn" type="submit">{{t "Save the folder"}}</button></div>
+</form>
+{{end}}
+
+{{define "skill-page"}}
+{{with .Form}}
+<div class="with-aside">
+  <div class="stack">
+    {{with $.Done}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+    {{with .Theirs}}{{template "crew-theirs" .}}{{end}}
+    {{if .Removed}}<p class="notice is-bad">{{t "This skill was removed. Save it to have it again."}}</p>{{end}}
+    {{if .Old}}<div class="notice crew-shown">
+      <p>{{t "This is version {n}, as {name} saved it {from}, {ago}." "n" .Version "name" .Saved.By "from" .Saved.Via "ago" .Saved.When}} <a href="{{.URL}}">{{t "Go to the newest version"}}</a></p>
+      <form method="post" action="{{.URL}}/back"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="old" value="{{.Version}}"><input type="hidden" name="version" value="{{.Newest}}"><button class="btn btn-primary" type="submit">{{t "Put this version back"}}</button></form>
+    </div>{{end}}
+    {{if .Scripts}}<section class="sheet skill-scripts">
+      {{template "sheet-head" (list (t "This skill has scripts"))}}
+      <p>{{t "An agent could run what is in it. So a machine refuses it until its owner has looked at it and allowed it there. Run on each machine:"}}</p>
+      <p><code>{{.Command}}</code></p>
+      <p class="note">{{t "That holds for exactly this content. After a change, it has to be allowed again."}}</p>
+    </section>{{end}}
+    {{if not .Old}}<section class="sheet">
+      <form class="stack crew-form" method="post" action="{{.URL}}" data-crew>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="version" value="{{.Newest}}">
+        {{template "no-enter"}}
+        {{template "skill-fields" .}}
+        <div class="run-buttons"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="/agents/skills">{{t "Cancel"}}</a>
+          <p class="note">{{t "A change makes a new version. An agent takes it the next time you start it."}}</p></div>
+      </form>
+    </section>{{end}}
+    <section class="sheet" aria-label="{{t "Files"}}">
+      {{template "sheet-head" (list (t "Files") .SizeText)}}
+      <div class="skill-files">{{range .Files}}<details class="run-file"{{if $.Form.Old}} open{{end}}>
+        <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{if .Runs}}<span class="tag">{{t "more than text // a file"}}</span>{{end}}<small class="run-count">{{.SizeText}}</small></summary>
+        {{if not .IsText}}<p class="note">{{t "This file is not text."}}</p>{{else if .Long}}<p class="note">{{t "This file is too long to show here."}}</p>{{else}}<pre class="extra-block" tabindex="0">{{.Text}}</pre>{{end}}
+      </details>{{end}}</div>
+      {{if not .Old}}<details class="skill-replace"{{if .BringError}} open{{end}}><summary class="link-btn">{{t "Replace it with a folder // a skill"}}</summary>
+        {{template "skill-bring" (list (print .URL "/files") .Newest .BringError $.CSRF)}}
+      </details>{{end}}
+    </section>
+  </div>
+  <aside class="aside">
+    <section aria-label="{{t "Agents"}}"><h2>{{t "Agents"}}</h2>
+      {{range .Users}}<p><a class="skill-user" href="{{.URL}}">{{.Face}}{{.Name}}</a></p>{{else}}<p class="run-now">{{t "No agent has it yet. Choose it in the form of an agent."}}</p>{{end}}
+      {{if .Users}}<p class="note">{{t "To remove this skill, take it away from them first."}}</p>
+      {{else if not .Removed}}<form method="post" action="{{.URL}}/remove" data-send data-confirm="{{t "Remove the skill {name}?" "name" .Name}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link-btn" type="submit">{{t "Remove this skill"}}</button>
+      </form>{{end}}
+    </section>
+    <section aria-label="{{t "Versions"}}"><h2>{{t "Versions"}}</h2>
+      <ol class="crew-versions">{{range .Versions}}<li{{if .Shown}} class="is-shown"{{end}}>
+        <a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}}>{{if .Now}}{{t "Version {n}, the newest" "n" .N}}{{else}}{{t "Version {n}" "n" .N}}{{end}}</a>
+        {{if .Shown}}{{with $.Form.Saved}}<p><time title="{{.WhenFull}}">{{.When}}</time>, {{.By}}, {{.Via}}</p>{{end}}{{end}}
+      </li>{{end}}</ol>
+    </section>
+  </aside>
+</div>
+{{end}}
+{{end}}

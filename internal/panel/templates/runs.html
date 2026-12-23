@@ -92,3 +92,12 @@ in a field presses the first one, and this one does nothing. */}}
   {{if .Away}}<p class="note">{{t "{machine} is away. A run waits for it up to 12 hours, then goes to Later." "machine" .Machine}}</p>{{end}}
 </div>
 {{end}}
+
+{{/* run-files are the files that changed. Dot is []changeView. */}}
+{{define "run-files"}}{{range .}}
+    <details class="run-file"{{if .Open}} open{{end}}>
+      <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{with .Word}}<small>{{.}}</small>{{end}}<span class="run-count"><ins>+{{.Added}}</ins> <del>−{{.Removed}}</del></span></summary>
+      {{if .Lines}}<div class="run-diff" tabindex="0" role="group" aria-label="{{t "Changes in {file}" "file" .Path}}"><table>{{range .Lines}}<tr{{if eq .Kind "+"}} class="is-added"{{else if eq .Kind "-"}} class="is-removed"{{else if eq .Kind "@"}} class="is-gap"{{end}}><td>{{or .New .Old}}</td><td>{{if eq .Kind "+"}}+{{else if eq .Kind "-"}}−{{end}}</td><td>{{.Text}}</td></tr>{{end}}</table></div>
+      {{else}}<p class="note">{{if eq .LeftOut "binary"}}{{t "This file is not text."}}{{else if eq .LeftOut "large"}}{{t "This change is too long to show here."}}{{else}}{{t "Nothing to show."}}{{end}}</p>{{end}}
+    </details>
+  {{end}}{{end}}

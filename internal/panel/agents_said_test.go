@@ -81,7 +81,7 @@ func TestSaidSentencesAreInTheirSource(t *testing.T) {
 		}
 		source []string
 	)
-	for _, dir := range []string{"../runner", "../server/handlers"} {
+	for _, dir := range []string{"../runner", "../server/handlers", "../boards"} {
 		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		require.NoError(t, err)
 		for _, name := range names {
@@ -101,7 +101,7 @@ func TestSaidSentencesAreInTheirSource(t *testing.T) {
 		}
 	}
 	all := strings.Join(source, "\n")
-	for _, list := range []said{activities, problems, asks, otherTools, grants} {
+	for _, list := range []said{activities, problems, fields, asks, otherTools, grants} {
 		for _, one := range list() {
 			// A command at the end is part of the sentence there.
 			text, _, _ := strings.Cut(norm(i18n.Plain(one.msg)), "un there")

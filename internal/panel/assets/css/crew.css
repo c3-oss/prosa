@@ -1,0 +1,534 @@
+/* The agents that people made, and their skills. */
+
+/* --- a face: --face sets its size, or else the text around it does --- */
+.face {
+  --size: var(--face, 1.7em);
+
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: var(--size);
+  height: var(--size);
+  vertical-align: middle;
+}
+
+.face-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 7% 7% 0;
+  border-radius: min(var(--radius), 34%);
+  background: color-mix(in oklab, currentColor 24%, var(--bg-elev-1));
+  fill: currentColor;
+  overflow: hidden;
+}
+
+.face-l {
+  fill: light-dark(var(--bg-elev-1), var(--text-1));
+}
+
+.face-d {
+  fill: light-dark(var(--text-1), var(--bg));
+}
+
+.face-s {
+  fill: color-mix(in oklab, currentColor 55%, light-dark(var(--bg-elev-1), var(--text-1)));
+}
+
+.face-beak {
+  fill: var(--chart-2);
+  stroke: light-dark(var(--text-1), var(--bg));
+  stroke-width: 0.8;
+}
+
+.face-line,
+.face-spout {
+  fill: none;
+  stroke: light-dark(var(--text-1), var(--bg));
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.face-spout {
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+
+.face-mark {
+  --badge: max(11px, var(--size) * 0.38);
+
+  position: absolute;
+  right: calc(var(--badge) * -0.27);
+  bottom: calc(var(--badge) * -0.27);
+  display: grid;
+  place-items: center;
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: min(var(--radius), 50%);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+}
+
+/* Lists give the mark of an agent a size of their own. In a face it has one. */
+.face .face-mark .mark {
+  width: 76%;
+  height: 76%;
+  margin: 0;
+  color: inherit;
+}
+
+.sp-facts .face {
+  margin-right: 4px;
+}
+
+/* --- the pages below Agents --- */
+.crew-tabs {
+  margin-bottom: var(--space-3);
+}
+
+/* --- agents and skills in a list --- */
+.crew-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: var(--space-3);
+}
+
+.crew-card {
+  --face: 56px;
+
+  position: relative;
+  display: flex;
+  gap: 18px;
+  min-width: 0;
+  padding: 16px 20px 18px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+}
+
+.crew-card:hover {
+  background: color-mix(in oklab, var(--bg-elev-1) 60%, var(--bg-elev-2));
+}
+
+.crew-about {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.crew-about h2 {
+  font-size: var(--text-md);
+}
+
+/* The name opens the card from anywhere on it. Other links stay above that. */
+.crew-about h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-box);
+}
+
+.crew-about h2 a:focus-visible {
+  outline: 0;
+}
+
+.crew-about h2 a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.crew-about h2 .tag {
+  margin-left: 4px;
+  vertical-align: 2px;
+}
+
+.crew-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.crew-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.crew-skills .tag {
+  overflow: hidden;
+  max-width: 100%;
+  text-decoration: none;
+  text-overflow: ellipsis;
+}
+
+.crew-skills .tag:hover {
+  text-decoration: underline;
+}
+
+:is(.crew-skills .tag, .skill-user) {
+  position: relative;
+  z-index: 1;
+}
+
+.skill-user {
+  --face: 22px;
+
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 28px;
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.skill-user:hover {
+  text-decoration: underline;
+}
+
+.skill-what {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* --- where to begin --- */
+.crew-first {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 860px;
+}
+
+.crew-first h2 {
+  font-size: var(--text-md);
+}
+
+.crew-starters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 8px;
+}
+
+.crew-starter {
+  --face: 44px;
+
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  height: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-2);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.crew-starter:hover {
+  background: var(--btn-hover);
+}
+
+.crew-starter small {
+  display: block;
+}
+
+.crew-label {
+  margin-bottom: 10px;
+}
+
+/* --- the form of an agent, and of a skill --- */
+.crew-alone {
+  max-width: 1160px;
+}
+
+.crew-fields,
+.crew-draw,
+.crew-colors {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.crew-form .field {
+  width: auto;
+  min-width: 0;
+}
+
+.crew-form textarea {
+  min-height: 160px;
+  max-height: 80vh;
+  padding: 9px 11px;
+  font-family: inherit;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  field-sizing: content;
+  resize: vertical;
+}
+
+.crew-form textarea.crew-short {
+  min-height: 0;
+}
+
+.crew-who {
+  --face: 96px;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px 24px;
+}
+
+.crew-names {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+:is(.crew-draw, .crew-colors) {
+  grid-column: 1 / -1;
+}
+
+:is(.crew-draw, .crew-colors) legend {
+  padding: 0;
+  margin-bottom: 7px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+:is(.crew-draw, .crew-colors) > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crew-draw {
+  --face: 44px;
+}
+
+:is(.crew-draw, .crew-colors) label {
+  position: relative;
+  display: grid;
+  border-radius: min(var(--radius), 34%);
+  cursor: pointer;
+}
+
+.crew-colors label {
+  width: 44px;
+  height: 32px;
+}
+
+.crew-colors label > span {
+  border-radius: inherit;
+}
+
+:is(.crew-draw, .crew-colors) label:hover {
+  outline: 2px solid var(--text-3);
+  outline-offset: 1px;
+}
+
+:is(.crew-draw, .crew-colors) label:has(:checked) {
+  outline: 3px solid var(--text-1);
+  outline-offset: 2px;
+}
+
+:is(.crew-draw, .crew-colors) label:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.crew-how {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.crew-how .note {
+  margin: 0;
+}
+
+.crew-text {
+  display: grid;
+  gap: 8px;
+}
+
+.crew-text label {
+  font-size: var(--text-md);
+  font-weight: var(--w-bold);
+}
+
+.crew-text .note {
+  margin: 0;
+}
+
+.crew-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 2px 12px;
+  margin-inline: -8px;
+}
+
+.crew-picks .menu-option {
+  align-items: start;
+  padding-block: 7px;
+}
+
+.crew-picks small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.crew-form .run-buttons .note {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.crew-theirs,
+.crew-shown {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.crew-theirs .extra-block {
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+  font-weight: var(--w-regular);
+}
+
+.crew-more {
+  margin-top: 6px;
+}
+
+.page-crew .aside form {
+  margin-top: var(--space-2);
+}
+
+.crew-versions {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.crew-versions p {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.crew-versions .is-shown > a {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+  text-decoration: none;
+}
+
+/* --- a skill --- */
+.skill-bring {
+  border-radius: var(--radius);
+}
+
+.skill-bring.is-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 8px;
+}
+
+.skill-bring .btn:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skill-bring .note {
+  margin: 0;
+}
+
+.skill-bring [data-chosen]:empty {
+  display: none;
+}
+
+.skill-chosen {
+  margin-top: 6px;
+  font: var(--text-xs) / 1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.skill-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.skill-files .extra-block {
+  max-height: 620px;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.skill-replace {
+  margin-top: var(--space-4);
+}
+
+.skill-replace[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.skill-scripts code {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.skill-scripts p + p {
+  margin-top: 8px;
+}
+
+/* A finger does not drop a folder. */
+@media (hover: none) {
+  .skill-drop {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .crew-card {
+    padding: 14px 16px 16px;
+  }
+
+  .crew-list {
+    margin-inline: -16px;
+  }
+
+  .crew-card,
+  .crew-card h2 a::after {
+    border-radius: 0;
+  }
+
+  .crew-who {
+    --face: 64px;
+
+    gap: 16px 18px;
+  }
+
+  .crew-draw {
+    --face: 40px;
+  }
+
+  .crew-draw > div {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    justify-items: center;
+  }
+
+  .crew-colors > div {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .crew-colors label {
+    width: auto;
+    height: 40px;
+  }
+}
