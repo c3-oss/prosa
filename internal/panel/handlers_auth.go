@@ -25,6 +25,10 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if tag := r.URL.Query().Get("lang"); tag != "" {
 		p.chooseAtLogin(w, tag)
+		if code := r.URL.Query().Get("error"); loginErrors[code] != "" {
+			redirectLoginError(w, r, code)
+			return
+		}
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
@@ -36,7 +40,7 @@ var loginErrors = map[string]string{
 	"expired": i18n.Msg("This sign-in expired. Try again."),
 	"denied":  i18n.Msg("You cancelled the sign-in on GitHub."),
 	"github":  i18n.Msg("GitHub did not finish the sign-in. Try again."),
-	"email":   i18n.Msg("GitHub did not share your email address. Try again."),
+	"email":   i18n.Msg("GitHub did not share a verified email address. Check that yours is verified there and try again."),
 	"owner":   i18n.Msg("{email} does not own this panel. Sign in with another account."),
 }
 
@@ -44,7 +48,10 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 	l := p.browserLanguage(r)
 	r = withLanguage(r, l)
 	message := ""
-	if problem != "" {
+	switch {
+	case problem == "owner" && email == "": // the address does not carry it
+		message = l.T("This account does not own this panel. Sign in with another account.")
+	case problem != "":
 		message = l.T(firstNonEmpty(loginErrors[problem], loginErrors["github"]), "email", email)
 	}
 	w.Header().Add("Vary", "Accept-Language, Cookie")
@@ -54,6 +61,7 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 		"DevLoginEnabled": p.cfg.DevLoginEmail != "",
 		"DevLoginEmail":   p.cfg.DevLoginEmail,
 		"Error":           message,
+		"Problem":         problem,
 	}
 	if p.cfg.DevLoginEmail != "" {
 		csrf, err := setLoginCSRFCookie(w, p.cfg.CookieSecure)

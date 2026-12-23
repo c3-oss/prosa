@@ -20,7 +20,7 @@
       </form>
       <p class="note">{{rich "`PROSA_PANEL_DEV_LOGIN` is set, so sign-in is skipped on this machine. Do not use it in production."}}</p>
     {{end}}
-    <nav class="gate-languages" aria-label="{{t "Language"}}">{{range .Languages}}<a href="/login?lang={{.Tag}}" lang="{{.Tag}}"{{if eq .Tag lang}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
+    <nav class="gate-languages" aria-label="{{t "Language"}}">{{range .Languages}}<a href="/login?lang={{.Tag}}{{with $.Problem}}&amp;error={{.}}{{end}}" lang="{{.Tag}}"{{if eq .Tag lang}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
   </main>
 </body>
 </html>{{end}}

@@ -75,6 +75,14 @@ func TestLoginFollowsTheBrowserAndKeepsAChoice(t *testing.T) {
 	rec = ask(t, p, http.MethodGet, "/login", nil, func(r *http.Request) { speaks("es")(r); r.AddCookie(chosen) })
 	require.Contains(t, rec.Body.String(), "O mapa do seu trabalho com agentes de IA.")
 
+	rec = ask(t, p, http.MethodGet, "/login?error=denied", nil, nil)
+	require.Contains(t, rec.Body.String(), `href="/login?lang=es-ES&amp;error=denied"`)
+	rec = ask(t, p, http.MethodGet, "/login?lang=es-ES&error=denied", nil, nil)
+	require.Equal(t, "/login?error=denied", rec.Header().Get("Location"), "the reason stays in the new language")
+
+	rec = ask(t, p, http.MethodGet, "/login?error=owner", nil, nil)
+	require.Contains(t, rec.Body.String(), "This account does not own this panel.")
+
 	rec = ask(t, p, http.MethodGet, "/login?lang=xx", nil, nil)
 	require.Nil(t, findCookie(rec.Result().Cookies(), languageCookie), "an unknown language is not kept")
 }
