@@ -185,7 +185,7 @@
       if (other && ![...page.querySelectorAll('form')].some(inUse)) return loadAgain();
       // The first machine brings the form, and that takes the whole page.
       if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) {
-        if (![...page.querySelectorAll('form')].some(inUse)) return location.reload();
+        if (![...document.querySelectorAll('form')].some(inUse)) return location.reload();
         // What somebody writes is worth more than a page that is up to date.
         failures.say('machines', t('Your machines changed since this page was opened. Copy what you wrote before you load it again.'), () => location.reload(), t('Reload'));
         return;
