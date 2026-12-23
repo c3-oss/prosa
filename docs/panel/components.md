@@ -113,6 +113,7 @@ does:
 | act or unfold inside running text | link button | `.link-btn` |
 | pick one of a few values | segments | `choices`, or `named-choices` with its name in front |
 | move between views of a page | tabs | `tabs` |
+| pick one of many values | dropdown | `<select class="input">`, whose list [`select.js`](#dropdowns) draws |
 | pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
 | type | input | `.input`, inside `.field` when it has a label |
 | narrow a list by name | find box | `find-project`, or `.input .input-find` |
@@ -270,6 +271,28 @@ and its lists show hours in the place of sessions.
 **Change** reads "about the same" below half a percent. Above ten times it is
 left out, because the history starts there. Tone follows meaning: more flagged
 sessions is bad, more spend is neutral.
+
+---
+
+## Dropdowns
+
+Every dropdown is a plain `<select class="input">` in the template, inside `.field`
+or with an `aria-label`. `select.js` puts a button over it and draws the list as a
+menu of the site, in every browser and on phones. The select keeps the value, so
+forms, `required`, `hx-get` and scripts that listen for `change` work as usual.
+
+- **Two to four short values that fit side by side** are segments, which show every
+  choice at once.
+- **Groups** come from `<optgroup>`. A list of more than ten has a find box.
+- **Keys**: the arrows, `Enter` or `Space` open it, letters lead to an option,
+  `Enter` or `Tab` takes it, and `Esc` leaves the value as it was.
+- **Phones** show the list at the bottom of the screen, under the name of the field.
+- **A missing choice** opens its list when the form is sent.
+- A first option with an empty value is the hint of a `required` select, such as
+  "Choose a team", and is left out of the list.
+- A script that sets `value` itself needs nothing more. The select shows it.
+
+`<datalist>` is not used, because the browser draws its list.
 
 ---
 
