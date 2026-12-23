@@ -25,9 +25,12 @@ type GetReportRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// One of: sessions | tools | models | projects | profiles | errors |
 	// heatmap | usage | hours | usage_by_model | errors_by_model |
-	// usage_by_day | usage_by_hour | punchcard | durations |
+	// error_rates | session_kinds | usage_by_day | usage_by_hour | punchcard | durations |
 	// duration_stats | subagents | subagent_usage_by_day |
 	// subagent_parents | profile_usage | profiles_by_day.
+	//
+	// error_rates has a row per model: MODEL, FLAGGED sessions, CHECKED
+	// sessions, and ALL_CHECKED, the sessions of every model.
 	Report        string                 `protobuf:"bytes,1,opt,name=report,proto3" json:"report,omitempty"`
 	Since         *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
 	Until         *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=until,proto3" json:"until,omitempty"`
@@ -51,7 +54,8 @@ type GetReportRequest struct {
 	Agents         []string `protobuf:"bytes,13,rep,name=agents,proto3" json:"agents,omitempty"`
 	ProjectMatches []string `protobuf:"bytes,14,rep,name=project_matches,json=projectMatches,proto3" json:"project_matches,omitempty"`
 	// projects matches the one project a session belongs to: its remote, or
-	// its marker without a remote, or its path without either.
+	// its marker without a remote, or its path without either. An empty name
+	// matches the sessions without a project.
 	Projects      []string `protobuf:"bytes,15,rep,name=projects,proto3" json:"projects,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

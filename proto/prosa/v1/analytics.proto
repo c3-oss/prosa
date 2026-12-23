@@ -20,9 +20,12 @@ service AnalyticsService {
 message GetReportRequest {
   // One of: sessions | tools | models | projects | profiles | errors |
   // heatmap | usage | hours | usage_by_model | errors_by_model |
-  // usage_by_day | usage_by_hour | punchcard | durations |
+  // error_rates | session_kinds | usage_by_day | usage_by_hour | punchcard | durations |
   // duration_stats | subagents | subagent_usage_by_day |
   // subagent_parents | profile_usage | profiles_by_day.
+  //
+  // error_rates has a row per model: MODEL, FLAGGED sessions, CHECKED
+  // sessions, and ALL_CHECKED, the sessions of every model.
   string report = 1;
 
   google.protobuf.Timestamp since = 2;
@@ -48,7 +51,8 @@ message GetReportRequest {
   repeated string agents = 13;
   repeated string project_matches = 14;
   // projects matches the one project a session belongs to: its remote, or
-  // its marker without a remote, or its path without either.
+  // its marker without a remote, or its path without either. An empty name
+  // matches the sessions without a project.
   repeated string projects = 15;
 }
 

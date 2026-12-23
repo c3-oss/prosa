@@ -22,7 +22,7 @@ implementation internals see
 - Charts, map and calendar are laid out in Go and sent as SVG and HTML. A
   small script adds the tooltip.
 - Modular CSS via native `@import`, no build step.
-- SSE for the count of new sessions.
+- SSE for the count of new and changed sessions.
 
 ## Philosophy
 

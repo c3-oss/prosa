@@ -104,13 +104,15 @@ Three columns that scroll on their own: where, what, and the open session.
   open.
 - **Feed**: sessions grouped by day. A row has the time, project, title,
   session kind, number of subagents, agent, device, tokens and cost. The
-  title is the first prompt with its boilerplate removed. Narrow columns
+  title is the first prompt with its boilerplate removed. Tokens and cost
+  include the subagents that the row stands for. Narrow columns
   drop the device first and then stack.
 - **Search** is full text over prompts and transcripts, sorted by
   **Relevance** until another order is chosen. Results are not grouped by
   parent, so a match inside a subagent shows up.
 - **Subagents** are left out. The page says how many the filters match and
-  links to the list with them (`?group_subagents=off`).
+  links to the list with them (`?group_subagents=off`), where each session
+  shows its own tokens and cost.
 - **Filters**: agent, project, device, profile and session kind
   (goal, workflow, ralph-loop, orchestrator).
 - **Sort** by time, project, agent, device, tokens or cost. Choosing the
@@ -156,7 +158,9 @@ Answers "where did it go".
   so and links to true areas (`?scale=true`). Phones show it as bands.
 - **List**: every project by region with sessions, hours, tokens, spend,
   last activity and agents. It can be sorted and searched by name.
-- **Regions over time**: the chosen measure per day or week.
+- **Regions over time**: the chosen measure per hour in windows of up to 24
+  hours, then per day, and per week when it shows more than 120 days. The
+  legend adds up what the chart draws.
 
 ### Project page `/projects/<slug>`
 
@@ -211,7 +215,8 @@ with the ones not used in the window apart.
 ![Profiles: every profile side by side](screenshots/profiles.png)
 
 - **All profiles**: figures, sessions per profile over time, tokens and
-  spend per profile, and a table by device whose names open the sessions.
+  spend per profile, and a table by device whose names open the sessions,
+  with the page's filters and those of the row.
 - **One profile** (`?agent=` and `?profile=`): figures, sessions by project
   over time, projects, models, devices and latest sessions.
 
@@ -223,7 +228,8 @@ One block per device, and a list on the left that jumps to it.
   all time.
 - For the window: figures, sessions by agent over time, projects, profiles
   and latest sessions.
-- Two devices with one name show the start of their ID after it.
+- Two devices with one name show the start of their ID after it, also in the
+  question before revoking.
 - **Revoke** asks first. The device loses access and the sessions it sent
   stay.
 

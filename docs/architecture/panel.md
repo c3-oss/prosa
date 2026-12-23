@@ -19,7 +19,7 @@ A small server-rendered web app:
   a chart spec into SVG paths, and the map and the calendar are positioned
   HTML. `assets/charts.js` adds the tooltip. Everything is colored by CSS
   classes, so a theme change needs no redraw.
-- **SSE** for the count of new sessions.
+- **SSE** for the count of new and changed sessions.
 - **Connect-Go client** to talk to `prosa-server`. The panel does not touch
   Postgres or S3 directly.
 
@@ -137,6 +137,7 @@ it, and the part inside it of those already running. `tally` adds up sessions,
 tokens, spend and hours. Sessions, tokens and spend come from the first group,
 and hours from both. Hours are the union of the time covered. A session that
 lasts 12 hours or more adds none, so a page loads 12 hours before its window.
+When nothing started in the window and work went on, the page measures by hours.
 
 `places.go` maps a session to its **place**: the repository of its remote,
 or the folder it ran in. A place belongs to a **region**: the repository
@@ -146,11 +147,13 @@ after `-/` for any other folder. The port of a host is left out, because a
 forge serves one repository over SSH and over HTTPS on different ports.
 
 `local_time.go` has the first moment of a date, the next day and the next hour
-in the local zone. Every page takes them from there, so days and hours stay
-right where the clock changes.
+in the local zone. Every moment belongs to one day, which lasts until the next
+one starts. Every page takes days and hours from there, so they stay right where
+the clock changes, also when it repeats or skips midnight.
 
 `device_names.go` maps device IDs to names. Links and filters carry the ID. A
-link with a name still works, and means every device of that name.
+link with a name still works, and means every device of that name. A device
+without a given name goes by its hostname.
 
 ### Report cache
 
@@ -162,18 +165,32 @@ the longest.
 
 A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
-its sessions were checked, and how many were checked in all. The tools of a
-project come from one report with its exact remotes and folders (`projects` in
-the request).
+its sessions were checked, and how many were checked in all, also when none is
+flagged. The list of flagged sessions is loaded with it. The tools of a project
+come from one report with its exact remotes and folders (`projects` in the
+request), where an empty name stands for the sessions without a project.
+
+The panel keeps the last 256 reports. A selection without sessions loads none
+ahead of the click.
+
+`error_rates` and `projects` belong to the server's API, so the server is
+updated before the panel, or together with it.
 
 ### Order of a list
 
-The server sorts the pages of the Sessions feed. Three orders are made in the
-panel from every match: spend, one project's sessions, and both together. A
-search without a chosen order keeps the server's, best matches first. It runs
-once per page and gives both the feed and the counts of the projects beside it.
-Every order ends with the session ID, so pages neither repeat nor skip a
-session.
+The server pages the Sessions feed by time, so new sessions show up ahead of the
+index, and puts the best matches of a search first. `sortFacts` makes every
+other order in the panel, from every match. Sessions without a value come last,
+and equal ones go from the newest to the oldest and then by ID, so pages neither
+repeat nor skip a session. A search runs once per page and gives both the feed
+and the counts of the projects beside it.
+
+### Figures of a session
+
+A row in which subagents are folded shows their number, and its tokens and cost
+include them, at any depth (`foldSubagents`). In lists where each subagent is a
+row too, a session shows its own: the feed with subagents, a search, and the
+flagged sessions. An open session shows its own figures as well.
 
 ## Templates
 

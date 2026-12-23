@@ -10,7 +10,7 @@ The panel is functional and lean:
 
 - Go + `html/template` + `embed.FS` (single binary, no build step);
 - HTMX for partial swaps;
-- SSE for the count of new sessions;
+- SSE for the count of new and changed sessions;
 - 8 screens: Home, Calendar, Sessions, Projects, Insights, Profiles, Devices
   and Settings;
 - Auth via GitHub OAuth with a `PROSA_PANEL_DEV_LOGIN` bypass for dev.
