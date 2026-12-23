@@ -31,6 +31,7 @@ func TestValidateID(t *testing.T) {
 		{"backslash", `victim\codex`},
 		{"newline", "abc\nevent: forged"},
 		{"traversal", "../../../home/cain/.ssh/authorized_keys"},
+		{"dot", "."},
 		{"embedded dot dot", "abc..def"},
 		{"leading dot dot", "..foo"},
 		{"unicode", "sessão"},

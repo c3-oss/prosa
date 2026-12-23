@@ -1,305 +1,329 @@
 package panel
 
 import (
-	"fmt"
-	"log/slog"
+	"cmp"
+	"html/template"
 	"net/http"
-	"sort"
-	"strconv"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
 
-	"connectrpc.com/connect"
-	"golang.org/x/sync/errgroup"
-
-	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
-// handleProfiles renders the profiles dashboard: KPI strip, sessions-per-
-// profile trend, tokens & cost per profile, and the enriched device ×
-// agent × profile table, each cell linking into a filtered /sessions view.
-// Shares the dashboard filter chrome with Home and Insights.
+// profileKey is one account of an agent, such as a second Claude Code login.
+type profileKey struct{ Agent, Profile string }
+
+func (k profileKey) compare(o profileKey) int {
+	return cmp.Or(strings.Compare(k.Agent, o.Agent), strings.Compare(k.Profile, o.Profile))
+}
+
+func (k profileKey) label() string { return displayAgent(k.Agent) + " / " + k.Profile }
+
+func profileOf(f *fact) profileKey { return profileKey{f.Agent, f.Profile} }
+
+// profileRow is one profile of the tokens and spend ranking.
+type profileRow struct {
+	Mark                    template.HTML
+	Name, Agent, Class, URL string
+	Sessions, Tokens        string
+	Spend, SpendFull        string
+	Percent                 float64
+	tokens                  int64
+}
+
+// profileDeviceRow is one device, agent and profile. Repeated is set when the
+// row above is the same device.
+type profileDeviceRow struct {
+	Mark                   template.HTML
+	Device, Agent, Profile string
+	DeviceURL, AgentURL    string
+	ProfileURL             string
+	Sessions, Tokens       string
+	Spend, SpendFull       string
+	Last, LastFull         string
+	Repeated               bool
+}
+
+type profilesOverview struct {
+	HasData bool
+	Started bool
+	Figures []figure
+	Trend   regionTrend
+	Rows    []profileRow
+	Devices []profileDeviceRow
+	Hours   []barRow // by profile, when no session started
+}
+
+type profileDetail struct {
+	Mark         template.HTML
+	Name, Agent  string
+	On           string
+	Standing     string
+	Last         string
+	LastFull     string
+	SessionsURL  string
+	AllTimeURL   string
+	Figures      []figure
+	Trend        regionTrend
+	Projects     []projectRow
+	MoreProjects int
+	ProjectsURL  string
+	Models       []barRow
+	ModelCount   int
+	Devices      []barRow
+	Latest       []sessionLine
+	HasData      bool
+	Started      bool
+}
+
+// handleProfiles lists every agent and profile pair beside the detail of all
+// of them, or of the one that ?agent= and ?profile= name.
 func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
+	r, devices := p.withDevices(r)
 	q := r.URL.Query()
-
-	now := nowFn().UTC()
-	lastRaw, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
-	since, until, err := parseDashboardWindow(lastRaw, now)
+	last, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
+	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
+		win.fail(w, r, err)
 		return
 	}
+	c := pickFilters(q)
+	ff := factFilter{
+		Agents: c.Agents, Projects: c.Projects, Devices: c.Devices, Profiles: c.Profiles, Since: win.Since, Until: win.Until,
+	}
+	var one *profileKey
+	if len(c.Agents) == 1 && len(c.Profiles) == 1 {
+		one = &profileKey{c.Agents[0], c.Profiles[0]}
+	}
+	listed := ff
+	if one != nil {
+		listed.Agents, listed.Profiles = nil, nil
+	}
+	everyone, mine := win.now(listed), win.now(ff)
+	groups := groupSelection(everyone, profileOf, profileKey.compare)
+	prev := win.before(ff)
 
-	trendSince := since
-	trendClamped := false
-	if c := now.AddDate(0, 0, -insightsTrendClampDays); lastRaw == "all" && c.After(trendSince) {
-		trendSince = c
-		trendClamped = true
+	carry := stripQuery(q, "agent", "profile", "session", "page")
+	carry.Set("last", last)
+	profileURL := func(k profileKey) string {
+		return withQuery("/profiles", carry, "agent", k.Agent, "profile", k.Profile)
+	}
+	lastUse := map[profileKey]time.Time{}
+	for _, f := range win.held.started() {
+		if k := profileOf(f); f.End.After(lastUse[k]) {
+			lastUse[k] = f.End
+		}
+	}
+	list, quiet := profileList(groups, lastUse, one, profileURL)
+	if one == nil && (len(c.Agents) > 0 || len(c.Profiles) > 0) {
+		quiet = nil
 	}
 
-	agents := pickMulti(q, "agent")
-	projects := pickMulti(q, "project")
-	devices := pickDeviceNames(q)
-	profilesSel := pickMulti(q, "profile")
-
-	type fan struct {
-		usage    *prosav1.GetReportResponse // KPIs + per-profile cards + table
-		byDay    *prosav1.GetReportResponse // sessions-per-profile trend
-		projects *prosav1.GetReportResponse // project dropdown options
+	all := sideItem{Name: "All profiles", Value: startedOrRan(everyone.sum()), URL: withQuery("/profiles", carry), Current: one == nil}
+	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
+	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	data := map[string]any{
+		"Title": "Profiles", "Nav": "profiles", "CSRF": p.csrfFromRequest(r),
+		"All": all, "List": list, "Quiet": quiet, "Window": windowTitle(last),
 	}
-	var out fan
-	g, gctx := errgroup.WithContext(r.Context())
-	for _, spec := range []struct {
-		name string
-		req  *prosav1.GetReportRequest
-		dst  **prosav1.GetReportResponse
-	}{
-		{"profile_usage", dashboardReportRequest("profile_usage", since, until, agents, projects, devices, profilesSel), &out.usage},
-		{"profiles_by_day", dashboardReportRequest("profiles_by_day", trendSince, until, agents, projects, devices, profilesSel), &out.byDay},
-		{"projects", dashboardReportRequest("projects", since, until, agents, nil, devices, profilesSel), &out.projects},
-	} {
-		g.Go(func() error {
-			resp, err := p.clients.Analytics.GetReport(gctx, connect.NewRequest(spec.req))
-			if err != nil {
-				return fmt.Errorf("analytics %s: %w", spec.name, err)
+	if one == nil {
+		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, c.Agents, c.Projects, c.Devices, c.Profiles)
+		data["Filters"] = newPageFilters(r, "/profiles", last, active, defaultLast, menus...)
+		data["Overview"] = newProfilesOverview(mine, prev, win, devices, profileURL, withLast(q, last))
+	} else {
+		// The list picks the agent and profile, so the menus leave them out.
+		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, nil, c.Projects, c.Devices, nil)
+		filters := newPageFilters(r, "/profiles", last, active, defaultLast, menus[1], menus[3])
+		if filters.Clear != "" {
+			filters.Clear = withQuery("/profiles", url.Values{"last": {last}, "agent": {one.Agent}, "profile": {one.Profile}})
+		}
+		data["Filters"] = filters
+		data["Title"] = one.label()
+		data["One"] = p.newProfileDetail(r, *one, mine, prev, everyone.sum(), groups, win, devices, carry, lastUse[*one])
+	}
+	p.render(w, r, "profiles", data)
+}
+
+// profileList splits the profiles into those active in the window and those
+// last used before it.
+func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Time, one *profileKey, link func(profileKey) string) (list, quiet []sideItem) {
+	entry := func(k profileKey, value string) sideItem {
+		return sideItem{
+			Mark: agentMark(k.Agent), Name: k.Profile, Note: displayAgent(k.Agent) + ", " + relativeTime(lastUse[k]),
+			Value: value, URL: link(k), Current: one != nil && *one == k,
+		}
+	}
+	listed := map[profileKey]bool{}
+	for _, g := range groups {
+		list = append(list, entry(g.Key, startedOrRan(g.Sum)))
+		listed[g.Key] = true
+	}
+	rest := make([]profileKey, 0, len(lastUse))
+	for k := range lastUse {
+		if !listed[k] {
+			rest = append(rest, k)
+		}
+	}
+	slices.SortFunc(rest, func(a, b profileKey) int { return cmp.Or(lastUse[b].Compare(lastUse[a]), a.compare(b)) })
+	for _, k := range rest {
+		quiet = append(quiet, entry(k, ""))
+	}
+	return list, quiet
+}
+
+func newProfilesOverview(now, prev selection, win factWindow, devices deviceNames, link func(profileKey) string, query url.Values) *profilesOverview {
+	facts := now.Facts
+	groups := groupFacts(facts, profileOf, profileKey.compare)
+	active := func(s selection) int { return len(groupSelection(s, profileOf, profileKey.compare)) }
+	total, was := now.sum(), prev.sum()
+	outside := func(facts []*fact) (n int64) {
+		for _, f := range facts {
+			if f.Profile != session.DefaultProfile {
+				n++
 			}
-			*spec.dst = resp.Msg
+		}
+		return n
+	}
+	delta := func(measure string, now, before float64) *kpiDelta {
+		if !win.Compare {
 			return nil
+		}
+		return measureDelta(measure, now, before)
+	}
+	spend, spendNote := spendFigure(total)
+	v := &profilesOverview{HasData: !now.empty(), Started: len(facts) > 0, Figures: []figure{
+		{Label: "Active profiles", Value: formatPanelInt(int64(active(now))), Delta: delta("", float64(active(now)), float64(active(prev)))},
+		{
+			Label: "Sessions outside default", Value: formatShare(float64(outside(facts)), float64(total.Sessions)),
+			Note: formatPanelInt(outside(facts)) + " of " + formatPanelInt(total.Sessions),
+		},
+		{Label: "Tokens", Value: formatTokensCompact(total.Tokens), Title: formatPanelInt(total.Tokens), Delta: delta(measureTokens, float64(total.Tokens), float64(was.Tokens))},
+		{Label: "Spend", Value: spend, Title: costSummaryLabel(total.Cost), Note: spendNote, Delta: delta(measureSpend, total.usd(), was.usd())},
+	}}
+
+	if !v.Started {
+		v.Figures = []figure{v.Figures[0], {
+			Label: "Hours", Value: formatHours(total.Busy().Hours()), Note: "with a session running", Delta: delta(measureHours, total.Busy().Hours(), was.Busy().Hours()),
+		}}
+		running := groupSelection(now, profileOf, profileKey.compare)
+		slices.SortStableFunc(running, func(a, b factGroup[profileKey]) int { return cmp.Compare(b.Sum.Busy(), a.Sum.Busy()) })
+		for _, g := range running {
+			v.Hours = append(v.Hours, barRow{
+				Name: g.Key.label(), Value: formatHours(g.Sum.Busy().Hours()), URL: link(g.Key), Percent: percentOf(int64(g.Sum.Busy()), int64(running[0].Sum.Busy())),
+			})
+		}
+	}
+	series := make([]fleetSeries, 0, len(groups))
+	var most int64
+	for i, g := range groups {
+		s := fleetSeries{Name: g.Key.label(), Class: seriesClass(i), URL: link(g.Key), Facts: g.Facts}
+		if len(groups) > fleetSeriesLimit+1 && i >= fleetSeriesLimit {
+			s.Class = fleetNeutralSeries
+		}
+		series = append(series, s)
+		most = max(most, g.Sum.Tokens)
+		v.Rows = append(v.Rows, profileRow{
+			Mark: agentMark(g.Key.Agent), Name: g.Key.Profile, Agent: displayAgent(g.Key.Agent), Class: s.Class, URL: s.URL,
+			Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens),
+			Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost), tokens: g.Sum.Tokens,
 		})
 	}
-	if err := g.Wait(); err != nil {
-		slog.Error("profiles fan-out failed", "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
+	v.Trend = fleetTrend(facts, win.Since, win.Until, series)
+	for i := range v.Rows {
+		v.Rows[i].Percent = percentOf(v.Rows[i].tokens, most)
 	}
-
-	deviceNames, _, err := p.loadDeviceLookup(r.Context())
-	if err != nil {
-		slog.Warn("profiles devices.list failed", "err", err)
-	}
-	projectNames := dashboardOptions(projectLabelsFromRows(out.projects.Rows), projects)
-	profileNames := dashboardOptions(profileLabelsFromUsageRows(out.usage.Rows), profilesSel)
-
-	windowNote := ""
-	if trendClamped {
-		windowNote = "trailing 365d"
-	}
-	usage := buildProfileUsage(out.usage.Rows)
-	trend := buildProfileTrend(out.byDay.Rows)
-
-	activeFilters := buildDashboardActiveFilters(r.URL.Query(), "/profiles", lastRaw, defaultLast, agents, projects, devices, profilesSel)
-	clearFiltersURL := ""
-	if len(activeFilters) > 0 {
-		clearFiltersURL = clearFiltersTarget("/profiles", lastRaw, defaultLast)
-	}
-
-	p.render(w, r, "profiles", map[string]any{
-		"Title":        "Profiles",
-		"Nav":          "profiles",
-		"CSRF":         p.csrfFromRequest(r),
-		"PageTitle":    "Profiles",
-		"FilterAction": "/profiles",
-
-		// Filter state.
-		"Last":             lastRaw,
-		"DefaultWindow":    defaultLast,
-		"Agents":           panelAgents,
-		"AgentsSelected":   selectionSet(agents),
-		"Projects":         projectNames,
-		"ProjectsSelected": selectionSet(projects),
-		"Devices":          deviceNames,
-		"DevicesSelected":  selectionSet(devices),
-		"Profiles":         profileNames,
-		"ProfilesSelected": selectionSet(profilesSel),
-		"ActiveFilters":    activeFilters,
-		"ClearFiltersURL":  clearFiltersURL,
-
-		// Cards.
-		"Usage":      usage,
-		"Trend":      trend,
-		"WindowNote": windowNote,
-	})
+	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.tokens, a.tokens) })
+	v.Devices = profileDevices(facts, devices, query)
+	return v
 }
 
-// profilePanelRow is one device × agent × profile line of the profiles
-// table, with the per-model rows folded together.
-type profilePanelRow struct {
-	Device   string
-	Agent    string
-	Profile  string
-	Sessions string
-	Tokens   string
-	Cost     string
-	LastSeen string
-}
-
-// profileUsageView powers the profiles dashboard: the KPI strip, the
-// tokens-and-cost-per-profile leaderboard, and the enriched table.
-type profileUsageView struct {
-	ActiveProfiles  string
-	NonDefaultPct   string
-	TotalTokens     string
-	TotalTokensFull string // exact token count, revealed on hover
-	TotalSpend      string
-	ProfileBars     []profileCostRow
-	Rows            []profilePanelRow
-	HasData         bool
-}
-
-// profileCostRow is one row of the per-profile leaderboard: the agent·profile
-// label, its compact token total with a magnitude bar, and the estimated cost
-// folded onto the same line (so the bars carry both numbers, no separate donut).
-type profileCostRow struct {
-	Label   string
-	Tokens  string
-	Cost    string
-	Percent int
-}
-
-// buildProfileUsage folds profile_usage rows into per-profile aggregates.
-// Charts label agent·profile (devices folded — the same logical account may
-// sync from several devices); the table stays per-device.
-func buildProfileUsage(rows []*prosav1.AnalyticsRow) profileUsageView {
-	type tableAgg struct {
-		row      profilePanelRow
-		sessions int64
-		tokens   int64
-		cost     session.CostSummary
-		lastSeen string
-	}
-	tableOrder := []string{}
-	table := map[string]*tableAgg{}
-	chartOrder := []string{}
-	chartTokens := map[string]int64{}
-	chartCost := map[string]session.CostSummary{}
-	var totalSessions, nonDefault, totalTokens int64
-	var totalCost session.CostSummary
-
-	for _, row := range rows {
-		if len(row.Values) < 14 {
-			continue
-		}
-		day, device, agent, profile, model := row.Values[0], row.Values[1], row.Values[2], row.Values[3], row.Values[4]
-		sessions := parsePanelInt(row.Values[5])
-		measured := parsePanelInt(row.Values[6])
-		usage := session.TokenUsage{
-			TotalTokens:         parsePanelInt(row.Values[7]),
-			InputTokens:         parsePanelInt(row.Values[8]),
-			OutputTokens:        parsePanelInt(row.Values[9]),
-			CachedTokens:        parsePanelInt(row.Values[10]),
-			CacheReadTokens:     parsePanelInt(row.Values[11]),
-			CacheCreationTokens: parsePanelInt(row.Values[12]),
-		}
-		lastSeen := row.Values[13]
-
-		cost := session.CostSummary{Status: session.CostUnavailable}
-		if measured > 0 || len(row.Values) >= 18 {
-			cost = reportTailCost(row.Values, 14, model, usage, pricingTimeFromDay(day))
-		}
-
-		totalSessions += sessions
-		if profile != session.DefaultProfile {
-			nonDefault += sessions
-		}
-		totalTokens += usage.TotalTokens
-		totalCost = pricing.CombineCosts(totalCost, cost)
-
-		tk := device + "|" + agent + "|" + profile
-		agg := table[tk]
-		if agg == nil {
-			agg = &tableAgg{row: profilePanelRow{Device: device, Agent: agent, Profile: profile}}
-			table[tk] = agg
-			tableOrder = append(tableOrder, tk)
-		}
-		agg.sessions += sessions
-		agg.tokens += usage.TotalTokens
-		agg.cost = pricing.CombineCosts(agg.cost, cost)
-		if lastSeen > agg.lastSeen {
-			agg.lastSeen = lastSeen
-		}
-
-		ck := agent + "·" + profile
-		if _, seen := chartTokens[ck]; !seen {
-			chartOrder = append(chartOrder, ck)
-		}
-		chartTokens[ck] += usage.TotalTokens
-		chartCost[ck] = pricing.CombineCosts(chartCost[ck], cost)
-	}
-
-	view := profileUsageView{
-		ActiveProfiles:  formatPanelInt(int64(len(tableOrder))),
-		TotalTokens:     formatTokensCompact(totalTokens),
-		TotalTokensFull: formatPanelInt(totalTokens),
-		TotalSpend:      costSummaryLabel(totalCost),
-		NonDefaultPct:   "—",
-		HasData:         totalSessions > 0,
-	}
-	if totalSessions > 0 {
-		view.NonDefaultPct = fmt.Sprintf("%.0f%%", float64(nonDefault)/float64(totalSessions)*100)
-	}
-
-	labels := make([]string, 0, len(chartOrder))
-	tokenCounts := make([]int64, 0, len(chartOrder))
-	for _, ck := range chartOrder {
-		labels = append(labels, ck)
-		tokenCounts = append(tokenCounts, chartTokens[ck])
-	}
-	// One leaderboard: token magnitude bar plus the est. cost on the same row.
-	for _, b := range barsFromPairs(labels, tokenCounts, 8, formatTokensCompact) {
-		cost := chartCost[b.Label]
-		view.ProfileBars = append(view.ProfileBars, profileCostRow{
-			Label:   b.Label,
-			Tokens:  b.Count,
-			Cost:    costSummaryLabel(cost),
-			Percent: b.Percent,
-		})
-	}
-
-	for _, tk := range tableOrder {
-		agg := table[tk]
-		agg.row.Sessions = formatPanelInt(agg.sessions)
-		agg.row.Tokens = formatTokensCompact(agg.tokens)
-		agg.row.Cost = costSummaryLabel(agg.cost)
-		agg.row.LastSeen = agg.lastSeen
-		view.Rows = append(view.Rows, agg.row)
-	}
-	return view
-}
-
-// buildProfileTrend reshapes profiles_by_day rows (DAY, AGENT, PROFILE,
-// SESSIONS) into heatmap-shaped (day, agent·profile, sessions) rows and
-// delegates to buildActivityTrend for the stacked weekly fold.
-func buildProfileTrend(rows []*prosav1.AnalyticsRow) trendView {
-	mapped := make([]*prosav1.AnalyticsRow, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 4 {
-			continue
-		}
-		if n, _ := strconv.ParseInt(strings.TrimSpace(row.Values[3]), 10, 64); n <= 0 {
-			continue
-		}
-		mapped = append(mapped, &prosav1.AnalyticsRow{
-			Values: []string{row.Values[0], row.Values[1] + "·" + row.Values[2], row.Values[3]},
-		})
-	}
-	return buildActivityTrend(mapped)
-}
-
-func profileLabelsFromUsageRows(rows []*prosav1.AnalyticsRow) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 4 {
-			continue
-		}
-		v := strings.TrimSpace(row.Values[3])
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
+func withLast(q url.Values, last string) url.Values {
+	out := stripQuery(q, "session", "page")
+	out.Set("last", last)
 	return out
+}
+
+// profileDevices counts by device, agent and profile. Each name of a row
+// narrows the page's filters further than the one before it.
+func profileDevices(facts []*fact, devices deviceNames, query url.Values) []profileDeviceRow {
+	link := func(set ...string) string { return withQuery("/sessions", query, set...) }
+	var out []profileDeviceRow
+	for _, d := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, devices.compare) {
+		for i, g := range groupFacts(d.Facts, profileOf, profileKey.compare) {
+			out = append(out, profileDeviceRow{
+				Mark: agentMark(g.Key.Agent), Device: devices.of(d.Key), Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
+				DeviceURL: link("device", d.Key), AgentURL: link("device", d.Key, "agent", g.Key.Agent),
+				ProfileURL: link("device", d.Key, "agent", g.Key.Agent, "profile", g.Key.Profile),
+				Sessions:   formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
+				Last: relativeTime(g.Sum.Last), LastFull: stamp(g.Sum.Last), Repeated: i > 0,
+			})
+		}
+	}
+	return out
+}
+
+func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev selection, total *tally, groups []factGroup[profileKey], win factWindow, devices deviceNames, carry url.Values, lastUse time.Time) *profileDetail {
+	query := cloneValues(carry)
+	query.Set("agent", k.Agent)
+	query.Set("profile", k.Profile)
+	facts := now.Facts
+	places, regions := now.places(measureSessions)
+	fam := p.familiesFor(r, regionNames(regions))
+	d := &profileDetail{
+		Mark: agentMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: !now.empty(), Started: len(facts) > 0,
+		Last: relativeTime(lastUse), SessionsURL: withQuery("/sessions", query), AllTimeURL: withQuery("/profiles", query, "last", "all"),
+		Figures:     fleetFigures(now.sum(), prev.sum(), total, win.Compare),
+		Projects:    fleetProjects(places, fam, fleetProjectLimit, query),
+		ProjectsURL: withQuery("/projects", query), MoreProjects: max(0, len(places)-fleetProjectLimit),
+		Latest: latestSessions(facts, fam, fleetSessionLimit, query),
+	}
+	if !lastUse.IsZero() {
+		d.LastFull = stamp(lastUse)
+	}
+	for i, g := range groups {
+		if g.Key == k && len(groups) > 1 {
+			d.Standing = "Busiest of " + pluralizeInt(len(groups), "profile", "profiles")
+			if i > 0 {
+				d.Standing = ordinal(i+1) + " busiest of " + pluralizeInt(len(groups), "profile", "profiles")
+			}
+		}
+	}
+	d.Trend = placeSeries(facts, places, win, fam, query)
+	d.Models, d.ModelCount = countBy(facts, 8, factModel, func(m string) barRow {
+		return barRow{Name: displayModel(m), Title: m}
+	})
+	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return f.DeviceID }, func(id string) barRow {
+		return barRow{Name: devices.of(id), URL: withQuery("/sessions", query, "device", id)}
+	})
+	names := make([]string, 0, len(d.Devices))
+	for _, row := range d.Devices {
+		names = append(names, row.Name)
+	}
+	d.On = joinWords(names)
+	return d
+}
+
+// placeSeries stacks sessions over time by project, in the map's colors.
+func placeSeries(facts []*fact, places []*placeSum, win factWindow, fam *families, query url.Values) regionTrend {
+	by := map[string][]*fact{}
+	for _, f := range facts {
+		by[f.Place.Slug] = append(by[f.Place.Slug], f)
+	}
+	series := make([]fleetSeries, 0, len(places))
+	for _, ps := range places {
+		series = append(series, fleetSeries{
+			Name: ps.Name, Class: fam.land(ps.place), Facts: by[ps.Slug],
+			URL: withQuery("/sessions", query, "place", ps.Slug),
+		})
+	}
+	return fleetTrend(facts, win.Since, win.Until, series)
+}
+
+func joinWords(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }

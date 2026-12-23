@@ -1,35 +1,18 @@
-// SSE client: connects to /events and bumps the "new sessions" badge
-// when the server NOTIFYs that a session was inserted/updated.
+// Counts the sessions that arrive or change while the page is open.
 (function () {
   if (typeof EventSource === "undefined") return;
-  var es = new EventSource("/events");
-  var badge = document.getElementById("new-sessions-count");
-  var count = 0;
-  function repaint() {
+  const seen = new Set();
+
+  function paint() {
+    const badge = document.getElementById("new-sessions-count");
     if (!badge) return;
-    if (count === 0) {
-      badge.textContent = "0";
-      badge.classList.add("zero");
-    } else {
-      badge.textContent = String(count);
-      badge.classList.remove("zero");
-    }
+    badge.textContent = String(seen.size);
+    badge.classList.toggle("zero", seen.size === 0);
   }
-  es.addEventListener("session.changed", function () {
-    count += 1;
-    repaint();
+
+  new EventSource("/events").addEventListener("session.changed", event => {
+    seen.add(event.data);
+    paint();
   });
-  es.onerror = function () {
-    // EventSource auto-reconnects; just log.
-    console.warn("SSE connection lost; will retry");
-  };
-  // Reset badge when the user reloads or clicks the brand.
-  var brand = document.querySelector(".brand");
-  if (brand) {
-    brand.addEventListener("click", function () {
-      count = 0;
-      repaint();
-    });
-  }
-  repaint();
+  document.addEventListener("htmx:historyRestore", paint);
 })();

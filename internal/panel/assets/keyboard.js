@@ -14,10 +14,22 @@
     if (covered && !panel.contains(document.activeElement)) panel.focus();
   }
 
+  function linkFor(id) {
+    return id && Array.from(document.querySelectorAll(feedLink))
+      .find(link => new URL(link.href).searchParams.get("session") === id);
+  }
+
+  // A subagent has no row of its own, so its parent's row stays marked.
+  function markOpen(row) {
+    document.querySelectorAll(feedLink + ".is-open").forEach(el => el.classList.remove("is-open"));
+    row?.classList.add("is-open");
+  }
+
   function restorePanel() {
     const id = new URLSearchParams(window.location.search).get("session");
-    opener = id && Array.from(document.querySelectorAll(feedLink))
-      .find(link => new URL(link.href).searchParams.get("session") === id);
+    opener = linkFor(id);
+    markOpen(opener);
+    opener?.scrollIntoView({ block: "center" });
     syncBackground();
     const panel = document.getElementById("side-panel");
     if (id && panel?.firstElementChild) panel.focus();
@@ -27,6 +39,7 @@
     const panel = document.querySelector("#side-panel");
     if (!panel?.firstElementChild) return;
     panel.replaceChildren();
+    markOpen(null);
     syncBackground();
     const url = new URL(window.location);
     url.searchParams.delete("session");
@@ -40,6 +53,7 @@
   mobile.addEventListener("change", syncBackground);
   document.addEventListener("htmx:historyRestore", restorePanel);
   restorePanel();
+  if (window.location.hash === "#search") document.getElementById("search")?.focus();
 
   document.addEventListener("keydown", function (ev) {
     if (ev.defaultPrevented || ev.isComposing || ev.metaKey) return;
@@ -56,12 +70,12 @@
     }
     if (ev.key === "/") {
       ev.preventDefault();
-      const search = document.querySelector("#search");
+      const search = Array.from(document.querySelectorAll("#search, #site-search")).find(el => el.checkVisibility());
       if (search) {
         if (mobile.matches) closeSidePanel(false);
         search.focus();
       } else {
-        window.location.href = "/sessions";
+        window.location.href = "/sessions#search";
       }
       return;
     }
@@ -82,9 +96,12 @@
     if (ev.target.id !== "side-panel") return;
     const source = ev.detail.requestConfig?.elt;
     if (source?.matches(feedLink)) opener = source;
+    else opener = linkFor(ev.detail.pathInfo?.requestPath.split("/").pop()) || opener;
+    markOpen(opener);
+    opener?.scrollIntoView({ block: "nearest" });
     syncBackground();
+    ev.target.scrollTop = 0;
     if (mobile.matches || document.activeElement === source || document.activeElement === document.body) {
-      ev.target.scrollTop = 0;
       ev.target.focus();
     }
   });
@@ -97,11 +114,6 @@
   }, true);
 
   document.addEventListener("click", function (ev) {
-    if (ev.target.closest(".sp-close")) {
-      closeSidePanel(true, ev.detail > 0);
-      return;
-    }
-    if (ev.target.closest('#side-panel, a[href*="session="]')) return;
-    closeSidePanel(false);
+    if (ev.target.closest(".sp-close")) closeSidePanel(true, ev.detail > 0);
   });
 })();

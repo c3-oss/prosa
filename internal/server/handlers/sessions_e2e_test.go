@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,13 +27,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/sessionkind"
 	serverMigrations "github.com/c3-oss/prosa/migrations/server"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -381,6 +386,8 @@ func newTestObjectStoreWithFake(t *testing.T) (*storage.ObjectStore, *fakeS3) {
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
+	stored  func() // called before the answer to a PUT
+	asked   func() // called before a HEAD
 }
 
 func newFakeS3() *fakeS3 {
@@ -411,9 +418,15 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.objects[key] = body
 		s.mu.Unlock()
+		if s.stored != nil {
+			s.stored()
+		}
 		w.Header().Set("ETag", `"test-etag"`)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodHead:
+		if s.asked != nil {
+			s.asked()
+		}
 		body, found := s.object(key)
 		if !found {
 			http.NotFound(w, r)
@@ -451,10 +464,22 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *fakeS3) put(key string, body []byte) {
+// bodies are the objects there are, in order.
+func (s *fakeS3) bodies() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.objects[key] = append([]byte(nil), body...)
+	out := []string{}
+	for _, body := range s.objects {
+		out = append(out, string(body))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *fakeS3) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.objects))
 }
 
 func (s *fakeS3) object(key string) ([]byte, bool) {
@@ -534,4 +559,75 @@ func randomHandlersHex(t *testing.T, n int) string {
 	_, err := rand.Read(b)
 	require.NoError(t, err)
 	return hex.EncodeToString(b)
+}
+
+// What a session answers is from one moment, so that its turns fit their count.
+func TestGetReadsASessionAtOnce(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	obj := newTestObjectStore(t)
+	withTurns := func(body string, n int) *connect.Request[prosav1.PushRequest] {
+		push := kindSessionPush("bearer-a", "one", "", body)
+		for i := 1; i < n; i++ {
+			turn := proto.Clone(push.Msg.Turns[0]).(*prosav1.Turn)
+			turn.Content = fmt.Sprintf("turn %d", i)
+			push.Msg.Turns = append(push.Msg.Turns, turn)
+		}
+		return push
+	}
+	pushing := newPushClient(t, pool, obj, "admin-token")
+	_, err := pushing.Push(ctx, withTurns("three", 3))
+	require.NoError(t, err)
+
+	var once sync.Once
+	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
+		if strings.HasPrefix(sql, "SELECT COUNT(*), COUNT(*) FILTER") { // the session is read
+			once.Do(func() {
+				_, err := pushing.Push(ctx, withTurns("one", 1))
+				assert.NoError(t, err)
+			})
+		}
+	}, nil), obj, "admin-token")
+	get := func() *prosav1.GetResponse {
+		req := connect.NewRequest(&prosav1.GetRequest{Id: "one", TurnLimit: 2, TurnTail: true})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := reading.Get(ctx, req)
+		require.NoError(t, err)
+		return resp.Msg
+	}
+	before, after := get(), get()
+	require.Equal(t, []int64{3, 3, 2}, []int64{before.TotalTurns, before.MessageTurns, int64(len(before.Turns))})
+	require.Equal(t, sha256Hex([]byte("three")), before.Session.RawHash)
+	require.Equal(t, []int64{1, 1, 1}, []int64{after.TotalTurns, after.MessageTurns, int64(len(after.Turns))})
+}
+
+func TestListChildrenReadsThemAtOnce(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	obj := newTestObjectStore(t)
+	pushing := newPushClient(t, pool, obj, "admin-token")
+	_, err := pushing.Push(ctx, kindSessionPush("bearer-a", "child", "lead", "raw"))
+	require.NoError(t, err)
+
+	var once sync.Once
+	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
+		if strings.Contains(sql, "FROM session_kinds") { // the sessions are read
+			once.Do(func() {
+				_, err := pushing.Push(ctx, kindSessionPush("bearer-a", "grandchild", "child", "raw"))
+				assert.NoError(t, err)
+			})
+		}
+	}, nil), obj, "admin-token")
+	kinds := func() []string {
+		req := connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: "lead"})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := reading.ListChildren(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Sessions, 1)
+		return resp.Msg.Sessions[0].Kinds
+	}
+	require.Empty(t, kinds())
+	require.Equal(t, []string{sessionkind.KindOrchestrator}, kinds())
 }

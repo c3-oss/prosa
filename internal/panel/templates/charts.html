@@ -1,0 +1,45 @@
+{{/* chart draws a charts.Plot. Dot is (list plot name id). */}}
+{{define "chart"}}
+{{$plot := index . 0}}{{$name := index . 1}}
+{{if $plot.Empty}}<p class="empty">Nothing in this window.</p>{{else}}
+<figure class="chart{{if $plot.Columns}} is-columns{{end}}" data-chart="{{index . 2}}">
+  <div class="chart-frame" style="height: {{$plot.Height}}px">
+    {{range $plot.YTicks}}<span class="chart-y" style="bottom: {{.At}}%"><span>{{.Label}}</span></span>{{end}}
+    <div class="chart-plot" tabindex="0" role="img" aria-label="{{$name}}">
+      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+        {{range $plot.Series}}<path class="series {{.Class}}" d="{{.Path soft}}"/>{{end}}
+      </svg>
+      <span class="chart-cross" hidden></span>
+    </div>
+  </div>
+  <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span style="left: {{.At}}%">{{.Label}}</span>{{end}}</div>
+  <script type="application/json">{{$plot.Data}}</script>
+  <details class="chart-table">
+    <summary class="link-btn">Show as table</summary>
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th></th>{{range $plot.Series}}<th class="n">{{.Name}}</th>{{end}}</tr></thead>
+        <tbody>{{range $plot.Rows}}<tr><th>{{.Label}}</th>{{range .Values}}<td class="n">{{.}}</td>{{end}}</tr>{{end}}</tbody>
+      </table>
+    </div>
+  </details>
+</figure>
+{{end}}
+{{end}}
+
+{{define "relief-key"}}
+<div class="relief-key" aria-label="Scale: sessions, each tint starts at the number shown">
+  <span>Sessions from</span>
+  {{range .Legend}}<span class="relief-step"><i class="relief level-{{.Level}}"></i>{{.From}}</span>{{end}}
+</div>
+{{end}}
+
+{{/* minimap is the map without lettering, for orientation. Dot is a mapView. */}}
+{{define "minimap"}}
+<div class="minimap" style="aspect-ratio: {{.Width}} / {{.Height}}">
+  {{range .Regions}}{{range .Tiles}}
+    {{if .URL}}<a class="mini {{.Land}}{{if .Here}} is-here{{end}}" href="{{.URL}}" data-tip="{{.Name}}" aria-label="{{.Title}}" tabindex="-1" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></a>
+    {{else}}<span class="mini {{.Land}}{{if .Here}} is-here{{end}}" data-tip="{{.Name}}" role="img" aria-label="{{.Title}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></span>{{end}}
+  {{end}}{{end}}
+</div>
+{{end}}

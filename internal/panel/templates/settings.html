@@ -1,140 +1,111 @@
 {{define "settings"}}{{template "base" .}}{{end}}
 {{define "side"}}{{end}}
 {{define "content"}}
-  <h1>Settings</h1>
+<div class="page page-settings">
+  <header class="head"><h1>Settings</h1></header>
 
-  <section class="settings-card">
-    <h2>Logged in as</h2>
-    <dl>
-      <dt>Email</dt>
-      <dd>{{.Email}}</dd>
-    </dl>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn" type="submit">Log out</button>
-    </form>
-  </section>
-
-  <section class="settings-card"
-           x-data="{
-             theme: '{{.Current}}',
-             csrf: '{{.CSRF}}',
-             status: '',
-             apply(t) {
-               this.theme = t;
-               document.documentElement.dataset.theme = t;
-               this.status = 'Saving...';
-               var self = this;
-               var body = new URLSearchParams();
-               body.set('theme', t);
-               body.set('csrf', this.csrf);
-               fetch('/settings/theme', {
-                 method: 'POST',
-                 headers: { 'HX-Request': 'true', 'Content-Type': 'application/x-www-form-urlencoded' },
-                 body: body.toString()
-               }).then(function (r) { self.status = r.ok ? 'Saved' : 'Save failed'; })
-                 .catch(function () { self.status = 'Save failed'; });
-             }
-           }">
-    <h2>Appearance</h2>
-    <p class="settings-hint">
-      Saved to your account — applies immediately and follows you across browsers.
-      <span class="settings-status" x-text="status"></span>
-    </p>
-    <div class="theme-options" role="radiogroup" aria-label="Theme">
-      {{range .Themes}}
-      <label class="theme-option" :class="{ 'is-active': theme === '{{.ID}}' }">
-        <input type="radio" name="theme" value="{{.ID}}"
-               :checked="theme === '{{.ID}}'" @change="apply('{{.ID}}')">
-        <span class="theme-swatch" aria-hidden="true">
-          {{range .Swatch}}<span class="theme-swatch-dot" style="background: {{.}}"></span>{{end}}
-        </span>
-        <span class="theme-option-label">{{.Label}}</span>
-        <span class="theme-option-hint">{{.Hint}}</span>
-      </label>
-      {{end}}
+  <section class="setting">
+    <div class="setting-about"><h2>Account</h2></div>
+    <div class="setting-body setting-row">
+      <p>Logged in as <b>{{.Email}}</b></p>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn" type="submit">Log out</button>
+      </form>
     </div>
   </section>
 
-  <section class="settings-card"
-           x-data="{
-             defaultWindow: '{{.DefaultWindow}}',
-             csrf: '{{.CSRF}}',
-             status: '',
-             apply(w) {
-               this.defaultWindow = w;
-               this.status = 'Saving...';
-               var self = this;
-               var body = new URLSearchParams();
-               body.set('window', w);
-               body.set('csrf', this.csrf);
-               fetch('/settings/window', {
-                 method: 'POST',
-                 headers: { 'HX-Request': 'true', 'Content-Type': 'application/x-www-form-urlencoded' },
-                 body: body.toString()
-               }).then(function (r) { self.status = r.ok ? 'Saved' : 'Save failed'; })
-                 .catch(function () { self.status = 'Save failed'; });
-             }
-           }">
-    <h2>Time window</h2>
-    <p class="settings-hint" x-show="status" x-cloak><span class="settings-status" x-text="status"></span></p>
-    <label class="settings-field">
-      <span>Default window</span>
-      <select class="select" name="window" x-model="defaultWindow" @change="apply(defaultWindow)">
-        {{range .WindowOptions}}
-        <option value="{{.Value}}" {{if eq $.DefaultWindow .Value}}selected{{end}}>{{.Label}}</option>
-        {{end}}
-      </select>
-    </label>
+  <section class="setting" x-data="setting('shape', '{{.Shape}}')" data-csrf="{{.CSRF}}">
+    <div class="setting-about">
+      <header class="setting-title"><h2>Shape</h2><p role="status" x-text="status"></p></header>
+      <p>Corners, gaps and lettering. Works with every theme.</p>
+    </div>
+    <div class="setting-body theme-options shape-options" role="radiogroup" aria-label="Shape">
+      {{range .Shapes}}<label class="theme-option" data-shape="{{.ID}}">{{template "theme-option" (list "shape" . (eq .ID $.Shape))}}</label>{{end}}
+    </div>
   </section>
 
-  <section class="settings-card">
-    <h2>App tokens</h2>
-    <p class="settings-hint">Read-only analytics tokens for automation.</p>
+  <section class="setting" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
+    <div class="setting-about">
+      <header class="setting-title"><h2>Theme</h2><p role="status" x-text="status"></p></header>
+      <p>Applies at once and follows you to other browsers.</p>
+    </div>
+    <div class="setting-body theme-options" role="radiogroup" aria-label="Theme">
+      {{range .Themes}}<label class="theme-option" data-theme="{{.ID}}">{{template "theme-option" (list "theme" . (eq .ID $.Theme))}}</label>{{end}}
+    </div>
+  </section>
+
+  <section class="setting" x-data="setting('window', '{{.DefaultWindow}}')" data-csrf="{{.CSRF}}">
+    <div class="setting-about">
+      <header class="setting-title"><h2>Time window</h2><p role="status" x-text="status"></p></header>
+      <p>What each page shows until you choose another window there.</p>
+    </div>
+    <div class="setting-body">
+      <div class="seg" role="radiogroup" aria-label="Default window">
+        {{range .WindowOptions}}<label title="{{windowTitle .Value}}"><input class="sr-only" type="radio" name="window" value="{{.Value}}"{{if eq $.DefaultWindow .Value}} checked{{end}} @change="save($el.value)">{{.Label}}</label>{{end}}
+      </div>
+    </div>
+  </section>
+
+  <section class="setting">
+    <div class="setting-about">
+      <h2>App tokens</h2>
+      <p>Let another program read your analytics. A token cannot change anything.</p>
+    </div>
+    <div class="setting-body">
     {{if .AppTokenError}}
-      <p class="settings-error">{{.AppTokenError}}</p>
+      <p class="notice is-bad" role="alert">{{.AppTokenError}}</p>
     {{end}}
     {{if .NewAppToken}}
-      <div class="settings-secret">
-        <span>New token</span>
+      <div class="secret">
+        <span>New token. Copy it now, it is not shown again.</span>
         <code>{{.NewAppToken}}</code>
       </div>
     {{end}}
-    <form class="settings-inline-form" method="post" action="/settings/app-tokens">
+    <form class="setting-form" method="post" action="/settings/app-tokens">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label class="settings-field">
+      <label class="field">
         <span>Name</span>
         <input class="input" type="text" name="name" value="prosa-webp-widgets" autocomplete="off">
       </label>
       <button class="btn" type="submit">Create token</button>
     </form>
 
-    <div class="settings-token-list">
+    <ul class="tokens">
       {{range .AppTokens}}
-        <div class="settings-token">
-          <div>
-            <div class="settings-token-name">{{.Name}}</div>
-            <div class="settings-token-meta">created {{.Created}} · last used {{.LastUsed}} · {{.Status}}</div>
-          </div>
+        <li class="setting-row">
+          <p><b>{{.Name}}</b>{{if not .Active}} <span class="tag is-bad">Revoked</span>{{end}}<small>Created {{.Created}}, last used {{.LastUsed}}</small></p>
           {{if .Active}}
-            <form method="post" action="/settings/app-tokens/revoke">
+            <form method="post" action="/settings/app-tokens/revoke" data-confirm="Revoke {{.Name}}? Programs that use it stop reading your analytics.">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <input type="hidden" name="id" value="{{.ID}}">
               <button class="btn btn-danger" type="submit">Revoke</button>
             </form>
           {{end}}
-        </div>
+        </li>
       {{else}}
-        <p class="settings-hint">No app tokens yet.</p>
+        <li class="note">No app tokens yet.</li>
       {{end}}
+    </ul>
     </div>
   </section>
 
-  <section class="settings-card">
-    <h2>Reset preferences</h2>
-    <form method="post" action="/settings/reset">
+  <section class="setting">
+    <div class="setting-about">
+      <h2>Reset</h2>
+      <p>Returns the theme, the shape and every saved window to the default. Project colors stay.</p>
+    </div>
+    <form class="setting-body" method="post" action="/settings/reset" data-confirm="Reset the theme, the shape and every saved window?">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="btn btn-danger" type="submit">Reset preferences</button>
     </form>
   </section>
+</div>
+{{end}}
+
+{{/* theme-option shows a look on a small map. Dot is (list field option on). */}}
+{{define "theme-option"}}{{$option := index . 1}}
+<input class="sr-only" type="radio" name="{{index . 0}}" value="{{$option.ID}}"{{if index . 2}} checked{{end}} @change="save($el.value)">
+<span class="theme-map" aria-hidden="true"><i class="f1 t0"></i><i class="f2 t0"></i><i class="f3 t0"></i><i class="f4 t0"></i><i class="f5 t0"></i><i class="f6 t0"></i></span>
+<span><b>{{$option.Label}}</b><small>{{$option.Hint}}</small></span>
 {{end}}

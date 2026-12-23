@@ -1,33 +1,25 @@
 {{define "login"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="atlas">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Login · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
 </head>
-<body>
-  <div class="center">
-    <div class="login-box">
-      <h1>prosa</h1>
-      <p>{{.Tagline}}</p>
-      {{if .GitHubURL}}
-        <a class="btn btn-primary" href="{{.GitHubURL}}">Sign in with GitHub</a>
-      {{end}}
-      {{if .DevLoginEnabled}}
-        <form method="post" action="/dev-login">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="btn" type="submit">Dev login as {{.DevLoginEmail}}</button>
-        </form>
-        <div class="dev-warn">
-          PROSA_PANEL_DEV_LOGIN is set — OAuth is bypassed locally.<br>
-          Do NOT enable in production.
-        </div>
-      {{end}}
-      {{if .Error}}
-        <p style="color: var(--danger)">{{.Error}}</p>
-      {{end}}
-    </div>
-  </div>
+<body class="gate">
+  {{template "gate-map"}}
+  <main class="gate-box">
+    <h1>prosa</h1>
+    <p>{{.Tagline}}</p>
+    {{if .Error}}<p class="notice is-bad" role="alert">{{.Error}}</p>{{end}}
+    {{if .GitHubURL}}<a class="btn btn-primary btn-large" href="{{.GitHubURL}}">Sign in with GitHub</a>{{end}}
+    {{if .DevLoginEnabled}}
+      <form method="post" action="/dev-login">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-large{{if not .GitHubURL}} btn-primary{{end}}" type="submit">Dev login as {{.DevLoginEmail}}</button>
+      </form>
+      <p class="note"><code>PROSA_PANEL_DEV_LOGIN</code> is set, so sign-in is skipped on this machine. Do not use it in production.</p>
+    {{end}}
+  </main>
 </body>
 </html>{{end}}

@@ -20,9 +20,13 @@ service AnalyticsService {
 message GetReportRequest {
   // One of: sessions | tools | models | projects | profiles | errors |
   // heatmap | usage | hours | usage_by_model | errors_by_model |
-  // usage_by_day | usage_by_hour | punchcard | durations |
+  // error_rates | session_kinds | usage_by_day | usage_by_hour | punchcard | durations |
   // duration_stats | subagents | subagent_usage_by_day |
   // subagent_parents | profile_usage | profiles_by_day.
+  //
+  // error_rates has a row per model: MODEL, FLAGGED sessions, CHECKED
+  // sessions, ALL_CHECKED, the sessions of every model, and LATEST, up to
+  // ten flagged sessions as a JSON array of [started, agent, project, id].
   string report = 1;
 
   google.protobuf.Timestamp since = 2;
@@ -47,12 +51,22 @@ message GetReportRequest {
   // Nonempty lists take precedence over the corresponding single filter.
   repeated string agents = 13;
   repeated string project_matches = 14;
+  // projects matches the one project a session belongs to: its remote, or
+  // its marker without a remote, or its path without either. An empty name
+  // matches the sessions without a project.
+  repeated string projects = 15;
+  // compare_since asks for previous_rows too: the same report for the time
+  // from there up to since, read at the same moment. heatmap, usage,
+  // usage_by_model, usage_by_day, subagent_usage_by_day and profile_usage
+  // refuse it.
+  google.protobuf.Timestamp compare_since = 16;
 }
 
 message GetReportResponse {
   // Column headers for the report; rendered as-is by the panel and CLI.
   repeated string headers = 1;
   repeated AnalyticsRow rows = 2;
+  repeated AnalyticsRow previous_rows = 3;
 }
 
 message AnalyticsRow {

@@ -52,18 +52,6 @@ func parseWindow(s string) (time.Duration, error) {
 	return 0, fmt.Errorf("unrecognized window %q (try 12h, 7d, 30d)", s)
 }
 
-func analyticsRequest(report string, since, until time.Time, q url.Values) *prosav1.GetReportRequest {
-	req := &prosav1.GetReportRequest{
-		Report:      report,
-		Since:       timestamppb.New(since),
-		Until:       timestamppb.New(until),
-		DeviceNames: pickDeviceNames(q),
-	}
-	req.ProjectMatch = q.Get("project")
-	req.Agent = q.Get("agent")
-	return req
-}
-
 // parseDashboardWindow resolves the dashboard's last filter into time
 // bounds. Defaults to 30d; the "all" sentinel maps to a -100y lower bound.
 func parseDashboardWindow(lastRaw string, now time.Time) (since, until time.Time, err error) {
@@ -104,12 +92,12 @@ func dashboardReportRequest(report string, since, until time.Time, agents, proje
 }
 
 func dashboardOptions(names, selected []string) []string {
-	if len(selected) == 0 {
-		return names
+	for _, v := range selected {
+		if !slices.Contains(names, v) {
+			names = append(names, v)
+		}
 	}
-	names = append(names, selected...)
-	slices.Sort(names)
-	return slices.Compact(names)
+	return names
 }
 
 // buildDashboardActiveFilters renders one removal chip per active filter,
@@ -117,7 +105,7 @@ func dashboardOptions(names, selected []string) []string {
 func buildDashboardActiveFilters(q url.Values, basePath, last, defaultLast string, agents, projects, devices, profiles []string) []activeFilter {
 	var out []activeFilter
 	mk := func(label, value string, removeQuery url.Values) activeFilter {
-		removeQuery.Del("session")
+		removeQuery = stripQuery(removeQuery, "session", "year")
 		removeURL := basePath
 		if encoded := removeQuery.Encode(); encoded != "" {
 			removeURL += "?" + encoded

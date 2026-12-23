@@ -17,10 +17,10 @@ import (
 )
 
 func runPricedUsage(ctx context.Context, pool *pgxpool.Pool, msg *prosav1.GetReportRequest) (*connect.Response[prosav1.GetReportResponse], error) {
-	whereSQL, args, err := buildWhere(ctx, msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if msg.CompareSince != nil {
+		return nil, errNoComparison
 	}
+	whereSQL, args := buildWhere(msg)
 	rows, err := pool.Query(ctx, `SELECT s.id, s.agent, s.device_id, s.profile, s.model,
 		s.started_at, s.last_activity_at, s.parent_session_id,
 		COALESCE(NULLIF(d.friendly_name, ''), s.device_id), su.session_id,

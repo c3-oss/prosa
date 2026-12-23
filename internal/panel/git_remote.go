@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"regexp"
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -67,25 +68,24 @@ func shortenHomePath(path string) string {
 	return path
 }
 
+var (
+	// scpRemote matches "git@host:owner/repo".
+	scpRemote = regexp.MustCompile(`^[\w.-]+@([\w.-]+):(.+)$`)
+	urlRemote = regexp.MustCompile(`^(https?|ssh|git|git\+ssh)://`)
+)
+
 func parseGitRemote(raw string) (host, owner, repo string, ok bool) {
 	raw = strings.TrimSpace(raw)
 	raw = strings.TrimSuffix(raw, ".git")
 	if raw == "" {
 		return "", "", "", false
 	}
-	if strings.HasPrefix(raw, "git@") {
-		rest := strings.TrimPrefix(raw, "git@")
-		colon := strings.Index(rest, ":")
-		if colon < 0 {
-			return "", "", "", false
-		}
-		host = rest[:colon]
-		pathPart := strings.Trim(rest[colon+1:], "/")
-		return splitOwnerRepo(host, pathPart)
+	if m := scpRemote.FindStringSubmatch(raw); m != nil {
+		return splitOwnerRepo(m[1], strings.Trim(m[2], "/"))
 	}
-	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+	if urlRemote.MatchString(raw) {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" {
+		if err != nil || u.Hostname() == "" {
 			return "", "", "", false
 		}
 		return splitOwnerRepo(u.Hostname(), strings.Trim(u.Path, "/"))
@@ -93,17 +93,13 @@ func parseGitRemote(raw string) (host, owner, repo string, ok bool) {
 	return "", "", "", false
 }
 
+// splitOwnerRepo keeps every group above the repository in owner.
 func splitOwnerRepo(host, pathPart string) (string, string, string, bool) {
-	segs := strings.Split(pathPart, "/")
-	if len(segs) < 2 {
+	cut := strings.LastIndex(pathPart, "/")
+	if cut <= 0 || cut == len(pathPart)-1 {
 		return "", "", "", false
 	}
-	owner := segs[len(segs)-2]
-	repo := segs[len(segs)-1]
-	if owner == "" || repo == "" {
-		return "", "", "", false
-	}
-	return host, owner, repo, true
+	return strings.ToLower(host), pathPart[:cut], pathPart[cut+1:], true
 }
 
 func projectDisplayFromSession(s *prosav1.Session) projectDisplay {
@@ -139,7 +135,8 @@ func projectLink(d projectDisplay) template.HTML {
 	label := template.HTMLEscapeString(d.Label)
 	var b strings.Builder
 	if d.Filter != "" && d.Label != "(unscoped)" {
-		fmt.Fprintf(&b,
+		fmt.Fprintf(
+			&b,
 			`<a class="project-link" href="/sessions?project=%s" title="view sessions"><span>%s</span></a>`,
 			url.QueryEscape(d.Filter), label,
 		)
@@ -147,14 +144,9 @@ func projectLink(d projectDisplay) template.HTML {
 		fmt.Fprintf(&b, `<span class="project-link"><span>%s</span></span>`, label)
 	}
 	if d.URL != "" {
-		icon := ""
-		switch d.Provider {
-		case "github":
-			icon = iconGitHubSVG
-		case "gitlab":
-			icon = iconGitLabSVG
-		}
-		fmt.Fprintf(&b,
+		icon := providerIcon(d.Provider)
+		fmt.Fprintf(
+			&b,
 			` <a class="project-external-link" href="%s" target="_blank" rel="noopener" title="open repository">%s</a>`,
 			template.HTMLEscapeString(d.URL), icon,
 		)
@@ -162,24 +154,14 @@ func projectLink(d projectDisplay) template.HTML {
 	return template.HTML(b.String())
 }
 
-// projectLabel renders the provider icon + label without a hyperlink, for
-// rows that are already an anchor — a nested <a> is invalid HTML and the
-// parser would otherwise close the outer link early and spill the rest.
-func projectLabel(d projectDisplay) template.HTML {
-	if d.Label == "" {
-		d.Label = "(unscoped)"
-	}
-	icon := ""
-	switch d.Provider {
+func providerIcon(provider string) template.HTML {
+	switch provider {
 	case "github":
-		icon = iconGitHubSVG
+		return iconGitHubSVG
 	case "gitlab":
-		icon = iconGitLabSVG
+		return iconGitLabSVG
 	}
-	return template.HTML(fmt.Sprintf(
-		`<span class="project-name">%s<span>%s</span></span>`,
-		icon, template.HTMLEscapeString(d.Label),
-	))
+	return ""
 }
 
 const iconGitHubSVG = `<svg class="project-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>`

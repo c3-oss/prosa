@@ -199,28 +199,28 @@ message ListRequest {
   string project_marker = 6;
   string agent = 7;
   string device_name = 8;      // matches sessions.device_id or devices.friendly_name
-  int32 limit = 9;             // default 200
+  int32 limit = 9;             // default 200, no maximum
   // device_names is the panel-side multi-select equivalent of
   // device_name. When non-empty, the server matches any device whose
   // id or friendly_name is in the list (device_name is ignored).
   repeated string device_names = 10;
   // query, when non-empty, restricts results to sessions containing a
-  // turn whose content matches the FTS query (plainto_tsquery). Ranks
-  // are then used to order results, overriding sort_by.
+  // turn whose content matches the FTS query (plainto_tsquery). Without
+  // a sort_by, the best matches come first.
   string query = 11;
   // offset is the 0-based row offset for paged reads. Clamped to >= 0
   // by the server. Pair with limit for page-N navigation.
   int32 offset = 12;
   // sort_by selects the column. Allowed values: "" (default,
   // started_at), "started_at", "total_tokens", "agent", "project",
-  // "device". Any other value is rejected. Ignored when query is set
-  // (FTS rank wins). Cost sorting is handled in the panel (not stored
+  // "device". Any other value is rejected. With a query, "" orders by
+  // FTS rank. Cost sorting is handled in the panel (not stored
   // server-side). Direction is controlled by sort_dir.
   string sort_by = 13;
   // sort_dir selects ascending or descending order for sort_by.
   // Allowed values: "" (column default: started_at and total_tokens
   // desc; agent, project, device asc), "asc", "desc". Ignored when
-  // query is set (FTS rank wins).
+  // results are ordered by FTS rank.
   string sort_dir = 14;
   // agents is the panel-side multi-select equivalent of agent. When
   // non-empty, the server matches any session whose agent is in the list
@@ -232,10 +232,8 @@ message ListRequest {
   // ignored).
   repeated string project_matches = 16;
   // top_level_only restricts results to sessions with no parent (i.e.
-  // not a subagent / child session). The panel uses this to render the
-  // Sessions table grouped by parent without double-counting children
-  // as top-level rows. Pagination + total_count apply to the filtered
-  // (parent-only) set.
+  // not a subagent / child session). Pagination + total_count apply to
+  // the filtered (parent-only) set.
   bool top_level_only = 17;
   // profile matches sessions.profile exactly (CLI --profile).
   string profile = 18;
@@ -247,6 +245,16 @@ message ListRequest {
   repeated string kinds = 20;
   // Populate grouped_cost for parents with children in top-level lists.
   bool include_child_costs = 21;
+  // synced_since restricts results to sessions pushed at or after this
+  // time, and to their parents before and after the push. A client that
+  // keeps a copy of the list passes the as_of of its last read to get what
+  // changed.
+  google.protobuf.Timestamp synced_since = 22;
+  // after_id continues a list ordered by started_at desc, without a query:
+  // until is when the last session of the page before started, and after_id is
+  // its ID. A session that stays as it is while a client reads page after
+  // page this way is on one of them. total_count then counts what follows.
+  string after_id = 23;
 }
 
 message ListResponse {
@@ -255,6 +263,10 @@ message ListResponse {
   // (and query, when set), ignoring limit/offset. Lets paginators
   // render "page N of M" without a separate count call.
   int64 total_count = 2;
+  // as_of is where the next read has to start, on the server's clock: a
+  // minute before this one began, because a push is dated shortly before it
+  // can be read. A session pushed in that minute comes back once more.
+  google.protobuf.Timestamp as_of = 3;
 }
 
 message GetRequest {

@@ -101,6 +101,13 @@ func TestRemoteReadsAreCrossDeviceAndDeviceFilterMatchesNameOrID(t *testing.T) {
 	require.Len(t, searchResp.Msg.Hits, 1)
 	require.Equal(t, "tbox-session", searchResp.Msg.Hits[0].Session.Id)
 
+	// A device may be named like the ID of another one.
+	_, err = pool.Exec(ctx, `UPDATE devices SET friendly_name = $1 WHERE id = $2`, deviceB, deviceA)
+	require.NoError(t, err)
+	byID = list(&prosav1.ListRequest{DeviceNames: []string{deviceB}})
+	require.Len(t, byID.Sessions, 1)
+	require.Equal(t, "tbox-session", byID.Sessions[0].Id)
+
 	getReq := connect.NewRequest(&prosav1.GetRequest{Id: "tbox-session"})
 	getReq.Header().Set("Authorization", "Bearer "+bearerA)
 	getResp, err := client.Get(ctx, getReq)

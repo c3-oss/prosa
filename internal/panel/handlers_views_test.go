@@ -3,6 +3,8 @@ package panel
 import (
 	"bytes"
 	"html/template"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -138,14 +140,14 @@ func TestRawTranscriptPaging(t *testing.T) {
 		Session:  &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
 		Chunk:    "first <part>",
 		Progress: 65536,
-		Total:    131076,
+		Total:    200000,
 		NextURL:  "/raw/one?offset=65536",
 	}
 	var out bytes.Buffer
 	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
 	require.Contains(t, out.String(), `first &lt;part&gt;`)
 	require.Contains(t, out.String(), `hx-get="/raw/one?offset=65536"`)
-	require.Contains(t, out.String(), `<button class="raw-more" type="button"`)
+	require.Contains(t, out.String(), `<button class="btn raw-more" type="button"`)
 
 	out.Reset()
 	data.Chunk, data.Progress, data.NextURL = "middle", 131072, "/raw/one?offset=131072"
@@ -153,7 +155,7 @@ func TestRawTranscriptPaging(t *testing.T) {
 	require.Contains(t, out.String(), `hx-get="/raw/one?offset=131072"`)
 	require.Contains(t, out.String(), `tabindex="-1"`)
 	require.Contains(t, out.String(), `hx-swap="outerHTML"`)
-	require.Contains(t, out.String(), "131072 / 131076")
+	require.Contains(t, out.String(), "Load more (128 KB of 195 KB)")
 
 	out.Reset()
 	data.Chunk, data.Progress, data.EOF = "last", data.Total, true
@@ -178,7 +180,7 @@ func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))
 	html := out.String()
 	require.Contains(t, html, `hx-get="/sessions/abc/turns?before=200"`)
-	require.Contains(t, html, `<button class="transcript-older" type="button"`)
+	require.Contains(t, html, `<button class="btn transcript-older" type="button"`)
 	require.Contains(t, html, "200 more")
 	require.Contains(t, html, `class="bubble bubble-user"`)
 	require.NotContains(t, html, "x-data")
@@ -187,6 +189,22 @@ func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	data.OlderURL = ""
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))
 	require.NotContains(t, out.String(), "transcript-older")
+}
+
+func TestPromptDetailsFoldAway(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	data := transcriptPageData{TurnGroups: []render.TurnGroup{{Kind: "single", Turn: render.Turn{
+		Role:       "user",
+		UserExtras: &render.UserExtras{Reminders: []string{"one", "two"}, LocalCommandStdout: "<out>", GoalBudget: "10"},
+	}}}}
+	var out bytes.Buffer
+	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "transcript_page", data))
+	html := out.String()
+	require.Contains(t, html, "<summary>2 system reminders</summary>")
+	require.Contains(t, html, `<pre class="extra-block">&lt;out&gt;</pre>`)
+	require.Contains(t, html, `<details class="extra-details" open>`)
+	require.Equal(t, 3, strings.Count(html, "<details"))
 }
 
 func TestTranscriptSearchStatusAndPaging(t *testing.T) {
@@ -205,43 +223,8 @@ func TestTranscriptSearchStatusAndPaging(t *testing.T) {
 		require.Contains(t, body, `@htmx:after-request.window="pageLoaded($event)"`)
 		require.Contains(t, body, `role="status" aria-atomic="true"`)
 		require.Contains(t, body, `aria-label="session transcript" tabindex="-1"`)
-		require.Equal(t, older != "", strings.Contains(body, `class="transcript-older"`))
+		require.Equal(t, older != "", strings.Contains(body, `class="btn transcript-older"`))
 	}
-}
-
-func TestProfilesTemplateRendersRows(t *testing.T) {
-	views, err := loadViews()
-	require.NoError(t, err)
-
-	data := map[string]any{
-		"Title": "Profiles",
-		"Nav":   "profiles",
-		"CSRF":  "csrf-token",
-		"Last":  "30d",
-		"Usage": profileUsageView{
-			ActiveProfiles: "1",
-			NonDefaultPct:  "0%",
-			TotalTokens:    "1,500",
-			TotalSpend:     "$0.12",
-			Rows: []profilePanelRow{{
-				Device: "laptop", Agent: "codex", Profile: "default",
-				Sessions: "12", Tokens: "1.5k", Cost: "$0.12", LastSeen: "2026-05-30 09:00",
-			}},
-			HasData: true,
-		},
-		"Trend": trendView{BucketLabel: "per day"},
-	}
-
-	var out bytes.Buffer
-	require.NoError(t, views["profiles"].ExecuteTemplate(&out, "base", data))
-	html := out.String()
-	require.Contains(t, html, "Profiles")
-	require.Contains(t, html, `/sessions?device=laptop&last=30d`)
-	require.Contains(t, html, `/sessions?agent=codex&last=30d`)
-	require.Contains(t, html, `/sessions?profile=default&last=30d`)
-	require.Contains(t, html, "<td>12</td>")
-	require.Contains(t, html, "active profiles")
-	require.Contains(t, html, "sessions outside default")
 }
 
 func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
@@ -250,50 +233,18 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 
 	openURL := "/sessions?session=s1"
 	data := map[string]any{
-		"Title":            "Sessions",
-		"Nav":              "sessions",
-		"Last":             "30d",
-		"WindowLabel":      "30d",
-		"Agents":           panelAgents,
-		"AgentsSelected":   map[string]bool{},
-		"Projects":         []string{},
-		"ProjectsSelected": map[string]bool{},
-		"Devices":          []string{},
-		"DevicesSelected":  map[string]bool{},
-		"SortURLs": map[string]string{
-			"agent":        "/sessions?sort=agent",
-			"project":      "/sessions?sort=project",
-			"total_tokens": "/sessions?sort=total_tokens",
-			"cost":         "/sessions?sort=cost",
-			"device":       "/sessions?sort=device",
-			"started_at":   "/sessions?sort=started_at",
-		},
-		"SortArrows": map[string]string{},
-		"Cols": map[string]bool{
-			"agent":        true,
-			"project":      true,
-			"first_prompt": true,
-			"tokens":       true,
-			"cost":         true,
-			"device":       true,
-		},
-		"Sessions": []sessionRow{{
-			Id:              "s1",
-			Agent:           "codex",
-			ProjectLabel:    "prosa",
-			FirstPrompt:     "inspect row",
-			FirstPromptFull: "inspect row",
-			TokensTotal:     "1",
-			TokensTotalFull: "1",
-			Cost:            "$0.01",
-			Device:          "dev",
-			StartedRel:      "now",
-			StartedAtFull:   "2026-06-05 19:50:00",
-			OpenURL:         openURL,
-		}},
+		"Title": "Sessions",
+		"Nav":   "sessions",
+		"Last":  "30d",
+		"Filters": newPageFilters(httptest.NewRequest(http.MethodGet, "/sessions", nil), "/sessions", "30d", nil, "30d",
+			newFilterMenu("agent", "Agent", "All agents", "", panelAgents, nil, nil)),
+		"Sessions": []feedRow{{sessionLine: sessionLine{
+			ID: "s1", URL: openURL, When: "19:50", Place: "prosa", Title: "inspect row", Full: "inspect row",
+			Agent: "codex", Device: "dev", Tokens: "1", TokensFull: "1", Spend: "$0.01",
+		}}},
 		"Page":       1,
 		"PageCount":  1,
-		"TotalCount": 1,
+		"TotalCount": int64(1),
 	}
 
 	var out bytes.Buffer
@@ -311,7 +262,7 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(keyboard), ".session-feed a.feed-row[href]")
 	require.Contains(t, html, `id="side-panel" tabindex="-1" aria-label="Session details"`)
-	require.Contains(t, html, `class="session-feed"`)
+	require.Contains(t, html, `class="session-feed`)
 	require.Contains(t, rowTag, `hx-get="/sessions/s1"`)
 	require.Contains(t, rowTag, `hx-target="#side-panel"`)
 	require.Contains(t, rowTag, `hx-push-url="`+openURL+`"`)
@@ -325,7 +276,7 @@ func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {
 		{Role: "assistant", Content: "ok\x00 trailing"},
 		nil, // nil turn skipped
 	}
-	got := buildDisplayTurns(original)
+	got := buildDisplayTurns(original, "")
 	require.Len(t, got, 2, "nil turn is dropped, not preserved as zero value")
 	require.Equal(t, "user", got[0].Role)
 	require.Equal(t, "assistant", got[1].Role)
@@ -342,7 +293,7 @@ func TestBuildDisplayTurnsAssistantUsesMarkdown(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "assistant", Content: "**bold** and `code`"},
 	}
-	got := buildDisplayTurns(in)
+	got := buildDisplayTurns(in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.Contains(t, body, "<strong>bold</strong>")
@@ -353,7 +304,7 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "user", Content: "**not bold**\n<script>x</script>"},
 	}
-	got := buildDisplayTurns(in)
+	got := buildDisplayTurns(in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.NotContains(t, body, "<strong>")
@@ -363,8 +314,8 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 }
 
 func TestBuildDisplayTurnsEmpty(t *testing.T) {
-	require.Empty(t, buildDisplayTurns(nil))
-	require.Empty(t, buildDisplayTurns([]*prosav1.Turn{}))
+	require.Empty(t, buildDisplayTurns(nil, ""))
+	require.Empty(t, buildDisplayTurns([]*prosav1.Turn{}, ""))
 }
 
 func TestHumanDuration(t *testing.T) {
@@ -419,7 +370,7 @@ func TestBuildUsage_HidesZeroTokenAgents(t *testing.T) {
 	require.InDelta(t, 4697.1771, totalCost, 0.0000001)
 	require.True(t, priced)
 	require.Equal(t, "~$4,697.18", costSummaryLabel(usageReportCost(rows)), "unmeasured agents do not mark the total partial")
-	require.Equal(t, "~$4,697.18", out[0].Cost, "per-row cost rounded to 2 decimals")
+	require.Equal(t, "~$4,697", out[0].Cost, "rows show whole dollars from $100 up")
 }
 
 func TestBuildUsage_NoPriced_ReturnsNA(t *testing.T) {

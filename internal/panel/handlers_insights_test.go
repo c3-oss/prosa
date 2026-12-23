@@ -1,15 +1,15 @@
 package panel
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"maps"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 )
 
 func TestBuildPunchcardTZRotatesWithDayCarry(t *testing.T) {
@@ -34,9 +34,9 @@ func TestBuildPunchcardLevelsAndLabels(t *testing.T) {
 		aRow("1", "10", "1"),
 	}, 0)
 	require.Equal(t, int64(9), view.Total)
-	mon := view.Rows[1]
+	mon := view.Rows[0]
 	require.Equal(t, "Mon", mon.Label)
-	require.Equal(t, 4, mon.Cells[9].Level)
+	require.Equal(t, reliefSteps, mon.Cells[9].Level)
 	require.Equal(t, 1, mon.Cells[10].Level)
 	require.Equal(t, 0, mon.Cells[11].Level)
 	require.Equal(t, "Mon 09h: 8 sessions", mon.Cells[9].Label)
@@ -65,7 +65,6 @@ func TestBuildScheduleKPIsEmpty(t *testing.T) {
 
 func TestBuildStreaks(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 6, 9, 15, 0, 0, 0, time.UTC)
 	trailing := []*prosav1.AnalyticsRow{
 		aRow("2026-06-04", "claude-code", "1"),
 		aRow("2026-06-05", "claude-code", "2"),
@@ -81,7 +80,7 @@ func TestBuildStreaks(t *testing.T) {
 		aRow("2026-06-08", "codex", "1"),
 		aRow("2026-06-09", "claude-code", "3"),
 	}
-	s := buildStreaks(trailing, window, now)
+	s := buildStreaks(trailing, window)
 	require.Equal(t, "3 days", s.Current) // 06-07..06-09
 	require.Equal(t, "3 days", s.Longest)
 	require.Equal(t, "80%", s.ActivePct) // 4 of 5
@@ -90,238 +89,121 @@ func TestBuildStreaks(t *testing.T) {
 
 func TestBuildStreaksQuietTodayFallsBackToYesterday(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 6, 9, 8, 0, 0, 0, time.UTC)
 	trailing := []*prosav1.AnalyticsRow{
 		aRow("2026-06-07", "claude-code", "1"),
 		aRow("2026-06-08", "claude-code", "1"),
 		aRow("2026-06-09", "", "0"), // nothing yet today
 	}
-	s := buildStreaks(trailing, trailing, now)
+	s := buildStreaks(trailing, trailing)
 	require.Equal(t, "2 days", s.Current)
 }
 
-func TestBuildDurationsKeepsCanonicalOrder(t *testing.T) {
-	t.Parallel()
-	buckets := []*prosav1.AnalyticsRow{
-		aRow(">2h", "1"),
-		aRow("<5m", "4"),
-		aRow("1-2h", "2"),
+// Samoa went from 29 to 31 December 2011.
+func TestStreaksPassASkippedDate(t *testing.T) {
+	zone(t, "Pacific/Apia")
+	from := time.Date(2011, 12, 28, 12, 0, 0, 0, time.Local)
+	var facts []*fact
+	for i := range 4 { // the 28th, 29th, 31st and 1st
+		facts = append(facts, testFact(strconv.Itoa(i), "", from.Add(time.Duration(i)*24*time.Hour), time.Hour, 1))
 	}
-	stats := []*prosav1.AnalyticsRow{aRow("600", "8640", "3408", "10800")}
-	d := buildDurations(buckets, stats)
+	rows := dayRows(facts, from, from.Add(3*24*time.Hour))
+	s := buildStreaks(rows, rows)
+	require.Equal(t, []string{"4 days", "4 days", "4 / 4 days"}, []string{s.Current, s.Longest, s.ActiveDays})
+}
+
+func TestBuildDurations(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-24 * time.Hour)
+	var facts []*fact
+	for _, length := range []time.Duration{0, 30 * time.Second, 5*time.Minute - time.Second, 5 * time.Minute, 90 * time.Minute, 3 * time.Hour} {
+		facts = append(facts, testFact(length.String(), "", at, length, 1))
+	}
+	d := buildDurations(facts)
 	require.True(t, d.HasData)
-	require.Len(t, d.Bars, 6)
-	require.Equal(t, "<5m", d.Bars[0].Label) // canonical order, not count order
-	require.Equal(t, "4", d.Bars[0].Count)
-	require.Equal(t, 100, d.Bars[0].Percent)
-	require.Equal(t, "5-15m", d.Bars[1].Label)
-	require.Equal(t, 0, d.Bars[1].Percent) // zero bucket still listed
-	require.Equal(t, ">2h", d.Bars[5].Label)
-	require.Equal(t, "10m", d.Median)
-	require.Equal(t, "2h 24m", d.P90)
-	require.Equal(t, "56m", d.Avg)
-	require.Equal(t, "3h", d.Longest)
+	var bars []string
+	for _, bar := range d.Bars {
+		bars = append(bars, bar.Name+" "+bar.Value)
+	}
+	require.Equal(t, []string{"<5m 3", "5-15m 1", "15-30m 0", "30-60m 0", "1-2h 1", "2h+ 1"}, bars)
+	require.InDelta(t, 100, d.Bars[0].Percent, 0.01)
+	require.InDelta(t, 34, d.Bars[1].Percent, 0.01)
+	require.Zero(t, d.Bars[2].Percent, "an empty bar is listed")
+	require.Equal(t, []string{"5m", "2h 15m", "46m", "3h"}, []string{d.Median, d.P90, d.Avg, d.Longest})
+
+	require.Equal(t, "1", buildDurations([]*fact{testFact("two", "", at, 2*time.Hour, 1)}).Bars[5].Value)
+	long := &fact{Start: at.AddDate(0, 0, -90), End: at}
+	many := buildDurations(slices.Repeat([]*fact{long}, 1200))
+	require.Equal(t, many.Median, many.Avg, "a sum past what a duration can hold")
 }
 
 func TestBuildDurationsEmpty(t *testing.T) {
 	t.Parallel()
-	d := buildDurations(nil, nil)
+	d := buildDurations(nil)
 	require.False(t, d.HasData)
+	require.Len(t, d.Bars, 6)
 	require.Equal(t, "—", d.Median)
 	require.Equal(t, "—", d.Longest)
 }
 
-func TestBuildSpendTrendPricesOnlyMeasuredRows(t *testing.T) {
+func TestOtherAgentsHaveTheirOwnColor(t *testing.T) {
 	t.Parallel()
-	since := time.Date(2026, 5, 29, 0, 0, 0, 0, time.UTC)
-	until := time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC)
-	rows := []*prosav1.AnalyticsRow{
-		// Priced: claude-opus-4-5 at 1M input + 100k output = $5.00 + $2.50.
-		aRow("2026-05-30", "claude-opus-4-5", "2", "2", "1100000", "1000000", "100000", "0", "0", "0"),
-		// Measured but unknown model → tokens counted, no spend.
-		aRow("2026-05-30", "mystery-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-		// Known model but zero measured sessions → not priced.
-		aRow("2026-05-31", "claude-opus-4-5", "1", "0", "0", "0", "0", "0", "0", "0"),
-	}
-	v := buildSpendTrend(rows, since, until)
-	require.True(t, v.HasData)
-	require.Equal(t, "$7.50 (partial)", v.TotalSpend)
-	require.Equal(t, "1.1m", v.TotalTokens)
-	require.Equal(t, "per day", v.BucketLabel)
-	require.Equal(t, "05-29", v.StartLabel)
-	require.Equal(t, "05-31", v.EndLabel)
-	// One axis-mixed chart: spend bars + tokens line, each normalized to a
-	// share of its own peak (the busiest bucket reads 100).
-	require.Equal(t, "axis-mixed", v.Chart.Type)
-	require.Len(t, v.Chart.Datasets, 2)
-	require.Equal(t, "est. spend", v.Chart.Datasets[0].Name)
-	require.Equal(t, "bar", v.Chart.Datasets[0].ChartType)
-	require.Equal(t, "tokens", v.Chart.Datasets[1].Name)
-	require.Equal(t, "line", v.Chart.Datasets[1].ChartType)
-	require.Contains(t, v.Chart.Datasets[0].Values, float64(100)) // peak spend day
-	require.Contains(t, v.Chart.Datasets[1].Values, float64(100)) // peak tokens day
-}
-
-func TestBuildSpendTrendPricesSonnet5ByDay(t *testing.T) {
-	t.Parallel()
-	since := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
-	until := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-08-31", "claude-sonnet-5", "1", "1", "1000000", "1000000", "0", "0", "0", "0"),
-		aRow("2026-09-01", "claude-sonnet-5", "1", "1", "1000000", "1000000", "0", "0", "0", "0"),
-	}
-	v := buildSpendTrend(rows, since, until)
-	require.True(t, v.HasData)
-	require.Equal(t, "~$4.00", v.TotalSpend)
-	require.Equal(t, "2m", v.TotalTokens)
-}
-
-func TestBuildSpendTrendUnpricedIsNA(t *testing.T) {
-	t.Parallel()
-	since := time.Date(2026, 5, 30, 0, 0, 0, 0, time.UTC)
-	v := buildSpendTrend([]*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "mystery-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-	}, since, since)
-	require.Equal(t, "n/a", v.TotalSpend)
-	require.Equal(t, "500", v.TotalTokens)
-}
-
-func TestBuildSpendTrendWeeklyCutover(t *testing.T) {
-	t.Parallel()
-	until := time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC)
-	since := until.AddDate(0, 0, -200)
-	v := buildSpendTrend(nil, since, until)
-	require.Equal(t, "per week", v.BucketLabel)
-	require.False(t, v.HasData)
-}
-
-func TestBuildModelShareTopNPlusOther(t *testing.T) {
-	t.Parallel()
-	// Nine models so the top-7 each get a series and the rest fold into "other".
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-05-25", "model-a", "10"),
-		aRow("2026-05-26", "model-b", "9"),
-		aRow("2026-06-01", "model-c", "8"),
-		aRow("2026-06-02", "model-d", "7"),
-		aRow("2026-06-03", "model-e", "6"),
-		aRow("2026-06-04", "model-f", "5"),
-		aRow("2026-06-05", "model-g", "4"),
-		aRow("2026-06-06", "model-h", "3"),
-		aRow("2026-06-07", "model-i", "2"),
-	}
-	v := buildModelShare(rows)
-	require.True(t, v.HasData)
-	require.Len(t, v.Legend, modelShareTopN+1)
-	require.Equal(t, "Model A", v.Legend[0].Model) // raw id prettified for display
-	require.Equal(t, "other", v.Legend[modelShareTopN].Model)
-	require.Equal(t, "5", v.Legend[modelShareTopN].Sessions) // model-h (3) + model-i (2)
-	// 05-25 and 05-26 share an ISO week (Monday 05-25); 06-01..06-07 share Monday 06-01.
-	require.Equal(t, "05-25", v.StartLabel)
-	require.Equal(t, "06-01", v.EndLabel)
-	require.Equal(t, "bar", v.Chart.Type)
-	require.True(t, v.Chart.Stacked)
-	require.Equal(t, "%", v.Chart.ValueSuffix)
-	for w := range v.Chart.Labels {
-		var sum float64
-		for _, d := range v.Chart.Datasets {
-			sum += d.Values[w]
+	now := time.Now()
+	var facts []*fact
+	for i, agent := range []string{"codex", "claude-code", "cursor", "gemini", "hermes", "opencode"} {
+		for range 9 - i {
+			f := testFact(agent, "", now.Add(-time.Hour), time.Minute, 1)
+			f.Agent = agent
+			facts = append(facts, f)
 		}
-		require.True(t, sum == 0 || (sum > 99.9 && sum < 100.1), "column %d sums to %v", w, sum)
 	}
+	class := func(facts []*fact) map[string]string {
+		chart, legend, _ := agentTrend(facts, newTimeline(facts, now.Add(-6*time.Hour), now), summaryAgents)
+		out := map[string]string{}
+		for i, row := range legend {
+			require.Equal(t, row.Class, chart.Datasets[i].Class)
+			require.NotContains(t, slices.Collect(maps.Values(out)), row.Class, row.Name)
+			out[row.Name] = row.Class
+		}
+		return out
+	}
+	require.Equal(t, map[string]string{"Codex": "s2", "Claude Code": "s1", "Cursor": otherSeries, "Gemini": "s7", "Other": "s6"}, class(facts))
+	facts = slices.DeleteFunc(facts, func(f *fact) bool { return f.Agent == "cursor" })
+	facts = append(facts, modelFact("grok", "", now.Add(-time.Hour)))
+	facts[len(facts)-1].Agent = "grok-build"
+	require.Equal(t, otherSeries, class(facts)["Other"], "its usual one when no agent has it")
 }
 
-func TestBuildModelShareEmpty(t *testing.T) {
-	t.Parallel()
-	v := buildModelShare(nil)
-	require.False(t, v.HasData)
+func delegator(id, agent string, subagents int) *fact {
+	f := testFact(id, "", time.Now(), 0, 1)
+	f.Agent, f.Subs.Count = agent, int64(subagents)
+	return f
 }
 
 func TestBuildSubagentsTotals(t *testing.T) {
 	t.Parallel()
-	v := buildSubagents([]*prosav1.AnalyticsRow{
-		aRow("claude-code", "2", "5", "3"),
-		aRow("codex", "1", "2", "2"),
-	})
+	v := buildSubagents([]*fact{delegator("a", "codex", 2), delegator("b", "claude-code", 3), delegator("c", "claude-code", 2)})
 	require.True(t, v.HasData)
 	require.Equal(t, "3", v.Parents)
 	require.Equal(t, "7", v.Children)
 	require.Equal(t, "3", v.MaxFan)
-	require.Len(t, v.Rows, 2)
-	require.Contains(t, string(v.Rows[0].Agent), "claude-code")
-}
-
-func TestBuildDaySpan(t *testing.T) {
-	t.Parallel()
-	days := buildDaySpan(
-		time.Date(2026, 5, 30, 18, 0, 0, 0, time.UTC),
-		time.Date(2026, 6, 2, 3, 0, 0, 0, time.UTC),
-	)
-	require.Equal(t, []string{"2026-05-30", "2026-05-31", "2026-06-01", "2026-06-02"}, days)
-}
-
-func TestBuildDelegationKPIs(t *testing.T) {
-	t.Parallel()
-	usage := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "direct", "claude-opus-4-5", "2", "2", "1500", "1200", "300", "0", "0", "0"),
-		aRow("2026-05-30", "subagent", "claude-opus-4-5", "2", "2", "500", "400", "100", "0", "0", "0"),
-	}
-	parents := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30 09:00", "claude-code", "(unscoped)", "p1", "2"),
-		aRow("2026-05-30 11:00", "claude-code", "(unscoped)", "p2", "5"),
-	}
-	v := buildDelegationKPIs(usage, parents)
-	require.True(t, v.HasData)
-	require.Equal(t, "2", v.Spawning)
-	require.Equal(t, "7", v.Children)
-	require.Equal(t, "25%", v.DelegatedPct) // 500 of 2000 tokens
-	require.Equal(t, "5", v.MaxFan)
-	require.NotEqual(t, "n/a", v.SubagentSpend) // opus is a priced model
-
-	// Unknown model → tokens count but spend stays honest.
-	unpriced := buildDelegationKPIs([]*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "subagent", "some-local-model", "1", "1", "500", "400", "100", "0", "0", "0"),
-	}, nil)
-	require.Equal(t, "n/a", unpriced.SubagentSpend)
-	require.Equal(t, "100%", unpriced.DelegatedPct)
-
-	empty := buildDelegationKPIs(nil, nil)
-	require.False(t, empty.HasData)
-	require.Equal(t, "—", empty.DelegatedPct)
-}
-
-func TestBuildDelegationTrendWeeklyShare(t *testing.T) {
-	t.Parallel()
-	// Two ISO weeks: 2026-05-25 (Mon) and 2026-06-01 (Mon).
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "direct", "m", "1", "1", "900", "0", "0", "0", "0", "0"),
-		aRow("2026-05-30", "subagent", "m", "1", "1", "100", "0", "0", "0", "0", "0"),
-		aRow("2026-06-02", "direct", "m", "1", "1", "500", "0", "0", "0", "0", "0"),
-		aRow("2026-06-02", "subagent", "m", "1", "1", "500", "0", "0", "0", "0", "0"),
-	}
-	v := buildDelegationTrend(rows)
-	require.True(t, v.HasData)
-	require.Equal(t, []string{"05-25", "06-01"}, v.Chart.Labels)
-	require.Equal(t, []float64{10, 50}, v.Chart.Datasets[0].Values)
-
-	// No subagent tokens at all → empty card, not a flat zero line.
-	flat := buildDelegationTrend(rows[:1])
-	require.False(t, flat.HasData)
+	require.Equal(t, []subagentPanelRow{
+		{Agent: "Claude Code", Parents: "2", Children: "5", MaxFan: "3"}, {Agent: "Codex", Parents: "1", Children: "2", MaxFan: "2"},
+	}, v.Rows)
 }
 
 func TestBuildFanoutBuckets(t *testing.T) {
 	t.Parallel()
-	mk := func(id string, children string) *prosav1.AnalyticsRow {
-		return aRow("2026-05-30 09:00", "claude-code", "(unscoped)", id, children)
+	var delegators []*fact
+	for _, n := range []int{1, 1, 2, 4, 8, 30} {
+		delegators = append(delegators, delegator(strconv.Itoa(n), "codex", n))
 	}
-	v := buildFanoutHistogram([]*prosav1.AnalyticsRow{
-		mk("a", "1"), mk("b", "1"), mk("c", "2"), mk("d", "4"), mk("e", "8"), mk("f", "30"),
-	})
+	v := buildFanoutHistogram(delegators)
 	require.True(t, v.HasData)
 	labels := make([]string, 0, len(v.Bars))
 	counts := map[string]string{}
 	for _, b := range v.Bars {
-		labels = append(labels, b.Label)
-		counts[b.Label] = b.Count
+		labels = append(labels, b.Name)
+		counts[b.Name] = b.Value
 	}
 	require.Equal(t, fanoutBuckets, labels) // canonical order, all buckets present
 	require.Equal(t, "2", counts["1"])
@@ -333,102 +215,59 @@ func TestBuildFanoutBuckets(t *testing.T) {
 	require.False(t, buildFanoutHistogram(nil).HasData)
 }
 
-func TestBuildTopDelegatorsLinksAndCap(t *testing.T) {
+func TestTopDelegatorsLinksAndCap(t *testing.T) {
 	t.Parallel()
-	rows := make([]*prosav1.AnalyticsRow, 0, 10)
+	var facts []*fact
 	for i := range 10 {
-		rows = append(rows, aRow("2026-05-30 09:00", "claude-code", "(unscoped)", string(rune('a'+i)), "3"))
+		id := string(rune('a' + i))
+		facts = append(facts, testFact(id, "github.com/a/x", time.Now(), 0, 1))
+		for n := range 10 - i {
+			sub := testFact(id+strconv.Itoa(n), "github.com/a/x", time.Now(), 0, 1)
+			sub.Parent = id
+			facts = append(facts, sub)
+		}
 	}
-	out := buildTopDelegators(rows, 8)
+	up := lineageOf(facts)
+	s := &insightsScope{held: &sessionList{up: up}, facts: foldSubagents(facts, up), fam: newFamilies()}
+	out := s.topDelegators(8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)
-	require.Equal(t, "3", out[0].Children)
-	require.Contains(t, string(out[0].Agent), "claude-code")
+	require.Equal(t, int64(10), out[0].Subagents)
+	require.Equal(t, "11", out[0].TokensFull)
 }
 
-func TestBuildDayByModelRotation(t *testing.T) {
+func TestModelChartsAgreeOnSessions(t *testing.T) {
 	t.Parallel()
-	rows := []*prosav1.AnalyticsRow{
-		aRow("01", "model-a", "3", "3", "900", "0", "0", "0", "0", "0"),
-		aRow("01", "model-b", "1", "1", "100", "0", "0", "0", "0", "0"),
-		aRow("23", "model-a", "1", "1", "200", "0", "0", "0", "0", "0"),
+	until := time.Date(2026, 6, 7, 18, 0, 0, 0, time.Local)
+	var facts []*fact
+	for i := range 9 { // model-a runs nine sessions, model-i one
+		for range 9 - i {
+			facts = append(facts, modelFact("x", "model-"+string(rune('a'+i)), until.AddDate(0, 0, -i).Add(-time.Duration(i)*time.Hour)))
+		}
 	}
-	// Offset -3: 01h UTC → 22h local; 23h UTC → 20h local.
-	v := buildDayByModelTZ(rows, -3)
+	facts = append(facts, modelFact("y", "", until.AddDate(0, 0, -9)))
+
+	v := buildModelShare(facts, newTimeline(facts, until.AddDate(0, 0, -30), until))
 	require.True(t, v.HasData)
-	require.Equal(t, "peak 22h local", v.PeakLabel)
-	require.Equal(t, "Model A", v.BusiestModel) // prettified for display
-	require.Equal(t, "1.2k", v.TotalTokens)
-	require.Len(t, v.SessionsChart.Labels, 24)
-	require.True(t, v.SessionsChart.Stacked)
-	require.Equal(t, "Model A", v.SessionsChart.Datasets[0].Name)
-	require.Equal(t, float64(3), v.SessionsChart.Datasets[0].Values[22])
-	require.Equal(t, float64(1), v.SessionsChart.Datasets[0].Values[20])
-	require.Equal(t, float64(1), v.SessionsChart.Datasets[1].Values[22])
-	require.Equal(t, float64(1000), v.TokensChart.Datasets[0].Values[22])
-	require.Len(t, v.Legend, 2)
-
-	require.False(t, buildDayByModelTZ(nil, 0).HasData)
-}
-
-// TestInsightsRendersCharts asserts every card renders, guarding against
-// handler↔template key mismatches.
-func TestInsightsRendersCharts(t *testing.T) {
-	mux := http.NewServeMux()
-	sp, sh := prosav1connect.NewSessionsServiceHandler(fakeSessionsService{})
-	mux.Handle(sp, sh)
-	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
-	mux.Handle(dp, dh)
-	ap, ah := prosav1connect.NewAnalyticsServiceHandler(fakeAnalyticsService{})
-	mux.Handle(ap, ah)
-	upstream := httptest.NewServer(mux)
-	t.Cleanup(upstream.Close)
-
-	p, err := New(Config{
-		ServerURL:     upstream.URL,
-		AdminToken:    "secret",
-		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		OwnerEmails:   []string{"owner@example.com"},
-		ListenAddr:    ":0",
-		PublicBaseURL: "http://panel.test",
-	})
-	require.NoError(t, err)
-
-	req := httptest.NewRequest(http.MethodGet, "/insights", nil)
-	req.AddCookie(cookieFor(t, p, "owner@example.com"))
-	rec := httptest.NewRecorder()
-	p.mux.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	body := rec.Body.String()
-
-	for _, want := range []string{
-		"Spend &amp; tokens",            // trend card
-		">Model share<",                 // share card
-		">Punch card<",                  // punch card card
-		">Session duration<",            // durations card
-		">Across the day<",              // hour-of-day model/token card
-		">Delegation<",                  // delegation card
-		">Fan-out<",                     // fan-out histogram card
-		">Top delegating sessions<",     // top delegators card
-		">By parent agent<",             // per-agent breakdown card
-		"current streak",                // rhythm KPI
-		"busiest weekday",               // schedule KPI
-		"outside 09–18h",                // schedule KPI
-		`data-chart="spend-tokens"`,     // merged spend+tokens overlay chart
-		`data-chart="model-share"`,      // share chart container
-		`data-chart="day-models"`,       // across-the-day stacked chart
-		`data-chart="delegation-trend"`, // delegated-share trend chart
-		"heatmap-cell level-",           // punch card cells
-		"subagents-table",               // per-agent breakdown
-		"max fan-out",                   // delegation KPI
-		"tokens delegated",              // delegation KPI
-		"est. subagent spend",           // delegation KPI
-		"/sessions?session=sess-1",      // top delegator deep link
-		"busiest model Opus 4.5",        // across-the-day subtitle (prettified)
-		`action="/insights"`,            // filter drawer posts back here
-		`class="sidebar"`,               // base chrome rendered
-	} {
-		require.Contains(t, body, want, "insights page should render %q", want)
+	require.Len(t, v.Legend, modelShareTopN+1)
+	require.Equal(t, legendRow{Name: "Model A", Title: "model-a", Class: "s1", Value: "9"}, v.Legend[0])
+	require.Equal(t, legendRow{Name: "Other", Class: otherSeries, Value: "4"}, v.Legend[modelShareTopN])
+	require.Len(t, v.Chart.Labels, 31, "the axis is the window, quiet days included")
+	for i := range v.Chart.Labels {
+		var sum float64
+		for _, d := range v.Chart.Datasets {
+			sum += d.Values[i]
+		}
+		require.True(t, sum == 0 || (sum > 99.9 && sum < 100.1), "column %d sums to %v", i, sum)
 	}
+
+	day := buildDayByModel(facts)
+	require.Equal(t, "peak 18h", day.PeakLabel)
+	require.Equal(t, "Model A", day.BusiestModel)
+	require.Equal(t, v.Legend, day.Legend)
+	require.Equal(t, 9.0, day.Chart.Datasets[0].Values[18])
+	require.Equal(t, 8.0, day.Chart.Datasets[1].Values[17])
+
+	require.False(t, buildModelShare(nil, newTimeline(nil, until.AddDate(0, 0, -30), until)).HasData)
+	require.False(t, buildDayByModel(nil).HasData)
 }

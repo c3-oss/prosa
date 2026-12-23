@@ -23,7 +23,6 @@ func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSe
 	if s, ok := p.cookie.FromRequest(r); ok {
 		email = s.Email
 	}
-	theme := p.currentTheme(r)
 	defaultWindow := p.currentDefaultWindow(r)
 	appTokens, err := p.appTokens(ctx)
 	if err != nil {
@@ -36,8 +35,7 @@ func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSe
 		"Email":         email,
 		"CSRF":          p.csrfFromRequest(r),
 		"Themes":        Themes,
-		"Current":       theme,
-		"Theme":         theme,
+		"Shapes":        Shapes,
 		"DefaultWindow": defaultWindow,
 		"WindowOptions": windowOptions,
 		"AppTokens":     appTokens,
@@ -46,10 +44,17 @@ func (p *Panel) settingsData(ctx context.Context, r *http.Request, newAppTokenSe
 	}
 }
 
-// handleSetTheme persists the owner's theme choice via PreferencesService
-// and refreshes the in-memory cache. The picker posts here on every
-// change; a no-JS form submit falls back to a redirect.
+// handleSetTheme and handleSetShape persist one part of the owner's look. The
+// pickers post here on every change; a no-JS submit falls back to a redirect.
 func (p *Panel) handleSetTheme(w http.ResponseWriter, r *http.Request) {
+	p.setLook(w, r, themePrefKey, validTheme, func(l *look, v string) { l.Theme = v })
+}
+
+func (p *Panel) handleSetShape(w http.ResponseWriter, r *http.Request) {
+	p.setLook(w, r, shapePrefKey, validShape, func(l *look, v string) { l.Shape = v })
+}
+
+func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, valid func(string) bool, set func(*look, string)) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -58,9 +63,9 @@ func (p *Panel) handleSetTheme(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	theme := strings.TrimSpace(r.FormValue("theme"))
-	if !validTheme(theme) {
-		http.Error(w, "unknown theme", http.StatusBadRequest)
+	value := strings.TrimSpace(r.FormValue(key))
+	if !valid(value) {
+		http.Error(w, "unknown "+key, http.StatusBadRequest)
 		return
 	}
 	s, ok := p.cookie.FromRequest(r)
@@ -68,12 +73,20 @@ func (p *Panel) handleSetTheme(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
-	if err := p.setPreferenceValue(r.Context(), s.Email, themePrefKey, theme); err != nil {
+	p.lookSave.Lock()
+	defer p.lookSave.Unlock()
+	l, unread := p.loadLook(r.Context(), s.Email)
+	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	p.cacheTheme(s.Email, theme)
+	if unread != nil {
+		p.forgetLook(s.Email)
+	} else {
+		set(&l, value)
+		p.cacheLook(s.Email, l)
+	}
 	if r.Header.Get("HX-Request") != "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -177,22 +190,30 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
+	p.lookSave.Lock()
+	defer p.lookSave.Unlock()
 	for _, key := range []string{
 		themePrefKey,
+		shapePrefKey,
+		homeViewKey,
+		calendarViewKey,
 		windowDefaultKey,
 		windowPageKey(windowPageHome),
 		windowPageKey(windowPageInsights),
 		windowPageKey(windowPageSessions),
 		windowPageKey(windowPageProjects),
 		windowPageKey(windowPageProfiles),
+		windowPageKey(windowPagePlace),
+		windowPageKey(windowPageDevices),
 	} {
 		if err := p.deletePreferenceValue(r.Context(), s.Email, key); err != nil {
 			slog.Error("preferences.reset failed", "email", s.Email, "key", key, "err", err)
+			p.forgetLook(s.Email)
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 	}
-	p.cacheTheme(s.Email, defaultTheme)
+	p.cacheLook(s.Email, defaultLook)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -241,5 +262,5 @@ func tokenTime(ts *timestamppb.Timestamp) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Local().Format("2006-01-02 15:04")
+	return stamp(t)
 }

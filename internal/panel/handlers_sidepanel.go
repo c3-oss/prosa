@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,10 @@ import (
 // with hundreds of thousands of turns never lands in the DOM at once.
 const turnPageSize = 200
 
+// turnMargin is how many turns around a page are read with it, so that two
+// pages give a session to the same call.
+const turnMargin = 40
+
 // handleSessionDetail handles HTMX swap requests like
 // GET /sessions/<id> → partial fragment that fills #side-panel, and
 // GET /sessions/<id>/turns?before=N → an earlier transcript page.
@@ -38,12 +43,19 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The fragment has no styles of its own, so an address typed by hand opens
+	// the session on its page.
+	if r.Header.Get("Sec-Fetch-Dest") == "document" {
+		http.Redirect(w, r, withQuery("/sessions", url.Values{"session": {sid}}), http.StatusFound)
+		return
+	}
 	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	p.locate(r, &sp)
 	p.render(w, r, "side_panel", map[string]any{
 		"SidePanel": sp,
 	})
@@ -74,19 +86,27 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		return
 	}
 	offset := max(before-turnPageSize, 0)
+	from := max(offset-turnMargin, 0)
 	getResp, err := p.clients.Sessions.Get(r.Context(), connect.NewRequest(&prosav1.GetRequest{
 		Id:         sid,
-		TurnLimit:  int32(before - offset),
-		TurnOffset: offset,
+		TurnLimit:  int32(before + turnMargin - from),
+		TurnOffset: from,
 	}))
 	if err != nil {
 		slog.Warn("transcript page load failed", "id", sid, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns)
+	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	end := min(before-from, int64(len(read)))
+	turns := read[min(offset-from, end):end]
+	if getResp.Msg.Session != nil && hasAgents(turns) {
+		sp := sidePanelData{listQuery: sessionListQuery(r)}
+		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
+		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), sp.RelatedURL)
+	}
 	data := transcriptPageData{
-		TurnGroups: render.GroupTurns(turns),
+		TurnGroups: groupTurns(turns),
 		OlderCount: offset,
 	}
 	if offset > 0 {
@@ -143,6 +163,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 // loadSidePanel so the template stays declarative.
 type sidePanelData struct {
 	listQuery       url.Values
+	PlaceURL        string
 	Session         *prosav1.Session
 	Kinds           []string
 	Project         projectDisplay
@@ -150,7 +171,8 @@ type sidePanelData struct {
 	TokensTotalFull string // exact token count, revealed on hover
 	TokensIn        string
 	TokensOut       string
-	Cost            string
+	Cost            string // in full, with its caveat
+	Spend           string
 	Turns           []render.Turn
 	TurnGroups      []render.TurnGroup
 	Tools           []*prosav1.ToolUsage
@@ -180,8 +202,20 @@ type sidePanelData struct {
 	SiblingCount  int
 	PrevSiblingId string
 	NextSiblingId string
+
+	Title      string
+	Plain      bool
+	DeviceName string
+	Branches   branchMap
+
+	// Filled by locate.
+	Place      place
+	Land       string
+	RegionLand string
+	Folder     string
 }
 
+// sessionListQuery is the address of the list that a fragment is opened in.
 func sessionListQuery(r *http.Request) url.Values {
 	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
 	if err != nil || current.Path != "/sessions" {
@@ -197,7 +231,7 @@ func (sp sidePanelData) RelatedURL(id string) string {
 func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Values) (sidePanelData, error) {
 	getResp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
 		Id:        id,
-		TurnLimit: turnPageSize,
+		TurnLimit: turnPageSize + turnMargin,
 		TurnTail:  true,
 	}))
 	if err != nil {
@@ -218,47 +252,41 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		chunkText = binaryPlaceholder(rawResp.Msg.TotalSize)
 		eof = true
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns)
-	// Children are looked up best-effort: a failure here shouldn't
-	// block the sidepanel from rendering. Log + treat as empty.
-	var children []*prosav1.Session
-	childResp, childErr := p.clients.Sessions.ListChildren(ctx,
-		connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
-	if childErr != nil {
-		slog.Warn("side panel list children failed", "id", id, "err", childErr)
-	} else {
-		children = childResp.Msg.Sessions
+	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	turns := read
+	if getResp.Msg.TotalTurns > 0 {
+		turns = read[max(len(read)-turnPageSize, 0):]
 	}
-	sess := getResp.Msg.Session
+	rel := p.relativesOf(ctx, getResp.Msg.Session)
+	sess, children := rel.self, rel.children
 	// When this session is a subagent, resolve its position among its
 	// siblings so the panel can offer a parent link + prev/next pager.
 	parentID := sess.GetParentSessionId()
-	var sibIndex, sibCount int
+	var sibIndex int
 	var prevSib, nextSib string
-	if parentID != "" {
-		sibResp, sibErr := p.clients.Sessions.ListChildren(ctx,
-			connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: parentID}))
-		if sibErr != nil {
-			slog.Warn("side panel list siblings failed", "id", id, "parent", parentID, "err", sibErr)
-		} else {
-			sibs := sibResp.Msg.Sessions
-			sibCount = len(sibs)
-			for i, s := range sibs {
-				if s.Id == id {
-					sibIndex = i + 1
-					if i > 0 {
-						prevSib = sibs[i-1].Id
-					}
-					if i < len(sibs)-1 {
-						nextSib = sibs[i+1].Id
-					}
-					break
-				}
+	family := children
+	trunk := sess
+	if sibs := rel.siblings; len(sibs) > 0 {
+		if len(children) == 0 {
+			family, trunk = sibs, nil
+			if resp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: parentID, TurnLimit: 1})); err != nil {
+				slog.Warn("side panel parent failed", "id", parentID, "err", err)
+			} else {
+				trunk = resp.Msg.Session
+			}
+		}
+		if i := slices.IndexFunc(sibs, func(s *prosav1.Session) bool { return s.Id == id }); i >= 0 {
+			sibIndex = i + 1
+			if i > 0 {
+				prevSib = sibs[i-1].Id
+			}
+			if i < len(sibs)-1 {
+				nextSib = sibs[i+1].Id
 			}
 		}
 	}
 	usage := tokenUsageFromProto(sess.GetUsage())
-	costLabel := costSummaryLabel(sessionCostSummary(sess))
+	cost := sessionCostSummary(sess)
 	// The "turns" KPI counts the whole session, not just the rendered
 	// window. A server that predates turn windowing reports zero counts
 	// (and returns every turn), so fall back to counting locally.
@@ -268,7 +296,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	}
 	// windowStart is the chronological index of the first rendered
 	// turn; anything before it stays server-side until the reader asks.
-	windowStart := getResp.Msg.TotalTurns - int64(len(getResp.Msg.Turns))
+	windowStart := getResp.Msg.TotalTurns - int64(len(turns))
 	olderURL := ""
 	if windowStart > 0 {
 		olderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
@@ -282,9 +310,9 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		TokensTotalFull: formatPanelInt(usage.TotalTokens),
 		TokensIn:        formatPanelInt(usage.InputTokens),
 		TokensOut:       formatPanelInt(usage.OutputTokens),
-		Cost:            costLabel,
+		Cost:            costSummaryLabel(cost),
+		Spend:           spendLabel(cost),
 		Turns:           turns,
-		TurnGroups:      render.GroupTurns(turns),
 		Tools:           getResp.Msg.Tools,
 		Children:        children,
 		TurnsCount:      turnsCount,
@@ -294,7 +322,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		OlderCount:      windowStart,
 		ParentId:        parentID,
 		SiblingIndex:    sibIndex,
-		SiblingCount:    sibCount,
+		SiblingCount:    len(rel.siblings),
 		PrevSiblingId:   prevSib,
 		NextSiblingId:   nextSib,
 		Chunk:           chunkText,
@@ -302,10 +330,47 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
 	}
+	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, sp.RelatedURL)
+	sp.TurnGroups = groupTurns(turns)
+	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
+	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
+	names, err := p.loadDeviceNames(ctx)
+	if err != nil {
+		slog.Warn("devices.list failed", "err", err)
+	}
+	sp.DeviceName = names.of(sess.GetDeviceId())
 	if !sp.EOF {
 		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)
 	}
 	return sp, nil
+}
+
+// relatives is an open session, its subagents, and those its parent started,
+// itself among them.
+type relatives struct {
+	self               *prosav1.Session
+	children, siblings []*prosav1.Session
+}
+
+// relativesOf reads who a session is related to.
+func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
+	childrenOf := func(id string) []*prosav1.Session {
+		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
+		if err != nil {
+			slog.Warn("side panel list children failed", "id", id, "err", err)
+			return nil
+		}
+		return resp.Msg.Sessions
+	}
+	rel := relatives{self: s, children: childrenOf(s.Id)}
+	if s.ParentSessionId != "" {
+		rel.siblings = childrenOf(s.ParentSessionId)
+		if i := slices.IndexFunc(rel.siblings, func(one *prosav1.Session) bool { return one.Id == s.Id }); i >= 0 {
+			rel.siblings[i] = s // the page shows it from one read
+			slices.SortStableFunc(rel.siblings, func(a, b *prosav1.Session) int { return sessionStartedAt(a).Compare(sessionStartedAt(b)) })
+		}
+	}
+	return rel
 }
 
 // countMessageDisplayTurns counts user + assistant message turns,
@@ -355,7 +420,7 @@ func sessionDurationLabel(s *prosav1.Session) string {
 // Returning fresh render.Turn structs means we never share the
 // connect response's protobuf pointers — concurrent requests don't
 // race on Content and the proto's embedded sync state stays untouched.
-func buildDisplayTurns(in []*prosav1.Turn) []render.Turn {
+func buildDisplayTurns(in []*prosav1.Turn, root string) []render.Turn {
 	if len(in) == 0 {
 		return nil
 	}
@@ -386,7 +451,14 @@ func buildDisplayTurns(in []*prosav1.Turn) []render.Turn {
 			dt.Body = render.PlainText(parsed.Body)
 			dt.UserExtras = userExtrasFromParsed(parsed)
 		default:
-			dt.Body = render.PlainText(sessiontext.SanitizeForDisplay(t.Content))
+			text := sessiontext.SanitizeForDisplay(t.Content)
+			dt.Body = render.PlainText(text)
+			if t.Role == "tool" {
+				dt.Tool = describeTool(t.ToolName, text, root)
+				if a := dt.Tool.Agent; a != nil && a.Report {
+					dt.Body = render.Report(agentReport(text))
+				}
+			}
 		}
 		out = append(out, dt)
 	}

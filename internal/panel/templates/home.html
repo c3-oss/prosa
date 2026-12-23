@@ -1,275 +1,94 @@
 {{define "home"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
 
 {{define "content"}}
-  {{template "dashboard_filters" .}}
+<div class="page page-home">
+  <header class="head">
+    <div class="head-line home-head">
+      <h1>{{.Headline}}</h1>
+      {{template "choices" (list "Show the work as" .Views)}}
+    </div>
+    {{template "filters" .Filters}}
+  </header>
 
-  <section class="kpi-strip" aria-label="overview">
-    {{range .KPIs}}
-      <div class="kpi">
-        <div class="kpi-value"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}{{if .Delta}}<span class="kpi-delta kpi-delta-{{.Delta.Dir}} kpi-tone-{{.Delta.Tone}}" title="vs previous {{$.Last}}">{{.Delta.Text}}</span>{{end}}</div>
-        <div class="kpi-label">{{.Label}}</div>
+  {{template "figure-choices" .Measures}}
+
+  {{if .NoStrip}}{{else}}{{with .Year}}
+  <section class="year" id="year" aria-label="The last year, day by day">
+    <div class="year-scroll">
+      <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
+        <span class="year-weekday" style="grid-row: 2">Mon</span><span class="year-weekday" style="grid-row: 4">Wed</span><span class="year-weekday" style="grid-row: 6">Fri</span>
+        {{range .Months}}<span class="year-month" style="grid-column: {{.Column}} / span 3">{{.Label}}</span>{{end}}
+        {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="grid-area: {{.Row}} / {{.Column}}"></a>{{end}}
+        {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="grid-column: {{.WinFrom}} / {{.WinTo}}"></span>{{end}}
       </div>
-    {{end}}
+    </div>
+    <div class="year-facts">
+      <form class="day-pick" action="/#days" method="get">
+        {{range $.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+        <input type="date" name="{{$.DayField}}" value="{{.Marked}}" max="{{.Today}}" aria-label="Day" tabindex="-1">
+        <button class="btn" type="button">{{template "i-calendar"}}Go to a day</button>
+      </form>
+      {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
+      {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
+    </div>
   </section>
+  {{else}}
+  <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="load" hx-select="#year" hx-swap="outerHTML">Loading the year</div>
+  {{end}}{{end}}
 
-  <section class="card heatmap-card">
-    <header class="card-head">
-      <h2>Activity</h2>
-      <span class="card-sub">trailing 53 weeks · ignores window filter</span>
-    </header>
-    {{if .HeatmapCells}}
-      <div class="heatmap-summary">
-        <span>{{pluralize .HeatmapTotal "session" "sessions"}}</span>
-        <span>max {{pluralize .HeatmapMax "session" "sessions"}} / day</span>
-      </div>
-      <div class="heatmap">
-        <div class="heatmap-month-axis" style="--cols: {{.HeatmapColumns}}" aria-hidden="true">
-          {{range .HeatmapMonths}}<span style="grid-column: span {{.Span}}">{{.Label}}</span>{{end}}
-        </div>
-        <div class="heatmap-body">
-          <div class="heatmap-weekday-axis" aria-hidden="true">
-            {{range $i, $d := .HeatmapWeekdays}}
-              {{if or (eq $i 1) (eq $i 3) (eq $i 5)}}
-                <span>{{$d}}</span>
-              {{else}}
-                <span></span>
-              {{end}}
-            {{end}}
-          </div>
-          <div class="heatmap-grid" aria-label="sessions per day">
-            {{range .HeatmapCells}}
-              {{if .Blank}}
-                <span class="heatmap-spacer"></span>
-              {{else}}
-                <span class="heatmap-cell level-{{.Level}}"
-                      tabindex="0"
-                      data-date="{{.Date}}"
-                      data-total="{{.Count}}"
-                      data-breakdown="{{- range $i, $a := .Agents}}{{if $i}},{{end}}{{$a.Name}}:{{$a.Count}}{{end -}}"
-                      aria-label="{{.Date}}: {{pluralize .Count "session" "sessions"}}"></span>
-              {{end}}
-            {{end}}
-          </div>
-        </div>
-        <div class="heatmap-legend" aria-hidden="true">
-          <span class="heatmap-legend-label">Less</span>
-          <span class="heatmap-cell level-0"></span>
-          <span class="heatmap-cell level-1"></span>
-          <span class="heatmap-cell level-2"></span>
-          <span class="heatmap-cell level-3"></span>
-          <span class="heatmap-cell level-4"></span>
-          <span class="heatmap-legend-label">More</span>
-        </div>
-      </div>
-    {{else}}
-      <div class="empty">no activity yet.</div>
-    {{end}}
-  </section>
-
-  <section class="card">
-    <header class="card-head">
-      <h2>Activity trend</h2>
-      <span class="card-sub">{{pluralize .Trend.Total "session" "sessions"}} · {{.Trend.BucketLabel}} · by agent{{if .TrendNote}} · {{.TrendNote}}{{end}}</span>
-    </header>
-    {{if .Trend.HasData}}
-      <div class="trend-chart">
-        <div data-chart="activity-trend"></div>
-        <script type="application/json" class="chart-spec" data-for="activity-trend">{{ .Trend.Chart.JSON }}</script>
-      </div>
-      <ul class="cost-legend share-legend">
-        {{range .Trend.Legend}}
-          <li><span class="cost-legend-dot" data-ci="{{.ColorIdx}}"></span><span class="cost-legend-model" title="{{.Model}}">{{displayAgent .Model}}</span><span class="cost-legend-cost">{{.Sessions}}</span></li>
-        {{end}}
-      </ul>
-    {{else}}
-      <div class="empty">no activity in this window.</div>
-    {{end}}
-  </section>
-
-  <div class="dashboard-grid">
-    <section class="card">
-      <header class="card-head">
-        <h2>Tools</h2>
-        <span class="card-sub">top 10 by invocations</span>
-      </header>
-      {{if .ToolBars}}
-        <div class="bar-list">
-          {{range .ToolBars}}
-            <div class="bar-row">
-              <span class="bar-label">{{.Label}}</span>
-              <span class="bar-track"><span class="bar-fill" style="width: {{.Percent}}%"></span></span>
-              <span class="bar-count">{{.Count}}</span>
-            </div>
-          {{end}}
-        </div>
+  <div class="with-aside" id="days">
+    {{if .Calendar}}<section aria-label="{{.Heading}}">{{template "calendar" .}}</section>{{else}}
+    <section aria-label="Day by day">
+      {{if .From}}<p class="days-from"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
+      {{if .Empty}}
+        <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a>{{if .EarlierURL}} or go to <a href="{{.EarlierURL}}#days">the last day with work</a>{{end}}.{{else if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last day with work</a>{{else}}Choose a longer window.{{end}}</p>
       {{else}}
-        <div class="empty">no tool usage in this window.</div>
-      {{end}}
-    </section>
-
-    <section class="card">
-      <header class="card-head">
-        <h2>Projects</h2>
-        <span class="card-sub">most worked-on</span>
-      </header>
-      {{if .ProjectBars}}
-        <div class="bar-list">
-          {{range .ProjectBars}}
-            <div class="bar-row">
-              <span class="bar-label">{{.Label}}</span>
-              <span class="bar-track"><span class="bar-fill" style="width: {{.Percent}}%"></span></span>
-              <span class="bar-count">{{.Count}}</span>
-            </div>
-          {{end}}
-        </div>
-      {{else}}
-        <div class="empty">no projects in this window.</div>
-      {{end}}
-    </section>
-  </div>
-
-  <div class="dashboard-grid">
-    <section class="card">
-      <header class="card-head">
-        <h2>Hour of day</h2>
-        <span class="card-sub">{{.HourPeak}} · local time</span>
-      </header>
-      <div class="hour-chart">
-        <div data-chart="hour-of-day"></div>
-        <script type="application/json" class="chart-spec" data-for="hour-of-day">{{ .HourChart.JSON }}</script>
-      </div>
-    </section>
-
-    <section class="card">
-      <header class="card-head">
-        <h2>Usage</h2>
-        <span class="card-sub">tokens and estimated spend, per agent</span>
-      </header>
-      {{if .UsageRows}}
-        <div class="usage-summary">
-          <div>
-            <span class="usage-summary-value" title="{{.UsageTotalTokensFull}}">{{.UsageTotalTokens}}</span>
-            <span class="usage-summary-label">tokens</span>
-          </div>
-          <div>
-            <span class="usage-summary-value">{{.UsageTotalCost}}</span>
-            <span class="usage-summary-label">estimated spend</span>
-          </div>
-        </div>
-        <div class="usage-list">
-          {{range .UsageRows}}
-            <div class="usage-row">
-              <div class="usage-head">
+      <ol class="days" id="day-list">
+        {{range .Days}}
+          <li class="day">
+            <header class="day-head">
+              <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
+              <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
+            </header>
+            <div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>
+            {{$day := .}}
+            {{range .Places}}
+              <section class="day-place">
+                <h3><a class="plate {{.Land}}" href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}">{{.Name}}</a><span>{{.Value}}</span></h3>
                 <div>
-                  <strong>{{displayAgent .Agent}}</strong>
-                  <span>{{.Sessions}} sessions · {{.Measured}} measured</span>
+                  {{template "sessions-list" .Works}}
+                  {{if .More}}<p class="day-rest"><a href="{{$day.URL}}">{{.More}}</a></p>{{end}}
                 </div>
-                <div class="usage-cost">{{.Cost}}</div>
-              </div>
-              <div class="usage-bar" aria-label="{{displayAgent .Agent}} token share">
-                <span style="width: {{.Percent}}%"></span>
-              </div>
-              <div class="usage-breakdown">
-                <span title="{{.TotalFull}}">{{.Total}} total</span>
-                <span>{{.Input}} input</span>
-                <span>{{.Output}} output</span>
-                <span>{{.Cached}} cached</span>
-              </div>
-            </div>
-          {{end}}
-        </div>
-      {{else}}
-        <div class="empty">no usage measured in this window.</div>
+              </section>
+            {{end}}
+            {{if .Also}}<p class="note day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}" data-tip title="{{.Rest}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
+          </li>
+        {{end}}
+        {{if .EarlierURL}}<li class="days-more"><a class="btn" href="{{.EarlierURL}}#days" hx-get="{{.EarlierURL}}" hx-select="#day-list > li" hx-target="closest li" hx-swap="outerHTML">Show earlier days</a></li>{{end}}
+      </ol>
       {{end}}
     </section>
-  </div>
-
-  <section class="card issues-card">
-    <header class="card-head">
-      <h2>Issues</h2>
-      <span class="card-sub">heuristic — transcripts mentioning error · exception · panic · …</span>
-    </header>
-    <div class="issues-indicators">
-      <div class="kpi">
-        <div class="kpi-value">{{.IssuesFlagged}}</div>
-        <div class="kpi-label">flagged sessions</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-value">{{.IssuesRate}}</div>
-        <div class="kpi-label">error rate</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-value kpi-value-mono"{{if .IssuesTopModelRaw}} title="{{.IssuesTopModelRaw}}"{{end}}>{{.IssuesTopModel}}</div>
-        <div class="kpi-label">most error-prone model</div>
-      </div>
-    </div>
-    <div class="issues-body">
-      <div class="issues-col">
-        <h3 class="issues-subhead">Errors per model</h3>
-        {{if .IssuesBars}}
-          <div class="bar-list">
-            {{range .IssuesBars}}
-              <div class="bar-row">
-                <span class="bar-label">{{.Label}}</span>
-                <span class="bar-track"><span class="bar-fill bar-fill-danger" style="width: {{.Percent}}%"></span></span>
-                <span class="bar-count">{{.Count}}</span>
-              </div>
-            {{end}}
-          </div>
-        {{else}}
-          <div class="empty">no flagged sessions in this window.</div>
-        {{end}}
-      </div>
-      <div class="issues-col">
-        <h3 class="issues-subhead">Recent flagged sessions</h3>
-        {{if .IssuesRecent}}
-          <ul class="issues-list">
-            {{range .IssuesRecent}}
-              <li class="issues-item">
-                <a class="issues-item-link" href="{{.URL}}">
-                  <span class="issues-item-meta">{{.Agent}} {{.Project}}</span>
-                  <span class="issues-item-when">{{.When}}</span>
-                </a>
-              </li>
-            {{end}}
-          </ul>
-        {{else}}
-          <div class="empty">nothing flagged. nice.</div>
-        {{end}}
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
-    <header class="card-head">
-      <h2>Models</h2>
-      <span class="card-sub">top by sessions · tokens · est. spend</span>
-    </header>
-    {{if .ModelBoard}}
-      <div class="models-board">
-        <div class="models-row models-row-head" aria-hidden="true">
-          <span></span>
-          <span>Model</span>
-          <span class="models-num">Sessions</span>
-          <span class="models-num">Tokens</span>
-          <span class="models-num">Spend</span>
-          <span></span>
-        </div>
-        {{range .ModelBoard}}
-          <div class="models-row">
-            <span class="cost-legend-dot" data-ci="{{.ColorIdx}}"></span>
-            <span class="models-name" title="{{.ModelRaw}}">{{.Model}}</span>
-            <span class="models-num">{{.Sessions}}</span>
-            <span class="models-num" title="{{.TokensFull}}">{{.Tokens}}</span>
-            <span class="models-num">{{.Cost}}</span>
-            <span class="bar-track"><span class="bar-fill" style="width: {{.Percent}}%"></span></span>
-          </div>
-        {{end}}
-      </div>
-    {{else}}
-      <div class="empty">no model usage in this window.</div>
     {{end}}
-  </section>
-{{end}}
 
-{{define "side"}}{{end}}
+    <aside class="aside">
+      {{if .Projects}}
+      <section>
+        <h2>Projects</h2>
+        <ol class="side-list">{{range .Projects}}{{template "side-item" .}}{{end}}</ol>
+        <p class="note"><a href="{{.ProjectsURL}}">{{if gt .ProjectCount (len .Projects)}}All {{.ProjectCount}} on the map{{else}}See the map{{end}}</a></p>
+      </section>
+      <section>
+        <h2>Agents</h2>
+        {{template "bars" .Agents}}
+      </section>
+      {{if .Models}}<section>
+        <h2>Models</h2>
+        {{template "bars" .Models}}
+        <p class="note"><a href="{{.ModelsURL}}">{{if gt .ModelCount (len .Models)}}All {{.ModelCount}} models{{else}}See them in Insights{{end}}</a></p>
+      </section>{{end}}
+      {{end}}
+    </aside>
+  </div>
+</div>
+{{end}}

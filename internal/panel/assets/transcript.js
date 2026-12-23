@@ -41,7 +41,37 @@
     }
   }
 
+  // Prompts written by other agents run to several screens. They open short.
+  const clampFrom = 560;
+
+  function clampPrompts(root) {
+    root.querySelectorAll('.bubble-user .bubble-body:not([data-measured])').forEach(function (body) {
+      body.dataset.measured = '';
+      if (body.scrollHeight < clampFrom) return;
+      body.classList.add('is-clamped');
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'bubble-more';
+      more.textContent = 'Show the whole message';
+      body.after(more);
+    });
+  }
+
+  function unclamp(body) {
+    if (!body?.classList.contains('is-clamped')) return;
+    body.classList.remove('is-clamped');
+    body.parentElement.querySelector('.bubble-more')?.remove();
+  }
+
+  clampPrompts(document);
+  document.addEventListener('htmx:afterSwap', () => clampPrompts(document));
+
   document.addEventListener('click', function (ev) {
+    const more = ev.target.closest('.bubble-more');
+    if (more) {
+      unclamp(more.previousElementSibling);
+      return;
+    }
     var meta = ev.target.closest('.bubble-meta');
     if (meta) {
       var bubble = meta.closest('.bubble');
@@ -100,7 +130,7 @@
     for (let group = start; group && group !== end; group = group.nextElementSibling) {
       if (group.matches('.tool-group, .thinking-group')) setGroupOpen(group, true);
       group.querySelectorAll('details.tool-entry').forEach(d => { d.open = true; });
-      group.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body').forEach(el => highlightIn(el, re, matches));
+      group.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body, .spawn-reason[data-whole]').forEach(el => highlightIn(el, re, matches));
     }
     return matches;
   }
@@ -180,6 +210,8 @@
         this.matches[this.activeIndex]?.classList.remove('is-active');
         this.activeIndex = (index + this.matches.length) % this.matches.length;
         const current = this.matches[this.activeIndex];
+        unclamp(current.closest('.bubble-body'));
+        revealInList(current);
         current.classList.add('is-active');
         current.scrollIntoView({ block: 'center' });
       }

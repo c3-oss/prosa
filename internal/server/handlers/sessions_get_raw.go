@@ -34,27 +34,6 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("offset must be >= 0"))
 	}
 
-	var rawURI string
-	err := h.Pool.QueryRow(
-		ctx,
-		`SELECT raw_uri FROM sessions WHERE id = $1`, req.Msg.Id,
-	).Scan(&rawURI)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
-	}
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))
-	}
-
-	bucket, key, err := parseS3URI(rawURI)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if bucket != h.Obj.Bucket {
-		return nil, connect.NewError(connect.CodeInternal,
-			fmt.Errorf("session %s raw_uri bucket mismatch: got %s want %s", req.Msg.Id, bucket, h.Obj.Bucket))
-	}
-
 	limit := int64(req.Msg.Limit)
 	if limit <= 0 {
 		limit = getRawDefaultLimit
@@ -62,48 +41,73 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 	if limit > getRawMaxLimit {
 		limit = getRawMaxLimit
 	}
+	var gone string
+	for {
+		var rawURI string
+		err := h.Pool.QueryRow(
+			ctx,
+			`SELECT raw_uri FROM sessions WHERE id = $1`, req.Msg.Id,
+		).Scan(&rawURI)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
+		}
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))
+		}
+		out, err := h.readRaw(ctx, rawURI, req.Msg.Offset, limit)
+		var missing minio.ErrorResponse
+		if errors.As(err, &missing) && missing.Code == minio.NoSuchKey && rawURI != gone {
+			gone = rawURI // a push may have replaced it meanwhile
+			continue
+		}
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("session %s: %w", req.Msg.Id, err))
+		}
+		return connect.NewResponse(out), nil
+	}
+}
+
+func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit int64) (*prosav1.GetRawResponse, error) {
+	bucket, key, err := parseS3URI(uri)
+	if err != nil {
+		return nil, err
+	}
+	if bucket != h.Obj.Bucket {
+		return nil, fmt.Errorf("raw_uri bucket mismatch: got %s want %s", bucket, h.Obj.Bucket)
+	}
 
 	// Total size first so the response can carry it without a second
 	// round-trip on the client.
 	stat, err := h.Obj.Client.StatObject(ctx, h.Obj.Bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("stat object: %w", err))
+		return nil, fmt.Errorf("stat object: %w", err)
 	}
 	total := stat.Size
 
 	// EOF short-circuit: offset already past end.
-	if req.Msg.Offset >= total {
-		return connect.NewResponse(&prosav1.GetRawResponse{
-			Chunk:     nil,
-			TotalSize: total,
-			Eof:       true,
-		}), nil
+	if offset >= total {
+		return &prosav1.GetRawResponse{TotalSize: total, Eof: true}, nil
 	}
 
 	opts := minio.GetObjectOptions{}
-	end := req.Msg.Offset + limit - 1
-	if end >= total {
-		end = total - 1
-	}
-	if err := opts.SetRange(req.Msg.Offset, end); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("set range: %w", err))
+	if err := opts.SetRange(offset, min(offset+limit, total)-1); err != nil {
+		return nil, fmt.Errorf("set range: %w", err)
 	}
 	obj, err := h.Obj.Client.GetObject(ctx, h.Obj.Bucket, key, opts)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("get object: %w", err))
+		return nil, fmt.Errorf("get object: %w", err)
 	}
 	defer func() { _ = obj.Close() }()
 
 	chunk, err := io.ReadAll(obj)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("read chunk: %w", err))
+		return nil, fmt.Errorf("read chunk: %w", err)
 	}
-
-	return connect.NewResponse(&prosav1.GetRawResponse{
+	return &prosav1.GetRawResponse{
 		Chunk:     chunk,
 		TotalSize: total,
-		Eof:       req.Msg.Offset+int64(len(chunk)) >= total,
-	}), nil
+		Eof:       offset+int64(len(chunk)) >= total,
+	}, nil
 }
 
 // parseS3URI splits "s3://<bucket>/<key>" into its parts.

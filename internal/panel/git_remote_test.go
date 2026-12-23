@@ -23,6 +23,12 @@ func TestGitRemoteLink(t *testing.T) {
 			wantProv: "gitlab",
 		},
 		{
+			raw:      "ssh://git@gitlab.com/org/team/api.git",
+			wantLbl:  "org/team/api",
+			wantURL:  "https://gitlab.com/org/team/api",
+			wantProv: "gitlab",
+		},
+		{
 			raw:     "/Users/me/proj",
 			wantLbl: "~/proj",
 		},

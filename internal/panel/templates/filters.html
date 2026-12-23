@@ -1,0 +1,35 @@
+{{/* The filter row every data page shares: window, one menu per dimension,
+     and a chip per active filter. Dot is a pageFilters. */}}
+{{define "filters"}}
+<form class="filters" method="get" action="{{.Action}}">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  {{template "choices" (list "Time window" .Windows)}}
+  <div class="menus">
+    {{range .Menus}}
+      {{$param := .Param}}
+      <details class="menu{{if .Active}} is-active{{end}}" data-popup data-param="{{.Param}}">
+        <summary aria-label="{{.Label}}: {{.Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
+        <div class="pop menu-pop">
+          {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find in {{.Label}}" autocomplete="off">{{end}}
+          <div class="menu-list" role="group" aria-label="{{.Label}}">
+            {{range .Options}}
+              <label class="menu-option"{{if .Hint}} title="{{.Hint}}"{{end}}><input type="checkbox" name="{{$param}}" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span>{{.Label}}</span></label>
+            {{else}}
+              <p class="menu-empty">{{.Empty}}</p>
+            {{end}}
+          </div>
+          {{if .Options}}<div class="menu-foot"><button class="btn btn-primary" type="submit">Apply</button><button class="btn btn-quiet menu-clear" type="button">Clear</button></div>{{end}}
+        </div>
+      </details>
+    {{end}}
+  </div>
+</form>
+{{if .Active}}
+  <div class="active-filters" aria-label="Active filters">
+    {{range .Active}}
+      <a class="chip" href="{{.RemoveURL}}" title="Remove this filter"><span class="chip-label">{{.Label}}</span> <span class="chip-value">{{.Value}}</span>{{template "i-close"}}</a>
+    {{end}}
+    {{if .Clear}}<a class="link-btn" href="{{.Clear}}">Clear all</a>{{end}}
+  </div>
+{{end}}
+{{end}}

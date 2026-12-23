@@ -1,28 +1,96 @@
-/* prosa-panel base styles.
-   Reset, body baseline, link/button defaults, a11y. Sits between
-   tokens.css and any component CSS. */
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
-html,
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 160ms;
+}
+
+html {
+  background: var(--bg);
+  scroll-padding-top: 72px;
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text-1);
-  font: var(--text-sm) / 1.45 var(--font-sans);
-  font-variant-numeric: tabular-nums;
+  font: var(--w-regular) var(--text-base) / 1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul,
+ol,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1 {
+  font-size: var(--text-xl);
+  font-weight: var(--w-bold);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: var(--text-lg);
+  font-weight: var(--w-bold);
+  line-height: 1.25;
+}
+
+h3 {
+  font-size: var(--text-md);
+  font-weight: var(--w-bold);
+  line-height: 1.3;
+}
+
+b {
+  font-weight: var(--w-medium);
+}
+
+small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--w-regular);
 }
 
 a {
-  color: var(--accent);
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* In a heading or a list everything is a link, so only the pointer shows it. */
+:is(h1, h2, h3, .legend, .bars, .table, .project-row, .note) a:not(.plate) {
+  color: var(--text-1);
   text-decoration: none;
 }
 
-a:hover {
+.note a:not(.plate) {
+  color: var(--link);
+}
+
+:is(h1, h2, h3, .legend, .bars, .table, .project-row, .note) a:not(.plate):hover {
   text-decoration: underline;
 }
 
@@ -33,12 +101,127 @@ select {
   color: inherit;
 }
 
+code,
+pre,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.93em;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+[hidden],
+[x-cloak] {
+  display: none !important;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+
+/* Paint for a place: a family color shifted by one of seven tones. */
+.f0 { --fam: var(--fam-0); }
+.f1 { --fam: var(--fam-1); }
+.f2 { --fam: var(--fam-2); }
+.f3 { --fam: var(--fam-3); --land-warm: var(--fam-7); }
+.f4 { --fam: var(--fam-4); }
+.f5 { --fam: var(--fam-5); }
+.f6 { --fam: var(--fam-6); }
+.f7 { --fam: var(--fam-7); }
+.f8 { --fam: var(--fam-8); }
+.t0,
+.t1 { --land: var(--fam); }
+.t2 { --land: color-mix(in oklab, var(--fam) 76%, var(--land-high)); }
+.t3 { --land: color-mix(in oklab, var(--fam) 91%, var(--land-low)); }
+.t4 { --land: color-mix(in oklab, var(--fam) 82%, var(--land-warm)); }
+.t5 { --land: color-mix(in oklab, var(--fam) 80%, var(--land-cool)); }
+.t6 { --land: color-mix(in oklab, color-mix(in oklab, var(--fam) 80%, var(--land-warm)) 74%, var(--land-high)); }
+.t7 { --land: color-mix(in oklab, color-mix(in oklab, var(--fam) 74%, var(--land-cool)) 93%, var(--land-low)); }
+
+/* Chart series. s0 is a chart with a single one. */
+.s0 { --land: color-mix(in oklab, var(--accent) 62%, var(--bg)); }
+.s1 { --land: var(--chart-1); }
+.s2 { --land: var(--chart-2); }
+.s3 { --land: var(--chart-3); }
+.s4 { --land: var(--chart-4); }
+.s5 { --land: var(--chart-5); }
+.s6 { --land: var(--chart-6); }
+.s7 { --land: var(--chart-7); }
+.s8 { --land: var(--chart-8); }
+
+/* A land color is pale as a map. Drawn as data it needs more contrast. Pointed
+   at, it turns paler, because names are set on it. */
+:is(.t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7) {
+  --mark: color-mix(in oklab, var(--land) 72%, var(--text-1));
+  --land-hover: color-mix(in oklab, var(--land) 76%, var(--bg-elev-1));
+}
+
+.swatch {
+  flex: none;
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-small);
+  background: var(--land);
+}
+
+.swatch.is-small {
+  width: 9px;
+  height: 9px;
+}
+
+/* A place's name set on its own color. */
+.plate {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--land);
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+  line-height: 1.35;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.plate:hover {
+  background: var(--land-hover);
+}
+
+/* Lettering a tool wrote, quieter than what a person typed. */
+.is-tool {
+  color: var(--text-2);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.project-icon {
+  flex: none;
+  vertical-align: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+
   *,
   *::before,
   *::after {

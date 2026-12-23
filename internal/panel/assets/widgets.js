@@ -1,167 +1,248 @@
-// Tiny vanilla widgets for the panel: a click-to-open dropdown used by
-// the device filter, the heatmap hover tooltip, and the inline
-// "friendly name" edit toggle on /devices. No framework, no build step.
-
+// Menus, find-as-you-type lists, long-list folding, relief cells and the
+// device rename form. Every listener is delegated, so markup that HTMX swaps
+// in or restores from history works without rebinding.
 (function () {
   'use strict';
 
-  // --- click-to-open dropdown ----------------------------------------------
-  // Markup: <div class="dropdown"><button class="dropdown-toggle">…</button>
-  //          <div class="dropdown-menu" hidden>…</div></div>
-  // The menu closes on outside-click and Esc.
-  function initDropdowns(root) {
-    root.querySelectorAll('.dropdown-toggle').forEach(function (btn) {
-      if (btn.dataset.bound === '1') return;
-      btn.dataset.bound = '1';
-      btn.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        var menu = btn.nextElementSibling;
-        if (!menu || !menu.classList.contains('dropdown-menu')) return;
-        var open = !menu.hasAttribute('hidden');
-        closeAllDropdowns();
-        if (!open) menu.removeAttribute('hidden');
-      });
-    });
-  }
-  function closeAllDropdowns() {
-    document.querySelectorAll('.dropdown-menu').forEach(function (m) {
-      m.setAttribute('hidden', '');
-    });
-  }
-  document.addEventListener('click', function (ev) {
-    if (!ev.target.closest('.dropdown')) closeAllDropdowns();
-  });
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') closeAllDropdowns();
+  // --- relief cells ----------------------------------------------------------
+  // One cell takes the Tab key and the arrows move from there.
+  document.addEventListener('keydown', ev => {
+    const cell = ev.target.closest?.('[data-right] .relief');
+    if (!cell || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const grid = cell.closest('[data-right]');
+    const cells = [...grid.querySelectorAll('.relief')];
+    const right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    const step = {
+      ArrowRight: right, ArrowLeft: -right, ArrowDown: down, ArrowUp: -down, Home: -cells.length, End: cells.length,
+    }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const at = cells.indexOf(cell);
+    const next = cells[ev.key.startsWith('Arrow') ? at + step : Math.min(cells.length - 1, Math.max(0, at + step))];
+    if (!next) return;
+    cell.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
   });
 
-  // --- heatmap hover tooltip -----------------------------------------------
-  // Markup: each populated .heatmap-cell carries data-date, data-total, and
-  // data-breakdown="agent:count,agent:count,…". A single floating tip
-  // element is created once and reused.
-  var tip = null;
-  function ensureTip() {
-    if (tip) return tip;
-    tip = document.createElement('div');
-    tip.id = 'heatmap-tip';
-    tip.setAttribute('hidden', '');
-    document.body.appendChild(tip);
-    return tip;
-  }
-  function showTip(cell) {
-    var date = cell.dataset.date;
-    if (!date) return;
-    var total = cell.dataset.total || '0';
-    var breakdown = cell.dataset.breakdown || '';
-    var tipEl = ensureTip();
-    var lines = ['<div class="heatmap-tip-head">' + escapeHTML(date) + ' · ' + escapeHTML(total) + ' sessions</div>'];
-    if (breakdown) {
-      var parts = breakdown.split(',');
-      for (var i = 0; i < parts.length; i++) {
-        var kv = parts[i].split(':');
-        if (kv.length !== 2) continue;
-        lines.push('<div class="heatmap-tip-row"><span>' + escapeHTML(kv[0]) + '</span><span>' + escapeHTML(kv[1]) + '</span></div>');
+  // --- menus -----------------------------------------------------------------
+  const chosen = menu => Array.from(menu.querySelectorAll('input[type=checkbox]'), box => box.checked).join();
+
+  document.addEventListener('toggle', ev => {
+    const menu = ev.target;
+    if (!menu.matches?.('details[data-popup]')) return;
+    if (menu.open) {
+      document.querySelectorAll('details[data-popup][open]').forEach(other => {
+        if (other !== menu) other.open = false;
+      });
+      menu.dataset.before = chosen(menu);
+      const pop = menu.querySelector('.menu-pop');
+      if (pop) {
+        pop.style.left = '';
+        const over = pop.getBoundingClientRect().right - document.documentElement.clientWidth + 12;
+        if (over > 0 && getComputedStyle(pop).position === 'absolute') pop.style.left = -over + 'px';
       }
+      if (matchMedia('(hover: hover)').matches) menu.querySelector('.menu-find')?.focus();
+      return;
     }
-    tipEl.innerHTML = lines.join('');
-    tipEl.removeAttribute('hidden');
-    var rect = cell.getBoundingClientRect();
-    var tipRect = tipEl.getBoundingClientRect();
-    var top = window.scrollY + rect.top - tipRect.height - 6;
-    var left = window.scrollX + rect.left + rect.width / 2 - tipRect.width / 2;
-    if (top < window.scrollY + 4) top = window.scrollY + rect.bottom + 6;
-    if (left < window.scrollX + 4) left = window.scrollX + 4;
-    var maxLeft = window.scrollX + document.documentElement.clientWidth - tipRect.width - 4;
-    if (left > maxLeft) left = maxLeft;
-    tipEl.style.top = top + 'px';
-    tipEl.style.left = left + 'px';
-  }
-  function hideTip() {
-    if (tip) tip.setAttribute('hidden', '');
-  }
-  // Delegate the floating tooltip on any container holding .heatmap-cell
-  // nodes — the Home activity grid and the Insights punch card share it.
-  function bindHeatmapTips(grid) {
-    if (!grid || grid.dataset.bound === '1') return;
-    grid.dataset.bound = '1';
-    grid.addEventListener('mouseover', function (ev) {
-      var cell = ev.target.closest('.heatmap-cell');
-      if (cell && cell.dataset.date) showTip(cell);
-    });
-    grid.addEventListener('mouseout', function (ev) {
-      var cell = ev.target.closest('.heatmap-cell');
-      if (cell) hideTip();
-    });
-    grid.addEventListener('focusin', function (ev) {
-      var cell = ev.target.closest('.heatmap-cell');
-      if (cell && cell.dataset.date) showTip(cell);
-    });
-    grid.addEventListener('focusout', hideTip);
-  }
-  function initHeatmap(root) {
-    root.querySelectorAll('.heatmap-grid, .punchcard').forEach(bindHeatmapTips);
-  }
+    if (menu.dataset.param && menu.dataset.before !== chosen(menu)) menu.closest('form').requestSubmit();
+  }, true);
 
-  // --- friendly-name edit toggle -------------------------------------------
-  // Markup: <td class="rename-cell"><span class="rename-view">…<button class="rename-edit"></button></span>
-  //         <form class="rename-form" hidden>…<button class="rename-cancel"></button></form></td>
-  function initRename(root) {
-    root.querySelectorAll('.rename-cell').forEach(function (cell) {
-      if (cell.dataset.bound === '1') return;
-      cell.dataset.bound = '1';
-      var view = cell.querySelector('.rename-view');
-      var form = cell.querySelector('.rename-form');
-      var edit = cell.querySelector('.rename-edit');
-      var cancel = cell.querySelector('.rename-cancel');
-      var input = form ? form.querySelector('input[name="friendly_name"]') : null;
-      if (!view || !form || !edit) return;
-      edit.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        view.setAttribute('hidden', '');
-        form.removeAttribute('hidden');
-        if (input) {
-          input.focus();
-          input.select();
-        }
+  document.addEventListener('click', ev => {
+    const inside = ev.target.closest('details[data-popup]');
+    document.querySelectorAll('details[data-popup][open]').forEach(menu => {
+      if (menu !== inside) menu.open = false;
+    });
+    const clear = ev.target.closest('.menu-clear');
+    if (clear) {
+      clear.closest('.menu').querySelectorAll('input[type=checkbox]').forEach(box => { box.checked = false; });
+    }
+  });
+
+  // Runs before keyboard.js so Escape closes a menu and leaves the session open.
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    const menu = document.querySelector('details[data-popup][open]');
+    if (!menu) return;
+    ev.preventDefault();
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }, true);
+
+  // --- find as you type --------------------------------------------------------
+  const fold = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  function find(input) {
+    const query = fold(input.value.trim());
+    if (input.matches('.menu-find')) {
+      input.closest('.menu').querySelectorAll('.menu-option').forEach(option => {
+        option.hidden = !fold(option.textContent).includes(query);
       });
-      if (cancel) {
-        cancel.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          form.setAttribute('hidden', '');
-          view.removeAttribute('hidden');
-          edit.focus();
-        });
-      }
-      if (input) {
-        input.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Escape') {
-            ev.preventDefault();
-            form.setAttribute('hidden', '');
-            view.removeAttribute('hidden');
-            edit.focus();
-          }
-        });
-      }
+      return;
+    }
+    const list = document.querySelector(input.dataset.findIn);
+    if (!list) return;
+    list.querySelectorAll('.show-more').forEach(button => button.remove());
+    let found = 0;
+    list.querySelectorAll('[data-find]').forEach(item => {
+      item.hidden = !fold(item.dataset.find).includes(query);
+      if (!item.hidden) found += 1;
+    });
+    list.querySelectorAll('[data-find-group]').forEach(group => {
+      group.hidden = !group.querySelector('[data-find]:not([hidden])');
+    });
+    const none = list.parentElement.querySelector('.find-empty');
+    if (none) none.hidden = found > 0;
+  }
+
+  document.addEventListener('input', ev => {
+    if (ev.target.matches('.menu-find, [data-find-in]')) find(ev.target);
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !ev.target.matches?.('.menu-find, [data-find-in]')) return;
+    ev.preventDefault();
+    if (ev.target.matches('.menu-find')) {
+      const only = ev.target.closest('.menu').querySelectorAll('.menu-option:not([hidden]) input');
+      if (only.length === 1) only[0].checked = !only[0].checked;
+      return;
+    }
+    if (ev.target.value.trim()) {
+      document.querySelector(ev.target.dataset.findIn)?.querySelector('[data-find]:not([hidden]) a')?.click();
+    }
+  });
+
+  // --- long lists --------------------------------------------------------------
+  function foldLists(root) {
+    root.querySelectorAll('[data-more]').forEach(list => {
+      const limit = Number(list.dataset.more);
+      list.removeAttribute('data-more');
+      const rest = Array.from(list.children).slice(limit);
+      if (rest.length < 2) return;
+      rest.forEach(item => { item.hidden = true; });
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn show-more';
+      button.textContent = 'Show ' + rest.length + ' more';
+      (list.closest('table') || list).after(button);
     });
   }
 
-  function escapeHTML(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  function unfold(button) {
+    const list = button.previousElementSibling;
+    const items = Array.from((list.tBodies?.[0] || list).children);
+    const first = items.find(item => item.hidden);
+    items.forEach(item => { item.hidden = false; });
+    button.remove();
+    return first;
+  }
+
+  // Shows the rest of the list that el is folded away in.
+  window.revealInList = el => {
+    const button = el.closest('[hidden]')?.closest('ol, ul, table')?.nextElementSibling;
+    if (button?.matches('.show-more')) unfold(button);
+  };
+
+  document.addEventListener('click', ev => {
+    const button = ev.target.closest('.show-more');
+    if (button) unfold(button)?.querySelector('a')?.focus({ preventScroll: true });
+  });
+
+  foldLists(document);
+  document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
+
+  // --- pick a day ----------------------------------------------------------------
+  document.addEventListener('click', ev => {
+    ev.target.closest('.day-pick .btn')?.form.querySelector('[type=date]').showPicker();
+  });
+
+  document.addEventListener('change', ev => {
+    if (ev.target.matches('.day-pick input[type=date]') && ev.target.value) ev.target.form.requestSubmit();
+  });
+
+  // --- parts folded away on narrow screens -------------------------------------
+  document.addEventListener('click', ev => {
+    const toggle = ev.target.closest('.sp-about-toggle, .feed-toggle');
+    if (!toggle) return;
+    const open = toggle.matches('.feed-toggle')
+      ? toggle.closest('.feed-head').classList.toggle('is-filtering')
+      : toggle.closest('.sp').classList.toggle('is-about');
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+
+  // --- mark the device in view ---------------------------------------------------
+  const devices = [...document.querySelectorAll('.fleet-device')];
+  const inView = new Set();
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(e => (e.isIntersecting ? inView.add(e.target) : inView.delete(e.target)));
+    const current = devices.find(d => inView.has(d));
+    if (!current) return;
+    document.querySelectorAll('.page-devices .side-item').forEach(a => {
+      if (a.hash === `#${current.id}`) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
     });
+  }, { rootMargin: '-20% 0px -60% 0px' });
+  devices.forEach(d => spy.observe(d));
+
+  // --- actions that cannot be undone ----------------------------------------------
+  document.addEventListener('submit', ev => {
+    const question = ev.target.dataset.confirm;
+    if (question && !window.confirm(question)) ev.preventDefault();
+  });
+
+  // --- one saved setting ---------------------------------------------------------
+  document.addEventListener('alpine:init', () => {
+    Alpine.data('setting', (field, saved) => {
+      let queue = Promise.resolve();
+      let last = 0;
+      const show = value => { if (field !== 'window') document.documentElement.dataset[field] = value; };
+      const send = (value, csrf) => fetch('/settings/' + field, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'HX-Request': 'true' },
+        body: new URLSearchParams({ [field]: value, csrf }),
+      }).then(response => {
+        if (response.status === 204) return 'Saved';
+        return response.type === 'opaqueredirect' ? 'Not saved. Reload the page to log in.' : 'Not saved. Try again.';
+      }, () => 'Not saved. Try again.');
+
+      return {
+        status: '',
+        save(value) {
+          const turn = ++last;
+          const root = this.$root;
+          show(value);
+          this.status = 'Saving…';
+          // One at a time, so the server keeps the last choice.
+          queue = queue.then(async () => {
+            const status = await send(value, root.dataset.csrf);
+            if (status === 'Saved') saved = value;
+            if (turn !== last) return;
+            this.status = status;
+            if (status === 'Saved') return;
+            show(saved);
+            root.querySelector(`input[value="${saved}"]`).checked = true;
+          });
+        },
+      };
+    });
+  });
+
+  // --- device rename -------------------------------------------------------------
+  function setRenaming(cell, on) {
+    cell.querySelector('.rename-view').hidden = on;
+    cell.querySelector('.rename-form').hidden = !on;
+    const input = cell.querySelector('input[name=friendly_name]');
+    if (on) input.select();
+    else cell.querySelector('.rename-edit').focus();
   }
 
-  function initAll(root) {
-    initDropdowns(root);
-    initHeatmap(root);
-    initRename(root);
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { initAll(document); });
-  } else {
-    initAll(document);
-  }
-  // HTMX may swap fragments in — re-bind whatever lands.
-  document.addEventListener('htmx:afterSwap', function (ev) { initAll(ev.target); });
+  document.addEventListener('click', ev => {
+    const button = ev.target.closest('.rename-edit, .rename-cancel');
+    if (button) setRenaming(button.closest('.rename-cell'), button.matches('.rename-edit'));
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || !ev.target.matches?.('.rename-form input')) return;
+    ev.preventDefault();
+    setRenaming(ev.target.closest('.rename-cell'), false);
+  });
 })();

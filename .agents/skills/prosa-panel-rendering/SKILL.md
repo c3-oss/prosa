@@ -16,28 +16,28 @@ keeps `go build` as the only build step.
 | `internal/panel/handlers_*.go` | one file per page or feature |
 | `internal/panel/templates/` | `html/template` files |
 | `internal/panel/assets/` | JS, fonts, `style.css`, and the `css/` modules |
-| `internal/panel/charts/` | `charts.Spec` builders |
+| `internal/panel/session_index.go` | sessions kept in memory; every page adds up its figures from it |
+| `internal/panel/charts/` | `charts.Spec` and its SVG layout |
 | `internal/panel/render/` | markdown and turn grouping |
 | `internal/panel/session/` | signed session cookie |
 
 `routes()` is the authoritative route list; `docs/architecture/panel.md`
-describes each route. Analytics reports appear as cards on `/`, `/insights`,
-and `/profiles`.
+describes each route. Analytics reports appear under `/insights`.
 
 ## Which tool for which job
 
-- **Data state: server and HTMX.** Handlers call `prosa-server` through
-  Connect and render HTML. HTMX swaps the smallest block that changes.
-- **UI state: Alpine.** Toggles, modals, filter drawers, transcript search.
+- **Data state: server and HTMX.** Handlers read sessions from the index and
+  reports from the cache, and render HTML. HTMX swaps the smallest block that changes.
+- **UI state: Alpine.** Transcript search and the Settings pickers.
 - **Repeated transcript elements: delegated vanilla JS** in
   `assets/transcript.js`. Transcripts can be long, and one document listener
   stays cheap where per-turn components do not.
-- **Charts: Frappe Charts.** The handler emits a `charts.Spec` as a JSON
-  island and `assets/charts-init.js` draws it with the `--chart-*` tokens.
-  Heatmap, punch card, and bar leaderboards are server-rendered HTML.
+- **Charts: server-drawn SVG.** The handler builds a `charts.Spec`, and the
+  `chart` template draws its `Plot()`. `assets/charts.js` adds the tooltip.
+  The map, the calendar, reliefs and bar lists are HTML.
 - **Live updates: SSE** at `/events`, proxied from the server.
 
-Client-side routing, global stores, bundlers, `npm install`, and a second
+Client-side routing, global stores, bundlers, `npm install`, and a browser
 charting library are outside the panel's design. Vendoring one prebuilt file
 through `embed.FS` is fine.
 
@@ -45,7 +45,14 @@ through `embed.FS` is fine.
 
 Colors come from the tokens in `assets/css/tokens.css`, so all themes stay
 complete. Neutral shadows, rings, scrims, and white mixed into a token are the
-accepted literals. `theme.go` holds the swatches shown in Settings.
+accepted literals. A theme sets colors only. Corners, gaps and typeface come
+from the shape (`data-shape`), and every theme works with both shapes.
+Region and project colors (`--fam-*`, `--land`) say where work happened, so
+use them for nothing else.
+Controls and blocks come from `templates/components.html`,
+`css/controls.css` and `css/components.css`. `docs/panel/components.md` says
+which one to use for what, and `cohesion_test.go` fails on a control with a
+look of its own.
 The transcript bubbles have a settled look: preserve it unless the task asks
 for a visual change there.
 
@@ -65,8 +72,8 @@ for a visual change there.
   `docs/architecture/panel.md`. Keep `/sessions` and `/sessions/` both
   registered: list and detail are separate patterns.
 - **Page template:** add the file and an entry in `loadViews()`.
-- **Chart:** build the `charts.Spec`, test its JSON in `spec_test.go`, and add
-  the `[data-chart]` container and JSON island.
+- **Chart:** build the `charts.Spec`, test its layout in `plot_test.go`, and
+  call `{{template "chart" (list .Spec.Plot "name" "id")}}`.
 - **Env var:** add it to `config.go` and `docs/self-hosting.md`.
 - **Asset:** drop it into `internal/panel/assets/`. `embed.go` covers
   top-level `*.js` and `*.css` plus `css/` and `fonts/`; other file types need

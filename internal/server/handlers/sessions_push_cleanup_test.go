@@ -2,15 +2,22 @@ package handlers
 
 import (
 	"context"
+	"crypto/tls"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -19,106 +26,283 @@ import (
 	"github.com/c3-oss/prosa/internal/server/storage"
 )
 
-// When a metadata write fails, the raw object uploaded earlier in Push must
-// not be left orphaned in the bucket. We force the tx to fail by dropping
-// the turns table so replaceTurns errors after upsertSession has run, then
-// assert the just-uploaded object was cleaned up and the session row was
-// rolled back. See issue #87.
-func TestSessionsPushCleansUpRawOnMetadataFailure(t *testing.T) {
-	ctx := context.Background()
-	pool := newHandlersPostgresPool(t, ctx)
-	obj, fake := newTestObjectStoreWithFake(t)
-
-	const (
-		adminToken = "admin-token"
-		bearer     = "device-bearer"
-		deviceID   = "device-a"
-		sessionID  = "session-cleanup"
-		agent      = "codex"
-	)
-	insertDeviceToken(t, ctx, pool, deviceID, bearer)
-
-	// Force replaceTurns to fail mid-tx.
-	_, err := pool.Exec(ctx, `DROP TABLE turns CASCADE`)
-	require.NoError(t, err)
-
-	client := newPushClient(t, pool, obj, adminToken)
-	started := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
-	key := rawKey(deviceID, agent, sessionID, started.UTC())
-
-	pushReq := connect.NewRequest(&prosav1.PushRequest{
-		Session: &prosav1.Session{
-			Id:             sessionID,
-			Agent:          agent,
-			StartedAt:      timestamppb.New(started),
-			LastActivityAt: timestamppb.New(started),
-			RawHash:        sha256Hex([]byte("raw")),
-			RawSize:        3,
-		},
-		Raw:   []byte("raw"),
-		Turns: []*prosav1.Turn{{Role: "user", Content: "hi", Ts: timestamppb.New(started)}},
-	})
-	pushReq.Header().Set("Authorization", "Bearer "+bearer)
-
-	_, err = client.Push(ctx, pushReq)
-	require.Error(t, err)
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
-
-	// Object was uploaded then removed on the rollback path: no orphan.
-	_, found := fake.object(key)
-	require.False(t, found, "orphaned raw object was not cleaned up")
-
-	// Metadata was rolled back: no session row leaked.
-	var count int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, sessionID).Scan(&count))
-	require.Zero(t, count)
+// A row and the object it names change together, whatever becomes of a push.
+type pushed struct {
+	*testing.T
+	pool   *pgxpool.Pool
+	obj    *storage.ObjectStore
+	fake   *fakeS3
+	client prosav1connect.SessionsServiceClient
 }
 
-// A re-push that overwrites an already-stored object must not delete it when
-// the metadata tx fails: the pre-existing object is still referenced by the
-// previously committed sessions row. Only newly-created objects are eligible
-// for cleanup.
-func TestSessionsPushKeepsPreexistingRawOnMetadataFailure(t *testing.T) {
-	ctx := context.Background()
-	pool := newHandlersPostgresPool(t, ctx)
-	obj, fake := newTestObjectStoreWithFake(t)
-
-	const (
-		adminToken = "admin-token"
-		bearer     = "device-bearer"
-		deviceID   = "device-a"
-		sessionID  = "session-repush"
-		agent      = "codex"
-	)
-	insertDeviceToken(t, ctx, pool, deviceID, bearer)
-
-	started := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
-	key := rawKey(deviceID, agent, sessionID, started.UTC())
-	fake.put(key, []byte("previously-committed-raw"))
-
-	_, err := pool.Exec(ctx, `DROP TABLE turns CASCADE`)
+func newPushed(t *testing.T) *pushed {
+	t.Helper()
+	p := &pushed{T: t, pool: newHandlersPostgresPool(t, t.Context())}
+	p.obj, p.fake = newTestObjectStoreWithFake(t)
+	p.client = newPushClient(t, p.pool, p.obj, "admin-token")
+	insertDeviceToken(t, t.Context(), p.pool, "device-a", "bearer-a")
+	_, err := p.pool.Exec(t.Context(), `ALTER TABLE turns ADD CONSTRAINT polite CHECK (content <> 'bad')`)
 	require.NoError(t, err)
+	return p
+}
 
-	client := newPushClient(t, pool, obj, adminToken)
-	pushReq := connect.NewRequest(&prosav1.PushRequest{
-		Session: &prosav1.Session{
-			Id:             sessionID,
-			Agent:          agent,
-			StartedAt:      timestamppb.New(started),
-			LastActivityAt: timestamppb.New(started),
-			RawHash:        sha256Hex([]byte("raw")),
-			RawSize:        3,
-		},
-		Raw:   []byte("raw"),
-		Turns: []*prosav1.Turn{{Role: "user", Content: "hi", Ts: timestamppb.New(started)}},
+func (p *pushed) push(body string) error {
+	_, err := p.client.Push(p.Context(), kindSessionPush("bearer-a", "one", "", body))
+	return err
+}
+
+// fail pushes a transcript whose metadata the database does not take.
+func (p *pushed) fail(body string) error {
+	req := kindSessionPush("bearer-a", "one", "", body)
+	req.Msg.Turns[0].Content = "bad"
+	_, err := p.client.Push(p.Context(), req)
+	return err
+}
+
+func (p *pushed) raw() string {
+	p.Helper()
+	req := connect.NewRequest(&prosav1.GetRawRequest{Id: "one"})
+	req.Header().Set("Authorization", "Bearer bearer-a")
+	resp, err := p.client.GetRaw(p.Context(), req)
+	require.NoError(p, err)
+	return string(resp.Msg.Chunk)
+}
+
+// requireStored checks what the row says, what it leads to, and that there is
+// nothing else.
+func (p *pushed) requireStored(body string) {
+	p.Helper()
+	req := connect.NewRequest(&prosav1.ManifestRequest{})
+	req.Header().Set("Authorization", "Bearer bearer-a")
+	resp, err := p.client.Manifest(p.Context(), req)
+	require.NoError(p, err)
+	require.Len(p, resp.Msg.Entries, 1)
+	require.Equal(p, sha256Hex([]byte(body)), resp.Msg.Entries[0].RawHash)
+	require.Equal(p, body, p.raw())
+	require.Equal(p, []string{body}, p.fake.bodies())
+}
+
+func TestPushLeavesNothingBehindWhenItFails(t *testing.T) {
+	p := newPushed(t)
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(p.fail("raw")))
+	require.Empty(t, p.fake.bodies())
+	var rows int
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT count(*) FROM sessions`).Scan(&rows))
+	require.Zero(t, rows)
+}
+
+func TestPushReplacesARowAndItsObjectTogether(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	p.requireStored("old")
+	require.Error(t, p.fail("new"))
+	p.requireStored("old")
+	require.NoError(t, p.push("new"))
+	p.requireStored("new")
+}
+
+// Two pushes have both stored their transcript, perhaps on two servers, before
+// either writes its metadata.
+func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	together := func() {
+		arrived := make(chan struct{}, 2)
+		p.fake.stored = func() {
+			arrived <- struct{}{}
+			assert.Eventually(t, func() bool { return len(arrived) == 2 }, 5*time.Second, time.Millisecond)
+		}
+	}
+	together()
+	failed, done := make(chan error, 1), make(chan error, 1)
+	go func() { failed <- p.fail("bad") }()
+	go func() { done <- p.push("new") }()
+	require.Error(t, <-failed)
+	require.NoError(t, <-done)
+	p.requireStored("new")
+
+	together()
+	for range 2 {
+		go func() { done <- p.push("newer") }()
+	}
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	p.requireStored("newer")
+}
+
+// A client that hangs up after its transcript is stored takes nothing from the
+// one before.
+func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
+	p := newPushed(t)
+	client, ended := newWatchedClient(t, p.pool, p.obj)
+	require.NoError(t, p.push("old"))
+	calling, hangUp := context.WithCancel(t.Context())
+	defer hangUp()
+	p.fake.stored = func() {
+		hangUp()
+		<-ended // the server knows
+	}
+	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
+	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+	require.Eventually(t, func() bool { return len(p.fake.bodies()) == 1 }, 5*time.Second, time.Millisecond)
+	p.requireStored("old")
+}
+
+// beforeQuery runs on the way to the database.
+type beforeQuery func(conn *pgx.Conn, sql string)
+
+func (f beforeQuery) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	f(conn, q.SQL)
+	return ctx
+}
+
+func (beforeQuery) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// tracedPool is another pool of the same database.
+func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, before beforeQuery, change func(*pgxpool.Config)) *pgxpool.Pool {
+	t.Helper()
+	cfg := pool.Config()
+	if before != nil {
+		cfg.ConnConfig.Tracer = before
+	}
+	if change != nil {
+		change(cfg)
+	}
+	traced, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(traced.Close)
+	return traced
+}
+
+// deafConn loses what the database answers.
+type deafConn struct {
+	net.Conn
+	deaf atomic.Bool
+}
+
+func (c *deafConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err == nil && c.deaf.Load() {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+// losing is a pool whose connections lose the answer to a commit, and also the
+// one to the question after it when asked is false.
+func (p *pushed) losing(asked bool) *pgxpool.Pool {
+	p.Helper()
+	return tracedPool(p.T, p.Context(), p.pool, func(conn *pgx.Conn, sql string) {
+		if sql != "commit" && (asked || !strings.HasPrefix(sql, "SELECT raw_uri")) {
+			return
+		}
+		wire := conn.PgConn().Conn()
+		if secure, ok := wire.(*tls.Conn); ok {
+			wire = secure.NetConn()
+		}
+		wire.(*deafConn).deaf.Store(true)
+	}, func(cfg *pgxpool.Config) {
+		dial := cfg.ConnConfig.DialFunc
+		cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			return &deafConn{Conn: conn}, err
+		}
 	})
-	pushReq.Header().Set("Authorization", "Bearer "+bearer)
+}
 
-	_, err = client.Push(ctx, pushReq)
-	require.Error(t, err)
+// Postgres committed, and only the answer was lost.
+func TestPushAsksWhetherItWasCommitted(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	_, err := newPushClient(t, p.losing(true), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.NoError(t, err)
+	p.requireStored("new")
+}
 
-	_, found := fake.object(key)
-	require.True(t, found, "pre-existing raw object must not be deleted on failure")
+func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
+	p := newPushed(t)
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	p.requireStored("raw")
+	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
+	require.NoError(t, err)
+	require.True(t, again.Msg.Skipped)
+}
+
+// A server of an earlier version stores every transcript of a session under one
+// key.
+func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
+	for _, id := range []string{"one", "06", "a.b"} {
+		t.Run(id, func(t *testing.T) {
+			p := newPushed(t)
+			push := func(body string) {
+				t.Helper()
+				_, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", id, "", body))
+				require.NoError(t, err)
+			}
+			push("first")
+			push("second")
+			require.Equal(t, []string{"second"}, p.fake.bodies())
+			uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6)
+			require.NoError(t, err)
+			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+			require.NoError(t, err)
+			push("third")
+			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
+		})
+	}
+}
+
+// A server with one connection notes the device of a push that comes second.
+func TestPushThatComesSecondNotesItsDevice(t *testing.T) {
+	p := newPushed(t)
+	insertDeviceToken(t, t.Context(), p.pool, "device-b", "bearer-b")
+	client := newPushClient(t, tracedPool(t, t.Context(), p.pool, nil, func(cfg *pgxpool.Config) { cfg.MaxConns = 1 }), p.obj, "admin-token")
+	var puts atomic.Int32
+	p.fake.stored = func() {
+		if puts.Add(1) == 1 {
+			assert.NoError(t, p.push("raw"))
+		}
+	}
+	second, err := client.Push(t.Context(), kindSessionPush("bearer-b", "one", "", "raw"))
+	require.NoError(t, err)
+	require.True(t, second.Msg.Skipped)
+	var noted bool
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT last_sync IS NOT NULL FROM devices WHERE id = 'device-b'`).Scan(&noted))
+	require.True(t, noted)
+	p.requireStored("raw")
+}
+
+// A push between the row and its object does not fail who reads them.
+func TestGetRawFollowsAReplacedTranscript(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	var once sync.Once
+	p.fake.asked = func() { once.Do(func() { assert.NoError(t, p.push("new")) }) }
+	require.Equal(t, "new", p.raw())
+
+	for _, key := range p.fake.keys() {
+		require.NoError(t, p.obj.Remove(t.Context(), key))
+	}
+	req := connect.NewRequest(&prosav1.GetRawRequest{Id: "one"})
+	req.Header().Set("Authorization", "Bearer bearer-a")
+	_, err := p.client.GetRaw(t.Context(), req)
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+}
+
+// newWatchedClient also tells when the context of each request ends.
+func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
+	t.Helper()
+	_, handler := prosav1connect.NewSessionsServiceHandler(
+		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
+	)
+	ended := make(chan struct{}, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		context.AfterFunc(r.Context(), func() { ended <- struct{}{} })
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL), ended
 }
 
 func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, adminToken string) prosav1connect.SessionsServiceClient {

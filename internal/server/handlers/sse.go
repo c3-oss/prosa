@@ -1,11 +1,14 @@
 // Package handlers ships a plain HTTP SSE endpoint /sse/events that
-// forwards Postgres NOTIFY events on channel "prosa.session.changed".
+// lists the sessions pushed, each time Postgres notifies the channel
+// "prosa.session.changed".
 // This lives outside Connect because Connect's streaming surface isn't
 // SSE-friendly enough to justify the wrapper; raw HTTP + EventSource
 // on the browser side is simpler.
 package handlers
 
 import (
+	"cmp"
+	"context"
 	"crypto/subtle"
 	"io"
 	"log/slog"
@@ -22,11 +25,14 @@ import (
 type SSEHandler struct {
 	AdminToken string
 	feed       *sessionFeed
+	changed    func(ctx context.Context, since, until, after string) (sessions []string, now string, err error)
 	writeLimit time.Duration
+	pause      time.Duration // between two reads of a stream
 }
 
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	return &SSEHandler{AdminToken: adminToken, feed: newSessionFeed(pool), writeLimit: 10 * time.Second}
+	feed := newSessionFeed(pool)
+	return &SSEHandler{AdminToken: adminToken, feed: feed, changed: feed.changed, writeLimit: 10 * time.Second, pause: time.Second}
 }
 
 // Close ends every stream and the connection behind them.
@@ -69,12 +75,38 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !send("") {
 		return
 	}
-	changes, leave, err := h.feed.join(r.Context())
+	wake, leave, err := h.feed.join(r.Context())
 	if err != nil {
 		return
 	}
 	defer leave()
-	if !send(": connected\n") {
+
+	// Every id names a moment up to which the client has all changes. A browser
+	// that connects again sends its last one. pass sends what came after it.
+	seen := r.Header.Get("Last-Event-ID")
+	pass := func(text string) bool {
+		moment, last := "", ""
+		for {
+			sessions, now, err := h.changed(r.Context(), seen, moment, last)
+			if err != nil {
+				slog.Warn("sse: changes not read", "err", err)
+				return false
+			}
+			moment = cmp.Or(moment, now) // of the first batch
+			for _, id := range sessions {
+				text += "event: session.changed\ndata: " + id + "\n\n"
+			}
+			if len(sessions) < feedBatch {
+				seen = moment
+				return send(text + "id: " + seen + "\n\n")
+			}
+			if !send(text) {
+				return false
+			}
+			text, last = "", sessions[len(sessions)-1]
+		}
+	}
+	if !pass(": connected\n") {
 		return
 	}
 
@@ -84,12 +116,17 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		select {
-		case payload, ok := <-changes:
-			if !ok || !send("event: session.changed\ndata: "+payload+"\n\n") {
+		case _, open := <-wake:
+			if !open || !pass("") {
+				return
+			}
+			select { // a sync pushes many sessions in a row
+			case <-time.After(h.pause):
+			case <-r.Context().Done():
 				return
 			}
 		case <-heartbeat.C:
-			if !send(": heartbeat\n") {
+			if !send(": heartbeat\n\n") {
 				return
 			}
 		case <-r.Context().Done():

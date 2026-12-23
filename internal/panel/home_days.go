@@ -1,0 +1,245 @@
+package panel
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	daysShown    = 7 // days with work per page
+	dayPlaces    = 4
+	dayWorks     = 3
+	dayMoreNamed = 6
+)
+
+// dayEntry is one local day of work: how much, where, and on what.
+type dayEntry struct {
+	Date    string
+	Label   string // "Yesterday", "Saturday"
+	Full    string // "21 December"
+	URL     string
+	Figures []dayFigure
+	Bars    []dayBar
+	Places  []dayPlace
+	Also    []dayPlace // the smaller projects, by name only
+	AlsoN   int        // and how many more
+	Rest    string     // the parts of those in the bar
+}
+
+type dayFigure struct {
+	Value, Unit, Title string
+	Current            bool
+}
+
+type dayBar struct {
+	Land    string
+	Title   string
+	Percent float64
+}
+
+type dayPlace struct {
+	Name, Land, URL string
+	Value           string
+	Part            string // of the bar
+	Works           []sessionLine
+	More            string
+}
+
+type dayOptions struct {
+	Measure     string
+	Up          lineage
+	Families    *families
+	PlaceURL    func(slug string) string
+	SessionURL  func(*fact) string
+	CalendarURL func(date string) string
+}
+
+// buildDays lists days with work between since and until, newest first: the
+// sessions started inside those bounds, and the hours of any that were already
+// running. facts go back further than since, by the longest a session counts.
+// earlier is the date of the next day, for the link that continues the list.
+func buildDays(facts []*fact, since, until time.Time, o dayOptions) (out []dayEntry, earlier string) {
+	open := spansOf(facts, until)
+	for at := until; ; {
+		last := lastWork(facts, open, at)
+		if last.IsZero() {
+			return out, ""
+		}
+		day := localDay(last)
+		if len(out) == daysShown || last.Before(since) {
+			return out, day.Format(time.DateOnly)
+		}
+		ff := factFilter{Since: day, Until: nextDay(day).Add(-1)}
+		if since.After(day) {
+			ff.Since = since
+		}
+		if until.Before(ff.Until) {
+			ff.Until = until
+		}
+		if sel := ff.pick(facts); len(sel.Facts) > 0 || sel.sum().Busy() >= time.Minute {
+			out = append(out, newDayEntry(day, sel, o))
+		}
+		at = day.Add(-1)
+	}
+}
+
+// lastWork is the latest moment up to at with a session starting or running.
+func lastWork(facts []*fact, open spans, at time.Time) time.Time {
+	var last time.Time
+	if i := sort.Search(len(facts), func(i int) bool { return !facts[i].Start.After(at) }); i < len(facts) {
+		last = facts[i].Start
+	}
+	if i := sort.Search(len(open), func(i int) bool { return open[i].from.Before(at) }); i < len(open) {
+		end := open[i].to.Add(-1)
+		if end.After(at) {
+			end = at
+		}
+		if end.After(last) {
+			last = end
+		}
+	}
+	return last
+}
+
+func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
+	date := day.Format(time.DateOnly)
+	e := dayEntry{Date: date, Label: day.Format("Monday"), Full: day.Format("2 January"), URL: o.CalendarURL(date), Figures: dayFigures(sel.sum(), o.Measure)}
+	if b := dayBucket(day); b == "Today" || b == "Yesterday" {
+		e.Label, e.Full = b, day.Format("Monday, 2 January")
+	}
+	if day.Year() != localDay(nowFn()).Year() {
+		e.Full += day.Format(" 2006")
+	}
+
+	o.Measure = sel.measure(o.Measure)
+	places, _ := sel.places(o.Measure)
+	byPlace := map[string][]*fact{}
+	for _, f := range sel.Facts {
+		byPlace[f.Place.Slug] = append(byPlace[f.Place.Slug], f)
+	}
+	overnight := map[string]bool{}
+	for _, f := range sel.Running {
+		if sessionStartedAt(f.S).Before(day) {
+			overnight[f.Place.Slug] = true
+		}
+	}
+	part := func(ps *placeSum) float64 { return ps.amount(o.Measure) }
+	if o.Measure == measureHours {
+		hours := sel.shares()
+		part = func(ps *placeSum) float64 { return hours[ps.Slug] }
+	}
+	var whole float64
+	for _, ps := range places {
+		whole += part(ps)
+	}
+	var rest []string
+	for i, ps := range places {
+		v, cut := ps.amount(o.Measure), part(ps)
+		title := tileTitle(ps.Name, "", formatAmount(o.Measure, cut), "", o.Measure)
+		if o.Measure == measureHours {
+			title += " of " + formatHours(whole)
+		}
+		if whole > 0 && cut/whole >= 0.006 {
+			e.Bars = append(e.Bars, dayBar{o.Families.land(ps.place), title, math.Round(cut/whole*1e4) / 100})
+		}
+		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
+		if whole > 0 {
+			dp.Part = title
+		}
+		switch {
+		case i < dayPlaces || len(places) == dayPlaces+1:
+			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, o.SessionURL)
+			for i := range works {
+				if works[i].With != "" { // on later days they are rows of their own
+					works[i].With += " in this project that day"
+				}
+			}
+			if dp.Works = works; rest > 0 {
+				dp.More = pluralizeInt(rest, "more session", "more sessions")
+			}
+			if ps.Sessions == 0 {
+				dp.More = "Started earlier that day"
+				if overnight[ps.Slug] {
+					dp.More = "Continued from the day before"
+				}
+			}
+			e.Places = append(e.Places, dp)
+		case len(e.Also) < dayMoreNamed:
+			e.Also = append(e.Also, dp)
+		default:
+			e.AlsoN++
+			rest = append(rest, ps.Name+" "+withUnit(formatAmount(o.Measure, cut), o.Measure))
+		}
+	}
+	if len(rest) > 0 {
+		e.Rest = fmt.Sprintf("%d more: %s", len(rest), strings.Join(rest, ", "))
+	}
+	return e
+}
+
+func dayFigures(t *tally, measure string) []dayFigure {
+	unit := "sessions"
+	if t.Sessions == 1 {
+		unit = "session"
+	}
+	return []dayFigure{
+		{formatPanelInt(t.Sessions), unit, "", measure == measureSessions},
+		{calHours(t.Busy().Hours()), "running", "Time with at least one session running. Sessions left open for 12 hours or more do not count.", measure == measureHours},
+		{formatTokensCompact(t.Tokens), "tokens", formatPanelInt(t.Tokens), measure == measureTokens},
+		{spendLabel(t.Cost), "", costSummaryLabel(t.Cost), measure == measureSpend},
+	}
+}
+
+func dayHeading(day time.Time, given bool) string {
+	if !given {
+		return ""
+	}
+	return "Up to " + day.Format("Monday, 2 January 2006")
+}
+
+// dayFormFields carries the page's state through the form that picks a day.
+func dayFormFields(q url.Values) []hiddenField {
+	var out []hiddenField
+	for _, key := range []string{"view", "last", "by", "agent", "project", "profile", "device"} {
+		for _, v := range q[key] {
+			out = append(out, hiddenField{key, v})
+		}
+	}
+	return out
+}
+
+func measureParam(measure string) string {
+	if measure == measureSessions {
+		return ""
+	}
+	return measure
+}
+
+// coveringWindow is the shortest window that still lists a session.
+func coveringWindow(t time.Time) string {
+	switch age := nowFn().Sub(t); {
+	case age < 7*24*time.Hour:
+		return "7d"
+	case age < 30*24*time.Hour:
+		return "30d"
+	case age < 365*24*time.Hour:
+		return "365d"
+	}
+	return "all"
+}
+
+func dedupe(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := in[:0]
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}

@@ -1,0 +1,255 @@
+/* Three columns that scroll on their own: where, list, session. */
+.app[data-nav="sessions"] {
+  display: grid;
+  grid-template: 54px minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.app[data-nav="sessions"] .top {
+  grid-column: 1 / -1;
+}
+
+.app[data-nav="sessions"] .main {
+  min-width: 0;
+  min-height: 0;
+}
+
+#side-panel:empty {
+  display: none;
+}
+
+.app[data-nav="sessions"]:has(#side-panel > *) {
+  grid-template-columns: clamp(300px, 28vw, 430px) minmax(0, 1fr);
+}
+
+.gazetteer {
+  display: grid;
+  grid-template-columns: 262px minmax(0, 1fr);
+  height: 100%;
+}
+
+.gazetteer.is-plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app:has(#side-panel > *) .gazetteer {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app:has(#side-panel > *) .gaz-index {
+  display: none;
+}
+
+.gaz-index {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-3) 0 0 28px;
+}
+
+.gaz-index .minimap {
+  flex: none;
+  margin-bottom: var(--space-3);
+}
+
+.gaz-head {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.gaz-head h2 {
+  font-size: var(--text-md);
+}
+
+.gaz-index .side-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.feed {
+  container: feed / inline-size;
+  min-width: 0;
+  padding: var(--space-3) 28px 40px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.search {
+  display: flex;
+  gap: 6px;
+  width: min(440px, 100%);
+  margin-left: auto;
+}
+
+.feed-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+
+.feed-toggle {
+  display: none;
+}
+
+/* The list is one block of land: each project's color fills its rows. */
+.session-feed {
+  container: lines / inline-size;
+  --when: 42px;
+}
+
+.session-feed.is-dated {
+  --when: 104px;
+}
+
+.feed-row {
+  min-height: 34px;
+  padding-block: 0;
+}
+
+.feed-row.is-open {
+  background: var(--bg-elev-1);
+}
+
+.feed-row .line-place {
+  align-self: stretch;
+}
+
+.feed-row .plate {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  margin-block: var(--plate-inset);
+  padding: 0 9px;
+  border-bottom: 1px solid var(--bg);
+  border-radius: calc(var(--radius-tile) * 0.6);
+  background-clip: padding-box;
+}
+
+/* One place fills the list, so its color is enough. */
+.is-one-place .line-place {
+  flex-basis: 12px;
+}
+
+.is-one-place .plate {
+  padding: 0;
+  font-size: 0;
+}
+
+.feed-day {
+  position: sticky;
+  z-index: 2;
+  top: -12px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-top: 8px;
+  padding: 12px 0 6px;
+  background: var(--bg);
+}
+
+.feed-day h2 {
+  font-size: var(--text-md);
+}
+
+.feed-day span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+  margin-top: var(--space-5);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.pager .named {
+  margin-left: auto;
+}
+
+.pager-links {
+  display: flex;
+  gap: 6px;
+}
+
+@container feed (max-width: 620px) {
+  .feed-toggle {
+    display: inline-flex;
+  }
+
+  .search {
+    margin-left: 0;
+  }
+
+  .search .btn,
+  .feed-head:not(.is-filtering) :is(.menus, .named) {
+    display: none;
+  }
+}
+
+@container lines (max-width: 620px) {
+  .feed-row {
+    padding-block: 8px;
+  }
+
+  .feed-row .line-place {
+    align-self: center;
+  }
+
+  .feed-row .plate {
+    flex: none;
+    margin: 0;
+    padding: 1px 8px;
+    border: 0;
+    border-radius: var(--radius-small);
+  }
+
+  .is-one-place .plate {
+    width: 28px;
+    height: 12px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .gazetteer {
+    grid-template-columns: 204px minmax(0, 1fr);
+  }
+
+  .feed {
+    padding-inline: 20px;
+  }
+
+  .gaz-index {
+    padding-left: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app[data-nav="sessions"] {
+    display: block;
+    height: auto;
+  }
+
+  .gazetteer {
+    display: block;
+  }
+
+  .gaz-index {
+    display: none;
+  }
+
+  .feed {
+    padding: 4px 16px 110px;
+    overflow: visible;
+  }
+
+  .feed-day {
+    top: 0;
+  }
+}

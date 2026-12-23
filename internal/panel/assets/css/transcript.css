@@ -1,0 +1,692 @@
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 0 32px;
+}
+
+.transcript-older,
+.raw-more {
+  align-self: center;
+}
+
+/* Your side is right, the agent's is left. */
+.bubble {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: min(86%, 780px);
+}
+
+.bubble-user {
+  align-self: flex-end;
+  align-items: flex-end;
+  max-width: min(80%, 680px);
+}
+
+.bubble-assistant,
+.bubble-tool,
+.bubble-system {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.bubble-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bubble-user .bubble-meta {
+  flex-direction: row-reverse;
+}
+
+.bubble-meta:hover {
+  color: var(--text-1);
+}
+
+.bubble-caret,
+.tool-group-caret,
+.thinking-caret {
+  display: grid;
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.bubble-caret.is-open,
+.tool-group-caret.is-open,
+.thinking-caret.is-open {
+  transform: none;
+}
+
+.bubble-role {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+}
+
+.bubble-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd-chip {
+  max-width: 340px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bubble-body {
+  width: fit-content;
+  max-width: 100%;
+  padding: 11px 16px 12px;
+  border-radius: var(--bubble-radius);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.bubble-user .bubble-body {
+  border-top-right-radius: 2px;
+  background: color-mix(in oklab, var(--land) 72%, var(--bg-elev-1));
+  white-space: pre-wrap;
+}
+
+/* Plain text arrives with both a newline and a <br> at each line end. */
+:is(.bubble-user, .bubble-tool) .bubble-body br,
+.tool-entry-body:not(.spawn-report) br,
+.thinking-body br {
+  display: none;
+}
+
+.bubble-body.is-clamped {
+  max-height: 420px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 calc(100% - 64px), transparent);
+}
+
+.bubble-more {
+  padding: 5px 4px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.bubble.is-collapsed .bubble-more {
+  display: none;
+}
+
+.bubble-assistant .bubble-body {
+  border-top-left-radius: 2px;
+  background: var(--bg-elev-2);
+}
+
+.bubble-tool .bubble-body {
+  max-height: 400px;
+  overflow: auto;
+  background: var(--bg-elev-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
+
+.bubble.is-collapsed .bubble-body,
+.bubble.is-collapsed .user-extras {
+  display: none;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) > * {
+  margin: 0 0 0.75em;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) > :last-child {
+  margin-bottom: 0;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) :is(h1, h2, h3, h4) {
+  margin: 1.2em 0 0.4em;
+  font-size: var(--text-md);
+  font-weight: var(--w-bold);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) :is(h3, h4) {
+  font-size: var(--text-base);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) > :first-child {
+  margin-top: 0;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) ul {
+  list-style: disc;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) ol {
+  list-style: decimal;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) li + li {
+  margin-top: 0.3em;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) code {
+  padding: 1px 4px;
+  border-radius: var(--radius-small);
+  background: color-mix(in oklab, var(--text-1) 9%, transparent);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) pre {
+  max-width: 100%;
+  padding: 11px 14px;
+  overflow-x: auto;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--text-3);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) :is(th, td) {
+  padding: 5px 12px;
+  border: 1px solid var(--divider);
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) hr {
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+
+/* Boilerplate that came with your message */
+.user-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+  max-width: 100%;
+  margin-top: 6px;
+}
+
+.extra-details {
+  max-width: 100%;
+  font-size: var(--text-xs);
+}
+
+.extra-details summary {
+  padding: 3px 4px;
+  color: var(--text-2);
+  text-align: right;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.extra-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.extra-details summary:hover {
+  color: var(--text-1);
+}
+
+.extra-block {
+  max-height: 320px;
+  margin: 4px 0;
+  padding: 11px 14px;
+  overflow: auto;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Tools and thinking sit on the agent's side, quieter than its words. */
+.tool-group,
+.thinking-group {
+  align-self: flex-start;
+  min-width: 0;
+  max-width: min(86%, 780px);
+}
+
+.tool-group.is-short,
+.tool-group:has(.tool-group-entries:not([hidden])) {
+  width: min(86%, 780px);
+}
+
+.tool-group-summary,
+.thinking-summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 10px 3px 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tool-group-summary:hover,
+.thinking-summary:hover {
+  background: var(--bg-elev-2);
+  color: var(--text-1);
+}
+
+.tool-group-label {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+/* The calls in order, one tick each. A failed one stands taller. */
+.tool-ticks {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 1px;
+  align-items: center;
+  min-width: 0;
+  height: 14px;
+  overflow: hidden;
+}
+
+.tool-ticks i {
+  flex: 0 1 5px;
+  width: 5px;
+  min-width: 2px;
+  height: 8px;
+  background: var(--tool);
+}
+
+.tool-ticks .is-bad {
+  height: 14px;
+  background: var(--danger);
+}
+
+.tool-run { --tool: var(--chart-1); }
+.tool-read { --tool: var(--chart-8); }
+.tool-edit { --tool: var(--chart-2); }
+.tool-search { --tool: var(--chart-7); }
+.tool-web { --tool: var(--chart-5); }
+.tool-agent { --tool: var(--accent); }
+.tool-message { --tool: var(--chart-4); }
+.tool-wait { --tool: var(--text-3); }
+.tool-ask { --tool: var(--chart-6); }
+.tool-plan { --tool: var(--chart-3); }
+.tool-other { --tool: var(--text-3); }
+
+.tool-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-small);
+  background: color-mix(in oklab, var(--tool) 30%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
+.tool-group-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 4px 24px;
+}
+
+.is-short .tool-group-entries {
+  margin: 0;
+}
+
+.tool-entry {
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-2);
+}
+
+.tool-entry-summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 12px 5px 6px;
+  font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.tool-entry-summary:hover {
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--text-1) 5%, transparent);
+}
+
+.tool-entry-summary small {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-entry-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-entry-name {
+  flex: none;
+  min-width: 42px;
+  max-width: 190px;
+  overflow: hidden;
+  font-weight: var(--w-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-entry-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-entry-detail.is-output {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.tool-entry-time,
+.thinking-time {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-entry-body {
+  max-height: 420px;
+  padding: 4px 12px 12px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.tool-entry-time {
+  margin-left: auto;
+}
+
+/* Subagents: a card in the project's color, on the agent's side. */
+.spawn {
+  container: spawn / inline-size;
+  align-self: flex-start;
+  width: min(86%, 780px);
+  padding: 10px;
+  border-radius: var(--radius-box);
+  background: color-mix(in oklab, var(--land) 34%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
+.spawn-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 0 6px 8px 4px;
+  font-size: var(--text-sm);
+}
+
+.spawn-head b {
+  font-size: var(--text-base);
+}
+
+.spawn-head .tool-entry-time {
+  color: inherit;
+}
+
+.spawn-head .tool-icon {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.spawn ol {
+  display: grid;
+  gap: var(--tile-gap);
+}
+
+.spawn li {
+  min-width: 0;
+  border-radius: var(--radius-small);
+  background: var(--bg-elev-1);
+}
+
+.spawn-agent {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  align-items: center;
+  padding: 9px 12px 10px;
+  border-radius: inherit;
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+a.spawn-agent:hover {
+  background: var(--bg-elev-2);
+}
+
+.spawn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spawn-name b {
+  margin-right: 6px;
+}
+
+.spawn-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.spawn-facts {
+  display: grid;
+  grid-template-columns: 52px 92px 58px;
+  gap: 8px;
+  text-align: right;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spawn-facts:has(.spawn-model) {
+  grid-template-columns: minmax(0, 130px) 52px 92px 58px;
+}
+
+.spawn-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spawn-agent .branch-axis {
+  grid-column: 2 / -1;
+}
+
+@container spawn (max-width: 540px) {
+  .spawn-agent {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .spawn-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+
+  .spawn-facts,
+  .spawn-agent .tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+.spawn .tool-entry {
+  background: none;
+}
+
+.spawn .tool-entry-summary {
+  width: fit-content;
+  min-height: 0;
+  padding: 0 12px 9px 42px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.spawn .spawn-report {
+  padding: 2px 16px 14px 42px;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: normal;
+}
+
+.spawn .spawn-report pre {
+  background: var(--bg-elev-2);
+}
+
+.spawn .spawn-notices .tool-entry-summary {
+  padding: 8px 4px 0;
+  color: inherit;
+}
+
+.thinking-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 4px 24px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.thinking-body {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.time-divider {
+  padding: 14px 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+mark.search-match {
+  border-radius: var(--radius-small);
+  background: color-mix(in oklab, var(--warn) 42%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
+mark.search-match.is-active {
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+#raw-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+pre.raw {
+  max-height: 60vh;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-2);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  .bubble,
+  .tool-group,
+  .thinking-group,
+  .spawn,
+  .tool-group:has(.tool-group-entries:not([hidden])) {
+    max-width: 94%;
+  }
+
+  .is-short,
+  .spawn {
+    width: 94%;
+  }
+
+  .tool-entry-summary {
+    min-height: 40px;
+  }
+
+  .bubble-user {
+    max-width: 88%;
+  }
+
+  .tool-group-summary,
+  .thinking-summary {
+    min-height: 40px;
+  }
+
+  .tool-group-entries,
+  .thinking-entries {
+    margin-left: 8px;
+  }
+}

@@ -1,56 +1,68 @@
 {{define "base"}}<!doctype html>
-<html lang="en" data-theme="{{.Theme}}">
+<html lang="en" data-theme="{{or .Theme "atlas"}}" data-shape="{{or .Shape "sharp"}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · prosa</title>
-  <script>
-    /* The server stamps data-theme on <html> from the owner's saved
-       preference, so the first paint is already correct. This only
-       backfills the default if the attribute is somehow absent. */
-    (function () {
-      var e = document.documentElement;
-      if (!e.dataset.theme) e.dataset.theme = "almanac";
-    })();
-  </script>
+  <link rel="preload" href="{{if eq .Shape "round"}}{{assetPath "fonts/nunito-latin.woff2"}}{{else}}{{assetPath "fonts/overpass-latin.woff2"}}{{end}}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
+  <meta name="htmx-config" content='{"historyCacheSize": 0}'>
   <script src="{{assetPath "htmx.min.js"}}"></script>
+  {{/* Pages hold transcripts, so HTMX keeps no copies of them in the browser and asks the server when it goes back. It replaces the body, so scripts stay out of it. */}}
+  <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
+  <script defer src="{{assetPath "keyboard.js"}}"></script>
+  <script defer src="{{assetPath "sse.js"}}"></script>
+  <script defer src="{{assetPath "widgets.js"}}"></script>
+  <script defer src="{{assetPath "tips.js"}}"></script>
+  <script defer src="{{assetPath "charts.js"}}"></script>
+  {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
+  <script defer src="{{assetPath "transcript.js"}}"></script>
+  <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
+  {{template "agent-marks"}}
+  <div class="app" data-nav="{{.Nav}}">
+    <header class="top">
       <a class="brand" href="/">prosa</a>
-      <div class="topbar-right">
-        <a href="/sessions?last=12h" title="new sessions since last visit">
-          <span id="new-sessions-count" class="badge zero">0</span>
+      <nav class="nav" aria-label="Main">
+        <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
+        <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
+        <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>Projects</a>
+        <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>
+        <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>Profiles</a>
+        <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>Devices</a>
+        <details class="nav-more" data-popup>
+          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "settings")}} is-current{{end}}">More</summary>
+          <div class="pop nav-more-pop">
+            <a href="/insights">Insights</a>
+            <a href="/profiles">Profiles</a>
+            <a href="/devices">Devices</a>
+            <a href="/settings">Settings</a>
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <button type="submit">Log out</button>
+            </form>
+          </div>
+        </details>
+      </nav>
+      <div class="top-end">
+        {{if ne .Nav "sessions"}}<form class="top-search" action="/sessions" role="search">
+          <input class="input" id="site-search" type="search" name="q" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">
+        </form>{{end}}
+        <a class="top-link news" href="/sessions?last=12h" title="Sessions that arrived or changed while this page was open">
+          <span id="new-sessions-count" class="tag is-on zero">0</span> new
         </a>
-        <form method="post" action="/logout" style="display:inline">
+        <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+        <form class="top-logout" method="post" action="/logout">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="btn" type="submit">logout</button>
+          <button class="top-link" type="submit">Log out</button>
         </form>
       </div>
     </header>
-    <nav class="sidebar">
-      <a href="/" class="{{if eq .Nav "home"}}active{{end}}">Home</a>
-      <a href="/insights" class="{{if eq .Nav "insights"}}active{{end}}">Insights</a>
-      <a href="/sessions" class="{{if eq .Nav "sessions"}}active{{end}}">Sessions</a>
-      <a href="/projects" class="{{if eq .Nav "projects"}}active{{end}}">Projects</a>
-      <a href="/profiles" class="{{if eq .Nav "profiles"}}active{{end}}">Profiles</a>
-      <a href="/devices" class="{{if eq .Nav "devices"}}active{{end}}">Devices</a>
-      <a href="/settings" class="{{if eq .Nav "settings"}}active{{end}}">Settings</a>
-    </nav>
-    <main class="main">
+    <main class="main" id="main">
       {{block "content" .}}{{end}}
     </main>
     <aside id="side-panel" tabindex="-1" aria-label="Session details">{{block "side" .}}{{end}}</aside>
   </div>
-  <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
-  <script defer src="{{assetPath "alpine.min.js"}}"></script>
-  <script src="{{assetPath "keyboard.js"}}"></script>
-  <script src="{{assetPath "sse.js"}}"></script>
-  <script src="{{assetPath "widgets.js"}}"></script>
-  <script src="{{assetPath "transcript.js"}}"></script>
-  <script defer src="{{assetPath "frappe-charts.min.umd.js"}}"></script>
-  <script defer src="{{assetPath "charts-init.js"}}"></script>
 </body>
 </html>{{end}}

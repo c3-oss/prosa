@@ -1,12 +1,200 @@
-/* prosa-panel design tokens.
-   Canonical values for color, type, spacing, radius, motion.
-   Source of truth: docs/panel/design-brief.md + docs/panel/components.md.
-   Other CSS layers reference these vars, never literals. */
+/* Design tokens. Component styles use these and never literal colors. */
 
 :root {
-  /* Almanac (warm ink, dark parchment) is the default palette and lives
-     in :root. The colorblind-safe Okabe-Ito palette moved to its own
-     [data-theme="colorblind"] block below; the other themes follow. ---- */
+  --font-mono: "Overpass Mono", ui-monospace, "SF Mono", monospace;
+
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 27px;
+  --text-2xl: 34px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  --control: 34px;
+
+  --duration-fast: 90ms;
+  --duration-base: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --control: 40px;
+    --text-xl: 23px;
+  }
+}
+
+/* Shape sets corners, gaps and the typeface, apart from the theme's colors. */
+:root,
+[data-shape="sharp"] {
+  --font-sans: "Overpass", system-ui, -apple-system, sans-serif;
+  --w-regular: 400;
+  --w-medium: 550;
+  --w-bold: 650;
+  --radius: 3px;
+  --radius-box: 3px;
+  --radius-small: 2px;
+  --radius-tile: 0px;
+  --radius-panel: 0px;
+  --bubble-radius: 3px;
+  --plate-inset: 0px;
+  --tile-gap: 2px;
+  --tile-type: 1;
+}
+
+[data-shape="round"] {
+  --font-sans: "Nunito", ui-rounded, system-ui, -apple-system, sans-serif;
+  --w-regular: 500;
+  --w-medium: 700;
+  --w-bold: 800;
+  --radius: 17px;
+  --radius-box: 20px;
+  --radius-small: 7px;
+  --radius-tile: 13px;
+  --radius-panel: 22px;
+  --plate-inset: 3px;
+  --tile-gap: 5px;
+  --tile-type: 0.92;
+  --bubble-radius: 20px;
+}
+
+/* Map colors every theme gets from its own chart palette. Atlas and Night map
+   set them by hand below. */
+[data-theme] {
+  --land-mix: 48%;
+  --fam-0: color-mix(in oklab, var(--text-3) 34%, var(--bg-elev-1));
+  --fam-1: color-mix(in oklab, var(--chart-1) var(--land-mix), var(--bg-elev-1));
+  --fam-2: color-mix(in oklab, var(--chart-2) var(--land-mix), var(--bg-elev-1));
+  --fam-3: color-mix(in oklab, var(--chart-5) var(--land-mix), var(--bg-elev-1));
+  --fam-4: color-mix(in oklab, var(--chart-4) var(--land-mix), var(--bg-elev-1));
+  --fam-5: color-mix(in oklab, var(--chart-3) var(--land-mix), var(--bg-elev-1));
+  --fam-6: color-mix(in oklab, var(--chart-7) var(--land-mix), var(--bg-elev-1));
+  --fam-7: color-mix(in oklab, var(--chart-6) var(--land-mix), var(--bg-elev-1));
+  --fam-8: color-mix(in oklab, var(--chart-8) var(--land-mix), var(--bg-elev-1));
+  --land-high: var(--bg-elev-1);
+  --land-low: var(--text-1);
+  --link: color-mix(in oklab, var(--accent) 72%, var(--text-1));
+  --good: color-mix(in oklab, var(--ok) 68%, var(--text-1));
+  --bad: color-mix(in oklab, var(--danger) 72%, var(--text-1));
+  --land-warm: var(--chart-4);
+  --land-cool: var(--chart-1);
+  --relief-0: var(--bg-elev-2);
+  --relief-1: color-mix(in oklab, var(--chart-1) 22%, var(--bg-elev-1));
+  --relief-2: color-mix(in oklab, var(--chart-1) 38%, var(--bg-elev-1));
+  --relief-3: color-mix(in oklab, var(--chart-1) 55%, var(--bg-elev-1));
+  --relief-4: color-mix(in oklab, var(--chart-1) 74%, var(--bg-elev-1));
+  --relief-5: var(--chart-1);
+  --relief-6: color-mix(in oklab, var(--chart-1) 62%, var(--text-1));
+}
+
+/* Atlas, the default: land tints on pale water, dark blue-green lettering. */
+:root:not([data-theme]),
+[data-theme="atlas"] {
+  color-scheme: light;
+  --bg: #d6e2e6;
+  --bg-elev-1: #f4f9f8;
+  --bg-elev-2: #e6eff0;
+  --text-1: #13383c;
+  --text-2: #39585e;
+  --text-3: #4b676d;
+  --accent: #005e66;
+  --accent-soft: #005e6622;
+  --on-accent: #f4f9f8;
+  --ok: #2e663c;
+  --danger: #a63a2d;
+  --warn: #8d5d1c;
+  --divider: #c9d9dd;
+
+  --chart-1: #2577b0;
+  --chart-2: #dc9141;
+  --chart-3: #347944;
+  --chart-4: #884a7a;
+  --chart-5: #00958f;
+  --chart-6: #be4839;
+  --chart-7: #a29a37;
+  --chart-8: #96a1a6;
+  --chart-grid: #d3e0e3;
+
+  --fam-0: #b9c4c8;
+  --fam-1: #a8c8a4;
+  --fam-2: #e4bc70;
+  --fam-3: #9bb2cc;
+  --fam-4: #de9f83;
+  --fam-5: #a7b071;
+  --fam-6: #d7c89b;
+  --fam-7: #cda5bb;
+  --fam-8: #90c5c2;
+  --land-warm: #e8a75c;
+  --land-cool: #6fa9c0;
+  --relief-0: #e6eff0;
+  --relief-1: #cae7cf;
+  --relief-2: #c4daa9;
+  --relief-3: #dccd84;
+  --relief-4: #ddaa60;
+  --relief-5: #c07d4d;
+  --relief-6: #8c523b;
+}
+
+/* Night map: the same country after dark. */
+[data-theme="atlas-night"] {
+  color-scheme: dark;
+  --bg: #0a1c23;
+  --bg-elev-1: #15282f;
+  --bg-elev-2: #1d333a;
+  --text-1: #dfeded;
+  --text-2: #aabdc0;
+  --text-3: #8fa5a8;
+  --accent: #82cdcd;
+  --accent-soft: #82cdcd2b;
+  --on-accent: #0a1c23;
+  --ok: #8ac596;
+  --danger: #ec8d7a;
+  --warn: #e0b771;
+  --divider: #2c444c;
+
+  --chart-1: #5399d1;
+  --chart-2: #cf8a3e;
+  --chart-3: #3a7f4c;
+  --chart-4: #af6ca0;
+  --chart-5: #35b0ac;
+  --chart-6: #ca5747;
+  --chart-7: #aaa23f;
+  --chart-8: #7d939a;
+  --chart-grid: #22383f;
+
+  --fam-0: #3b5058;
+  --fam-1: #3f5c43;
+  --fam-2: #7c5e26;
+  --fam-3: #435a77;
+  --fam-4: #7f4934;
+  --fam-5: #4f572c;
+  --fam-6: #6d6342;
+  --fam-7: #704a60;
+  --fam-8: #2e6565;
+  --land-low: #86999a;
+  --land-warm: #a05a28;
+  --land-cool: #2f6d8c;
+  --relief-0: #1d333a;
+  --relief-1: #1e4644;
+  --relief-2: #2e5c46;
+  --relief-3: #57673a;
+  --relief-4: #91803c;
+  --relief-5: #c79d53;
+  --relief-6: #efcb91;
+}
+
+/* Almanac: warm ink on dark parchment. */
+[data-theme="almanac"] {
   --bg: #15140f;
   --bg-elev-1: #1d1b15;
   --bg-elev-2: #25221a;
@@ -15,94 +203,27 @@
   --text-3: #76705f;
   --accent: #2f8f7f;
   --accent-soft: #2f8f7f33;
-  /* On-accent: dark ink on petrol button/badge surface. */
   --on-accent: #15140f;
   --ok: #6fae6a;
   --danger: #cf6b4a;
   --divider: #2a2820;
   --warn: #c9952f;
 
-  /* Typography ------------------------------------------------------ */
-  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
-  --font-sans: "Geist", system-ui, -apple-system, sans-serif;
-  --font-mono: "Geist Mono", "SF Mono", ui-monospace, monospace;
-
-  --text-xs: 12px;
-  --text-sm: 14px;
-  --text-base: 16px;
-  --text-md: 18px;
-  --text-lg: 22px;
-  --text-xl: 28px;
-  --text-2xl: 36px;
-  --text-3xl: 44px;
-
-  --w-thin: 200;
-  --w-light: 300;
-  --w-regular: 400;
-  --w-medium: 500;
-
-  /* Spacing --------------------------------------------------------- */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
-  --space-8: 64px;
-
-  /* Radius ---------------------------------------------------------- */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-full: 9999px;
-
-  /* Motion ---------------------------------------------------------- */
-  --duration-fast: 80ms;
-  --duration-base: 120ms;
-  --duration-slow: 180ms;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-
-  /* Agent palette ---------------------------------------------------- */
-  /* Six discrete agents map to six discrete hues. The colors carry
-     scannability on the Sessions table; the short label carries the
-     identity. Background uses a soft alpha so a row of badges doesn't
-     dominate. Foreground is the pure hue. */
-  --agent-claude: #e8943a;
-  --agent-claude-soft: #e8943a26;
-  --agent-codex: #b780fa;
-  --agent-codex-soft: #b780fa26;
-  --agent-gemini: #5fa3f7;
-  --agent-gemini-soft: #5fa3f726;
-  --agent-cursor: #4ade80;
-  --agent-cursor-soft: #4ade8026;
-  --agent-antigrav: #f06bcd;
-  --agent-antigrav-soft: #f06bcd26;
-  --agent-hermes: #5be0d6;
-  --agent-hermes-soft: #5be0d626;
-  --agent-grok: #e05252;
-  --agent-grok-soft: #e0525226;
-
-  /* Categorical chart palette — warm-neutral + petrol, legible on the
-     warm-dark bg. Charts-init.js reads these tokens. */
-  --chart-1: #2f8f7f; /* petrol teal (primary/accent) */
-  --chart-2: #c9952f; /* warm gold */
-  --chart-3: #7aaa6d; /* sage green */
-  --chart-4: #cf6b4a; /* soft terracotta */
-  --chart-5: #5b85aa; /* muted blue */
-  --chart-6: #b87b8a; /* dusty rose */
-  --chart-7: #b89b3f; /* ochre */
-  --chart-8: #7a7268; /* warm grey */
-  /* gridlines/axis baselines inside chart cards */
+  --chart-1: #2f8f7f;
+  --chart-2: #c9952f;
+  --chart-3: #7aaa6d;
+  --chart-4: #cf6b4a;
+  --chart-5: #5b85aa;
+  --chart-6: #b87b8a;
+  --chart-7: #b89b3f;
+  --chart-8: #7a7268;
   --chart-grid: #221f18;
 }
 
-/* Colorblind (Okabe-Ito) — the original colorblind-safe default, now a
-   selectable theme. Dark surfaces with the Okabe-Ito qualitative palette
-   so chrome and charts stay distinguishable under protanopia/deuteranopia
-   and in grayscale. Agent hues inherit from :root, like the other dark
-   themes. */
-[data-theme="colorblind"] {
+/* Colorblind: dark surfaces with the Okabe-Ito palette. System uses it when
+   the OS prefers dark. */
+[data-theme="colorblind"],
+[data-theme="system"] {
   --bg: #0f1117;
   --bg-elev-1: #1a1d27;
   --bg-elev-2: #232733;
@@ -128,12 +249,7 @@
   --chart-grid: #20242f;
 }
 
-/* Light palette ---------------------------------------------------- */
-/* Applied when the user picks Light explicitly OR when the user is
-   on System and the OS reports prefers-color-scheme: light. The
-   palette mirrors the dark one (bg → elev-1 → elev-2 = depth steps,
-   text-1 strongest → text-3 quietest, accent + softs) so every
-   component picks up the swap with no per-rule changes. */
+/* Light, also used by System when the OS prefers light. */
 [data-theme="light"] {
   --bg: #fafbfc;
   --bg-elev-1: #f1f3f7;
@@ -148,23 +264,6 @@
   --danger: #d63648;
   --divider: #d8dde6;
   --warn: #c48415;
-
-  /* Agent identity hues darkened for contrast on the light --bg; the
-     soft tint stays a quiet wash behind the badge. */
-  --agent-claude: #bf6a12;
-  --agent-claude-soft: #bf6a121f;
-  --agent-codex: #7c3aed;
-  --agent-codex-soft: #7c3aed1f;
-  --agent-gemini: #1f6fd0;
-  --agent-gemini-soft: #1f6fd01f;
-  --agent-cursor: #1f9d55;
-  --agent-cursor-soft: #1f9d551f;
-  --agent-antigrav: #c0288f;
-  --agent-antigrav-soft: #c0288f1f;
-  --agent-hermes: #0e9b90;
-  --agent-hermes-soft: #0e9b901f;
-  --agent-grok: #e05252;
-  --agent-grok-soft: #e052521f;
 
   /* Canonical Okabe–Ito hues, tuned for the white --bg: yellow and grey
      are darkened so they keep contrast on light surfaces. */
@@ -195,21 +294,6 @@
     --divider: #d8dde6;
     --warn: #c48415;
 
-    --agent-claude: #bf6a12;
-    --agent-claude-soft: #bf6a121f;
-    --agent-codex: #7c3aed;
-    --agent-codex-soft: #7c3aed1f;
-    --agent-gemini: #1f6fd0;
-    --agent-gemini-soft: #1f6fd01f;
-    --agent-cursor: #1f9d55;
-    --agent-cursor-soft: #1f9d551f;
-    --agent-antigrav: #c0288f;
-    --agent-antigrav-soft: #c0288f1f;
-    --agent-hermes: #0e9b90;
-    --agent-hermes-soft: #0e9b901f;
-    --agent-grok: #e05252;
-    --agent-grok-soft: #e052521f;
-
     --chart-1: #56b4e9;
     --chart-2: #e69f00;
     --chart-3: #009e73;
@@ -221,13 +305,6 @@
     --chart-grid: #e7ebf1;
   }
 }
-
-/* Named themes ----------------------------------------------------- */
-/* Each block overrides only the color tokens (surfaces, text, accent,
-   status, chart palette); typography, spacing, radius, and motion are
-   inherited from :root so every component swaps palette with no per-rule
-   changes. Chart palettes are theme-cohesive; charts-init.js reads
-   --chart-* on a data-theme flip and recolors in place. */
 
 /* Nord — cool arctic dark (https://www.nordtheme.com). */
 [data-theme="nord"] {
@@ -242,6 +319,7 @@
   --on-accent: #2e3440;
   --ok: #a3be8c;
   --danger: #bf616a;
+  --bad: color-mix(in oklab, var(--danger) 42%, var(--text-1));
   --warn: #ebcb8b;
   --divider: #3b4252;
 
@@ -262,13 +340,14 @@
   --bg-elev-1: #073642;
   --bg-elev-2: #094352;
   --text-1: #eee8d5;
-  --text-2: #93a1a1;
+  --text-2: #a1aeae;
   --text-3: #657b83;
-  --accent: #268bd2;
+  --accent: #4aa3e0;
   --accent-soft: #268bd233;
-  --on-accent: #ffffff;
+  --on-accent: #002b36;
   --ok: #859900;
   --danger: #dc322f;
+  --bad: color-mix(in oklab, var(--danger) 54%, var(--text-1));
   --warn: #b58900;
   --divider: #073642;
 
@@ -289,31 +368,16 @@
   --bg-elev-1: #eee8d5;
   --bg-elev-2: #e8e1cb;
   --text-1: #073642;
-  --text-2: #586e75;
+  --text-2: #4f646b;
   --text-3: #93a1a1;
-  --accent: #268bd2;
+  --accent: #1f76b3;
   --accent-soft: #268bd229;
   --on-accent: #ffffff;
   --ok: #859900;
+  --good: color-mix(in oklab, var(--ok) 54%, var(--text-1));
   --danger: #dc322f;
   --warn: #b58900;
   --divider: #ddd6c1;
-
-  /* Agent identity hues darkened for the light --bg. */
-  --agent-claude: #bf6a12;
-  --agent-claude-soft: #bf6a121f;
-  --agent-codex: #7c3aed;
-  --agent-codex-soft: #7c3aed1f;
-  --agent-gemini: #1f6fd0;
-  --agent-gemini-soft: #1f6fd01f;
-  --agent-cursor: #1f9d55;
-  --agent-cursor-soft: #1f9d551f;
-  --agent-antigrav: #c0288f;
-  --agent-antigrav-soft: #c0288f1f;
-  --agent-hermes: #0e9b90;
-  --agent-hermes-soft: #0e9b901f;
-  --agent-grok: #e05252;
-  --agent-grok-soft: #e052521f;
 
   --chart-1: #268bd2;
   --chart-2: #b58900;
@@ -339,6 +403,7 @@
   --on-accent: #282a36;
   --ok: #50fa7b;
   --danger: #ff5555;
+  --bad: color-mix(in oklab, var(--danger) 60%, var(--text-1));
   --warn: #ffb86c;
   --divider: #343746;
 
@@ -366,6 +431,7 @@
   --on-accent: #282828;
   --ok: #b8bb26;
   --danger: #fb4934;
+  --bad: color-mix(in oklab, var(--danger) 40%, var(--text-1));
   --warn: #fe8019;
   --divider: #3c3836;
 
@@ -406,4 +472,71 @@
   --chart-7: #ffe600;
   --chart-8: #c7ccd6;
   --chart-grid: #2a2a2a;
+}
+
+/* Scroll bars and form controls follow the palette. Dark themes also mix less
+   of the chart color into the land, which keeps lettering readable on it. */
+[data-theme="almanac"],
+[data-theme="colorblind"],
+[data-theme="nord"],
+[data-theme="solarized-dark"],
+[data-theme="dracula"],
+[data-theme="gruvbox"],
+[data-theme="high-contrast"],
+[data-theme="system"] {
+  color-scheme: dark;
+  --land-mix: 40%;
+  --land-low: color-mix(in oklab, var(--text-1) 45%, var(--bg));
+  --land-warm: color-mix(in oklab, var(--chart-4) 45%, var(--bg));
+  --land-cool: color-mix(in oklab, var(--chart-1) 45%, var(--bg));
+}
+
+[data-theme="nord"],
+[data-theme="dracula"] {
+  --land-mix: 30%;
+}
+
+[data-theme="gruvbox"] {
+  --land-mix: 29%;
+}
+
+[data-theme="light"],
+[data-theme="solarized-light"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    color-scheme: light;
+    --land-mix: 48%;
+    --land-low: var(--text-1);
+    --land-warm: var(--chart-4);
+    --land-cool: var(--chart-1);
+  }
+}
+
+/* What a control or a pointed row looks like depends on the surface under it.
+   Containers that paint a surface set these; controls only read them. */
+:root,
+[data-theme] {
+  --btn: var(--bg-elev-1);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+  --hover: color-mix(in oklab, var(--bg-elev-1) 60%, transparent);
+  --half: color-mix(in oklab, var(--bg-elev-1) 48%, var(--bg));
+}
+
+:is(.sheet, .day, .pop, .setting-body, .gate-box, .cal, #side-panel) {
+  --btn: var(--bg-elev-2);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+  --hover: var(--bg-elev-2);
+}
+
+:is(.sp-header, .place-head) {
+  --hover: var(--land-hover);
+}
+
+.sp-aside {
+  --btn: var(--bg-elev-1);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+  --hover: color-mix(in oklab, var(--bg-elev-1) 70%, transparent);
 }

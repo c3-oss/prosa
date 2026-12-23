@@ -9,11 +9,16 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
 )
+
+// syncOverlap is how far as_of lies before a read. A push is dated shortly
+// before it commits, so the next read has to look back that far.
+const syncOverlap = time.Minute
 
 func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
 	_, isDevice := auth.DeviceFromContext(ctx)
@@ -31,6 +36,10 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	if req.Msg.AfterId != "" && (sortBy != "started_at" || sortDir != "DESC" || strings.TrimSpace(req.Msg.Query) != "") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("after_id needs the default order and no query"))
+	}
+	asOf := time.Now().Add(-syncOverlap)
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
 	args := []any{tsToTime(req.Msg.Since), tsToTime(req.Msg.Until)}
 	idx := 3
@@ -50,7 +59,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		// use project_path / project_remote / project_marker so indexes apply.
 		patterns := make([]string, len(req.Msg.ProjectMatches))
 		for i, pm := range req.Msg.ProjectMatches {
-			patterns[i] = "%" + pm + "%"
+			patterns[i] = containsPattern(pm)
 		}
 		conds = append(conds, fmt.Sprintf(
 			"(s.project_path LIKE ANY($%d) OR s.project_remote LIKE ANY($%d) OR s.project_marker LIKE ANY($%d))",
@@ -65,7 +74,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 			"(s.project_path LIKE $%d OR s.project_remote LIKE $%d OR s.project_marker LIKE $%d)",
 			idx, idx+1, idx+2,
 		))
-		pattern := "%" + req.Msg.ProjectMatch + "%"
+		pattern := containsPattern(req.Msg.ProjectMatch)
 		args = append(args, pattern, pattern, pattern)
 		idx += 3
 	}
@@ -100,21 +109,28 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		args = append(args, req.Msg.Kinds)
 		idx++
 	}
-	join := ""
-	switch {
-	case len(req.Msg.DeviceNames) > 0:
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = ANY($%d) OR d.friendly_name = ANY($%d))", idx, idx))
-		args = append(args, req.Msg.DeviceNames)
+	if devices := chosenDevices(req.Msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
-	case req.Msg.DeviceName != "":
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = $%d OR d.friendly_name = $%d)", idx, idx))
-		args = append(args, req.Msg.DeviceName)
+	}
+	if req.Msg.AfterId != "" {
+		conds = append(conds, fmt.Sprintf("(s.started_at < $2 OR s.id > $%d)", idx))
+		args = append(args, req.Msg.AfterId)
 		idx++
 	}
 	if req.Msg.TopLevelOnly {
 		conds = append(conds, "s.parent_session_id IS NULL")
+	}
+	if req.Msg.SyncedSince != nil {
+		// The kinds and the count of a parent depend on its children.
+		conds = append(conds, fmt.Sprintf(`s.id IN (
+			SELECT session_id FROM sync_state WHERE last_synced_at >= $%d
+			UNION
+			SELECT c.parent_session_id FROM sessions c JOIN sync_state cs ON cs.session_id = c.id WHERE cs.last_synced_at >= $%d
+		)`, idx, idx))
+		args = append(args, tsToTime(req.Msg.SyncedSince))
+		idx++
 	}
 	// FTS branch: when query is set, JOIN turns and filter on the
 	// tsvector. Reuse the same Postgres operator Search uses for parity.
@@ -127,7 +143,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		idx++
 	}
 	limit := req.Msg.Limit
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 200
 	}
 	offset := req.Msg.Offset
@@ -140,9 +156,9 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	// because the FTS JOIN can otherwise multiply rows per session.
 	totalQ := fmt.Sprintf(`
 		SELECT COUNT(DISTINCT s.id)
-		FROM sessions s%s%s
+		FROM sessions s%s
 		WHERE %s
-	`, join, ftsJoin, joinAnd(conds))
+	`, ftsJoin, joinAnd(conds))
 	totalArgs := append([]any{}, args...)
 
 	var (
@@ -150,6 +166,10 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		selectExtra string
 		groupBy     string
 	)
+	join, byDevice := "", sortBy == "device"
+	if byDevice {
+		join = " LEFT JOIN devices d ON d.id = s.device_id"
+	}
 	if ftsQuery != "" {
 		// rank by FTS, falling back to started_at for determinism. GROUP BY
 		// all scalar columns we SELECT so MAX(ts_rank) lets us collapse the
@@ -163,21 +183,23 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		         s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
 		         su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
 		         su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
-		orderBy = "_rank DESC, s.started_at DESC"
+		if byDevice {
+			groupBy += ", d.friendly_name"
+		}
+	}
+	if ftsQuery != "" && req.Msg.SortBy == "" {
+		orderBy = "_rank DESC, s.started_at DESC, s.id ASC"
 	} else if sortBy == "total_tokens" {
-		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC", sortDir)
+		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC, s.id ASC", sortDir)
 	} else if sortBy == "agent" {
-		orderBy = fmt.Sprintf("s.agent %s, s.started_at DESC", sortDir)
+		orderBy = fmt.Sprintf("s.agent %s, s.started_at DESC, s.id ASC", sortDir)
 	} else if sortBy == "project" {
 		orderBy = fmt.Sprintf(
-			"COALESCE(NULLIF(s.project_marker, ''), NULLIF(s.project_remote, ''), NULLIF(s.project_path, '')) %s NULLS LAST, s.started_at DESC",
+			"COALESCE(NULLIF(s.project_marker, ''), NULLIF(s.project_remote, ''), NULLIF(s.project_path, '')) %s NULLS LAST, s.started_at DESC, s.id ASC",
 			sortDir,
 		)
-	} else if sortBy == "device" {
-		if join == "" {
-			join = " LEFT JOIN devices d ON d.id = s.device_id"
-		}
-		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC", sortDir)
+	} else if byDevice {
+		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC, s.id ASC", sortDir)
 	} else {
 		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)
 	}
@@ -196,48 +218,44 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	`, selectExtra, join, ftsJoin, joinAnd(conds), groupBy, orderBy, idx, idx+1)
 	args = append(args, limit, offset)
 
-	out := &prosav1.ListResponse{}
-
-	rows, err := h.Pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	for rows.Next() {
-		s, err := scanSessionListRow(rows, ftsQuery != "")
+	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
+	if err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, totalQ, totalArgs...).Scan(&out.TotalCount); err != nil {
+			return fmt.Errorf("count: %w", err)
+		}
+		rows, err := tx.Query(ctx, q, args...)
 		if err != nil {
-			rows.Close()
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return err
 		}
-		out.Sessions = append(out.Sessions, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		out.Sessions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.Session, error) {
+			return scanSessionListRow(row, ftsQuery != "")
+		})
+		if err != nil {
+			return err
+		}
+		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if err := attachSessionCosts(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if !req.Msg.TopLevelOnly {
+			return nil
+		}
+		if err := attachChildCounts(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if !req.Msg.IncludeChildCosts {
+			return nil
+		}
+		// A failed query ends its transaction, so this one has its own.
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return attachGroupedCosts(ctx, tx, out.Sessions) }); err != nil {
+			slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
+		}
+		return nil
+	}); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if err := attachSessionKinds(ctx, h.Pool, out.Sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := attachSessionCosts(ctx, h.Pool, out.Sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if req.Msg.TopLevelOnly {
-		if err := attachChildCounts(ctx, h.Pool, out.Sessions); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		if req.Msg.IncludeChildCosts {
-			if err := attachGroupedCosts(ctx, h.Pool, out.Sessions); err != nil {
-				slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
-			}
-		}
-	}
-
-	var total int64
-	if err := h.Pool.QueryRow(ctx, totalQ, totalArgs...).Scan(&total); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("count: %w", err))
-	}
-	out.TotalCount = total
-
 	return connect.NewResponse(out), nil
 }
 
@@ -381,7 +399,7 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 			"(s.project_path LIKE $%d OR s.project_remote LIKE $%d OR s.project_marker LIKE $%d)",
 			idx, idx+1, idx+2,
 		))
-		pattern := "%" + req.Msg.ProjectMatch + "%"
+		pattern := containsPattern(req.Msg.ProjectMatch)
 		args = append(args, pattern, pattern, pattern)
 		idx += 3
 	}
@@ -391,17 +409,9 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	if req.Msg.Profile != "" {
 		addEq("profile", req.Msg.Profile)
 	}
-	join := ""
-	switch {
-	case len(req.Msg.DeviceNames) > 0:
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = ANY($%d) OR d.friendly_name = ANY($%d))", idx, idx))
-		args = append(args, req.Msg.DeviceNames)
-		idx++
-	case req.Msg.DeviceName != "":
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, fmt.Sprintf("(s.device_id = $%d OR d.friendly_name = $%d)", idx, idx))
-		args = append(args, req.Msg.DeviceName)
+	if devices := chosenDevices(req.Msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
 	}
 
@@ -420,11 +430,11 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 		       ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) AS rank
 		FROM sessions s
 		JOIN turns t ON t.session_id = s.id
-		LEFT JOIN session_usage su ON su.session_id = s.id%s
+		LEFT JOIN session_usage su ON su.session_id = s.id
 		WHERE %s
 		ORDER BY s.id, ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) DESC
 		LIMIT $%d
-	`, join, joinAnd(conds), idx)
+	`, joinAnd(conds), idx)
 	args = append(args, limit)
 
 	rows, err := h.Pool.Query(ctx, q, args...)

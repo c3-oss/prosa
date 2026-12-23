@@ -9,20 +9,23 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	// feedBuffer is how many changes a stream may fall behind before it is ended.
-	feedBuffer = 256
-	// feedTimeout bounds opening the connection, and closing it.
+	// feedTimeout bounds opening the connection, closing it and a read.
 	feedTimeout = 5 * time.Second
+	// feedBatch is how many changes are read and sent at a time.
+	feedBatch = 500
+	// invalidText is the Postgres code for a value that does not parse.
+	invalidText = "22P02"
 )
 
 var errFeedClosed = errors.New("server is shutting down")
 
-// sessionFeed passes every session change to all open streams over a single
-// Postgres connection. The connection is its own, so streams take nothing from
+// sessionFeed wakes all open streams when a session changes, over a single
+// Postgres connection. The connection is its own, so waiting takes nothing from
 // the pool. It opens with the first stream and closes after the last.
 type sessionFeed struct {
 	pool *pgxpool.Pool
@@ -44,13 +47,13 @@ type feedRun struct {
 	done   chan struct{} // closed when the connection is gone
 	err    error         // set before done closes
 	ending bool          // takes no more streams
-	subs   map[chan string]struct{}
+	subs   map[chan struct{}]struct{}
 }
 
-// join returns the changes from now on. The channel closes when the connection
-// is lost or the stream falls behind. Call leave when the stream ends.
-func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave func(), err error) {
-	sub := make(chan string, feedBuffer)
+// join returns a channel that has a value when there are changes to read. It
+// closes when the connection is lost. Call leave when the stream ends.
+func (f *sessionFeed) join(ctx context.Context) (wake <-chan struct{}, leave func(), err error) {
+	sub := make(chan struct{}, 1)
 	run, err := f.enter(ctx, sub)
 	if err != nil {
 		return nil, nil, err
@@ -76,7 +79,7 @@ func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave fu
 
 // enter adds a stream to the current run, or to a new one. A run that is
 // ending goes first, so that there is never a second connection.
-func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, error) {
+func (f *sessionFeed) enter(ctx context.Context, sub chan struct{}) (*feedRun, error) {
 	for {
 		f.mu.Lock()
 		if !f.closeBy.IsZero() {
@@ -85,7 +88,7 @@ func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, err
 		}
 		if f.run == nil {
 			runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-			f.run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan string]struct{}{}}
+			f.run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan struct{}]struct{}{}}
 			go f.serve(runCtx, f.run)
 		}
 		run := f.run
@@ -135,7 +138,7 @@ func (run *feedRun) end() {
 }
 
 // drop ends one stream, and the run with its last one. Callers hold mu.
-func (run *feedRun) drop(sub chan string) {
+func (run *feedRun) drop(sub chan struct{}) {
 	if _, ok := run.subs[sub]; !ok {
 		return
 	}
@@ -190,11 +193,10 @@ func (f *sessionFeed) open(ctx context.Context) (*pgx.Conn, error) {
 
 func (f *sessionFeed) forward(ctx context.Context, run *feedRun, conn *pgx.Conn) error {
 	for {
-		n, err := conn.WaitForNotification(ctx)
-		if err != nil {
+		if _, err := conn.WaitForNotification(ctx); err != nil {
 			return fmt.Errorf("wait: %w", err)
 		}
-		f.publish(run, n.Payload)
+		f.wake(run)
 	}
 }
 
@@ -207,15 +209,45 @@ func closeConn(ctx context.Context, conn *pgx.Conn) {
 	<-conn.PgConn().CleanupDone()
 }
 
-// publish never waits for a slow stream, which would hold back the others.
-func (f *sessionFeed) publish(run *feedRun, payload string) {
+func (f *sessionFeed) wake(run *feedRun) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for sub := range run.subs {
 		select {
-		case sub <- payload:
-		default:
-			run.drop(sub)
+		case sub <- struct{}{}:
+		default: // it has yet to read the changes before this one
 		}
 	}
+}
+
+// pushedSince holds for the rows of sync_state that a push wrote after a moment.
+// It holds for none without one.
+const pushedSince = `COALESCE(
+	age(xmin) <= age(pg_snapshot_xmax(%[1]s)::xid)
+	OR xmin = ANY(ARRAY(SELECT running::xid FROM pg_snapshot_xip(%[1]s) AS running)), false)`
+
+var changedQuery = fmt.Sprintf(`
+	SELECT pg_current_snapshot()::text, ARRAY(
+		SELECT session_id FROM sync_state
+		WHERE session_id > $3 AND %s AND NOT %s
+		ORDER BY session_id LIMIT $4
+	)`, fmt.Sprintf(pushedSince, "$1::text::pg_snapshot"), fmt.Sprintf(pushedSince, "NULLIF($2::text, '')::pg_snapshot"))
+
+// changed lists the sessions pushed since a moment and, when there is one, until
+// another, by ID and up to feedBatch of them after the given one. It names the
+// present moment. A moment is a Postgres snapshot, which knows the pushes that
+// were still running, so each push lies on one side of it. Without a moment
+// there are no changes.
+func (f *sessionFeed) changed(ctx context.Context, since, until, after string) (sessions []string, now string, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
+	defer cancel()
+	if since != "" {
+		err = f.pool.QueryRow(ctx, changedQuery, since, until, after, feedBatch).Scan(&now, &sessions)
+		var bad *pgconn.PgError
+		if !errors.As(err, &bad) || bad.Code != invalidText {
+			return sessions, now, err
+		}
+	}
+	err = f.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&now)
+	return nil, now, err
 }

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -76,11 +78,96 @@ func TestPushReconcilesOrchestratorKind(t *testing.T) {
 	require.True(t, hasOrch("p2"))
 }
 
+// Two pushes at once see neither what the other changes nor that it does,
+// whatever isolation the database defaults to.
+func TestPushesAtOnceKeepTheOrchestratorKind(t *testing.T) {
+	for _, isolation := range []string{"read committed", "repeatable read"} {
+		t.Run(isolation, func(t *testing.T) {
+			ctx := t.Context()
+			cfg := newHandlersPostgresPool(t, ctx).Config()
+			cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = isolation
+			pool, err := pgxpool.NewWithConfig(ctx, cfg)
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+			client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+			insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+			insertDeviceToken(t, ctx, pool, "device-push", "bearer-push")
+			push := func(id, parent, body string) { pushKindSession(t, ctx, client, "bearer-push", id, parent, body) }
+			// during runs a push while another one, which does first, has yet to commit.
+			during := func(first func(pgx.Tx), id, parent, body string) {
+				t.Helper()
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback(context.Background()) }()
+				first(tx)
+				pushed := make(chan error, 1)
+				go func() {
+					_, err := client.Push(ctx, kindSessionPush("bearer-push", id, parent, body))
+					pushed <- err
+				}()
+				waitForOther(t, ctx, pool, tx, pushed)
+				require.NoError(t, tx.Commit(ctx))
+				require.NoError(t, <-pushed)
+			}
+			orchestrates := func(id string) (yes bool) {
+				require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_kinds WHERE session_id = $1 AND kind = $2)`, id, sessionkind.KindOrchestrator).Scan(&yes))
+				return yes
+			}
+
+			push("parent", "", "1")
+			push("one", "parent", "2")
+			push("two", "parent", "3")
+			require.True(t, orchestrates("parent"))
+			during(func(tx pgx.Tx) {
+				require.NoError(t, lockFamilies(ctx, tx, "one", "parent"))
+				_, err := tx.Exec(ctx, `UPDATE sessions SET parent_session_id = NULL WHERE id = 'one'`)
+				require.NoError(t, err)
+				require.NoError(t, reconcileOrchestratorKinds(ctx, tx, "one", "parent"))
+			}, "two", "", "4")
+			require.False(t, orchestrates("parent"), "both subagents left")
+
+			during(func(tx pgx.Tx) {
+				require.NoError(t, lockFamilies(ctx, tx, "late"))
+				pushRow(t, ctx, tx, "late")
+			}, "one", "late", "5")
+			require.True(t, orchestrates("late"), "it arrived with its subagent")
+		})
+	}
+}
+
+// waitForOther returns when a push waits for tx to end, or is through without.
+func waitForOther(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, pushed <-chan error) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waits bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, tx.Conn().PgConn().PID()).Scan(&waits)
+		return err == nil && waits || len(pushed) > 0
+	}, 20*time.Second, 5*time.Millisecond)
+}
+
+// newPusher returns a push of a one-turn session. Another body is another raw
+// transcript, which the server takes in.
+func newPusher(t *testing.T, ctx context.Context, pool *pgxpool.Pool) func(id, parent, body string) {
+	t.Helper()
+	insertDeviceToken(t, ctx, pool, "device-push", "bearer-push")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	return func(id, parent, body string) {
+		t.Helper()
+		pushKindSession(t, ctx, client, "bearer-push", id, parent, id+body)
+	}
+}
+
 // pushKindSession pushes a one-turn session with the given id and optional
 // parent. Each call should use a distinct body so the raw hash changes and
 // the server does not short-circuit the push as already-synced.
 func pushKindSession(t *testing.T, ctx context.Context, client prosav1connect.SessionsServiceClient, bearer, id, parent, body string) {
 	t.Helper()
+	resp, err := client.Push(ctx, kindSessionPush(bearer, id, parent, body))
+	require.NoError(t, err)
+	require.False(t, resp.Msg.Skipped)
+}
+
+func kindSessionPush(bearer, id, parent, body string) *connect.Request[prosav1.PushRequest] {
 	raw := []byte(body)
 	started := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
 	req := connect.NewRequest(&prosav1.PushRequest{
@@ -102,7 +189,5 @@ func pushKindSession(t *testing.T, ctx context.Context, client prosav1connect.Se
 		Raw: raw,
 	})
 	req.Header().Set("Authorization", "Bearer "+bearer)
-	resp, err := client.Push(ctx, req)
-	require.NoError(t, err)
-	require.False(t, resp.Msg.Skipped)
+	return req
 }

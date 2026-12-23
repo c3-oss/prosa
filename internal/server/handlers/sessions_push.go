@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,46 +336,24 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 	return nil
 }
 
+// commitPush stores the transcript as an object of its own, and the metadata that
+// names it takes the place of the earlier one in one transaction.
 func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	started := sess.StartedAt.AsTime().UTC()
-	key := rawKey(deviceID, sess.Agent, sess.Id, started)
-
-	// If the object already exists, it is referenced by a previously
-	// committed sessions row; a metadata failure below must not delete it.
-	// Only an object we newly create here can be orphaned, so only that one
-	// is eligible for cleanup. When Stat itself fails we cannot tell, so we
-	// fail safe toward "do not delete".
-	objectIsNew := false
-	if exists, statErr := h.Obj.Exists(ctx, key); statErr == nil {
-		objectIsNew = !exists
-	}
-
+	key := rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC())
+	unnamed := key // the object that no row names
+	defer func() {
+		if unnamed != "" {
+			h.removeRaw(ctx, unnamed)
+		}
+	}()
 	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
 	sess.RawUri = uri
 
-	// The raw object is uploaded before the metadata tx commits. If any
-	// metadata write fails the tx rolls back, but the object would stay in
-	// the bucket forever (there is no GC path). Best-effort remove it on
-	// the failure path, but only when we created it (see objectIsNew).
-	committed := false
-	defer func() {
-		if committed || !objectIsNew {
-			return
-		}
-		// ctx may already be cancelled (client hung up); use a detached,
-		// time-bounded context so cleanup still runs.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if err := h.Obj.Remove(cleanupCtx, key); err != nil {
-			slog.WarnContext(ctx, "push: orphaned raw object, best-effort cleanup failed",
-				"key", key, "err", err)
-		}
-	}()
-
-	tx, err := h.Pool.Begin(ctx)
+	// Each query has to see what was committed while this push waited for a lock.
+	tx, err := h.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -388,15 +368,19 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
-		committed = true
-		return connect.NewResponse(&prosav1.PushResponse{Skipped: true, RawUri: uri}), nil
+		_ = tx.Rollback(ctx) // the next query may need its connection
+		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
+		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
 	}
 
 	// Capture the previous parent before the upsert overwrites it, so a
 	// re-parented or de-parented child can prune the orchestrator tag off
 	// its former parent (issue #249).
-	oldParent, err := selectSessionParent(ctx, tx, sess.Id)
+	oldParent, oldURI, err := selectReplaced(ctx, tx, sess.Id)
 	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := lockFamilies(ctx, tx, sess.Id, sess.ParentSessionId, oldParent); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
@@ -424,13 +408,41 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err := recordSync(ctx, tx, sess.Id, sess.RawHash, sess.ProjectionVersion); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if oldParent != sess.ParentSessionId {
+		if err := touchSync(ctx, tx, oldParent); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
 
-	if err := tx.Commit(ctx); err != nil {
+	unnamed = "" // Postgres may commit without the answer coming through
+	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	committed = true
+	// A server of an earlier version may be writing to the key it has for the session.
+	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
+		unnamed = old
+	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
+}
+
+// isNamed reports whether the row of a session is known to name an object, also
+// when the client is gone.
+func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	var named string
+	err := h.Pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, id).Scan(&named)
+	return err == nil && named == uri
+}
+
+// removeRaw deletes an object that no row names, also when the client is gone.
+func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := h.Obj.Remove(ctx, key); err != nil {
+		slog.WarnContext(ctx, "push: raw object stays behind", "key", key, "err", err)
+	}
 }
 
 // touchDeviceLastSync records recent device activity outside the session
@@ -473,9 +485,10 @@ func validatePushedAgent(agent string) error {
 	}
 }
 
-// rawKey computes the canonical S3 key for a session's raw transcript.
+// rawKey makes a new S3 key for a session's raw transcript, one that no other
+// push has.
 //
-//	<device-id>/<agent>/<YYYY>/<MM>/<id>.<ext>
+//	<device-id>/<agent>/<YYYY>/<MM>/<id>/<random>.<ext>
 //
 // The extension is derived from the agent name; falls back to .bin for
 // unknown agents.
@@ -486,7 +499,7 @@ func rawKey(deviceID, agent, sessionID string, started time.Time) string {
 	year := fmt.Sprintf("%04d", started.UTC().Year())
 	month := fmt.Sprintf("%02d", started.UTC().Month())
 	ext := extForAgent(agent)
-	return path.Join(deviceID, agent, year, month, sessionID+ext)
+	return path.Join(deviceID, agent, year, month, sessionID, rand.Text()+ext)
 }
 
 func extForAgent(agent string) string {
@@ -585,22 +598,27 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
-// selectSessionParent returns the stored parent_session_id for id, or ""
-// when the session is new or has no parent. Read inside the push tx before
-// the upsert so a changed edge can be reconciled against its old value.
-func selectSessionParent(ctx context.Context, tx pgx.Tx, id string) (string, error) {
-	var parent *string
-	err := tx.QueryRow(ctx, `SELECT parent_session_id FROM sessions WHERE id = $1`, id).Scan(&parent)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+// selectReplaced returns the parent and the object that the row of a session
+// names, or nothing when the session is new. Read inside the push tx before the
+// upsert.
+func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent, uri string, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri FROM sessions WHERE id = $1`, id).Scan(&parent, &uri)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", fmt.Errorf("read what %s replaces: %w", id, err)
 	}
-	if err != nil {
-		return "", fmt.Errorf("read parent %s: %w", id, err)
+	return parent, uri, nil
+}
+
+// lockFamilies keeps other pushes from changing who the children of these
+// sessions are until this one commits. All take the locks in one order, so that
+// none wait for each other.
+func lockFamilies(ctx context.Context, tx pgx.Tx, ids ...string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1, family) FROM (
+			SELECT DISTINCT hashtext(id) AS family FROM unnest($1::text[]) AS id WHERE id <> '' ORDER BY family
+		) AS families`, ids); err != nil {
+		return fmt.Errorf("lock families: %w", err)
 	}
-	if parent == nil {
-		return "", nil
-	}
-	return *parent, nil
+	return nil
 }
 
 // reconcileOrchestratorKinds brings the edge-dependent orchestrator tag in
@@ -700,6 +718,14 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 		pgx.CopyFromRows(rows),
 	); err != nil {
 		return fmt.Errorf("copy turns: %w", err)
+	}
+	return nil
+}
+
+// touchSync dates a session that changed because of another one's push.
+func touchSync(ctx context.Context, tx pgx.Tx, sessionID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2 WHERE session_id = $1`, sessionID, time.Now().UTC()); err != nil {
+		return fmt.Errorf("touch sync_state %s: %w", sessionID, err)
 	}
 	return nil
 }

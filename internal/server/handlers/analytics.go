@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
@@ -33,6 +36,8 @@ func NewAnalyticsHandler(pool *pgxpool.Pool) *AnalyticsHandler {
 // errors report: any of these terms in an assistant turn flags the
 // session.
 const errorTriggers = "error | exception | traceback | panic | fatal"
+
+var errNoComparison = connect.NewError(connect.CodeInvalidArgument, errors.New("this report takes no compare_since"))
 
 // GetReport dispatches by report name.
 func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[prosav1.GetReportRequest]) (*connect.Response[prosav1.GetReportResponse], error) {
@@ -65,6 +70,8 @@ func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[p
 		return runReport(ctx, h.Pool, req.Msg, queryHours, []string{"HOUR", "SESSIONS"})
 	case "errors_by_model":
 		return runReport(ctx, h.Pool, req.Msg, queryErrorsByModel, []string{"MODEL", "SESSIONS"})
+	case "error_rates":
+		return runReport(ctx, h.Pool, req.Msg, queryErrorRates, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"})
 	case "usage_by_hour":
 		return runReport(ctx, h.Pool, req.Msg, queryUsageByHour,
 			[]string{"HOUR", "MODEL", "SESSIONS", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "CACHE_READ", "CACHE_CREATION"})
@@ -85,7 +92,7 @@ func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[p
 		return runReport(ctx, h.Pool, req.Msg, querySessionKinds, []string{"KIND", "SESSIONS"})
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown report %q (want sessions|tools|models|projects|profiles|errors|heatmap|usage|hours|usage_by_model|errors_by_model|usage_by_day|usage_by_hour|punchcard|durations|duration_stats|subagents|session_kinds|subagent_usage_by_day|subagent_parents|profile_usage|profiles_by_day)", req.Msg.Report))
+			fmt.Errorf("unknown report %q (want sessions|tools|models|projects|profiles|errors|heatmap|usage|hours|usage_by_model|errors_by_model|error_rates|usage_by_day|usage_by_hour|punchcard|durations|duration_stats|subagents|session_kinds|subagent_usage_by_day|subagent_parents|profile_usage|profiles_by_day)", req.Msg.Report))
 	}
 }
 
@@ -101,44 +108,40 @@ func runReport(
 	spec querySpec,
 	headers []string,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
-	whereSQL, args, err := buildWhere(ctx, msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	q, args := spec(whereSQL, args)
-	rows, err := pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
-	}
-	defer rows.Close()
-
 	out := &prosav1.GetReportResponse{Headers: headers}
-	for rows.Next() {
-		desc := rows.FieldDescriptions()
-		holders := make([]any, len(desc))
-		strs := make([]*string, len(desc))
-		for i := range desc {
-			strs[i] = new(string)
-			holders[i] = strs[i]
+	if err := readAtOnce(ctx, pool, func(tx pgx.Tx) (err error) {
+		if out.Rows, err = reportRows(ctx, tx, msg, spec); err != nil || msg.CompareSince == nil {
+			return err
 		}
-		if err := rows.Scan(holders...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		values := make([]string, len(strs))
-		for i, p := range strs {
-			values[i] = *p
-		}
-		out.Rows = append(out.Rows, &prosav1.AnalyticsRow{Values: values})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		before := proto.Clone(msg).(*prosav1.GetReportRequest)
+		before.Since, before.Until = msg.CompareSince, timestamppb.New(tsToTime(msg.Since).Add(-time.Microsecond))
+		out.PreviousRows, err = reportRows(ctx, tx, before, spec)
+		return err
+	}); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
 	}
 	return connect.NewResponse(out), nil
 }
 
+func reportRows(ctx context.Context, db querier, msg *prosav1.GetReportRequest, spec querySpec) ([]*prosav1.AnalyticsRow, error) {
+	q, args := spec(buildWhere(msg))
+	rows, err := db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.AnalyticsRow, error) {
+		values := make([]string, len(row.FieldDescriptions()))
+		holders := make([]any, len(values))
+		for i := range values {
+			holders[i] = &values[i]
+		}
+		return &prosav1.AnalyticsRow{Values: values}, row.Scan(holders...)
+	})
+}
+
 // buildWhere produces the WHERE clause shared by every report. Honors
 // time bounds (required), agent / device_name / project filters.
-func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any, error) {
+func buildWhere(msg *prosav1.GetReportRequest) (string, []any) {
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
 	args := []any{tsToTime(msg.Since), tsToTime(msg.Until)}
 	idx := 3
@@ -156,6 +159,13 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	if msg.ProjectPath != "" {
 		addEq("project_path", msg.ProjectPath)
 	}
+	if len(msg.Projects) > 0 {
+		conds = append(conds, fmt.Sprintf(
+			"COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), s.project_path, '') = ANY($%d)", idx,
+		))
+		args = append(args, msg.Projects)
+		idx++
+	}
 	projects := msg.ProjectMatches
 	if len(projects) == 0 && msg.ProjectMatch != "" {
 		projects = []string{msg.ProjectMatch}
@@ -163,7 +173,7 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	if len(projects) > 0 {
 		patterns := make([]string, len(projects))
 		for i, project := range projects {
-			patterns[i] = "%" + project + "%"
+			patterns[i] = containsPattern(project)
 		}
 		conds = append(conds, fmt.Sprintf(
 			"(s.project_path LIKE ANY($%[1]d) OR s.project_remote LIKE ANY($%[1]d) OR s.project_marker LIKE ANY($%[1]d))", idx,
@@ -187,17 +197,12 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	case msg.Profile != "":
 		addEq("profile", msg.Profile)
 	}
-	switch {
-	case len(msg.DeviceNames) > 0:
-		conds = append(conds, fmt.Sprintf("s.device_id IN (SELECT id FROM devices WHERE id = ANY($%d) OR friendly_name = ANY($%d))", idx, idx))
-		args = append(args, msg.DeviceNames)
-		idx++
-	case msg.DeviceName != "":
-		conds = append(conds, fmt.Sprintf("s.device_id IN (SELECT id FROM devices WHERE id = $%d OR friendly_name = $%d)", idx, idx))
-		args = append(args, msg.DeviceName)
+	if devices := chosenDevices(msg); len(devices) > 0 {
+		conds = append(conds, deviceCond(idx))
+		args = append(args, devices)
 		idx++
 	}
-	return "WHERE " + strings.Join(conds, " AND "), args, nil
+	return "WHERE " + strings.Join(conds, " AND "), args
 }
 
 func runHeatmap(
@@ -205,10 +210,10 @@ func runHeatmap(
 	pool *pgxpool.Pool,
 	msg *prosav1.GetReportRequest,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
-	whereSQL, args, err := buildWhere(ctx, msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if msg.CompareSince != nil {
+		return nil, errNoComparison
 	}
+	whereSQL, args := buildWhere(msg)
 	q := `
 		SELECT to_char((s.started_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS day,
 		       s.agent,
@@ -393,6 +398,40 @@ func queryErrorsByModel(whereSQL string, args []any) (string, []any) {
 		             AND t.content_tsv @@ to_tsquery('simple', ` + tsParam + `)
 		GROUP BY model
 		ORDER BY COUNT(DISTINCT s.id) DESC`
+	return q, args
+}
+
+// queryErrorRates counts, for each model, its flagged sessions and all it had
+// checked. Every row has the number checked in total and its latest flagged
+// sessions, so that the counts and the list are from one moment.
+func queryErrorRates(whereSQL string, args []any) (string, []any) {
+	args = append(args, errorTriggers)
+	tsParam := fmt.Sprintf("$%d", len(args))
+	q := `
+		WITH checked AS (
+			SELECT s.id, s.agent, s.started_at, COALESCE(NULLIF(s.model, ''), '(none)') AS model,
+			       COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), NULLIF(s.project_path, ''), '(unscoped)') AS project
+			FROM sessions s
+			` + whereSQL + `
+		), flagged AS (
+			SELECT DISTINCT s.id
+			FROM checked s
+			JOIN turns t ON t.session_id = s.id
+			WHERE t.role = 'assistant'
+			  AND t.content_tsv @@ to_tsquery('simple', ` + tsParam + `)
+		)
+		SELECT c.model,
+		       COUNT(f.id)::text                    AS flagged,
+		       COUNT(*)::text                       AS checked,
+		       (SELECT COUNT(*) FROM checked)::text AS all_checked,
+		       COALESCE(array_to_json((array_agg(
+		         json_build_array(to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), c.agent, c.project, c.id)
+		         ORDER BY c.started_at DESC, c.id
+		       ) FILTER (WHERE f.id IS NOT NULL))[1:10])::text, '[]') AS latest
+		FROM checked c
+		LEFT JOIN flagged f ON f.id = c.id
+		GROUP BY c.model
+		ORDER BY COUNT(f.id) DESC, c.model`
 	return q, args
 }
 

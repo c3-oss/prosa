@@ -1,0 +1,250 @@
+.chart-frame {
+  position: relative;
+  margin: 8px 0 0 46px;
+}
+
+.chart-y {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--chart-grid);
+}
+
+.chart-y span {
+  position: absolute;
+  right: calc(100% + 8px);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.chart-plot {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y;
+}
+
+.chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.series {
+  fill: var(--mark, var(--land));
+  stroke: var(--bg-elev-1);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.is-columns .series {
+  stroke-width: 1px;
+}
+
+.chart-cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-1);
+  pointer-events: none;
+}
+
+.chart-x {
+  position: relative;
+  height: 20px;
+  margin-left: 46px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.chart-x span {
+  position: absolute;
+  top: 7px;
+  line-height: 1;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.chart:not(.is-columns) .chart-x span:first-child {
+  transform: none;
+}
+
+.chart:not(.is-columns) .chart-x span[style*=" 100%"] {
+  transform: translateX(-100%);
+}
+
+.chart-table {
+  margin-top: 10px;
+}
+
+.chart-table .table-scroll {
+  max-height: 320px;
+  margin-top: 8px;
+}
+
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elev-1);
+}
+
+/* Relief: counts as stepped tints. */
+.relief {
+  background: var(--relief-0);
+}
+
+.relief.level-1 { background: var(--relief-1); }
+
+.relief.level-2 { background: var(--relief-2); }
+
+.relief.level-3 { background: var(--relief-3); }
+
+.relief.level-4 { background: var(--relief-4); }
+
+.relief.level-5 { background: var(--relief-5); }
+
+.relief.level-6 { background: var(--relief-6); }
+
+.relief-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 14px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.relief-step {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.relief-step i {
+  width: 18px;
+  height: 12px;
+  border-radius: min(var(--radius-tile), 5px);
+}
+
+.heatmap {
+  display: grid;
+  grid-template: auto 1fr / 34px minmax(0, 1fr);
+  gap: 4px 0;
+}
+
+.heatmap-months {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.heatmap-days {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.heatmap-grid {
+  grid-column: 2;
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: calc(var(--tile-gap) / 2);
+}
+
+.heatmap-grid > span {
+  aspect-ratio: 1;
+}
+
+.heatmap-cell {
+  border-radius: min(var(--radius-tile), 30%);
+}
+
+.heatmap-cell:hover,
+.heatmap-cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--text-1);
+  outline-offset: -1px;
+}
+
+.punchcard {
+  display: grid;
+  grid-template-columns: 36px repeat(24, minmax(0, 1fr));
+  gap: calc(var(--tile-gap) / 2);
+}
+
+.punchcard .heatmap-cell {
+  height: 32px;
+}
+
+.punchcard-day {
+  align-self: center;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.punchcard-hour {
+  grid-column: span 6;
+  padding-top: 5px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 760px) {
+  .series {
+    stroke-width: 0.5px;
+  }
+
+  .chart-frame {
+    max-height: 250px;
+  }
+
+  .chart-frame,
+  .chart-x {
+    margin-left: 40px;
+  }
+
+  .chart-x span:nth-child(even) {
+    display: none;
+  }
+
+  /* Seven columns by weekday, the newest week on top, so days stay tappable. */
+  .heatmap {
+    overflow-x: auto;
+    direction: rtl;
+  }
+
+  .heatmap > * {
+    direction: ltr;
+  }
+
+  .heatmap-days {
+    display: none;
+  }
+
+  .heatmap {
+    grid-template-columns: 0 max-content;
+  }
+
+  .heatmap-grid {
+    grid-auto-columns: 17px;
+  }
+
+  .heatmap-months {
+    grid-template-columns: repeat(var(--columns), 17px);
+  }
+}

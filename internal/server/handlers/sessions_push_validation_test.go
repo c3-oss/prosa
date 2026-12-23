@@ -38,9 +38,11 @@ func TestValidatePushedSessionID(t *testing.T) {
 	}
 }
 
-func TestRawKeyOpenCodeUsesJSONL(t *testing.T) {
+func TestRawKeyIsNewEachTime(t *testing.T) {
 	started := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)
-	require.Equal(t, "dev/opencode/2026/05/ses_a.jsonl", rawKey("dev", "opencode", "ses_a", started))
+	key := rawKey("dev", "opencode", "ses_a", started)
+	require.Regexp(t, `^dev/opencode/2026/05/ses_a/[A-Z2-7]{26}\.jsonl$`, key)
+	require.NotEqual(t, key, rawKey("dev", "opencode", "ses_a", started))
 }
 
 func TestValidatePushedAgent(t *testing.T) {

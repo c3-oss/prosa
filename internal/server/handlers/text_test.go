@@ -17,3 +17,9 @@ func TestNullIfEmptySanitizesNonEmptyText(t *testing.T) {
 	require.Nil(t, nullIfEmpty(""))
 	require.Equal(t, "a b", nullIfEmpty("a\x00b"))
 }
+
+func TestContainsPatternMatchesTextAsWritten(t *testing.T) {
+	require.Equal(t, "%acme/rocket%", containsPattern("acme/rocket"))
+	require.Equal(t, `%/work/foo\_bar%`, containsPattern("/work/foo_bar"))
+	require.Equal(t, `%100\% \\ x%`, containsPattern(`100% \ x`))
+}

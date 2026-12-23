@@ -19,6 +19,8 @@ const (
 	windowPageSessions = "sessions"
 	windowPageProjects = "projects"
 	windowPageProfiles = "profiles"
+	windowPagePlace    = "place"
+	windowPageDevices  = "devices"
 )
 
 type windowOption struct {

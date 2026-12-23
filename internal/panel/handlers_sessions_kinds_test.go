@@ -8,13 +8,13 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
-func TestBuildSessionRowCarriesKinds(t *testing.T) {
+func TestBuildFeedRowCarriesKinds(t *testing.T) {
 	u, _ := url.Parse("/sessions?last=30d")
-	row := buildSessionRow(&prosav1.Session{
+	row := buildFeedRow(newFact(&prosav1.Session{
 		Id:    "s1",
 		Agent: "codex",
 		Kinds: []string{"goal", "orchestrator"},
-	}, u, nil)
+	}, map[string]*place{}), u, nil, true)
 	if got := strings.Join(row.Kinds, ","); got != "goal,orchestrator" {
 		t.Fatalf("row.Kinds = %q, want goal,orchestrator", got)
 	}

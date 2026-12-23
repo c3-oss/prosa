@@ -89,6 +89,7 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	push("s1", "claude-opus-4-5", 9, "all good, shipped clean")
 	push("s2", "claude-opus-4-5", 9, "panic: something failed badly")
 	push("s3", "gpt-5-codex", 14, "looks fine to me")
+	push("s0", "gpt-5-codex", -30, "an exception, the day before")
 
 	report := func(name string) *prosav1.GetReportResponse {
 		t.Helper()
@@ -131,6 +132,35 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	require.Equal(t, "1", e["claude-opus-4-5"][1]) // only s2 has trigger words
 	_, codexFlagged := e["gpt-5-codex"]
 	require.False(t, codexFlagged)
+
+	rates := report("error_rates")
+	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"}, rates.Headers)
+	at := day.Add(9 * time.Hour).Format("2006-01-02T15:04:05.000000Z")
+	require.Equal(t, map[string][]string{
+		"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3", `[["` + at + `", "claude-code", "(unscoped)", "s2"]]`},
+		"gpt-5-codex":     {"gpt-5-codex", "0", "1", "3", "[]"},
+	}, rowMap(rates))
+	require.Empty(t, rates.PreviousRows)
+
+	compared := func(name string) (*connect.Response[prosav1.GetReportResponse], error) {
+		req := connect.NewRequest(&prosav1.GetReportRequest{
+			Report: name, CompareSince: timestamppb.New(day.AddDate(0, 0, -2)), Since: timestamppb.New(day.Add(9 * time.Hour)), Until: timestamppb.New(day.Add(48 * time.Hour)),
+		})
+		req.Header().Set("Authorization", "Bearer "+bearer)
+		return anClient.GetReport(ctx, req)
+	}
+	both, err := compared("error_rates")
+	require.NoError(t, err)
+	require.Equal(t, rates.Rows[0].Values, both.Msg.Rows[0].Values, "a session at the start is in this window")
+	require.Len(t, both.Msg.PreviousRows, 1, "and not in the one before")
+	require.Equal(t, []string{"gpt-5-codex", "1", "1", "1"}, both.Msg.PreviousRows[0].Values[:4])
+	hourly, err := compared("usage_by_hour")
+	require.NoError(t, err)
+	require.Len(t, hourly.Msg.PreviousRows, 1)
+	for _, name := range []string{"heatmap", "usage", "usage_by_model", "usage_by_day", "subagent_usage_by_day", "profile_usage"} {
+		_, err := compared(name)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	}
 }
 
 func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {
@@ -221,6 +251,10 @@ func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {
 	byID := report(deviceB)
 	require.Len(t, byID.Rows, 1)
 	require.Equal(t, []string{"codex", "1", "1"}, byID.Rows[0].Values)
+
+	_, err = pool.Exec(ctx, `UPDATE devices SET friendly_name = $1 WHERE id = $2`, deviceB, deviceA)
+	require.NoError(t, err)
+	require.Equal(t, []string{"codex", "1", "1"}, report(deviceB).Rows[0].Values, "the ID of one device, though another is named so")
 }
 
 // TestInsightsReportsEndToEnd validates the panel-only insights reports
@@ -570,4 +604,33 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 		}))
 	}
 	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Agent: "codex", ProjectMatch: "beta"}))
+
+	// Three sessions in one folder belong to three projects.
+	_, err = pool.Exec(ctx, `
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
+ SELECT id,'codex','device-a','/work/demo',remote,marker,$1,$1,'raw',id,1 FROM (VALUES
+ ('in-folder',NULL,NULL),
+ ('in-marker','','demo'),
+ ('in-remote','git@example.com:org/demo.git','demo')
+ ) AS sample(id,remote,marker)`, at)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+ INSERT INTO session_tools(session_id,name,count) VALUES ('in-folder','Read',1), ('in-marker','Read',10), ('in-remote','Read',100)`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO session_tools(session_id,name,count) SELECT 'in-remote', 'busy-' || n, 1000 FROM generate_series(1,20) n`)
+	require.NoError(t, err)
+	for project, uses := range map[string]string{"/work/demo": "1", "demo": "10"} {
+		require.Equal(t, map[string]string{"Read": uses}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{project}}), project)
+	}
+	require.Equal(t, map[string]string{"Read": "11"}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{"/work/demo", "demo"}}))
+	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Projects: []string{"git@example.com:org/demo.git"}}))
+
+	// An empty name stands for the sessions without a project.
+	_, err = pool.Exec(ctx, `
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
+ VALUES ('loose-null','codex','device-a',NULL,NULL,NULL,$1,$1,'raw','loose-null',1), ('loose-empty','codex','device-a','','','',$1,$1,'raw','loose-empty',1)`, at)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO session_tools(session_id,name,count) VALUES ('loose-null','Read',3), ('loose-empty','Read',4)`)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"Read": "7"}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{""}}))
 }

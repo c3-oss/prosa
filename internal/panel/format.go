@@ -1,9 +1,14 @@
 package panel
 
 import (
+	"fmt"
 	"math"
+	"reflect"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func parsePanelInt(s string) int64 {
@@ -81,11 +86,11 @@ func formatCompactDecimal(v float64) string {
 //	gpt-5.3-codex              → "GPT-5.3 Codex"
 //	gpt-daybreak-blue-latest   → "GPT-Daybreak Blue" (trailing "latest" dropped)
 //	gemini-2.5-pro             → "Gemini 2.5 Pro"
-//	"" / "(none)"              → "(none)"
+//	"" / "(none)"              → "Unknown model"
 func displayModel(raw string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" || s == "(none)" {
-		return "(none)"
+	if s == "" || s == noModel {
+		return "Unknown model"
 	}
 	low := strings.ToLower(s)
 
@@ -202,4 +207,139 @@ func formatUSD(v float64) string {
 		fracStr = "0" + fracStr
 	}
 	return sign + "$" + formatPanelInt(whole) + "." + fracStr
+}
+
+// formatUSDShort drops the cents once they no longer matter ("$8,924").
+func formatUSDShort(v float64) string {
+	if math.Abs(v) < 100 {
+		return formatUSD(v)
+	}
+	s := formatUSD(math.Round(v))
+	return strings.TrimSuffix(s, ".00")
+}
+
+// formatHours prints a sum of hours. It never turns into days.
+func formatHours(h float64) string {
+	mins := int(math.Round(h * 60))
+	switch {
+	case h <= 0:
+		return "0h"
+	case mins < 60:
+		return formatLength(time.Duration(mins) * time.Minute)
+	case mins >= 100*60:
+		return formatPanelInt(int64(math.Round(h))) + "h"
+	case mins%60 == 0:
+		return fmt.Sprintf("%dh", mins/60)
+	}
+	return fmt.Sprintf("%dh %dm", mins/60, mins%60)
+}
+
+// formatShare prints a part of a whole, keeping small parts visible.
+func formatShare(part, whole float64) string {
+	if whole <= 0 || part <= 0 {
+		return "0%"
+	}
+	pct := part / whole * 100
+	switch {
+	case pct < 0.1:
+		return "<0.1%"
+	case pct < 0.95:
+		return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	}
+	return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
+}
+
+func sortedKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// grouped writes a whole number of any integer type with thousands separators.
+func grouped(n any) string { return formatPanelInt(reflect.ValueOf(n).Int()) }
+
+func fileSize(n int64) string {
+	v, unit := float64(n), "B"
+	for _, next := range []string{"KB", "MB", "GB"} {
+		if v < 1024 {
+			break
+		}
+		v, unit = v/1024, next
+	}
+	if v < 10 && unit != "B" {
+		return formatCompactDecimal(math.Round(v*10)/10) + " " + unit
+	}
+	return strconv.FormatFloat(v, 'f', 0, 64) + " " + unit
+}
+
+// formatLength prints how long one session or block took.
+func formatLength(d time.Duration) string {
+	if d < time.Minute {
+		return "<1m"
+	}
+	return humanDuration(d.Round(time.Minute))
+}
+
+// calHours is formatHours for something that has blocks, so it is never zero.
+func calHours(h float64) string {
+	if h <= 0 {
+		return formatLength(0)
+	}
+	return formatHours(h)
+}
+
+// sinceMonday counts the days since the week began.
+func sinceMonday(t time.Time) int { return (int(t.Weekday()) + 6) % 7 }
+
+// commas joins the parts that say something.
+func commas(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), ", ")
+}
+
+// wall writes a time as the clock shows it, with the zone when it shows it
+// twice.
+func wall(t time.Time, layout string) string {
+	if repeated(t) {
+		layout += " MST"
+	}
+	return t.In(time.Local).Format(layout)
+}
+
+func clock(t time.Time) string { return wall(t, "15:04") }
+
+func clockSeconds(t time.Time) string { return wall(t, "15:04:05") }
+
+// stamp is a date and time in full.
+func stamp(t time.Time) string { return wall(t, "2 Jan 2006, 15:04") }
+
+func stampSeconds(t time.Time) string { return wall(t, "2 Jan 2006, 15:04:05") }
+
+// dayBucket names a local day: "Today", "Yesterday", or a dated weekday, with
+// the year when it is not the current one.
+func dayBucket(t time.Time) string {
+	day, today := localDay(t), localDay(nowFn())
+	switch {
+	case day.Equal(today):
+		return "Today"
+	case day.Equal(addDays(today, -1)):
+		return "Yesterday"
+	case day.Year() == today.Year():
+		return day.Format("Mon, 2 Jan")
+	}
+	return day.Format("Mon, 2 Jan 2006")
+}
+
+// dayTime dates a session in a list that is not split by day.
+func dayTime(t time.Time) string {
+	day := localDay(t)
+	switch b := dayBucket(t); {
+	case b == "Today" || b == "Yesterday":
+		return b + " " + clock(t)
+	case day.Year() == localDay(nowFn()).Year():
+		return day.Format("2 Jan ") + clock(t)
+	}
+	return day.Format("2 Jan 2006")
 }

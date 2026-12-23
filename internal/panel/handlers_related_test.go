@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,13 +16,14 @@ import (
 )
 
 func TestSessionPagerDropsSelection(t *testing.T) {
-	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse: &prosav1.ListResponse{
-			Sessions:   []*prosav1.Session{pricedPanelSession("one", "hello", 20)},
-			TotalCount: 150,
-		},
-	})
-	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=total_tokens&dir=asc&limit=50"
+	listed := &prosav1.ListResponse{TotalCount: 150}
+	for i := range 150 {
+		one := pricedPanelSession(strconv.Itoa(i), "hello", 20)
+		one.Agent, one.ProjectRemote = "codex", "A&B"
+		listed.Sessions = append(listed.Sessions, one)
+	}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: listed})
+	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=started_at&dir=asc&limit=50"
 	req := httptest.NewRequest(http.MethodGet, "/sessions?"+query+"&page=2&session=child-a", nil)
 	req.AddCookie(cookieFor(t, p, "owner@example.com"))
 	rec := httptest.NewRecorder()
@@ -31,7 +33,7 @@ func TestSessionPagerDropsSelection(t *testing.T) {
 	body := html.UnescapeString(rec.Body.String())
 	want, err := url.ParseQuery(query)
 	require.NoError(t, err)
-	for page, label := range map[string]string{"1": "← prev", "3": "next →"} {
+	for page, label := range map[string]string{"1": "Previous", "3": "Next"} {
 		want.Set("page", page)
 		require.Contains(t, body, `href="?`+want.Encode()+`">`+label)
 	}
@@ -54,6 +56,7 @@ func TestRelatedSessionLinksPreserveListQuery(t *testing.T) {
 		ParentId:  "parent", PrevSiblingId: "prev", NextSiblingId: "next",
 		Children: []*prosav1.Session{{Id: "child & 1", StartedAt: timestamppb.Now()}},
 	}
+	sp.Branches = buildBranchMap(sp.Session, sp.Children, "one", sp.RelatedURL)
 	var out bytes.Buffer
 	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", sp))
 	body := html.UnescapeString(out.String())

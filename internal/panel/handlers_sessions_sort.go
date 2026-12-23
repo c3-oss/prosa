@@ -12,18 +12,21 @@ var sortDefaultDir = map[string]string{
 	"device":       "asc",
 }
 
-var sessionsSortableCols = []string{
-	"started_at", "total_tokens", "agent", "project", "device", "cost",
-}
+// sortRelevance keeps the order of a search.
+const sortRelevance = "relevance"
 
 // resolveSessionsSort maps URL sort/dir to the active column and direction.
-// Empty sort means the default view (started_at, newest first).
-func resolveSessionsSort(sortBy, dir string) (activeSort, activeDir string) {
-	if sortBy == "" {
-		return "started_at", defaultSortDir("started_at")
+// Without one, a search shows its best matches first and other lists the
+// newest sessions.
+func resolveSessionsSort(sortBy, dir string, searching bool) (activeSort, activeDir string) {
+	if _, known := sortDefaultDir[sortBy]; !known {
+		if searching {
+			return sortRelevance, "desc"
+		}
+		return "started_at", "desc"
 	}
-	if dir == "" {
-		return sortBy, defaultSortDir(sortBy)
+	if dir != "asc" && dir != "desc" {
+		dir = defaultSortDir(sortBy)
 	}
 	return sortBy, dir
 }
@@ -44,11 +47,14 @@ func oppositeSortDir(dir string) string {
 
 // nextSortURL returns the query suffix for the next click on column col.
 // Cycle: inactive -> sort with default dir; active+default -> reverse;
-// active+reversed -> clear (default started_at desc, no sort params).
-func nextSortURL(base url.Values, col, activeSort, activeDir string) string {
+// active+reversed -> clear. The page's first sort needs no params.
+func nextSortURL(base url.Values, col, activeSort, activeDir, first string) string {
 	q := stripQuery(base, "page", "sort", "dir", "session")
 	def := defaultSortDir(col)
 	if activeSort != col {
+		if col == first {
+			return q.Encode()
+		}
 		return encodeSortQuery(q, col, "")
 	}
 	if activeDir == def {
@@ -68,30 +74,4 @@ func encodeSortQuery(q url.Values, sort, dir string) string {
 		}
 	}
 	return out.Encode()
-}
-
-func buildSessionsSortURLs(base url.Values, activeSort, activeDir string) map[string]string {
-	out := make(map[string]string, len(sessionsSortableCols))
-	for _, col := range sessionsSortableCols {
-		out[col] = "?" + nextSortURL(base, col, activeSort, activeDir)
-	}
-	return out
-}
-
-func buildSessionsSortArrows(activeSort, activeDir string) map[string]string {
-	out := make(map[string]string, len(sessionsSortableCols))
-	for _, col := range sessionsSortableCols {
-		out[col] = sortArrow(activeSort, activeDir, col)
-	}
-	return out
-}
-
-func sortArrow(activeSort, activeDir, col string) string {
-	if activeSort != col {
-		return ""
-	}
-	if activeDir == "asc" {
-		return "▴"
-	}
-	return "▾"
 }

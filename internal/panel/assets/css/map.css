@@ -1,0 +1,206 @@
+/* The map of projects, its small copy, and the bands a phone gets instead. */
+
+.bands {
+  display: none;
+}
+
+.map {
+  position: relative;
+  container: map / inline-size;
+  view-transition-name: atlas-map;
+}
+
+/* One project needs no room to compare. */
+.map.is-single {
+  aspect-ratio: 5 / 1 !important;
+}
+
+.map.is-single .map-region {
+  display: none;
+}
+
+.map.is-single .tile {
+  top: 0 !important;
+  height: 100% !important;
+}
+
+.map-region {
+  position: absolute;
+  display: block;
+  height: 24px;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  font-weight: var(--w-bold);
+  line-height: 22px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-region span {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-weight: var(--w-regular);
+}
+
+.map-region:hover {
+  text-decoration: underline;
+}
+
+.tile {
+  position: absolute;
+  overflow: hidden;
+  padding: 7px 8px 6px;
+  border: solid var(--bg);
+  border-width: 0 var(--tile-gap) var(--tile-gap) 0;
+  border-radius: calc(var(--radius-tile) + var(--tile-gap));
+  background: var(--land) padding-box;
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+/* Padding would hold a sliver open wider than its share. */
+.tile.is-blank {
+  padding: 0;
+}
+
+.tile-name {
+  display: block;
+  font-size: max(11.5px, calc(var(--size) * 100cqw / 1384 * var(--tile-type)));
+  font-weight: 600;
+  line-height: 1.06;
+  white-space: nowrap;
+}
+
+.tile-name span {
+  display: block;
+}
+
+.tile-value {
+  display: block;
+  margin-top: 3px;
+  font-size: clamp(13px, calc(var(--size) * 0.36px), 20px);
+  line-height: 1.1;
+}
+
+.tile.is-tail {
+  background: color-mix(in oklab, var(--land) 45%, var(--bg)) padding-box;
+}
+
+.tile:hover {
+  background: var(--land-hover) padding-box;
+}
+
+.tile:focus-visible {
+  z-index: 2;
+  outline-offset: -3px;
+  outline-width: 3px;
+}
+
+@container map (max-width: 1080px) {
+  .tile {
+    padding: 5px 6px;
+  }
+
+  .tile-name.is-small,
+  .tile-name.is-small + .tile-value {
+    display: none;
+  }
+}
+
+/* The map without lettering */
+.minimap {
+  position: relative;
+}
+
+.mini {
+  position: absolute;
+  border: solid var(--bg);
+  border-width: 0 1px 1px 0;
+  border-radius: calc(var(--radius-tile) * 0.35);
+  background: var(--land) padding-box;
+}
+
+a.mini:hover {
+  background: var(--land-hover) padding-box;
+}
+
+.mini.is-here {
+  z-index: 1;
+  outline: 2px solid var(--text-1);
+}
+
+@media (max-width: 760px) {
+  .map {
+    display: none;
+  }
+
+  .bands {
+    display: grid;
+    gap: 3px;
+    margin-inline: -16px;
+  }
+
+  .band {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 14px;
+    align-content: start;
+    align-items: baseline;
+    padding: 11px 16px 10px;
+    background: var(--land);
+    color: var(--text-1);
+    text-decoration: none;
+  }
+
+  .band > * {
+    position: relative;
+  }
+
+  .band.is-tail {
+    background: color-mix(in oklab, var(--land) 45%, var(--bg));
+  }
+
+  .band-tiles {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: 2px;
+  }
+
+  .band-tiles i {
+    flex-basis: 0;
+    background: var(--land);
+  }
+
+  .band-name {
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .band-value {
+    font-size: var(--text-md);
+    font-weight: var(--w-medium);
+  }
+
+  .band-value small {
+    display: inline-block;
+    color: inherit;
+    min-width: 44px;
+    font-size: var(--text-sm);
+    font-weight: var(--w-regular);
+    text-align: right;
+  }
+
+  .band-places {
+    grid-column: 1 / -1;
+    overflow: hidden;
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

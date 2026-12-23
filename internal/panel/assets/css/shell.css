@@ -1,0 +1,161 @@
+.app {
+  min-height: 100dvh;
+}
+
+.top {
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding: 0 28px;
+  background: var(--bg);
+}
+
+.brand {
+  margin-right: 30px;
+  color: var(--text-1);
+  font-size: 23px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.nav {
+  display: flex;
+  gap: 2px;
+}
+
+.nav summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.nav summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-more {
+  display: none;
+}
+
+.top-end {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.top-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.top-link:is(:hover, [aria-current]) {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
+.news .zero {
+  background: none;
+  color: inherit;
+}
+
+.top-search .input {
+  width: 210px;
+}
+
+@media (max-width: 1280px) {
+  .top-search {
+    display: none;
+  }
+}
+
+@media (max-width: 1020px) {
+  .top {
+    padding-inline: 16px;
+  }
+
+  .brand {
+    margin-right: 14px;
+  }
+
+  .nav .tab {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 760px) {
+  .top {
+    position: static;
+    height: 50px;
+    padding: 0 16px;
+  }
+
+  .top-logout,
+  .top-link {
+    display: none;
+  }
+
+  .nav {
+    position: fixed;
+    z-index: 30;
+    inset: auto 0 0;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 0;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--divider);
+    background: var(--bg-elev-1);
+  }
+
+  .nav .tab {
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 4px;
+    font-size: var(--text-sm);
+  }
+
+  .nav .tab:is([aria-current], .is-current) {
+    background: var(--text-1);
+    color: var(--bg-elev-1);
+  }
+
+  .nav .nav-second {
+    display: none;
+  }
+
+  .nav-more {
+    display: block;
+    position: relative;
+  }
+
+  .nav-more-pop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 10px);
+    width: 180px;
+    padding: 6px;
+  }
+
+  .nav-more-pop :is(a, button) {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: var(--text-1);
+    font-weight: var(--w-medium);
+    text-decoration: none;
+    cursor: pointer;
+  }
+}

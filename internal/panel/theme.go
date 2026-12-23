@@ -10,38 +10,56 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
-// defaultTheme is the Almanac (warm editorial) palette in :root, applied
-// when the owner has never picked one or the stored value is unknown. It
-// matches the chart palette so UI and charts read as one system.
-const defaultTheme = "almanac"
+// defaultTheme applies when the owner has never picked a theme or the stored
+// value is unknown.
+const defaultTheme = "atlas"
+
+// Shapes set corners, gaps and the typeface; every theme works with each.
+const (
+	shapeSharp   = "sharp"
+	shapeRound   = "round"
+	shapePrefKey = "shape"
+)
+
+var Shapes = []ThemeMeta{
+	{shapeSharp, "Sharp", "Straight edges, tiles side by side"},
+	{shapeRound, "Round", "Soft corners, tiles apart"},
+}
+
+func validShape(id string) bool { return id == shapeSharp || id == shapeRound }
+
+// look is how the owner chose to see the panel.
+type look struct{ Theme, Shape string }
+
+var defaultLook = look{defaultTheme, shapeSharp}
 
 // themePrefKey is the panel_preferences row key the theme lives under.
 const themePrefKey = "theme"
 
-// ThemeMeta drives the Settings picker. Swatch is a handful of
-// representative hexes (accent + a few chart hues) shown as preview dots;
-// the actual palette lives in tokens.css under [data-theme="<ID>"].
+// ThemeMeta drives the Settings picker. The palette lives in tokens.css under
+// [data-theme="<ID>"], and each option previews it by carrying that attribute.
 type ThemeMeta struct {
-	ID     string
-	Label  string
-	Hint   string
-	Swatch []string
+	ID    string
+	Label string
+	Hint  string
 }
 
 // Themes is the single source of truth for the catalog: the picker
 // renders from it and the Set handler validates against it, so the two
 // can never drift. Order here is the order shown on the Settings page.
 var Themes = []ThemeMeta{
-	{"almanac", "Almanac", "Warm editorial (default)", []string{"#2f8f7f", "#c9952f", "#7aaa6d", "#cf6b4a"}},
-	{"colorblind", "Colorblind", "Colorblind-safe Okabe-Ito", []string{"#56b4e9", "#e69f00", "#1fb894", "#ef6c1a"}},
-	{"light", "Light", "Always light", []string{"#4a5af0", "#56b4e9", "#e69f00", "#009e73"}},
-	{"nord", "Nord", "Cool arctic", []string{"#88c0d0", "#ebcb8b", "#a3be8c", "#bf616a"}},
-	{"solarized-dark", "Solarized Dark", "Solarized dark", []string{"#268bd2", "#b58900", "#859900", "#dc322f"}},
-	{"solarized-light", "Solarized Light", "Solarized light", []string{"#268bd2", "#b58900", "#859900", "#cb4b16"}},
-	{"dracula", "Dracula", "Purple night", []string{"#bd93f9", "#ffb86c", "#50fa7b", "#ff5555"}},
-	{"gruvbox", "Gruvbox", "Warm retro", []string{"#fabd2f", "#fe8019", "#b8bb26", "#fb4934"}},
-	{"high-contrast", "High Contrast", "Maximum contrast", []string{"#ffd400", "#4dd2ff", "#00e676", "#ff3b30"}},
-	{"system", "System", "Follow OS preference", []string{"#56b4e9", "#e69f00", "#1fb894", "#ef6c1a"}},
+	{"atlas", "Atlas", "Daylight map (default)"},
+	{"atlas-night", "Night map", "Atlas after dark"},
+	{"almanac", "Almanac", "Warm editorial"},
+	{"colorblind", "Colorblind", "Colorblind-safe Okabe-Ito"},
+	{"light", "Light", "Always light"},
+	{"nord", "Nord", "Cool arctic"},
+	{"solarized-dark", "Solarized Dark", "Solarized dark"},
+	{"solarized-light", "Solarized Light", "Solarized light"},
+	{"dracula", "Dracula", "Purple night"},
+	{"gruvbox", "Gruvbox", "Warm retro"},
+	{"high-contrast", "High Contrast", "Maximum contrast"},
+	{"system", "System", "Follow OS preference"},
 }
 
 // validTheme reports whether id is a known theme id.
@@ -54,48 +72,79 @@ func validTheme(id string) bool {
 	return false
 }
 
-// currentTheme resolves the theme for the request's owner, defaulting to
-// almanac for anonymous requests or on any lookup failure.
-func (p *Panel) currentTheme(r *http.Request) string {
+// currentLook resolves the look for the request's owner, with the defaults
+// for anonymous requests or on any lookup failure.
+func (p *Panel) currentLook(r *http.Request) look {
 	s, ok := p.cookie.FromRequest(r)
 	if !ok {
-		return defaultTheme
+		return defaultLook
 	}
-	return p.themeFor(r.Context(), s.Email)
+	return p.lookFor(r.Context(), s.Email)
 }
 
-// themeFor returns the owner's stored theme, hitting the server only on a
-// cache miss. The cache is invalidated by handleSetTheme on every write,
-// so a single-process panel never serves a stale value to its own owner.
-func (p *Panel) themeFor(ctx context.Context, email string) string {
-	if email == "" {
-		return defaultTheme
+// lookFor returns the owner's stored look, with the defaults when it cannot be
+// read. Every write updates the cache, so a single-process panel never serves
+// a stale value to its own owner.
+func (p *Panel) lookFor(ctx context.Context, email string) look {
+	l, err := p.loadLook(ctx, email)
+	if err != nil {
+		slog.Error("preferences.get failed", "email", email, "err", err)
 	}
-	p.themeMu.RLock()
-	cached, ok := p.themeCache[email]
-	p.themeMu.RUnlock()
+	return l
+}
+
+func (p *Panel) loadLook(ctx context.Context, email string) (look, error) {
+	if email == "" {
+		return defaultLook, nil
+	}
+	p.lookMu.RLock()
+	cached, ok := p.lookCache[email]
+	writes := p.lookWrites
+	p.lookMu.RUnlock()
 	if ok {
-		return cached
+		return cached, nil
 	}
 	resp, err := p.clients.Preferences.Get(ctx,
 		connect.NewRequest(&prosav1.PreferencesServiceGetRequest{OwnerEmail: email}))
 	if err != nil {
-		slog.Error("preferences.get failed", "email", email, "err", err)
-		return defaultTheme
+		return defaultLook, err
 	}
-	theme := resp.Msg.Preferences[themePrefKey]
-	if !validTheme(theme) {
-		theme = defaultTheme
+	l := look{resp.Msg.Preferences[themePrefKey], resp.Msg.Preferences[shapePrefKey]}
+	if !validTheme(l.Theme) {
+		l.Theme = defaultLook.Theme
 	}
-	p.cacheTheme(email, theme)
-	return theme
+	if !validShape(l.Shape) {
+		l.Shape = defaultLook.Shape
+	}
+	p.lookMu.Lock()
+	defer p.lookMu.Unlock()
+	if p.lookWrites == writes { // the answer may be older than a write
+		p.storeLook(email, l)
+	} else if saved, ok := p.lookCache[email]; ok {
+		return saved, nil
+	}
+	return l, nil
 }
 
-func (p *Panel) cacheTheme(email, theme string) {
-	p.themeMu.Lock()
-	if p.themeCache == nil {
-		p.themeCache = make(map[string]string)
+// cacheLook remembers what a write stored.
+func (p *Panel) cacheLook(email string, l look) {
+	p.lookMu.Lock()
+	defer p.lookMu.Unlock()
+	p.lookWrites++
+	p.storeLook(email, l)
+}
+
+// forgetLook has the next page read the look again.
+func (p *Panel) forgetLook(email string) {
+	p.lookMu.Lock()
+	defer p.lookMu.Unlock()
+	p.lookWrites++
+	delete(p.lookCache, email)
+}
+
+func (p *Panel) storeLook(email string, l look) {
+	if p.lookCache == nil {
+		p.lookCache = make(map[string]look)
 	}
-	p.themeCache[email] = theme
-	p.themeMu.Unlock()
+	p.lookCache[email] = l
 }

@@ -65,13 +65,23 @@ reports (`sessions`, `tools`, `models`, `projects`, `profiles`,
 against SQLite. Reports match any value in each of `agents`,
 `project_matches`, `device_names` and `profiles`. Each nonempty list takes
 precedence over its single-value field. Project substrings match the
-path, remote or marker. Reports combine the active filters with AND. The insights reports feed the panel
-only and have **no SQLite/CLI mirror**:
+path, remote or marker. `projects` matches exactly: the remote of a session,
+its marker without a remote, or its path without either. A device filter takes
+IDs and names. A value that is the ID of a device means that device only, also
+when another one is named so. Lists and searches read it the same way. Reports
+combine the active filters with AND. With `compare_since` a report also has
+`previous_rows`, about the time from there to `since`. Both come from one
+transaction, so a session that moves between the windows counts in one of them.
+The heatmap and the reports that price usage (`usage`, `usage_by_model`,
+`usage_by_day`, `subagent_usage_by_day` and `profile_usage`) refuse it. The
+reports below have **no SQLite/CLI mirror**. The panel reads `error_rates`, and
+app tokens open all of them:
 
-| Report | Shape | Powers |
+| Report | Shape | Good for |
 | --- | --- | --- |
 | `usage_by_day` | per (UTC day, model) session counts, token splits and calculated cost | spend & tokens trend, model share |
 | `usage_by_hour` | per (UTC hour, model) session counts + token splits | across-the-day card (rotated to local panel-side) |
+| `error_rates` | per model: flagged, checked, checked in all, and its ten latest flagged sessions as JSON | error rate, flagged sessions by model, the latest ones |
 | `punchcard` | per (UTC weekday, UTC hour) session counts | punch card + schedule-profile KPIs (rotated to local panel-side) |
 | `durations` | fixed buckets of `last_activity_at − started_at` | session-duration histogram |
 | `duration_stats` | one row: median/p90/avg/max seconds | duration card subtitle |
@@ -80,10 +90,10 @@ only and have **no SQLite/CLI mirror**:
 | `profile_usage` | per (UTC day, device, agent, profile, model) session counts + token splits + last activity | profiles dashboard KPIs, charts, table |
 | `profiles_by_day` | per (UTC day, agent, profile) session counts | profiles dashboard trend |
 
-`subagents` (per parent-agent: parents, children, max fan-out) backs
-both the CLI report and the panel's by-parent-agent table; like the
-other subagent reports, filters apply to the children (the spawned
-sessions in the window).
+`subagents` (per parent-agent: parents, children, max fan-out) backs the CLI
+report. Like the other subagent reports, its filters apply to the children (the
+spawned sessions in the window). The figures of Delegation in the panel, by
+parent agent too, come from its session index.
 
 `usage`, `usage_by_model`, `usage_by_day`, `subagent_usage_by_day`, and
 `profile_usage` price measured inferences before grouping. Their existing
@@ -103,6 +113,16 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 2. Otherwise: upload raw to S3, upsert into Postgres (replacing turns
    atomically), return the S3 URI.
 
+Every push stores its transcript as an object of its own. The transaction that
+writes the metadata makes the row name it, and the object that the row named
+before goes after the commit. So the row, its hash and its transcript always
+belong together, also when a push fails, its client hangs up or two servers take
+pushes of one session. A push that fails removes its object. When the answer to
+the commit is lost, the push asks Postgres which object the row names, and leaves
+both where it cannot tell. While no push runs, an object that no row names is a
+leftover. A key without a random part is from an earlier version, which may still
+write to it, so a push leaves that object where it is.
+
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
 [`../../TECH_DEBT.md`](../../TECH_DEBT.md)).
@@ -110,8 +130,12 @@ length per turn (Postgres tsvector has a 1 MiB ceiling — see
 Migration `0015_request_usage` adds `session_requests` and session coverage
 and projection-version fields. Request facts are stored as JSONB and replaced
 transactionally. The server validates complete collections against aggregate
-usage and serializes concurrent metadata commits for each session. A payload
-without `projection_version` carries legacy version 13.
+usage and serializes concurrent metadata commits for each session. The kind
+`orchestrator` depends on whether a session has subagents, so a push also locks
+the session, its parent and the parent it leaves, in one order. The transaction
+runs at `READ COMMITTED` whatever the database defaults to, so that it sees what
+was committed while it waited. A payload without `projection_version` carries
+legacy version 13.
 
 ### List / Get / Search
 
@@ -135,6 +159,20 @@ For grouped cost sorting, `include_child_costs` also loads the children's
 usage and request facts in batches and returns `grouped_cost` alongside
 each parent's own `cost`. A failed child usage lookup logs a warning and
 leaves the parent costs available.
+
+With `synced_since`, List returns the sessions pushed at or after that time and
+their parents, whose child counts and kinds may have changed. A session that
+moves to another parent brings the one it left too. `as_of` in the response is
+what to pass in the next request. It lies a minute before the read, because a
+push is dated shortly before it commits, so a session pushed in that minute
+comes back once more.
+
+A list, its `total_count` and all that comes with its sessions are read in one
+`REPEATABLE READ` transaction, so they describe one moment, and so are a session,
+its turns and their count in Get. A client that reads a long list page after page
+passes the start and the ID of the last session it got as `until` and `after_id`.
+Each page begins there, so every session that stays as it is while the client
+reads is on one of the pages, however many others move.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual
@@ -229,27 +267,44 @@ For the session-level field mapping (importer → canonical), see
 ## S3 layout
 
 Objects are written as
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>.jsonl`. One bucket. No
-per-tenant prefix; there is no tenancy.
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`, with `.json` for
+Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others. The random
+part is new for each push. `sessions.raw_uri` says which object a session has, so one
+under any other key is found too. One bucket. No per-tenant prefix; there is no
+tenancy.
 
 The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
 that URI is only meaningful inside the deployment — the panel always
-fetches raw bytes through `GetRaw`, not through S3 directly.
+fetches raw bytes through `GetRaw`, not through S3 directly. `GetRaw` looks the
+object up again when a push has just replaced it.
 
 ## SSE
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
-proxies the stream to browsers) receive a `session.changed` event with the
-session ID each time the server accepts a session, new or updated. An update
-counts even when the transcript is the same and only what was read from it
-changed. The Postgres `NOTIFY` trigger from migration `0004` drives them.
+proxies the stream to browsers) receive a `session.changed` event with the ID of
+each session whose row in `sync_state` a push has written: the session itself,
+new or updated, and the parent that a subagent has left. An update counts even
+when the transcript is the same and only what was read from it changed.
 
-All streams of a server process share one `LISTEN` connection, held by
+The `NOTIFY` trigger from migration `0004` only wakes the streams. All streams
+of a server process share one `LISTEN` connection, held by
 `handlers/session_feed.go` outside the pool. It opens with the first stream,
 within five seconds, and closes after the last. The next one opens only when
-it is gone, and a shutdown waits for it. When it is lost, or a stream falls
-256 events behind, the stream ends and the browser connects again. A stream
-also ends when writing an event to it takes more than ten seconds.
+it is gone, and a shutdown waits for it. When it is lost, the stream ends and the
+browser connects again. A stream also ends when a write to it takes more than ten
+seconds.
+
+A stream that wakes reads from the pool what was pushed since its last read, in
+batches of 500, and then waits a second, so a long sync reaches it in a few
+reads. Where a read ends is a **moment**: a Postgres snapshot
+(`pg_current_snapshot()`), which names the transactions that were still running.
+The next read takes the rows of `sync_state` that later or then running
+transactions wrote (`xmin`). So a push falls on one side of each moment, however
+long it takes and whatever the clocks say. All batches of a read end at the
+moment of the first one, and what is pushed in between comes with the next read.
+A moment is the `id` of the events before it. A browser that connects again
+sends its last one as `Last-Event-ID` and is served by the same read, so it gets
+what it would have got live. A new page starts at the present moment.
 
 ## Concurrency
 

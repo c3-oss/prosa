@@ -3,7 +3,6 @@ package panel
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
@@ -36,6 +35,19 @@ func costSummaryLabel(cost session.CostSummary) string {
 	return label
 }
 
+// spendLabel is the amount in lists and tables. costSummaryLabel, on hover,
+// has the cents and says when tokens are missing from it.
+func spendLabel(cost session.CostSummary) string {
+	if cost.USD == nil {
+		return "n/a"
+	}
+	label := formatUSDShort(*cost.USD)
+	if cost.Status == session.CostEstimated {
+		return "~" + label
+	}
+	return label
+}
+
 func reportCost(values []string, index int, totalTokens int64) session.CostSummary {
 	out := session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: totalTokens}
 	if index >= len(values) {
@@ -53,13 +65,6 @@ func reportCost(values []string, index int, totalTokens int64) session.CostSumma
 		out.UnpricedTokens = parsePanelInt(values[index+3])
 	}
 	return out
-}
-
-func reportTailCost(values []string, baseColumns int, model string, usage session.TokenUsage, startedAt time.Time) session.CostSummary {
-	if len(values) >= baseColumns+4 {
-		return reportCost(values, len(values)-4, usage.TotalTokens)
-	}
-	return pricing.SessionCost(session.Session{Model: &model, Usage: &usage, StartedAt: startedAt})
 }
 
 func usageReportCost(rows []*prosav1.AnalyticsRow) session.CostSummary {

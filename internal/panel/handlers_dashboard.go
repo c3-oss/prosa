@@ -1,328 +1,42 @@
 package panel
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
-	"html/template"
-	"log/slog"
 	"math"
-	"net/http"
-	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"connectrpc.com/connect"
-	"golang.org/x/sync/errgroup"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
-// handleHome renders the dashboard: KPI strip + heatmap card + tools /
-// models / errors / usage cards. Filters live in a collapsible <details>
-// block; they apply to every card except the heatmap (which is fixed at
-// the trailing 53 weeks). All reports fan out in parallel — the panel
-// is single-user, the Postgres queries are indexed, and the per-card
-// shape stays small enough that five independent RPCs beat one
-// aggregated dashboard RPC (cf. INTENT § "V2 platform trap").
-func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
-	now := nowFn().UTC()
-	lastRaw, defaultLast := p.resolvePageWindow(r, windowPageHome)
-	since, until, err := parseDashboardWindow(lastRaw, now)
-	if err != nil {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	heatmapSince, heatmapUntil := heatmapWindow(now)
-
-	agents := pickMulti(q, "agent")
-	projects := pickMulti(q, "project")
-	devices := pickDeviceNames(q)
-	profilesSel := pickMulti(q, "profile")
-
-	// Heatmap uses its own request so the fixed-window override doesn't
-	// bleed into the windowed reports.
-	sharedReq := func(report string) *prosav1.GetReportRequest {
-		return dashboardReportRequest(report, since, until, agents, projects, devices, profilesSel)
-	}
-	heatmapReq := dashboardReportRequest("heatmap", heatmapSince, heatmapUntil, agents, projects, devices, profilesSel)
-
-	// Daily activity trend over the filtered window; clamp last=all to
-	// 365d so the server doesn't zero-fill ~36k days.
-	trendSince := since
-	trendNote := ""
-	if c := now.AddDate(0, 0, -insightsTrendClampDays); lastRaw == "all" && c.After(trendSince) {
-		trendSince = c
-		trendNote = "trailing 365d"
-	}
-	trendReq := dashboardReportRequest("heatmap", trendSince, until, agents, projects, devices, profilesSel)
-
-	// Only the filtered total is needed for the sessions KPI.
-	sessionsListReq := func(s, u time.Time) *prosav1.ListRequest {
-		return &prosav1.ListRequest{
-			Since:          timestamppb.New(s),
-			Until:          timestamppb.New(u),
-			Limit:          1,
-			Agents:         agents,
-			ProjectMatches: projects,
-			DeviceNames:    devices,
-			Profiles:       profilesSel,
-		}
-	}
-
-	type fan struct {
-		sessions       *prosav1.ListResponse
-		tools          *prosav1.GetReportResponse
-		models         *prosav1.GetReportResponse
-		errors         *prosav1.GetReportResponse
-		usage          *prosav1.GetReportResponse
-		heatmap        *prosav1.GetReportResponse
-		projects       *prosav1.GetReportResponse // Projects KPI + chart
-		projectOptions *prosav1.GetReportResponse
-		profiles       *prosav1.GetReportResponse // profile dropdown options
-		usageByModel   *prosav1.GetReportResponse // tokens & cost per model card
-		errorsByModel  *prosav1.GetReportResponse // errors per model (Issues)
-		hours          *prosav1.GetReportResponse // activity by hour card
-		trend          *prosav1.GetReportResponse // daily activity trend card
-
-		// Previous window of equal length, for the KPI deltas.
-		prevSessions *prosav1.ListResponse
-		prevModels   *prosav1.GetReportResponse
-		prevUsage    *prosav1.GetReportResponse
-		prevProjects *prosav1.GetReportResponse
-		prevErrors   *prosav1.GetReportResponse
-	}
-	var out fan
-	g, gctx := errgroup.WithContext(r.Context())
-	g.Go(func() error {
-		resp, err := p.clients.Sessions.List(gctx, connect.NewRequest(sessionsListReq(since, until)))
-		if err != nil {
-			return fmt.Errorf("sessions.list: %w", err)
-		}
-		out.sessions = resp.Msg
-		return nil
-	})
-	type reportSpec struct {
-		name string
-		req  *prosav1.GetReportRequest
-		dst  **prosav1.GetReportResponse
-	}
-	specs := []reportSpec{
-		{"tools", sharedReq("tools"), &out.tools},
-		{"models", sharedReq("models"), &out.models},
-		{"errors", sharedReq("errors"), &out.errors},
-		{"usage", sharedReq("usage"), &out.usage},
-		{"projects", sharedReq("projects"), &out.projects},
-		{"profiles", sharedReq("profiles"), &out.profiles},
-		{"heatmap", heatmapReq, &out.heatmap},
-		{"usage_by_model", sharedReq("usage_by_model"), &out.usageByModel},
-		{"errors_by_model", sharedReq("errors_by_model"), &out.errorsByModel},
-		{"hours", sharedReq("hours"), &out.hours},
-		{"trend", trendReq, &out.trend},
-	}
-	if len(projects) > 0 {
-		specs = append(specs, reportSpec{"project_options", dashboardReportRequest("projects", since, until, agents, nil, devices, profilesSel), &out.projectOptions})
-	}
-	compare := lastRaw != "all"
-	if compare {
-		prevSince := since.Add(-until.Sub(since))
-		prevReq := func(report string) *prosav1.GetReportRequest {
-			return dashboardReportRequest(report, prevSince, since, agents, projects, devices, profilesSel)
-		}
-		specs = append(
-			specs,
-			reportSpec{"models_prev", prevReq("models"), &out.prevModels},
-			reportSpec{"usage_prev", prevReq("usage"), &out.prevUsage},
-			reportSpec{"projects_prev", prevReq("projects"), &out.prevProjects},
-			reportSpec{"errors_by_model_prev", prevReq("errors_by_model"), &out.prevErrors},
-		)
-		g.Go(func() error {
-			resp, err := p.clients.Sessions.List(gctx, connect.NewRequest(sessionsListReq(prevSince, since)))
-			if err != nil {
-				return fmt.Errorf("sessions.list prev: %w", err)
-			}
-			out.prevSessions = resp.Msg
-			return nil
-		})
-	}
-	for _, spec := range specs {
-		g.Go(func() error {
-			resp, err := p.clients.Analytics.GetReport(gctx, connect.NewRequest(spec.req))
-			if err != nil {
-				return fmt.Errorf("analytics %s: %w", spec.name, err)
-			}
-			*spec.dst = resp.Msg
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		slog.Error("home dashboard fan-out failed", "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
-	}
-
-	deviceNames, _, err := p.loadDeviceLookup(r.Context())
-	if err != nil {
-		slog.Warn("home devices.list failed", "err", err)
-	}
-	projectNames := projectLabelsFromRows(out.projects.Rows)
-	projectOptions := projectNames
-	if out.projectOptions != nil {
-		projectOptions = dashboardOptions(projectLabelsFromRows(out.projectOptions.Rows), projects)
-	}
-	profileNames := dashboardOptions(profileLabelsFromRows(out.profiles.Rows), profilesSel)
-
-	heatmap := buildHeatmap(out.heatmap.Rows)
-	usageRows, usageTokens, usageCost, usagePriced := buildUsage(out.usage.Rows)
-	usageCostLabel := costSummaryLabel(usageReportCost(out.usage.Rows))
-	projectBars := buildProjectBars(out.projects.Rows, 10)
-	modelBoard := buildModelBoard(out.usageByModel.Rows, 12)
-	hourChart := buildHourChart(out.hours.Rows)
-	issues := buildIssues(out.errorsByModel.Rows, out.errors.Rows, out.sessions.TotalCount)
-	trend := buildActivityTrend(out.trend.Rows)
-	trend.Chart.Height = 240 // a touch taller on Home (Profiles keeps the default)
-
-	// KPI deltas vs the previous window of equal length.
-	var dSessions, dProjects, dModels, dTokens, dSpend, dErrorRate *kpiDelta
-	if compare {
-		dSessions = buildKPIDelta(float64(out.sessions.TotalCount), float64(out.prevSessions.TotalCount), deltaUpGood)
-		dProjects = buildKPIDelta(float64(len(projectNames)), float64(len(projectLabelsFromRows(out.prevProjects.Rows))), deltaUpGood)
-		dModels = buildKPIDelta(float64(len(out.models.Rows)), float64(len(out.prevModels.Rows)), deltaUpGood)
-		_, prevTokens, prevCost, prevPriced := buildUsage(out.prevUsage.Rows)
-		dTokens = buildKPIDelta(float64(usageTokens), float64(prevTokens), deltaUpGood)
-		if usagePriced || prevPriced {
-			dSpend = buildKPIDelta(usageCost, prevCost, deltaNeutral)
-		}
-		dErrorRate = buildKPIDelta(
-			errorRatePct(issues.Flagged, out.sessions.TotalCount),
-			errorRatePct(flaggedTotal(out.prevErrors.Rows), out.prevSessions.TotalCount),
-			deltaUpBad,
-		)
-	}
-	kpis := []kpiView{
-		{Value: formatPanelInt(out.sessions.TotalCount), Label: "sessions", Delta: dSessions},
-		{Value: formatPanelInt(int64(len(projectNames))), Label: "projects", Delta: dProjects},
-		{Value: formatPanelInt(int64(len(out.models.Rows))), Label: "models", Delta: dModels},
-		{Value: formatTokensCompact(usageTokens), Title: formatPanelInt(usageTokens), Label: "tokens", Delta: dTokens},
-		{Value: usageCostLabel, Label: "est. spend", Delta: dSpend},
-		{Value: issues.Rate, Label: "error rate", Delta: dErrorRate},
-	}
-
-	activeFilters := buildDashboardActiveFilters(r.URL.Query(), "/", lastRaw, defaultLast, agents, projects, devices, profilesSel)
-	clearFiltersURL := ""
-	if len(activeFilters) > 0 {
-		clearFiltersURL = clearFiltersTarget("/", lastRaw, defaultLast)
-	}
-
-	data := map[string]any{
-		"Title":        "Home",
-		"Nav":          "home",
-		"CSRF":         p.csrfFromRequest(r),
-		"PageTitle":    "Home",
-		"FilterAction": "/",
-
-		"Last":             lastRaw,
-		"DefaultWindow":    defaultLast,
-		"Agents":           panelAgents,
-		"AgentsSelected":   selectionSet(agents),
-		"Projects":         projectOptions,
-		"ProjectsSelected": selectionSet(projects),
-		"Devices":          deviceNames,
-		"DevicesSelected":  selectionSet(devices),
-		"Profiles":         profileNames,
-		"ProfilesSelected": selectionSet(profilesSel),
-		"ActiveFilters":    activeFilters,
-		"ClearFiltersURL":  clearFiltersURL,
-
-		// KPI strip (value + optional vs-previous-window delta badge).
-		"KPIs": kpis,
-
-		// Activity trend card (chart: sessions per day/week, by agent).
-		"Trend":     trend,
-		"TrendNote": trendNote,
-
-		"HeatmapCells":    heatmap.Cells,
-		"HeatmapTotal":    heatmap.Total,
-		"HeatmapMax":      heatmap.Max,
-		"HeatmapWeekdays": heatmap.Weekdays,
-		"HeatmapMonths":   heatmap.Months,
-		"HeatmapColumns":  heatmap.Columns,
-
-		"ToolHeaders": out.tools.Headers,
-		"ToolBars":    buildBarRows(out.tools.Rows, 10),
-
-		"ModelBoard": modelBoard,
-
-		"ProjectBars": projectBars,
-		"HourChart":   hourChart.Chart,
-		"HourPeak":    hourChart.PeakLabel,
-
-		"IssuesFlagged":     issues.Flagged,
-		"IssuesRate":        issues.Rate,
-		"IssuesTopModel":    issues.TopModel,
-		"IssuesTopModelRaw": issues.TopModelRaw,
-		"IssuesBars":        issues.PerModelBars,
-		"IssuesRecent":      issues.Recent,
-
-		"UsageRows":            usageRows,
-		"UsageTotalTokens":     formatTokensCompact(usageTokens),
-		"UsageTotalTokensFull": formatPanelInt(usageTokens),
-		"UsageTotalCost":       usageCostLabel,
-	}
-	p.render(w, r, "home", data)
-}
-
-// barRow is a single bar in a horizontal bar leaderboard. Used by the
-// Home tools/models cards. Pre-formatted so the template is dumb.
-type barRow struct {
-	Label   string
-	Count   string
-	Percent int
-}
-
 // buildBarRows turns analytics rows whose first column is the label and
-// second column is a count into bar rows (sorted desc, capped at limit),
-// formatted with thousands separators. Shared machinery lives in
-// barsFromPairs.
+// second column is a count into bar rows, sorted desc and capped at limit.
+// Each bar gets a minimum width so a small value is always visible.
 func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
-	labels := make([]string, 0, len(rows))
-	counts := make([]int64, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 2 {
-			continue
-		}
-		labels = append(labels, row.Values[0])
-		counts = append(counts, parsePanelInt(row.Values[1]))
-	}
-	return barsFromPairs(labels, counts, limit, formatPanelInt)
-}
-
-// barsFromPairs builds a sorted, capped bar leaderboard from parallel
-// label/count slices, formatting each count with the given formatter. It is
-// the shared core behind buildBarRows, buildProjectBars, and the per-model
-// token bars (whose counts live in a column other than 1, or want compact
-// formatting). Empty labels and non-positive counts are dropped; each bar
-// gets a minimum 3% width so a non-zero value is always visible.
-func barsFromPairs(labels []string, counts []int64, limit int, format func(int64) string) []barRow {
 	type parsed struct {
 		label string
 		count int64
 	}
-	xs := make([]parsed, 0, len(labels))
+	xs := make([]parsed, 0, len(rows))
 	var max int64
-	for i, label := range labels {
-		label = strings.TrimSpace(label)
-		if label == "" || counts[i] <= 0 {
+	for _, row := range rows {
+		if len(row.Values) < 2 {
 			continue
 		}
-		xs = append(xs, parsed{label: label, count: counts[i]})
-		if counts[i] > max {
-			max = counts[i]
+		one := parsed{strings.TrimSpace(row.Values[0]), parsePanelInt(row.Values[1])}
+		if one.label == "" || one.count <= 0 {
+			continue
+		}
+		xs = append(xs, one)
+		if one.count > max {
+			max = one.count
 		}
 	}
 	sort.SliceStable(xs, func(i, j int) bool {
@@ -343,80 +57,28 @@ func barsFromPairs(labels []string, counts []int64, limit int, format func(int64
 				percent = 3
 			}
 		}
-		out = append(out, barRow{Label: x.label, Count: format(x.count), Percent: percent})
+		out = append(out, barRow{Name: x.label, Value: formatPanelInt(x.count), Percent: float64(percent)})
 	}
 	return out
-}
-
-// clampRows returns at most limit rows. Convenience for dashboard
-// cards that surface "the last N" without bothering to compute a
-// dedicated query.
-func clampRows(rows []*prosav1.AnalyticsRow, limit int) []*prosav1.AnalyticsRow {
-	if limit > 0 && len(rows) > limit {
-		return rows[:limit]
-	}
-	return rows
-}
-
-// projectLabelsFromRows extracts unique project labels (first column
-// of each analytics-projects row) for use as the project dropdown
-// option set. Sorted alphabetically; empties dropped.
-func projectLabelsFromRows(rows []*prosav1.AnalyticsRow) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) == 0 {
-			continue
-		}
-		v := strings.TrimSpace(row.Values[0])
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// profileLabelsFromRows extracts unique profile labels (third column of
-// each analytics-profiles row) for use as the profile dropdown option
-// set. Sorted alphabetically; empties dropped.
-func profileLabelsFromRows(rows []*prosav1.AnalyticsRow) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 3 {
-			continue
-		}
-		v := strings.TrimSpace(row.Values[2])
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// heatmapWindow returns the fixed trailing-year window used by the
-// heatmap report: 53 weeks aligned to Sunday in UTC (52 prior weeks
-// plus the current one). Mirror of internal/cli/window.go HeatmapWindow.
-// Canonical spec: docs/panel/screens.md (heatmap).
-func heatmapWindow(now time.Time) (since, until time.Time) {
-	u := now.UTC()
-	today := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
-	startOfThisWeek := today.AddDate(0, 0, -int(today.Weekday()))
-	return startOfThisWeek.AddDate(0, 0, -52*7), u
 }
 
 type heatmapCell struct {
 	Date   string
+	Day    string // "Sat, 12 Dec 2026"
+	First  bool   // the Tab key lands here
 	Count  int64
 	Level  int
 	Blank  bool
 	Agents []heatmapAgentSlice
+}
+
+// Label reads the cell out.
+func (c heatmapCell) Label() string {
+	parts := []string{c.Day + ": " + pluralize(c.Count, "session", "sessions")}
+	for _, a := range c.Agents {
+		parts = append(parts, displayAgent(a.Name)+" "+formatPanelInt(a.Count))
+	}
+	return commas(parts...)
 }
 
 // heatmapAgentSlice is one row of the per-day breakdown surfaced in
@@ -436,6 +98,7 @@ type heatmapView struct {
 	Columns  int
 	Total    int64
 	Max      int64
+	Scale    relief
 }
 
 // heatmapMonth is one band of the month axis. Span is the number of
@@ -500,33 +163,27 @@ func buildHeatmap(rows []*prosav1.AnalyticsRow) heatmapView {
 	}
 
 	view := heatmapView{
-		Weekdays: []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
+		Weekdays: calWeekdays,
 		Total:    total,
 		Max:      max,
+		Scale:    newRelief(max),
 	}
 
-	var leadingBlanks int
-	if len(order) > 0 {
-		if t, err := time.Parse("2006-01-02", order[0]); err == nil {
-			leadingBlanks = int(t.Weekday())
-			for i := 0; i < leadingBlanks; i++ {
-				view.Cells = append(view.Cells, heatmapCell{Blank: true})
-			}
-		}
-	}
-	for _, date := range order {
+	for i, date := range order {
 		b := buckets[date]
-		level := 0
-		if max > 0 && b.total > 0 {
-			level = int((b.total*4 + max - 1) / max)
-			if level > 4 {
-				level = 4
+		day := date
+		if t, err := time.Parse(time.DateOnly, date); err == nil {
+			day = t.Format("Mon, 2 Jan 2006")
+			for len(view.Cells)%7 != sinceMonday(t) {
+				view.Cells = append(view.Cells, heatmapCell{Blank: true})
 			}
 		}
 		view.Cells = append(view.Cells, heatmapCell{
 			Date:   date,
+			Day:    day,
+			First:  i == len(order)-1,
 			Count:  b.total,
-			Level:  level,
+			Level:  view.Scale.level(b.total),
 			Agents: b.agents,
 		})
 	}
@@ -597,6 +254,7 @@ type usagePanelRow struct {
 	Output    string
 	Cached    string
 	Cost      string
+	CostFull  string
 	Percent   int
 }
 
@@ -625,7 +283,6 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 			maxTotal = total
 		}
 		summary := reportCost(row.Values, 7, total)
-		costLabel := costSummaryLabel(summary)
 		var costFloat float64
 		priced := summary.USD != nil
 		if priced {
@@ -645,7 +302,8 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 				Input:     formatTokensCompact(parsePanelInt(row.Values[4])),
 				Output:    formatTokensCompact(parsePanelInt(row.Values[5])),
 				Cached:    formatTokensCompact(parsePanelInt(row.Values[6])),
-				Cost:      costLabel,
+				Cost:      spendLabel(summary),
+				CostFull:  costSummaryLabel(summary),
 			},
 		})
 	}
@@ -673,105 +331,60 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 	return out, totalTokens, totalCost, priced
 }
 
-// buildProjectBars folds the projects report's per-(project, agent) rows into
-// one bar per project (sessions summed across agents), labeled with the
-// friendly project display (owner/repo or ~/path). Chart: most worked-on
-// projects.
-func buildProjectBars(rows []*prosav1.AnalyticsRow, limit int) []barRow {
-	totals := map[string]int64{}
-	order := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 3 {
-			continue
-		}
-		project := strings.TrimSpace(row.Values[0])
-		if project == "" {
-			continue
-		}
-		if _, seen := totals[project]; !seen {
-			order = append(order, project)
-		}
-		totals[project] += parsePanelInt(row.Values[2])
-	}
-	labels := make([]string, 0, len(order))
-	counts := make([]int64, 0, len(order))
-	for _, project := range order {
-		labels = append(labels, projectDisplayFromLabel(project).Label)
-		counts = append(counts, totals[project])
-	}
-	return barsFromPairs(labels, counts, limit, formatPanelInt)
-}
-
 // modelBoardRow is one row of the Home "Models" leaderboard: a palette index
 // for the dot, the model name, its formatted sessions/tokens/cost, and the
 // session count as a percentage of the busiest model so the row draws a bar.
 type modelBoardRow struct {
-	ColorIdx   int
+	Class      string // chart color
 	Model      string
 	ModelRaw   string // exact model id, revealed on hover
 	Sessions   string
 	Tokens     string
 	TokensFull string // exact token count, revealed on hover
 	Cost       string
-	Percent    int
+	CostFull   string
+	Percent    float64
 }
 
-// buildModelBoard shapes the usage_by_model rows
-// (MODEL, SESSIONS, TOTAL, INPUT, OUTPUT, EST_COST_USD) into the Home "Models"
-// leaderboard: one row per model carrying its sessions, tokens, and cost,
-// ordered by sessions desc and capped, with a bar scaled to the busiest model.
-func buildModelBoard(rows []*prosav1.AnalyticsRow, limit int) []modelBoardRow {
-	type agg struct {
-		model    string
-		sessions int64
-		tokens   int64
-		summary  session.CostSummary
+// buildModelBoard lists every model, most sessions first. A session counts
+// for its main model; tokens and spend, from the usage_by_model report, count
+// every model that ran in it.
+func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardRow {
+	names, groups := splitFacts(facts, factModel)
+	type used struct {
+		tokens int64
+		cost   session.CostSummary
 	}
-	items := make([]agg, 0, len(rows))
-	for _, row := range rows {
+	by := map[string]used{}
+	for _, row := range usage {
 		if len(row.Values) < 6 {
 			continue
 		}
-		model := strings.TrimSpace(row.Values[0])
-		if model == "" {
-			continue
-		}
-		it := agg{
-			model:    model,
-			sessions: parsePanelInt(row.Values[1]),
-			tokens:   parsePanelInt(row.Values[2]),
-		}
-		it.summary = reportCost(row.Values, 5, it.tokens)
-
-		items = append(items, it)
+		name, tokens := firstNonEmpty(row.Values[0], noModel), parsePanelInt(row.Values[2])
+		by[name] = used{tokens, reportCost(row.Values, 5, tokens)}
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].sessions > items[j].sessions
+	ranked := len(names)
+	for name := range by {
+		if groups[name] == nil {
+			names = append(names, name)
+		}
+	}
+	sort.Slice(names[ranked:], func(i, j int) bool {
+		a, b := names[ranked+i], names[ranked+j]
+		if by[a].tokens != by[b].tokens {
+			return by[a].tokens > by[b].tokens
+		}
+		return a < b
 	})
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-	}
-	var maxSessions int64
-	for _, it := range items {
-		if it.sessions > maxSessions {
-			maxSessions = it.sessions
-		}
-	}
-	board := make([]modelBoardRow, 0, len(items))
-	for i, it := range items {
-		pct := 0
-		if maxSessions > 0 {
-			pct = int(it.sessions * 100 / maxSessions)
-		}
+	colors := modelColors(names[:ranked])
+	board := make([]modelBoardRow, 0, len(names))
+	for _, name := range names {
+		n, u := int64(len(groups[name])), by[name]
 		board = append(board, modelBoardRow{
-			ColorIdx:   i,
-			Model:      displayModel(it.model),
-			ModelRaw:   it.model,
-			Sessions:   formatPanelInt(it.sessions),
-			Tokens:     formatTokensCompact(it.tokens),
-			TokensFull: formatPanelInt(it.tokens),
-			Cost:       costSummaryLabel(it.summary),
-			Percent:    pct,
+			Model: displayModel(name), ModelRaw: name, Class: colors.of(displayModel(name)),
+			Sessions: formatPanelInt(n), Percent: percentOf(n, int64(len(groups[names[0]]))),
+			Tokens: formatTokensCompact(u.tokens), TokensFull: formatPanelInt(u.tokens),
+			Cost: spendLabel(u.cost), CostFull: costSummaryLabel(u.cost),
 		})
 	}
 	return board
@@ -782,16 +395,6 @@ func buildModelBoard(rows []*prosav1.AnalyticsRow, limit int) []modelBoardRow {
 type hourChartView struct {
 	Chart     charts.Spec
 	PeakLabel string
-}
-
-// buildHourChart folds the hours report (UTC HOUR, SESSIONS) into a 24-slot
-// array, rotates it into the panel's local zone for display, and renders an
-// area chart. The rotation is whole-hour and DST-naive (it uses the current
-// local offset, honoring the standard TZ env) — fine for "what hours do I
-// work" at MVP. The report itself stays canonically UTC.
-func buildHourChart(rows []*prosav1.AnalyticsRow) hourChartView {
-	_, offsetSec := nowFn().In(time.Local).Zone()
-	return buildHourChartTZ(rows, offsetSec/3600)
 }
 
 // buildHourChartTZ is buildHourChart with the local hour offset injected, so
@@ -844,19 +447,9 @@ func buildHourChartTZ(rows []*prosav1.AnalyticsRow, offsetHours int) hourChartVi
 	}
 }
 
-// issueRow is one actionable entry in the Issues recent list: a pre-rendered
-// agent badge and project link, the timestamp, and a deep link that opens the
-// flagged session's transcript.
-type issueRow struct {
-	Agent   template.HTML
-	Project template.HTML
-	When    string
-	URL     string
-}
-
 // issuesView powers the Issues section: an error-rate indicator, the top
 // error-prone model, an errors-per-model leaderboard, and the recent flagged
-// sessions. All built from the heuristic error reports — honestly a content
+// sessions. All built from the heuristic error report — honestly a content
 // heuristic, not structured failures.
 type issuesView struct {
 	Flagged      int64
@@ -864,13 +457,12 @@ type issuesView struct {
 	TopModel     string
 	TopModelRaw  string // exact model id, revealed on hover
 	PerModelBars []barRow
-	Recent       []issueRow
 }
 
-// buildIssues derives the Issues section from errors_by_model (the full
-// per-model flagged counts) and errors (the recent-rows list), plus the total
-// session count for the rate.
-func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
+// buildIssues derives the Issues section from error_rates (the per-model
+// flagged counts and latest sessions), plus the total session count for the
+// rate.
+func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
 	flagged := flaggedTotal(errModelRows)
 	var topCount int64
 	topModel := ""
@@ -893,23 +485,9 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 	} else {
 		topModel = displayModel(topModel)
 	}
-	recentRows := clampRows(errRows, 8)
-	recent := make([]issueRow, 0, len(recentRows))
-	for _, row := range recentRows {
-		if len(row.Values) < 4 {
-			continue
-		}
-		id := strings.TrimSpace(row.Values[3])
-		recent = append(recent, issueRow{
-			Agent:   agentBadge(row.Values[1]),
-			Project: projectLabel(projectDisplayFromLabel(row.Values[2])),
-			When:    row.Values[0],
-			URL:     "/sessions?session=" + url.QueryEscape(id),
-		})
-	}
 	perModelBars := buildBarRows(errModelRows, 8)
 	for i := range perModelBars {
-		perModelBars[i].Label = displayModel(perModelBars[i].Label)
+		perModelBars[i].Name = displayModel(perModelBars[i].Name)
 	}
 	return issuesView{
 		Flagged:      flagged,
@@ -917,11 +495,31 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 		TopModel:     topModel,
 		TopModelRaw:  rawTopModel,
 		PerModelBars: perModelBars,
-		Recent:       recent,
 	}
 }
 
-// flaggedTotal sums the per-model flagged-session counts of an errors_by_model report.
+const recentFlagged = 8
+
+// flaggedLines are the latest flagged sessions of each model.
+func flaggedLines(rows []*prosav1.AnalyticsRow) (out []sessionLine) {
+	for _, row := range rows {
+		var latest [][4]string
+		if len(row.Values) < 5 || json.Unmarshal([]byte(row.Values[4]), &latest) != nil {
+			continue
+		}
+		for _, one := range latest {
+			out = append(out, reportLine(one[3], one[1], one[2], one[0]))
+		}
+	}
+	return out
+}
+
+func latestLines(lines []sessionLine, limit int) []sessionLine {
+	slices.SortFunc(lines, func(a, b sessionLine) int { return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.ID, b.ID)) })
+	return lines[:min(limit, len(lines))]
+}
+
+// flaggedTotal sums the per-model flagged-session counts of an error_rates report.
 func flaggedTotal(rows []*prosav1.AnalyticsRow) int64 {
 	var flagged int64
 	for _, row := range rows {
@@ -939,15 +537,6 @@ func errorRatePct(flagged, totalSessions int64) float64 {
 		return 0
 	}
 	return float64(flagged) / float64(totalSessions) * 100
-}
-
-// kpiView is one entry of the KPI strip: a value plus an optional delta badge.
-// Title, when set, is the exact value revealed on hover (for humanized values).
-type kpiView struct {
-	Value string
-	Title string
-	Label string
-	Delta *kpiDelta
 }
 
 // kpiDelta is the movement badge beside a KPI value.
@@ -997,129 +586,4 @@ func buildKPIDelta(curr, prev float64, tone deltaTone) *kpiDelta {
 		d.Tone = "bad"
 	}
 	return d
-}
-
-// trendView powers the Activity trend card: sessions per day/week stacked by agent.
-type trendView struct {
-	Chart       charts.Spec
-	Legend      []shareLegendRow
-	StartLabel  string
-	EndLabel    string
-	BucketLabel string // "per day" | "per week"
-	Total       int64
-	HasData     bool
-}
-
-// buildActivityTrend folds windowed heatmap rows into per-agent stacked
-// columns; agents past the palette's reach collapse into "other".
-func buildActivityTrend(rows []*prosav1.AnalyticsRow) trendView {
-	type key struct{ day, agent string }
-	counts := map[key]int64{}
-	agentTotals := map[string]int64{}
-	days := []string{}
-	seenDay := map[string]bool{}
-	var total int64
-	for _, row := range rows {
-		if len(row.Values) < 3 || row.Values[0] == "" {
-			continue
-		}
-		day := row.Values[0]
-		if !seenDay[day] {
-			seenDay[day] = true
-			days = append(days, day)
-		}
-		agent := strings.TrimSpace(row.Values[1])
-		n := parsePanelInt(row.Values[2])
-		if agent == "" || n <= 0 {
-			continue
-		}
-		counts[key{day, agent}] += n
-		agentTotals[agent] += n
-		total += n
-	}
-	if len(days) == 0 {
-		return trendView{BucketLabel: "per day"}
-	}
-	sort.Strings(days)
-
-	agents := make([]string, 0, len(agentTotals))
-	for a := range agentTotals {
-		agents = append(agents, a)
-	}
-	sort.Slice(agents, func(i, j int) bool {
-		if agentTotals[agents[i]] == agentTotals[agents[j]] {
-			return agents[i] < agents[j]
-		}
-		return agentTotals[agents[i]] > agentTotals[agents[j]]
-	})
-	top := agents
-	hasOther := false
-	if len(agents) > modelShareTopN {
-		top = agents[:modelShareTopN]
-		hasOther = true
-	}
-
-	weekly := len(days) > weeklyBucketCutoverDays
-	bucketLabel := "per day"
-	if weekly {
-		bucketLabel = "per week"
-	}
-	labels := []string{}
-	bucketIdx := map[string]int{}
-	for _, day := range days {
-		label := day[5:]
-		if weekly {
-			label = weekStartLabel(day)
-		}
-		if n := len(labels); n == 0 || labels[n-1] != label {
-			labels = append(labels, label)
-		}
-		bucketIdx[day] = len(labels) - 1
-	}
-
-	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]shareLegendRow, 0, len(top)+1)
-	addSeries := func(name string, totals int64, values []float64) {
-		legend = append(legend, shareLegendRow{
-			ColorIdx: len(datasets),
-			Model:    name,
-			Sessions: formatPanelInt(totals),
-		})
-		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
-	}
-	for _, a := range top {
-		values := make([]float64, len(labels))
-		for _, day := range days {
-			values[bucketIdx[day]] += float64(counts[key{day, a}])
-		}
-		addSeries(a, agentTotals[a], values)
-	}
-	if hasOther {
-		values := make([]float64, len(labels))
-		var otherTotal int64
-		for _, a := range agents[modelShareTopN:] {
-			otherTotal += agentTotals[a]
-			for _, day := range days {
-				values[bucketIdx[day]] += float64(counts[key{day, a}])
-			}
-		}
-		addSeries("other", otherTotal, values)
-	}
-
-	return trendView{
-		Chart: charts.Spec{
-			Type:        "bar",
-			Labels:      labels,
-			Datasets:    datasets,
-			Stacked:     true,
-			ValueSuffix: " sessions",
-			Height:      180,
-		},
-		Legend:      legend,
-		StartLabel:  labels[0],
-		EndLabel:    labels[len(labels)-1],
-		BucketLabel: bucketLabel,
-		Total:       total,
-		HasData:     total > 0,
-	}
 }

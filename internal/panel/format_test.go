@@ -51,8 +51,8 @@ func TestDisplayModel(t *testing.T) {
 		{"grok-4.7-build-fast", "Grok 4.7 Build Fast"},
 		{"grok-4.6", "Grok 4.6"},            // unknown vendor → title-cased fallback
 		{"  claude-opus-4-8  ", "Opus 4.8"}, // trimmed
-		{"", "(none)"},
-		{"(none)", "(none)"},
+		{"", "Unknown model"},
+		{"(none)", "Unknown model"},
 		{"cursor-small", "Cursor Small"}, // unknown vendor → title-cased fallback
 	}
 	for _, c := range cases {
