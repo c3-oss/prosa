@@ -579,16 +579,16 @@ func TestDeviceNamesBecomeIDs(t *testing.T) {
 	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
 
 	want := []string{"aaaa1111", "dev-1"}
-	require.Contains(t, getPage(t, p, "/sessions?device=Laptop"), "one prompt")
-	getPage(t, p, "/sessions?device=Laptop&q=prompt")
-	getPage(t, p, "/insights/tools?device=Laptop")
+	require.Contains(t, follow(t, p, "/sessions?device=Laptop"), "one prompt")
+	follow(t, p, "/sessions?device=Laptop&q=prompt")
+	follow(t, p, "/insights/tools?device=Laptop")
 	require.Equal(t, [][]string{want}, searched)
 	require.NotEmpty(t, reported)
 	for _, asked := range reported {
 		require.Equal(t, want, asked)
 	}
 	for _, page := range []string{"/?", "/projects?", "/?view=calendar&", "/sessions?", "/insights?", "/profiles?", "/projects/acme/rocket?"} {
-		body := getPage(t, p, page+"device=Laptop")
+		body := follow(t, p, page+"device=Laptop")
 		require.NotContains(t, body, "device=Laptop", page)
 		require.Contains(t, body, "device=aaaa1111&amp;device=dev-1", page)
 		require.NotContains(t, body, "device=bbbb2222", page)

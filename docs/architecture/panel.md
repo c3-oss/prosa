@@ -182,7 +182,10 @@ leaves its square empty, and a week has seven days that exist.
 device without a given name goes by its hostname. A link with a name means every
 device of that name, unless it is the ID of one: `withDevices` puts their IDs in
 the request before a page reads it, so the menu, the list, the reports and every
-link of the page mean the same devices.
+link of the page mean the same devices. The Sessions list also redirects to the
+address with the IDs. A session opened there builds its links from the address
+of the page, so they mean the devices of the list, whatever is renamed
+meanwhile.
 
 ### Report cache
 

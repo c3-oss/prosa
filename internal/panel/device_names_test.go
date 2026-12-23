@@ -81,13 +81,41 @@ func TestOpenSessionLinksToItsProjectAsListed(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
 		req.Header.Set("HX-Current-URL", "https://panel.test"+current)
 		req.AddCookie(cookieFor(t, p, "owner@example.com"))
-		sp := sidePanelData{listQuery: p.sessionListQuery(req), Session: &prosav1.Session{Id: "one", ProjectRemote: "git@github.com:acme/rocket.git"}}
+		sp := sidePanelData{listQuery: sessionListQuery(req), Session: &prosav1.Session{Id: "one", ProjectRemote: "git@github.com:acme/rocket.git"}}
 		p.locate(req, &sp)
 		return sp.PlaceURL
 	}
 	require.Equal(t, "/projects/acme/rocket?agent=codex&last=7d", open("/sessions?last=7d&agent=codex&q=x&sort=cost&page=2"))
 	require.Equal(t, "/projects/acme/rocket?last=30d", open("/sessions"))
 
-	p = newFleetPanel(t, nil, &prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"})
-	require.Equal(t, "/projects/acme/rocket?device=dev-1&last=30d", open("/sessions?device=Laptop"), "links carry the ID of a device")
+	require.Equal(t, "/projects/acme/rocket?device=dev-1&last=30d", open("/sessions?device=dev-1"))
+}
+
+// The address of a list has the IDs it was made with, which an open session
+// takes from there. A device may get the name of another one meanwhile.
+func TestListOfANamedDeviceKeepsItsID(t *testing.T) {
+	p := newFleetPanel(t, nil, &prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"}, &prosav1.Device{Id: "dev-2", FriendlyName: "Studio"})
+	for page, want := range map[string]string{
+		"/sessions?last=7d&device=Laptop&session=one":  "/sessions?device=dev-1&last=7d&session=one",
+		"/sessions?device=Studio&device=dev-1&last=7d": "/sessions?device=dev-1&device=dev-2&last=7d",
+		"/sessions?device=dev-2&device=dev-1&last=7d":  "",
+		"/sessions?device=gone&last=7d":                "",
+	} {
+		require.Equal(t, want, redirectOf(t, p, page), page)
+	}
+}
+
+func redirectOf(t *testing.T, p *Panel, page string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, page, nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	return rec.Header().Get("Location")
+}
+
+// follow is getPage for an address that may lead to another.
+func follow(t *testing.T, p *Panel, page string) string {
+	t.Helper()
+	return getPage(t, p, firstNonEmpty(redirectOf(t, p, page), page))
 }

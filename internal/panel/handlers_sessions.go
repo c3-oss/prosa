@@ -78,9 +78,15 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	asked := pickDeviceNames(r.URL.Query())
 	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	sel := pickFilters(q)
+	// A session opened from here takes its links from the address of the page.
+	if slices.ContainsFunc(asked, func(d string) bool { return !slices.Contains(sel.Devices, d) }) {
+		http.Redirect(w, r, r.URL.RequestURI(), http.StatusFound)
+		return
+	}
 	kindsSel := pickMulti(q, "kind")
 	placeSel := strings.Trim(q.Get("place"), "/ ")
 	queryStr := strings.TrimSpace(q.Get("q"))

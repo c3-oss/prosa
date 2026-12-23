@@ -48,7 +48,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, withQuery("/sessions", url.Values{"session": {sid}}), http.StatusFound)
 		return
 	}
-	sp, err := p.loadSidePanel(r.Context(), sid, p.sessionListQuery(r))
+	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -100,7 +100,7 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	end := min(before-from, int64(len(read)))
 	turns := read[min(offset-from, end):end]
 	if self := getResp.Msg.Session; self != nil && hasAgents(turns) {
-		sp := sidePanelData{listQuery: p.sessionListQuery(r)}
+		sp := sidePanelData{listQuery: sessionListQuery(r)}
 		var siblings []*prosav1.Session
 		if parent := self.GetParentSessionId(); parent != "" {
 			siblings = p.childrenOf(r.Context(), parent)
@@ -219,16 +219,12 @@ type sidePanelData struct {
 }
 
 // sessionListQuery is the address of the list that a fragment is opened in.
-func (p *Panel) sessionListQuery(r *http.Request) url.Values {
+func sessionListQuery(r *http.Request) url.Values {
 	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
 	if err != nil || current.Path != "/sessions" {
 		return nil
 	}
-	q := current.Query()
-	if len(pickDeviceNames(q)) > 0 {
-		p.deviceNames(r).resolve(q)
-	}
-	return q
+	return current.Query()
 }
 
 func (sp sidePanelData) RelatedURL(id string) string {
