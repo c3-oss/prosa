@@ -59,7 +59,8 @@
   };
 
   // --- balloons --------------------------------------------------------------
-  let held = null; // {block, title, text, at, opened, timer}
+  let held = null; // {block, text, at, opened, timer}
+  let under = null; // {block, title}, what the pointer is on
   let cooled = 0;
   let stepped = false; // the focus moves by key
 
@@ -107,10 +108,10 @@
     const x = at && area.width > large ? at.x : area.left + area.width / 2;
     const [above, below] = at && area.height > large ? [at.y - 4, at.y + 18] : [area.top, area.bottom];
     const left = Math.max(6, Math.min(x - box.width / 2, document.documentElement.clientWidth - box.width - 6));
-    const under = above - box.height - 9 < 0;
-    tip.classList.toggle('is-under', under);
+    const beneath = above - box.height - 9 < 0;
+    tip.classList.toggle('is-under', beneath);
     tip.style.left = left + 'px';
-    tip.style.top = (under ? below + 9 : above - box.height - 9) + 'px';
+    tip.style.top = Math.max(6, beneath ? Math.min(below + 9, window.innerHeight - box.height - 6) : above - box.height - 9) + 'px';
     tip.style.setProperty('--tail', Math.max(14, Math.min(x - left, box.width - 14)) + 'px');
   }
 
@@ -125,12 +126,28 @@
   }
 
   // Under the pointer the title is empty, so the browser shows neither it nor
-  // the title of a parent.
+  // the title of a parent. The focus may go elsewhere or come meanwhile.
+  function cover(block) {
+    const title = block.getAttribute('title');
+    if (under?.block === block && title === '') return;
+    uncover();
+    under = { block, title };
+    block.setAttribute('title', '');
+  }
+
+  function uncover() {
+    if (under?.block.getAttribute('title') === '') {
+      if (under.title === null) under.block.removeAttribute('title');
+      else under.block.setAttribute('title', under.title);
+    }
+    under = null;
+  }
+
   function take() {
     const { block, at } = held;
-    held.title = block.getAttribute('title');
-    held.text = (held.title ?? block.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
-    if (at) block.setAttribute('title', '');
+    if (at) cover(block);
+    const title = under?.block === block && block.getAttribute('title') === '' ? under.title : block.getAttribute('title');
+    held.text = (title ?? block.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
     words.observe(block, { attributeFilter: ['title', 'aria-label'] });
   }
 
@@ -148,12 +165,12 @@
     if (!held) return;
     hush();
     words.disconnect();
-    const { block, title, at } = held;
-    if (at && block.getAttribute('title') === '') {
-      if (title === null) block.removeAttribute('title');
-      else block.setAttribute('title', title);
-    }
     held = null;
+  }
+
+  function leave() {
+    release();
+    uncover();
   }
 
   function hold(block, at) {
@@ -173,7 +190,7 @@
 
   document.addEventListener('mouseover', ev => {
     const block = blockAt(ev.target);
-    if (!block) release();
+    if (!block) leave();
     else if (block !== held?.block || !held.at) hold(block, { x: ev.clientX, y: ev.clientY });
   });
   document.addEventListener('mousemove', ev => {
@@ -181,7 +198,7 @@
     held.at = { x: ev.clientX, y: ev.clientY };
     if (held.opened) place();
   });
-  document.documentElement.addEventListener('mouseleave', release);
+  document.documentElement.addEventListener('mouseleave', leave);
   document.addEventListener('focusin', ev => {
     const block = ev.target.closest?.('[title], [data-tip], .heatmap-cell[data-date]');
     if (block !== ev.target || !stepped || !block.matches(':focus-visible')) return;
@@ -202,7 +219,7 @@
     if (held?.opened) held.at ? hush() : place();
   }, { capture: true, passive: true });
   document.addEventListener('htmx:beforeHistorySave', () => {
-    release();
+    leave();
     tip?.remove();
   });
   for (const type of ['htmx:afterSwap', 'htmx:historyRestore']) {
