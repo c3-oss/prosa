@@ -579,16 +579,11 @@ button.menu-option:hover {
 }
 
 .card-ask {
-  display: flex;
-  gap: 8px;
-  align-items: center;
   font-size: var(--text-sm);
 }
 
-.card-ask .input {
-  flex: none;
-  width: auto;
-  max-width: 180px;
+.card-ask .seg {
+  flex-wrap: wrap;
 }
 
 @media (max-width: 760px) {
