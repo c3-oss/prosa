@@ -328,7 +328,9 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 		case codex || claude && (c.Agent.ID == "" || s != nil && sessionStartedAt(s).Before(began)):
 			c.Agent.Inherited = true
 		case c.Agent.ID == "":
-			unnamed = append(unnamed, t)
+			if self.Agent != "grok-build" { // its calls all have the time of the session
+				unnamed = append(unnamed, t)
+			}
 		case s != nil:
 			claim(c.Agent, s)
 			if m := (moment{s.Id, c.Agent.Report}); t.Ts.Sub(m.of(s)).Abs() <= spawnNamed {

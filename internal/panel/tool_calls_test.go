@@ -206,6 +206,8 @@ func TestACardSaysWhichFailedCallsAreCopies(t *testing.T) {
 // Only Codex copies all there was, and a fork in Claude Code what it was told.
 func TestAnEarlyCallIsNotAlwaysACopy(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
+	child := pricedPanelSession("child", "Part of it", 1)
+	child.StartedAt, child.LastActivityAt = timestamppb.New(noon), timestamppb.New(noon.Add(time.Second))
 	for _, one := range []struct {
 		agent, output string
 		copied        bool
@@ -217,9 +219,10 @@ func TestAnEarlyCallIsNotAlwaysACopy(t *testing.T) {
 	} {
 		self := pricedPanelSession("self", "Do it", 1)
 		self.Agent, self.ParentSessionId, self.StartedAt = one.agent, "parent", timestamppb.New(noon)
-		turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon.Add(500 * time.Millisecond))}}, "")
-		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, func(id string) string { return id })
+		turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon)}}, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, func(id string) string { return id })
 		require.Equal(t, one.copied, turns[0].Tool.Agent.Inherited, one)
+		require.Empty(t, turns[0].Tool.Agent.URL, one)
 	}
 }
 

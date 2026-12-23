@@ -402,17 +402,21 @@ that session in place.
   call. Each must be clearly the nearest to the other, and a session that another
   call at that moment names is not up for that. The launch of a subagent, which
   goes by the start of the session, and its report, which goes by the end, both
-  open it. A row without a sure session has no link. For a call that goes by time,
-  the calls up to 4.5 seconds around it decide that, and a page reads 40 turns more
-  than it shows on either side for it. Where the transcript goes on after those and
-  they do not reach further than 4.5 seconds, such a row has no link there.
+  open it. A row without a sure session has no link, and neither has a call in Grok
+  Build without a name, because all calls there have the time of the session. For a
+  call that goes by time, the calls up to 4.5 seconds around it decide that, and a
+  page reads 40 turns more than it shows on either side for it. Where the transcript
+  goes on after those and they do not reach further than 4.5 seconds, such a row has
+  no link there.
 - When some sessions are missing, the head says how many there are, such as
   "2 of 3 found", and names no model. Its totals are from those. With none there
   are no totals, and the rows are plain names.
 - A Codex subagent, and a fork in Claude Code, starts with a copy of its parent's
-  history. The card says so there, and its rows are plain names. In Claude Code
-  that is a call in the first two seconds without a name, or with the name of a
-  session older than the open one.
+  history. When all calls of a card are from there, its head says so. In a card with
+  new calls too, each copied one has a tag. The rows are plain names. In Codex that
+  is every call in the first two seconds. In Claude Code it is one that started a
+  subagent, without a name or with the name of a session older than the open one,
+  and a call that failed is only "not started".
 
 ---
 
