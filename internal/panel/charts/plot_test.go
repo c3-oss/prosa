@@ -161,6 +161,16 @@ func TestSoftColumnsRoundOnlyTheTop(t *testing.T) {
 	}
 }
 
+func TestTheScaleKnowsItsLongestLabel(t *testing.T) {
+	t.Parallel()
+	for lang, want := range map[*i18n.Locale]int{i18n.English: len("$30"), i18n.Find("pt-BR"): len("US$ 30")} {
+		p := Spec{Lang: lang, Unit: Dollars, Labels: []string{"a", "b"}, Datasets: []Dataset{{Values: []float64{4, 27}}}}.Plot()
+		if p.Letters != want {
+			t.Errorf("%s: %d letters, want %d in %v", lang.Tag, p.Letters, want, p.YTicks)
+		}
+	}
+}
+
 func TestALittleIsNotNothing(t *testing.T) {
 	t.Parallel()
 	for unit, want := range map[Unit][2]string{

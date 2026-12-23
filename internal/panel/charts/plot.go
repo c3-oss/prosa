@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Plot is a Spec laid out for the server-rendered chart template. Shapes sit
@@ -16,6 +17,7 @@ type Plot struct {
 	Columns bool
 	Series  []PlotSeries
 	YTicks  []Tick
+	Letters int // of the longest label of YTicks
 	XTicks  []Tick
 	Rows    []PlotRow // the same data as a table, one row per bucket
 	Data    template.JS
@@ -87,7 +89,9 @@ func (s Spec) Plot() Plot {
 		top, step = 100, 25
 	}
 	for v := 0.0; v <= top+step/2; v += step {
-		p.YTicks = append(p.YTicks, Tick{Label: s.tick(v, step), At: round(v / top * 100)})
+		label := s.tick(v, step)
+		p.YTicks = append(p.YTicks, Tick{Label: label, At: round(v / top * 100)})
+		p.Letters = max(p.Letters, utf8.RuneCountInString(label))
 	}
 
 	layers := make([][]float64, len(s.Datasets))

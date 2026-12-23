@@ -1,6 +1,11 @@
+/* The scale beside the plot is as wide as its longest label. */
+.chart {
+  --scale: max(46px, calc(var(--letters) * 0.6 * var(--text-xs) + 10px));
+}
+
 .chart-frame {
   position: relative;
-  margin: 8px 0 0 46px;
+  margin: 8px 0 0 var(--scale);
 }
 
 .chart-y {
@@ -67,7 +72,7 @@
   container: axis / inline-size;
   position: relative;
   height: 20px;
-  margin-left: 46px;
+  margin-left: var(--scale);
   color: var(--text-2);
   font-size: var(--text-xs);
 }
@@ -195,7 +200,7 @@
   }
 }
 
-@container axis (max-width: 260px) {
+@container axis (max-width: 290px) {
   .chart-x span:not(:nth-child(3n + 1)) {
     display: none;
   }

@@ -2,7 +2,7 @@
 {{define "chart"}}
 {{$plot := index . 0}}{{$name := index . 1}}
 {{if $plot.Empty}}<p class="empty">{{t "Nothing in this window."}}</p>{{else}}
-<figure class="chart{{if $plot.Columns}} is-columns{{end}}" data-chart="{{index . 2}}">
+<figure class="chart{{if $plot.Columns}} is-columns{{end}}" data-chart="{{index . 2}}" style="--letters: {{$plot.Letters}}">
   <div class="chart-frame" style="height: {{$plot.Height}}px">
     {{range $plot.YTicks}}<span class="chart-y" style="bottom: {{.At}}%"><span>{{.Label}}</span></span>{{end}}
     <div class="chart-plot" tabindex="0" role="img" aria-label="{{$name}}">
