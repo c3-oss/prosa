@@ -25,7 +25,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -545,38 +547,38 @@ func TestGetReadsASessionAtOnce(t *testing.T) {
 	ctx := t.Context()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
-	push := kindSessionPush("bearer-a", "one", "", "raw")
-	push.Msg.Tools = []*prosav1.ToolUsage{{Name: "Bash", Count: 1}}
-	_, err := client.Push(ctx, push)
+	obj := newTestObjectStore(t)
+	withTurns := func(body string, n int) *connect.Request[prosav1.PushRequest] {
+		push := kindSessionPush("bearer-a", "one", "", body)
+		for i := 1; i < n; i++ {
+			turn := proto.Clone(push.Msg.Turns[0]).(*prosav1.Turn)
+			turn.Content = fmt.Sprintf("turn %d", i)
+			push.Msg.Turns = append(push.Msg.Turns, turn)
+		}
+		return push
+	}
+	pushing := newPushClient(t, pool, obj, "admin-token")
+	_, err := pushing.Push(ctx, withTurns("three", 3))
 	require.NoError(t, err)
 
-	tx, err := pool.Begin(ctx)
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	_, err = tx.Exec(ctx, `LOCK TABLE session_tools IN ACCESS EXCLUSIVE MODE`)
-	require.NoError(t, err)
-	got := make(chan *prosav1.GetResponse, 1)
-	failed := make(chan error, 1)
-	go func() {
-		req := connect.NewRequest(&prosav1.GetRequest{Id: "one"})
-		req.Header().Set("Authorization", "Bearer bearer-a")
-		resp, err := client.Get(ctx, req)
-		if err != nil {
-			failed <- err
-			return
+	var once sync.Once
+	reading := newPushClient(t, tracedPool(t, ctx, pool, func(sql string) {
+		if strings.HasPrefix(sql, "SELECT COUNT(*), COUNT(*) FILTER") { // the session is read
+			once.Do(func() {
+				_, err := pushing.Push(ctx, withTurns("one", 1))
+				assert.NoError(t, err)
+			})
 		}
-		got <- resp.Msg
-	}()
-	waitForOther(t, ctx, pool, tx, failed) // the turns are read
-	_, err = tx.Exec(ctx, `UPDATE session_tools SET count = 2`)
-	require.NoError(t, err)
-	require.NoError(t, tx.Commit(ctx))
-	select {
-	case one := <-got:
-		require.Len(t, one.Turns, 1)
-		require.EqualValues(t, 1, one.Tools[0].Count)
-	case err := <-failed:
-		t.Fatal(err)
+	}, nil), obj, "admin-token")
+	get := func() *prosav1.GetResponse {
+		req := connect.NewRequest(&prosav1.GetRequest{Id: "one", TurnLimit: 2, TurnTail: true})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := reading.Get(ctx, req)
+		require.NoError(t, err)
+		return resp.Msg
 	}
+	before, after := get(), get()
+	require.Equal(t, []int64{3, 3, 2}, []int64{before.TotalTurns, before.MessageTurns, int64(len(before.Turns))})
+	require.Equal(t, sha256Hex([]byte("three")), before.Session.RawHash)
+	require.Equal(t, []int64{1, 1, 1}, []int64{after.TotalTurns, after.MessageTurns, int64(len(after.Turns))})
 }
