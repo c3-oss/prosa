@@ -144,12 +144,13 @@ func (r *Runner) poll(ctx context.Context) {
 	var (
 		done  []string
 		pause = time.Second
+		there = false // the first answer comes at once, to know that there is one
 	)
 	for ctx.Err() == nil {
 		conf := r.config()
 		asked, cancel := context.WithTimeout(ctx, 45*time.Second)
 		go watchConfig(asked, cancel)
-		res, err := r.Client.Poll(asked, connect.NewRequest(&prosav1.PollRequest{Machine: r.offer(ctx, conf), DoneKeys: done}))
+		res, err := r.Client.Poll(asked, connect.NewRequest(&prosav1.PollRequest{Machine: r.offer(ctx, conf), DoneKeys: done, NoWait: !there}))
 		changed := asked.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
@@ -159,6 +160,7 @@ func (r *Runner) poll(ctx context.Context) {
 			if changed {
 				continue
 			}
+			there = false
 			r.status(explain(err))
 			r.Log.Warn("the server does not answer, trying again", "err", err, "in", pause)
 			sleep(ctx, pause)
@@ -166,7 +168,7 @@ func (r *Runner) poll(ctx context.Context) {
 			continue
 		}
 		r.status("")
-		pause, done = time.Second, nil
+		pause, done, there = time.Second, nil, true
 		for _, o := range res.Msg.Orders {
 			if r.take(ctx, o) {
 				done = append(done, o.Key)
