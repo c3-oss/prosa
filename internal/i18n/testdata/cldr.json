@@ -1,0 +1,419 @@
+{
+ "cldr": "46.0",
+ "locales": {
+  "en-US": {
+   "months": [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+   ],
+   "shortMonths": [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+   ],
+   "days": [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+   ],
+   "shortDays": [
+    "Sun",
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat"
+   ],
+   "initials": [
+    "S",
+    "M",
+    "T",
+    "W",
+    "T",
+    "F",
+    "S"
+   ],
+   "firstDay": 0,
+   "dates": {
+    "Clock": "3:04 PM",
+    "ClockSeconds": "3:04:05 PM",
+    "Day": "Dec 3",
+    "DayYear": "Dec 3, 2026",
+    "Weekday": "Thu, Dec 3",
+    "WeekdayYear": "Thu, Dec 3, 2026",
+    "LongDay": "December 3",
+    "LongDayYear": "December 3, 2026",
+    "FullDay": "Thursday, December 3",
+    "FullDayYear": "Thursday, December 3, 2026",
+    "Month": "December 2026",
+    "Stamp": "Dec 3, 2026, 3:04 PM"
+   },
+   "ranges": {
+    "month": "December 3 – 9, 2026",
+    "year": "Nov 29 – Dec 9, 2026",
+    "years": "Dec 29, 2025 – Jan 4, 2026"
+   },
+   "whole": {
+    "0": "0",
+    "7": "7",
+    "999": "999",
+    "1234": "1,234",
+    "12345": "12,345",
+    "1234567": "1,234,567",
+    "-1234": "-1,234"
+   },
+   "decimal": {
+    "0.5": "0.5",
+    "1.2": "1.2",
+    "1234.5": "1,234.5"
+   },
+   "percent": {
+    "0": "0%",
+    "45": "45%",
+    "0.5": "0.5%"
+   },
+   "usd": {
+    "0": "$0.00",
+    "5.71": "$5.71",
+    "17436.35": "$17,436.35",
+    "-3.2": "-$3.20"
+   },
+   "compact": {
+    "999": "999",
+    "1200": "1.2K",
+    "12345": "12.3K",
+    "999990": "1M",
+    "1300000": "1.3M",
+    "65840000": "65.8M",
+    "1200000000": "1.2B",
+    "2340000000": "2.3B",
+    "65800000000": "65.8B"
+   },
+   "words": {
+    "1000000": "1 million",
+    "1200000": "1.2 million",
+    "65840000": "65.8 million",
+    "1200000000": "1.2 billion",
+    "65800000000": "65.8 billion"
+   },
+   "plural": {
+    "1": "one",
+    "2": "other",
+    "5": "other",
+    "21": "other"
+   },
+   "list": "a and b",
+   "sorted": [
+    "águila",
+    "arco",
+    "Árvore",
+    "ñu",
+    "nube",
+    "ópera",
+    "oso",
+    "Zé",
+    "zebra"
+   ]
+  },
+  "pt-BR": {
+   "months": [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro"
+   ],
+   "shortMonths": [
+    "jan.",
+    "fev.",
+    "mar.",
+    "abr.",
+    "mai.",
+    "jun.",
+    "jul.",
+    "ago.",
+    "set.",
+    "out.",
+    "nov.",
+    "dez."
+   ],
+   "days": [
+    "domingo",
+    "segunda-feira",
+    "terça-feira",
+    "quarta-feira",
+    "quinta-feira",
+    "sexta-feira",
+    "sábado"
+   ],
+   "shortDays": [
+    "dom.",
+    "seg.",
+    "ter.",
+    "qua.",
+    "qui.",
+    "sex.",
+    "sáb."
+   ],
+   "initials": [
+    "D",
+    "S",
+    "T",
+    "Q",
+    "Q",
+    "S",
+    "S"
+   ],
+   "firstDay": 0,
+   "dates": {
+    "Clock": "15:04",
+    "ClockSeconds": "15:04:05",
+    "Day": "3 de dez.",
+    "DayYear": "3 de dez. de 2026",
+    "Weekday": "qui., 3 de dez.",
+    "WeekdayYear": "qui., 3 de dez. de 2026",
+    "LongDay": "3 de dezembro",
+    "LongDayYear": "3 de dezembro de 2026",
+    "FullDay": "quinta-feira, 3 de dezembro",
+    "FullDayYear": "quinta-feira, 3 de dezembro de 2026",
+    "Month": "dezembro de 2026",
+    "Stamp": "3 de dez. de 2026, 15:04"
+   },
+   "ranges": {
+    "month": "3 – 9 de dezembro de 2026",
+    "year": "29 de nov. – 9 de dez. de 2026",
+    "years": "29 de dez. de 2025 – 4 de jan. de 2026"
+   },
+   "whole": {
+    "0": "0",
+    "7": "7",
+    "999": "999",
+    "1234": "1.234",
+    "12345": "12.345",
+    "1234567": "1.234.567",
+    "-1234": "-1.234"
+   },
+   "decimal": {
+    "0.5": "0,5",
+    "1.2": "1,2",
+    "1234.5": "1.234,5"
+   },
+   "percent": {
+    "0": "0%",
+    "45": "45%",
+    "0.5": "0,5%"
+   },
+   "usd": {
+    "0": "US$ 0,00",
+    "5.71": "US$ 5,71",
+    "17436.35": "US$ 17.436,35",
+    "-3.2": "-US$ 3,20"
+   },
+   "compact": {
+    "999": "999",
+    "1200": "1,2 mil",
+    "12345": "12,3 mil",
+    "999990": "1 mi",
+    "1300000": "1,3 mi",
+    "65840000": "65,8 mi",
+    "1200000000": "1,2 bi",
+    "2340000000": "2,3 bi",
+    "65800000000": "65,8 bi"
+   },
+   "words": {
+    "1000000": "1 milhão",
+    "1200000": "1,2 milhão",
+    "65840000": "65,8 milhões",
+    "1200000000": "1,2 bilhão",
+    "65800000000": "65,8 bilhões"
+   },
+   "plural": {
+    "1": "one",
+    "2": "other",
+    "5": "other",
+    "21": "other"
+   },
+   "list": "a e b",
+   "sorted": [
+    "águila",
+    "arco",
+    "Árvore",
+    "ñu",
+    "nube",
+    "ópera",
+    "oso",
+    "Zé",
+    "zebra"
+   ]
+  },
+  "es-ES": {
+   "months": [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre"
+   ],
+   "shortMonths": [
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sept",
+    "oct",
+    "nov",
+    "dic"
+   ],
+   "days": [
+    "domingo",
+    "lunes",
+    "martes",
+    "miércoles",
+    "jueves",
+    "viernes",
+    "sábado"
+   ],
+   "shortDays": [
+    "dom",
+    "lun",
+    "mar",
+    "mié",
+    "jue",
+    "vie",
+    "sáb"
+   ],
+   "initials": [
+    "D",
+    "L",
+    "M",
+    "X",
+    "J",
+    "V",
+    "S"
+   ],
+   "firstDay": 1,
+   "dates": {
+    "Clock": "15:04",
+    "ClockSeconds": "15:04:05",
+    "Day": "3 dic",
+    "DayYear": "3 dic 2026",
+    "Weekday": "jue, 3 dic",
+    "WeekdayYear": "jue, 3 dic 2026",
+    "LongDay": "3 de diciembre",
+    "LongDayYear": "3 de diciembre de 2026",
+    "FullDay": "jueves, 3 de diciembre",
+    "FullDayYear": "jueves, 3 de diciembre de 2026",
+    "Month": "diciembre de 2026",
+    "Stamp": "3 dic 2026, 15:04"
+   },
+   "ranges": {
+    "month": "3–9 de diciembre de 2026",
+    "year": "29 nov – 9 dic 2026",
+    "years": "29 dic 2025 – 4 ene 2026"
+   },
+   "whole": {
+    "0": "0",
+    "7": "7",
+    "999": "999",
+    "1234": "1234",
+    "12345": "12.345",
+    "1234567": "1.234.567",
+    "-1234": "-1234"
+   },
+   "decimal": {
+    "0.5": "0,5",
+    "1.2": "1,2",
+    "1234.5": "1234,5"
+   },
+   "percent": {
+    "0": "0 %",
+    "45": "45 %",
+    "0.5": "0,5 %"
+   },
+   "usd": {
+    "0": "0,00 US$",
+    "5.71": "5,71 US$",
+    "17436.35": "17.436,35 US$",
+    "-3.2": "-3,20 US$"
+   },
+   "compact": {
+    "999": "999",
+    "1200": "1,2 mil",
+    "12345": "12,3 mil",
+    "999990": "1 M",
+    "1300000": "1,3 M",
+    "65840000": "65,8 M",
+    "1200000000": "1200 M",
+    "2340000000": "2340 M",
+    "65800000000": "65,8 mil M"
+   },
+   "words": {
+    "1000000": "1 millón",
+    "1200000": "1,2 millones",
+    "65840000": "65,8 millones",
+    "1200000000": "1,2 mil millones",
+    "65800000000": "65,8 mil millones"
+   },
+   "plural": {
+    "1": "one",
+    "2": "other",
+    "5": "other",
+    "21": "other"
+   },
+   "list": "a y b",
+   "sorted": [
+    "águila",
+    "arco",
+    "Árvore",
+    "nube",
+    "ñu",
+    "ópera",
+    "oso",
+    "Zé",
+    "zebra"
+   ]
+  }
+ }
+}
