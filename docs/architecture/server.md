@@ -111,6 +111,13 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 2. Otherwise: upload raw to S3, upsert into Postgres (replacing turns
    atomically), return the S3 URI.
 
+A session keeps its S3 key, so a new transcript replaces the old one before
+Postgres knows of it. From there on the push goes on without its client, for up
+to five minutes. When the metadata cannot be written, or the server stops in
+between, the row still has the old hash while the object has the new bytes. The
+next push of the session sets that right, because its hash differs from the
+row's. An object that is new is removed when its metadata fails.
+
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
 [`../../TECH_DEBT.md`](../../TECH_DEBT.md)).

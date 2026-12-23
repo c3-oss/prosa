@@ -121,6 +121,56 @@ func TestSessionsPushKeepsPreexistingRawOnMetadataFailure(t *testing.T) {
 	require.True(t, found, "pre-existing raw object must not be deleted on failure")
 }
 
+// A client that hangs up once its transcript has replaced the one before does
+// not leave it under the row of the old one.
+func TestPushGoesOnWithoutItsClient(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	_, handler := prosav1connect.NewSessionsServiceHandler(
+		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
+	)
+	ended := make(chan struct{}, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		context.AfterFunc(r.Context(), func() { ended <- struct{}{} })
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client := prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
+	pushKindSession(t, ctx, client, "bearer-a", "one", "parent", "old")
+	<-ended
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	require.NoError(t, lockFamilies(ctx, tx, "parent"))
+	calling, hangUp := context.WithCancel(ctx)
+	defer hangUp()
+	pushed := make(chan error, 1)
+	go func() {
+		_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "parent", "new"))
+		pushed <- err
+	}()
+	waitForOther(t, ctx, pool, tx, pushed)
+	hangUp()
+	require.Equal(t, connect.CodeCanceled, connect.CodeOf(<-pushed))
+	<-ended // the server knows
+	require.NoError(t, tx.Rollback(ctx))
+
+	stored := func(query string) (hash string) {
+		require.NoError(t, pool.QueryRow(ctx, query).Scan(&hash))
+		return hash
+	}
+	require.Eventually(t, func() bool {
+		return stored(`SELECT last_hash FROM sync_state WHERE session_id = 'one'`) == sha256Hex([]byte("new"))
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, sha256Hex([]byte("new")), stored(`SELECT raw_hash FROM sessions WHERE id = 'one'`))
+	raw, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
+	require.True(t, found)
+	require.Equal(t, "new", string(raw))
+}
+
 func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, adminToken string) prosav1connect.SessionsServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()

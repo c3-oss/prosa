@@ -24,7 +24,12 @@ import (
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
-const deviceLastSyncMinInterval = time.Minute
+const (
+	deviceLastSyncMinInterval = time.Minute
+	// pushFinishLimit bounds a push whose transcript is stored, with or without
+	// its client.
+	pushFinishLimit = 5 * time.Minute
+)
 
 func (h *SessionsHandler) Push(ctx context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
 	deviceID, ok := auth.DeviceFromContext(ctx)
@@ -353,6 +358,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
 	sess.RawUri = uri
+	// The transcript may have replaced an older one, so the metadata has to follow.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushFinishLimit)
+	defer cancel()
 
 	// The raw object is uploaded before the metadata tx commits. If any
 	// metadata write fails the tx rolls back, but the object would stay in
@@ -363,8 +371,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		if committed || !objectIsNew {
 			return
 		}
-		// ctx may already be cancelled (client hung up); use a detached,
-		// time-bounded context so cleanup still runs.
+		// ctx may be past its limit.
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if err := h.Obj.Remove(cleanupCtx, key); err != nil {
