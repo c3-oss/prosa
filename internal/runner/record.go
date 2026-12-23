@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,13 +175,17 @@ type Status struct {
 // ReadStatus tells how the runner of this machine is doing. On says whether
 // one is running now.
 func ReadStatus(dir string) (s Status, on bool) {
-	// The lock comes first: a runner that starts removes what an earlier one said.
-	lock, err := lockFile(filepath.Join(dir, "lock"))
+	path := filepath.Join(dir, "lock")
+	lock, err := lockFile(path)
 	if err == nil {
 		_ = lock.Close()
 	}
+	on = errors.Is(err, ErrAlreadyOn)
 	if body, err := os.ReadFile(filepath.Join(dir, "status.json")); err == nil {
 		_ = json.Unmarshal(body, &s)
 	}
-	return s, err == ErrAlreadyOn
+	if since, err := os.Stat(path); on && err == nil && s.At.Before(since.ModTime()) {
+		return Status{}, on
+	}
+	return s, on
 }
