@@ -26,14 +26,23 @@ async function get(path, options = {}) {
   for (const line of res.headers.getSetCookie()) jar.set(...line.split(';')[0].split(/=(.*)/s, 2));
   return res;
 }
-const login = await (await get('/login')).text();
+async function read(path) {
+  const res = await get(path);
+  if (res.status !== 200) throw new Error(`${path} answers with the status ${res.status}.`);
+  return res.text();
+}
+const login = await read('/login');
 const csrf = login.match(/name="csrf" value="([^"]*)"/)?.[1] ?? '';
 await get('/dev-login', { method: 'POST', body: new URLSearchParams({ csrf }), headers: { origin: base } });
 
 // A page keeps the window it was last opened with, so every address says one.
 let pages = [];
 async function findPages() {
-  const first = async (path, pattern) => (await (await get(path)).text()).match(pattern)?.[1].replaceAll('&amp;', '&');
+  const first = async (path, pattern) => {
+    const link = (await read(path)).match(pattern)?.[1];
+    if (!link) console.error(`${path} has no link to follow, so the page behind it is not measured.`);
+    return link?.replaceAll('&amp;', '&');
+  };
   pages = [
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
@@ -182,13 +191,11 @@ async function save(field, value) {
   if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
 }
 async function windowOf(path) {
-  const res = await get(path);
-  if (res.status !== 200) throw new Error(`${path} answers with the status ${res.status}.`);
-  return (await res.text()).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
+  return (await read(path)).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
 }
 let noDevices = false;
 async function readSettings() {
-  const page = await (await get('/settings')).text();
+  const page = await read('/settings');
   const chosen = name => page.match(new RegExp(`name="${name}" value="([^"]+)" checked`))?.[1];
   token = page.match(/name="csrf" value="([^"]*)"/)?.[1];
   const shape = chosen('shape'), language = chosen('language');
