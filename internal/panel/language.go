@@ -163,8 +163,13 @@ func (p *Panel) saveLanguage(ctx context.Context, email, tag string) error {
 	return nil
 }
 
-// handleSetLanguage saves the language for every browser of the owner.
+// handleSetLanguage saves the language for every browser of the owner. A GET
+// changes nothing: staleLanguage has answered the page that is out of date.
 func (p *Panel) handleSetLanguage(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

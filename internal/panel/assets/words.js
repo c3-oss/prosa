@@ -39,14 +39,12 @@
     if (ev.detail.xhr.getResponseHeader('Content-Language') !== root.lang) loadAgain();
   });
 
-  // So does a page that the browser kept from before the change.
-  const key = 'prosa.language';
-  const remember = () => { try { localStorage.setItem(key, root.lang); } catch { /* storage may be off */ } };
-  remember();
-  window.addEventListener('pageshow', ev => {
+  // A page that the browser kept asks whether the language changed meanwhile,
+  // here or on another device.
+  window.addEventListener('pageshow', async ev => {
     if (!ev.persisted) return;
-    let now; // stays unknown when storage is off
-    try { now = localStorage.getItem(key); } catch { /* so the page loads again */ }
-    if (now !== root.lang) loadAgain();
+    const headers = { 'HX-Request': 'true', 'X-Prosa-Language': root.lang };
+    const now = await fetch('/settings/language', { headers, cache: 'no-store', redirect: 'manual' }).catch(() => null);
+    if (now?.headers.get('HX-Refresh')) loadAgain();
   });
 })();

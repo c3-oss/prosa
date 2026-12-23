@@ -98,6 +98,8 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /settings` — identity, logout, appearance, app tokens and preferences
 - `POST /settings/theme`, `POST /settings/shape` and `POST /settings/language` —
   save the look and the language
+- `GET /settings/language` — a page that the back button brings back asks here
+  whether its language changed
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`

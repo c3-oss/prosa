@@ -162,6 +162,23 @@ func TestAPageInTheOldLanguageLoadsAgain(t *testing.T) {
 	require.Empty(t, part("pt-BR").Header().Get("HX-Refresh"))
 }
 
+// A page that the browser kept asks this way whether it is old.
+func TestAKeptPageAsksForTheLanguage(t *testing.T) {
+	t.Parallel()
+	p, _ := newPanelWithPreferences(t)
+	owner := issueTestSessionCookie(t, p)
+	require.NoError(t, p.saveLanguage(t.Context(), "dev@localhost", "es-ES"))
+	for has, want := range map[string]string{"en-US": "true", "es-ES": ""} {
+		rec := ask(t, p, http.MethodGet, "/settings/language", nil, func(r *http.Request) {
+			r.AddCookie(owner)
+			r.Header.Set("HX-Request", "true")
+			r.Header.Set(languageHeader, has)
+		})
+		require.Equal(t, http.StatusNoContent, rec.Code)
+		require.Equal(t, want, rec.Header().Get("HX-Refresh"), has)
+	}
+}
+
 func TestThePseudoLanguageNeedsTheDevLogin(t *testing.T) {
 	t.Parallel()
 	p := newPanelWithOwners(t, "dev@localhost")
