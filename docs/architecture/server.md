@@ -66,15 +66,17 @@ against SQLite. Reports match any value in each of `agents`,
 `project_matches`, `device_names` and `profiles`. Each nonempty list takes
 precedence over its single-value field. Project substrings match the
 path, remote or marker. `projects` matches exactly: the remote of a session,
-its marker without a remote, or its path without either. Reports combine the
-active filters with AND. The insights reports feed the panel
-only and have **no SQLite/CLI mirror**:
+its marker without a remote, or its path without either. A device filter takes
+IDs and names. A value that is the ID of a device means that device only, also
+when another one is named so. Lists and searches read it the same way. Reports
+combine the active filters with AND. These reports have **no SQLite/CLI
+mirror**. The panel reads `error_rates`, and app tokens open all of them:
 
-| Report | Shape | Powers |
+| Report | Shape | Good for |
 | --- | --- | --- |
 | `usage_by_day` | per (UTC day, model) session counts, token splits and calculated cost | spend & tokens trend, model share |
 | `usage_by_hour` | per (UTC hour, model) session counts + token splits | across-the-day card (rotated to local panel-side) |
-| `error_rates` | per model with flagged sessions: flagged, checked, and checked in all | error rate, flagged sessions by model |
+| `error_rates` | per model: flagged, checked, checked in all, and its ten latest flagged sessions as JSON | error rate, flagged sessions by model, the latest ones |
 | `punchcard` | per (UTC weekday, UTC hour) session counts | punch card + schedule-profile KPIs (rotated to local panel-side) |
 | `durations` | fixed buckets of `last_activity_at − started_at` | session-duration histogram |
 | `duration_stats` | one row: median/p90/avg/max seconds | duration card subtitle |
@@ -140,8 +142,11 @@ each parent's own `cost`. A failed child usage lookup logs a warning and
 leaves the parent costs available.
 
 With `synced_since`, List returns the sessions pushed at or after that time and
-the parents of those, whose child counts and kinds may have changed. `as_of` in
-the response is the server's time before the read, to pass in the next request.
+their parents, whose child counts and kinds may have changed. A session that
+moves to another parent brings the one it left too. `as_of` in the response is
+what to pass in the next request. It lies a minute before the read, because a
+push is dated shortly before it commits, so a session pushed in that minute
+comes back once more.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual
@@ -257,6 +262,11 @@ within five seconds, and closes after the last. The next one opens only when
 it is gone, and a shutdown waits for it. When it is lost, or a stream falls
 256 events behind, the stream ends and the browser connects again. A stream
 also ends when writing an event to it takes more than ten seconds.
+
+Every event and heartbeat carries an `id`, the server's time up to which the
+stream has every change. A browser that connects again sends the last one as
+`Last-Event-ID` and first gets the sessions pushed since then, with an overlap
+of two seconds.
 
 ## Concurrency
 

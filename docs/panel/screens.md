@@ -25,7 +25,8 @@ Every signed-in page has a bar on top and one column of content below it.
 - The search box opens Sessions with the query. It folds away up to
   1280 px wide, and Sessions has its own.
 - **new** counts the sessions that arrived or changed while the page was open,
-  each one once, and links to the last 12 hours.
+  each one once, and links to the last 12 hours. It catches up after a lost
+  connection.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
   into a **More** menu.
 
@@ -60,7 +61,8 @@ Answers "what did I work on". The headline says it in one sentence.
   not in memory yet.
 - **The log**: the latest seven days with work. A day has its figures, a bar
   split by project, and up to four projects with the sessions that used the
-  most tokens. Smaller projects are named below. **Show earlier days**
+  most tokens. The tokens and cost of a session include the subagents of that
+  project and day. Smaller projects are named below. **Show earlier days**
   appends seven more.
 - **Side lists**: top projects, agents and models. Projects link to the map
   and models to Insights.
@@ -171,9 +173,10 @@ front: `/projects/-/tmp/build`. A page for a folder includes the folders below
 it. A page for a repository has only its own sessions.
 
 The header has the repository link, the project's rank and where it sits on
-the map, by sessions, or by hours when none started. Below are the figures against the window before, activity over time,
-the sessions by day, and side lists of agents, models, tools, folders,
-profiles and devices. Other projects of the region close the page.
+the map, by sessions, or by hours when none of its own started. Below are the
+figures against the window before, activity over time, the sessions by day, and
+side lists of agents, models, tools, folders, profiles and devices. Other
+projects of the region close the page.
 
 ---
 
@@ -270,5 +273,7 @@ approve it.
   filters, use a longer window, or go to the last day with work.
 - A value that does not exist reads `n/a`. A cost with unpriced tokens reads
   `(partial)`, and an estimate starts with `~`.
-- When `prosa-server` cannot be reached, the page answers with the error and
-  status 502.
+- When `prosa-server` cannot be reached, a page whose window is in memory shows
+  it for up to five minutes. A window that is not, a search, a report that is not
+  kept, an open session, Devices and Settings answer with the error and status
+  502.

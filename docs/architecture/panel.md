@@ -126,9 +126,13 @@ from the index. Every page uses the same sums, so their figures agree.
 
 - It loads the sessions of a window on the first request that needs them. A
   page waits only until its own window is in.
+- A list longer than a page is read in parallel. When a push moved sessions
+  between the pages, it is read again from the latest session back, each page
+  from where the last one ended.
 - Then every page asks the server what was pushed since the last look
   (`synced_since`) and puts it in place, whenever the session started. Pages
   within one second share a look. The times are the server's (`as_of`).
+- A session dated ahead of the clock is in memory and shows when its time comes.
 - When the server fails, memory stands in for up to 5 minutes.
 - Every 6 hours it loads the full list again in the background.
 - `warm` fills it when the panel starts, recent sessions first.
@@ -152,14 +156,18 @@ in the local zone. Every moment belongs to one day, which lasts until the next
 one starts. Every page takes days and hours from there, so they stay right where
 the clock changes, also when it repeats or skips midnight.
 
-Lists, charts and the calendar name the day of a moment with `localDay`, so a
-session is on the same day everywhere. A time that the clock shows twice is
-written with its zone.
+Lists, charts, the punch card and the calendar name the day of a moment with
+`localDay`, so a session is on the same day everywhere. A date in full, in a
+tooltip, is the one the clock showed. A time that the clock shows twice is
+written with its zone (`wall`). The calendar has 24 hours a day, and work that
+ends in a repeated hour is drawn as long as it ran. A date that a zone skipped
+leaves its square empty, and a week has seven days that exist.
 
 `device_names.go` maps device IDs to names. Links and filters carry the ID. A
 device without a given name goes by its hostname. A link with a name means every
-device of that name: `withDevices` puts their IDs in the request before a page
-reads it, so the menu, the list and the reports mean the same devices.
+device of that name, unless it is the ID of one: `withDevices` puts their IDs in
+the request before a page reads it, so the menu, the list, the reports and every
+link of the page mean the same devices.
 
 ### Report cache
 
@@ -171,10 +179,11 @@ the longest.
 
 A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
-its sessions were checked, and how many were checked in all, also when none is
-flagged. Reports that a page compares are one entry of the cache and always of
-one age, such as those counts and the list of flagged sessions. The figures of
-Delegation come from the index alone. The tools of a project
+its sessions were checked, how many were checked in all, also when none is
+flagged, and the latest flagged ones for the list. Reports that a page compares
+are one entry of the cache and always of one age: `error_rates` of the window and
+of the one before, which ends a microsecond earlier. The length of sessions and
+the figures of Delegation come from the index alone. The tools of a project
 come from one report with its exact remotes and folders (`projects` in the
 request), where an empty name stands for the sessions without a project.
 
@@ -192,8 +201,8 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page, gives both the feed and the counts of the projects beside it, and works
-while the index does not.
+page, gives both the feed and the counts of the projects beside it, and does not
+wait for the index. The filter menus then list what is in memory.
 
 ### Figures of a session
 
@@ -204,9 +213,18 @@ figures above them, and one that started on a later day still counts in the row
 of its session. The session kind picks which sessions are listed, not which
 subagents count.
 
+`lineage` knows the parent of every subagent in memory. A subagent counts for
+the nearest session above it that is in the list, also when the one between them
+is filtered out. Sessions that name each other as parent stand alone.
+
+The day log on Home splits work by project and day, and its rows add up to
+both. A row there has only the subagents that started in the same project on the
+same day, and the others are rows of their own.
+
 `standing` keeps a list to one row for each piece of work: a subagent is a row
-only where no session in the list stands for it, such as in the day log of
-another project.
+only where no session in the list stands for it. A block of the calendar names
+the sessions that ran on its day, so a subagent that worked past midnight without
+its session is named itself.
 
 In lists where each subagent is a row too, a session shows its own figures: the
 feed with subagents, a search, and the flagged sessions. An open session shows
@@ -349,7 +367,9 @@ rendered defaults are `atlas`, `sharp` and `30d`.
 The `/events` route is a proxy: the panel opens an SSE stream to the
 server's `/sse/events` and re-emits the bytes to the browser. This
 preserves origin (browser → panel only) and gives the panel a chance to
-filter what it forwards.
+filter what it forwards. `Last-Event-ID` goes to the server, which first sends
+what changed since. While the server is away the stream ends without an error
+status, and the browser tries again every ten seconds.
 
 ## HTMX patterns in use
 
