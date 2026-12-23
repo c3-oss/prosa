@@ -1,0 +1,270 @@
+syntax = "proto3";
+
+package prosa.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
+
+// OrganizationsService says who is who: the person that calls, the people and
+// teams around them, and who sees whose sessions. Only the panel calls it. It
+// names the person in the Prosa-Email header and the organization in
+// Prosa-Organization.
+service OrganizationsService {
+  // SignIn finds the person behind verified addresses. Needs no person.
+  rpc SignIn(OrganizationsServiceSignInRequest) returns (OrganizationsServiceSignInResponse);
+  // ListAccounts names everyone who can sign in, for the development login.
+  // Needs no person.
+  rpc ListAccounts(OrganizationsServiceListAccountsRequest) returns (OrganizationsServiceListAccountsResponse);
+
+  // Me is who calls, where they are and whom they see there.
+  rpc Me(OrganizationsServiceMeRequest) returns (OrganizationsServiceMeResponse);
+  rpc SetName(OrganizationsServiceSetNameRequest) returns (OrganizationsServiceSetNameResponse);
+  rpc Create(OrganizationsServiceCreateRequest) returns (OrganizationsServiceCreateResponse);
+  rpc AnswerInvitation(OrganizationsServiceAnswerInvitationRequest) returns (OrganizationsServiceAnswerInvitationResponse);
+
+  // Get has the people, teams and rules of the organization.
+  rpc Get(OrganizationsServiceGetRequest) returns (OrganizationsServiceGetResponse);
+  rpc ListActivity(OrganizationsServiceListActivityRequest) returns (OrganizationsServiceListActivityResponse);
+  rpc Leave(OrganizationsServiceLeaveRequest) returns (OrganizationsServiceLeaveResponse);
+
+  // For admins and owners.
+  rpc Rename(OrganizationsServiceRenameRequest) returns (OrganizationsServiceRenameResponse);
+  rpc Invite(OrganizationsServiceInviteRequest) returns (OrganizationsServiceInviteResponse);
+  rpc WithdrawInvitation(OrganizationsServiceWithdrawInvitationRequest) returns (OrganizationsServiceWithdrawInvitationResponse);
+  rpc UpdatePerson(OrganizationsServiceUpdatePersonRequest) returns (OrganizationsServiceUpdatePersonResponse);
+  rpc RemovePerson(OrganizationsServiceRemovePersonRequest) returns (OrganizationsServiceRemovePersonResponse);
+  rpc SaveTeam(OrganizationsServiceSaveTeamRequest) returns (OrganizationsServiceSaveTeamResponse);
+  rpc DeleteTeam(OrganizationsServiceDeleteTeamRequest) returns (OrganizationsServiceDeleteTeamResponse);
+  rpc SetAccess(OrganizationsServiceSetAccessRequest) returns (OrganizationsServiceSetAccessResponse);
+
+  // For owners.
+  rpc DeleteSessions(OrganizationsServiceDeleteSessionsRequest) returns (OrganizationsServiceDeleteSessionsResponse);
+  rpc Delete(OrganizationsServiceDeleteRequest) returns (OrganizationsServiceDeleteResponse);
+}
+
+message Organization {
+  string id = 1;
+  string name = 2; // empty until someone names it
+  string role = 3; // of the caller: "owner" | "admin" | "member"
+  int32 people = 4;
+  // shared is set with more than one person, or an invitation that waits.
+  bool shared = 5;
+}
+
+message Person {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+  string role = 4;
+  repeated string team_ids = 5;
+  google.protobuf.Timestamp joined_at = 6;
+  google.protobuf.Timestamp left_at = 7;
+  // level is what the caller sees of them: "sessions" | "figures" | "".
+  string level = 8;
+  // devices that can still send sessions. Set for admins and owners.
+  int32 devices = 9;
+  // sessions in the organization. Set for admins and owners.
+  int32 sessions = 10;
+}
+
+message Team {
+  string id = 1;
+  string name = 2;
+  repeated string person_ids = 3;
+}
+
+// Access lets the people of one team see those of another, or each other when
+// both are the same team.
+message Access {
+  string viewer_team = 1;
+  string seen_team = 2;
+  string level = 3; // "figures" | "sessions"
+}
+
+message Invitation {
+  string id = 1;
+  string email = 2;
+  string role = 3;
+  repeated string team_ids = 4;
+  string invited_by = 5; // a name
+  google.protobuf.Timestamp created_at = 6;
+  string organization_id = 7;
+  string organization_name = 8;
+  repeated string team_names = 9;
+  // people that will read the sessions of the one who joins, or see their
+  // figures. Set for the person invited.
+  repeated string readers = 10;
+  repeated string counters = 11;
+}
+
+message Activity {
+  int64 id = 1;
+  google.protobuf.Timestamp at = 2;
+  string person = 3;
+  string action = 4;
+  map<string, string> detail = 5;
+}
+
+message Account {
+  string email = 1;
+  string name = 2;
+  // One line per organization: its name, the role and the teams.
+  repeated AccountPlace places = 3;
+}
+
+message AccountPlace {
+  string organization_id = 1;
+  string organization = 2;
+  string role = 3;
+  repeated string teams = 4;
+  int32 people = 5;
+  bool invited = 6;
+}
+
+message OrganizationsServiceSignInRequest {
+  repeated string emails = 1;
+  string name = 2;
+  // owner_emails are those of emails that PROSA_OWNER_EMAILS names.
+  repeated string owner_emails = 3;
+}
+message OrganizationsServiceSignInResponse {
+  // email is the address to use from now on. Empty means no access.
+  string email = 1;
+  string person_id = 2;
+}
+
+message OrganizationsServiceListAccountsRequest {}
+message OrganizationsServiceListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message OrganizationsServiceMeRequest {}
+message OrganizationsServiceMeResponse {
+  Person person = 1;
+  // founder means that the person signs in by PROSA_OWNER_EMAILS.
+  bool founder = 2;
+  repeated Organization organizations = 3;
+  // organization is the one asked for, or the first when that one is not theirs.
+  // Unset for someone who is in none.
+  Organization organization = 4;
+  // people are the others the caller sees something of, by name.
+  repeated Person people = 5;
+  repeated Team teams = 6;
+  repeated Invitation invitations = 7;
+  // stamp changes with what the caller may see.
+  string stamp = 8;
+}
+
+message OrganizationsServiceSetNameRequest {
+  string name = 1;
+}
+message OrganizationsServiceSetNameResponse {}
+
+message OrganizationsServiceCreateRequest {
+  string name = 1;
+}
+message OrganizationsServiceCreateResponse {
+  string id = 1;
+}
+
+message OrganizationsServiceAnswerInvitationRequest {
+  string id = 1;
+  bool accept = 2;
+}
+message OrganizationsServiceAnswerInvitationResponse {
+  string organization_id = 1;
+}
+
+message OrganizationsServiceGetRequest {}
+message OrganizationsServiceGetResponse {
+  Organization organization = 1;
+  repeated Person people = 2; // those who left come last
+  repeated Team teams = 3;
+  repeated Access access = 4;
+  repeated Invitation invitations = 5;
+  // viewers are those who see something of the caller, with their level.
+  repeated Person viewers = 6;
+  int32 private_sessions = 7; // of the caller
+  int32 own_sessions = 8;
+}
+
+message OrganizationsServiceListActivityRequest {
+  int64 before = 1; // an id, or 0 for the latest
+  int32 limit = 2;
+}
+message OrganizationsServiceListActivityResponse {
+  repeated Activity activity = 1;
+  bool more = 2;
+}
+
+message OrganizationsServiceLeaveRequest {}
+message OrganizationsServiceLeaveResponse {}
+
+message OrganizationsServiceRenameRequest {
+  string name = 1;
+}
+message OrganizationsServiceRenameResponse {}
+
+message OrganizationsServiceInviteRequest {
+  string email = 1;
+  string role = 2;
+  repeated string team_ids = 3;
+}
+message OrganizationsServiceInviteResponse {
+  Invitation invitation = 1;
+}
+
+message OrganizationsServiceWithdrawInvitationRequest {
+  string id = 1;
+}
+message OrganizationsServiceWithdrawInvitationResponse {}
+
+message OrganizationsServiceUpdatePersonRequest {
+  string person_id = 1;
+  string role = 2;
+  repeated string team_ids = 3;
+}
+message OrganizationsServiceUpdatePersonResponse {}
+
+message OrganizationsServiceRemovePersonRequest {
+  string person_id = 1;
+}
+message OrganizationsServiceRemovePersonResponse {}
+
+// SaveTeam makes a team when id is empty, with level as the rule inside it.
+message OrganizationsServiceSaveTeamRequest {
+  string id = 1;
+  string name = 2;
+  string level = 3;
+  repeated string person_ids = 4;
+}
+message OrganizationsServiceSaveTeamResponse {
+  string id = 1;
+}
+
+message OrganizationsServiceDeleteTeamRequest {
+  string id = 1;
+}
+message OrganizationsServiceDeleteTeamResponse {}
+
+message OrganizationsServiceSetAccessRequest {
+  string viewer_team = 1;
+  string seen_team = 2;
+  string level = 3; // "" takes the rule away
+}
+message OrganizationsServiceSetAccessResponse {}
+
+// DeleteSessions deletes for good what someone who left had sent.
+message OrganizationsServiceDeleteSessionsRequest {
+  string person_id = 1;
+}
+message OrganizationsServiceDeleteSessionsResponse {
+  int32 deleted = 1;
+}
+
+// Delete needs the caller to be the last one in the organization.
+message OrganizationsServiceDeleteRequest {
+  string name = 1;
+}
+message OrganizationsServiceDeleteResponse {}

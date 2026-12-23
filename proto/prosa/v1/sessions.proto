@@ -48,6 +48,22 @@ service SessionsService {
   // expansion on Claude Code Agent tool results and on Codex sessions
   // spawned via thread_spawn.
   rpc ListChildren(ListChildrenRequest) returns (ListChildrenResponse);
+
+  // SetPrivate keeps sessions of the caller to themselves, or stops doing so.
+  // Nobody else sees a private session, not even in a total. The subagents of a
+  // session go with it.
+  rpc SetPrivate(SetPrivateRequest) returns (SetPrivateResponse);
+}
+
+message SetPrivateRequest {
+  // One session, or every session of the caller that started before a time.
+  string id = 1;
+  google.protobuf.Timestamp started_before = 2;
+  bool private = 3;
+}
+
+message SetPrivateResponse {
+  int32 changed = 1;
 }
 
 // Session mirrors pkg/session.Session. Nullable client-side fields use
@@ -89,6 +105,13 @@ message Session {
   int64 child_count = 21;
   // Parent plus direct subagents when List requests include_child_costs.
   CostSummary grouped_cost = 22;
+  // person_id is whose session it is. Set by the server.
+  string person_id = 40;
+  // private means that only its person sees it. Set by the server.
+  bool private = 41;
+  // figures_only means that the caller may not read it: prompt, folder, device,
+  // profile, kinds and raw fields are empty.
+  bool figures_only = 42;
 }
 
 message RequestUsage {
@@ -255,6 +278,9 @@ message ListRequest {
   // its ID. A session that stays as it is while a client reads page after
   // page this way is on one of them. total_count then counts what follows.
   string after_id = 23;
+  // people restricts the answer to the sessions of these people, by ID, out of
+  // those the caller sees. Empty means all of them.
+  repeated string people = 40;
 }
 
 message ListResponse {
@@ -318,6 +344,9 @@ message SearchRequest {
   string project_match = 11;
   // Exact path for projects identified from the working directory.
   string project_path = 12;
+  // people restricts the answer to the sessions of these people, by ID, out of
+  // those the caller sees. Empty means all of them.
+  repeated string people = 40;
 }
 
 message SearchHit {
