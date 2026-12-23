@@ -329,6 +329,7 @@ func (p *Panel) answer(w http.ResponseWriter, r *http.Request, status int, t tro
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", langOf(r).Tag)
 	w.WriteHeader(status)
 	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
 }

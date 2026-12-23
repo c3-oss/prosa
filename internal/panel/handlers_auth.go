@@ -87,6 +87,7 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 		)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", l.Tag)
 	w.WriteHeader(status)
 	p.render(w, r, "login", data)
 }
