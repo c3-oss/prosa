@@ -37,8 +37,10 @@ type record struct {
 	Order    string    `json:"order,omitempty"` // to keep, branch or discard, not done yet
 	Children []string  `json:"children,omitempty"`
 	Rules    []rule    `json:"rules,omitempty"`
-	Synced   bool      `json:"synced"`   // the server has the whole conversation
-	Reported bool      `json:"reported"` // the server knows how it stands
+	// LastWords are what an agent on a card said last, when it was done.
+	LastWords string `json:"last_words,omitempty"`
+	Synced    bool   `json:"synced"`   // the server has the whole conversation
+	Reported  bool   `json:"reported"` // the server knows how it stands
 }
 
 type runJSON struct{ *prosav1.Run }
@@ -57,7 +59,14 @@ func (d disk) path(parts ...string) string {
 	return filepath.Join(append([]string{d.dir}, parts...)...)
 }
 
-func (d disk) prepare() error { return os.MkdirAll(d.path("runs"), 0o700) }
+func (d disk) prepare() error {
+	for _, dir := range []string{"runs", "cards"} {
+		if err := os.MkdirAll(d.path(dir), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (d disk) save(r *record) error { return writeJSON(d.path("runs", r.Run.Id+".json"), r) }
 
@@ -89,12 +98,15 @@ type Entry struct {
 	At      time.Time `json:"at"`
 	Event   string    `json:"event"` // "start", "refuse", "allow", "deny", "end" or an order
 	Run     string    `json:"run"`
+	Card    string    `json:"card,omitempty"`
 	By      string    `json:"by,omitempty"`
 	Via     string    `json:"via,omitempty"`
 	Agent   string    `json:"agent,omitempty"`
 	Folder  string    `json:"folder,omitempty"`
 	Freedom string    `json:"freedom,omitempty"`
 	Text    string    `json:"text,omitempty"`
+	// Skill is the one that was refused.
+	Skill *AllowedSkill `json:"skill,omitempty"`
 }
 
 const maxLog = 5 << 20

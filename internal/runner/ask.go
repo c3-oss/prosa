@@ -43,6 +43,9 @@ func (l *live) question(raw json.RawMessage) {
 		}
 	} else {
 		v := judge(l.freedom, l.dir, r.use)
+		if l.kit.has(r.use) {
+			v = allow
+		}
 		if v == ask {
 			for _, known := range l.t.rec.Rules {
 				if known.covers(r.use, l.dir) {

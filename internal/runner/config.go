@@ -26,6 +26,8 @@ type Config struct {
 	MaxCostRun  float64  `json:"max_cost_run"` // dollars, 0 for no limit
 	MaxCostDay  float64  `json:"max_cost_day"`
 	FromDevices bool     `json:"from_devices"`
+	// Skills are the ones with more than text that agents may bring here.
+	Skills []AllowedSkill `json:"skills,omitempty"`
 }
 
 // DefaultConfig allows no folder.

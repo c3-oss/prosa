@@ -30,7 +30,8 @@ func TestFreedomReachesEveryAgent(t *testing.T) {
 	for _, k := range kinds {
 		for freedom, flag := range want[k.name] {
 			for _, resume := range []bool{false, true} {
-				p := k.planFor(&prosav1.Run{Model: "m"}, freedom, "Hello", id, resume, "")
+				p, err := k.planFor(&prosav1.Run{Model: "m"}, freedom, "Hello", id, resume, "", nil)
+				require.NoError(t, err)
 				if p.talks {
 					p.request.Stdin = strings.NewReader("")
 				}

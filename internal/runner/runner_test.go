@@ -41,6 +41,8 @@ type server struct {
 	live    []string
 	away    bool
 	machine *prosav1.Machine
+	cards   map[string]*prosav1.ReportCardRequest
+	told    []string // which reports came, in order
 }
 
 func (s *server) Poll(ctx context.Context, req *connect.Request[prosav1.PollRequest]) (*connect.Response[prosav1.PollResponse], error) {
@@ -80,12 +82,30 @@ func (s *server) Report(_ context.Context, req *connect.Request[prosav1.ReportRe
 		s.last[r.Id] = req.Msg
 		if st := s.states[r.Id]; len(st) == 0 || st[len(st)-1] != r.State {
 			s.states[r.Id] = append(st, r.State)
+			s.told = append(s.told, r.Id+" "+r.State)
 		}
 		if r.LiveText != "" {
 			s.live = append(s.live, r.LiveText)
 		}
 	}
 	return connect.NewResponse(&prosav1.ReportResponse{}), nil
+}
+
+func (s *server) ReportCard(_ context.Context, req *connect.Request[prosav1.ReportCardRequest]) (*connect.Response[prosav1.ReportCardResponse], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.away {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("away"))
+	}
+	w := req.Msg.Work.Card
+	if had := s.cards[w]; had == nil || had.Seq < req.Msg.Seq {
+		if had != nil && !req.Msg.HasChanges {
+			req.Msg.Changes = had.Changes
+		}
+		s.cards[w] = req.Msg
+		s.told = append(s.told, "card "+req.Msg.Work.Review)
+	}
+	return connect.NewResponse(&prosav1.ReportCardResponse{}), nil
 }
 
 type lab struct {
@@ -105,7 +125,7 @@ func newLab(t *testing.T, change func(*Config)) *lab {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	l := &lab{t: t, s: &server{last: map[string]*prosav1.ReportRequest{}, states: map[string][]string{}}, repo: filepath.Join(root, "code", "shop"), home: root}
+	l := &lab{t: t, s: &server{last: map[string]*prosav1.ReportRequest{}, states: map[string][]string{}, cards: map[string]*prosav1.ReportCardRequest{}}, repo: filepath.Join(root, "code", "shop"), home: root}
 	for _, dir := range []string{"bin", "claude", "code/shop", "code/notes", "outside"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
 	}
@@ -170,7 +190,7 @@ func transcript(files []string) (texts []string) {
 func (l *lab) start() {
 	self, err := os.Executable()
 	require.NoError(l.t, err)
-	r, err := New(Options{Client: l.s, Self: self, Import: func(_ context.Context, _, _ string, files []string, send bool) (Conversation, error) {
+	r, err := New(Options{Client: l.s, Self: self, Server: "http://127.0.0.1:1", Import: func(_ context.Context, _, _ string, files []string, send bool) (Conversation, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if send {

@@ -295,6 +295,11 @@ func snapshot(ctx context.Context, dir string) (string, error) {
 	if own := gitLine(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"); own != "" {
 		if body, err := os.ReadFile(own); err == nil {
 			_ = os.WriteFile(index, body, 0o600)
+			// Git reads a file again when it is as new as the index. A copy that
+			// is newer would hide a change of the same length in the same second.
+			if st, err := os.Stat(own); err == nil {
+				_ = os.Chtimes(index, st.ModTime(), st.ModTime())
+			}
 		}
 	}
 	env := []string{"GIT_INDEX_FILE=" + index}
@@ -586,6 +591,39 @@ func conflicts(out string) string {
 		files = append(files[:3], fmt.Sprintf("%d more", len(files)-3))
 	}
 	return strings.Join(files, ", ")
+}
+
+// settle does what a person decided about the changes, and says what became of
+// them.
+func (w workspace) settle(ctx context.Context, order, title string) (review string, err error) {
+	switch order {
+	case runs.OrderKeep:
+		return runs.ReviewKept, w.keep(ctx, title)
+	case runs.OrderBranch:
+		if err := w.commit(ctx, title); err != nil {
+			return "", err
+		}
+		return runs.ReviewBranched, w.remove(ctx, false)
+	case runs.OrderDiscard:
+		return runs.ReviewDiscarded, w.remove(ctx, true)
+	}
+	return "", fmt.Errorf("prosa does not know how to %s changes", order)
+}
+
+// removeEmpty takes a copy without changes away. left says that its branch
+// stays, because an agent made commits there and then went away from them.
+func (w workspace) removeEmpty(ctx context.Context) (gone, left bool, err error) {
+	if found, err := w.changes(ctx); err != nil || len(found) > 0 {
+		return false, false, nil //nolint:nilerr // whoever looks at the changes says it
+	}
+	if err := w.nested(ctx); err != nil {
+		return false, false, err
+	}
+	left = gitLine(ctx, w.Repo, "rev-list", "--max-count=1", w.Branch, "--not", w.Base, "HEAD") != ""
+	if err := w.remove(ctx, !left); err != nil {
+		return false, false, nil //nolint:nilerr // it only takes some room
+	}
+	return true, left, nil
 }
 
 // remove takes the copy away, and its branch when nobody needs it.

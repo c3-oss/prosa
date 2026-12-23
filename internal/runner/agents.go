@@ -313,46 +313,68 @@ type plan struct {
 }
 
 // planFor turns a freedom into the flags of an agent.
-func (k kind) planFor(run *prosav1.Run, freedom, prompt, id string, resume bool, notes string) plan {
+func (k kind) planFor(run *prosav1.Run, freedom, prompt, id string, resume bool, notes string, brings *kit) (plan, error) {
 	req := codexcw.Request{
 		Model: run.Model, Effort: run.Effort, Persistent: true, IncludePartialMessages: k.name != codex,
 	}
 	if resume {
 		req.ResumeID = id
 	}
+	var args []string
 	switch k.name {
 	case claude:
 		p := plan{request: req, talks: true, args: []string{"--input-format", "stream-json", "--permission-prompt-tool", "stdio"}}
 		if !resume {
 			p.args = append(p.args, "--session-id", id)
 		}
-		if notes != "" {
+		settings := map[string]any{}
+		if brings != nil {
+			args, err := brings.forClaude(notes)
+			if err != nil {
+				return p, err
+			}
+			p.args = append(p.args, args...)
+			p.request.AllowedTools = []string{"mcp__board__*"}
+			// Text in a skill can name commands that run when somebody reads it.
+			settings["disableSkillShellExecution"] = true
+		} else if notes != "" {
 			p.args = append(p.args, "--append-system-prompt", notes)
 		}
 		// These wait for a person at a terminal, or work after the run ends.
 		p.request.DisallowedTools = []string{"EnterWorktree", "ExitWorktree", "CronCreate", "ScheduleWakeup", "RemoteTrigger"}
 		if freedom == runs.Full {
 			p.request.PermissionMode = codexcw.PermissionBypassPermissions
-			return p
+			if len(settings) > 0 {
+				p.args = append(p.args, "--settings", inJSON(settings))
+			}
+			return p, nil
 		}
 		// The project's own settings can start commands, so they stay out, and
 		// so do the owner's connections to other services. Every command asks,
 		// and the gate answers.
-		p.args = append(
-			p.args, "--setting-sources", "user", "--strict-mcp-config",
-			"--settings", `{"disableAllHooks":true,"permissions":{"ask":["Bash","WebFetch","WebSearch"]}}`,
-		)
+		settings["disableAllHooks"], settings["permissions"] = true, map[string][]string{"ask": {"Bash", "WebFetch", "WebSearch"}}
+		p.args = append(p.args, "--setting-sources", "user", "--strict-mcp-config", "--settings", inJSON(settings))
 		p.request.PermissionMode = codexcw.PermissionAcceptEdits
 		if freedom == runs.Look {
 			p.request.PermissionMode = codexcw.PermissionManual
-			p.args = append(p.args, "--tools", "Read,Grep,Glob,Bash,AskUserQuestion,TodoWrite,Task,Agent,TaskCreate,TaskUpdate,TaskList,TaskGet,TaskOutput")
+			tools := "Read,Grep,Glob,Bash,AskUserQuestion,TodoWrite,Task,Agent,TaskCreate,TaskUpdate,TaskList,TaskGet,TaskOutput"
+			if brings != nil && len(brings.skills) > 0 {
+				tools += ",Skill"
+			}
+			p.args = append(p.args, "--tools", tools)
 		}
-		return p
+		return p, nil
 	case grok:
 		req.Prompt = prompt
 		req.PermissionMode = codexcw.PermissionAcceptEdits
+		if brings != nil {
+			args = []string{"--rules", brings.instructions(true)}
+		}
 	default:
 		req.Prompt = prompt
+		if brings != nil {
+			req.Config = brings.forCodex()
+		}
 	}
 	switch freedom {
 	case runs.Full:
@@ -365,7 +387,12 @@ func (k kind) planFor(run *prosav1.Run, freedom, prompt, id string, resume bool,
 			req.PermissionMode = codexcw.PermissionDontAsk
 		}
 	}
-	return plan{request: req}
+	return plan{request: req, args: args}, nil
+}
+
+func inJSON(v any) string {
+	body, _ := json.Marshal(v) // of words and switches, so it always works
+	return string(body)
 }
 
 // projectNotes are the instructions that a project has for Claude, which it

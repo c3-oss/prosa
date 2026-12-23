@@ -18,7 +18,8 @@ import (
 
 // task is a run that this machine works on, or has worked on.
 type task struct {
-	r *Runner
+	r    *Runner
+	card *card // that it works on, which only changes while nothing goes on
 
 	mu      sync.Mutex
 	rec     *record
@@ -83,7 +84,7 @@ func (t *task) begin(o *prosav1.RunOrder) bool {
 	t.rec.Run = &runJSON{now}
 	t.rec.Message, t.rec.Started = o.Message.Id, append(t.rec.Started, o.Message.Id)
 	t.rec.Synced, t.rec.Reported, t.rec.Rules, t.rec.Process = false, false, nil, process{}
-	t.rec.TurnsBefore = new(int64(-1))
+	t.rec.TurnsBefore, t.rec.LastWords = new(int64(-1)), ""
 	if err := t.r.disk.save(t.rec); err != nil {
 		t.r.Log.Error("cannot write what is about to start, so it does not", "run", now.Id, "err", err)
 		t.rec.Started = t.rec.Started[:len(t.rec.Started)-1]
@@ -122,19 +123,25 @@ func (t *task) save() {
 	}
 }
 
-// report tells the server how the run stands.
+// report tells the server how the run stands. What the card changed comes
+// first, because the server decides where the card goes when a run ends.
 func (t *task) report(ctx context.Context) error {
+	if t.card != nil {
+		if err := t.card.report(ctx); err != nil {
+			return err
+		}
+	}
 	t.mu.Lock()
 	t.seq = max(t.seq+1, time.Now().UnixNano())
 	req := &prosav1.ReportRequest{
 		Run: proto.Clone(t.rec.Run.Run).(*prosav1.Run), MessageId: t.rec.Message, Seq: t.seq,
 		MessageCostUsd: max(0, t.rec.Run.CostUsd-t.rec.AtStart), HasChanges: t.newChanges, Changes: t.changes,
-		TurnsBefore: t.rec.TurnsBefore,
+		TurnsBefore: t.rec.TurnsBefore, LastWords: t.rec.LastWords,
 	}
 	req.Run.Unsent = runs.Ended(req.Run.State) && !t.rec.Synced
 	if folder := t.rec.Run.Folder; !t.r.config().open(folder) {
 		// What was said and changed there stays here, in case it is opened again.
-		req.HasChanges, req.Changes = false, nil
+		req.HasChanges, req.Changes, req.LastWords = false, nil, ""
 		req.Run.LiveText, req.Run.Question, req.Run.Activity = "", nil, ""
 		if req.Run.Error != "" { // an agent may have written it
 			req.Run.Error = closed(folder)
@@ -247,6 +254,9 @@ func (t *task) recover(ctx context.Context) {
 	_ = os.Remove(pid)
 	end := t.reporting(ctx)
 	t.sync(ctx)
+	if t.card != nil && cut && t.card.writes(run.Id) {
+		_ = t.card.leave(context.WithoutCancel(ctx), run, true) // it is in the log
+	}
 	if cut || work.Copy != "" { // in the folder itself, somebody else may have changed something since
 		_ = t.look(ctx) // it is in the log
 	}
@@ -365,6 +375,12 @@ func (t *task) grown() bool {
 
 // look finds out what the run changed.
 func (t *task) look(ctx context.Context) error {
+	if t.card != nil {
+		if t.card.writes(t.rec.Run.Id) {
+			return t.card.look(ctx)
+		}
+		return nil
+	}
 	t.mu.Lock()
 	work, folder := t.rec.Work, t.rec.Run.Folder
 	t.mu.Unlock()
@@ -382,11 +398,7 @@ func (t *task) look(ctx context.Context) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	run := t.rec.Run.Run
-	run.FilesChanged, run.LinesAdded, run.LinesRemoved = int32(len(found)), 0, 0 //nolint:gosec // a number of files
-	for _, c := range found {
-		run.LinesAdded += c.Added
-		run.LinesRemoved += c.Removed
-	}
+	run.FilesChanged, run.LinesAdded, run.LinesRemoved = count(found)
 	if work.Copy != "" {
 		run.Review = ""
 		if len(found) > 0 {
@@ -461,22 +473,9 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 	t.r.wait.Go(func() {
 		end := t.reporting(ctx)
 		ctx := context.WithoutCancel(ctx)
-		var (
-			err    error
-			review string
-		)
-		switch {
-		case refused != nil:
-			err = refused
-		case order == runs.OrderKeep:
-			review, err = runs.ReviewKept, work.keep(ctx, title)
-		case order == runs.OrderBranch:
-			review = runs.ReviewBranched
-			if err = work.commit(ctx, title); err == nil {
-				err = work.remove(ctx, false)
-			}
-		case order == runs.OrderDiscard:
-			review, err = runs.ReviewDiscarded, work.remove(ctx, true)
+		review, err := "", refused
+		if err == nil {
+			review, err = work.settle(ctx, order, title)
 		}
 		t.mu.Lock()
 		t.rec.Order, run.Activity = "", ""

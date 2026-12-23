@@ -36,6 +36,8 @@ type Conversation struct {
 // Options are the parts that a runner gets from outside.
 type Options struct {
 	Client prosav1connect.RunnerServiceClient
+	// Server is the address that the agents of a card find their board at.
+	Server string
 	// Import reads the files of a session into the store, and sends them when
 	// it is told to.
 	Import func(ctx context.Context, agent, profile string, files []string, send bool) (Conversation, error)
@@ -62,6 +64,7 @@ type Runner struct {
 
 	mu    sync.Mutex
 	tasks map[string]*task
+	cards map[string]*card
 	room  sync.Mutex // while somebody looks for a place among the ones at work
 	money sync.Mutex
 	wait  sync.WaitGroup
@@ -85,7 +88,7 @@ func New(o Options) (*Runner, error) {
 			return nil, err
 		}
 	}
-	r := &Runner{Options: o, disk: disk{dir}, copies: filepath.Join(filepath.Dir(dir), "worktrees"), tasks: map[string]*task{}}
+	r := &Runner{Options: o, disk: disk{dir}, copies: filepath.Join(filepath.Dir(dir), "worktrees"), tasks: map[string]*task{}, cards: map[string]*card{}}
 	return r, r.disk.prepare()
 }
 
@@ -118,15 +121,26 @@ func (r *Runner) Run(ctx context.Context) error {
 
 // recover picks up what an earlier runner left in the middle.
 func (r *Runner) recover(ctx context.Context) error {
+	_ = os.RemoveAll(r.disk.path("kits")) // no key outlives its message
 	records, err := r.disk.load()
 	if err != nil {
 		return err
 	}
+	var open []*task
 	for _, rec := range records {
 		if runs.Ended(rec.Run.State) && rec.Synced && rec.Reported && rec.Order == "" {
 			continue
 		}
 		t := r.task(rec)
+		if rec.Run.Card != "" {
+			t.card, _ = r.card(rec.Run.Card)
+		}
+		open = append(open, t)
+	}
+	r.recoverCards(ctx, func(run string) bool {
+		return slices.ContainsFunc(open, func(t *task) bool { return t.rec.Run.Id == run })
+	})
+	for _, t := range open {
 		r.wait.Go(func() { t.recover(ctx) })
 	}
 	return nil
@@ -252,6 +266,15 @@ var runID = regexp.MustCompile(`^[a-z0-9]{6,40}$`)
 // take puts an order on the disk and gets it going. It reports whether the
 // server can forget it.
 func (r *Runner) take(ctx context.Context, o *prosav1.RunOrder) bool {
+	if o.Run == nil && o.Card != nil {
+		switch o.Kind {
+		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
+			if c, err := r.card(o.Card.Card); err == nil {
+				return c.settle(ctx, o.Kind, o.AskedBy)
+			}
+		}
+		return true
+	}
 	if o.Run == nil || !runID.MatchString(o.Run.Id) {
 		return true
 	}
@@ -290,9 +313,22 @@ func (r *Runner) start(ctx context.Context, t *task, o *prosav1.RunOrder) bool {
 	if r.busy() >= r.config().MaxRunning {
 		return false
 	}
+	var c *card
+	if o.Run.Card != "" {
+		var err error
+		if c, err = r.card(o.Run.Card); err != nil {
+			r.Log.Error("an order for a card that cannot be", "err", err)
+		} else if !c.enter(o.Run.Id, m.Freedom != runs.Look) {
+			return false // somebody else writes there
+		}
+	}
 	if !t.begin(o) {
+		if c != nil {
+			c.out(o.Run.Id)
+		}
 		return false // the message before it is still being put away
 	}
+	t.card = c
 	r.wait.Go(func() { t.work(ctx, o) })
 	return true
 }
