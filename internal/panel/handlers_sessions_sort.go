@@ -10,6 +10,7 @@ var sortDefaultDir = map[string]string{
 	"agent":        "asc",
 	"project":      "asc",
 	"device":       "asc",
+	"length":       "desc",
 }
 
 // sortRelevance keeps the order of a search.

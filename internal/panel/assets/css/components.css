@@ -686,6 +686,10 @@
 
 /* Too narrow for columns: the title takes two lines, the rest goes below. */
 @container lines (max-width: 620px) {
+  .line-meta > :empty {
+    display: none;
+  }
+
   .line {
     flex-wrap: wrap;
     gap: 2px 12px;

@@ -729,7 +729,7 @@ func TestSearchDoesWithoutTheIndex(t *testing.T) {
 	body := getPage(t, p, "/sessions?q=retry")
 	require.Contains(t, body, "retry prompt")
 	require.Contains(t, body, "1 match for")
-	require.Contains(t, body, "acme", "its project is listed beside it")
+	require.Contains(t, body, ">rocket<", "its project is named beside it")
 
 	req := httptest.NewRequest(http.MethodGet, "/sessions", nil)
 	req.AddCookie(cookieFor(t, p, "owner@example.com"))
