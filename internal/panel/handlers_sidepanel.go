@@ -212,7 +212,11 @@ type sidePanelData struct {
 	Place      place
 	Land       string
 	RegionLand string
-	Folder     string // when the place does not say it
+	Folder     string // when it is more than the name of the place
+
+	// FolderInHead is set when the region and the name in the header make up
+	// Folder. Phones leave the region out.
+	FolderInHead bool
 }
 
 // sessionListQuery is the address of the list that a fragment is opened in.

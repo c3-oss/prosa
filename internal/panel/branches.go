@@ -125,7 +125,7 @@ func (p *Panel) locate(r *http.Request, sp *sidePanelData) {
 		last, _ = p.resolvePageWindow(r, windowPageSessions)
 	}
 	sp.PlaceURL = withQuery(placeURL(here.Slug), placeQuery(sp.listQuery), "last", last)
-	if folder := shortenHomePath(s.GetProjectPath()); folder != here.Name && folder != here.Region+"/"+here.Name {
-		sp.Folder = folder
+	if folder := shortenHomePath(s.GetProjectPath()); folder != here.Name {
+		sp.Folder, sp.FolderInHead = folder, folder == here.Region+"/"+here.Name
 	}
 }

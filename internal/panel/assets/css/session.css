@@ -302,6 +302,12 @@ a.trunk[href]:hover,
   }
 }
 
+@media (min-width: 761px) {
+  .sp-folder {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .sp-region {
     display: none;
