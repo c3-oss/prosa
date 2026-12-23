@@ -1,0 +1,98 @@
+package panel
+
+import (
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/panel/assets"
+	"github.com/c3-oss/prosa/internal/panel/templates"
+)
+
+// controlClasses are the shared looks a control may have.
+var controlClasses = []string{"btn", "link-btn", "tab", "input", "top-link"}
+
+// ownControls have a look of their own on purpose. docs/panel/components.md
+// says why.
+var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|tool-group-summary|tool-entry-summary|thinking-summary|blk|cal-|menu-)`)
+
+func readAll(t *testing.T, fsys fs.FS, pattern string) map[string]string {
+	t.Helper()
+	names, err := fs.Glob(fsys, pattern)
+	require.NoError(t, err)
+	require.NotEmpty(t, names, pattern)
+	out := map[string]string{}
+	for _, name := range names {
+		b, err := fs.ReadFile(fsys, name)
+		require.NoError(t, err)
+		out[path.Base(name)] = string(b)
+	}
+	return out
+}
+
+func TestEveryControlUsesASharedLook(t *testing.T) {
+	t.Parallel()
+	control := regexp.MustCompile(`(?s)<(button|summary|select|textarea|input)\b[^>]*>`)
+	class := regexp.MustCompile(`class="([^"{]*)`)
+	var odd []string
+	inherits := regexp.MustCompile(`type="(hidden|checkbox|radio)"`)
+	for name, html := range readAll(t, templates.FS, "*.html") {
+		for _, at := range control.FindAllStringIndex(html, -1) {
+			tag := html[at[0]:at[1]]
+			if inherits.MatchString(tag) || ownControls.MatchString(tag) {
+				continue
+			}
+			before := html[:at[0]]
+			if parent := before[strings.LastIndex(before, "<"):]; strings.HasPrefix(tag, "<summary") && (strings.HasPrefix(parent, `<details class="menu`) || strings.HasPrefix(parent, `<details class="extra-`)) {
+				continue // the menu and the bubble style their summary
+			}
+			if open := strings.LastIndex(before, `<div class="pop nav-more-pop"`); open >= 0 && !strings.Contains(before[open:], "</details>") {
+				continue // .nav-more-pop styles its rows
+			}
+			m := class.FindStringSubmatch(tag)
+			if m == nil || !slices.ContainsFunc(strings.Fields(m[1]), func(c string) bool { return slices.Contains(controlClasses, c) }) {
+				odd = append(odd, name+": "+tag)
+			}
+		}
+	}
+	require.Empty(t, odd, "give these controls a shared look")
+}
+
+func TestStylesHaveNoDeadClasses(t *testing.T) {
+	t.Parallel()
+	var used strings.Builder
+	for _, files := range []map[string]string{
+		readAll(t, templates.FS, "*.html"), readAll(t, assets.FS, "*.js"), readAll(t, os.DirFS("."), "*.go"), readAll(t, os.DirFS("render"), "*.go"),
+	} {
+		for name, text := range files {
+			if !strings.HasSuffix(name, "_test.go") {
+				used.WriteString(text)
+			}
+		}
+	}
+	words := map[string]bool{}
+	for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(used.String(), -1) {
+		words[w] = true
+	}
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)`)
+	selector := regexp.MustCompile(`\.(-?[a-zA-Z][\w-]*)`)
+	generated := regexp.MustCompile(`^[fts]\d$`)
+	prefixes := regexp.MustCompile(`[\w-]+-\{\{`).FindAllString(used.String(), -1)
+	var dead []string
+	for name, css := range readAll(t, assets.FS, "css/*.css") {
+		for _, m := range selector.FindAllStringSubmatch(comment.ReplaceAllString(css, ""), -1) {
+			built := slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(m[1], strings.TrimSuffix(p, "{{")) })
+			if !words[m[1]] && !built && !generated.MatchString(m[1]) {
+				dead = append(dead, name+" ."+m[1])
+			}
+		}
+	}
+	slices.Sort(dead)
+	require.Empty(t, slices.Compact(dead), "nothing uses these classes")
+}
