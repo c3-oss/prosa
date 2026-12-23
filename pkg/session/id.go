@@ -16,8 +16,8 @@ const MaxIDLen = 128
 // attacker-controlled transcript can traverse out of the raw root, inject
 // newlines into SSE framing, or confuse URI parsing.
 //
-// A valid id is 1..MaxIDLen bytes drawn from [A-Za-z0-9._-] and never
-// contains a ".." sequence. This accepts every real agent id (UUIDs and
+// A valid id is 1..MaxIDLen bytes drawn from [A-Za-z0-9._-], is not "." and
+// never contains a ".." sequence. This accepts every real agent id (UUIDs and
 // slugs) while rejecting slashes, backslashes, newlines, path traversal,
 // and non-ASCII.
 func ValidateID(id string) error {
@@ -26,6 +26,9 @@ func ValidateID(id string) error {
 	}
 	if len(id) > MaxIDLen {
 		return fmt.Errorf("session id must be at most %d bytes", MaxIDLen)
+	}
+	if id == "." {
+		return fmt.Errorf("session id must not be %q", id)
 	}
 	if containsDotDot(id) {
 		return fmt.Errorf("session id must not contain %q", "..")

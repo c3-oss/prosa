@@ -232,7 +232,7 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 // A server of an earlier version stores every transcript of a session under one
 // key.
 func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
-	for _, id := range []string{"one", "06", ".", "a.b"} {
+	for _, id := range []string{"one", "06", "a.b"} {
 		t.Run(id, func(t *testing.T) {
 			p := newPushed(t)
 			push := func(body string) {
