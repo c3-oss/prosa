@@ -205,8 +205,11 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 // errNotYours refuses a session that is on the server under someone else.
 var errNotYours = connect.NewError(connect.CodePermissionDenied, errors.New("this session is already here under another person"))
 
-// pushAlreadyCurrent reports whether there is nothing to store: the server has
-// this content, or the session is in an organization that its person has left.
+// errElsewhere refuses one of the same person in another organization, so that
+// work sent from here never reaches the people there. The CLI goes on after it.
+var errElsewhere = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is in another organization of yours, and stays there"))
+
+// pushAlreadyCurrent reports whether the server has this content.
 func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, caller auth.Caller, sess *prosav1.Session) (bool, error) {
 	stored, err := readStored(ctx, h.Pool, caller, sess.Id)
 	if err != nil {
@@ -221,25 +224,23 @@ type stored struct {
 	version int32
 	parent  string
 	uri     string
-	left    bool
 }
 
 func (s stored) has(sess *prosav1.Session) bool {
-	return s.left || (s.hash != "" && s.hash == sess.RawHash && s.version >= sess.ProjectionVersion)
+	return s.hash != "" && s.hash == sess.RawHash && s.version >= sess.ProjectionVersion
 }
 
-// readStored returns the zero value for a new session, and errNotYours for one of
-// somebody else.
+// readStored returns the zero value for a new session, and an error for one that
+// this caller may not replace.
 func readStored(ctx context.Context, db querier, caller auth.Caller, id string) (stored, error) {
 	var s stored
-	var owner string
+	var owner, organization string
 	err := db.QueryRow(ctx, `
-		SELECT s.person_id, op.left_at IS NOT NULL, COALESCE(s.parent_session_id, ''), s.raw_uri,
+		SELECT s.person_id, s.organization_id, COALESCE(s.parent_session_id, ''), s.raw_uri,
 		       COALESCE(ss.last_hash, ''), COALESCE(ss.projection_version, 0)
 		FROM sessions s
-		JOIN organization_people op ON op.organization_id = s.organization_id AND op.person_id = s.person_id
 		LEFT JOIN sync_state ss ON ss.session_id = s.id
-		WHERE s.id = $1`, id).Scan(&owner, &s.left, &s.parent, &s.uri, &s.hash, &s.version)
+		WHERE s.id = $1`, id).Scan(&owner, &organization, &s.parent, &s.uri, &s.hash, &s.version)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return stored{}, nil
@@ -247,6 +248,8 @@ func readStored(ctx context.Context, db querier, caller auth.Caller, id string) 
 		return stored{}, connect.NewError(connect.CodeInternal, fmt.Errorf("read what %s replaces: %w", id, err))
 	case owner != caller.Person:
 		return stored{}, errNotYours
+	case organization != caller.Organization:
+		return stored{}, errElsewhere
 	}
 	return s, nil
 }
@@ -386,6 +389,10 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// SetPrivate waits for this, so that no subagent arrives while it looks.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(4, hashtext($1))`, caller.Person); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -553,7 +560,7 @@ func upsertSession(ctx context.Context, tx pgx.Tx, caller auth.Caller, s *prosav
 			COALESCE($7 < (SELECT private_before FROM devices WHERE id = $3), FALSE))
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
-			device_id         = CASE WHEN sessions.organization_id = EXCLUDED.organization_id THEN EXCLUDED.device_id ELSE sessions.device_id END,
+			device_id         = EXCLUDED.device_id,
 			project_path      = EXCLUDED.project_path,
 			project_remote    = EXCLUDED.project_remote,
 			project_marker    = EXCLUDED.project_marker,
@@ -568,7 +575,7 @@ func upsertSession(ctx context.Context, tx pgx.Tx, caller auth.Caller, s *prosav
 			profile           = EXCLUDED.profile,
 			request_coverage  = EXCLUDED.request_coverage,
 			projection_version = EXCLUDED.projection_version
-		WHERE sessions.person_id = EXCLUDED.person_id
+		WHERE sessions.person_id = EXCLUDED.person_id AND sessions.organization_id = EXCLUDED.organization_id
 	`,
 		s.Id, s.Agent, s.DeviceId,
 		nullIfEmpty(s.ProjectPath), nullIfEmpty(s.ProjectRemote), nullIfEmpty(s.ProjectMarker),
@@ -629,18 +636,25 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
-// family are a session and all below it that are of the same person.
-const family = `WITH RECURSIVE family AS (
-		SELECT id, person_id FROM sessions WHERE id = $1
+// sameOwner is whether a session s and another one o are of the same person in the
+// same organization. A session can name any other as its parent.
+const sameOwner = `s.person_id = o.person_id AND s.organization_id = o.organization_id`
+
+// below adds to the first sessions of a family all that they started.
+const below = `
 		UNION
-		SELECT s.id, s.person_id FROM sessions s JOIN family f ON s.parent_session_id = f.id AND s.person_id = f.person_id
+		SELECT s.id, s.person_id, s.organization_id FROM sessions s JOIN family o ON s.parent_session_id = o.id AND ` + sameOwner + `
 	) `
+
+// family are a session and all below it.
+const family = `WITH RECURSIVE family AS (
+		SELECT id, person_id, organization_id FROM sessions WHERE id = $1` + below
 
 // inheritPrivate makes a pushed session private when the one that started it is,
 // and then those it started.
 func inheritPrivate(ctx context.Context, tx pgx.Tx, organization, id string) error {
-	up, err := tx.Exec(ctx, `UPDATE sessions s SET private = TRUE FROM sessions p
-		WHERE s.id = $1 AND p.id = s.parent_session_id AND p.person_id = s.person_id AND p.private AND NOT s.private`, id)
+	up, err := tx.Exec(ctx, `UPDATE sessions s SET private = TRUE FROM sessions o
+		WHERE s.id = $1 AND o.id = s.parent_session_id AND `+sameOwner+` AND o.private AND NOT s.private`, id)
 	if err != nil {
 		return fmt.Errorf("inherit private %s: %w", id, err)
 	}
@@ -685,7 +699,7 @@ func reconcileOrchestratorKinds(ctx context.Context, tx pgx.Tx, ids ...string) e
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO session_kinds(session_id, kind)
 			SELECT $1, $2
-			WHERE EXISTS (SELECT 1 FROM sessions s JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id WHERE p.id = $1)
+			WHERE EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE o.id = $1)
 			ON CONFLICT (session_id, kind) DO NOTHING
 		`, id, sessionkind.KindOrchestrator); err != nil {
 			return fmt.Errorf("ensure orchestrator %s: %w", id, err)
@@ -693,7 +707,7 @@ func reconcileOrchestratorKinds(ctx context.Context, tx pgx.Tx, ids ...string) e
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM session_kinds
 			WHERE session_id = $1 AND kind = $2
-			  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id WHERE p.id = $1)
+			  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE o.id = $1)
 		`, id, sessionkind.KindOrchestrator); err != nil {
 			return fmt.Errorf("prune orchestrator %s: %w", id, err)
 		}

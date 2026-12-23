@@ -351,15 +351,18 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 		if err != nil {
 			return err
 		}
-		before, err := collect(ctx, c.Tx, pgx.RowTo[string], `SELECT t.name FROM team_people tp JOIN teams t ON t.id = tp.team_id
-			WHERE tp.organization_id = $1 AND tp.person_id = $2 ORDER BY lower(t.name)`, c.caller.Organization, person)
-		if err != nil || strings.Join(before, ", ") == names {
+		had, err := collect(ctx, c.Tx, pgx.RowTo[string], `SELECT team_id FROM team_people WHERE organization_id = $1 AND person_id = $2`, c.caller.Organization, person)
+		if err != nil || slices.Equal(unique(had), teams) {
+			return err
+		}
+		before, err := c.teamNames(ctx, unique(had))
+		if err != nil {
 			return err
 		}
 		if err := c.setTeams(ctx, person, teams); err != nil {
 			return err
 		}
-		return c.log(ctx, "teams.changed", "person", m.name, "teams", cmp.Or(names, "none"), "before", cmp.Or(strings.Join(before, ", "), "none"))
+		return c.log(ctx, "teams.changed", "person", m.name, "teams", cmp.Or(names, "none"), "before", cmp.Or(before, "none"))
 	})
 	return connect.NewResponse(&prosav1.OrganizationsServiceUpdatePersonResponse{}), err
 }

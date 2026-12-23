@@ -69,16 +69,17 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		SELECT s.id,
 		       COALESCE(ss.last_hash, ''),
 		       COALESCE(ss.last_synced_at, to_timestamp(0)),
-		       COALESCE(ss.projection_version, 0)
+		       COALESCE(ss.projection_version, 0),
+		       s.organization_id <> $5
 		FROM sessions s
-		LEFT JOIN sync_state ss ON ss.session_id = s.id
+		LEFT JOIN sync_state ss ON ss.session_id = s.id AND s.organization_id = $5
 		WHERE s.person_id = $4 AND s.id > $2 AND s.device_id IN (
 			SELECT other.id FROM devices d JOIN devices other ON other.machine_id = d.machine_id AND other.person_id = d.person_id
 			WHERE d.id = $1
 		)
 		ORDER BY s.id ASC
 		LIMIT $3
-	`, caller.Device, req.Msg.AfterId, limit, caller.Person,
+	`, caller.Device, req.Msg.AfterId, limit, caller.Person, caller.Organization,
 	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("manifest query: %w", err))
@@ -91,8 +92,9 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			id, hash string
 			synced   time.Time
 			version  int32
+			away     bool
 		)
-		if err := rows.Scan(&id, &hash, &synced, &version); err != nil {
+		if err := rows.Scan(&id, &hash, &synced, &version, &away); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
@@ -100,6 +102,7 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			RawHash:           hash,
 			LastSyncedAt:      timestamppb.New(synced),
 			ProjectionVersion: version,
+			Elsewhere:         away,
 		})
 	}
 	if err := rows.Err(); err != nil {

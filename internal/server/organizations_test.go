@@ -196,6 +196,12 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	require.Equal(t, "nothing", w.told(panel("bia", "acme"), "caio"))
 	require.Equal(t, "access.changed,teams.changed,team.deleted", w.one(`SELECT string_agg(action, ',' ORDER BY id) FROM organization_activity`))
 	require.Contains(t, w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`), `"before":"nothing"`)
+
+	// Teams are told apart by who they are, not by what they are called.
+	w.exec(`INSERT INTO teams(id, organization_id, name) VALUES ('both', 'acme', 'platform, support')`)
+	w.can(ana, organizations+"UpdatePerson", `{"personId":"gil","role":"member","teamIds":["platform","support"]}`)
+	w.can(ana, organizations+"UpdatePerson", `{"personId":"gil","role":"member","teamIds":["both"]}`)
+	require.Equal(t, "both", w.one(`SELECT string_agg(team_id, ',') FROM team_people WHERE person_id = 'gil' AND organization_id = 'acme'`))
 }
 
 // push sends a session with the token of a device.
@@ -239,13 +245,80 @@ func TestPushStaysWithItsPerson(t *testing.T) {
 	require.Equal(t, "sessions", w.told(panel("davi", "acme"), "bia"))
 }
 
-func TestManifestIsOnlyOfItsPerson(t *testing.T) {
+// Someone in two organizations on one computer: what is in one stays there, and
+// the device learns only that it need not send it.
+func TestOneComputerInTwoOrganizations(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	answer := w.can(device("gil"), "/prosa.v1.SessionsService/Manifest", `{}`)
-	require.Contains(t, answer, "id-gil")
-	require.NotContains(t, answer, "id-bia")
-	require.NotContains(t, answer, "id-gil-other")
+	w.exec(`UPDATE devices SET machine_id = 'machine-gil' WHERE id = 'device-gil-other'`)
+	var manifest struct {
+		Entries []struct {
+			ID, RawHash, LastSyncedAt string
+			Elsewhere                 bool
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(w.can(device("gil"), "/prosa.v1.SessionsService/Manifest", `{}`)), &manifest))
+	require.Len(t, manifest.Entries, 6)
+	for _, e := range manifest.Entries {
+		require.Equal(t, strings.HasSuffix(e.ID, "-other"), e.Elsewhere, e.ID)
+		require.Equal(t, e.Elsewhere, e.RawHash == "", e.ID)
+	}
+	status, answer := w.push("gil", "id-gil-other", "")
+	require.Equal(t, http.StatusConflict, status, answer)
+	require.Equal(t, "/folder-gil-other", w.one(`SELECT project_path FROM sessions WHERE id = 'id-gil-other'`))
+
+	// A session there is no family of one here.
+	status, answer = w.push("gil", "here", "id-hidden-gil-other")
+	require.Equal(t, http.StatusOK, status, answer)
+	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'here'`))
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM session_kinds WHERE session_id = 'id-hidden-gil-other' AND kind = 'orchestrator'`))
+}
+
+// Nothing below a session that is Only you can be shared by itself.
+func TestOnlyYouHoldsForTheFamily(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	bia, private := panel("bia", "acme"), "/prosa.v1.SessionsService/SetPrivate"
+	shared := func() string {
+		return w.one(`SELECT string_agg(id, ',' ORDER BY id) FROM sessions WHERE person_id = 'bia' AND NOT private`)
+	}
+	w.can(bia, private, `{"id":"id-bia","private":true}`)
+	w.cannot(bia, private, `{"id":"id-child-bia"}`, "Share that one")
+	require.Equal(t, "", w.one(`SELECT COALESCE(string_agg(id, ','), '') FROM sessions WHERE person_id = 'bia' AND NOT private`))
+	w.can(bia, private, `{"id":"id-bia"}`)
+	require.Equal(t, "id-bia,id-child-bia", shared())
+
+	// A subagent that began after the moment goes with the session it is of.
+	w.exec(`UPDATE sessions SET started_at = '2026-01-01' WHERE id = 'id-bia'`)
+	w.exec(`UPDATE sessions SET started_at = '2026-03-01' WHERE id = 'id-child-bia'`)
+	w.can(bia, private, `{"startedBefore":"2026-02-01T00:00:00Z","private":true}`)
+	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
+	w.can(bia, private, `{"startedBefore":"2026-02-01T00:00:00Z"}`)
+	require.Equal(t, "id-bia,id-child-bia", shared())
+}
+
+// Figures say which repository, not what else is in its address.
+func TestFiguresCleanTheRepository(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for remote, seen := range map[string]string{
+		"https://bia:s3cret@example.com/acme/shop.git":      `"https://example.com/acme/shop.git"`,
+		"https://s3cret@example.com/acme/shop?token=s3cret": `"https://example.com/acme/shop"`,
+		"ssh://git@example.com:22/acme/shop.git":            `"ssh://example.com:22/acme/shop.git"`,
+		"git@example.com:acme/shop.git":                     `"git@example.com:acme/shop.git"`,
+		"/home/s3cret/shop.git":                             "",
+		"file:///home/s3cret/shop.git":                      "",
+		"../s3cret":                                         "",
+		`C:\s3cret\shop`:                                    "",
+	} {
+		w.exec(`UPDATE sessions SET project_remote = $1 WHERE id = 'id-bia'`, remote)
+		answer := w.can(panel("ana", "acme"), "/prosa.v1.SessionsService/List", `{`+window+`,"people":["bia"]}`) +
+			w.can(panel("ana", "acme"), "/prosa.v1.AnalyticsService/GetReport", `{`+window+`,"people":["bia"],"report":"projects"}`)
+		require.NotContains(t, answer, "s3cret", remote)
+		require.NotContains(t, w.can(panel("ana", "acme"), "/prosa.v1.SessionsService/List", `{`+window+`,"projectMatch":"s3cret"}`), "id-bia", remote)
+		require.Contains(t, answer, seen)
+		require.Contains(t, w.can(panel("davi", "acme"), "/prosa.v1.SessionsService/Get", `{"id":"id-bia"}`), "id-bia")
+	}
 }
 
 // The same computer serves two people, and one person in two organizations,

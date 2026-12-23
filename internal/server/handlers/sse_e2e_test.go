@@ -226,7 +226,9 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 
 	require.Eventually(t, func() bool { return currentRun(events.feed) == nil }, 10*time.Second, 10*time.Millisecond)
 	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 10*time.Millisecond)
-	require.Zero(t, pool.Stat().AcquiredConns())
+	// Finding out who a client is takes a connection too, which a client that left
+	// may still be giving back.
+	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 }, 5*time.Second, 10*time.Millisecond)
 	var one int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT 1`).Scan(&one))
 }

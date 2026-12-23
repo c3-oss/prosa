@@ -68,7 +68,7 @@ func (r Reader) Attempt(ctx context.Context, read func(Reader) error) error {
 }
 
 // openColumns are those that figures have too.
-const openColumns = `id, agent, started_at, last_activity_at, model, project_remote, project_marker,
+const openColumns = `id, agent, started_at, last_activity_at, model, project_marker,
 	parent_session_id, request_coverage, projection_version, organization_id, person_id, private`
 
 // readableColumns are empty for those who only see figures.
@@ -80,7 +80,15 @@ var readableColumns = []struct{ name, empty string }{
 	{"raw_hash", "''"},
 	{"raw_size", "0"},
 	{"profile", "''"},
+	{"project_remote", publicRemote},
 }
+
+// publicRemote is the address of a repository without the user and password that
+// can be in it, and nothing when it is a folder of a computer.
+const publicRemote = `CASE
+	WHEN project_remote ~* '^(https?|ssh|git)://' THEN regexp_replace(project_remote, '^([A-Za-z]+://)([^/]*@)?([^?#]*).*$', '\1\3')
+	WHEN project_remote ~ '^([^/@:]+@)?[A-Za-z0-9.-]{2,}:[^\\]' AND project_remote !~* '^[a-z]+://' THEN project_remote
+END`
 
 // narrow puts the scope before a query. Inside an expression its own name still
 // means the table.

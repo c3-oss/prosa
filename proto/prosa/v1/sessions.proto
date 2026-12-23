@@ -384,11 +384,15 @@ message ManifestRequest {
   int32 limit = 2;
 }
 
+// An entry with elsewhere set has only an ID.
 message ManifestEntry {
   string id = 1;
   string raw_hash = 2;
   google.protobuf.Timestamp last_synced_at = 3;
   int32 projection_version = 4;
+  // The session is in another organization of the same person, and stays there.
+  // This device cannot send it.
+  bool elsewhere = 5;
 }
 
 message ManifestResponse {

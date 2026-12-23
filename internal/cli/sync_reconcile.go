@@ -18,6 +18,7 @@ type reconcileCounts struct {
 	sent, skipped, errs int
 	localTotal          int
 	remoteTotal         int
+	elsewhere           int
 }
 
 // reconcileHooks drives interactive progress for the catch-up phase.
@@ -48,7 +49,11 @@ func reconcileWithServer(
 	if err != nil {
 		return counts, err
 	}
-	counts.remoteTotal = len(serverHas)
+	for _, remote := range serverHas {
+		if !remote.Elsewhere {
+			counts.remoteTotal++
+		}
+	}
 
 	local, err := push.store.ListSessionsManifest(ctx, deviceID, "", 0)
 	if err != nil {
@@ -67,6 +72,10 @@ func reconcileWithServer(
 			continue
 		}
 		remote, ok := serverHas[row.ID]
+		if remote.Elsewhere {
+			counts.elsewhere++
+			continue
+		}
 		staleProjection := ok && remote.ProjectionVersion < row.ProjectionVersion
 		if opts.Overwrite || !ok || remote.RawHash != row.RawHash || staleProjection {
 			work = append(work, row.ID)
@@ -112,7 +121,7 @@ func reconcileWithServer(
 		switch outcome {
 		case pushImported:
 			counts.sent++
-		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedElsewhere:
 			counts.skipped++
 		case pushFailed:
 			counts.errs++
@@ -135,6 +144,7 @@ type serverManifestRow struct {
 	RawHash           string
 	ProjectionVersion int
 	LastSyncedAt      time.Time
+	Elsewhere         bool // in another organization of the same person
 }
 
 func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {
@@ -159,6 +169,7 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 			row := serverManifestRow{
 				RawHash:           e.RawHash,
 				ProjectionVersion: int(e.ProjectionVersion),
+				Elsewhere:         e.Elsewhere,
 			}
 			if e.LastSyncedAt != nil {
 				row.LastSyncedAt = e.LastSyncedAt.AsTime()
@@ -194,6 +205,7 @@ func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *push
 	counts.reconcileRan = true
 	counts.localTotal = rc.localTotal
 	counts.remoteTotal = rc.remoteTotal
+	counts.elsewhere = rc.elsewhere
 }
 
 func runSyncReconcile(ctx context.Context, push *pusher, deviceID string, counts *syncCounts, opts importer.ImportOptions) {

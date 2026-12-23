@@ -20,7 +20,13 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 	}
 	out := &prosav1.SetPrivateResponse{}
 	err := pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
-		query := `UPDATE sessions SET private = $4 WHERE organization_id = $2 AND person_id = $3 AND private <> $4 AND started_at < $1`
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, caller.Person); err != nil {
+			return err
+		}
+		query := `WITH RECURSIVE family AS (
+			SELECT id, person_id, organization_id FROM sessions s
+			WHERE organization_id = $2 AND person_id = $3 AND started_at < $1
+			  AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id = s.parent_session_id AND ` + sameOwner + `)` + below
 		args := []any{tsToTime(req.Msg.StartedBefore), caller.Organization, caller.Person, req.Msg.Private}
 		if req.Msg.Id != "" {
 			var found bool
@@ -31,15 +37,19 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 			if !found {
 				return noSession(req.Msg.Id)
 			}
-			// A push of a subagent reads this of its parent.
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1, hashtext($1))`, req.Msg.Id); err != nil {
+			// A private session has nothing below it that others read.
+			var inside bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE s.id = $1 AND o.private)`,
+				req.Msg.Id).Scan(&inside); err != nil {
 				return err
 			}
-			query = family + `UPDATE sessions s SET private = $4 FROM family f
-				WHERE s.id = f.id AND s.organization_id = $2 AND s.person_id = $3 AND s.private <> $4`
-			args[0] = req.Msg.Id
+			if inside && !req.Msg.Private {
+				return refuse(connect.CodeFailedPrecondition, "The session that started this one is Only you. Share that one.")
+			}
+			query, args[0] = family, req.Msg.Id
 		}
-		tag, err := tx.Exec(ctx, query, args...)
+		tag, err := tx.Exec(ctx, query+`UPDATE sessions s SET private = $4 FROM family f
+			WHERE s.id = f.id AND s.organization_id = $2 AND s.person_id = $3 AND s.private <> $4`, args...)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
