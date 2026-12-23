@@ -86,8 +86,8 @@ message WhoamiResponse {
   string device_id = 1;
   string hostname = 2;
   string friendly_name = 3;
-  // organization is set when it has more than one person, or its person has
-  // more than one organization.
+  // organization and person are empty when nobody else has ever signed in on the
+  // server and the person has one organization. A person is a name and an address.
   string organization = 4;
   string person = 5;
 }

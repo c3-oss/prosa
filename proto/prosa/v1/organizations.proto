@@ -291,13 +291,18 @@ message OrganizationsServiceDeleteSessionsRequest {
 }
 message OrganizationsServiceDeleteSessionsResponse {
   int32 deleted = 1;
+  // files_left are raw files that the storage did not remove yet. The server tries
+  // again until it does.
+  int32 files_left = 2;
 }
 
 // Delete needs the caller to be the last one in the organization.
 message OrganizationsServiceDeleteRequest {
   string name = 1;
 }
-message OrganizationsServiceDeleteResponse {}
+message OrganizationsServiceDeleteResponse {
+  int32 files_left = 1; // as in DeleteSessions
+}
 
 // Refusal goes with an error that a person reads, so that a panel can say it in
 // their language. The message of the error is the same text, filled in.

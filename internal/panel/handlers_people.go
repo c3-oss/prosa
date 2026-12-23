@@ -411,6 +411,9 @@ var said = map[string]string{
 	"started":     i18n.Msg("Your new organization is ready. Invite someone when you like."),
 	"left":        i18n.Msg("You left the organization."),
 	"org-deleted": i18n.Msg("The organization is deleted."),
+
+	"deleted-later":     i18n.Msg("Their sessions are deleted, and nobody can open them. The storage did not remove all the files yet. prosa tries again every few minutes."),
+	"org-deleted-later": i18n.Msg("The organization is deleted, and nobody can open its sessions. The storage did not remove all the files yet. prosa tries again every few minutes."),
 }
 
 func doneText(l *i18n.Locale, q url.Values) string {
@@ -607,7 +610,10 @@ func (p *Panel) removePerson(ctx context.Context, r *http.Request) (string, erro
 }
 
 func (p *Panel) deleteSessions(ctx context.Context, r *http.Request) (string, error) {
-	_, err := p.clients.Organizations.DeleteSessions(ctx, connect.NewRequest(&prosav1.OrganizationsServiceDeleteSessionsRequest{PersonId: r.FormValue("id"), Version: r.FormValue("version")}))
+	resp, err := p.clients.Organizations.DeleteSessions(ctx, connect.NewRequest(&prosav1.OrganizationsServiceDeleteSessionsRequest{PersonId: r.FormValue("id"), Version: r.FormValue("version")}))
+	if err == nil && resp.Msg.FilesLeft > 0 {
+		return "deleted-later", nil
+	}
 	return "deleted", err
 }
 

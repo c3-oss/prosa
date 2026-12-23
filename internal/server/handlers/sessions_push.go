@@ -498,7 +498,12 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := h.Obj.Remove(ctx, key); err != nil {
-		slog.WarnContext(ctx, "push: raw object stays behind", "key", key, "err", err)
+		slog.WarnContext(ctx, "push: raw file waits to be removed", "key", key, "err", err)
+		note, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if _, err := h.Pool.Exec(note, `INSERT INTO raw_removals(uri) VALUES ($1) ON CONFLICT DO NOTHING`, "s3://"+h.Obj.Bucket+"/"+key); err != nil {
+			slog.WarnContext(ctx, "push: raw file stays behind", "key", key, "err", err)
+		}
 	}
 }
 

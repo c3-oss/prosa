@@ -162,8 +162,8 @@ func TestOrganizationsDoNotReachEachOther(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	fay := panel("fay", "other")
-	w.can(fay, organizations+"SaveTeam", `{"name":"Spies","personIds":["fay","bia"]}`)
-	require.Equal(t, "fay", w.one(`SELECT string_agg(person_id, ',') FROM team_people WHERE organization_id = 'other'`), "bia is not theirs")
+	w.cannot(fay, organizations+"SaveTeam", `{"name":"Spies","personIds":["fay","bia"]}`, "not in the organization")
+	w.can(fay, organizations+"SaveTeam", `{"name":"Spies","personIds":["fay"]}`)
 	spies := w.one(`SELECT id FROM teams WHERE name = 'Spies'`)
 	w.can(panel("ana", "acme"), organizations+"Invite", `{"email":"x@example.com","role":"member"}`)
 	invitation := w.one(`SELECT id FROM invitations`)
@@ -217,6 +217,13 @@ func TestInvitations(t *testing.T) {
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true,"terms":"`+read+`"}`, "has just changed")
 	w.can(ana, organizations+"SetAccess", w.rule("support", "payments", "", "sessions"))
 	require.Equal(t, read, terms())
+	for _, table := range []string{"organizations", "teams"} {
+		id := map[string]string{"organizations": "acme", "teams": "payments"}[table]
+		name := w.one(`SELECT name FROM `+table+` WHERE id = $1`, id)
+		w.exec(`UPDATE `+table+` SET name = 'Renamed' WHERE id = $1`, id)
+		w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+w.one(`SELECT id FROM invitations`)+`","accept":true,"terms":"`+read+`"}`, "has just changed")
+		w.exec(`UPDATE `+table+` SET name = $2 WHERE id = $1`, id, name)
+	}
 	w.joins(newcomer(""), id)
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
 	require.Equal(t, "figures", w.told(newcomer("acme"), "bia"))
@@ -312,6 +319,58 @@ func TestDeletedSessionsComeBackAsOnlyYou(t *testing.T) {
 	require.Equal(t, "acme true", w.one(`SELECT organization_id || ' ' || private FROM sessions WHERE id = 'id-gil-other'`))
 	w.can(gil, setPrivate, w.shared(gil, "id-gil-other"))
 	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'id-gil-other'`), "sharing it is up to them")
+}
+
+// What was deleted is noted until the storage has removed it.
+func TestDeletedFilesAreRemovedLater(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, fay := panel("ana", "acme"), panel("fay", "other")
+	left := func() string { return w.one(`SELECT COUNT(*) FROM raw_removals`) }
+	w.rawDown.Store(true)
+	require.Equal(t, "3", field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft"))
+	w.can(fay, organizations+"Create", `{"name":"Third"}`)
+	w.can(fay, organizations+"RemovePerson", w.about(fay, "gil"))
+	require.Equal(t, "6", field(t, w.can(fay, organizations+"Delete", `{"name":"Other"}`), "filesLeft"))
+	require.Equal(t, "9", left())
+
+	w.rawDown.Store(false)
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		handlers.RetryRemovals(ctx, w.pool, w.raw)
+	}()
+	require.Eventually(t, func() bool { return left() == "0" }, 10*time.Second, 20*time.Millisecond)
+	cancel()
+	<-ended
+
+	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'davi'`)
+	require.NotContains(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "davi")), "filesLeft")
+	require.Equal(t, "0", left())
+}
+
+func TestTeamsHaveOnlyWhoIsHere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana := panel("ana", "acme")
+	for person, why := range map[string]string{"eva": "has left", "fay": "not in the organization"} {
+		w.cannot(ana, organizations+"SaveTeam", `{"name":"New","level":"figures","personIds":["bia","`+person+`"]}`, why)
+		w.cannot(ana, organizations+"SaveTeam", `{"id":"payments","name":"payments","version":"`+w.version("payments")+`","personIds":["bia","`+person+`"]}`, why)
+	}
+	require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM teams`))
+	require.Equal(t, "bia,caio", w.one(`SELECT string_agg(person_id, ',' ORDER BY person_id) FROM team_people WHERE team_id = 'payments'`))
+}
+
+// A device says whose it is as soon as the server has had anyone else.
+func TestWhoami(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	whoami := func(tag string) string { return w.can(device(tag), "/prosa.v1.AuthService/Whoami", `{}`) }
+	require.Equal(t, "other", strings.ToLower(field(t, whoami("fay"), "organization")))
+	require.Equal(t, "fay (fay@example.com)", field(t, whoami("fay"), "person"))
+	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'gil' AND organization_id = 'other'`)
+	require.Equal(t, "fay (fay@example.com)", field(t, whoami("fay"), "person"), "alone in it, and not on the server")
 }
 
 // during starts a call that waits for a change to the organization, makes the

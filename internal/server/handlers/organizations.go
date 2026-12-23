@@ -331,7 +331,7 @@ func describeInvitations(ctx context.Context, db querier, list []*prosav1.Invita
 	for _, i := range list {
 		slices.Sort(i.TeamIds)
 		terms := sha256.New()
-		fmt.Fprintf(terms, "%q %q\n", i.Role, i.TeamIds)
+		fmt.Fprintf(terms, "%q %q %q %q\n", i.OrganizationName, i.Role, i.TeamIds, i.TeamNames)
 		if _, err := collect(ctx, db, func(row pgx.CollectableRow) (struct{}, error) {
 			var sessions bool
 			p, err := scanPerson(row, &sessions)

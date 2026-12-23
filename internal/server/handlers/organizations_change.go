@@ -6,11 +6,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/mail"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -606,6 +604,15 @@ func (c change) nameTeam(ctx context.Context, name, query string, args ...any) e
 
 // setPeople changes who is in a team, of those who have not left.
 func (c change) setPeople(ctx context.Context, team, name string, ids []string) error {
+	for _, id := range ids {
+		m, err := c.member(ctx, id)
+		if err != nil {
+			return err
+		}
+		if m.left {
+			return refuse(connect.CodeFailedPrecondition, "{name} has left. Invite them again.", "name", m.name)
+		}
+	}
 	changed := func(action, query string) error {
 		names, err := collect(ctx, c.Tx, func(row pgx.CollectableRow) (string, error) {
 			p, err := scanPerson(row)
@@ -718,7 +725,7 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	h.removeRaw(ctx, uris)
+	out.FilesLeft = int32(removeRaw(ctx, h.Pool, h.Obj, uris))
 	return connect.NewResponse(out), nil
 }
 
@@ -736,23 +743,10 @@ func (c change) deleteSessions(ctx context.Context, person string) (uris []strin
 		}
 		return struct{}{}, err
 	}, `WITH gone AS (DELETE FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2) RETURNING id, raw_uri, private),
-		noted AS (INSERT INTO deleted_sessions(id) SELECT id FROM gone ON CONFLICT DO NOTHING)
+		noted AS (INSERT INTO deleted_sessions(id) SELECT id FROM gone ON CONFLICT DO NOTHING),
+		files AS (INSERT INTO raw_removals(uri) SELECT raw_uri FROM gone ON CONFLICT DO NOTHING)
 		SELECT raw_uri, private FROM gone`, c.caller.Organization, person)
 	return uris, seen, err
-}
-
-func (h *OrganizationsHandler) removeRaw(ctx context.Context, uris []string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-	defer cancel()
-	for _, uri := range uris {
-		bucket, key, err := parseS3URI(uri)
-		if err != nil || bucket != h.Obj.Bucket {
-			continue
-		}
-		if err := h.Obj.Remove(ctx, key); err != nil {
-			slog.WarnContext(ctx, "raw object stays behind", "key", key, "err", err)
-		}
-	}
 }
 
 // Delete ends an organization that has nobody else in it.
@@ -792,6 +786,6 @@ func (h *OrganizationsHandler) Delete(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	h.removeRaw(ctx, uris)
-	return connect.NewResponse(&prosav1.OrganizationsServiceDeleteResponse{}), nil
+	left := removeRaw(ctx, h.Pool, h.Obj, uris)
+	return connect.NewResponse(&prosav1.OrganizationsServiceDeleteResponse{FilesLeft: int32(left)}), nil
 }

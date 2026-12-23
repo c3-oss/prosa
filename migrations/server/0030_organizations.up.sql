@@ -89,6 +89,13 @@ CREATE TABLE deleted_sessions (
   deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Raw files that no session names any more, until the object storage says that
+-- they are gone.
+CREATE TABLE raw_removals (
+  uri   TEXT PRIMARY KEY,
+  since TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- detail keeps the names as they were.
 CREATE TABLE organization_activity (
   id              BIGSERIAL PRIMARY KEY,

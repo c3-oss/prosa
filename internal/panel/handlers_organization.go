@@ -105,7 +105,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
 	for _, i := range v.Invitations {
-		row := joinRow{ID: i.Id, Name: invitedTo(l, i), By: i.InvitedBy, Email: i.Email, Role: asRole(l, i.Role), Teams: naming(l, i.TeamNames, 6), Readers: naming(l, i.Readers, 8), Counters: naming(l, i.Counters, 8), Terms: i.Terms}
+		row := joinRow{ID: i.Id, Name: invitedTo(l, i), By: i.InvitedBy, Email: i.Email, Role: asRole(l, i.Role), Teams: l.List(i.TeamNames), Readers: l.List(i.Readers), Counters: l.List(i.Counters), Terms: i.Terms}
 		rows = append(rows, row)
 	}
 	if refused != "" {
@@ -150,8 +150,12 @@ func (p *Panel) handleLeave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Panel) handleDeleteOrganization(w http.ResponseWriter, r *http.Request) {
-	_, err := p.clients.Organizations.Delete(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceDeleteRequest{Name: r.FormValue("name")}))
-	p.leftOrganization(w, r, err, "org-deleted")
+	resp, err := p.clients.Organizations.Delete(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceDeleteRequest{Name: r.FormValue("name")}))
+	done := "org-deleted"
+	if err == nil && resp.Msg.FilesLeft > 0 {
+		done = "org-deleted-later"
+	}
+	p.leftOrganization(w, r, err, done)
 }
 
 func (p *Panel) leftOrganization(w http.ResponseWriter, r *http.Request, err error, done string) {

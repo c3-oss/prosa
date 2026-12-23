@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +40,9 @@ type world struct {
 	*httptest.Server
 	t    *testing.T
 	pool *pgxpool.Pool
+	raw  *storage.ObjectStore
+
+	rawDown atomic.Bool // the storage removes nothing
 
 	asked sync.Once
 	names []string // of the reports
@@ -73,7 +77,16 @@ func newWorld(t *testing.T) *world {
 	}())
 	require.NoError(t, err)
 
+	out := &world{t: t, pool: pool}
 	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			if out.rawDown.Load() {
+				w.WriteHeader(http.StatusForbidden)
+			} else {
+				w.WriteHeader(http.StatusNoContent)
+			}
+			return
+		}
 		w.Header().Set("ETag", `"etag"`)
 		http.ServeContent(w, r, "", time.Unix(1, 0), strings.NewReader("raw text of "+r.URL.Path))
 	}))
@@ -81,8 +94,10 @@ func newWorld(t *testing.T) *world {
 	client, err := minio.New(strings.TrimPrefix(raw.URL, "http://"), &minio.Options{Creds: credentials.NewStaticV4("a", "b", ""), Region: "us-east-1"})
 	require.NoError(t, err)
 
-	s := build(Config{AdminToken: adminToken}, pool, &storage.ObjectStore{Client: client, Bucket: "raw"})
-	w := &world{Server: httptest.NewServer(s.mux), t: t, pool: pool}
+	out.raw = &storage.ObjectStore{Client: client, Bucket: "raw"}
+	s := build(Config{AdminToken: adminToken}, pool, out.raw)
+	w := out
+	w.Server = httptest.NewServer(s.mux)
 	t.Cleanup(func() {
 		s.events.Close()
 		w.Close()
