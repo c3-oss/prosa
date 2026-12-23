@@ -246,4 +246,33 @@ func TestADeviceKeepsWhatIsOverSFTP(t *testing.T) {
 	require.True(t, strings.HasPrefix(stays, near.Address), stays)
 	require.NotContains(t, stays, " ")
 	require.FileExists(t, strings.TrimPrefix(stays, "file://"))
+
+	// The version before has the same bytes when only the projection is newer, so it can repair.
+	var first, sum string
+	var size int64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT raw_hash, size FROM storage_copies`).Scan(&first, &size))
+	kept, _, err := files.OpenURI(ctx, stays, 0, -1)
+	require.NoError(t, err)
+	hash := sha256.New()
+	_, err = io.Copy(hash, kept)
+	require.NoError(t, err)
+	require.NoError(t, kept.Close())
+	sum = hex.EncodeToString(hash.Sum(nil))
+	require.Equal(t, sum, first)
+	require.Positive(t, size)
+
+	// A place that is away is no matter of SFTP.
+	alone, err := rawstore.Open(ctx, pool, []rawstore.Setting{far})
+	require.NoError(t, err)
+	t.Cleanup(alone.Close)
+	_, err = pool.Exec(ctx, `UPDATE sessions SET raw_uri = $1 WHERE id = 'near'`, stays)
+	require.NoError(t, err)
+	list := connect.NewRequest(&prosav1.ManifestRequest{})
+	list.Header().Set("Authorization", "Bearer bearer-a")
+	manifest, err := newPushClient(t, pool, alone, "admin-token").Manifest(ctx, list)
+	require.NoError(t, err)
+	for _, e := range manifest.Msg.Entries {
+		require.Equal(t, e.Id == "far", e.Unproven, e.Id)
+		require.Equal(t, e.Id == "far", e.RawHash != "", e.Id)
+	}
 }

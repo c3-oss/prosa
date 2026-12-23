@@ -752,7 +752,9 @@ func (f *Files) leave(ctx context.Context, id, uri string) {
 	if f.pool == nil {
 		return
 	}
-	if _, err := f.pool.Exec(context.WithoutCancel(ctx), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
 		f.log.Warn("storage: a file stays behind", "uri", uri, "err", err)
 	}
 }

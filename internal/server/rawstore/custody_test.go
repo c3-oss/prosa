@@ -1836,18 +1836,22 @@ func TestACleanLeavesACopyThatIsCommittedLater(t *testing.T) {
 	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
 }
 
-// Somebody cleared the hidden folder of a server.
+// Somebody cleared the hidden folder.
 func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
 	t.Parallel()
-	d := newDisks(t, true)
-	require.NoError(t, d.files.Choose(t.Context(), d.place))
-	require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir)))
-	_, _, err := d.files.Put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
-	require.Error(t, err)
-	d.place.look(t.Context())
-	require.Nil(t, d.place.Health().Problem)
-	d.push("s000", "abc")
-	d.requireWhole(d.files)
+	for _, far := range []bool{true, false} {
+		d := newDisks(t, far)
+		require.NoError(t, d.files.Choose(t.Context(), d.place))
+		gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
+		gone()
+		d.push("s000", "abc")
+		gone()
+		for _, step := range d.place.Test(t.Context()) {
+			require.Nil(t, step.Err, step.Name)
+		}
+		require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
+		d.requireWhole(d.files)
+	}
 }
 
 // The place goes away right after it was found.

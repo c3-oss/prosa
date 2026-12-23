@@ -335,12 +335,14 @@ func TestPruneKeepsWhatTheServerCannotConfirm(t *testing.T) {
 func TestPruneKeepsWhatTheServerKeepsOverSFTP(t *testing.T) {
 	s := openPruneCommandStore(t)
 	far, farHash := seedCommandSession(t, s, "far", 60*24*time.Hour, []byte("raw"))
+	stale, _ := seedCommandSession(t, s, "stale", 60*24*time.Hour, []byte("raw of a third"))
 	moved, movedHash := seedCommandSession(t, s, "moved", 60*24*time.Hour, []byte("raw of another"))
 	asks := confirmHeld
 	restorePruneHooks(t)
 	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
 		return map[string]serverManifestRow{
 			"far":   {RawHash: farHash, ProjectionVersion: session.ProjectionVersion, Unproven: true},
+			"stale": {RawHash: "another", ProjectionVersion: session.ProjectionVersion, Unproven: true},
 			"moved": {RawHash: movedHash, ProjectionVersion: session.ProjectionVersion},
 		}, nil
 	}
@@ -359,12 +361,14 @@ func TestPruneKeepsWhatTheServerKeepsOverSFTP(t *testing.T) {
 		})
 		require.True(t, strings.HasPrefix(stderr, "Files that stay here: 1. The server keeps them over SFTP."), stderr)
 		require.NotContains(t, stderr, "prune far:", "it is said once for all of them")
+		require.Contains(t, stderr, "prune stale: not confirmed on server")
 		if len(args) == 1 {
 			require.Contains(t, stderr, "prune moved: the server keeps its copy over SFTP")
 		}
 	}
 	require.FileExists(t, far)
 	require.FileExists(t, moved)
+	require.FileExists(t, stale)
 
 	stdout, _ := captureStdoutStderr(t, func() {
 		cmd := newRootCmd()

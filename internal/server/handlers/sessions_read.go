@@ -119,7 +119,7 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			RawHash:           hash,
 			LastSyncedAt:      timestamppb.New(synced),
 			ProjectionVersion: version,
-			Unproven:          !proven,
+			Unproven:          there && !proven,
 		})
 	}
 	if err := rows.Err(); err != nil {

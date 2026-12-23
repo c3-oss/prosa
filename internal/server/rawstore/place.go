@@ -210,6 +210,12 @@ func (p *Place) tidy(ctx context.Context, id string) error {
 	return nil
 }
 
+func (p *Place) tidySoon(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
+	return p.tidy(ctx, p.ID())
+}
+
 // identify says which place is at the address. Its mark decides. One that this
 // database knows opens the place that it names. Any other, and one that cannot be
 // read, closes it, and stays as it is. Without a mark, only a new place gets one by
@@ -593,15 +599,27 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
-	if err := p.hold(ctx, base, func(g grip) error {
-		sending, w := p.watch(ctx)
-		defer w.end()
-		err := w.why(g.Put(sending, key, w.body(body), size))
-		if err != nil && unclear(err) {
-			p.undo(ctx, g, base, key)
+	send := func() error {
+		return p.hold(ctx, base, func(g grip) error {
+			sending, w := p.watch(ctx)
+			defer w.end()
+			err := w.why(g.Put(sending, key, w.body(body), size))
+			if err != nil && unclear(err) {
+				p.undo(ctx, g, base, key)
+			}
+			return err
+		})
+	}
+	err = send()
+	if errors.Is(err, ErrNotFound) { // somebody cleared the corner where files are written first
+		if err = p.tidySoon(ctx); err == nil {
+			_, err = body.Seek(0, io.SeekStart)
 		}
-		return err
-	}); err != nil {
+		if err == nil {
+			err = send()
+		}
+	}
+	if err != nil {
 		return "", 0, err
 	}
 	p.mu.Lock()
@@ -957,7 +975,9 @@ func (p *Place) Test(ctx context.Context) []Step {
 	}
 	steps = append(steps, Step{Name: "Find it", Took: time.Since(started), Err: AsProblem(err)})
 	if err == nil {
-		err = p.try(ctx, &steps)
+		if err = p.tidySoon(ctx); err == nil {
+			err = p.try(ctx, &steps)
+		}
 	}
 	if last := &steps[len(steps)-1]; last.Err == nil {
 		last.Err = AsProblem(err) // it went away between two steps

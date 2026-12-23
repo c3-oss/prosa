@@ -207,7 +207,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 				rec.Err = perr.Error()
 			}
 			_ = enc.Encode(rec)
-		} else if perr != nil && !serverHas[c.ID].Unproven {
+		} else if perr != nil && !staysOverSFTP(serverHas, c) {
 			fmt.Fprintf(os.Stderr, "prune %s: %v\n", c.ID, perr)
 		}
 	}
@@ -277,9 +277,14 @@ var errRawChanged = errors.New("local raw changed since the server confirmed it;
 
 var errUnproven = errors.New("the server keeps its copy over SFTP, where a disk can be swapped without prosa noticing, so this one stays")
 
+// staysOverSFTP says that nothing but SFTP speaks against pruning c.
+func staysOverSFTP(serverHas map[string]serverManifestRow, c store.PruneCandidate) bool {
+	return errors.Is(pruneServerReject(serverHas, c), errUnproven)
+}
+
 func countUnproven(serverHas map[string]serverManifestRow, candidates []store.PruneCandidate) (n int) {
 	for _, c := range candidates {
-		if serverHas[c.ID].Unproven {
+		if staysOverSFTP(serverHas, c) {
 			n++
 		}
 	}
@@ -291,11 +296,11 @@ func pruneServerReject(serverHas map[string]serverManifestRow, c store.PruneCand
 	if !ok || remote.RawHash != c.RawHash {
 		return fmt.Errorf("not confirmed on server (hash mismatch or missing); skipping")
 	}
-	if remote.Unproven {
-		return errUnproven
-	}
 	if remote.ProjectionVersion < c.ProjectionVersion {
 		return fmt.Errorf("server projection is stale; sync first, then prune")
+	}
+	if remote.Unproven {
+		return errUnproven
 	}
 	return nil
 }
