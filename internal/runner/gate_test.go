@@ -1,0 +1,76 @@
+package runner
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/runs"
+)
+
+func bash(line string) use {
+	in, _ := json.Marshal(map[string]string{"command": line})
+	return use{Tool: "Bash", Input: in}
+}
+
+func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.Symlink("/etc", filepath.Join(dir, "out")))
+
+	for _, line := range []string{
+		"ls -la", "cat a.txt | head -5", "git log --oneline -5", "git diff HEAD~1 -- a.txt", `grep -rn "func main" .`, "rg -n 'a|b' src 2>/dev/null",
+		"find . -name '*.go' && wc -l a.txt", "cat " + filepath.Join(dir, "a.txt"), "git status",
+	} {
+		require.Equal(t, allow, judge(runs.Look, dir, bash(line)), line)
+	}
+	for _, line := range []string{
+		"", "rm a.txt", "echo hi > a.txt", "cat a.txt; rm a.txt", "ls & rm a.txt", "cat $(rm a.txt)", "cat `rm a.txt`", "ls\nrm a.txt",
+		"find . -delete", "find . -exec rm {} +", "find . -fprintf x y", "sort -o a.txt a.txt", "sort -ro a.txt a.txt", "sort --output=a.txt a.txt",
+		"git commit", "git -c core.pager=sh log", "git diff --output=x", "git diff --ext-diff", "git grep -Osh x", "git branch -D x", "git",
+		"rg --pre sh x", "rg --pre=sh x", "cat /etc/passwd", "cat ../secret", "cat ~/x", "cat out/passwd", "cat o*/passwd", "cat [o]ut/passwd", "grep -rR x .", "find -L .", "grep -f/etc/passwd x", "head --x=/etc/passwd",
+		"cat <(ls)", `echo "$HOME"`, "FOO=1 ls", "env ls", "xargs rm", "sudo ls", "tee a.txt", "cat a.txt |", "| cat", "ls !!", "ls \\\nrm", "awk 1", "sed -i s/a/b/ a.txt",
+	} {
+		require.Equal(t, refuse, judge(runs.Look, dir, bash(line)), line)
+		require.Equal(t, ask, judge(runs.Edit, dir, bash(line)), line)
+	}
+	for _, tool := range []string{"Write", "WebFetch", "mcp__mail__send", "Read", "SomethingNew"} {
+		require.Equal(t, refuse, judge(runs.Look, dir, use{Tool: tool}), tool)
+		require.Equal(t, ask, judge(runs.Edit, dir, use{Tool: tool}), tool)
+	}
+}
+
+func TestAllowingForTheRestOfTheRunCoversWhatItSays(t *testing.T) {
+	dir := t.TempDir()
+	r, says := ruleFor(bash("go test ./..."), dir)
+	require.Equal(t, "commands that begin with go test", says)
+	require.True(t, r.covers(bash("go test -run X ./a"), dir))
+	for _, line := range []string{"go run .", "go test ./... && rm -rf x", "go test ./... > x", "gofmt", "go"} {
+		require.False(t, r.covers(bash(line), dir), line)
+	}
+
+	r, says = ruleFor(bash("npm run build"), dir)
+	require.Equal(t, "commands that begin with npm run build", says)
+	require.False(t, r.covers(bash("npm run deploy"), dir))
+
+	for _, line := range []string{"rm -rf build", "git commit -m x", "python3 x.py", "go test && go build", "A=1 go test"} {
+		r, says = ruleFor(bash(line), dir)
+		require.Equal(t, "this exact command", says, line)
+		require.True(t, r.covers(bash(line), dir))
+		require.False(t, r.covers(bash(line+" more"), dir), line)
+	}
+	r, says = ruleFor(bash("python3 -m unittest 2>&1 | tail -5"), dir)
+	require.Equal(t, "commands that begin with python3 -m unittest", says)
+	require.True(t, r.covers(bash("git status && python3 -m unittest tests.a"), dir))
+	require.False(t, r.covers(bash("python3 -m unittest | tee x"), dir))
+
+	_, says = ruleFor(use{Tool: "Write", Input: json.RawMessage(`{"file_path":"/etc/x"}`)}, dir)
+	require.Empty(t, says)
+	r, says = ruleFor(use{Tool: "WebFetch", Input: json.RawMessage(`{"url":"https://go.dev/doc"}`)}, dir)
+	require.Equal(t, "pages of go.dev", says)
+	require.False(t, r.covers(use{Tool: "WebFetch", Input: json.RawMessage(`{"url":"https://go.dev.evil.example/"}`)}, dir))
+	require.False(t, rule{}.covers(use{}, dir))
+}
