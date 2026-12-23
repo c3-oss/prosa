@@ -26,6 +26,8 @@ import (
 type Conversation struct {
 	Cost float64 // of all the files together
 	Sent bool    // the server has it
+	// Folder is where the conversation takes place.
+	Folder string
 }
 
 // Options are the parts that a runner gets from outside.
@@ -55,7 +57,6 @@ type Runner struct {
 	finder finder
 
 	mu    sync.Mutex
-	conf  Config
 	tasks map[string]*task
 	money sync.Mutex
 	wait  sync.WaitGroup
@@ -89,7 +90,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	if r.conf, err = LoadConfig(); err != nil {
+	if _, err := LoadConfig(); err != nil {
 		return err
 	}
 	if err := r.recover(ctx); err != nil {
@@ -126,10 +127,15 @@ func (r *Runner) task(rec *record) *task {
 	return t
 }
 
+// config is what this machine allows right now. It is read each time, so that
+// what its owner takes back is gone at once.
 func (r *Runner) config() Config {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.conf
+	conf, err := LoadConfig()
+	if err != nil {
+		r.Log.Error("nothing is allowed until this is right", "err", err)
+		return Config{Freedom: runs.Look, MaxRunning: 1}
+	}
+	return conf
 }
 
 // poll asks for orders, again and again. A change of the local file ends the
@@ -140,15 +146,7 @@ func (r *Runner) poll(ctx context.Context) {
 		pause = time.Second
 	)
 	for ctx.Err() == nil {
-		conf, err := LoadConfig()
-		if err != nil {
-			r.Log.Error("nothing is allowed until this is right", "err", err)
-			conf = Config{Freedom: runs.Look, MaxRunning: 1}
-		}
-		r.mu.Lock()
-		r.conf = conf
-		r.mu.Unlock()
-
+		conf := r.config()
 		asked, cancel := context.WithTimeout(ctx, 45*time.Second)
 		go watchConfig(asked, cancel)
 		res, err := r.Client.Poll(asked, connect.NewRequest(&prosav1.PollRequest{Machine: r.offer(ctx, conf), DoneKeys: done}))
@@ -303,6 +301,16 @@ func (r *Runner) busy() int {
 		}
 	}
 	return n
+}
+
+// mayChange says whether runs may still change what is in a folder.
+func (r *Runner) mayChange(folder string) error {
+	conf := r.config()
+	if !runs.Within(runs.Edit, conf.Freedom) {
+		return errors.New("this machine lets agents only look now, so nothing changes here. To change that, run there: prosa runner on --freedom edit")
+	}
+	_, err := conf.allowed(folder)
+	return err
 }
 
 // check compares a start with what this machine allows. The server did the

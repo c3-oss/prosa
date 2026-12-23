@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -247,7 +248,7 @@ func findFolders(ctx context.Context, allowed []string) []*prosav1.MachineFolder
 		seen[dir] = true
 		f := &prosav1.MachineFolder{Path: dir, Name: filepath.Base(dir), Git: git}
 		if git {
-			f.Remote = gitLine(ctx, dir, "remote", "get-url", "origin")
+			f.Remote = withoutKeys(gitLine(ctx, dir, "remote", "get-url", "origin"))
 		}
 		out = append(out, f)
 	}
@@ -277,6 +278,20 @@ func findFolders(ctx context.Context, allowed []string) []*prosav1.MachineFolder
 		}
 	}
 	return out
+}
+
+// withoutKeys takes a name, a password and a query out of the address of a
+// repository, because some people keep a token there.
+func withoutKeys(remote string) string {
+	at, err := url.Parse(remote)
+	if err != nil || at.Host == "" {
+		if strings.Contains(remote, "://") {
+			return ""
+		}
+		return remote
+	}
+	at.User, at.RawQuery, at.Fragment = nil, "", ""
+	return at.String()
 }
 
 func hasGit(dir string) bool {

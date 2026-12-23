@@ -42,7 +42,9 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	last, cancel := context.WithTimeout(last, 2*time.Minute)
 	defer cancel()
 	t.sync(last)
-	t.look(last)
+	if err := t.look(last); err != nil && how.state == runs.Done {
+		how = failed(err)
+	}
 	t.tidy(last)
 	t.mu.Lock()
 	run := t.rec.Run.Run
@@ -110,16 +112,21 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 	if run.SessionId != "" {
 		files := k.files(home, run.SessionId)
 		resume = len(files) > 0
-		if !resume && run.ResumeSessionId != "" {
-			return failed(fmt.Errorf("%s does not have this session on this machine any more, so it cannot go on with it. Hand it over as text instead", k.label))
+		if !resume && (run.ResumeSessionId != "" || t.rec.Found) {
+			return failed(fmt.Errorf("%s does not have this conversation on this machine any more, so it cannot go on with it. Start a new run that knows what was said: open the session and choose Continue", k.label))
 		}
-		if at, _ := touched(files); resume && run.SessionId == run.ResumeSessionId && len(t.rec.Started) == 1 && time.Since(at) < inUse {
+		if at, _ := touched(files); resume && !t.rec.Measured && time.Since(at) < inUse {
 			return failed(errors.New("somebody is using this session on that machine right now. Close it there first"))
 		}
-		if resume && !t.rec.Measured && run.SessionId == run.ResumeSessionId {
+		if resume && !t.rec.Measured { // somebody else began it
 			got, err := t.r.Import(ctx, run.Agent, run.Profile, files)
 			if err != nil {
 				return failed(fmt.Errorf("the session could not be read: %w", err))
+			}
+			if _, err := t.r.config().allowed(got.Folder); err != nil {
+				entry.Event, entry.Text = "refuse", "session "+run.SessionId
+				t.r.disk.log(entry)
+				return failed(err)
 			}
 			t.mu.Lock()
 			t.rec.Before = got.Cost
@@ -181,12 +188,15 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 		t.mu.Unlock()
 		return nil
 	}
-	copies := ""
+	copies, left := "", ""
+	if run.Review == runs.ReviewBranched {
+		left = run.Branch
+	}
 	if run.OwnCopy {
 		copies = t.r.copies
 		t.set(func(run *prosav1.Run) { run.Activity = "Making a copy of the project" })
 	}
-	work, err := openWorkspace(ctx, dir, copies, run.Title, run.Id)
+	work, err := openWorkspace(ctx, dir, copies, run.Title, run.Id, left)
 	if err != nil {
 		return err
 	}
@@ -201,7 +211,7 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 // stay starts the agent and follows it to its end.
 func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom string) ending {
 	run := t.rec.Run.Run
-	s.Pid = t.r.disk.path("runs", run.Id+".pid")
+	s.Pid, s.Parent = t.r.disk.path("runs", run.Id+".pid"), os.Getpid()
 	_ = os.Remove(s.Pid)
 	spec := t.r.disk.path("runs", run.Id+".shim.json")
 	if err := writeJSON(spec, s); err != nil {
@@ -430,7 +440,7 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 				at := time.Now()
 				t.sync(context.WithoutCancel(ctx))
 				if edited {
-					t.look(context.WithoutCancel(ctx))
+					_ = t.look(context.WithoutCancel(ctx)) // the end looks again
 					t.tell()
 				}
 				synced <- time.Since(at)

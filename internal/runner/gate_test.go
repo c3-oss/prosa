@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -37,6 +38,8 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 		"cat <(ls)", `echo "$HOME"`, "FOO=1 ls", "env ls", "xargs rm", "sudo ls", "tee a.txt", "cat a.txt |", "| cat", "ls !!", "ls \\\nrm", "awk 1", "sed -i s/a/b/ a.txt",
 		"cd /etc && cat passwd", "cd out && cat passwd", "cd", "ls;; ls", "sed -n '1p;w x' a.txt", "sed -n 1p a.txt -i", "sed -n 1p out/passwd", "sed -n '1e rm x' a.txt",
 		"echo \"a`rm x`\"", `echo "a\\$(rm x)"`, `echo "a`, "echo \"a\nrm\"",
+		"sort --compress-prog=./x a.txt", "sort --files0-from=x", "sort --random-source=/etc/passwd", "git grep --open-files-in-pag=./x a", "git log --outp=x",
+		"diff a.txt b.txt", "date -s 0", "rg --hostname-bin=./x a", "rg -z a", "grep --dereference-recursive x .", "tree -R", "tree -o x", "ls --hyperlink", "file -m x a.txt",
 	} {
 		require.Equal(t, refuse, judge(runs.Look, dir, bash(line)), line)
 		require.Equal(t, ask, judge(runs.Edit, dir, bash(line)), line)
@@ -45,6 +48,20 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 		require.Equal(t, refuse, judge(runs.Look, dir, use{Tool: tool}), tool)
 		require.Equal(t, ask, judge(runs.Edit, dir, use{Tool: tool}), tool)
 	}
+}
+
+func TestLookingWithGitStartsNoProgramOfTheProject(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, exec.Command("git", "init", "-q", dir).Run())
+	require.Equal(t, allow, judge(runs.Look, dir, bash("git status")))
+	for _, setting := range [][]string{
+		{"core.fsmonitor", "./x"}, {"core.pager", "./x"}, {"diff.a.textconv", "./x"}, {"diff.external", "./x"}, {"filter.a.clean", "./x"}, {"include.path", "../x"}, {"pager.log", "./x"},
+	} {
+		require.NoError(t, exec.Command("git", "-C", dir, "config", setting[0], setting[1]).Run())
+		require.Equal(t, refuse, judge(runs.Look, dir, bash("git status")), setting[0])
+		require.NoError(t, exec.Command("git", "-C", dir, "config", "--unset", setting[0]).Run())
+	}
+	require.Equal(t, allow, judge(runs.Look, dir, bash("git status")))
 }
 
 func TestAllowingForTheRestOfTheRunCoversWhatItSays(t *testing.T) {

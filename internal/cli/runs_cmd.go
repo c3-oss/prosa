@@ -554,7 +554,7 @@ func newRunsReplyCmd() *cobra.Command {
 			return r.watch(ctx, resp.Msg.Run.Id, false)
 		},
 	}
-	cmd.Flags().StringVar(&freedom, "freedom", "", "what it may do: look, edit or full (as before)")
+	cmd.Flags().StringVar(&freedom, "freedom", "", "what it may do: look, edit or full (as before, but full only when you say so)")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "do not watch")
 	return cmd
 }

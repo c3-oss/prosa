@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"path/filepath"
@@ -61,19 +62,66 @@ func judge(freedom, dir string, u use) verdict {
 	return refuse
 }
 
-// readers only read, whatever their arguments are, but for the ones listed
-// with them. Commands that can start another one are not here.
-var readers = map[string][]string{
-	"ls": nil, "cat": nil, "head": nil, "tail": nil, "wc": nil, "cut": nil, "nl": nil,
-	"pwd": nil, "echo": nil, "stat": nil, "du": nil, "df": nil, "basename": nil, "dirname": nil, "diff": nil, "cmp": nil, "true": nil,
-	// The ones that follow links are left out too: a link can point outside.
-	"grep": {"-R", "--dereference-recursive"},
-	"rg":   {"--pre", "--hostname-bin", "-z", "--search-zip", "-L", "--follow"},
-	"sort": {"-o", "--output", "--compress-program", "-T"},
-	"tree": {"-o", "-l"},
-	"find": {"-L", "-follow", "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"},
-	"git":  {"--output", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "--exec", "--upload-pack"},
+// options are what a reading command may be given. Everything else is not
+// known to only read, so it is refused: a list of bad ones would miss some.
+type options struct {
+	flags  string // letters without a value
+	values string // letters with one, in the same word or in the next
+	long   string // long names, whole
+	any    bool   // it cannot read a file at all
 }
+
+// readers are the commands that only read with these options. Not here are the
+// ones that can start another command, and options that follow links.
+var readers = map[string]options{
+	"ls":       {flags: "aAdFghilnoprRsStuUvxX1cCmGk", long: "all almost-all human-readable recursive reverse size directory classify group-directories-first color"},
+	"cat":      {flags: "AbeEnstTuv", long: "number number-nonblank show-all"},
+	"head":     {flags: "qv0123456789", values: "nc", long: "lines bytes quiet verbose"},
+	"tail":     {flags: "qv0123456789", values: "nc", long: "lines bytes quiet verbose"},
+	"wc":       {flags: "clmwL", long: "lines words bytes chars"},
+	"cut":      {flags: "s", values: "dfcb", long: "delimiter fields characters bytes only-delimited complement output-delimiter"},
+	"nl":       {flags: "p", values: "bfhilnsvw"},
+	"stat":     {flags: "x", values: "cf", long: "format printf"},
+	"du":       {flags: "abchkmsS", values: "d", long: "max-depth human-readable summarize all total apparent-size"},
+	"df":       {flags: "hkTPi", long: "human-readable"},
+	"pwd":      {flags: "LP"},
+	"echo":     {any: true},
+	"true":     {any: true},
+	"basename": {any: true},
+	"dirname":  {any: true},
+	"sort": {
+		flags: "bdfgiMhnrRVcCmsuz", values: "kt",
+		long: "reverse unique numeric-sort human-numeric-sort version-sort general-numeric-sort ignore-case stable key field-separator",
+	},
+	"tree": {flags: "adfisFhpugDtrcUnCAQxJX", values: "LPI", long: "noreport dirsfirst gitignore prune du"},
+	"grep": {
+		flags: "abcEFGhHiIlLnoPqrsTUvwxyzZ0123456789", values: "ABCem",
+		long: "recursive line-number ignore-case files-with-matches files-without-match include exclude exclude-dir count context after-context " +
+			"before-context extended-regexp fixed-strings perl-regexp word-regexp line-regexp only-matching no-messages max-count with-filename " +
+			"no-filename invert-match color colour regexp text quiet null binary-files",
+	},
+	"rg": {
+		flags: "acFHiIlnNoPpqsSUvwxu0.", values: "ABCegmMtTrd",
+		long: "files hidden glob iglob type type-not type-list count count-matches files-with-matches files-without-match ignore-case smart-case " +
+			"case-sensitive fixed-strings word-regexp line-regexp line-number no-line-number heading no-heading context after-context before-context " +
+			"max-count max-depth max-columns multiline multiline-dotall only-matching pcre2 json stats sort sortr no-ignore no-ignore-vcs color trim " +
+			"replace regexp no-messages null column vimgrep invert-match text with-filename no-filename quiet",
+	},
+	"git": {
+		flags: "abcdeEFghiIlmopqrstuvwzPN0123456789", values: "nSGUMCL",
+		long: "oneline stat shortstat numstat name-only name-status graph all decorate no-decorate pretty format abbrev-commit no-abbrev-commit abbrev date " +
+			"since until after before author committer grep max-count skip reverse merges no-merges first-parent follow patch no-patch cached staged unified " +
+			"word-diff color no-color no-renames find-renames diff-filter summary short branch branches tags remotes porcelain show-toplevel abbrev-ref verify " +
+			"is-inside-work-tree git-dir show-prefix always long count left-right cherry-pick others exclude-standard ignored modified deleted line-number " +
+			"ignore-case topo-order date-order minimal ignore-all-space ignore-space-change ignore-blank-lines no-ext-diff no-textconv exit-code quiet raw " +
+			"symbolic-full-name root untracked-files ignore-submodules full-name files-with-matches fixed-strings extended-regexp perl-regexp word-regexp " +
+			"dirty numbered email compact-summary dirstat",
+	},
+}
+
+// findWords are the tests and actions of find that only look.
+var findWords = strings.Fields("-name -iname -path -ipath -wholename -type -maxdepth -mindepth -not -o -or -a -and -size -mtime -mmin -newer -empty " +
+	"-print -print0 -ls -prune -regex -iregex -regextype -printf -perm -user -group -depth -xdev -mount -quit -true -false -links")
 
 var gitReaders = []string{"status", "log", "diff", "show", "blame", "ls-files", "ls-tree", "rev-parse", "describe", "shortlog", "grep", "cat-file", "rev-list", "merge-base"}
 
@@ -87,24 +135,45 @@ func onlyReads(line, dir string) bool {
 }
 
 func reads(words []string, dir string) bool {
-	switch words[0] {
+	name, args := words[0], words[1:]
+	switch name {
 	case "cd": // to where it is already
-		return len(words) == 2 && filepath.IsAbs(words[1]) && filepath.Clean(words[1]) == filepath.Clean(dir)
+		return len(args) == 1 && filepath.IsAbs(args[0]) && filepath.Clean(args[0]) == filepath.Clean(dir)
 	case "sed": // it can write and run things, but not when it prints lines
-		return len(words) > 2 && words[1] == "-n" && linesOnly.MatchString(words[2]) &&
-			!slices.ContainsFunc(words[3:], func(w string) bool { return strings.HasPrefix(w, "-") || !stays(w, dir) })
+		return len(args) > 1 && args[0] == "-n" && linesOnly.MatchString(args[1]) &&
+			!slices.ContainsFunc(args[2:], func(w string) bool { return strings.HasPrefix(w, "-") || !stays(w, dir) })
+	case "find":
+		return !slices.ContainsFunc(args, func(w string) bool {
+			return strings.HasPrefix(w, "-") && !slices.Contains(findWords, w) || !stays(w, dir)
+		})
+	case "git": // the settings of a repository can name programs that git then starts
+		if len(args) == 0 || !slices.Contains(gitReaders, args[0]) || len(programs(context.Background(), dir)) > 0 {
+			return false
+		}
+		args = args[1:]
 	}
-	bad, known := readers[words[0]]
-	if !known || words[0] == "git" && (len(words) < 2 || !slices.Contains(gitReaders, words[1])) {
+	known, ok := readers[name]
+	if !ok {
 		return false
 	}
-	for _, w := range words[1:] {
-		for _, b := range bad {
-			if w == b || strings.HasPrefix(w, b+"=") || len(b) == 2 && strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") && strings.Contains(w, b[1:]) {
-				return false
-			}
+	return !slices.ContainsFunc(args, func(w string) bool { return !known.any && !known.allow(w) || !stays(w, dir) })
+}
+
+// allow says whether a word is an operand or an option that is known. A long
+// name has to be whole, because a command also takes the beginning of one.
+func (o options) allow(word string) bool {
+	if !strings.HasPrefix(word, "-") || word == "-" || word == "--" {
+		return true
+	}
+	if long, ok := strings.CutPrefix(word, "--"); ok {
+		long, _, _ = strings.Cut(long, "=")
+		return slices.Contains(strings.Fields(o.long), long)
+	}
+	for _, letter := range word[1:] {
+		if strings.ContainsRune(o.values, letter) {
+			return true
 		}
-		if !stays(w, dir) {
+		if !strings.ContainsRune(o.flags, letter) {
 			return false
 		}
 	}

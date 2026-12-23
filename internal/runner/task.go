@@ -67,6 +67,7 @@ func (t *task) begin(o *prosav1.RunOrder) bool {
 	had, now := t.rec.Run.Run, proto.Clone(o.Run).(*prosav1.Run)
 	if len(t.rec.Started) > 0 { // what happened here is known best here
 		now.SessionId, now.Branch, now.Review, now.CostUsd = had.SessionId, had.Branch, had.Review, had.CostUsd
+		now.Folder, now.Agent, now.Profile, now.OwnCopy = had.Folder, had.Agent, had.Profile, had.OwnCopy
 		now.FilesChanged, now.LinesAdded, now.LinesRemoved = had.FilesChanged, had.LinesAdded, had.LinesRemoved
 	}
 	now.State, now.Activity, now.Error, now.Question, now.LiveText = runs.Running, "Getting ready", "", nil, ""
@@ -209,17 +210,22 @@ func (t *task) recover(ctx context.Context) {
 		return
 	}
 	t.working = true
-	left, order := t.rec.Process, t.rec.Order
 	run := t.rec.Run.Run
+	left, order := t.rec.Process, t.rec.Order
+	pid := t.r.disk.path("runs", run.Id+".pid")
+	if p, ok := readProcess(pid); ok && left.Pid == 0 { // it stopped before it wrote down who that was
+		left = p
+	}
 	if !runs.Ended(run.State) {
 		run.State, run.Activity, run.Question, run.LiveText = runs.Interrupted, "", nil, ""
 		run.Error = "The runner on this machine stopped in the middle. What was said is saved, and you can go on from here."
 	}
 	t.mu.Unlock()
 	left.endOrphan()
+	_ = os.Remove(pid)
 	end := t.reporting(ctx)
 	t.sync(ctx)
-	t.look(ctx)
+	_ = t.look(ctx) // it is in the log
 	end()
 	t.finish(ctx)
 	if order != "" {
@@ -235,12 +241,13 @@ func (t *task) sync(ctx context.Context) {
 	files := t.files()
 	if len(files) == 0 {
 		t.mu.Lock()
-		t.rec.Synced = true
+		t.rec.Synced = t.rec.Synced || !t.rec.Found // a file that is gone may come back
 		t.mu.Unlock()
 		return
 	}
 	t.seenAt, t.seen = touched(files)
 	t.mu.Lock()
+	t.rec.Found = true
 	run := t.rec.Run.Run
 	agent, profile, live, complete := run.Agent, run.Profile, run.LiveText, t.liveDone
 	t.mu.Unlock()
@@ -295,20 +302,20 @@ func (t *task) grown() bool {
 }
 
 // look finds out what the run changed.
-func (t *task) look(ctx context.Context) {
+func (t *task) look(ctx context.Context) error {
 	t.mu.Lock()
 	work := t.rec.Work
 	t.mu.Unlock()
 	if work.Base == "" {
-		return
+		return nil
 	}
 	if _, err := os.Stat(work.Dir); err != nil {
-		return
+		return nil //nolint:nilerr // the copy is gone, so there is nothing to tell
 	}
 	found, err := work.changes(ctx)
 	if err != nil {
 		t.r.Log.Warn("cannot tell what changed", "err", err)
-		return
+		return err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -325,6 +332,7 @@ func (t *task) look(ctx context.Context) {
 		}
 	}
 	t.changes, t.newChanges = found, true
+	return nil
 }
 
 func (t *task) answer(a *prosav1.AnswerRunRequest) {
@@ -376,8 +384,13 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 	title := run.Title
 	t.mu.Unlock()
 	t.save()
-	if by != "" {
-		t.r.disk.log(Entry{Event: order, Run: run.Id, By: by, Folder: work.Repo, Text: title})
+	refused := t.r.mayChange(run.Folder)
+	entry := Entry{Event: order, Run: run.Id, By: by, Folder: work.Repo, Text: title}
+	if refused != nil {
+		entry.Event, entry.Text = "refuse", order+": "+title
+	}
+	if by != "" || refused != nil {
+		t.r.disk.log(entry)
 	}
 	t.r.wait.Go(func() {
 		end := t.reporting(ctx)
@@ -386,15 +399,17 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 			err    error
 			review string
 		)
-		switch order {
-		case runs.OrderKeep:
+		switch {
+		case refused != nil:
+			err = refused
+		case order == runs.OrderKeep:
 			review, err = runs.ReviewKept, work.keep(ctx, title)
-		case runs.OrderBranch:
+		case order == runs.OrderBranch:
 			review = runs.ReviewBranched
 			if err = work.commit(ctx, title); err == nil {
 				err = work.remove(ctx, false)
 			}
-		case runs.OrderDiscard:
+		case order == runs.OrderDiscard:
 			review, err = runs.ReviewDiscarded, work.remove(ctx, true)
 		}
 		t.mu.Lock()

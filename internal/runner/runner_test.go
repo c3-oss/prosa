@@ -89,6 +89,7 @@ func (s *server) Report(_ context.Context, req *connect.Request[prosav1.ReportRe
 }
 
 type lab struct {
+	from    string // where every conversation says it takes place
 	t       *testing.T
 	s       *server
 	repo    string
@@ -172,7 +173,7 @@ func (l *lab) start() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		// Every message of the agent costs a dollar.
-		return Conversation{Cost: float64(max(0, len(transcript(files))-1)), Sent: !l.offline}, nil
+		return Conversation{Cost: float64(max(0, len(transcript(files))-1)), Sent: !l.offline, Folder: orElse(l.from, l.repo)}, nil
 	}})
 	require.NoError(l.t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -403,16 +404,19 @@ func TestHowItCanFail(t *testing.T) {
 	}
 }
 
+func (l *lab) keepFails(id, says string) {
+	l.t.Helper()
+	l.order(id, runs.OrderKeep, nil)
+	got := l.wait(id, func(r *prosav1.ReportRequest) bool { return strings.Contains(r.Run.Error, says) }).Run
+	require.Equal(l.t, runs.ReviewOpen, got.Review)
+}
+
 func TestChangesThatDoNotFit(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("clash0001", runs.Edit, "write a.txt theirs", nil)
 	l.wait("clash0001", in(runs.Done))
 	l.write("a.txt", "mine\n")
-	keep := func(says string) {
-		l.order("clash0001", runs.OrderKeep, nil)
-		got := l.wait("clash0001", func(r *prosav1.ReportRequest) bool { return strings.Contains(r.Run.Error, says) }).Run
-		require.Equal(t, runs.ReviewOpen, got.Review)
-	}
+	keep := func(says string) { l.keepFails("clash0001", says) }
 	keep("not committed")
 	require.Equal(t, "M a.txt", l.git("status", "--porcelain"))
 	l.git("commit", "-qam", "mine")
@@ -422,6 +426,144 @@ func TestChangesThatDoNotFit(t *testing.T) {
 	l.order("clash0001", runs.OrderBranch, nil)
 	got := l.wait("clash0001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewBranched }).Run
 	require.Equal(t, "theirs", l.git("show", got.Branch+":a.txt"))
+}
+
+func TestABranchIsNeverLost(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("branch001", runs.Edit, "write b.txt two", nil)
+	l.wait("branch001", in(runs.Done))
+	l.order("branch001", runs.OrderBranch, nil)
+	first := l.wait("branch001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewBranched }).Run.Branch
+
+	l.ask("branch001", runs.Edit, "write c.txt three", nil)
+	got := l.wait("branch001", func(r *prosav1.ReportRequest) bool { return r.MessageId == 3 && r.Run.State == runs.Done })
+	require.NotEqual(t, first, got.Run.Branch)
+	require.Equal(t, int32(2), got.Run.FilesChanged, "it goes on from what is on the branch")
+	require.Equal(t, "two", l.git("show", first+":b.txt"))
+	l.order("branch001", runs.OrderDiscard, nil)
+	l.wait("branch001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewDiscarded })
+	require.Equal(t, "two", l.git("show", first+":b.txt"))
+}
+
+func TestKeepingNeverReplacesAFileOutsideGit(t *testing.T) {
+	l := newLab(t, nil)
+	l.write(".gitignore", "*.env\n")
+	l.git("add", ".")
+	l.git("commit", "-qm", "ignore")
+	l.ask("ignored01", runs.Edit, "write my.env theirs\nwrite .gitignore no", nil)
+	l.wait("ignored01", in(runs.Done))
+	l.write("my.env", "mine")
+	l.keepFails("ignored01", "its own my.env")
+	body, err := os.ReadFile(filepath.Join(l.repo, "my.env"))
+	require.NoError(t, err)
+	require.Equal(t, "mine", string(body))
+}
+
+func TestChangedGitSettingsAreNotTouched(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("config001", runs.Edit, "write b.txt two", nil)
+	l.wait("config001", in(runs.Done))
+	ran := filepath.Join(l.home, "ran")
+	l.git("config", "filter.x.clean", "touch "+ran)
+	l.write(".git/info/attributes", "* filter=x\n")
+	l.keepFails("config001", "git settings of shop changed")
+	require.NoFileExists(t, ran)
+}
+
+func TestChangesNeedWhatTheMachineAllowsNow(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("revoked01", runs.Edit, "write b.txt two", nil)
+	l.wait("revoked01", in(runs.Done))
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	folders := conf.Folders
+	conf.Folders = []string{filepath.Join(l.home, "outside")}
+	require.NoError(t, conf.Save())
+	l.keepFails("revoked01", "not open to prosa")
+	conf.Folders, conf.Freedom = folders, runs.Look
+	require.NoError(t, conf.Save())
+	l.keepFails("revoked01", "only look now")
+	require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+}
+
+func TestARunStaysWhereItBegan(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("moves0001", runs.Edit, "write b.txt two", nil)
+	l.wait("moves0001", in(runs.Done))
+	l.ask("moves0001", runs.Edit, "write c.txt three", func(o *prosav1.RunOrder) {
+		o.Run.Folder, o.Run.OwnCopy = filepath.Join(l.home, "code", "notes"), false
+	})
+	got := l.wait("moves0001", func(r *prosav1.ReportRequest) bool { return r.MessageId == 2 && r.Run.State == runs.Done }).Run
+	require.Equal(t, l.repo, got.Folder)
+	require.Equal(t, int32(2), got.FilesChanged)
+	require.NoFileExists(t, filepath.Join(l.repo, "c.txt"))
+}
+
+func TestSessionsOfOthers(t *testing.T) {
+	l := newLab(t, nil)
+	folder := filepath.Join(l.home, "claude", "projects", "x")
+	require.NoError(t, os.MkdirAll(folder, 0o700))
+	id := "11111111-2222-4333-8444-555555555555"
+	file := filepath.Join(folder, id+".jsonl")
+	require.NoError(t, os.WriteFile(file, []byte(`{"message":{"content":"hi"}}`+"\n"), 0o600))
+	long := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(file, long, long))
+
+	l.mu.Lock()
+	l.from = filepath.Join(l.home, "outside")
+	l.mu.Unlock()
+	l.ask("others001", runs.Look, "say hello", func(o *prosav1.RunOrder) { o.Run.SessionId = id })
+	require.Contains(t, l.wait("others001", in(runs.Failed)).Run.Error, "not open to prosa", "also when the server does not say that it is of someone else")
+	require.Equal(t, []string{"hi"}, transcript([]string{file}))
+}
+
+func TestAConversationThatIsGone(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("gone00001", runs.Look, "say hello", nil)
+	run := l.wait("gone00001", in(runs.Done)).Run
+	k, _ := kindOf(claude)
+	for _, f := range k.files(filepath.Join(l.home, "claude"), run.SessionId) {
+		require.NoError(t, os.Remove(f))
+	}
+	l.ask("gone00001", runs.Look, "say more", nil)
+	require.Contains(t, l.wait("gone00001", in(runs.Failed)).Run.Error, "does not have this conversation")
+}
+
+func TestAnAgentThatAnEarlierRunnerLeft(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("orphan001", runs.Look, "say hello", nil)
+	l.wait("orphan001", in(runs.Done))
+	l.stop()
+	left := exec.Command("sleep", "60")
+	left.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	require.NoError(t, left.Start())
+	gone := make(chan error, 1)
+	go func() { gone <- left.Wait() }()
+	d := disk{dir: filepath.Join(l.home, "prosa", "runner")}
+	recs, err := d.load()
+	require.NoError(t, err)
+	recs[0].Run.State, recs[0].Process = runs.Running, process{}
+	require.NoError(t, d.save(recs[0]))
+	require.NoError(t, writeFile(d.path("runs", "orphan001.pid"), []byte(strconv.Itoa(left.Process.Pid)+" "+began(left.Process.Pid))))
+	l.start()
+	l.wait("orphan001", in(runs.Interrupted))
+	select {
+	case <-gone:
+	case <-time.After(10 * time.Second):
+		_ = left.Process.Kill()
+		t.Fatal("it is still there")
+	}
+}
+
+func TestAddressesGoWithoutKeys(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://marlow:secret@example.com/shop.git?token=x#y": "https://example.com/shop.git",
+		"https://ghp_x@example.com/shop.git":                   "https://example.com/shop.git",
+		"git@example.com:marlow/shop.git":                      "git@example.com:marlow/shop.git",
+		"https://a:%zz@example.com/x":                          "",
+	} {
+		require.Equal(t, want, withoutKeys(in))
+	}
 }
 
 func TestFoldersThatCannotBeOpened(t *testing.T) {

@@ -82,6 +82,9 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 			problems = append(problems, err)
 			continue
 		}
+		if out.Folder == "" && sess.ProjectPath != nil {
+			out.Folder = *sess.ProjectPath
+		}
 		if usd := pricing.SessionCost(sess).USD; usd != nil {
 			out.Cost += *usd
 		}

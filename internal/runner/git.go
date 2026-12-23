@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +57,26 @@ func gitLine(ctx context.Context, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
+// startsPrograms are git settings whose value is a command.
+var startsPrograms = regexp.MustCompile(`^(filter|gpg|pager|include|includeif)\.|(^|\.)(driver|textconv|command|external|fsmonitor|pager|editor|sshcommand|gitproxy|askpass|alternaterefscommand)$`)
+
+// programs are the settings of a repository itself, and not of its owner, that
+// make git start something. Reading them starts nothing.
+func programs(ctx context.Context, dir string) []string {
+	out, err := git(ctx, dir, nil, "config", "--list", "--show-scope", "--includes", "-z")
+	if err != nil {
+		return []string{"unreadable"}
+	}
+	var found []string
+	for f := strings.Split(out, "\x00"); len(f) > 1; f = f[2:] {
+		name, value, _ := strings.Cut(f[1], "\n")
+		if (f[0] == "local" || f[0] == "worktree") && startsPrograms.MatchString(strings.ToLower(name)) && value != "true" && value != "false" {
+			found = append(found, name+"="+value)
+		}
+	}
+	return found
+}
+
 // workspace is where a run works, and what is needed to say what it changed.
 type workspace struct {
 	Repo   string `json:"repo,omitempty"`   // the project's own checkout, empty without git
@@ -62,11 +84,34 @@ type workspace struct {
 	Copy   string `json:"copy,omitempty"`   // the worktree of the run, when it has one
 	Branch string `json:"branch,omitempty"` // of the worktree
 	Base   string `json:"base,omitempty"`   // the tree or commit before the run
+	// What git would start on its own here, and where its settings are, as it
+	// was before an agent could write.
+	Programs []string `json:"programs,omitempty"`
+	GitDir   string   `json:"git_dir,omitempty"`
+}
+
+// place is where git works for this run.
+func (w workspace) place() string { return orElse(w.Copy, w.Repo) }
+
+// same fails when git would start something now that it did not before, because
+// then the agent may have asked for it.
+func (w workspace) same(ctx context.Context) error {
+	if w.GitDir != "" && gitLine(ctx, w.place(), "rev-parse", "--absolute-git-dir") != w.GitDir || !slices.Equal(programs(ctx, w.place()), w.Programs) {
+		return fmt.Errorf("the git settings of %s changed during the run, and they can start programs. So prosa does not touch it. Look at .git/config there", filepath.Base(w.Repo))
+	}
+	return nil
+}
+
+func (w workspace) noted(ctx context.Context) workspace {
+	w.Programs, w.GitDir = programs(ctx, w.place()), gitLine(ctx, w.place(), "rev-parse", "--absolute-git-dir")
+	return w
 }
 
 // openWorkspace prepares the folder of a run: a worktree on a new branch, or
 // the folder itself with a note of how it was.
-func openWorkspace(ctx context.Context, folder, own, title, id string) (workspace, error) {
+//
+// left is the branch that an earlier message of the run left, to go on from.
+func openWorkspace(ctx context.Context, folder, own, title, id, left string) (workspace, error) {
 	w := workspace{Dir: folder}
 	top := gitLine(ctx, folder, "rev-parse", "--show-toplevel")
 	if top == "" {
@@ -79,7 +124,7 @@ func openWorkspace(ctx context.Context, folder, own, title, id string) (workspac
 	if own == "" {
 		var err error
 		w.Base, err = snapshot(ctx, top)
-		return w, err
+		return w.noted(ctx), err
 	}
 	base := gitLine(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")
 	if base == "" {
@@ -91,21 +136,33 @@ func openWorkspace(ctx context.Context, folder, own, title, id string) (workspac
 	}
 	w.Copy = filepath.Join(own, slug(filepath.Base(top), 30)+"-"+id)
 	w.Dir = filepath.Join(w.Copy, rel)
-	w.Branch = "prosa/" + slug(title, 28) + "-" + id
 	w.Base = base
+	from := base
+	if left != "" {
+		if tip := gitLine(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+left+"^{commit}"); tip != "" {
+			if common := gitLine(ctx, top, "merge-base", base, tip); common != "" {
+				from, w.Base = tip, common
+			}
+		}
+	}
+	name := "prosa/" + slug(title, 28) + "-" + id
+	w.Branch = name
+	for n := 2; gitLine(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+w.Branch) != ""; n++ {
+		w.Branch = fmt.Sprintf("%s-%d", name, n) // what is there may be wanted
+	}
 	if err := os.MkdirAll(own, 0o700); err != nil {
 		return w, err
 	}
 	// What an earlier try or an earlier message left.
 	_, _ = git(ctx, top, nil, "worktree", "prune")
-	if _, err := git(ctx, top, nil, "worktree", "add", "--quiet", "-B", w.Branch, w.Copy, base); err != nil {
+	if _, err := git(ctx, top, nil, "worktree", "add", "--quiet", "-b", w.Branch, w.Copy, from); err != nil {
 		return w, fmt.Errorf("git could not make a copy of the project: %w", err)
 	}
 	if _, err := os.Stat(w.Dir); err != nil {
 		_ = w.remove(ctx, true)
 		return w, fmt.Errorf("%s is not in the last commit, so it is not in a copy. Commit it first, or work in the folder itself", rel)
 	}
-	return w, nil
+	return w.noted(ctx), nil
 }
 
 // slug makes a name safe for a branch and a folder.
@@ -154,6 +211,9 @@ func snapshot(ctx context.Context, dir string) (string, error) {
 func (w workspace) changes(ctx context.Context) ([]*prosav1.RunChange, error) {
 	if w.Repo == "" || w.Base == "" {
 		return nil, nil
+	}
+	if err := w.same(ctx); err != nil {
+		return nil, err
 	}
 	dir, base := w.Repo, w.Base
 	if w.Copy != "" {
@@ -250,6 +310,9 @@ func atoi32(s string) int32 {
 
 // commit puts everything in the copy on its branch.
 func (w workspace) commit(ctx context.Context, message string) error {
+	if err := w.same(ctx); err != nil {
+		return err
+	}
 	if _, err := git(ctx, w.Copy, nil, "add", "--all", "."); err != nil {
 		return err
 	}
@@ -280,6 +343,9 @@ func (w workspace) keep(ctx context.Context, message string) error {
 	if gitLine(ctx, w.Repo, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") != "" {
 		return errors.New("the project is in the middle of a merge. Finish that first")
 	}
+	if own := w.inTheWay(ctx); own != "" {
+		return fmt.Errorf("the project has its own %s, which is not in git, and these changes bring one too. Move yours away first, or leave this as a branch", own)
+	}
 	out, err := git(ctx, w.Repo, who, "merge", "--no-edit", "--no-verify", w.Branch)
 	if err == nil {
 		return w.remove(ctx, true)
@@ -294,6 +360,27 @@ func (w workspace) keep(ctx context.Context, message string) error {
 		return errors.New("the project has changes that are not committed in the same files. Commit them first, or leave this as a branch")
 	}
 	return err
+}
+
+// inTheWay is a file of the project that git ignores and a merge would
+// replace without a word.
+func (w workspace) inTheWay(ctx context.Context) string {
+	out, err := git(ctx, w.Repo, nil, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD..."+w.Branch)
+	if err != nil {
+		return ""
+	}
+	for name := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		for at := name; at != "." && at != ""; at = filepath.Dir(at) {
+			st, err := os.Lstat(filepath.Join(w.Repo, at))
+			if err != nil || at != name && st.IsDir() {
+				continue
+			}
+			if gitLine(ctx, w.Repo, "ls-files", "--", ":(literal)"+at) == "" {
+				return at
+			}
+		}
+	}
+	return ""
 }
 
 func conflicts(out string) string {

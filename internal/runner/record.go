@@ -27,6 +27,7 @@ type record struct {
 	Before   float64  `json:"before"`
 	AtStart  float64  `json:"at_start"`
 	Measured bool     `json:"measured"`
+	Found    bool     `json:"found"` // the agent has written a file for the conversation
 	Process  process  `json:"process"`
 	Order    string   `json:"order,omitempty"` // to keep, branch or discard, not done yet
 	Children []string `json:"children,omitempty"`

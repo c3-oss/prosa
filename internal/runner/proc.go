@@ -24,6 +24,8 @@ type shim struct {
 	Args []string `json:"args"`
 	Env  []string `json:"env"`
 	Pid  string   `json:"pid"` // the file that gets the process ID
+	// The runner. Without it, nobody would look after the agent.
+	Parent int `json:"parent"`
 }
 
 // BecomeAgent turns this process into an agent when the runner started it for
@@ -51,8 +53,11 @@ func becomeAgent(path string) error {
 	if err := syscall.Setpgid(0, 0); err != nil {
 		return err
 	}
-	if err := writeFile(s.Pid, []byte(strconv.Itoa(os.Getpid()))); err != nil {
+	if err := writeFile(s.Pid, []byte(strconv.Itoa(os.Getpid())+" "+began(os.Getpid()))); err != nil {
 		return err
+	}
+	if s.Parent != 0 && os.Getppid() != s.Parent {
+		return errors.New("the runner is gone")
 	}
 	if err := os.Chdir(s.Dir); err != nil {
 		return err
@@ -85,11 +90,12 @@ func readProcess(file string) (process, bool) {
 	if err != nil {
 		return process{}, false
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	number, start, _ := strings.Cut(strings.TrimSpace(string(body)), " ")
+	pid, err := strconv.Atoi(number)
 	if err != nil || pid <= 1 {
 		return process{}, false
 	}
-	return process{Pid: pid, Began: began(pid)}, true
+	return process{Pid: pid, Began: start}, true
 }
 
 func began(pid int) string {
