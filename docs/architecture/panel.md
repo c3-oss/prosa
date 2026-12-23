@@ -352,6 +352,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   the row in its place when a session opens or closes beside the list. On phones the open session covers the page, which becomes inert.
 - `widgets.js` — menus, find as you type, long lists, tables that sort, the arrow
   keys of reliefs, the day picker, what is folded, and the rename form.
+- `select.js` — the list of every `<select>`, as a menu of the site. Its parts are
+  in `select.html`.
 - `feedback.js` — the line on top while the server works, the pulse of the control
   that was used, and the notice when a part of a page does not load.
 - `words.js` — `t` and `tn`, which give the other scripts their texts. The page

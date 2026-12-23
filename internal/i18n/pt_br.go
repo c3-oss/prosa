@@ -258,6 +258,7 @@ var ptBR = &Locale{
 		"No devices yet.":                           "Nenhum dispositivo ainda.",
 		"Find":                                      "Buscar",
 		"Find in {menu}":                            "Buscar em {menu}",
+		"Nothing has that name.":                    "Nada tem esse nome.",
 		"Apply":                                     "Aplicar",
 		"Clear":                                     "Limpar",
 		"Active filters":                            "Filtros ativos",
