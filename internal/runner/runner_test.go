@@ -89,7 +89,8 @@ func (s *server) Report(_ context.Context, req *connect.Request[prosav1.ReportRe
 }
 
 type lab struct {
-	from    string // where every conversation says it takes place
+	sent    []string // the conversations that went to the server
+	from    string   // where every conversation says it takes place
 	t       *testing.T
 	s       *server
 	repo    string
@@ -169,9 +170,12 @@ func transcript(files []string) (texts []string) {
 func (l *lab) start() {
 	self, err := os.Executable()
 	require.NoError(l.t, err)
-	r, err := New(Options{Client: l.s, Self: self, Import: func(_ context.Context, _, _ string, files []string) (Conversation, error) {
+	r, err := New(Options{Client: l.s, Self: self, Import: func(_ context.Context, _, _ string, files []string, send bool) (Conversation, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
+		if send {
+			l.sent = append(l.sent, files...)
+		}
 		// Every message of the agent costs a dollar.
 		return Conversation{Cost: float64(max(0, len(transcript(files))-1)), Sent: !l.offline, Folder: orElse(l.from, l.repo)}, nil
 	}})
@@ -515,6 +519,53 @@ func TestSessionsOfOthers(t *testing.T) {
 	l.ask("others001", runs.Look, "say hello", func(o *prosav1.RunOrder) { o.Run.SessionId = id })
 	require.Contains(t, l.wait("others001", in(runs.Failed)).Run.Error, "not open to prosa", "also when the server does not say that it is of someone else")
 	require.Equal(t, []string{"hi"}, transcript([]string{file}))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	require.Empty(t, l.sent, "what was refused stays on the machine")
+}
+
+func TestAConversationThatSomebodyIsIn(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("shared001", runs.Look, "say hello", nil)
+	run := l.wait("shared001", in(runs.Done)).Run
+	k, _ := kindOf(claude)
+	file := k.files(filepath.Join(l.home, "claude"), run.SessionId)[0]
+	now := time.Now().Add(time.Second)
+	require.NoError(t, os.Chtimes(file, now, now))
+	l.ask("shared001", runs.Look, "say more", nil)
+	require.Contains(t, l.wait("shared001", in(runs.Failed)).Run.Error, "omebody is using this session")
+}
+
+func TestAnAgentThatLeavesItsBranch(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("detach001", runs.Edit, "write b.txt two", nil)
+	l.wait("detach001", in(runs.Done))
+	copies, err := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*"))
+	require.NoError(t, err)
+	there := func(args ...string) { l.git(append([]string{"-C", copies[0]}, args...)...) }
+	there("checkout", "-q", "--detach")
+	there("add", ".")
+	there("commit", "-qm", "theirs")
+	l.order("detach001", runs.OrderKeep, nil)
+	l.wait("detach001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept })
+	require.Equal(t, "two", l.git("show", "main:b.txt"))
+}
+
+func TestLookingAtABranchThatWasLeft(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("viewed001", runs.Edit, "write b.txt two", nil)
+	l.wait("viewed001", in(runs.Done))
+	l.order("viewed001", runs.OrderBranch, nil)
+	branch := l.wait("viewed001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewBranched }).Run.Branch
+	l.ask("viewed001", runs.Look, "where", nil)
+	got := l.wait("viewed001", func(r *prosav1.ReportRequest) bool { return r.MessageId == 3 && r.Run.State == runs.Done }).Run
+	require.Equal(t, runs.ReviewBranched, got.Review)
+	require.Equal(t, branch, got.Branch)
+	said := l.conversation(got)
+	require.Contains(t, said[len(said)-1], "a.txt b.txt, hooks /dev/null")
+	require.Equal(t, "two", l.git("show", branch+":b.txt"))
+	copies, _ := os.ReadDir(filepath.Join(l.home, "prosa", "worktrees"))
+	require.Empty(t, copies)
 }
 
 func TestAConversationThatIsGone(t *testing.T) {

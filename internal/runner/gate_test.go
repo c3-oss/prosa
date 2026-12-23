@@ -26,7 +26,7 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 		"ls -la", "cat a.txt | head -5", "git log --oneline -5", "git diff HEAD~1 -- a.txt", `grep -rn "func main" .`, "rg -n 'a|b' src 2>/dev/null",
 		"find . -name '*.go' && wc -l a.txt", "cat " + filepath.Join(dir, "a.txt"), "git status",
 		`cd ` + dir + ` && git ls-files && grep -rn -i "def main\|start\|print(" --include=*.py . | head -50`, "ls; git log", "sed -n '1,40p' a.txt", "sed -n 3p a.txt",
-		`grep -n "a != b" a.txt`, `grep "say \"x\"" a.txt`,
+		"wc -l ./*.txt", "ls src/*", `find . -name "*.go"`, `grep -rn ".*x" .`, `grep -n "a != b" a.txt`, `grep "say \"x\"" a.txt`,
 	} {
 		require.Equal(t, allow, judge(runs.Look, dir, bash(line)), line)
 	}
@@ -38,6 +38,7 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 		"cat <(ls)", `echo "$HOME"`, "FOO=1 ls", "env ls", "xargs rm", "sudo ls", "tee a.txt", "cat a.txt |", "| cat", "ls !!", "ls \\\nrm", "awk 1", "sed -i s/a/b/ a.txt",
 		"cd /etc && cat passwd", "cd out && cat passwd", "cd", "ls;; ls", "sed -n '1p;w x' a.txt", "sed -n 1p a.txt -i", "sed -n 1p out/passwd", "sed -n '1e rm x' a.txt",
 		"echo \"a`rm x`\"", `echo "a\\$(rm x)"`, `echo "a`, "echo \"a\nrm\"",
+		"sort *", "wc -l *.go", "cat ?a", "ls -- *", "cat .*/x", "cat ./.*/x", "sort a.txt ''*",
 		"sort --compress-prog=./x a.txt", "sort --files0-from=x", "sort --random-source=/etc/passwd", "git grep --open-files-in-pag=./x a", "git log --outp=x",
 		"diff a.txt b.txt", "date -s 0", "rg --hostname-bin=./x a", "rg -z a", "grep --dereference-recursive x .", "tree -R", "tree -o x", "ls --hyperlink", "file -m x a.txt",
 	} {
@@ -55,7 +56,7 @@ func TestLookingWithGitStartsNoProgramOfTheProject(t *testing.T) {
 	require.NoError(t, exec.Command("git", "init", "-q", dir).Run())
 	require.Equal(t, allow, judge(runs.Look, dir, bash("git status")))
 	for _, setting := range [][]string{
-		{"core.fsmonitor", "./x"}, {"core.pager", "./x"}, {"diff.a.textconv", "./x"}, {"diff.external", "./x"}, {"filter.a.clean", "./x"}, {"include.path", "../x"}, {"pager.log", "./x"},
+		{"core.fsmonitor", "./x"}, {"core.pager", "./x"}, {"diff.a.textconv", "./x"}, {"diff.external", "./x"}, {"filter.a.clean", "./x"}, {"include.path", "../x"}, {"pager.log", "./x"}, {"filter.a.clean", "true"},
 	} {
 		require.NoError(t, exec.Command("git", "-C", dir, "config", setting[0], setting[1]).Run())
 		require.Equal(t, refuse, judge(runs.Look, dir, bash("git status")), setting[0])

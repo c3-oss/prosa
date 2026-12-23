@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/runs"
 )
 
 const (
@@ -70,11 +71,30 @@ func programs(ctx context.Context, dir string) []string {
 	var found []string
 	for f := strings.Split(out, "\x00"); len(f) > 1; f = f[2:] {
 		name, value, _ := strings.Cut(f[1], "\n")
-		if (f[0] == "local" || f[0] == "worktree") && startsPrograms.MatchString(strings.ToLower(name)) && value != "true" && value != "false" {
+		name = strings.ToLower(name)
+		if (name == "core.fsmonitor" || strings.HasPrefix(name, "pager.")) && (value == "true" || value == "false") {
+			continue // on or off, and no program
+		}
+		if (f[0] == "local" || f[0] == "worktree") && startsPrograms.MatchString(name) {
 			found = append(found, name+"="+value)
 		}
 	}
 	return found
+}
+
+// gitEnv keeps the git of an agent from starting hooks for commands that prosa
+// lets through unasked. An agent that only looks needs no hooks at all.
+func gitEnv(freedom string) []string {
+	switch freedom {
+	case runs.Full:
+		return nil
+	case runs.Edit:
+		return []string{"GIT_OPTIONAL_LOCKS=0"}
+	}
+	return []string{
+		"GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/dev/null",
+		"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false",
+	}
 }
 
 // workspace is where a run works, and what is needed to say what it changed.
@@ -164,6 +184,32 @@ func openWorkspace(ctx context.Context, folder, own, title, id, left string) (wo
 	}
 	return w.noted(ctx), nil
 }
+
+// openView shows an agent that only looks a branch that an earlier message
+// left. The copy goes away after it, and the branch stays.
+func openView(ctx context.Context, folder, own, id, branch string) (workspace, error) {
+	w := workspace{Dir: folder, Repo: gitLine(ctx, folder, "rev-parse", "--show-toplevel")}
+	if w.Repo == "" || gitLine(ctx, w.Repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}") == "" {
+		return workspace{Dir: folder}, nil // it was merged or deleted, so the project is what there is
+	}
+	rel, err := filepath.Rel(w.Repo, folder)
+	if err != nil {
+		return w, err
+	}
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return w, err
+	}
+	w.Copy = filepath.Join(own, slug(filepath.Base(w.Repo), 30)+"-"+id)
+	w.Dir = filepath.Join(w.Copy, rel)
+	_ = w.remove(ctx, false) // of an earlier try
+	if _, err := git(ctx, w.Repo, nil, "worktree", "add", "--quiet", "--detach", w.Copy, "refs/heads/"+branch); err != nil {
+		return w, fmt.Errorf("git could not show the branch %s: %w", branch, err)
+	}
+	return w, nil
+}
+
+// view says whether the copy is only there to be looked at.
+func (w workspace) view() bool { return w.Copy != "" && w.Base == "" }
 
 // slug makes a name safe for a branch and a folder.
 func slug(s string, most int) string {
@@ -308,9 +354,32 @@ func atoi32(s string) int32 {
 	return int32(n)
 }
 
+// onBranch brings the branch of the copy to where the agent went on from, when
+// it left that branch.
+func (w workspace) onBranch(ctx context.Context) error {
+	ref := "refs/heads/" + w.Branch
+	if gitLine(ctx, w.Copy, "symbolic-ref", "--quiet", "HEAD") == ref {
+		return nil
+	}
+	is, was := gitLine(ctx, w.Copy, "rev-parse", "--verify", "HEAD^{commit}"), gitLine(ctx, w.Copy, "rev-parse", "--verify", ref+"^{commit}")
+	if was != "" {
+		if _, err := git(ctx, w.Copy, nil, "merge-base", "--is-ancestor", was, is); err != nil {
+			return fmt.Errorf("the agent left its branch %s and went on somewhere else. Ask it to bring its work back to that branch", w.Branch)
+		}
+	}
+	if _, err := git(ctx, w.Copy, nil, "update-ref", ref, is, orElse(was, strings.Repeat("0", len(is)))); err != nil {
+		return err
+	}
+	_, err := git(ctx, w.Copy, nil, "symbolic-ref", "HEAD", ref)
+	return err
+}
+
 // commit puts everything in the copy on its branch.
 func (w workspace) commit(ctx context.Context, message string) error {
 	if err := w.same(ctx); err != nil {
+		return err
+	}
+	if err := w.onBranch(ctx); err != nil {
 		return err
 	}
 	if _, err := git(ctx, w.Copy, nil, "add", "--all", "."); err != nil {

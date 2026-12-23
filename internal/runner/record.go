@@ -24,16 +24,18 @@ type record struct {
 	Message int64   `json:"message"`
 	// Before is what the session had cost before this run, and AtStart before
 	// this message.
-	Before   float64  `json:"before"`
-	AtStart  float64  `json:"at_start"`
-	Measured bool     `json:"measured"`
-	Found    bool     `json:"found"` // the agent has written a file for the conversation
-	Process  process  `json:"process"`
-	Order    string   `json:"order,omitempty"` // to keep, branch or discard, not done yet
-	Children []string `json:"children,omitempty"`
-	Rules    []rule   `json:"rules,omitempty"`
-	Synced   bool     `json:"synced"`   // the server has the whole conversation
-	Reported bool     `json:"reported"` // the server knows how it stands
+	Before   float64 `json:"before"`
+	AtStart  float64 `json:"at_start"`
+	Measured bool    `json:"measured"`
+	Found    bool    `json:"found"` // the agent has a file for the conversation
+	// Touched is when the agent of this run wrote to the conversation last.
+	Touched  time.Time `json:"touched"`
+	Process  process   `json:"process"`
+	Order    string    `json:"order,omitempty"` // to keep, branch or discard, not done yet
+	Children []string  `json:"children,omitempty"`
+	Rules    []rule    `json:"rules,omitempty"`
+	Synced   bool      `json:"synced"`   // the server has the whole conversation
+	Reported bool      `json:"reported"` // the server knows how it stands
 }
 
 type runJSON struct{ *prosav1.Run }

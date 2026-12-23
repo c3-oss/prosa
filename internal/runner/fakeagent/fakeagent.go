@@ -6,6 +6,7 @@
 //	slowly <text>     the same, word by word
 //	use <Tool> <json> asks for permission and says how that went
 //	write <file> <text>
+//	where             says where it is, and what git does there
 //	sleep <ms>
 //	nonsense          a line that is not JSON
 //	fail <text>       ends with an error
@@ -184,6 +185,10 @@ func (a *agent) step(step string, lines <-chan string) {
 			{"type": "tool_use", "id": "t" + name, "name": "Write", "input": map[string]string{"file_path": name}},
 		}}})
 		a.emit(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "t" + name, "content": "ok"}}}})
+	case "where":
+		dir, _ := os.Getwd()
+		files, _ := filepath.Glob("*")
+		a.say(fmt.Sprintf("%s has %s, hooks %s", dir, strings.Join(files, " "), os.Getenv("GIT_CONFIG_VALUE_0")), false)
 	case "sleep":
 		ms, _ := strconv.Atoi(rest)
 		time.Sleep(time.Duration(ms) * time.Millisecond)

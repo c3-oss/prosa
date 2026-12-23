@@ -33,8 +33,9 @@ type Conversation struct {
 // Options are the parts that a runner gets from outside.
 type Options struct {
 	Client prosav1connect.RunnerServiceClient
-	// Import reads the files of a session into the store and sends them.
-	Import func(ctx context.Context, agent, profile string, files []string) (Conversation, error)
+	// Import reads the files of a session into the store, and sends them when
+	// it is told to.
+	Import func(ctx context.Context, agent, profile string, files []string, send bool) (Conversation, error)
 	Log    *slog.Logger
 	// Self is the prosa binary, which becomes the agent.
 	Self string

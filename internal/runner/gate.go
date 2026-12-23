@@ -23,7 +23,7 @@ const (
 
 const (
 	onlyLooks  = "This run may only look, so that is not possible here. Say what you would do, and the person can start a run that may edit."
-	onlySimple = "This run may only look, and it was not certain that this command only reads. Go on with Read, Grep and Glob, or with one plain command such as ls, git log or grep -rn. Do not ask the person about it."
+	onlySimple = "This run may only look, and it was not certain that this command only reads. Go on with Read, Grep and Glob, or with one plain command such as ls, git log or grep -rn. Write ./*.go and not *.go. Do not ask the person about it."
 )
 
 // refusal tells the agent how to go on without what it wanted.
@@ -287,6 +287,12 @@ func simpleCommands(line string) ([][]string, bool) {
 			}
 		case '<', '>', '$', '`', '(', ')', '{', '}', '\n', '\r', '\\', '!', '#', 0:
 			return nil, false
+		case '*', '?', '[':
+			// The names that a shell puts here could be options, or "..".
+			if said := word.String(); said == "" || strings.HasSuffix(said, "/.") || strings.HasSuffix(said, "/..") || said == "." || said == ".." {
+				return nil, false
+			}
+			fallthrough
 		default:
 			word.WriteByte(c)
 			in = true

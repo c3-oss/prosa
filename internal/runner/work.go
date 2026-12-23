@@ -41,6 +41,7 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	last := context.WithoutCancel(ctx)
 	last, cancel := context.WithTimeout(last, 2*time.Minute)
 	defer cancel()
+	t.touch()
 	t.sync(last)
 	if err := t.look(last); err != nil && how.state == runs.Done {
 		how = failed(err)
@@ -63,6 +64,16 @@ func (t *task) tidy(ctx context.Context) {
 	t.mu.Lock()
 	work, open := t.rec.Work, t.rec.Run.Review == runs.ReviewOpen
 	t.mu.Unlock()
+	if work.view() {
+		if err := work.remove(ctx, false); err != nil {
+			t.r.Log.Warn("a copy that was looked at could not be removed", "copy", work.Copy, "err", err)
+			return
+		}
+		t.mu.Lock()
+		t.rec.Work = workspace{}
+		t.mu.Unlock()
+		return
+	}
 	if work.Copy == "" || open {
 		return
 	}
@@ -115,21 +126,22 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 		if !resume && (run.ResumeSessionId != "" || t.rec.Found) {
 			return failed(fmt.Errorf("%s does not have this conversation on this machine any more, so it cannot go on with it. Start a new run that knows what was said: open the session and choose Continue", k.label))
 		}
-		if at, _ := touched(files); resume && !t.rec.Measured && time.Since(at) < inUse {
+		if at, _ := touched(files); resume && at.After(t.rec.Touched) && time.Since(at) < inUse {
 			return failed(errors.New("somebody is using this session on that machine right now. Close it there first"))
 		}
-		if resume && !t.rec.Measured { // somebody else began it
-			got, err := t.r.Import(ctx, run.Agent, run.Profile, files)
+		if resume {
+			got, err := t.r.Import(ctx, run.Agent, run.Profile, files, false)
 			if err != nil {
 				return failed(fmt.Errorf("the session could not be read: %w", err))
 			}
-			if _, err := t.r.config().allowed(got.Folder); err != nil {
+			if _, err := t.r.config().allowed(got.Folder); err != nil && !t.rec.Measured { // somebody else began it
 				entry.Event, entry.Text = "refuse", "session "+run.SessionId
 				t.r.disk.log(entry)
-				return failed(err)
+				return failed(errors.New("this session took place in a folder that is not open to prosa on this machine"))
 			}
 			t.mu.Lock()
-			t.rec.Before = got.Cost
+			// What was spent in it without this run is not of this run.
+			t.rec.Before = max(t.rec.Before, got.Cost-run.CostUsd)
 			t.mu.Unlock()
 		}
 	}
@@ -161,7 +173,7 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 		notes = projectNotes(work.Dir, orElse(gitLine(ctx, work.Dir, "rev-parse", "--show-toplevel"), work.Dir))
 	}
 	p := k.planFor(run, freedom, prompt, id, resume, notes)
-	return t.stay(ctx, k, p, shim{Exe: exe, Dir: work.Dir, Args: p.args, Env: only(homeEnv)}, prompt, freedom)
+	return t.stay(ctx, k, p, shim{Exe: exe, Dir: work.Dir, Args: p.args, Env: append(only(homeEnv), gitEnv(freedom)...)}, prompt, freedom)
 }
 
 func only(s string) []string {
@@ -177,14 +189,24 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 	t.mu.Lock()
 	work, run := t.rec.Work, t.rec.Run.Run
 	t.mu.Unlock()
-	if work.Copy != "" || work.Base != "" {
+	if work.Base != "" {
 		if _, err := os.Stat(work.Dir); err == nil {
 			return nil
 		}
 	}
+	if work.view() {
+		_ = work.remove(ctx, false)
+	}
 	if freedom == runs.Look {
+		work = workspace{Dir: dir}
+		if run.Review == runs.ReviewBranched {
+			var err error
+			if work, err = openView(ctx, dir, t.r.copies, run.Id, run.Branch); err != nil {
+				return err
+			}
+		}
 		t.mu.Lock()
-		t.rec.Work = workspace{Dir: dir}
+		t.rec.Work = work
 		t.mu.Unlock()
 		return nil
 	}
@@ -514,6 +536,7 @@ func (l *live) hear(e codexcw.Event) {
 		}
 	case codexcw.EventItemCompleted:
 		if e.ItemCompleted != nil {
+			l.wrote()
 			l.completed(e, e.ItemCompleted.Item)
 		}
 	case "control_request":
@@ -533,6 +556,18 @@ func (l *live) hear(e codexcw.Event) {
 	}
 	if e.Delta != nil && e.ParentToolUseID == "" {
 		l.writing(*e.Delta)
+	}
+}
+
+// wrote notes that there is a conversation, before its file is seen. Without
+// that, a file that cannot be found would look like one that never was.
+func (l *live) wrote() {
+	l.t.mu.Lock()
+	news := !l.t.rec.Found
+	l.t.rec.Found = true
+	l.t.mu.Unlock()
+	if news {
+		l.t.save()
 	}
 }
 

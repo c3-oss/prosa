@@ -43,8 +43,8 @@ func openRunImporter(ctx context.Context, log *slog.Logger) (*runImporter, error
 
 func (i *runImporter) Close() error { return i.store.Close() }
 
-// Import is one more sync of a few files.
-func (i *runImporter) Import(ctx context.Context, agent, profile string, files []string) (runner.Conversation, error) {
+// Import is one more sync of a few files. Without send they stay on this machine.
+func (i *runImporter) Import(ctx context.Context, agent, profile string, files []string, send bool) (runner.Conversation, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	var imp importer.Importer
@@ -56,9 +56,12 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 	if imp == nil {
 		return runner.Conversation{}, fmt.Errorf("unknown agent %q", agent)
 	}
-	push, err := loadPusher(i.store)
-	if err != nil {
-		return runner.Conversation{}, err
+	var push *pusher
+	if send {
+		var err error
+		if push, err = loadPusher(i.store); err != nil {
+			return runner.Conversation{}, err
+		}
 	}
 	if push != nil {
 		push.logger = i.log

@@ -63,7 +63,11 @@ func becomeAgent(path string) error {
 		return err
 	}
 	args := append(append([]string{s.Exe}, os.Args[1:]...), s.Args...)
-	return syscall.Exec(s.Exe, args, append(cleanEnv(os.Environ()), s.Env...)) // #nosec G204 -- starting the agent is the point
+	env := slices.DeleteFunc(cleanEnv(os.Environ()), func(kv string) bool { // the first of two would count
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(s.Env, func(own string) bool { return strings.HasPrefix(own, name+"=") })
+	})
+	return syscall.Exec(s.Exe, args, append(env, s.Env...)) // #nosec G204 -- starting the agent is the point
 }
 
 // cleanEnv leaves out what belongs to prosa, and what tells an agent that it

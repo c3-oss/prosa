@@ -216,7 +216,8 @@ func (t *task) recover(ctx context.Context) {
 	if p, ok := readProcess(pid); ok && left.Pid == 0 { // it stopped before it wrote down who that was
 		left = p
 	}
-	if !runs.Ended(run.State) {
+	cut := !runs.Ended(run.State)
+	if cut {
 		run.State, run.Activity, run.Question, run.LiveText = runs.Interrupted, "", nil, ""
 		run.Error = "The runner on this machine stopped in the middle. What was said is saved, and you can go on from here."
 	}
@@ -226,6 +227,10 @@ func (t *task) recover(ctx context.Context) {
 	end := t.reporting(ctx)
 	t.sync(ctx)
 	_ = t.look(ctx) // it is in the log
+	if cut {
+		t.touch()
+		t.tidy(ctx)
+	}
 	end()
 	t.finish(ctx)
 	if order != "" {
@@ -238,6 +243,13 @@ func (t *task) recover(ctx context.Context) {
 func (t *task) sync(ctx context.Context) {
 	t.syncing.Lock()
 	defer t.syncing.Unlock()
+	t.mu.Lock()
+	if !t.rec.Measured { // it was refused before it began, so its session is not ours to send
+		t.rec.Synced = true
+		t.mu.Unlock()
+		return
+	}
+	t.mu.Unlock()
 	files := t.files()
 	if len(files) == 0 {
 		t.mu.Lock()
@@ -251,7 +263,7 @@ func (t *task) sync(ctx context.Context) {
 	run := t.rec.Run.Run
 	agent, profile, live, complete := run.Agent, run.Profile, run.LiveText, t.liveDone
 	t.mu.Unlock()
-	got, err := t.r.Import(ctx, agent, profile, files)
+	got, err := t.r.Import(ctx, agent, profile, files, true)
 	if err != nil {
 		t.r.Log.Warn("a conversation was not saved, trying again", "run", run.Id, "err", err)
 	}
@@ -271,6 +283,18 @@ func (t *task) sync(ctx context.Context) {
 	}
 	t.mu.Unlock()
 	t.tell()
+}
+
+// touch notes when the conversation was written to last, so that the writing of
+// somebody else can be told apart.
+func (t *task) touch() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	run := t.rec.Run.Run
+	k, _ := kindOf(run.Agent)
+	if home, _, err := k.home(run.Profile); err == nil && run.SessionId != "" {
+		t.rec.Touched, _ = touched(k.files(home, run.SessionId))
+	}
 }
 
 func (t *task) files() []string {
