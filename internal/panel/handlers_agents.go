@@ -318,7 +318,7 @@ func (p *Panel) goOn(ctx context.Context, s *prosav1.Session) (to, label string)
 		return "", ""
 	}
 	if len(resp.Msg.Runs) > 0 {
-		return "/agents/runs/" + resp.Msg.Runs[0].Id, "Open its run"
+		return "/agents/runs/" + resp.Msg.Runs[0].Id + "#reply", "Continue"
 	}
 	if machines, err := p.machines(ctx); err != nil || len(machines) == 0 {
 		return "", ""

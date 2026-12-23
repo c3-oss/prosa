@@ -442,6 +442,19 @@
 }
 
 @media (max-width: 760px) {
+  .nav .tab:has(#needs-you) {
+    position: relative;
+  }
+
+  #needs-you {
+    position: absolute;
+    top: -6px;
+    right: max(0px, 50% - 36px);
+    min-width: 19px;
+    padding: 0 4px;
+    border: 1px solid var(--bg-elev-1);
+  }
+
   .run-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

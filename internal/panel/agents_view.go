@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/render"
@@ -118,7 +119,10 @@ func (l runLines) of(run *prosav1.Run) runLine {
 	}
 	out.When, out.WhenFull = relativeTime(at), stampSeconds(at)
 	if run.StartedAt != nil && run.FinishedAt != nil && run.FinishedAt.AsTime().After(run.StartedAt.AsTime()) && runs.Ended(run.State) {
-		out.Length = formatLength(run.FinishedAt.AsTime().Sub(run.StartedAt.AsTime()))
+		took := run.FinishedAt.AsTime().Sub(run.StartedAt.AsTime())
+		if out.Length = formatLength(took); took < time.Minute {
+			out.Length = fmt.Sprintf("%ds", max(1, int(took.Seconds())))
+		}
 	}
 	if run.FilesChanged > 0 {
 		out.Changes = fmt.Sprintf("%s, +%d −%d", pluralize(int64(run.FilesChanged), "file", "files"), run.LinesAdded, run.LinesRemoved)
