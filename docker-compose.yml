@@ -1,8 +1,8 @@
 # The smallest prosa: server, panel, Postgres, and a folder for the raw files.
 # docs/self-hosting.md walks through it.
 #
-# Another place for the raw files is one more line under "server":
-#   PROSA_STORAGE: s3://my-bucket?endpoint=https://s3.example.com
+# Only this machine can reach it. PROSA_BIND in .env opens it to others: put HTTPS in
+# front first, and take PROSA_PANEL_DEV_LOGIN out.
 services:
   server:
     image: ghcr.io/c3-oss/prosa-server:${PROSA_VERSION:-latest}
@@ -13,12 +13,16 @@ services:
     environment:
       PROSA_DB_URL: postgres://prosa:prosa@postgres:5432/prosa?sslmode=disable
       PROSA_STORAGE: file:///var/lib/prosa/raw
+      # Another place. Settings > Storage in the panel then tests it and moves the files.
+      # PROSA_STORAGE_CLOUD: s3://my-bucket?endpoint=https://s3.example.com
+      # PROSA_STORAGE_CLOUD_KEY: ${PROSA_STORAGE_CLOUD_KEY}
+      # PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}
       PROSA_ADMIN_TOKEN: ${PROSA_ADMIN_TOKEN:?run the command of step 2 in docs/self-hosting.md, it writes .env}
       PROSA_PANEL_BASE_URL: ${PROSA_PANEL_PUBLIC_URL:-http://localhost:8080}
     volumes:
       - raw:/var/lib/prosa/raw
     ports:
-      - "${PROSA_SERVER_PORT:-127.0.0.1:7070}:7070"
+      - "${PROSA_BIND:-127.0.0.1}:${PROSA_SERVER_PORT:-7070}:7070"
 
   panel:
     image: ghcr.io/c3-oss/prosa-panel:${PROSA_VERSION:-latest}
@@ -37,7 +41,7 @@ services:
       PROSA_PANEL_OAUTH_GH_CLIENT_ID: ${PROSA_PANEL_OAUTH_GH_CLIENT_ID:-}
       PROSA_PANEL_OAUTH_GH_SECRET: ${PROSA_PANEL_OAUTH_GH_SECRET:-}
     ports:
-      - "${PROSA_PANEL_PORT:-127.0.0.1:8080}:8080"
+      - "${PROSA_BIND:-127.0.0.1}:${PROSA_PANEL_PORT:-8080}:8080"
 
   postgres:
     image: postgres:16-alpine
@@ -48,8 +52,6 @@ services:
       POSTGRES_DB: prosa
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      - "${PROSA_POSTGRES_PORT:-127.0.0.1:5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prosa"]
       interval: 2s
