@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -382,6 +383,36 @@ func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
 	require.Contains(t, got.Error, "12 hours")
 }
 
+// The machine never asks again here, so the server has to look by itself.
+func TestWorkStopsWaitingWhileItsMachineIsAway(t *testing.T) {
+	l := newRunsLab(t)
+	begun := l.done(t, runs.Edit)
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: begun.Id, Body: "two"}))
+	require.NoError(t, err)
+	onItsWay := l.create(t, l.ask("/w/shop", "", "on its way"))
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET sent_at = NOW() WHERE run_id = $1`, onItsWay.Id)
+	require.NoError(t, err)
+	old := l.create(t, l.ask("/w/shop", "", "old"))
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = created_at - INTERVAL '13 hours', sent_at = sent_at - INTERVAL '13 hours', finished_at = finished_at - INTERVAL '13 hours'`)
+	require.NoError(t, err)
+	young := l.create(t, l.ask("/w/shop", "", "young"))
+
+	for range 2 { // two servers on one database
+		h := NewRunsHandler(l.pool)
+		t.Cleanup(h.Close)
+	}
+	states := func() []string {
+		var out []string
+		for _, id := range []string{begun.Id, onItsWay.Id, old.Id, young.Id} {
+			out = append(out, l.get(t, id).Run.State)
+		}
+		return out
+	}
+	want := []string{runs.Done, runs.Interrupted, runs.Saved, runs.Queued}
+	require.Eventually(t, func() bool { return slices.Equal(want, states()) }, 10*time.Second, 50*time.Millisecond)
+	require.Contains(t, l.get(t, begun.Id).Run.Error, "was not sent")
+}
+
 func TestALateReplyIsNotSent(t *testing.T) {
 	l := newRunsLab(t)
 	run := l.done(t, runs.Edit)
@@ -443,9 +474,10 @@ func TestAnOrderThatGotLostDoesNotStartDaysLater(t *testing.T) {
 	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = created_at - INTERVAL '13 hours', sent_at = sent_at - INTERVAL '13 hours', finished_at = finished_at - INTERVAL '13 hours'`)
 	require.NoError(t, err)
 	require.Empty(t, l.poll(t))
-	require.Equal(t, runs.Saved, l.get(t, first.Id).Run.State)
-	require.Equal(t, runs.Done, l.get(t, run.Id).Run.State)
-	require.Contains(t, l.get(t, run.Id).Run.Error, "was not sent")
+	for _, id := range []string{first.Id, run.Id} {
+		require.Equal(t, runs.Interrupted, l.get(t, id).Run.State)
+		require.Contains(t, l.get(t, id).Run.Error, "may have started there")
+	}
 
 	// It had them after all, and says so late.
 	reply := l.get(t, run.Id).Messages[1].Id
@@ -453,6 +485,127 @@ func TestAnOrderThatGotLostDoesNotStartDaysLater(t *testing.T) {
 	got := l.get(t, run.Id)
 	require.Equal(t, runs.Interrupted, got.Messages[1].Outcome)
 	require.NotNil(t, got.Messages[1].StartedAt)
+}
+
+// giveUp are the two ways in which work stops waiting for a machine.
+func (l *runsLab) giveUp(t *testing.T) map[string]func() {
+	t.Helper()
+	return map[string]func(){
+		"taken off the list": func() {
+			_, err := l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
+			require.NoError(t, err)
+		},
+		"more than 12 hours": func() {
+			_, err := l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = created_at - INTERVAL '13 hours', sent_at = sent_at - INTERVAL '13 hours', finished_at = finished_at - INTERVAL '13 hours'`)
+			require.NoError(t, err)
+			require.Empty(t, l.poll(t))
+		},
+	}
+}
+
+// The machine can have work of which it did not say so yet.
+func TestWhatWasOnItsWayMayHaveStarted(t *testing.T) {
+	for _, why := range []string{"taken off the list", "more than 12 hours"} {
+		for how, comesBack := range map[string]func(l *runsLab, key string){
+			"says that it has it": func(l *runsLab, key string) { require.Empty(t, l.poll(t, key)) },
+			"reports at once":     func(*runsLab, string) {},
+		} {
+			t.Run(why+", "+how, func(t *testing.T) {
+				l := newRunsLab(t)
+				l.poll(t)
+				run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+				key := l.poll(t)[0].Key
+				_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+				require.NoError(t, err)
+				l.giveUp(t)[why]()
+
+				got := l.get(t, run.Id)
+				require.Equal(t, runs.Interrupted, got.Run.State)
+				require.Contains(t, got.Run.Error, why)
+				require.Contains(t, got.Run.Error, "may have started there")
+				require.False(t, got.Run.Seen)
+				require.Equal(t, runs.Interrupted, got.Messages[0].Outcome)
+				require.Equal(t, runs.Stopped, got.Messages[1].Outcome, "nothing starts behind it")
+
+				_, err = l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+				require.NoError(t, err)
+				move := l.ask("/w/shop", "", "one")
+				move.DeviceId = "laptop"
+				_, err = l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: move}))
+				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it does not go to another machine")
+				for _, action := range []string{"start", "delete"} {
+					_, err = l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: run.Id, Action: action}))
+					require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), action)
+				}
+				require.Empty(t, l.poll(t), "it does not go out again")
+
+				comesBack(l, key)
+				m := got.Messages[0].Id
+				l.report(t, 1, m, &prosav1.Run{Id: run.Id, State: runs.Running, SessionId: "s1"})
+				got = l.get(t, run.Id)
+				require.Equal(t, runs.Running, got.Run.State)
+				require.Empty(t, got.Run.Error)
+				require.Nil(t, got.Run.FinishedAt)
+				require.Empty(t, got.Messages[0].Outcome)
+				l.report(t, 2, m, &prosav1.Run{Id: run.Id, State: runs.Done, SessionId: "s1"})
+				got = l.get(t, run.Id)
+				require.Equal(t, runs.Done, got.Run.State)
+				require.Equal(t, runs.Done, got.Messages[0].Outcome)
+				require.Empty(t, got.Messages[0].Error)
+				require.Empty(t, l.poll(t))
+			})
+		}
+	}
+}
+
+func TestAMachineThatEndedItMeanwhileSaysHow(t *testing.T) {
+	l := newRunsLab(t)
+	for why := range l.giveUp(t) {
+		for _, acknowledged := range []bool{true, false} {
+			l.poll(t)
+			run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+			key := l.poll(t)[0].Key
+			l.giveUp(t)[why]()
+			if acknowledged {
+				require.Empty(t, l.poll(t, key))
+				require.Equal(t, runs.Queued, l.get(t, run.Id).Run.State)
+			}
+			l.report(t, 1, l.get(t, run.Id).Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Done})
+			got := l.get(t, run.Id)
+			require.Equal(t, runs.Done, got.Run.State, why)
+			require.Equal(t, runs.Done, got.Messages[0].Outcome, why)
+			require.NotNil(t, got.Messages[0].StartedAt)
+		}
+	}
+}
+
+func TestSettlingChangesDoesNotHideWhatMayHaveStarted(t *testing.T) {
+	l := newRunsLab(t)
+	run := l.done(t, runs.Edit)
+	first := l.get(t, run.Id).Messages[0].Id
+	l.report(t, 2, first, &prosav1.Run{Id: run.Id, State: runs.Done, Review: runs.ReviewOpen})
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+	require.NoError(t, err)
+	require.Len(t, l.poll(t), 1)
+	l.giveUp(t)["taken off the list"]()
+	l.report(t, 3, first, &prosav1.Run{Id: run.Id, State: runs.Done, Review: runs.ReviewKept})
+	got := l.get(t, run.Id).Run
+	require.Equal(t, runs.ReviewKept, got.Review)
+	require.Equal(t, runs.Interrupted, got.State)
+	require.Contains(t, got.Error, "may have started there")
+}
+
+func TestAnOldReplyDoesNotEndWhatWasJustSent(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+	require.NoError(t, err)
+	key := l.poll(t)[0].Key
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours'`)
+	require.NoError(t, err)
+	require.Equal(t, key, l.poll(t)[0].Key, "it comes again, and the reply waits for it")
+	require.Equal(t, runs.Queued, l.get(t, run.Id).Run.State)
 }
 
 func TestTheOwnerMovesOrDeletesWorkOfAForgottenMachine(t *testing.T) {
@@ -474,8 +627,10 @@ func TestTheOwnerMovesOrDeletesWorkOfAForgottenMachine(t *testing.T) {
 
 	_, err = l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
 	require.NoError(t, err)
-	require.Equal(t, runs.Stopped, l.get(t, stopping.Id).Run.State)
-	for _, id := range []string{onItsWay.Id, waiting.Id, second.Id} {
+	for _, id := range []string{onItsWay.Id, stopping.Id} {
+		require.Equal(t, runs.Interrupted, l.get(t, id).Run.State, "it may be at work there")
+	}
+	for _, id := range []string{waiting.Id, second.Id} {
 		got := l.get(t, id).Run
 		require.Equal(t, runs.Saved, got.State)
 		require.Contains(t, got.Error, "taken off the list")
@@ -483,7 +638,7 @@ func TestTheOwnerMovesOrDeletesWorkOfAForgottenMachine(t *testing.T) {
 	require.ErrorContains(t, control(l.owner, waiting.Id, "start"), "does not take runs")
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(control(l.laptop, saved.Id, "delete")))
 	require.NoError(t, control(l.owner, saved.Id, "delete"))
-	require.NoError(t, control(l.owner, onItsWay.Id, "delete"))
+	require.ErrorContains(t, control(l.owner, onItsWay.Id, "delete"), "stays in the record")
 	require.NoError(t, control(l.owner, second.Id, "stop"))
 
 	_, err = l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
@@ -685,6 +840,31 @@ func TestChangingASavedRunKeepsItsSession(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it started, so it is on the record")
 }
 
+func TestARepeatedRequestChangesNothing(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	ask := func(request, prompt string) *prosav1.CreateRunRequest {
+		req := l.ask("/w/shop", "", prompt)
+		req.RequestId, req.SaveOnly = request, true
+		return req
+	}
+	run := l.create(t, ask("a", "one"))
+	change := func(request, prompt string) {
+		res, err := l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: ask(request, prompt)}))
+		require.NoError(t, err)
+		require.Equal(t, run.Id, res.Msg.Run.Id)
+	}
+	change("b", "two")
+	change("c", "three")
+	require.Equal(t, run.Id, l.create(t, ask("a", "one")).Id, "the request that made it still finds it")
+	change("b", "two")
+	change("c", "three")
+	require.Equal(t, "three", l.get(t, run.Id).Messages[0].Body, "an earlier change does not come back")
+	all, err := l.owner.ListRuns(l.ctx, connect.NewRequest(&prosav1.ListRunsRequest{}))
+	require.NoError(t, err)
+	require.Len(t, all.Msg.Runs, 1)
+}
+
 // A run that waited too long for its machine may have replies behind it.
 func TestChangingASavedRunLeavesItsRepliesAlone(t *testing.T) {
 	l := newRunsLab(t)
@@ -723,6 +903,50 @@ func TestChangingASavedRunLeavesItsRepliesAlone(t *testing.T) {
 		l.report(t, int64(i+1), orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Done, SessionId: "s1"})
 	}
 	require.Empty(t, l.poll(t))
+}
+
+func TestStartingASavedRunKeepsWhoAskedForWhat(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		l := newRunsLab(t)
+		l.offer.AcceptDevices = true
+		l.poll(t)
+		made, err := l.laptop.CreateRun(l.ctx, connect.NewRequest(l.ask("/w/shop", "", "one")))
+		require.NoError(t, err)
+		id := made.Msg.Run.Id
+		_, err = l.laptop.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: id, Body: "two"}))
+		require.NoError(t, err)
+		_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours'`)
+		require.NoError(t, err)
+		require.Empty(t, l.poll(t))
+		before := l.get(t, id)
+		require.Equal(t, runs.Saved, before.Run.State)
+
+		if change {
+			_, err = l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: id, Run: l.ask("/w/shop", "", "another one")}))
+		} else {
+			_, err = l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: id, Action: "start", AskedBy: "Marlow"}))
+		}
+		require.NoError(t, err)
+		after := l.get(t, id)
+		require.WithinDuration(t, time.Now().Add(runs.StartWaits), after.Run.WaitsUntil.AsTime(), time.Minute, "the 12 hours begin again")
+		for i, m := range after.Messages {
+			if i == 0 && change {
+				require.Equal(t, []string{"Marlow", "panel"}, []string{m.AskedBy, m.AskedVia}, "these are the words of the change")
+				continue
+			}
+			require.Equal(t, []string{"Laptop", "cli"}, []string{m.AskedBy, m.AskedVia})
+			require.Equal(t, before.Messages[i].CreatedAt.AsTime(), m.CreatedAt.AsTime())
+		}
+
+		for i := range after.Messages {
+			orders := l.poll(t)
+			require.Len(t, orders, 1)
+			require.Equal(t, []string{"Marlow", "Marlow", "panel"}, []string{orders[0].AskedBy, orders[0].Message.AskedBy, orders[0].Message.AskedVia},
+				"the log of the machine names who let it start")
+			l.poll(t, orders[0].Key)
+			l.report(t, int64(i+1), orders[0].Message.Id, &prosav1.Run{Id: id, State: runs.Done, SessionId: "s1"})
+		}
+	}
 }
 
 func TestHandoverIsTheEndOfTheConversation(t *testing.T) {

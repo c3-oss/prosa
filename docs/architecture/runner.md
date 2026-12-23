@@ -85,11 +85,19 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   goes before new starts.
 - The first decision about the changes counts. Another one is refused until the
   machine says how it went.
-- A start that waited for its machine for 12 hours goes to Later. So does one
-  that was sent and never acknowledged, because a machine can go to sleep while
-  an order is on its way.
-- Stopping, deleting and changing what has not started needs no machine. When a
-  machine leaves the list, forgotten or revoked, its queue goes to Later at once.
+- A start that was not sent is free: it can be stopped, deleted, changed and
+  moved without its machine. It goes to Later when it waited for 12 hours, and at
+  once when the machine leaves the list, forgotten or revoked.
+- The server looks every minute for what waited too long, so the 12 hours also end
+  while the machine is away. Several servers can share one database.
+- A start that was sent and never acknowledged may be at work on the machine. After
+  the same 12 hours, or when the machine leaves the list, the run is **Cut off** and
+  says so. It stays with that machine, does not go out again and cannot be
+  deleted, so nothing starts twice unless somebody asks for it again. When the
+  machine says later that it has it, that counts, and the run goes on from there.
+- A request that comes again, such as after an answer that got lost, gets the run
+  that it made or changed, and changes nothing. A change does not make the run
+  forget the requests before it.
 - One session has one run. Two requests to continue it at once get the same
   answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as
@@ -99,7 +107,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
 (every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
-about where a run works and where its messages are in the conversation.
+about where a run works, where its messages are in the conversation, which
+requests changed it, and who let a saved message start.
 
 ## Copies of a project
 
@@ -187,7 +196,9 @@ that you do not trust, run the runner as another user or in a virtual machine.
 `runner/log.jsonl` in prosa's data folder has every start, refusal, answer and
 end with who asked and from where. Only the machine writes it, so a server that
 was taken over cannot change it. `prosa runner log` shows it. The server keeps
-who asked for each message of a run, and a run that started cannot be deleted.
+who asked for each message of a run, from where and when. Starting a saved run
+does not change that: who started it, and when, is kept next to it, and the
+machine's log names that person. A run that started cannot be deleted.
 
 The server gets the names of the folders you allow and the addresses of their
 repositories, without the names, passwords and tokens that some people keep in

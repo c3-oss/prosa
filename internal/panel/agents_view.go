@@ -352,7 +352,8 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, from i
 	return out
 }
 
-// neverSent reports whether the agent got none of these messages, and will not.
+// neverSent reports whether nothing says that the agent got one of these messages,
+// or will.
 func neverSent(messages []*prosav1.RunMessage) bool {
 	for _, m := range messages {
 		if m.StartedAt != nil || m.Outcome == "" {
