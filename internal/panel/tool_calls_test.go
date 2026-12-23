@@ -2,9 +2,11 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -48,6 +50,7 @@ func TestDescribeSpawn(t *testing.T) {
 		{"Agent", "Concurrent subagent limit reached. You can run 20.", "Concurrent subagent limit reached", render.Spawned{Notice: true}},
 		{"spawn_subagent", "Subagent started in background.\nsubagent_id: b2\ndescription: Read the logs", "", render.Spawned{ID: "b2", Name: "Read the logs", Notice: true}},
 		{"spawn_agent", `{"task_name":"/root/config"}`, "", render.Spawned{Name: "config", Notice: true}},
+		{"spawn_agent", `{ "nickname": "Ada", "task_name": "/root/config", "extra": 1 }`, "", render.Spawned{Name: "config", Notice: true}},
 		{"spawn_agent", `{"agent_id":"c3","nickname":"Ada"}`, "", render.Spawned{ID: "c3", Name: "Ada", Notice: true}},
 		{"spawn_agent", "collab spawn failed: agent thread limit reached", "agent thread limit reached", render.Spawned{}},
 		{"spawn_agent", "agent path `/root/config` already exists", "agent path `/root/config` already exists", render.Spawned{}},
@@ -76,14 +79,14 @@ func TestSubagentsOpenTheirSessions(t *testing.T) {
 	calls := []*prosav1.Turn{
 		call("Agent", "All **good**.\nagentId: a1 (use SendMessage)", noon.Add(11*time.Minute)),
 		call("spawn_agent", `{"task_name":"/root/docs"}`, noon.Add(6*time.Minute+500*time.Millisecond)),
-		call("spawn_agent", `{"task_name":"/root/later"}`, noon.Add(6*time.Minute+600*time.Millisecond)),
-		call("spawn_agent", "collab spawn failed: agent thread limit reached", noon.Add(6*time.Minute+700*time.Millisecond)),
+		call("spawn_agent", `{"task_name":"/root/later"}`, noon.Add(6*time.Minute+1500*time.Millisecond)),
+		call("spawn_agent", "collab spawn failed: agent thread limit reached", noon.Add(6*time.Minute+1600*time.Millisecond)),
 	}
 	p := newAtlasPanel(t, nil)
 	link := func(id string) string { return "/sessions?session=" + id }
 
 	turns := buildDisplayTurns(calls, "")
-	p.linkAgents(turns, self, []*prosav1.Session{named, timed}, nil, link)
+	p.linkAgents(turns, turnCut{}, self, []*prosav1.Session{named, timed}, nil, link)
 	require.Equal(t, "/sessions?session=agent-a1", turns[0].Tool.Agent.URL)
 	require.Equal(t, "/sessions?session=c3", turns[1].Tool.Agent.URL, "the session that began with the call")
 	require.Empty(t, turns[2].Tool.Agent.URL, "each session belongs to one call")
@@ -117,7 +120,7 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 	child := pricedPanelSession("child", "Part of it", 1)
 	child.StartedAt, child.LastActivityAt = timestamppb.New(start), timestamppb.New(start)
 	turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
-	newAtlasPanel(t, nil).linkAgents(turns, self, []*prosav1.Session{child}, nil, func(id string) string { return id })
+	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, self, []*prosav1.Session{child}, nil, func(id string) string { return id })
 	require.Empty(t, turns[0].Tool.Agent.URL)
 	require.True(t, groupTurns(turns)[0].Fleet.Inherited)
 }
@@ -141,7 +144,7 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "Agent", Content: c.output, Ts: timestamppb.New(c.at)})
 		}
 		turns := buildDisplayTurns(in, "")
-		p.linkAgents(turns, self, children, siblings, func(id string) string { return id })
+		p.linkAgents(turns, turnCut{}, self, children, siblings, func(id string) string { return id })
 		var out []string
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)
@@ -155,7 +158,10 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 		call{"Async agent launched\nagentId: a", ms(0)}, call{"Async agent launched\nagentId: b", ms(100)}), "a named session that is not here has no stand-in")
 	require.Equal(t, []string{"agent-b"}, links(a, nil, []*prosav1.Session{a, b}, call{"Async agent launched\nagentId: b", ms(9000)}), "a subagent of a subagent is its sibling")
 	require.Equal(t, []string{""}, links(a, nil, nil, call{"Async agent launched\nagentId: b", ms(9000)}))
-	require.Equal(t, []string{""}, links(a, nil, []*prosav1.Session{b}, call{`{"agent_id":"b"}`, ms(100)}), "a copy of the parent's history")
+	require.Equal(t, []string{"agent-b"}, links(a, nil, []*prosav1.Session{b}, call{"Async agent launched\nagentId: b", ms(100)}), "at work from its first second")
+	copied := session("copied", "root", ms(0), time.Minute)
+	copied.Agent = "codex"
+	require.Equal(t, []string{""}, links(copied, nil, []*prosav1.Session{b}, call{`{"agent_id":"b"}`, ms(100)}), "a copy of the parent's history")
 
 	earlier, later := session("earlier", "root", noon.Add(-time.Minute), time.Minute), session("later", "root", ms(300), time.Minute)
 	both := []*prosav1.Session{earlier, later}
@@ -163,6 +169,78 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 	require.Equal(t, []string{"earlier"}, links(root, both, nil, call{"All good.", ms(100)}), "a report goes by the end")
 	require.Equal(t, []string{""}, links(root, []*prosav1.Session{a, b}, nil, call{`{"task_name":"/root/x"}`, ms(60)}), "between two")
 	require.Equal(t, []string{"", "later"}, links(root, both, nil, call{`{"task_name":"/root/x"}`, ms(1300)}, call{`{"task_name":"/root/y"}`, ms(400)}), "the nearest call has it")
+	require.Equal(t, []string{"", ""}, links(root, both, nil, call{`{"task_name":"/root/x"}`, ms(200)}, call{`{"task_name":"/root/y"}`, ms(400)}), "between two calls")
+	require.Equal(t, []string{"later"}, links(root, both, nil, call{"{\n  \"nickname\": \"Ada\",\n  \"task_name\": \"/root/x\"\n}", ms(100)}), "a launch in any layout")
+
+	alone := []*prosav1.Session{later}
+	require.Equal(t, []string{"later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2200)}), "1.9 s apart")
+	require.Equal(t, []string{""}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2400)}), "2.1 s apart")
+}
+
+// pagesService holds one session and answers a page of its turns as the server
+// does.
+type pagesService struct {
+	fakeSessionsService
+	session *prosav1.Session
+	turns   []*prosav1.Turn
+	kids    []*prosav1.Session
+}
+
+func (s pagesService) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	total := int64(len(s.turns))
+	from := min(req.Msg.TurnOffset, total)
+	if req.Msg.TurnTail {
+		from = max(total-int64(req.Msg.TurnLimit), 0)
+	}
+	return connect.NewResponse(&prosav1.GetResponse{
+		Session: s.session, Turns: s.turns[from:min(from+int64(req.Msg.TurnLimit), total)], TotalTurns: total,
+	}), nil
+}
+
+func (s pagesService) GetRaw(context.Context, *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
+	return connect.NewResponse(&prosav1.GetRawResponse{Eof: true}), nil
+}
+
+func (s pagesService) ListChildren(context.Context, *connect.Request[prosav1.ListChildrenRequest]) (*connect.Response[prosav1.ListChildrenResponse], error) {
+	return connect.NewResponse(&prosav1.ListChildrenResponse{Sessions: s.kids}), nil
+}
+
+// Two launches 600 ms apart, the last of one page and the first of the next.
+// Only the session of the first has arrived.
+func TestPagesGiveASessionToTheSameCall(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	self, child := pricedPanelSession("self", "Do it all", 1), pricedPanelSession("child", "A part", 1)
+	child.ParentSessionId = "self"
+	child.StartedAt, child.LastActivityAt = timestamppb.New(noon), timestamppb.New(noon.Add(time.Minute))
+	turns := make([]*prosav1.Turn, 2*turnPageSize)
+	for i := range turns {
+		turns[i] = &prosav1.Turn{Role: "assistant", Content: "…", Ts: timestamppb.New(noon.Add(time.Duration(i-turnPageSize) * time.Minute))}
+	}
+	turns[turnPageSize-1] = &prosav1.Turn{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/first"}`, Ts: timestamppb.New(noon)}
+	turns[turnPageSize] = &prosav1.Turn{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/second"}`, Ts: timestamppb.New(noon.Add(600 * time.Millisecond))}
+	const link = `<a class="spawn-agent"`
+
+	p := newPanelWithFakeSessions(t, pagesService{session: self, turns: turns, kids: []*prosav1.Session{child}})
+	last := getPage(t, p, "/sessions/self")
+	require.Contains(t, last, "/sessions/self/turns?before=200")
+	require.Contains(t, last, "<b>second</b>")
+	require.NotContains(t, last, "<b>first</b>")
+	require.NotContains(t, last, link)
+	first := getPage(t, p, "/sessions/self/turns?before=200")
+	require.Contains(t, first, "<b>first</b>")
+	require.NotContains(t, first, "<b>second</b>")
+	require.Contains(t, first, link)
+}
+
+func TestTurnsOutOfSightLeaveNoLink(t *testing.T) {
+	at := calTime("2026-05-20", "12:00")
+	turns := []render.Turn{{Ts: at}, {Ts: at.Add(time.Minute)}}
+	require.False(t, turnCut{}.near(turns, at))
+	require.True(t, turnCut{before: true}.near(turns, at.Add(4*time.Second)))
+	require.False(t, turnCut{before: true}.near(turns, at.Add(5*time.Second)))
+	require.True(t, turnCut{after: true}.near(turns, at.Add(56*time.Second)))
+	require.False(t, turnCut{after: true}.near(turns, at.Add(55*time.Second)))
 }
 
 func TestFailedSpawnsKeepTheirOutput(t *testing.T) {
@@ -182,4 +260,24 @@ func TestFailedSpawnsKeepTheirOutput(t *testing.T) {
 		require.Equal(t, "No subagent started", fleet.Title)
 		require.Equal(t, one.more, fleet.Notices, one.output)
 	}
+}
+
+func TestACardSaysWhatItIsAbout(t *testing.T) {
+	t.Parallel()
+	noon := calTime("2026-05-20", "12:00")
+	calls := []render.Turn{
+		{Tool: &render.ToolCall{Agent: &render.Spawned{URL: "/a", Model: "GPT-6", From: noon, To: noon.Add(time.Minute)}}},
+		{Tool: &render.ToolCall{Agent: &render.Spawned{}}},
+		{Tool: &render.ToolCall{Agent: &render.Spawned{}, Failed: "No capacity left in this region"}},
+	}
+	f := &render.Fleet{}
+	sumFleet(f, calls)
+	require.Equal(t, render.Fleet{Title: "2 subagents", Known: "1 of 2 found", Span: "1m"}, *f)
+
+	views, err := loadViews()
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "agent-group", render.TurnGroup{Fleet: f, Tools: calls}))
+	require.Contains(t, out.String(), "<span>1 of 2 found</span>")
+	require.Contains(t, out.String(), `<span class="spawn-name spawn-reason">No capacity left in this region</span>`)
 }

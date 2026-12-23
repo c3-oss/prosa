@@ -25,6 +25,10 @@ import (
 // with hundreds of thousands of turns never lands in the DOM at once.
 const turnPageSize = 200
 
+// turnMargin is how many turns around a page are read with it, so that two
+// pages give a session to the same call.
+const turnMargin = 40
+
 // handleSessionDetail handles HTMX swap requests like
 // GET /sessions/<id> → partial fragment that fills #side-panel, and
 // GET /sessions/<id>/turns?before=N → an earlier transcript page.
@@ -81,24 +85,28 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		return
 	}
 	offset := max(before-turnPageSize, 0)
+	from := max(offset-turnMargin, 0)
 	getResp, err := p.clients.Sessions.Get(r.Context(), connect.NewRequest(&prosav1.GetRequest{
 		Id:         sid,
-		TurnLimit:  int32(before - offset),
-		TurnOffset: offset,
+		TurnLimit:  int32(before + turnMargin - from),
+		TurnOffset: from,
 	}))
 	if err != nil {
 		slog.Warn("transcript page load failed", "id", sid, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	end := min(before-from, int64(len(read)))
+	turns := read[min(offset-from, end):end]
 	if self := getResp.Msg.Session; self != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: p.sessionListQuery(r)}
 		var siblings []*prosav1.Session
 		if parent := self.GetParentSessionId(); parent != "" {
 			siblings = p.childrenOf(r.Context(), parent)
 		}
-		p.linkAgents(turns, self, p.childrenOf(r.Context(), sid), siblings, sp.RelatedURL)
+		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
+		p.linkAgents(read, cut, self, p.childrenOf(r.Context(), sid), siblings, sp.RelatedURL)
 	}
 	data := transcriptPageData{
 		TurnGroups: groupTurns(turns),
@@ -230,7 +238,7 @@ func (sp sidePanelData) RelatedURL(id string) string {
 func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Values) (sidePanelData, error) {
 	getResp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
 		Id:        id,
-		TurnLimit: turnPageSize,
+		TurnLimit: turnPageSize + turnMargin,
 		TurnTail:  true,
 	}))
 	if err != nil {
@@ -251,7 +259,11 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		chunkText = binaryPlaceholder(rawResp.Msg.TotalSize)
 		eof = true
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	turns := read
+	if getResp.Msg.TotalTurns > 0 {
+		turns = read[max(len(read)-turnPageSize, 0):]
+	}
 	children := p.childrenOf(ctx, id)
 	sess := getResp.Msg.Session
 	// When this session is a subagent, resolve its position among its
@@ -302,7 +314,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	}
 	// windowStart is the chronological index of the first rendered
 	// turn; anything before it stays server-side until the reader asks.
-	windowStart := getResp.Msg.TotalTurns - int64(len(getResp.Msg.Turns))
+	windowStart := getResp.Msg.TotalTurns - int64(len(turns))
 	olderURL := ""
 	if windowStart > 0 {
 		olderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
@@ -336,7 +348,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
 	}
-	p.linkAgents(turns, sess, children, siblings, sp.RelatedURL)
+	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, sess, children, siblings, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(turns)
 	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)

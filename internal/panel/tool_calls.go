@@ -64,7 +64,7 @@ var (
 )
 
 // agentNotices open a result that only says the subagent was started.
-var agentNotices = []string{"Async agent launched", "Subagent started in background", "Fork started", `{"task_name"`, `{"agent_id"`}
+var agentNotices = []string{"Async agent launched", "Subagent started in background", "Fork started"}
 
 // describeTool reads a call from the tool's name and what it returned: the
 // arguments of a call are not part of a transcript. root is the folder of the
@@ -157,7 +157,7 @@ func describeSpawn(c *render.ToolCall, output string) {
 	if strings.HasPrefix(output, "Fork started") {
 		s.Name = "This session"
 	}
-	s.Report = agentReport(output) != ""
+	s.Report = agentReport(output) != "" && started.TaskName == "" && started.AgentID == ""
 	for _, notice := range agentNotices {
 		if strings.HasPrefix(output, notice) {
 			s.Report = false
@@ -261,11 +261,13 @@ func shortFolder(dir, root string) string {
 }
 
 // spawnSlack is how far apart a spawn and the first moment of its session, or
-// a report and the last, may be recorded. Two sessions closer than spawnTie
-// cannot be told apart.
+// a report and the last, may be recorded. Two sessions, or two calls, whose
+// distances differ by less than spawnTie cannot be told apart. Calls further
+// than spawnReach from each other never want the same session.
 const (
 	spawnSlack = 2 * time.Second
 	spawnTie   = 250 * time.Millisecond
+	spawnReach = 2*spawnSlack + spawnTie
 )
 
 func hasAgents(turns []render.Turn) bool {
@@ -275,8 +277,9 @@ func hasAgents(turns []render.Turn) bool {
 // linkAgents finds the session behind each subagent the turns mention.
 // Claude Code and Grok Build name it: a child of self or, when self is a
 // subagent too, a sibling. Codex names a task, and the session is the child
-// that starts at that moment.
-func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children, siblings []*prosav1.Session, link func(string) string) {
+// that starts at that moment. cut tells whether the session has turns before
+// and after these.
+func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, self *prosav1.Session, children, siblings []*prosav1.Session, link func(string) string) {
 	family := map[string]*prosav1.Session{}
 	for _, s := range slices.Concat(children, siblings) {
 		family[s.Id] = s
@@ -305,8 +308,9 @@ func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children,
 		}
 		switch {
 		case c.Agent == nil || c.Failed != "":
-		case self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack:
-			// Codex copies the parent's history into a subagent.
+		case self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack && (c.Agent.ID == "" || self.Agent == "codex"):
+			// Codex, and a fork in Claude Code, start with a copy of the
+			// parent's history.
 			c.Agent.Inherited = true
 		case c.Agent.ID == "":
 			unnamed = append(unnamed, t)
@@ -318,8 +322,19 @@ func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children,
 	}
 	rest := slices.DeleteFunc(slices.Clone(children), func(s *prosav1.Session) bool { return taken[s.Id] })
 	for t, s := range pairByTime(unnamed, rest) {
-		claim(t.Tool.Agent, s)
+		if !cut.near(turns, t.Ts) {
+			claim(t.Tool.Agent, s)
+		}
 	}
+}
+
+// turnCut tells whether a session goes on before and after some of its turns.
+type turnCut struct{ before, after bool }
+
+// near is true when a turn that is not here could compete with one at that
+// moment.
+func (c turnCut) near(turns []render.Turn, at time.Time) bool {
+	return c.before && at.Sub(turns[0].Ts) <= spawnReach || c.after && turns[len(turns)-1].Ts.Sub(at) <= spawnReach
 }
 
 func firstOf(by map[string]*prosav1.Session, ids ...string) *prosav1.Session {
@@ -346,44 +361,43 @@ func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *pro
 }
 
 // pairByTime pairs each call with the session that began at that moment, or
-// ended when the call holds its report. A call between two sessions gets none,
-// and a session goes to the nearest call.
+// ended when the call holds its report. Both must be clearly the nearest to
+// each other.
 func pairByTime(calls []*render.Turn, sessions []*prosav1.Session) map[*render.Turn]*prosav1.Session {
-	type match struct {
-		call *render.Turn
-		gap  time.Duration
+	calls = slices.DeleteFunc(slices.Clone(calls), func(t *render.Turn) bool { return t.Ts.IsZero() })
+	gap := func(call, session int) time.Duration {
+		at, end := sessionSpan(sessions[session])
+		if calls[call].Tool.Agent.Report {
+			at = end
+		}
+		return calls[call].Ts.Sub(at).Abs()
 	}
-	nearest := map[*prosav1.Session]match{}
-	for _, t := range calls {
-		if t.Ts.IsZero() {
-			continue
+	out := map[*render.Turn]*prosav1.Session{}
+	for i, t := range calls {
+		k := clearlyNearest(len(sessions), func(k int) time.Duration { return gap(i, k) })
+		if k >= 0 && clearlyNearest(len(calls), func(i int) time.Duration { return gap(i, k) }) == i {
+			out[t] = sessions[k]
 		}
-		var best *prosav1.Session
-		least, second := spawnSlack, spawnSlack+spawnTie
-		for _, s := range sessions {
-			at, end := sessionSpan(s)
-			if t.Tool.Agent.Report {
-				at = end
-			}
-			switch gap := t.Ts.Sub(at).Abs(); {
-			case gap < least:
-				best, least, second = s, gap, least
-			case gap < second:
-				second = gap
-			}
-		}
-		if best == nil || second-least < spawnTie {
-			continue
-		}
-		if m, ok := nearest[best]; !ok || least < m.gap {
-			nearest[best] = match{t, least}
-		}
-	}
-	out := make(map[*render.Turn]*prosav1.Session, len(nearest))
-	for s, m := range nearest {
-		out[m.call] = s
 	}
 	return out
+}
+
+// clearlyNearest is the one of n within reach that no other comes close to, or
+// -1.
+func clearlyNearest(n int, gap func(int) time.Duration) int {
+	best, least, second := -1, time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for i := range n {
+		switch g := gap(i); {
+		case g < least:
+			best, least, second = i, g, least
+		case g < second:
+			second = g
+		}
+	}
+	if least >= spawnSlack || second-least < spawnTie {
+		return -1
+	}
+	return best
 }
 
 func fillSpawned(a *render.Spawned, s *prosav1.Session, link func(string) string) {
@@ -453,7 +467,7 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	}
 	span := max(to.Sub(from), time.Second)
 	f.Axis = linked > 1
-	if linked < started {
+	if linked < started { // none at all has no totals to explain
 		f.Model, f.Known = "", fmt.Sprintf("%d of %d found", linked, started)
 	}
 	f.Span = render.HumanDuration(span)

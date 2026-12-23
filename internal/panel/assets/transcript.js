@@ -130,7 +130,7 @@
     for (let group = start; group && group !== end; group = group.nextElementSibling) {
       if (group.matches('.tool-group, .thinking-group')) setGroupOpen(group, true);
       group.querySelectorAll('details.tool-entry').forEach(d => { d.open = true; });
-      group.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body').forEach(el => highlightIn(el, re, matches));
+      group.querySelectorAll('.bubble-body, .tool-entry-body, .thinking-body, .spawn-reason').forEach(el => highlightIn(el, re, matches));
     }
     return matches;
   }

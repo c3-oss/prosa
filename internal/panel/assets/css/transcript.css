@@ -527,6 +527,11 @@ a.spawn-agent:hover {
   margin-right: 6px;
 }
 
+.spawn-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .spawn-facts {
   display: grid;
   grid-template-columns: 52px 92px 58px;

@@ -244,7 +244,8 @@
     <b>{{$fleet.Title}}</b>
     {{if $fleet.Inherited}}<span>In the history copied from the parent session</span>{{end}}
     {{if $fleet.Model}}<span>{{$fleet.Model}}</span>{{end}}
-    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{with $fleet.Known}}<span>{{.}}</span>{{end}}{{end}}
+    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{end}}
+    {{with $fleet.Known}}<span>{{.}}</span>{{end}}
     {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}{{end}}
   </header>
   <ol data-more="8">
@@ -260,7 +261,7 @@
         {{else}}
           <div class="spawn-agent">
             <span class="mark"></span>
-            <span class="spawn-name">{{if $failed}}{{$failed}}{{else}}<b>{{or .Name "Subagent"}}</b>{{end}}</span>
+            <span class="spawn-name{{if $failed}} spawn-reason{{end}}">{{if $failed}}{{$failed}}{{else}}<b>{{or .Name "Subagent"}}</b>{{end}}</span>
             {{if $failed}}<span class="tag is-bad">not started</span>{{end}}
           </div>
         {{end}}
