@@ -457,7 +457,6 @@ type issuesView struct {
 	TopModel     string
 	TopModelRaw  string // exact model id, revealed on hover
 	PerModelBars []barRow
-	Recent       []sessionLine
 }
 
 // buildIssues derives the Issues section from error_rates (the per-model
@@ -496,15 +495,14 @@ func buildIssues(errModelRows []*prosav1.AnalyticsRow, totalSessions int64) issu
 		TopModel:     topModel,
 		TopModelRaw:  rawTopModel,
 		PerModelBars: perModelBars,
-		Recent:       latestLines(flaggedLines(errModelRows), recentFlagged),
 	}
 }
 
 const recentFlagged = 8
 
-// flaggedLines are the latest flagged sessions of each model.
-func flaggedLines(rows []*prosav1.AnalyticsRow) []sessionLine {
-	var out []sessionLine
+// flaggedLines are the latest flagged sessions of each model. Those that the
+// report leaves out started at unlisted at the latest.
+func flaggedLines(rows []*prosav1.AnalyticsRow) (out []sessionLine, unlisted time.Time) {
 	for _, row := range rows {
 		var latest [][4]string
 		if len(row.Values) < 5 || json.Unmarshal([]byte(row.Values[4]), &latest) != nil {
@@ -513,8 +511,11 @@ func flaggedLines(rows []*prosav1.AnalyticsRow) []sessionLine {
 		for _, one := range latest {
 			out = append(out, reportLine(one[3], one[1], one[2], one[0]))
 		}
+		if n := len(latest); n > 0 && parsePanelInt(row.Values[1]) > int64(n) && out[len(out)-1].at.After(unlisted) {
+			unlisted = out[len(out)-1].at
+		}
 	}
-	return out
+	return out, unlisted
 }
 
 func latestLines(lines []sessionLine, limit int) []sessionLine {

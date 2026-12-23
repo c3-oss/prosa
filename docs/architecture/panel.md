@@ -206,11 +206,13 @@ its sessions were checked, how many were checked in all, also when none is
 flagged, and the latest flagged ones for the list. A row of that list takes its
 prompt, time and figures from the index while its session still matches the
 filters, and is as the report has it otherwise. The list is ordered by the times
-it shows. The report brings the window before it too
-(`compare_since`), counted at the same moment. The length of sessions and
-the figures of Delegation come from the index alone. The tools of a project
-come from one report with its exact remotes and folders (`projects` in the
-request), where an empty name stands for the sessions without a project.
+it shows. The report names ten sessions of a model at most, so a row whose session
+now starts before the tenth stays out: one that the report does not name may be
+later. The report brings the window before it too (`compare_since`), counted at
+the same moment. The length of sessions and the figures of Delegation come from
+the index alone. The tools of a project come from one report with its exact
+remotes and folders (`projects` in the request), where an empty name stands for
+the sessions without a project.
 
 The panel keeps the last 256 reports. A selection without sessions loads none
 ahead of the click.

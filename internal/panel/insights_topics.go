@@ -228,6 +228,7 @@ type issuesTopicView struct {
 	Delta    *kpiDelta
 	Before   string
 	Sessions string
+	Recent   []sessionLine
 }
 
 // checked is how many sessions the error counts were taken from. It comes from
@@ -265,8 +266,10 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
 	// The report may be older. A session that has left the selection since stays
-	// as the report has it.
-	lines, at := flaggedLines(byModel), map[string]int{}
+	// as the report has it, and one that now starts before others that the report
+	// does not list is not among the latest.
+	lines, unlisted := flaggedLines(byModel)
+	at := map[string]int{}
 	for i, l := range lines {
 		at[l.ID] = i
 	}
@@ -275,7 +278,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 			lines[i] = s.line(f, lines[i].URL)
 		}
 	}
-	v.Recent = latestLines(lines, recentFlagged)
+	v.Recent = latestLines(slices.DeleteFunc(lines, func(l sessionLine) bool { return l.at.Before(unlisted) }), recentFlagged)
 	return v
 }
 

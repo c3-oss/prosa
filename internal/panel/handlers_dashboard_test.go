@@ -39,7 +39,7 @@ func TestModelBoardCountsMainModels(t *testing.T) {
 	require.Empty(t, buildModelBoard(nil, nil))
 }
 
-func TestBuildIssuesRateAndRecent(t *testing.T) {
+func TestBuildIssuesRateAndLines(t *testing.T) {
 	t.Parallel()
 	errModel := []*prosav1.AnalyticsRow{
 		aRow("claude-opus-4-5", "3", "9", "20", `[["2026-05-30T09:00:00Z", "claude-code", "proj-a", "s1"]]`),
@@ -50,11 +50,14 @@ func TestBuildIssuesRateAndRecent(t *testing.T) {
 	require.Equal(t, "20%", iv.Rate)
 	require.Equal(t, "Opus 4.5", iv.TopModel) // highest flagged count, prettified
 	require.Len(t, iv.PerModelBars, 2)
-	require.Len(t, iv.Recent, 2)
-	require.Equal(t, "/sessions?session=s1", iv.Recent[0].URL)
-	require.Equal(t, stamp(time.Date(2026, 5, 30, 9, 0, 0, 0, time.UTC)), iv.Recent[0].WhenFull)
-	require.Equal(t, "Claude Code", iv.Recent[0].Agent)
-	require.Equal(t, "proj-a", iv.Recent[0].Place)
+	lines, unlisted := flaggedLines(errModel)
+	require.Equal(t, lines[0].at, unlisted, "the first model has two more")
+	recent := latestLines(lines, recentFlagged)
+	require.Len(t, recent, 2)
+	require.Equal(t, "/sessions?session=s1", recent[0].URL)
+	require.Equal(t, stamp(time.Date(2026, 5, 30, 9, 0, 0, 0, time.UTC)), recent[0].WhenFull)
+	require.Equal(t, "Claude Code", recent[0].Agent)
+	require.Equal(t, "proj-a", recent[0].Place)
 }
 
 func TestBuildIssuesZeroSessions(t *testing.T) {
@@ -63,7 +66,6 @@ func TestBuildIssuesZeroSessions(t *testing.T) {
 	require.Equal(t, int64(0), iv.Flagged)
 	require.Equal(t, "0%", iv.Rate)
 	require.Equal(t, "—", iv.TopModel)
-	require.Empty(t, iv.Recent)
 }
 
 func TestBuildHourChartRotatesToLocalOffset(t *testing.T) {

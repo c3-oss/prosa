@@ -393,6 +393,32 @@ func TestFlaggedSessionsAreListedAsTheyAreDated(t *testing.T) {
 	require.Equal(t, []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"}, listed())
 }
 
+// The report names ten sessions of a model that has eleven. When three of them
+// turn out to be older, the eleventh may be later, so they are not listed.
+func TestFlaggedSessionsLeaveRoomForThoseUnlisted(t *testing.T) {
+	setNow(t, calTime("2026-05-20", "18:00"))
+	server := &fakeServer{}
+	var latest []string
+	for i := range 10 {
+		id, at := fmt.Sprintf("s%d", i), calTime("2026-05-20", "12:00").Add(-time.Duration(i)*time.Hour)
+		latest = append(latest, fmt.Sprintf(`[%q, "codex", "acme/rocket", %q]`, at.Format(time.RFC3339), id))
+		if i < 3 {
+			at = at.AddDate(0, 0, -1)
+		}
+		server.push(id, "", testRocket, at, 1)
+	}
+	for _, one := range []struct {
+		flagged string
+		rows    int
+	}{{"11", 7}, {"10", 8}} {
+		p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
+			"error_rates": {Rows: []*prosav1.AnalyticsRow{aRow("m", one.flagged, "20", "20", "["+strings.Join(latest, ",")+"]")}},
+		}})
+		body := getPage(t, p, "/insights/issues?last=7d")
+		require.Len(t, regexp.MustCompile(`href="/sessions\?session=s\d"`).FindAllString(body, -1), one.rows, one.flagged)
+	}
+}
+
 // A session without a main model is part of every share.
 func TestSessionsWithoutAModelStayInTheShares(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
