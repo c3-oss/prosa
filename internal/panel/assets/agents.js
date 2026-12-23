@@ -17,11 +17,15 @@
   remember(root());
 
   // --- parts -----------------------------------------------------------------------
+  // select.js puts a button over each select. It has the keyboard, and the list.
+  const isListOpen = select => !!select.closest('.pick')?.querySelector('[aria-expanded="true"]');
+
   // What someone is writing or has chosen.
   const touched = field => {
     if (field.type === 'hidden') return false;
     if (field.type === 'radio' || field.type === 'checkbox') return field.checked !== field.defaultChecked;
-    return field === document.activeElement || (field.tagName !== 'SELECT' && field.value !== field.defaultValue);
+    if (field.tagName === 'SELECT') return isListOpen(field) || [...field.options].some(o => o.selected !== o.defaultSelected);
+    return field === document.activeElement || field.value !== field.defaultValue;
   };
   const inUse = form => [...form.querySelectorAll('input, textarea, select')].some(touched);
 
@@ -75,6 +79,8 @@
     return () => {
       opened.forEach(id => part.querySelector('[aria-controls="' + CSS.escape(id) + '"]')?.setAttribute('aria-expanded', 'true'));
       if (!active || active.isConnected || part.contains(document.activeElement)) return;
+      // The button over a select comes in a moment, and select.js gives it the keyboard.
+      if (active.id && active.matches('.pick-open') && part.querySelector('select#' + CSS.escape(active.id.replace(/-pick$/, '')))) return;
       const same = like()[at];
       if (!same) part.tabIndex = -1;
       (same || part).focus({ preventScroll: true });
@@ -127,7 +133,7 @@
   // --- what comes under somebody's finger -------------------------------------------------
   // A button that came or moved a moment ago is not the one that was aimed at.
   const fresh = new WeakMap();
-  const buttons = () => [...document.querySelectorAll(':is(form[data-send], .run-new) button:not([hidden])')].filter(b => !b.form.action.endsWith('/stop'));
+  const buttons = () => [...document.querySelectorAll(':is(form[data-send], .run-new) button:not([hidden], .pick-open)')].filter(b => !b.form.action.endsWith('/stop'));
   const places = () => new Map(buttons().map(button => [button, button.getBoundingClientRect()]));
   function guard(before) {
     buttons().forEach(button => {
@@ -277,6 +283,7 @@
 
   // The field that somebody is in stays, with what the server says about it.
   function takeOver(field, news) {
+    field = field.matches('.pick') ? field.querySelector('select') : field;
     if (field.tagName === 'SELECT') {
       const { value } = news;
       field.replaceChildren(...news.childNodes);
@@ -301,11 +308,12 @@
       }
       if (choices(form) !== asked) continue;
       failures.settle('settings');
-      const field = document.activeElement, kept = new Map(), old = form.querySelector('#run-settings');
+      const kept = new Map(), old = form.querySelector('#run-settings');
+      const pick = document.activeElement.closest('.pick'), field = pick?.querySelector('select') || document.activeElement;
       if (field.name && old.contains(field)) {
         const same = field.type === 'radio' ? '[value="' + CSS.escape(field.value) + '"]' : '';
         const news = next.querySelector('[name="' + CSS.escape(field.name) + '"]' + same);
-        if (news) kept.set(field, news);
+        if (news) kept.set(pick || field, news);
       }
       const before = places();
       renew(old, next, kept, takeOver);
