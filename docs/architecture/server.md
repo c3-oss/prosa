@@ -290,10 +290,11 @@ reads. Where a read ends is a **moment**: a Postgres snapshot
 (`pg_current_snapshot()`), which names the transactions that were still running.
 The next read takes the rows of `sync_state` that later or then running
 transactions wrote (`xmin`). So a push falls on one side of each moment, however
-long it takes and whatever the clocks say. A moment is the `id` of the events
-before it. A browser that connects again sends its last one as `Last-Event-ID`
-and is served by the same read, so it gets what it would have got live. A new
-page starts at the present moment.
+long it takes and whatever the clocks say. All batches of a read end at the
+moment of the first one, and what is pushed in between comes with the next read.
+A moment is the `id` of the events before it. A browser that connects again
+sends its last one as `Last-Event-ID` and is served by the same read, so it gets
+what it would have got live. A new page starts at the present moment.
 
 ## Concurrency
 

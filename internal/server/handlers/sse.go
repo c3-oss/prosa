@@ -25,7 +25,7 @@ import (
 type SSEHandler struct {
 	AdminToken string
 	feed       *sessionFeed
-	changed    func(ctx context.Context, since, after string) (sessions []string, now string, err error)
+	changed    func(ctx context.Context, since, until, after string) (sessions []string, now string, err error)
 	writeLimit time.Duration
 	pause      time.Duration // between two reads of a stream
 }
@@ -87,7 +87,7 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pass := func(text string) bool {
 		moment, last := "", ""
 		for {
-			sessions, now, err := h.changed(r.Context(), seen, last)
+			sessions, now, err := h.changed(r.Context(), seen, moment, last)
 			if err != nil {
 				slog.Warn("sse: changes not read", "err", err)
 				return false

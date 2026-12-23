@@ -134,7 +134,7 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			run := liveRun(func() {})
-			none := func(context.Context, string, string) ([]string, string, error) { return nil, "1:1:", nil }
+			none := func(context.Context, string, string, string) ([]string, string, error) { return nil, "1:1:", nil }
 			h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, changed: none, writeLimit: 50 * time.Millisecond}
 			ended := make(chan struct{})
 			client, server := net.Pipe()

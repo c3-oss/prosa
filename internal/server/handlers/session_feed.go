@@ -220,23 +220,29 @@ func (f *sessionFeed) wake(run *feedRun) {
 	}
 }
 
-// changed lists the sessions pushed since a moment, by ID and up to feedBatch
-// of them after the given one, and names the present moment. A moment is a
-// Postgres snapshot, which knows the pushes that were still running, so each
-// push lies on one side of it. Without a moment there are no changes.
-func (f *sessionFeed) changed(ctx context.Context, since, after string) (sessions []string, now string, err error) {
+// pushedSince holds for the rows of sync_state that a push wrote after a moment.
+// It holds for none without one.
+const pushedSince = `COALESCE(
+	age(xmin) <= age(pg_snapshot_xmax(%[1]s)::xid)
+	OR xmin = ANY(ARRAY(SELECT running::xid FROM pg_snapshot_xip(%[1]s) AS running)), false)`
+
+var changedQuery = fmt.Sprintf(`
+	SELECT pg_current_snapshot()::text, ARRAY(
+		SELECT session_id FROM sync_state
+		WHERE session_id > $3 AND %s AND NOT %s
+		ORDER BY session_id LIMIT $4
+	)`, fmt.Sprintf(pushedSince, "$1::text::pg_snapshot"), fmt.Sprintf(pushedSince, "NULLIF($2::text, '')::pg_snapshot"))
+
+// changed lists the sessions pushed since a moment and, when there is one, until
+// another, by ID and up to feedBatch of them after the given one. It names the
+// present moment. A moment is a Postgres snapshot, which knows the pushes that
+// were still running, so each push lies on one side of it. Without a moment
+// there are no changes.
+func (f *sessionFeed) changed(ctx context.Context, since, until, after string) (sessions []string, now string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
 	defer cancel()
 	if since != "" {
-		err = f.pool.QueryRow(ctx, `
-			SELECT pg_current_snapshot()::text, ARRAY(
-				SELECT session_id FROM sync_state
-				WHERE session_id > $2 AND (
-					age(xmin) <= age(pg_snapshot_xmax($1::text::pg_snapshot)::xid)
-					OR xmin = ANY(ARRAY(SELECT running::xid FROM pg_snapshot_xip($1::text::pg_snapshot) AS running))
-				)
-				ORDER BY session_id LIMIT $3
-			)`, since, after, feedBatch).Scan(&now, &sessions)
+		err = f.pool.QueryRow(ctx, changedQuery, since, until, after, feedBatch).Scan(&now, &sessions)
 		var bad *pgconn.PgError
 		if !errors.As(err, &bad) || bad.Code != invalidText {
 			return sessions, now, err

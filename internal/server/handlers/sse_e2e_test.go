@@ -60,6 +60,8 @@ func pushRow(t *testing.T, ctx context.Context, db execer, id string) {
 
 // readSSE returns the sessions a stream sends until it has named count moments,
 // and the last moment. Without a last one it is a page that has just opened.
+// Tests in other schemas wake the stream too, so later moments count when they
+// bring sessions.
 func readSSE(t *testing.T, ctx context.Context, server *httptest.Server, last string, count int, meanwhile func()) (sessions []string, moment string) {
 	t.Helper()
 	ctx, leave := context.WithCancel(ctx)
@@ -73,11 +75,13 @@ func readSSE(t *testing.T, ctx context.Context, server *httptest.Server, last st
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
+	before := -1
 	for lines := bufio.NewScanner(resp.Body); lines.Scan(); {
 		if id, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
 			sessions = append(sessions, id)
 		}
-		if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok {
+		if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok && len(sessions) > before {
+			before = len(sessions)
 			if count--; count == 0 {
 				return sessions, id
 			}
@@ -126,6 +130,40 @@ func TestSSEResumesWhereTheStreamEnded(t *testing.T) {
 	sessions, _ = readSSE(t, ctx, server, moment, 1, nil)
 	require.Len(t, sessions, 2*feedBatch+1)
 	require.Len(t, slices.Compact(sessions), 2*feedBatch+1)
+}
+
+// A session pushed while a read goes on comes with the next one, and only then.
+func TestSSESendsAPushBetweenBatchesOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	events := NewSSEHandler(pool, "admin-token")
+	read, meanwhile := events.changed, sync.Once{}
+	events.changed = func(ctx context.Context, since, until, after string) ([]string, string, error) {
+		sessions, now, err := read(ctx, since, until, after)
+		if len(sessions) == feedBatch {
+			meanwhile.Do(func() {
+				pushRow(t, ctx, pool, "many-0500") // is still to come
+				pushRow(t, ctx, pool, "new")
+			})
+		}
+		return sessions, now, err
+	}
+	server := httptest.NewServer(events)
+	t.Cleanup(server.Close)
+
+	_, moment := readSSE(t, ctx, server, "", 1, nil)
+	var want []string
+	for i := range feedBatch + 2 {
+		id := fmt.Sprintf("many-%04d", i)
+		pushRow(t, ctx, pool, id)
+		if id != "many-0500" {
+			want = append(want, id)
+		}
+	}
+	sessions, _ := readSSE(t, ctx, server, moment, 2, func() {})
+	require.Equal(t, append(want, "many-0500", "new"), sessions)
 }
 
 // A page that was away for a moment counts the same sessions as one that was
