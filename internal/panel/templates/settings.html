@@ -9,10 +9,10 @@
       <header class="setting-title"><h2>{{t "Language"}}</h2><p role="status" x-text="status"></p></header>
       <p>{{t "For the words, dates and numbers of the panel. What you and your agents wrote stays as it is."}}</p>
     </div>
-    <form class="setting-body language-options" role="radiogroup" aria-label="{{t "Language"}}" method="post" action="/settings/language">
+    <form class="setting-body language-options" role="radiogroup" aria-label="{{t "Language"}}" method="post" action="/settings/language" @keydown="explore($event)" @focusout="leave($event)" @pointerdown="stay()">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="language-option"><input class="sr-only" type="radio" name="language" value="auto"{{if eq .Language "auto"}} checked{{end}} @change="save($el.value)"><span><b>{{t "Same as the browser"}}</b><small>{{t "Now: {language}" "language" .Browser.Name}}</small></span></label>
-      {{range .Languages}}<label class="language-option"><input class="sr-only" type="radio" name="language" value="{{.Tag}}"{{if eq $.Language .Tag}} checked{{end}} @change="save($el.value)"><span lang="{{.Tag}}"><b>{{.Name}}</b></span></label>{{end}}
+      {{range .Languages}}<label class="language-option" lang="{{.Tag}}"><input class="sr-only" type="radio" name="language" value="{{.Tag}}"{{if eq $.Language .Tag}} checked{{end}} @change="save($el.value)"><span><b>{{.Name}}</b></span></label>{{end}}
       <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
     </form>
   </section>

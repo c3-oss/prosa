@@ -166,8 +166,9 @@ var esES = &Locale{
 		"Not saved. Try again.":                 "No se ha guardado. Inténtalo de nuevo.",
 		"Saved":                                 "Guardado",
 		"Saved. This page waits, because it shows your new token. The next one changes.": "Guardado. Esta página se queda como está, porque muestra tu nuevo token. La siguiente ya cambia.",
-		"Saving…": "Guardando…",
-		"…":       "…",
+		"Press Enter to choose it.": "Pulsa Intro para elegirlo.",
+		"Saving…":                   "Guardando…",
+		"…":                         "…",
 
 		// Signing in
 		"Login":                                "Iniciar sesión",

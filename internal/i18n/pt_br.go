@@ -158,8 +158,9 @@ var ptBR = &Locale{
 		"Not saved. Try again.":                 "Não foi salvo. Tente de novo.",
 		"Saved":                                 "Salvo",
 		"Saved. This page waits, because it shows your new token. The next one changes.": "Salvo. Esta página fica como está, porque mostra seu novo token. A próxima já muda.",
-		"Saving…": "Salvando…",
-		"…":       "…",
+		"Press Enter to choose it.": "Tecle Enter para escolher.",
+		"Saving…":                   "Salvando…",
+		"…":                         "…",
 
 		// Signing in
 		"Login":                                "Entrar",

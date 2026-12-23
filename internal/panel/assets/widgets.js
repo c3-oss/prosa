@@ -304,8 +304,30 @@
         return response.type === 'opaqueredirect' ? t('Not saved. Reload the page to log in.') : t('Not saved. Try again.');
       }, () => t('Not saved. Try again.'));
 
+      // A new language loads the page, so the arrow keys only look around: Enter
+      // or the space bar chooses.
+      let looking = false;
+      const check = (root, value) => { root.querySelector(`input[value="${value}"]`).checked = true; };
+
       return {
         status: '',
+        explore(ev) {
+          if (ev.key.startsWith('Arrow')) looking = true;
+          else if (looking && (ev.key === 'Enter' || ev.key === ' ')) {
+            ev.preventDefault();
+            looking = false;
+            if (ev.target.value !== saved) this.save(ev.target.value);
+          }
+        },
+        leave(ev) {
+          if (!looking || this.$root.contains(ev.relatedTarget)) return;
+          this.stay();
+        },
+        stay() {
+          if (looking) check(this.$root, saved);
+          looking = false;
+          this.status = '';
+        },
         init() {
           if (field !== 'language' || !sessionStorage.getItem(changed)) return;
           sessionStorage.removeItem(changed);
@@ -313,6 +335,10 @@
           this.$root.querySelector('input:checked').focus({ preventScroll: true });
         },
         save(value) {
+          if (looking) {
+            this.status = value === saved ? '' : t('Press Enter to choose it.');
+            return;
+          }
           const turn = ++last;
           const root = this.$root;
           show(value);
@@ -329,13 +355,11 @@
                 return;
               }
               sessionStorage.setItem(changed, value);
-              // Loading an answer to a form again would send the form again.
-              if (location.pathname === '/settings') location.reload();
-              else location.assign('/settings');
+              loadAgain();
             }
             if (!problem) return;
             show(saved);
-            root.querySelector(`input[value="${saved}"]`).checked = true;
+            check(root, saved);
           });
         },
       };

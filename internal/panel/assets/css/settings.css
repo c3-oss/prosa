@@ -70,7 +70,7 @@
 .language-options {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
-  gap: 8px;
+  gap: 14px;
 }
 
 .language-option {

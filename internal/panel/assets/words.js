@@ -21,8 +21,11 @@
   // The server reloads a page whose parts would come in another language.
   document.addEventListener('htmx:configRequest', ev => { ev.detail.headers['X-Prosa-Language'] = root.lang; });
 
+  // An address below Settings answers a form, and must not get the form again.
+  window.loadAgain = () => (location.pathname.startsWith('/settings/') ? location.replace('/settings') : location.reload());
+
   document.addEventListener('htmx:historyCacheMissLoad', ev => {
-    if (ev.detail.xhr.getResponseHeader('Content-Language') !== root.lang) location.reload();
+    if (ev.detail.xhr.getResponseHeader('Content-Language') !== root.lang) loadAgain();
   });
 
   // So does a page that the browser kept from before the change.
@@ -32,7 +35,7 @@
   window.addEventListener('pageshow', ev => {
     if (!ev.persisted) return;
     try {
-      if (localStorage.getItem(key) !== root.lang) location.reload();
+      if (localStorage.getItem(key) !== root.lang) loadAgain();
     } catch { /* storage may be off */ }
   });
 })();

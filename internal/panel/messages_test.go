@@ -318,6 +318,8 @@ func TestLooseTextIsFound(t *testing.T) {
 	} {
 		require.Contains(t, looseInScript(script), want)
 	}
+	require.Contains(t, looseInScript("button.textContent = tn(n, `one|{n} more`)"), "one|{n} more", "no page would get this message")
+	require.Empty(t, looseInScript("button.textContent = tn(n,'one|{n} more')"))
 	require.Empty(t, looseInScript("button.textContent = tn(n, 'one|{n} more'); el.className = `row ${kind}`; // Not this"))
 }
 
@@ -450,7 +452,6 @@ var sameInCode = []string{
 
 var (
 	jsComments = regexp.MustCompile(`(?m)//.*$|/\*(?s:.*?)\*/`)
-	jsCalls    = regexp.MustCompile(`\btn?\((?:[^'"()]*,\s*)?'[^']*'`)
 	jsStrings  = regexp.MustCompile("'([^'\n]*)'|\"([^\"\n]*)\"|`([^`]*)`")
 	jsValues   = regexp.MustCompile(`\$\{[^{}]*\}`)
 
@@ -459,7 +460,7 @@ var (
 )
 
 func looseInScript(script string) []string {
-	script = jsComments.ReplaceAllString(jsCalls.ReplaceAllString(script, ""), "")
+	script = jsComments.ReplaceAllString(scriptMessage.ReplaceAllString(script, ""), "")
 	texts := func(code string) (out []string) {
 		for _, m := range jsStrings.FindAllStringSubmatch(code, -1) {
 			out = append(out, m[1]+m[2]+jsValues.ReplaceAllString(m[3], ""))

@@ -186,7 +186,7 @@ func (p *Panel) handleSetLanguage(w http.ResponseWriter, r *http.Request) {
 }
 
 // scriptMessage finds t('…') and tn(count, '…') in the scripts.
-var scriptMessage = regexp.MustCompile(`\bt(?:n\([^,']+, |\()'((?:[^'\\]|\\.)*)'`)
+var scriptMessage = regexp.MustCompile(`\bt(?:n\([^,']+,\s*|\(\s*)'((?:[^'\\]|\\.)*)'`)
 
 // scriptMessages are the keys that the scripts ask for.
 var scriptMessages = sync.OnceValue(func() []string {
