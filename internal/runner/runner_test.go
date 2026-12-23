@@ -631,6 +631,26 @@ func TestAClosedFolderIsNotOfferedAnyMore(t *testing.T) {
 	require.Eventually(t, func() bool { return slices.Equal(offered(), all[2:]) }, 10*time.Second, 20*time.Millisecond, "its projects go with it")
 }
 
+func TestARunnerThatFindsNoAgentSaysSo(t *testing.T) {
+	l := newLab(t, nil)
+	dir := filepath.Join(l.home, "prosa", "runner")
+	found := func() bool {
+		st, on := ReadStatus(dir)
+		return on && st.Agents != nil
+	}
+	require.Eventually(t, found, 10*time.Second, 20*time.Millisecond)
+	l.stop()
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", "/usr/bin:/bin")
+	l.start()
+	require.Eventually(t, found, 10*time.Second, 20*time.Millisecond)
+	t.Setenv("PATH", path) // a terminal that has one
+	st, on := ReadStatus(dir)
+	require.Empty(t, FindAgents(t.Context(), DefaultConfig(), st, on))
+	require.Len(t, FindAgents(t.Context(), DefaultConfig(), Status{}, on), 1, "it has not said yet")
+	require.Len(t, FindAgents(t.Context(), DefaultConfig(), st, false), 1)
+}
+
 func TestSessionsOfOthers(t *testing.T) {
 	l := newLab(t, nil)
 	folder := filepath.Join(l.home, "claude", "projects", "x")

@@ -103,6 +103,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
+	_ = os.Remove(r.disk.path("status.json")) // it is about an earlier one
 	if _, err := LoadConfig(); err != nil {
 		return err
 	}

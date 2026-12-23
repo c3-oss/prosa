@@ -166,8 +166,9 @@ type Status struct {
 	At      time.Time `json:"at"`
 	Problem string    `json:"problem,omitempty"`
 	// Agents are what the runner found, allowed or not. A terminal may have
-	// another PATH and find others.
-	Agents []*prosav1.MachineAgent `json:"agents,omitempty"`
+	// another PATH and find others. An empty list says that it found none, and nil
+	// that it has not said yet.
+	Agents []*prosav1.MachineAgent `json:"agents"`
 }
 
 // ReadStatus tells how the runner of this machine is doing. On says whether

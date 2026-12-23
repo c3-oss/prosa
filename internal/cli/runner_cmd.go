@@ -419,6 +419,9 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 	fmt.Fprintln(w, "\nAgents")
 	if len(agents) == 0 {
 		fmt.Fprintln(w, "  None found. Install Claude Code, Codex or Grok Build.")
+		if on {
+			fmt.Fprintln(w, "  If one works in this terminal, the runner looks somewhere else. Turn it on again from here: prosa runner on")
+		}
 	}
 	for _, a := range agents {
 		if a.Problem != "" {

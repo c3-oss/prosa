@@ -190,10 +190,10 @@ func (f *finder) forget() {
 }
 
 // FindAgents lists the agents on this machine that conf allows: the ones that
-// the runner knows when it is on, or else the ones that are found here.
+// the runner found when it is on, or else the ones that are found here.
 func FindAgents(ctx context.Context, conf Config, st Status, on bool) []*prosav1.MachineAgent {
 	f := &finder{}
-	if on && len(st.Agents) > 0 {
+	if on && st.Agents != nil {
 		f.found, f.at = st.Agents, time.Now()
 	}
 	return f.agents(ctx, conf)
