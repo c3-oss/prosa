@@ -98,9 +98,16 @@ func (p *Place) readMark(ctx context.Context) (mark, error) {
 // errHalf is a mark that says nothing. It may be one that is being written.
 var errHalf = errors.New("it has no ID")
 
-func (p *Place) writeMark(ctx context.Context, id string) error {
+// writeMark never replaces a mark. A service that cannot promise that needs the word of
+// the owner, who then answers for it that nobody else begins there.
+func (p *Place) writeMark(ctx context.Context, id string, accept bool) error {
 	body, _ := json.MarshalIndent(mark{About: "prosa keeps the raw files of sessions here and knows the place by this file. Leave it.", ID: id, Made: time.Now().UTC()}, "", "  ")
-	return p.backend.Create(ctx, markName, append(body, '\n'))
+	body = append(body, '\n')
+	err := p.backend.Create(ctx, markName, body)
+	if accept && errors.Is(err, errNoCreate) {
+		return p.backend.Put(ctx, markName, bytes.NewReader(body), int64(len(body)))
+	}
+	return err
 }
 
 // ready joins the place when that has not happened yet.
@@ -191,7 +198,7 @@ func (p *Place) identify(ctx context.Context, accept bool) (id, base string, err
 	if id, base, err = p.byMark(ctx); !errors.Is(err, ErrNotFound) {
 		return id, base, err // it was not there a moment ago
 	}
-	return p.begin(ctx, known, doubt && accept)
+	return p.begin(ctx, known, doubt, accept)
 }
 
 const useThisOne = "Put the right one back. If this one should be used, delete " + markName + " in it."
@@ -280,7 +287,8 @@ func (p *Place) lock(ctx context.Context) (unlock func(), err error) {
 
 // begin registers a place and then gives it its mark, so that a mark is never one
 // that the database does not know.
-func (p *Place) begin(ctx context.Context, known, accepted bool) (id, base string, err error) {
+func (p *Place) begin(ctx context.Context, known, doubt, accept bool) (id, base string, err error) {
+	accepted := doubt && accept
 	id, base = p.ID(), p.Base()
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if !known {
@@ -317,7 +325,7 @@ func (p *Place) begin(ctx context.Context, known, accepted bool) (id, base strin
 	if err != nil {
 		return "", "", fmt.Errorf("register the place: %w", err)
 	}
-	wrote := p.writeMark(ctx, id)
+	wrote := p.writeMark(ctx, id, accept)
 	m, err := p.readMark(ctx) // the answer to the write may have been lost
 	switch {
 	case err == nil && m.ID == id:
@@ -326,6 +334,12 @@ func (p *Place) begin(ctx context.Context, known, accepted bool) (id, base strin
 		// It is still a place that prosa never used, and the next start begins anew.
 		if _, e := p.files.pool.Exec(ctx, `DELETE FROM storage_places WHERE id = $1`, id); e != nil {
 			p.files.log.Warn("storage: a place without its mark stays registered", "place", p.Name, "err", e)
+		}
+	}
+	if errors.Is(wrote, errNoCreate) {
+		wrote = &Problem{
+			Kind: Unmarked, Say: p.subject() + " is new, and it cannot keep two installations of prosa from starting in it at once.",
+			Fix: "Check that no other prosa uses it. prosa writes nothing there until you say that this is the right place.",
 		}
 	}
 	if err == nil {
@@ -502,6 +516,11 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 	}
 	if unsure != nil && (!doubt || AsProblem(unsure).Kind != Unmarked) {
 		return nil, 0, unsure
+	}
+	if unsure != nil { // that may be some seconds old, and another place there by now
+		if _, err := p.readMark(ctx); !errors.Is(err, ErrNotFound) {
+			return nil, 0, cmpErr(err, unsure)
+		}
 	}
 	if err := p.is(base); err != nil {
 		return nil, 0, err

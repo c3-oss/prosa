@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,30 +401,90 @@ func TestTwoProsasThatStartTogether(t *testing.T) {
 // Some services speak S3 and refuse a write with a condition.
 func TestCreateWithoutConditions(t *testing.T) {
 	t.Parallel()
-	var stored atomic.Pointer[[]byte]
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPut && r.Header.Get("If-None-Match") != "":
-			w.WriteHeader(http.StatusNotImplemented)
-			_, _ = w.Write([]byte("<Error><Code>NotImplemented</Code></Error>"))
-		case r.Method == http.MethodPut:
-			body, _ := io.ReadAll(r.Body)
-			stored.Store(&body)
-			w.Header().Set("ETag", `"x"`)
-		case stored.Load() == nil:
-			w.WriteHeader(http.StatusNotFound)
-		default:
-			w.Header().Set("ETag", `"x"`)
-			w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		if r.Method != http.MethodPut || r.Header.Get("If-None-Match") == "" {
+			t.Errorf("%s without a condition", r.Method)
 		}
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = w.Write([]byte("<Error><Code>NotImplemented</Code></Error>"))
 	}))
 	t.Cleanup(service.Close)
 	b := mustOpen(t, subject{setting: Setting{Var: "PROSA_STORAGE", Address: "s3://bucket?region=us-east-1&endpoint=" + service.URL, Key: "k", Secret: "s"}})
-	require.NoError(t, b.Create(t.Context(), "mark", []byte("first")))
-	first := stored.Load()
-	require.NotNil(t, first)
-	require.ErrorIs(t, b.Create(t.Context(), "mark", []byte("second")), fs.ErrExist)
-	require.Same(t, first, stored.Load())
+	require.ErrorIs(t, b.Create(t.Context(), "mark", []byte("x")), errNoCreate)
+}
+
+type plain struct{ Backend }
+
+func (plain) Create(context.Context, string, []byte) error { return errNoCreate }
+
+func TestAPlaceWithoutConditionsWaitsForTheOwner(t *testing.T) {
+	h := newHouse(t, 0)
+	h.forget()
+	p := h.files.places[0]
+	p.backend, p.joined = plain{p.backend}, false
+	for range 2 {
+		require.Equal(t, Unmarked, AsProblem(p.join(t.Context())).Kind)
+		require.NoFileExists(t, filepath.Join(h.old, markName))
+		require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places`))
+	}
+	require.NoError(t, p.Accept(t.Context()))
+	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.NoError(t, err)
+}
+
+// That the mark was missing a moment ago says nothing about what is there now.
+func TestReadingLooksForTheMarkAnew(t *testing.T) {
+	h := newHouse(t, 1)
+	at := filepath.Join(h.old, markName)
+	require.NoError(t, os.Remove(at))
+	uri := h.text(`SELECT raw_uri FROM sessions`)
+	rc, _, err := h.files.ReadURI(t.Context(), uri, 0, -1)
+	require.NoError(t, err)
+	require.NoError(t, rc.Close())
+	require.NoError(t, os.WriteFile(at, []byte(`{"id":"somebodyelse"}`), 0o600))
+	_, _, err = h.files.ReadURI(t.Context(), uri, 0, -1)
+	require.Error(t, err)
+}
+
+// slow is a place whose mark takes a while to be written.
+type slow struct {
+	Backend
+	reached, goOn chan struct{}
+}
+
+func (s slow) Create(ctx context.Context, key string, body []byte) error {
+	close(s.reached)
+	<-s.goOn
+	return s.Backend.Create(ctx, key, body)
+}
+
+// The check of an accepted place can be claimed before its mark is there.
+func TestTheCheckWaitsForTheAcceptedPlace(t *testing.T) {
+	h := newHouse(t, 70)
+	h.forget()
+	require.NoError(t, os.Rename(filepath.Join(h.old, "dev"), h.old+"-dev"))
+	files := h.open()
+	main := h.place(files, "main")
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
+	s := slow{main.backend, make(chan struct{}), make(chan struct{})}
+	main.backend = s
+	accepted := make(chan error, 1)
+	go func() { accepted <- main.Accept(t.Context()) }()
+	<-s.reached
+	require.NoError(t, os.Rename(h.old+"-dev", filepath.Join(h.old, "dev")))
+	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	files.Work(ctx)
+	stop()
+	job, err := files.Active(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, job, "it is still waiting")
+	require.Zero(t, job.Failed)
+	close(s.goOn)
+	require.NoError(t, <-accepted)
+	job = h.run(files, job)
+	require.Equal(t, Done, job.State)
+	require.Zero(t, job.Failed)
+	require.True(t, h.held(files, "s000"))
 }
 
 // losing is a place that loses its mark while a file is read.

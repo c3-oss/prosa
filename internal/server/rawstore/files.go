@@ -258,6 +258,11 @@ func (f *Files) find(ctx context.Context, uri string) (*Place, string, error) {
 		if p := f.byID(id); p != nil {
 			return p, base, nil
 		}
+		for _, p := range f.places { // registered a moment ago, here or by another server
+			if p.ID() == "" && p.Address == address {
+				return p, base, nil
+			}
+		}
 	} else {
 		for _, p := range f.places { // one that is not registered yet, or a fixed one
 			if b := p.Base(); b != "" && strings.HasPrefix(uri, b) {

@@ -21,7 +21,7 @@ type Backend interface {
 	// replaces the one before.
 	Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error
 	// Create is Put for a small file that must not be there yet. It fails when it is,
-	// also when two callers come at once.
+	// also when two callers come at once, and with errNoCreate where that cannot be had.
 	Create(ctx context.Context, key string, body []byte) error
 	// Open reads length bytes from offset, or up to the end when length is
 	// negative. A missing file is ErrNotFound.
@@ -44,6 +44,8 @@ type tidier interface {
 type roomer interface {
 	Room(ctx context.Context) (free int64, err error)
 }
+
+var errNoCreate = errors.New("this service cannot store a file only if there is none")
 
 // ErrNotFound says that a place answered and does not have the file.
 var ErrNotFound = fs.ErrNotExist
