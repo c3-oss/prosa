@@ -16,7 +16,7 @@
 
 {{/* no-enter is the first button of a form that only its own buttons send. Enter
 in a field presses the first one, and this one does nothing. */}}
-{{define "no-enter"}}<button type="submit" hidden disabled></button>{{end}}
+{{define "no-enter"}}<button class="btn" type="submit" hidden disabled></button>{{end}}
 
 {{/* run-ask is a question of an agent, and the form that answers it. Dot is a runAsk. */}}
 {{define "run-ask"}}
@@ -37,7 +37,7 @@ in a field presses the first one, and this one does nothing. */}}
     </div>
   {{else}}
     {{/* Enter in the note presses the first button, so that one refuses. */}}
-    <button class="sr-only" name="allow" value="" type="submit" formnovalidate tabindex="-1" aria-hidden="true">Don’t allow</button>
+    <button class="btn sr-only" name="allow" value="" type="submit" formnovalidate tabindex="-1" aria-hidden="true">Don’t allow</button>
     <p><b>{{.Agent}} asks:</b> {{.Title}}</p>
     {{if .Detail}}<pre class="extra-block" tabindex="0">{{.Detail}}</pre>{{end}}
     <div class="run-buttons">
