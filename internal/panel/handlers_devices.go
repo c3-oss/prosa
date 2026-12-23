@@ -85,6 +85,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		}
 		return b.LastSync.AsTime().Compare(a.LastSync.AsTime())
 	})
+	names := newDeviceNames(devices)
 	window := win.now(factFilter{})
 	facts, total := window.Facts, window.sum()
 	_, regions := window.places(measureSessions)
@@ -98,7 +99,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		own := now.Facts
 		places, _ := now.places(measureSessions)
 		v := deviceDetail{
-			ID: d.Id, Name: firstNonEmpty(d.FriendlyName, d.Hostname, d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
+			ID: d.Id, Name: names.of(d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
 			InWindow: formatPanelInt(int64(len(own))), SessionsURL: withQuery("/sessions", query),
 			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
 			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
@@ -119,7 +120,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		for _, g := range profiles[:min(6, len(profiles))] {
 			v.Profiles = append(v.Profiles, barRow{
 				Name: g.Key.label(), Value: formatPanelInt(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
-				URL: withQuery("/profiles", url.Values{"last": {last}, "agent": {g.Key.Agent}, "profile": {g.Key.Profile}}),
+				URL: withQuery("/profiles", url.Values{"last": {last}, "agent": {g.Key.Agent}, "profile": {g.Key.Profile}, "device": {d.Id}}),
 			})
 		}
 		out = append(out, v)

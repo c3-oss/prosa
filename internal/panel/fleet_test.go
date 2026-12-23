@@ -165,7 +165,7 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	for _, want := range []string{
 		`href="#device-dev-1"`, `id="device-dev-1"`, "synced 2h ago", "laptop.local", "never synced",
 		"/sessions?device=dev-1&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?device=dev-1&amp;last=30d"`,
-		`href="/profiles?agent=codex&amp;last=30d&amp;profile=default"`,
+		`href="/profiles?agent=codex&amp;device=dev-1&amp;last=30d&amp;profile=default"`,
 		`action="/devices/dev-1/rename"`, `action="/devices/dev-1/revoke"`, `action="/devices/dev-9/rename"`,
 		"No sessions from this device in this window.",
 	} {
@@ -175,6 +175,16 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	require.Less(t, strings.Index(body, `id="device-dev-1"`), strings.Index(body, `id="device-dev-9"`), "revoked devices come last")
 	require.Contains(t, getPage(t, p, "/devices?notice=updated"), "Device updated.")
 	require.Contains(t, getPage(t, newFleetPanel(t, nil), "/devices"), "prosa login")
+}
+
+func TestDevicesWithOneNameAreToldApart(t *testing.T) {
+	p := newFleetPanel(t, nil, &prosav1.Device{Id: "aaaa1111-x", Hostname: "laptop"}, &prosav1.Device{Id: "bbbb2222-x", FriendlyName: "laptop"})
+	body := getPage(t, p, "/devices")
+	for _, name := range []string{"laptop (aaaa1111)", "laptop (bbbb2222)"} {
+		require.Contains(t, body, "<h2>"+name+"</h2>")
+		require.Contains(t, body, `data-confirm="Revoke `+name+`?`)
+	}
+	require.Contains(t, body, `name="friendly_name" value="laptop"`, "renaming starts from the name alone")
 }
 
 func TestProfileTableLinksKeepTheFilters(t *testing.T) {

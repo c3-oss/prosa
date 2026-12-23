@@ -21,11 +21,15 @@ func (p *Panel) loadDeviceNames(ctx context.Context) (deviceNames, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make(deviceNames, len(resp.Msg.Devices))
-	for _, d := range resp.Msg.Devices {
-		out[d.Id] = firstNonEmpty(d.FriendlyName, d.Id)
+	return newDeviceNames(resp.Msg.Devices), nil
+}
+
+func newDeviceNames(devices []*prosav1.Device) deviceNames {
+	out := make(deviceNames, len(devices))
+	for _, d := range devices {
+		out[d.Id] = firstNonEmpty(d.FriendlyName, d.Hostname, d.Id)
 	}
-	return out, nil
+	return out
 }
 
 // deviceNames is loadDeviceNames for pages that can do without the names.
