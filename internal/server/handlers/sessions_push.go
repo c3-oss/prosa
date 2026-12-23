@@ -399,6 +399,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if err := lockFamilies(ctx, tx, sess.Id, sess.ParentSessionId, oldParent); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 
 	if err := upsertSession(ctx, tx, sess); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -606,6 +609,18 @@ func selectSessionParent(ctx context.Context, tx pgx.Tx, id string) (string, err
 		return "", nil
 	}
 	return *parent, nil
+}
+
+// lockFamilies keeps other pushes from changing who the children of these
+// sessions are until this one commits. All take the locks in one order, so that
+// none wait for each other.
+func lockFamilies(ctx context.Context, tx pgx.Tx, ids ...string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1, family) FROM (
+			SELECT DISTINCT hashtext(id) AS family FROM unnest($1::text[]) AS id WHERE id <> '' ORDER BY family
+		) AS families`, ids); err != nil {
+		return fmt.Errorf("lock families: %w", err)
+	}
+	return nil
 }
 
 // reconcileOrchestratorKinds brings the edge-dependent orchestrator tag in

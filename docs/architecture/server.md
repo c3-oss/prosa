@@ -115,7 +115,9 @@ length per turn (Postgres tsvector has a 1 MiB ceiling — see
 Migration `0015_request_usage` adds `session_requests` and session coverage
 and projection-version fields. Request facts are stored as JSONB and replaced
 transactionally. The server validates complete collections against aggregate
-usage and serializes concurrent metadata commits for each session. A payload
+usage and serializes concurrent metadata commits for each session. The kind
+`orchestrator` depends on whether a session has subagents, so a push also locks
+the session, its parent and the parent it leaves, in one order. A payload
 without `projection_version` carries legacy version 13.
 
 ### List / Get / Search

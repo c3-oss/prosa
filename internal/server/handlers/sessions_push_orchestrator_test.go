@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -75,6 +76,48 @@ func TestPushReconcilesOrchestratorKind(t *testing.T) {
 	push("c1", "p2", "c1 v3")
 	require.False(t, hasOrch("p1"))
 	require.True(t, hasOrch("p2"))
+}
+
+// Two pushes at once see neither what the other changes nor that it does.
+func TestPushesAtOnceKeepTheOrchestratorKind(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	push := newPusher(t, ctx, pool)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	// during runs a push while another one, which does first, is about to commit.
+	during := func(first func(pgx.Tx), push func()) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		first(tx)
+		done := make(chan error, 1)
+		time.AfterFunc(200*time.Millisecond, func() { done <- tx.Commit(ctx) })
+		push()
+		require.NoError(t, <-done)
+	}
+	orchestrates := func(id string) (yes bool) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_kinds WHERE session_id = $1 AND kind = $2)`, id, sessionkind.KindOrchestrator).Scan(&yes))
+		return yes
+	}
+
+	push("parent", "", "1")
+	push("one", "parent", "1")
+	push("two", "parent", "1")
+	require.True(t, orchestrates("parent"))
+	during(func(tx pgx.Tx) {
+		require.NoError(t, lockFamilies(ctx, tx, "one", "parent"))
+		_, err := tx.Exec(ctx, `UPDATE sessions SET parent_session_id = NULL WHERE id = 'one'`)
+		require.NoError(t, err)
+		require.NoError(t, reconcileOrchestratorKinds(ctx, tx, "one", "parent"))
+	}, func() { push("two", "", "2") })
+	require.False(t, orchestrates("parent"), "both subagents left")
+
+	during(func(tx pgx.Tx) {
+		require.NoError(t, lockFamilies(ctx, tx, "late"))
+		pushRow(t, ctx, tx, "late")
+	}, func() { push("one", "late", "3") })
+	require.True(t, orchestrates("late"), "it arrived with its subagent")
 }
 
 // newPusher returns a push of a one-turn session. Another body is another raw
