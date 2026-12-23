@@ -598,7 +598,7 @@ func TestCommitsThatTheAgentWentAwayFrom(t *testing.T) {
 
 func TestARepositoryInsideTheChanges(t *testing.T) {
 	l := newLab(t, nil)
-	l.ask("nested001", runs.Edit, "git init -q app\nwrite app/x.txt two\ngit -C app add .\ngit -C app -c user.name=x -c user.email=x commit -qm x", nil)
+	l.ask("nested001", runs.Edit, "git init -q app\nwrite app/x.txt two\ngit -C app add .\ngit -C app -c user.name=x -c user.email=x commit -qm x\ngit add app", nil)
 	l.wait("nested001", in(runs.Done))
 	l.keepFails("nested001", "app is a git project of its own")
 	copies, _ := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*", "app", "x.txt"))
@@ -637,6 +637,31 @@ func TestAClosedFolderStopsItsAgent(t *testing.T) {
 	conf.Folders = nil
 	require.NoError(t, conf.Save())
 	require.Contains(t, l.wait("closing01", in(runs.Stopped)).Run.Error, "not open to prosa")
+}
+
+func TestAClosedFolderSendsNothingThatWaited(t *testing.T) {
+	l := newLab(t, nil)
+	away := func(yes bool) {
+		l.s.mu.Lock()
+		l.s.away = yes
+		l.s.mu.Unlock()
+	}
+	l.ask("waiting01", runs.Edit, "say hello\nsleep 1500\nwrite b.txt two\nslowly secret words here\nsleep 15000", nil)
+	l.wait("waiting01", in(runs.Running))
+	away(true)
+	time.Sleep(2500 * time.Millisecond)
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.Folders = nil
+	require.NoError(t, conf.Save())
+	away(false)
+	got := l.wait("waiting01", in(runs.Stopped))
+	require.Contains(t, got.Run.Error, "not open to prosa")
+	require.Empty(t, got.Changes)
+	require.Empty(t, got.Run.LiveText)
+	l.s.mu.Lock()
+	defer l.s.mu.Unlock()
+	require.NotContains(t, strings.Join(l.s.live, " "), "secret")
 }
 
 func TestSettingsOfARepositoryInside(t *testing.T) {

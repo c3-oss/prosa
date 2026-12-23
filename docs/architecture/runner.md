@@ -123,7 +123,8 @@ can.
 
 What is refused stays on the machine: a session is sent only after its folder
 turned out to be allowed. Closing a folder stops the agents in it, and nothing
-more of their conversations and changes is sent. A run stays in the folder and with the agent it began with. A session that this
+more of their conversations and changes is sent, also not what waited for the
+server. A run stays in the folder and with the agent it began with. A session that this
 machine did not start is only continued when its own folder is allowed. Nobody's
 session is continued within 20 seconds after somebody else wrote to it.
 

@@ -241,13 +241,18 @@ func simpleCommands(line string) ([][]string, bool) {
 		out   [][]string
 		words []string
 		word  strings.Builder
+		odd   bool
 		in    bool // inside a word
+		// A quoted star next to one that counts is more than filepath.Glob can
+		// tell apart.
+		quoted, active bool
 	)
 	push := func() {
 		if in {
 			words = append(words, word.String())
 			word.Reset()
-			in = false
+			odd = odd || quoted && active
+			in, quoted, active = false, false, false
 		}
 	}
 	next := func() bool {
@@ -269,6 +274,7 @@ func simpleCommands(line string) ([][]string, bool) {
 				return nil, false
 			}
 			word.WriteString(line[i+1 : i+1+end])
+			quoted = quoted || strings.ContainsAny(line[i+1:i+1+end], `*?[]\`)
 			in = true
 			i += end + 1
 		case '"':
@@ -277,6 +283,7 @@ func simpleCommands(line string) ([][]string, bool) {
 				return nil, false
 			}
 			word.WriteString(text)
+			quoted = quoted || strings.ContainsAny(text, `*?[]\`)
 			in = true
 			i += size
 		case ';':
@@ -299,13 +306,14 @@ func simpleCommands(line string) ([][]string, bool) {
 			if said := word.String(); said == "" || i > 0 && line[i-1] == '*' || strings.HasSuffix(said, "/.") || strings.HasSuffix(said, "/..") || said == "." || said == ".." {
 				return nil, false
 			}
+			active = true
 			fallthrough
 		default:
 			word.WriteByte(c)
 			in = true
 		}
 	}
-	if !next() {
+	if !next() || odd {
 		return nil, false
 	}
 	return out, true

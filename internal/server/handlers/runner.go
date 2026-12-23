@@ -428,7 +428,7 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		switch {
 		case again && state == runs.Queued:
 			r.State, r.Error, r.Activity = runs.Queued, "", ""
-		case again && r.State == runs.Stopped && runs.Ended(state): // there was nothing left to stop
+		case again && r.State == runs.Stopped && state != runs.Stopped && runs.Ended(state): // there was nothing left to stop
 			r.State = state
 			if r.Error == "" {
 				r.Error = problem

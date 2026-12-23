@@ -35,7 +35,9 @@ const (
 func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	end := t.reporting(ctx)
 	t.tell()
+	t.mu.Lock()
 	t.started = false
+	t.mu.Unlock()
 	how := t.drive(ctx, o)
 
 	t.set(func(run *prosav1.Run) { run.Activity, run.Question = "Saving the conversation", nil })
@@ -277,7 +279,9 @@ func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom
 	if err != nil {
 		return failed(fmt.Errorf("%s did not start: %w", k.label, err))
 	}
+	t.mu.Lock()
 	t.started = true
+	t.mu.Unlock()
 	l := &live{t: t, k: k, in: in, dir: s.Dir, freedom: freedom, last: time.Now(), base: "Starting " + k.label}
 	defer l.answered(nil)
 	if in != nil {
@@ -473,7 +477,7 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 		case <-tick.C:
 			l.quiet()
 			if !t.r.config().open(t.folder()) {
-				stop(ending{state: runs.Stopped, why: "This folder is not open to prosa on this machine any more, so the agent was stopped."})
+				stop(ending{state: runs.Stopped, why: closed(t.folder())})
 			}
 			if busy || time.Now().Before(after) || !t.grown() {
 				continue
@@ -530,16 +534,18 @@ func (l *live) hear(e codexcw.Event) {
 	t := l.t
 	if id := e.ThreadID; id != "" && e.ParentToolUseID == "" && sessionID.MatchString(id) {
 		t.mu.Lock()
-		news := t.rec.Run.SessionId == ""
-		if news {
+		// Without Found, a file that cannot be found later would look like one
+		// that never was.
+		news := t.rec.Run.SessionId == "" || !t.rec.Found
+		if t.rec.Run.SessionId == "" {
 			t.rec.Run.SessionId = id
 		}
+		t.rec.Found = true
 		t.mu.Unlock()
 		if news {
 			t.save()
 			t.tell()
 		}
-		l.began()
 	}
 	switch e.Type {
 	case codexcw.EventTurnStarted:
@@ -579,18 +585,6 @@ func (l *live) hear(e codexcw.Event) {
 	}
 	if e.Delta != nil && e.ParentToolUseID == "" {
 		l.writing(*e.Delta)
-	}
-}
-
-// began notes that there is a conversation, before its file is seen. Without
-// that, a file that cannot be found would look like one that never was.
-func (l *live) began() {
-	l.t.mu.Lock()
-	news := !l.t.rec.Found
-	l.t.rec.Found = true
-	l.t.mu.Unlock()
-	if news {
-		l.t.save()
 	}
 }
 

@@ -139,10 +139,13 @@ func (p process) gone(within time.Duration) bool {
 }
 
 // endOrphan ends what an earlier runner left behind, if it is still the same.
-func (p process) endOrphan() {
-	if p.Pid > 1 && p.Began != "" && began(p.Pid) == p.Began {
-		p.end(3 * time.Second)
+// It reports whether that was so.
+func (p process) endOrphan() bool {
+	if p.Pid <= 1 || p.Began == "" || began(p.Pid) != p.Began {
+		return false
 	}
+	p.end(3 * time.Second)
+	return true
 }
 
 // ErrAlreadyOn means that another runner has the lock.

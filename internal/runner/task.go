@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -22,7 +23,7 @@ type task struct {
 	mu      sync.Mutex
 	rec     *record
 	working bool // something is going on, so nothing new begins
-	started bool // the agent of this message did; only work reads and writes it
+	started bool // the agent of this message did
 	seq     int64
 	dirty   chan struct{}
 	halt    chan ending
@@ -121,7 +122,17 @@ func (t *task) report(ctx context.Context) error {
 		Run: proto.Clone(t.rec.Run.Run).(*prosav1.Run), MessageId: t.rec.Message, Seq: t.seq,
 		MessageCostUsd: max(0, t.rec.Run.CostUsd-t.rec.AtStart), HasChanges: t.newChanges, Changes: t.changes,
 	}
-	t.newChanges = false
+	folder, ran := t.rec.Run.Folder, t.started
+	if !t.r.config().open(folder) {
+		// What was said and changed there stays here, in case it is opened again.
+		req.HasChanges, req.Changes = false, nil
+		req.Run.LiveText, req.Run.Question, req.Run.Activity = "", nil, ""
+		if ran && runs.Ended(req.Run.State) && req.Run.State != runs.Done {
+			req.Run.Error = closed(folder)
+		}
+	} else {
+		t.newChanges = false
+	}
 	t.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -223,7 +234,7 @@ func (t *task) recover(ctx context.Context) {
 		run.Error = "The runner on this machine stopped in the middle. What was said is saved, and you can go on from here."
 	}
 	t.mu.Unlock()
-	left.endOrphan()
+	ours := left.endOrphan()
 	_ = os.Remove(pid)
 	end := t.reporting(ctx)
 	t.sync(ctx)
@@ -231,7 +242,7 @@ func (t *task) recover(ctx context.Context) {
 		_ = t.look(ctx) // it is in the log
 	}
 	if cut {
-		if left.Pid != 0 {
+		if ours { // or else the last words may be of somebody else
 			t.touch()
 		}
 		_ = t.tidy(ctx) // the next message or decision says it
@@ -321,6 +332,10 @@ func (t *task) files() []string {
 	return out
 }
 
+func closed(folder string) string {
+	return fmt.Sprintf("%s is not open to prosa on this machine any more. To change that, run there: prosa runner allow %s", folder, folder)
+}
+
 func (t *task) folder() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -398,7 +413,11 @@ func (t *task) stop(ctx context.Context, asked *prosav1.Run, by string) {
 		return
 	}
 	if asked.State == runs.Queued {
-		t.set(func(run *prosav1.Run) { run.State, run.Activity, run.Error = runs.Stopped, "", "" })
+		t.set(func(run *prosav1.Run) {
+			if !runs.Ended(run.State) {
+				run.State, run.Activity, run.Error = runs.Stopped, "", ""
+			}
+		})
 	}
 	t.r.wait.Go(func() { t.recover(ctx) })
 }

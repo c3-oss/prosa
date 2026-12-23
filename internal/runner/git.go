@@ -498,7 +498,7 @@ func (w workspace) plain(ctx context.Context) {
 		}
 		// A submodule of the project is empty here until somebody asks for it.
 		if files, _ := os.ReadDir(dir); len(files) > 0 && !w.had(ctx, name) {
-			_, _ = git(ctx, w.Copy, []string{"GIT_LITERAL_PATHSPECS=1"}, "rm", "--quiet", "--cached", "--", name)
+			_, _ = git(ctx, w.Copy, []string{"GIT_LITERAL_PATHSPECS=1"}, "rm", "--quiet", "--force", "--cached", "--", name)
 		}
 	}
 }
