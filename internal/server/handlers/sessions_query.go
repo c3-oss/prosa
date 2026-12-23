@@ -206,7 +206,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	args = append(args, limit, offset)
 
 	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
-	if err := readAtOnce(ctx, h.Pool, scopeOf(ctx, req.Msg.People), func(db auth.Reader) error {
+	if err := readAtOnce(ctx, h.Pool, req.Msg.People, func(db auth.Reader) error {
 		if err := db.QueryRow(ctx, totalQ, totalArgs...).Scan(&out.TotalCount); err != nil {
 			return fmt.Errorf("count: %w", err)
 		}
@@ -244,7 +244,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		}
 		return nil
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -355,31 +355,19 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	`, sessionColumns, joinAnd(conds), idx)
 	args = append(args, limit)
 
-	db := scopeOf(ctx, req.Msg.People).Reader(h.Pool)
-	rows, err := db.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	defer rows.Close()
-
 	out := &prosav1.SearchResponse{}
-	for rows.Next() {
-		hit, err := scanSearchHit(rows)
+	if err := readAtOnce(ctx, h.Pool, req.Msg.People, func(db auth.Reader) (err error) {
+		out.Hits, err = collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.SearchHit, error) { return scanSearchHit(row) }, q, args...)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return err
 		}
-		out.Hits = append(out.Hits, hit)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	sessions := make([]*prosav1.Session, len(out.Hits))
-	for i, hit := range out.Hits {
-		sessions[i] = hit.Session
-	}
-	if err := attachSessionCosts(ctx, db, sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		sessions := make([]*prosav1.Session, len(out.Hits))
+		for i, hit := range out.Hits {
+			sessions[i] = hit.Session
+		}
+		return attachSessionCosts(ctx, db, sessions)
+	}); err != nil {
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }

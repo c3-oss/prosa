@@ -306,7 +306,7 @@ func newHandlersPostgresPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 // testOwner is an address of the person that a migration gives everything to.
 const testOwner = "owner@example.com"
 
-var testCaller = auth.Caller{Person: "person-1", Organization: "org-1", Scope: auth.Scope{Person: "person-1", Organization: "org-1", Own: true}}
+var testCaller = auth.Caller{Person: "person-1", Organization: "org-1"}
 
 func applyHandlersServerMigrations(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()

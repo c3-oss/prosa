@@ -70,7 +70,7 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.Equal(t, fingerprint, req.Fingerprint)
 	require.Equal(t, StatePending, req.State)
 
-	approved, err := svc.Approve(ctx, founder, begin.RequestID, false)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 	require.Equal(t, redirect, approved.RedirectURI)
 	require.Equal(t, clientState, approved.ClientState)
@@ -96,7 +96,7 @@ func TestExchangeRejectsInvalidInputsWithoutConsumingCode(t *testing.T) {
 	redirect := "http://127.0.0.1:48124/callback"
 	begin, err := svc.Begin(ctx, "host-b", "fp-"+randomHex(t, 6), challenge, redirect, "state-b")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, founder, begin.RequestID, false)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	_, err = svc.Exchange(ctx, approved.Code, "wrong-verifier", redirect)
@@ -145,7 +145,7 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	fingerprint := "fp-" + randomHex(t, 6)
 	begin, err := svc.Begin(ctx, "host-d", fingerprint, challenge, redirect, "state-d")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, founder, begin.RequestID, false)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	const attempts = 8

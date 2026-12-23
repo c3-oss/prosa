@@ -53,7 +53,6 @@ type Caller struct {
 	Device       string
 	App          string
 	Token        string // the hash of the one a device or app called with
-	Scope        Scope
 }
 
 type callerKey struct{}
@@ -145,8 +144,8 @@ func (s *Service) resolve(ctx context.Context, rule Rule, h http.Header) (Caller
 	return c, err
 }
 
-// personFromEmail finds the person, their place in an organization and whom they
-// see there. Without an ID it is the first organization they joined.
+// personFromEmail finds the person and their place in an organization. Without an
+// ID it is the first organization they joined.
 // anywhere accepts someone who is not in the one they name.
 func (s *Service) personFromEmail(ctx context.Context, email, organization string, anywhere bool) (Caller, error) {
 	email = NormalEmail(email)
@@ -173,24 +172,37 @@ func (s *Service) personFromEmail(ctx context.Context, email, organization strin
 		}
 		return Caller{}, ErrNoOrganization
 	}
-	c.Scope, err = ScopeOf(ctx, s.Pool, c.Organization, c.Person)
-	return c, err
+	return c, nil
 }
 
-// ScopeOf is what a person sees in an organization they are in.
-func ScopeOf(ctx context.Context, db Querier, organization, person string) (Scope, error) {
-	scope := Scope{Organization: organization, Person: person, Own: true}
+// Look returns the caller with the role they have in db, and what they see there.
+// In a transaction that then reads, both are of the moment of what is read. A
+// token has its own person's sessions and nothing of others, since it stays in
+// files and programs.
+func (c Caller) Look(ctx context.Context, db Querier) (Caller, Scope, error) {
+	if c.Organization == "" {
+		return c, Scope{}, nil
+	}
+	err := db.QueryRow(ctx, `SELECT role FROM organization_people WHERE organization_id = $1 AND person_id = $2 AND left_at IS NULL`,
+		c.Organization, c.Person).Scan(&c.Role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Caller{}, Scope{}, ErrNoOrganization
+	}
+	scope := Scope{Organization: c.Organization, Person: c.Person, Own: true}
+	if err != nil || c.Token != "" {
+		return c, scope, err
+	}
 	rows, err := db.Query(ctx, `SELECT seen, sessions FROM `+Sight+` sight
-		WHERE organization_id = $1 AND viewer = $2 ORDER BY seen`, organization, person)
+		WHERE organization_id = $1 AND viewer = $2 ORDER BY seen`, c.Organization, c.Person)
 	if err != nil {
-		return Scope{}, err
+		return Caller{}, Scope{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var sessions bool
 		if err := rows.Scan(&id, &sessions); err != nil {
-			return Scope{}, err
+			return Caller{}, Scope{}, err
 		}
 		if sessions {
 			scope.Read = append(scope.Read, id)
@@ -198,7 +210,7 @@ func ScopeOf(ctx context.Context, db Querier, organization, person string) (Scop
 			scope.Figures = append(scope.Figures, id)
 		}
 	}
-	return scope, rows.Err()
+	return c, scope, rows.Err()
 }
 
 // Sight has a row for each person who sees something of another one, and whether
@@ -255,8 +267,6 @@ func (s *Service) appFromBearer(ctx context.Context, bearer string) (Caller, err
 	return c, err
 }
 
-// fromToken gives a token its own person's sessions and nothing of others, since
-// it stays in files and programs.
 func (s *Service) fromToken(ctx context.Context, query, bearer string) (Caller, error) {
 	var c Caller
 	err := s.Pool.QueryRow(ctx, query, HashBearer(bearer)).Scan(&c.Device, &c.App, &c.Person, &c.Organization, &c.Role)
@@ -264,7 +274,6 @@ func (s *Service) fromToken(ctx context.Context, query, bearer string) (Caller, 
 		return Caller{}, ErrUnknownToken
 	}
 	c.Token = HashBearer(bearer)
-	c.Scope = Scope{Organization: c.Organization, Person: c.Person, Own: true}
 	return c, err
 }
 

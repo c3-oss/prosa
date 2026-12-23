@@ -144,7 +144,7 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 				changed: func(context.Context, string, string, string) ([]string, string, error) {
 					return []string{"one"}, "1:1:", nil
 				},
-				readable: func(_ context.Context, _ auth.Scope, sessions []string) ([]string, error) {
+				readable: func(_ context.Context, _ auth.Caller, _ bool, sessions []string) ([]string, error) {
 					return sessions, nil
 				},
 				writeLimit: 50 * time.Millisecond,
@@ -208,7 +208,7 @@ func TestStreamLooksAgainAtEachBatch(t *testing.T) {
 		changed: func(context.Context, string, string, string) ([]string, string, error) {
 			return batch, "1:1:", nil
 		},
-		readable: func(_ context.Context, _ auth.Scope, sessions []string) ([]string, error) {
+		readable: func(_ context.Context, _ auth.Caller, _ bool, sessions []string) ([]string, error) {
 			return sessions, nil
 		},
 		writeLimit: time.Second,

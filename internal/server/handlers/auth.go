@@ -5,6 +5,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -81,7 +82,10 @@ func (h *AuthHandler) ApproveLogin(ctx context.Context, req *connect.Request[pro
 	if req.Msg.RequestId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("request_id"))
 	}
-	res, err := h.Svc.Approve(ctx, auth.CallerFrom(ctx), req.Msg.RequestId, req.Msg.KeepEarlier)
+	if !slices.Contains([]string{"", auth.KeepEarlier, auth.ShareEarlier}, req.Msg.Earlier) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`earlier must be "keep" or "share"`))
+	}
+	res, err := h.Svc.Approve(ctx, auth.CallerFrom(ctx), req.Msg.RequestId, req.Msg.Earlier)
 	if err != nil {
 		return nil, connect.NewError(connect.CodePermissionDenied, err)
 	}

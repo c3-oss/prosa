@@ -31,7 +31,10 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
 		admin.Close()
 	})
-	pool, err := pgxpool.New(ctx, dbURL+"&search_path="+schema)
+	cfg, err := pgxpool.ParseConfig(dbURL)
+	require.NoError(t, err)
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	exec := func(sql string) {

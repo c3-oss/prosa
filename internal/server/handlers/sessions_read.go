@@ -19,7 +19,7 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
 	out := &prosav1.GetResponse{}
-	err := readAtOnce(ctx, h.Pool, scopeOf(ctx, nil), func(db auth.Reader) (err error) {
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) (err error) {
 		out.Session, err = scanSessionRow(db.QueryRow(ctx, `
 			SELECT `+sessionColumns+`
 			FROM sessions s
@@ -49,7 +49,7 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 		return nil, noSession(req.Msg.Id)
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -119,8 +119,9 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	return connect.NewResponse(out), nil
 }
 
-// takenByOthers names the sessions, of those a device has, that another person
-// sent from the same computer. It cannot send them, and need not try.
+// takenByOthers names the sessions, of those a device has, that are here from
+// another login. It cannot send them, and need not try. To ask tells it no more
+// than to push one, which is refused.
 func (h *SessionsHandler) takenByOthers(ctx context.Context, caller auth.Caller, ids []string) (*connect.Response[prosav1.ManifestResponse], error) {
 	if len(ids) > 5000 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("more than 5000 ask_ids"))
@@ -131,10 +132,8 @@ func (h *SessionsHandler) takenByOthers(ctx context.Context, caller auth.Caller,
 	}, `
 		SELECT s.id
 		FROM sessions s
-		JOIN devices theirs ON theirs.id = s.device_id
-		JOIN devices d ON d.machine_id = theirs.machine_id AND d.id = $1
-		WHERE s.id = ANY($2) AND s.person_id <> $3
-		ORDER BY s.id`, caller.Device, ids, caller.Person)
+		WHERE s.id = ANY($1) AND (s.person_id <> $2 OR s.organization_id <> $3)
+		ORDER BY s.id`, ids, caller.Person, caller.Organization)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("manifest of others: %w", err))
 	}
@@ -150,7 +149,7 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 	}
 
 	out := &prosav1.ListChildrenResponse{}
-	err := readAtOnce(ctx, h.Pool, scopeOf(ctx, nil), func(db auth.Reader) error {
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) error {
 		rows, err := db.Query(ctx, `
 			SELECT `+sessionColumns+`
 			FROM sessions s
@@ -178,7 +177,7 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 		return attachSessionCosts(ctx, db, out.Sessions)
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }

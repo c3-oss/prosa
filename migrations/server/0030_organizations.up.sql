@@ -8,6 +8,7 @@ CREATE TABLE people (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX people_founder_idx ON people(founder) WHERE founder;
+CREATE INDEX people_name_idx ON people(lower(name)); -- to tell two with one name apart
 
 CREATE TABLE person_emails (
   email     TEXT PRIMARY KEY CHECK (email = lower(email) AND email <> ''),

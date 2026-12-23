@@ -91,7 +91,7 @@ func (c change) log(ctx context.Context, action string, detail ...string) error 
 		}
 	}
 	_, err := c.Exec(ctx, `INSERT INTO organization_activity(organization_id, person_id, action, detail)
-		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), split_part(`+addressIn("$1", "p.id")+`, '@', 1)))
+		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', `+nameIn("$1")+`)
 		FROM people p WHERE p.id = $2`,
 		c.caller.Organization, c.caller.Person, action, values)
 	return err
@@ -201,6 +201,9 @@ func (h *OrganizationsHandler) Create(ctx context.Context, req *connect.Request[
 		if !may {
 			return refuse(connect.CodePermissionDenied, "Only the owner of an organization can start another one.")
 		}
+		if err := c.nameIsNew(ctx, name); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO organizations(id, name) VALUES ($1, $2)`, c.caller.Organization, name); err != nil {
 			return err
 		}
@@ -283,18 +286,34 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 }
 
 func (h *OrganizationsHandler) Rename(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceRenameRequest]) (*connect.Response[prosav1.OrganizationsServiceRenameResponse], error) {
-	name, err := givenName(req.Msg.Name, "Type a name for the organization.")
-	if err != nil {
-		return nil, err
-	}
-	err = h.change(ctx, func(c change) error {
-		tag, err := c.Exec(ctx, `UPDATE organizations SET name = $2 WHERE id = $1 AND name <> $2`, c.caller.Organization, name)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		return c.log(ctx, "organization.renamed", "organization", name)
-	})
+	err := h.change(ctx, func(c change) error { return c.rename(ctx, req.Msg.Name) })
 	return connect.NewResponse(&prosav1.OrganizationsServiceRenameResponse{}), err
+}
+
+func (c change) rename(ctx context.Context, name string) error {
+	name, err := givenName(name, "Type a name for the organization.")
+	if err != nil {
+		return err
+	}
+	if err := c.nameIsNew(ctx, name); err != nil {
+		return err
+	}
+	tag, err := c.Exec(ctx, `UPDATE organizations SET name = $2 WHERE id = $1 AND name <> $2`, c.caller.Organization, name)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return c.log(ctx, "organization.renamed", "organization", name)
+}
+
+// nameIsNew keeps people from giving two of their organizations one name.
+func (c change) nameIsNew(ctx context.Context, name string) error {
+	var taken bool
+	err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op JOIN organizations o ON o.id = op.organization_id
+		WHERE op.person_id = $1 AND op.left_at IS NULL AND o.id <> $2 AND lower(o.name) = lower($3))`, c.caller.Person, c.caller.Organization, name).Scan(&taken)
+	if err == nil && taken {
+		return refuse(connect.CodeAlreadyExists, "You are in another organization called {name}. Choose another name.", "name", name)
+	}
+	return err
 }
 
 func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceInviteRequest]) (*connect.Response[prosav1.OrganizationsServiceInviteResponse], error) {
@@ -306,6 +325,11 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 	err := h.change(ctx, func(c change) error {
 		if err := c.mayGive(req.Msg.Role); err != nil {
 			return err
+		}
+		if req.Msg.OrganizationName != "" {
+			if err := c.rename(ctx, req.Msg.OrganizationName); err != nil {
+				return err
+			}
 		}
 		teams := unique(req.Msg.TeamIds)
 		names, err := c.teamNames(ctx, teams)

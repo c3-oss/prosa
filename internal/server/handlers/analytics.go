@@ -104,7 +104,7 @@ func runReport(
 	headers []string,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
 	out := &prosav1.GetReportResponse{Headers: headers}
-	if err := readAtOnce(ctx, pool, scopeOf(ctx, msg.People), func(db auth.Reader) (err error) {
+	if err := readAtOnce(ctx, pool, msg.People, func(db auth.Reader) (err error) {
 		if out.Rows, err = reportRows(ctx, db, msg, spec); err != nil || msg.CompareSince == nil {
 			return err
 		}
@@ -113,7 +113,7 @@ func runReport(
 		out.PreviousRows, err = reportRows(ctx, db, before, spec)
 		return err
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
+		return nil, asConnect(fmt.Errorf("analytics query: %w", err))
 	}
 	return connect.NewResponse(out), nil
 }
@@ -217,29 +217,22 @@ func runHeatmap(
 		` + whereSQL + `
 		GROUP BY day, s.agent
 		ORDER BY day ASC, s.agent ASC`
-	rows, err := scopeOf(ctx, msg.People).Reader(pool).Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics heatmap: %w", err))
-	}
-	defer rows.Close()
-
 	type agentCount struct {
 		agent string
 		count int64
 	}
 	perDay := map[string][]agentCount{}
-	for rows.Next() {
-		var (
-			day, agent string
-			n          int64
-		)
-		if err := rows.Scan(&day, &agent, &n); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		perDay[day] = append(perDay[day], agentCount{agent: agent, count: n})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+	if err := readAtOnce(ctx, pool, msg.People, func(db auth.Reader) error {
+		_, err := collect(ctx, db, func(row pgx.CollectableRow) (struct{}, error) {
+			var day string
+			var one agentCount
+			err := row.Scan(&day, &one.agent, &one.count)
+			perDay[day] = append(perDay[day], one)
+			return struct{}{}, err
+		}, q, args...)
+		return err
+	}); err != nil {
+		return nil, asConnect(fmt.Errorf("analytics heatmap: %w", err))
 	}
 
 	// Emit one row per (day, agent). Days with zero sessions still get a

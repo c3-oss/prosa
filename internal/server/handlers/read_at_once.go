@@ -12,15 +12,22 @@ import (
 // querier is an auth.Reader, or a pool or transaction where there is no person.
 type querier = auth.Querier
 
-// scopeOf is what the caller may read, out of the people they ask for.
-func scopeOf(ctx context.Context, people []string) auth.Scope {
-	return auth.CallerFrom(ctx).Scope.Only(people)
+// look gives read a transaction whose queries all see one moment, and the role and
+// scope that the caller has in it.
+func look(ctx context.Context, pool *pgxpool.Pool, read func(pgx.Tx, auth.Caller, auth.Scope) error) error {
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		caller, scope, err := auth.CallerFrom(ctx).Look(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return read(tx, caller, scope)
+	})
 }
 
-// readAtOnce gives read a transaction whose queries all see one moment, and in it
-// only what the scope allows.
-func readAtOnce(ctx context.Context, pool *pgxpool.Pool, scope auth.Scope, read func(auth.Reader) error) error {
-	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		return read(scope.Reader(tx))
+// readAtOnce is look for what is in sessions, out of those of the people that the
+// caller asks for.
+func readAtOnce(ctx context.Context, pool *pgxpool.Pool, people []string, read func(auth.Reader) error) error {
+	return look(ctx, pool, func(tx pgx.Tx, _ auth.Caller, scope auth.Scope) error {
+		return read(scope.Only(people).Reader(tx))
 	})
 }

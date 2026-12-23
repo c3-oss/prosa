@@ -1928,7 +1928,7 @@ type ManifestRequest struct {
 	// 1..5000, default 1000.
 	Limit int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Up to 5000 sessions of this computer that no page named. Instead of a page,
-	// the answer then has those that someone else who uses it sent, as elsewhere.
+	// the answer then has those that are here from another login, as elsewhere.
 	AskIds        []string `protobuf:"bytes,3,rep,name=ask_ids,json=askIds,proto3" json:"ask_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

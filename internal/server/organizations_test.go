@@ -11,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/handlers"
 )
 
 const organizations = "/prosa.v1.OrganizationsService/"
@@ -614,17 +617,47 @@ func TestOnlyYouCoversBothOrganizations(t *testing.T) {
 	require.Equal(t, "true", w.one(`SELECT private FROM sessions WHERE id = 'early'`))
 }
 
+// Two sessions can name each other as the one that started them. Neither is the
+// first, and Only you still covers them and what is below.
+func TestOnlyYouCoversALoop(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for _, s := range [][2]string{{"one", "two"}, {"two", "one"}, {"below", "two"}} {
+		status, answer := w.push("bia", s[0], s[1])
+		require.Equal(t, http.StatusOK, status, answer)
+	}
+	bia := panel("bia", "acme")
+	open := func() string {
+		return w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'bia' AND NOT private`)
+	}
+	require.Equal(t, "5", open())
+	w.can(bia, setPrivate, `{"startedBefore":"2100-01-01T00:00:00Z","private":true}`)
+	require.Equal(t, "0", open())
+	w.cannot(bia, setPrivate, w.shared(bia, "below"), "Share that one")
+	w.can(bia, setPrivate, w.shared(bia, "one"))
+	require.Equal(t, "3", open())
+	w.can(bia, setPrivate, `{"id":"two","private":true}`)
+	require.Equal(t, "0", open())
+	require.NotContains(t, w.can(bia, setPrivate, w.shared(bia, "")), "kept")
+	require.Equal(t, "6", open(), "also the one that was marked by itself")
+
+	// What began later stays as it is, with all below it.
+	w.exec(`UPDATE sessions SET private = TRUE, started_at = CASE id WHEN 'id-bia' THEN '2100-01-02' ELSE started_at END WHERE person_id = 'bia'`)
+	require.Equal(t, "1", field(t, w.can(bia, setPrivate, strings.Replace(w.shared(bia, ""), "2100-01-01", "2099-01-01", 1)), "kept"))
+	require.Equal(t, "id-bia,id-child-bia", w.one(`SELECT string_agg(id, ',' ORDER BY id) FROM sessions WHERE person_id = 'bia' AND private`))
+}
+
 // A computer that two people use: the second one's sync leaves what the first one
-// sent, and learns nothing about sessions of other computers.
+// sent. The same goes for what someone sent from another computer.
 func TestOneComputerOfTwoPeople(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.exec(`UPDATE devices SET machine_id = 'machine-bia' WHERE id = 'device-davi'`)
 	status, answer := w.push("davi", "id-bia", "")
 	require.Equal(t, http.StatusConflict, status, answer)
-	ask := `{"askIds":["id-bia","id-hidden-bia","id-davi","id-caio","new"]}`
-	require.JSONEq(t, `{"entries":[{"id":"id-bia","elsewhere":true},{"id":"id-hidden-bia","elsewhere":true}]}`, w.can(device("davi"), "/prosa.v1.SessionsService/Manifest", ask))
-	require.JSONEq(t, `{}`, w.can(device("caio"), "/prosa.v1.SessionsService/Manifest", `{"askIds":["id-bia"]}`))
+	ask := `{"askIds":["id-bia","id-davi","id-caio","new"]}`
+	require.JSONEq(t, `{"entries":[{"id":"id-bia","elsewhere":true},{"id":"id-caio","elsewhere":true}]}`, w.can(device("davi"), "/prosa.v1.SessionsService/Manifest", ask))
+	require.JSONEq(t, `{"entries":[{"id":"id-gil-other","elsewhere":true}]}`, w.can(device("gil"), "/prosa.v1.SessionsService/Manifest", `{"askIds":["id-gil","id-gil-other"]}`))
 }
 
 // Two people manage at once. A form that was open meanwhile does not give back
@@ -713,6 +746,70 @@ func TestOrganizationIsReadAtOnce(t *testing.T) {
 	require.NoError(t, tx.Commit(t.Context()))
 	require.NotContains(t, <-page, `"fay"`)
 	require.Contains(t, w.can(panel("ana", "acme"), organizations+"Get", `{}`), `"fay"`)
+}
+
+// Someone may lose their role after a call came in. What it reads is for who they
+// are when it does.
+func TestReadsAreForWhoOneIsNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.exec(`INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ('i', 'acme', 'new@example.com', 'member', '{}', 'ana')`)
+	h := handlers.NewOrganizationsHandler(w.pool, nil)
+	get := func() (*connect.Response[prosav1.OrganizationsServiceGetResponse], error) {
+		ctx := auth.WithCaller(t.Context(), auth.Caller{Email: "rui@example.com", Person: "rui", Organization: "acme", Role: auth.RoleAdmin})
+		return h.Get(ctx, connect.NewRequest(&prosav1.OrganizationsServiceGetRequest{}))
+	}
+	before, err := get()
+	require.NoError(t, err)
+	require.Len(t, before.Msg.Invitations, 1)
+	w.exec(`UPDATE organization_people SET role = 'member' WHERE person_id = 'rui'`)
+	after, err := get()
+	require.NoError(t, err)
+	require.Empty(t, after.Msg.Invitations)
+	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'rui'`)
+	_, err = get()
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+}
+
+// Who gives access picks a name, so two people never go by the same one.
+func TestOneNameForTwoPeople(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana := panel("ana", "acme")
+	names := func() string { return strings.Join(namesOf(t, w.can(ana, organizations+"Get", `{}`)), ",") }
+	w.exec(`UPDATE people SET name = 'Alex Silva' WHERE id IN ('bia', 'fay')`)
+	require.Contains(t, names(), "Alex Silva,", "the other one is not in this organization")
+	w.exec(`UPDATE people SET name = 'alex silva' WHERE id = 'caio'`)
+	require.Contains(t, names(), "Alex Silva (bia@example.com),alex silva (caio@example.com),")
+	w.can(ana, organizations+"RemovePerson", w.about(ana, "bia"))
+	require.Contains(t, w.can(ana, organizations+"ListActivity", `{}`), "Alex Silva (bia@example.com)")
+
+	// Nor do two organizations of one person.
+	w.cannot(ana, organizations+"Create", `{"name":"ACME"}`, "Choose another name")
+	w.can(ana, organizations+"Create", `{"name":"Labs"}`)
+	w.cannot(ana, organizations+"Rename", `{"name":"labs"}`, "Choose another name")
+	require.Contains(t, w.can(ana, organizations+"Me", `{}`), `"ana@example.com"`)
+}
+
+func namesOf(t *testing.T, answer string) (out []string) {
+	t.Helper()
+	var got struct{ People []struct{ Name string } }
+	require.NoError(t, json.Unmarshal([]byte(answer), &got))
+	for _, one := range got.People {
+		out = append(out, one.Name)
+	}
+	return out
+}
+
+// The first invitation also names the organization, or does nothing.
+func TestInvitationThatNames(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	fay := panel("fay", "other")
+	w.cannot(fay, organizations+"Invite", `{"email":"gil@example.com","role":"member","organizationName":"New name"}`, "already in the organization")
+	require.Equal(t, "Other", w.one(`SELECT name FROM organizations WHERE id = 'other'`))
+	w.can(fay, organizations+"Invite", `{"email":"new@example.com","role":"member","organizationName":"New name"}`)
+	require.Equal(t, "New name", w.one(`SELECT name FROM organizations WHERE id = 'other'`))
 }
 
 // Who shares was told with whom.
@@ -846,18 +943,18 @@ func TestFiguresCleanTheRepository(t *testing.T) {
 func TestLoginOfADevice(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	login := func(as who, keep bool) (token, id string) {
+	login := func(as who, earlier string) (token, id string) {
 		verifier := "verifier-verifier-verifier-verifier-verifier"
 		sum := sha256.Sum256([]byte(verifier))
 		begun := w.can(who{}, "/prosa.v1.AuthService/BeginLogin", `{"hostname":"shared","deviceFingerprint":"machine-bia","codeChallenge":"`+
 			base64.RawURLEncoding.EncodeToString(sum[:])+`","redirectUri":"http://127.0.0.1:9/callback","clientState":"s"}`)
-		approved := w.can(as, "/prosa.v1.AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q,"keepEarlier":%v}`, field(t, begun, "requestId"), keep))
+		approved := w.can(as, "/prosa.v1.AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q,"earlier":%q}`, field(t, begun, "requestId"), earlier))
 		done := w.can(who{}, "/prosa.v1.AuthService/ExchangeCode", `{"code":"`+field(t, approved, "code")+`","codeVerifier":"`+verifier+`","redirectUri":"http://127.0.0.1:9/callback"}`)
 		return field(t, done, "token"), field(t, done, "deviceId")
 	}
-	_, same := login(panel("bia", "acme"), false)
+	_, same := login(panel("bia", "acme"), "share")
 	require.Equal(t, "device-bia", same)
-	token, other := login(panel("davi", "acme"), true)
+	token, other := login(panel("davi", "acme"), "keep")
 	require.NotEqual(t, same, other)
 	require.Equal(t, "bia", w.one(`SELECT person_id FROM devices WHERE id = 'device-bia'`))
 	as := who{"Authorization": "Bearer " + token}
@@ -870,8 +967,21 @@ func TestLoginOfADevice(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, answer)
 	require.Equal(t, "davi true", w.one(`SELECT person_id || ' ' || private FROM sessions WHERE id = 'earlier'`))
 
-	_, first := login(panel("gil", "acme"), false)
-	_, second := login(panel("gil", "other"), false)
+	_, first := login(panel("gil", "acme"), "share")
+	_, second := login(panel("gil", "other"), "share")
 	require.NotEqual(t, first, second)
 	require.True(t, strings.Contains(w.one(`SELECT string_agg(organization_id, ',' ORDER BY organization_id) FROM devices WHERE hostname = 'shared' AND person_id = 'gil'`), "acme,other"))
+
+	// A page from when nobody else was there did not ask. Now it matters.
+	kept := func() string {
+		return w.one(`SELECT private_before IS NOT NULL FROM auth_codes ORDER BY approved_at DESC LIMIT 1`)
+	}
+	login(panel("bia", "acme"), "")
+	require.Equal(t, "true", kept())
+	w.can(panel("ana", "acme"), organizations+"Create", `{"name":"Alone"}`)
+	alone := w.one(`SELECT id FROM organizations WHERE name = 'Alone'`)
+	login(panel("ana", alone), "")
+	require.Equal(t, "false", kept())
+	login(panel("bia", "acme"), "share")
+	require.Equal(t, "false", kept())
 }

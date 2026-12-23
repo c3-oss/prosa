@@ -30,7 +30,9 @@ func NewDevicesHandler(pool *pgxpool.Pool) *DevicesHandler {
 // of those with a session of someone else that the caller may read.
 func (h *DevicesHandler) List(ctx context.Context, _ *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
 	caller := auth.CallerFrom(ctx)
-	rows, err := caller.Scope.Reader(h.Pool).Query(ctx, `
+	var devices []*prosav1.Device
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) (err error) {
+		devices, err = collect(ctx, db, scanDevice, `
 		SELECT d.id, d.hostname, d.friendly_name, d.fingerprinted_at, d.last_sync,
 		       COALESCE(s.cnt, 0) AS sessions,
 		       d.revoked_at IS NOT NULL AS revoked, d.person_id
@@ -41,12 +43,10 @@ func (h *DevicesHandler) List(ctx context.Context, _ *connect.Request[prosav1.De
 		WHERE d.person_id = $1 OR s.cnt > 0
 		ORDER BY d.fingerprinted_at DESC NULLS LAST, d.id
 	`, caller.Person)
+		return err
+	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	devices, err := pgx.CollectRows(rows, scanDevice)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	for i, d := range devices {
 		if d.PersonId != caller.Person {

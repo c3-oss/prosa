@@ -37,10 +37,14 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 				return refuse(connect.CodeAborted, "Who sees your sessions has just changed. Look again before you share.")
 			}
 		}
-		// All until a moment are those that began a family here by then. One whose
-		// family began in another organization follows that when it is private.
-		first := `organization_id = $2 AND person_id = $3 AND started_at < $1
-			AND NOT EXISTS (SELECT 1 FROM sessions o WHERE ` + startedBy + ` AND (o.organization_id = s.organization_id OR (o.private AND NOT $4)))`
+		first := `organization_id = $2 AND person_id = $3 AND started_at < $1`
+		if !req.Msg.Private {
+			// Some stay as they are: the families that began here later, and those whose
+			// beginning is Only you in another organization.
+			first += ` AND id NOT IN (` + familyOf(`organization_id = $2 AND person_id = $3
+				AND NOT EXISTS (SELECT 1 FROM sessions o WHERE `+startedBy+` AND o.organization_id = s.organization_id)
+				AND (started_at >= $1 OR EXISTS (SELECT 1 FROM sessions o WHERE `+startedBy+` AND o.private))`, true) + `SELECT id FROM family)`
+		}
 		args := []any{tsToTime(req.Msg.StartedBefore), caller.Organization, caller.Person, req.Msg.Private}
 		if req.Msg.Id != "" {
 			var found bool
@@ -51,10 +55,11 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 			if !found {
 				return noSession(req.Msg.Id)
 			}
-			// A private session has nothing below it that others read.
+			// A private session has nothing below it that others read. When two name each
+			// other as the one that started them, either one shares both.
 			var inside bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON `+startedBy+` WHERE s.id = $1 AND o.private)`,
-				req.Msg.Id).Scan(&inside); err != nil {
+			if err := tx.QueryRow(ctx, familyOf(`id = $1`, false)+`SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON `+startedBy+`
+				WHERE s.id = $1 AND o.private AND o.id NOT IN (SELECT id FROM family))`, req.Msg.Id).Scan(&inside); err != nil {
 				return err
 			}
 			if inside && !req.Msg.Private {

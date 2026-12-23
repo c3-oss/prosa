@@ -23,7 +23,7 @@ type SSEHandler struct {
 	caller     func(ctx context.Context, h http.Header) (auth.Caller, error)
 	feed       *sessionFeed
 	changed    func(ctx context.Context, since, until, after string) (sessions []string, now string, err error)
-	readable   func(ctx context.Context, scope auth.Scope, sessions []string) ([]string, error)
+	readable   func(ctx context.Context, caller auth.Caller, mine bool, sessions []string) ([]string, error)
 	writeLimit time.Duration
 	pause      time.Duration // between two reads of a stream
 }
@@ -102,10 +102,7 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return false
 			}
-			if r.URL.Query().Get("mine") != "" {
-				caller.Scope.Read = nil
-			}
-			mine, err := h.readable(r.Context(), caller.Scope, sessions)
+			mine, err := h.readable(r.Context(), caller, r.URL.Query().Get("mine") != "", sessions)
 			if err != nil {
 				slog.Warn("sse: changes not read", "err", err)
 				return false

@@ -292,6 +292,14 @@ func (l look) expected(procedure, level string) (string, int) {
 		}
 	case name == "Search" && level == "figures":
 		return "nothing", http.StatusOK
+	case name == "ListChildren": // only those with a plain tag started one
+		if strings.HasPrefix(l.tag, "child-") || strings.HasPrefix(l.tag, "hidden-") {
+			return "nothing", http.StatusOK
+		}
+	case service == "DevicesService": // it has the tag of its first session
+		if level != "sessions" || strings.HasPrefix(l.tag, "child-") || strings.HasPrefix(l.tag, "hidden-") {
+			return "nothing", http.StatusOK
+		}
 	}
 	return level, http.StatusOK
 }
@@ -360,9 +368,6 @@ func TestWhoSeesWhat(t *testing.T) {
 					if told != "nothing" && seen != "sessions" {
 						seen = told
 					}
-					if strings.HasSuffix(procedure, "/ListChildren") || strings.HasSuffix(procedure, "DevicesService/List") {
-						continue // not every session has one it started, or is named by its device
-					}
 					want, status := l.expected(procedure, cells[2])
 					require.Equal(t, want, told, "%s: %v at %s", procedure, l.as, l.tag)
 					require.Equal(t, []int{status}, statuses, "%s: %v at %s", procedure, l.as, l.tag)
@@ -425,18 +430,20 @@ func TestRefusalTellsNothing(t *testing.T) {
 	require.Equal(t, "laptop-bia", name)
 }
 
-// callers are one of each kind, in the order of the levels of the panel.
-func callers() []who {
-	return []who{
-		{},
-		{"Authorization": "Admin " + adminToken},
-		panel("alone", ""),
-		panel("bia", "acme"),
-		panel("rui", "acme"),
-		panel("ana", "acme"),
-		device("bia"),
-		app("bia"),
-	}
+// callers are one of each kind. Those of the panel are in the order of what it
+// knows of them.
+var callers = []struct {
+	kind string
+	as   who
+}{
+	{"panel", who{"Authorization": "Admin " + adminToken}},
+	{"person", panel("alone", "")},
+	{"member", panel("bia", "acme")},
+	{"admin", panel("rui", "acme")},
+	{"owner", panel("ana", "acme")},
+	{"device", device("bia")},
+	{"app", app("bia")},
+	{"nobody", who{}},
 }
 
 // saysNoSession are the procedures whose answer has nothing of a session.
@@ -456,7 +463,63 @@ var saysNoSession = strings.Fields(`
 	/prosa.v1.OrganizationsService/SetAccess /prosa.v1.OrganizationsService/Create /prosa.v1.OrganizationsService/DeleteSessions
 	/prosa.v1.OrganizationsService/Delete /sse/events`)
 
-// Every procedure has a rule, and the rule holds for every kind of caller.
+// mayCall has the least that the panel must know of a person for each procedure,
+// and the tokens that open it. It is written apart from auth.Rules on purpose.
+var mayCall = map[string]string{
+	"HealthService/Check":      "public",
+	"AuthService/BeginLogin":   "public",
+	"AuthService/ExchangeCode": "public",
+
+	"AuthService/GetLoginRequest": "member",
+	"AuthService/ApproveLogin":    "member",
+	"AuthService/Whoami":          "device",
+
+	"SessionsService/List":         "member device",
+	"SessionsService/Search":       "member device",
+	"SessionsService/Get":          "member device",
+	"SessionsService/GetRaw":       "member device",
+	"SessionsService/ListChildren": "member device",
+	"SessionsService/SetPrivate":   "member",
+	"SessionsService/Push":         "device",
+	"SessionsService/PushChunk":    "device",
+	"SessionsService/Manifest":     "device",
+
+	"AnalyticsService/GetReport": "member device app",
+
+	"DevicesService/List":   "member device",
+	"DevicesService/Rename": "member device",
+	"DevicesService/Revoke": "member device",
+
+	"AppTokensService/Create": "member",
+	"AppTokensService/List":   "member",
+	"AppTokensService/Revoke": "member",
+
+	"PreferencesService/Get":    "person",
+	"PreferencesService/Set":    "person",
+	"PreferencesService/Delete": "person",
+
+	"OrganizationsService/SignIn":             "panel",
+	"OrganizationsService/ListAccounts":       "panel",
+	"OrganizationsService/Me":                 "person",
+	"OrganizationsService/SetName":            "person",
+	"OrganizationsService/AnswerInvitation":   "person",
+	"OrganizationsService/Create":             "person",
+	"OrganizationsService/Get":                "member",
+	"OrganizationsService/ListActivity":       "member",
+	"OrganizationsService/Leave":              "member",
+	"OrganizationsService/Rename":             "admin",
+	"OrganizationsService/Invite":             "admin",
+	"OrganizationsService/WithdrawInvitation": "admin",
+	"OrganizationsService/UpdatePerson":       "admin",
+	"OrganizationsService/RemovePerson":       "admin",
+	"OrganizationsService/SaveTeam":           "admin",
+	"OrganizationsService/DeleteTeam":         "admin",
+	"OrganizationsService/SetAccess":          "admin",
+	"OrganizationsService/DeleteSessions":     "owner",
+	"OrganizationsService/Delete":             "owner",
+}
+
+// Every procedure has a rule, and it holds for every kind of caller.
 func TestEveryProcedureHasARule(t *testing.T) {
 	t.Parallel()
 	var procedures []string
@@ -492,28 +555,29 @@ func TestEveryProcedureHasARule(t *testing.T) {
 		if p == "/sse/events" {
 			continue // TestLiveEventsAreOnlyOfWhatIsRead
 		}
-		rule := auth.Rules[p]
-		for i, as := range callers() {
-			allowed := rule.Public
-			switch {
-			case i == 6:
-				allowed = allowed || rule.Device
-			case i == 7:
-				allowed = allowed || rule.App
-			case i > 0 && rule.Panel != auth.NoPanel:
-				allowed = i >= int(rule.Panel)
+		name := strings.TrimPrefix(p, "/prosa.v1.")
+		need := strings.Fields(mayCall[name])
+		require.NotEmpty(t, need, "%s: say in mayCall who may call it", p)
+		reached := false // the least of the panel that is enough
+		for _, one := range callers {
+			allowed := need[0] == "public" || slices.Contains(need, one.kind)
+			if one.as[auth.EmailHeader] != "" || one.kind == "panel" {
+				reached = reached || allowed
+				allowed = reached
 			}
 			if allowed && slices.Contains([]string{"Leave", "Revoke", "Delete"}, p[strings.LastIndex(p, "/")+1:]) {
 				continue // it would change who is there
 			}
-			status, answer := w.call(as, p, `{}`)
+			status, answer := w.call(one.as, p, `{}`)
 			refused := status == http.StatusUnauthorized || status == http.StatusForbidden || strings.Contains(answer, "not in this organization")
-			if p == "/prosa.v1.OrganizationsService/Create" && strings.Contains(answer, "Only the owner") {
+			if name == "OrganizationsService/Create" && strings.Contains(answer, "Only the owner") {
 				refused = false
 			}
-			require.Equal(t, allowed, !refused, "%s as %v: %d %s", p, as, status, answer)
+			require.Equal(t, allowed, !refused, "%s as %s: %d %s", p, one.kind, status, answer)
+			require.NotEqual(t, http.StatusInternalServerError, status, "%s as %s: %s", p, one.kind, answer)
 		}
 	}
+	require.Len(t, mayCall, len(procedures)-1, "all but the live events")
 }
 
 // Someone is woken only by sessions they may read, and stops being so with the

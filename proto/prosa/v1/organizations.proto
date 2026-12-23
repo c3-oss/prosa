@@ -50,6 +50,8 @@ message Organization {
   int32 people = 4;
   // shared is set with more than one person, or an invitation that waits.
   bool shared = 5;
+  // owner is the address of its first owner, to tell two with one name apart.
+  string owner = 6;
 }
 
 message Person {
@@ -160,6 +162,8 @@ message OrganizationsServiceMeResponse {
   repeated Invitation invitations = 7;
   // stamp changes with what the caller may see.
   string stamp = 8;
+  // only_person means that nobody else has ever signed in on this server.
+  bool only_person = 9;
 }
 
 message OrganizationsServiceSetNameRequest {
@@ -219,6 +223,8 @@ message OrganizationsServiceInviteRequest {
   string email = 1;
   string role = 2;
   repeated string team_ids = 3;
+  // organization_name also names the organization, "" leaves it as it is.
+  string organization_name = 4;
 }
 message OrganizationsServiceInviteResponse {
   Invitation invitation = 1;

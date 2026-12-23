@@ -128,6 +128,18 @@ func (s *Service) GetRequest(ctx context.Context, requestID string) (LoginReques
 	}, nil
 }
 
+const (
+	KeepEarlier  = "keep"
+	ShareEarlier = "share"
+)
+
+// Shared is whether there is or was anyone else in an organization, or somebody is
+// invited.
+func Shared(organization, person string) string {
+	return `(EXISTS (SELECT 1 FROM organization_people c WHERE c.organization_id = ` + organization + ` AND c.person_id <> ` + person + `)
+		OR EXISTS (SELECT 1 FROM invitations i WHERE i.organization_id = ` + organization + `))`
+}
+
 // ApproveResult is returned after the panel approves a login attempt.
 type ApproveResult struct {
 	Code        string
@@ -136,9 +148,9 @@ type ApproveResult struct {
 }
 
 // Approve flips PENDING → APPROVED and mints a one-time auth code. The device
-// will belong to the caller, in the organization they are in. keepEarlier makes
-// private what it sends from before now.
-func (s *Service) Approve(ctx context.Context, caller Caller, requestID string, keepEarlier bool) (ApproveResult, error) {
+// will belong to the caller, in the organization they are in. earlier is for what
+// it sends from before now: KeepEarlier, ShareEarlier, or "" when nobody asked.
+func (s *Service) Approve(ctx context.Context, caller Caller, requestID, earlier string) (ApproveResult, error) {
 	var (
 		state, redirectURI, clientState string
 		expiresAt                       time.Time
@@ -173,9 +185,9 @@ func (s *Service) Approve(ctx context.Context, caller Caller, requestID string, 
 		tag, err := tx.Exec(ctx, `
 			UPDATE auth_codes
 			SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
-			    private_before = CASE WHEN $8 THEN $3::timestamptz END
+			    private_before = CASE WHEN $8 = 'keep' OR ($8 = '' AND `+Shared("$6", "$7")+`) THEN $3::timestamptz END
 			WHERE request_id = $4 AND state = $5
-		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, keepEarlier)
+		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, earlier)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = errors.New("request no longer pending")
 		}

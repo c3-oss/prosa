@@ -254,13 +254,20 @@ func (f *sessionFeed) changed(ctx context.Context, since, until, after string) (
 	return nil, now, err
 }
 
-// readable keeps the sessions that the scope lets the caller read.
-func (f *sessionFeed) readable(ctx context.Context, scope auth.Scope, sessions []string) ([]string, error) {
+// readable keeps the sessions that the caller may read, or only their own.
+func (f *sessionFeed) readable(ctx context.Context, caller auth.Caller, mine bool, sessions []string) ([]string, error) {
 	if len(sessions) == 0 {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
 	defer cancel()
+	_, scope, err := caller.Look(ctx, f.pool)
+	if err != nil {
+		return nil, err
+	}
+	if mine {
+		scope = scope.Only([]string{caller.Person})
+	}
 	rows, err := scope.Reader(f.pool).Query(ctx, `SELECT id FROM sessions WHERE id = ANY($1) AND readable ORDER BY id`, sessions)
 	if err != nil {
 		return nil, err
