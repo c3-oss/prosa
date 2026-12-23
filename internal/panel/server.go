@@ -318,6 +318,7 @@ func templateFuncs() template.FuncMap {
 		"fileSize":     fileSize,
 		"figure":       newFigure,
 		"commas":       commas,
+		"clockSeconds": clockSeconds,
 		"stamp":        stamp,
 		"stampSeconds": stampSeconds,
 		"soft":         func() bool { return false },

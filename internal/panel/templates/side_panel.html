@@ -154,7 +154,7 @@
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
                     <span class="cmd-chip">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
                   {{end}}
-                  {{if not .Ts.IsZero}}<time class="bubble-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}
+                  {{if not .Ts.IsZero}}<time class="bubble-time">{{clockSeconds .Ts}}</time>{{end}}
                 </button>
                 {{if .Body}}<div class="bubble-body">{{.Body}}</div>{{end}}
                 {{if and (eq .Role "user") .UserExtras .UserExtras.HasDetails}}
@@ -208,7 +208,7 @@
               <div class="thinking-entries" hidden>
                 {{range .Tools}}
                   <div class="thinking-entry">
-                    {{if not .Ts.IsZero}}<time class="thinking-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}
+                    {{if not .Ts.IsZero}}<time class="thinking-time">{{clockSeconds .Ts}}</time>{{end}}
                     <div class="thinking-body">{{.Body}}</div>
                   </div>
                 {{end}}
@@ -228,7 +228,7 @@
       <span class="tool-entry-detail{{if .Output}} is-output{{end}}" title="{{.Title}}">{{.Detail}}{{if .Where}} <small>{{.Where}}</small>{{end}}</span>
       {{if .Failed}}<span class="tag is-bad">{{.Failed}}</span>{{else if .Note}}<small>{{.Note}}</small>{{end}}
     {{else}}<span class="tool-entry-name">{{.ToolName}}</span>{{end}}
-    {{if not .Ts.IsZero}}<time class="tool-entry-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}
+    {{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}
   </summary>
   <div class="tool-entry-body">{{.Body}}</div>
 </details>
@@ -245,7 +245,7 @@
     {{if $fleet.Inherited}}<span>In the history copied from the parent session</span>{{end}}
     {{if $fleet.Model}}<span>{{$fleet.Model}}</span>{{end}}
     {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{end}}
-    {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}{{end}}
+    {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}{{end}}
   </header>
   <ol data-more="8">
     {{range .Tools}}{{$turn := .}}{{$failed := .Tool.Failed}}{{with .Tool.Agent}}

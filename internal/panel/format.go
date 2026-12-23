@@ -310,6 +310,8 @@ func wall(t time.Time, layout string) string {
 
 func clock(t time.Time) string { return wall(t, "15:04") }
 
+func clockSeconds(t time.Time) string { return wall(t, "15:04:05") }
+
 // stamp is a date and time in full.
 func stamp(t time.Time) string { return wall(t, "2 Jan 2006, 15:04") }
 

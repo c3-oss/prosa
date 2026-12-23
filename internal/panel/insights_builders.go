@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -307,41 +306,17 @@ type streaksView struct {
 
 // buildStreaks computes the current streak (active days ending today, or
 // yesterday when today is quiet), the longest streak, and the active-day
-// share over the filtered window. Days are dates in now's zone.
-func buildStreaks(trailingRows, windowRows []*prosav1.AnalyticsRow, now time.Time) streaksView {
+// share over the filtered window. Rows have every day there is up to today.
+func buildStreaks(trailingRows, windowRows []*prosav1.AnalyticsRow) streaksView {
 	trailing := foldDayTotals(trailingRows)
-
-	y, m, d := now.Date()
-	cursor := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	if trailing[cursor.Format("2006-01-02")] == 0 {
-		cursor = cursor.AddDate(0, 0, -1)
-	}
-	var current int64
-	for trailing[cursor.Format("2006-01-02")] > 0 {
-		current++
-		cursor = cursor.AddDate(0, 0, -1)
-	}
-
-	dates := make([]string, 0, len(trailing))
-	for d := range trailing {
-		dates = append(dates, d)
-	}
-	sort.Strings(dates)
+	days := slices.Sorted(maps.Keys(trailing))
 	var longest, run int64
-	prev := ""
-	for _, d := range dates {
-		if trailing[d] == 0 {
+	for i, day := range days {
+		if trailing[day] > 0 {
+			run++
+			longest = max(longest, run)
+		} else if i < len(days)-1 {
 			run = 0
-			prev = d
-			continue
-		}
-		if prev != "" && dateAfter(prev) != d {
-			run = 0
-		}
-		run++
-		prev = d
-		if run > longest {
-			longest = run
 		}
 	}
 
@@ -358,7 +333,7 @@ func buildStreaks(trailingRows, windowRows []*prosav1.AnalyticsRow, now time.Tim
 		activePct = fmt.Sprintf("%.0f%%", float64(active)/float64(total)*100)
 	}
 	return streaksView{
-		Current:    pluralize(current, "day", "days"),
+		Current:    pluralize(run, "day", "days"),
 		Longest:    pluralize(longest, "day", "days"),
 		ActivePct:  activePct,
 		ActiveDays: fmt.Sprintf("%d / %s", active, pluralize(total, "day", "days")),
@@ -384,15 +359,6 @@ func foldDayTotals(rows []*prosav1.AnalyticsRow) map[string]int64 {
 	return out
 }
 
-// dateAfter advances a YYYY-MM-DD string by one calendar day.
-func dateAfter(day string) string {
-	t, err := time.Parse("2006-01-02", day)
-	if err != nil {
-		return ""
-	}
-	return t.AddDate(0, 0, 1).Format("2006-01-02")
-}
-
 // durationsView powers the session-duration card: a bucket histogram plus percentile stats.
 type durationsView struct {
 	Bars    []barRow
@@ -408,16 +374,16 @@ var durationBuckets = []struct {
 	name  string
 	below time.Duration
 }{
-	{"<5m", 5 * time.Minute}, {"5-15m", 15 * time.Minute}, {"15-30m", 30 * time.Minute}, {"30-60m", time.Hour}, {"1-2h", 2 * time.Hour}, {">2h", math.MaxInt64},
+	{"<5m", 5 * time.Minute}, {"5-15m", 15 * time.Minute}, {"15-30m", 30 * time.Minute}, {"30-60m", time.Hour}, {"1-2h", 2 * time.Hour}, {"2h+", math.MaxInt64},
 }
 
 func buildDurations(facts []*fact) durationsView {
 	lengths := make([]time.Duration, 0, len(facts))
 	counts := make([]int64, len(durationBuckets))
-	var total time.Duration
+	var total float64 // a duration holds no more than 292 years
 	for _, f := range facts {
 		d := f.End.Sub(f.Start)
-		lengths, total = append(lengths, d), total+d
+		lengths, total = append(lengths, d), total+float64(d)
 		for i, bucket := range durationBuckets {
 			if d < bucket.below {
 				counts[i]++
@@ -456,7 +422,7 @@ func buildDurations(facts []*fact) durationsView {
 		Bars:    bars,
 		Median:  say(under(0.5)),
 		P90:     say(under(0.9)),
-		Avg:     say(total / time.Duration(max(1, len(lengths)))),
+		Avg:     say(time.Duration(math.Round(total / float64(max(1, len(lengths)))))),
 		Longest: say(under(1)),
 		HasData: len(lengths) > 0,
 	}

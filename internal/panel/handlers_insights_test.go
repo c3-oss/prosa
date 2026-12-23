@@ -65,7 +65,6 @@ func TestBuildScheduleKPIsEmpty(t *testing.T) {
 
 func TestBuildStreaks(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 6, 9, 15, 0, 0, 0, time.UTC)
 	trailing := []*prosav1.AnalyticsRow{
 		aRow("2026-06-04", "claude-code", "1"),
 		aRow("2026-06-05", "claude-code", "2"),
@@ -81,7 +80,7 @@ func TestBuildStreaks(t *testing.T) {
 		aRow("2026-06-08", "codex", "1"),
 		aRow("2026-06-09", "claude-code", "3"),
 	}
-	s := buildStreaks(trailing, window, now)
+	s := buildStreaks(trailing, window)
 	require.Equal(t, "3 days", s.Current) // 06-07..06-09
 	require.Equal(t, "3 days", s.Longest)
 	require.Equal(t, "80%", s.ActivePct) // 4 of 5
@@ -90,14 +89,26 @@ func TestBuildStreaks(t *testing.T) {
 
 func TestBuildStreaksQuietTodayFallsBackToYesterday(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 6, 9, 8, 0, 0, 0, time.UTC)
 	trailing := []*prosav1.AnalyticsRow{
 		aRow("2026-06-07", "claude-code", "1"),
 		aRow("2026-06-08", "claude-code", "1"),
 		aRow("2026-06-09", "", "0"), // nothing yet today
 	}
-	s := buildStreaks(trailing, trailing, now)
+	s := buildStreaks(trailing, trailing)
 	require.Equal(t, "2 days", s.Current)
+}
+
+// Samoa went from 29 to 31 December 2011.
+func TestStreaksPassASkippedDate(t *testing.T) {
+	zone(t, "Pacific/Apia")
+	from := time.Date(2011, 12, 28, 12, 0, 0, 0, time.Local)
+	var facts []*fact
+	for i := range 4 { // the 28th, 29th, 31st and 1st
+		facts = append(facts, testFact(strconv.Itoa(i), "", from.Add(time.Duration(i)*24*time.Hour), time.Hour, 1))
+	}
+	rows := dayRows(facts, from, from.Add(3*24*time.Hour))
+	s := buildStreaks(rows, rows)
+	require.Equal(t, []string{"4 days", "4 days", "4 / 4 days"}, []string{s.Current, s.Longest, s.ActiveDays})
 }
 
 func TestBuildDurations(t *testing.T) {
@@ -113,11 +124,16 @@ func TestBuildDurations(t *testing.T) {
 	for _, bar := range d.Bars {
 		bars = append(bars, bar.Name+" "+bar.Value)
 	}
-	require.Equal(t, []string{"<5m 3", "5-15m 1", "15-30m 0", "30-60m 0", "1-2h 1", ">2h 1"}, bars)
+	require.Equal(t, []string{"<5m 3", "5-15m 1", "15-30m 0", "30-60m 0", "1-2h 1", "2h+ 1"}, bars)
 	require.InDelta(t, 100, d.Bars[0].Percent, 0.01)
 	require.InDelta(t, 34, d.Bars[1].Percent, 0.01)
 	require.Zero(t, d.Bars[2].Percent, "an empty bar is listed")
 	require.Equal(t, []string{"5m", "2h 15m", "46m", "3h"}, []string{d.Median, d.P90, d.Avg, d.Longest})
+
+	require.Equal(t, "1", buildDurations([]*fact{testFact("two", "", at, 2*time.Hour, 1)}).Bars[5].Value)
+	long := &fact{Start: at.AddDate(0, 0, -90), End: at}
+	many := buildDurations(slices.Repeat([]*fact{long}, 1200))
+	require.Equal(t, many.Median, many.Avg, "a sum past what a duration can hold")
 }
 
 func TestBuildDurationsEmpty(t *testing.T) {

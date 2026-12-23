@@ -406,6 +406,7 @@ func TestRepeatedTimesNameTheirZone(t *testing.T) {
 	require.Equal(t, "01:15 EST", newSessionLine(facts[0], "").When)
 	require.Equal(t, "Today 01:15 EDT", dayTime(first))
 	require.Equal(t, "1 Nov 2026, 01:15 EST", stamp(second))
+	require.Equal(t, []string{"01:15:00 EDT", "01:15:00 EST"}, []string{clockSeconds(first), clockSeconds(second)})
 	require.Equal(t, []string{"00h", "01h EDT", "01h EST", "02h"}, newTimeline(facts, first.Add(-time.Hour), first.Add(2*time.Hour)).labels)
 }
 
