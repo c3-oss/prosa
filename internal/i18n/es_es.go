@@ -237,11 +237,11 @@ var esES = &Locale{
 		"{n} other|{n} others // profiles or agents":                                                    "{n} más|otros {n}",
 
 		// Headlines
-		"In the last 12 hours":            "En las últimas 12 horas",
-		"In the last {days} days":         "En los últimos {days} días",
-		"In the last year":                "En el último año",
-		"Since the first session":         "Desde la primera sesión",
-		"No work recorded in this window": "No hay trabajo registrado en este periodo",
+		"In the last hour|In the last {n} hours": "En la última hora|En las últimas {n} horas",
+		"In the last day|In the last {n} days":   "En el último día|En los últimos {n} días",
+		"In the last year":                       "En el último año",
+		"Since the first session":                "Desde la primera sesión",
+		"No work recorded in this window":        "No hay trabajo registrado en este periodo",
 		"{when} you worked outside of any project // when: Yesterday, or: In the last 7 days": "{when}: trabajo fuera de cualquier proyecto",
 		"{when} you worked mostly on {projects} // when: Yesterday, or: In the last 7 days":   "{when}: sobre todo {projects}",
 		"{when} you worked on {projects} // when: Yesterday, or: In the last 7 days":          "{when}: {projects}",

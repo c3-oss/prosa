@@ -3,6 +3,7 @@ package panel
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/c3-oss/prosa/internal/i18n"
 )
@@ -11,14 +12,16 @@ func sumFacts(facts []*fact) *tally { return selection{Facts: facts}.sum() }
 
 func windowPhrase(l *i18n.Locale, last string) string {
 	switch last {
-	case "12h":
-		return l.T("In the last 12 hours")
 	case "365d":
 		return l.T("In the last year")
 	case "all":
 		return l.T("Since the first session")
 	}
-	return l.T("In the last {days} days", "days", strings.TrimSuffix(last, "d"))
+	length, _ := parseWindow(last)
+	if hours := int(length / time.Hour); strings.HasSuffix(last, "h") {
+		return l.N(hours, "In the last hour|In the last {n} hours")
+	}
+	return l.N(int(length/(24*time.Hour)), "In the last day|In the last {n} days")
 }
 
 // homeHeadline answers "what did I work on" in one sentence, by the

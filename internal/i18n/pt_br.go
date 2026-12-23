@@ -229,11 +229,11 @@ var ptBR = &Locale{
 		"{n} other|{n} others // profiles or agents":                                                    "{n} outro|{n} outros",
 
 		// Headlines
-		"In the last 12 hours":            "Nas últimas 12 horas",
-		"In the last {days} days":         "Nos últimos {days} dias",
-		"In the last year":                "No último ano",
-		"Since the first session":         "Desde a primeira sessão",
-		"No work recorded in this window": "Nenhum trabalho registrado neste período",
+		"In the last hour|In the last {n} hours": "Na última hora|Nas últimas {n} horas",
+		"In the last day|In the last {n} days":   "No último dia|Nos últimos {n} dias",
+		"In the last year":                       "No último ano",
+		"Since the first session":                "Desde a primeira sessão",
+		"No work recorded in this window":        "Nenhum trabalho registrado neste período",
 		"{when} you worked outside of any project // when: Yesterday, or: In the last 7 days": "{when}, você trabalhou fora de qualquer projeto",
 		"{when} you worked mostly on {projects} // when: Yesterday, or: In the last 7 days":   "{when}, você trabalhou principalmente em {projects}",
 		"{when} you worked on {projects} // when: Yesterday, or: In the last 7 days":          "{when}, você trabalhou em {projects}",

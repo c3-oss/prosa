@@ -13,7 +13,7 @@ import (
 	"github.com/c3-oss/prosa/internal/i18n"
 )
 
-var en, es = i18n.English, i18n.Find("es-ES")
+var en, pt, es = i18n.English, i18n.Find("pt-BR"), i18n.Find("es-ES")
 
 func ask(t *testing.T, p *Panel, method, target string, form url.Values, change func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
@@ -197,6 +197,21 @@ func TestNamesSortByTheLanguage(t *testing.T) {
 	require.Negative(t, en.Compare("a\u0301gil", "azul"))
 	require.Negative(t, es.Compare("nube", "n\u0303andu\u0301"))
 	require.Negative(t, es.Compare("n\u0303andu\u0301", "oro"))
+}
+
+func TestTheWindowInAHeadline(t *testing.T) {
+	t.Parallel()
+	for last, want := range map[string][3]string{
+		"1h":   {"In the last hour", "Na \u00faltima hora", "En la \u00faltima hora"},
+		"24h":  {"In the last 24 hours", "Nas \u00faltimas 24 horas", "En las \u00faltimas 24 horas"},
+		"1d":   {"In the last day", "No \u00faltimo dia", "En el \u00faltimo d\u00eda"},
+		"30d":  {"In the last 30 days", "Nos \u00faltimos 30 dias", "En los \u00faltimos 30 d\u00edas"},
+		"365d": {"In the last year", "No \u00faltimo ano", "En el \u00faltimo a\u00f1o"},
+	} {
+		for i, l := range []*i18n.Locale{en, pt, es} {
+			require.Equal(t, want[i], windowPhrase(l, last))
+		}
+	}
 }
 
 // What a language costs in a page full of words.
