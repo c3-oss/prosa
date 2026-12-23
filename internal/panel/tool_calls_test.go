@@ -203,6 +203,26 @@ func TestACardSaysWhichFailedCallsAreCopies(t *testing.T) {
 	require.Equal(t, 1, strings.Count(mixed, ">not started</span>"))
 }
 
+// Only Codex copies all there was, and a fork in Claude Code what it was told.
+func TestAnEarlyCallIsNotAlwaysACopy(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	for _, one := range []struct {
+		agent, output string
+		copied        bool
+	}{
+		{"codex", "collab spawn failed: agent thread limit reached", true},
+		{"claude-code", "Concurrent subagent limit reached", false},
+		{"claude-code", "All good.", true},
+		{"grok-build", "All good.", false},
+	} {
+		self := pricedPanelSession("self", "Do it", 1)
+		self.Agent, self.ParentSessionId, self.StartedAt = one.agent, "parent", timestamppb.New(noon)
+		turns := buildDisplayTurns([]*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon.Add(500 * time.Millisecond))}}, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, func(id string) string { return id })
+		require.Equal(t, one.copied, turns[0].Tool.Agent.Inherited, one)
+	}
+}
+
 func TestAMessageGoesToTheSessionItNames(t *testing.T) {
 	t.Parallel()
 	p := newAtlasPanel(t, nil)

@@ -315,8 +315,9 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 		// Codex, and a fork in Claude Code, start with a copy of the parent's
 		// history. What it names there began before the copy.
 		first := self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack
+		codex, claude := first && self.Agent == "codex", first && self.Agent == "claude-code"
 		if c.Failed != "" {
-			c.Agent.Inherited = first
+			c.Agent.Inherited = codex // a fork in Claude Code may be the one that failed
 			continue
 		}
 		s := firstOf(near, c.Agent.ID, "agent-"+c.Agent.ID)
@@ -324,7 +325,7 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 			c.Agent.ID = s.Id
 		}
 		switch {
-		case first && (c.Agent.ID == "" || self.Agent == "codex" || s != nil && sessionStartedAt(s).Before(began)):
+		case codex || claude && (c.Agent.ID == "" || s != nil && sessionStartedAt(s).Before(began)):
 			c.Agent.Inherited = true
 		case c.Agent.ID == "":
 			unnamed = append(unnamed, t)
