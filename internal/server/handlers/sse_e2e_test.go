@@ -45,7 +45,8 @@ func TestSSEForwardsSessionChanges(t *testing.T) {
 func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	pool := newHandlersPostgresPool(t, ctx)
+	admin := newHandlersPostgresPool(t, ctx)
+	pool, listeners := namedPool(t, ctx, admin, 4)
 	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
 	t.Cleanup(server.Close)
 
@@ -72,7 +73,7 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	}
 	wg.Wait()
 
-	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 && listeners() == 0 }, 5*time.Second, 10*time.Millisecond)
 	var one int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT 1`).Scan(&one))
 }
@@ -82,19 +83,9 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 func TestSSEStreamsShareOneConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	pool := newHandlersPostgresPool(t, ctx)
-	name := "sse-" + randomHandlersHex(t, 8)
-	cfg := pool.Config()
-	cfg.MaxConns = 2
-	cfg.ConnConfig.RuntimeParams["application_name"] = name
-	small, err := pgxpool.NewWithConfig(ctx, cfg)
-	require.NoError(t, err)
-	t.Cleanup(small.Close)
-	listeners := func() (n int) {
-		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND query LIKE 'LISTEN%'`, name).Scan(&n))
-		return n
-	}
-	server := httptest.NewServer(NewSSEHandler(small, "admin-token"))
+	small, listeners := namedPool(t, ctx, newHandlersPostgresPool(t, ctx), 1)
+	events := NewSSEHandler(small, "admin-token")
+	server := httptest.NewServer(events)
 	t.Cleanup(server.Close)
 
 	const pages = 12
@@ -107,9 +98,10 @@ func TestSSEStreamsShareOneConnection(t *testing.T) {
 		require.Truef(t, streams[i].Scan(), "stream %d never connected", i+1)
 	}
 	require.Equal(t, 1, listeners())
+	require.Zero(t, small.Stat().AcquiredConns())
 
 	payload := "session-" + randomHandlersHex(t, 8)
-	_, err = small.Exec(ctx, `SELECT pg_notify('prosa.session.changed', $1)`, payload)
+	_, err := small.Exec(ctx, `SELECT pg_notify('prosa.session.changed', $1)`, payload)
 	require.NoError(t, err, "requests still get a connection")
 	for i, lines := range streams {
 		for lines.Scan() && lines.Text() != "data: "+payload {
@@ -121,18 +113,22 @@ func TestSSEStreamsShareOneConnection(t *testing.T) {
 		_ = body.Close()
 	}
 	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 20*time.Millisecond, "the last page to close ends the connection")
+
+	last := openSSE(t, ctx, server)
+	defer last.Body.Close()
+	require.True(t, bufio.NewScanner(last.Body).Scan())
+	events.Close()
+	require.Nil(t, events.feed.run, "a shutdown waits for the connection to close")
+	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 20*time.Millisecond)
+	_, err = io.ReadAll(last.Body)
+	require.NoError(t, err)
 }
 
 func TestSSEStreamsEndWithTheirConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
-	name := "sse-" + randomHandlersHex(t, 8)
-	cfg := pool.Config()
-	cfg.ConnConfig.RuntimeParams["application_name"] = name
-	named, err := pgxpool.NewWithConfig(ctx, cfg)
-	require.NoError(t, err)
-	t.Cleanup(named.Close)
+	named, _ := namedPool(t, ctx, pool, 4)
 	server := httptest.NewServer(NewSSEHandler(named, "admin-token"))
 	t.Cleanup(server.Close)
 
@@ -144,7 +140,7 @@ func TestSSEStreamsEndWithTheirConnection(t *testing.T) {
 		_, err := io.ReadFull(resp.Body, line)
 		require.NoError(t, err)
 	}
-	_, err = pool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`, name)
+	_, err := pool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`, named.Config().ConnConfig.RuntimeParams["application_name"])
 	require.NoError(t, err)
 	for _, resp := range []*http.Response{first, second} {
 		_, err := io.ReadAll(resp.Body)
@@ -156,6 +152,23 @@ func TestSSEStreamsEndWithTheirConnection(t *testing.T) {
 	lines := bufio.NewScanner(again.Body)
 	require.True(t, lines.Scan())
 	require.Equal(t, ": connected", lines.Text())
+}
+
+// namedPool is a pool of up to size connections that can be told apart, and a
+// count of the connections outside it that listen.
+func namedPool(t *testing.T, ctx context.Context, admin *pgxpool.Pool, size int32) (pool *pgxpool.Pool, listeners func() int) {
+	t.Helper()
+	name := "sse-" + randomHandlersHex(t, 8)
+	cfg := admin.Config()
+	cfg.MaxConns = size
+	cfg.ConnConfig.RuntimeParams["application_name"] = name
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	return pool, func() (n int) {
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND query LIKE 'LISTEN%'`, name).Scan(&n))
+		return n
+	}
 }
 
 func openSSE(t *testing.T, ctx context.Context, server *httptest.Server) *http.Response {

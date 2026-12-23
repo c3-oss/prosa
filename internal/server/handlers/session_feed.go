@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -11,8 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// feedBuffer is how many changes a stream may fall behind before it is ended.
-const feedBuffer = 256
+const (
+	// feedBuffer is how many changes a stream may fall behind before it is ended.
+	feedBuffer = 256
+	// feedTimeout bounds opening the connection, and closing it.
+	feedTimeout = 5 * time.Second
+)
+
+var errFeedClosed = errors.New("server is shutting down")
 
 // sessionFeed passes every session change to all open streams over a single
 // Postgres connection. The connection is its own, so streams take nothing from
@@ -20,8 +27,9 @@ const feedBuffer = 256
 type sessionFeed struct {
 	pool *pgxpool.Pool
 
-	mu  sync.Mutex
-	run *feedRun
+	mu     sync.Mutex
+	run    *feedRun // kept until its connection is gone
+	closed bool
 }
 
 // feedRun is one life of the connection.
@@ -30,6 +38,7 @@ type feedRun struct {
 	ready  chan struct{} // closed when Postgres is listening
 	done   chan struct{} // closed when the connection is gone
 	err    error         // set before done closes
+	ending bool          // takes no more streams
 	subs   map[chan string]struct{}
 }
 
@@ -37,21 +46,14 @@ type feedRun struct {
 // is lost or the stream falls behind. Call leave when the stream ends.
 func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave func(), err error) {
 	sub := make(chan string, feedBuffer)
-	f.mu.Lock()
-	run := f.run
-	if run == nil {
-		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan string]struct{}{}}
-		f.run = run
-		go f.serve(runCtx, run)
+	run, err := f.enter(ctx, sub)
+	if err != nil {
+		return nil, nil, err
 	}
-	run.subs[sub] = struct{}{}
-	f.mu.Unlock()
-
 	leave = func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.drop(run, sub)
+		run.drop(sub)
 	}
 	select {
 	case <-run.ready:
@@ -64,18 +66,64 @@ func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave fu
 	}
 }
 
+// enter adds a stream to the current run, or to a new one. A run that is
+// ending goes first, so that there is never a second connection.
+func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, error) {
+	for {
+		f.mu.Lock()
+		if f.closed {
+			f.mu.Unlock()
+			return nil, errFeedClosed
+		}
+		if f.run == nil {
+			runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			f.run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan string]struct{}{}}
+			go f.serve(runCtx, f.run)
+		}
+		run := f.run
+		if !run.ending {
+			run.subs[sub] = struct{}{}
+			f.mu.Unlock()
+			return run, nil
+		}
+		f.mu.Unlock()
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// close ends every stream and waits for the connection to be gone.
+func (f *sessionFeed) close() {
+	f.mu.Lock()
+	f.closed = true
+	run := f.run
+	if run != nil {
+		run.end()
+	}
+	f.mu.Unlock()
+	if run != nil {
+		<-run.done
+	}
+}
+
+// end stops the connection. Callers hold mu.
+func (run *feedRun) end() {
+	run.ending = true
+	run.cancel()
+}
+
 // drop ends one stream, and the run with its last one. Callers hold mu.
-func (f *sessionFeed) drop(run *feedRun, sub chan string) {
+func (run *feedRun) drop(sub chan string) {
 	if _, ok := run.subs[sub]; !ok {
 		return
 	}
 	delete(run.subs, sub)
 	close(sub)
 	if len(run.subs) == 0 {
-		run.cancel()
-		if f.run == run {
-			f.run = nil
-		}
+		run.end()
 	}
 }
 
@@ -86,24 +134,24 @@ func (f *sessionFeed) serve(ctx context.Context, run *feedRun) {
 	}
 	f.mu.Lock()
 	run.err = err
+	run.end()
 	for sub := range run.subs {
-		f.drop(run, sub)
+		run.drop(sub)
 	}
+	f.run = nil
 	f.mu.Unlock()
 	close(run.done)
 }
 
 func (f *sessionFeed) listen(ctx context.Context, run *feedRun) error {
-	conn, err := pgx.ConnectConfig(ctx, f.pool.Config().ConnConfig)
+	startCtx, cancel := context.WithTimeout(ctx, feedTimeout)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(startCtx, f.pool.Config().ConnConfig)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	defer func() {
-		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = conn.Close(closeCtx)
-	}()
-	if _, err := conn.Exec(ctx, `LISTEN "prosa.session.changed"`); err != nil {
+	defer closeConn(ctx, conn)
+	if _, err := conn.Exec(startCtx, `LISTEN "prosa.session.changed"`); err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
 	close(run.ready)
@@ -116,6 +164,18 @@ func (f *sessionFeed) listen(ctx context.Context, run *feedRun) error {
 	}
 }
 
+// closeConn returns when the connection is gone. After a canceled query pgx
+// closes it in the background.
+func closeConn(ctx context.Context, conn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
+	defer cancel()
+	_ = conn.Close(ctx)
+	select {
+	case <-conn.PgConn().CleanupDone():
+	case <-ctx.Done():
+	}
+}
+
 // publish never waits for a slow stream, which would hold back the others.
 func (f *sessionFeed) publish(run *feedRun, payload string) {
 	f.mu.Lock()
@@ -124,7 +184,7 @@ func (f *sessionFeed) publish(run *feedRun, payload string) {
 		select {
 		case sub <- payload:
 		default:
-			f.drop(run, sub)
+			run.drop(sub)
 		}
 	}
 }

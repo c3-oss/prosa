@@ -7,7 +7,7 @@ package handlers
 
 import (
 	"crypto/subtle"
-	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -22,19 +22,22 @@ import (
 type SSEHandler struct {
 	AdminToken string
 	feed       *sessionFeed
+	writeLimit time.Duration
 }
 
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	return &SSEHandler{AdminToken: adminToken, feed: &sessionFeed{pool: pool}}
+	return &SSEHandler{AdminToken: adminToken, feed: &sessionFeed{pool: pool}, writeLimit: 10 * time.Second}
 }
+
+// Close ends every stream and the connection behind them.
+func (h *SSEHandler) Close() { h.feed.close() }
 
 func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
@@ -48,16 +51,32 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	// Ending the response makes the browser connect again. An error status
-	// would make it give up.
+	// A client that stopped reading must not hold the stream. The limit is
+	// lifted after each write, because it also ends an idle HTTP/2 stream.
+	out := http.NewResponseController(w)
+	send := func(text string) bool {
+		_ = out.SetWriteDeadline(time.Now().Add(h.writeLimit))
+		_, err := io.WriteString(w, text)
+		if err == nil {
+			err = out.Flush()
+		}
+		_ = out.SetWriteDeadline(time.Time{})
+		return err == nil
+	}
+
+	// The headers go first. If the join fails the response just ends, which
+	// makes the browser connect again. An error status would make it give up.
+	if out.Flush() != nil {
+		return
+	}
 	changes, leave, err := h.feed.join(r.Context())
 	if err != nil {
 		return
 	}
 	defer leave()
-
-	_, _ = fmt.Fprintln(w, ": connected")
-	flusher.Flush()
+	if !send(": connected\n") {
+		return
+	}
 
 	// Tick periodically so flaky proxies don't drop the connection.
 	heartbeat := time.NewTicker(20 * time.Second)
@@ -66,14 +85,13 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case payload, ok := <-changes:
-			if !ok {
+			if !ok || !send("event: session.changed\ndata: "+payload+"\n\n") {
 				return
 			}
-			_, _ = fmt.Fprintf(w, "event: session.changed\ndata: %s\n\n", payload)
-			flusher.Flush()
 		case <-heartbeat.C:
-			_, _ = fmt.Fprintln(w, ": heartbeat")
-			flusher.Flush()
+			if !send(": heartbeat\n") {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}
