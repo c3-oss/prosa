@@ -117,9 +117,9 @@ func (k kind) files(home, id string) []string {
 	case claude:
 		own, below = "projects/*/"+id+".jsonl", "projects/*/"+id+"/subagents"
 	case codex:
-		own = "sessions/*/*/*/rollout-*-"+id+".jsonl"
+		own = "sessions/*/*/*/rollout-*-" + id + ".jsonl"
 	case grok:
-		own = "sessions/*/"+id+"/summary.json"
+		own = "sessions/*/" + id + "/summary.json"
 	}
 	// The folder of a profile may have a [ in its name, which is no pattern.
 	find := func(pattern string) []string {

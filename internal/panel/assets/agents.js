@@ -191,7 +191,7 @@
       if (!next) return;
       // The language changed on another page. A draft is worth more than that.
       const other = answer.headers.get('Content-Language') !== document.documentElement.lang;
-      if (other && ![...page.querySelectorAll('form')].some(inUse)) return loadAgain();
+      if (other && ![...document.querySelectorAll('form')].some(inUse)) return loadAgain();
       // The first machine brings the form, and that takes the whole page.
       if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) {
         if (![...document.querySelectorAll('form')].some(inUse)) return location.reload();
@@ -272,7 +272,7 @@
   // Going back to a page the browser kept brings a form that was sent.
   window.addEventListener('pageshow', ev => {
     if (!ev.persisted) return;
-    document.querySelectorAll('.run-new [name="request"]').forEach(field => { field.value = newName(); });
+    document.querySelectorAll('form [name="request"]').forEach(field => { field.value = newName(); });
   });
 
   // --- the form that starts a run --------------------------------------------------------

@@ -669,6 +669,12 @@ func TestARunnerThatFindsNoAgentSaysSo(t *testing.T) {
 	require.Empty(t, FindAgents(t.Context(), DefaultConfig(), st, on))
 	require.Len(t, FindAgents(t.Context(), DefaultConfig(), Status{}, on), 1, "it has not said yet")
 	require.Len(t, FindAgents(t.Context(), DefaultConfig(), st, false), 1)
+
+	next := time.Now().Add(time.Minute) // another one took the lock and said nothing yet
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "lock"), next, next))
+	st, on = ReadStatus(dir)
+	require.True(t, on)
+	require.Nil(t, st.Agents)
 }
 
 func TestSessionsOfOthers(t *testing.T) {
