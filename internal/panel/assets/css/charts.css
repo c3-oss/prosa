@@ -186,11 +186,6 @@
   .chart-frame {
     max-height: 250px;
   }
-
-  .chart-frame,
-  .chart-x {
-    margin-left: 40px;
-  }
 }
 
 /* Fewer dates where they would touch. The first and the last one stay. */

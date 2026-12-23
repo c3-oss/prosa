@@ -94,7 +94,8 @@ a.cal-day:hover strong {
   min-height: 0;
   padding-right: 6px;
   font-size: var(--text-xs);
-  white-space: nowrap;
+  line-height: 1.25;
+  text-align: right;
 }
 
 .is-day .cal-open {

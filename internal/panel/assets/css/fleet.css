@@ -142,6 +142,7 @@
 }
 
 .by-device:not([open]) {
+  margin-inline: 0;
   padding: 0;
   background: none;
 }
