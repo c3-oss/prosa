@@ -40,17 +40,6 @@ type tidier interface {
 	Tidy(ctx context.Context) error
 }
 
-// pinner is a backend whose address can lead to another place from one call to the
-// next. Pin returns the one that is there now, for as long as it is open.
-type pinner interface {
-	Pin(ctx context.Context) (Backend, error)
-}
-
-// renamer is one that cannot be pinned, because every call names the whole path.
-type renamer interface {
-	Rename(ctx context.Context, from, to string) error
-}
-
 // roomer is a backend that knows how much more it can take.
 type roomer interface {
 	Room(ctx context.Context) (free int64, err error)
@@ -74,7 +63,8 @@ const (
 	Unclaimed   Kind = "unclaimed"   // it is new, and a mark cannot be written safely
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
-	Unset       Kind = "unset" // files are there and the settings do not name it
+	Unset       Kind = "unset"   // files are there and the settings do not name it
+	Foreign     Kind = "foreign" // the file came there without prosa
 	Other       Kind = "other"
 )
 

@@ -130,11 +130,6 @@ func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) er
 	}
 }
 
-// Rename fails when there is a file under the new key.
-func (f *remoteFolder) Rename(ctx context.Context, from, to string) error {
-	return f.with(ctx, func(c *sftp.Client) error { return c.Rename(path.Join(f.dir, from), path.Join(f.dir, to)) })
-}
-
 func lost(err error) bool {
 	return errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, sftp.ErrSSHFxNoConnection) || errors.Is(err, net.ErrClosed)
 }

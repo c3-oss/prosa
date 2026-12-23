@@ -241,7 +241,7 @@ func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size in
 	if err != nil {
 		return "", 0, err
 	}
-	return p.put(ctx, key, body, size, hash)
+	return p.put(ctx, "", key, body, size, hash)
 }
 
 // find returns the place that uri is in and its base.

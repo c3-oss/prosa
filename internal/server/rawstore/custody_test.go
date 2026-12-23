@@ -83,102 +83,109 @@ func (s *swapping) Read(p []byte) (int, error) {
 	return s.Reader.Read(p)
 }
 
-// Another disk of prosa comes to the same path while a file is being written.
-func TestADiskSwappedDuringAWrite(t *testing.T) {
-	t.Parallel()
-	for _, packed := range []bool{true, false} {
-		h := newHouseHere(t, 0)
-		h.other()
-		p := h.place(h.files, "new")
-		p.Pack = packed
-		_, _, err := p.put(t.Context(), "k", &swapping{Reader: strings.NewReader("body"), swap: h.swap}, 4, "")
-		require.ErrorContains(t, err, "Another place")
-		require.Zero(t, inside(t, h.new), "nothing goes to the other disk")
-		require.Zero(t, inside(t, h.new+"-right"), "nor stays behind on this one")
-	}
-}
-
-func TestAWriteStaysOnTheDiskWhoseMarkWasRead(t *testing.T) {
-	t.Parallel()
-	h := newHouseHere(t, 0)
-	h.other()
-	p := h.place(h.files, "new")
-	require.NoError(t, p.ready(t.Context()))
-	p.backend = swapped{folder: p.backend.(*folder), before: func() {}, after: h.swap}
-	_, _, err := p.put(t.Context(), "k", strings.NewReader("body"), 4, "")
-	require.ErrorContains(t, err, "Another place")
-	require.Zero(t, inside(t, h.new), "nothing goes to the other disk")
-	require.Zero(t, inside(t, h.new+"-right"), "nor stays behind on this one")
-}
-
-// unpinned is a disk that is only reached by whole paths, as over SFTP. swap runs
-// before the call with that number: the renaming, the mark after it, the removal.
-type unpinned struct {
-	Backend
-	dir  string
+// swapsAt is a disk that another one takes the place of right before the call with
+// that number: a reading of the mark, a write or a removal.
+type swapsAt struct {
+	*folder
 	call *int
 	at   int
 	swap func()
 }
 
-func (u unpinned) next() {
-	if *u.call++; *u.call == u.at {
-		u.swap()
+func (s swapsAt) next() {
+	if *s.call++; *s.call == s.at {
+		s.swap()
 	}
 }
 
-func (u unpinned) Rename(_ context.Context, from, to string) error {
-	u.next()
-	return os.Rename(filepath.Join(u.dir, from), filepath.Join(u.dir, to))
+func (s swapsAt) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	s.next()
+	return s.folder.Open(ctx, key, offset, length)
 }
 
-func (u unpinned) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
-	if key == markName && *u.call > 0 {
-		u.next()
-	}
-	return u.Backend.Open(ctx, key, offset, length)
+func (s swapsAt) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	s.next()
+	return s.folder.Put(ctx, key, body, size)
 }
 
-func (u unpinned) Remove(ctx context.Context, key string) error {
-	u.next()
-	return u.Backend.Remove(ctx, key)
+func (s swapsAt) Remove(ctx context.Context, key string) error {
+	s.next()
+	return s.folder.Remove(ctx, key)
 }
 
-func TestARemovalByPathStaysOnTheDiskWithTheMark(t *testing.T) {
+// Another disk of prosa comes to the same path before, during or after a write.
+func TestADiskSwappedDuringAWrite(t *testing.T) {
 	t.Parallel()
-	for at := range 4 { // 0 is without a swap
+	for at := range 4 { // 0 is while the bytes are read
 		h := newHouseHere(t, 0)
 		h.other()
 		p := h.place(h.files, "new")
-		uri, _, err := p.put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
+		require.NoError(t, p.ready(t.Context()))
+		body := &swapping{Reader: strings.NewReader("body")}
+		if p.Pack = at > 0; at == 0 {
+			body.swap = h.swap
+		}
+		p.backend = swapsAt{folder: p.backend.(*folder), call: new(int), at: at, swap: h.swap}
+		_, _, err := p.put(t.Context(), "", "k", body, 4, "")
+		require.ErrorContains(t, err, "Another place", "before call %d", at)
+		require.Zero(t, inside(t, h.new), "nothing stays on the other disk, before call %d", at)
+		h.swapBack()
+		p.look(t.Context())
+		require.Equal(t, Done, h.do(h.files.Clean(t.Context())).State)
+		require.Zero(t, inside(t, h.new), "nor on this one, before call %d", at)
+	}
+}
+
+func TestADiskSwappedDuringARemoval(t *testing.T) {
+	t.Parallel()
+	for at := range 4 { // 0 is without a swap
+		h := newHouseHere(t, 0)
+		id := h.other()
+		p := h.place(h.files, "new")
+		uri, _, err := p.put(t.Context(), "", "dev/k", strings.NewReader("x"), 1, "")
 		require.NoError(t, err)
 		require.NoError(t, os.Mkdir(h.new+"-other/dev", 0o700))
-		require.NoError(t, os.WriteFile(h.new+"-other/dev/k"+packExt, []byte("theirs"), 0o600))
-		p.backend = unpinned{Backend: p.backend, dir: h.new, call: new(int), at: at, swap: h.swap}
+		for _, name := range []string{id + "-k", "k"} {
+			require.NoError(t, os.WriteFile(h.new+"-other/dev/"+name+packExt, []byte("theirs"), 0o600))
+		}
+		p.backend = swapsAt{folder: p.backend.(*folder), call: new(int), at: at, swap: h.swap}
 		err = h.files.Remove(t.Context(), uri)
 		if at == 0 {
 			require.NoError(t, err)
 			require.Zero(t, inside(t, h.new))
 			continue
 		}
-		theirs, e := os.ReadFile(h.new + "/dev/k" + packExt)
-		require.NoError(t, e, "swapped before call %d", at)
-		require.Equal(t, "theirs", string(theirs))
+		require.ErrorContains(t, err, "Another place", "before call %d", at)
+		require.Equal(t, 2, inside(t, h.new), "before call %d", at)
 		if at < 3 {
-			require.Error(t, err)
-		}
-		if at == 1 {
-			require.FileExists(t, h.new+"-right/dev/k"+packExt)
+			require.Equal(t, 1, inside(t, h.new+"-right"), "before call %d", at)
 		}
 	}
 }
 
+// A file that has not the name prosa gives may be in use elsewhere under the same one.
+func TestAFileThatCameWithoutProsaStays(t *testing.T) {
+	h := newHouse(t, 0)
+	theirs := h.old + "/a.jsonl"
+	require.NoError(t, os.WriteFile(theirs, []byte("theirs"), 0o600))
+	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, 'gone', '', 6)`, "file://"+theirs)
+	job := h.do(h.files.Clean(t.Context()))
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 1, job.Failed)
+	require.FileExists(t, theirs)
+	require.NoError(t, os.Remove(theirs))
+	job = h.do(h.files.Clean(t.Context()))
+	require.Zero(t, job.Failed)
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_copies`))
+}
+
 // other makes another place of the same prosa, and swap puts it where "new" is.
-func (h *house) other() {
+func (h *house) other() (id string) {
 	h.Helper()
 	f, err := Open(h.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
 	require.NoError(h, err)
-	f.Close()
+	defer f.Close()
+	return f.Places()[0].ID()
 }
 
 func (h *house) swap() {
@@ -187,43 +194,10 @@ func (h *house) swap() {
 	require.NoError(h, os.Rename(h.new+"-other", h.new))
 }
 
-// swapped puts another folder at the path right before or right after it is pinned.
-type swapped struct {
-	*folder
-	before, after func()
-}
-
-func (s swapped) Pin(ctx context.Context) (Backend, error) {
-	s.before()
-	defer s.after()
-	return s.folder.Pin(ctx)
-}
-
-func TestARemovalStaysOnTheDiskWithTheMark(t *testing.T) {
-	t.Parallel()
-	for _, late := range []bool{false, true} {
-		h := newHouseHere(t, 0)
-		h.other()
-		p := h.place(h.files, "new")
-		uri, _, err := p.put(t.Context(), "k", strings.NewReader("x"), 1, "")
-		require.NoError(t, err)
-		theirs := h.new + "-other/k" + packExt
-		require.NoError(t, os.WriteFile(theirs, []byte("y"), 0o600))
-		s := swapped{folder: p.backend.(*folder), before: h.swap, after: func() {}}
-		if late {
-			s.before, s.after = s.after, s.before
-		}
-		p.backend = s
-		err = h.files.Remove(t.Context(), uri)
-		require.FileExists(t, h.new+"/k"+packExt, "the file of the other place")
-		if late {
-			require.NoError(t, err)
-			require.NoFileExists(t, h.new+"-right/k"+packExt)
-			continue
-		}
-		require.ErrorContains(t, err, "Another place")
-		require.FileExists(t, h.new+"-right/k"+packExt)
-	}
+func (h *house) swapBack() {
+	h.Helper()
+	require.NoError(h, os.Rename(h.new, h.new+"-other"))
+	require.NoError(h, os.Rename(h.new+"-right", h.new))
 }
 
 // A key can be the same in two places, so a removal must not end up in the other one.
@@ -290,7 +264,7 @@ func TestAMarkThatCannotBeReadStays(t *testing.T) {
 			require.Equal(t, Denied, AsProblem(err).Kind)
 			require.ErrorContains(t, err, "the right to list")
 		}
-		_, _, err := p.put(t.Context(), "k", strings.NewReader("x"), 1, "")
+		_, _, err := p.put(t.Context(), "", "k", strings.NewReader("x"), 1, "")
 		require.Equal(t, Denied, AsProblem(err).Kind)
 		after, err := os.ReadFile(at)
 		require.NoError(t, err)
@@ -1069,7 +1043,27 @@ func TestGoingBackKeepsTheFiles(t *testing.T) {
 	require.NoError(t, back(), "every file is in the bucket again")
 	h.exec(`UPDATE storage_places SET address = 's3://restored/raw?endpoint=http%3A%2F%2Fminio%3A9000' WHERE id = 'm'`)
 	require.ErrorContains(t, back(), "cannot read them", "raw_uri says where the files were")
-	h.exec(`UPDATE storage_places SET address = 's3://raw' WHERE id = 'm'`)
+	h.exec(`UPDATE storage_places SET address = 's3://raw/dev/a?endpoint=one', base = 's3://raw/dev/a' WHERE id = 'm'`)
+	h.exec(`INSERT INTO storage_places(id, base, address, name) VALUES ('n', 's3://raw/dev/b', 's3://raw/dev/b?endpoint=two', 's4')`)
+	h.exec(`UPDATE sessions SET raw_uri = 's3://raw/dev/' || id || '/x.jsonl'`)
+	h.exec(`UPDATE storage_places SET base = base || '/'`)
+	require.ErrorContains(t, back(), "cannot read them", "two services with a bucket of that name")
+	h.exec(`UPDATE storage_places SET address = replace(address, 'two', 'one')`)
+	require.NoError(t, back(), "one service")
 	h.exec(`INSERT INTO storage_blobs(key, part, size, data) VALUES ('left', 0, 1, 'x')`)
 	require.ErrorContains(t, back(), "cannot read them")
+}
+
+// The mark stays in its place, so the next upgrade has to know it.
+func TestGoingBackAndForthKeepsThePlaces(t *testing.T) {
+	h := newHouse(t, 0)
+	id := h.place(h.files, "main").ID()
+	for _, name := range []string{"0050_storage.down.sql", "0050_storage.up.sql"} {
+		sql, err := fs.ReadFile(migrations.FS, name)
+		require.NoError(t, err)
+		h.exec(string(sql))
+	}
+	p := h.place(h.open(), "main")
+	require.Equal(t, id, p.ID())
+	require.Nil(t, p.Health().Problem)
 }

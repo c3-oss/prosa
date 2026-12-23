@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -203,9 +204,10 @@ func TestMoveGoesOnAfterARestart(t *testing.T) {
 	var left one
 	require.NoError(t, h.files.pool.QueryRow(t.Context(), `SELECT id, raw_uri, raw_hash, raw_size FROM sessions WHERE starts_with(raw_uri, $1) LIMIT 1`, "file://"+h.new).
 		Scan(&left.id, &left.uri, &left.hash, &left.size))
-	stale := h.place(h.files, "main").Base() + "left/behind"
+	name := h.place(h.files, "main").ID() + "-behind"
+	stale := h.place(h.files, "main").Base() + "left/" + name
 	require.NoError(t, os.MkdirAll(filepath.Join(h.old, "left"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(h.old, "left", "behind"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, "left", name), []byte("x"), 0o600))
 	_, err = h.files.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, 1)`, stale, left.id, left.hash)
 	require.NoError(t, err)
 
@@ -388,6 +390,58 @@ func TestACheckThatGoesOnCountsOnce(t *testing.T) {
 	require.EqualValues(t, 2, job.DoneFiles)
 }
 
+// The cursor and the number of failed files are always of the same moment.
+func TestProgressIsSavedAsOne(t *testing.T) {
+	h := newHouse(t, 0)
+	job, err := h.files.Check(t.Context(), true)
+	require.NoError(t, err)
+	h.exec(`UPDATE storage_jobs SET runner = 'me'`)
+	r := &run{f: h.files, me: "me", job: job}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for n := 1; ctx.Err() == nil; n++ {
+			r.failed.Add(1)
+			r.reached(strconv.Itoa(n))
+		}
+	}()
+	for range 200 {
+		require.NoError(t, r.store(t.Context(), Running))
+		require.Equal(t, "true", h.text(`SELECT (cursor = failed_files::text OR cursor = '')::text FROM storage_jobs`))
+	}
+	stop()
+	<-ended
+}
+
+// The database goes away for a moment right when the check wants to say what it found.
+func TestAJobEndsWithItsLastNumbers(t *testing.T) {
+	h := newHouse(t, 1)
+	h.spoil(h.path("s000"))
+	h.exec(`CREATE SEQUENCE hiccup`)
+	h.exec(`CREATE FUNCTION hiccup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF NEW.failed_files > 0 AND nextval('hiccup') = 1 THEN RAISE EXCEPTION 'hiccup'; END IF; RETURN NEW; END $$`)
+	h.exec(`CREATE TRIGGER hiccup BEFORE UPDATE ON storage_jobs FOR EACH ROW EXECUTE FUNCTION hiccup()`)
+	job := h.do(h.files.Check(t.Context(), true))
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 1, job.Failed)
+	require.NotNil(t, job.Finished)
+}
+
+func TestAMoveSaysWhatItCouldNotRemove(t *testing.T) {
+	h := newHouse(t, 3)
+	dir := filepath.Dir(h.path("s001"))
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	job := h.do(h.files.Move(t.Context(), h.place(h.files, "new"), true))
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 1, job.Kept)
+	require.Zero(t, job.Failed)
+	require.EqualValues(t, 3, job.DoneFiles)
+	require.Equal(t, 1, inside(t, h.old))
+	h.requireWhole(h.files)
+}
+
 // Unmounting can also take the folder itself away.
 func TestAFolderThatIsGoneSaysNothingAboutItsFiles(t *testing.T) {
 	h := newHouse(t, 3)
@@ -442,7 +496,7 @@ func TestTwoPlacesWithOneName(t *testing.T) {
 	f := h.open()
 	p := h.place(f, "new")
 	require.Contains(t, p.Base(), "~")
-	uri, _, err := p.put(t.Context(), "a/b.jsonl", strings.NewReader("mine"), 4, "")
+	uri, _, err := p.put(t.Context(), "", "a/b.jsonl", strings.NewReader("mine"), 4, "")
 	require.NoError(t, err)
 	rc, _, err := f.OpenURI(t.Context(), uri, 0, -1)
 	require.NoError(t, err)

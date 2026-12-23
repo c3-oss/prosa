@@ -28,6 +28,7 @@ type Job struct {
 	TotalFiles, DoneFiles int64
 	TotalBytes, DoneBytes int64
 	Failed, Fixed         int64
+	Kept                  int64 // old copies that a move should have removed
 	Note                  string
 	Created               time.Time
 	Finished              *time.Time
@@ -57,13 +58,13 @@ const (
 )
 
 const jobColumns = `id, kind, state, COALESCE(place_id, ''), remove_old, whole, cursor, total_files, total_bytes, done_files, done_bytes,
-	failed_files, fixed_files, note, created_at, finished_at, busy_seconds`
+	failed_files, fixed_files, kept_files, note, created_at, finished_at, busy_seconds`
 
 func scanJob(row pgx.Row) (*Job, error) {
 	var j Job
 	var busy float64
 	err := row.Scan(&j.ID, &j.Kind, &j.State, &j.PlaceID, &j.RemoveOld, &j.Whole, &j.cursor, &j.TotalFiles, &j.TotalBytes, &j.DoneFiles, &j.DoneBytes,
-		&j.Failed, &j.Fixed, &j.Note, &j.Created, &j.Finished, &busy)
+		&j.Failed, &j.Fixed, &j.Kept, &j.Note, &j.Created, &j.Finished, &busy)
 	j.Busy = time.Duration(busy * float64(time.Second))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -294,9 +295,10 @@ type run struct {
 
 	// How many had failed when the cursor was last moved. A job that goes on looks at
 	// the files after the cursor again.
-	settled atomic.Int64
+	settled int64
 
-	mu   sync.Mutex
+	mu   sync.Mutex // for settled, the cursor and these
+	kept int64
 	note string
 	last time.Time
 }
@@ -311,7 +313,7 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 	r.doneFiles.Store(job.DoneFiles)
 	r.doneBytes.Store(job.DoneBytes)
 	r.failed.Store(job.Failed)
-	r.settled.Store(job.Failed)
+	r.settled = job.Failed
 	r.fixed.Store(job.Fixed)
 
 	var beat sync.WaitGroup
@@ -355,19 +357,15 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 	case err != nil:
 		f.log.Error("storage: the "+job.Kind+" is paused", "err", err)
 		r.say(AsProblem(err).Error())
-		if e := r.save(ending); e != nil {
-			return e
-		}
-		_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET state = 'paused' WHERE id = $1 AND runner = $2`, job.ID, me)
-		return err
+		return r.store(ending, Paused)
 	}
 	r.say("")
-	if err := r.save(ending); err != nil {
+	if err := r.store(ending, Done); err != nil { // the next one goes on from the cursor and says it again
+		_, _ = f.pool.Exec(ending, `UPDATE storage_jobs SET lease_until = NOW() WHERE id = $1 AND runner = $2`, job.ID, me)
 		return err
 	}
 	f.log.Info("storage: the "+job.Kind+" is done", "files", r.doneFiles.Load(), "failed", r.failed.Load())
-	_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET state = 'done', finished_at = NOW() WHERE id = $1 AND runner = $2 AND state = 'running'`, job.ID, me)
-	return err
+	return nil
 }
 
 func (r *run) say(note string) {
@@ -378,27 +376,34 @@ func (r *run) say(note string) {
 
 // save writes the progress, renews the lease, and finds out whether the job goes on.
 func (r *run) save(ctx context.Context) error {
+	err := r.store(ctx, Running)
+	if err == nil || errors.Is(err, errStop) || ctx.Err() != nil {
+		return cmpErr(ctx.Err(), err)
+	}
+	r.f.log.Warn("storage: progress was not saved", "err", err)
+	return nil // the lease lasts longer than one failure
+}
+
+// store writes the progress and the state together, so that a job never ends with
+// numbers from before its end.
+func (r *run) store(ctx context.Context, state string) error {
 	r.mu.Lock()
 	note, worked := r.note, time.Since(r.last)
 	if note != "" {
 		worked = 0 // waiting is not working
 	}
 	r.last = time.Now()
-	cursor := r.job.cursor
+	cursor, failed, kept := r.job.cursor, r.settled, r.kept
 	r.mu.Unlock()
-	failed := r.settled.Load()
 	if r.job.Kind == JobMove { // it has no cursor and counts anew
 		failed = r.failed.Load()
 	}
 	tag, err := r.f.pool.Exec(ctx, `UPDATE storage_jobs SET done_files = $3, done_bytes = $4, failed_files = $5, fixed_files = $6, note = $7, cursor = $8,
-		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval WHERE id = $1 AND runner = $2 AND state = 'running'`,
-		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), failed, r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime)
+		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval, kept_files = $11,
+		state = $12, finished_at = CASE WHEN $12 = 'done' THEN NOW() END WHERE id = $1 AND runner = $2 AND state = 'running'`,
+		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), failed, r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime, kept, state)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		r.f.log.Warn("storage: progress was not saved", "err", err)
-		return nil // the lease lasts longer than one failure
+		return fmt.Errorf("save the progress: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return errStop
@@ -410,7 +415,7 @@ func (r *run) reached(cursor string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.job.cursor = cursor
-	r.settled.Store(r.failed.Load())
+	r.settled = r.failed.Load()
 }
 
 // one is the file of a session, as its row names it.
@@ -501,7 +506,7 @@ func asFault(err error) error {
 		return &fault{"missing", "It is not where it was stored."}
 	case errors.Is(err, ErrDamaged):
 		return &fault{"damaged", "Its content is not what the agent wrote."}
-	case errors.As(err, &p) && p.Kind == Unset:
+	case errors.As(err, &p) && (p.Kind == Unset || p.Kind == Foreign):
 		return &fault{"unset", p.Error()}
 	}
 	return err
@@ -625,6 +630,9 @@ func (f *Files) discard(ctx context.Context, id, uri string) (free bool, err err
 
 // leave notes a file that no session names, for Clean.
 func (f *Files) leave(ctx context.Context, id, uri string) {
+	if f.pool == nil {
+		return
+	}
 	if _, err := f.pool.Exec(context.WithoutCancel(ctx), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
 		f.log.Warn("storage: a file stays behind", "uri", uri, "err", err)
 	}
@@ -654,6 +662,7 @@ func (r *run) sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var kept int64
 	for _, l := range all {
 		err := r.f.verify(ctx, l.now, true)
 		var bad *fault
@@ -669,9 +678,13 @@ func (r *run) sweep(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if err != nil {
+			kept++
 			r.f.log.Warn("storage: an old copy stays behind", "uri", l.old, "err", err)
 		}
 	}
+	r.mu.Lock()
+	r.kept = kept
+	r.mu.Unlock()
 	return nil
 }
 
@@ -753,7 +766,7 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 // one meanwhile, and then nothing changes.
 func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool) (replaced bool, err error) {
 	key := NewKey(o.device, o.agent, o.id, o.started)
-	uri, stored, err := to.put(ctx, key, s.Reader(), s.size, o.hash)
+	uri, stored, err := to.put(ctx, base, key, s.Reader(), s.size, o.hash)
 	if err != nil {
 		return false, err
 	}
@@ -764,9 +777,6 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 			_, _ = f.discard(context.WithoutCancel(ctx), o.id, uri)
 		}
 	}()
-	if strings.TrimSuffix(uri, packExt) != base+key {
-		return false, &Problem{Kind: Stranger, Say: to.subject() + " is another place of prosa now, not the one that the files go to.", Fix: "Put the right disk back, or stop the move."}
-	}
 	moved := o
 	moved.uri = uri
 	if err := f.copyOut(ctx, moved, io.Discard); err != nil {
@@ -1009,7 +1019,7 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 		}
 	}
 	free, err := r.f.discard(ctx, old.id, old.uri)
-	if errors.As(asFault(err), &bad) { // its place is not set up
+	if errors.As(asFault(err), &bad) { // its place is not set up, or prosa did not write it
 		r.failed.Add(1)
 		return nil
 	}

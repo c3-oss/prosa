@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// NewKey is a key that no other file has:
+// NewKey is a key that no other file has. A place puts its id in front of the last part:
 //
 //	<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>
 func NewKey(device, agent, session string, started time.Time) string {

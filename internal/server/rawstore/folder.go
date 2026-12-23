@@ -20,8 +20,6 @@ type folder struct {
 	dir  string
 	mu   sync.Mutex
 	root *os.Root
-
-	pinned bool // root stays, whatever comes to dir
 }
 
 const (
@@ -88,9 +86,6 @@ func (f *folder) sweep(root *os.Root) {
 func (f *folder) open() (*os.Root, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.pinned {
-		return f.root, nil
-	}
 	if f.root != nil {
 		held, err := f.root.Stat(".")
 		now, err2 := os.Stat(f.dir)
@@ -109,15 +104,6 @@ func (f *folder) open() (*os.Root, error) {
 	}
 	f.root = root
 	return root, nil
-}
-
-func (f *folder) Pin(context.Context) (Backend, error) {
-	own := &folder{dir: f.dir}
-	if _, err := own.open(); err != nil {
-		return nil, err
-	}
-	own.pinned = true
-	return own, nil
 }
 
 func (f *folder) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) (err error) {

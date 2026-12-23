@@ -347,6 +347,8 @@ func ending(j *rawstore.Job) error {
 		return fmt.Errorf("the %s was stopped before its end", j.Kind)
 	case j.Failed > 0:
 		return errFound
+	case j.Kept > 0:
+		return fmt.Errorf("the files are moved, but %s could not be removed. prosa-server storage clean tries again", files(j.Kept, "old copy", "old copies"))
 	}
 	return nil
 }

@@ -1,8 +1,9 @@
 -- Where raw files are kept. docs/architecture/storage.md explains the tables.
 
 -- A place is known by the id in its prosa-place.json. raw_uri begins with base,
--- which stays when the place gets another address.
-CREATE TABLE storage_places (
+-- which stays when the place gets another address. Going back leaves this table, so that
+-- these places are still known the next time.
+CREATE TABLE IF NOT EXISTS storage_places (
   id       TEXT PRIMARY KEY,
   base     TEXT NOT NULL UNIQUE,
   address  TEXT NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE storage_jobs (
   done_bytes   BIGINT NOT NULL DEFAULT 0,
   failed_files BIGINT NOT NULL DEFAULT 0,
   fixed_files  BIGINT NOT NULL DEFAULT 0,
+  kept_files   BIGINT NOT NULL DEFAULT 0,
   note         TEXT NOT NULL DEFAULT '',
   runner       TEXT NOT NULL DEFAULT '',
   lease_until  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
