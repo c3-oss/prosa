@@ -72,7 +72,7 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "balloon", Name: "Balloon", Group: group, Scripted: []string{"is-balloon", "is-under", "is-land", "is-wide"},
+			ID: "balloon", Name: "Balloon", Group: group, Small: true, Scripted: []string{"is-balloon", "is-under", "is-land", "is-wide"},
 			To:    "say what a color, a figure or an icon stands for",
 			When:  "Where something has no words of its own, or its words are cut.",
 			Not:   "Something people need to know in order to go on. Not everybody sees a balloon.",

@@ -165,7 +165,11 @@ func galleryBasics() []part {
 }
 
 func iconExamples() []example {
-	var out []example
+	all := `<div class="btn-row">`
+	for _, name := range iconNames() {
+		all += `{{template "` + name + `"}}`
+	}
+	out := []example{{Name: "Side by side", Markup: all + `</div>`}}
 	for _, name := range iconNames() {
 		out = append(out, example{Name: strings.TrimPrefix(name, "i-"), Markup: `{{template "` + name + `"}}`})
 	}

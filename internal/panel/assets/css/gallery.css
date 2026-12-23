@@ -261,6 +261,10 @@
   margin-block: var(--space-2) var(--space-3);
 }
 
+.gal-group + .gal-group h2 {
+  margin-top: var(--space-6);
+}
+
 .gal-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
@@ -310,7 +314,7 @@
   contain: strict;
 }
 
-.gal-sample > div {
+.gal-sample:not(.is-wide) > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-content: center;
@@ -321,10 +325,14 @@
 
 /* Seen from further away, as wide as on a page. */
 .gal-sample.is-wide > div {
-  display: block;
   width: 760px;
   padding: 26px;
   zoom: 0.5;
+}
+
+/* Centered on what can be seen of it. */
+.gal-sample .empty {
+  max-width: 460px;
 }
 
 /* A window of its own, so the rules for narrow screens count. */

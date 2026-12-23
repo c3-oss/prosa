@@ -45,6 +45,8 @@ of these with their states, at `/design`. The view types are in
 - **Heard:** Nothing. The button around it has an aria-label.
 
 ```html
+{{/* Side by side */}}
+<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}</div>
 {{/* check */}}
 {{template "i-check"}}
 {{/* chevron */}}
