@@ -7,7 +7,7 @@
     {{with .Notice}}<p class="notice is-bad" id="missing-session" role="alert">{{.}}</p>{{end}}
     <header class="head feed-head">
       <div class="head-line">
-        <h1>{{if .Q}}{{n .TotalCount "{n} match for “{query}”|{n} matches for “{query}”" "query" .Q}}{{else}}{{n .TotalCount "{n} session|{n} sessions"}}{{end}}{{if .Place}} {{t "in {project} // after a number of sessions" "project" .Place}}{{end}}</h1>
+        <h1>{{if .Q}}{{n .TotalCount "{n} match for “{query}”|{n} matches for “{query}”" "query" .Q}}{{else}}{{n .TotalCount "{n} session|{n} sessions"}}{{end}}{{if .Place}} {{.Where}}{{end}}</h1>
         <button class="btn feed-toggle" type="button" aria-expanded="false">{{t "Filter and sort"}}</button>
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">{{t "Open project page"}}</a>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{rich "{subagents} not listed. [List them too]({url})" "subagents" .Subagents "url" .SubagentsURL}}</p>{{end}}

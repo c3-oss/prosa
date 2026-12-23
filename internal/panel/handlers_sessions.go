@@ -211,7 +211,11 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 	active := buildSessionsActiveFilters(l, q, queryStr, lastRaw, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles, kindsSel)
 	if placeSel != "" {
-		active = append(active, activeFilter{Param: "place", Label: l.T("In // before a folder or project"), Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
+		active = append(active, activeFilter{Param: "place", Label: l.T("In // before a folder or project"), Value: slugName(l, placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
+	}
+	where := l.T("in {project} // after a number of sessions", "project", slugName(l, placeSel))
+	if placeSel == unscopedSlug {
+		where = l.T("without a project // after a number of sessions")
 	}
 	sel.AnyAgent = err != nil && len(window) == 0
 	menus := p.menus(r, sel, window, devices)
@@ -252,6 +256,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"PageSizes":    pageSizeChoices(q, pageLimit),
 		"ByDay":        dayCounts != nil,
 		"Place":        placeSel,
+		"Where":        where,
 		"PlaceURL":     withQuery(placeURL(placeSel), placeQuery(q), "last", lastRaw),
 		"Window":       windowTitle(l, lastRaw),
 	}

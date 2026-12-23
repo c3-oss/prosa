@@ -23,6 +23,15 @@ func TestSessionsNarrowToAPlace(t *testing.T) {
 	require.Contains(t, body, `name="place" value="acme/rocket"`)
 }
 
+func TestAPlaceIsNamedForReaders(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	for slug, want := range map[string]string{"no-project": "without a project", "-/tmp/a": "in /tmp/a", "root": "in /", "acme/anvil": "in acme/anvil"} {
+		require.Regexp(t, `<h1>[^<]* `+want+`</h1>`, getPage(t, p, "/sessions?last=all&place="+slug), slug)
+	}
+	require.NotContains(t, getPage(t, p, "/sessions?place=no-project"), "<b>no-project")
+	require.Equal(t, "Sem projeto", slugName(pt, "no-project"))
+}
+
 func TestProjectRowsCountTheirSubagents(t *testing.T) {
 	p := newAtlasPanel(t, nil)
 	body := html.UnescapeString(getPage(t, p, "/sessions?place=acme%2Frocket&agent=codex"))

@@ -42,7 +42,7 @@ var bareRemote = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+(/[^/]+){2,}$`)
 func placeOf(raw string) place {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "(unscoped)" {
-		return place{Region: regionUnscoped, Name: regionUnscoped, Slug: "no-project", Site: "no-project"}
+		return place{Region: regionUnscoped, Name: regionUnscoped, Slug: unscopedSlug, Site: unscopedSlug}
 	}
 	if bareRemote.MatchString(raw) {
 		raw = "https://" + raw
@@ -62,6 +62,12 @@ func placeOf(raw string) place {
 // owner can begin with a hyphen.
 const rootMark = "-"
 
+// The slugs of what has no name of its own.
+const (
+	unscopedSlug = "no-project"
+	rootSlug     = "root"
+)
+
 func folderPlace(raw string) place {
 	p := path.Clean(shortenHomePath(raw))
 	p = strings.TrimPrefix(p, "/private")
@@ -74,7 +80,7 @@ func folderPlace(raw string) place {
 
 	switch {
 	case site == "":
-		return place{Region: regionOther, Name: "/", Slug: "root", Site: "root"}
+		return place{Region: regionOther, Name: "/", Slug: rootSlug, Site: rootSlug}
 	case site == "~":
 		return place{Region: regionHome, Name: "~", Slug: "~", Site: site}
 	case parts[0] == "~" && projectRoots[strings.ToLower(parts[1])]:
@@ -104,6 +110,17 @@ func slugLabel(slug string) string {
 		return "/"
 	}
 	return strings.TrimPrefix(slug, rootMark)
+}
+
+// slugName is slugLabel in the words of the reader.
+func slugName(l *i18n.Locale, slug string) string {
+	switch slug {
+	case unscopedSlug:
+		return regionName(l, regionUnscoped)
+	case rootSlug:
+		return "/"
+	}
+	return slugLabel(slug)
 }
 
 // label is the name to show. Name and Region stay as they are in addresses and
