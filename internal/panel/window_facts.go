@@ -57,6 +57,26 @@ func (s selection) sum() *tally {
 // all lists both kinds, for sums of hours.
 func (s selection) all() []*fact { return append(slices.Clone(s.Facts), s.Running...) }
 
+// empty reports a window in which nothing started and nothing ran.
+func (s selection) empty() bool { return len(s.Facts) == 0 && s.sum().Busy() == 0 }
+
+// shares divides the hours between projects, by slug, so that they add up.
+func (s selection) shares() map[string]float64 {
+	open := map[string]spans{}
+	for _, f := range s.all() {
+		own := open[f.Place.Slug]
+		own.add(f, s.Until)
+		open[f.Place.Slug] = own
+	}
+	out := make(map[string]float64, len(open))
+	for slug, days := range sharedHours(open, time.DateOnly) {
+		for _, hours := range days {
+			out[slug] += hours
+		}
+	}
+	return out
+}
+
 // factWindow is every session of a page's window and of the one before it,
 // and of the hours before both, for those still running when they begin.
 type factWindow struct {

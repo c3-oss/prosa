@@ -17,7 +17,7 @@ const calLookBack = 31
 func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	per := newCalPeriod(p.calendarView(r), q.Get("date"), nowFn())
-	loadFrom := per.PrevStart.AddDate(0, 0, -calLookBack).UTC()
+	loadFrom := addDays(per.PrevStart, -calLookBack).UTC()
 	all, err := p.index.Facts(r.Context(), loadFrom)
 	if err != nil {
 		slog.Error("calendar session index failed", "err", err)
@@ -28,7 +28,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	deviceNames, lookup := p.deviceLookup(r)
 	facts := factFilter{
 		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-		Since: loadFrom, DeviceNames: lookup,
+		Since: loadFrom, Until: per.Now, DeviceNames: lookup,
 	}.apply(all)
 	window := factsBetween(all, per.Start, per.End)
 	own := factsBetween(facts, per.Start, per.End)
@@ -40,7 +40,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 	links := calLinks{q: stripQuery(q, "session", "page", "last"), today: per.Today}
 	d := &calDrawing{
-		period: per, work: newCalWork(facts), fam: p.familiesFor(r, names), links: links,
+		period: per, work: newCalWork(facts, per.Now), fam: p.familiesFor(r, names), links: links,
 		carry: stripQuery(links.q, "view", "date", "project"),
 	}
 	segs := d.work.segments(per.Start, per.End)
@@ -63,7 +63,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		data["Month"] = d.month(per.Start, segs, 3)
 	case calYear:
 		months := make([]calMonthView, 0, 12)
-		for m := per.Start; m.Before(per.End); m = m.AddDate(0, 1, 0) {
+		for m := per.Start; m.Before(per.End); m = dayOf(m.Year(), m.Month()+1, 1) {
 			months = append(months, d.month(m, segs, 1))
 		}
 		data["Months"] = months
@@ -110,7 +110,7 @@ func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, 
 	pf.Hidden = append(hidden, hiddenField{"view", per.View})
 	pf.Windows = nil
 	for _, v := range calViews {
-		date := per.End.AddDate(0, 0, -1)
+		date := addDays(per.End, -1)
 		pf.Windows = append(pf.Windows, choice{
 			Value: v.Value, Label: v.Label, Title: "Show one " + strings.ToLower(v.Label), URL: links.at(v.Value, date), Current: v.Value == per.View,
 		})

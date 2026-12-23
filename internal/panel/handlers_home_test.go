@@ -126,7 +126,7 @@ func TestYearStrip(t *testing.T) {
 		testFact("a", "", now, 0, 0), testFact("b", "", now.AddDate(0, 0, -1), 0, 0),
 		testFact("c", "", now.AddDate(0, 0, -1), 0, 0), testFact("d", "", now.AddDate(0, 0, -4), 0, 0),
 	}
-	s := buildYearStrip(facts, from, now.AddDate(0, 0, -30), measureSessions, "", func(date string) string { return date })
+	s := buildYearStrip(facts, from, now.AddDate(0, 0, -30), now, measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
 	require.Equal(t, localDate(now), last.Date)
 	require.Equal(t, yearWeeks+1, last.Column)

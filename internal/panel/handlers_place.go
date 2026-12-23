@@ -174,7 +174,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Neighbours": neighbours,
 		"Map":        buildMap(regions, opts),
 		"Window":     windowTitle(last),
-		"HasData":    len(facts) > 0,
+		"HasData":    !now.empty(),
 	})
 }
 

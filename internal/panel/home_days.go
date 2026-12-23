@@ -54,11 +54,11 @@ type dayOptions struct {
 }
 
 // buildDays lists days with work between since and until, newest first: the
-// sessions started inside those bounds, and the hours of any that ran on past
-// midnight. earlier is the date of the next day, for the link that continues
-// the list.
+// sessions started inside those bounds, and the hours of any that were already
+// running. facts go back further than since, by the longest a session counts.
+// earlier is the date of the next day, for the link that continues the list.
 func buildDays(facts []*fact, since, until time.Time, o dayOptions) (out []dayEntry, earlier string) {
-	open := spansOf(facts)
+	open := spansOf(facts, until)
 	for at := until; ; {
 		last := lastWork(facts, open, at)
 		if last.IsZero() {
@@ -68,7 +68,7 @@ func buildDays(facts []*fact, since, until time.Time, o dayOptions) (out []dayEn
 		if len(out) == daysShown || last.Before(since) {
 			return out, day.Format(time.DateOnly)
 		}
-		ff := factFilter{Since: day, Until: day.AddDate(0, 0, 1).Add(-1)}
+		ff := factFilter{Since: day, Until: nextDay(day).Add(-1)}
 		if since.After(day) {
 			ff.Since = since
 		}
@@ -120,14 +120,23 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 	for _, f := range sel.Facts {
 		byPlace[f.Place.Slug] = append(byPlace[f.Place.Slug], f)
 	}
+	part := func(ps *placeSum) float64 { return ps.amount(o.Measure) }
+	if o.Measure == measureHours {
+		hours := sel.shares()
+		part = func(ps *placeSum) float64 { return hours[ps.Slug] }
+	}
 	var whole float64
 	for _, ps := range places {
-		whole += ps.amount(o.Measure)
+		whole += part(ps)
 	}
 	for i, ps := range places {
 		v := ps.amount(o.Measure)
-		if whole > 0 && v/whole >= 0.006 {
-			e.Bars = append(e.Bars, dayBar{o.Families.land(ps.place), tileTitle(ps.Name, "", formatAmount(o.Measure, v), "", o.Measure), math.Round(v/whole*1e4) / 100})
+		if cut := part(ps); whole > 0 && cut/whole >= 0.006 {
+			title := tileTitle(ps.Name, "", formatAmount(o.Measure, cut), "", o.Measure)
+			if o.Measure == measureHours {
+				title += " of " + formatHours(whole)
+			}
+			e.Bars = append(e.Bars, dayBar{o.Families.land(ps.place), title, math.Round(cut/whole*1e4) / 100})
 		}
 		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
 		switch {
@@ -160,11 +169,6 @@ func dayFigures(t *tally, measure string) []dayFigure {
 		{formatTokensCompact(t.Tokens), "tokens", formatPanelInt(t.Tokens), measure == measureTokens},
 		{spendLabel(t.Cost), "", costSummaryLabel(t.Cost), measure == measureSpend},
 	}
-}
-
-func parseDay(s string) (time.Time, bool) {
-	t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
-	return t, err == nil
 }
 
 func dayHeading(day time.Time, given bool) string {

@@ -37,20 +37,11 @@ type yearDay struct {
 
 // yearStart is the Monday the strip begins on.
 func yearStart(now time.Time) time.Time {
-	y, m, d := now.In(time.Local).Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
-	return today.AddDate(0, 0, -sinceMonday(today)-7*(yearWeeks-1))
+	return addDays(now, -sinceMonday(now.In(time.Local))-7*(yearWeeks-1))
 }
 
-func buildYearStrip(facts []*fact, from, windowSince time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
-	amounts := map[string]float64{}
-	if measure == measureHours {
-		amounts = openHours(facts, time.DateOnly)
-	} else {
-		for _, f := range facts {
-			amounts[localDate(f.Start)] += (&tally{Sessions: 1, Tokens: f.Tokens, Cost: f.Cost}).amount(measure)
-		}
-	}
+func buildYearStrip(facts []*fact, from, windowSince, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
+	amounts := timeline{key: time.DateOnly, until: until}.split(map[string][]*fact{"": facts}, measure)[""]
 	// The scale counts whole steps, so cents and minutes keep small days apart.
 	step := map[string]float64{measureHours: 60, measureSpend: 100}[measure]
 	if step == 0 {
@@ -68,7 +59,7 @@ func buildYearStrip(facts []*fact, from, windowSince time.Time, measure, marked 
 
 	s := &yearStrip{Weeks: yearWeeks, Marked: marked, Today: today}
 	for i := range yearWeeks * 7 {
-		day := from.AddDate(0, 0, i)
+		day := addDays(from, i)
 		date := day.Format(time.DateOnly)
 		if date > today {
 			break

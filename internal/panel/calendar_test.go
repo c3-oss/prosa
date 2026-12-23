@@ -89,7 +89,7 @@ func TestCalWorkMergesAProjectsSessions(t *testing.T) {
 		testFact("b", rocket, calTime(day, "10:20"), 40*time.Minute, 50),
 		testFact("later", rocket, calTime(day, "12:00"), time.Hour, 5),
 		testFact("forgotten", rocket, calTime(day, "13:00"), 40*time.Hour, 9),
-	))
+	), time.Time{})
 
 	require.Len(t, w.Items, 5, "the subagent is folded into its session")
 	require.Equal(t, 1, w.Items[0].Subagents)
@@ -120,7 +120,7 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 		sub("inside", "short", rocket, "15:00", time.Hour),
 		sub("elsewhere", "short", anvil, "15:10", 20*time.Minute),
 	)
-	w := newCalWork(facts)
+	w := newCalWork(facts, time.Time{})
 
 	require.Len(t, w.Items, 2, "only sessions the owner started count as sessions")
 	require.Len(t, w.Blocks, 3)
@@ -138,7 +138,7 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 }
 
 func TestCalSegmentsCrossMidnight(t *testing.T) {
-	w := newCalWork([]*fact{testFact("night", "git@github.com:acme/rocket.git", calTime("2026-05-19", "22:00"), 5*time.Hour, 1)})
+	w := newCalWork([]*fact{testFact("night", "git@github.com:acme/rocket.git", calTime("2026-05-19", "22:00"), 5*time.Hour, 1)}, time.Time{})
 	segs := w.segments(calTime("2026-05-19", "00:00"), calTime("2026-05-21", "00:00"))
 	first, second := segs["2026-05-19"], segs["2026-05-20"]
 	require.Len(t, first, 1)
@@ -264,12 +264,12 @@ func TestDayWithoutNewSessionsSaysWhy(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2026, 5, 19, 0, 0, 0, 0, time.Local)
 	night := testFact("night", "github.com/a/x", day.Add(-time.Hour), 2*time.Hour, 0)
-	w := newCalWork([]*fact{night})
+	w := newCalWork([]*fact{night}, time.Time{})
 	segs := w.segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
 	require.Equal(t, "overnight", startedLabel(nil, day, segs))
 
 	child := testFact("child", "github.com/a/x", day.Add(time.Hour), time.Hour, 0)
 	child.Parent = "elsewhere"
-	segs = newCalWork([]*fact{child}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
+	segs = newCalWork([]*fact{child}, time.Time{}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
 	require.Equal(t, "subagents only", startedLabel(nil, day, segs))
 }

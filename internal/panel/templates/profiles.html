@@ -83,13 +83,14 @@
             <h2>{{.Name}}</h2>
             <p>{{.Agent}}{{if .On}} on {{.On}}{{end}}.{{if .Last}} Last used <time title="{{.LastFull}}">{{.Last}}</time>.{{end}}{{if .Standing}} {{.Standing}}.{{end}}</p>
           </div>
-          {{if .HasData}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
+          {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
         </header>
         {{if not .HasData}}
           <p class="empty empty-page">Nothing ran with this profile in this window. <a href="{{.AllTimeURL}}">Show all time</a></p>
         {{else}}
         {{template "figures" .Figures}}
 
+        {{if not .Started}}{{template "none-started" "with this profile"}}{{else}}
         <section class="sheet">
           {{template "sheet-head" (list "Sessions by project" (commas .Trend.Bucket .Trend.Note))}}
           {{template "legend" .Trend.Legend}}
@@ -112,6 +113,7 @@
           {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
           {{if .Latest}}{{template "dated-sessions" .Latest}}{{else}}<p class="empty">Only subagents ran with this profile in this window.</p>{{end}}
         </section>
+        {{end}}
         {{end}}
       {{end}}
     </div>

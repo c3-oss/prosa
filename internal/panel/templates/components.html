@@ -41,6 +41,9 @@
 {{end}}
 {{define "bar-row"}}<li>{{if .Badge}}<span class="bars-name">{{.Badge}}</span>{{else if .URL}}<a class="bars-name" href="{{.URL}}" title="{{or .Title .Name}}">{{.Name}}</a>{{else}}<span class="bars-name" title="{{or .Title .Name}}">{{.Name}}</span>{{end}}<span class="bars-track"><i class="bar" style="width: {{.Percent}}%"></i></span><span class="bars-value">{{.Value}}</span>{{if .Rate}}<span class="bars-rate">{{.Rate}}</span>{{end}}</li>{{end}}
 
+{{/* none-started stands in for lists of sessions when only earlier ones ran. Dot says where. */}}
+{{define "none-started"}}<p class="sheet empty">No session started {{.}} in this window. The hours are from earlier ones that were still running.</p>{{end}}
+
 {{/* legend names the series of a chart. Dot is []legendRow. */}}
 {{define "legend"}}
 <ul class="legend">

@@ -311,7 +311,7 @@ func buildStreaks(trailingRows, windowRows []*prosav1.AnalyticsRow, now time.Tim
 			prev = d
 			continue
 		}
-		if prev != "" && nextDay(prev) != d {
+		if prev != "" && dateAfter(prev) != d {
 			run = 0
 		}
 		run++
@@ -360,8 +360,8 @@ func foldDayTotals(rows []*prosav1.AnalyticsRow) map[string]int64 {
 	return out
 }
 
-// nextDay advances a YYYY-MM-DD string by one calendar day.
-func nextDay(day string) string {
+// dateAfter advances a YYYY-MM-DD string by one calendar day.
+func dateAfter(day string) string {
 	t, err := time.Parse("2006-01-02", day)
 	if err != nil {
 		return ""

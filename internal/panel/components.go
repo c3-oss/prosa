@@ -3,6 +3,8 @@ package panel
 import (
 	"html/template"
 	"time"
+
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // The views below are shared by every screen. Each is drawn by the template of
@@ -92,12 +94,18 @@ type sessionLine struct {
 
 func newSessionLine(f *fact, url string) sessionLine {
 	title, plain := promptTitle(f.Prompt)
-	return sessionLine{
+	l := sessionLine{
 		ID: f.ID, URL: url, When: clock(f.Start), WhenFull: stampSeconds(f.Start), Title: title, Full: f.Prompt, Plain: plain,
-		Kinds: f.Kinds, Subagents: f.Children, Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)),
-		Tokens: formatTokensCompact(f.Tokens), TokensFull: formatPanelInt(f.Tokens),
-		Spend: spendLabel(f.Cost), SpendTitle: costSummaryLabel(f.Cost), at: f.Start,
+		Kinds: f.Kinds, Subagents: f.Children, Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)), at: f.Start,
 	}
+	l.use(f.Tokens, f.Cost)
+	return l
+}
+
+// use sets what the session spent.
+func (l *sessionLine) use(tokens int64, cost session.CostSummary) {
+	l.Tokens, l.TokensFull = formatTokensCompact(tokens), formatPanelInt(tokens)
+	l.Spend, l.SpendTitle = spendLabel(cost), costSummaryLabel(cost)
 }
 
 // inPlace names the session's project and dates it, for lists that mix

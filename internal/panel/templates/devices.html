@@ -35,7 +35,7 @@
               </form>
               <p><a href="{{.AllTimeURL}}">{{.Sessions}} sessions</a> in all.</p>
             </div>
-            {{if .HasData}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
+            {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
             {{if .Revoked}}<span class="tag is-bad">Revoked</span>{{else}}
               <form method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its token stops working and it can no longer send sessions.">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -54,6 +54,7 @@
           {{if not .HasData}}<p class="sheet empty">No sessions from this device in this window.</p>{{else}}
           {{template "figures" .Figures}}
 
+          {{if not .Started}}{{template "none-started" "on this device"}}{{else}}
           <section class="sheet">
             {{template "sheet-head" (list "Sessions by agent" (commas .Trend.Bucket .Trend.Note))}}
             {{template "legend" .Trend.Legend}}
@@ -76,6 +77,7 @@
               {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
               {{template "dated-sessions" .Latest}}
             </section>
+          {{end}}
           {{end}}
           {{end}}
         </article>

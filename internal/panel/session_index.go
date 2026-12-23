@@ -508,19 +508,20 @@ func formatAmount(measure string, v float64) string {
 	return formatPanelInt(int64(v))
 }
 
-func spansOf(facts []*fact) spans {
+// spansOf is the time covered by facts, newest first, up to until.
+func spansOf(facts []*fact, until time.Time) spans {
 	var open spans
 	for _, f := range facts {
-		open.add(f, time.Time{})
+		open.add(f, until)
 	}
 	return open
 }
 
-// openHours splits the time with a session running into local days or hours,
-// whichever key formats. Facts must be newest first.
-func openHours(facts []*fact, key string) map[string]float64 {
+// split divides the time covered into local days or hours, whichever key
+// formats.
+func (s spans) split(key string) map[string]float64 {
 	out := map[string]float64{}
-	for _, one := range spansOf(facts) {
+	for _, one := range s {
 		one.split(key, func(at string, hours float64) { out[at] += hours })
 	}
 	return out
@@ -529,9 +530,9 @@ func openHours(facts []*fact, key string) map[string]float64 {
 func (s span) split(key string, add func(at string, hours float64)) {
 	start, end := s.from.In(time.Local), s.to.In(time.Local)
 	for start.Before(end) {
-		next := localDay(start).AddDate(0, 0, 1)
+		next := nextDay(start)
 		if key == hourKey {
-			next = localHour(start).Add(time.Hour)
+			next = nextHour(start)
 		}
 		stop := end
 		if next.Before(stop) {
@@ -542,16 +543,9 @@ func (s span) split(key string, add func(at string, hours float64)) {
 	}
 }
 
-// localHour is the start of t's hour on the local clock, also where the
-// offset is not a whole number of hours.
-func localHour(t time.Time) time.Time {
-	t = t.In(time.Local)
-	return t.Add(-time.Duration(t.Minute())*time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()))
-}
-
-// sharedHours splits the time with a session running between the groups at
-// work, so that the groups add up to it.
-func sharedHours(groups map[string][]*fact, key string) map[string]map[string]float64 {
+// sharedHours splits the time covered between the groups at work, so that the
+// groups add up to it.
+func sharedHours(groups map[string]spans, key string) map[string]map[string]float64 {
 	type edge struct {
 		at    time.Time
 		group string
@@ -559,9 +553,9 @@ func sharedHours(groups map[string][]*fact, key string) map[string]map[string]fl
 	}
 	var edges []edge
 	out := make(map[string]map[string]float64, len(groups))
-	for name, facts := range groups {
+	for name, open := range groups {
 		out[name] = map[string]float64{}
-		for _, one := range spansOf(facts) {
+		for _, one := range open {
 			edges = append(edges, edge{one.from, name, 1}, edge{one.to, name, -1})
 		}
 	}

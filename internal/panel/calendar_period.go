@@ -31,33 +31,24 @@ type calPeriod struct {
 	PrevStart, PrevTo time.Time // the span compared with, cut at the same point
 }
 
-func localDay(t time.Time) time.Time {
-	y, m, d := t.In(time.Local).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
-}
-
 func newCalPeriod(view, date string, now time.Time) calPeriod {
 	p := calPeriod{View: view, Now: now.In(time.Local), Today: localDay(now)}
 	p.Anchor = p.Today
-	if d, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil && d.Before(p.Today) {
+	if d, ok := parseDay(date); ok && d.Before(p.Today) {
 		p.Anchor = d
 	}
 	y, m, _ := p.Anchor.Date()
 	switch view {
 	case calDay:
-		p.Start, p.End = p.Anchor, p.Anchor.AddDate(0, 0, 1)
-		p.PrevStart = p.Start.AddDate(0, 0, -1)
+		p.Start, p.End = p.Anchor, addDays(p.Anchor, 1)
+		p.PrevStart = addDays(p.Start, -1)
 	case calMonth:
-		p.Start = time.Date(y, m, 1, 0, 0, 0, 0, time.Local)
-		p.End = p.Start.AddDate(0, 1, 0)
-		p.PrevStart = p.Start.AddDate(0, -1, 0)
+		p.Start, p.End, p.PrevStart = dayOf(y, m, 1), dayOf(y, m+1, 1), dayOf(y, m-1, 1)
 	case calYear:
-		p.Start = time.Date(y, 1, 1, 0, 0, 0, 0, time.Local)
-		p.End = p.Start.AddDate(1, 0, 0)
-		p.PrevStart = p.Start.AddDate(-1, 0, 0)
+		p.Start, p.End, p.PrevStart = dayOf(y, 1, 1), dayOf(y+1, 1, 1), dayOf(y-1, 1, 1)
 	default:
-		p.Start, p.End = p.Anchor.AddDate(0, 0, -6), p.Anchor.AddDate(0, 0, 1)
-		p.PrevStart = p.Start.AddDate(0, 0, -7)
+		p.Start, p.End = addDays(p.Anchor, -6), addDays(p.Anchor, 1)
+		p.PrevStart = addDays(p.Start, -7)
 	}
 	p.PrevTo = p.Start
 	if p.Current() {
@@ -73,14 +64,14 @@ func (p calPeriod) Current() bool { return p.End.After(p.Today) }
 
 func (p calPeriod) Days() []time.Time {
 	var out []time.Time
-	for d := p.Start; d.Before(p.End); d = d.AddDate(0, 0, 1) {
+	for d := p.Start; d.Before(p.End); d = nextDay(d) {
 		out = append(out, d)
 	}
 	return out
 }
 
 func (p calPeriod) Title() string {
-	last := p.End.AddDate(0, 0, -1)
+	last := addDays(p.End, -1)
 	switch p.View {
 	case calDay:
 		return p.Start.Format("Monday, 2 January 2006")
@@ -132,13 +123,13 @@ func (l calLinks) nav(p calPeriod) calNav {
 	next := p.End
 	switch p.View {
 	case calWeek:
-		next = p.Anchor.AddDate(0, 0, 7)
+		next = addDays(p.Anchor, 7)
 	case calMonth:
-		next = p.End.AddDate(0, 1, -1)
+		next = addDays(dayOf(p.End.Year(), p.End.Month()+1, 1), -1)
 	case calYear:
-		next = p.End.AddDate(1, 0, -1)
+		next = addDays(dayOf(p.End.Year()+1, 1, 1), -1)
 	}
-	n.Prev = l.at(p.View, p.Start.AddDate(0, 0, -1))
+	n.Prev = l.at(p.View, addDays(p.Start, -1))
 	if !p.Current() {
 		n.Next = l.at(p.View, next)
 	}

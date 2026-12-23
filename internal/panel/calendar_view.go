@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"math"
@@ -159,6 +160,7 @@ func (d *calDrawing) rows(items []*calItem, withPlace bool) []sessionLine {
 	for _, it := range items {
 		line := newSessionLine(it.fact, d.sessionURL(it.fact))
 		line.Length, line.Subagents = formatLength(it.length()), int64(it.Subagents)
+		line.use(it.Tokens, it.Cost)
 		if withPlace {
 			at := line.When
 			line = line.inPlace(it.Place.Name, d.fam.land(*it.Place))
@@ -272,7 +274,7 @@ func (d *calDrawing) grid() *calGrid {
 	}
 
 	for _, date := range p.Days() {
-		next := date.AddDate(0, 0, 1)
+		next := nextDay(date)
 		list := segs[date.Format(time.DateOnly)]
 		c := calColumn{
 			Weekday: date.Format("Mon"), Num: date.Format("2"), URL: d.links.day(date), Label: date.Format("Monday, 2 January"),
@@ -493,7 +495,7 @@ func calDaysBetween(from, to time.Time) int {
 
 // date draws one cell of the month and year views.
 func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate {
-	next := day.AddDate(0, 0, 1)
+	next := nextDay(day)
 	started := d.work.startedIn(day, next)
 	c := calDate{
 		Num: day.Format("2"), Today: day.Equal(d.period.Today), Weekend: isWeekend(day), Future: day.After(d.period.Today),
@@ -549,12 +551,12 @@ var calLevels = []float64{1, 3, 6}
 var calWeekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
 func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit int) calMonthView {
-	end := first.AddDate(0, 1, 0)
+	end := dayOf(first.Year(), first.Month()+1, 1)
 	v := calMonthView{
-		Weekdays: calWeekdays, Name: first.Format("January"), URL: d.links.at(calMonth, end.AddDate(0, 0, -1)),
+		Weekdays: calWeekdays, Name: first.Format("January"), URL: d.links.at(calMonth, addDays(end, -1)),
 		Future: first.After(d.period.Today), Hours: calHours(d.work.hoursIn(first, end)),
 	}
-	day := first.AddDate(0, 0, -sinceMonday(first))
+	day := addDays(first, -sinceMonday(first))
 	for day.Before(end) {
 		week := make([]calDate, 0, 7)
 		for range 7 {
@@ -563,7 +565,7 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 			} else {
 				week = append(week, d.date(day, segs[day.Format(time.DateOnly)], limit))
 			}
-			day = day.AddDate(0, 0, 1)
+			day = nextDay(day)
 		}
 		v.Weeks = append(v.Weeks, week)
 	}
@@ -572,36 +574,39 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 
 const calShares = 7
 
-// shares splits the hours of the period by project.
+// shares splits the hours of the period by project. Time that several share is
+// divided between them.
 func (d *calDrawing) shares(segs map[string][]*calSegment) []calShare {
 	var all []*calSegment
 	for _, s := range segs {
 		all = append(all, s...)
 	}
-	ranked := d.work.rankPlaces(all, nil, d.period.Start, d.period.End)
+	from, to := d.period.Start, d.period.End
+	hours := map[string]float64{}
+	ranked := slices.DeleteFunc(d.work.rankPlaces(all, nil, from, to), func(ph *placeHours) bool {
+		hours[ph.Place.Slug] = d.work.shareIn(ph.Place.Slug, from, to)
+		return hours[ph.Place.Slug] <= 0
+	})
+	slices.SortStableFunc(ranked, func(a, b *placeHours) int { return cmp.Compare(hours[b.Place.Slug], hours[a.Place.Slug]) })
+	whole := calHours(d.work.hoursIn(from, to))
 	var out []calShare
-	rest := calShare{Land: "f0 t0"}
-	var restHours float64
-	n := 0
+	var rest float64
 	for i, ph := range ranked {
-		if ph.Hours <= 0 {
-			continue
-		}
+		part := hours[ph.Place.Slug]
 		if i >= calShares {
-			restHours += ph.Hours
-			n++
+			rest += part
 			continue
 		}
-		value := calHours(ph.Hours)
 		out = append(out, calShare{
-			Name: ph.Place.Name, Land: d.fam.land(*ph.Place), Slug: ph.Place.Slug, URL: d.projectURL(ph.Place), Value: value,
-			Title: ph.Place.Name + ": " + value + ", " + pluralizeInt(ph.Sessions, "session", "sessions"), Grow: math.Round(ph.Hours*1000) / 1000,
+			Name: ph.Place.Name, Land: d.fam.land(*ph.Place), Slug: ph.Place.Slug, URL: d.projectURL(ph.Place), Value: calHours(part),
+			Title: ph.Place.Name + ": " + calHours(part) + " of " + whole + ", " + pluralizeInt(ph.Sessions, "session", "sessions"), Grow: math.Round(part*1000) / 1000,
 		})
 	}
-	if n > 0 {
-		rest.Name, rest.Value, rest.Grow = pluralizeInt(n, "other", "others"), calHours(restHours), math.Round(restHours*1000)/1000
-		rest.Title = pluralizeInt(n, "other project", "other projects") + ": " + rest.Value
-		out = append(out, rest)
+	if n := len(ranked) - calShares; n > 0 {
+		out = append(out, calShare{
+			Name: pluralizeInt(n, "other", "others"), Land: "f0 t0", Value: calHours(rest), Grow: math.Round(rest*1000) / 1000,
+			Title: pluralizeInt(n, "other project", "other projects") + ": " + calHours(rest) + " of " + whole,
+		})
 	}
 	return out
 }

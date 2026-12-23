@@ -40,13 +40,14 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	yearFrom := yearStart(nowFn())
 	day, dayGiven := parseDay(q.Get("day"))
 	loadFrom := yearFrom
-	if dayGiven && day.AddDate(0, -3, 0).Before(loadFrom) {
-		loadFrom = day.AddDate(-1, 0, 0)
+	if dayGiven && addDays(day, -90).Before(loadFrom) {
+		loadFrom = addDays(day, -365)
 	}
 	if wf.Since.Before(loadFrom) {
 		loadFrom = wf.Since
 	}
-	pool := wf.Now.all()
+	loadFrom = loadFrom.Add(-openCutoff)
+	pool := wf.between(wf.Facts, wf.From.Add(-openCutoff), wf.Until)
 	ready := p.index.covers(loadFrom) || dayGiven || r.URL.Query().Get("year") != ""
 	if ready {
 		all, err := p.index.Facts(r.Context(), loadFrom)
@@ -78,7 +79,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	until, since := wf.Until, wf.Since
 	if dayGiven {
-		until, since = day.AddDate(0, 0, 1).Add(-time.Nanosecond), time.Time{}
+		until, since = nextDay(day).Add(-time.Nanosecond), time.Time{}
 	}
 	days, earlier := buildDays(pool, since, until, o)
 
@@ -88,7 +89,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		if dayGiven {
 			mark = day.Format(time.DateOnly)
 		}
-		year = buildYearStrip(pool, yearFrom, wf.Since, measure, mark, dayURL)
+		year = buildYearStrip(pool, yearFrom, wf.Since, wf.Until, measure, mark, dayURL)
 	}
 
 	shown := places[:min(homePlaces, len(places))]

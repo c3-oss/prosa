@@ -39,16 +39,18 @@ type calWork struct {
 	Blocks  []*calBlock
 	Open    []*calItem
 	running spans
-	byPlace map[string]*spans
+	byPlace map[string]spans
+	shared  map[string]map[string]float64 // hours by project and date, split where they overlap
 }
 
-// newCalWork arranges facts, newest first, into stretches per project.
-func newCalWork(facts []*fact) *calWork {
+// newCalWork arranges facts, newest first, into stretches per project. Nothing
+// is drawn past until.
+func newCalWork(facts []*fact, until time.Time) *calWork {
 	byID := make(map[string]*fact, len(facts))
 	for _, f := range facts {
 		byID[f.ID] = f
 	}
-	w := &calWork{byPlace: map[string]*spans{}}
+	w := &calWork{byPlace: map[string]spans{}}
 	owner := map[string]*calItem{}
 	for _, f := range slices.Backward(facts) {
 		if f.Parent == "" {
@@ -59,11 +61,10 @@ func newCalWork(facts []*fact) *calWork {
 	}
 	started := make(map[string]*calItem, len(facts)) // by session, the one that led to it
 	for _, f := range facts {
-		w.running.add(f, time.Time{})
-		if w.byPlace[f.Place.Slug] == nil {
-			w.byPlace[f.Place.Slug] = &spans{}
-		}
-		w.byPlace[f.Place.Slug].add(f, time.Time{})
+		w.running.add(f, until)
+		own := w.byPlace[f.Place.Slug]
+		own.add(f, until)
+		w.byPlace[f.Place.Slug] = own
 		top := f
 		for range 16 {
 			parent := byID[top.Parent]
@@ -80,6 +81,7 @@ func newCalWork(facts []*fact) *calWork {
 			it.Cost = pricing.CombineCosts(it.Cost, f.Cost)
 		}
 	}
+	w.shared = sharedHours(w.byPlace, time.DateOnly)
 	last := map[string]*calBlock{}
 	in := make(map[string]*calBlock, len(facts))
 	for _, f := range slices.Backward(facts) {
@@ -89,15 +91,19 @@ func newCalWork(facts []*fact) *calWork {
 			}
 			continue
 		}
+		end := f.End
+		if !until.IsZero() && end.After(until) {
+			end = until
+		}
 		b := last[f.Place.Slug]
 		if b == nil || f.Start.Sub(b.End) > calBlockGap {
-			b = &calBlock{Place: f.Place, Start: f.Start, End: f.End}
+			b = &calBlock{Place: f.Place, Start: f.Start, End: end}
 			last[f.Place.Slug] = b
 			w.Blocks = append(w.Blocks, b)
 		}
 		in[f.ID] = b
-		if f.End.After(b.End) {
-			b.End = f.End
+		if end.After(b.End) {
+			b.End = end
 		}
 	}
 	for _, f := range slices.Backward(facts) {
@@ -135,10 +141,18 @@ func (w *calWork) hoursIn(from, to time.Time) float64 { return w.running.within(
 
 // placeIn is hoursIn for one project.
 func (w *calWork) placeIn(slug string, from, to time.Time) float64 {
-	if s := w.byPlace[slug]; s != nil {
-		return s.within(from, to).Hours()
+	return w.byPlace[slug].within(from, to).Hours()
+}
+
+// shareIn is the project's part of hoursIn, over whole days.
+func (w *calWork) shareIn(slug string, from, to time.Time) (hours float64) {
+	first, end := from.Format(time.DateOnly), to.Format(time.DateOnly)
+	for date, h := range w.shared[slug] {
+		if date >= first && date < end {
+			hours += h
+		}
 	}
-	return 0
+	return hours
 }
 
 // calSegment is the part of a block that falls on one day.
@@ -158,8 +172,8 @@ func (w *calWork) segments(from, to time.Time) map[string][]*calSegment {
 		if !b.Start.Before(to) || b.End.Before(from) {
 			continue
 		}
-		for day := localDay(b.Start); day.Before(to); day = day.AddDate(0, 0, 1) {
-			next := day.AddDate(0, 0, 1)
+		for day := localDay(b.Start); day.Before(to); day = nextDay(day) {
+			next := nextDay(day)
 			if day.After(b.Start) && !b.End.After(day) {
 				break
 			}

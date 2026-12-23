@@ -23,7 +23,7 @@ type deviceDetail struct {
 	InWindow, SessionsURL        string
 	Sessions, AllTimeURL         string // since the device was added
 	LastSync, SyncedAt, Added    string
-	Revoked, HasData             bool
+	Revoked, HasData, Started    bool
 	Figures                      []figure
 	Trend                        regionTrend
 	Projects                     []projectRow
@@ -101,7 +101,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 			ID: d.Id, Name: firstNonEmpty(d.FriendlyName, d.Hostname, d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
 			InWindow: formatPanelInt(int64(len(own))), SessionsURL: withQuery("/sessions", query),
 			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
-			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: len(own) > 0,
+			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
 			Figures:  fleetFigures(now.sum(), win.before(mine).sum(), total, win.Compare),
 			Projects: fleetProjects(places, fam, deviceProjectLimit, query),
 			Latest:   latestSessions(own, fam, deviceSessionLimit, query),

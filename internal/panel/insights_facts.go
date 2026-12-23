@@ -19,9 +19,7 @@ func count(n int64) string { return strconv.FormatInt(n, 10) }
 
 // heatmapStart is the Monday 52 weeks before the current week, local time.
 func heatmapStart(now time.Time) time.Time {
-	now = now.In(time.Local)
-	y, m, d := now.Date()
-	return time.Date(y, m, d-sinceMonday(now)-52*7, 0, 0, 0, 0, time.Local)
+	return addDays(now, -sinceMonday(now.In(time.Local))-52*7)
 }
 
 // dayRows counts sessions per local day and agent. Every day from since to

@@ -72,6 +72,7 @@ type profileDetail struct {
 	Devices      []barRow
 	Latest       []sessionLine
 	HasData      bool
+	Started      bool
 }
 
 // handleProfiles lists every agent and profile pair beside the detail of all
@@ -250,7 +251,7 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev select
 	places, regions := now.places(measureSessions)
 	fam := p.familiesFor(r, regionNames(regions))
 	d := &profileDetail{
-		Mark: agentMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: len(facts) > 0,
+		Mark: agentMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: !now.empty(), Started: len(facts) > 0,
 		Last: relativeTime(lastUse), SessionsURL: withQuery("/sessions", query), AllTimeURL: withQuery("/profiles", query, "last", "all"),
 		Figures:     fleetFigures(now.sum(), prev.sum(), total, win.Compare),
 		Projects:    fleetProjects(places, fam, fleetProjectLimit, query),

@@ -27,6 +27,7 @@
   {{else}}
   {{template "figures" .Figures}}
 
+  {{if not .Days}}{{template "none-started" "here"}}{{else}}
   <section class="sheet">
     {{template "sheet-head" (list "Activity" (commas (printf "Sessions %s" .Trend.Bucket) .Trend.Note))}}
     {{template "chart" (list .Trend.Chart.Plot "Sessions over time" "place-activity")}}
@@ -64,6 +65,7 @@
       {{if gt (len .Devices) 1}}<section><h2>Devices</h2>{{template "bars" .Devices}}</section>{{end}}
     </aside>
   </div>
+  {{end}}
   {{end}}
 
   {{if gt (len .Neighbours) 1}}

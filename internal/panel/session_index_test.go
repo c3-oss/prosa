@@ -412,7 +412,7 @@ func TestHoursCountOverlapsOnce(t *testing.T) {
 		testFact("left open", "", at.Add(-time.Hour), 40*time.Hour, 0),
 	}
 	require.Equal(t, 4*time.Hour, sumFacts(facts).Busy())
-	require.InDelta(t, 4, openHours(facts, time.DateOnly)["2026-05-20"], 1e-9)
+	require.InDelta(t, 4, spansOf(facts, time.Time{}).split(time.DateOnly)["2026-05-20"], 1e-9)
 }
 
 func TestHoursStopAtTheWindow(t *testing.T) {
@@ -442,9 +442,9 @@ func TestHoursStopAtTheWindow(t *testing.T) {
 func TestSharedHoursAddUp(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 5, 20, 9, 0, 0, 0, time.Local)
-	got := sharedHours(map[string][]*fact{
-		"a": {testFact("1", "", at, 2*time.Hour, 0)},
-		"b": {testFact("2", "", at.Add(time.Hour), 2*time.Hour, 0)},
+	got := sharedHours(map[string]spans{
+		"a": {{at, at.Add(2 * time.Hour)}},
+		"b": {{at.Add(time.Hour), at.Add(3 * time.Hour)}},
 		"c": nil,
 	}, time.DateOnly)
 	require.InDelta(t, 1.5, got["a"]["2026-05-20"], 1e-9)
