@@ -29,11 +29,11 @@ func (p *Panel) frameFor(r *http.Request) frame {
 	f := frame{Name: v.Person.Name, People: !v.alone()}
 	f.Become = p.cfg.DevLoginEmail != "" && f.People
 	if len(v.All) > 1 || len(v.Invitations) > 0 {
-		f.Organization = organizationName(l, v.Organization)
+		f.Organization = v.nameOf(l, v.Organization)
 	}
 	for _, o := range v.All {
 		if o.Id != v.Organization.Id {
-			f.Others = append(f.Others, choice{Value: o.Id, Label: organizationName(l, o)})
+			f.Others = append(f.Others, choice{Value: o.Id, Label: v.nameOf(l, o)})
 		}
 	}
 	for _, i := range v.Invitations {
@@ -98,8 +98,9 @@ func (p *Panel) handleJoin(w http.ResponseWriter, r *http.Request) { p.drawJoin(
 
 func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string) {
 	l, v := langOf(r), viewerFrom(r.Context())
+	next := safeNextPath(r.FormValue("next")) // where they were going
 	if len(v.Invitations) == 0 && refused == "" {
-		http.Redirect(w, r, "/", http.StatusFound)
+		http.Redirect(w, r, cmp.Or(next, "/"), http.StatusFound)
 		return
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
@@ -112,7 +113,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
 	p.render(w, r, "join", map[string]any{
-		"CSRF": p.csrfFromRequest(r), "Invitations": rows, "Error": refused, "Home": v.Organization.Id != "", "Person": v.Person,
+		"CSRF": p.csrfFromRequest(r), "Invitations": rows, "Error": refused, "Home": v.Organization.Id != "", "Person": v.Person, "Next": next,
 	})
 }
 
@@ -135,10 +136,11 @@ func (p *Panel) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !accept {
-		http.Redirect(w, r, joinPath, http.StatusSeeOther)
+		http.Redirect(w, r, withQuery(joinPath, nil, "next", safeNextPath(r.FormValue("next"))), http.StatusSeeOther)
 		return
 	}
-	p.enterOrganization(w, r, resp.Msg.OrganizationId, withQuery(aboutMePath, nil, "done", "joined"))
+	next := cmp.Or(safeNextPath(r.FormValue("next")), withQuery(aboutMePath, nil, "done", "joined"))
+	p.enterOrganization(w, r, resp.Msg.OrganizationId, next)
 }
 
 // handleLeave ends the viewer's access to the organization they are in.
@@ -181,8 +183,12 @@ func (p *Panel) leftOrganization(w http.ResponseWriter, r *http.Request, err err
 func (p *Panel) handleStartOrganization(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.clients.Organizations.Create(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceCreateRequest{Name: r.FormValue("name")}))
 	if text, refused := refusal(langOf(r), err); refused {
+		if r.FormValue("from") == peoplePath { // someone alone starts it there
+			p.drawPeople(w, r, err)
+			return
+		}
 		data := p.settingsData(r, "", trouble{})
-		data["OrganizationError"] = text
+		data["OrganizationError"], data["NewOrganization"] = text, r.FormValue("name")
 		p.render(w, r, "settings", data)
 		return
 	}

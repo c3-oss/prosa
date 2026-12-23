@@ -17,7 +17,7 @@ import (
 func ownerContext(t *testing.T) context.Context {
 	t.Helper()
 	const email = "owner@example.com"
-	v := &viewer{Email: email, Founder: true, Person: &prosav1.Person{Email: email}, Organization: &prosav1.Organization{}, key: email}
+	v := &viewer{Email: email, Founder: true, OnlyPerson: true, Person: &prosav1.Person{Email: email}, Organization: &prosav1.Organization{}, key: email}
 	return v.enter(t.Context(), "")
 }
 

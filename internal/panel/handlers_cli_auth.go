@@ -64,7 +64,7 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 	shared := false
 	for _, o := range v.All {
 		shared = shared || o.Shared
-		places = append(places, choice{Value: o.Id, Label: organizationName(l, o), Current: o.Id == v.Organization.Id})
+		places = append(places, choice{Value: o.Id, Label: v.nameOf(l, o), Current: o.Id == v.Organization.Id})
 	}
 	if len(places) < 2 {
 		places = nil
@@ -105,7 +105,7 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	resp, err := p.clients.Auth.ApproveLogin(ctx,
-		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, KeepEarlier: r.FormValue("earlier") == "keep"}))
+		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, Earlier: r.FormValue("earlier")}))
 	if err != nil {
 		slog.Warn("approve login failed", "request_id", requestID, "err", err)
 		// The page looks the request up again, and so knows the reason.

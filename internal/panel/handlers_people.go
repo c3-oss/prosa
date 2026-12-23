@@ -449,6 +449,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 		sent := o.form.of("/people/invite", "")
 		data["Roles"], data["TeamChoices"] = o.roles(cmp.Or(sent.Get("role"), roleMember)), o.teamChoices(sent["team"])
 		data["Email"], data["OrganizationName"] = sent.Get("email"), sent.Get("organization")
+		data["NewOrganization"] = o.form.of("/organization/start", "").Get("name")
 	case accessPath:
 		data["Rules"], data["Teams"], data["Managers"] = o.rules(), o.teams(), o.managers()
 		data["NewTeam"], data["NewRule"] = o.newTeam(), o.newRule()
@@ -545,13 +546,9 @@ func (p *Panel) change(do func(ctx context.Context, r *http.Request) (done strin
 }
 
 func (p *Panel) invite(ctx context.Context, r *http.Request) (string, error) {
-	if name := strings.TrimSpace(r.FormValue("organization")); name != "" && viewerFrom(ctx).Organization.Name != name {
-		if _, err := p.clients.Organizations.Rename(ctx, connect.NewRequest(&prosav1.OrganizationsServiceRenameRequest{Name: name})); err != nil {
-			return "", err
-		}
-	}
 	_, err := p.clients.Organizations.Invite(ctx, connect.NewRequest(&prosav1.OrganizationsServiceInviteRequest{
 		Email: r.FormValue("email"), Role: cmp.Or(r.FormValue("role"), roleMember), TeamIds: r.Form["team"],
+		OrganizationName: r.FormValue("organization"),
 	}))
 	return "invited", err
 }

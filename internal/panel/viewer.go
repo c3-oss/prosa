@@ -35,6 +35,7 @@ type viewer struct {
 	Email        string
 	Person       *prosav1.Person
 	Founder      bool
+	OnlyPerson   bool // nobody else has ever signed in on this server
 	Organization *prosav1.Organization
 	All          []*prosav1.Organization
 	People       []*prosav1.Person // those they see something of
@@ -137,7 +138,7 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 		resp, err = p.clients.Organizations.Me(ctx, connect.NewRequest(&prosav1.OrganizationsServiceMeRequest{}))
 	}
 	if connect.CodeOf(err) == connect.CodeUnimplemented {
-		return &viewer{Email: email, Founder: true, Person: &prosav1.Person{Email: email}, Organization: &prosav1.Organization{}, key: email}, nil
+		return &viewer{Email: email, Founder: true, OnlyPerson: true, Person: &prosav1.Person{Email: email}, Organization: &prosav1.Organization{}, key: email}, nil
 	}
 	if err != nil {
 		p.viewerMu.Lock()
@@ -154,7 +155,7 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 	}
 	me := resp.Msg
 	v := &viewer{
-		Email: email, Person: me.Person, Founder: me.Founder, Organization: me.Organization, All: me.Organizations,
+		Email: email, Person: me.Person, Founder: me.Founder, OnlyPerson: me.OnlyPerson, Organization: me.Organization, All: me.Organizations,
 		People: me.People, Teams: me.Teams, Invitations: me.Invitations,
 	}
 	if v.Organization == nil {
@@ -341,7 +342,11 @@ func (p *Panel) requirePerson(next http.HandlerFunc, who func(*http.Request) str
 		r = r.WithContext(v.enter(r.Context(), who(r)))
 		if v.Organization.Id == "" && v.Person.Id != "" && !homeless[r.URL.Path] {
 			if len(v.Invitations) > 0 {
-				http.Redirect(w, r, "/join", http.StatusFound)
+				next := ""
+				if r.Method == http.MethodGet && r.URL.Path != "/" {
+					next = r.URL.RequestURI()
+				}
+				http.Redirect(w, r, withQuery(joinPath, nil, "next", next), http.StatusFound)
 				return
 			}
 			p.lockOut(w, r, s.Email)
@@ -385,4 +390,29 @@ func (p *Panel) noAccess(w http.ResponseWriter, r *http.Request, email string) {
 // organizationName is what to call an organization that nobody named.
 func organizationName(l *i18n.Locale, o *prosav1.Organization) string {
 	return cmp.Or(o.GetName(), l.T("Your organization"))
+}
+
+// nameOf is what the viewer calls an organization of theirs. Of two with one name
+// it also says whose they are, or else which came first.
+func (v *viewer) nameOf(l *i18n.Locale, o *prosav1.Organization) string {
+	name := organizationName(l, o)
+	var same, owned, before int
+	for _, other := range v.All {
+		if !strings.EqualFold(organizationName(l, other), name) {
+			continue
+		}
+		same++
+		if other.GetOwner() == o.GetOwner() {
+			if owned++; other.GetId() == o.GetId() {
+				before = owned
+			}
+		}
+	}
+	switch {
+	case same < 2:
+		return name
+	case owned < 2 && o.GetOwner() != "":
+		return name + " (" + o.GetOwner() + ")"
+	}
+	return fmt.Sprintf("%s (%d)", name, before)
 }

@@ -54,16 +54,17 @@ func (p *Panel) connect(r *http.Request) *connecting {
 	v := viewerFrom(r.Context())
 	c := &connecting{Command: v.setup(server), Known: p.cfg.SyncURL != ""}
 	if len(v.All) > 1 {
-		c.Here = organizationName(l, v.Organization)
+		c.Here = v.nameOf(l, v.Organization)
 	}
 	return c
 }
 
-// setup is what connects a computer. It may be logged in for someone else, and
-// prosa setup keeps that, so only a person who is alone here goes without.
+// setup is what connects a computer. It may be logged in for someone else, or for
+// another organization, and prosa setup keeps that. So only who has never shared
+// the server, and has one organization, goes without.
 func (v *viewer) setup(server string) string {
 	command := "prosa setup --server " + server
-	if v.Founder && v.alone() && len(v.All) < 2 {
+	if v.OnlyPerson && len(v.All) < 2 {
 		return command
 	}
 	return "prosa login --server " + server + " &&\n" + command

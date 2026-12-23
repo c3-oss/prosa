@@ -65,6 +65,7 @@ type organizationView struct {
 	Name, Role                  string
 	Shared, CanStart, CanDelete bool
 	Named                       bool
+	Typed                       string // the name to type, without whose it is
 }
 
 // organizationSetting is nil on a server without organizations, and for someone
@@ -75,10 +76,11 @@ func organizationSetting(l *i18n.Locale, v *viewer) *organizationView {
 	}
 	owner := v.Person.Role == roleOwner
 	return &organizationView{
-		Name: organizationName(l, v.Organization), Role: v.Person.Role, Shared: !v.alone(),
+		Name: v.nameOf(l, v.Organization), Role: v.Person.Role, Shared: !v.alone(),
 		CanStart:  !v.alone() && owner,
 		CanDelete: owner && len(v.All) > 1 && v.Organization.People < 2, // the last one here
 		Named:     v.Organization.Name != "",
+		Typed:     v.Organization.Name,
 	}
 }
 

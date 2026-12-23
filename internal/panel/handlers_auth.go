@@ -223,7 +223,7 @@ func (p *Panel) devAccounts(ctx context.Context, l *i18n.Locale, now session.Ses
 			kind := place.Role
 			switch {
 			case place.Invited:
-				kind = "invited"
+				kind, id = "invited", "" // they are not in it yet
 			case place.People < 2:
 				kind = "alone"
 			}

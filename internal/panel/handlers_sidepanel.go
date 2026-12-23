@@ -370,13 +370,15 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData) {
 	v := viewerFrom(ctx)
 	sp.Person = speaker(ctx, l, sp.Session)
-	if sp.ParentId != "" { // one whose parent is not here is on its own
-		_, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: sp.ParentId, TurnLimit: 1}))
-		if connect.CodeOf(err) == connect.CodeNotFound {
+	first := sp.ParentId == "" // Only you is for those that began a family
+	if !first {
+		here, loop := p.startedHere(ctx, sp.Session)
+		if !here {
 			sp.ParentId = ""
 		}
+		first = !here || loop
 	}
-	if sp.Person != "" || v.alone() || sp.ParentId != "" {
+	if sp.Person != "" || v.alone() || !first {
 		return
 	}
 	sp.Own, sp.Private = true, sp.Session.GetPrivate()
@@ -392,6 +394,24 @@ func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData)
 		names = append(names, r.Name)
 	}
 	sp.Seen, sp.Audience = naming(l, names, 3), o.Audience
+}
+
+// startedHere says whether the parent that a session names is here, and whether it
+// was itself started by this one.
+func (p *Panel) startedHere(ctx context.Context, s *prosav1.Session) (here, loop bool) {
+	passed := map[string]bool{}
+	for id := s.GetParentSessionId(); id != "" && !passed[id] && len(passed) < 20; {
+		if id == s.GetId() {
+			return true, true
+		}
+		passed[id] = true
+		above, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1}))
+		if err != nil {
+			return len(passed) > 1 || connect.CodeOf(err) != connect.CodeNotFound, false
+		}
+		id = above.Msg.Session.GetParentSessionId()
+	}
+	return true, false
 }
 
 // speaker is whose session it is, "" for one of the viewer.

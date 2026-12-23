@@ -275,7 +275,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			if connect.CodeOf(err) == connect.CodeNotFound {
 				data["Notice"] = l.T("The session in this address was not found.")
 				if there := p.placeOf(r.Context(), sid); there != nil {
-					name := organizationName(l, there)
+					name := viewerFrom(r.Context()).nameOf(l, there)
 					data["Notice"] = l.T("The session in this address is in {organization}, your other organization.", "organization", name)
 					data["GoTo"] = choice{Value: there.Id, Label: l.T("Go to {organization}", "organization", name), URL: withQuery("/sessions", nil, "session", sid)}
 				}
@@ -289,7 +289,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			} else if err != nil { // the one above it is Only you
 				data["Notice"] = l.T("The session that started this one is Only you, so this one is too. Share that one first.")
 				if there := p.placeOf(r.Context(), sp.Session.GetParentSessionId()); there != nil {
-					data["Notice"] = l.T("The session that started this one is Only you, so this one is too. It is in {organization}. Share it there first.", "organization", organizationName(l, there))
+					data["Notice"] = l.T("The session that started this one is Only you, so this one is too. It is in {organization}. Share it there first.", "organization", viewerFrom(r.Context()).nameOf(l, there))
 				}
 			}
 		}

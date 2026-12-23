@@ -132,7 +132,7 @@
     {{template "sheet-head" (list (t "Start another organization") (t "To keep some work apart, with people and sessions of its own."))}}
     <form class="people-form" method="post" action="/organization/start">
       {{template "form-of" .}}
-      <label class="field"><span>{{t "Its name // of an organization"}}</span><input class="input" name="name" required maxlength="80" autocomplete="off"></label>
+      <label class="field"><span>{{t "Its name // of an organization"}}</span><input class="input" name="name" value="{{.NewOrganization}}" required maxlength="80" autocomplete="off"></label>
       <button class="btn" type="submit">{{t "Start"}}</button>
     </form>
   </section>
