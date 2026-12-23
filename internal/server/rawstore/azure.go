@@ -186,7 +186,11 @@ func (c *container) Remove(ctx context.Context, key string) error {
 func (c *container) Close() error { return nil }
 
 func (c *container) explain(status int, code, said string) error {
-	err := fmt.Errorf("status %d %s: %s", status, code, strings.Join(strings.Fields(said), " "))
+	// Only the first line of the message: the rest can repeat what was signed.
+	_, message, _ := strings.Cut(said, "<Message>")
+	message, _, _ = strings.Cut(message, "<")
+	message, _, _ = strings.Cut(message, "\n")
+	err := fmt.Errorf("status %d %s: %s", status, code, strings.TrimSpace(message))
 	switch {
 	case code == "ContainerNotFound", code == "ContainerBeingDeleted":
 		return c.gone(err)

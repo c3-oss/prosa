@@ -66,7 +66,7 @@ func TestStorageIsForTheOwner(t *testing.T) {
 			return call(ctx, req)
 		}
 	})))
-	uri, _, err := files.Put(ctx, "one.jsonl", strings.NewReader("hello\n"), 6)
+	uri, _, err := files.Put(ctx, "one.jsonl", strings.NewReader("hello\n"), 6, "")
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
 		VALUES ('s1', 'codex', 'device-a', NOW(), NOW(), $1, '5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03', 6)`, uri)

@@ -120,12 +120,20 @@ func (f *Files) Named(name string) (*Place, error) {
 // Current is the place for new files: the one that the owner chose, or the main
 // one when there is no choice or the main one changed since.
 func (f *Files) Current(ctx context.Context) (*Place, error) {
-	main := f.places[0]
 	if f.pool == nil {
-		return main, nil
+		return f.places[0], nil
 	}
+	return f.current(ctx, f.pool)
+}
+
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (f *Files) current(ctx context.Context, q querier) (*Place, error) {
+	main := f.places[0]
 	var chosen, over string
-	err := f.pool.QueryRow(ctx, `SELECT place_id, main_id FROM storage_choice`).Scan(&chosen, &over)
+	err := q.QueryRow(ctx, `SELECT place_id, main_id FROM storage_choice`).Scan(&chosen, &over)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return main, nil
 	}
@@ -146,11 +154,19 @@ func (f *Files) Choose(ctx context.Context, p *Place) error {
 	if err := p.ready(ctx); err != nil {
 		return err
 	}
+	return pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error { return f.choose(ctx, tx, p) })
+}
+
+// choose waits for the pushes that are committing, and those after it see p.
+func (f *Files) choose(ctx context.Context, tx pgx.Tx, p *Place) error {
 	main := f.places[0].ID()
 	if main == "" {
 		return errors.New("the main place has never answered")
 	}
-	_, err := f.pool.Exec(ctx, `INSERT INTO storage_choice(place_id, main_id) VALUES ($1, $2)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, 0)`); err != nil {
+		return fmt.Errorf("lock the choice: %w", err)
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO storage_choice(place_id, main_id) VALUES ($1, $2)
 		ON CONFLICT (one) DO UPDATE SET place_id = EXCLUDED.place_id, main_id = EXCLUDED.main_id`, p.ID(), main)
 	if err != nil {
 		return fmt.Errorf("save the choice: %w", err)
@@ -158,13 +174,36 @@ func (f *Files) Choose(ctx context.Context, p *Place) error {
 	return nil
 }
 
+// StillCurrent reports whether uri is where new files go, and keeps that so until
+// tx ends. A push asks before it commits: a move that began during its upload
+// would not see its file.
+func (f *Files) StillCurrent(ctx context.Context, tx pgx.Tx, uri string) (bool, error) {
+	if f.pool == nil {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(2, 0)`); err != nil {
+		return false, fmt.Errorf("lock the choice: %w", err)
+	}
+	now, err := f.current(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	var in *Place
+	for _, p := range f.places {
+		if base := p.Base(); base != "" && strings.HasPrefix(uri, base) && (in == nil || len(base) > len(in.Base())) {
+			in = p
+		}
+	}
+	return in == now, nil
+}
+
 // Put stores a new file in the current place.
-func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) (uri string, stored int64, err error) {
+func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size int64, hash string) (uri string, stored int64, err error) {
 	p, err := f.Current(ctx)
 	if err != nil {
 		return "", 0, err
 	}
-	return p.put(ctx, key, body, size)
+	return p.put(ctx, key, body, size, hash)
 }
 
 // find returns the place that uri is in and its key there.

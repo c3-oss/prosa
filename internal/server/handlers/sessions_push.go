@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -139,9 +140,15 @@ func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[pr
 	if !req.Msg.Final {
 		return connect.NewResponse(&prosav1.PushChunkResponse{Accepted: true}), nil
 	}
-	defer func() { _ = os.Remove(tmpPath) }()
+	// Under a name of its own, it stays as it is while another server takes the
+	// same upload from the start.
+	whole := strings.TrimSuffix(tmpPath, ".part") + "-" + rand.Text() + ".part"
+	if err := os.Rename(tmpPath, whole); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("set the raw temp file aside: %w", err))
+	}
+	defer func() { _ = os.Remove(whole) }()
 
-	tmp, err := os.Open(tmpPath)
+	tmp, err := os.Open(whole)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("open raw temp file: %w", err))
 	}
@@ -336,17 +343,32 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 	return nil
 }
 
-// commitPush stores the transcript as a file of its own, and the metadata that
-// names it takes the place of the earlier one in one transaction.
+// errMoved says that new files go to another place since this one was stored.
+var errMoved = errors.New("the place for new files changed during the push")
+
 func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	uri, stored, err := h.Raw.Put(ctx, rawstore.NewKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize)
+	for try := 1; ; try++ {
+		resp, err := h.tryPush(ctx, deviceID, sess, turns, tools, requests, raw, rawSize)
+		if !errors.Is(err, errMoved) || try == 3 {
+			return resp, err
+		}
+		if _, err := raw.Seek(0, io.SeekStart); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("rewind the raw file: %w", err))
+		}
+	}
+}
+
+// tryPush stores the transcript as a file of its own, and the metadata that
+// names it takes the place of the earlier one in one transaction.
+func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	uri, stored, err := h.Raw.Put(ctx, rawstore.NewKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize, sess.RawHash)
 	if err != nil {
 		return nil, storageError("store the raw file", err)
 	}
 	unnamed := uri // the file that no row names
 	defer func() {
 		if unnamed != "" {
-			h.removeRaw(ctx, unnamed)
+			h.removeRaw(ctx, sess.Id, unnamed)
 		}
 	}()
 	sess.RawUri = uri
@@ -416,6 +438,12 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		}
 	}
 
+	if still, err := h.Raw.StillCurrent(ctx, tx, uri); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	} else if !still {
+		return nil, connect.NewError(connect.CodeAborted, errMoved)
+	}
+
 	unnamed = "" // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -439,13 +467,13 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 }
 
 // removeRaw deletes a file that no row names, also when the client is gone.
-func (h *SessionsHandler) removeRaw(ctx context.Context, uri string) {
+func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := h.Raw.Remove(ctx, uri); err != nil {
 		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
 		// So that removing old copies gets it once its place answers.
-		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, '', '', 0) ON CONFLICT DO NOTHING`, uri); err != nil {
+		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
 			slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
 		}
 	}

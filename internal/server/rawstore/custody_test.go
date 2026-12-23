@@ -1,0 +1,193 @@
+package rawstore
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+)
+
+// What must never happen: the last good copy of a file goes, or a device is told
+// that the server has a file that it does not have.
+
+// spoil changes a byte and keeps the size.
+func (h *house) spoil(path string) {
+	h.Helper()
+	body, err := os.ReadFile(path)
+	require.NoError(h, err)
+	body[len(body)/3] ^= 0xff
+	require.NoError(h, os.WriteFile(path, body, 0o600))
+}
+
+func (h *house) do(job *Job, err error) *Job {
+	h.Helper()
+	require.NoError(h, err)
+	return h.run(h.files, job)
+}
+
+func TestCleanKeepsTheLastGoodCopy(t *testing.T) {
+	h := newHouse(t, 3)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	h.spoil(h.path("s001"))
+	job := h.do(h.files.Clean(t.Context()))
+	require.EqualValues(t, 1, job.Failed)
+	require.Equal(t, 1, inside(t, h.old))
+	job = h.do(h.files.Check(t.Context(), true))
+	require.EqualValues(t, 1, job.Fixed)
+	h.requireWhole(h.files)
+}
+
+func TestACopyThatIsGoingIsNotUsed(t *testing.T) {
+	h := newHouse(t, 1)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	h.exec(`UPDATE storage_copies SET going = TRUE`) // its removal may still arrive
+	h.spoil(h.path("s000"))
+	job := h.do(h.files.Check(t.Context(), true))
+	require.EqualValues(t, 1, job.Failed)
+	require.Contains(t, h.path("s000"), h.new)
+}
+
+// The size of a damaged file can be right, also after its place was away.
+func TestAQuickLookDoesNotClearDamage(t *testing.T) {
+	h := newHouse(t, 1)
+	h.spoil(h.path("s000"))
+	h.do(h.files.Check(t.Context(), true))
+	held := func() string { return h.text(`SELECT last_hash FROM sync_state`) }
+	require.Empty(t, held())
+
+	away, err := Open(t.Context(), h.pool, []Setting{{Name: "other", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new}})
+	require.NoError(t, err)
+	t.Cleanup(away.Close)
+	job, err := away.Check(t.Context(), false)
+	require.NoError(t, err)
+	h.run(away, job)
+
+	h.do(h.files.Check(t.Context(), false))
+	require.Empty(t, held(), "the device keeps its file")
+	require.Equal(t, "damaged", h.text(`SELECT kind FROM storage_problems`))
+	h.spoil(h.path("s000")) // the byte is back
+	h.do(h.files.Check(t.Context(), false))
+	require.NotEmpty(t, held())
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_problems`))
+}
+
+func TestAnyGoodCopyRepairs(t *testing.T) {
+	h := newHouse(t, 1)
+	third := h.new + "-third"
+	files, err := Open(t.Context(), h.pool, append(h.settings(), Setting{Name: "third", Var: "PROSA_STORAGE_THIRD", Address: "file://" + third}))
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	h.files = files
+	h.do(files.Move(t.Context(), h.place(files, "new"), false))
+	middle := h.path("s000")
+	h.do(files.Move(t.Context(), h.place(files, "third"), false))
+	h.spoil(middle)
+	h.spoil(h.path("s000"))
+	job := h.do(files.Check(t.Context(), true))
+	require.EqualValues(t, 1, job.Fixed)
+	h.requireWhole(files)
+}
+
+// A commit whose answer was lost may still be on its way.
+func TestNamesWaitsForACommit(t *testing.T) {
+	h := newHouse(t, 1)
+	slow, err := h.pool.Begin(t.Context())
+	require.NoError(t, err)
+	_, err = names(t.Context(), slow, "s000")
+	require.NoError(t, err)
+	_, err = slow.Exec(t.Context(), `UPDATE sessions SET raw_uri = 'file:///next'`)
+	require.NoError(t, err)
+	time.AfterFunc(200*time.Millisecond, func() { _ = slow.Commit(t.Context()) })
+	var uri string
+	require.NoError(t, pgx.BeginFunc(t.Context(), h.pool, func(tx pgx.Tx) error {
+		uri, err = names(t.Context(), tx, "s000")
+		return err
+	}))
+	require.Equal(t, "file:///next", uri)
+}
+
+func TestAPushSeesThatTheChoiceChanged(t *testing.T) {
+	h := newHouse(t, 1)
+	uri := h.text(`SELECT raw_uri FROM sessions`)
+	still := func() (ok bool) {
+		require.NoError(t, pgx.BeginFunc(t.Context(), h.pool, func(tx pgx.Tx) (err error) {
+			ok, err = h.files.StillCurrent(t.Context(), tx, uri)
+			return err
+		}))
+		return ok
+	}
+	require.True(t, still())
+	// A move waits for the push that is committing.
+	push, err := h.pool.Begin(t.Context())
+	require.NoError(t, err)
+	_, err = h.files.StillCurrent(t.Context(), push, uri)
+	require.NoError(t, err)
+	chosen := make(chan error, 1)
+	go func() { chosen <- h.files.Choose(t.Context(), h.place(h.files, "new")) }()
+	select {
+	case err := <-chosen:
+		t.Fatalf("the choice did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	require.NoError(t, push.Commit(t.Context()))
+	require.NoError(t, <-chosen)
+	require.False(t, still())
+}
+
+func TestServersThatStartTogetherAgree(t *testing.T) {
+	h := newHouse(t, 0)
+	fresh := h.new + "-fresh"
+	ids := make(chan string, 6)
+	for range cap(ids) {
+		go func() {
+			f, err := Open(h.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + fresh}})
+			if err != nil {
+				ids <- err.Error()
+				return
+			}
+			defer f.Close()
+			ids <- f.places[0].ID()
+		}()
+	}
+	first := <-ids
+	for range cap(ids) - 1 {
+		require.Equal(t, first, <-ids)
+	}
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_places WHERE id = $1`, first))
+}
+
+func TestAFileThatChangesIsNotStored(t *testing.T) {
+	h := newHouse(t, 0)
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("cut sho"), 9, "")
+	require.ErrorIs(t, err, errOther)
+	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("different"), 9, strings.Repeat("0", 64))
+	require.ErrorIs(t, err, errOther)
+	require.Zero(t, inside(t, h.new))
+	require.Nil(t, h.place(h.files, "new").Health().Problem, "the place is not to blame")
+}
+
+func TestSecretsStayOutOfErrors(t *testing.T) {
+	const sas = "sv=2024-11-04&sp=rwdl&sig=DISTINCTIVE"
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<Error><Message>Not allowed.\nThe URL was " + r.URL.String() + "</Message><AuthenticationErrorDetail>" + r.URL.RawQuery + "</AuthenticationErrorDetail></Error>"))
+	}))
+	t.Cleanup(refuses.Close)
+	for _, at := range []string{"http://127.0.0.1:1", refuses.URL} {
+		b := mustOpen(t, subject{setting: Setting{Var: "PROSA_STORAGE", Address: "azblob://account/raw?endpoint=" + at, Secret: sas}})
+		p := AsProblem(b.Put(t.Context(), "x", strings.NewReader("x"), 1))
+		require.NotNil(t, p)
+		require.NotContains(t, p.Error()+p.Err.Error(), "DISTINCTIVE")
+	}
+	for _, end := range []string{"https://key:DISTINCTIVE@host", "https://host?sig=DISTINCTIVE", "https://host%23DISTINCTIVE", "DISTINCTIVE:%zz"} {
+		_, err := Setting{Var: "PROSA_STORAGE", Address: "s3://bucket?endpoint=" + end}.parse(nil)
+		require.Error(t, err, end)
+		require.NotContains(t, err.Error(), "DISTINCTIVE")
+	}
+}

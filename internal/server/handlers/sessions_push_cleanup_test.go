@@ -243,7 +243,7 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			push("first")
 			push("second")
 			require.Equal(t, []string{"second"}, p.fake.bodies())
-			uri, _, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6)
+			uri, _, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6, "")
 			require.NoError(t, err)
 			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
 			require.NoError(t, err)

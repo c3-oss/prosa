@@ -283,7 +283,7 @@ func TestFullDisk(t *testing.T) {
 	require.Equal(t, Full, p.Kind)
 	_, err = f.Size(t.Context(), "too/large")
 	require.ErrorIs(t, err, ErrNotFound)
-	require.NoError(t, f.Put(t.Context(), "fits/too", strings.NewReader("small"), 5), "the failed write gave its room back")
+	require.NoError(t, f.Put(t.Context(), "also/fits", strings.NewReader("small"), 5), "the failed write gave its room back")
 }
 
 func TestFolderKeepsInside(t *testing.T) {

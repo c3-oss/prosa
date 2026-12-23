@@ -147,6 +147,18 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		return "", "", err
 	}
 	m, err := p.readMark(ctx)
+	if errors.Is(err, ErrNotFound) {
+		// Two servers that start together would each write a mark of their own.
+		conn, e := pgx.ConnectConfig(ctx, p.files.pool.Config().ConnConfig.Copy())
+		if e != nil {
+			return "", "", fmt.Errorf("connect to postgres: %w", e)
+		}
+		defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+		if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(3, 0)`); err != nil {
+			return "", "", fmt.Errorf("lock the mark of the place: %w", err)
+		}
+		m, err = p.readMark(ctx)
+	}
 	missing := errors.Is(err, ErrNotFound) || (err != nil && !known && AsProblem(err).Kind == Denied)
 	switch {
 	case err != nil && !missing:
@@ -263,12 +275,13 @@ func (p *Place) confirm(ctx context.Context) error {
 }
 
 // put stores a file, packed when the place wants that.
-func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size int64) (uri string, stored int64, err error) {
+// It fails when body is not what size and hash say. An empty hash is not compared.
+func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size int64, hash string) (uri string, stored int64, err error) {
 	if err := p.ready(ctx); err != nil {
 		return "", 0, err
 	}
 	defer func() {
-		if err != nil && !errors.Is(err, context.Canceled) {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errOther) {
 			err = p.failed(err)
 		}
 	}()
@@ -280,8 +293,12 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 	if p.Pack {
 		var s spool
 		defer s.Close()
-		if err := pack(&s, body); err != nil {
+		sum := newHashing()
+		if err := pack(&s, io.TeeReader(body, sum)); err != nil {
 			return "", 0, err
+		}
+		if sum.n != size || (hash != "" && sum.Hex() != hash) {
+			return "", 0, errOther
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
@@ -293,6 +310,9 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 	defer p.mu.Unlock()
 	return p.base + key, size, nil
 }
+
+// errOther says that a file changed after its hash was taken.
+var errOther = errors.New("the raw file changed while it was being stored")
 
 // undo removes a file that may have been stored before its write failed.
 func (p *Place) undo(ctx context.Context, key string, err error) {

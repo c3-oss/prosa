@@ -2,9 +2,11 @@ package rawstore
 
 import (
 	"context"
+	"errors"
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -34,7 +36,7 @@ func send(ctx context.Context, client *http.Client, body io.ReadSeeker, make fun
 		resp, err := client.Do(req)
 		again := err != nil || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500
 		if !again || try == webTries || ctx.Err() != nil {
-			return resp, err
+			return resp, withoutURL(err)
 		}
 		if resp != nil {
 			_ = resp.Body.Close()
@@ -46,6 +48,15 @@ func send(ctx context.Context, client *http.Client, body io.ReadSeeker, make fun
 		case <-time.After(wait + rand.N(wait)):
 		}
 	}
+}
+
+// withoutURL leaves the address out of an error, because it can carry a token.
+func withoutURL(err error) error {
+	var full *url.Error
+	if errors.As(err, &full) {
+		return full.Err
+	}
+	return err
 }
 
 // rangeHeader asks for part of a file. A length below zero means the rest.

@@ -145,6 +145,8 @@ func outcome(j *prosav1.StorageJob) string {
 		return files + " moved. Each one was read back and compared with its hash."
 	case j.Kind == "clean" && stopped:
 		return "Stopped after " + files + "."
+	case j.Kind == "clean" && j.FailedFiles > 0:
+		return pluralize(j.FailedFiles, "old copy stays", "old copies stay") + ", because the file that replaced it is not well or cannot be read. Check the files to repair them."
 	case j.Kind == "clean":
 		return "The old copies are removed."
 	}

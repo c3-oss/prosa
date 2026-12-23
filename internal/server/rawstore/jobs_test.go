@@ -74,7 +74,7 @@ func (h *house) open() *Files {
 // push does what the handler does with a file and its row.
 func (h *house) push(id, body string) {
 	h.Helper()
-	uri, stored, err := h.files.Put(h.Context(), NewKey("dev", "codex", id, time.Now()), strings.NewReader(body), int64(len(body)))
+	uri, stored, err := h.files.Put(h.Context(), NewKey("dev", "codex", id, time.Now()), strings.NewReader(body), int64(len(body)), "")
 	require.NoError(h, err)
 	sum := sha256.Sum256([]byte(body))
 	hash := hex.EncodeToString(sum[:])
@@ -318,7 +318,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	require.NoError(t, os.Mkdir(h.old, 0o700))
 
 	put := func(f *Files) error {
-		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1)
+		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 		return err
 	}
 	require.Equal(t, Stranger, AsProblem(put(h.files)).Kind)
@@ -385,7 +385,7 @@ func TestTwoPlacesWithOneName(t *testing.T) {
 	f := h.open()
 	p := h.place(f, "new")
 	require.Contains(t, p.Base(), "~")
-	uri, _, err := p.put(t.Context(), "a/b.jsonl", strings.NewReader("mine"), 4)
+	uri, _, err := p.put(t.Context(), "a/b.jsonl", strings.NewReader("mine"), 4, "")
 	require.NoError(t, err)
 	rc, _, err := f.OpenURI(t.Context(), uri, 0, -1)
 	require.NoError(t, err)

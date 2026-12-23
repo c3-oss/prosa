@@ -171,7 +171,10 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 	if _, has := u.User.Password(); has || (u.User != nil && u.Scheme != "sftp") {
 		return fail("take the password out of the address and put it in %s_SECRET, so that the address can be shown", s.Var)
 	}
-	q := u.Query()
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return fail("the options after the question mark cannot be read. A %% in them is written as %%25")
+	}
 	allow := func(names ...string) error {
 		for name := range q {
 			if name != "compress" && !slices.Contains(names, name) {
@@ -198,7 +201,10 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 	}
 	end, err := url.Parse(endpoint)
 	if err != nil || (endpoint != "" && (end.Host == "" || (end.Scheme != "http" && end.Scheme != "https"))) {
-		return fail("the endpoint %q is not an address. Write it as https://host or http://host:port", q.Get("endpoint"))
+		return fail("the endpoint is not an address. Write it as https://host or http://host:port")
+	}
+	if end.User != nil || end.RawQuery != "" || end.Fragment != "" {
+		return fail("the endpoint has more than a host in it. Keys go into %[1]s_KEY and %[1]s_SECRET, so that the address can be shown", s.Var)
 	}
 	if endpoint != "" {
 		q.Set("endpoint", endpoint)
