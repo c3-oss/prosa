@@ -164,6 +164,9 @@ func TestIndexFollowsTheServer(t *testing.T) {
 	require.Empty(t, after[1].Kinds, "a parent without subagents orchestrates nothing")
 	require.Equal(t, int64(9), after[0].Tokens)
 	require.Equal(t, []string{"child", "parent", "late", "old"}, ids(before), "a page keeps what it was given")
+
+	server.push("late", "", testRocket, time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC), 1)
+	require.Equal(t, []string{"child", "parent"}, ids(read()), "a change is found whenever it dates a session")
 }
 
 func (s *fakeServer) client(t *testing.T) prosav1connect.SessionsServiceClient {
@@ -297,6 +300,45 @@ func TestIndexEndsWithAServerThatRepeatsAPage(t *testing.T) {
 			require.Len(t, held.facts, tc.apart+tc.atOnce)
 		})
 	}
+}
+
+// A subagent that moves between two pages of changes is not shown under the
+// parent it left.
+func TestIndexShowsChangesFromOneMoment(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour)
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := at.AddDate(0, 0, -1)
+	server.push("from", "", testRocket, at.Add(-2*time.Hour), 1)
+	server.push("to", "", testRocket, at.Add(-2*time.Hour), 1)
+	server.push("child", "from", testRocket, at.Add(time.Minute), 1)
+	_, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+
+	for _, id := range []string{"from", "to"} {
+		server.push(id, "", testRocket, at.Add(-2*time.Hour), 2)
+	}
+	server.push("child", "from", testRocket, at.Add(time.Minute), 2)
+	for i := range sessionsListBatch {
+		server.push(fmt.Sprintf("s%05d", i), "", testRocket, at.Add(-time.Duration(i)*time.Second), 1)
+	}
+	server.agePushes(5 * time.Minute)
+	x.mu.Lock()
+	x.asOf, x.seenAt = x.asOf.Add(-10*time.Minute), x.seenAt.Add(-10*time.Minute)
+	x.mu.Unlock()
+	var once sync.Once
+	server.mu.Lock()
+	server.reading = func(*prosav1.ListRequest) {
+		once.Do(func() { server.push("child", "to", testRocket, at.Add(time.Minute), 3) })
+	}
+	server.mu.Unlock()
+	held, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+	require.Len(t, held.facts, sessionsListBatch+3)
+	require.Equal(t, "to", held.byID("child").Parent)
+	require.Empty(t, held.byID("from").Kinds)
+	require.Equal(t, []string{"orchestrator"}, held.byID("to").Kinds)
 }
 
 // The clock of a device may be ahead. Its session comes up when that time has

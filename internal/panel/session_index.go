@@ -26,6 +26,7 @@ const (
 	indexServeStale  = 5 * time.Minute // how long memory stands in for a server that fails
 	indexFullRefresh = 6 * time.Hour
 	indexConcurrency = 4
+	indexLooks       = 3 // at changes that come in several pages
 )
 
 // fact is the part of a session the map and the project pages add up.
@@ -239,7 +240,7 @@ func (x *sessionIndex) reloadAll(ctx context.Context) error {
 }
 
 func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
-	facts, asOf, err := x.fetch(ctx, &prosav1.ListRequest{Since: timestamppb.New(since)})
+	facts, asOf, _, err := x.fetch(ctx, &prosav1.ListRequest{Since: timestamppb.New(since)})
 	if err != nil {
 		return err
 	}
@@ -289,10 +290,24 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 	return nil
 }
 
+// changes reads the sessions pushed since a moment, and where the next look
+// starts. Pages of one look can differ on who the parent of a session is, so it
+// looks again from when it began, until all that came since fits in one page.
 func (x *sessionIndex) changes(ctx context.Context, since time.Time) ([]*fact, time.Time, error) {
-	return x.fetch(ctx, &prosav1.ListRequest{
-		Since: timestamppb.New(time.Unix(0, 0)), SyncedSince: timestamppb.New(since),
-	})
+	var changed []*fact
+	for range indexLooks {
+		found, asOf, paged, err := x.fetch(ctx, &prosav1.ListRequest{
+			Since: timestamppb.New(indexFrom), SyncedSince: timestamppb.New(since),
+		})
+		if err != nil {
+			return nil, since, err
+		}
+		changed, since = merge(changed, found, indexFrom), asOf
+		if !paged {
+			break
+		}
+	}
+	return changed, since, nil
 }
 
 // newer orders facts from the latest to the earliest.
@@ -321,8 +336,11 @@ func merge(old, changed []*fact, since time.Time) []*fact {
 	return append(out, changed...)
 }
 
-// indexUntil is past every session, also one from a clock that is ahead.
-var indexUntil = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+// Every session starts between these two, also one from a clock that is wrong.
+var (
+	indexFrom  = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	indexUntil = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+)
 
 // goesOn reports whether a list has more than this page of it.
 func goesOn(page *prosav1.ListResponse) bool {
@@ -330,28 +348,28 @@ func goesOn(page *prosav1.ListResponse) bool {
 }
 
 // fetch reads every session that req asks for, newest first, and where the
-// next look for changes starts. A push meanwhile can hide only the session it
-// changes, and that look finds it.
-func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) ([]*fact, time.Time, error) {
+// next look for changes starts. When it is paged, a push meanwhile can hide only
+// the session it changes, and that look finds it.
+func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) (out []*fact, asOf time.Time, paged bool, err error) {
 	req.Until, req.Limit = timestamppb.New(indexUntil), sessionsListBatch
-	asOf := time.Now()
+	asOf = time.Now()
 	first, err := x.list(ctx, req)
 	if err != nil {
-		return nil, asOf, err
+		return nil, asOf, false, err
 	}
 	sessions := first.Sessions
 	if goesOn(first) {
 		rest, err := x.fetchRest(ctx, req, sessions[len(sessions)-1], int(first.TotalCount)-len(sessions))
 		if err != nil {
-			return nil, asOf, err
+			return nil, asOf, false, err
 		}
 		sessions = append(sessions, rest...)
 	}
-	if first.AsOf != nil {
-		asOf = first.AsOf.AsTime()
+	if first.AsOf != nil { // an older server lists everything again at each look
+		asOf, paged = first.AsOf.AsTime(), goesOn(first)
 	}
 	places, seen := map[string]*place{}, make(map[string]bool, len(sessions))
-	out := make([]*fact, 0, len(sessions))
+	out = make([]*fact, 0, len(sessions))
 	for _, s := range sessions {
 		if !seen[s.Id] {
 			seen[s.Id] = true
@@ -359,7 +377,7 @@ func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) ([]*
 		}
 	}
 	slices.SortStableFunc(out, newer)
-	return out, asOf, nil
+	return out, asOf, paged, nil
 }
 
 // fetchRest reads the sessions after last, about count of them, in stretches

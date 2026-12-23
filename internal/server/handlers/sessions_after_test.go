@@ -49,7 +49,7 @@ func TestListContinuesAfterASession(t *testing.T) {
 		return resp.Msg, nil
 	}
 
-	next := &prosav1.ListRequest{Since: timestamppb.New(time.Unix(0, 0)), Until: timestamppb.New(at.Add(time.Hour)), Limit: 2}
+	next := &prosav1.ListRequest{Since: timestamppb.New(time.Time{}), Until: timestamppb.New(at.Add(time.Hour)), Limit: 2}
 	var read []string
 	var totals []int64
 	for {

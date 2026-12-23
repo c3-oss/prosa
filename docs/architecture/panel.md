@@ -134,6 +134,11 @@ from the index. Every page uses the same sums, so their figures agree.
 - Then every page asks the server what was pushed since the last look
   (`synced_since`) and puts it in place, whenever the session started. Pages
   within one second share a look. The times are the server's (`as_of`).
+- One page of changes is from one moment, and several may not be: a subagent can
+  move from one session to another between them. Such a look is followed by one
+  for what was pushed since it began, until that fits in a page, or three times
+  at most. While more than a thousand sessions a minute are pushed, a list may
+  mix two moments until the next look.
 - A server that does not know `after_id` repeats a page once more than a
   thousand sessions started at the same moment. The load then fails and says so.
 - A session dated ahead of the clock is in memory and shows when its time comes.
