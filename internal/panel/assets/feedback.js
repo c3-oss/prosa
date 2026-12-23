@@ -22,19 +22,20 @@
   const isFragment = ev => ev.detail.elt !== document.body;
 
   // --- parts of a page ---------------------------------------------------------
+  // The control may be gone when the answer comes, so the request itself says
+  // when it ends.
   document.addEventListener('htmx:beforeSend', ev => {
     if (!isFragment(ev)) return;
+    const { elt, target, xhr } = ev.detail;
     wait();
-    ev.detail.elt.classList.add('is-used');
-    ev.detail.target?.setAttribute('aria-busy', 'true');
-  });
-
-  document.addEventListener('htmx:afterRequest', ev => {
-    if (!isFragment(ev) || !ev.detail.xhr) return;
-    arrive();
-    ev.detail.elt.classList.remove('is-used');
-    ev.detail.target?.removeAttribute('aria-busy');
-    if (ev.detail.successful) document.querySelector('.failure')?.remove();
+    elt.classList.add('is-used');
+    target?.setAttribute('aria-busy', 'true');
+    xhr.addEventListener('loadend', () => {
+      arrive();
+      elt.classList.remove('is-used');
+      target?.removeAttribute('aria-busy');
+      if (xhr.status >= 200 && xhr.status < 300) settle(target);
+    }, { once: true });
   });
 
   // --- whole pages ---------------------------------------------------------------
@@ -50,9 +51,17 @@
   });
 
   // --- no answer -------------------------------------------------------------------
-  function fail(message, again) {
-    document.querySelector('.failure')?.remove();
-    const box = document.createElement('div');
+  const failed = new Map(); // what did not load, and how to ask for it again
+  let box;
+
+  function settle(part) {
+    if (failed.delete(part) && !failed.size) box.remove();
+  }
+
+  function fail(part, message, again, label = 'Try again') {
+    box?.remove();
+    failed.set(part, again);
+    box = document.createElement('div');
     box.className = 'pop failure';
     box.setAttribute('role', 'alert');
     const words = document.createElement('p');
@@ -62,13 +71,20 @@
     retry.type = close.type = 'button';
     retry.className = 'btn btn-primary';
     close.className = 'btn btn-quiet';
-    retry.textContent = 'Try again';
+    retry.textContent = label;
     close.textContent = 'Dismiss';
-    retry.addEventListener('click', () => { box.remove(); again(); });
-    close.addEventListener('click', () => box.remove());
+    const leave = () => {
+      const all = [...failed.values()];
+      failed.clear();
+      box.remove();
+      return all;
+    };
+    retry.addEventListener('click', () => leave().forEach(ask => ask()));
+    close.addEventListener('click', leave);
     box.append(words, retry, close);
     document.body.append(box);
   }
+  window.sayFailure = (...what) => fail('', ...what);
 
   function reason(status) {
     if (!status) return 'The panel did not answer. Check that it is running.';
@@ -79,8 +95,8 @@
 
   for (const type of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     document.addEventListener(type, ev => {
-      const { elt, xhr, requestConfig: asked } = ev.detail;
-      fail(reason(xhr?.status), () => {
+      const { elt, target, xhr, requestConfig: asked } = ev.detail;
+      fail(target, reason(xhr?.status), () => {
         if (elt.isConnected) htmx.ajax(asked.verb.toUpperCase(), asked.path, { source: elt, event: asked.triggeringEvent });
         else location.reload();
       });

@@ -237,9 +237,15 @@
   });
 
   // --- how a page is shown -------------------------------------------------------
-  function keep(name, value) {
+  async function keep(name, value) {
     const csrf = document.querySelector('input[name=csrf]')?.value || '';
-    fetch('/settings/keep', { method: 'POST', keepalive: true, body: new URLSearchParams({ name, value, csrf }) }).catch(() => {});
+    const answer = await fetch('/settings/keep', {
+      method: 'POST', keepalive: true, redirect: 'manual', body: new URLSearchParams({ name, value, csrf }),
+    }).catch(() => null);
+    if (answer?.status === 204) return;
+    if (answer?.type === 'opaqueredirect' || answer?.status === 403) {
+      sayFailure('This was not saved, because your login changed.', () => location.reload(), 'Reload');
+    } else sayFailure('This was not saved.', () => keep(name, value));
   }
 
   document.addEventListener('click', ev => {
