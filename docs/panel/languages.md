@@ -194,7 +194,9 @@ language, at 320, 360, 390, 768, 1024 and 1440 px and in both shapes, and lists
 what is clipped, squeezed, wrapped, on top of something else, out of its row or
 wider than the screen. It needs Chrome and a panel with the [dev
 login](../architecture/panel.md#dev-login-development), and takes about a minute.
-It changes the settings of that login while it runs and puts them back.
+It changes the settings of that login while it runs and puts them back. The form
+that authorizes a device needs a device that asks, so look at that one yourself:
+the check only sees the page of a request that expired.
 
 With the dev login there is one more language, `en-XA`: English with accents, a
 third longer and between brackets. It shows at a glance what was not translated.
