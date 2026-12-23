@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -60,6 +61,9 @@ func reconcileWithServer(
 		return counts, fmt.Errorf("list local manifest: %w", err)
 	}
 	counts.localTotal = len(local)
+	if err := markTaken(ctx, push, local, serverHas); err != nil {
+		return counts, err
+	}
 
 	var work []string
 	backfill := map[string]store.PushedBackfill{}
@@ -74,7 +78,7 @@ func reconcileWithServer(
 		remote, ok := serverHas[row.ID]
 		if remote.Elsewhere {
 			counts.elsewhere++
-			// Prune asks the organization of this login, which does not have it.
+			// Prune asks as this login, which does not have it.
 			if row.PushedHash != "" {
 				backfill[row.ID] = store.PushedBackfill{}
 			}
@@ -148,7 +152,37 @@ type serverManifestRow struct {
 	RawHash           string
 	ProjectionVersion int
 	LastSyncedAt      time.Time
-	Elsewhere         bool // in another organization of the same person
+	Elsewhere         bool // under another login of this computer
+}
+
+// askLimit is how many sessions the server answers for at a time.
+const askLimit = 5000
+
+// markTaken adds to the manifest the sessions that another person sent from this
+// computer, so that they are not sent again and again to be refused. A server
+// that does not know the question names none.
+func markTaken(ctx context.Context, push *pusher, local []store.ManifestRow, serverHas map[string]serverManifestRow) error {
+	var ask []string
+	for _, row := range local {
+		if _, ok := serverHas[row.ID]; !ok && !row.Pruned {
+			ask = append(ask, row.ID)
+		}
+	}
+	for ids := range slices.Chunk(ask, askLimit) {
+		resp, err := push.client.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{AskIds: ids}))
+		if err != nil {
+			if isRemoteUnavailable(err) {
+				push.markRemoteUnavailable()
+			}
+			return fmt.Errorf("manifest rpc: %w", err)
+		}
+		for _, e := range resp.Msg.Entries {
+			if e.Elsewhere {
+				serverHas[e.Id] = serverManifestRow{Elsewhere: true}
+			}
+		}
+	}
+	return nil
 }
 
 func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {

@@ -74,7 +74,7 @@ const (
 	pushSkippedRemoteUnavailable
 	pushSkippedNoUsage
 	pushSkippedPruned
-	pushSkippedElsewhere // it is in another organization of the same person
+	pushSkippedElsewhere // it is on the server under another login of this computer
 )
 
 const (
@@ -485,7 +485,7 @@ func logPush(sessionID string, outcome pushOutcome, err error) {
 	case pushSkippedPruned:
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "pruned")
 	case pushSkippedElsewhere:
-		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "another_organization")
+		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "another_login")
 	case pushFailed:
 		slog.Warn("push failed", "session", sessionID, "err", err)
 	}

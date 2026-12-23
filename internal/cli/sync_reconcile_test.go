@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,8 @@ import (
 type fakeSessionsClient struct {
 	// manifestPages maps after_id ("" for first page) → response.
 	manifestPages map[string]*prosav1.ManifestResponse
+	// taken are sessions that another person sent from this computer.
+	taken         []string
 	manifestErr   error
 	pushed        []*prosav1.PushRequest
 	pushCalls     int
@@ -78,6 +81,15 @@ func (f *fakeSessionsClient) ListChildren(_ context.Context, _ *connect.Request[
 func (f *fakeSessionsClient) Manifest(_ context.Context, req *connect.Request[prosav1.ManifestRequest]) (*connect.Response[prosav1.ManifestResponse], error) {
 	if f.manifestErr != nil {
 		return nil, f.manifestErr
+	}
+	if len(req.Msg.AskIds) > 0 {
+		out := &prosav1.ManifestResponse{}
+		for _, id := range f.taken {
+			if slices.Contains(req.Msg.AskIds, id) {
+				out.Entries = append(out.Entries, &prosav1.ManifestEntry{Id: id, Elsewhere: true})
+			}
+		}
+		return connect.NewResponse(out), nil
 	}
 	resp, ok := f.manifestPages[req.Msg.AfterId]
 	if !ok {

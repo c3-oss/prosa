@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -171,6 +173,24 @@ func TestReconcileLeavesOutWhatIsElsewhere(t *testing.T) {
 	_, err = reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
 	require.NoError(t, err)
 	require.Equal(t, 1, prunable(), "back in the first organization")
+}
+
+// What another person sent from this computer is not sent again to be refused.
+func TestReconcileLeavesWhatAnotherPersonSent(t *testing.T) {
+	ctx := context.Background()
+	fx := newReconcileFixture(t, "dev")
+	fx.addSession(t, ctx, "dev", "theirs")
+	fx.addSession(t, ctx, "dev", "mine")
+	fx.fake.taken = []string{"theirs"}
+	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Equal(t, 1, counts.elsewhere)
+	require.Zero(t, counts.errs)
+	require.Equal(t, 1, counts.sent)
+
+	outcome, err := fx.pusher.pushChunkError(connect.NewError(connect.CodeAlreadyExists, errors.New("under another person")))
+	require.NoError(t, err)
+	require.Equal(t, pushSkippedElsewhere, outcome)
 }
 
 func TestSyncSummaryShowsPruneAdvisory(t *testing.T) {

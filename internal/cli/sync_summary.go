@@ -199,9 +199,9 @@ func (sc *syncCounts) prunableText() string {
 
 func (sc *syncCounts) elsewhereText() string {
 	if sc.elsewhere == 1 {
-		return "1 session is in another organization, and stays there"
+		return "1 session is on the server under another login of this computer, and stays there"
 	}
-	return fmt.Sprintf("%d sessions are in another organization, and stay there", sc.elsewhere)
+	return fmt.Sprintf("%d sessions are on the server under another login of this computer, and stay there", sc.elsewhere)
 }
 
 func (sc *syncCounts) legacySummaryText() string {
