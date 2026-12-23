@@ -118,7 +118,8 @@ func (f *Files) Named(name string) (*Place, error) {
 }
 
 // Current is the place for new files: the one that the owner chose, or the main
-// one when there is no choice or the main one changed since.
+// one when there is no choice or the main one changed since. It is a Problem when
+// this server does not know the place.
 func (f *Files) Current(ctx context.Context) (*Place, error) {
 	if f.pool == nil {
 		return f.places[0], nil
@@ -146,7 +147,15 @@ func (f *Files) current(ctx context.Context, q querier) (*Place, error) {
 	if p := f.byID(chosen); p != nil {
 		return p, nil
 	}
-	return main, nil
+	// Another server may know that place, and may have moved everything there.
+	where := "a place"
+	if err := q.QueryRow(ctx, `SELECT address FROM storage_places WHERE id = $1`, chosen).Scan(&where); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read storage_places: %w", err)
+	}
+	return nil, &Problem{
+		Kind: Unset, Say: "New files go to " + where + ", and the settings of this server do not name it.",
+		Fix: "Add it to the settings again, or send new files to another place.",
+	}
 }
 
 // Choose sends new files to p from now on.

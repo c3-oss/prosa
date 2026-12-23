@@ -147,7 +147,11 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		return "", "", err
 	}
 	m, err := p.readMark(ctx)
-	if errors.Is(err, ErrNotFound) {
+	// Without the right to list a bucket, S3 says "denied" for a file that is not there.
+	missing := func(err error) bool {
+		return errors.Is(err, ErrNotFound) || (err != nil && !known && AsProblem(err).Kind == Denied)
+	}
+	if missing(err) {
 		// Two servers that start together would each write a mark of their own.
 		conn, e := pgx.ConnectConfig(ctx, p.files.pool.Config().ConnConfig.Copy())
 		if e != nil {
@@ -159,21 +163,30 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		}
 		m, err = p.readMark(ctx)
 	}
-	missing := errors.Is(err, ErrNotFound) || (err != nil && !known && AsProblem(err).Kind == Denied)
-	switch {
-	case err != nil && !missing:
-		return "", "", err
-	case missing && known:
-		if there, all, err := p.sample(ctx, base); err != nil {
+	if missing(err) && AsProblem(err).Kind == Denied {
+		if e := p.try(ctx, nil); e != nil { // it is not only the mark that cannot be read
 			return "", "", err
-		} else if all > 0 && !there {
-			return "", "", &Problem{
-				Kind: Stranger, Say: fmt.Sprintf("%s answers, but the %s that prosa keeps there %s missing.", p.Title(), count(all, "file"), are(all)),
-				Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back.",
-			}
+		}
+	}
+	switch {
+	case err != nil && !missing(err):
+		return "", "", err
+	case missing(err) && known:
+		there, all, err := p.sample(ctx, base)
+		if err != nil {
+			return "", "", err
+		}
+		gone := &Problem{Kind: Emptied, Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back, or until you say that it is meant to be empty."}
+		switch {
+		case all > 0 && !there:
+			gone.Say = fmt.Sprintf("%s answers, but the %s that prosa keeps there %s missing.", p.Title(), count(all, "file"), are(all))
+			return "", "", gone
+		case all == 0 && p.onDisk():
+			gone.Say = fmt.Sprintf("%s answers, but the file %s that prosa left there is missing.", p.Title(), markName)
+			return "", "", gone
 		}
 		return id, base, p.writeMark(ctx, id)
-	case missing:
+	case missing(err):
 		id = strings.ToLower(rand.Text())
 		if err := p.writeMark(ctx, id); err != nil {
 			return "", "", err
@@ -191,8 +204,27 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 	return id, base, err
 }
 
+// AcceptEmpty takes a place whose files are gone for the same place, when the owner
+// says that this is right: the disk was replaced, or was emptied on purpose.
+func (p *Place) AcceptEmpty(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
+	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Emptied {
+		return cmpErr(err, errors.New(p.Title()+" is not empty, so there is nothing to accept"))
+	}
+	if err := p.writeMark(ctx, p.ID()); err != nil {
+		return AsProblem(err)
+	}
+	return p.join(ctx)
+}
+
 // register writes the place down and settles how the raw_uri of its files begins.
 func (p *Place) register(ctx context.Context, id string) (base string, err error) {
+	// Asked before the transaction: the pool may have one connection only.
+	there, all, err := p.sample(ctx, p.base0)
+	if err != nil {
+		return "", fmt.Errorf("register the place: %w", err)
+	}
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('storage_places'))`); err != nil {
 			return err
@@ -206,14 +238,8 @@ func (p *Place) register(ctx context.Context, id string) (base string, err error
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE base = $1)`, base).Scan(&taken); err != nil {
 			return err
 		}
-		if !taken { // files from before there were places, unless they are elsewhere
-			there, all, err := p.sample(ctx, base)
-			if err != nil {
-				return err
-			}
-			taken = all > 0 && !there
-		}
-		if taken {
+		// Files from before there were places are in this one, unless they are elsewhere.
+		if taken || (all > 0 && !there) {
 			base += "~" + id[:min(6, len(id))] + "/"
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO storage_places(id, base, address, name) VALUES ($1, $2, $3, $4)`, id, base, p.Address, p.Name)

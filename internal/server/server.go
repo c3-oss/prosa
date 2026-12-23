@@ -60,6 +60,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	base := []connect.HandlerOption{recover, readMax}
 	authed := append(append([]connect.HandlerOption{}, base...), connect.WithInterceptors(auth.Interceptor(authSvc)))
 
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	s.registerHealth(base...)
 	s.registerAuth(authSvc, authed...)
 	s.registerAppTokens(authSvc, authed...)
@@ -110,6 +111,11 @@ func (s *Server) Serve(ctx context.Context) error {
 	srv.RegisterOnShutdown(s.events.Close)
 	go s.raw.Watch(ctx)
 	go s.raw.Work(ctx)
+	if p, err := s.raw.Current(ctx); err != nil {
+		slog.Error("storage: new raw files have nowhere to go", "err", err)
+	} else {
+		slog.Info("storage: new raw files go to "+p.Title(), "set_by", p.Var)
+	}
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }

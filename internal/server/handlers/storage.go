@@ -40,7 +40,10 @@ func (h *StorageHandler) GetStorage(ctx context.Context, _ *connect.Request[pros
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	current, err := h.Raw.Current(ctx)
-	if err != nil {
+	var away *rawstore.Problem
+	if errors.As(err, &away) {
+		out.Trouble = troubleProto(away)
+	} else if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	for _, p := range h.Raw.Places() {
@@ -159,6 +162,20 @@ func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return connect.NewResponse(&prosav1.ChooseStoragePlaceResponse{}), nil
+}
+
+func (h *StorageHandler) AcceptEmptyStoragePlace(ctx context.Context, req *connect.Request[prosav1.AcceptEmptyStoragePlaceRequest]) (*connect.Response[prosav1.AcceptEmptyStoragePlaceResponse], error) {
+	p, err := h.named(ctx, req.Msg.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.AcceptEmpty(ctx); err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	if _, err := h.Raw.Check(ctx, false); err != nil && !errors.Is(err, rawstore.ErrBusy) {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&prosav1.AcceptEmptyStoragePlaceResponse{}), nil
 }
 
 func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Request[prosav1.StartStorageJobRequest]) (*connect.Response[prosav1.StartStorageJobResponse], error) {

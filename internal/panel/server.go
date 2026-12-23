@@ -228,6 +228,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("GET "+storagePath+"/move", p.requireSession(p.handleStorageMove))
 	p.mux.HandleFunc("POST "+storagePath+"/move", p.requireSession(p.csrfProtected(p.handleStorageMove)))
 	p.mux.HandleFunc(storagePath+"/test", p.requireSession(p.csrfProtected(p.handleStorageTest)))
+	p.mux.HandleFunc(storagePath+"/accept", p.requireSession(p.csrfProtected(p.handleStorageAccept)))
 	p.mux.HandleFunc(storagePath+"/check", p.requireSession(p.csrfProtected(p.handleStorageCheck)))
 	p.mux.HandleFunc(storagePath+"/clean", p.requireSession(p.csrfProtected(p.handleStorageClean)))
 	p.mux.HandleFunc(storagePath+"/state", p.requireSession(p.csrfProtected(p.handleStorageState)))

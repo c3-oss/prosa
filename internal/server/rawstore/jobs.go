@@ -189,7 +189,8 @@ func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
 		plan.Why = &Problem{Kind: Full, Say: "There is not enough room in " + to.Where + ".", Fix: "Free some space there first."}
 	}
 	now, err := f.Current(ctx)
-	if err != nil {
+	var away *Problem
+	if err != nil && !errors.As(err, &away) {
 		return nil, err
 	}
 	plan.NewFilesThere = now == to
@@ -477,8 +478,8 @@ func asFault(err error) error {
 	return err
 }
 
-// report writes a fault down. A file that is lost here is no reason for a device
-// to delete its own, so the server stops saying that it has it: "prosa prune"
+// report writes a fault down. A file that is lost or out of reach here is no reason
+// for a device to delete its own, so the server stops saying that it has it: "prosa prune"
 // keeps the file of the device, and the next "prosa sync" sends it again.
 func (r *run) report(ctx context.Context, o one, bad *fault) error {
 	r.failed.Add(1)
@@ -487,7 +488,7 @@ func (r *run) report(ctx context.Context, o one, bad *fault) error {
 			SELECT id, $3, raw_uri, $4 FROM sessions WHERE id = $1 AND raw_uri = $2 FOR UPDATE
 			ON CONFLICT (session_id) DO UPDATE SET kind = EXCLUDED.kind, uri = EXCLUDED.uri, detail = EXCLUDED.detail
 				WHERE storage_problems.kind = 'unset' OR EXCLUDED.kind <> 'unset'`, o.id, o.uri, bad.kind, bad.detail)
-		if err != nil || tag.RowsAffected() == 0 || bad.kind == "unset" {
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id = $1`, o.id)
@@ -578,6 +579,12 @@ func (r *run) sweep(ctx context.Context) error {
 	}
 	for _, l := range all {
 		err := r.f.verify(ctx, l.now, true)
+		var bad *fault
+		if errors.As(err, &bad) {
+			if err := r.report(ctx, l.now, bad); err != nil {
+				return err
+			}
+		}
 		if err == nil {
 			_, err = r.f.discard(ctx, l.now.id, l.old)
 		}
@@ -905,22 +912,25 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 		return err
 	}
 	now, err := pgx.CollectOneRow(rows, scanOne)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows): // the session is gone too
-		err = nil
-	case err == nil && now.uri != old.uri:
-		err = r.f.verify(ctx, now, true)
-	}
-	if err == nil {
-		var free bool
-		if free, err = r.f.discard(ctx, old.id, old.uri); err == nil && !free {
-			_, err = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, old.uri) // it is in use
-		}
+	gone := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !gone {
+		return err
 	}
 	var bad *fault
-	if errors.As(asFault(err), &bad) {
+	if !gone && now.uri != old.uri {
+		if err := r.f.verify(ctx, now, true); errors.As(err, &bad) {
+			return r.report(ctx, now, bad)
+		} else if err != nil {
+			return err
+		}
+	}
+	free, err := r.f.discard(ctx, old.id, old.uri)
+	if errors.As(asFault(err), &bad) { // its place is not set up
 		r.failed.Add(1)
 		return nil
+	}
+	if err == nil && !free { // it is in use
+		_, err = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, old.uri)
 	}
 	if err != nil {
 		return err

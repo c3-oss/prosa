@@ -48,6 +48,9 @@ const (
 	// StorageServiceChooseStoragePlaceProcedure is the fully-qualified name of the StorageService's
 	// ChooseStoragePlace RPC.
 	StorageServiceChooseStoragePlaceProcedure = "/prosa.v1.StorageService/ChooseStoragePlace"
+	// StorageServiceAcceptEmptyStoragePlaceProcedure is the fully-qualified name of the
+	// StorageService's AcceptEmptyStoragePlace RPC.
+	StorageServiceAcceptEmptyStoragePlaceProcedure = "/prosa.v1.StorageService/AcceptEmptyStoragePlace"
 	// StorageServiceStartStorageJobProcedure is the fully-qualified name of the StorageService's
 	// StartStorageJob RPC.
 	StorageServiceStartStorageJobProcedure = "/prosa.v1.StorageService/StartStorageJob"
@@ -68,6 +71,9 @@ type StorageServiceClient interface {
 	PlanStorageMove(context.Context, *connect.Request[v1.PlanStorageMoveRequest]) (*connect.Response[v1.PlanStorageMoveResponse], error)
 	// ChooseStoragePlace sends new files to a place. The others stay where they are.
 	ChooseStoragePlace(context.Context, *connect.Request[v1.ChooseStoragePlaceRequest]) (*connect.Response[v1.ChooseStoragePlaceResponse], error)
+	// AcceptEmptyStoragePlace says that a place whose files are gone is meant to be
+	// empty, and looks for the sessions whose files were there.
+	AcceptEmptyStoragePlace(context.Context, *connect.Request[v1.AcceptEmptyStoragePlaceRequest]) (*connect.Response[v1.AcceptEmptyStoragePlaceResponse], error)
 	StartStorageJob(context.Context, *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error)
 	SetStorageJobState(context.Context, *connect.Request[v1.SetStorageJobStateRequest]) (*connect.Response[v1.SetStorageJobStateResponse], error)
 }
@@ -113,6 +119,12 @@ func NewStorageServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(storageServiceMethods.ByName("ChooseStoragePlace")),
 			connect.WithClientOptions(opts...),
 		),
+		acceptEmptyStoragePlace: connect.NewClient[v1.AcceptEmptyStoragePlaceRequest, v1.AcceptEmptyStoragePlaceResponse](
+			httpClient,
+			baseURL+StorageServiceAcceptEmptyStoragePlaceProcedure,
+			connect.WithSchema(storageServiceMethods.ByName("AcceptEmptyStoragePlace")),
+			connect.WithClientOptions(opts...),
+		),
 		startStorageJob: connect.NewClient[v1.StartStorageJobRequest, v1.StartStorageJobResponse](
 			httpClient,
 			baseURL+StorageServiceStartStorageJobProcedure,
@@ -130,13 +142,14 @@ func NewStorageServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // storageServiceClient implements StorageServiceClient.
 type storageServiceClient struct {
-	getStorage         *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
-	getStorageJob      *connect.Client[v1.GetStorageJobRequest, v1.GetStorageJobResponse]
-	testStoragePlace   *connect.Client[v1.TestStoragePlaceRequest, v1.TestStoragePlaceResponse]
-	planStorageMove    *connect.Client[v1.PlanStorageMoveRequest, v1.PlanStorageMoveResponse]
-	chooseStoragePlace *connect.Client[v1.ChooseStoragePlaceRequest, v1.ChooseStoragePlaceResponse]
-	startStorageJob    *connect.Client[v1.StartStorageJobRequest, v1.StartStorageJobResponse]
-	setStorageJobState *connect.Client[v1.SetStorageJobStateRequest, v1.SetStorageJobStateResponse]
+	getStorage              *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	getStorageJob           *connect.Client[v1.GetStorageJobRequest, v1.GetStorageJobResponse]
+	testStoragePlace        *connect.Client[v1.TestStoragePlaceRequest, v1.TestStoragePlaceResponse]
+	planStorageMove         *connect.Client[v1.PlanStorageMoveRequest, v1.PlanStorageMoveResponse]
+	chooseStoragePlace      *connect.Client[v1.ChooseStoragePlaceRequest, v1.ChooseStoragePlaceResponse]
+	acceptEmptyStoragePlace *connect.Client[v1.AcceptEmptyStoragePlaceRequest, v1.AcceptEmptyStoragePlaceResponse]
+	startStorageJob         *connect.Client[v1.StartStorageJobRequest, v1.StartStorageJobResponse]
+	setStorageJobState      *connect.Client[v1.SetStorageJobStateRequest, v1.SetStorageJobStateResponse]
 }
 
 // GetStorage calls prosa.v1.StorageService.GetStorage.
@@ -164,6 +177,11 @@ func (c *storageServiceClient) ChooseStoragePlace(ctx context.Context, req *conn
 	return c.chooseStoragePlace.CallUnary(ctx, req)
 }
 
+// AcceptEmptyStoragePlace calls prosa.v1.StorageService.AcceptEmptyStoragePlace.
+func (c *storageServiceClient) AcceptEmptyStoragePlace(ctx context.Context, req *connect.Request[v1.AcceptEmptyStoragePlaceRequest]) (*connect.Response[v1.AcceptEmptyStoragePlaceResponse], error) {
+	return c.acceptEmptyStoragePlace.CallUnary(ctx, req)
+}
+
 // StartStorageJob calls prosa.v1.StorageService.StartStorageJob.
 func (c *storageServiceClient) StartStorageJob(ctx context.Context, req *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error) {
 	return c.startStorageJob.CallUnary(ctx, req)
@@ -186,6 +204,9 @@ type StorageServiceHandler interface {
 	PlanStorageMove(context.Context, *connect.Request[v1.PlanStorageMoveRequest]) (*connect.Response[v1.PlanStorageMoveResponse], error)
 	// ChooseStoragePlace sends new files to a place. The others stay where they are.
 	ChooseStoragePlace(context.Context, *connect.Request[v1.ChooseStoragePlaceRequest]) (*connect.Response[v1.ChooseStoragePlaceResponse], error)
+	// AcceptEmptyStoragePlace says that a place whose files are gone is meant to be
+	// empty, and looks for the sessions whose files were there.
+	AcceptEmptyStoragePlace(context.Context, *connect.Request[v1.AcceptEmptyStoragePlaceRequest]) (*connect.Response[v1.AcceptEmptyStoragePlaceResponse], error)
 	StartStorageJob(context.Context, *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error)
 	SetStorageJobState(context.Context, *connect.Request[v1.SetStorageJobStateRequest]) (*connect.Response[v1.SetStorageJobStateResponse], error)
 }
@@ -227,6 +248,12 @@ func NewStorageServiceHandler(svc StorageServiceHandler, opts ...connect.Handler
 		connect.WithSchema(storageServiceMethods.ByName("ChooseStoragePlace")),
 		connect.WithHandlerOptions(opts...),
 	)
+	storageServiceAcceptEmptyStoragePlaceHandler := connect.NewUnaryHandler(
+		StorageServiceAcceptEmptyStoragePlaceProcedure,
+		svc.AcceptEmptyStoragePlace,
+		connect.WithSchema(storageServiceMethods.ByName("AcceptEmptyStoragePlace")),
+		connect.WithHandlerOptions(opts...),
+	)
 	storageServiceStartStorageJobHandler := connect.NewUnaryHandler(
 		StorageServiceStartStorageJobProcedure,
 		svc.StartStorageJob,
@@ -251,6 +278,8 @@ func NewStorageServiceHandler(svc StorageServiceHandler, opts ...connect.Handler
 			storageServicePlanStorageMoveHandler.ServeHTTP(w, r)
 		case StorageServiceChooseStoragePlaceProcedure:
 			storageServiceChooseStoragePlaceHandler.ServeHTTP(w, r)
+		case StorageServiceAcceptEmptyStoragePlaceProcedure:
+			storageServiceAcceptEmptyStoragePlaceHandler.ServeHTTP(w, r)
 		case StorageServiceStartStorageJobProcedure:
 			storageServiceStartStorageJobHandler.ServeHTTP(w, r)
 		case StorageServiceSetStorageJobStateProcedure:
@@ -282,6 +311,10 @@ func (UnimplementedStorageServiceHandler) PlanStorageMove(context.Context, *conn
 
 func (UnimplementedStorageServiceHandler) ChooseStoragePlace(context.Context, *connect.Request[v1.ChooseStoragePlaceRequest]) (*connect.Response[v1.ChooseStoragePlaceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.StorageService.ChooseStoragePlace is not implemented"))
+}
+
+func (UnimplementedStorageServiceHandler) AcceptEmptyStoragePlace(context.Context, *connect.Request[v1.AcceptEmptyStoragePlaceRequest]) (*connect.Response[v1.AcceptEmptyStoragePlaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.StorageService.AcceptEmptyStoragePlace is not implemented"))
 }
 
 func (UnimplementedStorageServiceHandler) StartStorageJob(context.Context, *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error) {

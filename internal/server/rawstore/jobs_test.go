@@ -331,9 +331,9 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 		return err
 	}
-	require.Equal(t, Stranger, AsProblem(put(h.files)).Kind)
+	require.Equal(t, Emptied, AsProblem(put(h.files)).Kind)
 	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
-	require.Equal(t, Stranger, AsProblem(err).Kind, "the file is not lost")
+	require.Equal(t, Emptied, AsProblem(err).Kind, "the file is not lost")
 
 	job, err := h.files.Check(t.Context(), true)
 	require.NoError(t, err)

@@ -8,6 +8,8 @@
   {{if .Failure}}<p class="notice is-bad" role="alert">{{.Failure}}</p>{{end}}
   {{if .Outcome}}<p class="notice" role="status">{{.Outcome}}</p>{{end}}
 
+  {{with .Trouble}}<p class="notice is-bad" role="alert"><b>{{.Say}}</b> {{.Fix}}</p>{{end}}
+
   {{with .Job}}
   <section class="sheet">
     {{template "sheet-head" (list .Title)}}
@@ -30,6 +32,11 @@
           <p>{{.Where}}</p>
           {{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{end}}
           <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} Set by <code>{{.Variable}}</code>.{{end}}</p>
+          {{if and .Set .Trouble (eq .Trouble.Kind "emptied")}}<form method="post" action="/settings/storage/accept" data-confirm="Is the right disk there, and are its files gone for good? prosa then uses this place again and looks for what is missing. Devices that still have those files send them again.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button class="btn" type="submit">It is meant to be empty</button>
+          </form>{{end}}
           {{if and .Trouble .Trouble.Cause}}<details><summary class="link-btn">What it answered</summary><p class="note mono">{{.Trouble.Cause}}</p></details>{{end}}
         </div>
         {{if .Set}}<div class="btn-row">
@@ -46,7 +53,7 @@
     </ul>
     <details class="storage-add"{{if not .Choices}} open{{end}}>
       <summary class="link-btn">Add another place</summary>
-      <p>Add a line like one of these to the settings of the server and restart it. The place then shows up here, and you can test it before you use it. The name after <code>PROSA_STORAGE_</code> is yours to choose.</p>
+      <p>Add a line like one of these to the settings of the server and restart it. With Docker Compose they go under <code>environment</code> of the server, followed by <code>docker compose up -d</code>. The place then shows up here, and you can test it before you use it. The name after <code>PROSA_STORAGE_</code> is yours to choose.</p>
       <pre>PROSA_STORAGE_DISK=file:///mnt/disk/prosa
 PROSA_STORAGE_CLOUD=s3://my-bucket?endpoint=https://s3.example.com
 PROSA_STORAGE_GOOGLE=gs://my-bucket

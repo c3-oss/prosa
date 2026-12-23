@@ -25,10 +25,14 @@
     {{if .Plan.OutOfReach}}<p class="storage-bad">{{pluralize .Plan.OutOfReach "file is" "files are"}} in a place that is not set up, so {{if eq .Plan.OutOfReach 1}}it stays{{else}}they stay{{end}} there.</p>{{end}}
   </section>
 
-  {{if not .Plan.Trouble}}
+  {{if or (not .Plan.Trouble) (and .Tight (not .Plan.NewFilesThere))}}
   <form class="sheet" method="post" action="/settings/storage/move">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="to" value="{{.To.Name}}">
+    {{if .Tight}}
+    {{template "sheet-head" (list "Only the new ones")}}
+    <p>There may still be room for the files to come. They go to the new place from now on, and the others stay where they are.</p>
+    {{else}}
     {{template "sheet-head" (list "How it goes")}}
     <ol class="storage-how">
       <li>New files go to the new place from now on.</li>
@@ -37,8 +41,9 @@
     </ol>
     <label class="check"><input type="checkbox" name="remove" value="1"> Remove each old copy once its file has moved</label>
     <p class="note">Without this the old copies stay, and you can remove them later.</p>
+    {{end}}
     <div class="btn-row">
-      {{if .From}}<button class="btn btn-primary" type="submit" name="what" value="all">Move {{pluralize .Plan.Files "file" "files"}}</button>{{end}}
+      {{if and .From (not .Tight)}}<button class="btn btn-primary" type="submit" name="what" value="all">Move {{pluralize .Plan.Files "file" "files"}}</button>{{end}}
       {{if not .Plan.NewFilesThere}}<button class="btn" type="submit" name="what" value="new">Only send new files there</button>{{end}}
       <a class="btn btn-quiet" href="/settings/storage">Cancel</a>
     </div>

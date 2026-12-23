@@ -24,6 +24,11 @@ type fakeStorageService struct {
 	storage *prosav1.GetStorageResponse
 	started []*prosav1.StartStorageJobRequest
 	refuse  error
+	plan    *prosav1.PlanStorageMoveResponse
+}
+
+func (f *fakeStorageService) PlanStorageMove(context.Context, *connect.Request[prosav1.PlanStorageMoveRequest]) (*connect.Response[prosav1.PlanStorageMoveResponse], error) {
+	return connect.NewResponse(f.plan), nil
 }
 
 func (f *fakeStorageService) GetStorage(context.Context, *connect.Request[prosav1.GetStorageRequest]) (*connect.Response[prosav1.GetStorageResponse], error) {
@@ -89,7 +94,7 @@ func TestStoragePageSaysWhatIsWrong(t *testing.T) {
 func TestStorageChangesNeedTheForm(t *testing.T) {
 	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{{Name: "main", Current: true, Files: 1}}}}
 	p := newStoragePanel(t, svc)
-	for _, path := range []string{"move", "check", "clean", "state", "test"} {
+	for _, path := range []string{"move", "check", "clean", "state", "test", "accept"} {
 		w := askStorage(t, p, http.MethodPost, "/settings/storage/"+path, url.Values{"csrf": {"forged"}})
 		require.Equal(t, http.StatusForbidden, w.Code, path)
 	}
@@ -117,4 +122,20 @@ func TestStorageProgress(t *testing.T) {
 	require.Empty(t, w.Header().Get("HX-Refresh"))
 	w = askStorage(t, p, http.MethodGet, "/settings/storage/job?id=7&state=paused", nil)
 	require.Equal(t, "true", w.Header().Get("HX-Refresh"))
+}
+
+// A disk that is too small for everything can still take the files to come.
+func TestStorageMoveWithoutRoomForAll(t *testing.T) {
+	svc := &fakeStorageService{plan: &prosav1.PlanStorageMoveResponse{
+		To: &prosav1.StoragePlace{Name: "next"}, From: []*prosav1.StoragePlace{{Name: "main", Files: 9}}, Files: 9,
+		Trouble: &prosav1.StorageTrouble{Kind: "full", Say: "There is not enough room."},
+	}}
+	p := newStoragePanel(t, svc)
+	page := func() string {
+		return askStorage(t, p, http.MethodGet, "/settings/storage/move?to=next", nil).Body.String()
+	}
+	require.Contains(t, page(), "Only send new files there")
+	require.NotContains(t, page(), `value="all"`)
+	svc.plan.To.Trouble = svc.plan.Trouble
+	require.NotContains(t, page(), "Only send new files there")
 }

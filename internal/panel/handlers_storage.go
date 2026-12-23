@@ -131,7 +131,8 @@ func aboutTime(d time.Duration) string {
 }
 
 // outcome is the sentence for a job that has ended.
-func outcome(j *prosav1.StorageJob) string {
+// old is how many old copies there still are.
+func outcome(j *prosav1.StorageJob, old int64) string {
 	files := pluralize(j.DoneFiles, "file", "files")
 	stopped := j.State == "stopped"
 	switch {
@@ -139,6 +140,8 @@ func outcome(j *prosav1.StorageJob) string {
 		return "The move was stopped after " + files + "."
 	case j.Kind == "move" && j.FailedFiles > 0:
 		return files + " moved. " + pluralize(j.FailedFiles, "file", "files") + " could not be read, see below."
+	case j.Kind == "move" && j.RemoveOld && old > 0:
+		return files + " moved. " + pluralize(old, "old copy is", "old copies are") + " still there, because the place they are in did not let them go. See below."
 	case j.Kind == "move" && j.RemoveOld:
 		return files + " moved, and the old copies are removed."
 	case j.Kind == "move":
@@ -146,7 +149,7 @@ func outcome(j *prosav1.StorageJob) string {
 	case j.Kind == "clean" && stopped:
 		return "Stopped after " + files + "."
 	case j.Kind == "clean" && j.FailedFiles > 0:
-		return pluralize(j.FailedFiles, "old copy stays", "old copies stay") + ", because the file that replaced it is not well or cannot be read. Check the files to repair them."
+		return pluralize(j.FailedFiles, "old copy stays", "old copies stay") + ". Either its place is not set up, or the file that replaced it is not well. Check the files to repair them."
 	case j.Kind == "clean":
 		return "The old copies are removed."
 	}
@@ -185,19 +188,19 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure stri
 	}
 	data := map[string]any{
 		"Title": "Storage", "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Tabs": settingsTabs("storage"), "Failure": failure,
-		"Places": places, "Files": files, "Job": newStorageJob(msg.Job, places),
+		"Trouble": msg.Trouble, "Places": places, "Files": files, "Job": newStorageJob(msg.Job, places),
 		"OldCopies": msg.OldCopies, "OldBytes": msg.OldCopyBytes, "ProblemCount": msg.ProblemCount,
 		"Choices": len(slices.DeleteFunc(slices.Clone(places), func(p storagePlace) bool { return !p.Set })) > 1,
 	}
 	for _, j := range []*prosav1.StorageJob{msg.LastMove, msg.LastCheck, msg.LastClean} {
 		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == "" {
 			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
-				data["ended"], data["Outcome"] = j.FinishedAt.AsTime(), outcome(j)
+				data["ended"], data["Outcome"] = j.FinishedAt.AsTime(), outcome(j, msg.OldCopies)
 			}
 		}
 	}
 	if j := msg.LastCheck; j != nil {
-		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(j.FinishedAt.AsTime()), stamp(j.FinishedAt.AsTime()), outcome(j)
+		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(j.FinishedAt.AsTime()), stamp(j.FinishedAt.AsTime()), outcome(j, 0)
 	}
 
 	held, err := p.index.soon(r.Context(), indexFrom)
@@ -386,9 +389,7 @@ func storageProblems(list []*prosav1.StorageProblem, held *sessionList, names de
 		if f := held.ids[one.SessionId]; f != nil {
 			title, _ := promptTitle(f.Prompt)
 			v.Title = cmp.Or(title, "(no prompt)")
-			if one.Kind != "unset" {
-				v.Next = names.of(f.DeviceID) + " sends it again on its next sync, if it still has it."
-			}
+			v.Next = names.of(f.DeviceID) + " sends it again on its next sync, if it still has it."
 		}
 		out = append(out, v)
 	}
@@ -439,8 +440,10 @@ func (p *Panel) handleStorageMove(w http.ResponseWriter, r *http.Request) {
 	if plan.To.Packed {
 		need = "about, because files are compressed there"
 	}
+	// Too little room for everything may be enough for what is still to come.
+	tight := plan.Trouble != nil && plan.Trouble.Kind == "full" && plan.To.Trouble == nil
 	p.render(w, r, "storage_move", map[string]any{
-		"Title": "Move the files", "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Plan": plan, "To": newStoragePlace(plan.To), "From": from, "Need": need,
+		"Title": "Move the files", "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Plan": plan, "To": newStoragePlace(plan.To), "From": from, "Need": need, "Tight": tight,
 	})
 }
 
@@ -461,6 +464,13 @@ func (p *Panel) handleStorageTest(w http.ResponseWriter, r *http.Request) {
 		passed = passed && s.Trouble == nil
 	}
 	p.render(w, r, "storage_test", map[string]any{"Steps": steps, "Passed": passed})
+}
+
+func (p *Panel) handleStorageAccept(w http.ResponseWriter, r *http.Request) {
+	p.storageDo(w, r, func(ctx context.Context) error {
+		_, err := p.clients.Storage.AcceptEmptyStoragePlace(ctx, connect.NewRequest(&prosav1.AcceptEmptyStoragePlaceRequest{Name: r.FormValue("name")}))
+		return err
+	})
 }
 
 func (p *Panel) handleStorageCheck(w http.ResponseWriter, r *http.Request) {

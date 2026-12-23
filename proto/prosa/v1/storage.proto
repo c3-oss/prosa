@@ -20,6 +20,9 @@ service StorageService {
   rpc PlanStorageMove(PlanStorageMoveRequest) returns (PlanStorageMoveResponse);
   // ChooseStoragePlace sends new files to a place. The others stay where they are.
   rpc ChooseStoragePlace(ChooseStoragePlaceRequest) returns (ChooseStoragePlaceResponse);
+  // AcceptEmptyStoragePlace says that a place whose files are gone is meant to be
+  // empty, and looks for the sessions whose files were there.
+  rpc AcceptEmptyStoragePlace(AcceptEmptyStoragePlaceRequest) returns (AcceptEmptyStoragePlaceResponse);
   rpc StartStorageJob(StartStorageJobRequest) returns (StartStorageJobResponse);
   rpc SetStorageJobState(SetStorageJobStateRequest) returns (SetStorageJobStateResponse);
 }
@@ -91,6 +94,7 @@ message GetStorageResponse {
   int64 problem_count = 7;
   int64 old_copies = 8;
   int64 old_copy_bytes = 9;
+  StorageTrouble trouble = 10; // set when new files have nowhere to go
 }
 
 message GetStorageJobRequest {
@@ -136,6 +140,12 @@ message ChooseStoragePlaceRequest {
 }
 
 message ChooseStoragePlaceResponse {}
+
+message AcceptEmptyStoragePlaceRequest {
+  string name = 1;
+}
+
+message AcceptEmptyStoragePlaceResponse {}
 
 message StartStorageJobRequest {
   string kind = 1; // move, check or clean

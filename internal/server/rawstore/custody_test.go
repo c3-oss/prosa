@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,9 +38,93 @@ func TestCleanKeepsTheLastGoodCopy(t *testing.T) {
 	job := h.do(h.files.Clean(t.Context()))
 	require.EqualValues(t, 1, job.Failed)
 	require.Equal(t, 1, inside(t, h.old))
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`), "the device keeps its file")
 	job = h.do(h.files.Check(t.Context(), true))
 	require.EqualValues(t, 1, job.Fixed)
 	h.requireWhole(h.files)
+}
+
+// The file may be lost with its place, so a device keeps its own.
+func TestAPlaceThatIsNotSetUpAnymore(t *testing.T) {
+	h := newHouse(t, 2)
+	away, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new}})
+	require.NoError(t, err)
+	t.Cleanup(away.Close)
+	job, err := away.Check(t.Context(), true)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, h.run(away, job).Failed)
+	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`))
+	// The place is back.
+	h.do(h.files.Check(t.Context(), false))
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`))
+}
+
+func TestAServerThatDoesNotKnowTheChoice(t *testing.T) {
+	h := newHouse(t, 1)
+	behind, err := Open(t.Context(), h.pool, h.settings()[:1])
+	require.NoError(t, err)
+	t.Cleanup(behind.Close)
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.Equal(t, Unset, AsProblem(err).Kind)
+	require.ErrorContains(t, err, h.new)
+	require.NoError(t, behind.Choose(t.Context(), behind.places[0]))
+	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.NoError(t, err)
+}
+
+// An unmounted disk leaves an empty folder, also when nothing was moved there yet.
+func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
+	h := newHouse(t, 2)
+	require.NoError(t, os.RemoveAll(h.new))
+	require.NoError(t, os.MkdirAll(h.new, 0o700))
+	files := h.open()
+	fresh := h.place(files, "new")
+	require.Equal(t, Emptied, fresh.Health().Problem.Kind)
+	_, err := files.Move(t.Context(), fresh, true)
+	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.Zero(t, inside(t, h.new))
+	require.Error(t, h.place(files, "main").AcceptEmpty(t.Context()))
+	id := fresh.ID()
+	require.NoError(t, fresh.AcceptEmpty(t.Context()))
+	require.Equal(t, id, fresh.ID())
+	job, err := files.Move(t.Context(), fresh, true)
+	require.NoError(t, err)
+	require.Equal(t, Done, h.run(files, job).State)
+	h.requireWhole(files)
+}
+
+// The disk died, and a new one is at the same address.
+func TestADiskThatWasReplaced(t *testing.T) {
+	h := newHouse(t, 2)
+	require.NoError(t, os.RemoveAll(h.old))
+	require.NoError(t, os.MkdirAll(h.old, 0o700))
+	files := h.open()
+	main := h.place(files, "main")
+	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.NoError(t, main.AcceptEmpty(t.Context()))
+	job, err := files.Check(t.Context(), false)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, h.run(files, job).Failed)
+	h.files = files
+	h.push("s000", "again")
+	h.push("s001", "again")
+	h.requireWhole(files)
+}
+
+func TestOneConnectionIsEnoughToStart(t *testing.T) {
+	h := newHouse(t, 0)
+	cfg := h.pool.Config().Copy()
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(one.Close)
+	started := time.Now()
+	f, err := Open(t.Context(), one, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "postgres://"}})
+	require.NoError(t, err)
+	t.Cleanup(f.Close)
+	require.Less(t, time.Since(started), 10*time.Second)
 }
 
 func TestACopyThatIsGoingIsNotUsed(t *testing.T) {
