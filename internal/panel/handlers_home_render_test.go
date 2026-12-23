@@ -87,7 +87,7 @@ func (s fakeAnalyticsService) GetReport(_ context.Context, req *connect.Request[
 		}},
 		"error_rates": {Headers: []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"}, Rows: []*prosav1.AnalyticsRow{
 			row("claude-opus-4-5", "2", "2", "6", `[["2026-05-30T09:00:00Z", "claude-code", "github.com/c3-oss/prosa", "sess-1"]]`), row("gpt-5-codex", "1", "4", "6", "[]"),
-		}},
+		}, PreviousRows: []*prosav1.AnalyticsRow{row("gpt-5-codex", "2", "2", "2", "[]")}},
 		"hours": {Headers: []string{"HOUR", "SESSIONS"}, Rows: []*prosav1.AnalyticsRow{
 			row("09", "5"), row("14", "3"),
 		}},

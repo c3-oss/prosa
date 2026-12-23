@@ -190,9 +190,8 @@ the report: `error_rates` has the flagged sessions of a model, how many of
 its sessions were checked, how many were checked in all, also when none is
 flagged, and the latest flagged ones for the list. A row of that list takes its
 prompt and figures from the index while its session still matches the filters,
-and is as the report has it otherwise. Reports that a page compares
-are one entry of the cache and always of one age: `error_rates` of the window and
-of the one before, which ends a microsecond earlier. The length of sessions and
+and is as the report has it otherwise. The report brings the window before it too
+(`compare_since`), counted at the same moment. The length of sessions and
 the figures of Delegation come from the index alone. The tools of a project
 come from one report with its exact remotes and folders (`projects` in the
 request), where an empty name stands for the sessions without a project.
@@ -200,8 +199,9 @@ request), where an empty name stands for the sessions without a project.
 The panel keeps the last 256 reports. A selection without sessions loads none
 ahead of the click.
 
-`error_rates`, `projects` and `synced_since` belong to the server's API, so the
-server is updated before the panel, or together with it.
+`error_rates`, `projects`, `compare_since`, `synced_since` and `after_id` belong
+to the server's API, so the server is updated before the panel, or together with
+it.
 
 ### Order of a list
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -59,7 +60,7 @@ func TestInsightsTopics(t *testing.T) {
 		reports []string
 		want    []string
 	}{
-		{"/insights", []string{"error_rates", "error_rates", "tools"}, []string{
+		{"/insights", []string{"error_rates", "tools"}, []string{
 			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
 			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
 			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
@@ -89,7 +90,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
 			">Top delegating sessions<", "/sessions?session=one\"", ">By parent agent<", "subagents-table",
 		}},
-		{"/insights/issues", []string{"error_rates", "error_rates"}, []string{
+		{"/insights/issues", []string{"error_rates"}, []string{
 			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",
 			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
 		}},
@@ -173,7 +174,7 @@ func TestWarmInsightsCoversEveryTopic(t *testing.T) {
 	}
 	slices.Sort(names)
 	require.Equal(t, []string{
-		"error_rates", "error_rates", "session_kinds", "tools", "usage_by_model",
+		"error_rates", "session_kinds", "tools", "usage_by_model",
 	}, names)
 }
 
@@ -225,16 +226,16 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	t.Cleanup(letGo) // a failure below must not leave the server waiting
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
-	old := &cachedReport{resps: []*prosav1.GetReportResponse{{Headers: []string{"old"}}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
+	old := &cachedReport{resp: &prosav1.GetReportResponse{Headers: []string{"old"}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
 	p.reports = &reportCache{entries: map[string]*cachedReport{reportKey(req): old}}
 
 	got, err := p.report(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, []string{"old"}, got[0].Headers)
+	require.Equal(t, []string{"old"}, got.Headers)
 	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
 
 	p.reports.mu.Lock()
-	p.reports.entries[reportKey(req)] = &cachedReport{resps: old.resps, at: now.Add(-16 * time.Minute), stale: old.stale}
+	p.reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
 	p.reports.mu.Unlock()
 	// It takes no answer while the refresh is held.
 	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -245,69 +246,28 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	time.AfterFunc(20*time.Millisecond, letGo)
 	got, err = p.report(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got[0].Headers)
+	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got.Headers)
 	require.Equal(t, int32(1), asked.Load())
 }
 
-// The flagged counts of both windows are always of the same age.
-func TestComparedReportsRefreshTogether(t *testing.T) {
-	win, err := newInsightsWindow("30d", time.Now())
-	require.NoError(t, err)
-	var mu sync.Mutex
-	var held chan struct{} // the report about the window before waits for it
-	p := newPanelWithFakes(t, fakeSessionsService{}, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
-		mu.Lock()
-		wait := held
-		mu.Unlock()
-		if wait != nil && req.Until.AsTime().Before(win.since) {
-			<-wait
-		}
-	}})
-	p.reports = &reportCache{}
-	load := func(topic string) (now, before int) {
-		var out insightsReports
-		require.NoError(t, p.loadReports(t.Context(), out.specs(filterChoice{}, win, topic)))
-		return len(out.errors.Rows), len(out.prevErrors.Rows)
-	}
-	now, before := load(topicSummary)
-	require.Positive(t, now*before)
-
-	p.reports.mu.Lock()
-	for key, e := range p.reports.entries { // stale, and empty as they were then
-		if len(e.resps) == 2 {
-			p.reports.entries[key] = &cachedReport{resps: []*prosav1.GetReportResponse{{}, {}}, at: time.Now().Add(-2 * reportFresh), stale: e.stale}
-		}
-	}
-	p.reports.mu.Unlock()
-	wait := make(chan struct{})
-	letGo := sync.OnceFunc(func() { close(wait) })
-	t.Cleanup(letGo)
-	mu.Lock()
-	held = wait
-	mu.Unlock()
-	for _, topic := range []string{topicIssues, topicSummary, topicIssues} {
-		now, before = load(topic)
-		require.Equal(t, []int{0, 0}, []int{now, before})
-		time.Sleep(20 * time.Millisecond)
-	}
-	letGo()
-	require.Eventually(t, func() bool {
-		now, before = load(topicIssues)
-		return now > 0 && before > 0
-	}, 5*time.Second, 5*time.Millisecond)
-}
-
-// The server compares times to the microsecond and includes both ends.
-func TestComparedWindowsDoNotOverlap(t *testing.T) {
+// The flagged counts of both windows are always of the same moment.
+func TestComparedWindowsAreOneReport(t *testing.T) {
 	t.Parallel()
-	win, err := newInsightsWindow("12h", time.Date(2026, 5, 20, 12, 0, 0, 1234, time.UTC))
-	require.NoError(t, err)
-	var out insightsReports
-	specs := out.specs(filterChoice{}, win, topicIssues)
-	require.Len(t, specs, 1)
-	now, before := specs[0].reqs[0], specs[0].reqs[1]
-	require.Equal(t, now.Since.AsTime(), now.Since.AsTime().Truncate(time.Microsecond))
-	require.Equal(t, now.Since.AsTime().Add(-time.Microsecond), before.Until.AsTime())
+	for last, compared := range map[string]bool{"12h": true, "30d": true, "all": false} {
+		win, err := newInsightsWindow(last, time.Now())
+		require.NoError(t, err)
+		var out insightsReports
+		specs := out.specs(filterChoice{}, win, topicIssues)
+		require.Len(t, specs, 1)
+		req := specs[0].req
+		require.Equal(t, compared, req.CompareSince != nil, last)
+		if compared {
+			require.Equal(t, req.Until.AsTime().Sub(req.Since.AsTime()), req.Since.AsTime().Sub(req.CompareSince.AsTime()))
+		}
+		alone := proto.Clone(req).(*prosav1.GetReportRequest)
+		alone.CompareSince = nil
+		require.Equal(t, compared, reportKey(req) != reportKey(alone))
+	}
 }
 
 func TestReportKeysTellWindowsApart(t *testing.T) {

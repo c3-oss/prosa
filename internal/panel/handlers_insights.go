@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
@@ -71,35 +73,25 @@ func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
 // added up from the session index.
 type insightsReports struct {
 	tools, kinds, usageByModel *prosav1.GetReportResponse
-	errors, prevErrors         *prosav1.GetReportResponse // error_rates of this window and the one before
+	errors                     *prosav1.GetReportResponse // error_rates, with those of the window before
 }
 
 // specs lists the reports the topics need, each one once.
 func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...string) []reportSpec {
-	ask := func(report string, from, to time.Time) *prosav1.GetReportRequest {
-		return dashboardReportRequest(report, from, to, c.Agents, c.Projects, c.Devices, c.Profiles)
-	}
-	need := func(in ...string) bool {
-		return slices.ContainsFunc(in, func(t string) bool { return slices.Contains(topics, t) })
-	}
 	var specs []reportSpec
-	add := func(name string, dsts []**prosav1.GetReportResponse, reqs ...*prosav1.GetReportRequest) {
-		specs = append(specs, reportSpec{name: name, reqs: reqs, dsts: dsts})
-	}
-	window := func(report string, dst **prosav1.GetReportResponse, in ...string) {
-		if need(in...) {
-			add(report, []**prosav1.GetReportResponse{dst}, ask(report, w.since, w.until))
+	need := func(report string, dst **prosav1.GetReportResponse, in ...string) *prosav1.GetReportRequest {
+		req := dashboardReportRequest(report, w.since, w.until, c.Agents, c.Projects, c.Devices, c.Profiles)
+		if slices.ContainsFunc(in, func(t string) bool { return slices.Contains(topics, t) }) {
+			specs = append(specs, reportSpec{req, dst})
 		}
+		return req
 	}
-	window("usage_by_model", &out.usageByModel, topicModels)
-	window("tools", &out.tools, topicSummary, topicTools)
-	window("session_kinds", &out.kinds, topicTools)
-	if need(topicSummary, topicIssues) {
-		dsts, reqs := []**prosav1.GetReportResponse{&out.errors}, []*prosav1.GetReportRequest{ask("error_rates", w.since, w.until)}
-		if !w.prevSince.IsZero() { // compared with these, so of the same age
-			dsts, reqs = append(dsts, &out.prevErrors), append(reqs, ask("error_rates", w.prevSince, w.since.Add(-time.Microsecond)))
-		}
-		add("error_rates", dsts, reqs...)
+	need("usage_by_model", &out.usageByModel, topicModels)
+	need("tools", &out.tools, topicSummary, topicTools)
+	need("session_kinds", &out.kinds, topicTools)
+	rates := need("error_rates", &out.errors, topicSummary, topicIssues)
+	if !w.prevSince.IsZero() {
+		rates.CompareSince = timestamppb.New(w.prevSince)
 	}
 	return specs
 }

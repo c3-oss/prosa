@@ -348,9 +348,9 @@ func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Tim
 		}
 	}
 	slices.Sort(req.Projects)
-	resps, err := p.report(r.Context(), req)
+	resp, err := p.report(r.Context(), req)
 	if err != nil {
 		return nil, err
 	}
-	return buildBarRows(resps[0].GetRows(), 10), nil
+	return buildBarRows(resp.GetRows(), 10), nil
 }

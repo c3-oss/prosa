@@ -261,7 +261,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	}
 	v.Text = issueSentence(v.issuesView, ran)
 	// Zero means the server kept no text from back then, not a clean window.
-	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
+	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
 	// The report may be older. A session that has left the selection since stays
