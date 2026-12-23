@@ -175,15 +175,32 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 	}
 }
 
-func TestACardWithAFailedCallIsNotAllCopied(t *testing.T) {
-	t.Parallel()
-	copied := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{Inherited: true}}}
-	failed := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{}, Failed: "No capacity left"}}
-	all, mixed := &render.Fleet{}, &render.Fleet{}
-	sumFleet(all, []render.Turn{copied, copied})
-	sumFleet(mixed, []render.Turn{copied, failed})
-	require.True(t, all.Inherited)
-	require.False(t, mixed.Inherited)
+func TestACardSaysWhichFailedCallsAreCopies(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	self := pricedPanelSession("self", "Do it", 1)
+	self.Agent, self.ParentSessionId, self.StartedAt = "codex", "parent", timestamppb.New(noon)
+	const failed, started = "collab spawn failed: agent thread limit reached", `{"task_name":"/root/a"}`
+	card := func(calls ...*prosav1.Turn) string {
+		turns := buildDisplayTurns(calls, "")
+		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, func(id string) string { return id })
+		views, err := loadViews()
+		require.NoError(t, err)
+		var page bytes.Buffer
+		require.NoError(t, views["transcript_page"].ExecuteTemplate(&page, "agent-group", groupTurns(turns)[0]))
+		return page.String()
+	}
+	call := func(output string, after time.Duration) *prosav1.Turn {
+		return &prosav1.Turn{Role: "tool", ToolName: "spawn_agent", Content: output, Ts: timestamppb.New(noon.Add(after))}
+	}
+	const all, one = "In the history copied from the parent session", "copied from the parent session</span>"
+	copies := card(call(started, 0), call(failed, 0))
+	require.Contains(t, copies, all)
+	require.Contains(t, copies, ">not started</span>")
+	mixed := card(call(started, 0), call(failed, 0), call(failed, 3*time.Second))
+	require.NotContains(t, mixed, all)
+	require.Equal(t, 2, strings.Count(mixed, one))
+	require.Equal(t, 1, strings.Count(mixed, ">not started, "+one))
+	require.Equal(t, 1, strings.Count(mixed, ">not started</span>"))
 }
 
 func TestAMessageGoesToTheSessionItNames(t *testing.T) {

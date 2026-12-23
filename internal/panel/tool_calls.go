@@ -309,16 +309,20 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 				c.Detail, c.Title = "to "+title, s.FirstPrompt
 			}
 		}
-		if c.Agent == nil || c.Failed != "" {
+		if c.Agent == nil {
+			continue
+		}
+		// Codex, and a fork in Claude Code, start with a copy of the parent's
+		// history. What it names there began before the copy.
+		first := self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack
+		if c.Failed != "" {
+			c.Agent.Inherited = first
 			continue
 		}
 		s := firstOf(near, c.Agent.ID, "agent-"+c.Agent.ID)
 		if s != nil {
 			c.Agent.ID = s.Id
 		}
-		// Codex, and a fork in Claude Code, start with a copy of the parent's
-		// history. What it names there began before the copy.
-		first := self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack
 		switch {
 		case first && (c.Agent.ID == "" || self.Agent == "codex" || s != nil && sessionStartedAt(s).Before(began)):
 			c.Agent.Inherited = true
