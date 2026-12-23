@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,6 +41,55 @@ func TestSSEForwardsSessionChanges(t *testing.T) {
 	require.NoError(t, lines.Err())
 	require.Equal(t, "data: "+payload, lines.Text())
 	require.Equal(t, "event: session.changed", event)
+}
+
+// A browser that connects again gets what changed since its last event.
+func TestSSEResumesWhereTheStreamEnded(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	now := time.Now()
+	for id, synced := range map[string]time.Time{"earlier": now.Add(-time.Hour), "missed": now.Add(-time.Minute)} {
+		_, err := pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size) VALUES ($1, 'codex', 'device-a', $2, $2, '', '', 0)`, id, synced)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO sync_state(session_id, last_hash, last_synced_at) VALUES ($1, '', $2)`, id, synced)
+		require.NoError(t, err)
+	}
+	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
+	t.Cleanup(server.Close)
+
+	// read returns the sessions sent before the first mark, and the mark.
+	read := func(last string) (sessions []string, mark string) {
+		t.Helper()
+		ctx, leave := context.WithCancel(ctx)
+		defer leave()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Admin admin-token")
+		if last != "" {
+			req.Header.Set("Last-Event-ID", last)
+		}
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		for lines := bufio.NewScanner(resp.Body); lines.Scan(); {
+			if id, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				sessions = append(sessions, id)
+			}
+			if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok {
+				return sessions, id
+			}
+		}
+		t.Fatal("the stream ended without a mark")
+		return nil, ""
+	}
+	sessions, mark := read("")
+	require.Empty(t, sessions, "a new page starts from now")
+	sessions, _ = read(mark)
+	require.Empty(t, sessions)
+	sessions, _ = read(strconv.FormatInt(now.Add(-2*time.Minute).UnixMicro(), 10))
+	require.Equal(t, []string{"missed"}, sessions)
 }
 
 // A client may leave at any point of the handler, including right after the

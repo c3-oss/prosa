@@ -33,6 +33,9 @@ func (p *Panel) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("Authorization", "Admin "+p.cfg.AdminToken)
 	req.Header.Set("Accept", "text/event-stream")
+	if last := r.Header.Get("Last-Event-ID"); last != "" { // the browser connects again
+		req.Header.Set("Last-Event-ID", last)
+	}
 
 	resp, err := sseProxyClient.Do(req)
 	if err != nil {

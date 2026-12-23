@@ -14,14 +14,14 @@ import (
 
 // liveRun is a run whose connection is listening. cancel stands for its end.
 func liveRun(cancel func()) *feedRun {
-	run := &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan string]struct{}{}}
+	run := &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan change]struct{}{}}
 	close(run.ready)
 	return run
 }
 
 func TestSlowStreamDoesNotHoldBackTheOthers(t *testing.T) {
 	t.Parallel()
-	slow, quick := make(chan string, 1), make(chan string, 2)
+	slow, quick := make(chan change, 1), make(chan change, 2)
 	stopped := false
 	run := liveRun(func() { stopped = true })
 	run.subs[slow], run.subs[quick] = struct{}{}, struct{}{}
@@ -29,11 +29,11 @@ func TestSlowStreamDoesNotHoldBackTheOthers(t *testing.T) {
 
 	f.publish(run, "a")
 	f.publish(run, "b")
-	require.Equal(t, "a", <-slow)
+	require.Equal(t, "a", (<-slow).session)
 	_, open := <-slow
 	require.False(t, open, "the slow stream ends")
-	require.Equal(t, "a", <-quick)
-	require.Equal(t, "b", <-quick)
+	require.Equal(t, "a", (<-quick).session)
+	require.Equal(t, "b", (<-quick).session)
 	require.False(t, stopped)
 
 	run.drop(slow)
@@ -87,7 +87,7 @@ func TestShutdownReleasesWaitingStreams(t *testing.T) {
 	t.Parallel()
 	for _, ending := range []bool{false, true} {
 		f := newSessionFeed(nil)
-		f.run = &feedRun{cancel: func() {}, ready: make(chan struct{}), done: make(chan struct{}), ending: ending, subs: map[chan string]struct{}{}}
+		f.run = &feedRun{cancel: func() {}, ready: make(chan struct{}), done: make(chan struct{}), ending: ending, subs: map[chan change]struct{}{}}
 		left := make(chan error, 1)
 		go func() {
 			_, _, err := f.join(t.Context())

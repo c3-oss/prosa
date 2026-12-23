@@ -17,7 +17,16 @@ const (
 	feedBuffer = 256
 	// feedTimeout bounds opening the connection, and closing it.
 	feedTimeout = 5 * time.Second
+	// feedOverlap is how far back a stream that comes again looks: a push is
+	// dated shortly before it commits.
+	feedOverlap = 2 * time.Second
 )
+
+// change is a session that was pushed, and when the feed heard of it.
+type change struct {
+	session string
+	at      time.Time
+}
 
 var errFeedClosed = errors.New("server is shutting down")
 
@@ -44,13 +53,13 @@ type feedRun struct {
 	done   chan struct{} // closed when the connection is gone
 	err    error         // set before done closes
 	ending bool          // takes no more streams
-	subs   map[chan string]struct{}
+	subs   map[chan change]struct{}
 }
 
 // join returns the changes from now on. The channel closes when the connection
 // is lost or the stream falls behind. Call leave when the stream ends.
-func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave func(), err error) {
-	sub := make(chan string, feedBuffer)
+func (f *sessionFeed) join(ctx context.Context) (changes <-chan change, leave func(), err error) {
+	sub := make(chan change, feedBuffer)
 	run, err := f.enter(ctx, sub)
 	if err != nil {
 		return nil, nil, err
@@ -76,7 +85,7 @@ func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave fu
 
 // enter adds a stream to the current run, or to a new one. A run that is
 // ending goes first, so that there is never a second connection.
-func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, error) {
+func (f *sessionFeed) enter(ctx context.Context, sub chan change) (*feedRun, error) {
 	for {
 		f.mu.Lock()
 		if !f.closeBy.IsZero() {
@@ -85,7 +94,7 @@ func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, err
 		}
 		if f.run == nil {
 			runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-			f.run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan string]struct{}{}}
+			f.run = &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan change]struct{}{}}
 			go f.serve(runCtx, f.run)
 		}
 		run := f.run
@@ -135,7 +144,7 @@ func (run *feedRun) end() {
 }
 
 // drop ends one stream, and the run with its last one. Callers hold mu.
-func (run *feedRun) drop(sub chan string) {
+func (run *feedRun) drop(sub chan change) {
 	if _, ok := run.subs[sub]; !ok {
 		return
 	}
@@ -211,11 +220,21 @@ func closeConn(ctx context.Context, conn *pgx.Conn) {
 func (f *sessionFeed) publish(run *feedRun, payload string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	one := change{payload, time.Now()}
 	for sub := range run.subs {
 		select {
-		case sub <- payload:
+		case sub <- one:
 		default:
 			run.drop(sub)
 		}
 	}
+}
+
+// missed lists the sessions pushed since a stream ended.
+func (f *sessionFeed) missed(ctx context.Context, ended time.Time) ([]string, error) {
+	rows, err := f.pool.Query(ctx, `SELECT session_id FROM sync_state WHERE last_synced_at >= $1 ORDER BY last_synced_at`, ended.Add(-feedOverlap))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

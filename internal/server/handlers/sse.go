@@ -7,9 +7,11 @@ package handlers
 
 import (
 	"crypto/subtle"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,7 +76,23 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer leave()
-	if !send(": connected\n") {
+	// Every id is a time up to which the client has all changes. A browser that
+	// connects again sends its last one.
+	mark := func(at time.Time) string { return fmt.Sprintf("id: %d\n", at.UnixMicro()) }
+	const event = "event: session.changed\ndata: "
+	opened := time.Now()
+	var missed strings.Builder
+	if last, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64); err == nil {
+		sessions, err := h.feed.missed(r.Context(), time.UnixMicro(last))
+		if err != nil {
+			slog.Warn("sse: missed changes not read", "err", err)
+			return
+		}
+		for _, id := range sessions {
+			missed.WriteString(event + id + "\n\n")
+		}
+	}
+	if !send(": connected\n" + missed.String() + mark(opened) + "\n") {
 		return
 	}
 
@@ -84,12 +102,16 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		select {
-		case payload, ok := <-changes:
-			if !ok || !send("event: session.changed\ndata: "+payload+"\n\n") {
+		case c, ok := <-changes:
+			if !ok || !send(mark(c.at)+event+c.session+"\n\n") {
 				return
 			}
-		case <-heartbeat.C:
-			if !send(": heartbeat\n") {
+		case now := <-heartbeat.C:
+			beat := ": heartbeat\n"
+			if len(changes) == 0 {
+				beat += mark(now) + "\n"
+			}
+			if !send(beat) {
 				return
 			}
 		case <-r.Context().Done():

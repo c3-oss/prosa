@@ -37,7 +37,9 @@ func (s *signalWriter) Flush() {
 func TestHandleSSESetsAlignedHeaders(t *testing.T) {
 	t.Parallel()
 
+	resumed := make(chan string, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resumed <- r.Header.Get("Last-Event-ID")
 		// Deliberately omit anti-buffering headers upstream to prove the
 		// proxy sets its own.
 		w.WriteHeader(http.StatusOK)
@@ -55,6 +57,7 @@ func TestHandleSSESetsAlignedHeaders(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx)
+	req.Header.Set("Last-Event-ID", "42")
 	rec := httptest.NewRecorder()
 	sw := &signalWriter{ResponseWriter: rec, wrote: make(chan struct{})}
 
@@ -70,6 +73,7 @@ func TestHandleSSESetsAlignedHeaders(t *testing.T) {
 		t.Fatal("proxy never streamed")
 	}
 
+	require.Equal(t, "42", <-resumed, "a stream goes on where it ended")
 	require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
 	require.Equal(t, "no-cache, private", rec.Header().Get("Cache-Control"))
 	require.Equal(t, "no", rec.Header().Get("X-Accel-Buffering"))
