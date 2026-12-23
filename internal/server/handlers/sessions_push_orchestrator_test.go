@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -74,6 +75,26 @@ func TestPushReconcilesOrchestratorKind(t *testing.T) {
 	push("c1", "p2", "c1 v3")
 	require.False(t, hasOrch("p1"))
 	require.True(t, hasOrch("p2"))
+}
+
+// newPusher returns a push of a one-turn session. Another body is another raw
+// transcript, which the server takes in.
+func newPusher(t *testing.T, ctx context.Context, pool *pgxpool.Pool) func(id, parent, body string) {
+	t.Helper()
+	insertDeviceToken(t, ctx, pool, "device-push", "bearer-push")
+	mux := http.NewServeMux()
+	path, handler := prosav1connect.NewSessionsServiceHandler(
+		NewSessionsHandler(pool, newTestObjectStore(t)),
+		connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
+	)
+	mux.Handle(path, handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client := prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
+	return func(id, parent, body string) {
+		t.Helper()
+		pushKindSession(t, ctx, client, "bearer-push", id, parent, id+body)
+	}
 }
 
 // pushKindSession pushes a one-turn session with the given id and optional

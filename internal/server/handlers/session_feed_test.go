@@ -14,26 +14,29 @@ import (
 
 // liveRun is a run whose connection is listening. cancel stands for its end.
 func liveRun(cancel func()) *feedRun {
-	run := &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan change]struct{}{}}
+	run := &feedRun{cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), subs: map[chan struct{}]struct{}{}}
 	close(run.ready)
 	return run
 }
 
 func TestSlowStreamDoesNotHoldBackTheOthers(t *testing.T) {
 	t.Parallel()
-	slow, quick := make(chan change, 1), make(chan change, 2)
+	slow, quick := make(chan struct{}, 1), make(chan struct{}, 1)
 	stopped := false
 	run := liveRun(func() { stopped = true })
 	run.subs[slow], run.subs[quick] = struct{}{}, struct{}{}
 	f := &sessionFeed{run: run}
 
-	f.publish(run, "a")
-	f.publish(run, "b")
-	require.Equal(t, "a", (<-slow).session)
-	_, open := <-slow
-	require.False(t, open, "the slow stream ends")
-	require.Equal(t, "a", (<-quick).session)
-	require.Equal(t, "b", (<-quick).session)
+	f.wake(run)
+	<-quick
+	f.wake(run)
+	<-quick
+	<-slow
+	select {
+	case <-slow:
+		t.Fatal("a stream that is behind reads all changes at once")
+	default:
+	}
 	require.False(t, stopped)
 
 	run.drop(slow)
@@ -87,7 +90,7 @@ func TestShutdownReleasesWaitingStreams(t *testing.T) {
 	t.Parallel()
 	for _, ending := range []bool{false, true} {
 		f := newSessionFeed(nil)
-		f.run = &feedRun{cancel: func() {}, ready: make(chan struct{}), done: make(chan struct{}), ending: ending, subs: map[chan change]struct{}{}}
+		f.run = &feedRun{cancel: func() {}, ready: make(chan struct{}), done: make(chan struct{}), ending: ending, subs: map[chan struct{}]struct{}{}}
 		left := make(chan error, 1)
 		go func() {
 			_, _, err := f.join(t.Context())
@@ -131,7 +134,8 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			run := liveRun(func() {})
-			h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, writeLimit: 50 * time.Millisecond}
+			none := func(context.Context, string, string) ([]string, string, error) { return nil, "1:1:", nil }
+			h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, changed: none, writeLimit: 50 * time.Millisecond}
 			ended := make(chan struct{})
 			client, server := net.Pipe()
 			conns := make(chan net.Conn, 1)
@@ -160,7 +164,7 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 					t.Fatal("a quiet stream stays open")
 				case <-time.After(2 * h.writeLimit):
 				}
-				h.feed.publish(run, "session")
+				h.feed.wake(run)
 			}
 			select {
 			case <-ended:

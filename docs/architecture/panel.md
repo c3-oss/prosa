@@ -382,7 +382,7 @@ The `/events` route is a proxy: the panel opens an SSE stream to the
 server's `/sse/events` and re-emits the bytes to the browser. This
 preserves origin (browser → panel only) and gives the panel a chance to
 filter what it forwards. `Last-Event-ID` goes to the server, which first sends
-what changed since. While the server is away the stream ends without an error
+what was pushed since. While the server is away the stream ends without an error
 status, and the browser tries again every ten seconds.
 
 ## HTMX patterns in use

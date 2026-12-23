@@ -257,22 +257,29 @@ fetches raw bytes through `GetRaw`, not through S3 directly.
 ## SSE
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
-proxies the stream to browsers) receive a `session.changed` event with the
-session ID each time the server accepts a session, new or updated. An update
-counts even when the transcript is the same and only what was read from it
-changed. The Postgres `NOTIFY` trigger from migration `0004` drives them.
+proxies the stream to browsers) receive a `session.changed` event with the ID of
+each session whose row in `sync_state` a push has written: the session itself,
+new or updated, and the parent that a subagent has left. An update counts even
+when the transcript is the same and only what was read from it changed.
 
-All streams of a server process share one `LISTEN` connection, held by
+The `NOTIFY` trigger from migration `0004` only wakes the streams. All streams
+of a server process share one `LISTEN` connection, held by
 `handlers/session_feed.go` outside the pool. It opens with the first stream,
 within five seconds, and closes after the last. The next one opens only when
-it is gone, and a shutdown waits for it. When it is lost, or a stream falls
-256 events behind, the stream ends and the browser connects again. A stream
-also ends when writing an event to it takes more than ten seconds.
+it is gone, and a shutdown waits for it. When it is lost, the stream ends and the
+browser connects again. A stream also ends when a write to it takes more than ten
+seconds.
 
-Every event and heartbeat carries an `id`, the server's time up to which the
-stream has every change. A browser that connects again sends the last one as
-`Last-Event-ID` and first gets the sessions pushed since then, with an overlap
-of two seconds.
+A stream that wakes reads from the pool what was pushed since its last read, in
+batches of 500, and then waits a second, so a long sync reaches it in a few
+reads. Where a read ends is a **moment**: a Postgres snapshot
+(`pg_current_snapshot()`), which names the transactions that were still running.
+The next read takes the rows of `sync_state` that later or then running
+transactions wrote (`xmin`). So a push falls on one side of each moment, however
+long it takes and whatever the clocks say. A moment is the `id` of the events
+before it. A browser that connects again sends its last one as `Last-Event-ID`
+and is served by the same read, so it gets what it would have got live. A new
+page starts at the present moment.
 
 ## Concurrency
 
