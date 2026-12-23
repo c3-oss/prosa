@@ -402,8 +402,9 @@ that session in place.
   call. Each must be clearly the nearest to the other, and a session that another
   call at that moment names is not up for that. The launch of a subagent, which
   goes by the start of the session, and its report, which goes by the end, both
-  open it. A row without a sure session has no link, and every page of a
-  transcript gives the same answer, because only the calls around one decide it.
+  open it. A row without a sure session has no link. Only the calls within 4.5
+  seconds decide that, and a page reads 40 turns more than it shows on either
+  side for it. Where those are less than 4.5 seconds, the row has no link there.
 - When some sessions are missing, the head says how many there are, such as
   "2 of 3 found", and names no model. Its totals are from those. With none there
   are no totals, and the rows are plain names.

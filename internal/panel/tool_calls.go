@@ -467,16 +467,22 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	var from, to time.Time
 	var tokens int64
 	started, linked := 0, 0
-	counted := map[string]bool{} // by the session, which several calls may name before it is here
+	counted := map[string]bool{} // by the session several calls may name, whether its figures are in
 	for _, t := range calls {
 		a := t.Tool.Agent
 		f.Notices = f.Notices || a.Notice
 		f.Inherited = f.Inherited || a.Inherited
-		if t.Tool.Failed != "" || counted[a.ID] {
+		id := strings.TrimPrefix(a.ID, "agent-")
+		done, seen := counted[id]
+		if t.Tool.Failed != "" || done {
 			continue
 		}
-		counted[a.ID] = a.ID != ""
-		started++
+		if id != "" {
+			counted[id] = a.URL != ""
+		}
+		if !seen {
+			started++
+		}
 		if a.URL == "" {
 			continue
 		}
