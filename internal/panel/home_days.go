@@ -145,6 +145,11 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 		switch {
 		case i < dayPlaces || len(places) == dayPlaces+1:
 			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, o.SessionURL)
+			for i := range works {
+				if works[i].With != "" { // on later days they are rows of their own
+					works[i].With += " in this project that day"
+				}
+			}
 			if dp.Works = works; rest > 0 {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
 			}

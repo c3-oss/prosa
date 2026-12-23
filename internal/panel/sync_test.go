@@ -304,14 +304,14 @@ func TestRowsCountTheSubagentsThatThePageCounts(t *testing.T) {
 	for _, page := range []string{"/calendar?view=day", "/sessions?last=7d", "/?last=7d", "/profiles?last=7d&agent=claude-code&profile=work"} {
 		want := `title="116 tokens, with its subagents"`
 		if page == "/?last=7d" { // a project's day has its own share
-			want = `title="107 tokens, with its subagents"`
+			want = `title="107 tokens, with its subagents in this project that day"`
 		}
 		require.Contains(t, getPage(t, p, page), want, page)
 		if strings.HasPrefix(page, "/profiles") {
 			continue
 		}
 		body := getPage(t, p, page+"&project=rocket")
-		require.Contains(t, body, `title="107 tokens, with its subagents"`, page)
+		require.Contains(t, body, `title="107 tokens, with its subagents`, page)
 		require.Contains(t, body, `class="subs" title="1 subagent"`, page)
 		require.NotContains(t, body, `title="116 tokens`, page)
 	}
@@ -334,7 +334,7 @@ func TestRowsCountASubagentPastTheFilter(t *testing.T) {
 	for _, page := range []string{
 		"/calendar?view=day&project=rocket", "/sessions?last=7d&project=rocket", "/?last=7d&project=rocket", "/projects/acme/rocket?last=7d", "/insights/delegation?last=7d&project=rocket",
 	} {
-		require.Contains(t, getPage(t, p, page), `title="109 tokens, with its subagents"`, page)
+		require.Contains(t, getPage(t, p, page), `title="109 tokens, with its subagents`, page)
 	}
 }
 
