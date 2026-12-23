@@ -117,3 +117,56 @@ func TestListPagesThroughTies(t *testing.T) {
 		}
 	}
 }
+
+// A client that keeps the list asks for what changed since its last read.
+func TestListSyncedSince(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	at := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+	push := func(id, parent, text string) {
+		t.Helper()
+		raw := []byte("raw-" + text)
+		req := connect.NewRequest(&prosav1.PushRequest{
+			Session: &prosav1.Session{
+				Id: id, Agent: "codex", ParentSessionId: parent, StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
+				RawHash: sha256Hex(raw), RawSize: int64(len(raw)),
+			},
+			Turns: []*prosav1.Turn{{Role: "user", Content: text, Ts: timestamppb.New(at)}},
+			Raw:   raw,
+		})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		_, err := client.Push(ctx, req)
+		require.NoError(t, err)
+	}
+	list := func(since *timestamppb.Timestamp) (ids []string, asOf *timestamppb.Timestamp) {
+		t.Helper()
+		req := connect.NewRequest(&prosav1.ListRequest{
+			Since: timestamppb.New(at.AddDate(0, 0, -1)), Until: timestamppb.New(at.AddDate(0, 0, 1)), SyncedSince: since,
+		})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := client.List(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Sessions, int(resp.Msg.TotalCount))
+		for _, s := range resp.Msg.Sessions {
+			ids = append(ids, s.Id)
+		}
+		return ids, resp.Msg.AsOf
+	}
+
+	push("parent", "", "one")
+	push("other", "", "two")
+	all, first := list(nil)
+	require.Equal(t, []string{"other", "parent"}, all)
+	require.NotNil(t, first)
+	changed, second := list(first)
+	require.Empty(t, changed)
+
+	push("child", "parent", "three")
+	changed, third := list(second)
+	require.Equal(t, []string{"child", "parent"}, changed, "a parent comes with its subagent")
+	push("other", "", "two, and more")
+	changed, _ = list(third)
+	require.Equal(t, []string{"other"}, changed)
+}

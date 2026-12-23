@@ -139,6 +139,10 @@ usage and request facts in batches and returns `grouped_cost` alongside
 each parent's own `cost`. A failed child usage lookup logs a warning and
 leaves the parent costs available.
 
+With `synced_since`, List returns the sessions pushed at or after that time and
+the parents of those, whose child counts and kinds may have changed. `as_of` in
+the response is the server's time before the read, to pass in the next request.
+
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual
 projection version. The panel consumes this summary for display and cost

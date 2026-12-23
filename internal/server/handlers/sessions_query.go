@@ -31,6 +31,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	asOf := time.Now()
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
 	args := []any{tsToTime(req.Msg.Since), tsToTime(req.Msg.Until)}
 	idx := 3
@@ -115,6 +116,16 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	}
 	if req.Msg.TopLevelOnly {
 		conds = append(conds, "s.parent_session_id IS NULL")
+	}
+	if req.Msg.SyncedSince != nil {
+		// The kinds of a parent depend on its children.
+		conds = append(conds, fmt.Sprintf(`s.id IN (
+			SELECT session_id FROM sync_state WHERE last_synced_at >= $%d
+			UNION
+			SELECT c.parent_session_id FROM sessions c JOIN sync_state cs ON cs.session_id = c.id WHERE cs.last_synced_at >= $%d
+		)`, idx, idx))
+		args = append(args, tsToTime(req.Msg.SyncedSince))
+		idx++
 	}
 	// FTS branch: when query is set, JOIN turns and filter on the
 	// tsvector. Reuse the same Postgres operator Search uses for parity.
@@ -202,7 +213,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	`, selectExtra, join, ftsJoin, joinAnd(conds), groupBy, orderBy, idx, idx+1)
 	args = append(args, limit, offset)
 
-	out := &prosav1.ListResponse{}
+	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
 
 	rows, err := h.Pool.Query(ctx, q, args...)
 	if err != nil {
