@@ -36,7 +36,7 @@
     </p>
     {{if .Own}}<form class="sp-seen" method="post" action="/private">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Session.Id}}"><input type="hidden" name="back" value="{{.Back}}">
-      <span>{{if .Private}}<b>Only you</b> see this session.{{else if .Seen}}{{.Seen}} can read this.{{else}}Nobody else reads this.{{end}}</span>
+      <span>{{if .Private}}<b>Only you</b> see this session.{{else if .SeenUnknown}}Who reads this could not be loaded.{{else if .Seen}}{{.Seen}} can read this.{{else}}Nobody else reads this.{{end}}</span>
       {{if .Private}}<button class="link-btn" type="submit" name="private" value="no">Share it again</button>
       {{else}}<button class="link-btn" type="submit" name="private" value="yes" title="Nobody else sees it any more, not even in a total">Only you</button>{{end}}
     </form>{{end}}

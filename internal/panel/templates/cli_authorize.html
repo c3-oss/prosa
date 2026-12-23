@@ -28,6 +28,7 @@
           <fieldset class="gate-choice"><legend>Its sessions go to</legend>
             {{range .Places}}<label><input type="radio" name="organization" value="{{.Value}}"{{if .Current}} checked{{end}}> <span>{{.Label}}</span></label>{{end}}
           </fieldset>
+        {{else}}<input type="hidden" name="organization" value="{{.Organization}}">
         {{end}}
         {{if .Shared}}
           <fieldset class="gate-choice"><legend>Sessions already on this device</legend>

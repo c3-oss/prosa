@@ -208,8 +208,10 @@ type sidePanelData struct {
 	Own     bool   // the viewer can keep it to themselves
 	Private bool
 	Seen    string // who can read it, when it is the viewer's
-	CSRF    string
-	Back    string
+	// SeenUnknown is when the server did not say who can.
+	SeenUnknown bool
+	CSRF        string
+	Back        string
 
 	Title      string
 	Plain      bool
@@ -373,6 +375,7 @@ func (p *Panel) sayWhose(ctx context.Context, sp *sidePanelData) {
 	o, err := p.loadPeople(ctx)
 	if err != nil {
 		slog.Warn("readers of a session failed", "err", err)
+		sp.SeenUnknown = true
 		return
 	}
 	readers, _ := o.watchers()

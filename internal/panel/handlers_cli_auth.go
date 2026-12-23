@@ -56,7 +56,7 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 		places = nil
 	}
 	p.render(w, r, "cli_authorize", map[string]any{
-		"Places": places, "Shared": shared, "Email": v.Email,
+		"Places": places, "Organization": v.Organization.Id, "Shared": shared, "Email": v.Email,
 		"RequestID":   requestID,
 		"Hostname":    msg.Hostname,
 		"Fingerprint": fp,
@@ -79,7 +79,12 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, "/cli/authorize?approve_error=missing+request_id", http.StatusSeeOther)
 		return
 	}
-	resp, err := p.clients.Auth.ApproveLogin(inOrganization(r.Context(), r.FormValue("organization")),
+	ctx, there := inOrganization(r.Context(), r.FormValue("organization"))
+	if !there {
+		http.Redirect(w, r, "/cli/authorize?request_id="+url.QueryEscape(requestID)+"&approve_error="+queryEscape("You are no longer in that organization, so nothing was approved."), http.StatusSeeOther)
+		return
+	}
+	resp, err := p.clients.Auth.ApproveLogin(ctx,
 		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, KeepEarlier: r.FormValue("earlier") == "keep"}))
 	if err != nil {
 		slog.Warn("approve login failed", "request_id", requestID, "err", err)
@@ -113,13 +118,17 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, target.String(), http.StatusFound)
 }
 
-// inOrganization makes calls for the viewer in another organization of theirs.
-func inOrganization(ctx context.Context, id string) context.Context {
+// inOrganization makes calls for the viewer in another organization of theirs, and
+// says whether they are in it. No ID is where they are.
+func inOrganization(ctx context.Context, id string) (context.Context, bool) {
 	v := viewerFrom(ctx)
-	if !slices.ContainsFunc(v.All, func(o *prosav1.Organization) bool { return o.Id == id }) {
-		return ctx
+	if id == "" {
+		return ctx, true
 	}
-	return rpc.WithViewer(ctx, rpc.Viewer{Email: v.Email, Organization: id})
+	if !slices.ContainsFunc(v.All, func(o *prosav1.Organization) bool { return o.Id == id }) {
+		return ctx, false
+	}
+	return rpc.WithViewer(ctx, rpc.Viewer{Email: v.Email, Organization: id}), true
 }
 
 // isLoopbackCallback mirrors the server's validateLoopbackRedirect: an
