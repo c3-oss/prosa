@@ -143,6 +143,36 @@ func TestReconcileBackfillsPushedState(t *testing.T) {
 	require.Equal(t, 1, adv)
 }
 
+// Prune asks the organization of the login, so what is in another one is not
+// offered.
+func TestReconcileLeavesOutWhatIsElsewhere(t *testing.T) {
+	ctx := context.Background()
+	fx := newReconcileFixture(t, "dev")
+	fx.addSession(t, ctx, "dev", "s1")
+	require.NoError(t, fx.store.RecordSync(ctx, "s1", "h-s1"))
+	require.NoError(t, fx.store.RecordPushed(ctx, "s1", "h-s1", ""))
+	prunable := func() int {
+		later := time.Now().UTC().Add(24 * time.Hour)
+		n, _, err := fx.store.PruneAdvisory(ctx, "dev", later, later)
+		require.NoError(t, err)
+		return n
+	}
+	require.Equal(t, 1, prunable())
+
+	entry := &prosav1.ManifestEntry{Id: "s1", Elsewhere: true}
+	fx.fake.manifestPages[""] = &prosav1.ManifestResponse{Entries: []*prosav1.ManifestEntry{entry}}
+	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Empty(t, fx.fake.pushed)
+	require.Equal(t, 1, counts.elsewhere)
+	require.Zero(t, prunable())
+
+	entry.Elsewhere, entry.RawHash, entry.ProjectionVersion = false, "h-s1", int32(session.ProjectionVersion)
+	_, err = reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Equal(t, 1, prunable(), "back in the first organization")
+}
+
 func TestSyncSummaryShowsPruneAdvisory(t *testing.T) {
 	counts := &syncCounts{prunableCount: 3, prunableBytes: 5 * 1024 * 1024 * 1024}
 

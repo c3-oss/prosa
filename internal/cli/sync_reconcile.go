@@ -74,6 +74,10 @@ func reconcileWithServer(
 		remote, ok := serverHas[row.ID]
 		if remote.Elsewhere {
 			counts.elsewhere++
+			// Prune asks the organization of this login, which does not have it.
+			if row.PushedHash != "" {
+				backfill[row.ID] = store.PushedBackfill{}
+			}
 			continue
 		}
 		staleProjection := ok && remote.ProjectionVersion < row.ProjectionVersion

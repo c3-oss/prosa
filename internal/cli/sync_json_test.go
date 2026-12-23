@@ -80,7 +80,7 @@ func TestEmitSyncJSONSummary(t *testing.T) {
 	emitSyncJSONSummary(&buf, &syncCounts{
 		liveImp: 3, legacyImp: 1, liveSkip: 2, liveErr: 1,
 		pushImp: 4, pushSkip: 1, pushErr: 1,
-		catchUpSent: 5, catchUpSkip: 2, catchUpErr: 0,
+		catchUpSent: 5, catchUpSkip: 2, catchUpErr: 0, elsewhere: 7,
 	})
 	lines := decodeJSONLines(t, buf.Bytes())
 	require.Len(t, lines, 1)
@@ -91,6 +91,7 @@ func TestEmitSyncJSONSummary(t *testing.T) {
 	require.EqualValues(t, 1, s["errors"])
 	require.EqualValues(t, 4, s["push_sent"])
 	require.EqualValues(t, 5, s["catchup_sent"])
+	require.EqualValues(t, 7, s["elsewhere"])
 }
 
 func TestPushStatusString(t *testing.T) {
@@ -100,6 +101,7 @@ func TestPushStatusString(t *testing.T) {
 	require.Equal(t, "failed", pushStatusString(pushFailed))
 	require.Equal(t, "unavailable", pushStatusString(pushSkippedRemoteUnavailable))
 	require.Equal(t, "skipped", pushStatusString(pushSkippedPruned))
+	require.Equal(t, "elsewhere", pushStatusString(pushSkippedElsewhere))
 	require.True(t, pushCountsAsSkipped(pushSkippedPruned))
 	require.True(t, pushCountsAsSkipped(pushAlreadyHashed))
 	require.False(t, pushCountsAsSkipped(pushImported))
