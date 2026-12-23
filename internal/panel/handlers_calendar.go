@@ -3,7 +3,6 @@ package panel
 import (
 	"log/slog"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 )
@@ -64,13 +63,15 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
 		"Headline": homeHeadline(per.Phrase(), measureHours, places, wf.Now.sum()),
 		"View":     per.View, "Views": homeViews(q, homeCalendar, q.Get("date")),
-		"Filters":  p.calendarFilters(r, per, links, wf.choice, devices, factsBetween(all, per.Start, per.End)),
+		"Filters":  p.calendarFilters(r, per, links, wf.choice, devices, factFilter{Since: per.Start, Until: until}.pick(all).every()),
 		"Calendar": true, "Heading": per.Title(), "Steps": links.nav(per),
 		"Pick":  dayPick{"date", q.Get("date"), localDate(nowFn()), dayFormFields(q)},
 		"Empty": len(wf.Now.Facts) == 0 && len(segs) == 0 && len(d.work.openIn(per.Start, per.End)) == 0,
 	}
-	if past := wf.between(held.started(), time.Time{}, per.Start.Add(-1)); len(past) > 0 {
-		data["EarlierURL"] = links.at(per.View, dayOf(past[0].Start.Date()))
+	before := per.Start.Add(-1)
+	past := wf.between(held.started(), time.Time{}, before)
+	if last := lastWork(past, spansOf(past, per.Now), before); !last.IsZero() {
+		data["EarlierURL"] = links.at(per.View, localDay(last))
 	}
 	switch per.View {
 	case calMonth:
@@ -122,11 +123,4 @@ func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, 
 		pf.Clear = withQuery("/", stripQuery(own, filterParams...))
 	}
 	return pf
-}
-
-// factsBetween returns the facts, newest first, that started in [from, to).
-func factsBetween(facts []*fact, from, to time.Time) []*fact {
-	lo := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(to) })
-	hi := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(from) })
-	return facts[lo:max(lo, hi)]
 }

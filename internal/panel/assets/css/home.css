@@ -141,6 +141,9 @@
     repeating-linear-gradient(var(--line) calc(var(--cell) + 2px)),
     repeating-linear-gradient(90deg, var(--line) calc(100% / 7)),
     var(--relief-0);
+}
+
+.year.is-loading[aria-busy] {
   animation: waiting 700ms ease-in-out infinite alternate;
 }
 

@@ -152,12 +152,10 @@
   document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
 
   // --- tables in the order of a column -----------------------------------------
-  const units = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
-
-  // What a cell is worth: 35.2b is more than 803m, and n/a comes last.
+  // What a cell is worth. data-worth has the amount where the text rounds it, and
+  // is empty for n/a, which comes last.
   function worth(cell) {
-    const [, number, unit] = cell.textContent.replace(/[,~$<\s]/g, '').match(/^([\d.]+)([kmbt]?)/) || [];
-    return number ? number * (units[unit] || 1) : NaN;
+    return parseFloat(cell.dataset.worth ?? cell.textContent.replace(/,/g, ''));
   }
 
   // Bars that stand beside the numbers show the column that gives the order.
@@ -165,7 +163,9 @@
     const values = rows.map(row => worth(row.cells[at]) || 0), most = Math.max(...values);
     rows.forEach((row, i) => {
       const bar = row.querySelector('.bar:only-child');
-      if (bar && most) bar.style.width = 100 * values[i] / most + '%';
+      if (!bar) return;
+      bar.hidden = !most;
+      if (most) bar.style.width = 100 * values[i] / most + '%';
     });
   }
 
@@ -237,9 +237,26 @@
   });
 
   // --- how a page is shown -------------------------------------------------------
-  function keep(name, value) {
+  // One at a time for each kind, so the last choice wins.
+  const wanted = {}, saving = {};
+
+  async function save(name, value) {
+    if (wanted[name] !== value) return;
     const csrf = document.querySelector('input[name=csrf]')?.value || '';
-    fetch('/settings/keep', { method: 'POST', keepalive: true, body: new URLSearchParams({ name, value, csrf }) }).catch(() => {});
+    const answer = await fetch('/settings/keep', {
+      method: 'POST', keepalive: true, redirect: 'manual', body: new URLSearchParams({ name, value, csrf }),
+    }).catch(() => null);
+    if (answer?.status === 204) return failures.settle(name);
+    if (wanted[name] !== value) return;
+    if (answer?.type === 'opaqueredirect' || answer?.status === 403) {
+      failures.say(name, 'This was not saved, because your login changed.', () => location.reload(), 'Reload');
+    } else failures.say(name, 'This was not saved.', () => keep(name, value));
+  }
+
+  function keep(name, value) {
+    wanted[name] = value;
+    failures.settle(name);
+    saving[name] = (saving[name] || Promise.resolve()).then(() => save(name, value));
   }
 
   document.addEventListener('click', ev => {

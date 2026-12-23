@@ -79,7 +79,9 @@ input.
 
 ## Channel diagram
 
-What ends up where on a single `v*` push:
+What ends up where on a single `v*` push of a stable release. A
+[pre-release](release.md#pre-releases) leaves the casks and `:latest` as they
+are.
 
 ```
                        GoReleaser

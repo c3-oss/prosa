@@ -52,6 +52,17 @@
   display: none;
 }
 
+/* Stands in for the column of devices where the list has no room for it. */
+.feed-by-device {
+  display: none;
+}
+
+@container feed (min-width: 621px) and (max-width: 860px) {
+  .feed-by-device {
+    display: block;
+  }
+}
+
 .line-heads {
   position: sticky;
   z-index: 3;

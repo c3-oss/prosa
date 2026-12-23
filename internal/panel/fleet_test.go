@@ -187,6 +187,7 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	body = getPage(t, p, "/devices?device=dev-9")
 	require.Contains(t, body, `href="/devices?device=dev-9&amp;last=30d" aria-current="true"`)
 	require.Contains(t, body, `href="/devices?device=dev-9&amp;last=7d"`, "a window keeps the device")
+	require.Contains(t, getPage(t, p, "/devices"), `href="/devices?device=dev-1&amp;last=7d"`, "also the one that came up by itself")
 	require.Contains(t, body, "No sessions from this device in this window.")
 	require.Contains(t, body, `action="/devices/dev-9/rename"`)
 	require.NotContains(t, body, `action="/devices/dev-9/revoke"`)

@@ -521,3 +521,36 @@ func TestFlaggedModelsShowTheirRate(t *testing.T) {
 	require.Equal(t, []string{"1,200", "25%"}, []string{got[0].Value, got[0].Rate})
 	require.Equal(t, []string{"1", "50%"}, []string{got[1].Value, got[1].Rate})
 }
+
+func TestALegendNamesTheSeriesOfItsChart(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	item := regexp.MustCompile(`<li data-series="(\d+)"><(?:button[^>]*><)?span class="swatch ([^"]*)"`)
+	path := regexp.MustCompile(`<path data-series="(\d+)" class="series ([^"]*)"`)
+	for _, page := range []string{"/insights/models?last=30d", "/insights/tools?last=30d", "/projects?last=30d", "/profiles?last=30d"} {
+		body := getPage(t, p, page)
+		drawn := map[string]string{}
+		for _, m := range path.FindAllStringSubmatch(body, -1) {
+			if _, ok := drawn[m[1]]; !ok {
+				drawn[m[1]] = m[2]
+			}
+		}
+		items := item.FindAllStringSubmatch(body, -1)
+		require.NotEmpty(t, items, page)
+		for _, m := range items {
+			require.Equal(t, drawn[m[1]], m[2], page)
+		}
+	}
+}
+
+func TestTablesSortByTheExactAmount(t *testing.T) {
+	sessions := atlasSessions()
+	sessions[0].Usage.TotalTokens, sessions[2].Usage.TotalTokens = 1_000_001, 1_000_004
+	body := getPage(t, newPanelWithFakeSessions(t, fakeSessionsService{
+		listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))},
+	}), "/profiles?last=30d")
+	rows := regexp.MustCompile(`data-worth="(100000\d)"><i[^>]*></i><span>([^<]*)</span>`).FindAllStringSubmatch(body, -1)
+	require.Len(t, rows, 2)
+	require.Equal(t, rows[0][2], rows[1][2], "they read the same")
+	require.Equal(t, []string{"1000004", "1000001"}, []string{rows[0][1], rows[1][1]})
+	require.Contains(t, body, `data-worth="" title="n/a"`, "no price is not zero")
+}

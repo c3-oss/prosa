@@ -136,6 +136,8 @@ func newFilterMenu(param, label, all, empty string, options, selected []string, 
 
 type filterChoice struct {
 	Agents, Projects, Devices, Profiles []string
+
+	AnyAgent bool // offer every agent, because what ran is not known
 }
 
 func pickFilters(q url.Values) filterChoice {
@@ -154,7 +156,7 @@ func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices de
 	ran := slices.DeleteFunc(slices.Clone(panelAgents), func(a string) bool {
 		return !slices.Contains(agents, a) && !slices.Contains(c.Agents, a)
 	})
-	if len(facts) == 0 {
+	if c.AnyAgent {
 		ran = panelAgents
 	}
 	return []filterMenu{

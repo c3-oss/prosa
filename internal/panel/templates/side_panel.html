@@ -107,7 +107,7 @@
         <dl class="facts">
           <dt>Started</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
           <dt>Last activity</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
-          {{if and .Folder (ne .Folder .Project.Label)}}<dt>Folder</dt><dd class="mono">{{.Folder}}</dd>{{end}}
+          {{if .Folder}}<dt{{if .FolderInHead}} class="sp-folder"{{end}}>Folder</dt><dd class="mono{{if .FolderInHead}} sp-folder{{end}}">{{.Folder}}</dd>{{end}}
           <dt>Profile</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
           <dt>Device</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
           {{if ne .TokensTotal "0"}}<dt>Tokens</dt><dd>{{.TokensIn}} in<br>{{.TokensOut}} out</dd>

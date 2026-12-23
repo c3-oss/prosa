@@ -148,7 +148,7 @@ git push -u origin master
 ```
 
 After that, GoReleaser will populate `Casks/prosa.rb`, `Casks/prosa-server.rb`,
-and `Casks/prosa-panel.rb` on every release.
+and `Casks/prosa-panel.rb` on every stable release.
 
 ## Verifying
 

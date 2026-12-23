@@ -24,7 +24,7 @@ brew install c3-oss/prosa/prosa
 [`c3-oss/homebrew-prosa`](https://github.com/c3-oss/homebrew-prosa). The cask
 publishes one binary cask at a time (`prosa`, `prosa-server`,
 `prosa-panel`) into the Homebrew prefix. GoReleaser updates the casks
-on every tag push — there is no manual step.
+on every stable release — there is no manual step.
 
 To upgrade:
 

@@ -211,12 +211,19 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
+	sel.AnyAgent = err != nil && len(window) == 0
 	menus := p.menus(r, sel, window, devices)
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
 	sorts := sortChoices(base, activeSort, activeDir)
+	onePlace := placeSel != "" && !slices.ContainsFunc(matches, func(f *fact) bool { return f.Place.Slug != matches[0].Place.Slug })
+	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, onePlace)
+	var deviceHead *sessionHead // for the width that has no room for the column
+	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
+		deviceHead = &heads[i]
+	}
 	data := map[string]any{
 		"Title":        "Sessions",
 		"Nav":          "sessions",
@@ -231,7 +238,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
 		"Sorts":        sorts,
-		"Heads":        sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1),
+		"Heads":        heads,
+		"DeviceHead":   deviceHead,
+		"OnePlace":     onePlace,
 		"Paged":        total > sessionsAllowedLimits[0],
 		"Subagents":    subagents,
 		"SubagentsURL": subagentsURL,
@@ -300,7 +309,7 @@ type sessionHead struct {
 	Class string
 }
 
-func sessionHeads(sorts []choice, byDay, devices bool) []sessionHead {
+func sessionHeads(sorts []choice, byDay, devices, onePlace bool) []sessionHead {
 	by := map[string]choice{}
 	for _, c := range sorts {
 		by[c.Value] = c
@@ -314,9 +323,13 @@ func sessionHeads(sorts []choice, byDay, devices bool) []sessionHead {
 	if !byDay {
 		when.Label = "Started"
 	}
+	project := by["project"]
+	if onePlace {
+		project = choice{} // its column is a strip of color
+	}
 	heads := []sessionHead{
 		{when, "line-when"},
-		{by["project"], "line-place"},
+		{project, "line-place"},
 		{prompt, "line-title"},
 		{by["agent"], "line-agent"},
 		{by["device"], "line-device"},

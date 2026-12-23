@@ -22,19 +22,20 @@
   const isFragment = ev => ev.detail.elt !== document.body;
 
   // --- parts of a page ---------------------------------------------------------
+  // The control may be gone when the answer comes, so the request itself says
+  // when it ends.
   document.addEventListener('htmx:beforeSend', ev => {
     if (!isFragment(ev)) return;
+    const { elt, target, xhr } = ev.detail;
     wait();
-    ev.detail.elt.classList.add('is-used');
-    ev.detail.target?.setAttribute('aria-busy', 'true');
-  });
-
-  document.addEventListener('htmx:afterRequest', ev => {
-    if (!isFragment(ev) || !ev.detail.xhr) return;
-    arrive();
-    ev.detail.elt.classList.remove('is-used');
-    ev.detail.target?.removeAttribute('aria-busy');
-    if (ev.detail.successful) document.querySelector('.failure')?.remove();
+    elt.classList.add('is-used');
+    target?.setAttribute('aria-busy', 'true');
+    xhr.addEventListener('loadend', () => {
+      arrive();
+      elt.classList.remove('is-used');
+      target?.removeAttribute('aria-busy');
+      if (xhr.status >= 200 && xhr.status < 300) failures.settle(target);
+    }, { once: true });
   });
 
   // --- whole pages ---------------------------------------------------------------
@@ -50,9 +51,14 @@
   });
 
   // --- no answer -------------------------------------------------------------------
-  function fail(message, again) {
-    document.querySelector('.failure')?.remove();
-    const box = document.createElement('div');
+  const failed = new Map(); // by the part that did not load: message, retry, label
+  let box;
+
+  function draw() {
+    box?.remove();
+    if (!failed.size) return;
+    const [message, , label = 'Try again'] = [...failed.values()].at(-1);
+    box = document.createElement('div');
     box.className = 'pop failure';
     box.setAttribute('role', 'alert');
     const words = document.createElement('p');
@@ -62,13 +68,38 @@
     retry.type = close.type = 'button';
     retry.className = 'btn btn-primary';
     close.className = 'btn btn-quiet';
-    retry.textContent = 'Try again';
+    retry.textContent = label;
     close.textContent = 'Dismiss';
-    retry.addEventListener('click', () => { box.remove(); again(); });
-    close.addEventListener('click', () => box.remove());
+    const leave = () => {
+      const all = [...failed.values()];
+      failed.clear();
+      box.remove();
+      return all;
+    };
+    retry.addEventListener('click', () => leave().forEach(([, again]) => again()));
+    close.addEventListener('click', leave);
     box.append(words, retry, close);
     document.body.append(box);
   }
+
+  const failures = window.failures = {
+    say(part, ...what) {
+      failed.delete(part); // so that the last one comes last
+      failed.set(part, what);
+      draw();
+    },
+    settle(part) {
+      if (failed.delete(part)) draw();
+    },
+    // What left the page does not need to load anymore.
+    sweep() {
+      const gone = [...failed.keys()].filter(part => part.isConnected === false);
+      gone.forEach(part => failed.delete(part));
+      if (gone.length) draw();
+    },
+  };
+  document.addEventListener('htmx:afterSwap', failures.sweep);
+  document.addEventListener('htmx:historyRestore', () => { failures.sweep(); draw(); });
 
   function reason(status) {
     if (!status) return 'The panel did not answer. Check that it is running.';
@@ -79,8 +110,9 @@
 
   for (const type of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     document.addEventListener(type, ev => {
-      const { elt, xhr, requestConfig: asked } = ev.detail;
-      fail(reason(xhr?.status), () => {
+      const { elt, target, xhr, requestConfig: asked } = ev.detail;
+      if (!target?.isConnected) return;
+      failures.say(target, reason(xhr?.status), () => {
         if (elt.isConnected) htmx.ajax(asked.verb.toUpperCase(), asked.path, { source: elt, event: asked.triggeringEvent });
         else location.reload();
       });

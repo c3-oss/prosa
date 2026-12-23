@@ -7,7 +7,7 @@
     {{range $plot.YTicks}}<span class="chart-y" style="bottom: {{.At}}%"><span>{{.Label}}</span></span>{{end}}
     <div class="chart-plot" tabindex="0" role="img" aria-label="{{$name}}">
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
-        {{range $plot.Series}}<path class="series {{.Class}}" d="{{.Path soft}}"/>{{end}}
+        {{range $i, $_ := $plot.Series}}<path data-series="{{$i}}" class="series {{.Class}}" d="{{.Path soft}}"/>{{end}}
       </svg>
       <span class="chart-cross" hidden></span>
     </div>
