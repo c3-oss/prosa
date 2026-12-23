@@ -193,18 +193,30 @@ async function save(field, value) {
 // Each page keeps a window of its own, or follows the one chosen in Settings. A
 // project's page has it at any address.
 const windowed = ['/?view=log', '/sessions', '/projects', '/insights', '/profiles', '/devices', '/projects/no-project'];
-const withWindow = (path, last) => path + (path.includes('?') ? '&' : '?') + 'last=' + last;
-async function shownWindows() {
-  const texts = await Promise.all(windowed.map(read));
-  return texts.map(text => text.match(/last=(\w+)[^>]*aria-current="true"/)?.[1]);
-}
-// What a page shows whatever Settings says is its own.
+const windowOf = async path => (await read(path)).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
+const probes = ['12h', '7d', 'all'];
+// The windows that pages have of their own: null follows Settings, and a page
+// that is missing here is empty and shows none.
 async function ownWindows() {
-  await save('window', '12h');
-  const one = await shownWindows();
-  await save('window', '7d');
-  const other = await shownWindows();
-  return one.map((last, i) => (last === other[i] ? last : null));
+  const seen = [];
+  for (const probe of probes.slice(0, 2)) {
+    await save('window', probe);
+    seen.push(await Promise.all(windowed.map(windowOf)));
+  }
+  return new Map(windowed.map((path, i) => {
+    const [one, other] = seen.map(windows => windows[i]);
+    if (one === probes[0] && other === probes[1]) return [path, null];
+    if (one && one === other) return [path, one];
+    if (path === '/devices' && !one && !other) return [];
+    throw new Error(`${path} shows the window ${one}, then ${other}.`);
+  }).filter(entry => entry.length));
+}
+async function restoreWindow(path, own) {
+  const [before, after] = probes.filter(probe => probe !== own);
+  await save('window', before); // a window like that of Settings is not kept
+  await read(path + (path.includes('?') ? '&' : '?') + 'last=' + (own ?? '')); // an empty one is forgotten
+  await save('window', after);
+  if (await windowOf(path) !== (own ?? after)) throw new Error(`The panel did not save the window of ${path}.`);
 }
 let noDevices = false;
 async function readSettings() {
@@ -213,25 +225,10 @@ async function readSettings() {
   token = page.match(/name="csrf" value="([^"]*)"/)?.[1];
   const [shape, language, window] = ['shape', 'language', 'window'].map(chosen);
   if (!token || !shape || !language || !window) throw new Error('Settings does not say what is chosen.');
-  undo.push(() => save('shape', shape), () => save('language', language));
-
-  const shown = await shownWindows();
-  noDevices = !shown[windowed.indexOf('/devices')]; // the page is empty then
-  const missing = windowed.filter((path, i) => !shown[i] && path !== '/devices');
-  if (missing.length) throw new Error(`${missing.join(', ')}: the page does not say its window.`);
-  undo.push(async () => {
-    await save('window', window);
-    if (String(await shownWindows()) !== String(shown)) throw new Error('The pages do not show the windows from before.');
-  });
+  undo.push(() => save('shape', shape), () => save('language', language), () => save('window', window));
   const own = await ownWindows();
-  undo.push(async () => {
-    for (const [i, path] of windowed.entries()) {
-      if (own[i] === undefined) continue;
-      await save('window', own[i] === '12h' ? '7d' : '12h'); // a window like that of Settings is not kept
-      await read(withWindow(path, own[i] ?? '')); // an empty one is forgotten
-    }
-    if (String(await ownWindows()) !== String(own)) throw new Error('The panel did not save the windows of the pages.');
-  });
+  noDevices = !own.has('/devices');
+  for (const [path, last] of own) undo.push(() => restoreWindow(path, last));
   await save('window', window);
 }
 
