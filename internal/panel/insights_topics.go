@@ -118,6 +118,7 @@ func (s *insightsScope) spendTopic() spendView {
 
 type modelsView struct {
 	Text  []textPart
+	Step  string
 	Note  string
 	Share modelShareView
 	Board []modelBoardRow
@@ -125,14 +126,10 @@ type modelsView struct {
 }
 
 func (s *insightsScope) modelsTopic() modelsView {
-	byModel := s.reports.usageByModel.GetRows()
-	colors := modelColors(byModel)
-	v := modelsView{
-		Note: s.note, Share: buildModelShare(s.reports.usageByDay.GetRows()),
-		Board: buildModelBoard(byModel, 0), Day: buildDayByModel(s.reports.usageByHour.GetRows()),
-	}
+	tl := s.timeline()
+	usage := s.reports.usageByModel.GetRows()
 	spend := map[string]float64{}
-	for _, row := range byModel {
+	for _, row := range usage {
 		if len(row.Values) < 6 {
 			continue
 		}
@@ -140,17 +137,10 @@ func (s *insightsScope) modelsTopic() modelsView {
 			spend[strings.TrimSpace(row.Values[0])] = *cost.USD
 		}
 	}
-	for i := range v.Board {
-		v.Board[i].Class = colors.of(v.Board[i].Model)
+	return modelsView{
+		Text: modelSentence(modelUses(s.facts, spend)), Step: tl.step, Note: tl.note,
+		Share: buildModelShare(s.facts, tl), Board: buildModelBoard(s.facts, usage), Day: buildDayByModel(s.facts),
 	}
-	v.Text = modelSentence(modelUses(s.facts, spend))
-	colors.paint(&v.Share.Chart, v.Share.Legend)
-	v.Share.Chart.Height = 300
-	colors.paint(&v.Day.SessionsChart, v.Day.Legend)
-	for i := range v.Day.Legend {
-		v.Day.Legend[i].Value = ""
-	}
-	return v
 }
 
 type toolsView struct {
@@ -220,14 +210,24 @@ type issuesTopicView struct {
 	Sessions string
 }
 
-func (s *insightsScope) issuesTopic() issuesTopicView {
-	byModel := s.reports.errorsByModel.GetRows()
-	v := issuesTopicView{
-		issuesView: buildIssues(byModel, s.reports.errors.GetRows(), s.total.Sessions),
-		Models:     flaggedModels(s.facts, s.reports.errorsByModel.GetRows(), 10),
-		Before:     windowBefore(s.last), Sessions: formatPanelInt(s.total.Sessions),
+// checked is the sessions the error counts were taken from. A report may be
+// some minutes old, and its counts are shares of the window it was asked for.
+func (s *insightsScope) checked() []*fact {
+	if s.reports.errorsSpan.to.IsZero() {
+		return s.facts
 	}
-	v.Text = issueSentence(v.issuesView, s.total.Sessions)
+	return s.pick(s.reports.errorsSpan.from, s.reports.errorsSpan.to)
+}
+
+func (s *insightsScope) issuesTopic() issuesTopicView {
+	byModel, checked := s.reports.errorsByModel.GetRows(), s.checked()
+	ran := int64(len(checked))
+	v := issuesTopicView{
+		issuesView: buildIssues(byModel, s.reports.errors.GetRows(), ran),
+		Models:     flaggedModels(checked, byModel, 10),
+		Before:     windowBefore(s.last), Sessions: formatPanelInt(ran),
+	}
+	v.Text = issueSentence(v.issuesView, ran)
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
 		v.Delta = buildKPIDelta(float64(v.Flagged), float64(before), deltaUpBad)

@@ -47,13 +47,11 @@ func topicLabel(slug string) (string, bool) {
 
 // insightsWindow is the period of a page, resolved once for every report.
 type insightsWindow struct {
-	last       string
-	now        time.Time
-	since      time.Time
-	until      time.Time
-	trendSince time.Time
-	prevSince  time.Time // zero when there is nothing to compare with
-	note       string    // set when charts cover less than the window
+	last      string
+	now       time.Time
+	since     time.Time
+	until     time.Time
+	prevSince time.Time // zero when there is nothing to compare with
 }
 
 func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
@@ -62,29 +60,20 @@ func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
 		return insightsWindow{}, err
 	}
 	w := insightsWindow{last: last, now: now, since: since, until: until}
-	w.trendSince, w.note = trendStart(last, since, now)
 	if last != "all" {
 		w.prevSince = since.Add(-until.Sub(since))
 	}
 	return w, nil
 }
 
-// trendStart keeps "all" at a year of daily buckets.
-func trendStart(last string, since, now time.Time) (time.Time, string) {
-	if c := now.AddDate(0, 0, -insightsTrendClampDays); last == "all" && c.After(since) {
-		return c, "last 365 days"
-	}
-	return since, ""
-}
-
 // insightsReports holds the figures only the server has. Everything else is
 // added up from the session index.
 type insightsReports struct {
-	tools, kinds                          *prosav1.GetReportResponse
-	errors, errorsByModel, prevErrors     *prosav1.GetReportResponse
-	usageByModel, usageByDay, usageByHour *prosav1.GetReportResponse
-	durations, durationStats              *prosav1.GetReportResponse
-	subagents, subagentParents            *prosav1.GetReportResponse
+	tools, kinds, usageByModel        *prosav1.GetReportResponse
+	errors, errorsByModel, prevErrors *prosav1.GetReportResponse
+	errorsSpan                        span // what errorsByModel covers
+	durations, durationStats          *prosav1.GetReportResponse
+	subagents, subagentParents        *prosav1.GetReportResponse
 }
 
 // specs lists the reports the topics need, each one once.
@@ -98,7 +87,7 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	var specs []reportSpec
 	add := func(wanted bool, name, report string, from, to time.Time, dst **prosav1.GetReportResponse) {
 		if wanted {
-			specs = append(specs, reportSpec{name, ask(report, from, to), dst})
+			specs = append(specs, reportSpec{name: name, req: ask(report, from, to), dst: dst})
 		}
 	}
 	window := func(report string, dst **prosav1.GetReportResponse, in ...string) {
@@ -107,14 +96,15 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	window("durations", &out.durations, topicTime)
 	window("duration_stats", &out.durationStats, topicTime)
 	window("usage_by_model", &out.usageByModel, topicModels)
-	window("usage_by_hour", &out.usageByHour, topicModels)
-	add(need(topicModels), "usage_by_day", "usage_by_day", w.trendSince, w.until, &out.usageByDay)
 	window("tools", &out.tools, topicSummary, topicTools)
 	window("session_kinds", &out.kinds, topicTools)
 	window("subagents", &out.subagents, topicDelegation)
 	window("subagent_parents", &out.subagentParents, topicDelegation)
 	window("errors", &out.errors, topicIssues)
-	window("errors_by_model", &out.errorsByModel, topicSummary, topicIssues)
+	if need(topicSummary, topicIssues) {
+		window("errors_by_model", &out.errorsByModel, topicSummary, topicIssues)
+		specs[len(specs)-1].covers = &out.errorsSpan
+	}
 	add(need(topicIssues) && !w.prevSince.IsZero(), "errors_by_model_prev", "errors_by_model", w.prevSince, w.since, &out.prevErrors)
 	return specs
 }
@@ -150,6 +140,7 @@ type insightsScope struct {
 	fam     *families
 	index   *sessionIndex
 	carry   func(path string, set ...string) string // path with this page's window and filters
+	pick    func(since, until time.Time) []*fact    // the filters over another window
 }
 
 // handleInsights renders the summary at /insights and one topic at
@@ -190,18 +181,18 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deviceNames, lookup := p.deviceLookup(r)
-	pick := func(since, until time.Time) []*fact {
+	s.pick = func(since, until time.Time) []*fact {
 		return factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 			Since: since, Until: until, DeviceNames: lookup,
 		}.apply(all)
 	}
-	s.facts = pick(win.since, win.until)
+	s.facts = s.pick(win.since, win.until)
 	if !win.prevSince.IsZero() {
-		s.prev = pick(win.prevSince, win.since)
+		s.prev = s.pick(win.prevSince, win.since.Add(-1))
 	}
 	if slug == topicTime {
-		s.year = pick(yearSince, win.until)
+		s.year = s.pick(yearSince, win.until)
 	}
 	s.total, s.before = sumFacts(s.facts), sumFacts(s.prev)
 

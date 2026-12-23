@@ -117,7 +117,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	var tools []barRow
 	toolsNote := ""
 	if len(facts) > 0 {
-		if tools, toolsNote, err = p.placeTools(r, facts, since, until, sel); err != nil {
+		if tools, toolsNote, err = p.placeTools(r, facts, window.Facts, since, until, sel); err != nil {
 			slog.Warn("place tools report failed", "slug", slug, "err", err)
 			toolsNote = "The tool report did not load. Reload the page to try again."
 		}
@@ -335,42 +335,72 @@ func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
 }
 
 // placeTools adds up the tools report over the project's exact remotes and
-// folders. Only the busiest are asked for when there are many.
-func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Time, c filterChoice) ([]barRow, string, error) {
+// folders. Only the busiest are asked for when there are many. window holds
+// every project's sessions: the report of a folder also counts those that ran
+// there and belong to a repository, so they are asked for too and taken off.
+func (p *Panel) placeTools(r *http.Request, facts, window []*fact, since, until time.Time, c filterChoice) ([]barRow, string, error) {
 	keys, count := countBy(facts, placeToolKeys, func(f *fact) string { return f.Raw }, func(k string) barRow { return barRow{Name: k} })
 	kind := map[string]*fact{}
 	for _, f := range facts {
 		kind[f.Raw] = f
 	}
-	out := make([]*prosav1.GetReportResponse, len(keys))
-	specs := make([]reportSpec, 0, len(keys))
-	for i, k := range keys {
+	type part struct {
+		resp *prosav1.GetReportResponse
+		sign int64
+	}
+	var parts []*part
+	var specs []reportSpec
+	ask := func(sign int64, set func(*prosav1.GetReportRequest)) {
 		req := dashboardReportRequest("tools", since, until, c.Agents, nil, c.Devices, c.Profiles)
-		switch f := kind[k.Name]; {
-		case f.Remote != "":
-			req.ProjectRemote = k.Name
-		case f.Marker != "":
-			req.ProjectMarker = k.Name
-		default:
-			req.ProjectPath = k.Name
+		set(req)
+		one := &part{sign: sign}
+		parts = append(parts, one)
+		specs = append(specs, reportSpec{name: "tools", req: req, dst: &one.resp})
+	}
+	for _, k := range keys {
+		f := kind[k.Name]
+		if f.Remote != "" {
+			ask(1, func(req *prosav1.GetReportRequest) { req.ProjectRemote = k.Name })
+			continue
 		}
-		specs = append(specs, reportSpec{"tools", req, &out[i]})
+		folder := func(req *prosav1.GetReportRequest) { req.ProjectPath = k.Name }
+		if f.Marker != "" {
+			folder = func(req *prosav1.GetReportRequest) { req.ProjectMarker = k.Name }
+		}
+		ask(1, folder)
+		taken := map[string]bool{}
+		for _, o := range window {
+			if o.Raw == k.Name || taken[o.Raw] || o.Path != k.Name && o.Marker != k.Name {
+				continue
+			}
+			taken[o.Raw] = true
+			ask(-1, func(req *prosav1.GetReportRequest) {
+				folder(req)
+				if o.Remote != "" {
+					req.ProjectRemote = o.Remote
+				} else {
+					req.ProjectMarker = o.Marker
+				}
+			})
+		}
 	}
 	if err := p.loadReports(r.Context(), specs); err != nil {
 		return nil, "", err
 	}
 	uses := map[string]int64{}
-	for _, resp := range out {
-		for _, row := range resp.GetRows() {
+	for _, one := range parts {
+		for _, row := range one.resp.GetRows() {
 			if len(row.Values) > 1 {
-				uses[row.Values[0]] += parsePanelInt(row.Values[1])
+				uses[row.Values[0]] += one.sign * parsePanelInt(row.Values[1])
 			}
 		}
 	}
 	labels := make([]string, 0, len(uses))
 	counts := make([]int64, 0, len(uses))
 	for name, n := range uses {
-		labels, counts = append(labels, name), append(counts, n)
+		if n > 0 {
+			labels, counts = append(labels, name), append(counts, n)
+		}
 	}
 	note := ""
 	if count > len(keys) {

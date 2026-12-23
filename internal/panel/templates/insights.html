@@ -159,14 +159,14 @@
 <div class="stack">
   <section class="sheet lead">
     <div class="lead-main">
-      {{template "sheet-head" (list "Model share" (commas (printf "Share of sessions each %s" (or .Share.Step "day")) .Note))}}
+      {{template "sheet-head" (list "Model share" (commas (printf "Share of sessions each %s" .Step) .Note))}}
       {{template "chart" (list .Share.Chart.Plot "Share of sessions by model over time" "model-share")}}
     </div>
     {{if .Share.HasData}}<div class="lead-legend"><p>Sessions by model</p>{{template "legend" .Share.Legend}}</div>{{end}}
   </section>
   <div class="pair pair-wide-left">
     <section class="sheet">
-      {{template "sheet-head" (list "Every model" "By sessions")}}
+      {{template "sheet-head" (list "Every model" "A session counts for its main model. Tokens and spend count every model that ran in it.")}}
       {{if .Board}}
         <div class="table-scroll"><table class="table models-board">
           <thead><tr><th>Model</th><th></th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th></tr></thead>
@@ -175,8 +175,8 @@
       {{else}}<p class="empty">No model usage in this window.</p>{{end}}
     </section>
     <section class="sheet">
-      {{template "sheet-head" (list "Across the day" (commas "Sessions by local hour" .Day.PeakLabel (and .Day.BusiestModel (printf "busiest model %s" .Day.BusiestModel))))}}
-      {{if .Day.HasData}}{{template "legend" .Day.Legend}}{{template "chart" (list .Day.SessionsChart.Plot "Sessions by hour and model" "day-models")}}
+      {{template "sheet-head" (list "Across the day" (commas "Sessions started in each hour" .Day.PeakLabel (and .Day.BusiestModel (printf "busiest model %s" .Day.BusiestModel))))}}
+      {{if .Day.HasData}}{{template "legend" .Day.Legend}}{{template "chart" (list .Day.Chart.Plot "Sessions by hour and model" "day-models")}}
       {{else}}<p class="empty">Nothing in this window.</p>{{end}}
     </section>
   </div>

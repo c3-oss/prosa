@@ -1,12 +1,14 @@
 package panel
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -95,6 +97,30 @@ func TestOddPlacesHaveTheirOwnPage(t *testing.T) {
 	}
 	body = getPage(t, p, "/projects/~/Projects/alpha/web?agent=codex")
 	require.Contains(t, body, `href="/projects/~/Projects/alpha/web" title="Remove this filter"`, "dropping a filter stays in the folder")
+}
+
+func TestFolderToolsLeaveRepositoriesOut(t *testing.T) {
+	at := timestamppb.New(yesterdayNoon())
+	path := "/Users/someone/Projects/demo"
+	sessions := []*prosav1.Session{
+		{Id: "before", Agent: "codex", ProjectPath: path, StartedAt: at, LastActivityAt: at},
+		{Id: "after", Agent: "codex", ProjectPath: path, ProjectRemote: "git@github.com:acme/demo.git", StartedAt: at, LastActivityAt: at},
+	}
+	p := newPanelWithFakes(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: 2}}, toolsByScope(func(req *prosav1.GetReportRequest) string {
+		require.NotEmpty(t, req.ProjectPath+req.ProjectRemote)
+		if req.ProjectRemote != "" {
+			return "7"
+		}
+		return "10"
+	}))
+	require.Regexp(t, `>Read<.*\n?.*>3<`, getPage(t, p, "/projects/~/Projects/demo"))
+	require.Regexp(t, `>Read<.*\n?.*>7<`, getPage(t, p, "/projects/acme/demo"))
+}
+
+type toolsByScope func(*prosav1.GetReportRequest) string
+
+func (f toolsByScope) GetReport(_ context.Context, req *connect.Request[prosav1.GetReportRequest]) (*connect.Response[prosav1.GetReportResponse], error) {
+	return connect.NewResponse(&prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("Read", f(req.Msg), "1")}}), nil
 }
 
 func TestProjectsIndex(t *testing.T) {

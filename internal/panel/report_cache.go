@@ -32,6 +32,7 @@ type reportCache struct {
 type cachedReport struct {
 	resp  *prosav1.GetReportResponse
 	at    time.Time
+	span  span // the window it was asked for
 	stale time.Duration
 	busy  bool
 }
@@ -47,6 +48,8 @@ type reportSpec struct {
 	name string
 	req  *prosav1.GetReportRequest
 	dst  **prosav1.GetReportResponse
+	// covers, when set, receives the window of the report that was used.
+	covers *span
 }
 
 // loadReports runs every report at once and stores each in its dst.
@@ -54,20 +57,24 @@ func (p *Panel) loadReports(ctx context.Context, specs []reportSpec) error {
 	g, gctx := errgroup.WithContext(ctx)
 	for _, spec := range specs {
 		g.Go(func() error {
-			resp, err := p.report(gctx, spec.req)
+			got, err := p.report(gctx, spec.req)
 			if err != nil {
 				return fmt.Errorf("analytics %s: %w", spec.name, err)
 			}
-			*spec.dst = resp
+			*spec.dst = got.resp
+			if spec.covers != nil {
+				*spec.covers = got.span
+			}
 			return nil
 		})
 	}
 	return g.Wait()
 }
 
-func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
+func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*cachedReport, error) {
 	if p.reports == nil {
-		return p.fetchReport(ctx, req)
+		resp, err := p.fetchReport(ctx, req)
+		return newCachedReport(req, resp), err
 	}
 	key := reportKey(req)
 	p.reports.mu.Lock()
@@ -76,13 +83,13 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 		age := time.Since(hit.at)
 		if age < reportFresh || (age < hit.stale && hit.busy) {
 			p.reports.mu.Unlock()
-			return hit.resp, nil
+			return hit, nil
 		}
 		if age < hit.stale {
 			hit.busy = true
 			p.reports.mu.Unlock()
 			go p.refreshReport(context.WithoutCancel(ctx), key, req)
-			return hit.resp, nil
+			return hit, nil
 		}
 	}
 	p.reports.mu.Unlock()
@@ -93,10 +100,10 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		resp, err := p.fetchReport(ctx, req)
-		if err == nil {
-			p.reports.put(key, req, resp)
+		if err != nil {
+			return nil, err
 		}
-		return resp, err
+		return p.reports.put(key, newCachedReport(req, resp)), nil
 	})
 	select {
 	case <-ctx.Done():
@@ -105,7 +112,7 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 		if r.Err != nil {
 			return nil, r.Err
 		}
-		return r.Val.(*prosav1.GetReportResponse), nil
+		return r.Val.(*cachedReport), nil
 	}
 }
 
@@ -122,7 +129,7 @@ func (p *Panel) refreshReport(ctx context.Context, key string, req *prosav1.GetR
 		p.reports.mu.Unlock()
 		return
 	}
-	p.reports.put(key, req, resp)
+	p.reports.put(key, newCachedReport(req, resp))
 }
 
 func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
@@ -133,7 +140,11 @@ func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) 
 	return resp.Msg, nil
 }
 
-func (c *reportCache) put(key string, req *prosav1.GetReportRequest, resp *prosav1.GetReportResponse) {
+func newCachedReport(req *prosav1.GetReportRequest, resp *prosav1.GetReportResponse) *cachedReport {
+	return &cachedReport{resp: resp, at: time.Now(), span: span{req.Since.AsTime(), req.Until.AsTime()}, stale: staleAfter(req)}
+}
+
+func (c *reportCache) put(key string, report *cachedReport) *cachedReport {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -144,17 +155,23 @@ func (c *reportCache) put(key string, req *prosav1.GetReportRequest, resp *prosa
 			delete(c.entries, k)
 		}
 	}
-	c.entries[key] = &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)}
+	c.entries[key] = report
+	return report
 }
 
 // reportKey names a report by its filters and by its window relative to now,
-// so "last 30 days" keeps one key as the clock moves.
+// so "last 30 days" keeps one key as the clock moves. Short windows are told
+// apart to the minute.
 func reportKey(req *prosav1.GetReportRequest) string {
 	since, until := req.Since.AsTime(), req.Until.AsTime()
+	step := 6 * time.Hour
+	if until.Sub(since) < 48*time.Hour {
+		step = time.Minute
+	}
 	return strings.Join([]string{
 		req.Report,
-		until.Sub(since).Round(6 * time.Hour).String(),
-		nowFn().Sub(until).Round(6 * time.Hour).String(),
+		until.Sub(since).Round(step).String(),
+		nowFn().Sub(until).Round(step).String(),
 		req.Agent, req.ProjectMatch, req.ProjectRemote, req.ProjectMarker, req.ProjectPath,
 		fmt.Sprintf("%q %q %q %q", req.Agents, req.ProjectMatches, req.DeviceNames, req.Profiles),
 	}, "|")

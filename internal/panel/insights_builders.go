@@ -25,11 +25,12 @@ type seriesColors map[string]string
 
 const otherSeries = "s8"
 
-func modelColors(usageByModel []*prosav1.AnalyticsRow) seriesColors {
+// modelColors follows the order of names, busiest first.
+func modelColors(names []string) seriesColors {
 	out := seriesColors{}
-	for i, row := range buildModelBoard(usageByModel, modelShareTopN) {
-		if _, ok := out[row.Model]; !ok {
-			out[row.Model] = "s" + strconv.Itoa(i+1)
+	for i, name := range names[:min(modelShareTopN, len(names))] {
+		if _, ok := out[displayModel(name)]; !ok {
+			out[displayModel(name)] = "s" + strconv.Itoa(i+1)
 		}
 	}
 	return out
@@ -89,147 +90,56 @@ func dayAndMonth(day string) string {
 	return day
 }
 
-// modelShareView powers the "Model share" card: each day or week adds up to
-// 100% of its sessions, split by model.
-type modelShareView struct {
-	Chart      charts.Spec
-	Legend     []legendRow
-	StartLabel string
-	EndLabel   string
-	Step       string // "day" or "week"
-	HasData    bool
-}
-
-// shareBuckets lists the days from first to last, or their weeks once days
-// get too thin to read, and where each day falls.
-func shareBuckets(first, last string) (labels []string, index map[string]int, step string) {
-	var days []string
-	for day := first; day != "" && day <= last; day = nextDay(day) {
-		days = append(days, day)
-	}
-	step = "day"
-	if len(days) > weeklyBucketCutoverDays {
-		step = "week"
-	}
-	labels, index = bucketDays(days)
-	return labels, index, step
-}
-
-// modelShareTopN caps the share chart at top-7 models plus "other" (the
-// categorical palette has eight tones, so 7 + other fills it).
+// modelShareTopN caps the model charts at seven models plus "Other", which
+// fills the eight tones of the palette.
 const modelShareTopN = 7
 
-// buildModelShare folds usage_by_day rows into session counts per model,
-// keeps the top-N by volume, and normalizes each bucket to 100%.
-func buildModelShare(rows []*prosav1.AnalyticsRow) modelShareView {
-	first, last := "", ""
-	for _, row := range rows {
-		if len(row.Values) < 3 || strings.TrimSpace(row.Values[1]) == "" || parsePanelInt(row.Values[2]) <= 0 {
-			continue
-		}
-		if day := row.Values[0]; first == "" || day < first {
-			first = day
-		}
-		last = max(last, row.Values[0])
+// stackModels draws the busiest models as a series each and the rest as one.
+// A session counts for its main model.
+func stackModels(facts []*fact, values func([]*fact) []float64) (series []charts.Dataset, legend []legendRow) {
+	names, groups := splitFacts(facts, factModel)
+	add := func(title, name string, in []*fact) {
+		series = append(series, charts.Dataset{Name: name, Values: values(in)})
+		legend = append(legend, legendRow{Name: name, Title: title, Value: formatPanelInt(int64(len(in)))})
 	}
-	buckets, index, step := shareBuckets(first, last)
-	if len(buckets) == 0 {
-		return modelShareView{}
+	top := min(modelShareTopN, len(names))
+	for _, name := range names[:top] {
+		add(name, displayModel(name), groups[name])
 	}
+	var rest []*fact
+	for _, name := range names[top:] {
+		rest = append(rest, groups[name]...)
+	}
+	if len(rest) > 0 {
+		add("", "Other", rest)
+	}
+	modelColors(names).paint(&charts.Spec{Datasets: series}, legend)
+	return series, legend
+}
 
-	type key struct {
-		bucket int
-		model  string
-	}
-	counts := map[key]int64{}
-	modelTotals := map[string]int64{}
-	for _, row := range rows {
-		if len(row.Values) < 3 {
-			continue
-		}
-		model := strings.TrimSpace(row.Values[1])
-		n := parsePanelInt(row.Values[2])
-		if model == "" || n <= 0 {
-			continue
-		}
-		counts[key{index[row.Values[0]], model}] += n
-		modelTotals[model] += n
-	}
+// modelShareView splits each step of the timeline by model, up to 100%.
+type modelShareView struct {
+	Chart   charts.Spec
+	Legend  []legendRow
+	HasData bool
+}
 
-	models := make([]string, 0, len(modelTotals))
-	for m := range modelTotals {
-		models = append(models, m)
-	}
-	sort.Slice(models, func(i, j int) bool {
-		if modelTotals[models[i]] == modelTotals[models[j]] {
-			return models[i] < models[j]
+func buildModelShare(facts []*fact, tl timeline) modelShareView {
+	series, legend := stackModels(facts, func(in []*fact) []float64 { return tl.values(in, measureSessions) })
+	for i := range tl.labels {
+		var all float64
+		for _, d := range series {
+			all += d.Values[i]
 		}
-		return modelTotals[models[i]] > modelTotals[models[j]]
-	})
-	top := models
-	hasOther := false
-	if len(models) > modelShareTopN {
-		top = models[:modelShareTopN]
-		hasOther = true
-	}
-
-	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]legendRow, 0, len(top)+1)
-	addSeries := func(raw, name string, totals int64, values []float64) {
-		legend = append(legend, legendRow{
-			Name:  name,
-			Title: raw,
-			Value: formatPanelInt(totals),
-		})
-		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
-	}
-	for _, m := range top {
-		values := make([]float64, len(buckets))
-		for i := range buckets {
-			values[i] = float64(counts[key{i, m}])
-		}
-		addSeries(m, displayModel(m), modelTotals[m], values)
-	}
-	if hasOther {
-		values := make([]float64, len(buckets))
-		var otherTotal int64
-		for _, m := range models[modelShareTopN:] {
-			otherTotal += modelTotals[m]
-			for i := range buckets {
-				values[i] += float64(counts[key{i, m}])
+		for _, d := range series {
+			if all > 0 {
+				d.Values[i] = d.Values[i] / all * 100
 			}
 		}
-		addSeries("Other", "Other", otherTotal, values)
 	}
-
-	// Each bucket adds up to 100%; empty ones stay at zero.
-	for w := range buckets {
-		var colTotal float64
-		for _, d := range datasets {
-			colTotal += d.Values[w]
-		}
-		if colTotal <= 0 {
-			continue
-		}
-		for di := range datasets {
-			datasets[di].Values[w] = datasets[di].Values[w] / colTotal * 100
-		}
-	}
-
 	return modelShareView{
-		Chart: charts.Spec{
-			Type:        "bar",
-			Labels:      buckets,
-			Datasets:    datasets,
-			Stacked:     true,
-			ValueSuffix: "%",
-			Height:      260,
-		},
-		Legend:     legend,
-		StartLabel: buckets[0],
-		EndLabel:   buckets[len(buckets)-1],
-		Step:       step,
-		HasData:    true,
+		Chart:  charts.Spec{Type: "bar", Labels: tl.labels, Datasets: series, Stacked: true, ValueSuffix: "%", Height: 300},
+		Legend: legend, HasData: len(series) > 0,
 	}
 }
 
@@ -679,145 +589,39 @@ func buildTopDelegators(parentRows []*prosav1.AnalyticsRow, limit int) []session
 	return out
 }
 
-// dayByModelView powers the "Across the day" card: sessions per local hour
-// stacked by model, plus the token volume per hour, with a palette-matched
-// legend and a peak summary for the subtitle.
+// dayByModelView stacks the sessions started in each local hour by model.
 type dayByModelView struct {
-	SessionsChart charts.Spec
-	TokensChart   charts.Spec
-	Legend        []legendRow
-	PeakLabel     string
-	BusiestModel  string
-	TotalTokens   string
-	HasData       bool
+	Chart        charts.Spec
+	Legend       []legendRow
+	PeakLabel    string
+	BusiestModel string
+	HasData      bool
 }
 
-// buildDayByModel rotates the usage_by_hour report into the panel's local zone.
-func buildDayByModel(rows []*prosav1.AnalyticsRow) dayByModelView {
-	_, offsetSec := nowFn().In(time.Local).Zone()
-	return buildDayByModelTZ(rows, offsetSec/3600)
-}
-
-// buildDayByModelTZ is buildDayByModel with the hour offset injected for
-// tests. The rotation is whole-hour and DST-naive, same as the hour-of-day
-// and punch card cards.
-func buildDayByModelTZ(rows []*prosav1.AnalyticsRow, offsetHours int) dayByModelView {
-	type key struct {
-		hour  int
-		model string
-	}
-	sessions := map[key]int64{}
-	modelTotals := map[string]int64{}
-	var tokens [24]int64
-	var totalSessions, totalTokens int64
-	for _, row := range rows {
-		if len(row.Values) < 5 {
-			continue
+func buildDayByModel(facts []*fact) dayByModelView {
+	series, legend := stackModels(facts, func(in []*fact) []float64 {
+		values := make([]float64, 24)
+		for _, f := range in {
+			values[f.Start.In(time.Local).Hour()]++
 		}
-		h := int(parsePanelInt(row.Values[0]))
-		if h < 0 || h > 23 {
-			continue
-		}
-		lh := ((h+offsetHours)%24 + 24) % 24
-		model := strings.TrimSpace(row.Values[1])
-		n := parsePanelInt(row.Values[2])
-		if model != "" && n > 0 {
-			sessions[key{lh, model}] += n
-			modelTotals[model] += n
-			totalSessions += n
-		}
-		tk := parsePanelInt(row.Values[4])
-		tokens[lh] += tk
-		totalTokens += tk
-	}
-	if totalSessions == 0 {
+		return values
+	})
+	if len(series) == 0 {
 		return dayByModelView{}
 	}
-
-	models := make([]string, 0, len(modelTotals))
-	for m := range modelTotals {
-		models = append(models, m)
-	}
-	sort.Slice(models, func(i, j int) bool {
-		if modelTotals[models[i]] == modelTotals[models[j]] {
-			return models[i] < models[j]
-		}
-		return modelTotals[models[i]] > modelTotals[models[j]]
-	})
-	top := models
-	hasOther := false
-	if len(models) > modelShareTopN {
-		top = models[:modelShareTopN]
-		hasOther = true
-	}
-
-	labels := make([]string, 24)
-	tokenValues := make([]float64, 24)
-	peakHour := 0
-	var peakVal int64
-	for h := range 24 {
+	labels, all := make([]string, 24), make([]float64, 24)
+	peak := 0
+	for h := range labels {
 		labels[h] = fmt.Sprintf("%02dh", h)
-		tokenValues[h] = float64(tokens[h])
-		var hourTotal int64
-		for _, m := range models {
-			hourTotal += sessions[key{h, m}]
+		for _, d := range series {
+			all[h] += d.Values[h]
 		}
-		if hourTotal > peakVal {
-			peakVal = hourTotal
-			peakHour = h
+		if all[h] > all[peak] {
+			peak = h
 		}
 	}
-
-	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]legendRow, 0, len(top)+1)
-	addSeries := func(raw, name string, totals int64, values []float64) {
-		legend = append(legend, legendRow{
-			Name:  name,
-			Title: raw,
-			Value: formatPanelInt(totals),
-		})
-		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
-	}
-	for _, m := range top {
-		values := make([]float64, 24)
-		for h := range 24 {
-			values[h] = float64(sessions[key{h, m}])
-		}
-		addSeries(m, displayModel(m), modelTotals[m], values)
-	}
-	if hasOther {
-		values := make([]float64, 24)
-		var otherTotal int64
-		for _, m := range models[modelShareTopN:] {
-			otherTotal += modelTotals[m]
-			for h := range 24 {
-				values[h] += float64(sessions[key{h, m}])
-			}
-		}
-		addSeries("Other", "Other", otherTotal, values)
-	}
-
 	return dayByModelView{
-		SessionsChart: charts.Spec{
-			Type:        "bar",
-			Labels:      labels,
-			Datasets:    datasets,
-			Stacked:     true,
-			ValueSuffix: " sessions",
-			Height:      260,
-		},
-		TokensChart: charts.Spec{
-			Type:        "line",
-			Labels:      labels,
-			Datasets:    []charts.Dataset{{Name: "tokens", Values: tokenValues}},
-			RegionFill:  true,
-			ValueSuffix: " tokens",
-			Height:      160,
-		},
-		Legend:       legend,
-		PeakLabel:    fmt.Sprintf("peak %02dh local", peakHour),
-		BusiestModel: displayModel(top[0]),
-		TotalTokens:  formatTokensCompact(totalTokens),
-		HasData:      true,
+		Chart:  charts.Spec{Type: "bar", Labels: labels, Datasets: series, Stacked: true, ValueSuffix: " sessions", Height: 260},
+		Legend: legend, PeakLabel: "peak " + labels[peak], BusiestModel: series[0].Name, HasData: true,
 	}
 }

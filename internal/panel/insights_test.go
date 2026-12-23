@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -31,31 +31,13 @@ func newInsightsPanel(t *testing.T) (*Panel, func() []*prosav1.GetReportRequest)
 		s.Model = "claude-opus-4-5"
 		s.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated, PricedTokens: s.Usage.TotalTokens}
 	}
-	mux := http.NewServeMux()
-	sp, sh := prosav1connect.NewSessionsServiceHandler(fakeSessionsService{
+	p := newPanelWithFakes(t, fakeSessionsService{
 		listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))},
-	})
-	mux.Handle(sp, sh)
-	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
-	mux.Handle(dp, dh)
-	ap, ah := prosav1connect.NewAnalyticsServiceHandler(fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+	}, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
 		mu.Lock()
 		defer mu.Unlock()
 		asked = append(asked, req)
 	}})
-	mux.Handle(ap, ah)
-	upstream := httptest.NewServer(mux)
-	t.Cleanup(upstream.Close)
-
-	p, err := New(Config{
-		ServerURL:     upstream.URL,
-		AdminToken:    "secret",
-		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		OwnerEmails:   []string{"owner@example.com"},
-		ListenAddr:    ":0",
-		PublicBaseURL: "http://panel.test",
-	})
-	require.NoError(t, err)
 	return p, func() []*prosav1.GetReportRequest {
 		mu.Lock()
 		defer mu.Unlock()
@@ -92,7 +74,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Estimated spend<", `data-chart="spend"`, "$15.00", ">Tokens<", `data-chart="tokens"`,
 			">Read from cache<", ">Usage by agent<", ">Measured<", ">Cached<",
 		}},
-		{"/insights/models", []string{"usage_by_day", "usage_by_hour", "usage_by_model"}, []string{
+		{"/insights/models", []string{"usage_by_model"}, []string{
 			">Model share<", "Share of sessions each day", `data-chart="model-share"`, ">Every model<",
 			`class="table models-board"`, "models-row", ">Across the day<", `data-chart="day-models"`, "busiest model Opus 4.5",
 		}},
@@ -174,32 +156,69 @@ func TestWarmInsightsCoversEveryTopic(t *testing.T) {
 	slices.Sort(names)
 	require.Equal(t, []string{
 		"duration_stats", "durations", "errors", "errors_by_model", "errors_by_model", "session_kinds",
-		"subagent_parents", "subagents", "tools", "usage_by_day", "usage_by_hour", "usage_by_model",
+		"subagent_parents", "subagents", "tools", "usage_by_model",
 	}, names)
 }
 
 func TestReportsShareOneRequest(t *testing.T) {
-	p, asked := newInsightsPanel(t)
+	var asked atomic.Int32
+	release := make(chan struct{})
+	p := newPanelWithFakes(t, fakeSessionsService{}, fakeAnalyticsService{onReport: func(*prosav1.GetReportRequest) {
+		asked.Add(1)
+		<-release
+	}})
 	p.reports = &reportCache{}
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.AddDate(-1, 0, 0), now, nil, nil, nil, nil)
 
-	closed, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err := p.report(closed, req)
-	require.ErrorIs(t, err, context.Canceled)
-	require.Eventually(t, func() bool {
-		p.reports.mu.Lock()
-		defer p.reports.mu.Unlock()
-		return len(p.reports.entries) == 1
-	}, 5*time.Second, 5*time.Millisecond, "the request goes on after its page closed")
-	_, err = p.report(t.Context(), req)
+	ctx, closePage := context.WithCancel(t.Context())
+	errs := make(chan error, 3)
+	ask := func(ctx context.Context) { _, err := p.report(ctx, req); errs <- err }
+	go ask(ctx)
+	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
+	go ask(t.Context())
+	go ask(t.Context())
+	closePage()
+	require.ErrorIs(t, <-errs, context.Canceled, "a closed page stops waiting")
+	time.Sleep(50 * time.Millisecond) // the other two are waiting by now
+	close(release)
+	require.NoError(t, <-errs, "and leaves the request to the others")
+	require.NoError(t, <-errs)
+	_, err := p.report(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, asked(), 1)
+	require.Equal(t, int32(1), asked.Load())
 
 	require.Equal(t, 12*time.Hour, staleAfter(req))
 	req = dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
 	require.Equal(t, 15*time.Minute, staleAfter(req))
+}
+
+func TestReportKeysTellWindowsApart(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	key := func(from, to time.Duration) string {
+		return reportKey(dashboardReportRequest("errors_by_model", now.Add(-from), now.Add(-to), nil, nil, nil, nil))
+	}
+	day := 24 * time.Hour
+	seen := map[string]bool{}
+	for _, w := range [][2]time.Duration{{time.Hour, 0}, {2 * time.Hour, time.Hour}, {2 * time.Hour, 0}, {4 * time.Hour, 2 * time.Hour}, {30 * day, 0}, {60 * day, 30 * day}} {
+		seen[key(w[0], w[1])] = true
+	}
+	require.Len(t, seen, 6)
+	require.Equal(t, key(30*day, 0), key(30*day+time.Minute, time.Minute), "a long window keeps its key as the clock moves")
+}
+
+// A report is some minutes old when it is shown again. Its counts are shares
+// of the sessions of the window it was asked for.
+func TestErrorRateUsesTheWindowOfItsReport(t *testing.T) {
+	now := time.Now()
+	facts := []*fact{modelFact("new", "m", now.Add(-time.Hour)), modelFact("gone", "m", now.Add(-12*time.Hour-time.Minute))}
+	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts[:1], total: sumFacts(facts[:1]), index: newSessionIndex(nil)}
+	s.pick = func(since, until time.Time) []*fact { return factFilter{Since: since, Until: until}.apply(facts) }
+	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2")}}
+	s.reports.errorsSpan = span{now.Add(-12*time.Hour - 2*time.Minute), now.Add(-2 * time.Minute)}
+	v := s.issuesTopic()
+	require.Equal(t, []string{"100%", "2", "100%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
 }
 
 func plain(parts []textPart) string {

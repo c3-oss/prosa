@@ -74,8 +74,9 @@ func (s *insightsScope) summary() []topicPanel {
 	delegation.Text, delegation.Plot = s.delegationText(), newMiniPlot(delegationTrend(s.facts, tl), tl)
 
 	issues := panel(topicIssues)
-	flagged := buildIssues(s.reports.errorsByModel.GetRows(), nil, s.total.Sessions)
-	issues.Text = issueSentence(flagged, s.total.Sessions)
+	ran := int64(len(s.checked()))
+	flagged := buildIssues(s.reports.errorsByModel.GetRows(), nil, ran)
+	issues.Text = issueSentence(flagged, ran)
 	issues.Bars = flagged.PerModelBars[:min(summaryIssueBars, len(flagged.PerModelBars))]
 
 	return []topicPanel{when, spend, models, tools, delegation, issues}

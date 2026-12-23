@@ -196,13 +196,18 @@ func TestSessionCostPricesSonnet5ByStartedAt(t *testing.T) {
 
 func newPanelWithFakeSessions(t *testing.T, svc prosav1connect.SessionsServiceHandler) *Panel {
 	t.Helper()
+	return newPanelWithFakes(t, svc, fakeAnalyticsService{})
+}
+
+func newPanelWithFakes(t *testing.T, svc prosav1connect.SessionsServiceHandler, analytics prosav1connect.AnalyticsServiceHandler) *Panel {
+	t.Helper()
 
 	mux := http.NewServeMux()
 	sp, sh := prosav1connect.NewSessionsServiceHandler(svc)
 	mux.Handle(sp, sh)
 	dp, dh := prosav1connect.NewDevicesServiceHandler(fakeDevicesService{})
 	mux.Handle(dp, dh)
-	ap, ah := prosav1connect.NewAnalyticsServiceHandler(fakeAnalyticsService{})
+	ap, ah := prosav1connect.NewAnalyticsServiceHandler(analytics)
 	mux.Handle(ap, ah)
 	upstream := httptest.NewServer(mux)
 	t.Cleanup(upstream.Close)

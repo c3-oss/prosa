@@ -356,65 +356,48 @@ type modelBoardRow struct {
 	TokensFull string // exact token count, revealed on hover
 	Cost       string
 	CostFull   string
-	Percent    int
+	Percent    float64
 }
 
-// buildModelBoard shapes the usage_by_model rows
-// (MODEL, SESSIONS, TOTAL, INPUT, OUTPUT, EST_COST_USD) into the Home "Models"
-// leaderboard: one row per model carrying its sessions, tokens, and cost,
-// ordered by sessions desc and capped, with a bar scaled to the busiest model.
-func buildModelBoard(rows []*prosav1.AnalyticsRow, limit int) []modelBoardRow {
-	type agg struct {
-		model    string
-		sessions int64
-		tokens   int64
-		summary  session.CostSummary
+// buildModelBoard lists every model, most sessions first. A session counts
+// for its main model; tokens and spend, from the usage_by_model report, count
+// every model that ran in it.
+func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardRow {
+	names, groups := splitFacts(facts, factModel)
+	type used struct {
+		tokens int64
+		cost   session.CostSummary
 	}
-	items := make([]agg, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 6 {
+	by := map[string]used{}
+	for _, row := range usage {
+		if len(row.Values) < 6 || strings.TrimSpace(row.Values[0]) == "" {
 			continue
 		}
-		model := strings.TrimSpace(row.Values[0])
-		if model == "" {
-			continue
-		}
-		it := agg{
-			model:    model,
-			sessions: parsePanelInt(row.Values[1]),
-			tokens:   parsePanelInt(row.Values[2]),
-		}
-		it.summary = reportCost(row.Values, 5, it.tokens)
-
-		items = append(items, it)
+		name, tokens := strings.TrimSpace(row.Values[0]), parsePanelInt(row.Values[2])
+		by[name] = used{tokens, reportCost(row.Values, 5, tokens)}
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].sessions > items[j].sessions
+	ranked := len(names)
+	for name := range by {
+		if groups[name] == nil {
+			names = append(names, name)
+		}
+	}
+	sort.Slice(names[ranked:], func(i, j int) bool {
+		a, b := names[ranked+i], names[ranked+j]
+		if by[a].tokens != by[b].tokens {
+			return by[a].tokens > by[b].tokens
+		}
+		return a < b
 	})
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-	}
-	var maxSessions int64
-	for _, it := range items {
-		if it.sessions > maxSessions {
-			maxSessions = it.sessions
-		}
-	}
-	board := make([]modelBoardRow, 0, len(items))
-	for _, it := range items {
-		pct := 0
-		if maxSessions > 0 {
-			pct = int(it.sessions * 100 / maxSessions)
-		}
+	colors := modelColors(names[:ranked])
+	board := make([]modelBoardRow, 0, len(names))
+	for _, name := range names {
+		n, u := int64(len(groups[name])), by[name]
 		board = append(board, modelBoardRow{
-			Model:      displayModel(it.model),
-			ModelRaw:   it.model,
-			Sessions:   formatPanelInt(it.sessions),
-			Tokens:     formatTokensCompact(it.tokens),
-			TokensFull: formatPanelInt(it.tokens),
-			Cost:       spendLabel(it.summary),
-			CostFull:   costSummaryLabel(it.summary),
-			Percent:    pct,
+			Model: displayModel(name), ModelRaw: name, Class: colors.of(displayModel(name)),
+			Sessions: formatPanelInt(n), Percent: percentOf(n, int64(len(groups[names[0]]))),
+			Tokens: formatTokensCompact(u.tokens), TokensFull: formatPanelInt(u.tokens),
+			Cost: spendLabel(u.cost), CostFull: costSummaryLabel(u.cost),
 		})
 	}
 	return board
@@ -606,128 +589,4 @@ func buildKPIDelta(curr, prev float64, tone deltaTone) *kpiDelta {
 		d.Tone = "bad"
 	}
 	return d
-}
-
-// trendView powers the Activity trend card: sessions per day/week stacked by agent.
-type trendView struct {
-	Chart       charts.Spec
-	Legend      []legendRow
-	StartLabel  string
-	EndLabel    string
-	BucketLabel string // "per day" | "per week"
-	Total       int64
-	HasData     bool
-}
-
-// buildActivityTrend folds windowed heatmap rows into per-agent stacked
-// columns; agents past the palette's reach collapse into "other".
-func buildActivityTrend(rows []*prosav1.AnalyticsRow) trendView {
-	type key struct{ day, agent string }
-	counts := map[key]int64{}
-	agentTotals := map[string]int64{}
-	days := []string{}
-	seenDay := map[string]bool{}
-	var total int64
-	for _, row := range rows {
-		if len(row.Values) < 3 || row.Values[0] == "" {
-			continue
-		}
-		day := row.Values[0]
-		if !seenDay[day] {
-			seenDay[day] = true
-			days = append(days, day)
-		}
-		agent := strings.TrimSpace(row.Values[1])
-		n := parsePanelInt(row.Values[2])
-		if agent == "" || n <= 0 {
-			continue
-		}
-		counts[key{day, agent}] += n
-		agentTotals[agent] += n
-		total += n
-	}
-	if len(days) == 0 {
-		return trendView{BucketLabel: "per day"}
-	}
-	sort.Strings(days)
-
-	agents := make([]string, 0, len(agentTotals))
-	for a := range agentTotals {
-		agents = append(agents, a)
-	}
-	sort.Slice(agents, func(i, j int) bool {
-		if agentTotals[agents[i]] == agentTotals[agents[j]] {
-			return agents[i] < agents[j]
-		}
-		return agentTotals[agents[i]] > agentTotals[agents[j]]
-	})
-	top := agents
-	hasOther := false
-	if len(agents) > modelShareTopN {
-		top = agents[:modelShareTopN]
-		hasOther = true
-	}
-
-	weekly := len(days) > weeklyBucketCutoverDays
-	bucketLabel := "per day"
-	if weekly {
-		bucketLabel = "per week"
-	}
-	labels := []string{}
-	bucketIdx := map[string]int{}
-	for _, day := range days {
-		label := day[5:]
-		if weekly {
-			label = weekStartLabel(day)
-		}
-		if n := len(labels); n == 0 || labels[n-1] != label {
-			labels = append(labels, label)
-		}
-		bucketIdx[day] = len(labels) - 1
-	}
-
-	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]legendRow, 0, len(top)+1)
-	addSeries := func(name string, totals int64, values []float64) {
-		legend = append(legend, legendRow{
-			Name:  name,
-			Value: formatPanelInt(totals),
-		})
-		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
-	}
-	for _, a := range top {
-		values := make([]float64, len(labels))
-		for _, day := range days {
-			values[bucketIdx[day]] += float64(counts[key{day, a}])
-		}
-		addSeries(a, agentTotals[a], values)
-	}
-	if hasOther {
-		values := make([]float64, len(labels))
-		var otherTotal int64
-		for _, a := range agents[modelShareTopN:] {
-			otherTotal += agentTotals[a]
-			for _, day := range days {
-				values[bucketIdx[day]] += float64(counts[key{day, a}])
-			}
-		}
-		addSeries("Other", otherTotal, values)
-	}
-
-	return trendView{
-		Chart: charts.Spec{
-			Type:        "line",
-			Labels:      labels,
-			Datasets:    datasets,
-			Stacked:     true,
-			ValueSuffix: " sessions",
-			Height:      180,
-		},
-		Legend:      legend,
-		StartLabel:  labels[0],
-		EndLabel:    labels[len(labels)-1],
-		BucketLabel: bucketLabel,
-		Total:       total,
-		HasData:     total > 0,
-	}
 }

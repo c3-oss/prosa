@@ -84,6 +84,9 @@ func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, err
 		if err := x.refreshTail(ctx); err != nil {
 			return nil, err
 		}
+		if x.fullDue() {
+			x.refreshInBackground(ctx)
+		}
 	case age > indexFresh:
 		x.refreshInBackground(ctx)
 	}
@@ -122,13 +125,13 @@ func (x *sessionIndex) refreshInBackground(ctx context.Context) {
 		return
 	}
 	x.busy = true
-	full, since := time.Since(x.fullAt) > indexFullRefresh, x.since
+	full := time.Since(x.fullAt) > indexFullRefresh
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		var err error
 		if full {
-			err = x.reloadFrom(ctx, since)
+			err = x.reloadAll(ctx)
 		} else {
 			err = x.refreshTail(ctx)
 		}
@@ -176,12 +179,25 @@ func (x *sessionIndex) reload(ctx context.Context, since time.Time) error {
 	}
 }
 
-func (x *sessionIndex) reloadFrom(ctx context.Context, since time.Time) error {
+// reloadAll reads everything in memory again, as far back as it goes by then.
+func (x *sessionIndex) reloadAll(ctx context.Context) error {
 	if err := x.acquire(ctx); err != nil {
 		return err
 	}
 	defer x.release()
+	if !x.fullDue() {
+		return nil
+	}
+	x.mu.RLock()
+	since := x.since
+	x.mu.RUnlock()
 	return x.fill(ctx, since)
+}
+
+func (x *sessionIndex) fullDue() bool {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return time.Since(x.fullAt) > indexFullRefresh
 }
 
 func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
@@ -205,6 +221,10 @@ func (x *sessionIndex) refreshTail(ctx context.Context) error {
 	}
 	defer x.release()
 	x.mu.RLock()
+	if time.Since(x.freshAt) < indexFresh { // done while this one waited
+		x.mu.RUnlock()
+		return nil
+	}
 	from := x.freshAt.Add(-indexTail)
 	if from.Before(x.since) {
 		from = x.since

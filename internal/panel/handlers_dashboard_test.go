@@ -13,39 +13,29 @@ func aRow(vals ...string) *prosav1.AnalyticsRow {
 	return &prosav1.AnalyticsRow{Values: vals}
 }
 
-func TestBuildModelBoardJoinsSessionsTokensCost(t *testing.T) {
-	t.Parallel()
-	rows := []*prosav1.AnalyticsRow{
-		aRow("claude-opus-4-5", "2", "1500", "1200", "300", "0.1200"),
-		aRow("gpt-5-codex", "5", "300", "200", "100", ""), // unpriced, more sessions
-	}
-	board := buildModelBoard(rows, 12)
-	require.Len(t, board, 2)
-	// ordered by sessions desc → gpt-5-codex (5) ranks first and is the bar max
-	require.Equal(t, "GPT-5 Codex", board[0].Model) // raw id prettified for display
-	require.Equal(t, "5", board[0].Sessions)
-	require.Equal(t, "300", board[0].Tokens)
-	require.Equal(t, "n/a", board[0].Cost)
-	require.Equal(t, 100, board[0].Percent)
-	require.Equal(t, "Opus 4.5", board[1].Model)
-	require.Equal(t, "2", board[1].Sessions)
-	require.Equal(t, "1.5k", board[1].Tokens) // compact token formatting
-	require.Equal(t, "~$0.12", board[1].Cost)
-	require.Equal(t, 40, board[1].Percent) // 2/5
+func modelFact(id, model string, at time.Time) *fact {
+	f := testFact(id, "", at, 0, 0)
+	f.Model = model
+	return f
 }
 
-func TestBuildModelBoardCapsAndSkipsEmpty(t *testing.T) {
+func TestModelBoardCountsMainModels(t *testing.T) {
 	t.Parallel()
-	rows := []*prosav1.AnalyticsRow{
-		aRow("", "9", "1", "1", "0", ""), // empty model skipped
-		aRow("a", "3", "100", "50", "50", "1.00"),
-		aRow("b", "2", "50", "25", "25", "0.50"),
-		aRow("short"), // < 6 columns skipped
-	}
-	board := buildModelBoard(rows, 1)
-	require.Len(t, board, 1)              // capped to top 1 by sessions
-	require.Equal(t, "A", board[0].Model) // "a" title-cased by displayModel
-	require.Equal(t, "~$1.00", board[0].Cost)
+	at := time.Now()
+	facts := []*fact{modelFact("1", "gpt-5-codex", at), modelFact("2", "gpt-5-codex", at), modelFact("3", "claude-opus-4-5", at)}
+	board := buildModelBoard(facts, []*prosav1.AnalyticsRow{
+		aRow("claude-opus-4-5", "3", "1500", "1200", "300", "0.1200"), // also helped in the other two
+		aRow("gpt-5-codex", "2", "300", "200", "100", ""),
+		aRow("claude-haiku-4-5", "1", "50", "25", "25", "0.50"),
+		aRow("", "9", "1", "1", "0", ""),
+		aRow("short"),
+	})
+	require.Len(t, board, 3)
+	require.Equal(t, []string{"GPT-5 Codex", "2", "300", "n/a", "s1"}, []string{board[0].Model, board[0].Sessions, board[0].Tokens, board[0].Cost, board[0].Class})
+	require.Equal(t, []string{"Opus 4.5", "1", "1.5k", "~$0.12", "s2"}, []string{board[1].Model, board[1].Sessions, board[1].Tokens, board[1].Cost, board[1].Class})
+	require.Equal(t, []string{"Haiku 4.5", "0", otherSeries}, []string{board[2].Model, board[2].Sessions, board[2].Class})
+	require.Equal(t, []float64{100, 50, 0}, []float64{board[0].Percent, board[1].Percent, board[2].Percent})
+	require.Empty(t, buildModelBoard(nil, nil))
 }
 
 func TestBuildIssuesRateAndRecent(t *testing.T) {
@@ -143,44 +133,4 @@ func TestBuildKPIDelta(t *testing.T) {
 	require.Equal(t, "+0%", d.Text)
 	require.Equal(t, "flat", d.Dir)
 	require.Equal(t, "muted", d.Tone)
-}
-
-func TestBuildActivityTrendStacksByAgent(t *testing.T) {
-	t.Parallel()
-	rows := []*prosav1.AnalyticsRow{
-		aRow("2026-05-30", "claude-code", "3"),
-		aRow("2026-05-30", "codex", "1"),
-		aRow("2026-05-31", "", "0"), // zero-filled day keeps the axis continuous
-		aRow("2026-06-01", "claude-code", "2"),
-	}
-	v := buildActivityTrend(rows)
-	require.True(t, v.HasData)
-	require.Equal(t, int64(6), v.Total)
-	require.Equal(t, "per day", v.BucketLabel)
-	require.Equal(t, "05-30", v.StartLabel)
-	require.Equal(t, "06-01", v.EndLabel)
-	require.Len(t, v.Legend, 2)
-	require.Equal(t, "claude-code", v.Legend[0].Name) // highest volume first
-	require.Equal(t, "5", v.Legend[0].Value)
-	require.Equal(t, "line", v.Chart.Type)
-	require.True(t, v.Chart.Stacked)
-	require.Len(t, v.Chart.Datasets, 2) // claude-code + codex
-}
-
-func TestBuildActivityTrendCollapsesLongWindowsToWeeks(t *testing.T) {
-	t.Parallel()
-	rows := make([]*prosav1.AnalyticsRow, 0, 200)
-	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for i := range 200 {
-		rows = append(rows, aRow(day.AddDate(0, 0, i).Format("2006-01-02"), "claude-code", "1"))
-	}
-	v := buildActivityTrend(rows)
-	require.Equal(t, "per week", v.BucketLabel)
-	require.Equal(t, int64(200), v.Total)
-}
-
-func TestBuildActivityTrendEmpty(t *testing.T) {
-	t.Parallel()
-	v := buildActivityTrend(nil)
-	require.False(t, v.HasData)
 }
