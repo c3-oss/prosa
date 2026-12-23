@@ -166,7 +166,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "dropdown", Name: "Dropdown", Group: group,
+			ID: "dropdown", Name: "Dropdown", Group: group, Proposal: true,
 			To:       "pick one of many values",
 			When:     "For more than five values, or names too long to stand side by side.",
 			Not:      "Two to five short values (segments), several values at once (menu), or anything with a list of the browser (<datalist> fails a test).",

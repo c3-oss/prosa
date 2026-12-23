@@ -92,7 +92,7 @@ link and no address for it. There is no setting of its own.
 | --- | --- |
 | The binary | 0.3 MB of 24, with the parts that came with it |
 | A page that is not the gallery | none of the gallery |
-| Every page | `fields.js`, 9 KB |
+| Every page | `fields.js`, 9 KB, and `select.js`, 13 KB, which only the gallery needs so far |
 | Home | `day.js`, 9 KB |
 
 ---
