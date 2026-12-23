@@ -93,6 +93,10 @@
   font-size: var(--text-sm);
 }
 
+.sp-facts .tag {
+  background: var(--bg-elev-1);
+}
+
 .sp-facts b {
   font-weight: var(--w-bold);
 }

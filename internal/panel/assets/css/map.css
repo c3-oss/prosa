@@ -189,6 +189,7 @@ a.mini:hover {
 
   .band-value small {
     display: inline-block;
+    color: inherit;
     min-width: 44px;
     font-size: var(--text-sm);
     font-weight: var(--w-regular);

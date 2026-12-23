@@ -55,6 +55,7 @@ func TestThemesKeepTextReadable(t *testing.T) {
 		for _, on := range [][2]string{{".notice", ".notice"}, {".notice.is-bad", ".notice.is-bad"}, {".btn-primary", ".btn-primary"}, {".btn-primary", ".btn-primary:hover"}} {
 			check(on[0]+" on "+on[1], css.get(on[0], "color"), css.get(on[1], "background"), nil)
 		}
+		check(".sp-facts .tag", css.textColor(".sp-facts", ".tag"), css.get(".sp-facts .tag", "background"), nil)
 		for _, land := range lands {
 			for _, on := range [][2]string{
 				{".plate", ".plate"},
@@ -70,6 +71,18 @@ func TestThemesKeepTextReadable(t *testing.T) {
 				{".blk .is-tool", ".blk:hover"},
 			} {
 				check(on[0]+" on "+on[1], css.get(on[0], "color"), css.get(on[1], "background"), land)
+			}
+			for _, inside := range []string{".band-name", ".band-value", ".band-value small", ".band-places"} {
+				color := css.textColor(".band", inside)
+				if outer, element, nested := strings.Cut(inside, " "); nested {
+					color = css.textColor(outer, element)
+					if color == "" {
+						color = css.textColor(".band", outer)
+					}
+				}
+				for _, on := range []string{".band", ".band.is-tail", ".band-tiles i"} {
+					check(inside+" on "+on, color, css.get(on, "background"), land)
+				}
 			}
 		}
 		for name, got := range worst {
@@ -126,14 +139,35 @@ func (r rules) vars(media string, selectors ...string) map[string]string {
 	return out
 }
 
+// get is what the last rule for a selector says. Rules for narrow screens
+// count when there is no other.
 func (r rules) get(selector, property string) string {
-	value := ""
+	value, narrow := "", ""
 	for _, d := range r {
-		if d.selector == selector && d.property == property && d.media == "" {
+		switch {
+		case d.selector != selector || d.property != property:
+		case d.media == "":
 			value = strings.TrimSuffix(d.value, " padding-box")
+		default:
+			narrow = d.value
 		}
 	}
+	if value == "" {
+		return narrow
+	}
 	return value
+}
+
+// textColor is the color of an element inside another.
+func (r rules) textColor(parent, element string) string {
+	color := r.get(parent+" "+element, "color")
+	if color == "" {
+		color = r.get(element, "color")
+	}
+	if color == "" || color == "inherit" {
+		color = r.get(parent, "color")
+	}
+	return color
 }
 
 // splitCSS splits at the commas outside parentheses.
