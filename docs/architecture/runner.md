@@ -87,7 +87,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   everybody who waits also looks again by themselves.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
-(every start, with who asked) and `run_orders`.
+(every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
+about where a run works and where its messages are in the conversation.
 
 ## Copies of a project
 

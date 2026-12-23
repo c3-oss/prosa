@@ -126,7 +126,7 @@ never an in-place mutation. See [server.md](server.md) for handler details.
 | Layer | Path | What's there |
 | --- | --- | --- |
 | Local (SQLite) | `migrations/local/` | `0001_init`, `0002_identity`, `0003_manifest_index` |
-| Server (Postgres) | `migrations/server/` | `0001_init`, `0002_manifest_index`, `0003_turns_tsvector_cap`, `0004_session_notify`, …, `0040_runs`. The list is in [server.md](server.md) |
+| Server (Postgres) | `migrations/server/` | `0001_init`, `0002_manifest_index`, `0003_turns_tsvector_cap`, `0004_session_notify`, …, `0040_runs`, `0041_run_places`. The list is in [server.md](server.md) |
 
 Both layers apply migrations at process startup. Migration files are
 embedded via `embed.FS`; there is no separate migrate binary to run.

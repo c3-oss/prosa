@@ -19,12 +19,36 @@ import (
 )
 
 func TestServerMigrationUpDownUpIdentity(t *testing.T) {
+	ctx := context.Background()
+	pool, schema := newMigrationPool(t, ctx)
+
+	pairs := serverMigrationPairs(t)
+	for _, pair := range pairs {
+		t.Run(pair.up, func(t *testing.T) {
+			applyServerMigration(t, ctx, pool, pair.up)
+			recordServerMigration(t, ctx, pool, pair.version)
+			before := serverSchemaSnapshot(t, ctx, pool, schema)
+
+			removeServerMigration(t, ctx, pool, pair.version)
+			applyServerMigration(t, ctx, pool, pair.down)
+
+			applyServerMigration(t, ctx, pool, pair.up)
+			recordServerMigration(t, ctx, pool, pair.version)
+			after := serverSchemaSnapshot(t, ctx, pool, schema)
+
+			require.Equalf(t, before, after, "%s", formatSchemaDiff(before, after))
+		})
+	}
+}
+
+// newMigrationPool connects to an empty schema of its own.
+func newMigrationPool(t *testing.T, ctx context.Context) (*pgxpool.Pool, string) {
+	t.Helper()
 	dbURL := os.Getenv("PROSA_TEST_PG_URL")
 	if dbURL == "" {
 		t.Skip("set PROSA_TEST_PG_URL to run Postgres migration integration tests")
 	}
 
-	ctx := context.Background()
 	adminPool, err := pgxpool.New(ctx, dbURL)
 	require.NoError(t, err)
 	t.Cleanup(adminPool.Close)
@@ -45,22 +69,38 @@ func TestServerMigrationUpDownUpIdentity(t *testing.T) {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
+	return pool, schema
+}
 
-	pairs := serverMigrationPairs(t)
-	for _, pair := range pairs {
-		t.Run(pair.up, func(t *testing.T) {
-			applyServerMigration(t, ctx, pool, pair.up)
-			recordServerMigration(t, ctx, pool, pair.version)
-			before := serverSchemaSnapshot(t, ctx, pool, schema)
-
-			removeServerMigration(t, ctx, pool, pair.version)
-			applyServerMigration(t, ctx, pool, pair.down)
-
-			applyServerMigration(t, ctx, pool, pair.up)
-			recordServerMigration(t, ctx, pool, pair.version)
-			after := serverSchemaSnapshot(t, ctx, pool, schema)
-
-			require.Equalf(t, before, after, "%s", formatSchemaDiff(before, after))
+// Some columns of 0041 were in 0040 for a while, so a database at version 40
+// may have them or not.
+func TestDatabasesAtVersion40GetTheRunPlaces(t *testing.T) {
+	for name, had := range map[string]string{
+		"without the columns": "",
+		"with two of them":    `ALTER TABLE runs ADD COLUMN in_place BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN unsent BOOLEAN NOT NULL DEFAULT FALSE`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			pool, _ := newMigrationPool(t, ctx)
+			for _, pair := range serverMigrationPairs(t) {
+				if pair.version <= 40 {
+					applyServerMigration(t, ctx, pool, pair.up)
+					recordServerMigration(t, ctx, pool, pair.version)
+				}
+			}
+			var early int
+			require.NoError(t, pool.QueryRow(ctx, `
+				SELECT COUNT(*) FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'runs' AND column_name IN ('in_place', 'unsent')
+			`).Scan(&early))
+			require.Zero(t, early, "0040 stays as it was when it was first applied")
+			if had != "" {
+				_, err := pool.Exec(ctx, had)
+				require.NoError(t, err)
+			}
+			require.NoError(t, migratePG(ctx, pool))
+			_, err := pool.Exec(ctx, `SELECT r.in_place, r.unsent, m.turns_before FROM runs r JOIN run_messages m ON m.run_id = r.id`)
+			require.NoError(t, err)
 		})
 	}
 }
