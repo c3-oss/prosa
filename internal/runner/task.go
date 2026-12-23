@@ -31,6 +31,7 @@ type task struct {
 	newChanges bool
 	liveDone   bool // the text being written is complete, so it is in the file too
 
+	pause   time.Duration // before what could not be sent is tried again
 	syncing sync.Mutex
 	seenAt  time.Time // of the files at the last import
 	seen    int64
@@ -176,16 +177,22 @@ func (t *task) reporting(ctx context.Context) (end func()) {
 	}
 }
 
-// finish puts the run away. What could not be sent is tried again later.
+// finish puts the run away. What could not be sent is tried again, soon at
+// first.
 func (t *task) finish(ctx context.Context) {
 	t.save()
 	t.mu.Lock()
 	t.working = false
 	open := !t.rec.Synced || !t.rec.Reported
+	t.pause = min(max(time.Second, 2*t.pause), time.Minute)
+	if !open {
+		t.pause = 0
+	}
+	pause := t.pause
 	t.mu.Unlock()
 	if open && ctx.Err() == nil {
 		t.r.wait.Go(func() {
-			sleep(ctx, 20*time.Second)
+			sleep(ctx, pause)
 			if ctx.Err() == nil {
 				t.recover(ctx)
 			}
