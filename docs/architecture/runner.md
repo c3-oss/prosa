@@ -98,7 +98,9 @@ git runs here without hooks, file monitors and external diffs, and the runner
 notes the settings that name a program before the agent starts. When they are
 different afterwards, it does not touch the repository and says so. An agent
 that left its branch for a commit further on is brought back to it. When the two
-have nothing in common, prosa keeps the copy and says so.
+have nothing in common, prosa keeps the copy and says so. It does the same when
+the agent made a git project inside the project, because git would keep its name
+and lose its files.
 
 ## Threat model
 
@@ -120,7 +122,8 @@ file allows nothing. Only `prosa runner` on that machine changes it. No order
 can.
 
 What is refused stays on the machine: a session is sent only after its folder
-turned out to be allowed. A run stays in the folder and with the agent it began with. A session that this
+turned out to be allowed, and nothing more is read or sent once a folder is
+closed. A run stays in the folder and with the agent it began with. A session that this
 machine did not start is only continued when its own folder is allowed. Nobody's
 session is continued within 20 seconds after somebody else wrote to it.
 

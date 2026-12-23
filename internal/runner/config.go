@@ -140,6 +140,14 @@ func (c Config) allowed(folder string) (string, error) {
 	return "", fmt.Errorf("%s is not open to prosa on this machine. Run there: prosa runner allow %s", folder, folder)
 }
 
+// open says whether a folder is still allowed, also when it is gone.
+func (c Config) open(folder string) bool {
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = real
+	}
+	return slices.ContainsFunc(c.Folders, func(f string) bool { return runs.Below(folder, f) })
+}
+
 func (c Config) allowsAgent(name string) bool {
 	return len(c.Agents) == 0 || slices.Contains(c.Agents, name)
 }

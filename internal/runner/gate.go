@@ -69,6 +69,9 @@ type options struct {
 	values string // letters with one, in the same word or in the next
 	long   string // long names, whole
 	any    bool   // it cannot read a file at all
+	// mixed says that a letter of values can also stand without a value, so
+	// that letters after it may be more options.
+	mixed bool
 }
 
 // readers are the commands that only read with these options. Not here are the
@@ -93,7 +96,7 @@ var readers = map[string]options{
 		flags: "bdfgiMhnrRVcCmsuz", values: "kt",
 		long: "reverse unique numeric-sort human-numeric-sort version-sort general-numeric-sort ignore-case stable key field-separator",
 	},
-	"tree": {flags: "adfisFhpugDtrcUnCAQxJX", values: "LPI", long: "noreport dirsfirst gitignore prune du"},
+	"tree": {flags: "adfisFhpugDtrcUnCAQxJX", values: "LPI", mixed: true, long: "noreport dirsfirst gitignore prune du"},
 	"grep": {
 		flags: "abcEFGhHiIlLnoPqrsTUvwxyzZ0123456789", values: "ABCem",
 		long: "recursive line-number ignore-case files-with-matches files-without-match include exclude exclude-dir count context after-context " +
@@ -108,14 +111,14 @@ var readers = map[string]options{
 			"replace regexp no-messages null column vimgrep invert-match text with-filename no-filename quiet",
 	},
 	"git": {
-		flags: "abcdeEFghiIlmopqrstuvwzPN0123456789", values: "nSGUMCL",
+		flags: "abcdeEFghiIlmopqrstuvwzPN0123456789", values: "nSGUMCL", mixed: true,
 		long: "oneline stat shortstat numstat name-only name-status graph all decorate no-decorate pretty format abbrev-commit no-abbrev-commit abbrev date " +
 			"since until after before author committer grep max-count skip reverse merges no-merges first-parent follow patch no-patch cached staged unified " +
 			"word-diff color no-color no-renames find-renames diff-filter summary short branch branches tags remotes porcelain show-toplevel abbrev-ref verify " +
 			"is-inside-work-tree git-dir show-prefix always long count left-right cherry-pick others exclude-standard ignored modified deleted line-number " +
 			"ignore-case topo-order date-order minimal ignore-all-space ignore-space-change ignore-blank-lines no-ext-diff no-textconv exit-code quiet raw " +
 			"symbolic-full-name root untracked-files ignore-submodules full-name files-with-matches fixed-strings extended-regexp perl-regexp word-regexp " +
-			"dirty numbered email compact-summary dirstat",
+			"numbered email compact-summary dirstat",
 	},
 }
 
@@ -169,9 +172,9 @@ func (o options) allow(word string) bool {
 		long, _, _ = strings.Cut(long, "=")
 		return slices.Contains(strings.Fields(o.long), long)
 	}
-	for _, letter := range word[1:] {
+	for i, letter := range word[1:] {
 		if strings.ContainsRune(o.values, letter) {
-			return true
+			return !o.mixed || !strings.ContainsFunc(word[2+i:], func(r rune) bool { return !strings.ContainsRune("0123456789,", r) })
 		}
 		if !strings.ContainsRune(o.flags, letter) {
 			return false

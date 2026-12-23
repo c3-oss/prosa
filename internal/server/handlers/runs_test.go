@@ -353,6 +353,25 @@ func TestAReplyIsNotLostToAnEndThatComesAgain(t *testing.T) {
 	}
 }
 
+func TestStoppingAReplyThatIsOnItsWay(t *testing.T) {
+	l := newRunsLab(t)
+	run := l.done(t, runs.Edit)
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "two"}))
+	require.NoError(t, err)
+	require.Equal(t, runs.OrderStart, l.poll(t)[0].Kind) // the answer gets lost
+	_, err = l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: run.Id, Action: runs.OrderStop}))
+	require.NoError(t, err)
+	stop := l.poll(t)
+	require.Len(t, stop, 1)
+	require.Equal(t, runs.OrderStop, stop[0].Kind)
+	l.report(t, 9, l.get(t, run.Id).Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Stopped})
+	require.Empty(t, l.poll(t, stop[0].Key))
+	got := l.get(t, run.Id)
+	require.Equal(t, runs.Done, got.Run.State)
+	require.Equal(t, runs.Stopped, got.Messages[1].Outcome)
+	require.Nil(t, got.Messages[1].StartedAt)
+}
+
 func TestFullFreedomDoesNotCarryOver(t *testing.T) {
 	l := newRunsLab(t)
 	l.offer.MaxFreedom = runs.Full

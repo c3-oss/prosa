@@ -22,6 +22,7 @@ type task struct {
 	mu      sync.Mutex
 	rec     *record
 	working bool // something is going on, so nothing new begins
+	started bool // the agent of this message did; only work reads and writes it
 	seq     int64
 	dirty   chan struct{}
 	halt    chan ending
@@ -211,7 +212,7 @@ func (t *task) recover(ctx context.Context) {
 	}
 	t.working = true
 	run := t.rec.Run.Run
-	left, order := t.rec.Process, t.rec.Order
+	left, order, work := t.rec.Process, t.rec.Order, t.rec.Work
 	pid := t.r.disk.path("runs", run.Id+".pid")
 	if p, ok := readProcess(pid); ok && left.Pid == 0 { // it stopped before it wrote down who that was
 		left = p
@@ -226,7 +227,9 @@ func (t *task) recover(ctx context.Context) {
 	_ = os.Remove(pid)
 	end := t.reporting(ctx)
 	t.sync(ctx)
-	_ = t.look(ctx) // it is in the log
+	if cut || work.Copy != "" { // in the folder itself, somebody else may have changed something since
+		_ = t.look(ctx) // it is in the log
+	}
 	if cut {
 		if left.Pid != 0 {
 			t.touch()
@@ -246,7 +249,9 @@ func (t *task) sync(ctx context.Context) {
 	t.syncing.Lock()
 	defer t.syncing.Unlock()
 	t.mu.Lock()
-	if !t.rec.Measured { // it was refused before it began, so its session is not ours to send
+	// A run that was refused before it began has no session of ours. One in a
+	// folder that was closed since then says nothing more.
+	if !t.rec.Measured || !t.r.config().open(t.rec.Run.Folder) {
 		t.rec.Synced = true
 		t.mu.Unlock()
 		return
@@ -330,9 +335,9 @@ func (t *task) grown() bool {
 // look finds out what the run changed.
 func (t *task) look(ctx context.Context) error {
 	t.mu.Lock()
-	work := t.rec.Work
+	work, folder := t.rec.Work, t.rec.Run.Folder
 	t.mu.Unlock()
-	if work.Base == "" {
+	if work.Base == "" || !t.r.config().open(folder) {
 		return nil
 	}
 	if _, err := os.Stat(work.Dir); err != nil {

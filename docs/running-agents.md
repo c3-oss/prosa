@@ -142,7 +142,8 @@ have the command to go on with it in a terminal.
 An agent that edits a git project works in a copy: a worktree on a branch of its
 own. Your files stay as they are, and several agents can work in one project at
 the same time. The copy begins at the last commit, so it does not have what you
-have not committed.
+have not committed. Files that git ignores are not part of the changes. They go
+away with the copy, and Claude Code is told so.
 
 When it is done, the run shows every changed line.
 

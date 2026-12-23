@@ -79,6 +79,27 @@ func programs(ctx context.Context, dir string) []string {
 			found = append(found, name+"="+value)
 		}
 	}
+	for _, inside := range repositories(ctx, dir) { // git also starts itself in these
+		for _, setting := range programs(ctx, filepath.Join(dir, inside)) {
+			found = append(found, inside+": "+setting)
+		}
+	}
+	return found
+}
+
+// repositories are the submodules and the like that git knows in dir, and that
+// are there.
+func repositories(ctx context.Context, dir string) (found []string) {
+	out, _ := git(ctx, dir, nil, "ls-files", "--stage", "-z", ":(top)")
+	for entry := range strings.SplitSeq(out, "\x00") {
+		about, name, _ := strings.Cut(entry, "\t")
+		if !strings.HasPrefix(about, "160000 ") {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, name, ".git")); err == nil {
+			found = append(found, name)
+		}
+	}
 	return found
 }
 
@@ -389,6 +410,9 @@ func (w workspace) commit(ctx context.Context, message string) error {
 	if _, err := git(ctx, w.Copy, nil, "add", "--all", "."); err != nil {
 		return err
 	}
+	if name := w.nested(ctx); name != "" {
+		return fmt.Errorf("the folder %s is a git project of its own, so git would keep its name and lose its files. Ask the agent to remove the .git in it, or copy it out of %s yourself", name, w.Copy)
+	}
 	if _, err := git(ctx, w.Copy, nil, "diff", "--cached", "--quiet"); err == nil {
 		return nil // the agent committed it all by itself
 	}
@@ -398,6 +422,22 @@ func (w workspace) commit(ctx context.Context, message string) error {
 	}
 	_, err := git(ctx, w.Copy, who, "commit", "--quiet", "--no-verify", "-m", message)
 	return err
+}
+
+// nested is a repository inside the copy that is new or has new commits. Those
+// are only in the copy.
+func (w workspace) nested(ctx context.Context) string {
+	out, err := git(ctx, w.Copy, nil, "diff", "--cached", "--raw", "--no-renames", "-z", w.Base)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(parts); i += 2 {
+		if f := strings.Fields(parts[i]); len(f) > 1 && f[1] == "160000" {
+			return parts[i+1]
+		}
+	}
+	return ""
 }
 
 // keep brings the changes into the branch that the project is on.
@@ -417,7 +457,7 @@ func (w workspace) keep(ctx context.Context, message string) error {
 		return errors.New("the project is in the middle of a merge. Finish that first")
 	}
 	if own := w.inTheWay(ctx); own != "" {
-		return fmt.Errorf("the project has its own %s, which is not in git, and these changes bring one too. Move yours away first, or leave this as a branch", own)
+		return fmt.Errorf("the project has its own %s, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch", own)
 	}
 	out, err := git(ctx, w.Repo, who, "merge", "--no-edit", "--no-verify", w.Branch)
 	if err == nil {
@@ -438,7 +478,7 @@ func (w workspace) keep(ctx context.Context, message string) error {
 // inTheWay is a file of the project that git ignores and a merge would
 // replace without a word.
 func (w workspace) inTheWay(ctx context.Context) string {
-	out, err := git(ctx, w.Repo, nil, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD..."+w.Branch)
+	out, err := git(ctx, w.Repo, nil, "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", "HEAD..."+w.Branch)
 	if err != nil {
 		return ""
 	}

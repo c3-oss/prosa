@@ -6,6 +6,7 @@
 //	slowly <text>     the same, word by word
 //	use <Tool> <json> asks for permission and says how that went
 //	write <file> <text>
+//	git <words>       a git command
 //	where             says where it is, and what git does there
 //	sleep <ms>
 //	nonsense          a line that is not JSON
@@ -185,6 +186,8 @@ func (a *agent) step(step string, lines <-chan string) {
 			{"type": "tool_use", "id": "t" + name, "name": "Write", "input": map[string]string{"file_path": name}},
 		}}})
 		a.emit(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "t" + name, "content": "ok"}}}})
+	case "git":
+		_ = exec.Command("git", strings.Fields(rest)...).Run() // #nosec G204 -- the words of a test
 	case "where":
 		dir, _ := os.Getwd()
 		files, _ := filepath.Glob("*")

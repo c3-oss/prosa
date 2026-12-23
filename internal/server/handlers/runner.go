@@ -100,23 +100,63 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 			messages = append(messages, id)
 		}
 	}
-	if len(orders) > 0 {
-		if _, err := h.pool.Exec(ctx, `
+	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		if len(messages) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE run_messages m SET started_at = NOW() FROM runs r
+				WHERE r.id = m.run_id AND r.device_id = $1 AND m.id = ANY($2) AND m.started_at IS NULL
+			`, device, messages); err != nil {
+				return err
+			}
+		}
+		if len(orders) == 0 {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `
 			UPDATE run_orders o SET done_at = NOW() FROM runs r
 			WHERE r.id = o.run_id AND r.device_id = $1 AND o.id = ANY($2) AND o.done_at IS NULL
-		`, device, orders); err != nil {
+			RETURNING CASE WHEN o.kind = 'stop' THEN o.run_id ELSE '' END
+		`, device, orders)
+		if err != nil {
 			return err
 		}
-	}
-	if len(messages) > 0 {
-		if _, err := h.pool.Exec(ctx, `
-			UPDATE run_messages m SET started_at = NOW() FROM runs r
-			WHERE r.id = m.run_id AND r.device_id = $1 AND m.id = ANY($2) AND m.started_at IS NULL
-		`, device, messages); err != nil {
+		stopped, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
 			return err
 		}
+		for _, id := range stopped {
+			if err := h.neverSent(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// neverSent settles a message that was on its way when the run was stopped and
+// that the machine did not take, or else it would go out again.
+func (h *RunnerHandler) neverSent(ctx context.Context, tx pgx.Tx, run string) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run was stopped.', finished_at = NOW()
+		WHERE run_id = $1 AND outcome = '' AND sent_at IS NOT NULL AND started_at IS NULL
+	`, run)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
 	}
-	return nil
+	return asBefore(ctx, tx, run, "")
+}
+
+// asBefore gives a queued run without a message to send the state that its last
+// message left.
+func asBefore(ctx context.Context, tx pgx.Tx, run, why string) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE runs SET error = $2, activity = '', seen = FALSE, updated_at = NOW(), state = COALESCE(
+			(SELECT outcome FROM run_messages WHERE run_id = $1 AND outcome <> '' AND started_at IS NOT NULL ORDER BY id DESC LIMIT 1), 'stopped')
+		WHERE id = $1 AND state = 'queued' AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND outcome = '')
+	`, run, why); err != nil {
+		return err
+	}
+	return tellRun(ctx, tx, run)
 }
 
 // orders are the ones not acknowledged, and new starts while there is room.
@@ -224,14 +264,7 @@ func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device strin
 		return err
 	}
 	for _, id := range late {
-		if _, err := tx.Exec(ctx, `
-			UPDATE runs SET error = $2, seen = FALSE, updated_at = NOW(), state = COALESCE(
-				(SELECT outcome FROM run_messages WHERE run_id = $1 AND outcome <> '' AND sent_at IS NOT NULL ORDER BY id DESC LIMIT 1), 'stopped')
-			WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND outcome = '')
-		`, id, why); err != nil {
-			return err
-		}
-		if err := tellRun(ctx, tx, id); err != nil {
+		if err := asBefore(ctx, tx, id, why); err != nil {
 			return err
 		}
 	}

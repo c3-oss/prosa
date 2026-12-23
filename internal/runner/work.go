@@ -35,6 +35,7 @@ const (
 func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	end := t.reporting(ctx)
 	t.tell()
+	t.started = false
 	how := t.drive(ctx, o)
 
 	t.set(func(run *prosav1.Run) { run.Activity, run.Question = "Saving the conversation", nil })
@@ -42,8 +43,10 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	last, cancel := context.WithTimeout(last, 2*time.Minute)
 	defer cancel()
 	t.sync(last)
-	if err := t.look(last); err != nil && how.state == runs.Done {
-		how = failed(err)
+	if t.started { // otherwise the changes since then are somebody else's
+		if err := t.look(last); err != nil && how.state == runs.Done {
+			how = failed(err)
+		}
 	}
 	t.tidy(last)
 	t.mu.Lock()
@@ -79,12 +82,19 @@ func (t *task) tidy(ctx context.Context) {
 	if found, err := work.changes(ctx); err != nil || len(found) > 0 {
 		return
 	}
-	if err := work.remove(ctx, true); err != nil {
+	// Commits that the agent made and then went away from stay on the branch.
+	left := gitLine(ctx, work.Repo, "rev-list", "--max-count=1", work.Branch, "--not", work.Base, "HEAD") != ""
+	if err := work.remove(ctx, !left); err != nil {
 		t.r.Log.Warn("a copy without changes could not be removed", "copy", work.Copy, "err", err)
 		return
 	}
 	t.mu.Lock()
-	t.rec.Work, t.rec.Run.Branch = workspace{}, ""
+	t.rec.Work = workspace{}
+	if left {
+		t.rec.Run.Review = runs.ReviewBranched
+	} else {
+		t.rec.Run.Branch = ""
+	}
 	t.mu.Unlock()
 }
 
@@ -170,6 +180,9 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 	notes := ""
 	if k.name == claude && freedom != runs.Full {
 		notes = projectNotes(work.Dir, orElse(gitLine(ctx, work.Dir, "rev-parse", "--show-toplevel"), work.Dir))
+	}
+	if k.name == claude && work.Copy != "" && !work.view() {
+		notes = strings.TrimSpace(notes + "\n\nYou work in a temporary copy of the project. Files that git ignores are not kept, so put results where git sees them.")
 	}
 	p := k.planFor(run, freedom, prompt, id, resume, notes)
 	return t.stay(ctx, k, p, shim{Exe: exe, Dir: work.Dir, Args: p.args, Env: append(only(homeEnv), gitEnv(freedom)...)}, prompt, freedom)
@@ -258,6 +271,7 @@ func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom
 	if err != nil {
 		return failed(fmt.Errorf("%s did not start: %w", k.label, err))
 	}
+	t.started = true
 	l := &live{t: t, k: k, in: in, dir: s.Dir, freedom: freedom, last: time.Now(), base: "Starting " + k.label}
 	defer l.answered(nil)
 	if in != nil {

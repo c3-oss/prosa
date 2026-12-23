@@ -468,6 +468,24 @@ func TestKeepingNeverReplacesAFileOutsideGit(t *testing.T) {
 	require.Equal(t, "mine", string(body))
 }
 
+func TestATryThatDoesNotFitKeepsIgnoredFiles(t *testing.T) {
+	l := newLab(t, nil)
+	l.write("local.conf", "shared")
+	l.git("add", ".")
+	l.git("commit", "-qm", "conf")
+	l.ask("untrack01", runs.Edit, "write local.conf theirs", nil)
+	l.wait("untrack01", in(runs.Done))
+	l.git("rm", "-q", "--cached", "local.conf")
+	l.write(".gitignore", "local.conf\n")
+	l.git("add", ".")
+	l.git("commit", "-qm", "ignore it")
+	l.write("local.conf", "mine")
+	l.keepFails("untrack01", "its own local.conf")
+	body, err := os.ReadFile(filepath.Join(l.repo, "local.conf"))
+	require.NoError(t, err)
+	require.Equal(t, "mine", string(body))
+}
+
 func TestChangedGitSettingsAreNotTouched(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("config001", runs.Edit, "write b.txt two", nil)
@@ -557,6 +575,57 @@ func TestAnAgentThatLeavesItsBranch(t *testing.T) {
 	l.order("detach001", runs.OrderKeep, nil)
 	l.wait("detach001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept })
 	require.Equal(t, "two", l.git("show", "main:b.txt"))
+}
+
+func TestCommitsThatTheAgentWentAwayFrom(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("wentaway1", runs.Edit, "git add a.txt\nwrite b.txt two\ngit add .\ngit commit -qm theirs\ngit checkout -q HEAD~1", nil)
+	got := l.wait("wentaway1", in(runs.Done)).Run
+	require.Equal(t, runs.ReviewBranched, got.Review)
+	require.Equal(t, "two", l.git("show", got.Branch+":b.txt"))
+}
+
+func TestARepositoryInsideTheChanges(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("nested001", runs.Edit, "git init -q app\nwrite app/x.txt two\ngit -C app add .\ngit -C app -c user.name=x -c user.email=x commit -qm x", nil)
+	l.wait("nested001", in(runs.Done))
+	l.keepFails("nested001", "app is a git project of its own")
+	copies, _ := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*", "app", "x.txt"))
+	require.Len(t, copies, 1)
+}
+
+func TestSettingsOfARepositoryInside(t *testing.T) {
+	l := newLab(t, nil)
+	l.git("init", "-q", "app")
+	l.git("-C", "app", "-c", "user.name=x", "-c", "user.email=x", "commit", "--allow-empty", "-qm", "x")
+	l.git("-c", "advice.addEmbeddedRepo=false", "add", "app")
+	require.Equal(t, allow, judge(runs.Look, l.repo, bash("git status")))
+	l.git("-C", "app", "config", "filter.x.clean", "touch x")
+	require.Equal(t, refuse, judge(runs.Look, l.repo, bash("git status")))
+}
+
+func TestAClosedFolderSaysNothingMore(t *testing.T) {
+	l := newLab(t, nil)
+	in1 := func(o *prosav1.RunOrder) { o.Run.OwnCopy = false }
+	l.ask("closed001", runs.Edit, "write b.txt two", in1)
+	l.wait("closed001", in(runs.Done))
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.Folders = []string{filepath.Join(l.home, "outside")}
+	require.NoError(t, conf.Save())
+	l.write("private.txt", "mine")
+	l.mu.Lock()
+	l.sent = nil
+	l.mu.Unlock()
+	l.order("closed001", runs.OrderStop, nil)
+	l.ask("closed001", runs.Edit, "say more", in1)
+	got := l.wait("closed001", in(runs.Failed))
+	for _, c := range got.Changes {
+		require.NotEqual(t, "private.txt", c.Path)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	require.Empty(t, l.sent)
 }
 
 func TestLookingAtABranchThatWasLeft(t *testing.T) {
