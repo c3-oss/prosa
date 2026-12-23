@@ -65,8 +65,10 @@ in `migrations/server/`.
 ### S3 layout
 
 Raw transcript files are written as objects under one bucket, keyed by
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>.jsonl`. The server returns the
-S3 URI in `PushResponse.raw_uri` for audit.
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.jsonl`. Each push of a
+session writes a new object, and the server deletes the one before once Postgres
+has the new URI. The server returns the S3 URI in `PushResponse.raw_uri` for
+audit.
 
 There is no S3 lifecycle policy by default. Set retention rules at the
 bucket level if you want them; prosa won't manage them.
@@ -190,8 +192,9 @@ prosa's "two layers" are easy to back up:
 
 - Postgres: ordinary `pg_dump` works. The `turns.content_tsv` column is
   generated, so a dump-and-restore reproduces it.
-- S3: ordinary bucket copy / replication. Object keys are stable; no
-  re-keying needed.
+- S3: ordinary bucket copy / replication, with the keys as they are. A session
+  pushed between the dump and the copy has another object than the dump names.
+  After a restore, the next `prosa sync` of its device pushes it again.
 
 The local store is per-device (no central source of truth for it). If you
 lose the SQLite store on a device, the next `prosa sync` rebuilds it from

@@ -32,8 +32,7 @@ type Server struct {
 	obj  *storage.ObjectStore
 	mux  *http.ServeMux
 
-	sessions *handlers.SessionsHandler
-	events   *handlers.SSEHandler
+	events *handlers.SSEHandler
 }
 
 // New opens all backing stores and registers every Connect handler.
@@ -80,9 +79,6 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 func (s *Server) Close() {
 	if s.events != nil {
 		s.events.Close()
-	}
-	if s.sessions != nil {
-		s.sessions.Close()
 	}
 	if s.pool != nil {
 		s.pool.Close()
@@ -131,8 +127,8 @@ func (s *Server) registerAppTokens(svc *auth.Service, opts ...connect.HandlerOpt
 }
 
 func (s *Server) registerSessions(opts ...connect.HandlerOption) {
-	s.sessions = handlers.NewSessionsHandler(s.pool, s.obj)
-	path, handler := prosav1connect.NewSessionsServiceHandler(s.sessions, opts...)
+	h := handlers.NewSessionsHandler(s.pool, s.obj)
+	path, handler := prosav1connect.NewSessionsServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }
 

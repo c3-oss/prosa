@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -384,6 +386,7 @@ type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	stored  func() // called before the answer to a PUT
+	asked   func() // called before a HEAD
 }
 
 func newFakeS3() *fakeS3 {
@@ -420,6 +423,9 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"test-etag"`)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodHead:
+		if s.asked != nil {
+			s.asked()
+		}
 		body, found := s.object(key)
 		if !found {
 			http.NotFound(w, r)
@@ -457,10 +463,22 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *fakeS3) put(key string, body []byte) {
+// bodies are the objects there are, in order.
+func (s *fakeS3) bodies() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.objects[key] = append([]byte(nil), body...)
+	out := []string{}
+	for _, body := range s.objects {
+		out = append(out, string(body))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *fakeS3) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.objects))
 }
 
 func (s *fakeS3) object(key string) ([]byte, bool) {

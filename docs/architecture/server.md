@@ -113,17 +113,13 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 2. Otherwise: upload raw to S3, upsert into Postgres (replacing turns
    atomically), return the S3 URI.
 
-A session keeps its S3 key, so a new transcript replaces the old one before
-Postgres knows of it. A server takes one push of a session at a time, and once
-the push has all its data it goes on without its client, for up to ten minutes.
-A server that stops ends it after the five seconds that open requests have.
-
-Before the bytes of an object change, `sync_state` loses its hash, and it gets the
-new one together with the rest of the metadata. When that cannot be written, the
-manifest has no hash for the session. So `prune` keeps the local copy, and the next
-push stores its transcript, whichever it is. An object that is new is removed when
-its metadata fails. It stays when the commit itself fails, because Postgres may
-have committed and only the answer been lost.
+Every push stores its transcript as an object of its own. The transaction that
+writes the metadata makes the row name it, and the object that the row named
+before goes after the commit. So the row, its hash and its transcript always
+belong together, also when a push fails, its client hangs up or two servers take
+pushes of one session. A push that fails removes its object. When the commit
+itself fails the object stays, because Postgres may have committed and only the
+answer been lost. An object that no row names is a leftover and can be deleted.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -269,12 +265,15 @@ For the session-level field mapping (importer → canonical), see
 ## S3 layout
 
 Objects are written as
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>.jsonl`. One bucket. No
-per-tenant prefix; there is no tenancy.
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.jsonl`. The random part is
+new for each push. `sessions.raw_uri` says which object a session has, so one
+under any other key is found too. One bucket. No per-tenant prefix; there is no
+tenancy.
 
 The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
 that URI is only meaningful inside the deployment — the panel always
-fetches raw bytes through `GetRaw`, not through S3 directly.
+fetches raw bytes through `GetRaw`, not through S3 directly. `GetRaw` looks the
+object up again when a push has just replaced it.
 
 ## SSE
 
