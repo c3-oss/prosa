@@ -42,7 +42,7 @@ prosa's other settings. Nobody can change it from the panel.
 | `prosa runner on [folder…]` | turns it on, with the folders you name |
 | `prosa runner off` | turns it off, also after a restart |
 | `prosa runner allow <folder>…` | opens one more folder |
-| `prosa runner deny <folder>…` | closes a folder |
+| `prosa runner deny <folder>…` | closes a folder, and stops the agents in it |
 | `prosa runner log` | who asked for what on this machine, and how it went |
 | `prosa runner run` | runs in this terminal and not in the background |
 
@@ -52,7 +52,7 @@ prosa's other settings. Nobody can change it from the panel.
 | --- | --- | --- |
 | `--freedom look\|edit\|full` | `edit` | the most freedom that a run may have here |
 | `--agents claude,codex,grok` | all | the agents that may start |
-| `--max-running N` | 3 | how many agents may work at the same time |
+| `--max-running N` | 3 | how many agents may work at the same time. One that waits for your answer does not count, and goes on when there is room |
 | `--run-limit N` | 5 | the most dollars that one start may spend |
 | `--day-limit N` | 25 | the most dollars that this machine may spend in a day |
 | `--from-devices` | off | also take runs that your other machines ask for |
@@ -126,7 +126,8 @@ many there are.
 | Cut off | the runner or the machine went away in the middle. Reply to go on |
 
 - **Answer** a question in place. **Always allow** holds until this run ends.
-  When you refuse, you can tell the agent what to do instead.
+  When you refuse, you can tell the agent what to do instead. Enter in that field
+  refuses.
 - **Reply** at any time. A working agent reads it when it is done with what it
   does now. A reply may do as much as the run, but after Full it starts at Edit.
 - **Stop** ends the agent and everything it started. What was said is saved, and
@@ -153,7 +154,8 @@ When it is done, the run shows every changed line.
   you reply later, the agent goes on from there on a new branch.
 - **Throw away** removes the copy and its branch.
 
-A folder without git has no copy. The agent works right in it, and there is
+The machine looks for git itself, also in projects that are too deep in a folder
+to be on the list. A folder without git has no copy. The agent works right in it, and there is
 nothing to throw away afterwards. In a git project you can ask for the same with
 **Work right in the project** or `--in-place`.
 
@@ -162,7 +164,8 @@ nothing to throw away afterwards. In a git project you can ask for the same with
 **Continue** on any session goes on with it. When the agent, the machine and the
 folder are the same, the agent goes on in the same session, also when you
 started that session yourself in a terminal. Otherwise a new session starts that
-knows what was said before. So you can begin with Claude Code on one machine and
+knows what was said before. On another machine prosa chooses the project for you
+only when exactly one there is the same repository. So you can begin with Claude Code on one machine and
 go on with Codex on another.
 
 prosa does not go on with a session that somebody used in the last 20 seconds,
@@ -179,14 +182,19 @@ so two agents never write to one conversation.
 | `prosa runs` | the latest runs, `--needs-you` for the ones that wait for you |
 | `prosa runs <run>` | one run |
 | `prosa runs watch <run>` | shows the conversation, and lets you answer |
-| `prosa runs answer <run> yes\|always\|no [why]` | answers a question |
+| `prosa runs answer <run> yes\|always\|no [why]` | answers a question. With `--question <id>`, only the one you saw |
 | `prosa runs reply <run> <text>` | says more |
 | `prosa runs diff <run>` | what it changed |
 | `prosa runs keep\|branch\|discard <run>` | decides about the changes |
 | `prosa runs start\|stop\|delete <run>` | starts a saved one, stops one, deletes one that never started |
 | `prosa runs machines` | the machines that take runs |
 
-Every command takes `--json`. The first letters of a run's ID are enough.
+Every command takes `--json`, and then prints one line of JSON for each thing. A
+run that failed still ends with an error. The first letters of a run's ID are
+enough.
+
+`prosa run` prints the conversation to the output and everything else beside it,
+and it only ends without an error when the whole conversation has arrived.
 
 ## When something is off
 

@@ -57,6 +57,7 @@ agent ──▶ its session file ──▶ importer ──▶ store ──▶ pu
 | The server | the agent goes on. Reports and pushes are tried again until they arrive, soon at first and then every minute |
 | The runner, turned off | it stops its agents, imports what they said, and the run is **Cut off** |
 | The runner, killed | on its return it ends what it left behind, imports the files, and reports the run as cut off |
+| The way to the server, at the very end | the run is done and marked as `unsent` until the rest of its conversation is there. The page says so, and `prosa run` waits for it |
 | The panel or the browser | nothing. The page reads the state again when it is back |
 
 `TestOneConversationIsOneSession` in `internal/cli` runs this through the real
@@ -73,6 +74,11 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - A report carries a number that grows. The server ignores an older one.
 - An end that comes again, because changes were settled or an answer got lost,
   does not touch a reply that waits by then.
+- An answer makes an agent work again, so it takes a place under
+  `--max-running` like a start does. Without one it waits on the machine, and it
+  goes before new starts.
+- The first decision about the changes counts. Another one is refused until the
+  machine says how it went.
 - One session has one run. Two requests to continue it at once get the same
   answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as
@@ -84,6 +90,10 @@ Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
 (every start, with who asked) and `run_orders`.
 
 ## Copies of a project
+
+The machine decides whether a run gets a copy: always when the folder is in a git
+project, unless somebody asked to work in place. What the server says about it is
+a guess from the list of projects.
 
 A run that may change a git project gets a worktree of its last commit, on a
 branch `prosa/<title>-<id>`, under prosa's data folder. What it changed is the
@@ -182,6 +192,23 @@ can read prosa's login like any other file of yours.
 - An agent that spends money faster than its session file shows it. The limit
   works a few seconds behind.
 - What the company behind the agent does with what the agent sends.
+
+## The page and the person
+
+A page changes while somebody uses it, and that must never do more than they
+chose.
+
+- A form that starts something has no default button. Enter in a field starts
+  nothing, and Enter in the note to an agent refuses.
+- A choice in the form for a new run is sent to the server to draw the rest. What
+  was chosen meanwhile is asked again. Starting waits for the answer, and stops
+  when it changed something that was in sight.
+- A form that somebody writes in stays while the page around it changes.
+- A button that came or moved in the last 0.7 seconds takes no click, because it
+  is not the one that somebody aimed at.
+- An answer names its question. The server refuses one for another question, one
+  that leaves a question open, and one that allows with a note, because the note
+  would be lost.
 
 ## Tests
 
