@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,25 +82,46 @@ func (s *swapping) Read(p []byte) (int, error) {
 
 // Another disk of prosa comes to the same path while a file is being written.
 func TestADiskSwappedDuringAWrite(t *testing.T) {
+	t.Parallel()
 	for _, packed := range []bool{true, false} {
 		h := newHouseHere(t, 0)
-		other, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
-		require.NoError(t, err)
-		other.Close()
+		h.other()
 		p := h.place(h.files, "new")
 		p.Pack = packed
-		base := p.Base()
-		uri, _, err := p.put(t.Context(), "k", &swapping{Reader: strings.NewReader("body"), swap: func() {
-			require.NoError(t, os.Rename(h.new, h.new+"-right"))
-			require.NoError(t, os.Rename(h.new+"-other", h.new))
-		}}, 4, "")
-		if packed { // the swap is noticed before the write, which then goes to the other place by its name
-			require.NoError(t, err)
-			require.NotEqual(t, base+"k"+packExt, uri)
-			continue
-		}
-		require.ErrorContains(t, err, "Another disk")
+		_, _, err := p.put(t.Context(), "k", &swapping{Reader: strings.NewReader("body"), swap: h.swap}, 4, "")
+		require.ErrorContains(t, err, "Another place")
 	}
+}
+
+// other makes another place of the same prosa, and swap puts it where "new" is.
+func (h *house) other() {
+	h.Helper()
+	f, err := Open(h.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
+	require.NoError(h, err)
+	f.Close()
+}
+
+func (h *house) swap() {
+	h.Helper()
+	require.NoError(h, os.Rename(h.new, h.new+"-right"))
+	require.NoError(h, os.Rename(h.new+"-other", h.new))
+}
+
+// A key can be the same in two places, so a removal must not end up in the other one.
+func TestADiskSwappedBeforeARemoval(t *testing.T) {
+	h := newHouse(t, 0)
+	h.other()
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	uri, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.NoError(t, err)
+	h.swap()
+	theirs := filepath.Join(h.new, "k"+packExt)
+	require.NoError(t, os.WriteFile(theirs, []byte("y"), 0o600))
+	require.Error(t, h.files.Remove(t.Context(), uri))
+	require.FileExists(t, theirs)
+	_, _, err = h.files.OpenURI(t.Context(), uri, 0, -1)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNotFound, "it is on the disk that is away")
 }
 
 // forget leaves the database as it was before there were places.
@@ -110,124 +132,93 @@ func (h *house) forget() {
 	_ = os.Remove(filepath.Join(h.old, markName))
 }
 
-func TestOneFileThatIsLeftShowsWhoseTheBucketIs(t *testing.T) {
-	h := newHouse(t, 80)
+// An upgrade needs one of the files that sessions name.
+func TestAnUpgradeFindsItsFiles(t *testing.T) {
+	h := newHouse(t, 5)
 	h.forget()
-	last := h.text(`SELECT raw_uri FROM sessions ORDER BY md5(id) DESC LIMIT 1`)
-	rows, err := h.pool.Query(t.Context(), `SELECT raw_uri FROM sessions WHERE raw_uri <> $1`, last)
-	require.NoError(t, err)
-	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	for _, uri := range uris {
-		require.NoError(t, os.Remove(strings.TrimPrefix(uri, "file://")))
-	}
-	require.Equal(t, "file://"+h.old+"/", h.place(h.open(), "main").Base())
-
-	// The same for a place that is known and lost its mark too.
-	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
-	require.Nil(t, h.place(h.open(), "main").Health().Problem)
+	require.NoError(t, os.Remove(strings.TrimPrefix(h.text(`SELECT raw_uri FROM sessions ORDER BY md5(id) LIMIT 1`), "file://")))
+	files := h.open()
+	require.Equal(t, "file://"+h.old+"/", h.place(files, "main").Base())
+	require.True(t, h.held(files, "s000"))
+	require.FileExists(t, filepath.Join(h.old, markName))
 }
 
-// refusing is a bucket whose key may not list: a missing file looks forbidden.
-type refusing struct {
-	Backend
-	missing string // only these keys look forbidden, when set
-	all     bool   // reading is forbidden altogether
-}
+// refusing is a place that refuses to open its mark, or to say that it has none.
+type refusing struct{ Backend }
 
-func (r refusing) Size(ctx context.Context, key string) (int64, error) {
-	n, err := r.Backend.Size(ctx, key)
-	if r.all || errors.Is(err, ErrNotFound) && strings.Contains(key, r.missing) {
-		err = &Problem{Kind: Denied, Say: "no", Err: errors.New("AccessDenied")}
-	}
-	return n, err
-}
+var errNo = &Problem{Kind: Denied, Say: "no", Err: errors.New("AccessDenied")}
 
 func (r refusing) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
-	if _, err := r.Size(ctx, key); err != nil {
-		return nil, err
+	if key == markName {
+		return nil, errNo
 	}
 	return r.Backend.Open(ctx, key, offset, length)
 }
 
-func TestABucketThatDoesNotSayWhatIsMissing(t *testing.T) {
-	h := newHouse(t, 5)
-	first := h.text(`SELECT raw_uri FROM sessions ORDER BY md5(id) LIMIT 1`)
-	require.NoError(t, os.Remove(strings.TrimPrefix(first, "file://")))
-	h.forget()
-	p := h.files.places[0]
-	p.backend, p.id, p.base, p.joined = refusing{Backend: p.backend}, "", "", false
-	require.NoError(t, p.join(t.Context()))
-	require.Equal(t, "file://"+h.old+"/", p.Base())
-
-	h.forget()
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
-	p.id, p.base, p.joined = "", "", false
-	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind, "it cannot tell whether they are gone")
-	require.NoFileExists(t, filepath.Join(h.old, markName))
-}
-
-// The key of a known bucket without sessions may write and no longer read.
+// A key that may write everything and read all but the mark proves nothing: the mark
+// may be the one of another prosa.
 func TestAMarkThatCannotBeReadStays(t *testing.T) {
-	h := newHouse(t, 0)
-	p := h.files.places[0]
-	before, err := os.ReadFile(filepath.Join(h.old, markName))
-	require.NoError(t, err)
-	p.backend, p.joined = struct{ Backend }{refusing{Backend: p.backend, all: true}}, false
-	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind)
-	after, err := os.ReadFile(filepath.Join(h.old, markName))
-	require.NoError(t, err)
-	require.Equal(t, before, after)
-}
-
-// What the whole search said counts until the next one.
-func TestARefusalIsNotForgotten(t *testing.T) {
-	h := newHouse(t, 70)
-	last := h.text(`SELECT id FROM sessions ORDER BY md5(id) DESC LIMIT 1`)
-	p := h.files.places[0]
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
-	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
-	p.backend, p.joined = refusing{Backend: p.backend, missing: last}, false
-	for range 3 {
-		require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind)
-	}
-}
-
-func TestAKnownDiskWithTheMarkOfAnotherProsa(t *testing.T) {
 	h := newHouse(t, 2)
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, partDir)))
 	mark := []byte(`{"id":"somebodyelse"}`)
-	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
-	main := h.place(h.open(), "main")
-	require.Equal(t, Stranger, main.Health().Problem.Kind)
-	require.Error(t, main.AcceptEmpty(t.Context()))
-	after, err := os.ReadFile(filepath.Join(h.old, markName))
-	require.NoError(t, err)
-	require.Equal(t, mark, after)
-	require.NoDirExists(t, filepath.Join(h.old, partDir))
+	at := filepath.Join(h.old, markName)
+	require.NoError(t, os.WriteFile(at, mark, 0o600))
+	p := h.files.places[0]
+	p.backend, p.joined = refusing{p.backend}, false
+	check := func() {
+		t.Helper()
+		for _, err := range []error{p.join(t.Context()), p.Accept(t.Context())} {
+			require.Equal(t, Denied, AsProblem(err).Kind)
+			require.ErrorContains(t, err, "the right to list")
+		}
+		_, _, err := p.put(t.Context(), "k", strings.NewReader("x"), 1, "")
+		require.Equal(t, Denied, AsProblem(err).Kind)
+		after, err := os.ReadFile(at)
+		require.NoError(t, err)
+		require.Equal(t, mark, after)
+	}
+	check()
+	h.forget() // the same on an upgrade, with every file there
+	require.NoError(t, os.WriteFile(at, mark, 0o600))
+	check()
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places WHERE name = 'main'`))
+}
 
-	// With the files there it is refused too, and used again once the mark is gone.
-	h = newHouseHere(t, 2)
-	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
-	require.Equal(t, Stranger, h.place(h.open(), "main").Health().Problem.Kind)
-	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
-	files := h.open()
-	require.Nil(t, h.place(files, "main").Health().Problem)
-	h.requireWhole(files)
-
-	// And without any session.
-	h = newHouseHere(t, 0)
-	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
-	require.Equal(t, Stranger, h.place(h.open(), "main").Health().Problem.Kind)
-
-	h = newHouseHere(t, 2) // on an upgrade, without the files
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
-	require.NoError(t, os.RemoveAll(filepath.Join(h.old, partDir)))
-	h.forget()
-	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
-	require.Equal(t, Emptied, h.place(h.open(), "main").Health().Problem.Kind)
-	require.NoDirExists(t, filepath.Join(h.old, partDir))
+// The mark of another prosa closes a place, whatever else is in it.
+func TestTheMarkOfAnotherProsa(t *testing.T) {
+	t.Parallel()
+	mark := []byte(`{"id":"somebodyelse"}`)
+	for name, prepare := range map[string]func(h *house){
+		"known, with its files": func(*house) {},
+		"known, without them":   func(h *house) { require.NoError(h, os.RemoveAll(filepath.Join(h.old, "dev"))) },
+		"known, never used":     func(h *house) { h.exec(`DELETE FROM sessions`) },
+		"an upgrade":            func(h *house) { h.forget() },
+		"a new address":         func(h *house) { h.exec(`DELETE FROM sessions`); h.forget() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t, 2)
+			prepare(h)
+			require.NoError(t, os.RemoveAll(filepath.Join(h.old, partDir)))
+			require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
+			before := h.text(`SELECT count(*)::text FROM storage_places`)
+			f, err := Open(t.Context(), h.pool, h.settings()[:1])
+			if strings.HasPrefix(name, "known") {
+				require.NoError(t, err, "it worked before, so the server starts")
+				t.Cleanup(f.Close)
+				main := f.places[0]
+				require.Equal(t, Stranger, main.Health().Problem.Kind)
+				require.Error(t, main.Accept(t.Context()))
+				_, _, err = f.ReadURI(t.Context(), main.Base()+"dev/x", 0, -1)
+				require.Equal(t, Stranger, AsProblem(err).Kind)
+				_, _, err = f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+			}
+			require.Equal(t, Stranger, AsProblem(err).Kind)
+			require.Equal(t, before, h.text(`SELECT count(*)::text FROM storage_places`))
+			after, err := os.ReadFile(filepath.Join(h.old, markName))
+			require.NoError(t, err)
+			require.Equal(t, mark, after)
+			require.NoDirExists(t, filepath.Join(h.old, partDir))
+		})
+	}
 }
 
 // An upgrade on a folder or bucket without a single one of the recorded files.
@@ -238,13 +229,17 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	require.NoError(t, os.Mkdir(h.old, 0o700))
 	files := h.open()
 	main := h.place(files, "main")
-	require.Equal(t, Emptied, main.Health().Problem.Kind)
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
 	left, err := os.ReadDir(h.old)
 	require.NoError(t, err)
 	require.Empty(t, left, "nothing is written before the owner decides")
 	require.False(t, h.held(files, "s000"))
+	for _, read := range []func(context.Context, string, int64, int64) (io.ReadCloser, int64, error){files.OpenURI, files.ReadURI} {
+		_, _, err = read(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
+		require.Equal(t, Unmarked, AsProblem(err).Kind)
+	}
 	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
-	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
 
 	// Put back, they are found again.
 	require.NoError(t, os.RemoveAll(h.old))
@@ -253,17 +248,129 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	require.Equal(t, "file://"+h.old+"/", h.place(files, "main").Base())
 	h.requireWhole(files)
 
-	// Or the owner starts over, and the old names stay free for the place that has them.
+	// Or the owner says that this is the place.
 	h.forget()
 	require.NoError(t, os.Rename(h.old, h.old+"-away"))
 	require.NoError(t, os.Mkdir(h.old, 0o700))
 	files = h.open()
-	main = h.place(files, "main")
-	require.NoError(t, main.AcceptEmpty(t.Context()))
-	require.Contains(t, main.Base(), "~")
+	require.NoError(t, h.place(files, "main").Accept(t.Context()))
 	require.False(t, h.held(files, "s000"))
 	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.NoError(t, err)
+	job, err := files.Check(t.Context(), true)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, h.run(files, job).Failed)
+}
+
+// The files that a new main place does not have may be in the one after it.
+func TestTheNextSettingMayHaveTheFiles(t *testing.T) {
+	h := newHouse(t, 2)
+	h.forget()
+	main, next := &Place{Address: "a", Setting: Setting{Name: "main"}}, &Place{Address: "b", Setting: Setting{Name: "next"}}
+	files := &Files{pool: h.pool, log: slog.Default(), places: []*Place{main, next}}
+	for i, p := range files.places {
+		dir := []string{t.TempDir(), h.old}[i]
+		p.backend, p.base0, p.Kind, p.Where, p.files = &folder{dir: dir}, "file://"+h.old+"/", "Folder", dir, files
+		_ = p.join(t.Context())
+	}
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
+	require.Equal(t, "file://"+h.old+"/", next.Base())
+	h.requireWhole(files)
+	require.NoError(t, main.join(t.Context()))
+	require.Contains(t, main.Base(), "~")
+}
+
+// Whoever deleted the mark may have done so by mistake, or it is another folder.
+func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
+	h := newHouse(t, 2)
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	require.NoError(t, os.Remove(strings.TrimPrefix(h.path("s001"), "file://")))
+	files := h.open()
+	main := h.place(files, "main")
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
+	uri := h.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`)
+
+	rc, _, err := files.ReadURI(t.Context(), uri, 0, -1)
+	require.NoError(t, err)
+	body, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.NoError(t, rc.Close())
+	require.Equal(t, h.bodies["s000"], string(body))
+	_, _, err = files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), 0, -1)
+	require.Equal(t, Unmarked, AsProblem(err).Kind, "nobody knows that it is lost")
+
+	hash := h.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`)
+	_, err = files.Confirm(t.Context(), "s000", hash)
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
+	require.False(t, h.held(files, "s000"))
+	require.Error(t, files.Remove(t.Context(), uri))
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
+	require.Equal(t, 1, inside(t, h.old))
+	require.NoFileExists(t, filepath.Join(h.old, markName))
+
+	id := main.ID()
+	require.NoError(t, main.Accept(t.Context()))
+	require.Equal(t, id, main.ID())
+	require.False(t, h.held(files, "s000"), "no check has read it yet")
+	job, err := files.Check(t.Context(), true)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, h.run(files, job).Failed)
+	require.True(t, h.held(files, "s000"))
+	require.False(t, h.held(files, "s001"))
+	require.Error(t, main.Accept(t.Context()), "there is nothing to accept")
+}
+
+// The mark goes while the server uses the place.
+func TestAMarkThatGoesWhileAFileIsConfirmed(t *testing.T) {
+	h := newHouse(t, 1)
+	hash := h.text(`SELECT raw_hash FROM sessions`)
+	held, err := h.files.Confirm(t.Context(), "s000", hash)
+	require.NoError(t, err)
+	require.True(t, held)
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	held, err = h.files.Confirm(t.Context(), "s000", hash)
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
+	require.False(t, held)
+}
+
+// A bucket gets the mark of another prosa while the server uses it.
+func TestAMarkThatChangesStopsTheNextWrite(t *testing.T) {
+	h := newHouse(t, 0)
+	p := h.files.places[0]
+	p.backend = struct{ Backend }{p.backend} // not a disk
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), []byte(`{"id":"somebodyelse"}`), 0o600))
+	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	require.Equal(t, Stranger, AsProblem(err).Kind)
+	require.NoFileExists(t, filepath.Join(h.old, "k"))
+}
+
+// The first start of a place that may not be written leaves nothing behind.
+func TestAFirstStartThatFailsCanBeTriedAgain(t *testing.T) {
+	h := newHouse(t, 0)
+	h.forget()
+	p := h.files.places[0]
+	right := p.backend
+	p.backend, p.joined = failing{Backend: right}, false
+	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind)
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places`))
+	// The answer to the write is lost, and the mark is there.
+	p.backend = failing{Backend: right, after: true}
+	require.NoError(t, p.join(t.Context()))
+	require.Equal(t, p.ID(), h.text(`SELECT id FROM storage_places`))
+}
+
+// failing is a place whose writes fail, also after they have worked.
+type failing struct {
+	Backend
+	after bool
+}
+
+func (f failing) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	if f.after {
+		_ = f.Backend.Put(ctx, key, body, size)
+	}
+	return errNo
 }
 
 func TestSFTPFilesArePrivate(t *testing.T) {
@@ -337,13 +444,10 @@ func TestSFTPWithoutChmod(t *testing.T) {
 // Another disk of prosa is mounted where the files go.
 func TestAMoveStaysWithItsPlace(t *testing.T) {
 	h := newHouse(t, 3)
-	other, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
-	require.NoError(t, err)
-	other.Close()
+	h.other()
 	job, err := h.files.Move(t.Context(), h.place(h.files, "new"), true)
 	require.NoError(t, err)
-	require.NoError(t, os.Rename(h.new, h.new+"-right"))
-	require.NoError(t, os.Rename(h.new+"-other", h.new))
+	h.swap()
 	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	h.files.Work(ctx)
 	stop()
@@ -365,7 +469,7 @@ func TestAnotherOptionIsTheSamePlace(t *testing.T) {
 	f, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.old}})
 	require.NoError(t, err)
 	t.Cleanup(f.Close)
-	require.Equal(t, Emptied, f.places[0].Health().Problem.Kind)
+	require.Equal(t, Unmarked, f.places[0].Health().Problem.Kind)
 }
 
 func TestCleanKeepsTheLastGoodCopy(t *testing.T) {
@@ -418,16 +522,16 @@ func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
 	require.NoError(t, os.MkdirAll(h.new, 0o700))
 	files := h.open()
 	fresh := h.place(files, "new")
-	require.Equal(t, Emptied, fresh.Health().Problem.Kind)
+	require.Equal(t, Unmarked, fresh.Health().Problem.Kind)
 	left, err := os.ReadDir(h.new)
 	require.NoError(t, err)
 	require.Empty(t, left, "it may be the mount point of a disk that is away")
 	_, err = files.Move(t.Context(), fresh, true)
-	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.Zero(t, inside(t, h.new))
-	require.Error(t, h.place(files, "main").AcceptEmpty(t.Context()))
+	require.Error(t, h.place(files, "main").Accept(t.Context()))
 	id := fresh.ID()
-	require.NoError(t, fresh.AcceptEmpty(t.Context()))
+	require.NoError(t, fresh.Accept(t.Context()))
 	require.Equal(t, id, fresh.ID())
 	job, err := files.Move(t.Context(), fresh, true)
 	require.NoError(t, err)
@@ -443,9 +547,9 @@ func TestADiskThatWasReplaced(t *testing.T) {
 	files := h.open()
 	main := h.place(files, "main")
 	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
-	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.False(t, h.held(files, "s000"))
-	require.NoError(t, main.AcceptEmpty(t.Context()))
+	require.NoError(t, main.Accept(t.Context()))
 	require.False(t, h.held(files, "s000"), "also when the check never comes")
 	job, err := files.Check(t.Context(), false)
 	require.NoError(t, err)

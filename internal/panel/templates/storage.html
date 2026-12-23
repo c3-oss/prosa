@@ -32,10 +32,10 @@
           <p>{{.Where}}</p>
           {{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{end}}
           <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} Set by <code>{{.Variable}}</code>.{{end}}</p>
-          {{if and .Set .Trouble (eq .Trouble.Kind "emptied")}}<form method="post" action="/settings/storage/accept" data-confirm="Is the right disk there, and are its files gone for good? prosa then uses this place again and looks for what is missing. Devices that still have those files send them again.">
+          {{if and .Set .Trouble (eq .Trouble.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="Did you check that this is the right disk, folder or bucket? prosa then uses it again and reads every file. Devices that still have what is missing send it again.">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <input type="hidden" name="name" value="{{.Name}}">
-            <button class="btn" type="submit">It is meant to be empty</button>
+            <button class="btn" type="submit">This is the right place</button>
           </form>{{end}}
           {{if and .Trouble .Trouble.Cause}}<details><summary class="link-btn">What it answered</summary><p class="note mono">{{.Trouble.Cause}}</p></details>{{end}}
         </div>

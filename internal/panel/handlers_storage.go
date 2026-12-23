@@ -492,7 +492,7 @@ func (p *Panel) handleStorageTest(w http.ResponseWriter, r *http.Request) {
 
 func (p *Panel) handleStorageAccept(w http.ResponseWriter, r *http.Request) {
 	p.storageDo(w, r, func(ctx context.Context) error {
-		_, err := p.clients.Storage.AcceptEmptyStoragePlace(ctx, connect.NewRequest(&prosav1.AcceptEmptyStoragePlaceRequest{Name: r.FormValue("name")}))
+		_, err := p.clients.Storage.AcceptStoragePlace(ctx, connect.NewRequest(&prosav1.AcceptStoragePlaceRequest{Name: r.FormValue("name")}))
 		return err
 	})
 }

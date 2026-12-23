@@ -77,7 +77,7 @@ func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[p
 }
 
 func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit int64) (*prosav1.GetRawResponse, error) {
-	raw, total, err := h.Raw.OpenURI(ctx, uri, offset, limit)
+	raw, total, err := h.Raw.ReadURI(ctx, uri, offset, limit)
 	if err != nil {
 		return nil, err
 	}

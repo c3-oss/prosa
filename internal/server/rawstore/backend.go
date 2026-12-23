@@ -54,7 +54,7 @@ const (
 	Expired     Kind = "expired"     // they were, and no longer are
 	Gone        Kind = "gone"        // the folder or bucket is not there
 	Stranger    Kind = "stranger"    // something else is at the address
-	Emptied     Kind = "emptied"     // what prosa kept there is gone
+	Unmarked    Kind = "unmarked"    // the mark that should be there is not
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
 	Unset       Kind = "unset" // files are there and the settings do not name it

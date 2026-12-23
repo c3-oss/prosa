@@ -32,8 +32,7 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage check              read every file and compare it with its hash
       --sizes                             only look whether each is there with its right size
   prosa-server storage clean              remove the old copies that moves have left
-  prosa-server storage accept-empty <name>
-                                          use a place again whose files are gone for good
+  prosa-server storage accept <name>      say that a place is the right one, and use it again
   prosa-server storage pause|continue|stop
 
 A move, a check and a clean go on when this command ends, as long as the server runs.
@@ -77,9 +76,9 @@ func runStorage(args []string) error {
 	switch {
 	case wrong != "":
 		return fmt.Errorf("storage %s has no --%s. See prosa-server storage --help", verb, wrong)
-	case len(words) > 2 || len(words) == 2 && verb != "test" && verb != "move" && verb != "use" && verb != "accept-empty":
+	case len(words) > 2 || len(words) == 2 && verb != "test" && verb != "move" && verb != "use" && verb != "accept":
 		return fmt.Errorf("storage %s does not take %q. See prosa-server storage --help", verb, words[len(words)-1])
-	case name == "" && (verb == "move" || verb == "use" || verb == "accept-empty"):
+	case name == "" && (verb == "move" || verb == "use" || verb == "accept"):
 		return fmt.Errorf("say which place: prosa-server storage %s <name>. prosa-server storage lists the names", verb)
 	}
 	if verb == "help" {
@@ -123,12 +122,12 @@ func runStorage(args []string) error {
 		}
 		c.say("New files go to %s from now on. The others stay where they are.", place.Title())
 		return nil
-	case "accept-empty":
-		if err := place.AcceptEmpty(ctx); err != nil {
+	case "accept":
+		if err := place.Accept(ctx); err != nil {
 			return err
 		}
-		c.say("%s is in use again. Now looking for the files that were there.", place.Title())
-		job, err := files.Check(ctx, false)
+		c.say("%s is in use again. Now reading every file.", place.Title())
+		job, err := files.Check(ctx, true)
 		return c.follow(ctx, job, err)
 	case "move":
 		return c.move(ctx, place, *dry, *removeOld)

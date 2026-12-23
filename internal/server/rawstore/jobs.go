@@ -527,6 +527,11 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 			if err = f.verify(ctx, o, false); err != nil && !errors.As(err, &bad) {
 				return false, err
 			}
+			if err == nil {
+				if err := f.still(ctx, o.uri); err != nil {
+					return false, err
+				}
+			}
 		}
 		if changed, err := f.changed(ctx, o); err != nil {
 			return false, err

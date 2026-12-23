@@ -42,13 +42,13 @@ func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, 
 	// One after the other, so that two settings of one place always end the same way.
 	for i, p := range f.places {
 		err := p.join(ctx)
-		if err != nil && i == 0 && p.ID() == "" && AsProblem(err).Kind != Emptied {
+		if err != nil && i == 0 && p.ID() == "" && AsProblem(err).Kind != Unmarked {
 			f.Close()
 			return nil, fmt.Errorf("%s: %w", p.Var, err)
 		}
 	}
 	for _, p := range f.places { // the files that one misses may be in one after it
-		if h := p.Health(); p.ID() == "" && h.Problem != nil && h.Problem.Kind == Emptied {
+		if h := p.Health(); p.ID() == "" && h.Problem != nil && h.Problem.Kind == Unmarked {
 			_ = p.join(ctx)
 		}
 	}
@@ -155,7 +155,7 @@ func (f *Files) current(ctx context.Context, q querier) (*Place, error) {
 }
 
 // Held answers whether the file under a raw_uri can be counted on. It cannot when its
-// place is not set up, or is there without what prosa kept in it.
+// place is not set up, or is there without its mark.
 func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, error) {
 	if f.pool == nil {
 		return func(string) bool { return true }, nil
@@ -175,7 +175,7 @@ func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, err
 		}
 		if p := f.byID(id); p != nil {
 			problem := p.Health().Problem
-			k.well = problem == nil || (problem.Kind != Emptied && problem.Kind != Gone && problem.Kind != Stranger)
+			k.well = problem == nil || (problem.Kind != Unmarked && problem.Kind != Gone && problem.Kind != Stranger)
 		}
 		return k, nil
 	})
@@ -244,28 +244,26 @@ func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size in
 	return p.put(ctx, key, body, size, hash)
 }
 
-// find returns the place that uri is in and its key there.
+// find returns the place that uri is in and its base.
 func (f *Files) find(ctx context.Context, uri string) (*Place, string, error) {
-	var in *Place
-	base := ""
-	for _, p := range f.places {
-		if b := p.Base(); b != "" && len(b) > len(base) && strings.HasPrefix(uri, b) {
-			in, base = p, b
-		}
+	var id, base, address string
+	err := pgx.ErrNoRows
+	if f.pool != nil {
+		err = f.pool.QueryRow(ctx, `SELECT id, base, address FROM storage_places WHERE starts_with($1, base) ORDER BY length(base) DESC LIMIT 1`, uri).Scan(&id, &base, &address)
 	}
-	if f.pool == nil && in != nil {
-		return in, strings.TrimPrefix(uri, base), nil
-	}
-	// Another place may own a longer prefix and not be set up.
-	var id, address string
-	err := f.pool.QueryRow(ctx, `SELECT id, address FROM storage_places WHERE starts_with($1, base) ORDER BY length(base) DESC LIMIT 1`, uri).Scan(&id, &address)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", fmt.Errorf("read storage_places: %w", err)
 	}
-	if in != nil && (err != nil || id == in.ID()) {
-		return in, strings.TrimPrefix(uri, base), nil
-	}
-	if address == "" {
+	if err == nil {
+		if p := f.byID(id); p != nil {
+			return p, base, nil
+		}
+	} else {
+		for _, p := range f.places { // one that is not registered yet, or a fixed one
+			if b := p.Base(); b != "" && strings.HasPrefix(uri, b) {
+				return p, b, nil
+			}
+		}
 		address, _, _ = strings.Cut(uri, "?")
 	}
 	return nil, "", &Problem{
@@ -277,18 +275,37 @@ func (f *Files) find(ctx context.Context, uri string) (*Place, string, error) {
 // OpenURI reads a range of a file, and says how long all of it is. A length
 // below zero is the rest.
 func (f *Files) OpenURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
-	p, key, err := f.find(ctx, uri)
+	return f.open(ctx, uri, offset, length, false)
+}
+
+// ReadURI is OpenURI for showing a file to a person. It also reads from a place that
+// has lost its mark. What it finds there is no reason to change or delete anything.
+func (f *Files) ReadURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
+	return f.open(ctx, uri, offset, length, true)
+}
+
+func (f *Files) open(ctx context.Context, uri string, offset, length int64, doubt bool) (io.ReadCloser, int64, error) {
+	p, base, err := f.find(ctx, uri)
 	if err != nil {
 		return nil, 0, err
 	}
-	return p.open(ctx, key, offset, length)
+	return p.open(ctx, base, strings.TrimPrefix(uri, base), offset, length, doubt)
 }
 
 // Remove deletes a file. It is no error when there is none.
 func (f *Files) Remove(ctx context.Context, uri string) error {
-	p, key, err := f.find(ctx, uri)
+	p, base, err := f.find(ctx, uri)
 	if err != nil {
 		return err
 	}
-	return p.remove(ctx, key)
+	return p.remove(ctx, base, strings.TrimPrefix(uri, base))
+}
+
+// still checks that the place of a file is the one that is there now.
+func (f *Files) still(ctx context.Context, uri string) error {
+	p, base, err := f.find(ctx, uri)
+	if err != nil {
+		return err
+	}
+	return p.still(ctx, base)
 }

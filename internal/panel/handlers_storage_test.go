@@ -89,6 +89,10 @@ func TestStoragePageSaysWhatIsWrong(t *testing.T) {
 	require.Contains(t, page, `href="/settings/storage/move?to=next"`)
 	require.NotContains(t, page, `href="/settings/storage/move?to=main"`, "all of them are there")
 	require.Contains(t, page, "It has 2 bytes and should have 3.")
+	require.NotContains(t, page, "This is the right place")
+
+	svc.storage.Places[1].Trouble = &prosav1.StorageTrouble{Kind: "unmarked", Say: "The mark is missing."}
+	require.Contains(t, askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String(), "This is the right place")
 }
 
 func TestStorageChangesNeedTheForm(t *testing.T) {

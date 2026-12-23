@@ -336,9 +336,9 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 		return err
 	}
-	require.Equal(t, Emptied, AsProblem(put(h.files)).Kind)
+	require.Equal(t, Unmarked, AsProblem(put(h.files)).Kind)
 	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
-	require.Equal(t, Emptied, AsProblem(err).Kind, "the file is not lost")
+	require.Equal(t, Unmarked, AsProblem(err).Kind, "the file is not lost")
 	require.False(t, h.held(h.files, "s000"), "a device keeps its file meanwhile")
 
 	job, err := h.files.Check(t.Context(), true)
@@ -364,14 +364,6 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	require.True(t, h.held(next, "s000"))
 	require.Eventually(t, func() bool { return put(next) == nil }, 5*time.Second, 100*time.Millisecond)
 	h.requireWhole(next)
-}
-
-func TestAMarkThatWasDeletedIsWrittenAgain(t *testing.T) {
-	h := newHouse(t, 3)
-	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
-	next := h.open()
-	require.Equal(t, h.files.places[0].ID(), next.places[0].ID())
-	require.FileExists(t, filepath.Join(h.old, markName))
 }
 
 // The same files under another address are the same place.
