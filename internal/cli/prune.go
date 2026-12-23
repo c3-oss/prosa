@@ -77,6 +77,7 @@ type pruneJSONSummary struct {
 	Errors         int    `json:"errors"`
 	ReclaimedBytes int64  `json:"reclaimed_bytes"`
 	DryRun         bool   `json:"dry_run"`
+	Unverified     bool   `json:"unverified,omitempty"` // the server has not read its copies
 	Unconfirmed    int    `json:"unconfirmed,omitempty"`
 }
 
@@ -138,8 +139,8 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	// Dry-run uses the same confirmation as a real run. Listing local
-	// candidates alone reports sessions this command would skip.
+	// Dry-run goes by the server's list too. It does not make the server read
+	// its files, so a real run can still keep some of these.
 	server := rpc.NormalizeServerURL(a.Server)
 	serverHas, err := loadPruneManifest(ctx, server, a.Token)
 	if err != nil {
@@ -208,7 +209,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	if g.JSON {
 		if err := enc.Encode(pruneJSONSummary{
 			Type: "summary", Pruned: pruned, Skipped: skipped,
-			Errors: errCount, ReclaimedBytes: reclaimed, DryRun: pruneDryRunFlag,
+			Errors: errCount, ReclaimedBytes: reclaimed, DryRun: pruneDryRunFlag, Unverified: pruneDryRunFlag,
 		}); err != nil {
 			return err
 		}
@@ -370,8 +371,9 @@ func finishPruneDryRun(would []store.PruneCandidate, pruned, skipped int, reclai
 	if err := render.Table(os.Stdout, cols, rows, IsInteractive()); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "would prune %d sessions · reclaim %s · skipped %d\n",
+	fmt.Fprintf(os.Stderr, "would prune up to %d sessions · reclaim up to %s · skipped %d\n",
 		pruned, humanBytes(reclaimed), skipped)
+	fmt.Fprintln(os.Stderr, "The server has not read its copies for this. A real run has it do that, and keeps a file whose copy is not whole.")
 	return pruneFinished(errCount)
 }
 

@@ -137,7 +137,8 @@ recorded push whose hash still matches the raw, the server has to list that
 hash too, and right before a file is deleted the server reads its own copy
 whole and compares it. When that copy is damaged, missing or out of reach, the
 local file stays. `--dry-run` compares only the lists, so it can count a file
-that the real run keeps, and writes `would_prune` (not `pruned`) for its rows.
+that the real run keeps. It says so, writes `would_prune` (not `pruned`) for its rows, and
+sets `unverified` in the summary of `--json`.
 Without a login or with the server unreachable, prune errors out and deletes
 nothing, dry-run included. A delete that fails exits non-zero, including under
 `--json`. A pruned session's raw remains readable via `prosa show --raw`

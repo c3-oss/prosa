@@ -399,6 +399,7 @@ func TestPruneDryRunConfirmsWithServer(t *testing.T) {
 	require.Contains(t, stdout, `"status":"would_prune"`)
 	require.Contains(t, stdout, `"status":"skipped"`)
 	require.Contains(t, stdout, `"dry_run":true`)
+	require.Contains(t, stdout, `"unverified":true`)
 	require.FileExists(t, skipPath)
 	require.FileExists(t, keepPath)
 
