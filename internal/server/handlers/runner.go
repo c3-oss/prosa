@@ -1,0 +1,409 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/runs"
+	"github.com/c3-oss/prosa/internal/server/auth"
+)
+
+const (
+	pollWait = 25 * time.Second
+	pollLook = 5 * time.Second // looks again by itself, in case no news came
+	// handoverBytes is how much of an earlier conversation goes along.
+	handoverBytes = 48 << 10
+)
+
+// RunnerHandler is the side of the machines.
+type RunnerHandler struct {
+	prosav1connect.UnimplementedRunnerServiceHandler
+	*RunsHandler
+}
+
+func NewRunnerHandler(runs *RunsHandler) *RunnerHandler { return &RunnerHandler{RunsHandler: runs} }
+
+func (h *RunnerHandler) Poll(ctx context.Context, req *connect.Request[prosav1.PollRequest]) (*connect.Response[prosav1.PollResponse], error) {
+	device, ok := auth.DeviceFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only a machine asks for its orders"))
+	}
+	if req.Msg.Machine == nil {
+		return nil, invalid("missing machine")
+	}
+	offer, err := protojson.Marshal(req.Msg.Machine)
+	if err != nil {
+		return nil, internal(err)
+	}
+	if _, err := h.pool.Exec(ctx, `
+		INSERT INTO runners(device_id, offer, last_seen) VALUES ($1, $2, NOW())
+		ON CONFLICT (device_id) DO UPDATE SET offer = EXCLUDED.offer, last_seen = NOW()
+	`, device, offer); err != nil {
+		return nil, internal(err)
+	}
+	if err := h.acknowledge(ctx, device, req.Msg.DoneKeys); err != nil {
+		return nil, internal(err)
+	}
+
+	news, leave := h.feed.join("order " + device)
+	defer leave()
+	until := time.NewTimer(pollWait)
+	defer until.Stop()
+	again := time.NewTicker(pollLook)
+	defer again.Stop()
+	for {
+		orders, err := h.orders(ctx, device, req.Msg.Machine.MaxRunning)
+		if err != nil {
+			return nil, internal(err)
+		}
+		if len(orders) > 0 || req.Msg.NoWait {
+			return connect.NewResponse(&prosav1.PollResponse{Orders: orders}), nil
+		}
+		select {
+		case <-news:
+		case <-again.C:
+		case <-until.C:
+			return connect.NewResponse(&prosav1.PollResponse{}), nil
+		case <-h.feed.ctx.Done():
+			return nil, connect.NewError(connect.CodeUnavailable, errFeedClosed)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// acknowledge marks what the machine has on its disk, so it does not come again.
+func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []string) error {
+	var orders, messages []int64
+	for _, key := range keys {
+		id, err := strconv.ParseInt(key[min(1, len(key)):], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch key[0] {
+		case 'o':
+			orders = append(orders, id)
+		case 'm':
+			messages = append(messages, id)
+		}
+	}
+	if len(orders) > 0 {
+		if _, err := h.pool.Exec(ctx, `
+			UPDATE run_orders o SET done_at = NOW() FROM runs r
+			WHERE r.id = o.run_id AND r.device_id = $1 AND o.id = ANY($2) AND o.done_at IS NULL
+		`, device, orders); err != nil {
+			return err
+		}
+	}
+	if len(messages) > 0 {
+		if _, err := h.pool.Exec(ctx, `
+			UPDATE run_messages m SET started_at = NOW() FROM runs r
+			WHERE r.id = m.run_id AND r.device_id = $1 AND m.id = ANY($2) AND m.started_at IS NULL
+		`, device, messages); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// orders are the ones not acknowledged, and new starts while there is room.
+func (h *RunnerHandler) orders(ctx context.Context, device string, room int32) ([]*prosav1.RunOrder, error) {
+	var out []*prosav1.RunOrder
+	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		out = nil
+		// One poll of a machine at a time hands out starts.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR UPDATE`, device); err != nil {
+			return err
+		}
+		if err := h.controls(ctx, tx, device, &out); err != nil {
+			return err
+		}
+		if err := h.tooOld(ctx, tx, device); err != nil {
+			return err
+		}
+		return h.starts(ctx, tx, device, room, &out)
+	})
+	return out, err
+}
+
+func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, out *[]*prosav1.RunOrder) error {
+	rows, err := tx.Query(ctx, `
+		SELECT o.id, o.run_id, o.kind, o.answer, o.asked_by FROM run_orders o JOIN runs r ON r.id = o.run_id
+		WHERE r.device_id = $1 AND o.done_at IS NULL ORDER BY o.id
+	`, device)
+	if err != nil {
+		return err
+	}
+	orders, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.RunOrder, error) {
+		var (
+			id     int64
+			answer []byte
+			o      = &prosav1.RunOrder{Run: &prosav1.Run{}}
+		)
+		if err := row.Scan(&id, &o.Run.Id, &o.Kind, &answer, &o.AskedBy); err != nil {
+			return nil, err
+		}
+		o.Key = fmt.Sprintf("o%d", id)
+		if answer != nil {
+			o.Answer = &prosav1.AnswerRunRequest{}
+			if err := protojson.Unmarshal(answer, o.Answer); err != nil {
+				return nil, err
+			}
+		}
+		return o, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, o := range orders {
+		if o.Run, err = scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE id = $1`, o.Run.Id)); err != nil {
+			return err
+		}
+	}
+	*out = append(*out, orders...)
+	return nil
+}
+
+// tooOld saves what waited too long, for its owner to start again.
+func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) error {
+	rows, err := tx.Query(ctx, `
+		UPDATE run_messages m SET held = TRUE FROM runs r
+		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NULL
+		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
+		  AND NOT EXISTS (SELECT 1 FROM runs b WHERE b.device_id = $1 AND b.state IN ('running', 'waiting'))
+		RETURNING m.run_id
+	`, device, orderWaits.Seconds())
+	if err != nil {
+		return err
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range old {
+		if _, err := tx.Exec(ctx, `
+			UPDATE runs SET state = 'saved', error = 'The machine was away for more than 12 hours, so this did not start by itself.', updated_at = NOW() WHERE id = $1
+		`, id); err != nil {
+			return err
+		}
+		if err := tellRun(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, room int32, out *[]*prosav1.RunOrder) error {
+	// A message that was sent and never acknowledged goes out again. A new one
+	// waits for room, for the message before it, and for another run that
+	// changes the same folder in place.
+	rows, err := tx.Query(ctx, `
+		SELECT m.id, m.sent_at IS NOT NULL, r.id FROM run_messages m JOIN runs r ON r.id = m.run_id
+		WHERE r.device_id = $1 AND m.outcome = '' AND m.started_at IS NULL AND NOT m.held
+		  AND (m.sent_at IS NOT NULL OR r.state = 'queued')
+		  AND NOT EXISTS (SELECT 1 FROM run_messages e WHERE e.run_id = m.run_id AND e.outcome = '' AND e.id < m.id)
+		  AND NOT EXISTS (SELECT 1 FROM run_orders o WHERE o.run_id = m.run_id AND o.done_at IS NULL)
+		  AND (m.sent_at IS NOT NULL OR r.own_copy OR m.freedom = 'look' OR NOT EXISTS (
+		        SELECT 1 FROM runs b JOIN run_messages bm ON bm.run_id = b.id
+		        WHERE b.device_id = $1 AND b.id <> r.id AND b.folder = r.folder AND NOT b.own_copy
+		          AND bm.freedom <> 'look' AND bm.outcome = '' AND bm.sent_at IS NOT NULL))
+		ORDER BY m.sent_at NULLS LAST, m.id
+	`, device)
+	if err != nil {
+		return err
+	}
+	type start struct {
+		message int64
+		sent    bool
+		run     string
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s start, err error) {
+		err = row.Scan(&s.message, &s.sent, &s.run)
+		return s, err
+	})
+	if err != nil {
+		return err
+	}
+	var busy int32
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM runs r WHERE r.device_id = $1 AND (r.state = 'running'
+			OR EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.outcome = '' AND m.sent_at IS NOT NULL AND r.state <> 'waiting'))
+	`, device).Scan(&busy); err != nil {
+		return err
+	}
+	folders := map[string]bool{}
+	for _, s := range list {
+		if !s.sent && busy >= max(1, room) {
+			continue
+		}
+		m, err := scanRunMessage(tx.QueryRow(ctx, `
+			UPDATE run_messages SET sent_at = COALESCE(sent_at, NOW()) WHERE id = $1
+			RETURNING id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd
+		`, s.message))
+		if err != nil {
+			return err
+		}
+		run, err := scanRun(tx.QueryRow(ctx, `UPDATE runs SET freedom = $2 WHERE id = $1 RETURNING `+runColumns, s.run, m.Freedom))
+		if err != nil {
+			return err
+		}
+		if alone := !run.OwnCopy && m.Freedom != runs.Look; alone && !s.sent {
+			if folders[run.Folder] { // two of them became free in this look
+				if _, err := tx.Exec(ctx, `UPDATE run_messages SET sent_at = NULL WHERE id = $1`, s.message); err != nil {
+					return err
+				}
+				continue
+			}
+			folders[run.Folder] = true
+		}
+		if !s.sent {
+			busy++
+		}
+		o := &prosav1.RunOrder{Key: fmt.Sprintf("m%d", m.Id), Kind: runs.OrderStart, Run: run, Message: m, AskedBy: m.AskedBy}
+		if run.ContextSessionId != "" && run.SessionId == "" {
+			if o.Context, err = handover(ctx, tx, run.ContextSessionId); err != nil {
+				return err
+			}
+		}
+		*out = append(*out, o)
+	}
+	return nil
+}
+
+// handover is the end of a conversation as text, for an agent that was not there.
+func handover(ctx context.Context, tx pgx.Tx, id string) (string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT role, content FROM turns
+		WHERE session_id = $1 AND COALESCE(NULLIF(kind, ''), 'message') = 'message' AND role IN ('user', 'assistant') AND content <> ''
+		ORDER BY ts DESC, id DESC LIMIT 200
+	`, id)
+	if err != nil {
+		return "", err
+	}
+	type turn struct{ Role, Content string }
+	turns, err := pgx.CollectRows(rows, pgx.RowToStructByPos[turn])
+	if err != nil {
+		return "", err
+	}
+	var parts []string
+	left := handoverBytes
+	for _, t := range turns {
+		who := "Agent"
+		if t.Role == "user" {
+			who = "User"
+		}
+		text := who + ": " + strings.TrimSpace(t.Content)
+		if len(text) > left {
+			if len(parts) == 0 {
+				parts = append(parts, strings.ToValidUTF8(text[:left], ""))
+			}
+			parts = append(parts, "(What came before is left out.)")
+			break
+		}
+		left -= len(text)
+		parts = append(parts, text)
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "\n\n"), nil
+}
+
+func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1.ReportRequest]) (*connect.Response[prosav1.ReportResponse], error) {
+	device, ok := auth.DeviceFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only a machine reports its runs"))
+	}
+	r := req.Msg.Run
+	if r == nil || r.Id == "" {
+		return nil, invalid("missing run")
+	}
+	switch r.State {
+	case runs.Running, runs.Waiting, runs.Done, runs.Failed, runs.Stopped, runs.Interrupted:
+	default:
+		return nil, invalid("a machine cannot report the state %q", r.State)
+	}
+	var question, changes []byte
+	var err error
+	if r.Question != nil {
+		if question, err = protojson.Marshal(r.Question); err != nil {
+			return nil, internal(err)
+		}
+	}
+	if req.Msg.HasChanges {
+		if changes, err = json.Marshal(req.Msg.Changes); err != nil {
+			return nil, internal(err)
+		}
+	}
+	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		// seen turns off when a run comes to need its owner, or ends.
+		tag, err := tx.Exec(ctx, `
+			UPDATE runs SET
+				state = $4, session_id = CASE WHEN $5 = '' THEN session_id ELSE $5 END, activity = $6, live_text = $7, question = $8, error = $9,
+				cost_usd = $10, branch = $11, review = $12, files_changed = $13, lines_added = $14, lines_removed = $15,
+				changes = CASE WHEN $16 THEN $17::jsonb ELSE changes END,
+				seen = CASE WHEN state <> $4 AND $4 <> 'running' THEN FALSE ELSE seen END,
+				started_at = COALESCE(started_at, NOW()),
+				finished_at = CASE WHEN $4 IN ('running', 'waiting') THEN NULL WHEN state <> $4 OR finished_at IS NULL THEN NOW() ELSE finished_at END,
+				seq = $3, updated_at = NOW()
+			WHERE id = $1 AND device_id = $2 AND seq < $3
+		`, r.Id, device, req.Msg.Seq, r.State, r.SessionId, r.Activity, r.LiveText, question, r.Error,
+			r.CostUsd, r.Branch, r.Review, r.FilesChanged, r.LinesAdded, r.LinesRemoved, req.Msg.HasChanges, changes)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // an older report, or a run of another machine
+		}
+		if err := h.settleMessage(ctx, tx, req.Msg); err != nil {
+			return err
+		}
+		return tellMachine(ctx, tx, device, r.Id)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.ReportResponse{}), nil
+}
+
+// settleMessage writes how the asked thing went, and lets the next one go when
+// it went well.
+func (h *RunnerHandler) settleMessage(ctx context.Context, tx pgx.Tx, msg *prosav1.ReportRequest) error {
+	r := msg.Run
+	ended := runs.Ended(r.State)
+	outcome, problem := "", ""
+	if ended {
+		outcome, problem = r.State, r.Error
+	}
+	if msg.MessageId > 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE run_messages SET started_at = COALESCE(started_at, NOW()), outcome = $3, error = $4, cost_usd = $5,
+			       finished_at = CASE WHEN $3 = '' THEN NULL ELSE COALESCE(finished_at, NOW()) END
+			WHERE id = $1 AND run_id = $2
+		`, msg.MessageId, r.Id, outcome, problem, msg.MessageCostUsd); err != nil {
+			return err
+		}
+	}
+	if !ended {
+		return nil
+	}
+	if r.State != runs.Done {
+		_, err := tx.Exec(ctx, `
+			UPDATE run_messages SET outcome = 'stopped', error = 'Not sent, because the run ended before it.', finished_at = NOW()
+			WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL
+		`, r.Id)
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE runs SET state = 'queued' WHERE id = $1
+		  AND EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND outcome = '' AND NOT held)
+	`, r.Id)
+	return err
+}

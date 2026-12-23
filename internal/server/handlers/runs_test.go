@@ -1,0 +1,311 @@
+package handlers
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/runs"
+	"github.com/c3-oss/prosa/internal/server/auth"
+)
+
+type runsLab struct {
+	ctx           context.Context
+	pool          *pgxpool.Pool
+	owner, laptop prosav1connect.RunsServiceClient
+	studio, other prosav1connect.RunnerServiceClient
+	offer         *prosav1.Machine
+}
+
+func newRunsLab(t *testing.T) *runsLab {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	t.Cleanup(cancel)
+	pool := newHandlersPostgresPool(t, ctx)
+	svc := auth.New(pool, "admin", "http://panel.test")
+	insertDeviceToken(t, ctx, pool, "studio", "studio-token")
+	_, err := pool.Exec(ctx, `INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at) VALUES ('laptop', 'l', 'l', 'Laptop', NOW())`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, 'laptop')`, auth.HashBearer("laptop-token"))
+	require.NoError(t, err)
+
+	h := NewRunsHandler(pool)
+	t.Cleanup(h.Close)
+	mux := http.NewServeMux()
+	with := connect.WithInterceptors(auth.Interceptor(svc))
+	mux.Handle(prosav1connect.NewRunsServiceHandler(h, with))
+	mux.Handle(prosav1connect.NewRunnerServiceHandler(NewRunnerHandler(h), with))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	as := func(token string) connect.ClientOption {
+		return connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+			return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+				req.Header().Set("Authorization", token)
+				return next(ctx, req)
+			}
+		}))
+	}
+	return &runsLab{
+		ctx: ctx, pool: pool,
+		owner:  prosav1connect.NewRunsServiceClient(srv.Client(), srv.URL, as("Admin admin")),
+		laptop: prosav1connect.NewRunsServiceClient(srv.Client(), srv.URL, as("Bearer laptop-token")),
+		studio: prosav1connect.NewRunnerServiceClient(srv.Client(), srv.URL, as("Bearer studio-token")),
+		other:  prosav1connect.NewRunnerServiceClient(srv.Client(), srv.URL, as("Bearer laptop-token")),
+		offer: &prosav1.Machine{
+			MaxFreedom: runs.Edit, MaxRunning: 1, MaxCostRun: 2,
+			Agents:  []*prosav1.MachineAgent{{Name: "claude-code", Efforts: []string{"low"}}, {Name: "codex", Problem: "Codex is not logged in"}},
+			Folders: []*prosav1.MachineFolder{{Path: "/w/shop", Git: true, Remote: "github.com/marlow/shop"}, {Path: "/w/notes"}},
+		},
+	}
+}
+
+func (l *runsLab) poll(t *testing.T, done ...string) []*prosav1.RunOrder {
+	t.Helper()
+	res, err := l.studio.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, DoneKeys: done, NoWait: true}))
+	require.NoError(t, err)
+	return res.Msg.Orders
+}
+
+func (l *runsLab) ask(folder, freedom, prompt string) *prosav1.CreateRunRequest {
+	return &prosav1.CreateRunRequest{DeviceId: "studio", Folder: folder, Agent: "claude-code", Freedom: freedom, Prompt: prompt, AskedBy: "Marlow"}
+}
+
+func (l *runsLab) create(t *testing.T, req *prosav1.CreateRunRequest) *prosav1.Run {
+	t.Helper()
+	res, err := l.owner.CreateRun(l.ctx, connect.NewRequest(req))
+	require.NoError(t, err)
+	return res.Msg.Run
+}
+
+func (l *runsLab) report(t *testing.T, seq, message int64, run *prosav1.Run) {
+	t.Helper()
+	_, err := l.studio.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{Run: run, MessageId: message, Seq: seq}))
+	require.NoError(t, err)
+}
+
+func (l *runsLab) get(t *testing.T, id string) *prosav1.GetRunResponse {
+	t.Helper()
+	res, err := l.owner.GetRun(l.ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id}))
+	require.NoError(t, err)
+	return res.Msg
+}
+
+func TestRunsStayInsideWhatTheMachineOffers(t *testing.T) {
+	l := newRunsLab(t)
+	_, err := l.owner.CreateRun(l.ctx, connect.NewRequest(l.ask("/w/shop", "", "hi")))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "a device without a runner takes nothing")
+	l.poll(t)
+
+	for name, tc := range map[string]struct {
+		change func(*prosav1.CreateRunRequest)
+		says   string
+	}{
+		"folder outside":   {func(r *prosav1.CreateRunRequest) { r.Folder = "/w/secret" }, "not open to prosa"},
+		"folder by dots":   {func(r *prosav1.CreateRunRequest) { r.Folder = "/w/shop/../secret" }, "not open to prosa"},
+		"folder by prefix": {func(r *prosav1.CreateRunRequest) { r.Folder = "/w/shopping" }, "not open to prosa"},
+		"too much freedom": {func(r *prosav1.CreateRunRequest) { r.Freedom = runs.Full }, "this much freedom"},
+		"unknown freedom":  {func(r *prosav1.CreateRunRequest) { r.Freedom = "yolo" }, "look, edit or full"},
+		"unknown agent":    {func(r *prosav1.CreateRunRequest) { r.Agent = "bash" }, "does not offer"},
+		"agent with a problem": {
+			func(r *prosav1.CreateRunRequest) { r.Agent = "codex" }, "not logged in",
+		},
+		"unknown effort": {func(r *prosav1.CreateRunRequest) { r.Effort = "--yolo" }, "no effort"},
+		"over the limit": {func(r *prosav1.CreateRunRequest) { r.LimitUsd = 3 }, "$2.00"},
+		"nothing asked":  {func(r *prosav1.CreateRunRequest) { r.Prompt = " \n" }, "write what"},
+		"unknown source": {func(r *prosav1.CreateRunRequest) { r.ResumeSessionId = "nope" }, "not here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := l.ask("/w/shop", "", "hi")
+			tc.change(req)
+			_, err := l.owner.CreateRun(l.ctx, connect.NewRequest(req))
+			require.ErrorContains(t, err, tc.says)
+		})
+	}
+	require.Empty(t, l.poll(t))
+
+	run := l.create(t, l.ask("/w/shop/web", "", "hi"))
+	require.Equal(t, runs.Look, run.Freedom, "the least freedom is what you get without asking")
+	require.True(t, run.OwnCopy)
+	require.InDelta(t, 2, run.LimitUsd, 0, "the limit of the machine holds when none is asked for")
+	require.Equal(t, "github.com/marlow/shop", run.ProjectRemote)
+	require.Equal(t, "Marlow", run.AskedBy)
+}
+
+func TestOneDeviceCannotStartOnAnother(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	req := l.ask("/w/shop", "", "hi")
+	req.AskedBy = "Marlow"
+	_, err := l.laptop.CreateRun(l.ctx, connect.NewRequest(req))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	run := l.create(t, l.ask("/w/shop", "", "hi"))
+	for _, action := range []string{"stop", "delete", "start"} {
+		_, err = l.laptop.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: run.Id, Action: action}))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), action)
+	}
+	_, err = l.laptop.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "more"}))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	// A report of another machine changes nothing, and it gets no orders.
+	_, err = l.other.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{Seq: 9, Run: &prosav1.Run{Id: run.Id, State: runs.Done}}))
+	require.NoError(t, err)
+	require.Equal(t, runs.Queued, l.get(t, run.Id).Run.State)
+	res, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: &prosav1.Machine{}, NoWait: true}))
+	require.NoError(t, err)
+	require.Empty(t, res.Msg.Orders)
+
+	l.offer.AcceptDevices = true
+	l.poll(t)
+	got, err := l.laptop.CreateRun(l.ctx, connect.NewRequest(req))
+	require.NoError(t, err)
+	require.Equal(t, "Laptop", got.Msg.Run.AskedBy, "a device does not choose its name")
+	require.Equal(t, "cli", got.Msg.Run.AskedVia)
+}
+
+func TestAStartComesUntilAcknowledgedAndRunsInTurn(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	req := l.ask("/w/shop", runs.Edit, "first")
+	req.RequestId = "same"
+	first := l.create(t, req)
+	require.Equal(t, first.Id, l.create(t, req).Id, "a request sent twice makes one run")
+	second := l.create(t, l.ask("/w/shop", runs.Edit, "second"))
+
+	got := l.poll(t)
+	require.Len(t, got, 1, "one at a time")
+	require.Equal(t, first.Id, got[0].Run.Id)
+	key := got[0].Key
+	require.Equal(t, key, l.poll(t)[0].Key, "it comes again until the machine has it")
+	require.Empty(t, l.poll(t, key))
+
+	m := l.get(t, first.Id).Messages[0].Id
+	l.report(t, 10, m, &prosav1.Run{Id: first.Id, State: runs.Running, SessionId: "s1", Activity: "Reading"})
+	l.report(t, 9, m, &prosav1.Run{Id: first.Id, State: runs.Done})
+	require.Equal(t, runs.Running, l.get(t, first.Id).Run.State, "an older report is ignored")
+
+	reply, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: first.Id, Body: "and then this"}))
+	require.NoError(t, err)
+	require.Equal(t, runs.Running, reply.Msg.Run.State)
+	require.Empty(t, l.poll(t), "a reply waits for the run")
+
+	l.report(t, 11, m, &prosav1.Run{Id: first.Id, State: runs.Done, CostUsd: 0.2})
+	after := l.get(t, first.Id)
+	require.Equal(t, runs.Queued, after.Run.State)
+	require.Equal(t, runs.Done, after.Messages[0].Outcome)
+
+	got = l.poll(t)
+	require.Len(t, got, 1)
+	require.Equal(t, second.Id, got[0].Run.Id, "the older request goes first")
+	l.poll(t, got[0].Key)
+	l.report(t, 20, l.get(t, second.Id).Messages[0].Id, &prosav1.Run{Id: second.Id, State: runs.Failed, Error: "no"})
+	got = l.poll(t)
+	require.Len(t, got, 1)
+	require.Equal(t, "and then this", got[0].Message.Body)
+	require.Equal(t, "s1", got[0].Run.SessionId)
+}
+
+func TestTwoRunsNeverEditOneFolderInPlace(t *testing.T) {
+	l := newRunsLab(t)
+	l.offer.MaxRunning = 5
+	l.poll(t)
+	l.create(t, l.ask("/w/notes", runs.Edit, "one"))
+	l.create(t, l.ask("/w/notes", runs.Edit, "two"))
+	l.create(t, l.ask("/w/notes", runs.Look, "look"))
+	l.create(t, l.ask("/w/shop", runs.Edit, "own copy"))
+	l.create(t, l.ask("/w/shop", runs.Edit, "own copy too"))
+	var bodies []string
+	for _, o := range l.poll(t) {
+		bodies = append(bodies, o.Message.Body)
+	}
+	require.ElementsMatch(t, []string{"one", "look", "own copy", "own copy too"}, bodies)
+}
+
+func TestStopAnswerAndReview(t *testing.T) {
+	l := newRunsLab(t)
+	l.offer.MaxRunning = 5
+	l.poll(t)
+	control := func(id, action string) error {
+		_, err := l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: id, Action: action}))
+		return err
+	}
+
+	saved := l.ask("/w/shop", "", "later")
+	saved.SaveOnly = true
+	later := l.create(t, saved)
+	require.Equal(t, runs.Saved, later.State)
+	require.Empty(t, l.poll(t))
+	require.NoError(t, control(later.Id, "start"))
+	require.NoError(t, control(later.Id, "stop"))
+	require.Equal(t, runs.Stopped, l.get(t, later.Id).Run.State)
+	require.Empty(t, l.poll(t), "what was stopped in the queue never starts")
+
+	run := l.create(t, l.ask("/w/shop", runs.Edit, "now"))
+	key := l.poll(t)[0].Key
+	l.poll(t, key)
+	m := l.get(t, run.Id).Messages[0].Id
+	l.report(t, 1, m, &prosav1.Run{Id: run.Id, State: runs.Waiting, Question: &prosav1.RunQuestion{Id: "q1", Kind: runs.Permission, Detail: "go test"}})
+	require.False(t, l.get(t, run.Id).Run.Seen)
+	answer := func(q string) error {
+		_, err := l.owner.AnswerRun(l.ctx, connect.NewRequest(&prosav1.AnswerRunRequest{Id: run.Id, QuestionId: q, Allow: true}))
+		return err
+	}
+	require.ErrorContains(t, answer("q0"), "answered already", "an answer is for the question it was given to")
+	require.NoError(t, answer("q1"))
+	require.ErrorContains(t, answer("q1"), "answered already")
+	orders := l.poll(t)
+	require.Len(t, orders, 1)
+	require.True(t, orders[0].Answer.Allow)
+	require.Equal(t, "q1", orders[0].Answer.QuestionId)
+
+	require.ErrorContains(t, control(run.Id, "keep"), "no changes")
+	require.NoError(t, control(run.Id, "stop"))
+	require.NoError(t, control(run.Id, "stop"))
+	orders = l.poll(t, orders[0].Key)
+	require.Len(t, orders, 1, "stopping twice is one order")
+	require.Equal(t, runs.OrderStop, orders[0].Kind)
+	l.report(t, 2, m, &prosav1.Run{Id: run.Id, State: runs.Stopped, Review: runs.ReviewOpen, FilesChanged: 1})
+	require.NoError(t, control(run.Id, "keep"))
+	require.Equal(t, runs.OrderKeep, l.poll(t, orders[0].Key)[0].Kind)
+	require.ErrorContains(t, control(run.Id, "delete"), "stays in the record")
+}
+
+func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", "", "old"))
+	_, err := l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours'`)
+	require.NoError(t, err)
+	require.Empty(t, l.poll(t))
+	got := l.get(t, run.Id).Run
+	require.Equal(t, runs.Saved, got.State)
+	require.Contains(t, got.Error, "12 hours")
+}
+
+func TestHandoverIsTheEndOfTheConversation(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	_, err := l.pool.Exec(l.ctx, `
+		INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size) VALUES ('s', 'codex', 'laptop', NOW(), NOW(), '', '', 0)
+	`)
+	require.NoError(t, err)
+	for i, content := range []string{strings.Repeat("x", handoverBytes), "the plan", "do it"} {
+		_, err = l.pool.Exec(l.ctx, `INSERT INTO turns(session_id, role, ts, content) VALUES ('s', $1, NOW() + make_interval(secs => $2), $3)`, []string{"assistant", "user"}[i%2], i, content)
+		require.NoError(t, err)
+	}
+	req := l.ask("/w/shop", "", "go on")
+	req.ContextSessionId = "s"
+	l.create(t, req)
+	text := l.poll(t)[0].Context
+	require.True(t, strings.HasPrefix(text, "(What came before is left out.)"))
+	require.Contains(t, text, "User: the plan\n\nAgent: do it")
+}

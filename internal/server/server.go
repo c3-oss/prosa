@@ -33,6 +33,7 @@ type Server struct {
 	mux  *http.ServeMux
 
 	events *handlers.SSEHandler
+	runs   *handlers.RunsHandler
 }
 
 // New opens all backing stores and registers every Connect handler.
@@ -70,7 +71,8 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerDevices(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
-	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken)
+	s.registerRuns(authed...)
+	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken).WithRuns(s.runs)
 	s.mux.Handle("/sse/events", s.events)
 	return s, nil
 }
@@ -79,6 +81,9 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 func (s *Server) Close() {
 	if s.events != nil {
 		s.events.Close()
+	}
+	if s.runs != nil {
+		s.runs.Close()
 	}
 	if s.pool != nil {
 		s.pool.Close()
@@ -107,6 +112,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
+	srv.RegisterOnShutdown(s.runs.Close)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
@@ -147,6 +153,14 @@ func (s *Server) registerAnalytics(opts ...connect.HandlerOption) {
 func (s *Server) registerPreferences(opts ...connect.HandlerOption) {
 	h := handlers.NewPreferencesHandler(s.pool)
 	path, handler := prosav1connect.NewPreferencesServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerRuns(opts ...connect.HandlerOption) {
+	s.runs = handlers.NewRunsHandler(s.pool)
+	path, handler := prosav1connect.NewRunsServiceHandler(s.runs, opts...)
+	s.mux.Handle(path, handler)
+	path, handler = prosav1connect.NewRunnerServiceHandler(handlers.NewRunnerHandler(s.runs), opts...)
 	s.mux.Handle(path, handler)
 }
 
