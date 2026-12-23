@@ -50,6 +50,7 @@
   --plate-inset: 0px;
   --tile-gap: 2px;
   --tile-type: 1;
+  --press: translateY(1px);
 }
 
 [data-shape="round"] {
@@ -65,6 +66,7 @@
   --plate-inset: 3px;
   --tile-gap: 5px;
   --tile-type: 0.92;
+  --press: scale(0.96);
   --bubble-radius: 20px;
 }
 

@@ -87,6 +87,10 @@
   margin-left: auto;
 }
 
+.search .has-key {
+  flex: 1;
+}
+
 .feed-tools {
   display: flex;
   flex-wrap: wrap;

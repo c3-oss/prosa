@@ -23,8 +23,8 @@
       <div class="head-line">
         <h1>{{grouped .TotalCount}} {{if .Q}}{{if eq .TotalCount 1}}match{{else}}matches{{end}} for “{{.Q}}”{{else}}{{if eq .TotalCount 1}}session{{else}}sessions{{end}}{{end}}{{if .Place}} in {{.Place}}{{end}}</h1>
         <form class="search" method="get" action="/sessions" role="search">
-          <input class="input" id="search" type="search" name="q" value="{{.Q}}"
-                 aria-label="Search sessions" placeholder="Search sessions…" enterkeyhint="search">
+          <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
+                 aria-label="Search sessions" placeholder="Search sessions…" enterkeyhint="search"><kbd aria-hidden="true">/</kbd></span>
           {{range .SearchFields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
           <button type="submit" class="btn">Search</button>
         </form>

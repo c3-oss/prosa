@@ -109,10 +109,16 @@
   gap: 10px;
 }
 
+/* The days that are on their way, in their place. */
 .year.is-loading {
-  place-items: center;
+  --line: var(--bg) 0 2px, transparent 2px;
   height: calc((var(--cell) + 2px) * 53);
-  color: var(--text-2);
+  margin: 20px 5px 0 34px;
+  background:
+    repeating-linear-gradient(var(--line) calc(var(--cell) + 2px)),
+    repeating-linear-gradient(90deg, var(--line) calc(100% / 7)),
+    var(--relief-0);
+  animation: waiting 700ms ease-in-out infinite alternate;
 }
 
 .year-grid {
@@ -241,7 +247,12 @@
   }
 
   .year.is-loading {
-    height: 160px;
+    height: calc((var(--cell) + 2px) * 7);
+    margin: 20px 0 0 34px;
+    background:
+      repeating-linear-gradient(var(--line) calc(var(--cell) + 2px)),
+      repeating-linear-gradient(90deg, var(--line) calc(100% / 53)),
+      var(--relief-0);
   }
 
   .year-grid {

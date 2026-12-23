@@ -42,7 +42,7 @@
         </div>
       </section>
       {{else}}
-      <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML">Loading the year</div>
+      <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML"><span class="sr-only">Loading the year</span></div>
       {{end}}
     </aside>
     <section aria-label="Day by day">
