@@ -87,6 +87,7 @@ func TestSSEDropsAConnectionNobodyWaitsFor(t *testing.T) {
 	defer cancel()
 	admin := newHandlersPostgresPool(t, ctx)
 	cfg := admin.Config()
+	cfg.MinConns, cfg.MinIdleConns = 0, 0 // only the feed connects
 	name := "sse-" + randomHandlersHex(t, 8)
 	cfg.ConnConfig.RuntimeParams["application_name"] = name
 	dialing, proceed := make(chan struct{}), make(chan struct{})
