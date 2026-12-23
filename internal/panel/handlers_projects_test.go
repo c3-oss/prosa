@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestProjectsDrawsTheMapAndTheList(t *testing.T) {
@@ -62,6 +63,38 @@ func TestPlacePage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, "/projects", rec.Header().Get("Location"))
+}
+
+func TestOddPlacesHaveTheirOwnPage(t *testing.T) {
+	at := timestamppb.New(yesterdayNoon())
+	mk := func(id, remote, path string) *prosav1.Session {
+		return &prosav1.Session{Id: id, Agent: "codex", ProjectRemote: remote, ProjectPath: path, FirstPrompt: "prompt " + id, StartedAt: at, LastActivityAt: at}
+	}
+	sessions := []*prosav1.Session{
+		mk("repo", "git@github.com:acme/rocket.git", ""), mk("folder", "", "/acme/rocket"),
+		mk("tilde", "", "/~"), mk("web", "", "/Users/someone/Projects/alpha/web"), mk("api", "", "/Users/someone/Projects/alpha/api"),
+	}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))}})
+
+	body := getPage(t, p, "/projects?sort=last")
+	require.Contains(t, body, `href="/projects/acme/rocket?`)
+	require.Contains(t, body, `href="/projects/-/acme/rocket?`)
+
+	for target, want := range map[string][2]string{
+		"/projects/acme/rocket":          {"prompt repo", "prompt folder"},
+		"/projects/-/acme/rocket":        {"prompt folder", "prompt repo"},
+		"/projects/-/acme":               {"prompt folder", "prompt repo"},
+		"/projects/~":                    {"prompt tilde", "prompt repo"},
+		"/projects/acme":                 {"acme", "prompt repo"},
+		"/projects/-":                    {"prompt folder", "prompt repo"},
+		"/projects/~/Projects/alpha/web": {"prompt web", "prompt api"},
+	} {
+		body := getPage(t, p, target)
+		require.Contains(t, body, want[0], target)
+		require.NotContains(t, body, want[1], target)
+	}
+	body = getPage(t, p, "/projects/~/Projects/alpha/web?agent=codex")
+	require.Contains(t, body, `href="/projects/~/Projects/alpha/web" title="Remove this filter"`, "dropping a filter stays in the folder")
 }
 
 func TestProjectsIndex(t *testing.T) {

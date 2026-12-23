@@ -207,7 +207,7 @@ func TestCalHours(t *testing.T) {
 
 func TestCalendarPages(t *testing.T) {
 	p := newAtlasPanel(t, nil)
-	started := time.Now().Add(-26 * time.Hour)
+	started := yesterdayNoon()
 	date := started.Format(time.DateOnly)
 
 	week := getPage(t, p, "/calendar?view=week")

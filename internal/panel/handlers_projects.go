@@ -128,6 +128,9 @@ func projectGroups(facts []*fact, places []*placeSum, regions []*regionSum, sort
 			Name: rs.Name, Land: o.Families.region(rs.Name), URL: o.RegionURL(rs.Name),
 			Count: pluralizeInt(len(rs.Places), "project", "projects"), Sessions: pluralize(rs.Sessions, "session", "sessions"),
 		}
+		if len(rs.Places) == 0 {
+			continue
+		}
 		for _, ps := range rs.Places {
 			used, _ := countBy(byPlace[ps.Slug], 3, func(f *fact) string { return f.Agent }, func(k string) barRow { return barRow{Name: displayAgent(k)} })
 			var list []string

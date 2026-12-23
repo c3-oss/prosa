@@ -27,7 +27,7 @@ func TestHomeListsDays(t *testing.T) {
 	require.Contains(t, body, ": 366 tokens", "the strip follows the measure")
 	require.NotContains(t, body, "year=1", "the marker stays out of links")
 
-	yesterday := localDate(time.Now().Add(-26 * time.Hour))
+	yesterday := localDate(yesterdayNoon())
 	body = getPage(t, p, "/?day="+yesterday)
 	require.Contains(t, body, "Up to ")
 	require.Contains(t, body, "prompt one")
@@ -83,14 +83,14 @@ func TestYearStrip(t *testing.T) {
 	from := yearStart(now)
 	require.Equal(t, time.Monday, from.Weekday())
 	facts := []*fact{
-		testFact("a", "", now.Add(-time.Minute), 0, 0), testFact("b", "", now.Add(-24*time.Hour), 0, 0),
-		testFact("c", "", now.Add(-24*time.Hour), 0, 0), testFact("d", "", now.Add(-96*time.Hour), 0, 0),
+		testFact("a", "", now, 0, 0), testFact("b", "", now.AddDate(0, 0, -1), 0, 0),
+		testFact("c", "", now.AddDate(0, 0, -1), 0, 0), testFact("d", "", now.AddDate(0, 0, -4), 0, 0),
 	}
 	s := buildYearStrip(facts, from, now.AddDate(0, 0, -30), measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
 	require.Equal(t, localDate(now), last.Date)
 	require.Equal(t, yearWeeks+1, last.Column)
-	require.Equal(t, localDate(now.Add(-24*time.Hour)), s.Peak.Date)
+	require.Equal(t, localDate(now.AddDate(0, 0, -1)), s.Peak.Date)
 	require.Contains(t, s.Peak.Title, "2 sessions")
 	require.Equal(t, 2, s.Streak)
 	require.Positive(t, s.WinFrom)

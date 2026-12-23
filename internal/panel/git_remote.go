@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"regexp"
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -67,25 +68,24 @@ func shortenHomePath(path string) string {
 	return path
 }
 
+var (
+	// scpRemote matches "git@host:owner/repo".
+	scpRemote = regexp.MustCompile(`^[\w.-]+@([\w.-]+):(.+)$`)
+	urlRemote = regexp.MustCompile(`^(https?|ssh|git|git\+ssh)://`)
+)
+
 func parseGitRemote(raw string) (host, owner, repo string, ok bool) {
 	raw = strings.TrimSpace(raw)
 	raw = strings.TrimSuffix(raw, ".git")
 	if raw == "" {
 		return "", "", "", false
 	}
-	if strings.HasPrefix(raw, "git@") {
-		rest := strings.TrimPrefix(raw, "git@")
-		colon := strings.Index(rest, ":")
-		if colon < 0 {
-			return "", "", "", false
-		}
-		host = rest[:colon]
-		pathPart := strings.Trim(rest[colon+1:], "/")
-		return splitOwnerRepo(host, pathPart)
+	if m := scpRemote.FindStringSubmatch(raw); m != nil {
+		return splitOwnerRepo(m[1], strings.Trim(m[2], "/"))
 	}
-	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+	if urlRemote.MatchString(raw) {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" {
+		if err != nil || u.Hostname() == "" {
 			return "", "", "", false
 		}
 		return splitOwnerRepo(u.Hostname(), strings.Trim(u.Path, "/"))
@@ -93,17 +93,13 @@ func parseGitRemote(raw string) (host, owner, repo string, ok bool) {
 	return "", "", "", false
 }
 
+// splitOwnerRepo keeps every group above the repository in owner.
 func splitOwnerRepo(host, pathPart string) (string, string, string, bool) {
-	segs := strings.Split(pathPart, "/")
-	if len(segs) < 2 {
+	cut := strings.LastIndex(pathPart, "/")
+	if cut <= 0 || cut == len(pathPart)-1 {
 		return "", "", "", false
 	}
-	owner := segs[len(segs)-2]
-	repo := segs[len(segs)-1]
-	if owner == "" || repo == "" {
-		return "", "", "", false
-	}
-	return host, owner, repo, true
+	return strings.ToLower(host), pathPart[:cut], pathPart[cut+1:], true
 }
 
 func projectDisplayFromSession(s *prosav1.Session) projectDisplay {

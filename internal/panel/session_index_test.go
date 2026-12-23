@@ -27,10 +27,17 @@ func TestPlaceOf(t *testing.T) {
 		{home + "/Projects", "~/Projects", "Projects", "~/Projects", "~/Projects"},
 		{home, "~", "~", "~", "~"},
 		{home + "/Documents/notes", "~", "Documents", "~/Documents", "~/Documents/notes"},
-		{"/private/tmp/run-1/deep", "/tmp", "run-1", "tmp/run-1", "tmp/run-1/deep"},
-		{"/tmp", "/tmp", "tmp", "tmp", "tmp"},
-		{"/private/var/folders/ab/T/x", "/tmp", "var/folders", "var/folders", "var/folders/ab/T/x"},
-		{"/Volumes/disk/work/a", regionOther, "Volumes/disk", "Volumes/disk", "Volumes/disk/work/a"},
+		{"/private/tmp/run-1/deep", "/tmp", "run-1", "-/tmp/run-1", "-/tmp/run-1/deep"},
+		{"/tmp", "/tmp", "tmp", "-/tmp", "-/tmp"},
+		{"/private/var/folders/ab/T/x", "/tmp", "var/folders", "-/var/folders", "-/var/folders/ab/T/x"},
+		{"/Volumes/disk/work/a", regionOther, "Volumes/disk", "-/Volumes/disk", "-/Volumes/disk/work/a"},
+		{"/acme/rocket", regionOther, "acme/rocket", "-/acme/rocket", "-/acme/rocket"},
+		{"/~", "~", "~", "~", "~"},
+		{"/private/~", "~", "~", "~", "~"},
+		{"git@gitlab.com:org/team/api.git", "org/team", "api", "gitlab.com/org/team/api", "gitlab.com/org/team/api"},
+		{"gitlab.com/org/other/api", "org/other", "api", "gitlab.com/org/other/api", "gitlab.com/org/other/api"},
+		{"ssh://git@github.com/acme/one.git", "acme", "one", "acme/one", "acme/one"},
+		{"ssh://git@git.example.com:2222/acme/two.git", "acme", "two", "git.example.com/acme/two", "git.example.com/acme/two"},
 		{"/", regionOther, "/", "root", "root"},
 		{"", regionUnscoped, regionUnscoped, "no-project", "no-project"},
 		{"(unscoped)", regionUnscoped, regionUnscoped, "no-project", "no-project"},
@@ -42,6 +49,10 @@ func TestPlaceOf(t *testing.T) {
 	deep := placeOf(home + "/Projects/alpha/web/src")
 	require.True(t, deep.Holds("~/Projects/alpha/web"))
 	require.False(t, deep.Holds("~/Projects/alp"))
+	require.True(t, deep.Holds("~"))
+	require.False(t, placeOf("git@github.com:acme/rocket.git").Holds("acme"))
+	require.True(t, placeOf("/tmp/a/b").Holds("-/tmp"))
+	require.Equal(t, "/tmp/a", slugLabel("-/tmp/a"))
 	require.Equal(t, "/projects/~/Projects/a%20b", placeURL("~/Projects/a b"))
 }
 
@@ -267,8 +278,13 @@ func TestFileSize(t *testing.T) {
 	}
 }
 
+func yesterdayNoon() time.Time {
+	y, m, d := time.Now().Date()
+	return time.Date(y, m, d-1, 12, 0, 0, 0, time.Local)
+}
+
 func atlasSessions() []*prosav1.Session {
-	at := time.Now().Add(-26 * time.Hour)
+	at := yesterdayNoon()
 	mk := func(id, remote, path, agent, profile string, tokens int64) *prosav1.Session {
 		return &prosav1.Session{
 			Id: id, Agent: agent, Profile: profile, DeviceId: "dev-1", ProjectRemote: remote, ProjectPath: path,

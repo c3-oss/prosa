@@ -317,7 +317,7 @@ func (o mapOptions) tailTile(rs *regionSum, n int, v float64) mapTile {
 	name := pluralize(int64(n), "smaller", "smaller")
 	target := o.RegionURL(rs.Name)
 	if o.Zoom != "" {
-		target = "#places"
+		target = "#list"
 	}
 	value, share := formatAmount(o.Measure, v), o.share(v)
 	return mapTile{

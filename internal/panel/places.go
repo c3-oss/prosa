@@ -24,6 +24,7 @@ type place struct {
 	Site     string // exact repo or folder, in slug form
 	RepoURL  string
 	Provider string
+	Repo     bool
 }
 
 // projectRoots are home folders that hold projects, so each folder inside
@@ -34,7 +35,7 @@ var projectRoots = map[string]bool{
 }
 
 // bareRemote matches a remote without a scheme: "github.com/owner/repo".
-var bareRemote = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+/[^/]+/[^/]+$`)
+var bareRemote = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+(/[^/]+){2,}$`)
 
 func placeOf(raw string) place {
 	raw = strings.TrimSpace(raw)
@@ -50,10 +51,14 @@ func placeOf(raw string) place {
 			slug = host + "/" + slug
 		}
 		d := projectDisplayFromLabel(raw)
-		return place{Region: owner, Name: repo, Slug: slug, Site: slug, RepoURL: d.URL, Provider: d.Provider}
+		return place{Region: owner, Name: repo, Slug: slug, Site: slug, RepoURL: d.URL, Provider: d.Provider, Repo: true}
 	}
 	return folderPlace(raw)
 }
+
+// rootMark starts the slug of a folder outside home: "-/tmp/x". No repository
+// owner can begin with a hyphen.
+const rootMark = "-"
 
 func folderPlace(raw string) place {
 	p := path.Clean(shortenHomePath(raw))
@@ -61,11 +66,14 @@ func folderPlace(raw string) place {
 	site := strings.TrimPrefix(p, "/")
 	parts := strings.Split(site, "/")
 	at := func(n int) string { return strings.Join(parts[:min(n, len(parts))], "/") }
+	outside := func(region, name, slug string) place {
+		return place{Region: region, Name: name, Slug: rootMark + "/" + slug, Site: rootMark + "/" + site}
+	}
 
 	switch {
 	case site == "":
 		return place{Region: regionOther, Name: "/", Slug: "root", Site: "root"}
-	case p == "~":
+	case site == "~":
 		return place{Region: regionHome, Name: "~", Slug: "~", Site: site}
 	case parts[0] == "~" && projectRoots[strings.ToLower(parts[1])]:
 		name := parts[1]
@@ -76,16 +84,24 @@ func folderPlace(raw string) place {
 	case parts[0] == "~":
 		return place{Region: regionHome, Name: parts[1], Slug: at(2), Site: site}
 	case parts[0] == "tmp":
-		return place{Region: regionTemp, Name: parts[len(parts[:min(2, len(parts))])-1], Slug: at(2), Site: site}
+		return outside(regionTemp, parts[min(2, len(parts))-1], at(2))
 	case strings.HasPrefix(p, "/var/folders"):
-		return place{Region: regionTemp, Name: "var/folders", Slug: "var/folders", Site: site}
+		return outside(regionTemp, "var/folders", "var/folders")
 	}
-	return place{Region: regionOther, Name: at(2), Slug: at(2), Site: site}
+	return outside(regionOther, at(2), at(2))
 }
 
-// Holds reports whether slug names this place or a folder above its site.
+// Holds reports whether slug names this place or, for a folder, one above it.
 func (p place) Holds(slug string) bool {
-	return p.Slug == slug || p.Site == slug || strings.HasPrefix(p.Site, slug+"/")
+	return p.Slug == slug || !p.Repo && strings.HasPrefix(p.Site+"/", slug+"/")
+}
+
+// slugLabel writes a slug the way its folder or repository is known.
+func slugLabel(slug string) string {
+	if slug == rootMark {
+		return "/"
+	}
+	return strings.TrimPrefix(slug, rootMark)
 }
 
 func (p place) URL() string { return placeURL(p.Slug) }

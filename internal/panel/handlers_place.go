@@ -83,7 +83,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		here = guessPlace(slug)
 	}
 	if here.Slug != slug {
-		here.Name = slug[strings.LastIndex(slug, "/")+1:]
+		here = guessPlace(slug)
+	}
+	if here.Slug != slug {
+		here.Name = firstNonEmpty(slugLabel(slug)[strings.LastIndex(slugLabel(slug), "/")+1:], "/")
 		here.RepoURL, here.Provider = "", ""
 	}
 
@@ -143,7 +146,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
 	})
 
-	active := buildDashboardActiveFilters(stripQuery(q, "project"), here.URL(), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
+	active := buildDashboardActiveFilters(stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
 	menus := p.menus(r, sel, nil, deviceNames, distinct(all, func(f *fact) string { return f.Profile }))
 	menus = append(menus[:1], menus[2:]...)
 
@@ -203,8 +206,8 @@ func (x *sessionIndex) find(slug string) (place, time.Time, bool) {
 }
 
 func guessPlace(slug string) place {
-	if strings.HasPrefix(slug, "~") {
-		return folderPlace(slug)
+	if slug == "~" || strings.HasPrefix(slug, "~/") || strings.HasPrefix(slug, rootMark+"/") {
+		return folderPlace(slugLabel(slug))
 	}
 	region, name, ok := strings.Cut(slug, "/")
 	if !ok {
@@ -214,11 +217,11 @@ func guessPlace(slug string) place {
 }
 
 func parentFolder(here place, slug string, o mapOptions) *choice {
-	if here.Slug == slug {
+	cut := strings.LastIndex(slug, "/")
+	if here.Slug == slug || cut < 0 {
 		return nil
 	}
-	up := slug[:strings.LastIndex(slug, "/")]
-	return &choice{Label: up, URL: o.PlaceURL(up)}
+	return &choice{Label: slugLabel(slug[:cut]), URL: o.PlaceURL(slug[:cut])}
 }
 
 func placeFigures(sum, prev, total *tally, compare bool) []figure {
@@ -306,7 +309,7 @@ func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
 	counts := map[string]int64{}
 	for _, f := range facts {
 		site := f.Place.Site
-		if f.Remote == "" && len(site) > len(slug) {
+		if !f.Place.Repo && len(site) > len(slug) {
 			rest := strings.TrimPrefix(site, slug+"/")
 			next, _, _ := strings.Cut(rest, "/")
 			site = slug + "/" + next
