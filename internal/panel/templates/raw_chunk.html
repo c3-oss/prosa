@@ -3,7 +3,7 @@
   {{if not .EOF}}
     <button class="btn raw-more" type="button" hx-get="{{.NextURL}}"
             hx-target="this" hx-swap="outerHTML" hx-disabled-elt="this">
-      Load more ({{fileSize .Progress}} of {{fileSize .Total}})
+      {{t "Load more ({part} of {whole})" "part" (fileSize .Progress) "whole" (fileSize .Total)}}
     </button>
   {{end}}
 {{end}}

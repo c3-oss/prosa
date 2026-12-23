@@ -1,8 +1,8 @@
 {{/* chart draws a charts.Plot. Dot is (list plot name id). */}}
 {{define "chart"}}
 {{$plot := index . 0}}{{$name := index . 1}}
-{{if $plot.Empty}}<p class="empty">Nothing in this window.</p>{{else}}
-<figure class="chart{{if $plot.Columns}} is-columns{{end}}" data-chart="{{index . 2}}">
+{{if $plot.Empty}}<p class="empty">{{t "Nothing in this window."}}</p>{{else}}
+<figure class="chart{{if $plot.Columns}} is-columns{{end}}" data-chart="{{index . 2}}" style="--letters: {{$plot.Letters}}">
   <div class="chart-frame" style="height: {{$plot.Height}}px">
     {{range $plot.YTicks}}<span class="chart-y" style="bottom: {{.At}}%"><span>{{.Label}}</span></span>{{end}}
     <div class="chart-plot" tabindex="0" role="img" aria-label="{{$name}}">
@@ -12,10 +12,10 @@
       <span class="chart-cross" hidden></span>
     </div>
   </div>
-  <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span style="left: {{.At}}%">{{.Label}}</span>{{end}}</div>
+  <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span {{if .Last}}class="is-last"{{else}}style="left: {{.At}}%"{{end}}>{{.Label}}</span>{{end}}</div>
   <script type="application/json">{{$plot.Data}}</script>
   <details class="chart-table">
-    <summary class="link-btn">Show as table</summary>
+    <summary class="link-btn">{{t "Show as table"}}</summary>
     <div class="table-scroll">
       <table class="table">
         <thead><tr><th></th>{{range $plot.Series}}<th class="n">{{.Name}}</th>{{end}}</tr></thead>
@@ -29,7 +29,7 @@
 
 {{/* relief-key is the scale of a map of days or hours. Dot is (list words []reliefKey). */}}
 {{define "relief-key"}}
-<div class="relief-key" role="group" aria-label="Scale: each tint starts at the number shown">
+<div class="relief-key" role="group" aria-label="{{t "Scale: each tint starts at the number shown"}}">
   <span>{{index . 0}}</span>
   {{range index . 1}}<span class="relief-step"><i class="relief level-{{.Level}}"></i>{{.From}}</span>{{end}}
 </div>

@@ -19,6 +19,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/runs"
 )
 
@@ -210,7 +211,7 @@ func TestGoingOnWithASession(t *testing.T) {
 func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
 	m := testMachine()
 	at := func(remote string) *composer {
-		return newComposer(url.Values{}, []*prosav1.Machine{m}, newRunSource(&prosav1.Session{
+		return newComposer(i18n.English, url.Values{}, []*prosav1.Machine{m}, newRunSource(i18n.English, &prosav1.Session{
 			Id: "s-9", Agent: "claude-code", DeviceId: "dev-2", Model: "claude-haiku-4-5", ProjectPath: "/home/marlow/there", ProjectRemote: remote,
 		}), nil)
 	}
@@ -218,7 +219,7 @@ func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
 	require.True(t, c.Source.Elsewhere)
 	require.Empty(t, c.folder)
 	_, err := c.request(url.Values{"project": {""}, "prompt": {"Go on"}}, "marlow")
-	require.ErrorContains(t, err, "choose a project")
+	require.ErrorContains(t, err, "Choose a project")
 
 	const remote = "git@example.com:marlow/dungeon.git"
 	require.Empty(t, at(remote).folder, "the same name is not the same project")
@@ -367,13 +368,13 @@ func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
 	out := pendingGroups(messages, nil, false)
 	require.Len(t, out, 1)
 	require.Contains(t, string(out[0].Turn.Body), "And the lamp")
-	_, say := runNews(runLine{Run: run}, messages)
+	_, say := runNews(i18n.English, runLine{Run: run, Error: run.Error}, messages)
 	require.Equal(t, "Overloaded. Your last message was not sent, because the run ended before it. Send it again if you still want it.", say.Text)
-	require.Contains(t, askedLines(messages)[1].How, "not sent")
+	require.Contains(t, askedLines(i18n.English, messages)[1].How, "not sent")
 }
 
 func TestParsePatchNumbersLines(t *testing.T) {
-	lines := parsePatch("@@ -4,3 +4,3 @@ func open()\n a\n-b\n+c\n\n\\ No newline at end of file\n")
+	lines := parsePatch(i18n.English, "@@ -4,3 +4,3 @@ func open()\n a\n-b\n+c\n\n\\ No newline at end of file\n")
 	require.Equal(t, diffLine{Kind: "@", Text: "func open()"}, lines[0])
 	require.Equal(t, diffLine{Kind: " ", Old: "4", New: "4", Text: "a"}, lines[1])
 	require.Equal(t, diffLine{Kind: "-", Old: "5", Text: "b"}, lines[2])

@@ -5,11 +5,11 @@
 {{with .Page}}
 <div class="page run-page" data-live="{{.Run.URL}}" data-run="{{.Run.Id}}" data-session="{{.Run.SessionId}}">
 <article class="sp {{.Run.Land}}">
-  <header class="sp-header" data-part="head" data-title="{{.Run.Status.Word}}: {{.Run.Title}}">{{template "run-head" .}}</header>
+  <header class="sp-header" data-part="head" data-title="{{.Run.Status.Word}}: {{.Run.Title}} · prosa">{{template "run-head" .}}</header>
   <div class="sp-body">
     <div class="sp-main">
-      <div data-part="earlier">{{if .EarlierURL}}<p class="note"><a href="{{.EarlierURL}}">Earlier turns are in Sessions</a></p>{{end}}</div>
-      <section class="transcript" aria-label="Conversation" tabindex="-1" data-part="turns" data-grows data-from="{{.From}}">{{template "turn_groups" .TurnGroups}}</section>
+      <div data-part="earlier">{{if .EarlierURL}}<p class="note"><a href="{{.EarlierURL}}">{{t "Earlier turns are in Sessions"}}</a></p>{{end}}</div>
+      <section class="transcript" aria-label="{{t "Conversation"}}" tabindex="-1" data-part="turns" data-grows data-from="{{.From}}">{{template "turn_groups" .TurnGroups}}</section>
       <div data-part="now">{{template "run-current" .}}</div>
       <div data-part="changes" id="changes">{{template "run-changes" .}}</div>
       <div data-part="reply">{{template "run-reply" .}}</div>
@@ -23,10 +23,10 @@
 
 {{define "run-head"}}
   <div class="sp-bar">
-    <p class="sp-path"><a href="/agents">Agents</a> / <a href="{{.PlaceURL}}"><b>{{.Run.Place}}</b></a></p>
-    <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details</button>
-    {{if .CanStop}}<form method="post" action="{{.Run.URL}}/stop" data-send><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{if eq .Run.State "queued"}}Don’t start{{else}}Stop{{end}}</button></form>
-    {{else}}<a class="btn" href="/agents?again={{.Run.Id}}#new">{{if eq .Run.State "saved"}}Change{{else}}Run again{{end}}</a>{{end}}
+    <p class="sp-path"><a href="/agents">{{t "Agents"}}</a> / <a href="{{.PlaceURL}}"><b>{{.Run.Place}}</b></a></p>
+    <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{t "Details"}}</button>
+    {{if .CanStop}}<form method="post" action="{{.Run.URL}}/stop" data-send><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{if eq .Run.State "queued"}}{{t "Don’t start"}}{{else}}{{t "Stop // a run"}}{{end}}</button></form>
+    {{else}}<a class="btn" href="/agents?again={{.Run.Id}}#new">{{if eq .Run.State "saved"}}{{t "Change // a saved run"}}{{else}}{{t "Run again"}}{{end}}</a>{{end}}
   </div>
   <h1 class="sp-prompt" title="{{.Run.Title}}">{{.Run.Title}}</h1>
   <p class="sp-facts">
@@ -34,42 +34,42 @@
     <span>{{.Run.Mark}}{{.Run.AgentName}}{{if .Model}}, {{.Model}}{{end}}</span>
     <span>{{.Run.Machine}}</span>
     {{if .Run.Length}}<span><b>{{.Run.Length}}</b></span>{{end}}
-    {{if .Run.Spend}}<span><b>{{.Run.Spend}}</b> spend</span>{{end}}
+    {{if .Run.Spend}}<span>{{rich "*{amount}* spend" "amount" .Run.Spend}}</span>{{end}}
     {{if .Run.Changes}}<a href="#changes">{{.Run.Changes}}</a>{{end}}
   </p>
 {{end}}
 
 {{define "run-current"}}
-  {{if .Live}}<div class="transcript"><article class="bubble bubble-assistant"><p class="bubble-meta"><span class="bubble-role">Agent</span></p><div class="bubble-body">{{.Live}}</div></article></div>{{end}}
-  {{with .Run.Ask}}<div class="sheet run-asks" role="group" aria-label="The agent asks">{{template "run-ask" .}}</div>{{end}}
-  {{if and .Run.Ended .Run.Unsent}}<p class="run-say">The end of this conversation is still on {{.Run.Machine}}. It comes here by itself.</p>{{end}}
+  {{if .Live}}<div class="transcript"><article class="bubble bubble-assistant"><p class="bubble-meta"><span class="bubble-role">{{t "Agent"}}</span></p><div class="bubble-body">{{.Live}}</div></article></div>{{end}}
+  {{with .Run.Ask}}<div class="sheet run-asks" role="group" aria-label="{{t "The agent asks"}}">{{template "run-ask" .}}</div>{{end}}
+  {{if and .Run.Ended .Run.Unsent}}<p class="run-say">{{t "The end of this conversation is still on {machine}. It comes here by itself." "machine" .Run.Machine}}</p>{{end}}
   {{if .Doing}}<p class="run-now"><span class="run-pulse"></span>{{.Doing}}</p>{{end}}
   {{with .Say}}<p class="run-say{{if .Bad}} notice is-bad{{end}}">{{.Text}}</p>{{end}}
   {{if eq .Run.State "saved"}}<form class="run-buttons" method="post" action="{{.Run.URL}}/start" data-send>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <button class="btn btn-primary" type="submit">Start now</button>
-    <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-sure="Delete this? What you wrote goes with it.">Delete</button>
+    <button class="btn btn-primary" type="submit">{{t "Start now"}}</button>
+    <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-sure="{{t "Delete this? What you wrote goes with it."}}">{{t "Delete"}}</button>
   </form>{{end}}
 {{end}}
 
 {{define "run-changes"}}{{if .Changes}}
-<section class="run-changes" aria-label="What changed">
-  <header class="sheet-head"><h2>What changed</h2><p>{{.Run.Changes}}</p></header>
+<section class="run-changes" aria-label="{{t "What changed"}}">
+  <header class="sheet-head"><h2>{{t "What changed"}}</h2><p>{{.Run.Changes}}</p></header>
   {{if .CanSettle}}
-    <p>{{.Run.AgentName}} worked in a copy, so your project is as it was.</p>
+    <p>{{t "{agent} worked in a copy, so your project is as it was." "agent" .Run.AgentName}}</p>
     {{if .Run.Error}}<p class="notice is-bad">{{.Run.Error}}</p>{{end}}
     <form class="run-buttons" method="post" action="{{.Run.URL}}/keep" data-send>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-primary" type="submit" title="Merge into the branch the project is on">Keep the changes</button>
-      <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">Leave on a branch</button>
-      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-sure="Throw these changes away? They cannot come back.">Throw away</button>
+      <button class="btn btn-primary" type="submit" title="{{t "Merge into the branch the project is on"}}">{{t "Keep the changes"}}</button>
+      <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">{{t "Leave on a branch"}}</button>
+      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-sure="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
     </form>
   {{else}}<p>{{.Settled}}</p>{{end}}
   {{range .Changes}}
     <details class="run-file"{{if .Open}} open{{end}}>
       <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{with .Word}}<small>{{.}}</small>{{end}}<span class="run-count"><ins>+{{.Added}}</ins> <del>−{{.Removed}}</del></span></summary>
-      {{if .Lines}}<div class="run-diff" tabindex="0" role="group" aria-label="Changes in {{.Path}}"><table>{{range .Lines}}<tr{{if eq .Kind "+"}} class="is-added"{{else if eq .Kind "-"}} class="is-removed"{{else if eq .Kind "@"}} class="is-gap"{{end}}><td>{{or .New .Old}}</td><td>{{if eq .Kind "+"}}+{{else if eq .Kind "-"}}−{{end}}</td><td>{{.Text}}</td></tr>{{end}}</table></div>
-      {{else}}<p class="note">{{if eq .LeftOut "binary"}}This file is not text.{{else if eq .LeftOut "large"}}This change is too long to show here.{{else}}Nothing to show.{{end}}</p>{{end}}
+      {{if .Lines}}<div class="run-diff" tabindex="0" role="group" aria-label="{{t "Changes in {file}" "file" .Path}}"><table>{{range .Lines}}<tr{{if eq .Kind "+"}} class="is-added"{{else if eq .Kind "-"}} class="is-removed"{{else if eq .Kind "@"}} class="is-gap"{{end}}><td>{{or .New .Old}}</td><td>{{if eq .Kind "+"}}+{{else if eq .Kind "-"}}−{{end}}</td><td>{{.Text}}</td></tr>{{end}}</table></div>
+      {{else}}<p class="note">{{if eq .LeftOut "binary"}}{{t "This file is not text."}}{{else if eq .LeftOut "large"}}{{t "This change is too long to show here."}}{{else}}{{t "Nothing to show."}}{{end}}</p>{{end}}
     </details>
   {{end}}
 </section>
@@ -79,31 +79,32 @@
 <form class="run-new run-reply" method="post" action="{{.Run.URL}}/reply" data-send="clear" data-draft="reply" id="reply">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{template "no-enter"}}
-  <label for="reply-body">Reply</label>
-  <textarea class="input" id="reply-body" name="body" rows="3" required placeholder="{{if .CanStop}}It reads this when it is done with what it does now{{else}}Ask for more, or tell it what to change{{end}}"></textarea>
+  <label for="reply-body">{{t "Reply // to an agent"}}</label>
+  <textarea class="input" id="reply-body" name="body" rows="3" required placeholder="{{if .CanStop}}{{t "It reads this when it is done with what it does now"}}{{else}}{{t "Ask for more, or tell it what to change"}}{{end}}"></textarea>
   <div class="run-buttons">
-    <button class="btn btn-primary" type="submit" title="Ctrl+Enter">Send</button>
-    <div class="named" role="radiogroup" aria-label="What it may do"><span aria-hidden="true">It may</span><div class="seg">{{range .Reply}}{{if not .Disabled}}<label title="{{.Note}}"><input class="sr-only" type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}{{end}}</div></div>
+    <button class="btn btn-primary" type="submit" title="{{t "Ctrl+Enter"}}">{{t "Send"}}</button>
+    <div class="named" role="radiogroup" aria-label="{{t "What it may do // an agent"}}"><span aria-hidden="true">{{t "It may // before: Look, Edit, Full"}}</span><div class="seg">{{range .Reply}}{{if not .Disabled}}<label title="{{.Note}}"><input class="sr-only" type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}{{end}}</div></div>
   </div>
 </form>
 {{end}}{{end}}
 
 {{define "run-facts"}}
-  <section aria-label="Details">
-    <h3>Details</h3>
+  <section aria-label="{{t "Details"}}">
+    <h3>{{t "Details"}}</h3>
     <dl class="facts">
-      <dt>May do</dt><dd>{{.Run.FreedomName}}</dd>
-      <dt>Folder</dt><dd class="mono" title="{{.Folder}}">{{.FolderShort}}</dd>
-      {{if .Run.Branch}}<dt>Works on its branch</dt><dd class="mono">{{.Run.Branch}}</dd>{{end}}
-      <dt>Model</dt><dd>{{or .Model "As set there"}}{{with .Run.Effort}}, {{.}} effort{{end}}</dd>
-      {{if .Limit}}<dt>Stops at</dt><dd>{{.Limit}} for each message</dd>{{end}}
-      {{if .Tokens}}<dt>Tokens</dt><dd>{{.Tokens}}</dd>{{end}}
-      {{if .Run.SessionId}}<dt>Session</dt><dd>{{if .SessionURL}}<a href="{{.SessionURL}}">Open in Sessions</a>{{else}}Not here yet{{end}}</dd>{{end}}
-      {{if .Terminal}}<dt>Go on in a terminal</dt><dd class="mono">{{.Terminal}}</dd>{{end}}
+      <dt>{{t "May do // an agent, before: Look, Edit, Full"}}</dt><dd>{{.Run.FreedomName}}</dd>
+      <dt>{{t "Folder"}}</dt><dd class="mono" title="{{.Folder}}">{{.FolderShort}}</dd>
+      {{if .Run.Branch}}<dt>{{t "Works on its branch"}}</dt><dd class="mono">{{.Run.Branch}}</dd>{{end}}
+      <dt>{{t "Model"}}</dt><dd>{{or .Model (t "As set there // model or effort, in the settings of the agent")}}</dd>
+      {{if .Effort}}<dt>{{t "Effort"}}</dt><dd>{{.Effort}}</dd>{{end}}
+      {{if .Limit}}<dt>{{t "Stops at // a sum"}}</dt><dd>{{t "{amount} for each message" "amount" .Limit}}</dd>{{end}}
+      {{if .Tokens}}<dt>{{t "Tokens"}}</dt><dd>{{.Tokens}}</dd>{{end}}
+      {{if .Run.SessionId}}<dt>{{t "Session"}}</dt><dd>{{if .SessionURL}}<a href="{{.SessionURL}}">{{t "Open in Sessions"}}</a>{{else}}{{t "Not here yet // a session"}}{{end}}</dd>{{end}}
+      {{if .Terminal}}<dt>{{t "Go on in a terminal"}}</dt><dd class="mono">{{.Terminal}}</dd>{{end}}
     </dl>
   </section>
-  <section aria-label="What was asked">
-    <h3>Asked</h3>
+  <section aria-label="{{t "What was asked"}}">
+    <h3>{{t "What was asked"}}</h3>
     <ol class="run-log">{{range .Asked}}<li><time title="{{.Full}}">{{.When}}</time> {{.By}}<br><small>{{.How}}</small></li>{{end}}</ol>
   </section>
 {{end}}

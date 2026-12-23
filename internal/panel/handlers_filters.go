@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // pickDeviceNames pulls every "device" entry from the query string,
@@ -102,40 +103,40 @@ func dashboardOptions(names, selected []string) []string {
 
 // buildDashboardActiveFilters renders one removal chip per active filter,
 // pointing at basePath ("/", "/insights", or "/profiles").
-func buildDashboardActiveFilters(q url.Values, basePath, last, defaultLast string, agents, projects, devices, profiles []string) []activeFilter {
+func buildDashboardActiveFilters(l *i18n.Locale, q url.Values, basePath, last, defaultLast string, agents, projects, devices, profiles []string) []activeFilter {
 	var out []activeFilter
-	mk := func(label, value string, removeQuery url.Values) activeFilter {
+	mk := func(param, label, value string, removeQuery url.Values) activeFilter {
 		removeQuery = stripQuery(removeQuery, "session", "year")
 		removeURL := basePath
 		if encoded := removeQuery.Encode(); encoded != "" {
 			removeURL += "?" + encoded
 		}
-		return activeFilter{Label: label, Value: value, RemoveURL: removeURL}
+		return activeFilter{Param: param, Label: label, Value: value, RemoveURL: removeURL}
 	}
 	if last != "" && last != defaultLast {
 		next := cloneValues(q)
 		next.Set("last", "")
-		out = append(out, mk("Window", last, next))
+		out = append(out, mk("last", l.T("Window // period of time"), windowTitle(l, last), next))
 	}
 	for _, a := range agents {
 		next := cloneValues(q)
 		removeFromMulti(next, "agent", a)
-		out = append(out, mk("Agent", a, next))
+		out = append(out, mk("agent", l.T("Agent"), a, next))
 	}
 	for _, p := range projects {
 		next := cloneValues(q)
 		removeFromMulti(next, "project", p)
-		out = append(out, mk("Project", p, next))
+		out = append(out, mk("project", l.T("Project"), p, next))
 	}
 	for _, d := range devices {
 		next := cloneValues(q)
 		removeFromMulti(next, "device", d)
-		out = append(out, mk("Device", d, next))
+		out = append(out, mk("device", l.T("Device"), d, next))
 	}
 	for _, pr := range profiles {
 		next := cloneValues(q)
 		removeFromMulti(next, "profile", pr)
-		out = append(out, mk("Profile", pr, next))
+		out = append(out, mk("profile", l.T("Profile"), pr, next))
 	}
 	return out
 }

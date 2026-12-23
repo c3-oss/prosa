@@ -39,6 +39,7 @@ func TestTroubleIsAPage(t *testing.T) {
 	for _, path := range []string{"/nowhere", "/insights/nope"} {
 		rec := ask(path, false)
 		require.Equal(t, http.StatusNotFound, rec.Code, path)
+		require.Equal(t, "en-US", rec.Result().Header.Get("Content-Language"), path) //nolint:bodyclose // the recorder keeps it in memory
 		require.Contains(t, rec.Body.String(), `href="/">Go to Home</a>`, path)
 	}
 	part := ask("/projects", true)

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
@@ -96,8 +95,8 @@ func TestIsBinaryChunkOnlyLooksAtFirstSniffN(t *testing.T) {
 }
 
 func TestBinaryPlaceholderMentionsSize(t *testing.T) {
-	out := binaryPlaceholder(123456)
-	require.Contains(t, out, "123456")
+	out := binaryPlaceholder(en, 123456)
+	require.Contains(t, out, "121 KB")
 	require.True(t, strings.Contains(out, "Binary"),
 		"placeholder should label the content as binary")
 }
@@ -122,6 +121,14 @@ func TestStandaloneViewsUseDeviceViewport(t *testing.T) {
 		require.NoError(t, views[name].ExecuteTemplate(&out, name, nil))
 		require.Contains(t, out.String(), `<meta name="viewport" content="width=device-width, initial-scale=1">`)
 	}
+}
+
+func TestAKeptAuthorizePageLoadsAgain(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, views["cli_authorize"].ExecuteTemplate(&out, "cli_authorize", nil))
+	require.Contains(t, out.String(), "if (ev.persisted && location.search) location.reload()")
 }
 
 func TestLoadViewsSharesCommonPartials(t *testing.T) {
@@ -171,7 +178,7 @@ func TestTranscriptPageRendersOlderButton(t *testing.T) {
 	require.NoError(t, err)
 
 	data := transcriptPageData{
-		TurnGroups: render.GroupTurns([]render.Turn{
+		TurnGroups: render.GroupTurns(en, []render.Turn{
 			{Role: "user", Body: template.HTML("<p>hi</p>")},
 			{Role: "assistant", Body: template.HTML("<p>hello</p>")},
 		}),
@@ -216,7 +223,7 @@ func TestTranscriptSearchStatusAndPaging(t *testing.T) {
 		data := sidePanelData{
 			Session:    &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
 			TurnsCount: 7,
-			TurnGroups: render.GroupTurns([]render.Turn{{Role: "user", Body: template.HTML("<p>message</p>")}}),
+			TurnGroups: render.GroupTurns(en, []render.Turn{{Role: "user", Body: template.HTML("<p>message</p>")}}),
 			OlderURL:   older,
 		}
 		var out bytes.Buffer
@@ -240,7 +247,7 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 		"Nav":   "sessions",
 		"Last":  "30d",
 		"Filters": newPageFilters(httptest.NewRequest(http.MethodGet, "/sessions", nil), "/sessions", "30d", nil, "30d",
-			newFilterMenu("agent", "Agent", "All agents", "", panelAgents, nil, nil)),
+			newFilterMenu(en, filterMenu{Param: "agent", Label: "Agent", Summary: "All agents"}, panelAgents, nil, nil)),
 		"Sessions": []feedRow{{sessionLine: sessionLine{
 			ID: "s1", URL: openURL, When: "19:50", Place: "prosa", Title: "inspect row", Full: "inspect row",
 			Agent: "codex", Device: "dev", Tokens: "1", TokensFull: "1", Spend: "$0.01",
@@ -279,7 +286,7 @@ func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {
 		{Role: "assistant", Content: "ok\x00 trailing"},
 		nil, // nil turn skipped
 	}
-	got := buildDisplayTurns(original, "")
+	got := buildDisplayTurns(en, original, "")
 	require.Len(t, got, 2, "nil turn is dropped, not preserved as zero value")
 	require.Equal(t, "user", got[0].Role)
 	require.Equal(t, "assistant", got[1].Role)
@@ -296,7 +303,7 @@ func TestBuildDisplayTurnsAssistantUsesMarkdown(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "assistant", Content: "**bold** and `code`"},
 	}
-	got := buildDisplayTurns(in, "")
+	got := buildDisplayTurns(en, in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.Contains(t, body, "<strong>bold</strong>")
@@ -307,7 +314,7 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "user", Content: "**not bold**\n<script>x</script>"},
 	}
-	got := buildDisplayTurns(in, "")
+	got := buildDisplayTurns(en, in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.NotContains(t, body, "<strong>")
@@ -317,32 +324,8 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 }
 
 func TestBuildDisplayTurnsEmpty(t *testing.T) {
-	require.Empty(t, buildDisplayTurns(nil, ""))
-	require.Empty(t, buildDisplayTurns([]*prosav1.Turn{}, ""))
-}
-
-func TestHumanDuration(t *testing.T) {
-	cases := []struct {
-		in   time.Duration
-		want string
-	}{
-		{0, "—"},
-		{-1 * time.Second, "—"},
-		{30 * time.Second, "30s"},
-		{59 * time.Second, "59s"},
-		{2 * time.Minute, "2m"},
-		{2*time.Minute + 14*time.Second, "2m 14s"},
-		{5 * time.Minute, "5m"},
-		{18 * time.Minute, "18m"},
-		{1 * time.Hour, "1h"},
-		{1*time.Hour + 30*time.Minute, "1h 30m"},
-		{23*time.Hour + 59*time.Minute, "23h 59m"},
-		{24 * time.Hour, "1d"},
-		{4*24*time.Hour + 6*time.Hour, "4d 6h"},
-	}
-	for _, c := range cases {
-		require.Equal(t, c.want, humanDuration(c.in), "humanDuration(%s)", c.in)
-	}
+	require.Empty(t, buildDisplayTurns(en, nil, ""))
+	require.Empty(t, buildDisplayTurns(en, []*prosav1.Turn{}, ""))
 }
 
 // usageRow shapes the eight-column AnalyticsRow the server emits for the
@@ -366,13 +349,13 @@ func TestBuildUsage_HidesZeroTokenAgents(t *testing.T) {
 		usageRow("cursor", 654, 0, 0, 0, 0, 0, ""),
 		usageRow("codex", 1761, 1531, 8869844323, 8828845273, 40877450, 8377491617, "4697.1771"),
 	}
-	out, totalTokens, totalCost, priced := buildUsage(rows)
+	out, totalTokens, totalCost, priced := buildUsage(en, rows)
 	require.Len(t, out, 1, "cursor (zero total) should be filtered out")
 	require.Equal(t, "codex", out[0].Agent)
 	require.Equal(t, int64(8869844323), totalTokens)
 	require.InDelta(t, 4697.1771, totalCost, 0.0000001)
 	require.True(t, priced)
-	require.Equal(t, "~$4,697.18", costSummaryLabel(usageReportCost(rows)), "unmeasured agents do not mark the total partial")
+	require.Equal(t, "~$4,697.18", costSummaryLabel(en, usageReportCost(rows)), "unmeasured agents do not mark the total partial")
 	require.Equal(t, "~$4,697", out[0].Cost, "rows show whole dollars from $100 up")
 }
 
@@ -380,12 +363,12 @@ func TestBuildUsage_NoPriced_ReturnsNA(t *testing.T) {
 	rows := []*prosav1.AnalyticsRow{
 		usageRow("codex", 10, 5, 1000, 800, 200, 0, ""),
 	}
-	out, totalTokens, totalCost, priced := buildUsage(rows)
+	out, totalTokens, totalCost, priced := buildUsage(en, rows)
 	require.Len(t, out, 1)
 	require.Equal(t, int64(1000), totalTokens)
 	require.Zero(t, totalCost)
 	require.False(t, priced)
-	require.Equal(t, "n/a", costSummaryLabel(usageReportCost(rows)))
+	require.Equal(t, "n/a", costSummaryLabel(en, usageReportCost(rows)))
 	require.Equal(t, "n/a", out[0].Cost)
 }
 
@@ -393,12 +376,12 @@ func TestBuildUsage_AllZero_ReturnsEmpty(t *testing.T) {
 	rows := []*prosav1.AnalyticsRow{
 		usageRow("cursor", 654, 0, 0, 0, 0, 0, ""),
 	}
-	out, totalTokens, totalCost, priced := buildUsage(rows)
+	out, totalTokens, totalCost, priced := buildUsage(en, rows)
 	require.Empty(t, out)
 	require.Equal(t, int64(0), totalTokens)
 	require.Zero(t, totalCost)
 	require.False(t, priced)
-	require.Equal(t, "n/a", costSummaryLabel(usageReportCost(rows)))
+	require.Equal(t, "n/a", costSummaryLabel(en, usageReportCost(rows)))
 }
 
 func TestPickDeviceNames(t *testing.T) {
@@ -408,31 +391,6 @@ func TestPickDeviceNames(t *testing.T) {
 
 	emptyQ, _ := url.ParseQuery("agent=codex")
 	require.Empty(t, pickDeviceNames(emptyQ))
-}
-
-func TestFormatTokensCompact(t *testing.T) {
-	tests := []struct {
-		n    int64
-		want string
-	}{
-		{0, "0"},
-		{850, "850"},
-		{999, "999"},
-		{1000, "1k"},
-		{1200, "1.2k"},
-		{2000, "2k"},
-		{999_499, "999.5k"},
-		{999_990, "1m"},
-		{1_000_000, "1m"},
-		{1_234_567, "1.2m"},
-		{2_363_628_148, "2.4b"},
-		{-1500, "-1.5k"},
-	}
-	for _, tc := range tests {
-		t.Run(strconv.FormatInt(tc.n, 10), func(t *testing.T) {
-			require.Equal(t, tc.want, formatTokensCompact(tc.n))
-		})
-	}
 }
 
 // folderService opens a session that ran in its folder.

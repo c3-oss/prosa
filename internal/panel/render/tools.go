@@ -1,11 +1,13 @@
 package render
 
 import (
-	"fmt"
+	"cmp"
 	"html/template"
-	"sort"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // What a tool does, whatever the agent calls it.
@@ -23,17 +25,17 @@ const (
 	ToolOther   = "other"
 )
 
-var toolNouns = []struct{ kind, one, many string }{
-	{ToolRun, "command", "commands"},
-	{ToolEdit, "edit", "edits"},
-	{ToolRead, "read", "reads"},
-	{ToolSearch, "search", "searches"},
-	{ToolWeb, "web lookup", "web lookups"},
-	{ToolMessage, "message", "messages"},
-	{ToolWait, "check on background work", "checks on background work"},
-	{ToolAsk, "question", "questions"},
-	{ToolPlan, "plan update", "plan updates"},
-	{ToolOther, "other call", "other calls"},
+var toolCounts = []struct{ kind, count string }{
+	{ToolRun, i18n.Msg("{n} command|{n} commands")},
+	{ToolEdit, i18n.Msg("{n} edit|{n} edits // changes to files")},
+	{ToolRead, i18n.Msg("{n} read|{n} reads // of files")},
+	{ToolSearch, i18n.Msg("{n} search|{n} searches // in files")},
+	{ToolWeb, i18n.Msg("{n} web lookup|{n} web lookups")},
+	{ToolMessage, i18n.Msg("{n} message|{n} messages")},
+	{ToolWait, i18n.Msg("{n} check on background work|{n} checks on background work")},
+	{ToolAsk, i18n.Msg("{n} question|{n} questions")},
+	{ToolPlan, i18n.Msg("{n} plan update|{n} plan updates")},
+	{ToolOther, i18n.Msg("{n} other call|{n} other calls")},
 }
 
 // ToolCall is one call as a line: its kind, what it was about and how it went.
@@ -55,7 +57,6 @@ type Spawned struct {
 	Agent, Model      string
 	From, To          time.Time
 	Tokens            int64
-	TokensLabel       string
 	Spend, SpendTitle string
 	Duration          string
 	Left, Width       float64 // percent of the group's time
@@ -66,17 +67,18 @@ type Spawned struct {
 
 // Fleet is a run of subagents started one after the other.
 type Fleet struct {
-	Title, Span, Tokens string
-	Model               string // when all have the same
-	Known               string // "2 of 3 found", when the totals miss some
-	Axis                bool   // more than one, so the times can be compared
-	Notices             bool   // some results say more than their row
-	Inherited           bool   // all of it
+	Title, Span string
+	TokensN     int64
+	Model       string // when all have the same
+	Known       string // "2 of 3 found", when the totals miss some
+	Axis        bool   // more than one, so the times can be compared
+	Notices     bool   // some results say more than their row
+	Inherited   bool   // all of it
 }
 
 // callCounts writes "5 commands, 2 edits" from the calls of a group. Calls of
 // one unknown tool keep its name.
-func callCounts(in []Turn) (string, int) {
+func callCounts(l *i18n.Locale, in []Turn) (string, int) {
 	counts, failed := map[string]int{}, 0
 	other := map[string]bool{}
 	for _, t := range in {
@@ -91,24 +93,19 @@ func callCounts(in []Turn) (string, int) {
 			failed++
 		}
 	}
-	nouns := append(toolNouns[:0:0], toolNouns...)
-	sort.SliceStable(nouns, func(i, j int) bool { return counts[nouns[i].kind] > counts[nouns[j].kind] })
+	order := slices.Clone(toolCounts)
+	slices.SortStableFunc(order, func(a, b struct{ kind, count string }) int { return cmp.Compare(counts[b.kind], counts[a.kind]) })
 	var parts []string
-	for _, n := range nouns {
-		c := counts[n.kind]
-		if c == 0 {
-			continue
-		}
-		one, many := n.one, n.many
-		if n.kind == ToolOther && len(other) == 1 {
+	for _, tool := range order {
+		n := counts[tool.kind]
+		switch {
+		case n == 0:
+		case tool.kind == ToolOther && len(other) == 1:
 			for name := range other {
-				one, many = name+" call", name+" calls"
+				parts = append(parts, l.N(n, "{n} {tool} call|{n} {tool} calls", "tool", name))
 			}
-		}
-		if c == 1 {
-			parts = append(parts, "1 "+one)
-		} else {
-			parts = append(parts, fmt.Sprintf("%d %s", c, many))
+		default:
+			parts = append(parts, l.N(n, tool.count))
 		}
 	}
 	return strings.Join(parts, ", "), failed

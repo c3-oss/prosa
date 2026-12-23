@@ -97,6 +97,7 @@ func TestDayLogReadsARepeatedMidnight(t *testing.T) {
 
 func testDayOptions(measure string) dayOptions {
 	return dayOptions{
+		l:       en,
 		Measure: measure, Families: newFamilies(), PlaceURL: placeURL,
 		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
 	}
@@ -122,7 +123,7 @@ func TestCalendarDrawsASessionThatStartsAtMidnight(t *testing.T) {
 			require.NotContains(t, body, "from Tue")
 		}
 		if view == "month" || view == "year" {
-			require.Contains(t, body, "Wed, 20 May: 1 session", view)
+			require.Contains(t, body, "Wednesday, May 20: 1 session", view)
 		}
 	}
 }
@@ -131,11 +132,11 @@ func TestCalendarStartsADayAtItsFirstHour(t *testing.T) {
 	loc := zone(t, "America/Santiago")
 	sunday := time.Date(2026, 9, 6, 1, 0, 0, 0, loc)
 	facts := []*fact{testFact("night", "github.com/a/x", sunday.Add(-30*time.Minute), 2*time.Hour, 1)}
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-09-06", sunday.AddDate(0, 0, 3)), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{l: en, period: newCalPeriod(calDay, "2026-09-06", sunday.AddDate(0, 0, 3)), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
 	segs := d.work.segments(d.period.Start, d.period.End)["2026-09-06"]
 	require.Len(t, segs, 1)
 	require.Equal(t, []float64{1, 2.5}, []float64{segs[0].From, segs[0].To})
-	require.Equal(t, "01:00", d.entries(sunday, segs, nil, nil)[0].Clock)
+	require.Equal(t, "1:00 AM", d.entries(sunday, segs, nil, nil)[0].Clock)
 }
 
 // Lord Howe Island moves its clock by half an hour, from 02:00 to 02:30.
@@ -143,8 +144,8 @@ func TestHourlyTimelineKeepsUpWithHalfAnHour(t *testing.T) {
 	loc := zone(t, "Australia/Lord_Howe")
 	until := time.Date(2026, 10, 4, 13, 10, 0, 0, loc)
 	f := testFact("late", "", until.Add(-5*time.Minute), 4*time.Minute, 0)
-	tl := newTimeline([]*fact{f}, until.Add(-12*time.Hour), until)
-	require.Equal(t, "13h", tl.labels[len(tl.labels)-1])
+	tl := newTimeline(en, []*fact{f}, until.Add(-12*time.Hour), until)
+	require.Equal(t, "1 PM", tl.labels[len(tl.labels)-1])
 	require.Equal(t, 1.0, tl.values([]*fact{f}, measureSessions)[len(tl.labels)-1])
 	require.InDelta(t, 4.0/60, tl.values([]*fact{f}, measureHours)[len(tl.labels)-1], 1e-9)
 }
@@ -158,14 +159,14 @@ func TestHoursStopAtTheEndOfTheWindow(t *testing.T) {
 	trend := buildRegionTrend(sel, regions, now.Add(-12*time.Hour), now, regionOptions(measureHours))
 	require.InDelta(t, 1.0/6, sum(trend.Chart.Datasets[0].Values), 1e-9)
 
-	year := buildYearStrip([]*fact{f}, yearStart(now), span{now, now}, now, measureHours, "", func(string) string { return "" })
+	year := buildYearStrip(en, []*fact{f}, yearStart(en, now), span{now, now}, now, measureHours, "", func(string) string { return "" })
 	require.Contains(t, year.Days[len(year.Days)-1].Title, "10m")
 	work := newCalWork([]*fact{f}, nil, now)
 	require.Equal(t, now, work.Blocks[0].End)
 }
 
 func regionOptions(measure string) mapOptions {
-	return mapOptions{Measure: measure, Families: newFamilies(), RegionURL: func(name string) string { return name }}
+	return mapOptions{l: en, Measure: measure, Families: newFamilies(), RegionURL: func(name string) string { return name }}
 }
 
 func TestRegionTrendDividesSharedHours(t *testing.T) {
@@ -184,7 +185,7 @@ func TestRegionTrendDividesSharedHours(t *testing.T) {
 	for i, d := range trend.Chart.Datasets {
 		require.NotContains(t, seen, d.Name)
 		seen[d.Name] = d
-		require.Equal(t, formatHours(sum(d.Values)), trend.Legend[i].Value, "the legend says what is drawn")
+		require.Equal(t, en.Hours(sum(d.Values)), trend.Legend[i].Value, "the legend says what is drawn")
 	}
 	require.InDelta(t, 1.0/8, sum(seen["Other"].Values), 1e-9)
 	require.InDelta(t, 2.0/8, sum(seen["2 other regions"].Values), 1e-9)
@@ -216,12 +217,12 @@ func TestADateReadsOutItsProjects(t *testing.T) {
 	}
 	title := func(n int) string {
 		some := facts[len(facts)-n:]
-		d := &calDrawing{period: newCalPeriod(calMonth, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(some, nil, time.Time{}), fam: newFamilies()}
+		d := &calDrawing{l: en, period: newCalPeriod(calMonth, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(some, nil, time.Time{}), fam: newFamilies()}
 		day := localDay(nine)
 		return d.date(day, d.work.segments(day, nextDay(day))[day.Format(time.DateOnly)], 3).Title
 	}
-	require.Equal(t, "Wed, 20 May: 4 sessions, 3h 14m. a 50m, b 49m, c 48m, d 47m", title(4))
-	require.Equal(t, "Wed, 20 May: 5 sessions, 4h. a 50m, b 49m, c 48m and 2 more", title(5))
+	require.Equal(t, "Wednesday, May 20: 4 sessions, 3h 14m. a 50m, b 49m, c 48m, d 47m", title(4))
+	require.Equal(t, "Wednesday, May 20: 5 sessions, 4h. a 50m, b 49m, c 48m and 2 more", title(5))
 }
 
 func TestEveryListCountsFoldedSubagents(t *testing.T) {
@@ -234,14 +235,14 @@ func TestEveryListCountsFoldedSubagents(t *testing.T) {
 	o.Up = up
 	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), o)
 	facts = foldSubagents(facts, up)
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, up, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{l: en, period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, up, time.Time{}), fam: newFamilies()}
 	segs := d.work.segments(d.period.Start, d.period.End)["2026-05-20"]
 	for name, rows := range map[string][]sessionLine{
 		"popover": d.rows(d.work.Items, false), "agenda": d.entries(nine, segs, nil, nil)[0].Titles,
-		"day log": days[0].Places[0].Works, "latest": latestSessions(facts[2:], newFamilies(), 5, nil),
+		"day log": days[0].Places[0].Works, "latest": latestSessions(en, facts[2:], newFamilies(), 5, nil),
 	} {
 		require.Equal(t, "parent", rows[0].ID, name)
-		require.Equal(t, "107", rows[0].TokensFull, name)
+		require.Equal(t, "107 tokens", rows[0].TokensFull, name)
 		require.Equal(t, int64(1), rows[0].Subagents, name)
 		for _, row := range rows {
 			require.NotEqual(t, "child", row.ID, "%s: its parent stands for it", name)
@@ -331,8 +332,8 @@ func TestLegendsAddUpWhatIsDrawn(t *testing.T) {
 	sel := factFilter{Since: since, Until: now}.pick(facts)
 	_, regions := sel.places(measureSessions)
 	require.Equal(t, "1", buildRegionTrend(sel, regions, since, now, regionOptions(measureSessions)).Legend[0].Value)
-	require.Equal(t, "1", fleetTrend(facts, since, now, []fleetSeries{{Name: "all", Facts: facts}}).Legend[0].Value)
-	require.Equal(t, "1", buildModelShare(facts, newTimeline(facts, since, now)).Legend[0].Value)
+	require.Equal(t, "1", fleetTrend(en, facts, since, now, []fleetSeries{{Name: "all", Facts: facts}}).Legend[0].Value)
+	require.Equal(t, "1", buildModelShare(en, facts, newTimeline(en, facts, since, now)).Legend[0].Value)
 	for i, agent := range []string{"claude-code", "gemini", "hermes", "opencode"} {
 		for range 2 + i {
 			f := testFact(agent, "github.com/a/x", now.AddDate(0, 0, -500), time.Hour, 1)
@@ -340,7 +341,7 @@ func TestLegendsAddUpWhatIsDrawn(t *testing.T) {
 			facts = append(facts, f)
 		}
 	}
-	_, legend, total := agentTrend(facts, newTimeline(facts, since, now), summaryAgents)
+	_, legend, total := agentTrend(en, facts, newTimeline(en, facts, since, now), summaryAgents)
 	require.Equal(t, int64(1), total)
 	require.Equal(t, []legendRow{{Name: "Codex", Class: "s2", Value: "1"}}, legend, "agents that are not drawn have no entry")
 }
@@ -407,8 +408,8 @@ func TestCalendarTellsTheRepeatedHourApart(t *testing.T) {
 		s := newCalWork([]*fact{testFact("night", "github.com/a/x", from, tc.length, 1)}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2026-11-01"][0]
 		require.InDelta(t, tc.want.Hours(), s.To-s.From, 1e-9, from)
 	}
-	require.Equal(t, "01:50 EDT to 01:10 EST", calRange(s.Start, s.End))
-	require.Equal(t, "00:50 to 02:10", calRange(at.Add(-time.Hour), at.Add(80*time.Minute)))
+	require.Equal(t, "1:50 AM EDT to 1:10 AM EST", calRange(en, s.Start, s.End))
+	require.Equal(t, "12:50 AM to 2:10 AM", calRange(en, at.Add(-time.Hour), at.Add(80*time.Minute)))
 }
 
 // The two hours that read 01 are told apart in lists and charts too.
@@ -418,15 +419,15 @@ func TestRepeatedTimesNameTheirZone(t *testing.T) {
 	second := first.Add(time.Hour)
 	setNow(t, first.Add(6*time.Hour))
 	facts := []*fact{testFact("two", "github.com/a/x", second, time.Minute, 1), testFact("one", "github.com/a/y", first, time.Minute, 1)}
-	d := &calDrawing{period: newCalPeriod(calDay, "", nowFn()), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{l: en, period: newCalPeriod(calDay, "", nowFn()), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
 	column := d.grid().Columns[0]
-	require.Equal(t, []string{"01:15 EDT", "01:15 EST"}, []string{column.Entries[0].Clock, column.Entries[1].Clock})
-	require.Equal(t, []string{"01:15 EDT", "01:15 EST"}, []string{column.Tiles[0].Note, column.Tiles[1].Note})
-	require.Equal(t, "01:15 EST", newSessionLine(facts[0], "").When)
-	require.Equal(t, "Today 01:15 EDT", dayTime(first))
-	require.Equal(t, "1 Nov 2026, 01:15 EST", stamp(second))
-	require.Equal(t, []string{"01:15:00 EDT", "01:15:00 EST"}, []string{clockSeconds(first), clockSeconds(second)})
-	require.Equal(t, []string{"00h", "01h EDT", "01h EST", "02h"}, newTimeline(facts, first.Add(-time.Hour), first.Add(2*time.Hour)).labels)
+	require.Equal(t, []string{"1:15 AM EDT", "1:15 AM EST"}, []string{column.Entries[0].Clock, column.Entries[1].Clock})
+	require.Equal(t, []string{"1:15 AM EDT", "1:15 AM EST"}, []string{column.Tiles[0].Note, column.Tiles[1].Note})
+	require.Equal(t, "1:15 AM EST", newSessionLine(en, facts[0], "").When)
+	require.Equal(t, "Today 1:15 AM EDT", dayTime(en, first))
+	require.Equal(t, "Nov 1, 2026, 1:15 AM EST", stamp(en, second))
+	require.Equal(t, []string{"1:15:00 AM EDT", "1:15:00 AM EST"}, []string{clockSeconds(en, first), clockSeconds(en, second)})
+	require.Equal(t, []string{"12 AM", "1 AM EDT", "1 AM EST", "2 AM"}, newTimeline(en, facts, first.Add(-time.Hour), first.Add(2*time.Hour)).labels)
 }
 
 func TestAgendaListsADayInOrder(t *testing.T) {
@@ -438,12 +439,12 @@ func TestAgendaListsADayInOrder(t *testing.T) {
 		testFact("late", "github.com/acme/rocket", at("19", "23:40"), 15*time.Minute, 1),
 		testFact("over", "github.com/acme/night", at("19", "23:30"), 31*time.Minute, 1),
 	}
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", at("23", "12:00")), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{l: en, period: newCalPeriod(calDay, "2026-05-20", at("23", "12:00")), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
 	var got []string
 	for _, e := range d.grid().Columns[0].Entries {
 		got = append(got, e.Clock+" "+e.Name)
 	}
-	require.Equal(t, []string{"00:00 night", "00:01 forgotten", "00:02 anvil", "00:15 rocket"}, got)
+	require.Equal(t, []string{"12:00 AM night", "12:01 AM forgotten", "12:02 AM anvil", "12:15 AM rocket"}, got)
 }
 
 func TestDaysGoBackOverASkippedDate(t *testing.T) {
@@ -453,27 +454,27 @@ func TestDaysGoBackOverASkippedDate(t *testing.T) {
 	require.Equal(t, last, addDays(last, 0))
 	period := newCalPeriod(calDay, "2011-12-31", time.Date(2012, 2, 1, 0, 0, 0, 0, loc))
 	require.Equal(t, dayOf(2011, 12, 29), period.PrevStart)
-	require.Contains(t, calLinks{today: period.Today}.nav(period).Prev, "date=2011-12-29")
+	require.Contains(t, calLinks{today: period.Today}.nav(en, period).Prev, "date=2011-12-29")
 
 	now := time.Date(2012, 2, 1, 0, 0, 0, 0, loc)
 	week := newCalPeriod(calWeek, "2011-12-31", now)
 	require.Len(t, week.Days(), 7)
 	require.Equal(t, dayOf(2011, 12, 24), week.Start)
 	before := newCalPeriod(calWeek, "2011-12-29", now)
-	require.Contains(t, calLinks{today: before.Today}.nav(before).Next, "date=2012-01-06", "seven days on, without the skipped one")
+	require.Contains(t, calLinks{today: before.Today}.nav(en, before).Next, "date=2012-01-06", "seven days on, without the skipped one")
 
-	d := &calDrawing{period: newCalPeriod(calMonth, "2011-12-31", now), work: newCalWork(nil, nil, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{l: es, period: newCalPeriod(calMonth, "2011-12-31", now), work: newCalWork(nil, nil, time.Time{}), fam: newFamilies()}
 	weeks := d.month(d.period.Start, nil, 3).Weeks
 	require.Equal(t, []string{"26", "27", "28", "29", "", "31", "1"}, dateNumbers(weeks[len(weeks)-1]))
 	d.period = newCalPeriod(calMonth, "2012-01-31", now)
 	require.Equal(t, []string{"26", "27", "28", "29", "", "31", "1"}, dateNumbers(d.month(d.period.Start, nil, 3).Weeks[0]))
 
 	setNow(t, now)
-	year := buildYearStrip(nil, yearStart(now), span{now, now}, now, measureSessions, "", func(string) string { return "" })
+	year := buildYearStrip(en, nil, yearStart(en, now), span{now, now}, now, measureSessions, "", func(string) string { return "" })
 	for _, day := range year.Days {
 		at, err := time.Parse(time.DateOnly, day.Date)
 		require.NoError(t, err)
-		require.Equal(t, sinceMonday(at)+2, day.Weekday, day.Date)
+		require.Equal(t, en.Into(at.Weekday())+2, day.Weekday, day.Date)
 	}
 }
 
@@ -491,15 +492,15 @@ func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
 	at := time.Date(2010, 11, 7, 3, 0, 0, 0, time.UTC)
 	setNow(t, at.Add(12*time.Hour))
 	f := testFact("night", "github.com/a/x", at, time.Hour, 7)
-	tl := newTimeline([]*fact{f}, at.AddDate(0, 0, -3), at.AddDate(0, 0, 1))
+	tl := newTimeline(en, []*fact{f}, at.AddDate(0, 0, -3), at.AddDate(0, 0, 1))
 	for _, measure := range []string{measureSessions, measureHours, measureTokens} {
 		require.Equal(t, tl.values([]*fact{f}, measureSessions)[3] > 0, tl.values([]*fact{f}, measure)[3] > 0, measure)
 		require.Positive(t, tl.values([]*fact{f}, measure)[3], measure)
 	}
-	require.Equal(t, "Today", dayBucket(at))
+	require.Equal(t, "Today", dayBucket(en, at))
 	require.Equal(t, []string{"2010-11-07", "codex", "1"}, dayRows([]*fact{f}, at, at)[0].Values)
 	require.Equal(t, [][]string{{"0", "23", "1"}}, [][]string{slotRows([]*fact{f})[0].Values}, "Sunday, at the hour that the clock shows")
-	require.Equal(t, "Today 23:30 NST", dayTime(at))
+	require.Equal(t, "Today 11:30 PM NST", dayTime(en, at))
 	drawn := newCalWork([]*fact{f}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
 	require.Equal(t, []float64{23.5, 24}, []float64{drawn.From, drawn.To}, "up to the end of the axis")
 	midnight := at.Add(-30 * time.Minute) // the first one
@@ -511,7 +512,7 @@ func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
 	morning := newCalWork([]*fact{testFact("long", "github.com/a/x", midnight, 6*time.Hour, 1)}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
 	require.Equal(t, []float64{0, 5}, []float64{morning.From, morning.To}, "to 05:00, which the axis has")
 	setNow(t, at.AddDate(0, 0, 5))
-	require.Equal(t, "7 Nov 23:30 NST", dayTime(at))
+	require.Equal(t, "Nov 7, 11:30 PM NST", dayTime(en, at))
 	setNow(t, at.AddDate(2, 0, 0))
-	require.Equal(t, "7 Nov 2010", dayTime(at))
+	require.Equal(t, "Nov 7, 2010", dayTime(en, at))
 }

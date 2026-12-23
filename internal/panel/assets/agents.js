@@ -150,8 +150,11 @@
       const answer = await fetch(url, { headers: { Accept: 'text/html' } });
       if (answer.status === 404) delete page.dataset.live; // it was deleted
       if (!answer.ok || answer.redirected || !page.isConnected) return;
-      const next = parse(await answer.text()).querySelector('[data-live]');
+      const came = parse(await answer.text()), next = came.querySelector('[data-live]');
       if (!next) return;
+      // The language changed on another page. A draft is worth more than that.
+      const other = came.documentElement.lang !== document.documentElement.lang;
+      if (other && ![...page.querySelectorAll('form')].some(inUse)) return loadAgain();
       // The first machine brings the form, and that takes the whole page.
       if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) return location.reload();
       const follow = atEnd() && 'run' in page.dataset, before = places();
@@ -160,7 +163,7 @@
       next.querySelectorAll('[data-part]').forEach(news => {
         const part = page.querySelector('[data-part="' + news.dataset.part + '"]');
         if (!part) return;
-        if (news.dataset.title) document.title = news.dataset.title + ' · prosa';
+        if (news.dataset.title) document.title = news.dataset.title;
         if (news.dataset.from) part.dataset.from = news.dataset.from;
         changed = ('grows' in part.dataset ? grow(part, news) : replace(part, news)) || changed;
       });
@@ -188,13 +191,14 @@
     const answer = badge && await fetch('/agents/count').catch(() => null);
     if (!answer?.ok || answer.redirected) return;
     const n = Number(await answer.text()) || 0;
-    badge.textContent = String(n);
+    badge.textContent = grouped(n);
     badge.classList.toggle('zero', !n);
   }
 
   let counting;
   document.addEventListener('prosa:news', ev => {
     const page = root(), { kind, id } = ev.detail;
+    if (kind === 'again') return catchUp(); // the browser kept this page for a while
     if (kind === 'run') {
       clearTimeout(counting);
       counting = setTimeout(count, 400);
@@ -222,7 +226,6 @@
   window.addEventListener('pageshow', ev => {
     if (!ev.persisted) return;
     document.querySelectorAll('.run-new [name="request"]').forEach(field => { field.value = newName(); });
-    catchUp();
   });
 
   // --- the form that starts a run --------------------------------------------------------
@@ -265,7 +268,7 @@
       const answer = await fetch('/agents/settings?' + asked, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
       const next = answer?.ok && parse(await answer.text()).getElementById('run-settings');
       if (!next) {
-        failures.say('settings', 'The other settings did not load, so they may not fit what you chose.', () => redraw(form));
+        failures.say('settings', t('The other settings did not load, so they may not fit what you chose.'), () => redraw(form));
         return;
       }
       if (choices(form) !== asked) continue;
@@ -302,7 +305,7 @@
     held.delete(form);
     button?.classList.remove('is-used');
     if (choices(form) === before) form.requestSubmit(button);
-    else tell(form, 'The settings changed with what you chose. Look at them, then press the button again.');
+    else tell(form, t('The settings changed with what you chose. Look at them, then press the button again.'));
   }
 
   // --- an answer says all that it should -------------------------------------------------
@@ -316,9 +319,9 @@
   function unclear(form, button) {
     if (!form.matches('.run-ask') || !button?.value) return false;
     const note = form.elements.note;
-    if (note?.value.trim()) return wrong(note, 'This only goes along when you don’t allow it. Take it away to allow this.');
+    if (note?.value.trim()) return wrong(note, t('This only goes along when you don’t allow it. Take it away to allow this.'));
     const open = [...form.querySelectorAll('.run-choice')].find(one => !one.querySelector(':checked') && !one.querySelector('[type="text"]').value.trim());
-    return !!open && wrong(open.querySelector('[type="text"]'), 'Choose an answer, or write your own.');
+    return !!open && wrong(open.querySelector('[type="text"]'), t('Choose an answer, or write your own.'));
   }
 
   const written = new WeakMap(); // by form: what was sent, and its name
@@ -362,8 +365,8 @@
       refresh();
       return;
     }
-    const words = answer?.status === 409 ? await answer.text() : 'This was not sent. Your login may have changed, or the panel does not answer.';
-    failures.say('send', words.trim(), () => location.reload(), 'Reload');
+    const words = answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.');
+    failures.say('send', words.trim(), () => location.reload(), t('Reload'));
   });
 
   document.addEventListener('keydown', ev => {

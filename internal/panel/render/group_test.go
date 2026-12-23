@@ -5,11 +5,13 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 func TestGroupTurnsEmpty(t *testing.T) {
-	require.Empty(t, GroupTurns(nil))
-	require.Empty(t, GroupTurns([]Turn{}))
+	require.Empty(t, GroupTurns(i18n.English, nil))
+	require.Empty(t, GroupTurns(i18n.English, []Turn{}))
 }
 
 func TestGroupTurnsAllSingles(t *testing.T) {
@@ -18,7 +20,7 @@ func TestGroupTurnsAllSingles(t *testing.T) {
 		{Role: "assistant"},
 		{Role: "user"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3)
 	for i, g := range got {
 		require.Equal(t, "single", g.Kind, "row %d", i)
@@ -31,7 +33,7 @@ func TestGroupTurnsAllToolsCoalesce(t *testing.T) {
 		{Role: "tool", ToolName: "Read"},
 		{Role: "tool", ToolName: "Bash"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	require.Equal(t, "tool-group", got[0].Kind)
 	require.Len(t, got[0].Tools, 3)
@@ -40,7 +42,7 @@ func TestGroupTurnsAllToolsCoalesce(t *testing.T) {
 
 func TestGroupTurnsSingleToolRunBecomesGroupOfOne(t *testing.T) {
 	in := []Turn{{Role: "tool", ToolName: "WebFetch"}}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	require.Equal(t, "tool-group", got[0].Kind)
 	require.Len(t, got[0].Tools, 1)
@@ -56,7 +58,7 @@ func TestGroupTurnsAlternating(t *testing.T) {
 		{Role: "assistant"},
 		{Role: "tool", ToolName: "Bash"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 5)
 	require.Equal(t, "single", got[0].Kind)
 	require.Equal(t, "single", got[1].Kind)
@@ -78,7 +80,7 @@ func TestGroupTurnsSummaryOrdersByCountDescThenNameAsc(t *testing.T) {
 		{Role: "tool", ToolName: "Read"},
 		{Role: "tool", ToolName: "Edit"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	// Counts: Bash 3, Read 2, Edit 2. Bash first by count, then
 	// Edit/Read tied at 2 with Edit < Read alphabetically.
@@ -91,7 +93,7 @@ func TestGroupTurnsHandlesEmptyToolName(t *testing.T) {
 		{Role: "tool", ToolName: ""},
 		{Role: "tool", ToolName: "Read"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	require.Equal(t, "tool ×2 · Read ×1", got[0].Summary)
 }
@@ -104,7 +106,7 @@ func TestGroupTurnsCoalescesThinking(t *testing.T) {
 		{Role: "assistant", Kind: "thinking", Body: "step 3"},
 		{Role: "assistant", Kind: "message", Body: "the answer"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3)
 	require.Equal(t, "single", got[0].Kind)
 	require.Equal(t, "thinking-group", got[1].Kind)
@@ -117,7 +119,7 @@ func TestGroupTurnsThinkingSingleStepCompactLabel(t *testing.T) {
 	in := []Turn{
 		{Role: "assistant", Kind: "thinking", Body: "one short thought"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	require.Equal(t, "thinking-group", got[0].Kind)
 	require.Equal(t, "Processed", got[0].Summary)
@@ -127,7 +129,7 @@ func TestGroupTurnsSetsSubagentsApart(t *testing.T) {
 	call := func(kind, failed string) Turn {
 		return Turn{Role: "tool", ToolName: kind, Tool: &ToolCall{Kind: kind, Name: kind, Failed: failed}}
 	}
-	got := GroupTurns([]Turn{
+	got := GroupTurns(i18n.English, []Turn{
 		call(ToolRun, ""), call(ToolRun, "exit 1"), call(ToolEdit, ""), call(ToolRead, ""),
 		call(ToolAgent, ""), call(ToolAgent, ""), call(ToolRun, ""),
 	})
@@ -145,9 +147,9 @@ func TestGroupTurnsSetsSubagentsApart(t *testing.T) {
 
 func TestCallCountsNameAnUnknownTool(t *testing.T) {
 	other := func(name string) Turn { return Turn{Tool: &ToolCall{Kind: ToolOther, Name: name}} }
-	counts, _ := callCounts([]Turn{other("slack search"), other("slack search")})
+	counts, _ := callCounts(i18n.English, []Turn{other("slack search"), other("slack search")})
 	require.Equal(t, "2 slack search calls", counts)
-	counts, _ = callCounts([]Turn{other("slack search"), other("notion fetch")})
+	counts, _ = callCounts(i18n.English, []Turn{other("slack search"), other("notion fetch")})
 	require.Equal(t, "2 other calls", counts)
 }
 
@@ -157,7 +159,7 @@ func TestGroupTurnsThinkingDoesNotMergeWithTools(t *testing.T) {
 		{Role: "tool", ToolName: "Read"},
 		{Role: "assistant", Kind: "thinking"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3, "thinking and tool runs must each get their own group")
 	require.Equal(t, "thinking-group", got[0].Kind)
 	require.Equal(t, "tool-group", got[1].Kind)
@@ -173,7 +175,7 @@ func TestGroupTurnsInsertsDividerOnLongGap(t *testing.T) {
 		{Role: "user", Ts: base.Add(2 * time.Minute)},
 		{Role: "assistant", Ts: base.Add(2*time.Minute + 5*time.Second)},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 5)
 	require.Equal(t, "single", got[0].Kind)
 	require.Equal(t, "single", got[1].Kind)
@@ -190,7 +192,7 @@ func TestGroupTurnsNoDividerBelowThreshold(t *testing.T) {
 		{Role: "assistant", Ts: base.Add(5 * time.Second)},
 		{Role: "user", Ts: base.Add(20 * time.Second)},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3, "no divider when all gaps are below DividerThreshold")
 	for _, g := range got {
 		require.NotEqual(t, "divider", g.Kind)
@@ -201,7 +203,7 @@ func TestGroupTurnsNoDividerForZeroTimestamps(t *testing.T) {
 	// Test inputs without Ts (the fixtures used by the older tests in
 	// this file) must not synthesize dividers — the gap is undefined.
 	in := []Turn{{Role: "user"}, {Role: "assistant"}, {Role: "user"}}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3)
 	for _, g := range got {
 		require.NotEqual(t, "divider", g.Kind)
@@ -217,7 +219,7 @@ func TestGroupTurnsDividerSitsAfterPendingGroups(t *testing.T) {
 		// inside it.
 		{Role: "user", Ts: base.Add(90 * time.Second)},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3)
 	require.Equal(t, "tool-group", got[0].Kind)
 	require.Equal(t, "divider", got[1].Kind)
@@ -230,7 +232,7 @@ func TestGroupTurnsPreservesOrderWithinTools(t *testing.T) {
 		{Role: "tool", ToolName: "Read", Body: "b"},
 		{Role: "tool", ToolName: "Read", Body: "c"},
 	}
-	got := GroupTurns(in)
+	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 1)
 	require.Equal(t, "a", string(got[0].Tools[0].Body))
 	require.Equal(t, "b", string(got[0].Tools[1].Body))

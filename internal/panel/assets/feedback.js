@@ -57,7 +57,7 @@
   function draw() {
     box?.remove();
     if (!failed.size) return;
-    const [message, , label = 'Try again'] = [...failed.values()].at(-1);
+    const [message, , label = t('Try again')] = [...failed.values()].at(-1);
     box = document.createElement('div');
     box.className = 'pop failure';
     box.setAttribute('role', 'alert');
@@ -69,7 +69,7 @@
     retry.className = 'btn btn-primary';
     close.className = 'btn btn-quiet';
     retry.textContent = label;
-    close.textContent = 'Dismiss';
+    close.textContent = t('Dismiss');
     const leave = () => {
       const all = [...failed.values()];
       failed.clear();
@@ -102,10 +102,10 @@
   document.addEventListener('htmx:historyRestore', () => { failures.sweep(); draw(); });
 
   function reason(status) {
-    if (!status) return 'The panel did not answer. Check that it is running.';
-    if (status === 404) return 'This is not here anymore.';
-    if (status === 502) return 'The prosa server did not answer.';
-    return 'This did not load (error ' + status + ').';
+    if (!status) return t('The panel did not answer. Check that it is running.');
+    if (status === 404) return t('This is not here anymore.');
+    if (status === 502) return t('The prosa server did not answer.');
+    return t('This did not load (error {status}).', { status });
   }
 
   for (const type of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {

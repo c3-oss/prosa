@@ -72,6 +72,9 @@ theme. Every theme works with both.
 - Weights come from `--w-regular`, `--w-medium` and `--w-bold`, because the
   two typefaces need different values for the same emphasis.
 - Space: 4, 8, 12, 16, 24, 32, 48 and 72 px, as `--space-1` to `--space-8`.
+- Columns of a list: `--w-clock`, `--w-stamp`, `--w-length`, `--w-amount`,
+  `--w-money` and `--w-ago` fit the longest time, length, amount or price of a
+  language. They start wide and are narrower where a language needs less.
 - Motion: 90 ms and 160 ms. `prefers-reduced-motion` turns it off.
 - Controls are `--control` tall: 34 px, and 40 px on phones.
 
@@ -117,6 +120,7 @@ does:
 | put a table in the order of a column | the name of the column | `<table data-sort>` |
 | fold a part of a page and remember it | button with an arrow | `fold` |
 | go to a date | day picker | `day-pick` |
+| pick the language | cards with the name of each in itself | `.language-options` in Settings, `.gate-languages` links on the login page |
 
 Three states look the same everywhere: the pointer darkens the surface, the
 current segment is filled with the text color, and focus is a 2 px ring in the
@@ -128,6 +132,10 @@ the top of the page (`is-waiting`). When a part of a page does not load,
 `feedback.js` shows a notice with **Try again**. Small links have 6 px of room
 around them that take the click too. The first Tab of a page shows **Skip to the
 content**.
+
+Every text a control shows goes through `t`, `n` or `rich`, as
+[`languages.md`](languages.md#writing-a-text) says. Leave room for words a third
+longer than in English.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -180,9 +188,11 @@ Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.
 
 A session has the same columns in every list: time, title, agent, length,
-tokens and spend. Narrow lists fold them under the title. In the list of
-Sessions the project's color fills the cell that names it, because that list is
-read by project.
+tokens and spend. Narrow lists fold them into one line under the title, with the
+marks beside the title. A list without room for a title beside its columns takes
+the width where they fold. Where the agent's name has no room, its icon stands
+alone. In the list of Sessions the project's color fills the cell that names it,
+because that list is read by project.
 
 ---
 

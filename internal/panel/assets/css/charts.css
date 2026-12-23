@@ -1,6 +1,11 @@
+/* The scale beside the plot is as wide as its longest label. */
+.chart {
+  --scale: max(46px, calc(var(--letters) * 0.6 * var(--text-xs) + 10px));
+}
+
 .chart-frame {
   position: relative;
-  margin: 8px 0 0 46px;
+  margin: 8px 0 0 var(--scale);
 }
 
 .chart-y {
@@ -64,9 +69,10 @@
 }
 
 .chart-x {
+  container: axis / inline-size;
   position: relative;
   height: 20px;
-  margin-left: 46px;
+  margin-left: var(--scale);
   color: var(--text-2);
   font-size: var(--text-xs);
 }
@@ -83,8 +89,10 @@
   transform: none;
 }
 
-.chart:not(.is-columns) .chart-x span[style*=" 100%"] {
-  transform: translateX(-100%);
+/* A date at the end of the axis stays inside the chart. */
+.chart-x .is-last {
+  right: 0;
+  transform: none;
 }
 
 .chart-table {
@@ -183,13 +191,21 @@
   .chart-frame {
     max-height: 250px;
   }
+}
 
-  .chart-frame,
-  .chart-x {
-    margin-left: 40px;
-  }
-
+/* Fewer dates where they would touch. The first and the last one stay. */
+@container axis (max-width: 480px) {
   .chart-x span:nth-child(even) {
     display: none;
+  }
+}
+
+@container axis (max-width: 290px) {
+  .chart-x span:not(:nth-child(3n + 1)) {
+    display: none;
+  }
+
+  .chart-x span:nth-child(3n + 1) {
+    display: inline;
   }
 }

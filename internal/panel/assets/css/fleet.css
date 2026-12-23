@@ -79,7 +79,7 @@
 .fleet-head h1 {
   font-size: var(--text-xl);
   line-height: 1.15;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .fleet-head p {
@@ -125,7 +125,8 @@
 
 .rename-view {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 8px;
   align-items: center;
 }
 
@@ -141,6 +142,7 @@
 }
 
 .by-device:not([open]) {
+  margin-inline: 0;
   padding: 0;
   background: none;
 }

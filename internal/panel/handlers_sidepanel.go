@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 )
@@ -49,7 +50,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, withQuery("/sessions", url.Values{"session": {sid}}), http.StatusFound)
 		return
 	}
-	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
+	sp, err := p.loadSidePanel(r.Context(), langOf(r), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
 		p.unavailable(w, r, err)
@@ -97,16 +98,17 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		p.unavailable(w, r, err)
 		return
 	}
-	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	l := langOf(r)
+	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
 	end := min(before-from, int64(len(read)))
 	turns := read[min(offset-from, end):end]
 	if getResp.Msg.Session != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: sessionListQuery(r)}
 		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
-		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), sp.RelatedURL)
+		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), l, sp.RelatedURL)
 	}
 	data := transcriptPageData{
-		TurnGroups: groupTurns(turns),
+		TurnGroups: groupTurns(l, turns),
 		OlderCount: offset,
 	}
 	if offset > 0 {
@@ -140,7 +142,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 	eof := resp.Msg.Eof
 	nextURL := fmt.Sprintf("/raw/%s?offset=%d", sid, progress)
 	if isBinaryChunk(chunk) {
-		chunkText = binaryPlaceholder(resp.Msg.TotalSize)
+		chunkText = binaryPlaceholder(langOf(r), resp.Msg.TotalSize)
 		eof = true
 		nextURL = ""
 	}
@@ -162,29 +164,29 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 // dedicated "Subagents" disclosure when it's non-empty. All derived in
 // loadSidePanel so the template stays declarative.
 type sidePanelData struct {
-	listQuery       url.Values
-	PlaceURL        string
-	Session         *prosav1.Session
-	Kinds           []string
-	Project         projectDisplay
-	TokensTotal     string
-	TokensTotalFull string // exact token count, revealed on hover
-	TokensIn        string
-	TokensOut       string
-	Cost            string // in full, with its caveat
-	Spend           string
-	Turns           []render.Turn
-	TurnGroups      []render.TurnGroup
-	Tools           []*prosav1.ToolUsage
-	Children        []*prosav1.Session
-	TurnsCount      int
-	ToolsCount      int
-	DurationLabel   string
-	Chunk           string
-	NextURL         string
-	EOF             bool
-	Total           int64
-	Progress        int64
+	listQuery     url.Values
+	PlaceURL      string
+	Session       *prosav1.Session
+	Kinds         []string
+	Project       projectDisplay
+	TokensN       int64
+	TokensIn      string
+	TokensOut     string
+	Cost          string // in full, with its caveat
+	Spend         string
+	Priced        bool
+	Turns         []render.Turn
+	TurnGroups    []render.TurnGroup
+	Tools         []*prosav1.ToolUsage
+	Children      []*prosav1.Session
+	TurnsCount    int
+	ToolsCount    int
+	DurationLabel string
+	Chunk         string
+	NextURL       string
+	EOF           bool
+	Total         int64
+	Progress      int64
 
 	// Transcript windowing: the panel renders only the last
 	// turnPageSize turns up front. OlderURL (when non-empty) is the
@@ -210,6 +212,8 @@ type sidePanelData struct {
 
 	// Filled by locate.
 	Place      place
+	PlaceName  string
+	RegionName string
 	Land       string
 	RegionLand string
 	Folder     string // when it is more than the name of the place
@@ -234,7 +238,7 @@ func (sp sidePanelData) RelatedURL(id string) string {
 	return "/sessions?" + appendKey(cloneValues(sp.listQuery), "session", id)
 }
 
-func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Values) (sidePanelData, error) {
+func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, listQuery url.Values) (sidePanelData, error) {
 	getResp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
 		Id:        id,
 		TurnLimit: turnPageSize + turnMargin,
@@ -255,10 +259,10 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	chunkText := string(chunk)
 	eof := rawResp.Msg.Eof
 	if isBinaryChunk(chunk) {
-		chunkText = binaryPlaceholder(rawResp.Msg.TotalSize)
+		chunkText = binaryPlaceholder(l, rawResp.Msg.TotalSize)
 		eof = true
 	}
-	read := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
 	turns := read
 	if getResp.Msg.TotalTurns > 0 {
 		turns = read[max(len(read)-turnPageSize, 0):]
@@ -308,38 +312,38 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		olderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
 	}
 	sp := sidePanelData{
-		listQuery:       listQuery,
-		Session:         sess,
-		Kinds:           sess.GetKinds(),
-		Project:         projectDisplayFromSession(sess),
-		TokensTotal:     formatTokensCompact(usage.TotalTokens),
-		TokensTotalFull: formatPanelInt(usage.TotalTokens),
-		TokensIn:        formatPanelInt(usage.InputTokens),
-		TokensOut:       formatPanelInt(usage.OutputTokens),
-		Cost:            costSummaryLabel(cost),
-		Spend:           spendLabel(cost),
-		Turns:           turns,
-		Tools:           getResp.Msg.Tools,
-		Children:        children,
-		TurnsCount:      turnsCount,
-		ToolsCount:      sumToolCounts(getResp.Msg.Tools),
-		DurationLabel:   sessionDurationLabel(sess),
-		OlderURL:        olderURL,
-		OlderCount:      windowStart,
-		ParentId:        parentID,
-		SiblingIndex:    sibIndex,
-		SiblingCount:    len(rel.siblings),
-		PrevSiblingId:   prevSib,
-		NextSiblingId:   nextSib,
-		Chunk:           chunkText,
-		EOF:             eof,
-		Total:           rawResp.Msg.TotalSize,
-		Progress:        int64(len(chunk)),
+		listQuery:     listQuery,
+		Session:       sess,
+		Kinds:         sess.GetKinds(),
+		Project:       projectDisplayFromSession(sess),
+		TokensN:       usage.TotalTokens,
+		TokensIn:      l.Int(usage.InputTokens),
+		TokensOut:     l.Int(usage.OutputTokens),
+		Cost:          costSummaryLabel(l, cost),
+		Spend:         spendLabel(l, cost),
+		Priced:        cost.USD != nil,
+		Turns:         turns,
+		Tools:         getResp.Msg.Tools,
+		Children:      children,
+		TurnsCount:    turnsCount,
+		ToolsCount:    sumToolCounts(getResp.Msg.Tools),
+		DurationLabel: sessionDurationLabel(l, sess),
+		OlderURL:      olderURL,
+		OlderCount:    windowStart,
+		ParentId:      parentID,
+		SiblingIndex:  sibIndex,
+		SiblingCount:  len(rel.siblings),
+		PrevSiblingId: prevSib,
+		NextSiblingId: nextSib,
+		Chunk:         chunkText,
+		EOF:           eof,
+		Total:         rawResp.Msg.TotalSize,
+		Progress:      int64(len(chunk)),
 	}
-	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, sp.RelatedURL)
-	sp.TurnGroups = groupTurns(turns)
-	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
-	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
+	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, l, sp.RelatedURL)
+	sp.TurnGroups = groupTurns(l, turns)
+	sp.Title, sp.Plain = promptTitle(l, sess.GetFirstPrompt())
+	sp.Branches = buildBranchMap(l, trunk, family, id, sp.RelatedURL)
 	names, err := p.loadDeviceNames(ctx)
 	if err != nil {
 		slog.Warn("devices.list failed", "err", err)
@@ -407,14 +411,13 @@ func sumToolCounts(in []*prosav1.ToolUsage) int {
 	return n
 }
 
-// sessionDurationLabel renders the session length as humanDuration
-// expects it: "—" when either timestamp is missing, otherwise the
+// sessionDurationLabel renders the session length: "—" when either timestamp is missing, otherwise the
 // formatted gap.
-func sessionDurationLabel(s *prosav1.Session) string {
+func sessionDurationLabel(l *i18n.Locale, s *prosav1.Session) string {
 	if s == nil || s.StartedAt == nil || s.LastActivityAt == nil {
 		return "—"
 	}
-	return humanDuration(s.LastActivityAt.AsTime().Sub(s.StartedAt.AsTime()))
+	return l.Duration(s.LastActivityAt.AsTime().Sub(s.StartedAt.AsTime()))
 }
 
 // buildDisplayTurns converts the connect Turn slice into the panel's
@@ -426,7 +429,7 @@ func sessionDurationLabel(s *prosav1.Session) string {
 // Returning fresh render.Turn structs means we never share the
 // connect response's protobuf pointers — concurrent requests don't
 // race on Content and the proto's embedded sync state stays untouched.
-func buildDisplayTurns(in []*prosav1.Turn, root string) []render.Turn {
+func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render.Turn {
 	if len(in) == 0 {
 		return nil
 	}
@@ -460,7 +463,7 @@ func buildDisplayTurns(in []*prosav1.Turn, root string) []render.Turn {
 			text := sessiontext.SanitizeForDisplay(t.Content)
 			dt.Body = render.PlainText(text)
 			if t.Role == "tool" {
-				dt.Tool = describeTool(t.ToolName, text, root)
+				dt.Tool = describeTool(l, t.ToolName, text, root)
 				if a := dt.Tool.Agent; a != nil && a.Report {
 					dt.Body = render.Report(agentReport(text))
 				}
@@ -576,14 +579,6 @@ func utf8SequenceLen(b byte) int {
 // binaryPlaceholder is the human-readable message shown in the side
 // panel in place of binary raw transcripts (e.g. Cursor store.db files
 // that the importer preserves verbatim for re-import audit).
-func binaryPlaceholder(total int64) string {
-	return fmt.Sprintf("Binary content (%d bytes, preserved verbatim) — not displayable as text.", total)
-}
-
-// humanDuration is a panel-side wrapper around render.HumanDuration —
-// kept for backwards-compat with sessionDurationLabel. The canonical
-// implementation lives in internal/panel/render so the transcript
-// divider can share the format with the stats cluster.
-func humanDuration(d time.Duration) string {
-	return render.HumanDuration(d)
+func binaryPlaceholder(l *i18n.Locale, total int64) string {
+	return l.T("Binary content ({size}, kept as it is). It cannot be shown as text.", "size", l.Size(total))
 }

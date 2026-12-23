@@ -9,6 +9,7 @@ import (
 	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/runs"
 )
@@ -26,6 +27,9 @@ type runLine struct {
 	Length, Spend    string
 	Changes          string // "3 files, +10 −2"
 	Ask              *runAsk
+
+	// These stand before the ones of Run, in the language of the reader.
+	Activity, Error, FreedomName string
 }
 
 // runStatus says how a run stands. Bad is for what went wrong.
@@ -33,36 +37,37 @@ type runStatus struct {
 	Word string
 	Bad  bool
 	On   bool // it waits for the owner
+	Done bool // nothing about it is worth a word in a list
 }
 
-func statusOf(run *prosav1.Run) runStatus {
+func statusOf(l *i18n.Locale, run *prosav1.Run) runStatus {
 	switch run.State {
 	case runs.Saved:
-		return runStatus{Word: "Saved"}
+		return runStatus{Word: l.T("Saved // a run, for later")}
 	case runs.Queued:
-		return runStatus{Word: "Up next"}
+		return runStatus{Word: l.T("Up next // a run")}
 	case runs.Running:
-		return runStatus{Word: "Working"}
+		return runStatus{Word: l.T("Working // a run")}
 	case runs.Waiting:
-		return runStatus{Word: "Needs you", On: true}
+		return runStatus{Word: l.T("Needs you // a run"), On: true}
 	case runs.Failed:
-		return runStatus{Word: "Failed", Bad: true}
+		return runStatus{Word: l.T("Failed // a run"), Bad: true}
 	case runs.Interrupted:
-		return runStatus{Word: "Cut off", Bad: true}
+		return runStatus{Word: l.T("Cut off // a run"), Bad: true}
 	}
 	switch {
 	case run.Review == runs.ReviewOpen:
-		return runStatus{Word: "To review", On: true}
+		return runStatus{Word: l.T("To review // the changes of a run"), On: true}
 	case run.State == runs.Stopped:
-		return runStatus{Word: "Stopped"}
+		return runStatus{Word: l.T("Stopped // a run")}
 	case run.Review == runs.ReviewKept:
-		return runStatus{Word: "Kept"}
+		return runStatus{Word: l.T("Kept // the changes of a run")}
 	case run.Review == runs.ReviewBranched:
-		return runStatus{Word: "On a branch"}
+		return runStatus{Word: l.T("On a branch // the changes of a run")}
 	case run.Review == runs.ReviewDiscarded:
-		return runStatus{Word: "Thrown away"}
+		return runStatus{Word: l.T("Thrown away // the changes of a run")}
 	}
-	return runStatus{Word: "Done"}
+	return runStatus{Word: l.T("Done // a run"), Done: true}
 }
 
 // runAsk is what a run wants to know, with the form that answers it.
@@ -76,6 +81,7 @@ func (a runAsk) IsChoice() bool { return a.Kind == runs.Choice }
 // runLines turns runs into lines, with the names of machines and the colors of
 // projects.
 type runLines struct {
+	lang     *i18n.Locale
 	csrf     string
 	machines map[string]*prosav1.Machine
 	names    deviceNames
@@ -83,7 +89,7 @@ type runLines struct {
 }
 
 func (p *Panel) newRunLines(r *http.Request, machines []*prosav1.Machine, list []*prosav1.Run) runLines {
-	l := runLines{csrf: p.csrfFromRequest(r), machines: map[string]*prosav1.Machine{}}
+	l := runLines{lang: langOf(r), csrf: p.csrfFromRequest(r), machines: map[string]*prosav1.Machine{}}
 	for _, m := range machines {
 		l.machines[m.DeviceId] = m
 	}
@@ -101,10 +107,11 @@ func (p *Panel) newRunLines(r *http.Request, machines []*prosav1.Machine, list [
 func runPlace(run *prosav1.Run) place { return placeOf(firstNonEmpty(run.ProjectRemote, run.Folder)) }
 
 func (l runLines) of(run *prosav1.Run) runLine {
-	here := runPlace(run)
+	here, in := runPlace(run), l.lang
 	out := runLine{
-		Run: run, URL: "/agents/runs/" + run.Id, Place: here.Name, Land: l.fam.land(here), Away: true,
-		Mark: agentMark(run.Agent), AgentName: displayAgent(run.Agent), Status: statusOf(run), Spend: runCost(run.CostUsd),
+		Run: run, URL: "/agents/runs/" + run.Id, Place: here.label(in), Land: l.fam.land(here), Away: true,
+		Mark: agentMark(run.Agent), AgentName: displayAgent(run.Agent), Status: statusOf(in, run), Spend: runCost(in, run.CostUsd),
+		Activity: activities.or(in, run.Activity), Error: problems.or(in, run.Error), FreedomName: freedomName(in, run.Freedom),
 	}
 	if m := l.machines[run.DeviceId]; m != nil {
 		out.Machine, out.Away = m.Name, !m.Online
@@ -118,18 +125,18 @@ func (l runLines) of(run *prosav1.Run) runLine {
 	case run.State == runs.Saved || run.State == runs.Queued:
 		at = run.CreatedAt.AsTime()
 	}
-	out.When, out.WhenFull = relativeTime(at), stampSeconds(at)
+	out.When, out.WhenFull = relativeTime(in, at), stampSeconds(in, at)
 	if run.StartedAt != nil && run.FinishedAt != nil && run.FinishedAt.AsTime().After(run.StartedAt.AsTime()) && runs.Ended(run.State) {
 		took := run.FinishedAt.AsTime().Sub(run.StartedAt.AsTime())
-		if out.Length = formatLength(took); took < time.Minute {
-			out.Length = fmt.Sprintf("%ds", max(1, int(took.Seconds())))
+		if out.Length = in.Length(took); took < time.Minute {
+			out.Length = in.Duration(max(took, time.Second))
 		}
 	}
 	if run.FilesChanged > 0 {
-		out.Changes = fmt.Sprintf("%s, +%d −%d", pluralize(int64(run.FilesChanged), "file", "files"), run.LinesAdded, run.LinesRemoved)
+		out.Changes = commas(in.N(run.FilesChanged, "{n} file|{n} files"), "+"+in.Int(int64(run.LinesAdded))+" −"+in.Int(int64(run.LinesRemoved)))
 	}
 	if run.State == runs.Waiting && run.Question != nil {
-		out.Ask = &runAsk{RunQuestion: run.Question, RunID: run.Id, CSRF: l.csrf, Agent: out.AgentName}
+		out.Ask = &runAsk{RunQuestion: questionIn(in, run.Question), RunID: run.Id, CSRF: l.csrf, Agent: out.AgentName}
 	}
 	return out
 }
@@ -143,27 +150,25 @@ func (l runLine) Ended() bool { return runs.Ended(l.State) }
 // Settling is set while the machine does what was decided about the changes.
 func (l runLine) Settling() bool { return l.Ended() && l.Activity != "" }
 
-func (l runLine) FreedomName() string { return freedomName(l.Freedom) }
-
-func freedomName(f string) string {
+func freedomName(l *i18n.Locale, f string) string {
 	switch f {
 	case runs.Edit:
-		return "Edit"
+		return l.T("Edit // what an agent may do")
 	case runs.Full:
-		return "Full"
+		return l.T("Full // what an agent may do: anything")
 	}
-	return "Look"
+	return l.T("Look // what an agent may do: only read")
 }
 
 // runCost is short for sums that most often are cents.
-func runCost(usd float64) string {
+func runCost(l *i18n.Locale, usd float64) string {
 	switch {
 	case usd <= 0:
 		return ""
 	case usd < 0.01:
-		return "<$0.01"
+		return "<" + l.USD(0.01)
 	}
-	return formatUSD(usd)
+	return l.USD(usd)
 }
 
 // machineView is a machine that takes runs.
@@ -182,24 +187,24 @@ type machineAgent struct {
 	Name, Version, Problem string
 }
 
-func newMachineView(m *prosav1.Machine) machineView {
+func newMachineView(l *i18n.Locale, m *prosav1.Machine) machineView {
 	seen := m.LastSeen.AsTime()
 	v := machineView{
-		Machine: m, Seen: relativeTime(seen), SeenFull: stampSeconds(seen), Freedom: freedomName(m.MaxFreedom),
-		Folders: pluralize(int64(len(m.Folders)), "folder", "folders"),
+		Machine: m, Seen: relativeTime(l, seen), SeenFull: stampSeconds(l, seen), Freedom: freedomName(l, m.MaxFreedom),
+		Folders: l.N(len(m.Folders), "{n} folder|{n} folders"),
 	}
 	for _, a := range m.Agents {
-		v.Agents = append(v.Agents, machineAgent{Mark: agentMark(a.Name), Name: displayAgent(a.Name), Version: a.Version, Problem: a.Problem})
+		v.Agents = append(v.Agents, machineAgent{Mark: agentMark(a.Name), Name: displayAgent(a.Name), Version: a.Version, Problem: problems.or(l, a.Problem)})
 	}
 	var limits []string
 	if m.MaxRunning > 0 {
-		limits = append(limits, fmt.Sprintf("%d at once", m.MaxRunning))
+		limits = append(limits, l.N(m.MaxRunning, "{n} at once|{n} at once // runs"))
 	}
 	if m.MaxCostRun > 0 {
-		limits = append(limits, formatUSDShort(m.MaxCostRun)+" for each start")
+		limits = append(limits, l.T("{amount} for each start // spend of a machine", "amount", l.USDShort(m.MaxCostRun)))
 	}
 	if m.MaxCostDay > 0 {
-		limits = append(limits, formatUSDShort(m.MaxCostDay)+" a day")
+		limits = append(limits, l.T("{amount} a day // spend of a machine", "amount", l.USDShort(m.MaxCostDay)))
 	}
 	v.Limits = strings.Join(limits, ", ")
 	names := make([]string, 0, len(m.Folders))
@@ -215,33 +220,34 @@ type changeView struct {
 	*prosav1.RunChange
 	Lines []diffLine
 	Open  bool
+	Word  string // what happened to the file, when it is more than a change
 }
 
 // diffLine is a line of a patch: "+", "-", "@" or " ".
 type diffLine struct{ Kind, Old, New, Text string }
 
-func (c changeView) Word() string {
+func changeWord(l *i18n.Locale, c *prosav1.RunChange) string {
 	switch c.Kind {
 	case "added":
-		return "new"
+		return l.T("new // a file")
 	case "removed":
-		return "deleted"
+		return l.T("deleted // a file")
 	case "renamed":
-		return "was " + c.OldPath
+		return l.T("was {name} // the old name of a file", "name", c.OldPath)
 	}
 	return ""
 }
 
 // newChangeViews opens the files by themselves, as long as they are short. At
 // work they stay closed, below what the agent does.
-func newChangeViews(in []*prosav1.RunChange, working bool) []changeView {
+func newChangeViews(l *i18n.Locale, in []*prosav1.RunChange, working bool) []changeView {
 	out := make([]changeView, 0, len(in))
 	room := 400
 	if working {
 		room = 0
 	}
 	for _, c := range in {
-		v := changeView{RunChange: c, Lines: parsePatch(c.Patch)}
+		v := changeView{RunChange: c, Lines: parsePatch(l, c.Patch), Word: changeWord(l, c)}
 		if len(v.Lines) > 0 && len(v.Lines) <= room {
 			v.Open, room = true, room-len(v.Lines)
 		}
@@ -250,7 +256,7 @@ func newChangeViews(in []*prosav1.RunChange, working bool) []changeView {
 	return out
 }
 
-func parsePatch(patch string) []diffLine {
+func parsePatch(l *i18n.Locale, patch string) []diffLine {
 	if patch == "" {
 		return nil
 	}
@@ -286,7 +292,7 @@ func parsePatch(patch string) []diffLine {
 			d.Old = fmt.Sprint(was)
 			was++
 		case "\\":
-			d.Kind, d.Text = " ", "(no line break at the end)"
+			d.Kind, d.Text = " ", l.T("(no line break at the end) // of a file")
 		default:
 			d.Kind, d.Old, d.New = " ", fmt.Sprint(was), fmt.Sprint(is)
 			was, is = was+1, is+1
@@ -347,8 +353,12 @@ func neverSent(messages []*prosav1.RunMessage) bool {
 func squeeze(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // startsUntil says until when what was asked last waits for a machine that is away.
-func startsUntil(messages []*prosav1.RunMessage) string {
-	return dayTime(messages[len(messages)-1].CreatedAt.AsTime().Add(runs.StartWaits))
+func startsUntil(l *i18n.Locale, messages []*prosav1.RunMessage) string {
+	until := messages[len(messages)-1].CreatedAt.AsTime().Add(runs.StartWaits)
+	if localDay(until).Equal(localDay(nowFn())) {
+		return clock(l, until)
+	}
+	return l.Stamp(l.Format(until.In(time.Local), l.Dates.Day), clock(l, until))
 }
 
 var backticks = regexp.MustCompile("`([^`\n]+)`")

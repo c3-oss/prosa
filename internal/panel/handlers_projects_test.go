@@ -23,7 +23,7 @@ func TestProjectsDrawsTheMapAndTheList(t *testing.T) {
 	for _, want := range []string{
 		"3 projects in 3 regions", `href="/projects/acme/rocket?last=30d"`, `href="/projects/~/Projects/alpha?last=30d"`,
 		`>acme<`, `>~/Projects<`, `>No project<`, `data-chart="regions"`, "5 started by you, 1 subagent",
-		"Show true areas", "?by=tokens", "region=acme", `<html lang="en" data-theme="atlas" data-shape="sharp">`,
+		"Show true areas", "?by=tokens", "region=acme", `<html lang="en-US" data-theme="atlas" data-shape="sharp">`,
 		`href="/sessions?last=30d&amp;place=acme%2Frocket"`, `href="https://github.com/acme/rocket"`,
 	} {
 		require.Contains(t, body, want)
@@ -141,7 +141,7 @@ func TestHeadlinesFollowTheMeasure(t *testing.T) {
 	}
 	line := func(measure string, facts []*fact) string {
 		places, _ := sumPlaces(facts, measure)
-		return homeHeadline(windowPhrase("30d"), measure, places, sumFacts(facts))
+		return homeHeadline(en, windowPhrase(en, "30d"), measure, places, sumFacts(facts))
 	}
 	require.Equal(t, "In the last 30 days, 60% of your sessions were in big, then heavy", line(measureSessions, facts))
 	require.Contains(t, line(measureTokens, facts), "of your tokens were in heavy, then big")
@@ -151,6 +151,6 @@ func TestHeadlinesFollowTheMeasure(t *testing.T) {
 
 	places, regions := sumPlaces(facts, measureSessions)
 	require.Equal(t, "a holds 60% of your sessions, in 1 project",
-		projectsHeadline(measureSessions, places, regions, sumFacts(facts), "a", regions[0].Places, &regions[0].tally))
-	require.Equal(t, "2 projects in 3 regions", projectsHeadline(measureSessions, places, regions, sumFacts(facts), "", nil, nil))
+		projectsHeadline(en, measureSessions, places, regions, sumFacts(facts), "a", regions[0].Places, &regions[0].tally))
+	require.Equal(t, "2 projects in 3 regions", projectsHeadline(en, measureSessions, places, regions, sumFacts(facts), "", nil, nil))
 }

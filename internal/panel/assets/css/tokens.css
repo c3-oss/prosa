@@ -34,6 +34,30 @@
   }
 }
 
+/* Columns are as wide as what each language writes in them: "12:45 PM",
+   "Dec 21, 10:24 PM", "1h 36min", "617,7 mil", "~US$ 22,81", "Last active".
+   A new language starts with room for all of these. */
+:root {
+  --w-clock: 62px;
+  --w-stamp: 122px;
+  --w-length: 62px;
+  --w-amount: 62px;
+  --w-money: 76px;
+  --w-ago: 108px;
+}
+
+:root:lang(en) {
+  --w-length: 56px;
+  --w-amount: 56px;
+  --w-money: 60px;
+  --w-ago: 88px;
+}
+
+:root:is(:lang(pt), :lang(es)) {
+  --w-clock: 42px;
+  --w-stamp: 116px;
+}
+
 /* Shape sets corners, gaps and the typeface, apart from the theme's colors. */
 :root,
 [data-shape="sharp"] {

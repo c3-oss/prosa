@@ -1,6 +1,10 @@
 package panel
 
-import "math"
+import (
+	"math"
+
+	"github.com/c3-oss/prosa/internal/i18n"
+)
 
 // reliefSteps is how many tints a relief has above zero.
 const reliefSteps = 6
@@ -55,10 +59,10 @@ type reliefKey struct {
 	From  string
 }
 
-func (s relief) Legend() []reliefKey {
+func (s relief) Legend(l *i18n.Locale) []reliefKey {
 	out := make([]reliefKey, 0, len(s))
 	for _, from := range s {
-		out = append(out, reliefKey{s.level(from), formatPanelInt(from)})
+		out = append(out, reliefKey{s.level(from), l.Int(from)})
 	}
 	return out
 }

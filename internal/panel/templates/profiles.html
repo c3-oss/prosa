@@ -6,13 +6,13 @@
   <header class="head">{{template "filters" .Filters}}</header>
 
   <div class="fleet">
-    <nav class="fleet-list" aria-label="Profiles">
+    <nav class="fleet-list" aria-label="{{t "Profiles"}}">
       <ul class="side-list">
         {{template "side-item" .All}}
         {{range .List}}{{template "side-item" .}}{{end}}
       </ul>
       {{if .Quiet}}
-        <h2>Not used in this window</h2>
+        <h2>{{t "Not used in this window"}}</h2>
         <ul class="side-list is-quiet">{{range .Quiet}}{{template "side-item" .}}{{end}}</ul>
       {{end}}
     </nav>
@@ -20,31 +20,31 @@
     <div class="stack">
       {{with .Overview}}
         <header class="fleet-head">
-          <div><h1>All profiles</h1><p>A profile is one account of an agent, such as a second Claude Code login.</p></div>
+          <div><h1>{{t "All profiles"}}</h1><p>{{t "A profile is one account of an agent, such as a second Claude Code login."}}</p></div>
         </header>
         {{if not .HasData}}
-          {{template "nothing" (list "No sessions match." $.Filters)}}
+          {{template "nothing" (list (t "No sessions match.") $.Filters)}}
         {{else}}
         {{template "figures" .Figures}}
 
         {{if not .Started}}
-        {{template "none-started" "with any profile"}}
+        {{template "none-started" (t "No session started with any profile in this window.")}}
         <section class="sheet">
-          {{template "sheet-head" (list "Hours per profile")}}
+          {{template "sheet-head" (list (t "Hours per profile"))}}
           {{template "bars" .Hours}}
         </section>
         {{else}}
 
         <section class="sheet">
-          {{template "sheet-head" (list "Sessions per profile" (commas .Trend.Bucket .Trend.Note))}}
+          {{template "sheet-head" (list (t "Sessions per profile") (commas .Trend.Bucket .Trend.Note))}}
           {{template "legend" .Trend.Legend}}
-          {{template "chart" (list .Trend.Chart.Plot "Sessions over time by profile" "profile-trend")}}
+          {{template "chart" (list .Trend.Chart.Plot (t "Sessions over time by profile") "profile-trend")}}
         </section>
 
         <section class="sheet">
-          {{template "sheet-head" (list "Tokens and spend per profile")}}
+          {{template "sheet-head" (list (t "Tokens and spend per profile"))}}
           <table class="table fleet-rank" data-sort>
-            <thead><tr><th>Profile</th><th>Tokens</th><th class="n fleet-wide">Sessions</th><th class="n">Spend</th></tr></thead>
+            <thead><tr><th>{{t "Profile"}}</th><th>{{t "Tokens"}}</th><th class="n fleet-wide">{{t "Sessions"}}</th><th class="n">{{t "Spend"}}</th></tr></thead>
             <tbody>
               {{range .Rows}}
                 <tr>
@@ -59,9 +59,9 @@
         </section>
 
         {{if .ManyDevices}}<details class="sheet by-device">
-          <summary class="link-btn">Show by device</summary>
+          <summary class="link-btn">{{t "Show by device"}}</summary>
           <div class="table-scroll"><table class="table fleet-devices">
-            <thead><tr><th class="fleet-on">Device</th><th class="fleet-agent">Agent</th><th class="fleet-profile">Profile</th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th><th class="n fleet-wide">Last active</th></tr></thead>
+            <thead><tr><th class="fleet-on">{{t "Device"}}</th><th class="fleet-agent">{{t "Agent"}}</th><th class="fleet-profile">{{t "Profile"}}</th><th class="n">{{t "Sessions"}}</th><th class="n">{{t "Tokens"}}</th><th class="n">{{t "Spend"}}</th><th class="n fleet-wide">{{t "Last active"}}</th></tr></thead>
             <tbody>
               {{range .Devices}}
                 <tr{{if not .Repeated}} class="is-first"{{end}}>
@@ -86,37 +86,37 @@
           {{.Mark}}
           <div>
             <h1>{{.Name}}</h1>
-            <p>{{.Agent}}{{if .On}} on {{.On}}{{end}}.{{if .Last}} Last used <time title="{{.LastFull}}">{{.Last}}</time>.{{end}}{{if .Standing}} {{.Standing}}.{{end}}</p>
+            <p>{{if .On}}{{t "{agent} on {devices}" "agent" .Agent "devices" .On}}{{else}}{{.Agent}}{{end}}.{{if .Last}} {{t "Last used // then: 3 days ago"}} <time title="{{.LastFull}}">{{.Last}}</time>.{{end}}{{if .Standing}} {{.Standing}}.{{end}}</p>
           </div>
-          {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
+          {{if .Started}}<a class="btn" href="{{.SessionsURL}}">{{t "See its sessions"}}</a>{{end}}
         </header>
         {{if not .HasData}}
-          <p class="empty empty-page">Nothing ran with this profile in this window. <a href="{{.AllTimeURL}}">Show all time</a></p>
+          <p class="empty empty-page">{{rich "Nothing ran with this profile in this window. [Show all time]({url})" "url" .AllTimeURL}}</p>
         {{else}}
         {{template "figures" .Figures}}
 
-        {{if not .Started}}{{template "none-started" "with this profile"}}{{else}}
+        {{if not .Started}}{{template "none-started" (t "No session started with this profile in this window.")}}{{else}}
         <section class="sheet">
-          {{template "sheet-head" (list "Sessions by project" (commas .Trend.Bucket .Trend.Note))}}
+          {{template "sheet-head" (list (t "Sessions by project") (commas .Trend.Bucket .Trend.Note))}}
           {{template "legend" .Trend.Legend}}
-          {{template "chart" (list .Trend.Chart.Plot "Sessions over time by project" "profile-projects")}}
+          {{template "chart" (list .Trend.Chart.Plot (t "Sessions over time by project") "profile-projects")}}
         </section>
 
         <div class="pair pair-wide-left">
           <section class="sheet">
-            {{template "sheet-head" (list "Projects")}}
-            <div class="project-list" data-by="sessions" role="table" aria-label="Projects">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
-            {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{pluralize .MoreProjects "more project" "more projects"}}</a></p>{{end}}
+            {{template "sheet-head" (list (t "Projects"))}}
+            <div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
+            {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{n .MoreProjects "{n} more project|{n} more projects"}}</a></p>{{end}}
           </section>
           <div class="stack">
-            {{if gt (len .Models) 1}}<section class="sheet">{{template "sheet-head" (list "Models")}}{{template "bars" .Models}}</section>{{end}}
-            {{if gt (len .Devices) 1}}<section class="sheet">{{template "sheet-head" (list "Devices")}}{{template "bars" .Devices}}</section>{{end}}
+            {{if gt (len .Models) 1}}<section class="sheet">{{template "sheet-head" (list (t "Models"))}}{{template "bars" .Models}}</section>{{end}}
+            {{if gt (len .Devices) 1}}<section class="sheet">{{template "sheet-head" (list (t "Devices"))}}{{template "bars" .Devices}}</section>{{end}}
           </div>
         </div>
 
         <section class="sheet">
-          {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
-          {{if .Latest}}{{template "dated-sessions" .Latest}}{{else}}<p class="empty">Only subagents ran with this profile in this window.</p>{{end}}
+          {{template "sheet-head" (list (t "Latest sessions") (t "Without subagents."))}}
+          {{if .Latest}}{{template "dated-sessions" .Latest}}{{else}}<p class="empty">{{t "Only subagents ran with this profile in this window."}}</p>{{end}}
         </section>
         {{end}}
         {{end}}

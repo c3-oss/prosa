@@ -15,31 +15,31 @@ import (
 func TestBuildPunchcardTZRotatesWithDayCarry(t *testing.T) {
 	t.Parallel()
 	// Sunday 01:00 UTC at offset -3 lands on Saturday 22:00 local.
-	_, grid := buildPunchcardTZ([]*prosav1.AnalyticsRow{aRow("0", "01", "2")}, -3)
+	_, grid := buildPunchcardTZ(en, []*prosav1.AnalyticsRow{aRow("0", "01", "2")}, -3)
 	require.Equal(t, int64(2), grid[6][22])
 	require.Equal(t, int64(0), grid[0][1])
 
 	// Saturday 23:00 UTC at offset +5 lands on Sunday 04:00 local.
-	_, grid = buildPunchcardTZ([]*prosav1.AnalyticsRow{aRow("6", "23", "1")}, 5)
+	_, grid = buildPunchcardTZ(en, []*prosav1.AnalyticsRow{aRow("6", "23", "1")}, 5)
 	require.Equal(t, int64(1), grid[0][4])
 
-	_, grid = buildPunchcardTZ([]*prosav1.AnalyticsRow{aRow("2", "14", "7")}, 0)
+	_, grid = buildPunchcardTZ(en, []*prosav1.AnalyticsRow{aRow("2", "14", "7")}, 0)
 	require.Equal(t, int64(7), grid[2][14])
 }
 
 func TestBuildPunchcardLevelsAndLabels(t *testing.T) {
 	t.Parallel()
-	view, _ := buildPunchcardTZ([]*prosav1.AnalyticsRow{
+	view, _ := buildPunchcardTZ(en, []*prosav1.AnalyticsRow{
 		aRow("1", "09", "8"),
 		aRow("1", "10", "1"),
 	}, 0)
 	require.Equal(t, int64(9), view.Total)
-	mon := view.Rows[0]
+	mon := view.Rows[1]
 	require.Equal(t, "Mon", mon.Label)
 	require.Equal(t, reliefSteps, mon.Cells[9].Level)
 	require.Equal(t, 1, mon.Cells[10].Level)
 	require.Equal(t, 0, mon.Cells[11].Level)
-	require.Equal(t, "Mon 09h: 8 sessions", mon.Cells[9].Label)
+	require.Equal(t, "Mon 9 AM: 8 sessions", mon.Cells[9].Label)
 }
 
 func TestBuildScheduleKPIs(t *testing.T) {
@@ -48,7 +48,7 @@ func TestBuildScheduleKPIs(t *testing.T) {
 	grid[0][10] = 2 // Sunday in-hours (weekend)
 	grid[2][10] = 2 // Tuesday in-hours
 	grid[2][20] = 1 // Tuesday off-hours
-	s := buildScheduleKPIs(grid)
+	s := buildScheduleKPIs(en, grid)
 	require.True(t, s.HasData)
 	require.Equal(t, "40%", s.WeekendPct)  // 2 of 5
 	require.Equal(t, "20%", s.OffHoursPct) // 1 of 5
@@ -57,7 +57,7 @@ func TestBuildScheduleKPIs(t *testing.T) {
 
 func TestBuildScheduleKPIsEmpty(t *testing.T) {
 	t.Parallel()
-	s := buildScheduleKPIs(punchcardGrid{})
+	s := buildScheduleKPIs(en, punchcardGrid{})
 	require.False(t, s.HasData)
 	require.Equal(t, "—", s.WeekendPct)
 	require.Equal(t, "—", s.BusiestDay)
@@ -65,14 +65,14 @@ func TestBuildScheduleKPIsEmpty(t *testing.T) {
 
 func TestActiveDays(t *testing.T) {
 	t.Parallel()
-	share, counts := activeDays([]*prosav1.AnalyticsRow{
+	share, counts := activeDays(en, []*prosav1.AnalyticsRow{
 		aRow("2026-06-05", "claude-code", "2"),
 		aRow("2026-06-06", "", "0"),
 		aRow("2026-06-07", "claude-code", "1"),
 		aRow("2026-06-08", "codex", "1"),
 		aRow("2026-06-09", "claude-code", "3"),
 	})
-	require.Equal(t, []string{"80%", "4 / 5 days"}, []string{share, counts})
+	require.Equal(t, []string{"80%", "4 of 5 days"}, []string{share, counts})
 }
 
 func TestBuildDurations(t *testing.T) {
@@ -82,27 +82,27 @@ func TestBuildDurations(t *testing.T) {
 	for _, length := range []time.Duration{0, 30 * time.Second, 5*time.Minute - time.Second, 5 * time.Minute, 90 * time.Minute, 3 * time.Hour} {
 		facts = append(facts, testFact(length.String(), "", at, length, 1))
 	}
-	d := buildDurations(facts)
+	d := buildDurations(en, facts)
 	require.True(t, d.HasData)
 	var bars []string
 	for _, bar := range d.Bars {
 		bars = append(bars, bar.Name+" "+bar.Value)
 	}
-	require.Equal(t, []string{"<5m 3", "5-15m 1", "15-30m 0", "30-60m 0", "1-2h 1", "2h+ 1"}, bars)
+	require.Equal(t, []string{"<5m 3", "5–15m 1", "15–30m 0", "30–60m 0", "1–2h 1", "2h+ 1"}, bars)
 	require.InDelta(t, 100, d.Bars[0].Percent, 0.01)
 	require.InDelta(t, 34, d.Bars[1].Percent, 0.01)
 	require.Zero(t, d.Bars[2].Percent, "an empty bar is listed")
 	require.Equal(t, []string{"5m", "2h 15m", "46m", "3h"}, []string{d.Median, d.P90, d.Avg, d.Longest})
 
-	require.Equal(t, "1", buildDurations([]*fact{testFact("two", "", at, 2*time.Hour, 1)}).Bars[5].Value)
+	require.Equal(t, "1", buildDurations(en, []*fact{testFact("two", "", at, 2*time.Hour, 1)}).Bars[5].Value)
 	long := &fact{Start: at.AddDate(0, 0, -90), End: at}
-	many := buildDurations(slices.Repeat([]*fact{long}, 1200))
+	many := buildDurations(en, slices.Repeat([]*fact{long}, 1200))
 	require.Equal(t, many.Median, many.Avg, "a sum past what a duration can hold")
 }
 
 func TestBuildDurationsEmpty(t *testing.T) {
 	t.Parallel()
-	d := buildDurations(nil)
+	d := buildDurations(en, nil)
 	require.False(t, d.HasData)
 	require.Len(t, d.Bars, 6)
 	require.Equal(t, "—", d.Median)
@@ -121,7 +121,7 @@ func TestOtherAgentsHaveTheirOwnColor(t *testing.T) {
 		}
 	}
 	class := func(facts []*fact) map[string]string {
-		chart, legend, _ := agentTrend(facts, newTimeline(facts, now.Add(-6*time.Hour), now), summaryAgents)
+		chart, legend, _ := agentTrend(en, facts, newTimeline(en, facts, now.Add(-6*time.Hour), now), summaryAgents)
 		out := map[string]string{}
 		for i, row := range legend {
 			require.Equal(t, row.Class, chart.Datasets[i].Class)
@@ -145,7 +145,7 @@ func delegator(id, agent string, subagents int) *fact {
 
 func TestBuildSubagentsTotals(t *testing.T) {
 	t.Parallel()
-	v := buildSubagents([]*fact{delegator("a", "codex", 2), delegator("b", "claude-code", 3), delegator("c", "claude-code", 2)})
+	v := buildSubagents(en, []*fact{delegator("a", "codex", 2), delegator("b", "claude-code", 3), delegator("c", "claude-code", 2)})
 	require.True(t, v.HasData)
 	require.Equal(t, "3", v.Parents)
 	require.Equal(t, "7", v.Children)
@@ -161,7 +161,7 @@ func TestBuildFanoutBuckets(t *testing.T) {
 	for _, n := range []int{1, 1, 2, 4, 8, 30} {
 		delegators = append(delegators, delegator(strconv.Itoa(n), "codex", n))
 	}
-	v := buildFanoutHistogram(delegators)
+	v := buildFanoutHistogram(en, delegators)
 	require.True(t, v.HasData)
 	labels := make([]string, 0, len(v.Bars))
 	counts := map[string]string{}
@@ -172,11 +172,11 @@ func TestBuildFanoutBuckets(t *testing.T) {
 	require.Equal(t, fanoutBuckets, labels) // canonical order, all buckets present
 	require.Equal(t, "2", counts["1"])
 	require.Equal(t, "1", counts["2"])
-	require.Equal(t, "1", counts["3-4"])
-	require.Equal(t, "1", counts["5-8"])
+	require.Equal(t, "1", counts["3–4"])
+	require.Equal(t, "1", counts["5–8"])
 	require.Equal(t, "1", counts["9+"])
 
-	require.False(t, buildFanoutHistogram(nil).HasData)
+	require.False(t, buildFanoutHistogram(en, nil).HasData)
 }
 
 func TestTopDelegatorsLinksAndCap(t *testing.T) {
@@ -192,12 +192,12 @@ func TestTopDelegatorsLinksAndCap(t *testing.T) {
 		}
 	}
 	up := lineageOf(facts)
-	s := &insightsScope{held: &sessionList{up: up}, facts: foldSubagents(facts, up), fam: newFamilies()}
+	s := &insightsScope{l: en, held: &sessionList{up: up}, facts: foldSubagents(facts, up), fam: newFamilies()}
 	out := s.topDelegators(8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)
 	require.Equal(t, int64(10), out[0].Subagents)
-	require.Equal(t, "11", out[0].TokensFull)
+	require.Equal(t, "11 tokens", out[0].TokensFull)
 }
 
 func TestModelChartsAgreeOnSessions(t *testing.T) {
@@ -211,7 +211,7 @@ func TestModelChartsAgreeOnSessions(t *testing.T) {
 	}
 	facts = append(facts, modelFact("y", "", until.AddDate(0, 0, -9)))
 
-	v := buildModelShare(facts, newTimeline(facts, until.AddDate(0, 0, -30), until))
+	v := buildModelShare(en, facts, newTimeline(en, facts, until.AddDate(0, 0, -30), until))
 	require.True(t, v.HasData)
 	require.Len(t, v.Legend, modelShareTopN+1)
 	require.Equal(t, legendRow{Name: "Model A", Title: "model-a", Class: "s1", Value: "9"}, v.Legend[0])
@@ -225,13 +225,13 @@ func TestModelChartsAgreeOnSessions(t *testing.T) {
 		require.True(t, sum == 0 || (sum > 99.9 && sum < 100.1), "column %d sums to %v", i, sum)
 	}
 
-	day := buildDayByModel(facts)
-	require.Equal(t, "peak 18h", day.PeakLabel)
+	day := buildDayByModel(en, facts)
+	require.Equal(t, "peak 6 PM", day.PeakLabel)
 	require.Equal(t, "Model A", day.BusiestModel)
 	require.Equal(t, v.Legend, day.Legend)
 	require.Equal(t, 9.0, day.Chart.Datasets[0].Values[18])
 	require.Equal(t, 8.0, day.Chart.Datasets[1].Values[17])
 
-	require.False(t, buildModelShare(nil, newTimeline(nil, until.AddDate(0, 0, -30), until)).HasData)
-	require.False(t, buildDayByModel(nil).HasData)
+	require.False(t, buildModelShare(en, nil, newTimeline(en, nil, until.AddDate(0, 0, -30), until)).HasData)
+	require.False(t, buildDayByModel(en, nil).HasData)
 }

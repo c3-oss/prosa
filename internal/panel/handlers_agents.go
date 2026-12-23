@@ -2,7 +2,6 @@ package panel
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -12,12 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/runs"
 )
@@ -54,6 +52,7 @@ func (p *Panel) handleAgents(w http.ResponseWriter, r *http.Request) {
 // agentsPage draws the page with the form as it was filled in. problem says
 // why it did not go through.
 func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Values, problem string) {
+	l := langOf(r)
 	machines, err := p.machines(r.Context())
 	if err != nil {
 		p.unavailable(w, r, err)
@@ -72,23 +71,23 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 	lines := p.newRunLines(r, machines, list)
 	var needs, working, next, later, finished []runLine
 	for _, run := range list {
-		l := lines.of(run)
+		line := lines.of(run)
 		switch {
-		case l.NeedsYou():
-			needs = append(needs, l)
+		case line.NeedsYou():
+			needs = append(needs, line)
 		case run.State == runs.Running:
-			working = append(working, l)
+			working = append(working, line)
 		case run.State == runs.Queued:
-			next = append(next, l)
+			next = append(next, line)
 		case run.State == runs.Saved:
-			later = append(later, l)
+			later = append(later, line)
 		default:
-			finished = append(finished, l)
+			finished = append(finished, line)
 		}
 	}
 	slices.SortStableFunc(next, func(a, b runLine) int { return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime()) })
 	data := map[string]any{
-		"Title": "Agents", "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Headline": agentsHeadline(len(needs), len(working), len(machines)),
+		"Title": l.T("Agents"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Headline": agentsHeadline(l, len(needs), len(working), len(machines)),
 		"Needs": needs, "Working": working, "Next": next, "Later": later, "LiveURL": withQuery("/agents", url.Values{}, "all", form.Get("all")),
 	}
 	if len(finished) > finishedRuns+3 && !all {
@@ -101,7 +100,7 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 	data["Finished"] = finished
 	views := make([]machineView, 0, len(machines))
 	for _, m := range machines {
-		views = append(views, newMachineView(m))
+		views = append(views, newMachineView(l, m))
 	}
 	data["Machines"] = views
 	if len(machines) > 0 {
@@ -145,20 +144,16 @@ func (p *Panel) allRuns(ctx context.Context, most int32) (list []*prosav1.Run, m
 	return list, more, nil
 }
 
-func agentsHeadline(needs, working, machines int) string {
+func agentsHeadline(l *i18n.Locale, needs, working, machines int) string {
 	switch {
 	case machines == 0:
-		return "Start agents from here"
-	case needs == 1:
-		return "1 run needs you"
-	case needs > 1:
-		return fmt.Sprintf("%d runs need you", needs)
-	case working == 1:
-		return "1 agent is working"
-	case working > 1:
-		return fmt.Sprintf("%d agents are working", working)
+		return l.T("Start agents from here")
+	case needs > 0:
+		return l.N(needs, "{n} run needs you|{n} runs need you")
+	case working > 0:
+		return l.N(working, "{n} agent is working|{n} agents are working")
 	}
-	return "No agent is working"
+	return l.T("No agent is working")
 }
 
 func (p *Panel) machines(ctx context.Context) ([]*prosav1.Machine, error) {
@@ -191,9 +186,9 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		if err != nil {
 			return nil, err
 		}
-		source = newRunSource(resp.Msg.Session)
+		source = newRunSource(langOf(r), resp.Msg.Session)
 	}
-	return newComposer(form, machines, source, last), nil
+	return newComposer(langOf(r), form, machines, source, last), nil
 }
 
 // againForm asks for what a run was asked first. Full freedom is for one time.
@@ -250,12 +245,12 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := c.request(r.PostForm, p.whoAsks(r))
 	if err != nil {
-		p.agentsPage(w, r, r.PostForm, inWords(err.Error()))
+		p.agentsPage(w, r, r.PostForm, err.Error())
 		return
 	}
 	resp, err := p.clients.Runs.CreateRun(r.Context(), connect.NewRequest(req))
-	if words, ok := runProblem(err); ok {
-		p.agentsPage(w, r, r.PostForm, words)
+	if said, ok := refusal(err); ok {
+		p.agentsPage(w, r, r.PostForm, refusalIn(langOf(r), said))
 		return
 	}
 	if err != nil {
@@ -273,33 +268,6 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) whoAsks(r *http.Request) string {
 	s, _ := p.cookie.FromRequest(r)
 	return s.Email
-}
-
-// runProblem is what the server says when a request makes no sense, which is
-// for the person who asked and not for the log.
-func runProblem(err error) (string, bool) {
-	var ce *connect.Error
-	if !errors.As(err, &ce) {
-		return "", false
-	}
-	switch ce.Code() {
-	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeAlreadyExists:
-		return inWords(ce.Message()), true
-	}
-	return "", false
-}
-
-func inWords(s string) string {
-	s = strings.TrimSpace(s)
-	first, size := utf8.DecodeRuneInString(s)
-	if size == 0 {
-		return "That did not work."
-	}
-	s = string(unicode.ToUpper(first)) + s[size:]
-	if last := s[len(s)-1]; last != '.' && last != '?' && !strings.Contains(s[strings.LastIndexByte(s, '.')+1:], ": prosa ") {
-		s += "."
-	}
-	return s
 }
 
 func (p *Panel) handleForgetMachine(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +306,7 @@ func (p *Panel) needsYou(ctx context.Context) int {
 
 // goOn is where an open session can go on: at the run it belongs to, else as a
 // new one.
-func (p *Panel) goOn(ctx context.Context, s *prosav1.Session) (to, label string) {
+func (p *Panel) goOn(ctx context.Context, l *i18n.Locale, s *prosav1.Session) (to, label string) {
 	if s.GetParentSessionId() != "" {
 		return "", ""
 	}
@@ -347,12 +315,12 @@ func (p *Panel) goOn(ctx context.Context, s *prosav1.Session) (to, label string)
 		return "", ""
 	}
 	if len(resp.Msg.Runs) > 0 {
-		return "/agents/runs/" + resp.Msg.Runs[0].Id + "#reply", "Continue"
+		return "/agents/runs/" + resp.Msg.Runs[0].Id + "#reply", l.T("Continue // a session")
 	}
 	if machines, err := p.machines(ctx); err != nil || len(machines) == 0 {
 		return "", ""
 	}
-	return withQuery("/agents", url.Values{"session": {s.Id}}) + "#new", "Continue"
+	return withQuery("/agents", url.Values{"session": {s.Id}}) + "#new", l.T("Continue // a session")
 }
 
 // --- one run -----------------------------------------------------------------------
@@ -373,6 +341,7 @@ type runPage struct {
 	Reply        []option
 	Folder       string
 	Model, Limit string
+	Effort       string
 	Tokens       string
 	SessionURL   string
 	Terminal     string
@@ -430,7 +399,7 @@ func (p *Panel) drawRun(w http.ResponseWriter, r *http.Request, id string) {
 // loadRun reads a run and its turns: the last ones, or those since from for a
 // page that is open already.
 func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error) {
-	ctx := r.Context()
+	ctx, l := r.Context(), langOf(r)
 	resp, err := p.clients.Runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id, WithChanges: true, MarkSeen: true}))
 	if err != nil {
 		return runPage{}, err
@@ -442,39 +411,40 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	}
 	page := runPage{
 		CSRF: p.csrfFromRequest(r), Run: p.newRunLines(r, machines, []*prosav1.Run{run}).of(run), PlaceURL: placeURL(runPlace(run).Slug),
-		Changes: newChangeViews(resp.Msg.Changes, !runs.Ended(run.State)), Folder: shortenHomePath(run.Folder), Asked: askedLines(resp.Msg.Messages),
+		Changes: newChangeViews(l, resp.Msg.Changes, !runs.Ended(run.State)), Folder: shortenHomePath(run.Folder), Asked: askedLines(l, resp.Msg.Messages),
 	}
 	if run.Model != "" {
-		page.Model = displayModel(run.Model)
+		page.Model = displayModel(l, run.Model)
 	}
+	page.Effort = effortName(l, run.Effort)
 	if run.LimitUsd > 0 {
-		page.Limit = formatUSD(run.LimitUsd)
+		page.Limit = l.USD(run.LimitUsd)
 	}
-	turns := p.readTurns(ctx, run, from, &page)
+	turns := p.readTurns(r, run, from, &page)
 	waits := run.State != runs.Saved && !runs.Ended(run.State)
 	page.TurnGroups = append(page.TurnGroups, pendingGroups(resp.Msg.Messages, turns, waits || page.SessionURL == "")...)
 	if waits && run.LiveText != "" {
 		page.Live = render.Markdown(run.LiveText)
 	}
-	page.Doing, page.Say = runNews(page.Run, resp.Msg.Messages)
+	page.Doing, page.Say = runNews(l, page.Run, resp.Msg.Messages)
 	switch run.Review {
 	case runs.ReviewOpen:
 		switch {
 		case !runs.Ended(run.State):
-			page.Settled = "The changes so far. You decide about them when the agent is done."
+			page.Settled = l.T("The changes so far. You decide about them when the agent is done.")
 		case page.Run.Settling() && page.Run.Away:
-			page.Settled = page.Run.Activity + ". This waits for " + page.Run.Machine + ", which is away."
+			page.Settled = l.T("{activity}. This waits for {machine}, which is away.", "activity", page.Run.Activity, "machine", page.Run.Machine)
 		default:
 			page.Settled = page.Run.Activity + "."
 		}
 	case runs.ReviewKept:
-		page.Settled = "Kept. These changes are in your project."
+		page.Settled = l.T("Kept. These changes are in your project.")
 	case runs.ReviewBranched:
-		page.Settled = "On the branch " + run.Branch + ", which waits in your project."
+		page.Settled = l.T("On the branch {branch}, which waits in your project.", "branch", run.Branch)
 	case runs.ReviewDiscarded:
-		page.Settled = "Thrown away. Nothing of this is in your project."
+		page.Settled = l.T("Thrown away. Nothing of this is in your project.")
 	default:
-		page.Settled = "The agent worked right in the project, so these changes are there."
+		page.Settled = l.T("The agent worked right in the project, so these changes are there.")
 	}
 	if i := slices.IndexFunc(machines, func(m *prosav1.Machine) bool { return m.DeviceId == run.DeviceId }); i >= 0 && run.State != runs.Saved {
 		chosen := run.Freedom
@@ -485,12 +455,13 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		if run.OwnCopy {
 			where = inCopy
 		}
-		page.Reply = freedoms(run.Agent, where, machines[i], chosen)
+		page.Reply = freedoms(l, run.Agent, where, machines[i], chosen)
 	}
 	return page, nil
 }
 
-func (p *Panel) readTurns(ctx context.Context, run *prosav1.Run, from int64, page *runPage) []*prosav1.Turn {
+func (p *Panel) readTurns(r *http.Request, run *prosav1.Run, from int64, page *runPage) []*prosav1.Turn {
+	ctx, l := r.Context(), langOf(r)
 	page.From = max(from, 0)
 	if run.SessionId == "" {
 		return nil
@@ -522,16 +493,16 @@ func (p *Panel) readTurns(ctx context.Context, run *prosav1.Run, from int64, pag
 	if page.From > 0 {
 		page.EarlierURL = page.SessionURL
 	}
-	turns := buildDisplayTurns(resp.Msg.Turns, sess.GetProjectPath())
+	turns := buildDisplayTurns(l, resp.Msg.Turns, sess.GetProjectPath())
 	if hasAgents(turns) {
-		p.linkAgents(turns, turnCut{before: page.From > 0}, p.relativesOf(ctx, sess), sessionURL)
+		p.linkAgents(turns, turnCut{before: page.From > 0}, p.relativesOf(ctx, sess), l, sessionURL)
 	}
-	page.TurnGroups = groupTurns(turns)
+	page.TurnGroups = groupTurns(l, turns)
 	if sess.GetModel() != "" {
-		page.Model = displayModel(sess.GetModel())
+		page.Model = displayModel(l, sess.GetModel())
 	}
 	if n := tokenUsageFromProto(sess.GetUsage()).TotalTokens; n > 0 {
-		page.Tokens = formatTokensCompact(n)
+		page.Tokens = l.Compact(n)
 	}
 	switch run.Agent {
 	case "claude-code":
@@ -543,29 +514,30 @@ func (p *Panel) readTurns(ctx context.Context, run *prosav1.Run, from int64, pag
 }
 
 // runNews is what the end of the page says about how the run stands.
-func runNews(run runLine, messages []*prosav1.RunMessage) (doing string, say *runSay) {
+func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing string, say *runSay) {
 	switch run.State {
 	case runs.Saved:
-		return "", &runSay{Text: "Saved for later. It starts when you say so."}
+		return "", &runSay{Text: l.T("Saved for later. It starts when you say so.")}
 	case runs.Queued:
 		switch {
 		case run.Away && len(messages) > 1:
-			return "", &runSay{Text: fmt.Sprintf("%s is away. This is sent when it is back, until %s.", run.Machine, startsUntil(messages))}
+			return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", startsUntil(l, messages))}
 		case run.Away && len(messages) > 0:
-			return "", &runSay{Text: fmt.Sprintf("%s is away. This starts when it is back, until %s. After that it goes to Later.", run.Machine, startsUntil(messages))}
+			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", startsUntil(l, messages))}
 		}
-		return "Waiting for its turn on " + run.Machine, nil
+		return l.T("Waiting for its turn on {machine}", "machine", run.Machine), nil
 	case runs.Running:
 		if run.Away {
-			return "", &runSay{Text: run.Machine + " is away. The agent may still be working there, and this page catches up when it is back.", Bad: true}
+			return "", &runSay{Text: l.T("{machine} is away. The agent may still be working there, and this page catches up when it is back.", "machine", run.Machine), Bad: true}
 		}
-		return firstNonEmpty(run.Activity, "Working"), nil
+		return firstNonEmpty(run.Activity, l.T("Working // a run")), nil
 	case runs.Waiting:
 		return "", nil
 	}
 	if n := len(messages); n > 0 && neverSent(messages[n-1:]) && messages[n-1].Error != "" {
-		text := messages[n-1].Error + " Send it again if you still want it."
-		if run.Error != "" && run.Error != messages[n-1].Error {
+		why := problems.or(l, messages[n-1].Error)
+		text := why + " " + l.T("Send it again if you still want it.")
+		if run.Error != "" && run.Error != why {
 			text = run.Error + " " + text
 		}
 		return "", &runSay{Text: text, Bad: run.State == runs.Failed}
@@ -575,39 +547,40 @@ func runNews(run runLine, messages []*prosav1.RunMessage) (doing string, say *ru
 	}
 	switch run.State {
 	case runs.Failed, runs.Interrupted:
-		return "", &runSay{Text: firstNonEmpty(run.Error, "The agent did not get to the end. Reply to go on."), Bad: run.State == runs.Failed}
+		return "", &runSay{Text: firstNonEmpty(run.Error, l.T("The agent did not get to the end. Reply to go on.")), Bad: run.State == runs.Failed}
 	case runs.Stopped:
-		return "", &runSay{Text: firstNonEmpty(run.Error, "Stopped. Reply to go on from here.")}
+		return "", &runSay{Text: firstNonEmpty(run.Error, l.T("Stopped. Reply to go on from here."))}
 	}
 	return "", nil
 }
 
-func askedLines(messages []*prosav1.RunMessage) []askedLine {
+func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
 	out := make([]askedLine, 0, len(messages))
 	for _, m := range messages {
-		from := "from the panel"
+		from, may, end := l.T("from the panel"), l.T("may look // an agent"), ""
 		if m.AskedVia == "cli" {
-			from = "from the command line"
+			from = l.T("from the command line")
 		}
-		how := []string{from, "may " + strings.ToLower(freedomName(m.Freedom))}
-		switch m.Outcome {
-		case "":
-		case runs.Interrupted:
-			how = append(how, "cut off")
-		case runs.Stopped:
-			if m.StartedAt == nil {
-				how = append(how, "not sent")
-				break
-			}
-			how = append(how, m.Outcome)
-		default:
-			how = append(how, m.Outcome)
+		switch m.Freedom {
+		case runs.Edit:
+			may = l.T("may edit // an agent")
+		case runs.Full:
+			may = l.T("may do anything // an agent")
 		}
-		if c := runCost(m.CostUsd); c != "" {
-			how = append(how, c)
+		switch {
+		case m.Outcome == runs.Done:
+			end = l.T("done // what was asked")
+		case m.Outcome == runs.Failed:
+			end = l.T("failed // what was asked")
+		case m.Outcome == runs.Interrupted:
+			end = l.T("cut off // what was asked")
+		case m.Outcome == runs.Stopped && m.StartedAt == nil:
+			end = l.T("not sent // what was asked")
+		case m.Outcome == runs.Stopped:
+			end = l.T("stopped // what was asked")
 		}
 		at := m.CreatedAt.AsTime()
-		out = append(out, askedLine{When: dayTime(at), Full: stampSeconds(at), By: m.AskedBy, How: strings.Join(how, ", ")})
+		out = append(out, askedLine{When: dayTime(l, at), Full: stampSeconds(l, at), By: m.AskedBy, How: commas(from, may, end, runCost(l, m.CostUsd))})
 	}
 	return out
 }
@@ -635,12 +608,17 @@ func (p *Panel) handleRunAction(w http.ResponseWriter, r *http.Request) {
 		p.missing(w, r)
 		return
 	}
-	words, known := runProblem(err)
+	l := langOf(r)
+	said, refused := refusal(err)
 	switch {
-	case known && r.Header.Get("HX-Request") != "":
-		http.Error(w, words, http.StatusConflict)
-	case known:
-		p.answer(w, r, http.StatusConflict, trouble{Title: "That did not work", Text: words, URL: to, Action: "Back to the run"})
+	case refused && r.Header.Get("HX-Request") != "":
+		http.Error(w, refusalIn(l, said), http.StatusConflict)
+	case refused:
+		t := trouble{Title: l.T("That did not work"), Text: l.T("The server refused this."), Reason: said, URL: to, Action: l.T("Back to the run")}
+		if words, ok := knownRefusal(l, said); ok {
+			t.Text, t.Reason = words, ""
+		}
+		p.answer(w, r, http.StatusConflict, t)
 	case err != nil:
 		slog.Error("run action failed", "id", id, "action", action, "err", err)
 		p.unavailable(w, r, err)

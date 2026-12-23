@@ -158,7 +158,9 @@ informally. Prosa lets you have a conversation with your own work history.
 - A fixed set of analytics: `sessions`, `tools`, `errors`, `models`,
   `projects`, plus compact usage views (`heatmap`, `usage`) when they help
   answer how much work happened and roughly what it cost.
-- A small, server-rendered web panel for the cross-device view.
+- A small, server-rendered web panel for the cross-device view, in English,
+  Brazilian Portuguese and Spanish. The CLI and the server speak English, since
+  agents and scripts read them.
 - A **runner** on machines whose owner turns it on: it starts Claude Code, Codex
   and Grok Build from the panel or the CLI, inside the folders, freedom and
   spending limits written on that machine. See

@@ -59,6 +59,7 @@ docs/
 │   ├── design-brief.md
 │   ├── screens.md
 │   ├── components.md
+│   ├── languages.md
 │   └── mock-prompts.md
 │
 ├── sources/                  per-agent JSONL formats

@@ -3,7 +3,7 @@ package panel
 import (
 	"cmp"
 	"crypto/rand"
-	"fmt"
+	"errors"
 	"net/url"
 	"path"
 	"slices"
@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/runs"
 )
 
@@ -36,6 +37,7 @@ type composer struct {
 	InPlace  bool
 	Gone     string // the project that was chosen, which is not open anymore
 
+	l       *i18n.Locale
 	at      *prosav1.Machine
 	folder  string
 	agent   string
@@ -63,15 +65,15 @@ type runSource struct {
 	model, repo           string
 }
 
-func newRunSource(s *prosav1.Session) *runSource {
-	title, _ := promptTitle(s.GetFirstPrompt())
+func newRunSource(l *i18n.Locale, s *prosav1.Session) *runSource {
+	title, _ := promptTitle(l, s.GetFirstPrompt())
 	repo := ""
 	if at := placeOf(s.ProjectRemote); at.Repo {
 		repo = at.Slug
 	}
 	return &runSource{
 		ID: s.Id, Title: title, URL: sessionURL(s.Id), Agent: displayAgent(s.Agent),
-		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).Name,
+		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).label(l),
 		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(), repo: repo,
 	}
 }
@@ -80,9 +82,9 @@ func sessionURL(id string) string { return withQuery("/sessions", url.Values{"se
 
 // newComposer fills the form from what was chosen, else from the session to
 // go on with, else from the last run. The freedom is never carried over.
-func newComposer(form url.Values, machines []*prosav1.Machine, source *runSource, last *prosav1.Run) *composer {
+func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, source *runSource, last *prosav1.Run) *composer {
 	c := &composer{
-		Prompt: form.Get("prompt"), RequestID: firstNonEmpty(form.Get("request"), rand.Text()), Source: source,
+		l: l, Prompt: form.Get("prompt"), RequestID: firstNonEmpty(form.Get("request"), rand.Text()), Source: source,
 		InPlace: form.Get("in_place") != "",
 	}
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
@@ -150,7 +152,7 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 			}
 			return 1
 		}
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return c.l.Compare(a.Name, b.Name)
 	})
 	for _, m := range machines {
 		if len(m.Folders) > 0 && (c.at == nil || m.DeviceId == device) {
@@ -181,37 +183,42 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	for _, m := range machines {
 		g := optionGroup{Label: m.Name}
 		if !m.Online {
-			g.Label += ", away"
+			g.Label = c.l.T("{machine}, away", "machine", m.Name)
 		}
 		same := map[string]int{}
 		for _, f := range m.Folders {
 			same[f.Name]++
 		}
+		// The projects come first, by name, and the plain folders after them.
+		folders := slices.Clone(m.Folders)
+		slices.SortStableFunc(folders, func(a, b *prosav1.MachineFolder) int {
+			if a.Git != b.Git {
+				if a.Git {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Or(c.l.Compare(a.Name, b.Name), strings.Compare(a.Path, b.Path))
+		})
 		found := false
-		for _, f := range m.Folders {
+		for _, f := range folders {
 			o := option{Value: m.DeviceId + "|" + f.Path, Label: f.Name, Selected: m == c.at && f.Path == c.folder}
 			if same[f.Name] > 1 {
-				o.Label += ", in " + path.Base(path.Dir(f.Path))
+				o.Label = c.l.T("{project}, in {folder}", "project", f.Name, "folder", path.Base(path.Dir(f.Path)))
 			}
 			if !f.Git {
-				o.Label += " (folder)"
+				o.Label = c.l.T("{name} (folder) // not a git project", "name", o.Label)
 			}
 			found = found || o.Selected
 			g.Options = append(g.Options, o)
 		}
-		slices.SortStableFunc(g.Options, func(a, b option) int {
-			return cmp.Or(
-				cmp.Compare(strings.Count(a.Label, " (folder)"), strings.Count(b.Label, " (folder)")),
-				cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)),
-			)
-		})
 		if m == c.at && !found && c.folder != "" { // a folder inside a project
 			g.Options = append([]option{{Value: m.DeviceId + "|" + c.folder, Label: shortenHomePath(c.folder), Selected: true}}, g.Options...)
 		}
 		c.Projects = append(c.Projects, g)
 	}
 	if c.folder == "" {
-		c.Projects = append([]optionGroup{{Options: []option{{Label: "Choose one", Selected: true}}}}, c.Projects...)
+		c.Projects = append([]optionGroup{{Options: []option{{Label: c.l.T("Choose one // project"), Selected: true}}}}, c.Projects...)
 	}
 	c.Machine, c.Away = c.at.Name, !c.at.Online
 	var in *prosav1.MachineFolder
@@ -231,14 +238,14 @@ func (c *composer) chooseAgent(agent string) {
 		i = max(0, slices.IndexFunc(all, func(a *prosav1.MachineAgent) bool { return a.Problem == "" }))
 	}
 	if len(all) == 0 {
-		c.Problem = "There is no agent that prosa can start on " + c.Machine + "."
+		c.Problem = c.l.T("There is no agent that prosa can start on {machine}.", "machine", c.Machine)
 		return
 	}
-	c.agent, c.Problem = all[i].Name, all[i].Problem
+	c.agent, c.Problem = all[i].Name, problems.or(c.l, all[i].Problem)
 	for n, a := range all {
 		o := option{Value: a.Name, Label: displayAgent(a.Name), Selected: n == i}
 		if a.Problem != "" {
-			o.Label += " (not ready)"
+			o.Label = c.l.T("{agent} (not ready)", "agent", o.Label)
 		}
 		c.Agents = append(c.Agents, o)
 	}
@@ -261,11 +268,29 @@ func (c *composer) chooseHow(model, effort, profile string) {
 	if model != "" && !slices.Contains(models, model) && runs.ValidModel(model) && modelFits(c.agent, model) {
 		models = append(slices.Clone(models), model)
 	}
-	c.Models = pick("As set there", models, model, displayModel)
-	c.Efforts = pick("As set there", a.Efforts, effort, titleWord)
+	c.Models = pick(c.l.T("As set there // model or effort, in the settings of the agent"), models, model, func(s string) string { return displayModel(c.l, s) })
+	c.Efforts = pick(c.l.T("As set there // model or effort, in the settings of the agent"), a.Efforts, effort, func(s string) string { return effortName(c.l, s) })
 	if len(a.Profiles) > 0 {
-		c.Profiles = pick("Default", a.Profiles, profile, func(s string) string { return s })
+		c.Profiles = pick(c.l.T("Default // the profile an agent uses by itself"), a.Profiles, profile, func(s string) string { return s })
 	}
+}
+
+// effortName is how hard an agent thinks. A word that prosa does not know
+// stays as the agent writes it.
+func effortName(l *i18n.Locale, effort string) string {
+	switch effort {
+	case "minimal":
+		return l.T("Minimal // effort")
+	case "low":
+		return l.T("Low // effort")
+	case "medium":
+		return l.T("Medium // effort")
+	case "high":
+		return l.T("High // effort")
+	case "max":
+		return l.T("Max // effort")
+	}
+	return titleWord(effort)
 }
 
 // modelFits keeps the name of a model from moving to another agent.
@@ -283,32 +308,32 @@ func (c *composer) chooseFreedom(want string) {
 	switch {
 	case c.InPlace || !c.Git:
 	case c.Perhaps:
-		where = "Changes files in a copy, or in the folder itself when it has no git."
+		where = i18n.Msg("Changes files in a copy, or in the folder itself when it has no git.")
 	default:
 		where = inCopy
 	}
-	c.Freedoms = freedoms(c.agent, where, c.at, want)
+	c.Freedoms = freedoms(c.l, c.agent, where, c.at, want)
 }
 
-const (
-	inProject = "Changes files right in the project."
-	inCopy    = "Changes files in a copy."
+var (
+	inProject = i18n.Msg("Changes files right in the project.")
+	inCopy    = i18n.Msg("Changes files in a copy.")
 )
 
-func freedoms(agent, where string, m *prosav1.Machine, chosen string) []option {
-	edit := where + " Asks you before it runs a command."
+func freedoms(l *i18n.Locale, agent, where string, m *prosav1.Machine, chosen string) []option {
+	edit := l.T(where) + " " + l.T("Asks you before it runs a command.")
 	if agent != "claude-code" {
-		edit = where + " Runs commands in its own sandbox."
+		edit = l.T(where) + " " + l.T("Runs commands in its own sandbox.")
 	}
 	out := []option{
-		{Value: runs.Look, Label: "Look", Note: "Reads and answers. Changes nothing."},
-		{Value: runs.Edit, Label: "Edit", Note: edit},
-		{Value: runs.Full, Label: "Full", Note: "Does anything on " + m.Name + " without asking."},
+		{Value: runs.Look, Label: freedomName(l, runs.Look), Note: l.T("Reads and answers. Changes nothing.")},
+		{Value: runs.Edit, Label: freedomName(l, runs.Edit), Note: edit},
+		{Value: runs.Full, Label: freedomName(l, runs.Full), Note: l.T("Does anything on {machine} without asking.", "machine", m.Name)},
 	}
 	for i := range out {
 		out[i].Selected = out[i].Value == chosen
 		if !runs.Within(out[i].Value, m.MaxFreedom) {
-			out[i].Disabled, out[i].Note = true, "Not allowed on "+m.Name+"."
+			out[i].Disabled, out[i].Note = true, l.T("Not allowed on {machine}.", "machine", m.Name)
 		}
 	}
 	return out
@@ -328,17 +353,17 @@ func (c *composer) chooseLimit(want string) {
 // request turns the form into what the server takes.
 func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunRequest, error) {
 	if c.at == nil {
-		return nil, fmt.Errorf("no machine takes runs yet")
+		return nil, errors.New(c.l.T("No machine takes runs yet."))
 	}
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
 	if folder == "" {
-		return nil, fmt.Errorf("choose a project to work in first")
+		return nil, errors.New(c.l.T("Choose a project to work in first."))
 	}
 	limit := 0.0
 	if s := strings.TrimSpace(strings.ReplaceAll(form.Get("limit"), ",", ".")); s != "" {
 		v, err := strconv.ParseFloat(strings.TrimPrefix(s, "$"), 64)
 		if err != nil || !(v > 0) {
-			return nil, fmt.Errorf("the limit is an amount of dollars, such as 2.50")
+			return nil, errors.New(c.l.T("The limit is an amount of dollars, such as {example}.", "example", c.l.Decimal(2.5, 2)))
 		}
 		limit = v
 	}
