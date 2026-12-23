@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"syscall"
 	"time"
@@ -20,7 +21,8 @@ type folder struct {
 	dir  string
 	mu   sync.Mutex
 	root *os.Root
-	dirs sync.Mutex // held while the folders of a file are made or cleared
+	held bool        // root stays
+	dirs *sync.Mutex // locked while the folders of a file are made or cleared
 }
 
 const (
@@ -28,9 +30,28 @@ const (
 	partStale = 24 * time.Hour
 )
 
-func newFolder(dir string) *folder { return &folder{dir: dir} }
+var partName = regexp.MustCompile(`^prosa-[A-Z2-7]{26}\.part$`)
 
-func (f *folder) Prepare(ctx context.Context, create bool) error {
+func newPart() string { return "prosa-" + rand.Text() + ".part" }
+
+// left says whether an interrupted write of prosa left a file behind. The folder may
+// hold files of others.
+func left(part fs.FileInfo) bool {
+	return partName.MatchString(part.Name()) && part.Mode().IsRegular() && time.Since(part.ModTime()) > partStale
+}
+
+func newFolder(dir string) *folder { return &folder{dir: dir, dirs: new(sync.Mutex)} }
+
+// Hold keeps the folder open, so it stays the same one.
+func (f *folder) Hold(string) (Backend, error) {
+	root, err := f.openRoot()
+	if err != nil {
+		return nil, err
+	}
+	return &folder{dir: f.dir, root: root, held: true, dirs: f.dirs}, nil
+}
+
+func (f *folder) Prepare(_ context.Context, create bool) error {
 	info, err := os.Stat(f.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {
@@ -53,14 +74,14 @@ func (f *folder) Prepare(ctx context.Context, create bool) error {
 	if create && isLayer(f.dir) {
 		return &Problem{Kind: Gone, Say: "The folder " + f.dir + " is inside the container, so the files would be lost with it.", Fix: "Mount a volume or a folder of the host there."}
 	}
-	if create {
-		return f.Tidy(ctx)
+	root, err := f.open()
+	if err == nil && create {
+		err = f.explain(root.MkdirAll(partDir, 0o700))
 	}
-	_, err = f.open()
 	return err
 }
 
-func (f *folder) Tidy(context.Context) error {
+func (f *folder) Tidy(context.Context, string) error {
 	root, err := f.open()
 	if err != nil {
 		return err
@@ -76,7 +97,7 @@ func (f *folder) Tidy(context.Context) error {
 func (f *folder) sweep(root *os.Root) {
 	parts, _ := fs.ReadDir(root.FS(), partDir)
 	for _, part := range parts {
-		if info, err := part.Info(); err == nil && time.Since(info.ModTime()) > partStale {
+		if info, err := part.Info(); err == nil && left(info) {
 			_ = root.Remove(path.Join(partDir, part.Name()))
 		}
 	}
@@ -87,6 +108,9 @@ func (f *folder) sweep(root *os.Root) {
 func (f *folder) open() (*os.Root, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.held {
+		return f.root, nil
+	}
 	if f.root != nil {
 		held, err := f.root.Stat(".")
 		now, err2 := os.Stat(f.dir)
@@ -96,6 +120,15 @@ func (f *folder) open() (*os.Root, error) {
 		_ = f.root.Close()
 		f.root = nil
 	}
+	root, err := f.openRoot()
+	if err != nil {
+		return nil, err
+	}
+	f.root = root
+	return root, nil
+}
+
+func (f *folder) openRoot() (*os.Root, error) {
 	root, err := os.OpenRoot(f.dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -103,7 +136,6 @@ func (f *folder) open() (*os.Root, error) {
 		}
 		return nil, f.explain(err)
 	}
-	f.root = root
 	return root, nil
 }
 
@@ -112,7 +144,7 @@ func (f *folder) Put(ctx context.Context, key string, body io.ReadSeeker, size i
 	if err != nil {
 		return err
 	}
-	part := path.Join(partDir, rand.Text())
+	part := path.Join(partDir, newPart())
 	file, err := root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return f.explain(err)

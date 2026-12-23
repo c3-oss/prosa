@@ -84,6 +84,7 @@
       <button class="btn btn-quiet" type="submit">{{t "Only look at sizes"}}</button>
     </form>{{end}}
   </section>
+  {{end}}
 
   {{if and .OldCopies (not .Job)}}
   <section class="sheet setting-row">
@@ -98,7 +99,7 @@
   </section>
   {{end}}
 
-  {{if .Growth}}
+  {{if and .Files .Growth}}
   <section class="sheet" id="growth">
     {{template "sheet-head" (list (t "How it grows") (t "Size of the files before compression"))}}
     {{template "named-choices" (list (t "By // agent, project or device") .GrowthBy)}}
@@ -109,7 +110,6 @@
     {{template "sheet-head" (list (t "Largest sessions"))}}
     {{template "bars" .Largest}}
   </section>
-  {{end}}
   {{end}}
 </div>
 {{end}}

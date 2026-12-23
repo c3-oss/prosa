@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -91,9 +92,11 @@ func (p *Place) Title() string { return p.Kind + ", " + p.Where }
 // subject begins a sentence: "Bucket raw at s3.example.com".
 func (p *Place) subject() string { return strings.ToUpper(p.Where[:1]) + p.Where[1:] }
 
-func (p *Place) readMark(ctx context.Context) (mark, error) {
+func (p *Place) readMark(ctx context.Context) (mark, error) { return p.markIn(ctx, p.backend) }
+
+func (p *Place) markIn(ctx context.Context, b Backend) (mark, error) {
 	var m mark
-	rc, err := p.backend.Open(ctx, markName, 0, -1)
+	rc, err := b.Open(ctx, markName, 0, -1)
 	if err != nil {
 		return m, err
 	}
@@ -149,7 +152,7 @@ func (p *Place) arrive(ctx context.Context, accept *acceptance) error {
 	started := time.Now()
 	id, base, err := p.identify(ctx, accept)
 	if t, ok := p.backend.(tidier); ok && err == nil {
-		err = t.Tidy(ctx)
+		err = t.Tidy(ctx, id)
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrBusy) {
 		return err
@@ -311,11 +314,13 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if !known {
 			id, base = strings.ToLower(rand.Text()), p.base0
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE base = $1)`, base).Scan(&taken); err != nil {
-				return err
+			shared := slices.ContainsFunc(p.files.places, func(q *Place) bool { return q.base0 != base && strings.HasPrefix(base, q.base0) })
+			if !shared { // no file of a place may look like one of another that is inside it
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE starts_with($1, base) OR (starts_with(base, $1) AND base NOT LIKE '%/~______/'))`, base).Scan(&shared); err != nil {
+					return err
+				}
 			}
-			if taken {
+			if shared && all == 0 {
 				base += "~" + id[:6] + "/"
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO storage_places(id, base, address, name) VALUES ($1, $2, $3, $4)`, id, base, p.Address, p.Name); err != nil {
@@ -469,6 +474,41 @@ func (p *Place) is(base string) error {
 	return p.swapped()
 }
 
+// grip is a place to work on. A sure one changes only the disk that has the mark, whatever
+// comes to its address meanwhile.
+type grip struct {
+	Backend
+	sure bool
+}
+
+func (g grip) release() {
+	if g.sure {
+		_ = g.Close()
+	}
+}
+
+// take gets hold of the place with this base, after a look at its mark.
+func (p *Place) take(ctx context.Context, base string) (grip, error) {
+	h, ok := p.backend.(holder)
+	if ok = ok && p.files.pool != nil; !ok {
+		return grip{Backend: p.backend}, p.still(ctx, base)
+	}
+	for range 2 {
+		if id, now := p.who(); now == base {
+			if held, err := h.Hold(id); err == nil {
+				if m, err := p.markIn(ctx, held); err == nil && m.ID == id {
+					return grip{held, true}, nil
+				}
+				_ = held.Close()
+			}
+		}
+		if err := p.still(ctx, base); err != nil {
+			return grip{}, err
+		}
+	}
+	return grip{}, p.swapped()
+}
+
 func (p *Place) swapped() error {
 	return &Problem{Kind: Other, Say: "Another place of prosa came to " + p.Where + " meanwhile.", Fix: "Put the right one back, or try again to use this one."}
 }
@@ -502,20 +542,16 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
-	if err := p.still(ctx, base); err != nil {
+	g, err := p.take(ctx, base)
+	if err != nil {
 		return "", 0, err
 	}
-	if err := p.backend.Put(ctx, key, body, size); err != nil {
+	defer g.release()
+	if err := g.Put(ctx, key, body, size); err != nil {
 		if unclear(err) {
-			p.undo(ctx, base, key)
+			p.undo(ctx, g, base, key)
 		}
 		return "", 0, err
-	}
-	if p.onDisk() { // it may have been swapped during the write
-		if err := p.still(ctx, base); err != nil {
-			p.undo(ctx, base, key)
-			return "", 0, err
-		}
 	}
 	p.mu.Lock()
 	sick := p.health.Problem != nil
@@ -538,10 +574,14 @@ func unclear(err error) bool {
 
 // undo removes a file that may have been stored although its write failed. When it is
 // not certain that it is gone, Clean gets it.
-func (p *Place) undo(ctx context.Context, base, key string) {
+func (p *Place) undo(ctx context.Context, g grip, base, key string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if cmpErr(p.backend.Remove(ctx, key), p.still(ctx, base)) != nil {
+	err := g.Remove(ctx, key)
+	if err == nil && !g.sure {
+		err = p.still(ctx, base)
+	}
+	if err != nil {
 		p.files.leave(ctx, "", base+key)
 	}
 }
@@ -559,41 +599,56 @@ func (p *Place) failed(err error) error {
 // open reads a range of the original file under key, in the place with this base.
 // With doubt, it also reads from one that has no mark.
 func (p *Place) open(ctx context.Context, base, key string, offset, length int64, doubt bool) (rc io.ReadCloser, total int64, err error) {
+	var g grip
 	unsure := p.ready(ctx)
 	if unsure == nil {
-		unsure = p.still(ctx, base)
+		g, unsure = p.take(ctx, base)
 	}
 	if unsure != nil && (!doubt || !AsProblem(unsure).Kind.unsure()) {
 		return nil, 0, unsure
 	}
 	if unsure != nil { // that may be some seconds old, and another place there by now
-		if _, err := p.readMark(ctx); !errors.Is(err, ErrNotFound) {
+		if err := p.is(base); err != nil {
+			return nil, 0, err
+		}
+		g = grip{Backend: p.backend}
+		if h, ok := p.backend.(holder); ok {
+			held, err := h.Hold(p.ID())
+			if err != nil {
+				return nil, 0, err
+			}
+			g = grip{held, true}
+		}
+	}
+	defer g.release() // a file that is open stays so
+	if unsure != nil {
+		if _, err := p.markIn(ctx, g); !errors.Is(err, ErrNotFound) {
 			return nil, 0, cmpErr(err, unsure)
 		}
 	}
-	if err := p.is(base); err != nil {
-		return nil, 0, err
-	}
 	if strings.HasSuffix(key, packExt) {
-		rc, total, err = openPacked(ctx, p.backend, key, offset, length)
-	} else if total, err = p.backend.Size(ctx, key); err == nil {
+		rc, total, err = openPacked(ctx, g.Backend, key, offset, length)
+	} else if total, err = g.Size(ctx, key); err == nil {
 		if offset >= total {
 			return io.NopCloser(bytes.NewReader(nil)), total, nil
 		}
 		if length >= 0 {
 			length = min(length, total-offset)
 		}
-		rc, err = p.backend.Open(ctx, key, offset, length)
+		rc, err = g.Open(ctx, key, offset, length)
 	}
 	if errors.Is(err, ErrNotFound) {
 		if unsure != nil {
 			return nil, 0, unsure
 		}
+		if g.sure {
+			return nil, 0, err
+		}
 		if err := p.still(ctx, base); err != nil {
 			return nil, 0, err
 		}
 	}
-	if _, local := p.backend.(*folder); !local && broken(err) {
+	if _, local := p.backend.(holder); !local && broken(err) {
 		return nil, 0, p.brokeOff(err)
 	} else if !local && err == nil {
 		rc = limited{p.reading(rc), rc}
@@ -607,7 +662,7 @@ func (p *Place) reading(r io.Reader) readerFunc {
 	return func(b []byte) (int, error) {
 		n, err := r.Read(b)
 		var known *Problem
-		if err != nil && err != io.EOF && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, context.Canceled) {
+		if err != nil && err != io.EOF && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
 			err = p.brokeOff(err)
 		}
 		return n, err
@@ -655,18 +710,17 @@ func (p *Place) removable(ctx context.Context, base, key string) error {
 }
 
 // remove deletes a file of the place with this base. Another disk can come to the
-// address at any moment, and may be a copy of this one from before it had a mark. A
-// name with the id of this place leads to nothing that another one uses.
+// address at any moment, and may be a copy of this one with the same files.
 func (p *Place) remove(ctx context.Context, base, key string) error {
 	if err := p.removable(ctx, base, key); err != nil {
 		return err
 	}
-	if id, _ := p.who(); !p.onDisk() || strings.HasPrefix(path.Base(key), id) {
-		if err := p.backend.Remove(ctx, key); err != nil || !p.onDisk() {
-			return err
-		}
+	g, err := p.take(ctx, base)
+	if err != nil {
+		return err
 	}
-	return p.still(ctx, base) // on another disk it was not there to delete
+	defer g.release()
+	return g.Remove(ctx, key)
 }
 
 // look asks the place how it is.
@@ -684,7 +738,12 @@ func (p *Place) look(ctx context.Context) {
 	err := p.confirm(ctx)
 	took := time.Since(started)
 	if err == nil && stuck {
-		err = p.try(ctx, nil)
+		if t, ok := p.backend.(tidier); ok { // what it needs may be gone
+			err = t.Tidy(ctx, p.ID())
+		}
+		if err == nil {
+			err = p.try(ctx, nil)
+		}
 	}
 	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		if err == nil {
@@ -764,9 +823,14 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 		p.trial = id + "-" + strings.ToLower(rand.Text()) + ".test"
 	}
 	key, body := p.trial, make([]byte, testSize)
+	g, err := p.take(ctx, base)
+	if err != nil {
+		return err
+	}
+	defer g.release()
 	_, _ = rand.Read(body)
 	read := func(offset, length int64) error {
-		rc, err := p.backend.Open(ctx, key, offset, length)
+		rc, err := g.Open(ctx, key, offset, length)
 		if err != nil {
 			return err
 		}
@@ -787,7 +851,7 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 	wrote, removed := false, false
 	defer func() {
 		if wrote && !removed {
-			p.undo(ctx, base, key)
+			p.undo(ctx, g, base, key)
 		}
 	}()
 	for _, step := range []struct {
@@ -795,14 +859,14 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 		do   func() error
 	}{
 		{"Write 1 MB", func() error {
-			err := p.backend.Put(ctx, key, bytes.NewReader(body), testSize)
+			err := g.Put(ctx, key, bytes.NewReader(body), testSize)
 			wrote = err == nil || unclear(err)
 			return err
 		}},
 		{"Read it back", func() error { return read(0, -1) }},
 		{"Read a part", func() error { return read(testSize/2, 64<<10) }},
 		{"Remove it", func() error {
-			err := p.backend.Remove(ctx, key)
+			err := g.Remove(ctx, key)
 			removed = err == nil
 			if steps == nil {
 				return nil

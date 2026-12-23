@@ -406,6 +406,9 @@ func serveSFTP(wire net.Conn, config *ssh.ServerConfig, handlers *sftp.Handlers)
 		if err != nil {
 			return
 		}
+		if conn.User() == "mute" {
+			continue
+		}
 		go func() {
 			for r := range requests {
 				_ = r.Reply(r.Type == "subsystem", nil)
@@ -483,7 +486,7 @@ func TestSFTPGivesUpOneFileAlone(t *testing.T) {
 // A removal clears empty folders, also right when a write needs them.
 func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 	t.Parallel()
-	b := &folder{dir: t.TempDir()}
+	b := newFolder(t.TempDir())
 	require.NoError(t, b.Prepare(t.Context(), true))
 	ctx, stop := context.WithCancel(t.Context())
 	var g sync.WaitGroup
@@ -498,4 +501,102 @@ func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 		require.NoError(t, b.Put(t.Context(), "a/b/c/x", strings.NewReader("x"), 1))
 		require.NoError(t, b.Remove(t.Context(), "a/b/c/x"))
 	}
+}
+
+// The folder may be one that somebody else keeps files in.
+func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
+	t.Parallel()
+	far := startSFTP(t, nil)
+	_, at, _ := strings.Cut(strings.TrimPrefix(far.Address, "sftp://"), "/")
+	at, _, _ = strings.Cut(at, "?")
+	near := t.TempDir()
+	for dir, b := range map[string]interface {
+		Backend
+		tidier
+	}{near: newFolder(near), "/" + at: mustOpen(t, subject{setting: far}).(*remoteFolder)} {
+		id := strings.ToLower(rand.Text())
+		work := filepath.Join(dir, partDir)
+		if dir != near {
+			work = filepath.Join(work, id)
+		}
+		require.NoError(t, os.MkdirAll(work, 0o700))
+		long := time.Now().Add(-48 * time.Hour)
+		for name, stays := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
+			file := filepath.Join(work, name)
+			require.NoError(t, os.WriteFile(file, nil, 0o600))
+			require.NoError(t, os.Chtimes(file, long, long))
+			require.NoError(t, b.Prepare(t.Context(), true))
+			require.NoError(t, b.Tidy(t.Context(), id))
+			_, err := os.Stat(file)
+			require.Equal(t, stays, err == nil, name)
+		}
+	}
+}
+
+// An SSH server can let everyone in and then say nothing.
+func TestSFTPThatNeverStarts(t *testing.T) {
+	t.Parallel()
+	setting := startSFTP(t, &sftp.Handlers{})
+	b := mustOpen(t, subject{setting: setting})
+	b.(*remoteFolder).config.User = "mute"
+	started := time.Now()
+	err := b.Prepare(t.Context(), false)
+	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
+	require.Less(t, time.Since(started), 2*sshTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	started = time.Now()
+	require.Error(t, b.Prepare(ctx, false))
+	require.Less(t, time.Since(started), sshTimeout/2)
+}
+
+// stuck is a file that never gives its bytes.
+type stuck struct{ until <-chan struct{} }
+
+func (s stuck) Fileread(*sftp.Request) (io.ReaderAt, error) { return s, nil }
+
+func (s stuck) ReadAt([]byte, int64) (int, error) {
+	<-s.until
+	return 0, io.EOF
+}
+
+func TestAReadThatHangsCanBeGivenUp(t *testing.T) {
+	t.Parallel()
+	b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: stuck{t.Context().Done()}})})
+	ctx, cancel := context.WithCancel(t.Context())
+	rc, err := b.Open(ctx, "k", 0, -1)
+	require.NoError(t, err)
+	time.AfterFunc(100*time.Millisecond, cancel)
+	started := time.Now()
+	_, err = io.ReadAll(rc)
+	require.Error(t, err)
+	_ = rc.Close()
+	require.Less(t, time.Since(started), 2*sshPatience)
+}
+
+// On the disk of another place the work folder is missing, so nothing changes there.
+func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
+	t.Parallel()
+	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
+	mine, theirs := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
+	require.NoError(t, b.Prepare(t.Context(), true))
+	require.NoError(t, b.Tidy(t.Context(), theirs))
+	held, err := b.Hold(mine)
+	require.NoError(t, err)
+	require.NoError(t, b.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
+	require.ErrorContains(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1), "Another disk")
+	require.ErrorContains(t, held.Remove(t.Context(), "dev/k"), "Another disk")
+	_, err = b.Size(t.Context(), "dev/k")
+	require.NoError(t, err)
+	_, err = b.Size(t.Context(), "dev/new")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	require.NoError(t, b.Tidy(t.Context(), mine), "it is the disk of this place now")
+	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
+	require.ErrorIs(t, err, ErrNotFound)
+	require.NoError(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1))
+	require.NoError(t, held.Remove(t.Context(), "dev/k"))
+	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
+	_, err = b.Size(t.Context(), "dev/k")
+	require.ErrorIs(t, err, ErrNotFound)
 }

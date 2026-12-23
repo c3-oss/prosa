@@ -172,6 +172,9 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 	if _, has := u.User.Password(); has || (u.User != nil && u.Scheme != "sftp") {
 		return fail("take the password out of the address and put it in %s_SECRET, so that the address can be shown", s.Var)
 	}
+	if strings.Contains(s.Address, "#") {
+		return fail("write # as %%23 in the address")
+	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return fail("the options after the question mark cannot be read. A %% in them is written as %%25")

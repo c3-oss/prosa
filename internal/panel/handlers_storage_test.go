@@ -194,3 +194,21 @@ func TestHomeSaysThatStorageNeedsAttention(t *testing.T) {
 	svc.storage.Places[0].Trouble = &prosav1.StorageTrouble{Say: "The disk is full."}
 	require.Contains(t, alert(), "The disk is full.")
 }
+
+// A test of the first place can leave a file behind before there is any session.
+func TestOldCopiesShowWithoutSessions(t *testing.T) {
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{{Name: "main", Kind: "Folder", Where: "/data/raw", Current: true}}, OldCopies: 1}}
+	page := askStorage(t, newStoragePanel(t, svc), http.MethodGet, "/settings/storage", nil).Body.String()
+	require.Contains(t, page, "No files yet.")
+	require.Contains(t, page, "Remove them")
+}
+
+func TestAMoveTellsOnlyOfItsOwnCopies(t *testing.T) {
+	job := &prosav1.StorageJob{Kind: "move", State: "done", RemoveOld: true, DoneFiles: 2, FinishedAt: timestamppb.Now()}
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{LastMove: job, OldCopies: 5}}
+	p := newStoragePanel(t, svc)
+	page := func() string { return askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String() }
+	require.Contains(t, page(), "2 files moved. The old copies are removed.")
+	job.KeptFiles, job.FailedFiles = 1, 1
+	require.Contains(t, page(), "1 file could not be read, see below. 1 old copy is still there, see below.")
+}

@@ -240,8 +240,7 @@ func timeLeft(l *i18n.Locale, d time.Duration) string {
 }
 
 // outcome is what to say about a job that has ended.
-// old is how many old copies there still are.
-func outcome(l *i18n.Locale, j *prosav1.StorageJob, old int64) string {
+func outcome(l *i18n.Locale, j *prosav1.StorageJob) string {
 	var out []string
 	stopped := j.State == "stopped"
 	switch j.Kind {
@@ -254,8 +253,8 @@ func outcome(l *i18n.Locale, j *prosav1.StorageJob, old int64) string {
 			out = append(out, l.N(j.FailedFiles, "{n} file could not be read, see below.|{n} files could not be read, see below."))
 		}
 		switch {
-		case j.RemoveOld && old > 0:
-			out = append(out, l.N(old, "{n} old copy is still there, see below.|{n} old copies are still there, see below."))
+		case j.KeptFiles > 0:
+			out = append(out, l.N(j.KeptFiles, "{n} old copy is still there, see below.|{n} old copies are still there, see below."))
 		case j.RemoveOld:
 			out = append(out, l.T("The old copies are removed."))
 		case j.FailedFiles == 0:
@@ -318,12 +317,12 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 	for _, j := range []*prosav1.StorageJob{msg.LastMove, msg.LastCheck, msg.LastClean} {
 		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == nil {
 			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
-				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j, msg.OldCopies), j.FailedFiles+j.KeptFiles > 0
+				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j), j.FailedFiles+j.KeptFiles > 0
 			}
 		}
 	}
 	if j := msg.LastCheck; j != nil {
-		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(l, j.FinishedAt.AsTime()), stamp(l, j.FinishedAt.AsTime()), outcome(l, j, 0)
+		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(l, j.FinishedAt.AsTime()), stamp(l, j.FinishedAt.AsTime()), outcome(l, j)
 	}
 
 	held, err := p.index.soon(r.Context(), indexFrom)

@@ -66,11 +66,23 @@ The mark is read again before every write, read and removal. A job reads it once
 before it believes what it found out about a file, because it may remove another copy
 for that reason.
 
-A folder or an SFTP server can lead to another disk at any moment, and that one may be a
-copy with the same files. So the name of each file begins with the ID of its place, and
-no other place uses a file with that name. On a disk prosa deletes only files named like
-that, and reads the mark again afterwards. A file that came there in another way, such as
-with a bucket that was copied to a folder, is left for the owner to delete.
+A folder or an SFTP server can lead to another disk at any moment, also between the look
+at the mark and the write, and that disk may be a copy with the same files. So what prosa
+changes there is tied to the disk that has the mark (`Hold`):
+
+- A folder is opened once, and the mark, the write and the removal go through that handle.
+- SFTP has no such handle. There each place has a work folder that is called like its ID,
+  `.parts/<place-id>`. A new file is written there and renamed, and a file is renamed into
+  it before it is removed. On the disk of another place that folder is missing, so the
+  renaming fails and nothing changes.
+
+The name of each file begins with the ID of its place too, and on a disk prosa deletes only
+files named like that. A file that came there in another way, such as with a bucket that was
+copied to a folder, is left for the owner to delete. In `.parts` it removes only what has
+the names that prosa gives, a day after it was written.
+
+A place can be inside another one, such as a folder in the folder of another place. Its
+`base` then gets a part with its ID, so that no file of one looks like one of the other.
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
@@ -153,6 +165,10 @@ repaired from an old copy when a good one is left. Otherwise it goes into
 `storage_problems`, and `sync_state.last_hash` of its session is emptied. From then
 on the manifest no longer confirms the file: `prosa prune` keeps the device's copy,
 and the next `prosa sync` sends it again. Only a whole read clears a problem.
+
+All numbers survive a server that dies: what is done is counted from the sessions or from
+the copies that are left, a repair is counted where it is written, and the failed files are
+saved together with the point that the job has reached.
 
 **Clean** removes old copies. It reads the file that took the place of each one
 first, because this may be the last good copy. A copy that prosa did not write, or whose

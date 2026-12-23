@@ -153,11 +153,6 @@ func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	for _, step := range p.Test(ctx) {
-		if step.Err != nil {
-			return nil, refused(step.Err)
-		}
-	}
 	if err := h.Raw.Choose(ctx, p); err != nil {
 		return nil, refused(err)
 	}

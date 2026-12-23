@@ -192,10 +192,13 @@ func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, err
 	}, nil
 }
 
-// Choose sends new files to p from now on.
+// Choose sends new files to p from now on, when it takes them.
 func (f *Files) Choose(ctx context.Context, p *Place) error {
 	if err := p.ready(ctx); err != nil {
 		return err
+	}
+	if err := p.try(ctx, nil); err != nil {
+		return p.failed(err)
 	}
 	return pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error { return f.choose(ctx, tx, p) })
 }

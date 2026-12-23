@@ -571,6 +571,7 @@ func TestSettings(t *testing.T) {
 		{"cannot keep files in \"ftp\"", "PROSA_STORAGE=ftp://host/raw"},
 		{"take the password out", "PROSA_STORAGE=sftp://u:hunter2@h/raw"},
 		{"PROSA_STORAGE_SECRET", "PROSA_STORAGE=sftp://u@h/raw"},
+		{"write # as %23", "PROSA_STORAGE=file:///mnt/disk#1/raw"},
 		{"has no user", "PROSA_STORAGE=sftp://h/raw"},
 		{"has no option \"reigon\"", "PROSA_STORAGE=s3://b?reigon=x"},
 		{"needs both", "PROSA_STORAGE=s3://bucket PROSA_STORAGE_KEY=k"},

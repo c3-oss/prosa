@@ -3,7 +3,6 @@ package rawstore
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -81,17 +81,28 @@ func (f *remoteFolder) connect(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, explainNet(f.host, err)
 	}
-	_ = wire.SetDeadline(time.Now().Add(sshTimeout))
+	stop := context.AfterFunc(ctx, func() { _ = wire.Close() })
+	defer stop()
+	started := time.Now()
+	_ = wire.SetDeadline(started.Add(sshTimeout))
 	conn, channels, requests, err := ssh.NewClientConn(wire, f.host, f.config)
 	if err != nil {
 		_ = wire.Close()
 		return nil, f.explain(err)
 	}
-	_ = wire.SetDeadline(time.Time{})
 	f.conn = ssh.NewClient(conn, channels, requests)
 	client, err := sftp.NewClient(f.conn, sftp.UseConcurrentWrites(true))
+	if err == nil {
+		err = wire.SetDeadline(time.Time{})
+	}
 	if err != nil {
 		_ = f.conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if time.Since(started) >= sshTimeout {
+			return nil, &Problem{Kind: Unreachable, Say: f.host + " lets this user in and then does not answer.", Fix: "Check its SSH server.", Err: err}
+		}
 		return nil, &Problem{Kind: Denied, Say: f.host + " lets this user in, but does not offer SFTP.", Fix: "Turn on the sftp subsystem of its SSH server.", Err: err}
 	}
 	f.client = client
@@ -118,18 +129,10 @@ func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) er
 		if err != nil {
 			return err
 		}
-		// Others use the same connection, so it only goes when it hangs.
-		ended := make(chan struct{})
-		stop := context.AfterFunc(ctx, func() {
-			select {
-			case <-ended:
-			case <-time.After(sshPatience):
-				f.drop(client)
-			}
-		})
+		ended := f.watch(ctx, client)
 		err = do(client)
-		close(ended)
-		if !stop() && ctx.Err() != nil {
+		ended()
+		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if lost(err) {
@@ -140,6 +143,20 @@ func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) er
 		}
 		return f.explain(err)
 	}
+}
+
+// watch closes the connection when something still goes on a while after ctx has ended.
+// Others use the same connection, so it only goes when it hangs.
+func (f *remoteFolder) watch(ctx context.Context, client *sftp.Client) (ended func()) {
+	over := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-over:
+		case <-time.After(sshPatience):
+			f.drop(client)
+		}
+	})
+	return sync.OnceFunc(func() { stop(); close(over) })
 }
 
 func lost(err error) bool {
@@ -168,30 +185,110 @@ func (f *remoteFolder) Prepare(ctx context.Context, create bool) error {
 	if err != nil || !create {
 		return err
 	}
-	return f.Tidy(ctx)
+	return f.with(ctx, func(c *sftp.Client) error { return c.MkdirAll(path.Join(f.dir, partDir)) })
 }
 
-func (f *remoteFolder) Tidy(ctx context.Context) error {
+// SFTP cannot keep a folder open. So each place has a work folder that is called like its
+// id, and every file goes through it when it is written and when it is removed. On the disk
+// of another place that folder is not there, and the renaming fails. A copy of a disk has
+// it too, until the copy becomes a place of its own.
+type heldFar struct {
+	*remoteFolder
+	work string
+}
+
+var workName = regexp.MustCompile(`^[a-z2-7]{26}$`)
+
+func (f *remoteFolder) Hold(id string) (Backend, error) {
+	return heldFar{f, path.Join(f.dir, partDir, id)}, nil
+}
+
+func (heldFar) Close() error { return nil }
+
+func (f *remoteFolder) Tidy(ctx context.Context, id string) error {
 	return f.with(ctx, func(c *sftp.Client) error {
-		if err := c.MkdirAll(path.Join(f.dir, partDir)); err != nil {
+		parts := path.Join(f.dir, partDir)
+		if err := c.MkdirAll(path.Join(parts, id)); err != nil {
 			return err
 		}
-		parts, _ := c.ReadDir(path.Join(f.dir, partDir))
-		for _, part := range parts {
-			if time.Since(part.ModTime()) > partStale {
-				_ = c.Remove(path.Join(f.dir, partDir, part.Name()))
+		works, _ := c.ReadDir(parts)
+		for _, work := range works {
+			if !work.IsDir() || !workName.MatchString(work.Name()) {
+				continue
+			}
+			files, _ := c.ReadDir(path.Join(parts, work.Name()))
+			for _, file := range files {
+				if partName.MatchString(file.Name()) && (work.Name() != id || left(file)) {
+					_ = c.Remove(path.Join(parts, work.Name(), file.Name()))
+				}
+			}
+			if work.Name() != id {
+				_ = c.RemoveDirectory(path.Join(parts, work.Name()))
 			}
 		}
 		return nil
 	})
 }
 
+func (h heldFar) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	return h.gone(ctx, h.put(ctx, h.work, key, body, size))
+}
+
+// gone says that the work folder is not there, when that is why something was not found.
+func (h heldFar) gone(ctx context.Context, err error) error {
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return cmpErr(h.with(ctx, func(c *sftp.Client) error {
+		_, err := c.Stat(h.work)
+		if errors.Is(err, ErrNotFound) {
+			return &Problem{Kind: Other, Say: "The folder " + h.work + " is not on " + h.host + ". Another disk may be there.", Fix: "Put the right one back, or restart the server."}
+		}
+		return err
+	}), err)
+}
+
+func (h heldFar) Remove(ctx context.Context, key string) error {
+	for try := 1; ; try++ {
+		err := h.with(ctx, func(c *sftp.Client) error {
+			part, name := path.Join(h.work, newPart()), path.Join(h.dir, key)
+			err := c.PosixRename(name, part)
+			if unsupported(err) {
+				err = c.Rename(name, part)
+			}
+			if err != nil {
+				return err
+			}
+			if err := c.Remove(part); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			h.clear(c, key)
+			return nil
+		})
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if err := h.gone(ctx, err); !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if _, err := h.Size(ctx, key); errors.Is(err, ErrNotFound) {
+			return nil // there was none
+		} else if err != nil || try == 3 {
+			return cmpErr(err, fmt.Errorf("%s stays on %s", key, h.host))
+		}
+	}
+}
+
 func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	return f.put(ctx, path.Join(f.dir, partDir), key, body, size)
+}
+
+func (f *remoteFolder) put(ctx context.Context, work, key string, body io.ReadSeeker, size int64) error {
 	return f.with(ctx, func(c *sftp.Client) (err error) {
 		if _, err := body.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		part, name := path.Join(f.dir, partDir, rand.Text()), path.Join(f.dir, key)
+		part, name := path.Join(work, newPart()), path.Join(f.dir, key)
 		file, err := c.Create(part)
 		if err != nil {
 			return err
@@ -298,7 +395,11 @@ func (f *remoteFolder) Open(ctx context.Context, key string, offset, length int6
 			_ = file.Close()
 			return err
 		}
-		rc = limit(file, length)
+		ended := f.watch(ctx, c) // it is read after this returns
+		rc = limited{limit(file, length), closerFunc(func() error {
+			defer ended()
+			return file.Close()
+		})}
 		return nil
 	})
 	return rc, err
@@ -315,15 +416,24 @@ func (f *remoteFolder) Size(ctx context.Context, key string) (size int64, err er
 	return size, err
 }
 
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
+
 func (f *remoteFolder) Remove(ctx context.Context, key string) error {
 	return f.with(ctx, func(c *sftp.Client) error {
 		if err := c.Remove(path.Join(f.dir, key)); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		for dir := path.Dir(key); dir != "." && c.RemoveDirectory(path.Join(f.dir, dir)) == nil; dir = path.Dir(dir) {
-		}
+		f.clear(c, key)
 		return nil
 	})
+}
+
+// clear removes the folders of a file that are empty now.
+func (f *remoteFolder) clear(c *sftp.Client, key string) {
+	for dir := path.Dir(key); dir != "." && c.RemoveDirectory(path.Join(f.dir, dir)) == nil; dir = path.Dir(dir) {
+	}
 }
 
 func (f *remoteFolder) Room(ctx context.Context) (free int64, err error) {
