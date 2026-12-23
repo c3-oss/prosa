@@ -46,13 +46,17 @@ func newPruneCmd() *cobra.Command {
 		Long: "prune deletes the local raw files of sessions the server confirmed\n" +
 			"holding, once they have been inactive for the --older-than window.\n" +
 			"Sessions stay listed, searchable, and viewable from the local store;\n" +
-			"`prosa show --raw` streams a pruned raw from the server.",
+			"`prosa show --raw` streams a pruned raw from the server.\n" +
+			"\n" +
+			"A file stays here when the server keeps its own over SFTP. A disk there\n" +
+			"can be swapped without prosa noticing, so prosa deletes nothing because\n" +
+			"of a file there.",
 		RunE: runPrune,
 	}
 	cmd.Flags().StringVar(&pruneOlderThanFlag, "older-than", "30d",
 		"prune sessions whose last activity is older than this window (e.g. 30d, 12h)")
 	cmd.Flags().BoolVar(&pruneDryRunFlag, "dry-run", false,
-		"list what would be pruned without deleting anything")
+		"estimate what would be pruned from what the server lists, without having it read its copies, and delete nothing")
 	cmd.Flags().IntVar(&pruneLimitFlag, "limit", 0,
 		"cap the number of sessions pruned (0 = no limit)")
 	return cmd
@@ -150,6 +154,12 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("confirm sessions with the server: %s", rpc.ConnectError(err))
 	}
 
+	// Said before anything goes, and once for all of them.
+	if n := countUnproven(serverHas, candidates); n > 0 && !g.JSON {
+		fmt.Fprintf(os.Stderr, "Files that stay here: %d. The server keeps them over SFTP. A disk there can be swapped\n"+
+			"without prosa noticing, so prosa deletes nothing because of a file there.\n", n)
+	}
+
 	var pruned, skipped, errCount int
 	var reclaimed int64
 	agents := map[string]struct{}{}
@@ -197,7 +207,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 				rec.Err = perr.Error()
 			}
 			_ = enc.Encode(rec)
-		} else if perr != nil {
+		} else if perr != nil && !serverHas[c.ID].Unproven {
 			fmt.Fprintf(os.Stderr, "prune %s: %v\n", c.ID, perr)
 		}
 	}
@@ -246,6 +256,8 @@ var confirmHeld = func(ctx context.Context, server, token string, c store.PruneC
 		}
 	case err != nil:
 		return fmt.Errorf("the server could not read its copy, so this one stays: %s", rpc.ConnectError(err))
+	case resp.Msg.Unproven:
+		return errUnproven
 	case !resp.Msg.Held:
 		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
 	}
@@ -263,10 +275,24 @@ func pruneFinished(errCount int) error {
 // confirmed. The file must stay; a newer import may already own it.
 var errRawChanged = errors.New("local raw changed since the server confirmed it; skipping")
 
+var errUnproven = errors.New("the server keeps its copy over SFTP, where a disk can be swapped without prosa noticing, so this one stays")
+
+func countUnproven(serverHas map[string]serverManifestRow, candidates []store.PruneCandidate) (n int) {
+	for _, c := range candidates {
+		if serverHas[c.ID].Unproven {
+			n++
+		}
+	}
+	return n
+}
+
 func pruneServerReject(serverHas map[string]serverManifestRow, c store.PruneCandidate) error {
 	remote, ok := serverHas[c.ID]
 	if !ok || remote.RawHash != c.RawHash {
 		return fmt.Errorf("not confirmed on server (hash mismatch or missing); skipping")
+	}
+	if remote.Unproven {
+		return errUnproven
 	}
 	if remote.ProjectionVersion < c.ProjectionVersion {
 		return fmt.Errorf("server projection is stale; sync first, then prune")

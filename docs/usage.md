@@ -123,7 +123,7 @@ never deletes anything.
 ### Reclaiming disk
 
 ```sh
-prosa prune --dry-run               # list what the server says it has, delete nothing
+prosa prune --dry-run               # estimate from what the server lists, delete nothing
 prosa prune                         # delete raws older than 30 days
 prosa prune --older-than 90d        # custom age (last activity)
 prosa prune --limit 100             # cap successful prunes; skips do not consume it
@@ -136,7 +136,9 @@ analytics live in `store.db`). Safety model: a candidate needs a locally
 recorded push whose hash still matches the raw, the server has to list that
 hash too, and right before a file is deleted the server reads its own copy
 whole and compares it. When that copy is damaged, missing or out of reach, the
-local file stays. `--dry-run` compares only the lists, so it can count a file
+local file stays. It also stays when the server keeps its copy
+[over SFTP](self-hosting.md#files-over-sftp), and prune says how many of those there are before
+it starts. `--dry-run` compares only the lists, so it can count a file
 that the real run keeps. It says so, writes `would_prune` (not `pruned`) for its rows, and
 sets `unverified` in the summary of `--json`.
 Without a login or with the server unreachable, prune errors out and deletes

@@ -18,6 +18,7 @@ type reconcileCounts struct {
 	sent, skipped, errs int
 	localTotal          int
 	remoteTotal         int
+	unproven            []string // sessions whose file here prune does not delete
 }
 
 // reconcileHooks drives interactive progress for the catch-up phase.
@@ -49,6 +50,11 @@ func reconcileWithServer(
 		return counts, err
 	}
 	counts.remoteTotal = len(serverHas)
+	for id, row := range serverHas {
+		if row.Unproven {
+			counts.unproven = append(counts.unproven, id)
+		}
+	}
 
 	local, err := push.store.ListSessionsManifest(ctx, deviceID, "", 0)
 	if err != nil {
@@ -135,6 +141,7 @@ type serverManifestRow struct {
 	RawHash           string
 	ProjectionVersion int
 	LastSyncedAt      time.Time
+	Unproven          bool // no reason to delete the file here
 }
 
 func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {
@@ -159,6 +166,7 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 			row := serverManifestRow{
 				RawHash:           e.RawHash,
 				ProjectionVersion: int(e.ProjectionVersion),
+				Unproven:          e.Unproven,
 			}
 			if e.LastSyncedAt != nil {
 				row.LastSyncedAt = e.LastSyncedAt.AsTime()
@@ -173,6 +181,7 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 }
 
 func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *pusher) {
+	counts.unproven = rc.unproven
 	if err != nil {
 		if push != nil && (push.remoteUnavailable || isRemoteUnavailable(err)) {
 			counts.recordRemoteUnavailable(push)

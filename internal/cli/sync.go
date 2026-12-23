@@ -197,7 +197,7 @@ func runSync(cmd *cobra.Command, _ []string) error {
 
 	now := time.Now().UTC()
 	if n, b, err := s.PruneAdvisory(ctx, dev.ID,
-		now.Add(-pruneDefaultAge), now.Add(-pruneAdvisoryPushGrace)); err != nil {
+		now.Add(-pruneDefaultAge), now.Add(-pruneAdvisoryPushGrace), counts.unproven...); err != nil {
 		slog.Warn("prune advisory failed", "err", err)
 	} else {
 		counts.prunableCount, counts.prunableBytes = n, b

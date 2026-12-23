@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -329,6 +330,62 @@ func TestPruneKeepsWhatTheServerCannotConfirm(t *testing.T) {
 	require.Contains(t, stderr, "the copy on the server is damaged")
 	require.Contains(t, stderr, "pruned 0 sessions")
 	require.FileExists(t, rawPath)
+}
+
+func TestPruneKeepsWhatTheServerKeepsOverSFTP(t *testing.T) {
+	s := openPruneCommandStore(t)
+	far, farHash := seedCommandSession(t, s, "far", 60*24*time.Hour, []byte("raw"))
+	moved, movedHash := seedCommandSession(t, s, "moved", 60*24*time.Hour, []byte("raw of another"))
+	asks := confirmHeld
+	restorePruneHooks(t)
+	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+		return map[string]serverManifestRow{
+			"far":   {RawHash: farHash, ProjectionVersion: session.ProjectionVersion, Unproven: true},
+			"moved": {RawHash: movedHash, ProjectionVersion: session.ProjectionVersion},
+		}, nil
+	}
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(sftpServer{}))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	confirmHeld = func(ctx context.Context, _, token string, c store.PruneCandidate) error { // it moved since the list
+		return asks(ctx, srv.URL, token, c)
+	}
+	for _, args := range [][]string{{"prune", "--dry-run"}, {"prune"}} {
+		_, stderr := captureStdoutStderr(t, func() {
+			cmd := newRootCmd()
+			cmd.SetArgs(args)
+			require.NoError(t, cmd.Execute())
+		})
+		require.True(t, strings.HasPrefix(stderr, "Files that stay here: 1. The server keeps them over SFTP."), stderr)
+		require.NotContains(t, stderr, "prune far:", "it is said once for all of them")
+		if len(args) == 1 {
+			require.Contains(t, stderr, "prune moved: the server keeps its copy over SFTP")
+		}
+	}
+	require.FileExists(t, far)
+	require.FileExists(t, moved)
+
+	stdout, _ := captureStdoutStderr(t, func() {
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"prune", "--json"})
+		require.NoError(t, cmd.Execute())
+	})
+	require.Contains(t, stdout, `"session_id":"far","agent":"claude-code","status":"skipped","err":"the server keeps its copy over SFTP`)
+}
+
+type sftpServer struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+}
+
+func (sftpServer) ConfirmRaw(context.Context, *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Unproven: true}), nil
+}
+
+func TestPruneHelpCallsTheDryRunAnEstimate(t *testing.T) {
+	cmd := newPruneCmd()
+	require.Contains(t, cmd.Flags().Lookup("dry-run").Usage, "estimate")
+	require.Contains(t, cmd.Long, "SFTP")
 }
 
 type olderServer struct {
