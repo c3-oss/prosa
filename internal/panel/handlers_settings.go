@@ -54,6 +54,32 @@ func (p *Panel) handleSetShape(w http.ResponseWriter, r *http.Request) {
 	p.setLook(w, r, shapePrefKey, validShape, func(l *look, v string) { l.Shape = v })
 }
 
+// handleKeep saves how a page is shown, from the control that changed it.
+func (p *Panel) handleKeep(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	key, value := r.FormValue("name"), r.FormValue("value")
+	if valid := keptChoices[key]; valid == nil || !valid(value) {
+		http.Error(w, "unknown choice", http.StatusBadRequest)
+		return
+	}
+	s, ok := p.cookie.FromRequest(r)
+	if !ok {
+		http.Error(w, "no session", http.StatusUnauthorized)
+		return
+	}
+	p.lookSave.Lock()
+	defer p.lookSave.Unlock()
+	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
+		slog.Error("preferences.set failed", "email", s.Email, "key", key, "err", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, valid func(string) bool, set func(*look, string)) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -197,6 +223,8 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		shapePrefKey,
 		homeViewKey,
 		calendarViewKey,
+		homeTotalsKey,
+		homeYearKey,
 		windowDefaultKey,
 		windowPageKey(windowPageHome),
 		windowPageKey(windowPageInsights),

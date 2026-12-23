@@ -15,6 +15,7 @@ type choice struct {
 	Value, Label, Title, URL string
 	Land, Note               string
 	Arrow                    string // "up" or "down" on a sorted column
+	Keep                     string // the preference that choosing it saves
 	Current                  bool
 }
 

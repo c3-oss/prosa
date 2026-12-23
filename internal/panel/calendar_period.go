@@ -22,6 +22,25 @@ const (
 	homeViewKey = "home.view"
 )
 
+// The parts of the log that fold.
+const (
+	homeTotalsKey = "home.totals"
+	homeYearKey   = "home.year"
+
+	partOpen   = "open"
+	partFolded = "folded"
+)
+
+// keptChoices are the preferences that the controls of a page save.
+var keptChoices = map[string]func(string) bool{
+	homeViewKey:     func(v string) bool { return v == homeLog || v == homeCalendar },
+	calendarViewKey: validCalView,
+	homeTotalsKey:   validPart,
+	homeYearKey:     validPart,
+}
+
+func validPart(v string) bool { return v == partOpen || v == partFolded }
+
 var calViews = []windowOption{{calDay, "Day"}, {calWeek, "Week"}, {calMonth, "Month"}, {calYear, "Year"}}
 
 func validCalView(v string) bool {

@@ -474,7 +474,7 @@ func TestDaysGoBackOverASkippedDate(t *testing.T) {
 	for _, day := range year.Days {
 		at, err := time.Parse(time.DateOnly, day.Date)
 		require.NoError(t, err)
-		require.Equal(t, sinceMonday(at)+2, day.Row, day.Date)
+		require.Equal(t, sinceMonday(at)+2, day.Weekday, day.Date)
 	}
 	for i, cell := range heat.Cells {
 		if !cell.Blank {

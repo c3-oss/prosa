@@ -11,7 +11,8 @@
     if (!cell || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const grid = cell.closest('[data-right]');
     const cells = [...grid.querySelectorAll('.relief')];
-    const right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    let right = Number(grid.dataset.right), down = Number(grid.dataset.down);
+    if (getComputedStyle(grid).getPropertyValue('--upright') === '1') [right, down] = [down, -right];
     const step = {
       ArrowRight: right, ArrowLeft: -right, ArrowDown: down, ArrowUp: -down, Home: -cells.length, End: cells.length,
     }[ev.key];
@@ -152,11 +153,40 @@
 
   // --- pick a day ----------------------------------------------------------------
   document.addEventListener('click', ev => {
-    ev.target.closest('.day-pick .btn')?.form.querySelector('[type=date]').showPicker();
+    const button = ev.target.closest('.day-pick .btn');
+    if (!button || button.type === 'submit') return;
+    const field = button.form.querySelector('[type=date]');
+    try {
+      field.showPicker();
+    } catch { // no picker here: the date is typed
+      ev.preventDefault();
+      button.form.classList.add('is-plain');
+      button.type = 'submit';
+      field.tabIndex = 0;
+      field.focus();
+    }
   });
 
   document.addEventListener('change', ev => {
-    if (ev.target.matches('.day-pick input[type=date]') && ev.target.value) ev.target.form.requestSubmit();
+    const field = ev.target;
+    if (field.matches('.day-pick:not(.is-plain) [type=date]') && field.value) field.form.requestSubmit();
+  });
+
+  // --- how a page is shown -------------------------------------------------------
+  function keep(name, value) {
+    const csrf = document.querySelector('input[name=csrf]')?.value || '';
+    fetch('/settings/keep', { method: 'POST', keepalive: true, body: new URLSearchParams({ name, value, csrf }) }).catch(() => {});
+  }
+
+  document.addEventListener('click', ev => {
+    const chosen = ev.target.closest('[data-keep]');
+    if (chosen) keep(...chosen.dataset.keep.split('='));
+    const fold = ev.target.closest('[data-fold]');
+    if (!fold) return;
+    const open = fold.getAttribute('aria-expanded') !== 'true';
+    fold.setAttribute('aria-expanded', String(open));
+    document.getElementById(fold.getAttribute('aria-controls')).classList.toggle('is-folded', !open);
+    keep(fold.dataset.fold, open ? 'open' : 'folded');
   });
 
   // --- parts folded away on narrow screens -------------------------------------

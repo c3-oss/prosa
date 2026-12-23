@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -253,7 +254,8 @@ func TestCalendarPages(t *testing.T) {
 
 	week := getPage(t, p, "/?view=week")
 	require.Contains(t, week, "Codex")
-	require.Contains(t, week, `data-place="acme/rocket"`)
+	require.Contains(t, week, ">rocket<")
+	require.NotContains(t, week, `class="aside`, "the calendar has the whole width")
 	require.Contains(t, week, "popovertarget=", "two sessions of one project open a list")
 	require.Contains(t, week, "session=two")
 	require.NotContains(t, week, "session=one-child", "subagents stay behind their session")
@@ -288,13 +290,15 @@ func TestCalendarShowsSessionsLeftOpen(t *testing.T) {
 func TestCalendarRemembersTheView(t *testing.T) {
 	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
 	current := func(page string) string {
-		_, rest, ok := strings.Cut(page, `<div class="calendar is-`)
+		_, rest, ok := strings.Cut(page, `<section class="calendar is-`)
 		require.True(t, ok)
 		name, _, _ := strings.Cut(rest, `"`)
 		return name
 	}
 	require.Equal(t, calWeek, current(getPage(t, p, "/?view=calendar")))
-	getPage(t, p, "/?view=month")
+	require.Contains(t, getPage(t, p, "/?view=month"), `data-keep="calendar.view=month"`)
+	require.Equal(t, calWeek, current(getPage(t, p, "/?view=calendar")), "an address changes nothing by itself")
+	require.Equal(t, http.StatusNoContent, keepChoice(t, p, calendarViewKey, calMonth).Code)
 	require.Equal(t, calMonth, current(getPage(t, p, "/?view=calendar")))
 	getPage(t, p, "/?view=day&date=2026-01-05")
 	require.Equal(t, calMonth, current(getPage(t, p, "/?view=calendar")), "opening one day keeps the chosen view")

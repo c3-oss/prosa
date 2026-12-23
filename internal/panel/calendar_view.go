@@ -32,7 +32,7 @@ type calLine struct{ Land, Name, Value string }
 // calTile is a block as drawn. URL is set when it holds one session, Pop when
 // it opens a list.
 type calTile struct {
-	Name, Land, Slug     string
+	Name, Land           string
 	URL, Pop             string
 	Length, Note, Aria   string
 	Place                string // how Aria begins
@@ -308,7 +308,7 @@ func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*ca
 	}
 
 	s := spot.Segs[0]
-	t.Name, t.Land, t.Slug = s.Place.Name, d.fam.land(*s.Place), s.Place.Slug
+	t.Name, t.Land = s.Place.Name, d.fam.land(*s.Place)
 	t.Before, t.Next = s.Before, s.Next
 	t.Length = formatLength(s.End.Sub(s.Start))
 	t.Note = s.Count.short()
@@ -362,7 +362,7 @@ func (d *calDrawing) group(t *calTile, spot calSpot, px float64) {
 	t.Group, t.Land = true, "f0 t1"
 	t.Name = pluralizeInt(len(ranked), "project", "projects")
 	if len(ranked) == 1 {
-		t.Name, t.Land, t.Slug = ranked[0].Place.Name, d.fam.land(*ranked[0].Place), ranked[0].Place.Slug
+		t.Name, t.Land = ranked[0].Place.Name, d.fam.land(*ranked[0].Place)
 	}
 	t.Note = count.short()
 	room := int((px - calPadPx - 2*calLinePx) / 19)

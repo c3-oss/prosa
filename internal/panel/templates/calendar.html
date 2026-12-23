@@ -1,7 +1,7 @@
 {{/* The calendar on Home: a grid of hours for a day or a week, a month of dates,
      and a year of small months. Dot is the data of the page. */}}
 {{define "calendar"}}
-<div class="calendar is-{{.View}}">
+<section class="calendar is-{{.View}}" id="days" aria-label="{{.Heading}}">
   <header class="head-line cal-head">
     <h2>{{.Heading}}</h2>
     <nav class="steps" aria-label="Move through time">
@@ -10,19 +10,20 @@
       {{else}}<span class="btn btn-icon is-off" aria-hidden="true">{{template "i-right"}}</span>{{end}}
       {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}#days">Today</a>{{end}}
     </nav>
+    <div class="day-tools">{{template "day-pick" .Pick}}</div>
   </header>
   {{if .Empty}}
     <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}#days">Go to the {{.View}} before</a>.{{end}}</p>
   {{else if .Grid}}{{template "cal-grid" .}}
   {{else if .Month}}{{template "cal-month" .Month}}
   {{else}}{{template "cal-year" .}}{{end}}
-</div>
+</section>
 {{end}}
 
 {{define "cal-grid"}}
 {{$grid := .Grid}}
 <div class="cal-body">
-  <section class="cal" style="{{$grid.Style}}" aria-label="{{.Heading}}">
+  <div class="cal" style="{{$grid.Style}}">
     {{if not $grid.Day}}<div class="cal-days">
       <span class="cal-gutter"></span>
       {{range $grid.Columns}}
@@ -49,7 +50,7 @@
         </div>
       {{end}}
     </div>{{end}}
-  </section>
+  </div>
 
   {{if $grid.Open}}<button class="link-btn cal-agenda-open" type="button" popovertarget="{{$grid.OpenList}}">{{pluralize $grid.Open "session" "sessions"}} left open for 12 hours or more</button>{{end}}
   <ol class="cal-agenda" aria-label="{{if $grid.Day}}The day in order{{else}}The week, day by day{{end}}">
@@ -83,8 +84,8 @@
 {{end}}
 
 {{define "cal-tile"}}
-{{if .URL}}<a class="blk {{.Land}}{{template "cal-tile-class" .}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}" data-place="{{.Slug}}">{{template "cal-tile-text" .}}</a>
-{{else}}<button class="blk {{.Land}}{{template "cal-tile-class" .}}" type="button" popovertarget="{{.Pop}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}"{{if .Slug}} data-place="{{.Slug}}"{{end}}>{{template "cal-tile-text" .}}</button>{{end}}
+{{if .URL}}<a class="blk {{.Land}}{{template "cal-tile-class" .}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}">{{template "cal-tile-text" .}}</a>
+{{else}}<button class="blk {{.Land}}{{template "cal-tile-class" .}}" type="button" popovertarget="{{.Pop}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}">{{template "cal-tile-text" .}}</button>{{end}}
 {{end}}
 
 {{define "cal-tile-class"}}{{if .Short}} is-short{{end}}{{if .Narrow}} is-narrow{{end}}{{if .Wrap}} is-wrap{{end}}{{if .Group}} is-group{{end}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}{{end}}

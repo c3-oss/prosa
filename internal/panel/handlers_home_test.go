@@ -3,6 +3,7 @@ package panel
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ func TestHomeListsDays(t *testing.T) {
 	require.Contains(t, body, `hx-get="/?year=1"`, "a cold index leaves the year for a second request")
 	for _, want := range []string{
 		"50% of your sessions were in rocket", "Yesterday", "prompt one", "prompt three", `place=acme%2Frocket`,
-		`href="/projects/acme/rocket?last=30d"`, `href="/projects?last=30d"`, `href="/?date=`,
+		`href="/projects/acme/rocket?last=30d"`, `href="/?date=`,
 		`<symbol id="mark-codex"`, `<use href="#mark-codex"/></svg>Codex</span>`,
 	} {
 		require.Contains(t, body, want)
@@ -60,19 +61,60 @@ func TestHomeFilters(t *testing.T) {
 
 func TestHomeRemembersHowItShowsTheWork(t *testing.T) {
 	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
-	onCalendar := func(page string) bool { return strings.Contains(getPage(t, p, page), `<div class="calendar is-`) }
+	onCalendar := func(page string) bool {
+		return strings.Contains(getPage(t, p, page), `<section class="calendar is-`)
+	}
 	require.False(t, onCalendar("/"))
 	require.True(t, onCalendar("/?view=calendar"))
+	require.False(t, onCalendar("/"), "only the control saves the choice")
+	require.Equal(t, http.StatusNoContent, keepChoice(t, p, homeViewKey, homeCalendar).Code)
 	require.True(t, onCalendar("/"))
 	require.False(t, onCalendar("/?last=7d"), "a window is a question for the log")
 	require.False(t, onCalendar("/?day=2026-01-05"))
 	require.Equal(t, homeCalendar, fake.snapshotPrefs()[homeViewKey], "neither changes the choice")
 
-	require.False(t, onCalendar("/?view=log"))
+	require.Equal(t, http.StatusNoContent, keepChoice(t, p, homeViewKey, homeLog).Code)
 	require.True(t, onCalendar("/?view=day&date=2026-01-05"))
 	require.False(t, onCalendar("/"), "nor does one day opened from the log")
-	require.True(t, onCalendar("/?view=month"))
-	require.True(t, onCalendar("/"))
+}
+
+func TestHomeRemembersWhatIsFolded(t *testing.T) {
+	p, _ := newPanelWithWindowPreferences(t, map[string]string{})
+	require.NotContains(t, getPage(t, p, "/"), "is-folded")
+	require.Equal(t, http.StatusNoContent, keepChoice(t, p, homeTotalsKey, partFolded).Code)
+	require.Equal(t, http.StatusNoContent, keepChoice(t, p, homeYearKey, partFolded).Code)
+	body := getPage(t, p, "/")
+	require.Contains(t, body, `class="aside is-folded" id="last-year"`)
+	require.Equal(t, 2, strings.Count(body, "is-folded"))
+	require.NotContains(t, body, `hx-trigger="load"`, "a folded year waits to be opened")
+}
+
+func TestKeepTakesOnlyWhatItKnows(t *testing.T) {
+	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
+	require.Equal(t, http.StatusBadRequest, keepChoice(t, p, homeViewKey, "elsewhere").Code)
+	require.Equal(t, http.StatusBadRequest, keepChoice(t, p, "theme", "light").Code)
+	req := httptest.NewRequest(http.MethodPost, "/settings/keep", strings.NewReader("name=home.view&value=log"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusForbidden, rec.Code, "without the token")
+	require.Empty(t, fake.snapshotPrefs())
+}
+
+// keepChoice saves one choice the way its control does.
+func keepChoice(t *testing.T, p *Panel, key, value string) *httptest.ResponseRecorder {
+	t.Helper()
+	cookie := cookieFor(t, p, "owner@example.com")
+	_, token, _ := strings.Cut(getPageWith(t, p, "/settings", cookie), `name="csrf" value="`)
+	token, _, _ = strings.Cut(token, `"`)
+	form := url.Values{"csrf": {token}, "name": {key}, "value": {value}}
+	req := httptest.NewRequest(http.MethodPost, "/settings/keep", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	return rec
 }
 
 func TestLogLinksStayOnTheLog(t *testing.T) {
@@ -183,7 +225,7 @@ func TestYearStrip(t *testing.T) {
 	s := buildYearStrip(facts, from, span{now.AddDate(0, 0, -30), now}, now, measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
 	require.Equal(t, localDate(now), last.Date)
-	require.Equal(t, yearWeeks+1, last.Column)
+	require.Equal(t, yearWeeks+1, last.Week)
 	require.Equal(t, localDate(now.AddDate(0, 0, -1)), s.Peak.Date)
 	require.Contains(t, s.Peak.Title, "2 sessions")
 	require.Equal(t, 2, s.Streak)

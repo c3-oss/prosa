@@ -4,7 +4,7 @@
 {{/* choices is a row where one option is on. Dot is (list name []choice). */}}
 {{define "choices"}}
 <div class="seg" role="group" aria-label="{{index . 0}}">
-  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{end}}
+  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}{{if .Keep}} data-keep="{{.Keep}}={{.Value}}"{{end}}>{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{end}}
 </div>
 {{end}}
 
