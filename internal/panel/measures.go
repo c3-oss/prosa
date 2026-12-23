@@ -6,13 +6,7 @@ import (
 	"strings"
 )
 
-func sumFacts(facts []*fact) *tally {
-	t := &tally{}
-	for _, f := range facts {
-		t.add(f)
-	}
-	return t
-}
+func sumFacts(facts []*fact) *tally { return selection{Facts: facts}.sum() }
 
 func windowPhrase(last string) string {
 	switch last {
@@ -70,8 +64,8 @@ func projectsOnly(places []*placeSum) []*placeSum {
 
 // buildMeasures sums the facts on the map. Figures of a zoomed region also
 // say what part of the total they are.
-func buildMeasures(path string, q url.Values, wf *pageFacts, facts, prev []*fact, total *tally, current string) []figure {
-	now, before := sumFacts(facts), sumFacts(prev)
+func buildMeasures(path string, q url.Values, wf *pageFacts, here, prev selection, total *tally, current string) []figure {
+	now, before := here.sum(), prev.sum()
 	delta := func(m string) *kpiDelta {
 		if !wf.Compare {
 			return nil
@@ -98,7 +92,7 @@ func buildMeasures(path string, q url.Values, wf *pageFacts, facts, prev []*fact
 	return []figure{
 		{
 			Label: "Sessions", Value: formatPanelInt(now.Sessions), URL: link(measureSessions), Current: current == measureSessions,
-			Note: of(measureSessions, sessionsNote(facts)), Delta: delta(measureSessions),
+			Note: of(measureSessions, sessionsNote(here.Facts)), Delta: delta(measureSessions),
 		},
 		{
 			Label: "Hours", Value: formatHours(now.Busy().Hours()), Title: "Sessions left open for 12 hours or more do not count", URL: link(measureHours), Current: current == measureHours,

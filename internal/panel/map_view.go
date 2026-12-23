@@ -73,24 +73,40 @@ type mapView struct {
 	True    bool
 }
 
-// sumPlaces folds facts (newest first) into places and regions, each sorted
-// by the measure.
 func sumPlaces(facts []*fact, measure string) ([]*placeSum, []*regionSum) {
+	return selection{Facts: facts}.places(measure)
+}
+
+// places folds the selection into places and regions, each sorted by the
+// measure. A place where work only went on is listed by hours alone.
+func (s selection) places(measure string) ([]*placeSum, []*regionSum) {
 	places := map[string]*placeSum{}
 	regions := map[string]*regionSum{}
-	for _, f := range facts {
+	at := func(f *fact) (*placeSum, *regionSum) {
 		ps := places[f.Place.Slug]
 		if ps == nil {
-			ps = &placeSum{place: *f.Place}
+			ps = &placeSum{place: *f.Place, tally: tally{until: s.Until}}
 			places[f.Place.Slug] = ps
 		}
-		ps.add(f)
 		rs := regions[f.Place.Region]
 		if rs == nil {
-			rs = &regionSum{Name: f.Place.Region}
+			rs = &regionSum{Name: f.Place.Region, tally: tally{until: s.Until}}
 			regions[f.Place.Region] = rs
 		}
+		return ps, rs
+	}
+	for _, f := range s.Facts {
+		ps, rs := at(f)
+		ps.add(f)
 		rs.add(f)
+	}
+	for _, f := range s.Running {
+		if measure != measureHours && places[f.Place.Slug] == nil {
+			continue
+		}
+		ps, rs := at(f)
+		ps.run(f)
+		rs.run(f)
 	}
 	outP := make([]*placeSum, 0, len(places))
 	for _, ps := range places {
@@ -376,8 +392,12 @@ type regionTrend struct {
 
 const trendRegions = 6
 
-func buildRegionTrend(facts []*fact, regions []*regionSum, since, until time.Time, o mapOptions) regionTrend {
-	tl := newTimeline(facts, since, until)
+func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Time, o mapOptions) regionTrend {
+	facts := sel.Facts
+	if o.Measure == measureHours {
+		facts = sel.all()
+	}
+	tl := newTimeline(sel.Facts, since, until)
 	out := tl.trend()
 	out.Chart.Stacked, out.Chart.Height = true, 190
 	switch o.Measure {
@@ -403,8 +423,17 @@ func buildRegionTrend(facts []*fact, regions []*regionSum, since, until time.Tim
 		}
 		byRegion[name] = append(byRegion[name], f)
 	}
+	var shared map[string]map[string]float64
+	if o.Measure == measureHours && len(byRegion) > 1 {
+		shared = sharedHours(byRegion, tl.key)
+		out.Note = commas(out.Note, "time when several ran at once is split between them")
+	}
 	add := func(name, land, value, href string) {
-		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: tl.values(byRegion[name], o.Measure), Class: land})
+		values := tl.fill(shared[name])
+		if shared == nil {
+			values = tl.values(byRegion[name], o.Measure)
+		}
+		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: values, Class: land})
 		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: value, URL: href})
 	}
 	for i, rs := range regions {
@@ -413,16 +442,13 @@ func buildRegionTrend(facts []*fact, regions []*regionSum, since, until time.Tim
 		}
 	}
 	if len(byRegion["Other"]) > 0 {
-		var t tally
-		for _, f := range byRegion["Other"] {
-			t.add(f)
-		}
-		add("Other", "f0 t0", formatAmount(o.Measure, t.amount(o.Measure)), "")
+		other := sel.where(func(f *fact) bool { return !named[f.Place.Region] }).sum()
+		add("Other", "f0 t0", formatAmount(o.Measure, other.amount(o.Measure)), "")
 	}
 	return out
 }
 
-const hourKey = "2006-01-02 15"
+const hourKey = "2006-01-02 15 -0700"
 
 // timeline is a trend's axis: hours, days or weeks, by the window's length.
 type timeline struct {
@@ -436,7 +462,7 @@ type timeline struct {
 func newTimeline(facts []*fact, since, until time.Time) timeline {
 	if until.Sub(since) <= 24*time.Hour {
 		tl := timeline{index: map[string]int{}, key: hourKey, step: "hour"}
-		for t := since.In(time.Local).Truncate(time.Hour); !t.After(until); t = t.Add(time.Hour) {
+		for t := localHour(since); !t.After(until); t = t.Add(time.Hour) {
 			tl.index[t.Format(hourKey)] = len(tl.labels)
 			tl.labels = append(tl.labels, t.Format("15h"))
 		}
@@ -472,6 +498,10 @@ func (tl timeline) values(facts []*fact, measure string) []float64 {
 			amounts[f.Start.In(time.Local).Format(tl.key)] += t.amount(measure)
 		}
 	}
+	return tl.fill(amounts)
+}
+
+func (tl timeline) fill(amounts map[string]float64) []float64 {
 	out := make([]float64, len(tl.labels))
 	for at, v := range amounts {
 		if i, ok := tl.index[at]; ok {

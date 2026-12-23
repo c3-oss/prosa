@@ -259,3 +259,17 @@ func TestCalendarRemembersTheView(t *testing.T) {
 	require.Equal(t, calMonth, current(getPage(t, p, "/calendar")), "opening one day keeps the chosen view")
 	require.Equal(t, calMonth, fake.snapshotPrefs()[calendarViewKey])
 }
+
+func TestDayWithoutNewSessionsSaysWhy(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 5, 19, 0, 0, 0, 0, time.Local)
+	night := testFact("night", "github.com/a/x", day.Add(-time.Hour), 2*time.Hour, 0)
+	w := newCalWork([]*fact{night})
+	segs := w.segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
+	require.Equal(t, "overnight", startedLabel(nil, day, segs))
+
+	child := testFact("child", "github.com/a/x", day.Add(time.Hour), time.Hour, 0)
+	child.Parent = "elsewhere"
+	segs = newCalWork([]*fact{child}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
+	require.Equal(t, "subagents only", startedLabel(nil, day, segs))
+}

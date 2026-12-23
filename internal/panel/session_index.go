@@ -346,18 +346,31 @@ func (ff factFilter) apply(facts []*fact) []*fact {
 // was waiting for most of it, so it adds no hours.
 const openCutoff = 12 * time.Hour
 
+// works reports a session whose length counts as hours.
+func (f *fact) works() bool {
+	d := f.End.Sub(f.Start)
+	return d > 0 && d < openCutoff
+}
+
 type span struct{ from, to time.Time }
 
 // spans is the time covered by sessions, as disjoint stretches from the latest
 // to the earliest.
 type spans []span
 
-// add covers one more session, which must not start after those before it.
-func (s *spans) add(f *fact) {
-	if d := f.End.Sub(f.Start); d <= 0 || d >= openCutoff {
+// add covers one more session, which must not start after those before it, up
+// to the end of the window when there is one.
+func (s *spans) add(f *fact, until time.Time) {
+	if !f.works() {
 		return
 	}
 	next, open := span{f.Start, f.End}, *s
+	if !until.IsZero() && next.to.After(until) {
+		next.to = until
+	}
+	if !next.to.After(next.from) {
+		return
+	}
 	for len(open) > 0 && !open[len(open)-1].from.After(next.to) {
 		if last := open[len(open)-1]; last.to.After(next.to) {
 			next.to = last.to
@@ -400,6 +413,7 @@ type tally struct {
 	First    time.Time
 	Last     time.Time
 	open     spans
+	until    time.Time // hours stop here
 }
 
 func (t *tally) add(f *fact) {
@@ -410,11 +424,16 @@ func (t *tally) add(f *fact) {
 	} else {
 		t.Cost = pricing.CombineCosts(t.Cost, f.Cost)
 	}
+	t.First = f.Start
+	t.run(f)
+}
+
+// run adds only the time of a session.
+func (t *tally) run(f *fact) {
 	if f.End.After(t.Last) {
 		t.Last = f.End
 	}
-	t.First = f.Start
-	t.open.add(f)
+	t.open.add(f, t.until)
 }
 
 // Busy is the time with at least one session running.
@@ -468,29 +487,77 @@ func formatAmount(measure string, v float64) string {
 	return formatPanelInt(int64(v))
 }
 
+func spansOf(facts []*fact) spans {
+	var open spans
+	for _, f := range facts {
+		open.add(f, time.Time{})
+	}
+	return open
+}
+
 // openHours splits the time with a session running into local days or hours,
 // whichever key formats. Facts must be newest first.
 func openHours(facts []*fact, key string) map[string]float64 {
-	var open spans
-	for _, f := range facts {
-		open.add(f)
-	}
 	out := map[string]float64{}
-	for _, one := range open {
-		start, end := one.from.In(time.Local), one.to.In(time.Local)
-		for start.Before(end) {
-			y, m, d := start.Date()
-			next := time.Date(y, m, d+1, 0, 0, 0, 0, time.Local)
-			if key == hourKey {
-				next = start.Truncate(time.Hour).Add(time.Hour)
-			}
-			stop := end
-			if next.Before(stop) {
-				stop = next
-			}
-			out[start.Format(key)] += stop.Sub(start).Hours()
-			start = stop
+	for _, one := range spansOf(facts) {
+		one.split(key, func(at string, hours float64) { out[at] += hours })
+	}
+	return out
+}
+
+func (s span) split(key string, add func(at string, hours float64)) {
+	start, end := s.from.In(time.Local), s.to.In(time.Local)
+	for start.Before(end) {
+		next := localDay(start).AddDate(0, 0, 1)
+		if key == hourKey {
+			next = localHour(start).Add(time.Hour)
 		}
+		stop := end
+		if next.Before(stop) {
+			stop = next
+		}
+		add(start.Format(key), stop.Sub(start).Hours())
+		start = stop
+	}
+}
+
+// localHour is the start of t's hour on the local clock, also where the
+// offset is not a whole number of hours.
+func localHour(t time.Time) time.Time {
+	t = t.In(time.Local)
+	return t.Add(-time.Duration(t.Minute())*time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()))
+}
+
+// sharedHours splits the time with a session running between the groups at
+// work, so that the groups add up to it.
+func sharedHours(groups map[string][]*fact, key string) map[string]map[string]float64 {
+	type edge struct {
+		at    time.Time
+		group string
+		step  int
+	}
+	var edges []edge
+	out := make(map[string]map[string]float64, len(groups))
+	for name, facts := range groups {
+		out[name] = map[string]float64{}
+		for _, one := range spansOf(facts) {
+			edges = append(edges, edge{one.from, name, 1}, edge{one.to, name, -1})
+		}
+	}
+	slices.SortFunc(edges, func(a, b edge) int { return a.at.Compare(b.at) })
+	running := map[string]int{}
+	for i, e := range edges {
+		if running[e.group] += e.step; running[e.group] == 0 {
+			delete(running, e.group)
+		}
+		if i+1 == len(edges) || len(running) == 0 {
+			continue
+		}
+		span{e.at, edges[i+1].at}.split(key, func(at string, hours float64) {
+			for name := range running {
+				out[name][at] += hours / float64(len(running))
+			}
+		})
 	}
 	return out
 }

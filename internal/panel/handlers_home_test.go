@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
 func TestHomeListsDays(t *testing.T) {
@@ -75,6 +78,43 @@ func TestBuildDays(t *testing.T) {
 
 	days, _ = buildDays(facts, time.Time{}, noon.AddDate(0, 0, -4), o)
 	require.Equal(t, "2026-05-16", days[0].Date)
+
+	six := time.Date(2026, 5, 20, 6, 0, 0, 0, time.Local)
+	facts = []*fact{testFact("late", "github.com/a/x", six.Add(4*time.Hour), time.Hour, 10), testFact("early", "github.com/a/x", six.Add(-3*time.Hour), time.Hour, 10)}
+	days, earlier = buildDays(facts, six, six.Add(12*time.Hour), o)
+	require.Len(t, days, 1)
+	require.Equal(t, "1", days[0].Figures[0].Value, "a day cut by the window lists what is inside it")
+	require.Empty(t, earlier)
+}
+
+func TestBuildDaysSplitsANight(t *testing.T) {
+	t.Parallel()
+	night := time.Date(2026, 5, 18, 23, 0, 0, 0, time.Local)
+	o := dayOptions{
+		Measure: measureHours, Families: newFamilies(), PlaceURL: placeURL,
+		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
+	}
+	facts := []*fact{testFact("night", "github.com/a/x", night, 2*time.Hour, 10)}
+	days, _ := buildDays(facts, time.Time{}, night.AddDate(0, 0, 2), o)
+	require.Len(t, days, 2)
+	for i, date := range []string{"2026-05-19", "2026-05-18"} {
+		require.Equal(t, date, days[i].Date)
+		require.Equal(t, "1h", days[i].Figures[1].Value)
+		require.Equal(t, "1h", days[i].Places[0].Value, "a project has the hours of the day")
+	}
+	require.Equal(t, "0", days[0].Figures[0].Value)
+	require.Equal(t, "Continued from the day before", days[0].Places[0].More)
+	require.Len(t, days[1].Places[0].Works, 1)
+}
+
+func TestHomeListsWorkOlderThanAYear(t *testing.T) {
+	old := atlasSessions()[0]
+	at := yesterdayNoon().AddDate(-2, 0, 0)
+	old.StartedAt, old.LastActivityAt = timestamppb.New(at), timestamppb.New(at)
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{old}, TotalCount: 1}})
+	body := getPage(t, p, "/?last=all&year=1")
+	require.Contains(t, body, "prompt one")
+	require.NotContains(t, body, "Choose a longer window")
 }
 
 func TestYearStrip(t *testing.T) {

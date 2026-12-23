@@ -86,9 +86,9 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		}
 		return b.LastSync.AsTime().Compare(a.LastSync.AsTime())
 	})
-	facts := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
-	total := sumFacts(facts)
-	_, regions := sumPlaces(facts, measureSessions)
+	window := win.now(factFilter{})
+	facts, total := window.Facts, window.sum()
+	_, regions := window.places(measureSessions)
 	fam := p.familiesFor(r, regionNames(regions))
 	// One color per agent on the whole page.
 	class := map[string]string{}
@@ -99,15 +99,16 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 	out := make([]deviceDetail, 0, len(devices))
 	for _, d := range devices {
 		query := url.Values{"device": {firstNonEmpty(d.FriendlyName, d.Id)}, "last": {last}}
-		mine := factFilter{Since: win.Since, Until: win.Until, Devices: []string{d.Id}}
-		own := mine.apply(win.Facts)
-		places, _ := sumPlaces(own, measureSessions)
+		mine := factFilter{Devices: []string{d.Id}}
+		now := win.now(mine)
+		own := now.Facts
+		places, _ := now.places(measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: firstNonEmpty(d.FriendlyName, d.Hostname, d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
 			InWindow: formatPanelInt(int64(len(own))), SessionsURL: withQuery("/sessions", query),
 			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
 			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: len(own) > 0,
-			Figures:  fleetFigures(sumFacts(own), sumFacts(win.before(mine)), total, win.Compare),
+			Figures:  fleetFigures(now.sum(), win.before(mine).sum(), total, win.Compare),
 			Projects: fleetProjects(places, fam, deviceProjectLimit, query),
 			Latest:   latestSessions(own, fam, deviceSessionLimit, query),
 		}

@@ -48,19 +48,20 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		sortKey = ""
 	}
 
-	places, regions := sumPlaces(wf.Facts, measure)
+	places, regions := wf.Now.places(measure)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
 	}
 	fam := p.familiesFor(r, names)
-	total := sumFacts(wf.Facts)
+	total := wf.Now.sum()
 	carry := wf.Query
 
 	zoom := q.Get("region")
-	scoped, scopedPrev, scopedPlaces, scopedRegions := wf.Facts, wf.Prev, places, regions
+	scoped, scopedPrev, scopedPlaces, scopedRegions := wf.Now, wf.Prev, places, regions
 	if zoom != "" {
-		scoped, scopedPrev, scopedPlaces, scopedRegions = inRegion(wf.Facts, zoom), inRegion(wf.Prev, zoom), nil, nil
+		inZoom := func(f *fact) bool { return f.Place.Region == zoom }
+		scoped, scopedPrev, scopedPlaces, scopedRegions = wf.Now.where(inZoom), wf.Prev.where(inZoom), nil, nil
 		for _, rs := range regions {
 			if rs.Name == zoom {
 				scopedPlaces, scopedRegions = rs.Places, []*regionSum{rs}
@@ -83,7 +84,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Nav":      "projects",
 		"CSRF":     p.csrfFromRequest(r),
 		"Filters":  wf.Filters,
-		"Headline": projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, sumFacts(scoped)),
+		"Headline": projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, scoped.sum()),
 		"Measures": buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure),
 		"Measure":  measure,
 		"Regions":  regionTabs(regions, opts, q, zoom),
@@ -93,7 +94,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Map":      buildMap(scopedRegions, opts),
 		"ScaleURL": withQuery("/projects", q, "scale", map[bool]string{false: "true"}[opts.True]),
 		"Trend":    buildRegionTrend(scoped, scopedRegions, wf.Since, wf.Until, opts),
-		"Groups":   projectGroups(scoped, scopedPlaces, scopedRegions, sortKey, opts, carry),
+		"Groups":   projectGroups(scoped.Facts, scopedPlaces, scopedRegions, sortKey, opts, carry),
 		"Sorts":    sorts,
 		"Window":   windowTitle(wf.Last),
 	})
@@ -167,16 +168,6 @@ func sortProjects(rows []projectRow, key string) {
 	case "last":
 		sort.SliceStable(rows, func(i, j int) bool { return rows[i].sum.Last.After(rows[j].sum.Last) })
 	}
-}
-
-func inRegion(facts []*fact, region string) []*fact {
-	var out []*fact
-	for _, f := range facts {
-		if f.Place.Region == region {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 const regionTabLimit = 9

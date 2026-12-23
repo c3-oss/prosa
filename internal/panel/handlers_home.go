@@ -28,12 +28,12 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	measure := validMeasure(q.Get("by"))
 	carry := wf.Query
 
-	places, regions := sumPlaces(wf.Facts, measure)
+	places, regions := wf.Now.places(measure)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
 	}
-	total := sumFacts(wf.Facts)
+	total := wf.Now.sum()
 
 	// The year needs far more sessions than the window. A cold index answers
 	// without it and the page asks again.
@@ -43,7 +43,10 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	if dayGiven && day.AddDate(0, -3, 0).Before(loadFrom) {
 		loadFrom = day.AddDate(-1, 0, 0)
 	}
-	pool := wf.Facts
+	if wf.Since.Before(loadFrom) {
+		loadFrom = wf.Since
+	}
+	pool := wf.Now.all()
 	ready := p.index.covers(loadFrom) || dayGiven || r.URL.Query().Get("year") != ""
 	if ready {
 		all, err := p.index.Facts(r.Context(), loadFrom)
@@ -90,10 +93,10 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 
 	shown := places[:min(homePlaces, len(places))]
 	mo := mapOptions{Measure: measure, Families: fam, Total: total.amount(measure), PlaceURL: o.PlaceURL}
-	agents, _ := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
+	agents, _ := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
 		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
 	})
-	models, modelCount := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Model }, func(k string) barRow {
+	models, modelCount := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Model }, func(k string) barRow {
 		return barRow{Name: displayModel(k), Title: k}
 	})
 
@@ -103,7 +106,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		"CSRF":      p.csrfFromRequest(r),
 		"Filters":   wf.Filters,
 		"Headline":  homeHeadline(wf.Last, measure, places, total),
-		"Measures":  buildMeasures("/", q, wf, wf.Facts, wf.Prev, total, measure),
+		"Measures":  buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure),
 		"Measure":   measure,
 		"Year":      year,
 		"YearURL":   withQuery("/", q, "year", "1"),

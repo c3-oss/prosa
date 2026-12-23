@@ -197,11 +197,18 @@ func calSessions(items []*calItem) string {
 }
 
 // startedLabel counts a day's sessions. A day with work may have started none.
-func startedLabel(items []*calItem) string {
-	if len(items) == 0 {
-		return "subagents only"
+func startedLabel(items []*calItem, day time.Time, segs []*calSegment) string {
+	if len(items) > 0 {
+		return pluralizeInt(len(items), "session", "sessions")
 	}
-	return pluralizeInt(len(items), "session", "sessions")
+	for _, s := range segs {
+		for _, it := range s.Items {
+			if !it.Apart && it.Start.Before(day) && it.End.After(day) {
+				return "overnight"
+			}
+		}
+	}
+	return "subagents only"
 }
 
 func calCount(items []*calItem) string {
@@ -273,7 +280,7 @@ func (d *calDrawing) grid() *calGrid {
 		}
 		started := d.work.startedIn(date, next)
 		if len(started) > 0 || len(list) > 0 {
-			c.Sessions = startedLabel(started)
+			c.Sessions = startedLabel(started, date, list)
 		}
 		if len(list) > 0 {
 			c.Hours = calHours(d.work.hoursIn(date, next))
@@ -500,7 +507,7 @@ func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate 
 		return c
 	}
 	hours := d.work.hoursIn(day, next)
-	c.Sessions = startedLabel(started)
+	c.Sessions = startedLabel(started, day, segs)
 	if len(segs) > 0 {
 		c.Hours = calHours(hours)
 	}

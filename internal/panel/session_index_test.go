@@ -384,3 +384,67 @@ func TestHoursCountOverlapsOnce(t *testing.T) {
 	require.Equal(t, 4*time.Hour, sumFacts(facts).Busy())
 	require.InDelta(t, 4, openHours(facts, time.DateOnly)["2026-05-20"], 1e-9)
 }
+
+func TestHoursStopAtTheWindow(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 5, 20, 6, 0, 0, 0, time.Local)
+	facts := []*fact{
+		testFact("inside", "github.com/a/x", since.Add(4*time.Hour), time.Hour, 7),
+		testFact("early", "github.com/a/x", since.Add(-15*time.Minute), 45*time.Minute, 5),
+		testFact("across", "github.com/b/y", since.Add(-30*time.Minute), time.Hour, 3),
+		testFact("left open", "github.com/a/x", since.Add(-2*time.Hour), 30*time.Hour, 1),
+	}
+	win := factWindow{Since: since, Until: since.Add(12 * time.Hour), From: since.Add(-12 * time.Hour), Compare: true, Facts: facts}
+
+	now, before := win.now(factFilter{}), win.before(factFilter{})
+	require.Equal(t, int64(1), now.sum().Sessions, "a session belongs to the window it started in")
+	require.Equal(t, int64(7), now.sum().Tokens)
+	require.Equal(t, 90*time.Minute, now.sum().Busy())
+	require.Equal(t, int64(3), before.sum().Sessions)
+	require.Equal(t, 30*time.Minute, before.sum().Busy().Round(time.Second))
+
+	places, _ := now.places(measureHours)
+	require.Len(t, places, 2)
+	places, _ = now.places(measureSessions)
+	require.Len(t, places, 1, "a project where nothing started is listed by hours alone")
+}
+
+func TestSharedHoursAddUp(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 5, 20, 9, 0, 0, 0, time.Local)
+	got := sharedHours(map[string][]*fact{
+		"a": {testFact("1", "", at, 2*time.Hour, 0)},
+		"b": {testFact("2", "", at.Add(time.Hour), 2*time.Hour, 0)},
+		"c": nil,
+	}, time.DateOnly)
+	require.InDelta(t, 1.5, got["a"]["2026-05-20"], 1e-9)
+	require.InDelta(t, 1.5, got["b"]["2026-05-20"], 1e-9)
+}
+
+func TestHourlyTimelineReachesTheLastHour(t *testing.T) {
+	for _, zone := range []string{"Asia/Kolkata", "Asia/Kathmandu", "America/New_York"} {
+		loc, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		inZone(t, loc)
+		until := time.Date(2026, 5, 20, 18, 10, 0, 0, loc)
+		f := testFact("late", "", until.Add(-5*time.Minute), 4*time.Minute, 0)
+		tl := newTimeline([]*fact{f}, until.Add(-12*time.Hour), until)
+		require.Equal(t, "18h", tl.labels[len(tl.labels)-1], zone)
+		require.Equal(t, 1.0, tl.values([]*fact{f}, measureSessions)[len(tl.labels)-1], zone)
+		require.InDelta(t, 4.0/60, tl.values([]*fact{f}, measureHours)[len(tl.labels)-1], 1e-9, zone)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	inZone(t, ny)
+	until := time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC) // 01:30 for the second time
+	tl := newTimeline(nil, until.Add(-4*time.Hour), until)
+	require.Len(t, tl.labels, 5, "the hour that comes twice has two columns")
+	require.Len(t, tl.index, 5)
+}
+
+func inZone(t *testing.T, loc *time.Location) {
+	t.Helper()
+	prev := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = prev })
+}

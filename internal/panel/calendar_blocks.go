@@ -59,11 +59,11 @@ func newCalWork(facts []*fact) *calWork {
 	}
 	started := make(map[string]*calItem, len(facts)) // by session, the one that led to it
 	for _, f := range facts {
-		w.running.add(f)
+		w.running.add(f, time.Time{})
 		if w.byPlace[f.Place.Slug] == nil {
 			w.byPlace[f.Place.Slug] = &spans{}
 		}
-		w.byPlace[f.Place.Slug].add(f)
+		w.byPlace[f.Place.Slug].add(f, time.Time{})
 		top := f
 		for range 16 {
 			parent := byID[top.Parent]

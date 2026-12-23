@@ -98,12 +98,8 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if one != nil {
 		listed.Agents, listed.Profiles = nil, nil
 	}
-	everyone := listed.apply(win.Facts)
-	groups := groupFacts(everyone, profileOf, profileKey.compare)
-	facts := everyone
-	if one != nil {
-		facts = ff.apply(everyone)
-	}
+	everyone, mine := win.now(listed), win.now(ff)
+	groups := groupFacts(everyone.Facts, profileOf, profileKey.compare)
 	prev := win.before(ff)
 
 	carry := stripQuery(q, "agent", "profile", "session", "page")
@@ -122,7 +118,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		quiet = nil
 	}
 
-	all := sideItem{Name: "All profiles", Value: formatPanelInt(int64(len(everyone))), URL: withQuery("/profiles", carry), Current: one == nil}
+	all := sideItem{Name: "All profiles", Value: formatPanelInt(int64(len(everyone.Facts))), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	menus := p.menus(r, c, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
 	data := map[string]any{
@@ -132,7 +128,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if one == nil {
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, c.Agents, c.Projects, c.Devices, c.Profiles)
 		data["Filters"] = newPageFilters(r, "/profiles", last, active, defaultLast, menus...)
-		data["Overview"] = newProfilesOverview(facts, prev, win, lookup, last, profileURL)
+		data["Overview"] = newProfilesOverview(mine.Facts, prev.Facts, win, lookup, last, profileURL)
 	} else {
 		// The list picks the agent and profile, so the menus leave them out.
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, nil, c.Projects, c.Devices, nil)
@@ -142,7 +138,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Filters"] = filters
 		data["Title"] = one.label()
-		data["One"] = p.newProfileDetail(r, *one, facts, prev, sumFacts(everyone), groups, win, lookup, carry, lastUse[*one])
+		data["One"] = p.newProfileDetail(r, *one, mine, prev, everyone.sum(), groups, win, lookup, carry, lastUse[*one])
 	}
 	p.render(w, r, "profiles", data)
 }
@@ -246,17 +242,17 @@ func profileDevices(facts []*fact, names map[string]string, last string) []profi
 	return out
 }
 
-func (p *Panel) newProfileDetail(r *http.Request, k profileKey, facts, prev []*fact, total *tally, groups []factGroup[profileKey], win factWindow, deviceNames map[string]string, carry url.Values, lastUse time.Time) *profileDetail {
+func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev selection, total *tally, groups []factGroup[profileKey], win factWindow, deviceNames map[string]string, carry url.Values, lastUse time.Time) *profileDetail {
 	query := cloneValues(carry)
 	query.Set("agent", k.Agent)
 	query.Set("profile", k.Profile)
-	places, regions := sumPlaces(facts, measureSessions)
+	facts := now.Facts
+	places, regions := now.places(measureSessions)
 	fam := p.familiesFor(r, regionNames(regions))
-	sum := sumFacts(facts)
 	d := &profileDetail{
 		Mark: agentMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: len(facts) > 0,
 		Last: relativeTime(lastUse), SessionsURL: withQuery("/sessions", query), AllTimeURL: withQuery("/profiles", query, "last", "all"),
-		Figures:     fleetFigures(sum, sumFacts(prev), total, win.Compare),
+		Figures:     fleetFigures(now.sum(), prev.sum(), total, win.Compare),
 		Projects:    fleetProjects(places, fam, fleetProjectLimit, query),
 		ProjectsURL: withQuery("/projects", query), MoreProjects: max(0, len(places)-fleetProjectLimit),
 		Latest: latestSessions(facts, fam, fleetSessionLimit, query),

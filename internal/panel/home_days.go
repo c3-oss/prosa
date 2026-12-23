@@ -3,6 +3,7 @@ package panel
 import (
 	"math"
 	"net/url"
+	"sort"
 	"time"
 )
 
@@ -52,45 +53,71 @@ type dayOptions struct {
 	CalendarURL func(date string) string
 }
 
-// buildDays lists days with work between since and until, newest first.
-// earlier is the date of the next one, for the link that continues the list.
+// buildDays lists days with work between since and until, newest first: the
+// sessions started inside those bounds, and the hours of any that ran on past
+// midnight. earlier is the date of the next day, for the link that continues
+// the list.
 func buildDays(facts []*fact, since, until time.Time, o dayOptions) (out []dayEntry, earlier string) {
-	hours := openHours(facts, time.DateOnly)
-	for start := 0; start < len(facts); {
-		date := localDate(facts[start].Start)
-		end := start
-		for end < len(facts) && localDate(facts[end].Start) == date {
-			end++
+	open := spansOf(facts)
+	for at := until; ; {
+		last := lastWork(facts, open, at)
+		if last.IsZero() {
+			return out, ""
 		}
-		batch := facts[start:end]
-		start = end
-		if batch[len(batch)-1].Start.After(until) {
-			continue
+		day := localDay(last)
+		if len(out) == daysShown || last.Before(since) {
+			return out, day.Format(time.DateOnly)
 		}
-		if len(out) == daysShown || batch[0].Start.Before(since) {
-			return out, date
+		ff := factFilter{Since: day, Until: day.AddDate(0, 0, 1).Add(-1)}
+		if since.After(day) {
+			ff.Since = since
 		}
-		out = append(out, newDayEntry(date, batch, hours[date], o))
+		if until.Before(ff.Until) {
+			ff.Until = until
+		}
+		if sel := ff.pick(facts); len(sel.Facts) > 0 || sel.sum().Busy() >= time.Minute {
+			out = append(out, newDayEntry(day, sel, o))
+		}
+		at = day.Add(-1)
 	}
-	return out, ""
+}
+
+// lastWork is the latest moment up to at with a session starting or running.
+func lastWork(facts []*fact, open spans, at time.Time) time.Time {
+	var last time.Time
+	if i := sort.Search(len(facts), func(i int) bool { return !facts[i].Start.After(at) }); i < len(facts) {
+		last = facts[i].Start
+	}
+	if i := sort.Search(len(open), func(i int) bool { return open[i].from.Before(at) }); i < len(open) {
+		end := open[i].to.Add(-1)
+		if end.After(at) {
+			end = at
+		}
+		if end.After(last) {
+			last = end
+		}
+	}
+	return last
 }
 
 func localDate(t time.Time) string { return t.In(time.Local).Format(time.DateOnly) }
 
-func newDayEntry(date string, batch []*fact, hours float64, o dayOptions) dayEntry {
-	places, _ := sumPlaces(batch, o.Measure)
-	total := sumFacts(batch)
-	at := batch[0].Start.In(time.Local)
-	e := dayEntry{Date: date, Label: at.Format("Monday"), Full: at.Format("2 January"), URL: o.CalendarURL(date), Figures: dayFigures(total, hours, o.Measure)}
-	if b := dayBucket(at); b == "Today" || b == "Yesterday" {
-		e.Label, e.Full = b, at.Format("Monday, 2 January")
+func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
+	date := day.Format(time.DateOnly)
+	e := dayEntry{Date: date, Label: day.Format("Monday"), Full: day.Format("2 January"), URL: o.CalendarURL(date), Figures: dayFigures(sel.sum(), o.Measure)}
+	if b := dayBucket(day); b == "Today" || b == "Yesterday" {
+		e.Label, e.Full = b, day.Format("Monday, 2 January")
 	}
-	if at.Year() != nowFn().In(time.Local).Year() {
-		e.Full += at.Format(" 2006")
+	if day.Year() != nowFn().In(time.Local).Year() {
+		e.Full += day.Format(" 2006")
 	}
 
+	if len(sel.Facts) == 0 {
+		o.Measure = measureHours // all that a day without new sessions has
+	}
+	places, _ := sel.places(o.Measure)
 	byPlace := map[string][]*fact{}
-	for _, f := range batch {
+	for _, f := range sel.Facts {
 		byPlace[f.Place.Slug] = append(byPlace[f.Place.Slug], f)
 	}
 	var whole float64
@@ -109,6 +136,9 @@ func newDayEntry(date string, batch []*fact, hours float64, o dayOptions) dayEnt
 			if rest := len(byPlace[ps.Slug]) - len(dp.Works); rest > 0 {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
 			}
+			if ps.Sessions == 0 {
+				dp.More = "Continued from the day before"
+			}
 			e.Places = append(e.Places, dp)
 		case len(e.Also) < dayMoreNamed:
 			e.Also = append(e.Also, dp)
@@ -119,14 +149,14 @@ func newDayEntry(date string, batch []*fact, hours float64, o dayOptions) dayEnt
 	return e
 }
 
-func dayFigures(t *tally, hours float64, measure string) []dayFigure {
+func dayFigures(t *tally, measure string) []dayFigure {
 	unit := "sessions"
 	if t.Sessions == 1 {
 		unit = "session"
 	}
 	return []dayFigure{
 		{formatPanelInt(t.Sessions), unit, "", measure == measureSessions},
-		{calHours(hours), "running", "Time with at least one session running. Sessions left open for 12 hours or more do not count.", measure == measureHours},
+		{calHours(t.Busy().Hours()), "running", "Time with at least one session running. Sessions left open for 12 hours or more do not count.", measure == measureHours},
 		{formatTokensCompact(t.Tokens), "tokens", formatPanelInt(t.Tokens), measure == measureTokens},
 		{spendLabel(t.Cost), "", costSummaryLabel(t.Cost), measure == measureSpend},
 	}

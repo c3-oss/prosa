@@ -4,10 +4,61 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
-// factWindow is every session of a page's window and of the one before it.
+// selection is what a filter leaves of a window: the sessions started in it,
+// and the part inside it of those that were already running. The latter add
+// hours and nothing else.
+type selection struct {
+	Facts, Running []*fact
+	Until          time.Time
+}
+
+// pick selects the sessions of ff's window, newest first.
+func (ff factFilter) pick(facts []*fact) selection {
+	sel := selection{Facts: ff.apply(facts), Until: ff.Until}
+	since := ff.Since
+	ff.Since = since.Add(-openCutoff)
+	for _, f := range facts {
+		if f.Start.Before(since) && f.End.After(since) && f.works() && ff.match(f) {
+			part := *f
+			part.Start = since
+			sel.Running = append(sel.Running, &part)
+		}
+	}
+	return sel
+}
+
+func (s selection) where(keep func(*fact) bool) selection {
+	filter := func(in []*fact) (out []*fact) {
+		for _, f := range in {
+			if keep(f) {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	return selection{Facts: filter(s.Facts), Running: filter(s.Running), Until: s.Until}
+}
+
+func (s selection) sum() *tally {
+	t := &tally{until: s.Until}
+	for _, f := range s.Facts {
+		t.add(f)
+	}
+	for _, f := range s.Running {
+		t.run(f)
+	}
+	return t
+}
+
+// all lists both kinds, for sums of hours.
+func (s selection) all() []*fact { return append(slices.Clone(s.Facts), s.Running...) }
+
+// factWindow is every session of a page's window and of the one before it,
+// and of the hours before both, for those still running when they begin.
 type factWindow struct {
 	Since, Until, From time.Time
 	Compare            bool
@@ -24,7 +75,7 @@ func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
 	if win.Compare {
 		win.From = since.Add(-until.Sub(since))
 	}
-	win.Facts, err = p.index.Facts(r.Context(), win.From)
+	win.Facts, err = p.index.Facts(r.Context(), win.From.Add(-openCutoff))
 	return win, err
 }
 
@@ -37,25 +88,31 @@ func (win factWindow) fail(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusBadGateway)
 }
 
+// now applies ff to this window.
+func (win factWindow) now(ff factFilter) selection {
+	ff.Since, ff.Until = win.Since, win.Until
+	return ff.pick(win.Facts)
+}
+
 // before applies ff to the window before this one.
-func (win factWindow) before(ff factFilter) []*fact {
+func (win factWindow) before(ff factFilter) selection {
 	if !win.Compare {
-		return nil
+		return selection{}
 	}
-	ff.Since, ff.Until = win.From, win.Since
-	return ff.apply(win.Facts)
+	ff.Since, ff.Until = win.From, win.Since.Add(-1)
+	return ff.pick(win.Facts)
 }
 
 // pageFacts is what a page about projects starts from: its window and what
 // the filters leave of it and of the window before.
 type pageFacts struct {
 	factWindow
-	Last        string
-	Facts, Prev []*fact
-	Scope       factFilter // the filters without the window
-	Filters     pageFilters
-	Query       url.Values // window and filters, for links to other pages
-	choice      filterChoice
+	Last      string
+	Now, Prev selection
+	Scope     factFilter // the filters without the window
+	Filters   pageFilters
+	Query     url.Values // window and filters, for links to other pages
+	choice    filterChoice
 }
 
 // loadPage reads the page's window and filters and picks its sessions. It
@@ -78,8 +135,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 			DeviceNames: lookup,
 		},
 	}
-	wf.Facts = wf.between(win.Facts, win.Since, win.Until)
-	wf.Prev = win.before(wf.Scope)
+	wf.Now, wf.Prev = win.now(wf.Scope), win.before(wf.Scope)
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
 	menus := p.menus(r, choice, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))

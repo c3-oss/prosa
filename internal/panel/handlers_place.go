@@ -37,9 +37,8 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	now := nowFn().UTC()
 	last, defaultLast := p.resolvePageWindow(r, windowPagePlace)
-	since, until, err := parseDashboardWindow(last, now)
+	since, until, err := parseDashboardWindow(last, nowFn().UTC())
 	if err != nil {
 		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
 		return
@@ -48,7 +47,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if compare {
 		loadFrom = since.Add(-until.Sub(since))
 	}
-	all, err := p.index.Facts(r.Context(), loadFrom)
+	all, err := p.index.Facts(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -61,21 +60,14 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles,
 		Since: since, Until: until, DeviceNames: lookup,
 	}
-	window := ff.apply(all)
-	var facts, prev []*fact
-	for _, f := range window {
-		if f.Place.Holds(slug) {
-			facts = append(facts, f)
-		}
-	}
+	inside := func(f *fact) bool { return f.Place.Holds(slug) }
+	window := ff.pick(all)
+	now, prev := window.where(inside), selection{}
+	facts := now.Facts
 	if compare {
 		pf := ff
-		pf.Since, pf.Until = loadFrom, since
-		for _, f := range pf.apply(all) {
-			if f.Place.Holds(slug) {
-				prev = append(prev, f)
-			}
-		}
+		pf.Since, pf.Until = loadFrom, since.Add(-1)
+		prev = pf.pick(all).where(inside)
 	}
 
 	here, lastSeen, known := p.index.find(slug)
@@ -90,14 +82,13 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		here.RepoURL, here.Provider = "", ""
 	}
 
-	places, regions := sumPlaces(window, measureSessions)
+	places, regions := window.places(measureSessions)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
 	}
 	fam := p.familiesFor(r, append(names, here.Region))
-	total := sumFacts(window)
-	sum := sumFacts(facts)
+	total, sum := window.sum(), now.sum()
 
 	carry := stripQuery(q, "region", "scale", "by", "project", "session", "page", "place")
 	carry.Set("last", last)
@@ -162,7 +153,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"RegionLand":  fam.region(here.Region),
 		"RegionURL":   opts.RegionURL(here.Region),
 		"RepoIcon":    providerIcon(here.Provider),
-		"Figures":     placeFigures(sum, sumFacts(prev), total, compare),
+		"Figures":     placeFigures(sum, prev.sum(), total, compare),
 		"Standing":    placeStanding(sum, rank, len(ranked), here.Slug == slug),
 		"LastSeen":    lastSeen,
 		"LastSeenRel": relativeTime(lastSeen),
