@@ -488,6 +488,8 @@ func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
 	require.Equal(t, []string{"2010-11-07", "codex", "1"}, dayRows([]*fact{f}, at, at)[0].Values)
 	require.Equal(t, [][]string{{"0", "23", "1"}}, [][]string{slotRows([]*fact{f})[0].Values}, "Sunday, at the hour that the clock shows")
 	require.Equal(t, "Today 23:30 NST", dayTime(at))
+	drawn := newCalWork([]*fact{f}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
+	require.Equal(t, []float64{23.5, 24}, []float64{drawn.From, drawn.To}, "up to the end of the axis")
 	setNow(t, at.AddDate(0, 0, 5))
 	require.Equal(t, "7 Nov 23:30 NST", dayTime(at))
 	setNow(t, at.AddDate(2, 0, 0))

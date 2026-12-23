@@ -1,6 +1,9 @@
 package panel
 
 import (
+	"math/rand/v2"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,4 +19,51 @@ func TestLargestWorksPrefersWrittenPrompts(t *testing.T) {
 	require.Len(t, works, 2)
 	require.Equal(t, 1, rest)
 	require.Equal(t, []string{"small", "large"}, []string{works[0].URL, works[1].URL}, "in the order they started")
+}
+
+// A list cut from ranked sessions keeps the same ones as one looked up anew.
+func TestRanksTellWhoStandsForWhom(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 200 {
+		var every []*fact
+		for i := range 30 {
+			f := &fact{ID: strconv.Itoa(i)}
+			if up := rng.IntN(40); up < 30 { // also itself, and in circles
+				f.Parent = strconv.Itoa(up)
+			}
+			every = append(every, f)
+		}
+		up := lineageOf(every)
+		some := func(in []*fact) []*fact {
+			return slices.DeleteFunc(slices.Clone(in), func(*fact) bool { return rng.IntN(3) == 0 })
+		}
+		listed := some(every)
+		ranked := up.rank(listed)
+		for range 5 {
+			part := some(listed)
+			require.Equal(t, ids(standing(part, up)), ids(ranked.standing(part)))
+		}
+	}
+}
+
+// Each session of a long chain may be a block of its own.
+func TestCalendarFollowsALongChainOnce(t *testing.T) {
+	t.Parallel()
+	const count = 20_000
+	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	facts := make([]*fact, count)
+	for i := range facts {
+		f := testFact(strconv.Itoa(i), "github.com/a/x", at.Add(time.Duration(i)*40*time.Minute), time.Minute, 1)
+		if i > 0 {
+			f.Parent = strconv.Itoa(i - 1)
+		}
+		facts[count-1-i] = f
+	}
+	up := lineageOf(facts)
+	began := time.Now()
+	w := newCalWork(facts, up, time.Time{})
+	require.Len(t, w.Blocks, count)
+	w.segments(at.AddDate(0, 0, -1), at.AddDate(3, 0, 0))
+	require.Less(t, time.Since(began), 2*time.Second)
 }

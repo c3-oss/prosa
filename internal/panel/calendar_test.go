@@ -145,11 +145,12 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 
 	require.Len(t, w.Items, 2, "only sessions the owner started count as sessions")
 	require.Len(t, w.Blocks, 3)
-	require.Equal(t, "1 subagent", calCount(segs[0].Items))
+	require.Equal(t, "1 subagent", segs[0].Count.String())
 	require.Equal(t, "helper", segs[0].Items[0].ID)
-	require.Equal(t, "1 session, 2 subagents", calCount(segs[1].Items))
+	require.Equal(t, "1 session, 1 subagent", segs[1].Count.String())
 	require.True(t, w.Blocks[1].End.Equal(calTime(day, "16:00")), "a subagent that outlasts its session extends the block")
 	require.Equal(t, "elsewhere", segs[2].Items[0].ID)
+	require.Equal(t, "1 subagent", segs[2].Count.String(), "it counts where it worked")
 
 	require.InDelta(t, 2, w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9)
 	require.InDelta(t, sumFacts(facts).Busy().Hours(), w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9, "the same hours as on the other pages")
@@ -184,9 +185,10 @@ func TestCalSegmentNamesWhoWorkedThatDay(t *testing.T) {
 	first, second := segs["2026-05-19"][0], segs["2026-05-20"][0]
 	require.Len(t, first.Items, 1)
 	require.Equal(t, "parent", first.Items[0].ID)
+	require.Equal(t, "1 session, 1 subagent", first.Count.String(), "the other one started on the day after")
 	require.Len(t, second.Items, 1)
 	require.Equal(t, "child", second.Items[0].ID)
-	require.Equal(t, "2 subagents", calCount(second.Items))
+	require.Equal(t, "2 subagents", second.Count.String())
 	require.Equal(t, 2.0, second.To)
 }
 

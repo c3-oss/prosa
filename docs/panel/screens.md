@@ -86,9 +86,9 @@ with its query.
 - **Day and week**: a grid of hours. A block is a stretch of work on one
   project, with its length and what was asked. Small neighbours merge into
   one block. A block with several sessions opens a list beside it, with those
-  that ran on that day. Stretches
-  with no work fold into a thin labelled row. A week is the seven days that
-  end on the chosen date.
+  that ran on that day, and counts the sessions and subagents that worked in it.
+  Stretches with no work fold into a thin labelled row. A week is the seven days
+  that end on the chosen date.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
   the grid and add no hours.
 - **Month**: each date lists its projects by hours and opens the day.

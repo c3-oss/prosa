@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 
@@ -113,6 +114,51 @@ func standing(facts []*fact, up lineage) []*fact {
 		}
 	}
 	return out
+}
+
+// ranks numbers sessions from the top down, so that those below one come right
+// after it. Lists cut from the same sessions share them.
+type ranks map[string]struct{ own, last int }
+
+func (up lineage) rank(facts []*fact) ranks {
+	above, below := up.within(facts), make([][]int, len(facts))
+	var next, order []int
+	for i, j := range above {
+		if j < 0 {
+			next = append(next, i)
+		} else {
+			below[j] = append(below[j], i)
+		}
+	}
+	for len(next) > 0 {
+		i := next[len(next)-1]
+		next = append(next[:len(next)-1], below[i]...)
+		order = append(order, i)
+	}
+	last := make([]int, len(facts))
+	out := make(ranks, len(facts))
+	for own, i := range slices.Backward(order) {
+		last[i] = max(last[i], own)
+		if j := above[i]; j >= 0 {
+			last[j] = max(last[j], last[i])
+		}
+		out[facts[i].ID] = struct{ own, last int }{own, last[i]}
+	}
+	return out
+}
+
+// standing is standing for a list cut from those that were ranked.
+func (r ranks) standing(facts []*fact) []*fact {
+	sorted := slices.SortedFunc(slices.Values(facts), func(a, b *fact) int { return cmp.Compare(r[a.ID].own, r[b.ID].own) })
+	reach, below := -1, map[*fact]bool{}
+	for _, f := range sorted {
+		if at := r[f.ID]; at.own <= reach {
+			below[f] = true
+		} else {
+			reach = at.last
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(facts), func(f *fact) bool { return below[f] })
 }
 
 // largestWorks picks the sessions with the most tokens, preferring prompts a

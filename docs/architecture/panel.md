@@ -234,7 +234,12 @@ same day, and the others are rows of their own.
 `standing` keeps a list to one row for each piece of work: a subagent is a row
 only where no session in the list stands for it. A block of the calendar names
 the sessions that ran on its day, so a subagent that worked past midnight without
-its session is named itself.
+its session is named itself. `ranks` answers the same for every block of a
+calendar after one walk over its sessions.
+
+A block counts the sessions and subagents that worked in it, on that project and
+that day. Its rows have the figures of whole sessions, so a row may count
+subagents that the block does not.
 
 In lists where each subagent is a row too, a session shows its own figures: the
 feed with subagents, a search, and the flagged sessions. An open session shows

@@ -35,14 +35,14 @@ type calWork struct {
 	running spans
 	byPlace map[string]spans
 	shared  map[string]map[string]float64 // hours by project and date, split where they overlap
-	up      lineage
+	ranks   ranks
 	until   time.Time
 }
 
 // newCalWork arranges facts, newest first, into stretches per project. Nothing
 // is drawn past until.
 func newCalWork(facts []*fact, up lineage, until time.Time) *calWork {
-	w := &calWork{byPlace: map[string]spans{}, up: up, until: until}
+	w := &calWork{byPlace: map[string]spans{}, ranks: up.rank(facts), until: until}
 	for _, f := range facts {
 		w.running.add(f, until)
 		own := w.byPlace[f.Place.Slug]
@@ -116,9 +116,19 @@ type calSegment struct {
 	Start, End   time.Time // of the sessions that touch the day, in full
 	Items        []*calItem
 	Started      []*calItem // those that began on the day
-	From, To     float64    // hours since midnight
-	Before, Next bool       // continues from the day before, or into the next
-	top, bottom  float64    // where it is drawn, in rows
+	Count        headcount
+	From, To     float64 // hours since midnight
+	Before, Next bool    // continues from the day before, or into the next
+	top, bottom  float64 // where it is drawn, in rows
+}
+
+// headcount is how many sessions worked in a stretch, those that the owner
+// started and subagents.
+type headcount struct{ own, subagents int }
+
+func (h *headcount) add(other headcount) {
+	h.own += other.own
+	h.subagents += other.subagents
 }
 
 // segments cuts the blocks into local days, keyed by date.
@@ -158,6 +168,11 @@ func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 			continue
 		}
 		here = append(here, f)
+		if f.Parent == "" {
+			s.Count.own++
+		} else {
+			s.Count.subagents++
+		}
 		if s.Start.IsZero() || f.Start.Before(s.Start) {
 			s.Start = f.Start
 		}
@@ -165,7 +180,7 @@ func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 			s.End = end
 		}
 	}
-	for _, f := range standing(here, w.up) {
+	for _, f := range w.ranks.standing(here) {
 		it := &calItem{f}
 		s.Items = append(s.Items, it)
 		if !it.apart() && !it.Start.Before(day) && it.Start.Before(next) {
@@ -183,7 +198,7 @@ func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 	} else {
 		to = next
 	}
-	if long := to.Sub(from).Hours(); repeated(to) && s.To < s.From+long { // the clock went back in between
+	if long := to.Sub(from).Hours(); (repeated(to) || s.To < s.From) && s.To < s.From+long { // the clock went back in between
 		s.To = min(24, s.From+long)
 	}
 	return s
