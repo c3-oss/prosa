@@ -1,0 +1,156 @@
+syntax = "proto3";
+
+package prosa.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
+
+// StorageService shows and changes where the raw files are kept. Only the owner
+// may call it. No answer has a secret in it.
+service StorageService {
+  // GetStorage describes the places, what is in them and the job that runs.
+  rpc GetStorage(GetStorageRequest) returns (GetStorageResponse);
+  // GetStorageJob reads one job, cheaply enough to ask every second.
+  rpc GetStorageJob(GetStorageJobRequest) returns (GetStorageJobResponse);
+  // TestStoragePlace writes, reads and removes a small file.
+  rpc TestStoragePlace(TestStoragePlaceRequest) returns (TestStoragePlaceResponse);
+  // PlanStorageMove says what a move would do and changes nothing.
+  rpc PlanStorageMove(PlanStorageMoveRequest) returns (PlanStorageMoveResponse);
+  // ChooseStoragePlace sends new files to a place. The others stay where they are.
+  rpc ChooseStoragePlace(ChooseStoragePlaceRequest) returns (ChooseStoragePlaceResponse);
+  rpc StartStorageJob(StartStorageJobRequest) returns (StartStorageJobResponse);
+  rpc SetStorageJobState(SetStorageJobStateRequest) returns (SetStorageJobStateResponse);
+}
+
+// StorageTrouble is what is wrong with a place, in words for a person.
+message StorageTrouble {
+  string kind = 1;
+  string say = 2;
+  string fix = 3;
+  // What the place itself said.
+  string cause = 4;
+}
+
+message StoragePlace {
+  // What the settings call it. Empty when no setting names the place anymore.
+  string name = 1;
+  string kind = 2; // "Folder", "Cloudflare R2"
+  string where = 3; // the folder or bucket
+  string address = 4;
+  string variable = 5; // the setting that names it
+  bool main = 6;
+  bool current = 7; // new files go here
+  bool packed = 8; // files are compressed here
+  StorageTrouble trouble = 9; // unset when it answers
+  google.protobuf.Duration latency = 10;
+  google.protobuf.Timestamp checked_at = 11;
+  optional int64 free_bytes = 12;
+  int64 files = 13;
+  int64 raw_bytes = 14;
+  int64 stored_bytes = 15;
+}
+
+message StorageJob {
+  int64 id = 1;
+  string kind = 2; // move, check or clean
+  string state = 3; // running, paused, done or stopped
+  string place = 4; // the name of the place that a move goes to
+  bool remove_old = 5;
+  bool whole = 6;
+  int64 total_files = 7;
+  int64 done_files = 8;
+  int64 total_bytes = 9;
+  int64 done_bytes = 10;
+  int64 failed_files = 11;
+  int64 fixed_files = 12;
+  string note = 13; // why it waits or was paused
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp finished_at = 15;
+  google.protobuf.Duration busy = 16;
+}
+
+message StorageProblem {
+  string session_id = 1;
+  string kind = 2; // missing, damaged or unset
+  string detail = 3;
+  string uri = 4;
+  google.protobuf.Timestamp found_at = 5;
+}
+
+message GetStorageRequest {}
+
+message GetStorageResponse {
+  repeated StoragePlace places = 1;
+  StorageJob job = 2; // the one that runs or is paused
+  StorageJob last_move = 3;
+  StorageJob last_check = 4;
+  StorageJob last_clean = 5;
+  repeated StorageProblem problems = 6; // the newest 200
+  int64 problem_count = 7;
+  int64 old_copies = 8;
+  int64 old_copy_bytes = 9;
+}
+
+message GetStorageJobRequest {
+  int64 id = 1;
+}
+
+message GetStorageJobResponse {
+  StorageJob job = 1;
+}
+
+message TestStoragePlaceRequest {
+  string name = 1;
+}
+
+message TestStoragePlaceResponse {
+  repeated StorageTestStep steps = 1;
+}
+
+message StorageTestStep {
+  string name = 1;
+  google.protobuf.Duration took = 2;
+  StorageTrouble trouble = 3;
+}
+
+message PlanStorageMoveRequest {
+  string to = 1;
+}
+
+message PlanStorageMoveResponse {
+  StoragePlace to = 1;
+  repeated StoragePlace from = 2;
+  int64 files = 3;
+  int64 raw_bytes = 4;
+  int64 need_bytes = 5; // what the files will take there, about
+  int64 already_there = 6;
+  int64 out_of_reach = 7; // files in places that no setting names
+  StorageTrouble trouble = 8; // why it cannot start
+  bool new_files_there = 9;
+}
+
+message ChooseStoragePlaceRequest {
+  string name = 1;
+}
+
+message ChooseStoragePlaceResponse {}
+
+message StartStorageJobRequest {
+  string kind = 1; // move, check or clean
+  string to = 2; // for a move
+  bool remove_old = 3; // for a move
+  bool whole = 4; // for a check: read every file, not only its size
+}
+
+message StartStorageJobResponse {
+  StorageJob job = 1;
+}
+
+message SetStorageJobStateRequest {
+  int64 id = 1;
+  string state = 2; // running, paused or stopped
+}
+
+message SetStorageJobStateResponse {}
