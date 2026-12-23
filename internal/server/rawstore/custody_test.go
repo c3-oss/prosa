@@ -201,12 +201,14 @@ func (p *Problem) orNil() error {
 }
 
 // copied makes the other disk: the same files with a mark of its own. prosa has opened it
-// once as a place.
-func (d *disks) copied() {
+// once as a place. A whole copy has the work folder too.
+func (d *disks) copied(whole bool) {
 	d.Helper()
 	require.NoError(d, os.CopyFS(d.dir+"-other", os.DirFS(d.dir)))
 	require.NoError(d, os.WriteFile(filepath.Join(d.dir+"-other", markName), []byte(`{"id":"other"}`), 0o600))
-	require.NoError(d, os.RemoveAll(filepath.Join(d.dir+"-other", partDir)))
+	if !whole {
+		require.NoError(d, os.RemoveAll(filepath.Join(d.dir+"-other", partDir)))
+	}
 	d.exec(`INSERT INTO storage_places(id, base, address, name) VALUES ('other', 'file:///other/', 'other', 'other')`)
 }
 
@@ -245,9 +247,10 @@ func (d *disks) settle() (other string) {
 // Another disk comes at any moment of a write, and in half of the cases goes again.
 func TestADiskSwappedDuringAWrite(t *testing.T) {
 	t.Parallel()
-	for _, far := range []bool{false, true} {
+	for _, kind := range [][2]bool{{false, false}, {true, false}, {true, true}} {
+		far, whole := kind[0], kind[1]
 		d := newDisks(t, far)
-		d.copied()
+		d.copied(whole)
 		for at := range 7 {
 			for back := at + 1; back < 8; back++ {
 				d.between(at, back)
@@ -268,12 +271,13 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 // The other disk is a copy, so a file with the same name is there.
 func TestADiskSwappedDuringARemoval(t *testing.T) {
 	t.Parallel()
-	for _, far := range []bool{false, true} {
+	for _, kind := range [][2]bool{{false, false}, {true, false}, {true, true}} {
+		far, whole := kind[0], kind[1]
 		d := newDisks(t, far)
 		uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "")
 		require.NoError(t, err)
 		key := strings.TrimPrefix(uri, d.place.Base())
-		d.copied()
+		d.copied(whole)
 		for at := range 8 {
 			for back := at + 1; back < 9; back++ {
 				d.between(at, back)
@@ -1555,6 +1559,7 @@ func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
 	require.NoError(t, rc.Close())
 	_, _, err = h.files.Put(t.Context(), "dev/codex/2026/01/x/y.jsonl", strings.NewReader("x"), 1, "")
 	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
+	require.Equal(t, Unreachable, AsProblem(h.files.Choose(t.Context(), p)).Kind)
 }
 
 // breakingOff sends the first bytes of a file and then fails.
@@ -1690,4 +1695,89 @@ func TestACleanLooksAtTheFileThatCameMeanwhile(t *testing.T) {
 	require.EqualValues(t, 1, job.DoneFiles)
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_copies`))
 	h.requireWhole(h.files)
+}
+
+// The files that are there already belong to the outer place.
+func TestAPlaceInsideAnotherThatHasFiles(t *testing.T) {
+	h := newHouse(t, 2)
+	files, err := Open(t.Context(), h.pool, append(h.settings(), Setting{Name: "inner", Var: "PROSA_STORAGE_INNER", Address: "file://" + h.old + "/dev"}))
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	inner := h.place(files, "inner")
+	require.Nil(t, inner.Health().Problem)
+	require.Contains(t, inner.Base(), "/dev/~")
+	h.files = files
+	h.push("s002", "a file for the outer one")
+	require.NoError(t, pgx.BeginFunc(t.Context(), h.pool, func(tx pgx.Tx) error {
+		current, err := files.StillCurrent(t.Context(), tx, h.text(`SELECT raw_uri FROM sessions WHERE id = 's002'`))
+		require.True(t, current)
+		return err
+	}))
+	held, err := files.Holdings(t.Context())
+	require.NoError(t, err)
+	require.Len(t, held, 1)
+	require.Same(t, files.places[0], held[0].Place)
+	h.requireWhole(files)
+}
+
+// marking does something when the mark is read for the first time.
+type marking struct {
+	Backend
+	do *func()
+}
+
+func (m marking) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if do := *m.do; do != nil && key == markName {
+		*m.do = nil
+		do()
+	}
+	return m.Backend.Open(ctx, key, offset, length)
+}
+
+// The file that was read is not the one that the session has when the old copy goes.
+func TestACleanAnswersForTheFileOfTheMoment(t *testing.T) {
+	h := newHouse(t, 1)
+	old := h.path("s000")
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	push := func() {
+		h.push("s000", "another version")
+		h.spoil(h.path("s000"))
+	}
+	p := h.files.places[0]
+	p.backend = marking{p.backend, &push}
+	job := h.do(h.files.Clean(t.Context()))
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 1, job.Failed)
+	require.Zero(t, job.DoneFiles)
+	require.FileExists(t, old)
+}
+
+func TestACleanLeavesTheCopiesThatCameAfterIt(t *testing.T) {
+	h := newHouse(t, 3)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	job, err := h.files.Clean(t.Context())
+	require.NoError(t, err)
+	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, 's000', '', 5)`, h.files.places[0].Base()+"dev/later")
+	job = h.run(h.files, job)
+	require.EqualValues(t, 3, job.DoneFiles)
+	require.Equal(t, job.TotalBytes, job.DoneBytes)
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
+}
+
+// Somebody cleared the hidden folders of a server.
+func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	d := newDisks(t, true)
+	require.NoError(t, d.files.Choose(t.Context(), d.place))
+	d.push("s000", "abc")
+	gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
+	gone()
+	d.push("s001", "def")
+	require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
+	d.do(d.files.Move(t.Context(), d.files.places[0], false))
+	gone()
+	job := d.do(d.files.Clean(t.Context()))
+	require.Equal(t, Done, job.State, job.Note)
+	require.EqualValues(t, 2, job.DoneFiles)
+	require.Zero(t, inside(t, d.dir))
 }

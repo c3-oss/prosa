@@ -270,11 +270,20 @@ func (f *Files) Copies(ctx context.Context) (files, bytes int64, err error) {
 
 // Clean removes the old copies that moves have left.
 func (f *Files) Clean(ctx context.Context) (*Job, error) {
-	files, bytes, err := f.Copies(ctx)
+	var job *Job
+	err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error { // the job begins at the moment of the count
+		j := Job{Kind: JobClean}
+		err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies WHERE copied_at <= NOW()`).Scan(&j.TotalFiles, &j.TotalBytes)
+		if err != nil {
+			return fmt.Errorf("count the old copies: %w", err)
+		}
+		job, err = f.start(ctx, tx, j)
+		return err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("count the old copies: %w", err)
+		return nil, err
 	}
-	return f.start(ctx, f.pool, Job{Kind: JobClean, TotalFiles: files, TotalBytes: bytes})
+	return job, nil
 }
 
 // Work runs jobs until ctx ends. Every server does this, and so does the command
@@ -667,16 +676,25 @@ func names(ctx context.Context, tx pgx.Tx, id string) (uri string, err error) {
 	return uri, err
 }
 
+// anyFile is for a file that was never the one of its session.
+const anyFile = "*"
+
+var errNewer = errors.New("the session has another file by now")
+
 // discard removes a file that its session does not use, and says whether it was
 // free to go. It is marked first, so that no repair uses it while the removal is on
 // its way, also when this server never hears how that ended. A copy that has to stay is
-// not marked, because it is still good for a repair.
-func (f *Files) discard(ctx context.Context, id, uri string) (free bool, err error) {
+// not marked, because it is still good for a repair. now is the file that makes it free to
+// go. When the session has another one by then, the answer is errNewer.
+func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, err error) {
 	stays := f.removable(ctx, uri)
 	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		named, err := names(ctx, tx, id)
 		if err != nil || named == uri {
 			return err
+		}
+		if now != anyFile && named != now {
+			return errNewer
 		}
 		if stays != nil {
 			return stays
@@ -742,7 +760,7 @@ func (r *run) sweep(ctx context.Context) error {
 			}
 		}
 		if err == nil {
-			_, err = r.f.discard(ctx, l.now.id, l.old)
+			_, err = r.f.discard(ctx, l.now.id, l.old, l.now.uri)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -822,12 +840,12 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 	if err != nil {
 		return err
 	}
-	replaced, err := r.f.shift(ctx, o, r.to, r.base, &s)
+	now, err := r.f.shift(ctx, o, r.to, r.base, &s)
 	if err != nil {
 		return err
 	}
-	if r.job.RemoveOld && !replaced {
-		if _, err := r.f.discard(ctx, o.id, o.uri); err != nil && ctx.Err() == nil {
+	if r.job.RemoveOld && now != "" { // the sweep looks at what is left
+		if _, err := r.f.discard(ctx, o.id, o.uri, now); err != nil && ctx.Err() == nil {
 			r.f.log.Warn("storage: an old copy stays behind", "uri", o.uri, "err", err)
 		}
 	}
@@ -842,20 +860,20 @@ func (r *run) did(o one) {
 
 // shift stores what s holds in a place, reads it back, and makes it the file of
 // the session. The one before becomes an old copy. A push may have replaced that
-// one meanwhile, and then nothing changes.
-func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool) (replaced bool, err error) {
+// one meanwhile, and then nothing changes and now is empty.
+func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool) (now string, err error) {
 	key := NewKey(o.device, o.agent, o.id, o.started)
 	uri, stored, err := to.put(ctx, base, key, s.Reader(), s.size, o.hash)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	named := false
+	named, replaced := false, false
 	defer func() {
 		if !named {
 			f.leave(ctx, o.id, uri)
 			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			_, _ = f.discard(last, o.id, uri) // or Clean does it
+			_, _ = f.discard(last, o.id, uri, anyFile) // or Clean does it
 		}
 	}()
 	moved := o
@@ -863,9 +881,9 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 	if err := f.copyOut(ctx, moved, io.Discard); err != nil {
 		var bad *fault
 		if errors.As(err, &bad) {
-			return false, &Problem{Kind: Other, Say: "A file came back from " + to.Where + " different from what was written.", Fix: "Do not use that place before you know why.", Err: err}
+			return "", &Problem{Kind: Other, Say: "A file came back from " + to.Where + " different from what was written.", Fix: "Do not use that place before you know why.", Err: err}
 		}
-		return false, err
+		return "", err
 	}
 	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		// The lock that a push takes too.
@@ -887,19 +905,18 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 		return err
 	})
 	if replaced {
-		return true, nil
+		return "", nil
 	}
 	if err != nil { // the commit may have gone through without its answer
-		var now string
 		asked, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		e := pgx.BeginFunc(asked, f.pool, func(tx pgx.Tx) (err error) { now, err = names(asked, tx, o.id); return err })
 		if named = e != nil || now == uri; now != uri {
-			return false, err
+			return "", err
 		}
 	}
 	named = true
-	return false, f.settle(ctx, moved)
+	return uri, f.settle(ctx, moved)
 }
 
 // changed reports whether the row of a session names another file by now.
@@ -1039,7 +1056,7 @@ func (f *Files) putBack(ctx context.Context, o one, job int64) (bool, error) {
 // bring moves a copy that is in use again to where new files go, and removes the
 // damaged file it stands in for. When it does not work, the copy stays in use.
 func (f *Files) bring(ctx context.Context, o one, damaged string) error {
-	if _, err := f.discard(ctx, o.id, damaged); err != nil && ctx.Err() == nil {
+	if _, err := f.discard(ctx, o.id, damaged, o.uri); err != nil && ctx.Err() == nil {
 		f.log.Warn("storage: a damaged file stays behind", "uri", damaged, "err", err)
 	}
 	to, err := f.Current(ctx)
@@ -1078,7 +1095,7 @@ func (r *run) clean(ctx context.Context) error {
 		return err
 	}
 	for after := r.job.cursor; ; {
-		rows, err := r.f.pool.Query(ctx, `SELECT uri, session_id, size FROM storage_copies WHERE uri > $1 ORDER BY uri LIMIT $2`, after, jobBatch)
+		rows, err := r.f.pool.Query(ctx, `SELECT uri, session_id, size FROM storage_copies WHERE uri > $1 AND copied_at <= $3 ORDER BY uri LIMIT $2`, after, jobBatch, r.job.Created)
 		if err != nil {
 			return err
 		}
@@ -1120,7 +1137,10 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 			return err
 		}
 	}
-	free, err := r.f.discard(ctx, old.id, old.uri)
+	free, err := r.f.discard(ctx, old.id, old.uri, now.uri)
+	if errors.Is(err, errNewer) { // and that one was not read yet
+		return r.cleanOne(ctx, old)
+	}
 	if errors.As(asFault(err), &bad) { // its place is not set up, or prosa did not write it
 		r.kept.Add(1)
 		return nil

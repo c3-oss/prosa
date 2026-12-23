@@ -74,13 +74,15 @@ changes there is tied to the disk that has the mark (`Hold`):
 - SFTP has no such handle. There each place has a work folder that is called like its ID,
   `.parts/<place-id>`. A new file is written there and renamed, and a file is renamed into
   it before it is removed. On the disk of another place that folder is missing, so the
-  renaming fails and no file changes. After prosa makes the folder it reads the mark once
-  more, and takes the folder away again when that is another one.
+  renaming fails and no file changes. A copy of a whole disk has the folder too, so prosa
+  reads the mark again after the renaming, and takes it back when that is another one. The
+  same goes for making the folder.
 
 The name of each file begins with the ID of its place too, and on a disk prosa deletes only
 files named like that. A file that came there in another way, such as with a bucket that was
 copied to a folder, is left for the owner to delete. In `.parts` it removes only what has
-the names that prosa gives, a day after it was written.
+the names that prosa gives, a day after it was written. The work folder of another place,
+which comes with a copy of its disk, goes at once.
 
 A place can be inside another one, such as a folder in the folder of another place. Its
 `base` then gets a part with its ID, so that no file of one looks like one of the other.
@@ -176,7 +178,8 @@ the copies that are left, a repair is counted where it is written, and the faile
 saved together with the point that the job has reached.
 
 **Clean** removes old copies. It reads the file that took the place of each one
-first, because this may be the last good copy. A copy that prosa did not write, or whose
+first, because this may be the last good copy, and looks again when the session gets another
+file meanwhile. It goes over the copies that were there when it began. A copy that prosa did not write, or whose
 place is not set up, is counted in `kept_files`, stays, and can still repair a file.
 
 Trouble with a place says nothing about its files, so a job waits until the place is

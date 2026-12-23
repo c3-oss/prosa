@@ -3,6 +3,8 @@ package rawstore
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
@@ -196,17 +198,18 @@ func (f *remoteFolder) Prepare(ctx context.Context, create bool) error {
 
 // SFTP cannot keep a folder open. So each place has a work folder that is called like its
 // id, and every file goes through it when it is written and when it is removed. On the disk
-// of another place that folder is not there, and the renaming fails. A copy of a disk has
-// it too, until the copy becomes a place of its own.
+// of another place that folder is not there, and the renaming fails. A copy of a whole disk
+// has it too. So the mark is read again after the renaming, which is taken back when that is
+// not the mark of this place.
 type heldFar struct {
 	*remoteFolder
-	work string
+	id, work string
 }
 
 var workName = regexp.MustCompile(`^[a-z2-7]{26}$`)
 
 func (f *remoteFolder) Hold(id string) (Backend, error) {
-	return heldFar{f, path.Join(f.dir, partDir, id)}, nil
+	return heldFar{f, id, path.Join(f.dir, partDir, id)}, nil
 }
 
 func (heldFar) Close() error { return nil }
@@ -253,7 +256,38 @@ func (f *remoteFolder) Tidy(ctx context.Context, id string, same func(context.Co
 }
 
 func (h heldFar) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
-	return h.gone(ctx, h.put(ctx, h.work, key, body, size))
+	if err := h.put(ctx, h.work, key, body, size); err != nil {
+		return h.gone(ctx, err)
+	}
+	return h.with(ctx, func(c *sftp.Client) error {
+		err := h.same(c)
+		if errors.Is(err, errOtherDisk) { // the name is new, so nobody else has this file
+			_ = c.Remove(path.Join(h.dir, key))
+			h.clear(c, key)
+		}
+		return err
+	})
+}
+
+var (
+	errOtherDisk = errors.New("the mark is another one")
+	errNoWork    = errors.New("the work folder is missing")
+)
+
+// same reads the mark of the disk that is there now.
+func (h heldFar) same(c *sftp.Client) error {
+	file, err := c.Open(path.Join(h.dir, markName))
+	if err == nil {
+		defer func() { _ = file.Close() }()
+		var m mark
+		if m, err = readMark(file); err == nil && m.ID == h.id {
+			return nil
+		}
+	}
+	if err == nil || errors.Is(err, ErrNotFound) || errors.Is(err, errHalf) {
+		return &Problem{Kind: Other, Say: "Another disk came to " + h.dir + " on " + h.host + " meanwhile.", Fix: "Put the right one back.", Err: errOtherDisk}
+	}
+	return err
 }
 
 // gone says that the work folder is not there, when that is why something was not found.
@@ -264,24 +298,43 @@ func (h heldFar) gone(ctx context.Context, err error) error {
 	return cmpErr(h.with(ctx, func(c *sftp.Client) error {
 		_, err := c.Stat(h.work)
 		if errors.Is(err, ErrNotFound) {
-			return &Problem{Kind: Other, Say: "The folder " + h.work + " is not on " + h.host + ". Another disk may be there.", Fix: "Put the right one back. In the right one, prosa makes that folder again by itself."}
+			return &Problem{Kind: Other, Say: "The folder " + h.work + " is not on " + h.host + ". Another disk may be there.", Fix: "Put the right one back. In the right one, prosa makes that folder again by itself.", Err: errNoWork}
 		}
 		return err
 	}), err)
 }
 
+// partOf is what a file is called while it is removed. It is the same each time, so that a
+// removal that was interrupted can be finished.
+func partOf(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return "prosa-" + base32.StdEncoding.EncodeToString(sum[:])[:26] + ".part"
+}
+
 func (h heldFar) Remove(ctx context.Context, key string) error {
+	part, name := path.Join(h.work, partOf(key)), path.Join(h.dir, key)
 	for try := 1; ; try++ {
 		err := h.with(ctx, func(c *sftp.Client) error {
-			part, name := path.Join(h.work, newPart()), path.Join(h.dir, key)
-			err := c.PosixRename(name, part)
-			if unsupported(err) {
-				err = c.Rename(name, part)
+			missing := c.PosixRename(name, part)
+			if unsupported(missing) {
+				missing = c.Rename(name, part)
 			}
-			if err != nil {
-				return err
+			if missing != nil && !errors.Is(missing, ErrNotFound) {
+				return missing
 			}
-			if err := c.Remove(part); err != nil && !errors.Is(err, ErrNotFound) {
+			err := h.same(c)
+			if err == nil {
+				err = c.Remove(part)
+			}
+			switch {
+			case errors.Is(err, ErrNotFound) && missing == nil:
+				return &Problem{Kind: Other, Say: "Another disk came to " + h.dir + " on " + h.host + " meanwhile.", Fix: "Put the right one back.", Err: errOtherDisk}
+			case errors.Is(err, ErrNotFound):
+				return missing
+			case err != nil:
+				if missing == nil { // it keeps its name as long as it is there
+					_ = c.Rename(part, name)
+				}
 				return err
 			}
 			h.clear(c, key)

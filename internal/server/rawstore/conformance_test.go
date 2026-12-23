@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -600,6 +601,7 @@ func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, b.Tidy(t.Context(), mine, stays), "it is the disk of this place now")
+	marked(t, b, mine)
 	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
 	require.ErrorIs(t, err, ErrNotFound)
 	require.NoError(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1))
@@ -607,6 +609,57 @@ func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
 	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
 	_, err = b.Size(t.Context(), "dev/k")
 	require.ErrorIs(t, err, ErrNotFound)
+}
+
+// marked gives a backend the mark of a place.
+func marked(t *testing.T, b Backend, id string) {
+	t.Helper()
+	body := `{"id":"` + id + `"}`
+	require.NoError(t, b.Put(t.Context(), markName, strings.NewReader(body), int64(len(body))))
+}
+
+// clinging is a server that renames files and does not delete them.
+type clinging struct {
+	sftp.FileCmder
+	lets *atomic.Bool
+}
+
+func (c clinging) Filecmd(r *sftp.Request) error {
+	if r.Method == "Remove" && !c.lets.Load() {
+		return sftp.ErrSSHFxPermissionDenied
+	}
+	return c.FileCmder.Filecmd(r)
+}
+
+func (c clinging) PosixRename(r *sftp.Request) error {
+	return c.FileCmder.(sftp.PosixRenameFileCmder).PosixRename(r)
+}
+
+func TestSFTPSaysWhatItCannotRemove(t *testing.T) {
+	t.Parallel()
+	var lets atomic.Bool
+	n := sftp.InMemHandler()
+	n.FileCmd = clinging{n.FileCmd, &lets}
+	b := mustOpen(t, subject{setting: startSFTP(t, &n)}).(*remoteFolder)
+	id := strings.ToLower(rand.Text())
+	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.dir) }))
+	require.NoError(t, b.Prepare(t.Context(), true))
+	require.NoError(t, b.Tidy(t.Context(), id, stays))
+	marked(t, b, id)
+	held, err := b.Hold(id)
+	require.NoError(t, err)
+	require.NoError(t, held.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
+	for range 2 {
+		require.Equal(t, Denied, AsProblem(held.Remove(t.Context(), "dev/k")).Kind)
+		_, err = b.Size(t.Context(), "dev/k")
+		require.NoError(t, err, "it keeps its name")
+	}
+	lets.Store(true)
+	part := path.Join(b.dir, partDir, id, partOf("dev/k"))
+	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.PosixRename(path.Join(b.dir, "dev/k"), part) }))
+	require.NoError(t, held.Remove(t.Context(), "dev/k"), "it goes on with a removal that was interrupted")
+	require.ErrorIs(t, b.with(t.Context(), func(c *sftp.Client) error { _, err := c.Stat(part); return err }), ErrNotFound)
+	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
 }
 
 // The disk changes after the bytes were sent.

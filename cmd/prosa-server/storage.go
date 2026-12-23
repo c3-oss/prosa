@@ -205,10 +205,18 @@ func (c storageCommand) status(ctx context.Context) error {
 	for _, p := range troubles {
 		c.say("\n%s", p)
 	}
-	if copies, bytes, err := c.files.Copies(ctx); err == nil && copies > 0 {
+	copies, bytes, err := c.files.Copies(ctx)
+	if err != nil {
+		return fmt.Errorf("count the old copies: %w", err)
+	}
+	if copies > 0 {
 		c.say("\n%s left from a move, %s. prosa-server storage clean removes them.", files(copies, "old copy is", "old copies are"), size(bytes))
 	}
-	if list, total, err := c.files.Troubles(ctx); err == nil && total > 0 {
+	list, total, err := c.files.Troubles(ctx)
+	if err != nil {
+		return err
+	}
+	if total > 0 {
 		c.say("\n%s missing, damaged or out of reach:", files(total, "file is", "files are"))
 		for _, t := range list {
 			c.say("  %s  %s  %s", t.SessionID, t.Kind, t.URI)

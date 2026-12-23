@@ -95,6 +95,18 @@ func (p *Place) subject() string { return strings.ToUpper(p.Where[:1]) + p.Where
 
 func (p *Place) readMark(ctx context.Context) (mark, error) { return p.markIn(ctx, p.backend) }
 
+// readMark returns errHalf for a mark that has no ID.
+func readMark(r io.Reader) (m mark, err error) {
+	body, err := io.ReadAll(io.LimitReader(r, 64<<10))
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(body, &m); err != nil || m.ID == "" {
+		return m, errHalf
+	}
+	return m, nil
+}
+
 func (p *Place) markIn(ctx context.Context, b Backend) (mark, error) {
 	var m mark
 	ctx, cancel := context.WithTimeout(ctx, p.files.stall)
@@ -104,14 +116,11 @@ func (p *Place) markIn(ctx context.Context, b Backend) (mark, error) {
 		return m, err
 	}
 	defer func() { _ = rc.Close() }()
-	body, err := io.ReadAll(io.LimitReader(rc, 64<<10))
-	if err != nil {
-		return m, err
-	}
-	if err := json.Unmarshal(body, &m); err != nil || m.ID == "" {
+	m, err = readMark(rc)
+	if errors.Is(err, errHalf) {
 		return m, &Problem{Kind: Stranger, Say: "The file " + markName + " at " + p.Where + " cannot be read.", Fix: useThisOne, Err: errHalf}
 	}
-	return m, nil
+	return m, err
 }
 
 // errHalf is a mark that says nothing. It may be one that is being written.
@@ -253,17 +262,20 @@ func (p *Place) identify(ctx context.Context, accept *acceptance) (id, base stri
 const useThisOne = "Put the right one back. If this one should be used, delete " + markName + " in it."
 
 // expected says whether the address is known, and how many files sessions have there.
-// For a new address these only matter when no other place owns its base.
+// For a new address these are the ones that no registered place has: a file in the folder
+// of a place belongs to that one, also when a place inside it is set up later.
 func (p *Place) expected(ctx context.Context) (known bool, all int64, err error) {
 	var id, base string
 	err = p.files.pool.QueryRow(ctx, `SELECT id, base FROM storage_places WHERE address = $1 ORDER BY seen_at DESC LIMIT 1`, p.Address).Scan(&id, &base)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, 0, fmt.Errorf("read storage_places: %w", err)
 	}
+	mine := inPlace + ` = $1`
+	who := id
 	if known = err == nil; !known {
-		base = p.base0
+		base, mine, who = p.base0, unowned, p.base0
 	}
-	err = p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions s WHERE `+underBase+` AND ($2 OR NOT EXISTS (SELECT 1 FROM storage_places WHERE base = $1))`, base, known).Scan(&all)
+	err = p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions s WHERE `+mine, who).Scan(&all)
 	if err != nil {
 		return false, 0, fmt.Errorf("count the files of the place: %w", err)
 	}
@@ -406,8 +418,8 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 	return "", "", cmpErr(wrote, err)
 }
 
-// underBase leaves out the files of a place with a longer base under the same address.
-const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM storage_places q WHERE length(q.base) > length($1) AND starts_with(s.raw_uri, q.base))`
+// unowned are the files under a base that are in no registered place.
+const unowned = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM storage_places q WHERE starts_with(s.raw_uri, q.base))`
 
 // Accept takes a place without its mark for the right one, because the owner says so.
 // Nothing in it counts before a check has read it whole, and that check begins with
@@ -430,7 +442,7 @@ func (k Kind) unsure() bool { return k == Unmarked || k == Unclaimed }
 // sample looks for a few of the files that sessions have at a new address, as on an
 // upgrade from before there were marks. One is enough.
 func (p *Place) sample(ctx context.Context) (bool, error) {
-	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions s WHERE `+underBase+` ORDER BY md5(id) LIMIT 64`, p.base0)
+	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions s WHERE `+unowned+` ORDER BY md5(id) LIMIT 64`, p.base0)
 	if err != nil {
 		return false, err
 	}
@@ -537,6 +549,28 @@ func (p *Place) take(ctx context.Context, base string) (grip, error) {
 	return grip{}, p.swapped()
 }
 
+// hold does something with a grip on the place. When the work folder is gone, it is made
+// again on the disk that has the mark.
+func (p *Place) hold(ctx context.Context, base string, do func(grip) error) error {
+	for try := 0; ; try++ {
+		g, err := p.take(ctx, base)
+		if err != nil {
+			return err
+		}
+		err = do(g)
+		g.release()
+		if !errors.Is(err, errNoWork) || try > 0 {
+			return err
+		}
+		ready, cancel := context.WithTimeout(ctx, joinTimeout)
+		err = p.tidy(ready, p.ID())
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+}
+
 func (p *Place) swapped() error {
 	return &Problem{Kind: Other, Say: "Another place of prosa came to " + p.Where + " meanwhile.", Fix: "Put the right one back, or try again to use this one."}
 }
@@ -570,17 +604,15 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
-	g, err := p.take(ctx, base)
-	if err != nil {
-		return "", 0, err
-	}
-	defer g.release()
-	sending, w := p.watch(ctx)
-	defer w.end()
-	if err := w.why(g.Put(sending, key, w.body(body), size)); err != nil {
-		if unclear(err) {
+	if err := p.hold(ctx, base, func(g grip) error {
+		sending, w := p.watch(ctx)
+		defer w.end()
+		err := w.why(g.Put(sending, key, w.body(body), size))
+		if err != nil && unclear(err) && !errors.Is(err, errNoWork) {
 			p.undo(ctx, g, base, key)
 		}
+		return err
+	}); err != nil {
 		return "", 0, err
 	}
 	p.mu.Lock()
@@ -846,14 +878,9 @@ func (p *Place) remove(ctx context.Context, base, key string) error {
 	if err := p.removable(ctx, base, key); err != nil {
 		return err
 	}
-	g, err := p.take(ctx, base)
-	if err != nil {
-		return err
-	}
-	defer g.release()
 	ctx, cancel := context.WithTimeout(ctx, startStalls*p.files.stall)
 	defer cancel()
-	return g.Remove(ctx, key)
+	return p.hold(ctx, base, func(g grip) error { return g.Remove(ctx, key) })
 }
 
 // look asks the place how it is.
@@ -917,7 +944,7 @@ type Step struct {
 
 // Test writes a file, reads it whole and in part, and removes it.
 func (p *Place) Test(ctx context.Context) []Step {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, p.files.stall)
 	defer cancel()
 	var steps []Step
 	started := time.Now()
@@ -946,6 +973,8 @@ func (p *Place) Test(ctx context.Context) []Step {
 // try writes and reads a file. With steps it is a test, and has to remove it too. A
 // place that keeps it still takes new files.
 func (p *Place) try(ctx context.Context, steps *[]Step) error {
+	ctx, cancel := context.WithTimeout(ctx, p.files.stall)
+	defer cancel()
 	p.trying.Lock()
 	defer p.trying.Unlock()
 	id, base := p.who()
