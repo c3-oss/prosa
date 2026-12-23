@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -44,13 +45,11 @@ func (p *Panel) deviceNames(r *http.Request) deviceNames {
 // withDevices returns the names for a page, and its request with IDs in the
 // place of names, so that every part of the page means the same devices.
 func (p *Panel) withDevices(r *http.Request) (*http.Request, deviceNames) {
-	names := p.deviceNames(r)
-	q := r.URL.Query()
-	chosen := pickDeviceNames(q)
-	if len(chosen) == 0 {
+	names, q := p.deviceNames(r), r.URL.Query()
+	if len(pickDeviceNames(q)) == 0 {
 		return r, names
 	}
-	q["device"] = names.ids(chosen)
+	names.resolve(q)
 	r = r.Clone(r.Context())
 	r.URL.RawQuery = q.Encode()
 	return r, names
@@ -90,6 +89,13 @@ func (d deviceNames) ids(chosen []string) []string {
 	}
 	slices.SortFunc(out, d.compare)
 	return slices.Compact(out)
+}
+
+// resolve puts IDs in the place of names in the query of a page.
+func (d deviceNames) resolve(q url.Values) {
+	if chosen := pickDeviceNames(q); len(chosen) > 0 {
+		q["device"] = d.ids(chosen)
+	}
 }
 
 func (d deviceNames) all() []string {

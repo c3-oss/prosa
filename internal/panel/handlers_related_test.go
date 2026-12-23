@@ -43,7 +43,7 @@ func TestRelatedSessionLinksPreserveListQuery(t *testing.T) {
 	const current = "/sessions?last=7d&agent=codex&agent=gemini&project=A%26B&page=2&sort=cost&dir=asc&q=x%2By&session=one&session=two"
 	req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
 	req.Header.Set("HX-Current-URL", "https://panel.test"+current)
-	query := sessionListQuery(req)
+	query := (&Panel{}).sessionListQuery(req)
 	original, err := url.Parse(current)
 	require.NoError(t, err)
 	require.Equal(t, original.Query(), query)
@@ -74,7 +74,7 @@ func TestRelatedSessionLinksStayOnSessions(t *testing.T) {
 	for _, current := range []string{"", "https://elsewhere.test/other?page=2", ":malformed"} {
 		req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
 		req.Header.Set("HX-Current-URL", current)
-		sp := sidePanelData{listQuery: sessionListQuery(req)}
+		sp := sidePanelData{listQuery: (&Panel{}).sessionListQuery(req)}
 		require.Equal(t, "/sessions?session=child", sp.RelatedURL("child"))
 	}
 }

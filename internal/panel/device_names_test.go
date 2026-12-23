@@ -81,10 +81,13 @@ func TestOpenSessionLinksToItsProjectAsListed(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
 		req.Header.Set("HX-Current-URL", "https://panel.test"+current)
 		req.AddCookie(cookieFor(t, p, "owner@example.com"))
-		sp := sidePanelData{listQuery: sessionListQuery(req), Session: &prosav1.Session{Id: "one", ProjectRemote: "git@github.com:acme/rocket.git"}}
+		sp := sidePanelData{listQuery: p.sessionListQuery(req), Session: &prosav1.Session{Id: "one", ProjectRemote: "git@github.com:acme/rocket.git"}}
 		p.locate(req, &sp)
 		return sp.PlaceURL
 	}
 	require.Equal(t, "/projects/acme/rocket?agent=codex&last=7d", open("/sessions?last=7d&agent=codex&q=x&sort=cost&page=2"))
 	require.Equal(t, "/projects/acme/rocket?last=30d", open("/sessions"))
+
+	p = newFleetPanel(t, nil, &prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"})
+	require.Equal(t, "/projects/acme/rocket?device=dev-1&last=30d", open("/sessions?device=Laptop"), "links carry the ID of a device")
 }
