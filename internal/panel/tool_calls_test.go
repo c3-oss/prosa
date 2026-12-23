@@ -175,6 +175,17 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 	}
 }
 
+func TestACardWithAFailedCallIsNotAllCopied(t *testing.T) {
+	t.Parallel()
+	copied := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{Inherited: true}}}
+	failed := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{}, Failed: "No capacity left"}}
+	all, mixed := &render.Fleet{}, &render.Fleet{}
+	sumFleet(all, []render.Turn{copied, copied})
+	sumFleet(mixed, []render.Turn{copied, failed})
+	require.True(t, all.Inherited)
+	require.False(t, mixed.Inherited)
+}
+
 func TestAMessageGoesToTheSessionItNames(t *testing.T) {
 	t.Parallel()
 	p := newAtlasPanel(t, nil)
