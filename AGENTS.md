@@ -37,7 +37,7 @@ and panel never talk to each other directly.
 | `pkg/session/` | exportable domain types |
 | `internal/cli/` | CLI commands, rendering, spinner |
 | `internal/store/` | SQLite open/migrate/queries |
-| `internal/server/` | Postgres + S3 + Connect handlers |
+| `internal/server/` | Postgres, raw files and Connect handlers |
 | `internal/panel/` | `html/template` + HTMX views |
 | `internal/importers/<agent>/` | per-agent implementations |
 | `internal/paths/` | XDG-aware filesystem layout |
