@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
@@ -305,6 +306,7 @@ func (p *Panel) requirePerson(next http.HandlerFunc, who func(*http.Request) str
 			toLogin(w, r)
 			return
 		}
+		r = withLanguage(r, p.browserLanguage(r)) // until the preferences are theirs
 		v, err := p.identify(r.Context(), s.Email, s.Organization)
 		switch {
 		case connect.CodeOf(err) == connect.CodeUnauthenticated:
@@ -345,12 +347,15 @@ func (p *Panel) requirePerson(next http.HandlerFunc, who func(*http.Request) str
 			p.lockOut(w, r, s.Email)
 			return
 		}
+		if r = withLanguage(r, p.language(r)); staleLanguage(w, r) {
+			return
+		}
 		next(w, r)
 	}
 }
 
 // homeless are the pages for someone who has yet to join an organization.
-var homeless = map[string]bool{"/join": true, "/join/answer": true, "/settings/theme": true, "/settings/shape": true}
+var homeless = map[string]bool{"/join": true, "/join/answer": true, "/settings/theme": true, "/settings/shape": true, "/settings/language": true}
 
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login?next="+queryEscape(r.URL.RequestURI()), http.StatusFound)
@@ -369,12 +374,15 @@ func (p *Panel) lockOut(w http.ResponseWriter, r *http.Request, email string) {
 }
 
 func (p *Panel) noAccess(w http.ResponseWriter, r *http.Request, email string) {
+	r = withLanguage(r, p.browserLanguage(r))
+	w.Header().Add("Vary", "Accept-Language, Cookie")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", langOf(r).Tag)
 	w.WriteHeader(http.StatusForbidden)
 	p.render(w, r, "no_access", map[string]any{"Email": email})
 }
 
 // organizationName is what to call an organization that nobody named.
-func organizationName(o *prosav1.Organization) string {
-	return cmp.Or(o.GetName(), "Your organization")
+func organizationName(l *i18n.Locale, o *prosav1.Organization) string {
+	return cmp.Or(o.GetName(), l.T("Your organization"))
 }

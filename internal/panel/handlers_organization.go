@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
@@ -24,25 +25,25 @@ type frame struct {
 }
 
 func (p *Panel) frameFor(r *http.Request) frame {
-	v := viewerFrom(r.Context())
+	l, v := langOf(r), viewerFrom(r.Context())
 	f := frame{Name: v.Person.Name, People: !v.alone()}
 	f.Become = p.cfg.DevLoginEmail != "" && f.People
 	if len(v.All) > 1 || len(v.Invitations) > 0 {
-		f.Organization = organizationName(v.Organization)
+		f.Organization = organizationName(l, v.Organization)
 	}
 	for _, o := range v.All {
 		if o.Id != v.Organization.Id {
-			f.Others = append(f.Others, choice{Value: o.Id, Label: organizationName(o)})
+			f.Others = append(f.Others, choice{Value: o.Id, Label: organizationName(l, o)})
 		}
 	}
 	for _, i := range v.Invitations {
-		f.Invitations = append(f.Invitations, invitedTo(i))
+		f.Invitations = append(f.Invitations, invitedTo(l, i))
 	}
 	return f
 }
 
-func invitedTo(i *prosav1.Invitation) string {
-	return cmp.Or(i.OrganizationName, possessive(i.InvitedBy)+" organization")
+func invitedTo(l *i18n.Locale, i *prosav1.Invitation) string {
+	return cmp.Or(i.OrganizationName, l.T("The organization of {name}", "name", i.InvitedBy))
 }
 
 // enterOrganization gives the browser a new cookie for another organization. Its
@@ -96,14 +97,14 @@ type joinRow struct {
 func (p *Panel) handleJoin(w http.ResponseWriter, r *http.Request) { p.drawJoin(w, r, "") }
 
 func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string) {
-	v := viewerFrom(r.Context())
+	l, v := langOf(r), viewerFrom(r.Context())
 	if len(v.Invitations) == 0 && refused == "" {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
 	for _, i := range v.Invitations {
-		row := joinRow{ID: i.Id, Name: invitedTo(i), By: i.InvitedBy, Role: article(i.Role), Teams: naming(i.TeamNames, 6), Readers: naming(i.Readers, 8), Counters: naming(i.Counters, 8), Terms: i.Terms}
+		row := joinRow{ID: i.Id, Name: invitedTo(l, i), By: i.InvitedBy, Role: asRole(l, i.Role), Teams: naming(l, i.TeamNames, 6), Readers: naming(l, i.Readers, 8), Counters: naming(l, i.Counters, 8), Terms: i.Terms}
 		rows = append(rows, row)
 	}
 	if refused != "" {
@@ -124,7 +125,7 @@ func (p *Panel) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.clients.Organizations.AnswerInvitation(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceAnswerInvitationRequest{
 		Id: r.FormValue("id"), Accept: accept, Terms: r.FormValue("terms"),
 	}))
-	if text, refused := refusal(err); refused {
+	if text, refused := refusal(langOf(r), err); refused {
 		p.drawJoin(w, r, text)
 		return
 	}
@@ -152,9 +153,9 @@ func (p *Panel) handleDeleteOrganization(w http.ResponseWriter, r *http.Request)
 }
 
 func (p *Panel) leftOrganization(w http.ResponseWriter, r *http.Request, err error, done string) {
-	if text, refused := refusal(err); refused {
+	if text, refused := refusal(langOf(r), err); refused {
 		if done == "org-deleted" {
-			data := p.settingsData(r.Context(), r, "", "")
+			data := p.settingsData(r, "", trouble{})
 			data["OrganizationError"] = text
 			p.render(w, r, "settings", data)
 			return
@@ -179,8 +180,8 @@ func (p *Panel) leftOrganization(w http.ResponseWriter, r *http.Request, err err
 // handleStartOrganization makes another organization and goes there.
 func (p *Panel) handleStartOrganization(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.clients.Organizations.Create(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceCreateRequest{Name: r.FormValue("name")}))
-	if text, refused := refusal(err); refused {
-		data := p.settingsData(r.Context(), r, "", "")
+	if text, refused := refusal(langOf(r), err); refused {
+		data := p.settingsData(r, "", trouble{})
 		data["OrganizationError"] = text
 		p.render(w, r, "settings", data)
 		return

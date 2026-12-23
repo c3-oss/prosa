@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
@@ -35,12 +36,13 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/projects", http.StatusFound)
 		return
 	}
+	l := langOf(r)
 	r, machines := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPagePlace)
 	since, until, err := parseDashboardWindow(last, nowFn().UTC())
 	if err != nil {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
+		p.badWindow(w, r)
 		return
 	}
 	loadFrom, compare := since, last != "all"
@@ -98,6 +100,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	carry := stripQuery(q, "region", "scale", "by", "project", "session", "page", "place")
 	carry.Set("last", last)
 	opts := mapOptions{
+		l:       l,
 		Measure: measure, Families: fam, Total: total.amount(measure), Here: here,
 		PlaceURL:  func(s string) string { return withQuery(placeURL(s), carry) },
 		RegionURL: func(name string) string { return withQuery("/projects", carry, "region", name) },
@@ -124,61 +127,63 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if len(facts) > 0 {
 		if tools, err = p.placeTools(r, facts, since, until, sel); err != nil {
 			slog.Warn("place tools report failed", "slug", slug, "err", err)
-			toolsNote = "The tool report did not load. Reload the page to try again."
+			toolsNote = l.T("The tool report did not load. Reload the page to try again.")
 		}
 	}
 	if toolsNote == "" {
-		toolsNote = notShown(facts, "tool calls")
+		toolsNote = notShown(l, facts, noToolCalls)
 		if len(tools) > 0 {
 			toolsNote = ""
 			if unread(facts) > 0 {
-				toolsNote = "Of the sessions you can read."
+				toolsNote = l.T("Of the sessions you can read.")
 			}
 		}
 	}
 	sessionsQuery := cloneValues(carry)
 	sessionsQuery.Set("place", slug)
-	agents, _ := countBy(facts, 8, func(f *fact) string { return f.Agent }, func(k string) barRow {
+	agents, _ := countBy(l, facts, 8, func(f *fact) string { return f.Agent }, func(k string) barRow {
 		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", sessionsQuery, "agent", k)}
 	})
-	models, modelCount := countBy(facts, 8, factModel, func(k string) barRow {
-		return barRow{Name: displayModel(k), Title: k}
+	models, modelCount := countBy(l, facts, 8, factModel, func(k string) barRow {
+		return barRow{Name: displayModel(l, k), Title: k}
 	})
-	devices, _ := countBy(facts, 6, func(f *fact) string { return f.DeviceID }, func(id string) barRow {
+	devices, _ := countBy(l, facts, 6, func(f *fact) string { return f.DeviceID }, func(id string) barRow {
 		return barRow{Name: machines.of(id), URL: withQuery("/sessions", sessionsQuery, "device", id)}
 	})
-	profiles, _ := countBy(facts, 6, func(f *fact) string { return f.Profile }, func(k string) barRow {
+	profiles, _ := countBy(l, facts, 6, func(f *fact) string { return f.Profile }, func(k string) barRow {
 		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
 	})
 
-	alone := allWith(agents, models, profiles, devices)
+	alone := allWith(l, agents, models, profiles, devices)
 	if unread(facts) > 0 { // their profile and device are not known
-		alone = allWith(agents, models, nil, nil)
+		alone = allWith(l, agents, models, nil, nil)
 	}
-	active := buildDashboardActiveFilters(stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
+	active := buildDashboardActiveFilters(l, stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
 	menus := p.menus(r, sel, factFilter{Since: since, Until: until}.pick(all).where(inside).every(), machines)
 	menus = append(menus[:1], menus[2:]...)
 
 	p.render(w, r, "place", map[string]any{
-		"Title":       here.Name,
+		"Title":       here.label(l),
 		"Nav":         "projects",
 		"CSRF":        p.csrfFromRequest(r),
 		"Filters":     newPageFilters(r, placeURL(slug), last, active, defaultLast, menus...),
 		"Here":        here,
+		"Name":        here.label(l),
+		"Region":      regionName(l, here.Region),
 		"Slug":        slug,
 		"Parent":      parentFolder(here, slug, opts),
 		"Land":        fam.land(here),
 		"RegionLand":  fam.region(here.Region),
 		"RegionURL":   opts.RegionURL(here.Region),
 		"RepoIcon":    providerIcon(here.Provider),
-		"Figures":     placeFigures(sum, prev.sum(), total, compare),
-		"Standing":    viewerFrom(r.Context()).tell(placeStanding(rank, len(ranked), here.Slug == slug)),
+		"Figures":     placeFigures(l, sum, prev.sum(), total, compare),
+		"Standing":    placeStanding(viewerFrom(r.Context()).voice(l), rank, len(ranked), here.Slug == slug),
 		"LastSeen":    lastSeen,
-		"LastSeenRel": relativeTime(lastSeen),
+		"LastSeenRel": relativeTime(l, lastSeen),
 		"Known":       known,
 		"AllTimeURL":  withQuery(placeURL(slug), carry, "last", "all"),
-		"Trend":       placeTrend(facts, since, until, fam.land(here)),
-		"Days":        buildPlaceDays(facts, held.up, sessionsQuery),
+		"Trend":       placeTrend(l, facts, since, until, fam.land(here)),
+		"Days":        buildPlaceDays(l, facts, held.up, sessionsQuery),
 		"DayLimit":    placeDays,
 		"SessionsURL": withQuery("/sessions", sessionsQuery),
 		"Alone":       alone,
@@ -186,20 +191,20 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Models":      models, "ModelCount": modelCount,
 		"Tools": tools, "ToolsNote": toolsNote,
 		"Devices": devices, "Profiles": profiles,
-		"Sites":      placeSites(facts, slug, opts),
+		"Sites":      placeSites(l, facts, slug, opts),
 		"Neighbours": neighbours,
 		"Map":        buildMap(regions, opts),
-		"Window":     windowTitle(last),
+		"Window":     windowTitle(l, last),
 		"HasData":    !now.empty(),
 	})
 }
 
 // find looks a slug up in everything loaded so far and says when it was
 // last active.
-func (l *sessionList) find(slug string) (place, time.Time, bool) {
+func (s *sessionList) find(slug string) (place, time.Time, bool) {
 	var out place
 	var last time.Time
-	for _, f := range l.started() {
+	for _, f := range s.started() {
 		if !f.Place.Holds(slug) {
 			continue
 		}
@@ -232,73 +237,78 @@ func parentFolder(here place, slug string, o mapOptions) *choice {
 	return &choice{Label: slugLabel(slug[:cut]), URL: o.PlaceURL(slug[:cut])}
 }
 
-func placeFigures(sum, prev, total *tally, compare bool) []figure {
+func placeFigures(l *i18n.Locale, sum, prev, total *tally, compare bool) []figure {
 	delta := func(m string) *kpiDelta {
 		if !compare {
 			return nil
 		}
-		return measureDelta(m, sum.amount(m), prev.amount(m))
+		return measureDelta(l, m, sum.amount(m), prev.amount(m))
 	}
-	spend, spendNote := spendFigure(sum)
+	spend, spendNote := spendFigure(l, sum)
 	if sum.Cost.USD != nil {
-		spendNote = formatShare(sum.usd(), total.usd()) + " of all spend"
+		spendNote = l.T("{share} of all spend", "share", l.Share(sum.usd(), total.usd()))
 		if sum.Cost.UnpricedTokens > 0 {
-			spendNote += ", partly priced"
+			spendNote += ", " + l.T("partly priced")
 		}
 	}
 	return []figure{
-		{Label: "Sessions", Value: formatPanelInt(sum.Sessions), Note: formatShare(float64(sum.Sessions), float64(total.Sessions)) + " of all sessions", Delta: delta(measureSessions)},
-		{Label: "Hours", Value: formatHours(sum.Busy().Hours()), Note: "with a session running here", Delta: delta(measureHours)},
-		{Label: "Tokens", Value: formatTokensCompact(sum.Tokens), Title: formatPanelInt(sum.Tokens), Note: formatShare(float64(sum.Tokens), float64(total.Tokens)) + " of all tokens", Delta: delta(measureTokens)},
-		{Label: "Spend", Value: spend, Title: costSummaryLabel(sum.Cost), Note: spendNote, Delta: delta(measureSpend)},
+		{Label: l.T("Sessions"), Value: l.Int(sum.Sessions), Note: l.T("{share} of all sessions", "share", l.Share(float64(sum.Sessions), float64(total.Sessions))), Delta: delta(measureSessions)},
+		{Label: l.T("Hours"), Value: l.Hours(sum.Busy().Hours()), Note: l.T("with a session running here"), Delta: delta(measureHours)},
+		{Label: l.T("Tokens"), Value: l.Compact(sum.Tokens), Title: l.Int(sum.Tokens), Note: l.T("{share} of all tokens", "share", l.Share(float64(sum.Tokens), float64(total.Tokens))), Delta: delta(measureTokens)},
+		{Label: l.T("Spend"), Value: spend, Title: costSummaryLabel(l, sum.Cost), Note: spendNote, Delta: delta(measureSpend)},
 	}
 }
 
 // allWith says in one line what every session here has in common, where a chart
 // would have a single bar.
-func allWith(agents, models, profiles, devices []barRow) string {
+func allWith(l *i18n.Locale, agents, models, profiles, devices []barRow) string {
 	var parts []string
 	for _, side := range []struct {
 		rows []barRow
 		lead string
-	}{{agents, "in "}, {models, "with "}, {profiles, "as "}, {devices, "on "}} {
-		if len(side.rows) == 1 && side.rows[0].Name != displayModel(noModel) {
-			parts = append(parts, side.lead+side.rows[0].Name)
+	}{
+		{agents, i18n.Msg("in {name} // an agent")},
+		{models, i18n.Msg("with {name} // a model")},
+		{profiles, i18n.Msg("as {name} // a profile")},
+		{devices, i18n.Msg("on {name} // a device")},
+	} {
+		if len(side.rows) == 1 && side.rows[0].Name != displayModel(l, noModel) {
+			parts = append(parts, l.T(side.lead, "name", side.rows[0].Name))
 		}
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return "Every session here ran " + strings.Join(parts, ", ") + "."
+	return l.T("Every session here ran {how}. // how: in Codex, with GPT-5.5, on studio", "how", strings.Join(parts, ", "))
 }
 
-func placeStanding(rank, places int, whole bool) string {
+func placeStanding(l *i18n.Locale, rank, places int, whole bool) string {
 	if rank == 0 || !whole {
 		return ""
 	}
 	if rank == 1 {
-		return "Your busiest project of " + formatPanelInt(int64(places))
+		return l.T("Your busiest project of {n}", "n", places)
 	}
-	return ordinal(rank) + " busiest of " + formatPanelInt(int64(places)) + " projects"
+	return l.T("{rank} busiest of {n} projects // rank: 3rd", "rank", l.Ordinal(rank), "n", places)
 }
 
-func placeTrend(facts []*fact, since, until time.Time, land string) regionTrend {
-	tl := newTimeline(facts, since, until)
+func placeTrend(l *i18n.Locale, facts []*fact, since, until time.Time, land string) regionTrend {
+	tl := newTimeline(l, facts, since, until)
 	out := tl.trend()
-	out.Chart.Height, out.Chart.ValueSuffix = 120, " sessions"
-	out.Chart.Datasets = []charts.Dataset{{Name: "sessions", Values: tl.values(facts, measureSessions), Class: land}}
+	out.Chart.Height = 120
+	out.Chart.Datasets = []charts.Dataset{{Name: l.T("sessions // a series in a chart"), Values: tl.values(facts, measureSessions), Class: land}}
 	return out
 }
 
-func buildPlaceDays(facts []*fact, up lineage, sessionsQuery url.Values) []placeDay {
+func buildPlaceDays(l *i18n.Locale, facts []*fact, up lineage, sessionsQuery url.Values) []placeDay {
 	var out []placeDay
 	for start := 0; start < len(facts) && len(out) < placeDays; {
-		label := dayBucket(facts[start].Start)
+		label := dayBucket(l, facts[start].Start)
 		end := start
-		for end < len(facts) && dayBucket(facts[end].Start) == label {
+		for end < len(facts) && dayBucket(l, facts[end].Start) == label {
 			end++
 		}
-		d := placeDay{Label: label, Sessions: dayCount(facts[start:end]), MoreURL: withQuery("/sessions", sessionsQuery)}
+		d := placeDay{Label: label, Sessions: dayCount(l, facts[start:end]), MoreURL: withQuery("/sessions", sessionsQuery)}
 		batch := facts[start:end]
 		start = end
 		tops := make([]*fact, 0, len(batch))
@@ -315,23 +325,23 @@ func buildPlaceDays(facts []*fact, up lineage, sessionsQuery url.Values) []place
 				d.More = len(tops) - i
 				break
 			}
-			d.Rows = append(d.Rows, newSessionLine(f, withQuery("/sessions", sessionsQuery, "session", f.ID)))
+			d.Rows = append(d.Rows, newSessionLine(l, f, withQuery("/sessions", sessionsQuery, "session", f.ID)))
 		}
 		out = append(out, d)
 	}
 	return out
 }
 
-func dayCount(facts []*fact) string {
+func dayCount(l *i18n.Locale, facts []*fact) string {
 	if n := len(facts); subagentCount(facts) == 0 {
-		return pluralizeInt(n, "session", "sessions")
+		return l.N(n, "{n} session|{n} sessions")
 	}
-	return sessionsNote(facts)
+	return sessionsNote(l, facts)
 }
 
 // placeSites lists the exact folders behind a project, when there are more
 // than one.
-func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
+func placeSites(l *i18n.Locale, facts []*fact, slug string, o mapOptions) []barRow {
 	counts := map[string]int64{}
 	for _, f := range facts {
 		site := f.Place.Site
@@ -358,11 +368,11 @@ func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
 	out := make([]barRow, 0, len(keys))
 	for _, k := range keys {
 		s := barRow{
-			Name: strings.TrimPrefix(k, slug+"/"), URL: o.PlaceURL(k), Value: formatPanelInt(counts[k]),
+			Name: strings.TrimPrefix(k, slug+"/"), URL: o.PlaceURL(k), Value: l.Int(counts[k]),
 			Percent: float64(counts[k]) / float64(counts[keys[0]]) * 100,
 		}
 		if k == slug {
-			s.Name, s.URL = "directly here", ""
+			s.Name, s.URL = l.T("directly here"), ""
 		}
 		out = append(out, s)
 	}
@@ -384,5 +394,5 @@ func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Tim
 	if err != nil {
 		return nil, err
 	}
-	return buildBarRows(resp.GetRows(), 10), nil
+	return buildBarRows(langOf(r), resp.GetRows(), 10), nil
 }

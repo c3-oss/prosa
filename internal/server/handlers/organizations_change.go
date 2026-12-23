@@ -22,9 +22,18 @@ import (
 
 func newID(kind string) string { return kind + "-" + strings.ToLower(rand.Text()) }
 
-// The panel shows these messages as they are.
-func refuse(code connect.Code, format string, args ...any) error {
-	return connect.NewError(code, fmt.Errorf(format, args...))
+// refuse says no to a person. values are the names and values of what the text
+// has between braces, so that the panel can say it in another language.
+func refuse(code connect.Code, text string, values ...string) error {
+	pairs := slices.Clone(values)
+	for i := 0; i < len(pairs); i += 2 {
+		pairs[i] = "{" + pairs[i] + "}"
+	}
+	err := connect.NewError(code, errors.New(strings.NewReplacer(pairs...).Replace(text)))
+	if detail, failed := connect.NewErrorDetail(&prosav1.Refusal{Text: text, Values: values}); failed == nil {
+		err.AddDetail(detail)
+	}
+	return err
 }
 
 // change is one change to an organization, by someone whose role was read after
@@ -167,7 +176,7 @@ func notNil(v []string) []string {
 // one may, or the founder: someone removed from the last one must lose access to
 // the server.
 func (h *OrganizationsHandler) Create(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceCreateRequest]) (*connect.Response[prosav1.OrganizationsServiceCreateResponse], error) {
-	name, err := givenName(req.Msg.Name, "a name for the organization")
+	name, err := givenName(req.Msg.Name, "Type a name for the organization.")
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +272,7 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 }
 
 func (h *OrganizationsHandler) Rename(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceRenameRequest]) (*connect.Response[prosav1.OrganizationsServiceRenameResponse], error) {
-	name, err := givenName(req.Msg.Name, "a name for the organization")
+	name, err := givenName(req.Msg.Name, "Type a name for the organization.")
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +308,7 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 			return err
 		}
 		if here {
-			return refuse(connect.CodeAlreadyExists, "%s is already in the organization.", email)
+			return refuse(connect.CodeAlreadyExists, "{email} is already in the organization.", "email", email)
 		}
 		// Inviting again changes what the invitation says, so it gets another ID:
 		// nobody accepts what they did not read. An admin must not do that to the
@@ -349,10 +358,10 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 			return err
 		}
 		if m.left {
-			return refuse(connect.CodeFailedPrecondition, "%s has left. Invite them again.", m.name)
+			return refuse(connect.CodeFailedPrecondition, "{name} has left. Invite them again.", "name", m.name)
 		}
 		if m.version != req.Msg.Version {
-			return refuse(connect.CodeAborted, "Someone else has just changed the role or the teams of %s. This is how they are now.", m.name)
+			return refuse(connect.CodeAborted, "Someone else has just changed the role or the teams of {name}. This is how they are now.", "name", m.name)
 		}
 		if m.role != req.Msg.Role {
 			if m.role == auth.RoleOwner && c.caller.Role != auth.RoleOwner {
@@ -463,7 +472,7 @@ func (h *OrganizationsHandler) Leave(ctx context.Context, _ *connect.Request[pro
 }
 
 func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSaveTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceSaveTeamResponse], error) {
-	name, err := givenName(req.Msg.Name, "a name for the team")
+	name, err := givenName(req.Msg.Name, "Type a name for the team.")
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +499,7 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 				return err
 			}
 			if version != req.Msg.Version {
-				return refuse(connect.CodeAborted, "Someone else has just changed the team %s. This is how it is now.", before)
+				return refuse(connect.CodeAborted, "Someone else has just changed the team {team}. This is how it is now.", "team", before)
 			}
 			if before != name {
 				if err := c.nameTeam(ctx, name, `UPDATE teams SET name = $3 WHERE organization_id = $1 AND id = $2`, c.caller.Organization, out.Id, name); err != nil {
@@ -510,7 +519,7 @@ func (c change) nameTeam(ctx context.Context, name, query string, args ...any) e
 	_, err := c.Exec(ctx, query, args...)
 	var taken *pgconn.PgError
 	if errors.As(err, &taken) && taken.ConstraintName == "teams_name_idx" {
-		return refuse(connect.CodeAlreadyExists, "There is already a team called %s.", name)
+		return refuse(connect.CodeAlreadyExists, "There is already a team called {team}.", "team", name)
 	}
 	return err
 }
@@ -611,7 +620,7 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 			return err
 		}
 		if !m.left {
-			return refuse(connect.CodeFailedPrecondition, "%s is still here. Remove them first.", m.name)
+			return refuse(connect.CodeFailedPrecondition, "{name} is still here. Remove them first.", "name", m.name)
 		}
 		if uris, out.Deleted, err = c.deleteSessions(ctx, req.Msg.PersonId); err != nil {
 			return err

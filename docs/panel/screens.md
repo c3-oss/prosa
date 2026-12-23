@@ -114,7 +114,8 @@ with work. `/calendar` leads here with its query.
   that end on the chosen date.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
   the grid and add no hours.
-- **Month**: each date lists its projects by hours and opens the day.
+- **Month**: each date lists its projects by hours and opens the day. On a phone
+  the date has its hours in short ("8.3h") and a colored line for each project.
 - **Year**: twelve small months. A day takes the color of the project with the
   most hours, and fills in as the hours grow.
 
@@ -314,6 +315,8 @@ invite the first other one, and the page has only that.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
+- **Language**: the same as the browser, or English, Portuguese or Spanish. Each
+  one is written in itself. [`languages.md`](languages.md) says what follows it.
 - **Theme**: twelve, each previewed in its own colors.
 - **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
@@ -323,11 +326,13 @@ invite the first other one, and the page has only that.
 - **Other people**, or **Organization** when there are some: the way to People. An
   owner also starts another organization here, or deletes one that has nobody
   else, by typing its name.
-- **Reset** clears the saved theme, shape, view of Home and what is folded there,
+- **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
   calendar period and time windows.
 
-Shape and theme apply at once and are saved for the person, so every browser
-of theirs gets them.
+Language, theme and shape apply at once and are saved for the person, so every browser
+of theirs gets them. A new language loads the page again in its place, so the arrow keys
+only move through the languages and Enter chooses one. When the page shows a new
+app token, the language changes on the next page.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
@@ -342,7 +347,13 @@ organization, and **Become someone else** in the bar comes back to it.
 CLI approval names the device that asks for access and has one button to approve
 it. Someone in two organizations chooses where its sessions go. In a shared one
 they also choose if what is on the device already is only for them, which is
-marked at first.
+marked at first. It says why it cannot approve: the request expired, was already
+answered, or the server did not answer. A request that is still open can be tried
+again. After the approval the browser points back to the terminal, which says how
+the login ended.
+
+Both follow the language of the browser. The login page has a link for each
+language, and the one picked there is saved with the login.
 
 ## Join `/join` and no access
 
@@ -373,4 +384,5 @@ address has no access, and names nothing.
   the list without it and says that the session did not load or was not found. When
   the viewer can read it in their other organization, it offers to go there. A
   project says that its tool report did not load, and Settings says why the
-  app tokens are missing.
+  app tokens are missing. Without the saved preferences, Settings has a notice in
+  the place of the language, the theme, the shape and the window.

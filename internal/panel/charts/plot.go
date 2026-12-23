@@ -7,7 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
+	"unicode/utf8"
 )
 
 // Plot is a Spec laid out for the server-rendered chart template. Shapes sit
@@ -17,6 +17,7 @@ type Plot struct {
 	Columns bool
 	Series  []PlotSeries
 	YTicks  []Tick
+	Letters int // of the longest label of YTicks
 	XTicks  []Tick
 	Rows    []PlotRow // the same data as a table, one row per bucket
 	Data    template.JS
@@ -41,6 +42,7 @@ type edge struct{ at, slope []float64 }
 type Tick struct {
 	Label string
 	At    float64 // percent
+	Last  bool    // at the end of the axis
 }
 
 type PlotRow struct {
@@ -82,12 +84,14 @@ func (s Spec) Plot() Plot {
 		p.Empty = true
 		return p
 	}
-	top, step := niceTop(peak, s.ValueSuffix != "%" && s.ValuePrefix == "")
-	if s.ValueSuffix == "%" && peak > 99.9 {
+	top, step := niceTop(peak, s.Unit != Dollars && s.Unit != Percent)
+	if s.Unit == Percent && peak > 99.9 {
 		top, step = 100, 25
 	}
 	for v := 0.0; v <= top+step/2; v += step {
-		p.YTicks = append(p.YTicks, Tick{s.tick(v, step), round(v / top * 100)})
+		label := s.tick(v, step)
+		p.YTicks = append(p.YTicks, Tick{Label: label, At: round(v / top * 100)})
+		p.Letters = max(p.Letters, utf8.RuneCountInString(label))
 	}
 
 	layers := make([][]float64, len(s.Datasets))
@@ -120,13 +124,10 @@ func (s Spec) Plot() Plot {
 		}
 	}
 
-	labels := make([]string, n)
-	for i, l := range s.Labels {
-		labels[i] = dayLabel(l)
-	}
 	every := max(1, int(math.Ceil(float64(n)/7)))
 	for i := 0; i < n; i += every {
-		p.XTicks = append(p.XTicks, Tick{labels[i], p.at(i, n)})
+		at := p.at(i, n)
+		p.XTicks = append(p.XTicks, Tick{s.Labels[i], at, at > 95})
 	}
 
 	type series struct {
@@ -135,23 +136,23 @@ func (s Spec) Plot() Plot {
 		Values []string `json:"values"`
 	}
 	data := struct {
-		Labels  []string `json:"labels"`
+		Titles  []string `json:"titles"`
 		Columns bool     `json:"columns"`
-		Unit    string   `json:"unit,omitempty"`
-		Totals  []string `json:"totals,omitempty"`
+		Zero    string   `json:"zero"`
 		Series  []series `json:"series"`
-	}{Labels: labels, Columns: p.Columns, Series: make([]series, len(s.Datasets))}
-	if strings.HasPrefix(s.ValueSuffix, " ") {
-		data.Unit = strings.TrimSpace(s.ValueSuffix)
-		if s.Stacked && len(s.Datasets) > 1 {
-			for _, v := range base.at {
-				data.Totals = append(data.Totals, s.format(v, true))
-			}
+	}{Titles: s.Labels, Columns: p.Columns, Zero: s.format(0, false), Series: make([]series, len(s.Datasets))}
+	// Layers share one unit, so the total above them says it.
+	total := s.Stacked && len(s.Datasets) > 1 && (s.Unit != Dollars && s.Unit != Percent)
+	if total {
+		data.Zero = s.format(0, true)
+		data.Titles = make([]string, n)
+		for i, v := range base.at {
+			data.Titles[i] = s.Labels[i] + ": " + s.format(v, false)
 		}
 	}
 	p.Rows = make([]PlotRow, n)
 	for i := range n {
-		p.Rows[i].Label = labels[i]
+		p.Rows[i].Label = s.Labels[i]
 	}
 	for di, d := range s.Datasets {
 		data.Series[di] = series{Name: d.Name, Class: p.Series[di].Class, Values: make([]string, n)}
@@ -160,9 +161,8 @@ func (s Spec) Plot() Plot {
 			if i < len(d.Values) {
 				v = d.Values[i]
 			}
-			text := s.format(v, false)
-			data.Series[di].Values[i] = strings.TrimSuffix(text, " "+data.Unit)
-			p.Rows[i].Values = append(p.Rows[i].Values, text)
+			data.Series[di].Values[i] = s.format(v, total)
+			p.Rows[i].Values = append(p.Rows[i].Values, s.format(v, false))
 		}
 	}
 	if b, err := json.Marshal(data); err == nil {
@@ -338,77 +338,84 @@ func niceTop(peak float64, whole bool) (top, step float64) {
 	return top, step
 }
 
+// exact is where numbers stop being written out.
+const exact = 1e4
+
 // tick writes a step of the scale with the digits that tell it from the next.
 func (s Spec) tick(v, step float64) string {
 	unit := 1.0
-	switch {
-	case v >= 1e9:
-		unit = 1e9
-	case v >= 1e6:
-		unit = 1e6
-	case v >= 1e4:
-		unit = 1e3
+	if v >= exact {
+		unit = s.Lang.ScaleOf(v)
 	}
 	digits, scaled := 0, step/unit
 	for digits < 6 && math.Abs(scaled-math.Round(scaled)) > 1e-6 {
 		digits++
 		scaled *= 10
 	}
-	switch {
-	case v == 0 || digits == 0:
+	if v == 0 || digits == 0 {
 		return s.format(v, true)
-	case s.ValuePrefix == "$" && unit == 1:
+	}
+	if s.Unit == Dollars && unit == 1 {
 		digits = max(digits, 2)
 	}
-	suffix := s.ValueSuffix
-	if strings.HasPrefix(suffix, " ") {
-		suffix = ""
-	}
-	return s.ValuePrefix + strconv.FormatFloat(v/unit, 'f', digits, 64) + map[float64]string{1e9: "b", 1e6: "m", 1e3: "k"}[unit] + suffix
+	return s.sign(s.Lang.Scaled(v, digits))
 }
 
-func (s Spec) format(v float64, tick bool) string {
-	abs := math.Abs(v)
-	suffix := s.ValueSuffix
-	if tick && strings.HasPrefix(suffix, " ") {
-		suffix = ""
+// format writes a value; bare leaves out the name of what it counts, and the
+// cents.
+func (s Spec) format(v float64, bare bool) string {
+	l, abs := s.Lang, math.Abs(v)
+	if v > 0 { // a little is not nothing
+		switch {
+		case s.Unit == Dollars && v < 0.005:
+			return "<" + l.USD(0.01)
+		case (s.Unit == Hours || s.Unit == Percent) && v < 0.05:
+			return "<" + s.sign(l.Decimal(0.1, 1))
+		}
+	}
+	switch digits := 0; s.Unit {
+	case Dollars:
+		if abs >= exact {
+			return l.USDOf(l.Compact(int64(math.Round(v))))
+		}
+		if !bare {
+			return l.USD(v)
+		}
+		return l.USDOf(l.Decimal(v, 1))
+	case Hours:
+		if abs < 10 {
+			digits = 1
+		}
+		return l.HoursOf(l.Decimal(v, digits))
+	case Percent:
+		if abs < 10 {
+			digits = 1
+		}
+		return l.Percent(v, digits)
+	}
+	n := l.Count(int64(math.Round(v)))
+	if abs >= exact {
+		n = l.CompactNum(int64(math.Round(v)))
 	}
 	switch {
-	case abs >= 1e9:
-		return s.ValuePrefix + trim(v/1e9, 1) + "b" + suffix
-	case abs >= 1e6:
-		return s.ValuePrefix + trim(v/1e6, 1) + "m" + suffix
-	case abs >= 1e4:
-		return s.ValuePrefix + trim(v/1e3, 1) + "k" + suffix
-	case abs >= 1e3 && tick:
-		return s.ValuePrefix + group(v) + suffix
-	case s.ValuePrefix != "" && !tick:
-		return s.ValuePrefix + strconv.FormatFloat(v, 'f', 2, 64) + suffix
-	case abs >= 10 || v == math.Trunc(v):
-		return s.ValuePrefix + group(v) + suffix
+	case bare:
+		return n.Text
+	case s.Unit == Tokens:
+		return l.N(n, "{n} token|{n} tokens")
 	}
-	return s.ValuePrefix + trim(v, 1) + suffix
+	return l.N(n, "{n} session|{n} sessions")
 }
 
-// group writes a number under 10,000 with its thousands separator.
-func group(v float64) string {
-	s := strconv.FormatFloat(v, 'f', 0, 64)
-	if len(s) == 4 {
-		return s[:1] + "," + s[1:]
+func (s Spec) sign(number string) string {
+	switch s.Unit {
+	case Dollars:
+		return s.Lang.USDOf(number)
+	case Hours:
+		return s.Lang.HoursOf(number)
+	case Percent:
+		return strings.Replace(s.Lang.Numbers.Percent, "#", number, 1)
 	}
-	return s
-}
-
-func trim(v float64, digits int) string {
-	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', digits, 64), ".0")
-}
-
-// dayLabel turns a "12-07" bucket into "7 Dec" and leaves the rest alone.
-func dayLabel(s string) string {
-	if t, err := time.Parse("01-02", s); err == nil {
-		return t.Format("2 Jan")
-	}
-	return s
+	return number
 }
 
 func num(v float64) string {

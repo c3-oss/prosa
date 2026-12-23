@@ -47,7 +47,7 @@ func TestProfileDetailCoversOnePair(t *testing.T) {
 	p := newAtlasPanel(t, nil)
 	body := getPage(t, p, "/profiles?agent=codex&profile=default")
 	for _, want := range []string{
-		"<title>Codex / default · prosa</title>", "Codex on Laptop.", "Busiest of 3 profiles.", "67% of all sessions",
+		"<title>Codex / default · prosa</title>", "Codex on Laptop.", "Your busiest profile of 3.", "67% of all sessions",
 		`data-chart="profile-projects"`, "prompt three", "prompt four", `href="/projects/acme/anvil?agent=codex&amp;last=30d&amp;profile=default"`,
 		"/sessions?agent=codex&amp;last=30d&amp;profile=default&amp;session=three",
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=default" aria-current="true"`,
@@ -80,7 +80,7 @@ func TestProfileListKeepsQuietProfiles(t *testing.T) {
 	facts := []*fact{testFact("a", "github.com/a/x", time.Now().Add(-time.Hour), 0, 1)}
 	facts[0].Profile = "work"
 	last := map[profileKey]time.Time{busy: time.Now(), idle: time.Now().AddDate(0, -2, 0)}
-	list, quiet := profileList(groupFacts(facts, profileOf, profileKey.compare), last, &busy, func(k profileKey) string { return k.Profile })
+	list, quiet := profileList(en, groupFacts(facts, profileOf, profilesByName(en)), last, &busy, func(k profileKey) string { return k.Profile })
 	require.Len(t, list, 1)
 	require.True(t, list[0].Current)
 	require.Len(t, quiet, 1)
@@ -97,7 +97,7 @@ func TestProfilesOverviewKeepsCostCoverage(t *testing.T) {
 	priced.Cost = session.CostSummary{USD: &usd, Status: session.CostCalculated, PricedTokens: 1000}
 	unpriced.Cost = session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 100}
 	win := factWindow{Since: at.Add(-24 * time.Hour), Until: time.Now()}
-	v := newProfilesOverview(selection{Facts: []*fact{priced, unpriced}}, selection{}, win, nil, func(profileKey) string { return "/" }, url.Values{"last": {"30d"}})
+	v := newProfilesOverview(en, selection{Facts: []*fact{priced, unpriced}}, selection{}, win, nil, func(profileKey) string { return "/" }, url.Values{"last": {"30d"}})
 	require.Equal(t, "$1.25", v.Figures[3].Value)
 	require.Equal(t, "$1.25 (partial)", v.Figures[3].Title)
 	require.Contains(t, v.Figures[3].Note, "9% of tokens have no price")
@@ -114,7 +114,7 @@ func TestFleetTrendFoldsTheTail(t *testing.T) {
 		facts = append(facts, f)
 		series = append(series, fleetSeries{Name: f.ID, Class: seriesClass(i), Facts: []*fact{f}})
 	}
-	out := fleetTrend(facts, now.AddDate(0, 0, -7), now, series)
+	out := fleetTrend(en, facts, now.AddDate(0, 0, -7), now, series)
 	require.Len(t, out.Legend, fleetSeriesLimit+1)
 	require.Equal(t, "4 others", out.Legend[fleetSeriesLimit].Name)
 	require.Equal(t, "4", out.Legend[fleetSeriesLimit].Value)
@@ -216,7 +216,7 @@ func TestDevicesWithOneNameAreToldApart(t *testing.T) {
 func TestProfileTableLinksKeepTheFilters(t *testing.T) {
 	f := testFact("one", "git@github.com:acme/rocket.git", time.Now().Add(-time.Hour), time.Minute, 1)
 	f.DeviceID, f.Profile = "dev-1", "work"
-	rows := profileDevices([]*fact{f}, nil, url.Values{"last": {"7d"}, "project": {"acme"}, "agent": {"codex", "gemini"}})
+	rows := profileDevices(en, []*fact{f}, nil, url.Values{"last": {"7d"}, "project": {"acme"}, "agent": {"codex", "gemini"}})
 	require.Equal(t, "/sessions?agent=codex&agent=gemini&device=dev-1&last=7d&project=acme", rows[0].DeviceURL)
 	require.Equal(t, "/sessions?agent=codex&device=dev-1&last=7d&project=acme", rows[0].AgentURL)
 	require.Equal(t, "/sessions?agent=codex&device=dev-1&last=7d&profile=work&project=acme", rows[0].ProfileURL)
@@ -243,7 +243,9 @@ func TestDeviceActionsNeedTheToken(t *testing.T) {
 	rec := post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" Desk "}})
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/devices?notice=updated&device=dev-1", rec.Header().Get("Location"))
-	require.Equal(t, http.StatusBadRequest, post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" "}}).Code)
+	rec = post("/devices/dev-1/rename", url.Values{"csrf": {token}, "friendly_name": {" "}})
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Contains(t, getPageWith(t, p, rec.Header().Get("Location"), cookie), "Write a name for the device.")
 	require.Equal(t, http.StatusSeeOther, post("/devices/dev-1/revoke", url.Values{"csrf": {token}}).Code)
 	require.Equal(t, []string{"rename dev-1 Desk", "revoke dev-1"}, calls)
 }

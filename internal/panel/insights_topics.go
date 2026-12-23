@@ -2,30 +2,37 @@ package panel
 
 import (
 	"cmp"
+	"html/template"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
 // reportLine is a session as a report names it.
-func reportLine(id, agent, project, started string) sessionLine {
+func reportLine(l *i18n.Locale, id, agent, project, started string) sessionLine {
 	id = strings.TrimSpace(id)
-	l := sessionLine{
+	at := placeOf(project)
+	name := at.label(l)
+	if at.Repo {
+		name = projectDisplayFromLabel(project).Label
+	}
+	s := sessionLine{
 		ID: id, URL: "/sessions?session=" + url.QueryEscape(id),
-		When: started, Place: projectDisplayFromLabel(project).Label, Agent: displayAgent(agent), Mark: agentMark(agent),
+		When: started, Place: name, Agent: displayAgent(agent), Mark: agentMark(agent),
 	}
 	if at, err := time.Parse(time.RFC3339, started); err == nil {
-		l.at, l.When, l.WhenFull = at, dayTime(at), stamp(at)
+		s.at, s.When, s.WhenFull = at, dayTime(l, at), stamp(l, at)
 	}
-	return l
+	return s
 }
 
 func (s *insightsScope) line(f *fact, url string) sessionLine {
-	return newSessionLine(f, url).inPlace(f.Place.Name, s.fam.land(*f.Place))
+	return newSessionLine(s.l, f, url).inPlace(s.l, f.Place.label(s.l), s.fam.land(*f.Place))
 }
 
 // delegators are the sessions that used subagents, those with the most first.
@@ -44,11 +51,12 @@ func (s *insightsScope) topDelegators(limit int) []sessionLine {
 	return out
 }
 
-func (s *insightsScope) timeline() timeline { return newTimeline(s.facts, s.since, s.until) }
+func (s *insightsScope) timeline() timeline { return newTimeline(s.l, s.facts, s.since, s.until) }
 
 type timeView struct {
-	Text                   []textPart
+	Text                   template.HTML
 	Punchcard              punchcardView
+	ScaleKey               []reliefKey
 	Schedule               scheduleView
 	Hours                  charts.Spec
 	PeakHour, PeakSessions string
@@ -57,8 +65,9 @@ type timeView struct {
 }
 
 func (s *insightsScope) timeTopic() timeView {
-	punch, grid := buildPunchcardTZ(slotRows(s.facts), 0)
-	hours := buildHourChartTZ(hourRows(grid), 0)
+	l := s.l
+	punch, grid := buildPunchcardTZ(l, slotRows(s.facts), 0)
+	hours := buildHourChartTZ(l, hourRows(grid), 0)
 	hours.Chart.Type, hours.Chart.RegionFill, hours.Chart.Height = "bar", false, 130
 	peak := 0
 	for h, n := range hours.Chart.Datasets[0].Values {
@@ -71,18 +80,18 @@ func (s *insightsScope) timeTopic() timeView {
 	if s.last == "all" && len(s.facts) > 0 {
 		since = s.facts[len(s.facts)-1].Start
 	}
-	active, note := activeDays(dayRows(s.facts, since, s.until))
+	active, note := activeDays(l, dayRows(s.facts, since, s.until))
 	return timeView{
-		Text: s.tell(timeSentence(grid)), Punchcard: punch, Schedule: buildScheduleKPIs(grid),
+		Text: timeSentence(l, grid), Punchcard: punch, ScaleKey: punch.Scale.Legend(l), Schedule: buildScheduleKPIs(l, grid),
 		Hours: hours.Chart, PeakHour: hours.Chart.Labels[peak],
-		PeakSessions: pluralize(int64(hours.Chart.Datasets[0].Values[peak]), "session", "sessions"),
+		PeakSessions: l.N(int64(hours.Chart.Datasets[0].Values[peak]), "{n} session|{n} sessions"),
 		Active:       active, ActiveNote: note,
-		Durations: buildDurations(s.facts),
+		Durations: buildDurations(l, s.facts),
 	}
 }
 
 type spendView struct {
-	Text        []textPart
+	Text        template.HTML
 	Step, Note  string
 	Spend       charts.Spec
 	SpendTotal  string
@@ -99,36 +108,35 @@ type spendView struct {
 }
 
 func (s *insightsScope) spendTopic() spendView {
-	tl := s.timeline()
-	line := func(name, measure string, height int) charts.Spec {
+	l, tl := s.l, s.timeline()
+	line := func(name, measure string, unit charts.Unit, height int) charts.Spec {
 		return charts.Spec{
-			Type: "line", Labels: tl.labels, RegionFill: true, Height: height,
+			Type: "line", Lang: l, Labels: tl.labels, Unit: unit, RegionFill: true, Height: height,
 			Datasets: []charts.Dataset{{Name: name, Values: tl.values(s.facts, measure)}},
 		}
 	}
 	usage, _ := sumUsage(s.facts)
-	spend, note := spendFigure(s.total)
+	spend, note := spendFigure(l, s.total)
 	v := spendView{
-		Text: s.tell(spendSentence(s.total, spendByDay(s.facts))), Step: "per " + tl.step, Note: tl.note,
-		Spend: line("spend", measureSpend, 260), SpendTotal: spend, SpendNote: note, SpendFull: costSummaryLabel(s.total.Cost),
-		Tokens: line("tokens", measureTokens, 160), TokensTotal: formatTokensCompact(s.total.Tokens),
-		TokensFull: formatPanelInt(s.total.Tokens),
-		Cached:     formatShare(float64(usage.CachedTokens), float64(usage.TotalTokens)),
+		Text: spendSentence(l, s.total, spendByDay(s.facts)), Step: tl.per(), Note: tl.note,
+		Spend: line(l.T("spend // a series in a chart"), measureSpend, charts.Dollars, 260), SpendTotal: spend, SpendNote: note, SpendFull: costSummaryLabel(l, s.total.Cost),
+		Tokens: line(l.T("tokens // a series in a chart"), measureTokens, charts.Tokens, 160), TokensTotal: l.Compact(s.total.Tokens),
+		TokensFull: l.Int(s.total.Tokens),
+		Cached:     l.Share(float64(usage.CachedTokens), float64(usage.TotalTokens)),
 	}
-	v.Spend.ValuePrefix, v.Tokens.ValueSuffix = "$", " tokens"
 	if n := s.total.Cost.UnpricedTokens; n > 0 {
-		v.Unpriced = formatTokensCompact(n)
+		v.Unpriced = l.Compact(n)
 	}
 	if len(s.prev) > 0 {
-		v.SpendDelta = measureDelta(measureSpend, s.total.usd(), s.before.usd())
-		v.TokensDelta = measureDelta(measureTokens, float64(s.total.Tokens), float64(s.before.Tokens))
+		v.SpendDelta = measureDelta(l, measureSpend, s.total.usd(), s.before.usd())
+		v.TokensDelta = measureDelta(l, measureTokens, float64(s.total.Tokens), float64(s.before.Tokens))
 	}
-	v.Agents, _, _, _ = buildUsage(usageRowsByAgent(s.facts))
+	v.Agents, _, _, _ = buildUsage(l, usageRowsByAgent(s.facts))
 	return v
 }
 
 type modelsView struct {
-	Text  []textPart
+	Text  template.HTML
 	Step  string
 	Note  string
 	Share modelShareView
@@ -137,7 +145,7 @@ type modelsView struct {
 }
 
 func (s *insightsScope) modelsTopic() modelsView {
-	tl := s.timeline()
+	l, tl := s.l, s.timeline()
 	usage := s.reports.usageByModel.GetRows()
 	spend := map[string]float64{}
 	for _, row := range usage {
@@ -149,37 +157,37 @@ func (s *insightsScope) modelsTopic() modelsView {
 		}
 	}
 	return modelsView{
-		Text: s.tell(modelSentence(modelUses(s.facts, spend))), Step: tl.step, Note: tl.note,
-		Share: buildModelShare(s.facts, tl), Board: buildModelBoard(s.facts, usage), Day: buildDayByModel(s.facts),
+		Text: modelSentence(l, modelUses(l, s.facts, spend)), Step: tl.per(), Note: tl.note,
+		Share: buildModelShare(l, s.facts, tl), Board: buildModelBoard(l, s.facts, usage), Day: buildDayByModel(l, s.facts),
 	}
 }
 
 type toolsView struct {
-	Text       []textPart
+	Text       template.HTML
 	Step, Note string
 	Total      int64
 	Trend      charts.Spec
 	Legend     []legendRow
 	Tools      []barRow
 	Kinds      sessionKindsView
-	OfRead     string // set when only a part of the sessions can be read
 
-	NoTools, NoKinds string // why there are none
+	ToolsNote, KindsNote string // what is listed
+	NoTools, NoKinds     string // why there are none
 }
 
 func (s *insightsScope) toolsTopic() toolsView {
-	tl := s.timeline()
-	trend, legend, total := agentTrend(s.facts, tl, len(s.facts))
-	tools := buildBarRows(s.reports.tools.GetRows(), 12)
+	l, tl := s.l, s.timeline()
+	trend, legend, total := agentTrend(l, s.facts, tl, len(s.facts))
+	tools := buildBarRows(l, s.reports.tools.GetRows(), 12)
 	return toolsView{
-		Text: s.tell(toolSentence(s.facts, tools)), Step: "per " + tl.step, Note: tl.note, Total: total,
-		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(s.reports.kinds.GetRows()),
-		OfRead: ofRead(s.facts), NoTools: notShown(s.facts, "tool calls"), NoKinds: notShown(s.facts, "special kinds"),
+		Text: toolSentence(l, s.facts, tools), Step: tl.per(), Note: tl.note, Total: total,
+		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(l, s.reports.kinds.GetRows()),
+		ToolsNote: readOnly(l, s.facts, mostUsed), KindsNote: readOnly(l, s.facts, specialKinds), NoTools: notShown(l, s.facts, noToolCalls), NoKinds: notShown(l, s.facts, noKinds),
 	}
 }
 
 type delegationView struct {
-	Text       []textPart
+	Text       template.HTML
 	Step, Note string
 	Children   int64
 	Outside    string // subagents of sessions that are not here
@@ -194,41 +202,41 @@ type delegationView struct {
 }
 
 func (s *insightsScope) delegationTopic() delegationView {
-	tl := s.timeline()
+	l, tl := s.l, s.timeline()
 	sub := subagentFacts(s.facts)
 	delegators := s.delegators()
 	total := sumFacts(sub)
-	spend, note := spendFigure(total)
+	spend, note := spendFigure(l, total)
 	v := delegationView{
-		Text: s.delegationText(), Step: "per " + tl.step, Note: tl.note, Children: int64(len(sub)),
-		Trend: delegationTrend(s.facts, tl), Share: formatShare(delegatedShare(s.facts), 1),
-		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(delegators),
-		Fanout: buildFanoutHistogram(delegators), Top: s.topDelegators(8),
+		Text: s.delegationText(), Step: tl.per(), Note: tl.note, Children: int64(len(sub)),
+		Trend: delegationTrend(l, s.facts, tl), Share: l.Share(delegatedShare(s.facts), 1),
+		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(l, total.Cost), Parents: buildSubagents(l, delegators),
+		Fanout: buildFanoutHistogram(l, delegators), Top: s.topDelegators(8),
 	}
 	outside := int64(len(sub))
 	for _, f := range delegators {
 		outside -= f.Subs.Count
 	}
 	if outside > 0 {
-		v.Outside = pluralize(outside, "more subagent was started by a session", "more subagents were started by sessions") + " outside this selection."
+		v.Outside = l.N(outside, "{n} more subagent was started by a session outside this selection.|{n} more subagents were started by sessions outside this selection.")
 	}
 	return v
 }
 
-func (s *insightsScope) delegationText() []textPart {
+func (s *insightsScope) delegationText() template.HTML {
 	before := -1.0
 	if s.before.Tokens > 0 {
 		before = delegatedShare(s.prev)
 	}
-	return s.tell(delegationSentence(int64(len(subagentFacts(s.facts))), delegatedShare(s.facts), before, s.last))
+	return delegationSentence(s.l, int64(len(subagentFacts(s.facts))), delegatedShare(s.facts), before, s.last)
 }
 
 type issuesTopicView struct {
 	issuesView
-	Text   []textPart
+	Text   template.HTML
 	Models []barRow
 	Before string // what the window before had
-	OfRead string // set when only a part of the sessions can be read
+	Note   string // what the models are ranked by
 	None   string // why nothing is flagged
 	Hidden bool   // none of the sessions can be read
 	Recent []sessionLine
@@ -257,24 +265,24 @@ func (s *insightsScope) flagged() []*prosav1.AnalyticsRow {
 }
 
 func (s *insightsScope) issuesTopic() issuesTopicView {
-	byModel, ran := s.flagged(), s.checked()
+	l, byModel, ran := s.l, s.flagged(), s.checked()
 	v := issuesTopicView{
-		issuesView: buildIssues(byModel, ran),
-		Models:     flaggedModels(byModel, 10),
-		OfRead:     ofRead(s.facts), None: notShown(s.facts, "mentions of an error"), Hidden: unread(s.facts) == len(s.facts),
+		issuesView: buildIssues(l, byModel, ran),
+		Models:     flaggedModels(l, byModel, 10),
+		Note:       readOnly(l, s.facts, flaggedNote), None: notShown(l, s.facts, noErrors), Hidden: unread(s.facts) == len(s.facts),
 	}
-	v.Text = s.tell(issueSentence(v.issuesView, ran, s.facts))
+	v.Text = issueSentence(l, v.issuesView, ran, s.facts)
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
-		v.Before = formatPanelInt(before) + " flagged in " + windowBefore(s.last)
+		v.Before = l.N(before, "{n} flagged {when}|{n} flagged {when} // sessions; when: in the 30 days before", "when", windowBefore(l, s.last))
 	}
 	// The report may be older. Which sessions are the latest, and when they
 	// started, is its word, and a session that has left the selection since stays
 	// as the report has it.
-	v.Recent = latestLines(flaggedLines(byModel), recentFlagged)
+	v.Recent = latestLines(flaggedLines(l, byModel), recentFlagged)
 	at := map[string]int{}
-	for i, l := range v.Recent {
-		at[l.ID] = i
+	for i, line := range v.Recent {
+		at[line.ID] = i
 	}
 	for _, f := range s.pick(s.since, s.until) {
 		if i, ok := at[f.ID]; ok {
@@ -288,7 +296,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 }
 
 // delegationTrend is that share for each step of the timeline.
-func delegationTrend(facts []*fact, tl timeline) charts.Spec {
+func delegationTrend(l *i18n.Locale, facts []*fact, tl timeline) charts.Spec {
 	part, whole := tl.values(subagentFacts(facts), measureTokens), tl.values(facts, measureTokens)
 	for i, all := range whole {
 		if all > 0 {
@@ -296,8 +304,8 @@ func delegationTrend(facts []*fact, tl timeline) charts.Spec {
 		}
 	}
 	return charts.Spec{
-		Type: "bar", Labels: tl.labels, ValueSuffix: "%", Height: 280,
-		Datasets: []charts.Dataset{{Name: "delegated", Values: part}},
+		Type: "bar", Lang: l, Labels: tl.labels, Unit: charts.Percent, Height: 280,
+		Datasets: []charts.Dataset{{Name: l.T("delegated // tokens, a series in a chart"), Values: part}},
 	}
 }
 
@@ -305,7 +313,7 @@ const otherName = "Other"
 
 // agentTrend stacks sessions over time by agent, the most drawn first. Those
 // past limit share a series. total is how many sessions are drawn.
-func agentTrend(facts []*fact, tl timeline, limit int) (spec charts.Spec, legend []legendRow, total int64) {
+func agentTrend(l *i18n.Locale, facts []*fact, tl timeline, limit int) (spec charts.Spec, legend []legendRow, total int64) {
 	names, groups := splitFacts(facts, factAgent)
 	drawn := make(map[string][]float64, len(names))
 	for _, name := range names {
@@ -324,13 +332,13 @@ func agentTrend(facts []*fact, tl timeline, limit int) (spec charts.Spec, legend
 		drawn[otherName] = rest
 	}
 	colors := agentColors.withOther(names)
-	spec = charts.Spec{Type: "bar", Labels: tl.labels, Stacked: true, ValueSuffix: " sessions", Height: 280}
+	spec = charts.Spec{Type: "bar", Lang: l, Labels: tl.labels, Stacked: true, Height: 280}
 	for _, name := range names {
 		n := sum(drawn[name])
 		total += int64(n)
 		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: drawn[name]})
-		legend = append(legend, legendRow{Name: name, Value: formatAmount(measureSessions, n)})
+		legend = append(legend, legendRow{Name: name, Value: formatAmount(l, measureSessions, n)})
 	}
-	colors.paintAgents(&spec, legend)
+	colors.paintAgents(l, &spec, legend)
 	return spec, legend, total
 }

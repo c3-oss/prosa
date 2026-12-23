@@ -1,9 +1,10 @@
 package panel
 
 import (
-	"strings"
+	"html/template"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
@@ -17,7 +18,7 @@ const (
 // picture that shows it.
 type topicPanel struct {
 	Slug, Label, URL string
-	Text             []textPart
+	Text             template.HTML
 	Grid             *punchcardView
 	Plot             *miniPlot
 	Legend           []legendRow
@@ -37,7 +38,7 @@ func newMiniPlot(spec charts.Spec, tl timeline) *miniPlot {
 		return nil
 	}
 	if tl.step == "week" {
-		m.Note = strings.TrimSuffix("per week, "+tl.note, ", ")
+		m.Note = commas(tl.per(), tl.note)
 	}
 	m.Top = m.YTicks[len(m.YTicks)-1].Label
 	m.First, m.Last = m.Rows[0].Label, m.Rows[len(m.Rows)-1].Label
@@ -45,39 +46,38 @@ func newMiniPlot(spec charts.Spec, tl timeline) *miniPlot {
 }
 
 func (s *insightsScope) summary() []topicPanel {
-	tl := s.timeline()
+	l, tl := s.l, s.timeline()
 	panel := func(slug string) topicPanel {
 		label, _ := topicLabel(slug)
-		return topicPanel{Slug: slug, Label: label, URL: s.carry(insightsPath(slug))}
+		return topicPanel{Slug: slug, Label: l.T(label), URL: s.carry(insightsPath(slug))}
 	}
 
-	punch, grid := buildPunchcardTZ(slotRows(s.facts), 0)
+	punch, grid := buildPunchcardTZ(l, slotRows(s.facts), 0)
 	when := panel(topicTime)
-	when.Text, when.Grid = s.tell(timeSentence(grid)), &punch
+	when.Text, when.Grid = timeSentence(l, grid), &punch
 
 	spend := panel(topicSpend)
-	spend.Text = s.tell(spendSentence(s.total, spendByDay(s.facts)))
+	spend.Text = spendSentence(l, s.total, spendByDay(s.facts))
 	spend.Plot = newMiniPlot(charts.Spec{
-		Type: "line", Labels: tl.labels, RegionFill: true, ValuePrefix: "$",
-		Datasets: []charts.Dataset{{Name: "spend", Values: tl.values(s.facts, measureSpend)}},
+		Type: "line", Lang: l, Labels: tl.labels, RegionFill: true, Unit: charts.Dollars,
+		Datasets: []charts.Dataset{{Name: l.T("spend // a series in a chart"), Values: tl.values(s.facts, measureSpend)}},
 	}, tl)
 
 	models := panel(topicModels)
-	models.Text, models.Bars = summaryModels(s.facts)
-	models.Text = s.tell(models.Text)
+	models.Text, models.Bars = summaryModels(l, s.facts)
 
 	tools := panel(topicTools)
-	trend, legend, _ := agentTrend(s.facts, tl, summaryAgents)
-	tools.Text = s.tell(toolSentence(s.facts, buildBarRows(s.reports.tools.GetRows(), 1)))
+	trend, legend, _ := agentTrend(l, s.facts, tl, summaryAgents)
+	tools.Text = toolSentence(l, s.facts, buildBarRows(l, s.reports.tools.GetRows(), 1))
 	tools.Plot, tools.Legend = newMiniPlot(trend, tl), legend
 
 	delegation := panel(topicDelegation)
-	delegation.Text, delegation.Plot = s.delegationText(), newMiniPlot(delegationTrend(s.facts, tl), tl)
+	delegation.Text, delegation.Plot = s.delegationText(), newMiniPlot(delegationTrend(l, s.facts, tl), tl)
 
 	issues := panel(topicIssues)
 	ran := s.checked()
-	flagged := buildIssues(s.flagged(), ran)
-	issues.Text = s.tell(issueSentence(flagged, ran, s.facts))
+	flagged := buildIssues(l, s.flagged(), ran)
+	issues.Text = issueSentence(l, flagged, ran, s.facts)
 	issues.Bars = flagged.PerModelBars[:min(summaryIssueBars, len(flagged.PerModelBars))]
 
 	return []topicPanel{when, spend, models, tools, delegation, issues}
@@ -85,8 +85,8 @@ func (s *insightsScope) summary() []topicPanel {
 
 // summaryModels ranks models by the sessions they ran. A session counts for
 // its main model, so bars show shares and leave exact counts to the topic.
-func summaryModels(facts []*fact) ([]textPart, []barRow) {
-	uses := modelUses(facts, nil)
+func summaryModels(l *i18n.Locale, facts []*fact) (template.HTML, []barRow) {
+	uses := modelUses(l, facts, nil)
 	var all int64
 	for _, u := range uses {
 		all += u.Sessions
@@ -94,40 +94,40 @@ func summaryModels(facts []*fact) ([]textPart, []barRow) {
 	bars := make([]barRow, 0, summaryModelBars)
 	for _, u := range uses[:min(summaryModelBars, len(uses))] {
 		bars = append(bars, barRow{
-			Name: u.Name, Value: formatShare(float64(u.Sessions), float64(all)), Percent: percentOf(u.Sessions, uses[0].Sessions),
+			Name: u.Name, Value: l.Share(float64(u.Sessions), float64(all)), Percent: percentOf(u.Sessions, uses[0].Sessions),
 		})
 	}
-	return modelSentence(uses), bars
+	return modelSentence(l, uses), bars
 }
 
 // modelUses counts sessions by main model, busiest first, and adds the spend
 // known per model id. Models that only helped in a session come last.
-func modelUses(facts []*fact, spend map[string]float64) []modelUse {
+func modelUses(l *i18n.Locale, facts []*fact, spend map[string]float64) []modelUse {
 	names, groups := splitFacts(facts, factModel)
 	uses := make([]modelUse, 0, len(names))
 	for _, name := range names {
-		uses = append(uses, modelUse{Name: displayModel(name), Sessions: int64(len(groups[name])), Spend: spend[name]})
+		uses = append(uses, modelUse{Name: displayModel(l, name), Sessions: int64(len(groups[name])), Spend: spend[name]})
 	}
 	for name, usd := range spend {
 		if groups[name] == nil {
-			uses = append(uses, modelUse{Name: displayModel(name), Spend: usd})
+			uses = append(uses, modelUse{Name: displayModel(l, name), Spend: usd})
 		}
 	}
 	return uses
 }
 
 // flaggedModels adds to each count the share of the model's sessions it is.
-func flaggedModels(rows []*prosav1.AnalyticsRow, limit int) []barRow {
+func flaggedModels(l *i18n.Locale, rows []*prosav1.AnalyticsRow, limit int) []barRow {
 	rate := map[string]string{}
 	for _, row := range rows {
 		if len(row.Values) > 2 {
-			rate[row.Values[0]] = formatShare(float64(parsePanelInt(row.Values[1])), float64(parsePanelInt(row.Values[2])))
+			rate[row.Values[0]] = l.Share(float64(parsePanelInt(row.Values[1])), float64(parsePanelInt(row.Values[2])))
 		}
 	}
-	bars := buildBarRows(rows, limit)
+	bars := buildBarRows(l, rows, limit)
 	for i, b := range bars {
 		bars[i].Rate = rate[b.Name]
-		bars[i].Name, bars[i].Title = displayModel(b.Name), b.Name
+		bars[i].Name, bars[i].Title = displayModel(l, b.Name), b.Name
 	}
 	return bars
 }

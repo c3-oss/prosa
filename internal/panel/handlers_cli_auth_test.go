@@ -1,12 +1,14 @@
 package panel
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
@@ -72,4 +74,49 @@ func TestCliAuthorizeApproveRejectsNonLoopbackRedirect(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Header().Get("Location"), "evil.example")
+}
+
+// Each way to fail says its own reason, before and after the approval.
+func TestCliAuthorizeSaysWhatWentWrong(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		state  string
+		lookup error
+		status int
+		says   string
+	}{
+		"expired":  {state: "EXPIRED", status: http.StatusOK, says: "This login request expired or does not exist."},
+		"answered": {state: "APPROVED", status: http.StatusOK, says: "This login request was already answered."},
+		"unknown":  {state: "PENDING", lookup: connect.NewError(connect.CodeNotFound, errors.New("unknown")), status: http.StatusOK, says: "This login request expired or does not exist."},
+		"no route": {state: "PENDING", lookup: connect.NewError(connect.CodeUnavailable, errors.New("no route")), status: http.StatusBadGateway, says: "The prosa server did not answer"},
+		"refused":  {state: "PENDING", status: http.StatusOK, says: "The prosa server did not authorize this device."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path, handler := prosav1connect.NewAuthServiceHandler(&fakeAuthService{state: tc.state, lookup: tc.lookup})
+			mux := http.NewServeMux()
+			mux.Handle(path, handler)
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			p, _ := newPanelWithPreferences(t)
+			p.clients.Auth = prosav1connect.NewAuthServiceClient(server.Client(), server.URL)
+			cookie := issueTestSessionCookie(t, p)
+			owner := func(r *http.Request) { r.AddCookie(cookie) }
+
+			rec := ask(t, p, http.MethodGet, "/cli/authorize?request_id=one", nil, owner)
+			require.Equal(t, tc.status, rec.Code)
+			if name == "refused" {
+				require.NotContains(t, rec.Body.String(), tc.says, "nobody approved it yet")
+			} else {
+				require.Contains(t, rec.Body.String(), tc.says)
+			}
+
+			rec = ask(t, p, http.MethodPost, "/cli/authorize/approve", url.Values{"request_id": {"one"}, "csrf": {csrfForTestSessionCookie(t, p, cookie)}}, owner)
+			require.Equal(t, http.StatusSeeOther, rec.Code)
+			rec = ask(t, p, http.MethodGet, rec.Header().Get("Location"), nil, owner)
+			require.Equal(t, tc.status, rec.Code)
+			require.Contains(t, rec.Body.String(), tc.says)
+			require.Equal(t, name == "refused", strings.Contains(rec.Body.String(), "Authorize this device</button>"), "only a pending request can be tried again")
+		})
+	}
 }

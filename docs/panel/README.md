@@ -10,6 +10,8 @@ implementation internals see
 - [Screens](screens.md): what each screen shows and how it behaves.
 - [Components](components.md): tokens, shapes, charts, the map, filters and
   the transcript.
+- [Languages](languages.md): how the panel's texts are written in English,
+  Portuguese and Spanish, with tone, terms and formats.
 - [Mock prompts](mock-prompts.md): ready-to-use prompts for generating
   visual mocks with AI.
 
@@ -37,6 +39,7 @@ When a design decision affects:
 
 - screen structure → update [`screens.md`](screens.md);
 - a shared component → update [`components.md`](components.md);
+- a text, a term or a format → update [`languages.md`](languages.md);
 - palette, typography, spacing or motion → update the
   [design brief](design-brief.md) and the tokens in
   [`components.md`](components.md).

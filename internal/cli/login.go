@@ -67,7 +67,7 @@ func pkceLogin(ctx context.Context, server string, onPending func(url string), o
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html><html><body><p>Authorization complete. You can close this tab.</p></body></html>`))
+		_, _ = w.Write([]byte(loginDone(r.Header.Get("Accept-Language"))))
 		resultCh <- callbackResult{code: code, state: state}
 	})
 

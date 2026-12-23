@@ -10,7 +10,7 @@ import (
 
 func TestBuildFeedRowCarriesKinds(t *testing.T) {
 	u, _ := url.Parse("/sessions?last=30d")
-	row := buildFeedRow(newFact(&prosav1.Session{
+	row := buildFeedRow(en, newFact(&prosav1.Session{
 		Id:    "s1",
 		Agent: "codex",
 		Kinds: []string{"goal", "orchestrator"},
@@ -22,7 +22,7 @@ func TestBuildFeedRowCarriesKinds(t *testing.T) {
 
 func TestBuildSessionsActiveFiltersIncludesKind(t *testing.T) {
 	q := url.Values{"kind": {"goal"}, "last": {"30d"}}
-	filters := buildSessionsActiveFilters(q, "", "30d", "30d", nil, nil, nil, nil, []string{"goal"})
+	filters := buildSessionsActiveFilters(en, q, "", "30d", "30d", nil, nil, nil, nil, []string{"goal"})
 	var found bool
 	for _, f := range filters {
 		if f.Label == "Kind" && f.Value == "goal" {
@@ -38,14 +38,14 @@ func TestBuildSessionsActiveFiltersIncludesKind(t *testing.T) {
 }
 
 func TestKindBadgeRendersColoredPill(t *testing.T) {
-	html := string(kindBadge("ralph-loop"))
+	html := string(kindBadge(en, "ralph-loop"))
 	if !strings.Contains(html, `data-kind="ralph-loop"`) {
 		t.Fatalf("badge missing data-kind: %q", html)
 	}
 	if !strings.Contains(html, "ralph") {
 		t.Fatalf("badge missing short label: %q", html)
 	}
-	if kindBadge("") != "" {
+	if kindBadge(en, "") != "" {
 		t.Fatal("empty kind should render nothing")
 	}
 }

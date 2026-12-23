@@ -102,11 +102,11 @@
     return rest ? [first, el('p', '', rest[0].toUpperCase() + rest.slice(1))] : [first];
   }
 
-  function cellWords(cell) {
-    const { date, total } = cell.dataset;
+  function cellWords(cell, text) {
+    const { date } = cell.dataset;
     const count = el('p', 'tip-count');
     count.append(el('i', 'relief ' + [...cell.classList].find(c => c.startsWith('level-'))),
-      (total || '0') + (total === '1' ? ' session' : ' sessions'));
+      text.slice(date.length + 2));
     return [el('strong', '', date), count];
   }
 
@@ -130,7 +130,7 @@
     held.opened = true;
     const land = landOf(block);
     open('is-balloon ' + (land && 'is-land ' + land), !held.at);
-    fill(...(block.dataset.date ? cellWords(block) : wordsOf(block, text)));
+    fill(...(block.dataset.date ? cellWords(block, text) : wordsOf(block, text)));
     place();
   }
 

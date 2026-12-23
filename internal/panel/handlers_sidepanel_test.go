@@ -36,7 +36,7 @@ func TestRawOffsetsAcrossUTF8Boundaries(t *testing.T) {
 	second := "é" + strings.Repeat("b", 65532)
 	last := "🚀 café"
 	p := newPanelWithFakeSessions(t, rawPagesService{raw: first + second + last})
-	sp, err := p.loadSidePanel(t.Context(), "one", nil)
+	sp, err := p.loadSidePanel(t.Context(), en, "one", nil)
 	require.NoError(t, err)
 	require.Equal(t, first, sp.Chunk)
 	require.Equal(t, "/raw/one?offset=65535", sp.NextURL)

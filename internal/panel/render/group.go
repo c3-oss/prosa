@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // Turn is the render-ready shape for one canonical turn. Mirrors the
@@ -108,7 +110,7 @@ const DividerThreshold = 30 * time.Second
 // Summary:"Worked for 2m 14s"} is inserted between them. Both turns
 // must have a non-zero Ts for the divider to fire — zero-timestamp
 // fixtures (and test inputs) stay divider-free.
-func GroupTurns(in []Turn) []TurnGroup {
+func GroupTurns(l *i18n.Locale, in []Turn) []TurnGroup {
 	if len(in) == 0 {
 		return nil
 	}
@@ -124,10 +126,10 @@ func GroupTurns(in []Turn) []TurnGroup {
 		g := TurnGroup{
 			Kind:    "tool-group",
 			Tools:   pendingTools,
-			Summary: toolGroupSummary(pendingTools),
+			Summary: toolGroupSummary(l, pendingTools),
 			Open:    len(pendingTools) <= openCalls,
 		}
-		g.Counts, g.Failed = callCounts(pendingTools)
+		g.Counts, g.Failed = callCounts(l, pendingTools)
 		if isSpawn(pendingTools[0]) {
 			g.Kind, g.Fleet = "agent-group", &Fleet{}
 		}
@@ -141,7 +143,7 @@ func GroupTurns(in []Turn) []TurnGroup {
 		out = append(out, TurnGroup{
 			Kind:    "thinking-group",
 			Tools:   pendingThinking,
-			Summary: thinkingGroupSummary(pendingThinking),
+			Summary: thinkingGroupSummary(l, pendingThinking),
 		})
 		pendingThinking = nil
 	}
@@ -156,7 +158,7 @@ func GroupTurns(in []Turn) []TurnGroup {
 				flushThinking()
 				out = append(out, TurnGroup{
 					Kind:    "divider",
-					Summary: "Worked for " + HumanDuration(gap),
+					Summary: l.T("Worked for {length}", "length", l.Duration(gap)),
 				})
 			}
 		}
@@ -185,16 +187,16 @@ func GroupTurns(in []Turn) []TurnGroup {
 }
 
 // thinkingGroupSummary returns the label for the collapsed thinking block.
-func thinkingGroupSummary(in []Turn) string {
+func thinkingGroupSummary(l *i18n.Locale, in []Turn) string {
 	if len(in) <= 1 {
-		return "Processed"
+		return l.T("Processed // the agent thought")
 	}
-	return fmt.Sprintf("Processed (%d steps)", len(in))
+	return l.N(len(in), "Processed ({n} step)|Processed ({n} steps) // the agent thought")
 }
 
 // toolGroupSummary builds "Read ×3 · Bash ×1" from the tool turns in
 // a group. Empty ToolName falls into a generic "tool" bucket.
-func toolGroupSummary(in []Turn) string {
+func toolGroupSummary(l *i18n.Locale, in []Turn) string {
 	if len(in) == 0 {
 		return ""
 	}
@@ -202,7 +204,7 @@ func toolGroupSummary(in []Turn) string {
 	for _, t := range in {
 		name := t.ToolName
 		if name == "" {
-			name = "tool"
+			name = l.T("tool")
 		}
 		counts[name]++
 	}

@@ -4,6 +4,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -62,8 +63,11 @@ func (h *AuthHandler) GetLoginRequest(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("request_id"))
 	}
 	res, err := h.Svc.GetRequest(ctx, req.Msg.RequestId)
-	if err != nil {
+	if errors.Is(err, auth.ErrUnknownRequest) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&prosav1.GetLoginRequestResponse{
 		Hostname:    res.Hostname,

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -698,16 +699,16 @@ func validMeasure(m string) string {
 }
 
 // formatAmount prints a measure at map and list size.
-func formatAmount(measure string, v float64) string {
+func formatAmount(l *i18n.Locale, measure string, v float64) string {
 	switch measure {
 	case measureTokens:
-		return formatTokensCompact(int64(v))
+		return l.Compact(int64(v))
 	case measureSpend:
-		return formatUSDShort(v)
+		return l.USDShort(v)
 	case measureHours:
-		return formatHours(v)
+		return l.Hours(v)
 	}
-	return formatPanelInt(int64(v))
+	return l.Int(int64(v))
 }
 
 // spansOf is the time covered by facts, newest first, up to until.

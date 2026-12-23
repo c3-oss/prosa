@@ -635,6 +635,13 @@ button.menu-option {
   }
 }
 
+/* English fits its four menus in one row of most phones. */
+@media (max-width: 480px) {
+  :root:not(:lang(en)) .menus > * {
+    flex-basis: 40%;
+  }
+}
+
 @media (max-width: 380px) {
   .menus > * {
     flex-basis: 40%;

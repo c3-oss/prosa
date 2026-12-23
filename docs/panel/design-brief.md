@@ -84,6 +84,7 @@ The layout targets a desktop window of 1280 px or more and works down to
 390 px. On phones the map becomes bands, the calendar a list, and an open
 session covers the page.
 
+- Three languages, with room for the longest words of each.
 - AA contrast for text.
 - Visible focus rings.
 - `prefers-reduced-motion` turns motion off.

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/internal/panel/render"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // branchMap draws a session and its subagents on one time axis: the parent
@@ -29,7 +29,7 @@ type branch struct {
 	Current         bool
 }
 
-func buildBranchMap(parent *prosav1.Session, children []*prosav1.Session, current string, link func(string) string) branchMap {
+func buildBranchMap(l *i18n.Locale, parent *prosav1.Session, children []*prosav1.Session, current string, link func(string) string) branchMap {
 	if len(children) == 0 {
 		return branchMap{}
 	}
@@ -57,16 +57,16 @@ func buildBranchMap(parent *prosav1.Session, children []*prosav1.Session, curren
 	span := max(to.Sub(from), time.Second)
 	make := func(s *prosav1.Session) branch {
 		a, b := sessionSpan(s)
-		title, _ := promptTitle(s.FirstPrompt)
+		title, _ := promptTitle(l, s.FirstPrompt)
 		pct := func(d time.Duration) float64 { return math.Round(float64(d)/float64(span)*1e4) / 100 }
 		width := max(pct(b.Sub(a)), 1.2)
 		return branch{
 			ID: s.Id, Title: title, Full: s.FirstPrompt, URL: link(s.Id), Agent: displayAgent(s.Agent),
 			Left: min(pct(a.Sub(from)), 100-width), Width: width,
-			Start: clock(a), Duration: render.HumanDuration(b.Sub(a)), Current: s.Id == current,
+			Start: clock(l, a), Duration: l.Duration(b.Sub(a)), Current: s.Id == current,
 		}
 	}
-	out := branchMap{Span: render.HumanDuration(span)}
+	out := branchMap{Span: l.Duration(span)}
 	if parent != nil {
 		out.Trunk = make(parent)
 	}
@@ -120,6 +120,8 @@ func (p *Panel) locate(r *http.Request, sp *sidePanelData) {
 	sp.CSRF, sp.Back = p.csrfFromRequest(r), sp.RelatedURL(s.GetId())
 	here := placeOf(firstNonEmpty(s.GetProjectRemote(), s.GetProjectMarker(), s.GetProjectPath()))
 	fam := p.familiesFor(r, []string{here.Region})
+	l := langOf(r)
+	sp.PlaceName, sp.RegionName = here.label(l), regionName(l, here.Region)
 	sp.Place, sp.Land, sp.RegionLand = here, fam.land(here), fam.region(here.Region)
 	last := lastValueOrDefault(sp.listQuery["last"], "")
 	if last == "" {

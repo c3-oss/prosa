@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -32,7 +34,7 @@ const activityRows = 50
 type personRow struct {
 	ID, Name, Email, Role string
 	Teams                 string
-	Sees                  string // what the viewer sees of them
+	Level                 string // what the viewer sees of them
 	URL                   string // their sessions
 	Joined, Left          string
 	Devices, Sessions     string
@@ -45,13 +47,10 @@ type personRow struct {
 
 // ruleRow is one sentence about who sees whom.
 type ruleRow struct {
-	Viewer, Seen         string // team IDs
-	ViewerName, SeenName string
-	Level                string
-	Whose                string // SeenName, as an owner
-	Inside               bool   // both are one team
-	Who                  string
-	Text                 string // the sentence, to tell its buttons from others
+	Viewer, Seen string // team IDs
+	Level        string
+	Text         template.HTML
+	Who          string // the people who see
 }
 
 type teamRow struct {
@@ -80,6 +79,7 @@ type viewerRow struct {
 type peoplePage struct {
 	*prosav1.OrganizationsServiceGetResponse
 	viewer *viewer
+	lang   *i18n.Locale
 	Name   string
 	form   refusedForm
 }
@@ -114,12 +114,13 @@ func (o *peoplePage) teamName(id string) string {
 }
 
 func (o *peoplePage) roles(current string) []choice {
+	l := o.lang
 	out := []choice{
-		{Value: roleMember, Label: "Member", Title: "Sees what the rules allow", Current: current == roleMember},
-		{Value: roleAdmin, Label: "Admin", Title: "Also manages people, teams and rules, and sees everyone’s figures", Current: current == roleAdmin},
+		{Value: roleMember, Label: roleTitle(l, roleMember), Title: l.T("Sees what the rules allow"), Current: current == roleMember},
+		{Value: roleAdmin, Label: roleTitle(l, roleAdmin), Title: l.T("Also manages people, teams and rules, and sees everyone’s figures"), Current: current == roleAdmin},
 	}
 	if o.viewer.Person.Role == roleOwner {
-		out = append(out, choice{Value: roleOwner, Label: "Owner", Title: "An admin who can also change owners and delete things for good", Current: current == roleOwner})
+		out = append(out, choice{Value: roleOwner, Label: roleTitle(l, roleOwner), Title: l.T("An admin who can also change owners and delete things for good"), Current: current == roleOwner})
 	}
 	return out
 }
@@ -133,25 +134,23 @@ func (o *peoplePage) teamChoices(chosen []string) []choice {
 }
 
 func (o *peoplePage) people() (here, left []personRow) {
-	owner := o.viewer.Person.Role == roleOwner
+	l, owner := o.lang, o.viewer.Person.Role == roleOwner
 	for _, person := range o.People {
 		row := personRow{
-			ID: person.Id, Name: person.Name, Email: person.Email, Role: roleTitle(person.Role), Teams: teamNames(person, o.Teams),
-			You: person.Id == o.viewer.Person.Id, Joined: day(person.JoinedAt),
-			Devices: pluralizeInt(int(person.Devices), "device", "devices"), Sessions: pluralizeInt(int(person.Sessions), "session", "sessions"),
+			ID: person.Id, Name: person.Name, Email: person.Email, Role: roleTitle(l, person.Role), Teams: teamNames(person, o.Teams),
+			You: person.Id == o.viewer.Person.Id, Joined: day(l, person.JoinedAt), Level: person.Level,
+			Devices: l.N(int(person.Devices), "{n} device|{n} devices"), Sessions: l.N(int(person.Sessions), "{n} session|{n} sessions"),
 		}
 		row.CanChange = o.manages() && (owner || person.Role != roleOwner)
 		switch {
 		case row.You:
 		case person.Level == seeSessions:
-			row.Sees, row.URL = "Sessions", withQuery("/sessions", nil, "who", person.Id)
+			row.URL = withQuery("/sessions", nil, "who", person.Id)
 		case person.Level == seeFigures:
-			row.Sees, row.URL = "Figures", withQuery("/", nil, "who", person.Id)
-		default:
-			row.Sees = "Nothing"
+			row.URL = withQuery("/", nil, "who", person.Id)
 		}
 		if person.LeftAt != nil {
-			row.Left = localDay(person.LeftAt.AsTime()).Format("2 Jan 2006")
+			row.Left = day(l, person.LeftAt)
 			left = append(left, row)
 			continue
 		}
@@ -168,21 +167,32 @@ func (o *peoplePage) people() (here, left []personRow) {
 	return here, left
 }
 
-func roleTitle(role string) string {
+func roleTitle(l *i18n.Locale, role string) string {
 	switch role {
 	case roleOwner:
-		return "Owner"
+		return l.T("Owner // a role")
 	case roleAdmin:
-		return "Admin"
+		return l.T("Admin // a role")
 	}
-	return "Member"
+	return l.T("Member // a role")
 }
 
-func day(t *timestamppb.Timestamp) string {
+// asRole is a role inside a sentence: "joined as an admin".
+func asRole(l *i18n.Locale, role string) string {
+	switch role {
+	case roleOwner:
+		return l.T("an owner // after: joined as")
+	case roleAdmin:
+		return l.T("an admin // after: joined as")
+	}
+	return l.T("a member // after: joined as")
+}
+
+func day(l *i18n.Locale, t *timestamppb.Timestamp) string {
 	if t == nil {
 		return ""
 	}
-	return localDay(t.AsTime()).Format("2 January 2006")
+	return l.Format(localDay(t.AsTime()), l.Dates.DayYear)
 }
 
 // members are the names of a team's people who are still here.
@@ -196,22 +206,31 @@ func (o *peoplePage) members(team string) []string {
 	return out
 }
 
+// ruleTexts say who sees whom, by what is seen: inside a team, and between two.
+var ruleTexts = map[string][2]string{
+	seeFigures:  {i18n.Msg("People in *{team}* can see each other’s *figures*"), i18n.Msg("*{viewer}* can see the *figures* of *{seen}*")},
+	seeSessions: {i18n.Msg("People in *{team}* can see each other’s *sessions*"), i18n.Msg("*{viewer}* can see the *sessions* of *{seen}*")},
+}
+
 func (o *peoplePage) rules() []ruleRow {
-	out := make([]ruleRow, 0, len(o.Access))
-	for _, a := range o.Access {
-		row := ruleRow{
-			Viewer: a.ViewerTeam, Seen: a.SeenTeam, ViewerName: o.teamName(a.ViewerTeam), SeenName: o.teamName(a.SeenTeam),
-			Whose: possessive(o.teamName(a.SeenTeam)), Level: a.Level, Inside: a.ViewerTeam == a.SeenTeam, Who: naming(o.members(a.ViewerTeam), 4),
+	l := o.lang
+	in := slices.Clone(o.Access)
+	slices.SortFunc(in, func(a, b *prosav1.Access) int {
+		inside := func(r *prosav1.Access) int { return btoi(r.ViewerTeam == r.SeenTeam) }
+		return cmp.Or(l.Compare(o.teamName(a.ViewerTeam), o.teamName(b.ViewerTeam)), inside(b)-inside(a), l.Compare(o.teamName(a.SeenTeam), o.teamName(b.SeenTeam)))
+	})
+	out := make([]ruleRow, 0, len(in))
+	for _, a := range in {
+		viewer, seen, texts := o.teamName(a.ViewerTeam), o.teamName(a.SeenTeam), ruleTexts[a.Level]
+		row := ruleRow{Viewer: a.ViewerTeam, Seen: a.SeenTeam, Level: a.Level, Text: l.Rich(texts[1], "viewer", viewer, "seen", seen), Who: naming(l, o.members(a.ViewerTeam), 4)}
+		if a.ViewerTeam == a.SeenTeam {
+			row.Text = l.Rich(texts[0], "team", viewer)
 		}
-		row.Text = row.ViewerName + " can see " + row.Whose + " " + row.Level
-		if row.Inside {
-			row.Text = "People in " + row.ViewerName + " can see each other’s " + row.Level
+		if row.Who == "" {
+			row.Who = l.T("Nobody is in {team} yet", "team", viewer)
 		}
 		out = append(out, row)
 	}
-	slices.SortFunc(out, func(a, b ruleRow) int {
-		return cmp.Or(strings.Compare(strings.ToLower(a.ViewerName), strings.ToLower(b.ViewerName)), cmp.Compare(btoi(b.Inside), btoi(a.Inside)), strings.Compare(a.SeenName, b.SeenName))
-	})
 	return out
 }
 
@@ -227,7 +246,7 @@ func (o *peoplePage) teams() []teamRow {
 	for _, t := range o.Teams {
 		row := teamRow{ID: t.Id, Name: t.Name, Typed: t.Name, Version: t.Version, Open: o.form.isOpen("/people/team", t.Id)}
 		names := o.members(t.Id)
-		row.Count, row.People = len(names), naming(names, 100)
+		row.Count, row.People = len(names), naming(o.lang, names, 100)
 		people := t.PersonIds
 		if sent := o.form.of("/people/team", t.Id); sent != nil {
 			row.Typed, people, row.Version = sent.Get("name"), sent["person"], sent.Get("version")
@@ -240,11 +259,11 @@ func (o *peoplePage) teams() []teamRow {
 
 func (o *peoplePage) newTeam() teamRow {
 	sent := o.form.of("/people/team", "")
-	level := sent.Get("level")
+	l, level := o.lang, sent.Get("level")
 	return teamRow{Typed: sent.Get("name"), Choices: o.everyone(sent["person"]), Levels: []choice{
-		{Label: "Nothing", Current: level == ""},
-		{Value: seeFigures, Label: "Figures", Current: level == seeFigures},
-		{Value: seeSessions, Label: "Sessions", Current: level == seeSessions},
+		{Label: l.T("Nothing // seen of each other"), Current: level == ""},
+		{Value: seeFigures, Label: l.T("Figures // seen of each other"), Current: level == seeFigures},
+		{Value: seeSessions, Label: l.T("Sessions // seen of each other"), Current: level == seeSessions},
 	}}
 }
 
@@ -272,12 +291,12 @@ func (o *peoplePage) managers() string {
 			names = append(names, person.Name)
 		}
 	}
-	return naming(names, 6)
+	return naming(o.lang, names, 6)
 }
 
 // watchers are those who see something of the viewer: first who reads the
 // sessions, then who sees the figures.
-func (o *peoplePage) watchers() (readers, counters []viewerRow) {
+func (o *peoplePage) watchers(l *i18n.Locale) (readers, counters []viewerRow) {
 	mine := map[string]bool{}
 	for _, t := range o.Teams {
 		mine[t.Id] = slices.Contains(t.PersonIds, o.viewer.Person.Id)
@@ -294,9 +313,9 @@ func (o *peoplePage) watchers() (readers, counters []viewerRow) {
 				continue
 			}
 			if a.ViewerTeam == a.SeenTeam {
-				row.Why = append(row.Why, "you are both in "+o.teamName(a.SeenTeam))
+				row.Why = append(row.Why, l.T("you are both in {team}", "team", o.teamName(a.SeenTeam)))
 			} else {
-				row.Why = append(row.Why, o.teamName(a.ViewerTeam)+" can see "+o.teamName(a.SeenTeam))
+				row.Why = append(row.Why, l.T("{viewer} can see {seen} // teams", "viewer", o.teamName(a.ViewerTeam), "seen", o.teamName(a.SeenTeam)))
 			}
 		}
 		if v.Level == seeSessions {
@@ -304,7 +323,7 @@ func (o *peoplePage) watchers() (readers, counters []viewerRow) {
 			continue
 		}
 		if person.Role != roleMember {
-			row.Why = append(row.Why, strings.ToLower(roleTitle(person.Role)))
+			row.Why = append(row.Why, strings.ToLower(roleTitle(l, person.Role)))
 		}
 		counters = append(counters, row)
 	}
@@ -312,44 +331,48 @@ func (o *peoplePage) watchers() (readers, counters []viewerRow) {
 }
 
 // naming lists names, and counts those after the first few.
-func naming(names []string, most int) string {
-	switch {
-	case len(names) == 0:
-		return ""
-	case len(names) == 1:
-		return names[0]
-	case len(names) > most+1:
-		return strings.Join(names[:most], ", ") + " and " + strconv.Itoa(len(names)-most) + " more"
+func naming(l *i18n.Locale, names []string, most int) string {
+	if len(names) > most+1 {
+		return l.N(len(names)-most, "{list} and {n} more|{list} and {n} more", "list", strings.Join(names[:most], ", "))
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return l.List(names)
 }
 
-func (p *Panel) loadPeople(ctx context.Context) (*peoplePage, error) {
+func (p *Panel) loadPeople(ctx context.Context, l *i18n.Locale) (*peoplePage, error) {
 	resp, err := p.clients.Organizations.Get(ctx, connect.NewRequest(&prosav1.OrganizationsServiceGetRequest{}))
 	if err != nil {
 		return nil, err
 	}
-	return &peoplePage{OrganizationsServiceGetResponse: resp.Msg, viewer: viewerFrom(ctx), Name: organizationName(resp.Msg.Organization)}, nil
+	resp.Msg.People = byName(l, resp.Msg.People)
+	resp.Msg.Teams = slices.SortedStableFunc(slices.Values(resp.Msg.Teams), func(a, b *prosav1.Team) int { return l.Compare(a.Name, b.Name) })
+	return &peoplePage{OrganizationsServiceGetResponse: resp.Msg, viewer: viewerFrom(ctx), lang: l, Name: organizationName(l, resp.Msg.Organization)}, nil
 }
 
 // said are the notices after a change, by the word in the address.
 var said = map[string]string{
-	"invited":     "Invited. prosa sends no mail, so tell them to sign in here with that address.",
-	"withdrawn":   "The invitation is withdrawn.",
-	"changed":     "Saved.",
-	"removed":     "Removed. They have no access any more, and their devices are logged out.",
-	"team":        "Saved. The rules below say what the people of a team see.",
-	"team-gone":   "The team is gone. Its people are still here.",
-	"rule":        "Saved. It applies at once.",
-	"rule-gone":   "The rule is gone. It applies at once.",
-	"mine":        "Done. Only you see your earlier sessions now.",
-	"shared":      "Done. Your earlier sessions follow the rules again.",
-	"named":       "Saved.",
-	"deleted":     "Their sessions are deleted.",
-	"joined":      "You are in. This is who sees you. To send your sessions, open Devices.",
-	"started":     "Your new organization is ready. Invite someone when you like.",
-	"left":        "You left the organization.",
-	"org-deleted": "The organization is deleted.",
+	"invited":     i18n.Msg("Invited. prosa sends no mail, so tell them to sign in here with that address."),
+	"withdrawn":   i18n.Msg("The invitation is withdrawn."),
+	"changed":     i18n.Msg("Saved."),
+	"removed":     i18n.Msg("Removed. They have no access any more, and their devices are logged out."),
+	"team":        i18n.Msg("Saved. The rules below say what the people of a team see."),
+	"team-gone":   i18n.Msg("The team is gone. Its people are still here."),
+	"rule":        i18n.Msg("Saved. It applies at once."),
+	"rule-gone":   i18n.Msg("The rule is gone. It applies at once."),
+	"mine":        i18n.Msg("Done. Only you see your earlier sessions now."),
+	"shared":      i18n.Msg("Done. Your earlier sessions follow the rules again."),
+	"named":       i18n.Msg("Saved."),
+	"deleted":     i18n.Msg("Their sessions are deleted."),
+	"joined":      i18n.Msg("You are in. This is who sees you. To send your sessions, open Devices."),
+	"started":     i18n.Msg("Your new organization is ready. Invite someone when you like."),
+	"left":        i18n.Msg("You left the organization."),
+	"org-deleted": i18n.Msg("The organization is deleted."),
+}
+
+func doneText(l *i18n.Locale, done string) string {
+	if said[done] == "" {
+		return ""
+	}
+	return l.T(said[done])
 }
 
 // handlePeople draws the tabs of the organization.
@@ -375,13 +398,14 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 		http.Redirect(w, r, peoplePath, http.StatusFound)
 		return
 	}
-	o, err := p.loadPeople(r.Context())
+	l := langOf(r)
+	o, err := p.loadPeople(r.Context(), l)
 	if err != nil {
 		slog.Error("organization failed", "err", err)
 		p.unavailable(w, r, err)
 		return
 	}
-	text, _ := refusal(refused)
+	text, _ := refusal(l, refused)
 	if refused != nil {
 		o.form = refusedForm{path: r.URL.Path, id: r.FormValue("id")}
 		if connect.CodeOf(refused) != connect.CodeAborted {
@@ -389,11 +413,11 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 		}
 	}
 	data := map[string]any{
-		"Title": "People", "Nav": "people", "CSRF": p.csrfFromRequest(r), "Notice": said[r.URL.Query().Get("done")], "Error": text,
+		"Title": l.T("People"), "Nav": "people", "CSRF": p.csrfFromRequest(r), "Notice": doneText(l, r.URL.Query().Get("done")), "Error": text,
 		"Name": o.Name, "Named": o.Organization.Name != "", "Manages": o.manages(), "Owner": v.Person.Role == roleOwner, "Tab": tab, "From": tab,
 		"PublicURL": p.cfg.PublicBaseURL, "Alone": v.alone(),
 	}
-	for _, t := range []choice{{Label: "People", URL: peoplePath}, {Label: "Teams and access", URL: accessPath}, {Label: "Who sees you", URL: aboutMePath}, {Label: "Activity", URL: activityPath}} {
+	for _, t := range []choice{{Label: l.T("People"), URL: peoplePath}, {Label: l.T("Teams and access"), URL: accessPath}, {Label: l.T("Who sees you"), URL: aboutMePath}, {Label: l.T("Activity"), URL: activityPath}} {
 		t.Current = t.URL == tab
 		tabs, _ := data["Tabs"].([]choice)
 		data["Tabs"] = append(tabs, t)
@@ -401,7 +425,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 	switch tab {
 	case peoplePath:
 		here, left := o.people()
-		data["People"], data["Left"], data["Invitations"] = here, left, invitationRows(o.Invitations)
+		data["People"], data["Left"], data["Invitations"] = here, left, invitationRows(l, o.Invitations)
 		sent := o.form.of("/people/invite", "")
 		data["Roles"], data["TeamChoices"] = o.roles(cmp.Or(sent.Get("role"), roleMember)), o.teamChoices(sent["team"])
 		data["Email"], data["OrganizationName"] = sent.Get("email"), sent.Get("organization")
@@ -409,7 +433,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 		data["Rules"], data["Teams"], data["Managers"] = o.rules(), o.teams(), o.managers()
 		data["NewTeam"], data["NewRule"] = o.newTeam(), o.newRule()
 	case aboutMePath:
-		data["Readers"], data["Counters"] = o.watchers()
+		data["Readers"], data["Counters"] = o.watchers(l)
 		data["OwnSessions"], data["PrivateSessions"] = int64(o.OwnSessions), int64(o.PrivateSessions)
 		data["Person"] = v.Person
 	case activityPath:
@@ -420,7 +444,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 			p.unavailable(w, r, err)
 			return
 		}
-		data["Activity"] = activityDays(resp.Msg.Activity)
+		data["Activity"] = activityDays(l, resp.Msg.Activity)
 		if n := len(resp.Msg.Activity); resp.Msg.More && n > 0 {
 			data["EarlierURL"] = withQuery(activityPath, nil, "before", strconv.FormatInt(resp.Msg.Activity[n-1].Id, 10))
 		}
@@ -436,26 +460,41 @@ type invitationRow struct {
 	ID, Email, Role, Teams, By, At string
 }
 
-func invitationRows(in []*prosav1.Invitation) []invitationRow {
+func invitationRows(l *i18n.Locale, in []*prosav1.Invitation) []invitationRow {
 	out := make([]invitationRow, 0, len(in))
 	for _, i := range in {
-		out = append(out, invitationRow{ID: i.Id, Email: i.Email, Role: roleTitle(i.Role), Teams: strings.Join(i.TeamNames, ", "), By: i.InvitedBy, At: day(i.CreatedAt)})
+		out = append(out, invitationRow{ID: i.Id, Email: i.Email, Role: roleTitle(l, i.Role), Teams: strings.Join(i.TeamNames, ", "), By: i.InvitedBy, At: day(l, i.CreatedAt)})
 	}
 	return out
 }
 
 // refusal is what the server says to someone who may not do a thing, or did it
 // wrong. Those sentences are written for them. Anything else is a failure.
-func refusal(err error) (string, bool) {
+func refusal(l *i18n.Locale, err error) (string, bool) {
 	var one *connect.Error
 	if !errors.As(err, &one) {
 		return "", false
 	}
 	switch one.Code() {
 	case connect.CodeInvalidArgument, connect.CodeNotFound, connect.CodeAlreadyExists, connect.CodePermissionDenied, connect.CodeFailedPrecondition, connect.CodeAborted:
-		return one.Message(), true
+		for _, detail := range one.Details() {
+			if value, err := detail.Value(); err == nil {
+				if said, ok := value.(*prosav1.Refusal); ok {
+					return l.T(said.Text, anyOf(said.Values)...), true
+				}
+			}
+		}
+		return one.Message(), true // a server that does not say it apart
 	}
 	return "", false
+}
+
+func anyOf(in []string) []any {
+	out := make([]any, len(in))
+	for i, one := range in {
+		out[i] = one
+	}
+	return out
 }
 
 // change is a form of the organization: it does one thing and goes back to the
@@ -467,7 +506,7 @@ func (p *Panel) change(do func(ctx context.Context, r *http.Request) (done strin
 			return
 		}
 		done, err := do(r.Context(), r)
-		if _, refused := refusal(err); refused {
+		if _, refused := refusal(langOf(r), err); refused {
 			p.drawPeople(w, r, err)
 			return
 		}
@@ -599,89 +638,101 @@ type activityDay struct {
 	Rows []activityRow
 }
 
-type activityRow struct{ Time, Person, Text string }
+type activityRow struct {
+	Time string
+	Text template.HTML
+}
 
-func activityDays(in []*prosav1.Activity) []activityDay {
+func activityDays(l *i18n.Locale, in []*prosav1.Activity) []activityDay {
 	var out []activityDay
 	for _, a := range in {
 		at := localDay(a.At.AsTime())
-		label := dayBucket(a.At.AsTime())
-		if label != "Today" && label != "Yesterday" {
-			label = at.Format("Monday, 2 January 2006")
-		}
+		label := cmp.Or(nearDay(l, at), i18n.Upper(l.Format(at, l.Dates.FullDayYear)))
 		if len(out) == 0 || out[len(out)-1].Day != label {
 			out = append(out, activityDay{Day: label})
 		}
 		last := &out[len(out)-1]
-		last.Rows = append(last.Rows, activityRow{Time: clock(a.At.AsTime()), Person: cmp.Or(a.Person, "Someone"), Text: activityText(a)})
+		last.Rows = append(last.Rows, activityRow{Time: clock(l, a.At.AsTime()), Text: activityText(l, a)})
 	}
 	return out
 }
 
-func activityText(a *prosav1.Activity) string {
+func activityText(l *i18n.Locale, a *prosav1.Activity) template.HTML {
 	d := a.Detail
+	say := func(text string, more ...any) template.HTML {
+		args := []any{"person", cmp.Or(a.Person, l.T("Someone // who changed something"))}
+		for _, name := range []string{"organization", "team", "people", "email"} {
+			args = append(args, name, d[name])
+		}
+		return l.Rich(text, append(more, args...)...)
+	}
+	teams := func(key string) string {
+		if d[key] == "none" {
+			return l.T("no teams")
+		}
+		return d[key]
+	}
 	switch a.Action {
 	case "organization.created":
-		return "started " + d["organization"]
+		return say(i18n.Msg("*{person}* started {organization}"))
 	case "organization.renamed":
-		return "named the organization " + d["organization"]
+		return say(i18n.Msg("*{person}* named the organization {organization}"))
 	case "person.invited":
-		text := "invited " + cmp.Or(d["email"], "someone") + " as " + article(d["role"])
-		if d["teams"] != "" {
-			text += ", in " + d["teams"]
+		switch {
+		case d["email"] == "":
+			return say(i18n.Msg("*{person}* invited someone as {role}"), "role", asRole(l, d["role"]))
+		case d["teams"] != "":
+			return say(i18n.Msg("*{person}* invited {email} as {role}, in {teams}"), "role", asRole(l, d["role"]), "teams", d["teams"])
 		}
-		return text
+		return say(i18n.Msg("*{person}* invited {email} as {role}"), "role", asRole(l, d["role"]))
 	case "invitation.withdrawn":
-		return "withdrew the invitation of " + cmp.Or(d["email"], "someone")
-	case "invitation.declined":
-		return "declined the invitation"
-	case "person.joined":
-		return "joined as " + article(d["role"])
-	case "person.left":
-		return "left"
-	case "person.removed":
-		return "removed " + d["person"]
-	case "role.changed":
-		return "made " + d["person"] + " " + article(d["role"]) + ", from " + d["before"]
-	case "teams.changed":
-		return "changed the teams of " + d["person"] + ": " + d["teams"] + ", from " + d["before"]
-	case "team.created":
-		return "made the team " + d["team"]
-	case "team.renamed":
-		return "renamed the team " + d["before"] + " to " + d["team"]
-	case "team.deleted":
-		return "deleted the team " + d["team"]
-	case "team.joined":
-		return "put " + d["people"] + " in " + d["team"]
-	case "team.left":
-		return "took " + d["people"] + " out of " + d["team"]
-	case "access.changed":
-		return accessText(d["viewer"], d["seen"], d["level"], d["before"])
-	case "sessions.deleted":
-		return "deleted the sessions of " + d["person"]
-	}
-	return a.Action
-}
-
-func accessText(viewer, seen, level, before string) string {
-	whose := possessive(seen)
-	if viewer == seen {
-		viewer, whose = "the people of "+viewer, "each other’s"
-	}
-	switch level {
-	case "nothing":
-		return "took away that " + viewer + " can see " + whose + " " + before
-	case seeFigures:
-		if before == seeSessions {
-			return "let " + viewer + " see only " + whose + " figures, no longer the sessions"
+		if d["email"] == "" {
+			return say(i18n.Msg("*{person}* withdrew an invitation"))
 		}
+		return say(i18n.Msg("*{person}* withdrew the invitation of {email}"))
+	case "invitation.declined":
+		return say(i18n.Msg("*{person}* declined the invitation"))
+	case "person.joined":
+		return say(i18n.Msg("*{person}* joined as {role}"), "role", asRole(l, d["role"]))
+	case "person.left":
+		return say(i18n.Msg("*{person}* left"))
+	case "person.removed":
+		return say(i18n.Msg("*{person}* removed {other}"), "other", d["person"])
+	case "role.changed":
+		return say(i18n.Msg("*{person}* changed the role of {other} from {before} to {role}"), "other", d["person"],
+			"before", strings.ToLower(roleTitle(l, d["before"])), "role", strings.ToLower(roleTitle(l, d["role"])))
+	case "teams.changed":
+		return say(i18n.Msg("*{person}* changed the teams of {other} from {before} to {teams}"), "other", d["person"], "before", teams("before"), "teams", teams("teams"))
+	case "team.created":
+		return say(i18n.Msg("*{person}* made the team {team}"))
+	case "team.renamed":
+		return say(i18n.Msg("*{person}* renamed the team {before} to {team}"), "before", d["before"])
+	case "team.deleted":
+		return say(i18n.Msg("*{person}* deleted the team {team}"))
+	case "team.joined":
+		return say(i18n.Msg("*{person}* put {people} in {team}"))
+	case "team.left":
+		return say(i18n.Msg("*{person}* took {people} out of {team}"))
+	case "access.changed":
+		return say(accessText(d["viewer"] == d["seen"], d["level"], d["before"]), "viewer", d["viewer"], "seen", d["seen"])
+	case "sessions.deleted":
+		return say(i18n.Msg("*{person}* deleted the sessions of {other}"), "other", d["person"])
 	}
-	return "let " + viewer + " see " + whose + " " + level
+	return say(i18n.Msg("*{person}* changed something: {action}"), "action", a.Action)
 }
 
-func article(role string) string {
-	if role == roleOwner || role == roleAdmin {
-		return "an " + role
+// accessText is what changed in who sees whom: inside one team, or between two.
+func accessText(inside bool, level, before string) string {
+	texts := [2]string{i18n.Msg("*{person}* let {viewer} see the sessions of {seen}"), i18n.Msg("*{person}* let the people of {viewer} see each other’s sessions")}
+	switch {
+	case level == "nothing" && before == seeSessions:
+		texts = [2]string{i18n.Msg("*{person}* took away that {viewer} can see the sessions of {seen}"), i18n.Msg("*{person}* took away that the people of {viewer} can see each other’s sessions")}
+	case level == "nothing":
+		texts = [2]string{i18n.Msg("*{person}* took away that {viewer} can see the figures of {seen}"), i18n.Msg("*{person}* took away that the people of {viewer} can see each other’s figures")}
+	case level == seeFigures && before == seeSessions:
+		texts = [2]string{i18n.Msg("*{person}* let {viewer} see only the figures of {seen}, no longer the sessions"), i18n.Msg("*{person}* let the people of {viewer} see only each other’s figures, no longer the sessions")}
+	case level == seeFigures:
+		texts = [2]string{i18n.Msg("*{person}* let {viewer} see the figures of {seen}"), i18n.Msg("*{person}* let the people of {viewer} see each other’s figures")}
 	}
-	return "a " + role
+	return texts[btoi(inside)]
 }

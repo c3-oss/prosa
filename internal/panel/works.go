@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/pricing"
 )
 
@@ -164,10 +165,10 @@ func (r ranks) standing(facts []*fact) []*fact {
 // largestWorks picks the sessions with the most tokens, preferring prompts a
 // person wrote and skipping repeats, in the order they started.
 // rest is how many more there are.
-func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out []sessionLine, rest int) {
+func largestWorks(facts []*fact, limit int, l *i18n.Locale, sessionURL func(*fact) string) (out []sessionLine, rest int) {
 	sorted := slices.Clone(facts)
 	rank := func(f *fact) int {
-		_, plain := promptTitle(f.Prompt)
+		_, plain := promptTitle(l, f.Prompt)
 		switch {
 		case plain && f.Parent == "":
 			return 0
@@ -192,7 +193,7 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out 
 		if f.S.GetFiguresOnly() {
 			continue
 		}
-		title, plain := promptTitle(f.Prompt)
+		title, plain := promptTitle(l, f.Prompt)
 		if !plain && len(out) > 0 && out[0].Plain {
 			continue
 		}
@@ -201,7 +202,7 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out 
 			continue
 		}
 		seen[key] = true
-		out = append(out, newSessionLine(f, sessionURL(f)))
+		out = append(out, newSessionLine(l, f, sessionURL(f)))
 		if len(out) == limit {
 			break
 		}

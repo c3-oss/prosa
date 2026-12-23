@@ -3,7 +3,6 @@ package panel
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"path"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
@@ -70,14 +70,14 @@ var agentNotices = []string{"Async agent launched", "Subagent started in backgro
 // describeTool reads a call from the tool's name and what it returned: the
 // arguments of a call are not part of a transcript. root is the folder of the
 // session.
-func describeTool(name, output, root string) *render.ToolCall {
-	c := &render.ToolCall{Kind: toolKinds[strings.ToLower(name)], Name: toolLabel(name)}
+func describeTool(l *i18n.Locale, name, output, root string) *render.ToolCall {
+	c := &render.ToolCall{Kind: toolKinds[strings.ToLower(name)], Name: toolLabel(l, name)}
 	if c.Kind == "" {
 		c.Kind = render.ToolOther
 	}
 	output = strings.TrimSpace(output)
 	if c.Kind == render.ToolAgent {
-		describeSpawn(c, output)
+		describeSpawn(l, c, output)
 		if name == "spawn_agent" && c.Failed == "" && !strings.HasPrefix(output, "{") {
 			c.Failed = firstLine(output) // Codex answers a started one with JSON
 			c.Agent.Report, c.Agent.Notice = false, output != c.Failed
@@ -87,17 +87,17 @@ func describeTool(name, output, root string) *render.ToolCall {
 	if m := toolExit.FindStringSubmatch(output); m != nil {
 		output = output[len(m[0]):]
 		if m[1] != "0" {
-			c.Failed = "exit " + m[1]
+			c.Failed = l.T("exit {code}", "code", m[1])
 		}
 	}
 	switch {
 	case strings.HasPrefix(output, "<tool_use_error>"):
-		c.Failed = "failed"
+		c.Failed = l.T("failed // a tool call")
 		output = strings.TrimSuffix(strings.TrimPrefix(output, "<tool_use_error>"), "</tool_use_error>")
 	case strings.HasPrefix(output, "The user doesn't want to"):
-		c.Failed = "declined"
+		c.Failed = l.T("declined // the person did not allow the call")
 	case c.Kind != render.ToolRun && strings.HasPrefix(output, "Error: "):
-		c.Failed = "failed"
+		c.Failed = l.T("failed // a tool call")
 		output = strings.TrimPrefix(output, "Error: ")
 	}
 
@@ -117,10 +117,10 @@ func describeTool(name, output, root string) *render.ToolCall {
 		c.Detail = toolSummary.FindStringSubmatch(output)[1]
 	case strings.HasPrefix(output, "Launching skill: "):
 		c.Detail = strings.TrimPrefix(firstLine(output), "Launching skill: ")
-	case strings.HasPrefix(output, "{") && describeJSON(c, output):
+	case strings.HasPrefix(output, "{") && describeJSON(l, c, output):
 	default:
 		c.Detail, c.Output = firstLine(output), true
-		c.Note = outputLength(output)
+		c.Note = outputLength(l, output)
 	}
 	if c.Title == "" {
 		c.Title = c.Detail
@@ -128,7 +128,7 @@ func describeTool(name, output, root string) *render.ToolCall {
 	return c
 }
 
-func describeSpawn(c *render.ToolCall, output string) {
+func describeSpawn(l *i18n.Locale, c *render.ToolCall, output string) {
 	s := &render.Spawned{}
 	c.Agent = s
 	if m := agentRefused.FindStringSubmatch(output); m != nil {
@@ -155,7 +155,7 @@ func describeSpawn(c *render.ToolCall, output string) {
 		s.ID = ids[len(ids)-1][1]
 	}
 	if strings.HasPrefix(output, "Fork started") {
-		s.Name = "This session"
+		s.Name = l.T("This session")
 	}
 	s.Report = agentReport(output) != "" && started.TaskName == "" && started.AgentID == ""
 	for _, notice := range agentNotices {
@@ -179,7 +179,7 @@ func agentReport(output string) string {
 }
 
 // describeJSON reads the few fields that say something to a person.
-func describeJSON(c *render.ToolCall, output string) bool {
+func describeJSON(l *i18n.Locale, c *render.ToolCall, output string) bool {
 	var v struct {
 		Message string `json:"message"`
 		Resumed string `json:"resumedAgentId"`
@@ -200,7 +200,7 @@ func describeJSON(c *render.ToolCall, output string) bool {
 				running++
 			}
 		}
-		c.Detail = fmt.Sprintf("%s, %d running", pluralizeInt(n, "agent", "agents"), running)
+		c.Detail = l.N(n, "{n} agent, {running} running|{n} agents, {running} running", "running", running)
 		return true
 	}
 	c.To = firstNonEmpty(v.Pin.ID, v.Resumed)
@@ -209,9 +209,9 @@ func describeJSON(c *render.ToolCall, output string) bool {
 }
 
 // toolLabel writes mcp__slack__users_search as "slack users search".
-func toolLabel(name string) string {
+func toolLabel(l *i18n.Locale, name string) string {
 	if name == "" {
-		return "tool"
+		return l.T("tool")
 	}
 	name = strings.TrimPrefix(name, "mcp__")
 	return strings.ReplaceAll(strings.ReplaceAll(name, "__", " "), "_", " ")
@@ -232,16 +232,16 @@ func firstLine(s string) string {
 }
 
 // outputLength counts the lines kept. A longer output ends in an ellipsis.
-func outputLength(s string) string {
+func outputLength(l *i18n.Locale, s string) string {
 	kept, cut := strings.CutSuffix(s, "\n…")
 	n := strings.Count(kept, "\n") + 1
 	switch {
 	case s == "" || n == 1 && !cut:
 		return ""
 	case cut:
-		return fmt.Sprintf("over %d lines", n)
+		return l.N(n, "over {n} line|over {n} lines")
 	}
-	return fmt.Sprintf("%d lines", n)
+	return l.N(n, "{n} line|{n} lines")
 }
 
 // shortFolder is a folder relative to the session's, or its last three names.
@@ -282,7 +282,7 @@ func hasAgents(turns []render.Turn) bool {
 // that starts at that moment. cut tells whether the session has turns before
 // and after these. Only what lies within spawnReach of a call decides its link,
 // so every page of a transcript gives the same one.
-func (p *Panel) linkAgents(ctx context.Context, turns []render.Turn, cut turnCut, rel relatives, link func(string) string) {
+func (p *Panel) linkAgents(ctx context.Context, turns []render.Turn, cut turnCut, rel relatives, l *i18n.Locale, link func(string) string) {
 	self, near := rel.self, map[string]*prosav1.Session{}
 	for _, s := range slices.Concat(rel.children, rel.siblings) {
 		if s.Id != self.Id {
@@ -290,7 +290,7 @@ func (p *Panel) linkAgents(ctx context.Context, turns []render.Turn, cut turnCut
 		}
 	}
 	claim := func(a *render.Spawned, s *prosav1.Session) {
-		fillSpawned(a, s, link)
+		fillSpawned(l, a, s, link)
 		if s.FirstPrompt == self.FirstPrompt {
 			a.Task = "" // a copy of this session, with its prompt
 		}
@@ -306,8 +306,8 @@ func (p *Panel) linkAgents(ctx context.Context, turns []render.Turn, cut turnCut
 		}
 		if c.To != "" {
 			if s := p.sessionNamed(ctx, c.To, near); s != nil {
-				title, _ := promptTitle(s.FirstPrompt)
-				c.Detail, c.Title = "to "+title, s.FirstPrompt
+				title, _ := promptTitle(l, s.FirstPrompt)
+				c.Detail, c.Title = l.T("to {title} // a message to an agent", "title", title), s.FirstPrompt
 			}
 		}
 		if c.Agent == nil {
@@ -443,37 +443,34 @@ func clearlyNearest(n int, gap func(int) time.Duration) int {
 	return best
 }
 
-func fillSpawned(a *render.Spawned, s *prosav1.Session, link func(string) string) {
+func fillSpawned(l *i18n.Locale, a *render.Spawned, s *prosav1.Session, link func(string) string) {
 	usage := tokenUsageFromProto(s.GetUsage())
 	a.ID, a.URL = s.Id, link(s.Id)
 	a.Mark, a.Agent = agentMark(s.Agent), displayAgent(s.Agent)
-	a.Task, _ = promptTitle(s.FirstPrompt)
+	a.Task, _ = promptTitle(l, s.FirstPrompt)
 	a.Full = s.FirstPrompt
 	if s.GetModel() != "" {
-		a.Model = displayModel(s.GetModel())
+		a.Model = displayModel(l, s.GetModel())
 	}
 	a.From, a.To = sessionSpan(s)
 	a.Tokens = usage.TotalTokens
-	if usage.TotalTokens > 0 {
-		a.TokensLabel = formatTokensCompact(usage.TotalTokens)
-	}
 	cost := sessionCostSummary(s)
-	a.Spend, a.SpendTitle = spendLabel(cost), costSummaryLabel(cost)
+	a.Spend, a.SpendTitle = spendLabel(l, cost), costSummaryLabel(l, cost)
 }
 
 // groupTurns groups the turns for the page and gives each run of subagents its
 // totals and a shared time axis.
-func groupTurns(turns []render.Turn) []render.TurnGroup {
-	groups := render.GroupTurns(turns)
+func groupTurns(l *i18n.Locale, turns []render.Turn) []render.TurnGroup {
+	groups := render.GroupTurns(l, turns)
 	for _, g := range groups {
 		if g.Fleet != nil {
-			sumFleet(g.Fleet, g.Tools)
+			sumFleet(l, g.Fleet, g.Tools)
 		}
 	}
 	return groups
 }
 
-func sumFleet(f *render.Fleet, calls []render.Turn) {
+func sumFleet(l *i18n.Locale, f *render.Fleet, calls []render.Turn) {
 	var from, to time.Time
 	var tokens int64
 	started, linked := 0, 0
@@ -509,9 +506,9 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 			to = a.To
 		}
 	}
-	f.Title = pluralizeInt(started, "subagent", "subagents")
+	f.Title = l.N(started, "{n} subagent|{n} subagents")
 	if started == 0 {
-		f.Title = "No subagent started"
+		f.Title = l.T("No subagent started")
 	}
 	if linked == 0 {
 		return
@@ -519,17 +516,15 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	span := max(to.Sub(from), time.Second)
 	f.Axis = linked > 1
 	if linked < started { // none at all has no totals to explain
-		f.Model, f.Known = "", fmt.Sprintf("%d of %d found", linked, started)
+		f.Model, f.Known = "", l.T("{part} of {whole} found // sessions of subagents", "part", linked, "whole", started)
 	}
-	f.Span = render.HumanDuration(span)
-	if tokens > 0 {
-		f.Tokens = formatTokensCompact(tokens)
-	}
+	f.Span = l.Duration(span)
+	f.TokensN = tokens
 	shortenTasks(calls)
 	pct := func(d time.Duration) float64 { return math.Round(float64(d)/float64(span)*1e4) / 100 }
 	for _, t := range calls {
 		if a := t.Tool.Agent; a.URL != "" {
-			a.Duration = render.HumanDuration(a.To.Sub(a.From))
+			a.Duration = l.Duration(a.To.Sub(a.From))
 			a.Width = max(pct(a.To.Sub(a.From)), 1.2)
 			a.Left = min(pct(a.From.Sub(from)), 100-a.Width)
 		}

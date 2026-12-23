@@ -15,9 +15,13 @@
 
 /* Folded, the totals keep one line each and still choose the measure. */
 .totals.is-folded .stat {
-  display: flex;
+  flex-wrap: nowrap;
   gap: 0 8px;
   padding-block: 5px 8px;
+}
+
+.totals.is-folded .stat > :first-child {
+  width: auto;
 }
 
 .totals.is-folded .stat-value {

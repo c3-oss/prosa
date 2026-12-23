@@ -3,7 +3,7 @@
 {{define "filters"}}
 <form class="filters" method="get" action="{{.Action}}">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  {{template "choices" (list "Time window" .Windows)}}
+  {{template "choices" (list (t "Time window") .Windows)}}
   <div class="menus">
     {{with .Who}}{{template "who-menu" .}}{{end}}
     {{range .Menus}}
@@ -11,7 +11,7 @@
       <details class="menu{{if .Active}} is-active{{end}}" data-popup data-param="{{.Param}}">
         <summary aria-label="{{.Label}}: {{.Summary}}"><span class="menu-value"{{if not .Active}} data-short="{{.Short}}"{{end}}>{{.Summary}}</span>{{template "i-chevron"}}</summary>
         <div class="pop menu-pop">
-          {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find in {{.Label}}" autocomplete="off">{{end}}
+          {{if .Search}}<input class="input menu-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find in {menu}" "menu" .Short}}" autocomplete="off">{{end}}
           <div class="menu-list" role="group" aria-label="{{.Label}}">
             {{range .Options}}
               <label class="menu-option"{{if .Hint}} title="{{.Hint}}"{{end}}><input type="checkbox" name="{{$param}}" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span>{{.Label}}</span></label>
@@ -19,7 +19,7 @@
               <p class="menu-empty">{{.Empty}}</p>
             {{end}}
           </div>
-          {{if .Options}}<div class="menu-foot"><button class="btn btn-primary" type="submit">Apply</button><button class="btn btn-quiet menu-clear" type="button">Clear</button></div>{{end}}
+          {{if .Options}}<div class="menu-foot"><button class="btn btn-primary" type="submit">{{t "Apply"}}</button><button class="btn btn-quiet menu-clear" type="button">{{t "Clear"}}</button></div>{{end}}
         </div>
       </details>
     {{end}}
@@ -27,11 +27,11 @@
 </form>
 {{with .Who}}{{with .Note}}<p class="note who-note">{{.}}</p>{{end}}{{end}}
 {{if .Active}}
-  <div class="active-filters" aria-label="Active filters">
+  <div class="active-filters" aria-label="{{t "Active filters"}}">
     {{range .Active}}
-      <a class="chip" href="{{.RemoveURL}}" title="Remove this filter"><span class="chip-label">{{.Label}}</span> <span class="chip-value">{{.Value}}</span>{{template "i-close"}}</a>
+      <a class="chip" href="{{.RemoveURL}}" title="{{t "Remove this filter"}}"><span class="chip-label">{{.Label}}</span> <span class="chip-value">{{.Value}}</span>{{template "i-close"}}</a>
     {{end}}
-    {{if .Clear}}<a class="link-btn" href="{{.Clear}}">Clear all</a>{{end}}
+    {{if .Clear}}<a class="link-btn" href="{{.Clear}}">{{t "Clear all"}}</a>{{end}}
   </div>
 {{end}}
 {{end}}
@@ -39,10 +39,10 @@
 {{/* who-menu chooses whose sessions the page is about. Dot is a whoMenu. */}}
 {{define "who-menu"}}
 <details class="menu who{{if .Active}} is-active{{end}}" data-popup>
-  <summary aria-label="Whose sessions: {{.Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
+  <summary aria-label="{{t "Whose sessions: {who}" "who" .Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop">
-    {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find a person or a team" autocomplete="off">{{end}}
-    <nav class="menu-list" aria-label="Whose sessions">
+    {{if .Search}}<input class="input menu-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find a person or a team"}}" autocomplete="off">{{end}}
+    <nav class="menu-list" aria-label="{{t "Whose sessions"}}">
       {{range .Groups}}
         {{with .Label}}<p class="menu-group">{{.}}</p>{{end}}
         {{range .Choices}}<a class="menu-option" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span>{{.Label}}</span>{{with .Note}}<small>{{.}}</small>{{end}}</a>{{end}}

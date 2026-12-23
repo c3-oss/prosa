@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -71,11 +72,12 @@ type feedRow struct {
 // filters, sorting and paging. The query string carries all of it, so every
 // view can be bookmarked.
 func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
 	lastRaw, defaultLast := p.resolvePageWindow(r, windowPageSessions)
 	now := nowFn().UTC()
 	since, until, err := parseDashboardWindow(lastRaw, now)
 	if err != nil {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
+		p.badWindow(w, r)
 		return
 	}
 
@@ -150,7 +152,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel), held.up))
 	}
 	if activeSort != sortRelevance {
-		sortFacts(matches, activeSort, activeDir, devices, groupSubagents)
+		sortFacts(l, matches, activeSort, activeDir, devices, groupSubagents)
 	}
 	total := len(matches)
 	listed, page, pageCount := pageOf(matches, page, pageLimit)
@@ -165,14 +167,14 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if activeSort == "started_at" {
 		dayCounts = map[string]int{}
 		for _, f := range matches {
-			dayCounts[dayBucket(f.Start)]++
+			dayCounts[dayBucket(l, f.Start)]++
 		}
 	}
 	// A grouped list says how many subagents it leaves out, and lists them on
 	// request.
 	var subagents, subagentsURL, groupURL string
 	if hidden > 0 {
-		subagents = pluralizeInt(hidden, "subagent", "subagents")
+		subagents = l.N(hidden, "{n} subagent|{n} subagents")
 		subagentsURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "off")
 	}
 	if !groupSubagents && queryStr == "" {
@@ -182,7 +184,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	rows := make([]feedRow, 0, len(listed))
 	lastDay := ""
 	for _, f := range listed {
-		row := buildFeedRow(f, r.URL, devices, groupSubagents)
+		row := buildFeedRow(l, f, r.URL, devices, groupSubagents)
 		row.Land = fam.land(*f.Place)
 		row.Open = f.ID == q.Get("session")
 		if len(devices.all()) < 2 {
@@ -191,10 +193,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			row.Device = "\u00a0" // the column stays
 		}
 		if dayCounts == nil {
-			row.When, row.Day = dayTime(row.at), ""
+			row.When, row.Day = dayTime(l, row.at), ""
 		} else if row.Day != lastDay {
 			lastDay = row.Day
-			row.DayCount = pluralizeInt(dayCounts[lastDay], "session", "sessions")
+			row.DayCount = l.N(dayCounts[lastDay], "{n} session|{n} sessions")
 		}
 		rows = append(rows, row)
 	}
@@ -209,25 +211,31 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		nextURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page+1))
 	}
 
-	active := buildSessionsActiveFilters(q, queryStr, lastRaw, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles, kindsSel)
+	active := buildSessionsActiveFilters(l, q, queryStr, lastRaw, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles, kindsSel)
 	if placeSel != "" {
-		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
+		active = append(active, activeFilter{Param: "place", Label: l.T("In // before a folder or project"), Value: slugName(l, placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
+	}
+	where := l.T("in {project} // after a number of sessions", "project", slugName(l, placeSel))
+	if placeSel == unscopedSlug {
+		where = l.T("without a project // after a number of sessions")
 	}
 	sel.AnyAgent = err != nil && len(window) == 0
 	menus := p.menus(r, sel, window, devices)
-	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
+	menus = append(menus, newFilterMenu(l, filterMenu{
+		Param: "kind", Label: l.T("Kind"), Short: l.T("Kinds"), Summary: l.T("All kinds"),
+	}, panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
-	sorts := sortChoices(base, activeSort, activeDir)
+	sorts := sortChoices(l, base, activeSort, activeDir)
 	onePlace := placeSel != "" && !slices.ContainsFunc(matches, func(f *fact) bool { return f.Place.Slug != matches[0].Place.Slug })
-	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, onePlace, viewerFrom(r.Context()).Who != "")
+	heads := sessionHeads(l, sorts, dayCounts != nil, len(devices.all()) > 1, onePlace, viewerFrom(r.Context()).Who != "")
 	var deviceHead *sessionHead // for the width that has no room for the column
 	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
 		deviceHead = &heads[i]
 	}
 	data := map[string]any{
-		"Title":        "Sessions",
+		"Title":        l.T("Sessions"),
 		"Own":          viewerFrom(r.Context()).Who == "",
 		"Nav":          "sessions",
 		"CSRF":         p.csrfFromRequest(r),
@@ -252,22 +260,24 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"PageSizes":    pageSizeChoices(q, pageLimit),
 		"ByDay":        dayCounts != nil,
 		"Place":        placeSel,
+		"Where":        where,
 		"PlaceURL":     withQuery(placeURL(placeSel), placeQuery(q), "last", lastRaw),
-		"Window":       windowTitle(lastRaw),
+		"Window":       windowTitle(l, lastRaw),
 	}
 
 	// ?session=<id> renders the opened session in the same response the HTMX
 	// swap would fetch, so a shared link lands on it.
 	if sid := q.Get("session"); sid != "" {
-		sp, err := p.loadSidePanel(r.Context(), sid, q)
+		sp, err := p.loadSidePanel(r.Context(), l, sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
-			data["Notice"] = "The session in this address did not load."
+			data["Notice"] = l.T("The session in this address did not load.")
 			if connect.CodeOf(err) == connect.CodeNotFound {
-				data["Notice"] = "The session in this address was not found."
+				data["Notice"] = l.T("The session in this address was not found.")
 				if there := p.placeOf(r.Context(), sid); there != nil {
-					data["Notice"] = "The session in this address is in " + organizationName(there) + ", your other organization."
-					data["GoTo"] = choice{Value: there.Id, Label: organizationName(there), URL: withQuery("/sessions", nil, "session", sid)}
+					name := organizationName(l, there)
+					data["Notice"] = l.T("The session in this address is in {organization}, your other organization.", "organization", name)
+					data["GoTo"] = choice{Value: there.Id, Label: l.T("Go to {organization}", "organization", name), URL: withQuery("/sessions", nil, "session", sid)}
 				}
 			}
 		} else {
@@ -275,9 +285,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			data["SidePanel"] = sp
 			data["Title"] = sp.Title
 			if r.Context().Value(notSharedKey{}) != nil {
-				data["Notice"] = "The session that started this one is Only you, so this one is too. Share that one first."
+				data["Notice"] = l.T("The session that started this one is Only you, so this one is too. Share that one first.")
 				if there := p.placeOf(r.Context(), sp.Session.GetParentSessionId()); there != nil {
-					data["Notice"] = "The session that started this one is Only you, so this one is too. It is in " + organizationName(there) + ". Share it there first."
+					data["Notice"] = l.T("The session that started this one is Only you, so this one is too. It is in {organization}. Share it there first.", "organization", organizationName(l, there))
 				}
 			}
 		}
@@ -286,30 +296,30 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 var sessionSorts = []struct{ Key, Label string }{
-	{"started_at", "Time"},
-	{"project", "Project"},
-	{"agent", "Agent"},
-	{"device", "Device"},
-	{"length", "Length"},
-	{"total_tokens", "Tokens"},
-	{"cost", "Spend"},
+	{"started_at", i18n.Msg("Time // column: when a session started")},
+	{"project", i18n.Msg("Project")},
+	{"agent", i18n.Msg("Agent")},
+	{"device", i18n.Msg("Device")},
+	{"length", i18n.Msg("Length // how long a session took")},
+	{"total_tokens", i18n.Msg("Tokens")},
+	{"cost", i18n.Msg("Spend")},
 }
 
 // sortChoices links every sort. The current one names its direction and
 // turns it around. A search is first sorted by relevance.
-func sortChoices(base url.Values, active, dir string) []choice {
+func sortChoices(l *i18n.Locale, base url.Values, active, dir string) []choice {
 	var out []choice
 	first := "started_at"
 	if strings.TrimSpace(base.Get("q")) != "" {
 		first = sortRelevance
-		out = append(out, choice{Value: first, Label: "Relevance", Title: "Best matches first", URL: "?" + base.Encode(), Current: active == first})
+		out = append(out, choice{Value: first, Label: l.T("Relevance"), Title: l.T("Best matches first"), URL: "?" + base.Encode(), Current: active == first})
 	}
 	for _, s := range sessionSorts {
-		c := choice{Value: s.Key, Label: s.Label, URL: "?" + nextSortURL(base, s.Key, active, dir, first), Current: s.Key == active}
+		c := choice{Value: s.Key, Label: l.T(s.Label), URL: "?" + nextSortURL(base, s.Key, active, dir, first), Current: s.Key == active}
 		if c.Current {
-			c.Arrow, c.Title = "down", "Sorted high to low"
+			c.Arrow, c.Title = "down", l.T("Sorted high to low")
 			if dir == "asc" {
-				c.Arrow, c.Title = "up", "Sorted low to high"
+				c.Arrow, c.Title = "up", l.T("Sorted low to high")
 			}
 		}
 		out = append(out, c)
@@ -323,19 +333,19 @@ type sessionHead struct {
 	Class string
 }
 
-func sessionHeads(sorts []choice, byDay, devices, onePlace, people bool) []sessionHead {
+func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace, people bool) []sessionHead {
 	by := map[string]choice{}
 	for _, c := range sorts {
 		by[c.Value] = c
 	}
 	prompt := by[sortRelevance]
-	prompt.Label = "Prompt"
+	prompt.Label = l.T("Prompt")
 	if prompt.URL != "" {
-		prompt.Label = "Best match"
+		prompt.Label = l.T("Best match")
 	}
 	when := by["started_at"]
 	if !byDay {
-		when.Label = "Started"
+		when.Label = l.T("Started // column: when a session started")
 	}
 	project := by["project"]
 	if onePlace {
@@ -345,7 +355,7 @@ func sessionHeads(sorts []choice, byDay, devices, onePlace, people bool) []sessi
 		{when, "line-when"},
 		{project, "line-place"},
 		{prompt, "line-title"},
-		{choice{Label: "Person"}, "line-person"},
+		{choice{Label: l.T("Person // column: whose session")}, "line-person"},
 		{by["agent"], "line-agent"},
 		{by["device"], "line-device"},
 		{by["length"], "line-length"},
@@ -426,7 +436,7 @@ func placeQuery(q url.Values) url.Values {
 
 // sortFacts orders sessions by a column of the feed. Those without a value come
 // last either way, and equal ones go from the newest to the oldest.
-func sortFacts(in []*fact, by, dir string, devices deviceNames, grouped bool) {
+func sortFacts(l *i18n.Locale, in []*fact, by, dir string, devices deviceNames, grouped bool) {
 	type key struct {
 		known  bool
 		number float64
@@ -447,11 +457,11 @@ func sortFacts(in []*fact, by, dir string, devices deviceNames, grouped bool) {
 				k.number = *cost.USD
 			}
 		case "agent":
-			k.text = strings.ToLower(displayAgent(f.Agent))
+			k.text = displayAgent(f.Agent)
 		case "project":
-			k.known, k.text = f.Place.Region != regionUnscoped, strings.ToLower(f.Place.Name)+" "+f.Place.Slug
+			k.known, k.text = f.Place.Region != regionUnscoped, f.Place.Name+" "+f.Place.Slug
 		case "device":
-			k.text = strings.ToLower(devices.of(f.DeviceID))
+			k.text = devices.of(f.DeviceID)
 		case "length":
 			k.number = float64(f.End.Sub(f.Start))
 		}
@@ -465,7 +475,7 @@ func sortFacts(in []*fact, by, dir string, devices deviceNames, grouped bool) {
 			}
 			return 1
 		}
-		order := cmp.Or(cmp.Compare(x.number, y.number), strings.Compare(x.text, y.text))
+		order := cmp.Or(cmp.Compare(x.number, y.number), l.Compare(x.text, y.text))
 		if by == "started_at" {
 			order = a.Start.Compare(b.Start)
 		}
@@ -486,6 +496,7 @@ func pageOf[T any](in []T, page, limit int) (out []T, current, count int) {
 // activeFilter is one removable chip of the filter row. RemoveURL drops just
 // this filter and returns to the first page.
 type activeFilter struct {
+	Param     string
 	Label     string
 	Value     string
 	RemoveURL string
@@ -496,9 +507,9 @@ type activeFilter struct {
 // something other than the resolved default. Multi-select dimensions
 // (agent, project, device) emit one chip per selected value so a click
 // removes exactly that value rather than the whole dimension.
-func buildSessionsActiveFilters(q url.Values, queryStr, last, defaultLast string, agents, projects, devices, profilesSel, kindsSel []string) []activeFilter {
+func buildSessionsActiveFilters(l *i18n.Locale, q url.Values, queryStr, last, defaultLast string, agents, projects, devices, profilesSel, kindsSel []string) []activeFilter {
 	var out []activeFilter
-	mk := func(label, value string, removeQuery url.Values) activeFilter {
+	mk := func(param, label, value string, removeQuery url.Values) activeFilter {
 		// Page resets on any filter change so the user lands at row 1
 		// of the narrower result set.
 		removeQuery.Del("page")
@@ -507,42 +518,42 @@ func buildSessionsActiveFilters(q url.Values, queryStr, last, defaultLast string
 		if encoded := removeQuery.Encode(); encoded != "" {
 			removeURL += "?" + encoded
 		}
-		return activeFilter{Label: label, Value: value, RemoveURL: removeURL}
+		return activeFilter{Param: param, Label: label, Value: value, RemoveURL: removeURL}
 	}
 	if queryStr != "" {
 		next := cloneValues(q)
 		next.Del("q")
-		out = append(out, mk("Search", queryStr, next))
+		out = append(out, mk("q", l.T("Search // noun, before what was typed"), queryStr, next))
 	}
 	if last != "" && last != defaultLast {
 		next := cloneValues(q)
 		next.Set("last", "")
-		out = append(out, mk("Window", last, next))
+		out = append(out, mk("last", l.T("Window // period of time"), windowTitle(l, last), next))
 	}
 	for _, a := range agents {
 		next := cloneValues(q)
 		removeFromMulti(next, "agent", a)
-		out = append(out, mk("Agent", a, next))
+		out = append(out, mk("agent", l.T("Agent"), a, next))
 	}
 	for _, p := range projects {
 		next := cloneValues(q)
 		removeFromMulti(next, "project", p)
-		out = append(out, mk("Project", p, next))
+		out = append(out, mk("project", l.T("Project"), p, next))
 	}
 	for _, d := range devices {
 		next := cloneValues(q)
 		removeFromMulti(next, "device", d)
-		out = append(out, mk("Device", d, next))
+		out = append(out, mk("device", l.T("Device"), d, next))
 	}
 	for _, pr := range profilesSel {
 		next := cloneValues(q)
 		removeFromMulti(next, "profile", pr)
-		out = append(out, mk("Profile", pr, next))
+		out = append(out, mk("profile", l.T("Profile"), pr, next))
 	}
 	for _, k := range kindsSel {
 		next := cloneValues(q)
 		removeFromMulti(next, "kind", k)
-		out = append(out, mk("Kind", k, next))
+		out = append(out, mk("kind", l.T("Kind"), k, next))
 	}
 	return out
 }
@@ -610,14 +621,14 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 
 // buildFeedRow shapes one session for the list. Its URL keeps the current
 // query and adds ?session=<id>.
-func buildFeedRow(f *fact, current *url.URL, devices deviceNames, grouped bool) feedRow {
-	line := newSessionLine(f, withQuery(current.Path, current.Query(), "session", f.ID))
+func buildFeedRow(l *i18n.Locale, f *fact, current *url.URL, devices deviceNames, grouped bool) feedRow {
+	line := newSessionLine(l, f, withQuery(current.Path, current.Query(), "session", f.ID))
 	if !grouped {
-		line = line.alone(f)
+		line = line.alone(l, f)
 	}
-	line.Place, line.Device = f.Place.Name, devices.of(f.DeviceID)
-	line.WhenFull += ", " + relativeTime(f.Start)
-	return feedRow{sessionLine: line, Day: dayBucket(f.Start)}
+	line.Place, line.Device = f.Place.label(l), devices.of(f.DeviceID)
+	line.WhenFull += ", " + relativeTime(l, f.Start)
+	return feedRow{sessionLine: line, Day: dayBucket(l, f.Start)}
 }
 
 // tokenUsageFromProto reshapes the proto-side TokenUsage into the

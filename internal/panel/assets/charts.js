@@ -15,7 +15,7 @@
 
   function show(plot, index) {
     const data = dataOf(plot);
-    const last = data.labels.length - 1;
+    const last = data.titles.length - 1;
     index = Math.max(0, Math.min(last, index));
     plot.dataset.index = index;
     const at = data.columns ? (index + 0.5) / (last + 1) : (last ? index / last : 0.5);
@@ -26,9 +26,8 @@
     const box = plot.getBoundingClientRect();
     // Top of the stack first, the order the eye reads the areas in.
     const rows = data.series.map(s => [s.class, s.name, s.values[index]])
-      .filter(row => data.series.length < 3 || !/^\$?0(\.0+)?%?$/.test(row[2])).reverse();
-    const total = data.totals ? ': ' + data.totals[index] : '';
-    showTip(data.labels[index] + total + (data.unit ? ' ' + data.unit : ''), rows, box.left + at * box.width, box.top + 40);
+      .filter(row => data.series.length < 3 || row[2] !== data.zero).reverse();
+    showTip(data.titles[index], rows, box.left + at * box.width, box.top + 40);
   }
 
   function hide() {
@@ -44,7 +43,7 @@
     const box = plot.getBoundingClientRect();
     const data = dataOf(plot);
     const part = (ev.clientX - box.left) / box.width;
-    show(plot, data.columns ? Math.floor(part * data.labels.length) : Math.round(part * (data.labels.length - 1)));
+    show(plot, data.columns ? Math.floor(part * data.titles.length) : Math.round(part * (data.titles.length - 1)));
   }
 
   // --- one series of several ---------------------------------------------------

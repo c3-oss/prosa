@@ -142,15 +142,15 @@ header.sheet-head h2 {
 }
 
 .stat {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 0 10px;
   align-content: start;
   align-items: baseline;
 }
 
 .stat > :is(:first-child, .stat-note) {
-  grid-column: 1 / -1;
+  width: 100%;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
@@ -595,12 +595,16 @@ header.sheet-head h2 {
 
 /* One session on one line; its own columns line up from list to list. */
 .lines {
-  --when: 42px;
+  --when: var(--w-clock);
   container: lines / inline-size;
 }
 
+/* These have the most columns. Below 920 px they take the width at which the
+   columns fold, so the title keeps its room. */
 .is-dated {
-  --when: 104px;
+  --when: var(--w-stamp);
+
+  max-width: max(min(100%, 620px), (100% - 920px) * 999);
 }
 
 .line {
@@ -645,6 +649,7 @@ header.sheet-head h2 {
   text-overflow: ellipsis;
 }
 
+.line-what,
 .line-meta {
   display: contents;
 }
@@ -690,9 +695,16 @@ div.line:not(.line-heads):hover {
 :is(.line-agent, .sp-facts) .mark {
   width: 14px;
   height: 14px;
-  margin-right: 6px;
   color: var(--text-1);
   vertical-align: -2px;
+}
+
+.sp-facts .mark {
+  margin-right: 6px;
+}
+
+.line-agent > span:last-child {
+  margin-left: 6px;
 }
 
 :is(.line-agent, .sp-facts) .mark-letter {
@@ -703,8 +715,16 @@ div.line:not(.line-heads):hover {
 .line-length,
 .line-tokens,
 .line-spend {
-  flex: 0 0 56px;
+  flex: 0 0 var(--w-length);
   text-align: right;
+}
+
+.line-tokens {
+  flex-basis: var(--w-amount);
+}
+
+.line-spend {
+  flex-basis: var(--w-money);
 }
 
 .line-length,
@@ -735,9 +755,22 @@ div.line:not(.line-heads):hover {
     padding-block: 7px;
   }
 
+  .line-what {
+    display: flex;
+    flex: 1 0 calc(100% - var(--when) - 12px);
+    gap: 10px;
+    align-items: baseline;
+  }
+
+  .line-marks {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    justify-content: flex-end;
+    max-width: 45%;
+  }
+
   .line-title {
     display: -webkit-box;
-    flex: 1 0 calc(100% - var(--when) - 12px);
     white-space: normal;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -747,8 +780,7 @@ div.line:not(.line-heads):hover {
   .line-meta {
     display: flex;
     flex: 1 0 100%;
-    flex-wrap: wrap;
-    gap: 0 14px;
+    gap: 12px;
     align-items: center;
     padding-left: calc(var(--when) + 12px);
     font-size: var(--text-xs);
@@ -756,6 +788,11 @@ div.line:not(.line-heads):hover {
 
   .line-meta > * {
     flex: none;
+  }
+
+  .line-agent {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .line-spend {
@@ -772,12 +809,28 @@ div.line:not(.line-heads):hover {
     margin-left: auto;
   }
 
-  .line:has(.line-place) .line-title {
+  .line:has(.line-place) .line-what {
     flex-basis: 100%;
   }
 
   .line:has(.line-place) .line-meta {
     padding-left: 0;
+  }
+}
+
+/* The figures stay on one line, so the icon alone says which agent it was. The
+   name is still there for a screen reader. */
+@container lines (max-width: 350px) {
+  .line:not(:has(.line-place)) .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@container lines (max-width: 300px) {
+  .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 
@@ -841,7 +894,7 @@ div.line:not(.line-heads):hover {
 
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(4, 74px) 92px 84px;
+  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(3, 74px) var(--w-money) var(--w-ago) 84px;
   gap: 14px;
   align-items: center;
   min-height: 34px;
@@ -913,7 +966,7 @@ div.line:not(.line-heads):hover {
 
 @container projects (max-width: 1040px) {
   .project-row {
-    grid-template-columns: minmax(0, 240px) minmax(24px, 1fr) repeat(4, 62px) 80px;
+    grid-template-columns: minmax(0, 240px) minmax(24px, 1fr) repeat(3, 62px) var(--w-money) var(--w-ago);
     gap: 10px;
   }
 
@@ -924,7 +977,7 @@ div.line:not(.line-heads):hover {
 
 @container projects (max-width: 700px) {
   .project-row {
-    grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(3, 62px);
+    grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(2, 62px) var(--w-money);
   }
 
   .project-list:not([data-by="hours"]) .by-hours,
@@ -940,41 +993,37 @@ div.line:not(.line-heads):hover {
     display: none;
   }
 
-  .project-row {
-    grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+  .project-row:not(.project-head) {
+    display: flex;
+    flex-wrap: wrap;
     gap: 3px 14px;
     padding-block: 8px;
   }
 
   .project-name {
-    grid-column: 1 / 4;
+    flex: 1;
   }
 
   .project-list .project-row .project-last {
     display: block;
-    grid-row: 1;
-    grid-column: 4;
+    order: 1;
     color: var(--text-2);
   }
 
   .project-bar {
-    grid-row: 2;
-    grid-column: 1 / -1;
+    flex: 1 0 100%;
+    order: 2;
   }
 
   .project-row > :is(.by-sessions, .by-hours, .by-tokens, .by-spend) {
-    grid-row: 3;
+    order: 3;
     color: var(--text-2);
     font-size: var(--text-xs);
     font-weight: var(--w-regular);
   }
 
-  .by-sessions::after {
-    content: " sessions";
-  }
-
-  .by-tokens::after {
-    content: " tokens";
+  .project-row > [data-unit]::after {
+    content: " " attr(data-unit);
   }
 }
 
@@ -1004,6 +1053,10 @@ div.line:not(.line-heads):hover {
 
   .stats {
     gap: 12px 16px;
+  }
+
+  .table :is(th, td):not(:last-child) {
+    padding-right: 8px;
   }
 
   .is-choice .stat {

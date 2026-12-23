@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -21,7 +22,8 @@ const (
 type deviceDetail struct {
 	ID, Name, Friendly, Hostname string
 	InWindow, SessionsURL        string
-	Sessions, AllTimeURL         string // since the device was added
+	Sessions                     int64 // since the device was added
+	AllTimeURL                   string
 	LastSync, SyncedAt, Added    string
 	Revoked, HasData, Started    bool
 	Figures                      []figure
@@ -33,8 +35,9 @@ type deviceDetail struct {
 
 // connecting says how to send sessions from a computer.
 type connecting struct {
-	Server string // empty when the panel does not know it
-	Here   string // the organization, for someone who has a choice of them
+	Command string
+	Known   bool   // the panel knows the address of the server
+	Here    string // the organization, for someone who has a choice of them
 }
 
 // connect is for the empty page of someone who has no device yet. For anyone else
@@ -46,9 +49,12 @@ func (p *Panel) connect(r *http.Request) *connecting {
 	if devices, err := p.listDevices(r.Context()); err != nil || len(devices) > 0 {
 		return nil
 	}
-	c := &connecting{Server: p.cfg.SyncURL}
+	l := langOf(r)
+	server := cmp.Or(p.cfg.SyncURL, l.T("<address> // stands for the address of a server"))
+	c := &connecting{Command: "prosa setup --server " + server, Known: p.cfg.SyncURL != ""}
 	if v := viewerFrom(r.Context()); len(v.All) > 1 {
-		c.Here = organizationName(v.Organization)
+		c.Here = organizationName(l, v.Organization)
+		c.Command = "prosa login --server " + server + " &&\n" + c.Command
 	}
 	return c
 }
@@ -56,6 +62,7 @@ func (p *Panel) connect(r *http.Request) *connecting {
 // handleDevices renders one device beside the list of all: the one that
 // ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
 	mine, err := p.listDevices(r.Context())
 	if err != nil {
 		slog.Error("devices.list failed", "err", err)
@@ -73,20 +80,23 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 	list := make([]sideItem, 0, len(devices))
 	for i, d := range devices {
 		link := sideItem{
-			Name: d.Name, Note: "synced " + d.LastSync, Value: d.InWindow, Current: i == at,
+			Name: d.Name, Note: l.T("synced {ago}", "ago", d.LastSync), Value: d.InWindow, Current: i == at,
 			URL: withQuery("/devices", url.Values{"last": {last}, "device": {d.ID}}),
 		}
 		switch {
 		case d.Revoked:
-			link.Note = "revoked"
+			link.Note = l.T("revoked // a device")
 		case d.SyncedAt == "":
-			link.Note = "never synced"
+			link.Note = l.T("never synced")
 		}
 		list = append(list, link)
 	}
 	notice := ""
-	if r.URL.Query().Get("notice") != "" {
-		notice = "Device updated."
+	switch r.URL.Query().Get("notice") {
+	case "updated":
+		notice = l.T("Device updated.")
+	case "name":
+		notice = l.T("Write a name for the device.")
 	}
 	filters := newPageFilters(r, "/devices", last, nil, defaultLast)
 	var one *deviceDetail
@@ -97,8 +107,8 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := map[string]any{
-		"Title": "Devices", "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
-		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(last),
+		"Title": l.T("Devices"), "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice, "Problem": r.URL.Query().Get("notice") == "name",
+		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(l, last),
 	}
 	if one == nil {
 		data["Connect"] = p.connect(r)
@@ -108,6 +118,7 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 
 // deviceDetails puts the devices in use first, the last synced on top.
 func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win factWindow, last string) []deviceDetail {
+	l := langOf(r)
 	devices = slices.Clone(devices)
 	slices.SortStableFunc(devices, func(a, b *prosav1.Device) int {
 		if a.Revoked != b.Revoked {
@@ -133,26 +144,26 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		places, _ := now.places(measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: names.of(d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
-			InWindow: startedOrRan(now.sum()), SessionsURL: withQuery("/sessions", query),
-			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
-			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
-			Figures:  fleetFigures(now.sum(), win.before(mine).sum(), total, win.Compare),
-			Projects: fleetProjects(places, fam, deviceProjectLimit, query),
-			Latest:   latestSessions(own, fam, deviceSessionLimit, query),
+			InWindow: startedOrRan(l, now.sum()), SessionsURL: withQuery("/sessions", query),
+			Sessions: int64(d.Sessions), AllTimeURL: withQuery("/sessions", query, "last", "all"),
+			LastSync: l.T("never // synced"), Added: tokenTime(l, d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
+			Figures:  fleetFigures(l, now.sum(), win.before(mine).sum(), total, win.Compare),
+			Projects: fleetProjects(l, places, fam, deviceProjectLimit, query),
+			Latest:   latestSessions(l, own, fam, deviceSessionLimit, query),
 		}
 		if d.LastSync != nil {
-			v.LastSync, v.SyncedAt = relativeTime(d.LastSync.AsTime()), tokenTime(d.LastSync)
+			v.LastSync, v.SyncedAt = relativeTime(l, d.LastSync.AsTime()), tokenTime(l, d.LastSync)
 		}
 		var series []fleetSeries
 		for _, g := range groupFacts(own, func(f *fact) string { return f.Agent }, strings.Compare) {
 			series = append(series, fleetSeries{Name: displayAgent(g.Key), Class: agentColors.of(g.Key), URL: withQuery("/sessions", query, "agent", g.Key), Facts: g.Facts})
 		}
-		v.Trend = fleetTrend(facts, win.Since, win.Until, series)
+		v.Trend = fleetTrend(l, facts, win.Since, win.Until, series)
 		v.Trend.Chart.Height = 170
-		profiles := groupFacts(own, profileOf, profileKey.compare)
+		profiles := groupFacts(own, profileOf, profilesByName(l))
 		for _, g := range profiles[:min(6, len(profiles))] {
 			v.Profiles = append(v.Profiles, barRow{
-				Name: g.Key.label(), Value: formatPanelInt(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
+				Name: g.Key.label(), Value: l.Int(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
 				URL: withQuery("/profiles", url.Values{"last": {last}, "agent": {g.Key.Agent}, "profile": {g.Key.Profile}, "device": {d.Id}}),
 			})
 		}
@@ -182,7 +193,7 @@ func (p *Panel) handleDevicesAction(w http.ResponseWriter, r *http.Request) {
 	case "rename":
 		name := strings.TrimSpace(r.FormValue("friendly_name"))
 		if name == "" {
-			http.Error(w, "friendly_name required", http.StatusBadRequest)
+			http.Redirect(w, r, "/devices?notice=name&device="+url.QueryEscape(id), http.StatusSeeOther)
 			return
 		}
 		if _, err := p.clients.Devices.Rename(r.Context(),

@@ -3,29 +3,29 @@
 {{define "side"}}{{- if .SidePanel}}{{template "side_panel_body" .SidePanel}}{{end -}}{{end}}
 
 {{define "content"}}
-  <section class="feed" aria-label="Sessions">
+  <section class="feed" aria-label="{{t "Sessions"}}">
     {{with .Notice}}<div class="notice is-bad" id="missing-session" role="alert">{{.}}
-      {{with $.GoTo}}<form method="post" action="/organization"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.URL}}"><button class="btn" type="submit" name="organization" value="{{.Value}}">Go to {{.Label}}</button></form>{{end}}</div>{{end}}
+      {{with $.GoTo}}<form method="post" action="/organization"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.URL}}"><button class="btn" type="submit" name="organization" value="{{.Value}}">{{.Label}}</button></form>{{end}}</div>{{end}}
     <header class="head feed-head">
       <div class="head-line">
-        <h1>{{grouped .TotalCount}} {{if .Q}}{{if eq .TotalCount 1}}match{{else}}matches{{end}} for “{{.Q}}”{{else}}{{if eq .TotalCount 1}}session{{else}}sessions{{end}}{{end}}{{if .Place}} in {{.Place}}{{end}}</h1>
-        <button class="btn feed-toggle" type="button" aria-expanded="false">Filter and sort</button>
-        {{if .Place}}<a class="btn" href="{{.PlaceURL}}">Open project page</a>{{end}}
-        {{if and .Subagents .Sessions}}<p class="note">{{.Subagents}} not listed. <a href="{{.SubagentsURL}}">List them too</a></p>{{end}}
-        {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">{{if .Own}}Only sessions you started{{else}}Only sessions a person started{{end}}</a></p>{{end}}
-        {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>Sort by device{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</p>{{end}}
+        <h1>{{if .Q}}{{n .TotalCount "{n} match for “{query}”|{n} matches for “{query}”" "query" .Q}}{{else}}{{n .TotalCount "{n} session|{n} sessions"}}{{end}}{{if .Place}} {{.Where}}{{end}}</h1>
+        <button class="btn feed-toggle" type="button" aria-expanded="false">{{t "Filter and sort"}}</button>
+        {{if .Place}}<a class="btn" href="{{.PlaceURL}}">{{t "Open project page"}}</a>{{end}}
+        {{if and .Subagents .Sessions}}<p class="note">{{rich "{subagents} not listed. [List them too]({url})" "subagents" .Subagents "url" .SubagentsURL}}</p>{{end}}
+        {{if .GroupURL}}<p class="note">{{if .Own}}{{rich "Subagents are listed too. [Only sessions you started]({url})" "url" .GroupURL}}{{else}}{{rich "Subagents are listed too. [Only sessions a person started]({url})" "url" .GroupURL}}{{end}}</p>{{end}}
+        {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t "Sort by device"}}{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</p>{{end}}
         <form class="search" method="get" action="/sessions" role="search">
           <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
-                 aria-label="Search sessions" placeholder="Search sessions…" enterkeyhint="search"><kbd aria-hidden="true">/</kbd></span>
+                 aria-label="{{t "Search sessions"}}" placeholder="{{t "Search sessions…"}}" enterkeyhint="search"><kbd aria-hidden="true">/</kbd></span>
           {{range .SearchFields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
         </form>
       </div>
       {{with .Filters}}{{template "filters" .}}{{end}}
-      {{template "named-choices" (list "Sort by" .Sorts)}}
+      {{template "named-choices" (list (t "Sort by") .Sorts)}}
     </header>
 
     <div class="session-feed{{if .OnePlace}} is-one-place{{end}}{{if not .ByDay}} is-dated{{end}}">
-      {{if .Sessions}}<div class="line line-heads">{{range .Heads}}{{if .URL}}<a class="{{.Class}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{or .Title "Sort by this"}}">{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{else}}<span class="{{.Class}}">{{.Label}}</span>{{end}}{{end}}</div>{{end}}
+      {{if .Sessions}}<div class="line line-heads">{{range .Heads}}{{if .URL}}<a class="{{.Class}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{or .Title (t "Sort by this")}}">{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{else}}<span class="{{.Class}}">{{.Label}}</span>{{end}}{{end}}</div>{{end}}
       {{$lastDay := ""}}
       {{range .Sessions}}
         {{if and .Day (ne .Day $lastDay)}}
@@ -38,19 +38,19 @@
            title="{{.Full}}">{{template "session-cells" .}}</a>{{end}}
       {{else}}
         <div class="empty empty-page">
-          {{if .Q}}{{if .Unread}}No session that you can read mentions “{{.Q}}” with these filters.{{else}}No session mentions “{{.Q}}” with these filters.{{end}}{{else if .Subagents}}{{if .Own}}You started no sessions with these filters.{{else}}No person started a session with these filters.{{end}} <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
-          {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">Clear all filters</a>{{end}}{{end}}
+          {{if and .Q .Unread}}{{t "No session that you can read mentions “{query}” with these filters." "query" .Q}}{{else if .Q}}{{t "No session mentions “{query}” with these filters." "query" .Q}}{{else if and .Subagents (not .Own)}}{{rich "No person started a session with these filters. [See {subagents}]({url})" "subagents" .Subagents "url" .SubagentsURL}}{{else if .Subagents}}{{rich "You started no sessions with these filters. [See {subagents}]({url})" "subagents" .Subagents "url" .SubagentsURL}}{{else}}{{t "No sessions match these filters."}}{{end}}
+          {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">{{t "Clear all filters"}}</a>{{end}}{{end}}
         </div>
       {{end}}
     </div>
 
     {{if .Paged}}<footer class="pager">
-      <span>Page {{grouped .Page}} of {{grouped .PageCount}}</span>
+      <span>{{t "Page {page} of {pages}" "page" .Page "pages" .PageCount}}</span>
       <span class="pager-links">
-        {{if .PrevURL}}<a class="btn" href="{{.PrevURL}}">Previous</a>{{end}}
-        {{if .NextURL}}<a class="btn" href="{{.NextURL}}">Next</a>{{end}}
+        {{if .PrevURL}}<a class="btn" href="{{.PrevURL}}">{{t "Previous"}}</a>{{end}}
+        {{if .NextURL}}<a class="btn" href="{{.NextURL}}">{{t "Next"}}</a>{{end}}
       </span>
-      {{template "named-choices" (list "Per page" .PageSizes)}}
+      {{template "named-choices" (list (t "Per page // sessions") .PageSizes)}}
     </footer>{{end}}
   </section>
 {{end}}

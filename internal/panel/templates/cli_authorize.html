@@ -1,44 +1,47 @@
 {{define "cli_authorize"}}<!doctype html>
-<html lang="en" data-theme="atlas">
+<html lang="{{lang}}" data-theme="atlas">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize CLI · prosa</title>
+  <title>{{t "Authorize CLI"}} · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
+  {{/* A page that the browser kept may be in the language of before. An address without a request answers a form. */}}
+  <script>addEventListener('pageshow', ev => { if (ev.persisted && location.search) location.reload(); });</script>
 </head>
 <body class="gate">
   {{template "gate-map"}}
   <main class="gate-box">
-    <h1>Authorize CLI</h1>
+    <h1>{{t "Authorize CLI"}}</h1>
     {{if .Error}}
       <p class="notice is-bad" role="alert">{{.Error}}</p>
-      <p>Run <code>prosa login</code> on the device to start again.</p>
-      <a class="btn btn-large" href="/">Go to the panel</a>
+      <p>{{rich "Run `prosa login` on the device to start again."}}</p>
+      <a class="btn btn-large" href="/">{{t "Go to the panel"}}</a>
     {{else}}
-      <p>A device is asking for access to your prosa server. Approve it only if you started this login.</p>
+      {{with .Problem}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+      <p>{{t "A device is asking for access to your prosa server. Approve it only if you started this login."}}</p>
       <dl class="facts">
-        <dt>Hostname</dt><dd>{{.Hostname}}</dd>
-        <dt>Device ID</dt><dd class="mono">{{.Fingerprint}}</dd>
-        <dt>Expires</dt><dd>{{.ExpiresAt}}</dd>
+        <dt>{{t "Hostname"}}</dt><dd>{{.Hostname}}</dd>
+        <dt>{{t "Device ID"}}</dt><dd class="mono">{{.Fingerprint}}</dd>
+        <dt>{{t "Expires"}}</dt><dd>{{.ExpiresAt}}</dd>
       </dl>
       <form method="post" action="/cli/authorize/approve">
         <input type="hidden" name="request_id" value="{{.RequestID}}">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         {{if .Places}}
-          <fieldset class="gate-choice"><legend>Its sessions go to</legend>
+          <fieldset class="gate-choice"><legend>{{t "Its sessions go to"}}</legend>
             {{range .Places}}<label><input type="radio" name="organization" value="{{.Value}}"{{if .Current}} checked{{end}}> <span>{{.Label}}</span></label>{{end}}
           </fieldset>
         {{else}}<input type="hidden" name="organization" value="{{.Organization}}">
         {{end}}
         {{if .Shared}}
-          <fieldset class="gate-choice"><legend>Earlier sessions on this device</legend>
-            <label><input type="radio" name="earlier" value="keep" checked> <span>Only you see them<small>What you did before today and is not in prosa yet stays yours alone. New sessions follow the rules.</small></span></label>
-            <label><input type="radio" name="earlier" value="share"> <span>Share them like new ones<small>The people who can see your sessions see these too.</small></span></label>
+          <fieldset class="gate-choice"><legend>{{t "Earlier sessions on this device"}}</legend>
+            <label><input type="radio" name="earlier" value="keep" checked> <span>{{t "Only you see them"}}<small>{{t "What you did before today and is not in prosa yet stays yours alone. New sessions follow the rules."}}</small></span></label>
+            <label><input type="radio" name="earlier" value="share"> <span>{{t "Share them like new ones"}}<small>{{t "The people who can see your sessions see these too."}}</small></span></label>
           </fieldset>
         {{end}}
-        <button class="btn btn-primary btn-large" type="submit">Authorize this device</button>
+        <button class="btn btn-primary btn-large" type="submit">{{t "Authorize this device"}}</button>
       </form>
-      <a class="btn btn-quiet btn-large" href="/">Cancel</a>
+      <a class="btn btn-quiet btn-large" href="/">{{t "Cancel"}}</a>
     {{end}}
   </main>
 </body>

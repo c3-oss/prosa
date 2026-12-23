@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/oauth"
 	"github.com/c3-oss/prosa/internal/panel/session"
 )
@@ -23,20 +24,57 @@ import (
 // is the GitHub redirect (a link) plus the optional dev login, which also lets
 // someone who is in become someone else.
 func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
-	s, in := p.cookie.FromRequest(r)
-	if in && (p.cfg.DevLoginEmail == "" || !r.URL.Query().Has("switch")) {
+	_, in := p.cookie.FromRequest(r)
+	if in && (p.cfg.DevLoginEmail == "" || !r.URL.Query().Has("switch") && !r.URL.Query().Has("error")) {
 		http.Redirect(w, r, consumeNextOrDefault(r, "/"), http.StatusFound)
 		return
 	}
 	if next := safeNextPath(r.URL.Query().Get("next")); next != "" {
 		setNextCookie(w, p.cfg.CookieSecure, next)
 	}
+	if tag := r.URL.Query().Get("lang"); tag != "" {
+		p.chooseAtLogin(w, tag)
+		if code := r.URL.Query().Get("error"); loginErrors[code] != "" {
+			redirectLoginError(w, r, code)
+			return
+		}
+		to := "/login"
+		if in {
+			to += "?switch=1"
+		}
+		http.Redirect(w, r, to, http.StatusFound)
+		return
+	}
+	p.loginPage(w, r, http.StatusOK, r.URL.Query().Get("error"))
+}
+
+// loginErrors say what went wrong with a sign-in, by the code in the address.
+var loginErrors = map[string]string{
+	"expired": i18n.Msg("This sign-in expired. Try again."),
+	"denied":  i18n.Msg("You cancelled the sign-in on GitHub."),
+	"github":  i18n.Msg("GitHub did not finish the sign-in. Try again."),
+	"email":   i18n.Msg("GitHub did not share a verified email address. Check that yours is verified there and try again."),
+	"server":  i18n.Msg("The prosa server did not answer. Try again."),
+	"gone":    i18n.Msg("This person has no access any more."),
+}
+
+func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	l := p.browserLanguage(r)
+	r = withLanguage(r, l)
+	message := ""
+	if problem != "" {
+		message = l.T(firstNonEmpty(loginErrors[problem], loginErrors["github"]))
+	}
+	s, in := p.cookie.FromRequest(r)
+	w.Header().Add("Vary", "Accept-Language, Cookie")
+	w.Header().Set("Cache-Control", "no-store")
 	data := map[string]any{
-		"Title":           "Login",
-		"Tagline":         "The map of your work with AI agents.",
+		"Languages":       i18n.All,
 		"DevLoginEnabled": p.cfg.DevLoginEmail != "",
 		"DevLoginEmail":   p.cfg.DevLoginEmail,
-		"Error":           r.URL.Query().Get("error"),
+		"Error":           message,
+		"Problem":         problem,
+		"Switch":          in,
 	}
 	if p.cfg.DevLoginEmail != "" {
 		csrf := s.CSRF
@@ -48,7 +86,7 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		data["CSRF"], data["Accounts"] = csrf, p.devAccounts(r.Context(), s)
+		data["CSRF"], data["Accounts"] = csrf, p.devAccounts(r.Context(), l, s)
 	}
 	if p.cfg.OAuthGHClientID != "" {
 		state, err := newState()
@@ -72,6 +110,9 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 			state,
 		)
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", l.Tag)
+	w.WriteHeader(status)
 	p.render(w, r, "login", data)
 }
 
@@ -80,18 +121,22 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
-		redirectLoginError(w, r, e)
+		code := "github"
+		if e == "access_denied" {
+			code = "denied"
+		}
+		redirectLoginError(w, r, code)
 		return
 	}
 	code := q.Get("code")
 	state := q.Get("state")
 	if code == "" || state == "" {
-		redirectLoginError(w, r, "missing code or state")
+		redirectLoginError(w, r, "expired")
 		return
 	}
 	cookie, err := r.Cookie("prosa_oauth_state")
 	if err != nil || cookie.Value != state {
-		redirectLoginError(w, r, "state mismatch")
+		redirectLoginError(w, r, "expired")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -106,13 +151,17 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("oauth exchange failed", "err", err)
-		redirectLoginError(w, r, "github exchange failed")
+		redirectLoginError(w, r, "github")
 		return
 	}
 	emails, err := oauth.GitHubEmails(r.Context(), tok)
 	if err != nil {
 		slog.Error("oauth email fetch failed", "err", err)
-		redirectLoginError(w, r, "could not read github email")
+		reason := "github"
+		if errors.Is(err, oauth.ErrNoVerifiedEmail) {
+			reason = "email"
+		}
+		redirectLoginError(w, r, reason)
 		return
 	}
 	name, err := oauth.GitHubName(r.Context(), tok)
@@ -127,7 +176,7 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("sign-in failed", "err", err)
-		redirectLoginError(w, r, "The prosa server did not answer. Try again.")
+		redirectLoginError(w, r, "server")
 		return
 	}
 	if err := p.cookie.Issue(w, email, ""); err != nil {
@@ -136,6 +185,7 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("login ok", "email", email, "source", "github")
+	p.keepLoginLanguage(w, r, email)
 	redirectAfterLogin(w, r)
 }
 
@@ -148,11 +198,12 @@ type accountGroup struct {
 type accountChoice struct {
 	Email, Organization, Name, Note string
 	Current                         bool
+	rank                            int // who can change more comes first
 }
 
 // devAccounts lists everyone to become, by organization. With one person there is
 // nothing to choose.
-func (p *Panel) devAccounts(ctx context.Context, now session.Session) []accountGroup {
+func (p *Panel) devAccounts(ctx context.Context, l *i18n.Locale, now session.Session) []accountGroup {
 	resp, err := p.clients.Organizations.ListAccounts(ctx, connect.NewRequest(&prosav1.OrganizationsServiceListAccountsRequest{}))
 	if err != nil || len(resp.Msg.Accounts) < 2 {
 		return nil
@@ -169,29 +220,30 @@ func (p *Panel) devAccounts(ctx context.Context, now session.Session) []accountG
 				at[id] = i
 				out = append(out, accountGroup{Name: title})
 			}
-			note := []string{}
-			if place.Invited {
-				note = append(note, "invited")
-			} else if place.People > 1 {
-				note = append(note, place.Role)
-			} else {
-				note = append(note, "alone")
+			kind := place.Role
+			switch {
+			case place.Invited:
+				kind = "invited"
+			case place.People < 2:
+				kind = "alone"
 			}
+			note := map[string]string{
+				roleOwner: roleTitle(l, roleOwner), roleAdmin: roleTitle(l, roleAdmin), roleMember: roleTitle(l, roleMember),
+				"invited": l.T("invited // a person who has yet to answer"), "alone": l.T("alone // a person without an organization"),
+			}[kind]
 			if len(place.Teams) > 0 {
-				note = append(note, strings.Join(place.Teams, " and "))
+				note += ", " + l.List(place.Teams)
 			}
 			out[i].People = append(out[i].People, accountChoice{
-				Email: a.Email, Organization: id, Name: a.Name, Note: strings.Join(note, ", "),
+				Email: a.Email, Organization: id, Name: a.Name, Note: strings.ToLower(note[:1]) + note[1:],
+				rank:    slices.Index([]string{roleOwner, roleAdmin, roleMember, "alone", "invited"}, kind),
 				Current: a.Email == now.Email && id == now.Organization,
 			})
 		}
 	}
 	// The biggest first, and each from the most to the least they may change.
-	rank := func(c accountChoice) int {
-		return slices.IndexFunc([]string{roleOwner, roleAdmin, roleMember, "alone", "invited"}, func(r string) bool { return strings.HasPrefix(c.Note, r) })
-	}
 	for _, g := range out {
-		slices.SortStableFunc(g.People, func(a, b accountChoice) int { return rank(a) - rank(b) })
+		slices.SortStableFunc(g.People, func(a, b accountChoice) int { return a.rank - b.rank })
 	}
 	slices.SortStableFunc(out, func(a, b accountGroup) int { return len(b.People) - len(a.People) })
 	return out
@@ -211,12 +263,12 @@ func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	email, organization, _ := strings.Cut(r.FormValue("as"), " ")
 	email, err := p.signIn(r.Context(), []string{cmp.Or(email, p.cfg.DevLoginEmail)}, "")
 	if errors.Is(err, errNoAccess) {
-		redirectLoginError(w, r, "This person has no access any more.")
+		redirectLoginError(w, r, "gone")
 		return
 	}
 	if err != nil {
 		slog.Error("dev-login failed", "err", err)
-		redirectLoginError(w, r, "The prosa server did not answer. Try again.")
+		redirectLoginError(w, r, "server")
 		return
 	}
 	if err := p.cookie.Issue(w, email, organization); err != nil {
@@ -228,6 +280,7 @@ func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 	slog.Warn("dev-login used — bypassing OAuth", "email", email,
 		"remote", r.RemoteAddr)
+	p.keepLoginLanguage(w, r, email)
 	redirectAfterLogin(w, r)
 }
 
@@ -243,8 +296,8 @@ func (p *Panel) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
-func redirectLoginError(w http.ResponseWriter, r *http.Request, msg string) {
-	url := &url.URL{Path: "/login", RawQuery: "error=" + queryEscape(msg)}
+func redirectLoginError(w http.ResponseWriter, r *http.Request, code string) {
+	url := &url.URL{Path: "/login", RawQuery: "error=" + queryEscape(code)}
 	http.Redirect(w, r, url.String(), http.StatusFound)
 }
 

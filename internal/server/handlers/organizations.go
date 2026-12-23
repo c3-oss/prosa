@@ -322,7 +322,7 @@ func describeInvitations(ctx context.Context, db querier, list []*prosav1.Invita
 }
 
 func (h *OrganizationsHandler) SetName(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSetNameRequest]) (*connect.Response[prosav1.OrganizationsServiceSetNameResponse], error) {
-	name, err := givenName(req.Msg.Name, "your name")
+	name, err := givenName(req.Msg.Name, "Type your name.")
 	if err != nil {
 		return nil, err
 	}
@@ -473,10 +473,10 @@ func cleanName(name string) string {
 	return name
 }
 
-// givenName is a name that somebody has to type.
-func givenName(name, what string) (string, error) {
+// givenName is a name that somebody has to type. ask is what to say without one.
+func givenName(name, ask string) (string, error) {
 	if name = cleanName(name); name == "" {
-		return "", refuse(connect.CodeInvalidArgument, "Type %s.", what)
+		return "", refuse(connect.CodeInvalidArgument, ask)
 	}
 	return name, nil
 }

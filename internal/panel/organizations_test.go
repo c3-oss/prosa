@@ -402,7 +402,7 @@ func TestWhatIsNotKnownIsNotNothing(t *testing.T) {
 	t.Parallel()
 	s, p := newPeople(t)
 	bia := cookieIn(t, p, "bia", "acme")
-	none := regexp.MustCompile(`No session mentions|No tool calls in this window|No special sessions|Nothing flagged|No tool calls recorded`)
+	none := regexp.MustCompile(`No session mentions|No tool calls in this window|No special sessions in this window|Nothing flagged in this window|No tool calls recorded`)
 	pages := []string{"/insights?who=", "/insights/issues?who=", "/insights/tools?who=", "/sessions?q=boom&who="}
 	for _, path := range pages {
 		require.Regexp(t, none, visit(p, bia, path+"caio").Body.String(), path+", when she reads his")
@@ -464,7 +464,7 @@ func TestRefusedFormKeepsItsChoices(t *testing.T) {
 	require.True(t, checked(page, "team", "orders"), "as it is now")
 	require.False(t, checked(page, "team", "docs"))
 	page = send("/people/rule", url.Values{"from": {"/people/access"}, "viewer": {"docs"}, "seen": {"orders"}, "level": {""}, "before": {"sessions"}})
-	require.Contains(t, page, `aria-label="Take away: Docs can see Orders’ sessions"`)
+	require.Contains(t, page, `<b>Docs</b> can see the <b>sessions</b> of <b>Orders</b></span>`)
 	last := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceSetAccessRequest)
 	require.Equal(t, "sessions", last.GetBefore())
 }

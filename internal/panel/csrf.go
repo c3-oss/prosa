@@ -36,13 +36,14 @@ func posted(next http.HandlerFunc) http.HandlerFunc {
 // staleForm answers a form of a page from before the last sign-in or the last
 // change of organization.
 func (p *Panel) staleForm(w http.ResponseWriter, r *http.Request) {
-	if viewerFrom(r.Context()).Email == "" {
-		http.Error(w, "This page is out of date. Go back, load it again and try once more.", http.StatusForbidden)
+	if _, ok := p.cookie.FromRequest(r); !ok {
+		p.loginPage(w, r, http.StatusForbidden, "expired")
 		return
 	}
+	l := langOf(r)
 	p.answer(w, r, http.StatusForbidden, trouble{
-		Title: "That page was out of date", Text: "You signed in again or changed organization after you opened it, so nothing was saved. Go back, load the page again and repeat the change.",
-		URL: "/", Action: "Go to Home",
+		Title: l.T("This page is out of date"), Text: l.T("You logged in again or changed organization since it was opened, so nothing was saved. Open it once more and try again."),
+		URL: "/", Action: l.T("Go to Home"),
 	})
 }
 

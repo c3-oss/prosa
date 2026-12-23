@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -25,13 +26,13 @@ const (
 
 // insightTopics is the order of the tabs. A topic lives at /insights/<slug>.
 var insightTopics = []struct{ Slug, Label string }{
-	{topicSummary, "Summary"},
-	{topicTime, "Time"},
-	{topicSpend, "Spend and tokens"},
-	{topicModels, "Models"},
-	{topicTools, "Agents and tools"},
-	{topicDelegation, "Delegation"},
-	{topicIssues, "Issues"},
+	{topicSummary, i18n.Msg("Summary")},
+	{topicTime, i18n.Msg("Time")},
+	{topicSpend, i18n.Msg("Spend and tokens")},
+	{topicModels, i18n.Msg("Models")},
+	{topicTools, i18n.Msg("Agents and tools")},
+	{topicDelegation, i18n.Msg("Delegation")},
+	{topicIssues, i18n.Msg("Issues")},
 }
 
 func insightsPath(slug string) string {
@@ -117,6 +118,7 @@ func (p *Panel) warmInsights(ctx context.Context, c filterChoice, last string) {
 // insightsScope is what every topic is built from: the sessions the filters
 // keep, newest first, and the reports the topic asked for.
 type insightsScope struct {
+	l *i18n.Locale
 	insightsWindow
 	reports insightsReports
 	facts   []*fact
@@ -139,12 +141,13 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		p.missing(w, r)
 		return
 	}
+	l := langOf(r)
 	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPageInsights)
 	win, err := newInsightsWindow(last, nowFn().UTC())
 	if err != nil {
-		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
+		p.badWindow(w, r)
 		return
 	}
 
@@ -153,7 +156,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		loadFrom = win.prevSince
 	}
 	sel := pickFilters(q)
-	s := &insightsScope{insightsWindow: win, viewer: viewerFrom(r.Context())}
+	s := &insightsScope{l: viewerFrom(r.Context()).voice(l), insightsWindow: win}
 	s.held, err = p.memory(r.Context()).index.Read(r.Context(), loadFrom)
 	if err == nil {
 		err = p.loadReports(r.Context(), s.reports.specs(sel, win, slug))
@@ -184,13 +187,13 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	s.carry = func(path string, set ...string) string { return withQuery(path, links, set...) }
 
 	path := insightsPath(slug)
-	active := buildDashboardActiveFilters(q, path, last, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles)
+	active := buildDashboardActiveFilters(l, q, path, last, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles)
 	tabs := make([]choice, 0, len(insightTopics))
 	for _, t := range insightTopics {
-		tabs = append(tabs, choice{Value: t.Slug, Label: t.Label, URL: s.carry(insightsPath(t.Slug)), Current: t.Slug == slug})
+		tabs = append(tabs, choice{Value: t.Slug, Label: l.T(t.Label), URL: s.carry(insightsPath(t.Slug)), Current: t.Slug == slug})
 	}
 	data := map[string]any{
-		"Title":   "Insights",
+		"Title":   l.T("Insights"),
 		"Nav":     "insights",
 		"CSRF":    p.csrfFromRequest(r),
 		"Filters": newPageFilters(r, path, last, active, defaultLast, menus...),
@@ -199,7 +202,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		"Empty":   len(s.facts) == 0,
 	}
 	if slug != topicSummary {
-		data["Title"] = label
+		data["Title"] = l.T(label)
 	}
 	if len(s.facts) > 0 {
 		data["View"] = s.view(slug)

@@ -131,7 +131,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn show-more';
-      button.textContent = 'Show ' + rest.length + ' more';
+      button.textContent = tn(rest.length, 'Show {n} more|Show {n} more');
       (list.closest('table') || list).after(button);
     });
   }
@@ -161,9 +161,10 @@
 
   // --- tables in the order of a column -----------------------------------------
   // What a cell is worth. data-worth has the amount where the text rounds it, and
-  // is empty for n/a, which comes last.
+  // is empty for n/a, which comes last. Other texts are whole numbers, whatever
+  // the language puts between their digits.
   function worth(cell) {
-    return parseFloat(cell.dataset.worth ?? cell.textContent.replace(/,/g, ''));
+    return parseFloat(cell.dataset.worth ?? cell.textContent.replace(/\D/g, ''));
   }
 
   // Bars that stand beside the numbers show the column that gives the order.
@@ -184,7 +185,7 @@
     const rows = [...body.rows], shown = rows.filter(row => !row.hidden).length;
     rows.sort((a, b) => {
       const [x, y] = [a, b].map(row => (byNumber ? worth(row.cells[at]) : row.cells[at].textContent.trim()));
-      if (!byNumber) return (down ? -1 : 1) * x.localeCompare(y);
+      if (!byNumber) return (down ? -1 : 1) * x.localeCompare(y, document.documentElement.lang);
       return Number.isNaN(x) - Number.isNaN(y) || (down ? y - x : x - y);
     });
     rows.forEach((row, i) => { row.hidden = i >= shown; });
@@ -257,8 +258,8 @@
     if (answer?.status === 204) return failures.settle(name);
     if (wanted[name] !== value) return;
     if (answer?.type === 'opaqueredirect' || answer?.status === 403) {
-      failures.say(name, 'This was not saved, because your login changed.', () => location.reload(), 'Reload');
-    } else failures.say(name, 'This was not saved.', () => keep(name, value));
+      failures.say(name, t('This was not saved, because your login changed.'), () => location.reload(), t('Reload'));
+    } else failures.say(name, t('This was not saved.'), () => keep(name, value));
   }
 
   function keep(name, value) {
@@ -296,37 +297,77 @@
 
   // --- one saved setting ---------------------------------------------------------
   document.addEventListener('alpine:init', () => {
+    const changed = 'prosa.language-changed'; // the page reloads in the new language
     Alpine.data('setting', (field, saved) => {
       let queue = Promise.resolve();
       let last = 0;
-      const show = value => { if (field !== 'window') document.documentElement.dataset[field] = value; };
+      const show = value => { if (field === 'theme' || field === 'shape') document.documentElement.dataset[field] = value; };
       const send = (value, csrf) => fetch('/settings/' + field, {
         method: 'POST',
         redirect: 'manual',
         headers: { 'HX-Request': 'true' },
         body: new URLSearchParams({ [field]: value, csrf }),
       }).then(response => {
-        if (response.status === 204) return 'Saved';
-        if (response.status === 403) return 'Not saved. Reload the page.';
-        return response.type === 'opaqueredirect' ? 'Not saved. Reload the page to log in.' : 'Not saved. Try again.';
-      }, () => 'Not saved. Try again.');
+        if (response.status === 204) return '';
+        if (response.status === 403) return t('Not saved. Reload the page.');
+        return response.type === 'opaqueredirect' ? t('Not saved. Reload the page to log in.') : t('Not saved. Try again.');
+      }, () => t('Not saved. Try again.'));
+
+      // A new language loads the page, so the arrow keys only look around: Enter
+      // or the space bar chooses.
+      let looking = false;
+      const check = (root, value) => { root.querySelector(`input[value="${value}"]`).checked = true; };
 
       return {
         status: '',
+        explore(ev) {
+          if (ev.key.startsWith('Arrow')) looking = true;
+          else if (looking && (ev.key === 'Enter' || ev.key === ' ')) {
+            ev.preventDefault();
+            looking = false;
+            if (ev.target.value !== saved) this.save(ev.target.value);
+          }
+        },
+        leave(ev) {
+          if (!looking || this.$root.contains(ev.relatedTarget)) return;
+          this.stay();
+        },
+        stay() {
+          if (looking) check(this.$root, saved);
+          looking = false;
+          this.status = '';
+        },
+        init() {
+          if (field !== 'language' || !takeNote(changed)) return;
+          this.status = t('Saved');
+          this.$root.querySelector('input:checked').focus({ preventScroll: true });
+        },
         save(value) {
+          if (looking) {
+            this.status = value === saved ? '' : t('Press Enter to choose it.');
+            return;
+          }
           const turn = ++last;
           const root = this.$root;
           show(value);
-          this.status = 'Saving…';
+          this.status = t('Saving…');
           // One at a time, so the server keeps the last choice.
-          queue = queue.then(async () => {
-            const status = await send(value, root.dataset.csrf);
-            if (status === 'Saved') saved = value;
+          queue = queue.catch(() => {}).then(async () => {
+            const problem = await send(value, root.dataset.csrf);
+            if (!problem) saved = value;
             if (turn !== last) return;
-            this.status = status;
-            if (status === 'Saved') return;
+            this.status = problem || t('Saved');
+            if (!problem && field === 'language') {
+              if (document.querySelector('.secret')) {
+                this.status = t('Saved. This page waits, because it shows your new token. The next one changes.');
+                return;
+              }
+              leaveNote(changed);
+              loadAgain();
+            }
+            if (!problem) return;
             show(saved);
-            root.querySelector(`input[value="${saved}"]`).checked = true;
+            check(root, saved);
           });
         },
       };

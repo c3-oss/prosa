@@ -281,3 +281,10 @@ message OrganizationsServiceDeleteRequest {
   string name = 1;
 }
 message OrganizationsServiceDeleteResponse {}
+
+// Refusal goes with an error that a person reads, so that a panel can say it in
+// their language. The message of the error is the same text, filled in.
+message Refusal {
+  string text = 1; // in English, with a {name} for each value
+  repeated string values = 2; // a name, its value, the next name and so on
+}

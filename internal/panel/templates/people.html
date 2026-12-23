@@ -7,16 +7,16 @@
     <div class="head-line rename-cell">
       <span class="rename-view">
         <h1>{{.Name}}</h1>
-        {{if and .Manages (not .Alone)}}<button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} Rename</button>{{end}}
+        {{if and .Manages (not .Alone)}}<button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} {{t "Rename"}}</button>{{end}}
       </span>
       {{if and .Manages (not .Alone)}}<form method="post" action="/people/rename" class="rename-form" hidden>
         {{template "form-of" .}}
-        <input class="input" name="name" value="{{if .Named}}{{.Name}}{{end}}" aria-label="Name of the organization" autocomplete="off" required maxlength="80">
-        <button class="btn btn-primary" type="submit">Save</button>
-        <button type="button" class="btn btn-quiet rename-cancel">Cancel</button>
+        <input class="input" name="name" value="{{if .Named}}{{.Name}}{{end}}" aria-label="{{t "Name of the organization"}}" autocomplete="off" required maxlength="80">
+        <button class="btn btn-primary" type="submit">{{t "Save"}}</button>
+        <button type="button" class="btn btn-quiet rename-cancel">{{t "Cancel"}}</button>
       </form>{{end}}
     </div>
-    {{if not .Alone}}{{template "tabs" (list "Organization" .Tabs)}}{{end}}
+    {{if not .Alone}}{{template "tabs" (list (t "Organization") .Tabs)}}{{end}}
   </header>
   {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
@@ -35,7 +35,7 @@
 <details class="menu pick-many" data-popup data-none="{{index . 2}}">
   <summary aria-label="{{index . 1}}"><span class="menu-value">{{$some := false}}{{range index . 3}}{{if .Current}}{{if $some}}, {{end}}{{.Label}}{{$some = true}}{{end}}{{end}}{{if not $some}}{{index . 2}}{{end}}</span>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop">
-    {{if gt (len (index . 3)) 10}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find" autocomplete="off">{{end}}
+    {{if gt (len (index . 3)) 10}}<input class="input menu-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find"}}" autocomplete="off">{{end}}
     <div class="menu-list" role="group" aria-label="{{index . 1}}">
       {{range index . 3}}<label class="menu-option"><input type="checkbox" name="{{$name}}" value="{{.Value}}"{{if .Current}} checked{{end}}><span>{{.Label}}</span></label>{{end}}
     </div>
@@ -50,33 +50,35 @@
 </div>
 {{end}}
 
+{{define "sees"}}<a href="{{.URL}}">{{if eq .Level "figures"}}{{t "You see their figures"}}{{else}}{{t "You see their sessions"}}{{end}}</a>{{end}}
+
 {{define "people-list"}}
 <div class="stack">
   {{if .Manages}}
   <section class="sheet">
-    {{template "sheet-head" (list "Invite someone")}}
-    {{if .Alone}}<p class="note people-about">Only you use this prosa. Someone you invite gets a prosa of their own here. Neither of you reads the other’s sessions until you make a rule that says so. As the owner you see their figures: when, how long, project, tokens and spend.</p>{{end}}
+    {{template "sheet-head" (list (t "Invite someone"))}}
+    {{if .Alone}}<p class="note people-about">{{t "Only you use this prosa. Someone you invite gets a prosa of their own here. Neither of you reads the other’s sessions until you make a rule that says so. As the owner you see their figures: when, how long, project, tokens and spend."}}</p>{{end}}
     <form class="people-form" method="post" action="/people/invite">
       {{template "form-of" .}}
-      {{if and .Alone (not .Named)}}<label class="field"><span>Name of your organization</span><input class="input" type="text" name="organization" value="{{.OrganizationName}}" required maxlength="80" autocomplete="organization"></label>{{end}}
-      <label class="field"><span>Email of their GitHub account</span><input class="input" type="email" name="email" value="{{.Email}}" placeholder="ana@example.com" required autocomplete="off"></label>
-      <div class="field is-fit"><span>Role</span>{{template "pick-one" (list "role" "Role" .Roles)}}</div>
-      {{if .TeamChoices}}<div class="field is-fit"><span>Teams</span>{{template "pick-many" (list "team" "Teams" "No team" .TeamChoices)}}</div>{{end}}
-      <button class="btn btn-primary" type="submit">Invite</button>
+      {{if and .Alone (not .Named)}}<label class="field"><span>{{t "Name of your organization"}}</span><input class="input" type="text" name="organization" value="{{.OrganizationName}}" required maxlength="80" autocomplete="organization"></label>{{end}}
+      <label class="field"><span>{{t "Email of their GitHub account"}}</span><input class="input" type="email" name="email" value="{{.Email}}" placeholder="ana@example.com" required autocomplete="off"></label>
+      <div class="field is-fit"><span>{{t "Role"}}</span>{{template "pick-one" (list "role" (t "Role") .Roles)}}</div>
+      {{if .TeamChoices}}<div class="field is-fit"><span>{{t "Teams"}}</span>{{template "pick-many" (list "team" (t "Teams") (t "No team") .TeamChoices)}}</div>{{end}}
+      <button class="btn btn-primary" type="submit">{{t "Invite"}}</button>
     </form>
   </section>
   {{end}}
 
   {{if .Invitations}}
   <section class="sheet">
-    {{template "sheet-head" (list "Invited" "They join when they sign in at this address.")}}
+    {{template "sheet-head" (list (t "Invited // people who have yet to answer") (t "They join when they sign in at this address."))}}
     <p class="note people-address"><code>{{.PublicURL}}</code></p>
     <ul class="people">
       {{range .Invitations}}<li class="person">
-        <span class="person-name"><b>{{.Email}}</b><small>Invited by {{.By}} on {{.At}}</small></span>
+        <span class="person-name"><b>{{.Email}}</b><small>{{t "Invited by {name} on {date}" "name" .By "date" .At}}</small></span>
         <span class="person-role">{{.Role}}</span>
-        <span class="person-teams">{{or .Teams "No team"}}</span>
-        <form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit" aria-label="Withdraw the invitation of {{.Email}}">Withdraw</button></form>
+        <span class="person-teams">{{or .Teams (t "No team")}}</span>
+        <form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit" aria-label="{{t "Withdraw the invitation of {email}" "email" .Email}}">{{t "Withdraw"}}</button></form>
       </li>{{end}}
     </ul>
   </section>
@@ -84,25 +86,25 @@
 
   {{if not .Alone}}
   <section class="sheet">
-    {{template "sheet-head" (list "People" (pluralize (len .People) "person" "people"))}}
+    {{template "sheet-head" (list (t "People") (n (len .People) "{n} person|{n} people"))}}
     <ul class="people">
       {{range .People}}<li class="person">
-        <span class="person-name"><b>{{.Name}}</b>{{if .You}} <span class="tag">You</span>{{end}}<small>{{.Email}}</small></span>
+        <span class="person-name"><b>{{.Name}}</b>{{if .You}} <span class="tag">{{t "You // a mark beside their own name"}}</span>{{end}}<small>{{.Email}}</small></span>
         <span class="person-role">{{.Role}}</span>
-        <span class="person-teams">{{or .Teams "No team"}}</span>
-        <span class="person-sees">{{if .You}}{{else if .URL}}<a href="{{.URL}}">You see their {{if eq .Sees "Figures"}}figures{{else}}sessions{{end}}</a>{{else}}You see nothing of theirs{{end}}</span>
-        {{if .CanChange}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="Change {{.Name}}">Change</summary>
+        <span class="person-teams">{{or .Teams (t "No team")}}</span>
+        <span class="person-sees">{{if .You}}{{else if .URL}}{{template "sees" .}}{{else}}{{t "You see nothing of theirs"}}{{end}}</span>
+        {{if .CanChange}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="{{t "Change {name}" "name" .Name}}">{{t "Change"}}</summary>
           <div class="person-forms">
             <form class="people-form" method="post" action="/people/update">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}">
-              <div class="field is-fit"><span>Role</span>{{template "pick-one" (list "role" "Role" .Roles)}}</div>
-              {{if .TeamChoices}}<div class="field is-fit"><span>Teams</span>{{template "pick-many" (list "team" "Teams" "No team" .TeamChoices)}}</div>{{end}}
-              <button class="btn btn-primary" type="submit">Save</button>
+              <div class="field is-fit"><span>{{t "Role"}}</span>{{template "pick-one" (list "role" (t "Role") .Roles)}}</div>
+              {{if .TeamChoices}}<div class="field is-fit"><span>{{t "Teams"}}</span>{{template "pick-many" (list "team" (t "Teams") (t "No team") .TeamChoices)}}</div>{{end}}
+              <button class="btn btn-primary" type="submit">{{t "Save"}}</button>
             </form>
-            {{if not .You}}<form class="setting-row" method="post" action="/people/remove" data-confirm="Remove {{.Name}}? They lose access at once and their devices are logged out. Their sessions stay.">
+            {{if not .You}}<form class="setting-row" method="post" action="/people/remove" data-confirm="{{t "Remove {name}? They lose access at once and their devices are logged out. Their sessions stay." "name" .Name}}">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
-              <p>{{.Sessions}} here, {{.Devices}} logged in. Removing them ends their access at once. Their sessions stay, for those who see them now.</p>
-              <button class="btn btn-danger" type="submit" aria-label="Remove {{.Name}}">Remove</button>
+              <p>{{t "{sessions} here, {devices} logged in. Removing them ends their access at once. Their sessions stay, for those who see them now." "sessions" .Sessions "devices" .Devices}}</p>
+              <button class="btn btn-danger" type="submit" aria-label="{{t "Remove {name}" "name" .Name}}">{{t "Remove"}}</button>
             </form>{{end}}
           </div>
         </details>{{end}}
@@ -113,91 +115,89 @@
 
   {{if .Left}}
   <section class="sheet">
-    {{template "sheet-head" (list "No longer here" "Their sessions are seen by those who saw them before.")}}
+    {{template "sheet-head" (list (t "No longer here") (t "Their sessions are seen by those who saw them before."))}}
     <ul class="people">
       {{range .Left}}<li class="person has-left">
-        <span class="person-name"><b>{{.Name}}</b><small>{{.Email}}, left {{.Left}}</small></span>
+        <span class="person-name"><b>{{.Name}}</b><small>{{t "{email}, left on {date}" "email" .Email "date" .Left}}</small></span>
         <span class="person-teams">{{.Teams}}</span>
-        <span class="person-sees">{{if .URL}}<a href="{{.URL}}">You see their {{if eq .Sees "Figures"}}figures{{else}}sessions{{end}}</a>{{end}}</span>
-        {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="Delete every session of {{.Name}} for good? This cannot be undone.">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger" type="submit" aria-label="Delete their sessions, those of {{.Name}}">Delete their sessions</button></form>{{end}}
+        <span class="person-sees">{{if .URL}}{{template "sees" .}}{{end}}</span>
+        {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="{{t "Delete every session of {name} for good? This cannot be undone." "name" .Name}}">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger" type="submit" aria-label="{{t "Delete the sessions of {name}" "name" .Name}}">{{t "Delete their sessions"}}</button></form>{{end}}
       </li>{{end}}
     </ul>
   </section>
   {{end}}
 
-  {{if .Alone}}{{else if not .Manages}}<p class="note">Admins and owners invite people and change roles.</p>{{end}}
+  {{if .Alone}}{{else if not .Manages}}<p class="note">{{t "Admins and owners invite people and change roles."}}</p>{{end}}
 </div>
 {{end}}
-
-{{define "rule-line"}}<p class="rule-text">{{if .Inside}}People in <b>{{.ViewerName}}</b> can see each other’s <b>{{.Level}}</b>{{else}}<b>{{.ViewerName}}</b> can see <b>{{.Whose}}</b> <b>{{.Level}}</b>{{end}}<small>{{with .Who}}{{.}}{{else}}Nobody is in {{$.ViewerName}} yet{{end}}</small></p>{{end}}
 
 {{define "people-access"}}
 <div class="stack">
   <section class="sheet">
-    {{template "sheet-head" (list "Who sees whom" "Each line lets one team see another. What no line says, nobody sees.")}}
+    {{template "sheet-head" (list (t "Who sees whom") (t "Each line lets one team see another. What no line says, nobody sees."))}}
     <ul class="rules">
-      {{range .Rules}}<li class="rule">
-        {{template "rule-line" .}}
+      {{range $i, $rule := .Rules}}<li class="rule">
+        <p class="rule-text"><span id="rule-{{$i}}">{{.Text}}</span><small>{{.Who}}</small></p>
         {{if $.Manages}}
           <form method="post" action="/people/rule">{{template "form-of" $}}<input type="hidden" name="viewer" value="{{.Viewer}}"><input type="hidden" name="seen" value="{{.Seen}}"><input type="hidden" name="before" value="{{.Level}}">
-            {{if eq .Level "sessions"}}<button class="btn" type="submit" name="level" value="figures" aria-label="Only figures: {{.Text}}">Only figures</button>{{else}}<button class="btn" type="submit" name="level" value="sessions" aria-label="Sessions too: {{.Text}}">Sessions too</button>{{end}}
-            <button class="btn btn-danger" type="submit" name="level" value="" aria-label="Take away: {{.Text}}">Take away</button>
+            {{if eq .Level "sessions"}}<button class="btn" type="submit" name="level" value="figures" id="rule-{{$i}}-level" aria-labelledby="rule-{{$i}}-level rule-{{$i}}">{{t "Only figures"}}</button>{{else}}<button class="btn" type="submit" name="level" value="sessions" id="rule-{{$i}}-level" aria-labelledby="rule-{{$i}}-level rule-{{$i}}">{{t "Sessions too"}}</button>{{end}}
+            <button class="btn btn-danger" type="submit" name="level" value="" id="rule-{{$i}}-gone" aria-labelledby="rule-{{$i}}-gone rule-{{$i}}">{{t "Take away"}}</button>
           </form>
         {{end}}
-      </li>{{else}}<li class="empty">No rules yet, so each person sees only their own sessions.</li>{{end}}
+      </li>{{else}}<li class="empty">{{t "No rules yet, so each person sees only their own sessions."}}</li>{{end}}
     </ul>
     {{if and .Manages .Teams}}
     <form class="rule-new" method="post" action="/people/rule">
       {{template "form-of" .}}
-      <select class="input" name="viewer" aria-label="Team that sees" required><option value="">Choose a team</option>{{range .NewRule.Viewers}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-      <span>can see the</span>
-      <select class="input" name="level" aria-label="What they see"><option value="figures">figures</option><option value="sessions"{{if eq .NewRule.Level "sessions"}} selected{{end}}>sessions</option></select>
-      <span>of</span>
-      <select class="input" name="seen" aria-label="Team that is seen" required><option value="">Choose a team</option>{{range .NewRule.Seen}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-      <button class="btn btn-primary" type="submit">Add</button>
+      <select class="input" name="viewer" aria-label="{{t "Team that sees"}}" required><option value="">{{t "Choose a team"}}</option>{{range .NewRule.Viewers}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <span>{{t "can see the // between a team and: figures, or sessions"}}</span>
+      <select class="input" name="level" aria-label="{{t "What they see"}}"><option value="figures">{{t "figures // seen of a team"}}</option><option value="sessions"{{if eq .NewRule.Level "sessions"}} selected{{end}}>{{t "sessions // seen of a team"}}</option></select>
+      <span>{{t "of // between: figures, or sessions, and a team"}}</span>
+      <select class="input" name="seen" aria-label="{{t "Team that is seen"}}" required><option value="">{{t "Choose a team"}}</option>{{range .NewRule.Seen}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      <button class="btn btn-primary" type="submit">{{t "Add"}}</button>
     </form>
     {{end}}
   </section>
 
   <section class="sheet">
-    {{template "sheet-head" (list "Always true")}}
+    {{template "sheet-head" (list (t "Always true"))}}
     <ul class="rules is-fixed">
-      <li><b>Figures</b> are when a session ran and for how long, its agent, model and project, tokens and spend. <b>Sessions</b> are all of that and the whole conversation.</li>
-      <li>Everyone sees their own sessions.</li>
-      <li>Owners and admins see the figures of everyone: {{.Managers}}. To read a conversation they need a line above, like anyone else.</li>
-      <li>A session marked <b>Only you</b> is seen by nobody else, and no total counts it.</li>
+      <li>{{rich "*Figures* are when a session ran and for how long, its agent, model and project, tokens and spend. *Sessions* are all of that and the whole conversation."}}</li>
+      <li>{{t "Everyone sees their own sessions."}}</li>
+      <li>{{t "Owners and admins see the figures of everyone: {names}. To read a conversation they need a line above, like anyone else." "names" .Managers}}</li>
+      <li>{{rich "A session marked *Only you* is seen by nobody else, and no total counts it."}}</li>
     </ul>
   </section>
 
   <section class="sheet">
-    {{template "sheet-head" (list "Teams")}}
+    {{template "sheet-head" (list (t "Teams"))}}
     <ul class="people">
       {{range .Teams}}<li class="person is-team">
-        <span class="person-name"><b>{{.Name}}</b><small>{{or .People "Nobody yet"}}</small></span>
-        {{if $.Manages}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="Change {{.Name}}">Change</summary>
+        <span class="person-name"><b>{{.Name}}</b><small>{{or .People (t "Nobody yet")}}</small></span>
+        {{if $.Manages}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="{{t "Change {name}" "name" .Name}}">{{t "Change"}}</summary>
           <div class="person-forms">
             <form class="people-form" method="post" action="/people/team">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}">
-              <label class="field"><span>Name</span><input class="input" name="name" value="{{.Typed}}" required maxlength="80" autocomplete="off"></label>
-              <div class="field is-fit"><span>People</span>{{template "pick-many" (list "person" "People" "Nobody" .Choices)}}</div>
-              <button class="btn btn-primary" type="submit">Save</button>
+              <label class="field"><span>{{t "Name"}}</span><input class="input" name="name" value="{{.Typed}}" required maxlength="80" autocomplete="off"></label>
+              <div class="field is-fit"><span>{{t "People"}}</span>{{template "pick-many" (list "person" (t "People") (t "Nobody") .Choices)}}</div>
+              <button class="btn btn-primary" type="submit">{{t "Save"}}</button>
             </form>
-            <form class="setting-row" method="post" action="/people/team/delete" data-confirm="Delete the team {{.Name}}? Its rules go too. Its people and their sessions stay.">
+            <form class="setting-row" method="post" action="/people/team/delete" data-confirm="{{t "Delete the team {team}? Its rules go too. Its people and their sessions stay." "team" .Name}}">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
-              <p>Deleting a team takes its rules away. Its people and their sessions stay.</p>
-              <button class="btn btn-danger" type="submit" aria-label="Delete team {{.Name}}">Delete team</button>
+              <p>{{t "Deleting a team takes its rules away. Its people and their sessions stay."}}</p>
+              <button class="btn btn-danger" type="submit" aria-label="{{t "Delete the team {team}" "team" .Name}}">{{t "Delete team"}}</button>
             </form>
           </div>
         </details>{{end}}
-      </li>{{else}}<li class="empty">No teams yet.{{if $.Manages}} Make one to let people see each other’s work.{{end}}</li>{{end}}
+      </li>{{else}}<li class="empty">{{if $.Manages}}{{t "No teams yet. Make one to let people see each other’s work."}}{{else}}{{t "No teams yet."}}{{end}}</li>{{end}}
     </ul>
     {{if .Manages}}
     <form class="people-form team-new" method="post" action="/people/team">
       {{template "form-of" .}}
-      <label class="field"><span>New team</span><input class="input" name="name" value="{{.NewTeam.Typed}}" placeholder="Payments" required maxlength="80" autocomplete="off"></label>
-      <div class="field is-fit"><span>People</span>{{template "pick-many" (list "person" "People" "Nobody" .NewTeam.Choices)}}</div>
-      <div class="field is-fit"><span>They see of each other</span>{{template "pick-one" (list "level" "They see of each other" .NewTeam.Levels)}}</div>
-      <button class="btn btn-primary" type="submit">Make team</button>
+      <label class="field"><span>{{t "New team"}}</span><input class="input" name="name" value="{{.NewTeam.Typed}}" placeholder="{{t "Payments // the name of a team, as an example"}}" required maxlength="80" autocomplete="off"></label>
+      <div class="field is-fit"><span>{{t "People"}}</span>{{template "pick-many" (list "person" (t "People") (t "Nobody") .NewTeam.Choices)}}</div>
+      <div class="field is-fit"><span>{{t "They see of each other"}}</span>{{template "pick-one" (list "level" (t "They see of each other") .NewTeam.Levels)}}</div>
+      <button class="btn btn-primary" type="submit">{{t "Make team"}}</button>
     </form>
     {{end}}
   </section>
@@ -207,32 +207,32 @@
 {{define "people-you"}}
 <div class="stack">
   <section class="sheet">
-    {{template "sheet-head" (list "They can read your sessions" "Every conversation, except those marked Only you.")}}
-    {{if .Readers}}{{template "watchers" .Readers}}{{else}}<p class="empty">Nobody reads your sessions.</p>{{end}}
+    {{template "sheet-head" (list (t "They can read your sessions") (t "Every conversation, except those marked Only you."))}}
+    {{if .Readers}}{{template "watchers" .Readers}}{{else}}<p class="empty">{{t "Nobody reads your sessions."}}</p>{{end}}
   </section>
   <section class="sheet">
-    {{template "sheet-head" (list "They see your figures" "When, how long, agent, model, project, tokens and spend. No words of yours.")}}
-    {{if .Counters}}{{template "watchers" .Counters}}{{else}}<p class="empty">Nobody else sees your figures.</p>{{end}}
+    {{template "sheet-head" (list (t "They see your figures") (t "When, how long, agent, model, project, tokens and spend. No words of yours."))}}
+    {{if .Counters}}{{template "watchers" .Counters}}{{else}}<p class="empty">{{t "Nobody else sees your figures."}}</p>{{end}}
   </section>
   <section class="sheet">
-    {{template "sheet-head" (list "Keep sessions to yourself")}}
-    <p>You have {{pluralize .OwnSessions "session" "sessions"}} here, and {{if .PrivateSessions}}{{grouped .PrivateSessions}} only you see{{else}}none is marked Only you{{end}}. Open a session to change that for one.</p>
+    {{template "sheet-head" (list (t "Keep sessions to yourself"))}}
+    <p>{{if .PrivateSessions}}{{n .OwnSessions "You have {n} session here, and {private} only you see.|You have {n} sessions here, and {private} only you see." "private" .PrivateSessions}}{{else}}{{n .OwnSessions "You have {n} session here, and none is marked Only you.|You have {n} sessions here, and none is marked Only you."}}{{end}} {{t "Open a session to change that for one."}}</p>
     <div class="people-actions">
-      {{if lt .PrivateSessions .OwnSessions}}<form method="post" action="/people/keep">{{template "form-of" .}}<button class="btn" type="submit" name="private" value="yes">Keep everything until now to yourself</button></form>{{end}}
-      {{if .PrivateSessions}}<form method="post" action="/people/keep" data-confirm="Share every session you have here? Also those that you marked Only you one by one. The people above then see them as the rules say.">{{template "form-of" .}}<button class="btn btn-quiet" type="submit" name="private" value="no">Share them all again</button></form>{{end}}
+      {{if lt .PrivateSessions .OwnSessions}}<form method="post" action="/people/keep">{{template "form-of" .}}<button class="btn" type="submit" name="private" value="yes">{{t "Keep everything until now to yourself"}}</button></form>{{end}}
+      {{if .PrivateSessions}}<form method="post" action="/people/keep" data-confirm="{{t "Share every session you have here? Also those that you marked Only you one by one. The people above then see them as the rules say."}}">{{template "form-of" .}}<button class="btn btn-quiet" type="submit" name="private" value="no">{{t "Share them all again"}}</button></form>{{end}}
     </div>
   </section>
   <section class="sheet">
-    {{template "sheet-head" (list "Your name" "How others see you.")}}
+    {{template "sheet-head" (list (t "Your name") (t "How others see you."))}}
     <form class="people-form" method="post" action="/people/name">{{template "form-of" .}}
-      <input class="input input-find" name="name" value="{{.Person.Name}}" aria-label="Your name" required maxlength="80" autocomplete="name"><button class="btn" type="submit">Save</button>
+      <input class="input input-find" name="name" value="{{.Person.Name}}" aria-label="{{t "Your name"}}" required maxlength="80" autocomplete="name"><button class="btn" type="submit">{{t "Save"}}</button>
     </form>
   </section>
   <section class="sheet">
-    {{template "sheet-head" (list "Leave")}}
-    <form class="setting-row" method="post" action="/people/leave" data-confirm="Leave {{.Name}}? You lose access to your sessions here, and your devices are logged out.">{{template "form-of" .}}
-      <p>You lose access to {{.Name}} at once, also to your own sessions there. They stay for those who see them now, except those marked Only you.</p>
-      <button class="btn btn-danger" type="submit">Leave {{.Name}}</button>
+    {{template "sheet-head" (list (t "Leave // an organization"))}}
+    <form class="setting-row" method="post" action="/people/leave" data-confirm="{{t "Leave {organization}? You lose access to your sessions here, and your devices are logged out." "organization" .Name}}">{{template "form-of" .}}
+      <p>{{t "You lose access to {organization} at once, also to your own sessions there. They stay for those who see them now, except those marked Only you." "organization" .Name}}</p>
+      <button class="btn btn-danger" type="submit">{{t "Leave {organization}" "organization" .Name}}</button>
     </form>
   </section>
 </div>
@@ -245,9 +245,9 @@
   {{range .Activity}}
   <section class="sheet">
     {{template "sheet-head" (list .Day)}}
-    <ol class="activity">{{range .Rows}}<li><time>{{.Time}}</time><span><b>{{.Person}}</b> {{.Text}}</span></li>{{end}}</ol>
+    <ol class="activity">{{range .Rows}}<li><time>{{.Time}}</time><span>{{.Text}}</span></li>{{end}}</ol>
   </section>
-  {{else}}<p class="empty empty-page">Nothing has changed yet. Invitations, roles, teams and rules are written down here.</p>{{end}}
-  {{with .EarlierURL}}<p><a class="btn" href="{{.}}">Show earlier changes</a></p>{{end}}
+  {{else}}<p class="empty empty-page">{{t "Nothing has changed yet. Invitations, roles, teams and rules are written down here."}}</p>{{end}}
+  {{with .EarlierURL}}<p><a class="btn" href="{{.}}">{{t "Show earlier changes"}}</a></p>{{end}}
 </div>
 {{end}}

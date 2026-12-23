@@ -1,9 +1,9 @@
 {{define "join"}}<!doctype html>
-<html lang="en" data-theme="atlas">
+<html lang="{{lang}}" data-theme="atlas">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Invitation · prosa</title>
+  <title>{{t "Invitation"}} · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
 </head>
 <body class="gate gate-wide">
@@ -12,23 +12,23 @@
     {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
     {{range .Invitations}}
       <section class="stack">
-        <h1>Join {{.Name}}</h1>
-        <p>{{.By}} invited {{$.Email}} as {{.Role}}{{with .Teams}}, in {{.}}{{end}}. prosa keeps your sessions with AI agents from all your devices.</p>
+        <h1>{{t "Join {organization}" "organization" .Name}}</h1>
+        <p>{{if .Teams}}{{t "{name} invited {email} as {role}, in {teams}." "name" .By "email" $.Email "role" .Role "teams" .Teams}}{{else}}{{t "{name} invited {email} as {role}." "name" .By "email" $.Email "role" .Role}}{{end}} {{t "prosa keeps your sessions with AI agents from all your devices."}}</p>
         <dl class="facts">
-          <dt>Who will read your sessions</dt><dd>{{or .Readers "Nobody but you."}}</dd>
-          <dt>Who will see your figures: when, how long, agent, model, project, tokens and spend. No words of yours.</dt><dd>{{or .Counters "Nobody else."}}</dd>
+          <dt>{{t "Who will read your sessions"}}</dt><dd>{{or .Readers (t "Nobody but you.")}}</dd>
+          <dt>{{t "Who will see your figures: when, how long, agent, model, project, tokens and spend. No words of yours."}}</dt><dd>{{or .Counters (t "Nobody else.")}}</dd>
         </dl>
-        <p class="note">You can mark any session as Only you. If the rules change, People shows who sees you and everyone can read what was changed.</p>
+        <p class="note">{{t "You can mark any session as Only you. If the rules change, People shows who sees you and everyone can read what was changed."}}</p>
         <form method="post" action="/join/answer">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="terms" value="{{.Terms}}">
-          <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">Join {{.Name}}</button>
-          <button class="btn btn-large" type="submit" name="answer" value="no">Decline</button>
+          <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">{{t "Join {organization}" "organization" .Name}}</button>
+          <button class="btn btn-large" type="submit" name="answer" value="no">{{t "Decline"}}</button>
         </form>
       </section>
     {{else}}
-      <h1>No invitations</h1>
+      <h1>{{t "No invitations"}}</h1>
     {{end}}
-    {{if .Home}}<a class="btn btn-quiet btn-large" href="/">Not now</a>{{else}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-quiet btn-large" type="submit">Log out</button></form>{{end}}
+    {{if .Home}}<a class="btn btn-quiet btn-large" href="/">{{t "Not now"}}</a>{{else}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-quiet btn-large" type="submit">{{t "Log out"}}</button></form>{{end}}
   </main>
 </body>
 </html>{{end}}

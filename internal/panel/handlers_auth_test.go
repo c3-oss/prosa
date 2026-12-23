@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,17 @@ type fakeAuthService struct {
 	// redirectURI overrides the ApproveLogin redirect; empty uses the
 	// default loopback callback.
 	redirectURI string
+	// state answers GetLoginRequest, and refuses the approval unless it is
+	// empty; lookup fails it.
+	state  string
+	lookup error
+}
+
+func (f *fakeAuthService) GetLoginRequest(context.Context, *connect.Request[prosav1.GetLoginRequestRequest]) (*connect.Response[prosav1.GetLoginRequestResponse], error) {
+	if f.lookup != nil {
+		return nil, f.lookup
+	}
+	return connect.NewResponse(&prosav1.GetLoginRequestResponse{Hostname: "laptop", State: f.state}), nil
 }
 
 func (f *fakeAuthService) ApproveLogin(_ context.Context, req *connect.Request[prosav1.ApproveLoginRequest]) (*connect.Response[prosav1.ApproveLoginResponse], error) {
@@ -33,6 +45,9 @@ func (f *fakeAuthService) ApproveLogin(_ context.Context, req *connect.Request[p
 	defer f.mu.Unlock()
 	f.adminAuth = req.Header().Get("Authorization")
 	f.requestID = req.Msg.RequestId
+	if f.state != "" {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot approve"))
+	}
 	redirect := f.redirectURI
 	if redirect == "" {
 		redirect = "http://127.0.0.1:49152/callback"

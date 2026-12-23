@@ -116,6 +116,6 @@ func follow(t *testing.T, p *Panel, page string) string {
 
 func TestProjectPageSaysWhatNeverChanges(t *testing.T) {
 	row, other := []barRow{{Name: "Codex"}}, []barRow{{Name: "a"}, {Name: "b"}}
-	require.Equal(t, "Every session here ran in Codex, on Laptop.", allWith(row, []barRow{{Name: displayModel(noModel)}}, other, []barRow{{Name: "Laptop"}}))
-	require.Empty(t, allWith(other, other, other, other))
+	require.Equal(t, "Every session here ran in Codex, on Laptop.", allWith(en, row, []barRow{{Name: displayModel(en, noModel)}}, other, []barRow{{Name: "Laptop"}}))
+	require.Empty(t, allWith(en, other, other, other, other))
 }
