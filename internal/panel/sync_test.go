@@ -451,17 +451,6 @@ func TestSessionsInALoopStandAlone(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/?view=day"), "2 sessions, 1 subagent")
 	require.NotContains(t, getPage(t, p, "/insights/delegation?last=7d"), "outside")
 
-	panel := getPage(t, p, "/sessions/one")
-	require.NotContains(t, panel, "Back to parent session")
-	require.NotContains(t, panel, "two prompt")
-	require.NotContains(t, panel, `data-kind="orchestrator"`)
-	panel = getPage(t, p, "/sessions/two")
-	require.NotContains(t, panel, "Back to parent session")
-	require.NotContains(t, panel, "one prompt")
-	require.Contains(t, panel, "child prompt")
-	require.Contains(t, panel, `data-kind="orchestrator"`)
-	require.Contains(t, getPage(t, p, "/sessions/child"), "Back to parent session")
-
 	server.age(p.index, 2*time.Minute)
 	server.push("another", "one", testRocket, noon.Add(3*time.Minute), 9)
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>2 sessions</h1>", "the loop is still there")
@@ -474,15 +463,13 @@ func TestSessionsInALoopStandAlone(t *testing.T) {
 const orchestratorBadge = `data-kind="orchestrator"`
 
 // A search may find a session before the index does, and its answer is the newer
-// one. What the index alone knows are the loops.
+// one.
 func TestSearchGivesTheKindsOfNow(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
 	server := &fakeServer{}
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 	server.push("lead", "", testRocket, noon, 1)
-	server.push("one", "two", testRocket, noon, 1)
-	server.push("two", "one", testRocket, noon, 1)
 	getPage(t, p, "/sessions?last=7d")
 	server.push("child", "lead", testRocket, noon.Add(time.Minute), 1)
 
@@ -495,46 +482,27 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 	}
 }
 
-// An open session is the first thing a panel is asked for, and the family changes
-// while nobody looks at a list.
-func TestAnOpenSessionKnowsTheLoopsOfNow(t *testing.T) {
+// A push between two pages of a search moves its matches.
+func TestSearchListsEveryMatchOnce(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
 	server := &fakeServer{}
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
-	server.push("one", "two", testRocket, noon, 1)
-	server.push("two", "three", testRocket, noon, 1)
-	server.push("three", "one", testRocket, noon, 1)
-	server.push("child", "two", testRocket, noon, 1)
-	for id, parent := range map[string]string{"one": "two", "two": "three", "three": "one"} {
-		panel := getPage(t, p, "/sessions/"+id)
-		require.NotContains(t, panel, "Back to parent session")
-		require.NotContains(t, panel, parent+" prompt")
-		require.Equal(t, id == "two", strings.Contains(panel, orchestratorBadge), id)
+	for i := range sessionsListBatch + 1 {
+		server.push(fmt.Sprintf("s%04d", i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
 	}
-	panel := getPage(t, p, "/sessions/child")
-	require.Contains(t, panel, "Back to parent session")
-	require.NotContains(t, panel, "one prompt", "what names two as its parent in a loop is no sibling")
-
-	// Right after, and also when the list cannot say so.
-	server.push("three", "", testRocket, noon, 1)
-	panel = getPage(t, p, "/sessions/three")
-	require.Contains(t, panel, "two prompt")
-	require.Contains(t, panel, orchestratorBadge)
-	require.Contains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
-	server.push("three", "one", testRocket, noon, 1)
-	require.NotContains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
-	server.age(p.index, 2*indexServeStale)
-	server.mu.Lock()
-	server.fail = func(req *prosav1.ListRequest) error {
-		if req.SyncedSince != nil {
-			return errors.New("down")
+	var moved sync.Once
+	server.reading = func(req *prosav1.ListRequest) {
+		if req.Query != "" {
+			moved.Do(func() { server.push(fmt.Sprintf("s%04d", sessionsListBatch), "", testRocket, noon.Add(time.Minute), 1) })
 		}
-		return nil
 	}
-	server.mu.Unlock()
-	server.push("three", "", testRocket, noon, 1)
-	require.Contains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
+	found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
+	require.NoError(t, err)
+	got := ids(found)
+	require.Equal(t, "s1000", got[0])
+	slices.Sort(got)
+	require.Len(t, slices.Compact(got), sessionsListBatch+1)
 }
 
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {

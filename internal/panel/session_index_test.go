@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -394,32 +393,19 @@ func TestIndexWarmsUpOnceTheServerAnswers(t *testing.T) {
 	})
 }
 
-// A page that opens during the first load has the list as it is after a moment,
-// and the load goes on.
-func TestIndexSettlesInTime(t *testing.T) {
+func TestIndexIsNotWaitedForWhereAPageCanDoWithout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		x := newSessionIndex(nil)
-		var asked atomic.Int32
 		x.list = func(ctx context.Context, _ *prosav1.ListRequest) (*prosav1.ListResponse, error) {
-			asked.Add(1)
-			select {
-			case <-time.After(5 * time.Second):
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			return &prosav1.ListResponse{AsOf: timestamppb.Now()}, nil
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
 		began := time.Now()
-		var pages sync.WaitGroup
-		for range 3 {
-			pages.Go(func() { require.Empty(t, x.settled(t.Context()).facts) })
-		}
-		pages.Wait()
-		require.Equal(t, indexSettles, time.Since(began))
-		time.Sleep(time.Minute)
-		require.EqualValues(t, 2, asked.Load(), "one load, and what changed meanwhile")
-		require.True(t, x.covers(indexFrom))
+		held, err := x.soon(t.Context(), began)
+		require.Error(t, err)
+		require.Empty(t, held.facts)
+		require.Equal(t, indexSoon, time.Since(began))
 	})
 }
 

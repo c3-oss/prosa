@@ -147,18 +147,18 @@ from the index. Every page uses the same sums, so their figures agree.
 - When the server fails, memory stands in for up to 5 minutes.
 - Every 6 hours it loads the full list again in the background.
 - `warm` fills it when the panel starts: the last 65 days first, then all there
-  is. It tries again every 30 seconds while the server fails. The server dates a session that came without a time to the year 1, and that
-  one is in memory for its family.
+  is. It tries again every 30 seconds while the server fails. The server dates a
+  session that came without a time to the year 1, and that one is in memory for
+  its family.
 
 What is in memory is a `sessionList`: the sessions and which one started which.
 The parent that a session names decides its family. Whether a session is an
 orchestrator follows from that and not from what the server says of it, so a
 family fits together also when its members were read at different moments. A
-search and an open session are read when they are asked for, so they show the
-parent and the kinds of that moment. The list, looked at again after that, only
-tells them which sessions name each other in a loop: those have no parent there.
-Each waits up to two seconds for that, and goes by the server alone when the list
-is not there by then.
+search and an open session are read when they are asked for, and show the parent
+and the kinds that the server has. Sessions that name each other in a loop stand
+alone in the lists, and link to each other when they are open.
+
 A change makes a new list, and an old one stays as it is. A page takes one list
 and adds everything up from it, so its rows, figures and totals fit together
 also while sessions are pushed. Home asks for its window and the year, or an
@@ -233,8 +233,9 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page and gives both the feed and the counts of the projects beside it. The filter
-menus then list what is in memory.
+page and gives both the feed and the counts of the projects beside it. When a
+push moves a match between two reads, the search starts again. The filter menus
+wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 

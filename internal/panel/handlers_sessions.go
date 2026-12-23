@@ -119,9 +119,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		scoped = slices.DeleteFunc(scoped, func(f *fact) bool { return !wanted(f) })
 		matches = factsIn(scoped, placeSel)
-		held = p.index.loaded() // for the menus
+		if held, err = p.index.soon(r.Context(), since); err != nil {
+			slog.Warn("filter menus go by an older list", "err", err)
+		}
 	} else if held, err = p.index.Read(r.Context(), since); err != nil {
 		slog.Error("sessions index failed", "err", err)
 		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
@@ -336,28 +337,40 @@ func factsIn(facts []*fact, slug string) []*fact {
 	return out
 }
 
-// searchFacts returns every match of a full-text search, best first.
-func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*fact, error) {
-	var found []*prosav1.Session
-	for {
-		req := proto.Clone(base).(*prosav1.ListRequest)
-		req.Limit, req.Offset = sessionsListBatch, int32(len(found))
-		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, resp.Msg.Sessions...)
-		if len(resp.Msg.Sessions) < sessionsListBatch || int64(len(found)) >= resp.Msg.TotalCount {
+// searchFacts returns every match of a full-text search, best first. A push can
+// move a match between two pages, so it reads them again when one comes twice.
+func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out []*fact, err error) {
+	for range indexLooks {
+		var again bool
+		if out, again, err = p.searchOnce(ctx, base); err != nil || !again {
 			break
 		}
 	}
-	places, held := map[string]*place{}, p.index.settled(ctx)
-	out := make([]*fact, len(found))
-	for i, s := range found {
-		out[i] = newFact(s, places)
-		out[i].Parent, out[i].Kinds = held.relation(s)
+	return out, err
+}
+
+func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, again bool, err error) {
+	places, seen := map[string]*place{}, map[string]bool{}
+	for offset := 0; ; {
+		req := proto.Clone(base).(*prosav1.ListRequest)
+		req.Limit, req.Offset = sessionsListBatch, int32(offset)
+		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, false, err
+		}
+		for _, s := range resp.Msg.Sessions {
+			if seen[s.Id] {
+				again = true
+				continue
+			}
+			seen[s.Id] = true
+			out = append(out, newFact(s, places))
+		}
+		offset += len(resp.Msg.Sessions)
+		if len(resp.Msg.Sessions) < sessionsListBatch || int64(offset) >= resp.Msg.TotalCount {
+			return out, again, nil
+		}
 	}
-	return out, nil
 }
 
 // placeQuery is the part of a feed's query that a project page understands.

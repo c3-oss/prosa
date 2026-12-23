@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/render"
@@ -351,28 +350,19 @@ type relatives struct {
 	children, siblings []*prosav1.Session
 }
 
-// relativesOf reads who a session is related to. It has the same parent and
-// kinds there as on the other pages.
+// relativesOf reads who a session is related to.
 func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
-	held := p.index.settled(ctx)
-	childrenOf := func(id string) (found []*prosav1.Session, ok bool) {
+	childrenOf := func(id string) []*prosav1.Session {
 		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
 		if err != nil {
 			slog.Warn("side panel list children failed", "id", id, "err", err)
-			return nil, false
+			return nil
 		}
-		return slices.DeleteFunc(slices.Clone(resp.Msg.Sessions), func(s *prosav1.Session) bool {
-			parent, _ := held.relation(s)
-			return parent != id
-		}), true
+		return resp.Msg.Sessions
 	}
-	rel := relatives{self: proto.Clone(s).(*prosav1.Session)}
-	rel.self.ParentSessionId, rel.self.Kinds = held.relation(s)
-	if children, ok := childrenOf(s.Id); ok {
-		rel.children, rel.self.Kinds = children, kindsOf(s.Kinds, len(children) > 0)
-	}
-	if rel.self.ParentSessionId != "" {
-		rel.siblings, _ = childrenOf(rel.self.ParentSessionId)
+	rel := relatives{self: s, children: childrenOf(s.Id)}
+	if s.ParentSessionId != "" {
+		rel.siblings = childrenOf(s.ParentSessionId)
 	}
 	return rel
 }
