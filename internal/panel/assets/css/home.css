@@ -16,9 +16,8 @@
 /* The year: a column per week, a row per weekday */
 .year {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
-  gap: 40px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   margin-block: var(--space-4) var(--space-6);
 }
 
@@ -29,13 +28,13 @@
 .year.is-loading {
   display: grid;
   place-items: center;
-  height: 122px;
+  height: 174px;
   color: var(--text-2);
 }
 
 .year-grid {
   display: grid;
-  grid-template-rows: 18px repeat(7, 11px) 5px;
+  grid-template-rows: 18px repeat(7, 13px) 5px;
   grid-template-columns: 34px repeat(var(--weeks), minmax(0, 1fr));
   gap: 2px;
 }
@@ -50,7 +49,7 @@
 .year-weekday {
   grid-column: 1;
   align-self: center;
-  line-height: 11px;
+  line-height: 13px;
 }
 
 .year-month {
@@ -77,23 +76,31 @@
 }
 
 .year-facts {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  align-items: center;
+  margin-left: 36px;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
 
-.day-pick label {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  white-space: nowrap;
+/* The field stays behind the button, where the browser opens its calendar. */
+.day-pick {
+  position: relative;
 }
 
-.day-pick .input {
-  width: auto;
-  flex: 1;
-  color-scheme: inherit;
+.day-pick [type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.day-pick .btn {
+  position: relative;
+  gap: 8px;
 }
 
 .days-from {
@@ -146,20 +153,6 @@
   margin: 0 5px 0 4px;
 }
 
-@media (max-width: 1180px) {
-  .year {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .year-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 24px;
-    align-items: center;
-  }
-}
-
 @media (max-width: 760px) {
   .home-head {
     flex-wrap: wrap;
@@ -172,6 +165,10 @@
     padding: 0 16px 6px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .year-facts {
+    margin-left: 0;
   }
 
   .year-grid {

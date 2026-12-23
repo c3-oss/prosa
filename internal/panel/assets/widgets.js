@@ -205,6 +205,10 @@
   document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
 
   // --- pick a day ----------------------------------------------------------------
+  document.addEventListener('click', ev => {
+    ev.target.closest('.day-pick .btn')?.form.querySelector('[type=date]').showPicker();
+  });
+
   document.addEventListener('change', ev => {
     if (ev.target.matches('.day-pick input[type=date]') && ev.target.value) ev.target.form.requestSubmit();
   });

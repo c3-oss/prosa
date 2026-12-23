@@ -26,9 +26,10 @@
     <div class="year-facts">
       <form class="day-pick" action="/#days" method="get">
         {{range $.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-        <label>Go to a day <input class="input" type="date" name="{{$.DayField}}" value="{{.Marked}}" max="{{.Today}}"></label>
+        <input type="date" name="{{$.DayField}}" value="{{.Marked}}" max="{{.Today}}" aria-label="Day" tabindex="-1">
+        <button class="btn" type="button">{{template "i-calendar"}}Go to a day</button>
       </form>
-      {{if .Peak.Date}}<p>Busiest day of the year: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
+      {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
       {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
     </div>
   </section>
