@@ -20,6 +20,9 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 	}
 	out := &prosav1.SetPrivateResponse{}
 	err := pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
+		if err := beforeChanges(ctx, tx, caller.Organization); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, caller.Person); err != nil {
 			return err
 		}
@@ -60,6 +63,13 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
+}
+
+// beforeChanges makes changes to the organization wait for this transaction. It
+// is the first lock of any that writes sessions, so that none wait for each other.
+func beforeChanges(ctx context.Context, tx pgx.Tx, organization string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, organization)
+	return err
 }
 
 // bumpSeen tells the panel that what it remembers of an organization is old.

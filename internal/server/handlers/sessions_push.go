@@ -392,8 +392,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 	if err := stillIn(ctx, tx, caller); err != nil {
 		return nil, err
 	}
-	// SetPrivate waits for this, so that no subagent arrives while it looks.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(4, hashtext($1))`, caller.Person); err != nil {
+	// The sessions of a person are saved one at a time, and not while SetPrivate
+	// looks: a subagent must find out that the one above it is Only you.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, caller.Person); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
@@ -464,7 +465,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 // stillIn refuses a device that lost its access while it was sending. Someone who
 // removes it, or deletes its sessions, waits for this push or comes before it.
 func stillIn(ctx context.Context, tx pgx.Tx, caller auth.Caller) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, caller.Organization); err != nil {
+	if err := beforeChanges(ctx, tx, caller.Organization); err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	var in bool

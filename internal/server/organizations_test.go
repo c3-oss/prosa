@@ -247,6 +247,51 @@ func TestRemovalStopsAPushOnItsWay(t *testing.T) {
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE id = 'on-its-way'`))
 }
 
+// What a person does at the same time in two places goes one after the other.
+func TestTwoThingsAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	atOnce := func(first, second func() int) (int, int) {
+		out := make(chan int, 1)
+		go func() { out <- first() }()
+		b := second()
+		return <-out, b
+	}
+
+	// A subagent and the private one above its parent, which arrives last.
+	for i := range 8 {
+		id := func(name string) string { return fmt.Sprintf("%s-%d", name, i) }
+		status, answer := w.push("bia", id("middle"), id("top"))
+		require.Equal(t, http.StatusOK, status, answer)
+		w.exec(`INSERT INTO deleted_sessions(id) VALUES ($1)`, id("top")) // so that it comes as Only you
+		a, b := atOnce(
+			func() int { status, _ := w.push("bia", id("top"), ""); return status },
+			func() int { status, _ := w.push("bia", id("bottom"), id("middle")); return status },
+		)
+		require.Equal(t, []int{http.StatusOK, http.StatusOK}, []int{a, b})
+		require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE private AND id = ANY($1)`, []string{id("top"), id("middle"), id("bottom")}))
+	}
+
+	// Both of the organizations of someone.
+	fay := panel("fay", "other")
+	w.can(fay, organizations+"RemovePerson", `{"personId":"gil"}`)
+	for range 5 {
+		w.can(fay, organizations+"Create", `{"name":"Second"}`)
+		one := w.one(`SELECT organization_id FROM organization_people WHERE person_id = 'fay' AND organization_id <> $1`, fay[auth.OrganizationHeader])
+		a, b := atOnce(
+			func() int { status, _ := w.call(fay, organizations+"Delete", `{"name":"Other"}`); return status },
+			func() int {
+				status, _ := w.call(panel("fay", one), organizations+"Delete", `{"name":"Second"}`)
+				return status
+			},
+		)
+		require.NotEqual(t, a, b, "one of them stays")
+		require.Equal(t, "1", w.one(`SELECT COUNT(*) FROM organization_people WHERE person_id = 'fay'`))
+		w.exec(`UPDATE organizations SET name = 'Other' WHERE id IN (SELECT organization_id FROM organization_people WHERE person_id = 'fay')`)
+		fay = panel("fay", w.one(`SELECT organization_id FROM organization_people WHERE person_id = 'fay'`))
+	}
+}
+
 // What the panel remembers is from one version of the rules. Taking a change back
 // must not bring that version back.
 func TestStampNeverReturns(t *testing.T) {

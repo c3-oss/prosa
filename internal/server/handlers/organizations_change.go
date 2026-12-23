@@ -634,6 +634,10 @@ func (h *OrganizationsHandler) removeRaw(ctx context.Context, uris []string) {
 func (h *OrganizationsHandler) Delete(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceDeleteRequest]) (*connect.Response[prosav1.OrganizationsServiceDeleteResponse], error) {
 	var uris []string
 	err := h.change(ctx, func(c change) error {
+		// Deleting two at a time must not leave them without any.
+		if _, err := c.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, c.caller.Person); err != nil {
+			return err
+		}
 		var name string
 		var others, elsewhere int
 		if err := c.QueryRow(ctx, `SELECT name,
