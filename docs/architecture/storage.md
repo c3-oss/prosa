@@ -42,29 +42,37 @@ A place is a setting (`PROSA_STORAGE`, `PROSA_STORAGE_<NAME>`, or the
 A panel that took addresses and passwords would need a store for secrets, and a
 stolen browser session could send every file elsewhere.
 
-**Identity.** Each place holds `prosa-place.json` with a random ID, and
-`storage_places` remembers it. So a bucket under another address is still the same
-place, two settings of one place are noticed, and a folder without its disk is not
-taken for an empty place. When the file is missing:
+**Identity.** Each place holds a mark, `prosa-place.json`, with a random ID, and
+`storage_places` knows that ID. One rule decides whether prosa may use what is at an
+address: it goes by the mark, and never guesses.
 
-| What is there | What happens |
+| The mark | What happens |
 | --- | --- |
-| Never seen before | It gets an ID |
-| Files that sessions name | It gets its ID back |
-| None of the files that sessions name | Refused |
-| Nothing, and no session names it | A bucket gets its ID back, a disk is refused |
-| The file of another prosa | Refused, and that file stays |
-| A key that may write but not read | Refused |
+| This database knows it | The place opens, also under another address |
+| This database does not know it | Refused |
+| It cannot be read | Refused |
+| There is none, and one is expected | Read only, until the owner accepts the place |
+| There is none, and none is expected | A new place: it is registered and gets its mark |
 
-Refused means that nothing is written until the files are back, or until the owner
-says that the place is meant to be empty (`AcceptEmpty`). That first notes every session
-whose file was there as missing, and only then uses the place again.
+A mark is expected when prosa has used the address before, or when sessions name files
+there. The second is an upgrade from before there were marks: 64 of those files are
+looked for, and one that is there is enough. "There is none" needs an answer that says
+so. S3 gives it only to a key that may list the bucket.
 
-A new place takes over the files that sessions already name under its address, as on
-an upgrade from before there were places. One of them has to be there: 64 are tried
-first, then every one. When none is, the place is refused too, and it gets no mark, no
-folder and no bucket. If the owner accepts it as empty, it gets a `base` of its own, and
-the old one stays free for the place that has the files.
+Refused means that prosa neither reads nor writes there. It never replaces or removes a
+mark. Whoever wants to use such a place deletes the file by hand.
+
+The mark is read again before every write and removal, and after a write to a disk,
+which may have been swapped meanwhile.
+
+Read only means that sessions can still be opened. Nothing is written or removed, jobs
+wait, and the server vouches for no file there. `Accept` ends that. It first notes every
+session in the place as missing, then writes the mark, and a check of every file takes
+those notes back one by one.
+
+This also refuses places that would have worked, such as a bucket whose mark was
+deleted by mistake. A copy of the database knows the same marks, so it needs settings
+that name other places.
 
 **`raw_uri`** in `sessions` is the only record of where a file is. It is the `base`
 of a place followed by the key,
@@ -101,7 +109,7 @@ disks and clouds encrypt already, and a lost key would lose every file.
 
 `Manifest` tells a device which hashes the server has. It leaves out the hash of a
 session whose file has a problem, and of every session in a place that no setting
-names or that was found empty (`Held`). The device then keeps its copy and sends it
+names or that has no mark (`Held`). The device then keeps its copy and sends it
 again.
 
 `ConfirmRaw` goes further: the server reads the file whole and compares it, there and

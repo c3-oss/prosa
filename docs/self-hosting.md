@@ -114,9 +114,12 @@ variable says where:
   another on the Storage page.
 
 A server whose main place has never worked does not start, and says what to fix.
-When the place answers but has none of the files that sessions name there, the
-server starts and writes nothing to it until they are back, or until you say on the
-Storage page that it is meant to be empty.
+prosa leaves a file called `prosa-place.json` in each place and knows the place by it,
+so leave it there. When it is missing, or an upgrade finds none of the files that
+sessions have there, the server starts and writes nothing to that place until you say
+on the Storage page that it is the right one. A place with the file of another prosa
+is not used at all. An S3 key needs the right to list the bucket
+(`s3:ListBucket`), and to read, write and delete in it.
 
 ### Move to another place
 
@@ -167,9 +170,10 @@ With Compose, put `docker compose exec server /usr/local/bin/` in front.
   copy when there is one. Otherwise the next `prosa sync` of the device that has
   the session sends it again, and `prosa prune` keeps that device's copy until
   then.
-- **A folder is empty that should not be**, such as when a disk is not mounted.
-  prosa writes nothing into it. If it is meant to be empty, say so on the Storage
-  page or with `prosa-server storage accept-empty <name>`.
+- **A place has lost its `prosa-place.json`**, such as when a disk is not mounted.
+  prosa only reads from it. If it is the right place all the same, say so on the
+  Storage page or with `prosa-server storage accept <name>`. prosa then reads every
+  file, and devices send again what is missing.
 - **Several servers on one database** need the same `PROSA_STORAGE*` lines.
 
 ## Production: server (`prosa-server`)
