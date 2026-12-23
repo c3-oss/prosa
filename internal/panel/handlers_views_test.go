@@ -213,6 +213,7 @@ func TestTranscriptSearchStatusAndPaging(t *testing.T) {
 	for _, older := range []string{"", "/sessions/one/turns?before=1"} {
 		data := sidePanelData{
 			Session:    &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
+			TurnsCount: 7,
 			TurnGroups: render.GroupTurns([]render.Turn{{Role: "user", Body: template.HTML("<p>message</p>")}}),
 			OlderURL:   older,
 		}
