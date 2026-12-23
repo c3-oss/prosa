@@ -47,7 +47,7 @@
           <dl class="facts fleet-facts">
             <div><dt>Last sync</dt><dd>{{.LastSync}}{{if .SyncedAt}} <small>{{.SyncedAt}}</small>{{end}}</dd></div>
             <div><dt>Added</dt><dd>{{or .Added "unknown"}}</dd></div>
-            <div><dt>Hostname</dt><dd>{{.Hostname}}</dd></div>
+            <div><dt>Hostname</dt><dd>{{or .Hostname "unknown"}}</dd></div>
             <div><dt>Device ID</dt><dd class="mono">{{.ID}}</dd></div>
           </dl>
 

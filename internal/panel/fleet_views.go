@@ -55,10 +55,23 @@ func groupSelection[K comparable](s selection, key func(*fact) K, order func(a, 
 	out := groupFacts(s.Facts, key, order)
 	for _, g := range groupFacts(s.Running, key, order) {
 		if !slices.ContainsFunc(out, func(o factGroup[K]) bool { return o.Key == g.Key }) {
-			out = append(out, factGroup[K]{Key: g.Key, Sum: &tally{}})
+			sum := &tally{until: s.Until}
+			for _, f := range g.Facts {
+				sum.run(f)
+			}
+			out = append(out, factGroup[K]{Key: g.Key, Sum: sum})
 		}
 	}
 	return out
+}
+
+// startedOrRan counts the sessions of a group, or its hours when all it had were
+// sessions from before the window.
+func startedOrRan(sum *tally) string {
+	if hours := sum.Busy().Hours(); sum.Sessions == 0 && hours > 0 {
+		return formatHours(hours)
+	}
+	return formatPanelInt(sum.Sessions)
 }
 
 // fleetSeries is one color of a sessions-over-time chart.

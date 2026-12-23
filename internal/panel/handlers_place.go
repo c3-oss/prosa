@@ -78,7 +78,11 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		here.RepoURL, here.Provider = "", ""
 	}
 
-	places, regions := window.places(measureSessions)
+	measure, total := measureSessions, window.sum()
+	if total.Sessions == 0 {
+		measure = measureHours
+	}
+	places, regions := window.places(measure)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
@@ -87,12 +91,12 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		names = append(names, here.Region)
 	}
 	fam := p.familiesFor(r, names)
-	total, sum := window.sum(), now.sum()
+	sum := now.sum()
 
 	carry := stripQuery(q, "region", "scale", "by", "project", "session", "page", "place")
 	carry.Set("last", last)
 	opts := mapOptions{
-		Measure: measureSessions, Families: fam, Total: float64(total.Sessions), Here: here,
+		Measure: measure, Families: fam, Total: total.amount(measure), Here: here,
 		PlaceURL:  func(s string) string { return withQuery(placeURL(s), carry) },
 		RegionURL: func(name string) string { return withQuery("/projects", carry, "region", name) },
 	}

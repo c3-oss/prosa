@@ -14,7 +14,7 @@
         {{if .LastSeenRel}}<span>Last active {{.LastSeenRel}}</span>{{end}}
       </p>
     </div>
-    <div class="place-locator">{{template "minimap" .Map}}</div>
+    {{if .Map.Regions}}<div class="place-locator">{{template "minimap" .Map}}</div>{{end}}
   </header>
 
   {{template "filters" .Filters}}

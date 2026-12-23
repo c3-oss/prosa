@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,6 +257,11 @@ func TestPagesShowHoursWhenNothingStarted(t *testing.T) {
 		body := getPage(t, runningPanel(t), page)
 		require.Contains(t, body, "The hours are from earlier ones that were still running.", page)
 		require.Contains(t, body, "30m", page)
+		if strings.HasPrefix(page, "/projects") {
+			require.Regexp(t, `class="place-locator">\s*<div[^>]*>\s*<`, body, "the map is drawn by hours")
+		} else {
+			require.Contains(t, body, `<span class="side-value">30m</span>`, page)
+		}
 	}
 }
 
@@ -273,6 +279,9 @@ func TestOverviewsShowHoursWhenNothingStarted(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/projects?last=12h&region=acme"), "acme: 30m with a session running, across 1 project")
 	profiles := getPage(t, p, "/profiles?last=12h")
 	require.Contains(t, profiles, "No session started with any profile in this window.")
+	require.Regexp(t, `<dt>Hours</dt><dd class="stat-value">30m</dd>`, profiles)
+	require.Regexp(t, `Codex / work</a>.*<span class="bars-value">30m</span>`, profiles)
+	require.Regexp(t, `<span class="side-value">30m</span>`, profiles)
 	require.NotContains(t, profiles, "Not used in this window")
 }
 

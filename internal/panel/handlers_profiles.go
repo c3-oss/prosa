@@ -53,6 +53,7 @@ type profilesOverview struct {
 	Trend   regionTrend
 	Rows    []profileRow
 	Devices []profileDeviceRow
+	Hours   []barRow // by profile, when no session started
 }
 
 type profileDetail struct {
@@ -120,7 +121,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		quiet = nil
 	}
 
-	all := sideItem{Name: "All profiles", Value: formatPanelInt(int64(len(everyone.Facts))), URL: withQuery("/profiles", carry), Current: one == nil}
+	all := sideItem{Name: "All profiles", Value: startedOrRan(everyone.sum()), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
 	data := map[string]any{
@@ -156,7 +157,7 @@ func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Tim
 	}
 	listed := map[profileKey]bool{}
 	for _, g := range groups {
-		list = append(list, entry(g.Key, formatPanelInt(g.Sum.Sessions)))
+		list = append(list, entry(g.Key, startedOrRan(g.Sum)))
 		listed[g.Key] = true
 	}
 	rest := make([]profileKey, 0, len(lastUse))
@@ -202,6 +203,18 @@ func newProfilesOverview(now, prev selection, win factWindow, devices deviceName
 		{Label: "Spend", Value: spend, Title: costSummaryLabel(total.Cost), Note: spendNote, Delta: delta(measureSpend, total.usd(), was.usd())},
 	}}
 
+	if !v.Started {
+		v.Figures = []figure{v.Figures[0], {
+			Label: "Hours", Value: formatHours(total.Busy().Hours()), Note: "with a session running", Delta: delta(measureHours, total.Busy().Hours(), was.Busy().Hours()),
+		}}
+		running := groupSelection(now, profileOf, profileKey.compare)
+		slices.SortStableFunc(running, func(a, b factGroup[profileKey]) int { return cmp.Compare(b.Sum.Busy(), a.Sum.Busy()) })
+		for _, g := range running {
+			v.Hours = append(v.Hours, barRow{
+				Name: g.Key.label(), Value: formatHours(g.Sum.Busy().Hours()), URL: link(g.Key), Percent: percentOf(int64(g.Sum.Busy()), int64(running[0].Sum.Busy())),
+			})
+		}
+	}
 	series := make([]fleetSeries, 0, len(groups))
 	var most int64
 	for i, g := range groups {

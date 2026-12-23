@@ -100,7 +100,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		places, _ := now.places(measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: names.of(d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
-			InWindow: formatPanelInt(int64(len(own))), SessionsURL: withQuery("/sessions", query),
+			InWindow: startedOrRan(now.sum()), SessionsURL: withQuery("/sessions", query),
 			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
 			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
 			Figures:  fleetFigures(now.sum(), win.before(mine).sum(), total, win.Compare),
