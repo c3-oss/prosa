@@ -181,7 +181,7 @@ server, the panel, a Postgres and a folder:
 ```sh
 mkdir my-prosa && cd my-prosa
 curl -fsSLO https://raw.githubusercontent.com/c3-oss/prosa/master/docker-compose.yml
-test -e .env || cat > .env <<END
+test -e .env || (umask 077 && cat > .env) <<END
 COMPOSE_PROJECT_NAME=prosa-$(openssl rand -hex 3)
 PROSA_ADMIN_TOKEN=$(openssl rand -hex 32)
 PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32)

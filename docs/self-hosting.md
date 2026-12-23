@@ -21,10 +21,10 @@ a folder, reachable from this machine only.
    ```
 
 2. Write `.env` with a name for this installation, two random keys and your
-   email. A `.env` that is already there stays as it is:
+   email. Only you can read the file. One that is already there stays as it is:
 
    ```sh
-   test -e .env || cat > .env <<END
+   test -e .env || (umask 077 && cat > .env) <<END
    COMPOSE_PROJECT_NAME=prosa-$(openssl rand -hex 3)
    PROSA_ADMIN_TOKEN=$(openssl rand -hex 32)
    PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32)
@@ -51,10 +51,25 @@ only this machine can reach the panel. When a port is taken, set
 `PROSA_PANEL_PORT` or `PROSA_SERVER_PORT` in `.env`; another panel port also
 needs `PROSA_PANEL_PUBLIC_URL=http://localhost:<port>`.
 
-`COMPOSE_PROJECT_NAME` is how Docker tells this installation from others on the
-machine: its containers and volumes begin with that name. Keep it. With another
-name, Compose starts a new and empty installation, and the data of this one stays
-in the volumes of the old name. `docker compose ls -a` lists the names in use.
+### The name of the installation
+
+`COMPOSE_PROJECT_NAME` in `.env` is how Docker tells this installation from others
+on the machine: its containers and volumes begin with that name. Keep it. With
+another name, Compose starts a new and empty installation, and the data of this one
+stays in the volumes of the old name.
+
+A Compose installation whose `.env` has no name yet uses the name of its folder.
+`docker compose ls -a` shows it beside the path of the Compose file. Write that same
+name to `.env`, not a new one:
+
+```sh
+echo "COMPOSE_PROJECT_NAME=the-name-it-shows" >> .env
+chmod 600 .env
+```
+
+This file has no MinIO. When your raw files are in the MinIO of an earlier Compose
+file, keep running that MinIO and [move the files](#move-to-another-place) before you
+let it go.
 
 ### Open it to your other machines
 
@@ -90,7 +105,8 @@ variable says where:
 - Files are compressed where they are kept, usually to a quarter or less, and
   come back byte for byte. `compress=off` turns that off.
 - `sftp://user@host/~/raw` is a folder in the home of the user. The first start
-  without `hostkey` prints the one that the host shows.
+  without `hostkey` prints the one that the host shows. Files are written for that
+  user only. On a host without `chmod` over SFTP, close the folder yourself.
 - `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`,
   `PROSA_S3_SECRET_KEY`, `PROSA_S3_REGION` and `PROSA_S3_USE_SSL` describe a
   place too, called `s3`, without compression. They are enough on their own.
@@ -98,6 +114,9 @@ variable says where:
   another on the Storage page.
 
 A server whose main place has never worked does not start, and says what to fix.
+When the place answers but has none of the files that sessions name there, the
+server starts and writes nothing to it until they are back, or until you say on the
+Storage page that it is meant to be empty.
 
 ### Move to another place
 
@@ -299,6 +318,7 @@ prosa's "two layers" are easy to back up:
 With the Compose file:
 
 ```sh
+umask 077                          # the copies hold whole sessions
 docker compose stop panel server
 docker compose exec -T postgres pg_dump -U prosa prosa > prosa.sql
 docker compose cp server:/var/lib/prosa/raw ./raw

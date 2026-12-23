@@ -6,7 +6,7 @@
 #
 # The name keeps the containers and volumes of each installation apart. Without it
 # Compose would use the name of this folder, and take over another one called the same.
-name: ${COMPOSE_PROJECT_NAME:?each installation needs a name of its own in .env. Step 2 in docs/self-hosting.md writes one}
+name: "${COMPOSE_PROJECT_NAME:?each installation needs a name of its own in .env. See 'The name of the installation' in docs/self-hosting.md}"
 
 services:
   server:

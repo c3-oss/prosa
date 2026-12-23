@@ -58,6 +58,12 @@ Refused means that nothing is written until the files are back, or until the own
 says that the place is meant to be empty (`AcceptEmpty`). That first notes every session
 whose file was there as missing, and only then uses the place again.
 
+A new place takes over the files that sessions already name under its address, as on
+an upgrade from before there were places. One of them has to be there: a sample is
+tried first, then every one. When none is, the place is refused too. If the owner
+accepts it as empty, it gets a `base` of its own, and the old one stays free for the
+place that has the files.
+
 **`raw_uri`** in `sessions` is the only record of where a file is. It is the `base`
 of a place followed by the key,
 `<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`. Reads go wherever it
