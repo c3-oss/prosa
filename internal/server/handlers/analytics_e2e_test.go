@@ -133,9 +133,11 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	require.False(t, codexFlagged)
 
 	rates := report("error_rates")
-	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"}, rates.Headers)
+	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"}, rates.Headers)
+	at := day.Add(9 * time.Hour).Format("2006-01-02T15:04:05Z")
 	require.Equal(t, map[string][]string{
-		"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3"}, "gpt-5-codex": {"gpt-5-codex", "0", "1", "3"},
+		"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3", `[["` + at + `", "claude-code", "(unscoped)", "s2"]]`},
+		"gpt-5-codex":     {"gpt-5-codex", "0", "1", "3", "[]"},
 	}, rowMap(rates))
 }
 

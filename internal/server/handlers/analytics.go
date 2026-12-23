@@ -66,7 +66,7 @@ func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[p
 	case "errors_by_model":
 		return runReport(ctx, h.Pool, req.Msg, queryErrorsByModel, []string{"MODEL", "SESSIONS"})
 	case "error_rates":
-		return runReport(ctx, h.Pool, req.Msg, queryErrorRates, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"})
+		return runReport(ctx, h.Pool, req.Msg, queryErrorRates, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"})
 	case "usage_by_hour":
 		return runReport(ctx, h.Pool, req.Msg, queryUsageByHour,
 			[]string{"HOUR", "MODEL", "SESSIONS", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "CACHE_READ", "CACHE_CREATION"})
@@ -400,14 +400,16 @@ func queryErrorsByModel(whereSQL string, args []any) (string, []any) {
 	return q, args
 }
 
-// queryErrorRates counts, for each model with flagged sessions, those and all
-// the sessions checked. Every row ends with the number checked in total.
+// queryErrorRates counts, for each model, its flagged sessions and all it had
+// checked. Every row has the number checked in total and its latest flagged
+// sessions, so that the counts and the list are from one moment.
 func queryErrorRates(whereSQL string, args []any) (string, []any) {
 	args = append(args, errorTriggers)
 	tsParam := fmt.Sprintf("$%d", len(args))
 	q := `
 		WITH checked AS (
-			SELECT s.id, COALESCE(NULLIF(s.model, ''), '(none)') AS model
+			SELECT s.id, s.agent, s.started_at, COALESCE(NULLIF(s.model, ''), '(none)') AS model,
+			       COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), NULLIF(s.project_path, ''), '(unscoped)') AS project
 			FROM sessions s
 			` + whereSQL + `
 		), flagged AS (
@@ -420,7 +422,11 @@ func queryErrorRates(whereSQL string, args []any) (string, []any) {
 		SELECT c.model,
 		       COUNT(f.id)::text                    AS flagged,
 		       COUNT(*)::text                       AS checked,
-		       (SELECT COUNT(*) FROM checked)::text AS all_checked
+		       (SELECT COUNT(*) FROM checked)::text AS all_checked,
+		       COALESCE(array_to_json((array_agg(
+		         json_build_array(to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), c.agent, c.project, c.id)
+		         ORDER BY c.started_at DESC, c.id
+		       ) FILTER (WHERE f.id IS NOT NULL))[1:10])::text, '[]') AS latest
 		FROM checked c
 		LEFT JOIN flagged f ON f.id = c.id
 		GROUP BY c.model

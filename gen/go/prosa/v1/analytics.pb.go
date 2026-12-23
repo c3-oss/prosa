@@ -30,7 +30,8 @@ type GetReportRequest struct {
 	// subagent_parents | profile_usage | profiles_by_day.
 	//
 	// error_rates has a row per model: MODEL, FLAGGED sessions, CHECKED
-	// sessions, and ALL_CHECKED, the sessions of every model.
+	// sessions, ALL_CHECKED, the sessions of every model, and LATEST, up to
+	// ten flagged sessions as a JSON array of [started, agent, project, id].
 	Report        string                 `protobuf:"bytes,1,opt,name=report,proto3" json:"report,omitempty"`
 	Since         *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
 	Until         *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=until,proto3" json:"until,omitempty"`

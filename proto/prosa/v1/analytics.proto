@@ -25,7 +25,8 @@ message GetReportRequest {
   // subagent_parents | profile_usage | profiles_by_day.
   //
   // error_rates has a row per model: MODEL, FLAGGED sessions, CHECKED
-  // sessions, and ALL_CHECKED, the sessions of every model.
+  // sessions, ALL_CHECKED, the sessions of every model, and LATEST, up to
+  // ten flagged sessions as a JSON array of [started, agent, project, id].
   string report = 1;
 
   google.protobuf.Timestamp since = 2;
