@@ -184,7 +184,12 @@
       const other = came.documentElement.lang !== document.documentElement.lang;
       if (other && ![...page.querySelectorAll('form')].some(inUse)) return loadAgain();
       // The first machine brings the form, and that takes the whole page.
-      if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) return location.reload();
+      if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) {
+        if (![...page.querySelectorAll('form')].some(inUse)) return location.reload();
+        // What somebody writes is worth more than a page that is up to date.
+        failures.say('machines', t('Your machines changed since this page was opened. Copy what you wrote before you load it again.'), () => location.reload(), t('Reload'));
+        return;
+      }
       const follow = atEnd() && 'run' in page.dataset, before = places();
       page.dataset.session = next.dataset.session || '';
       let changed = false;
@@ -295,6 +300,10 @@
     ['disabled', 'max', 'placeholder'].forEach(name => { if (name in news) field[name] = news[name]; });
   }
 
+  const listsClosed = async form => {
+    while (form.isConnected && [...form.querySelectorAll('select')].some(isListOpen)) await new Promise(done => { setTimeout(done, 60); });
+  };
+
   // Draws the settings again, and says whether they fit the choices by now.
   async function draw(form) {
     stale.add(form);
@@ -306,6 +315,7 @@
         failures.say('settings', t('The other settings did not load, so they may not fit what you chose.'), () => redraw(form));
         return false;
       }
+      await listsClosed(form); // its options are the ones that somebody looks at
       if (choices(form) !== asked) continue;
       failures.settle('settings');
       const kept = new Map(), old = form.querySelector('#run-settings');

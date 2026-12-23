@@ -1067,5 +1067,8 @@ var esES = &Locale{
 		"Returns the language, the theme, the shape and every saved window to the default. Project colors stay.": "Devuelve el idioma, el tema, la forma y todos los periodos guardados a su valor predeterminado. Los colores de los proyectos no cambian.",
 		"Reset the language, the theme, the shape and every saved window?":                                       "¿Restablecer el idioma, el tema, la forma y todos los periodos guardados?",
 		"Reset preferences": "Restablecer preferencias",
+
+		// a page that is behind
+		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Tus máquinas cambiaron desde que se abrió esta página. Copia lo que escribiste antes de volver a cargarla.",
 	},
 }

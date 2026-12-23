@@ -1059,5 +1059,8 @@ var ptBR = &Locale{
 		"Returns the language, the theme, the shape and every saved window to the default. Project colors stay.": "Volta o idioma, o tema, a forma e todos os períodos salvos para o padrão. As cores dos projetos não mudam.",
 		"Reset the language, the theme, the shape and every saved window?":                                       "Redefinir o idioma, o tema, a forma e todos os períodos salvos?",
 		"Reset preferences": "Redefinir preferências",
+
+		// a page that is behind
+		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Suas máquinas mudaram desde que esta página foi aberta. Copie o que você escreveu antes de carregá-la de novo.",
 	},
 }
