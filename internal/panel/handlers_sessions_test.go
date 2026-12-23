@@ -28,8 +28,13 @@ func TestAPlaceIsNamedForReaders(t *testing.T) {
 	for slug, want := range map[string]string{"no-project": "without a project", "-/tmp/a": "in /tmp/a", "root": "in /", "acme/anvil": "in acme/anvil"} {
 		require.Regexp(t, `<h1>[^<]* `+want+`</h1>`, getPage(t, p, "/sessions?last=all&place="+slug), slug)
 	}
-	require.NotContains(t, getPage(t, p, "/sessions?place=no-project"), "<b>no-project")
-	require.Equal(t, "Sem projeto", slugName(pt, "no-project"))
+	req := httptest.NewRequest(http.MethodGet, "/sessions?last=all&place=no-project", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	req.Header.Set("Accept-Language", "pt-BR")
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Contains(t, rec.Body.String(), `<span class="chip-value">Sem projeto</span>`)
+	require.Regexp(t, `<h1>[^<]* sem projeto</h1>`, rec.Body.String())
 }
 
 func TestProjectRowsCountTheirSubagents(t *testing.T) {
