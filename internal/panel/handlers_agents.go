@@ -616,7 +616,7 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 	case runs.Waiting:
 		return "", nil
 	}
-	if n := len(messages); n > 0 && neverSent(messages[n-1:]) && messages[n-1].Error != "" {
+	if n := len(messages); n > 0 && messages[n-1].Outcome == runs.Stopped && neverSent(messages[n-1:]) && messages[n-1].Error != "" {
 		why := problems.or(l, messages[n-1].Error)
 		text := why + " " + l.T("Send it again if you still want it.")
 		if run.Error != "" && run.Error != why {

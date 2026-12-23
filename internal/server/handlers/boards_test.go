@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
@@ -812,17 +813,68 @@ func TestFullNeedsAStart(t *testing.T) {
 	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom)
 }
 
+func (l *boardLab) forget() {
+	l.t.Helper()
+	_, err := l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
+	require.NoError(l.t, err)
+}
+
 func TestAMachineOffTheListLeavesNothingWaiting(t *testing.T) {
 	l := newBoardLab(t)
-	ref := l.newCard("Rooms")
-	require.NoError(t, l.give(ref, limits(), "Builder now"))
-	require.Len(t, l.poll(t), 1, "on its way, and never taken")
-	_, err := l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
-	require.NoError(t, err)
-	c := l.read(ref).Card
+	waits, sent := l.newCard("Rooms"), l.newCard("Doors")
+	require.NoError(t, l.give(sent, limits(), "Builder now", "Reviewer after"))
+	orders := l.poll(t)
+	require.Len(t, orders, 1, "on its way, and never taken")
+	require.NoError(t, l.give(waits, limits(), "Builder now"))
+	l.forget()
+
+	c := l.read(waits).Card
 	require.Equal(t, boards.Blocked, c.Column)
-	require.Contains(t, c.WaitsText, "taken off the list")
+	require.Contains(t, c.WaitsText, "so it did not start")
+	c = l.read(sent).Card
+	require.Equal(t, boards.Blocked, c.Column)
+	require.Contains(t, c.WaitsText, "may have started there", "nobody can know")
 	require.Empty(t, l.poll(t), "and nothing starts when it comes back")
+
+	// It had begun after all, and what it says counts.
+	l.began(orders[0])
+	require.Equal(t, runs.Running, l.read(sent).Card.Agents[0].State)
+	l.ends(orders[0], runs.Done, "Done.", 0.1)
+	require.Empty(t, l.poll(t), "the card waits for a person before the next one starts")
+	require.Equal(t, boards.Blocked, l.read(sent).Card.Column)
+}
+
+func (l *boardLab) older(d string) {
+	l.t.Helper()
+	_, err := l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = created_at - $1::interval, sent_at = sent_at - $1::interval, finished_at = finished_at - $1::interval`, d)
+	require.NoError(l.t, err)
+}
+
+// The machine never asks again here, so the server has to look by itself.
+func TestACardStopsWaitingWhileItsMachineIsAway(t *testing.T) {
+	l := newBoardLab(t)
+	sent, waits, after := l.newCard("Rooms"), l.newCard("Doors"), l.newCard("Keys")
+	require.NoError(t, l.give(sent, limits(), "Builder now"))
+	require.Len(t, l.poll(t), 1)
+	require.NoError(t, l.give(waits, limits(), "Builder now"))
+	l.older("13 hours")
+	require.NoError(t, l.give(after, limits(), "Builder now"))
+	h := NewRunsHandler(l.pool)
+	defer h.Close()
+	require.Eventually(t, func() bool { return l.read(sent).Card.WaitsFor != "" && l.read(waits).Card.WaitsFor != "" }, 10*time.Second, 20*time.Millisecond)
+	require.Contains(t, l.read(sent).Card.WaitsText, "may have started there")
+	require.Contains(t, l.read(waits).Card.WaitsText, "more than 12 hours, so it did not start")
+	require.Empty(t, l.read(after).Card.WaitsFor)
+}
+
+func TestTheTimeThatAnotherAgentNeededDoesNotCount(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Scout now"))
+	o := l.start()
+	l.older("13 hours")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.Equal(t, "Scout", l.start().Run.AgentName, "it waited for the other one, and not for the machine")
 }
 
 func (l *boardLab) comment(ref *prosav1.CardRef, body, ask string) error {
@@ -914,8 +966,7 @@ func TestAMachineOfThePastHoldsBackNoStop(t *testing.T) {
 	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
 	l.ends(l.start(), runs.Done, "Done.", 0.1)
 	l.ends(l.start(), runs.Done, "Done.", 0.1)
-	_, err = l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
-	require.NoError(t, err)
+	l.forget()
 	_, err = l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "laptop", Folder: "/w/shop"}))
 	require.NoError(t, err)
 	require.NoError(t, l.comment(ref, "Go on.", "Builder"))

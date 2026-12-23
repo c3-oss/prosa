@@ -63,6 +63,10 @@ card for you.
 | At its limit | the money or the turns are used up, or an agent reached the share that it got | allow more and start again |
 | To review | everybody is done and there are changes | [decide about them](#decide-once) |
 
+A machine can leave in the middle of a start. Then the card says that the agent may
+have started there, and prosa does not send it again. If the machine comes back and
+has it, the agent goes on. Look there before you ask again.
+
 The same cards are on top of the Agents page, and the number on its tab counts them.
 
 A card goes to **To do** when you stop it before anything was changed, or when you

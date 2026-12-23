@@ -117,11 +117,16 @@ away, a run waits up to 12 hours and then goes to **Later**, so nothing old
 starts by surprise. A reply waits as long, and then the run says that it was not
 sent.
 
+When a machine goes away while a run is on its way to it, nobody can tell whether
+the agent started. Such a run does not go to Later. After 12 hours it is **Cut
+off** and says why. Look at that machine before you run it again somewhere else.
+When the machine is back and did start it, the run shows how it went.
+
 **Take off this list** removes a machine that is away. What waits for it goes to
 Later at once, where you can delete it or move it to another machine with
-**Change**. The machine comes back when its runner is on again, and starts
-nothing of that. `prosa devices revoke` does the same to a machine that you
-revoke.
+**Change**. What was on its way to it is **Cut off** at once. The machine comes
+back when its runner is on again, and starts nothing of that. `prosa devices
+revoke` does the same to a machine that you revoke.
 
 ## While it works
 
@@ -136,7 +141,7 @@ many there are.
 | Needs you | the agent asks something and waits, for as long as it takes |
 | To review | done, with changes for you to decide about |
 | Done, Failed, Stopped | how it ended |
-| Cut off | the runner or the machine went away in the middle. Reply to go on |
+| Cut off | the runner or the machine went away in the middle, or before it said that it started. The run says which. Reply to go on |
 
 - **Answer** a question in place. **Always allow** holds until this run ends.
   When you refuse, you can tell the agent what to do instead. Enter in that field

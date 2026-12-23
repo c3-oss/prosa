@@ -1145,21 +1145,13 @@ func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *pr
 	return strings.TrimSpace(b.String()), nil
 }
 
-// lateCards stops cards whose start waited this long for the machine. At once
-// means that the machine is gone, and a start that it never took is off too.
+// lateCards stops cards whose start waited this long for the machine. The time that
+// the agents before it needed does not count.
 func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string, after time.Duration, why string) error {
-	if after == 0 {
-		if _, err := tx.Exec(ctx, `
-			UPDATE run_messages m SET sent_at = NULL FROM runs r WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NOT NULL AND m.outcome = '' AND m.started_at IS NULL
-		`, device); err != nil {
-			return err
-		}
-	}
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT r.card_id FROM run_messages m JOIN runs r ON r.id = m.run_id
 		WHERE r.device_id = $1 AND r.card_id IS NOT NULL AND r.state = 'queued' AND m.sent_at IS NULL AND m.outcome = ''
-		  AND m.created_at <= NOW() - make_interval(secs => $2)
-		  AND ($2 = 0 OR NOT EXISTS (SELECT 1 FROM run_messages o JOIN runs x ON x.id = o.run_id WHERE x.card_id = r.card_id AND o.outcome = '' AND o.sent_at IS NOT NULL))
+		  AND ($2 = 0 OR `+cardWaitsSince+` <= NOW() - make_interval(secs => $2))
 		ORDER BY 1
 	`, device, after.Seconds())
 	if err != nil {
@@ -1170,18 +1162,23 @@ func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string, a
 		return err
 	}
 	for _, id := range late {
-		c, err := h.card(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if err := h.halt(ctx, tx, c, boards.WaitsFailed, why, ""); err != nil {
-			return err
-		}
-		if err := h.rule(ctx, tx, id); err != nil {
+		if err := h.haltFor(ctx, tx, id, why); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// haltFor stops a card over something that its machine did or did not do.
+func (h *RunsHandler) haltFor(ctx context.Context, tx pgx.Tx, id int64, why string) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := h.halt(ctx, tx, c, boards.WaitsFailed, why, ""); err != nil {
+		return err
+	}
+	return h.rule(ctx, tx, id)
 }
 
 // ReportCard stores what the agents of a card changed together, and what became
@@ -1270,6 +1267,17 @@ func lockWaitingCards(ctx context.Context, tx pgx.Tx, device string) error {
 			WHERE r.device_id = $1 AND m.outcome = '' AND m.started_at IS NULL
 		) ORDER BY id FOR UPDATE
 	`, device)
+	return err
+}
+
+// lockCardsOf takes the cards of what a machine says that it has.
+func lockCardsOf(ctx context.Context, tx pgx.Tx, device string, messages []int64) error {
+	_, err := tx.Exec(ctx, `
+		SELECT 1 FROM cards WHERE id IN (
+			SELECT unnest(ARRAY[c.id, c.root_id]) FROM cards c JOIN runs r ON r.card_id = c.id JOIN run_messages m ON m.run_id = r.id
+			WHERE r.device_id = $1 AND m.id = ANY($2)
+		) ORDER BY id FOR UPDATE
+	`, device, messages)
 	return err
 }
 
