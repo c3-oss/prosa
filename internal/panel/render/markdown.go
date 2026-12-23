@@ -6,6 +6,7 @@ package render
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"html/template"
@@ -49,26 +50,35 @@ type imageLinks struct{}
 
 func (imageLinks) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(ast.KindImage, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-		for up := n.Parent(); up != nil; up = up.Parent() {
-			if up.Kind() == ast.KindLink {
-				return ast.WalkContinue, nil // a link holds no other link
-			}
-		}
-		if !entering {
-			_, err := w.WriteString("</a>")
-			return ast.WalkContinue, err
-		}
+		before, after := "", ""
 		to := util.URLEscape(n.(*ast.Image).Destination, true)
 		if gmhtml.IsDangerousURL(to) {
 			to = nil
 		}
 		to = util.EscapeHTML(to)
-		_, err := fmt.Fprintf(w, `<a href="%s" rel="noreferrer">`, to)
-		if err == nil && !n.HasChildren() {
-			_, err = w.Write(to)
+		if !inLink(n) {
+			before, after = fmt.Sprintf(`<a href="%s" rel="noreferrer">`, to), "</a>"
 		}
+		if !entering {
+			_, err := w.WriteString(after)
+			return ast.WalkContinue, err
+		}
+		if !n.HasChildren() {
+			before += cmp.Or(string(to), "image")
+		}
+		_, err := w.WriteString(before)
 		return ast.WalkContinue, err
 	})
+}
+
+// inLink is true for an image that is part of a link, which holds no other.
+func inLink(n ast.Node) bool {
+	for up := n.Parent(); up != nil; up = up.Parent() {
+		if up.Kind() == ast.KindLink {
+			return true
+		}
+	}
+	return false
 }
 
 func convert(md goldmark.Markdown, s string) template.HTML {
