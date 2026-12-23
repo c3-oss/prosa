@@ -241,20 +241,40 @@
 
   // --- one saved setting ---------------------------------------------------------
   document.addEventListener('alpine:init', () => {
-    Alpine.data('setting', (field, value) => ({
-      status: '',
-      async save(next) {
-        value = next;
-        if (field !== 'window') document.documentElement.dataset[field] = next;
-        this.status = 'Saving…';
-        const ok = await fetch('/settings/' + field, {
-          method: 'POST',
-          headers: { 'HX-Request': 'true' },
-          body: new URLSearchParams({ [field]: next, csrf: this.$root.dataset.csrf }),
-        }).then(response => response.ok, () => false);
-        if (value === next) this.status = ok ? 'Saved' : 'Not saved. Choose it again.';
-      },
-    }));
+    Alpine.data('setting', (field, saved) => {
+      let queue = Promise.resolve();
+      let last = 0;
+      const show = value => { if (field !== 'window') document.documentElement.dataset[field] = value; };
+      const send = (value, csrf) => fetch('/settings/' + field, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'HX-Request': 'true' },
+        body: new URLSearchParams({ [field]: value, csrf }),
+      }).then(response => {
+        if (response.status === 204) return 'Saved';
+        return response.type === 'opaqueredirect' ? 'Not saved. Reload the page to log in.' : 'Not saved. Try again.';
+      }, () => 'Not saved. Try again.');
+
+      return {
+        status: '',
+        save(value) {
+          const turn = ++last;
+          const root = this.$root;
+          show(value);
+          this.status = 'Saving…';
+          // One at a time, so the server keeps the last choice.
+          queue = queue.then(async () => {
+            const status = await send(value, root.dataset.csrf);
+            if (status === 'Saved') saved = value;
+            if (turn !== last) return;
+            this.status = status;
+            if (status === 'Saved') return;
+            show(saved);
+            root.querySelector(`input[value="${saved}"]`).checked = true;
+          });
+        },
+      };
+    });
   });
 
   // --- device rename -------------------------------------------------------------

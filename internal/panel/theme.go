@@ -82,24 +82,32 @@ func (p *Panel) currentLook(r *http.Request) look {
 	return p.lookFor(r.Context(), s.Email)
 }
 
-// lookFor returns the owner's stored look, hitting the server only on a cache
-// miss. Every write invalidates the cache, so a single-process panel never
-// serves a stale value to its own owner.
+// lookFor returns the owner's stored look, with the defaults when it cannot be
+// read. Every write updates the cache, so a single-process panel never serves
+// a stale value to its own owner.
 func (p *Panel) lookFor(ctx context.Context, email string) look {
+	l, err := p.loadLook(ctx, email)
+	if err != nil {
+		slog.Error("preferences.get failed", "email", email, "err", err)
+	}
+	return l
+}
+
+func (p *Panel) loadLook(ctx context.Context, email string) (look, error) {
 	if email == "" {
-		return defaultLook
+		return defaultLook, nil
 	}
 	p.lookMu.RLock()
 	cached, ok := p.lookCache[email]
+	writes := p.lookWrites
 	p.lookMu.RUnlock()
 	if ok {
-		return cached
+		return cached, nil
 	}
 	resp, err := p.clients.Preferences.Get(ctx,
 		connect.NewRequest(&prosav1.PreferencesServiceGetRequest{OwnerEmail: email}))
 	if err != nil {
-		slog.Error("preferences.get failed", "email", email, "err", err)
-		return defaultLook
+		return defaultLook, err
 	}
 	l := look{resp.Msg.Preferences[themePrefKey], resp.Msg.Preferences[shapePrefKey]}
 	if !validTheme(l.Theme) {
@@ -108,13 +116,33 @@ func (p *Panel) lookFor(ctx context.Context, email string) look {
 	if !validShape(l.Shape) {
 		l.Shape = defaultLook.Shape
 	}
-	p.cacheLook(email, l)
-	return l
+	p.lookMu.Lock()
+	defer p.lookMu.Unlock()
+	if p.lookWrites == writes { // the answer may be older than a write
+		p.storeLook(email, l)
+	} else if saved, ok := p.lookCache[email]; ok {
+		return saved, nil
+	}
+	return l, nil
 }
 
+// cacheLook remembers what a write stored.
 func (p *Panel) cacheLook(email string, l look) {
 	p.lookMu.Lock()
 	defer p.lookMu.Unlock()
+	p.lookWrites++
+	p.storeLook(email, l)
+}
+
+// forgetLook has the next page read the look again.
+func (p *Panel) forgetLook(email string) {
+	p.lookMu.Lock()
+	defer p.lookMu.Unlock()
+	p.lookWrites++
+	delete(p.lookCache, email)
+}
+
+func (p *Panel) storeLook(email string, l look) {
 	if p.lookCache == nil {
 		p.lookCache = make(map[string]look)
 	}

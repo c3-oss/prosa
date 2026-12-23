@@ -75,14 +75,18 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 	}
 	p.lookSave.Lock()
 	defer p.lookSave.Unlock()
-	l := p.lookFor(r.Context(), s.Email)
+	l, unread := p.loadLook(r.Context(), s.Email)
 	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	set(&l, value)
-	p.cacheLook(s.Email, l)
+	if unread != nil {
+		p.forgetLook(s.Email)
+	} else {
+		set(&l, value)
+		p.cacheLook(s.Email, l)
+	}
 	if r.Header.Get("HX-Request") != "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -203,6 +207,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 	} {
 		if err := p.deletePreferenceValue(r.Context(), s.Email, key); err != nil {
 			slog.Error("preferences.reset failed", "email", s.Email, "key", key, "err", err)
+			p.forgetLook(s.Email)
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}

@@ -2,6 +2,8 @@ package panel
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,17 +25,18 @@ type fakePreferencesService struct {
 	lastEmail string
 	setCalls  int
 	getErr    error
+	answered  func() // runs between reading and answering
 }
 
 func (f *fakePreferencesService) Get(_ context.Context, req *connect.Request[prosav1.PreferencesServiceGetRequest]) (*connect.Response[prosav1.PreferencesServiceGetResponse], error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.getErr != nil {
-		return nil, f.getErr
+	out, err, answered := maps.Clone(f.prefs), f.getErr, f.answered
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
 	}
-	out := map[string]string{}
-	for k, v := range f.prefs {
-		out[k] = v
+	if answered != nil {
+		answered()
 	}
 	return connect.NewResponse(&prosav1.PreferencesServiceGetResponse{Preferences: out}), nil
 }
@@ -301,4 +304,38 @@ func TestThemeAndFinishSaveTogether(t *testing.T) {
 		wg.Wait()
 		require.Equal(t, look{"dracula", "round"}, p.lookFor(t.Context(), "dev@localhost"))
 	}
+}
+
+// A page that asked for the look before a change does not bring it back.
+func TestOlderReadDoesNotUndoAChange(t *testing.T) {
+	t.Parallel()
+	p, fake := newPanelWithPreferences(t)
+	const owner = "dev@localhost"
+	reading, answer := make(chan struct{}), make(chan struct{})
+	fake.answered = sync.OnceFunc(func() { close(reading); <-answer })
+
+	page := make(chan look)
+	go func() { page <- p.lookFor(t.Context(), owner) }()
+	<-reading
+	p.cacheLook(owner, look{"dracula", shapeRound})
+	close(answer)
+	require.Equal(t, look{"dracula", shapeRound}, <-page)
+	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), owner))
+}
+
+// The look is read again after a change that could not read the rest of it.
+func TestChangeAfterAFailedReadKeepsTheOtherSetting(t *testing.T) {
+	t.Parallel()
+	p, fake := newPanelWithPreferences(t)
+	fake.prefs, fake.getErr = map[string]string{shapePrefKey: shapeRound}, connect.NewError(connect.CodeUnavailable, errors.New("down"))
+	cookie := issueTestSessionCookie(t, p)
+	req := httptest.NewRequest(http.MethodPost, "/settings/theme", strings.NewReader(url.Values{"theme": {"dracula"}, "csrf": {csrfForTestSessionCookie(t, p, cookie)}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	p.mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	fake.mu.Lock()
+	fake.getErr = nil
+	fake.mu.Unlock()
+	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), "dev@localhost"))
 }
