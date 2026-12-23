@@ -283,6 +283,9 @@ approve it.
 - A value that does not exist reads `n/a`. A cost with unpriced tokens reads
   `(partial)`, and an estimate starts with `~`.
 - When `prosa-server` cannot be reached, a page whose window is in memory shows
-  it for up to five minutes. A window that is not, a search, a report that is not
-  kept, an open session, Devices and Settings answer with the error and status
-  502.
+  it for up to five minutes. A window that is not, a search, a topic of Insights
+  whose report is not kept, and Devices answer with the error and status 502. So
+  do the parts that load on a click: a session opened from the list, its earlier
+  turns and its raw transcript. A link to an open session shows the list without
+  it, a project says that its tool report did not load, and Settings says why the
+  app tokens are missing.
