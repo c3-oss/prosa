@@ -128,7 +128,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		}
 		if g.JSON {
 			return enc.Encode(pruneJSONSummary{
-				Type: "summary", DryRun: pruneDryRunFlag, Unconfirmed: unconfirmed,
+				Type: "summary", DryRun: pruneDryRunFlag, Unverified: pruneDryRunFlag, Unconfirmed: unconfirmed,
 			})
 		}
 		if unconfirmed > 0 {
@@ -371,9 +371,9 @@ func finishPruneDryRun(would []store.PruneCandidate, pruned, skipped int, reclai
 	if err := render.Table(os.Stdout, cols, rows, IsInteractive()); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "would prune up to %d sessions · reclaim up to %s · skipped %d\n",
+	fmt.Fprintf(os.Stderr, "would prune %d sessions · reclaim %s · skipped %d\n",
 		pruned, humanBytes(reclaimed), skipped)
-	fmt.Fprintln(os.Stderr, "The server has not read its copies for this. A real run has it do that, and keeps a file whose copy is not whole.")
+	fmt.Fprintln(os.Stderr, "This is an estimate: the server has not read its copies. A real run has it do that, and keeps a file whose copy is not whole.")
 	return pruneFinished(errCount)
 }
 
