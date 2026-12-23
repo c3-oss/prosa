@@ -338,6 +338,10 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	require.Contains(t, w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`), `"before":"nothing"`)
 
 	// It keeps the name of who did it, and tells an invited address to few.
+	w.exec(`UPDATE people SET name = '' WHERE id = 'rui'`)
+	w.can(panel("rui", "acme"), organizations+"Rename", `{"name":"Acme Ltd"}`)
+	require.Contains(t, w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`), `"person":"rui"`)
+	w.exec(`DELETE FROM organization_activity WHERE action = 'organization.renamed'`)
 	w.can(ana, organizations+"SetName", `{"name":"Rui"}`)
 	w.can(ana, organizations+"Invite", `{"email":"x@example.com","role":"member"}`)
 	told := w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`)

@@ -82,7 +82,7 @@ func (c change) log(ctx context.Context, action string, detail ...string) error 
 		}
 	}
 	_, err := c.Exec(ctx, `INSERT INTO organization_activity(organization_id, person_id, action, detail)
-		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), (SELECT MIN(email) FROM person_emails WHERE person_id = p.id), ''))
+		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), (SELECT split_part(MIN(email), '@', 1) FROM person_emails WHERE person_id = p.id), ''))
 		FROM people p WHERE p.id = $2`,
 		c.caller.Organization, c.caller.Person, action, values)
 	return err
