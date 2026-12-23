@@ -214,13 +214,6 @@ func TestTimelineFollowsTheWindow(t *testing.T) {
 	require.Equal(t, 2.0, sum(weeks.values(facts, measureSessions)))
 }
 
-func sum(values []float64) (total float64) {
-	for _, v := range values {
-		total += v
-	}
-	return total
-}
-
 func TestSumPlacesAggregatesAcrossAgents(t *testing.T) {
 	t.Parallel()
 	at := time.Now().Add(-time.Hour)

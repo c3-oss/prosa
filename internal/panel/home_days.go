@@ -112,13 +112,17 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 		e.Full += day.Format(" 2006")
 	}
 
-	if len(sel.Facts) == 0 {
-		o.Measure = measureHours // all that a day without new sessions has
-	}
+	o.Measure = sel.measure(o.Measure)
 	places, _ := sel.places(o.Measure)
 	byPlace := map[string][]*fact{}
 	for _, f := range sel.Facts {
 		byPlace[f.Place.Slug] = append(byPlace[f.Place.Slug], f)
+	}
+	overnight := map[string]bool{}
+	for _, f := range sel.Running {
+		if sessionStartedAt(f.S).Before(day) {
+			overnight[f.Place.Slug] = true
+		}
 	}
 	part := func(ps *placeSum) float64 { return ps.amount(o.Measure) }
 	if o.Measure == measureHours {
@@ -146,7 +150,10 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
 			}
 			if ps.Sessions == 0 {
-				dp.More = "Continued from the day before"
+				dp.More = "Started earlier that day"
+				if overnight[ps.Slug] {
+					dp.More = "Continued from the day before"
+				}
 			}
 			e.Places = append(e.Places, dp)
 		case len(e.Also) < dayMoreNamed:

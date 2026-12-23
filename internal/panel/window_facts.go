@@ -60,6 +60,14 @@ func (s selection) all() []*fact { return append(slices.Clone(s.Facts), s.Runnin
 // empty reports a window in which nothing started and nothing ran.
 func (s selection) empty() bool { return len(s.Facts) == 0 && s.sum().Busy() == 0 }
 
+// measure is the chosen one, or hours when that is all the window has.
+func (s selection) measure(chosen string) string {
+	if len(s.Facts) == 0 && !s.empty() {
+		return measureHours
+	}
+	return chosen
+}
+
 // shares divides the hours between projects, by slug, so that they add up.
 func (s selection) shares() map[string]float64 {
 	open := map[string]spans{}

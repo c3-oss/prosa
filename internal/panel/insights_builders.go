@@ -99,8 +99,9 @@ const modelShareTopN = 7
 func stackModels(facts []*fact, values func([]*fact) []float64) (series []charts.Dataset, legend []legendRow) {
 	names, groups := splitFacts(facts, factModel)
 	add := func(title, name string, in []*fact) {
-		series = append(series, charts.Dataset{Name: name, Values: values(in)})
-		legend = append(legend, legendRow{Name: name, Title: title, Value: formatPanelInt(int64(len(in)))})
+		drawn := values(in)
+		series = append(series, charts.Dataset{Name: name, Values: drawn})
+		legend = append(legend, legendRow{Name: name, Title: title, Value: formatAmount(measureSessions, sum(drawn))})
 	}
 	top := min(modelShareTopN, len(names))
 	for _, name := range names[:top] {

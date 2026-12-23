@@ -397,7 +397,7 @@ func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Tim
 	if o.Measure == measureHours {
 		facts = sel.all()
 	}
-	tl := newTimeline(sel.Facts, since, until)
+	tl := newTimeline(facts, since, until)
 	out := tl.trend()
 	out.Chart.Stacked, out.Chart.Height = true, 190
 	switch o.Measure {
@@ -418,12 +418,9 @@ func buildRegionTrend(sel selection, regions []*regionSum, since, until time.Tim
 		out.Note = commas(out.Note, "time when several ran at once is split between them")
 	}
 	add := func(name, land, href string, amounts map[string]float64) {
-		var total float64
-		for _, v := range amounts {
-			total += v
-		}
-		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: tl.fill(amounts), Class: land})
-		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: formatAmount(o.Measure, total), URL: href})
+		values := tl.fill(amounts)
+		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: values, Class: land})
+		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: formatAmount(o.Measure, sum(values)), URL: href})
 	}
 	other := map[string]float64{}
 	for i, rs := range regions {
@@ -507,6 +504,8 @@ func (tl timeline) split(groups map[string][]*fact, measure string) map[string]m
 	return out
 }
 
+// fill lays amounts on the axis and leaves out what is off it, so a legend adds
+// up what fill returns.
 func (tl timeline) fill(amounts map[string]float64) []float64 {
 	out := make([]float64, len(tl.labels))
 	for at, v := range amounts {
@@ -515,6 +514,13 @@ func (tl timeline) fill(amounts map[string]float64) []float64 {
 		}
 	}
 	return out
+}
+
+func sum(values []float64) (total float64) {
+	for _, v := range values {
+		total += v
+	}
+	return total
 }
 
 // trendDays lists the local days a trend covers. "All" starts at the first

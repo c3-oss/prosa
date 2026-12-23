@@ -25,7 +25,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := stripQuery(r.URL.Query(), "session", "page", "year", "region")
-	measure := validMeasure(q.Get("by"))
+	measure := wf.Now.measure(validMeasure(q.Get("by")))
 	carry := wf.Query
 
 	places, regions := wf.Now.places(measure)

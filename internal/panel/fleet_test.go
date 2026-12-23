@@ -24,7 +24,7 @@ func TestProfilesListsEveryPairBesideTheOverview(t *testing.T) {
 	for _, want := range []string{
 		`action="/profiles"`, ">Active profiles<", ">Sessions outside default<", "1 of 6", ">17%<",
 		">Sessions per profile<", `data-chart="profile-trend"`, ">Codex / default<", ">Codex / work<", ">Claude Code / default<",
-		">Tokens and spend per profile<", ">By device<", "/sessions?device=dev-1&amp;last=30d", "/sessions?last=30d&amp;profile=work",
+		">Tokens and spend per profile<", ">By device<", "/sessions?device=dev-1&amp;last=30d", "/sessions?agent=codex&amp;device=dev-1&amp;last=30d&amp;profile=work",
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=work"`, `name="profile" value="work"`,
 	} {
 		require.Contains(t, body, want)
@@ -86,7 +86,7 @@ func TestProfilesOverviewKeepsCostCoverage(t *testing.T) {
 	priced.Cost = session.CostSummary{USD: &usd, Status: session.CostCalculated, PricedTokens: 1000}
 	unpriced.Cost = session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: 100}
 	win := factWindow{Since: at.Add(-24 * time.Hour), Until: time.Now()}
-	v := newProfilesOverview([]*fact{priced, unpriced}, nil, win, nil, "30d", func(profileKey) string { return "/" })
+	v := newProfilesOverview(selection{Facts: []*fact{priced, unpriced}}, selection{}, win, nil, func(profileKey) string { return "/" }, url.Values{"last": {"30d"}})
 	require.Equal(t, "$1.25", v.Figures[3].Value)
 	require.Equal(t, "$1.25 (partial)", v.Figures[3].Title)
 	require.Contains(t, v.Figures[3].Note, "9% of tokens have no price")
@@ -175,6 +175,15 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	require.Less(t, strings.Index(body, `id="device-dev-1"`), strings.Index(body, `id="device-dev-9"`), "revoked devices come last")
 	require.Contains(t, getPage(t, p, "/devices?notice=updated"), "Device updated.")
 	require.Contains(t, getPage(t, newFleetPanel(t, nil), "/devices"), "prosa login")
+}
+
+func TestProfileTableLinksKeepTheFilters(t *testing.T) {
+	f := testFact("one", "git@github.com:acme/rocket.git", time.Now().Add(-time.Hour), time.Minute, 1)
+	f.DeviceID, f.Profile = "dev-1", "work"
+	rows := profileDevices([]*fact{f}, nil, url.Values{"last": {"7d"}, "project": {"acme"}, "agent": {"codex", "gemini"}})
+	require.Equal(t, "/sessions?agent=codex&agent=gemini&device=dev-1&last=7d&project=acme", rows[0].DeviceURL)
+	require.Equal(t, "/sessions?agent=codex&device=dev-1&last=7d&project=acme", rows[0].AgentURL)
+	require.Equal(t, "/sessions?agent=codex&device=dev-1&last=7d&profile=work&project=acme", rows[0].ProfileURL)
 }
 
 func TestDeviceActionsNeedTheToken(t *testing.T) {

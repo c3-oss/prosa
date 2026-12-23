@@ -48,6 +48,10 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		sortKey = ""
 	}
 
+	zoom := q.Get("region")
+	inZoom := func(f *fact) bool { return zoom == "" || f.Place.Region == zoom }
+	scoped, scopedPrev := wf.Now.where(inZoom), wf.Prev.where(inZoom)
+	measure = scoped.measure(measure)
 	places, regions := wf.Now.places(measure)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
@@ -57,11 +61,9 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 	total := wf.Now.sum()
 	carry := wf.Query
 
-	zoom := q.Get("region")
-	scoped, scopedPrev, scopedPlaces, scopedRegions := wf.Now, wf.Prev, places, regions
+	scopedPlaces, scopedRegions := places, regions
 	if zoom != "" {
-		inZoom := func(f *fact) bool { return f.Place.Region == zoom }
-		scoped, scopedPrev, scopedPlaces, scopedRegions = wf.Now.where(inZoom), wf.Prev.where(inZoom), nil, nil
+		scopedPlaces, scopedRegions = nil, nil
 		for _, rs := range regions {
 			if rs.Name == zoom {
 				scopedPlaces, scopedRegions = rs.Places, []*regionSum{rs}
@@ -94,7 +96,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Map":      buildMap(scopedRegions, opts),
 		"ScaleURL": withQuery("/projects", q, "scale", map[bool]string{false: "true"}[opts.True]),
 		"Trend":    buildRegionTrend(scoped, scopedRegions, wf.Since, wf.Until, opts),
-		"Groups":   projectGroups(scoped.Facts, scopedPlaces, scopedRegions, sortKey, opts, carry),
+		"Groups":   projectGroups(scoped.all(), scopedPlaces, scopedRegions, sortKey, opts, carry),
 		"Sorts":    sorts,
 		"Window":   windowTitle(wf.Last),
 	})

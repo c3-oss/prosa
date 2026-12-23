@@ -217,7 +217,7 @@ func TestCalendarListsCountFoldedSubagents(t *testing.T) {
 // ended inside them, and more when given.
 func runningPanel(t *testing.T, more ...*prosav1.Session) *Panel {
 	t.Helper()
-	at := time.Now().Add(-12*time.Hour - 30*time.Minute)
+	at := nowFn().Add(-12*time.Hour - 30*time.Minute)
 	s := &prosav1.Session{
 		Id: "earlier", Agent: "codex", Profile: "work", DeviceId: "dev-1", ProjectRemote: "git@github.com:acme/rocket.git", FirstPrompt: "earlier one",
 		StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at.Add(time.Hour)), Usage: &prosav1.TokenUsage{TotalTokens: 5},
@@ -242,6 +242,57 @@ func TestPagesShowHoursWhenNothingStarted(t *testing.T) {
 		require.Contains(t, body, "The hours are from earlier ones that were still running.", page)
 		require.Contains(t, body, "30m", page)
 	}
+}
+
+func TestOverviewsShowHoursWhenNothingStarted(t *testing.T) {
+	setNow(t, calTime("2026-05-20", "18:00"))
+	p := runningPanel(t)
+	home := getPage(t, p, "/?last=12h")
+	require.Contains(t, home, "In the last 12 hours you worked on rocket")
+	require.Contains(t, home, "Started earlier that day")
+	require.NotContains(t, home, "Continued from the day before")
+	projects := getPage(t, p, "/projects?last=12h")
+	require.Contains(t, projects, "1 project in 1 region")
+	require.Contains(t, projects, `aria-label="Map of projects by hours"`)
+	require.Contains(t, projects, "Codex", "the agents of its sessions")
+	require.Contains(t, getPage(t, p, "/projects?last=12h&region=acme"), "acme: 30m with a session running, across 1 project")
+	profiles := getPage(t, p, "/profiles?last=12h")
+	require.Contains(t, profiles, "No session started with any profile in this window.")
+	require.NotContains(t, profiles, "Not used in this window")
+}
+
+func TestLegendsAddUpWhatIsDrawn(t *testing.T) {
+	now := calTime("2026-05-20", "18:00")
+	setNow(t, now)
+	facts := []*fact{
+		testFact("new", "github.com/a/x", now.AddDate(0, 0, -1), time.Hour, 1),
+		testFact("old", "github.com/a/x", now.AddDate(0, 0, -400), time.Hour, 1),
+	}
+	since := now.AddDate(-3, 0, 0)
+	sel := factFilter{Since: since, Until: now}.pick(facts)
+	_, regions := sel.places(measureSessions)
+	require.Equal(t, "1", buildRegionTrend(sel, regions, since, now, regionOptions(measureSessions)).Legend[0].Value)
+	require.Equal(t, "1", fleetTrend(facts, since, now, []fleetSeries{{Name: "all", Facts: facts}}).Legend[0].Value)
+	require.Equal(t, "1", buildModelShare(facts, newTimeline(facts, since, now)).Legend[0].Value)
+	_, legend, counts := agentTrend(facts, newTimeline(facts, since, now))
+	require.Equal(t, "1", legend[0].Value)
+	require.Equal(t, []int64{2}, counts)
+}
+
+// Work that went on into the window is drawn although nothing started then.
+func TestRegionTrendDrawsHoursFromBeforeTheWindow(t *testing.T) {
+	now := calTime("2026-05-20", "18:00")
+	setNow(t, now)
+	since := now.AddDate(0, 0, -365)
+	facts := []*fact{
+		testFact("new", "github.com/a/x", now.AddDate(0, 0, -30), time.Hour, 1),
+		testFact("before", "github.com/a/x", since.Add(-time.Hour), 2*time.Hour, 1),
+	}
+	sel := factFilter{Since: since, Until: now}.pick(facts)
+	_, regions := sel.places(measureHours)
+	trend := buildRegionTrend(sel, regions, since, now, regionOptions(measureHours))
+	require.InDelta(t, 2, sum(trend.Chart.Datasets[0].Values), 1e-9)
+	require.Equal(t, "2h", trend.Legend[0].Value)
 }
 
 func TestDayLogKeepsTheRealStartWhileTheYearLoads(t *testing.T) {

@@ -49,6 +49,18 @@ func groupFacts[K comparable](facts []*fact, key func(*fact) K, order func(a, b 
 	return out
 }
 
+// groupSelection is groupFacts and then the groups that only have sessions from
+// before the window.
+func groupSelection[K comparable](s selection, key func(*fact) K, order func(a, b K) int) []factGroup[K] {
+	out := groupFacts(s.Facts, key, order)
+	for _, g := range groupFacts(s.Running, key, order) {
+		if !slices.ContainsFunc(out, func(o factGroup[K]) bool { return o.Key == g.Key }) {
+			out = append(out, factGroup[K]{Key: g.Key, Sum: &tally{}})
+		}
+	}
+	return out
+}
+
 // fleetSeries is one color of a sessions-over-time chart.
 type fleetSeries struct {
 	Name, Class, URL string
@@ -69,8 +81,9 @@ func fleetTrend(facts []*fact, since, until time.Time, series []fleetSeries) reg
 	out.Chart.Type, out.Chart.Stacked = "bar", true
 	out.Chart.Height, out.Chart.ValueSuffix = fleetTrendHeight, " sessions"
 	for _, s := range series {
-		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: tl.values(s.Facts, measureSessions), Class: s.Class})
-		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: formatPanelInt(int64(len(s.Facts))), URL: s.URL})
+		values := tl.values(s.Facts, measureSessions)
+		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: values, Class: s.Class})
+		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: formatAmount(measureSessions, sum(values)), URL: s.URL})
 	}
 	return out
 }

@@ -26,10 +26,12 @@
         <header class="fleet-head">
           <div><h2>All profiles</h2><p>A profile is one account of an agent, such as a second Claude Code login.</p></div>
         </header>
-        {{if not .Rows}}
+        {{if not .HasData}}
           {{template "nothing" (list "No sessions match." $.Filters)}}
         {{else}}
         {{template "figures" .Figures}}
+
+        {{if not .Started}}{{template "none-started" "with any profile"}}{{else}}
 
         <section class="sheet">
           {{template "sheet-head" (list "Sessions per profile" (commas .Trend.Bucket .Trend.Note))}}
@@ -73,6 +75,7 @@
             </tbody>
           </table></div>
         </section>
+        {{end}}
         {{end}}
       {{end}}
 

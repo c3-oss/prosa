@@ -47,6 +47,8 @@ type profileDeviceRow struct {
 }
 
 type profilesOverview struct {
+	HasData bool
+	Started bool
 	Figures []figure
 	Trend   regionTrend
 	Rows    []profileRow
@@ -100,7 +102,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		listed.Agents, listed.Profiles = nil, nil
 	}
 	everyone, mine := win.now(listed), win.now(ff)
-	groups := groupFacts(everyone.Facts, profileOf, profileKey.compare)
+	groups := groupSelection(everyone, profileOf, profileKey.compare)
 	prev := win.before(ff)
 
 	carry := stripQuery(q, "agent", "profile", "session", "page")
@@ -129,7 +131,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if one == nil {
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, c.Agents, c.Projects, c.Devices, c.Profiles)
 		data["Filters"] = newPageFilters(r, "/profiles", last, active, defaultLast, menus...)
-		data["Overview"] = newProfilesOverview(mine.Facts, prev.Facts, win, devices, last, profileURL)
+		data["Overview"] = newProfilesOverview(mine, prev, win, devices, profileURL, withLast(q, last))
 	} else {
 		// The list picks the agent and profile, so the menus leave them out.
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, nil, c.Projects, c.Devices, nil)
@@ -171,10 +173,11 @@ func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Tim
 	return list, quiet
 }
 
-func newProfilesOverview(facts, prev []*fact, win factWindow, devices deviceNames, last string, link func(profileKey) string) *profilesOverview {
+func newProfilesOverview(now, prev selection, win factWindow, devices deviceNames, link func(profileKey) string, query url.Values) *profilesOverview {
+	facts := now.Facts
 	groups := groupFacts(facts, profileOf, profileKey.compare)
-	before := groupFacts(prev, profileOf, profileKey.compare)
-	total, was := sumFacts(facts), sumFacts(prev)
+	active := func(s selection) int { return len(groupSelection(s, profileOf, profileKey.compare)) }
+	total, was := now.sum(), prev.sum()
 	outside := func(facts []*fact) (n int64) {
 		for _, f := range facts {
 			if f.Profile != session.DefaultProfile {
@@ -190,8 +193,8 @@ func newProfilesOverview(facts, prev []*fact, win factWindow, devices deviceName
 		return measureDelta(measure, now, before)
 	}
 	spend, spendNote := spendFigure(total)
-	v := &profilesOverview{Figures: []figure{
-		{Label: "Active profiles", Value: formatPanelInt(int64(len(groups))), Delta: delta("", float64(len(groups)), float64(len(before)))},
+	v := &profilesOverview{HasData: !now.empty(), Started: len(facts) > 0, Figures: []figure{
+		{Label: "Active profiles", Value: formatPanelInt(int64(active(now))), Delta: delta("", float64(active(now)), float64(active(prev)))},
 		{
 			Label: "Sessions outside default", Value: formatShare(float64(outside(facts)), float64(total.Sessions)),
 			Note: formatPanelInt(outside(facts)) + " of " + formatPanelInt(total.Sessions),
@@ -220,20 +223,27 @@ func newProfilesOverview(facts, prev []*fact, win factWindow, devices deviceName
 		v.Rows[i].Percent = percentOf(v.Rows[i].tokens, most)
 	}
 	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.tokens, a.tokens) })
-	v.Devices = profileDevices(facts, devices, last)
+	v.Devices = profileDevices(facts, devices, query)
 	return v
 }
 
-func profileDevices(facts []*fact, devices deviceNames, last string) []profileDeviceRow {
-	link := func(key, value string) string {
-		return "/sessions?" + url.Values{key: {value}, "last": {last}}.Encode()
-	}
+func withLast(q url.Values, last string) url.Values {
+	out := stripQuery(q, "session", "page")
+	out.Set("last", last)
+	return out
+}
+
+// profileDevices counts by device, agent and profile. Each name of a row
+// narrows the page's filters further than the one before it.
+func profileDevices(facts []*fact, devices deviceNames, query url.Values) []profileDeviceRow {
+	link := func(set ...string) string { return withQuery("/sessions", query, set...) }
 	var out []profileDeviceRow
 	for _, d := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, devices.compare) {
 		for i, g := range groupFacts(d.Facts, profileOf, profileKey.compare) {
 			out = append(out, profileDeviceRow{
 				Mark: agentMark(g.Key.Agent), Device: devices.of(d.Key), Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
-				DeviceURL: link("device", d.Key), AgentURL: link("agent", g.Key.Agent), ProfileURL: link("profile", g.Key.Profile),
+				DeviceURL: link("device", d.Key), AgentURL: link("device", d.Key, "agent", g.Key.Agent),
+				ProfileURL: link("device", d.Key, "agent", g.Key.Agent, "profile", g.Key.Profile),
 				Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
 				Last: relativeTime(g.Sum.Last), LastFull: stamp(g.Sum.Last), Repeated: i > 0,
 			})

@@ -251,15 +251,16 @@ func delegationTrend(facts []*fact, tl timeline) charts.Spec {
 	}
 }
 
-// agentTrend stacks sessions over time by agent. Counts follow the legend.
+// agentTrend stacks sessions over time by agent. Counts are of the whole
+// window, in the order of the legend.
 func agentTrend(facts []*fact, tl timeline) (spec charts.Spec, legend []legendRow, counts []int64) {
 	names, groups := splitFacts(facts, factAgent)
 	spec = charts.Spec{Type: "bar", Labels: tl.labels, Stacked: true, ValueSuffix: " sessions", Height: 280}
 	for _, name := range names {
-		n := int64(len(groups[name]))
-		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: tl.values(groups[name], measureSessions)})
-		legend = append(legend, legendRow{Name: name, Value: formatPanelInt(n)})
-		counts = append(counts, n)
+		values := tl.values(groups[name], measureSessions)
+		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: values})
+		legend = append(legend, legendRow{Name: name, Value: formatAmount(measureSessions, sum(values))})
+		counts = append(counts, int64(len(groups[name])))
 	}
 	paintAgents(&spec, legend)
 	return spec, legend, counts
