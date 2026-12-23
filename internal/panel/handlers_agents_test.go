@@ -563,6 +563,14 @@ func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
 	_, say := runNews(i18n.English, runLine{Run: run, Error: run.Error}, messages)
 	require.Equal(t, "Overloaded. Your last message was not sent, because the run ended before it. Send it again if you still want it.", say.Text)
 	require.Contains(t, askedLines(i18n.English, messages)[1].How, "not sent")
+
+	// One that may have started is there too, without the advice to send it again.
+	lost := "This was on its way when its machine was taken off the list."
+	run.State, run.Error, messages[1].Outcome, messages[1].Error = "interrupted", lost, "interrupted", lost
+	require.Len(t, pendingGroups(messages, nil, 0, false), 1)
+	_, say = runNews(i18n.English, runLine{Run: run, Error: run.Error}, messages)
+	require.Equal(t, lost, say.Text)
+	require.Contains(t, askedLines(i18n.English, messages)[1].How, "cut off")
 }
 
 func TestParsePatchNumbersLines(t *testing.T) {

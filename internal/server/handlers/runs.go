@@ -892,18 +892,18 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 	return connect.NewResponse(&prosav1.ControlRunResponse{Run: run}), nil
 }
 
-// deleteRun removes a run that never started. One that did is the record of
-// who started what, so it stays.
+// deleteRun removes a run that never started. One that did, or may have, is the
+// record of who started what, so it stays.
 func (h *RunsHandler) deleteRun(ctx context.Context, msg *prosav1.ControlRunRequest) (*connect.Response[prosav1.ControlRunResponse], error) {
 	run, err := h.change(ctx, msg.Id, msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, _ asker) error {
 		var sent int
 		if err := tx.QueryRow(ctx, `
-			SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND (started_at IS NOT NULL OR sent_at IS NOT NULL AND outcome = '')
+			SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND (started_at IS NOT NULL OR sent_at IS NOT NULL AND outcome IN ('', 'interrupted'))
 		`, run.Id).Scan(&sent); err != nil {
 			return err
 		}
 		if sent > 0 {
-			return refused("this run has started, so it stays in the record")
+			return refused("this run was sent to its machine, so it stays in the record")
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM runs WHERE id = $1`, run.Id)
 		return err

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -102,6 +103,9 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 	}
 	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		if len(messages) > 0 {
+			if err := tookAfterAll(ctx, tx, device, messages); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE run_messages m SET started_at = NOW() FROM runs r
 				WHERE r.id = m.run_id AND r.device_id = $1 AND m.id = ANY($2) AND m.started_at IS NULL
@@ -131,6 +135,24 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 		}
 		return nil
 	})
+}
+
+// tookAfterAll opens again what lostOnTheWay gave up on, because the machine has
+// it. The lock comes first, as in a report.
+func tookAfterAll(ctx context.Context, tx pgx.Tx, device string, messages []int64) error {
+	if _, err := tx.Exec(ctx, `
+		SELECT 1 FROM runs WHERE device_id = $1 AND id IN (SELECT run_id FROM run_messages WHERE id = ANY($2)) ORDER BY id FOR UPDATE
+	`, device, messages); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		WITH taken AS (
+			UPDATE run_messages m SET outcome = '', error = '', finished_at = NULL, started_at = NOW() FROM runs r
+			WHERE r.id = m.run_id AND r.device_id = $1 AND m.id = ANY($2) AND m.outcome = 'interrupted' AND m.started_at IS NULL
+			RETURNING m.run_id)
+		UPDATE runs SET state = 'queued', error = '', finished_at = NULL, updated_at = NOW() WHERE id IN (SELECT run_id FROM taken) AND state = 'interrupted'
+	`, device, messages)
+	return err
 }
 
 // neverSent settles a message that was on its way when the run was stopped and
@@ -222,9 +244,10 @@ const (
 	// begun is for a run r of which its machine took something.
 	begun = `(r.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM run_messages b WHERE b.run_id = r.id AND b.started_at IS NOT NULL))`
 	// waitsSince is when a message m came to wait for nothing but its machine. The
-	// time that the agent needed for the message before it does not count. One that
-	// was sent and never acknowledged got lost on the way, and waits again.
-	waitsSince = `GREATEST(m.created_at, m.sent_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id))`
+	// time that the agent needed for the message before it does not count, and
+	// while the machine has that one or it is on its way, there is no such time.
+	waitsSince = `CASE WHEN NOT EXISTS (SELECT 1 FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id AND p.outcome = '' AND p.sent_at IS NOT NULL)
+		THEN GREATEST(m.created_at, m.sent_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) END`
 )
 
 // takeOff removes a machine from the list. When it comes back, it starts nothing
@@ -233,20 +256,9 @@ func takeOff(ctx context.Context, tx pgx.Tx, device string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM runners WHERE device_id = $1`, device); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `
-		SELECT DISTINCT o.run_id FROM run_orders o JOIN runs r ON r.id = o.run_id WHERE r.device_id = $1 AND o.kind = 'stop' AND o.done_at IS NULL
-	`, device)
-	if err != nil {
+	if err := lostOnTheWay(ctx, tx, device, 0,
+		"This was on its way when its machine was taken off the list. It may have started there, so look there before you ask for it again."); err != nil {
 		return err
-	}
-	stopped, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, id := range stopped {
-		if err := neverSent(ctx, tx, id); err != nil {
-			return err
-		}
 	}
 	return putAside(ctx, tx, device, 0,
 		"The machine that this waited for was taken off the list, so it did not start.",
@@ -255,14 +267,62 @@ func takeOff(ctx context.Context, tx pgx.Tx, device string) error {
 
 // tooOld puts aside what waited too long.
 func tooOld(ctx context.Context, tx pgx.Tx, device string) error {
+	if err := lostOnTheWay(ctx, tx, device, runs.StartWaits,
+		"This was sent more than 12 hours ago, and its machine did not say that it has it. It may have started there, so look there before you ask for it again."); err != nil {
+		return err
+	}
 	return putAside(ctx, tx, device, runs.StartWaits,
 		"This waited for its machine for more than 12 hours, so it did not start by itself.",
 		"Your last message was not sent, because it waited for its machine for more than 12 hours.")
 }
 
-// putAside saves the runs that waited this long, for their owner to start again,
-// with the replies behind them. A reply to a run that began is not sent, and the
-// run is again how it was.
+// lostOnTheWay ends the runs with a message that was sent this long ago and that
+// the machine never acknowledged. The agent may be at work there, so the run stays
+// with its machine and starts nowhere else. What the machine says later counts.
+func lostOnTheWay(ctx context.Context, tx pgx.Tx, device string, after time.Duration, why string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT r.id FROM runs r WHERE r.device_id = $1 AND r.state = 'queued' AND EXISTS (
+			SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.outcome = '' AND m.started_at IS NULL AND m.sent_at <= NOW() - make_interval(secs => $2))
+		ORDER BY r.id FOR UPDATE
+	`, device, after.Seconds())
+	if err != nil {
+		return err
+	}
+	lost, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range lost {
+		tag, err := tx.Exec(ctx, `
+			UPDATE run_messages SET outcome = 'interrupted', error = $2, finished_at = NOW()
+			WHERE run_id = $1 AND outcome = '' AND started_at IS NULL AND sent_at IS NOT NULL
+		`, id, why)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 { // the machine said something just now
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run ended before it.', finished_at = NOW() WHERE run_id = $1 AND outcome = ''
+		`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE runs SET state = 'interrupted', error = $2, activity = '', seen = FALSE, finished_at = NOW(), updated_at = NOW() WHERE id = $1
+		`, id, why); err != nil {
+			return err
+		}
+		if err := tellRun(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// putAside saves the runs that waited this long and were never sent, for their
+// owner to start again, with the replies behind them. A reply to a run that began
+// is not sent, and the run is again how it was.
 func putAside(ctx context.Context, tx pgx.Tx, device string, after time.Duration, why, whyReply string) error {
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT m.run_id FROM run_messages m JOIN runs r ON r.id = m.run_id
@@ -277,7 +337,7 @@ func putAside(ctx context.Context, tx pgx.Tx, device string, after time.Duration
 		return err
 	}
 	for _, id := range old {
-		if _, err := tx.Exec(ctx, `UPDATE run_messages SET held = TRUE, sent_at = NULL WHERE run_id = $1 AND outcome = ''`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE run_messages SET held = TRUE WHERE run_id = $1 AND outcome = ''`, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runs SET state = 'saved', error = $2, updated_at = NOW() WHERE id = $1`, id, why); err != nil {
@@ -290,7 +350,7 @@ func putAside(ctx context.Context, tx pgx.Tx, device string, after time.Duration
 	rows, err = tx.Query(ctx, `
 		UPDATE run_messages m SET outcome = 'stopped', error = $3, finished_at = NOW() FROM runs r
 		WHERE r.id = m.run_id AND r.device_id = $1 AND (r.state = 'queued' OR $2 = 0) AND `+begun+`
-		  AND NOT m.held AND m.started_at IS NULL AND m.outcome = '' AND `+waitsSince+` <= NOW() - make_interval(secs => $2)
+		  AND NOT m.held AND m.started_at IS NULL AND m.outcome = '' AND ($2 = 0 OR `+waitsSince+` <= NOW() - make_interval(secs => $2))
 		RETURNING m.run_id
 	`, device, after.Seconds(), whyReply)
 	if err != nil {
@@ -449,13 +509,19 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 	}
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		var state, outcome, problem string
+		var lost bool // a later message may have started, and nobody knows
 		err := tx.QueryRow(ctx, `
-			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1 AND started_at IS NOT NULL), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
-		`, r.Id, device, req.Msg.MessageId).Scan(&state, &problem, &outcome)
+			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1 AND started_at IS NOT NULL), ''),
+				EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1 AND id > $3 AND outcome = 'interrupted' AND started_at IS NULL)
+			FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
+		`, r.Id, device, req.Msg.MessageId).Scan(&state, &problem, &outcome, &lost)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // a run of another machine
 		}
 		if err != nil {
+			return err
+		}
+		if err := tookAfterAll(ctx, tx, device, []int64{req.Msg.MessageId}); err != nil {
 			return err
 		}
 		// The end of a message comes again when changes are settled or an answer
@@ -464,6 +530,8 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		switch {
 		case again && state == runs.Queued:
 			r.State, r.Error, r.Activity = runs.Queued, "", ""
+		case again && lost && state == runs.Interrupted:
+			r.State, r.Error = state, cmp.Or(r.Error, problem)
 		case again && r.State == runs.Stopped && state != runs.Stopped && runs.Ended(state): // there was nothing left to stop
 			r.State = state
 			if r.Error == "" {
