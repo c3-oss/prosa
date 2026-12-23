@@ -33,8 +33,21 @@ func NewOrganizationsHandler(pool *pgxpool.Pool, obj *storage.ObjectStore) *Orga
 	return &OrganizationsHandler{Pool: pool, Obj: obj}
 }
 
-// personColumns name a person p: their ID, name and first address.
-const personColumns = `p.id, p.name, COALESCE((SELECT email FROM person_emails WHERE person_id = p.id ORDER BY added_at, email LIMIT 1), '')`
+// addressIn is the address that an organization knows a person by. The others
+// they have are not its business.
+func addressIn(organization, person string) string {
+	return `COALESCE((SELECT email FROM organization_people WHERE organization_id = ` + organization + ` AND person_id = ` + person + `),
+		(SELECT email FROM person_emails WHERE person_id = ` + person + ` ORDER BY added_at, email LIMIT 1), '')`
+}
+
+// personIn names a person p to an organization: their ID, name and address.
+func personIn(organization string) string { return `p.id, p.name, ` + addressIn(organization, "p.id") }
+
+// These change when what a form about a person or a team says has changed.
+const (
+	personVersion = `md5(jsonb_build_array(op.role, ARRAY(SELECT team_id FROM team_people WHERE organization_id = op.organization_id AND person_id = op.person_id ORDER BY team_id))::text)`
+	teamVersion   = `md5(jsonb_build_array(t.name, ARRAY(SELECT person_id FROM team_people JOIN organization_people op USING (organization_id, person_id) WHERE team_id = t.id AND op.left_at IS NULL ORDER BY person_id))::text)`
+)
 
 func scanPerson(row pgx.CollectableRow, more ...any) (*prosav1.Person, error) {
 	var p prosav1.Person
@@ -74,7 +87,7 @@ func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[
 				SELECT email, p.id FROM unnest($1::text[]) AS email, people p WHERE p.founder ON CONFLICT DO NOTHING`, owned); err != nil {
 				return err
 			}
-			emails = owned
+			emails = normalEmails(append(owned, emails...))
 		}
 		err := tx.QueryRow(ctx, `
 			SELECT e.email, p.id FROM person_emails e JOIN people p ON p.id = e.person_id
@@ -129,7 +142,7 @@ func (h *OrganizationsHandler) ListAccounts(ctx context.Context, _ *connect.Requ
 		return struct{}{}, nil
 	}, `
 		SELECT * FROM (
-			SELECT `+personColumns+` AS email, o.id AS organization_id, o.name AS organization, op.role,
+			SELECT `+personIn("o.id")+` AS email, o.id AS organization_id, o.name AS organization, op.role,
 			       ARRAY(SELECT t.name FROM team_people tp JOIN teams t ON t.id = tp.team_id WHERE tp.organization_id = o.id AND tp.person_id = p.id ORDER BY lower(t.name)) AS teams,
 			       (SELECT COUNT(*) FROM organization_people c WHERE c.organization_id = o.id AND c.left_at IS NULL) AS people, FALSE AS invited
 			FROM organization_people op JOIN people p ON p.id = op.person_id JOIN organizations o ON o.id = op.organization_id
@@ -138,7 +151,7 @@ func (h *OrganizationsHandler) ListAccounts(ctx context.Context, _ *connect.Requ
 			SELECT i.email, '', i.email, o.id, o.name, i.role,
 			       ARRAY(SELECT name FROM teams WHERE id = ANY(i.team_ids) ORDER BY lower(name)), 0, TRUE
 			FROM invitations i JOIN organizations o ON o.id = i.organization_id
-			WHERE i.email NOT IN (SELECT email FROM person_emails)
+			WHERE NOT EXISTS (SELECT 1 FROM person_emails e JOIN organization_people op ON op.person_id = e.person_id AND op.left_at IS NULL WHERE e.email = i.email)
 		) accounts
 		WHERE email <> ''
 		ORDER BY lower(organization), array_position(ARRAY['owner', 'admin', 'member'], role), lower(name), email`)
@@ -227,29 +240,30 @@ func people(ctx context.Context, db querier, caller auth.Caller, cond string, va
 		var teams []string
 		var joined time.Time
 		var left *time.Time
-		p, err := scanPerson(row, &role, &teams, &joined, &left)
+		var version string
+		p, err := scanPerson(row, &role, &teams, &joined, &left, &version)
 		if err != nil {
 			return nil, err
 		}
 		p.Role, p.TeamIds, p.JoinedAt, p.LeftAt = role, teams, timestamppb.New(joined), optionalTime(left)
-		p.Level = levelOf(caller.Scope, p.Id)
+		p.Level, p.Version = levelOf(caller.Scope, p.Id), version
 		return p, nil
 	}, `
-		SELECT `+personColumns+` AS email, op.role,
+		SELECT `+personIn("$1")+` AS email, op.role,
 		       ARRAY(SELECT team_id FROM team_people tp WHERE tp.organization_id = op.organization_id AND tp.person_id = p.id ORDER BY team_id),
-		       op.joined_at, op.left_at
+		       op.joined_at, op.left_at, `+personVersion+`
 		FROM organization_people op JOIN people p ON p.id = op.person_id
 		WHERE op.organization_id = $1 AND `+cond+`
-		ORDER BY op.left_at IS NOT NULL, lower(COALESCE(NULLIF(p.name, ''), (SELECT MIN(email) FROM person_emails WHERE person_id = p.id))), p.id`,
+		ORDER BY op.left_at IS NOT NULL, lower(COALESCE(NULLIF(p.name, ''), `+addressIn("$1", "p.id")+`)), p.id`,
 		caller.Organization, value)
 }
 
 func teams(ctx context.Context, db querier, organization string) ([]*prosav1.Team, error) {
 	return collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Team, error) {
 		var t prosav1.Team
-		return &t, row.Scan(&t.Id, &t.Name, &t.PersonIds)
+		return &t, row.Scan(&t.Id, &t.Name, &t.PersonIds, &t.Version)
 	}, `
-		SELECT t.id, t.name, ARRAY(SELECT person_id FROM team_people WHERE team_id = t.id ORDER BY person_id)
+		SELECT t.id, t.name, ARRAY(SELECT person_id FROM team_people WHERE team_id = t.id ORDER BY person_id), `+teamVersion+`
 		FROM teams t WHERE t.organization_id = $1 ORDER BY lower(t.name)`, organization)
 }
 
@@ -264,8 +278,7 @@ func invitations(ctx context.Context, db querier, cond string, value string) ([]
 	}, `
 		SELECT i.id, i.email, i.role, i.team_ids,
 		       ARRAY(SELECT name FROM teams WHERE organization_id = i.organization_id AND id = ANY(i.team_ids) ORDER BY lower(name)),
-		       i.created_at, o.id, o.name, p.name,
-		       COALESCE((SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '')
+		       i.created_at, o.id, o.name, p.name, `+addressIn("o.id", "p.id")+`
 		FROM invitations i JOIN organizations o ON o.id = i.organization_id JOIN people p ON p.id = i.invited_by
 		WHERE `+cond+` ORDER BY i.created_at, i.id`, value)
 }
@@ -290,7 +303,7 @@ func describeInvitations(ctx context.Context, db querier, list []*prosav1.Invita
 			}
 			return struct{}{}, nil
 		}, `
-			SELECT `+personColumns+`, bool_or(seen.sessions)
+			SELECT `+personIn("$1")+`, bool_or(seen.sessions)
 			FROM (
 				SELECT tp.person_id, a.level = 'sessions' AS sessions
 				FROM team_access a JOIN team_people tp ON tp.team_id = a.viewer_team
@@ -357,7 +370,7 @@ func (h *OrganizationsHandler) Get(ctx context.Context, _ *connect.Request[prosa
 			p.Level = auth.SeeSessions
 		}
 		return p, nil
-	}, `SELECT `+personColumns+`, sight.sessions FROM `+auth.Sight+` sight JOIN people p ON p.id = sight.viewer
+	}, `SELECT `+personIn("$1")+`, sight.sessions FROM `+auth.Sight+` sight JOIN people p ON p.id = sight.viewer
 		WHERE sight.organization_id = $1 AND sight.seen = $2 ORDER BY lower(p.name), p.id`, caller.Organization, caller.Person); err != nil {
 		return nil, asConnect(err)
 	}
@@ -427,8 +440,7 @@ func (h *OrganizationsHandler) ListActivity(ctx context.Context, req *connect.Re
 		}
 		return &a, err
 	}, `
-		SELECT a.id, a.at, a.action, a.detail, COALESCE(p.name, ''),
-		       COALESCE((SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '')
+		SELECT a.id, a.at, a.action, a.detail, COALESCE(p.name, ''), `+addressIn("$1", "p.id")+`
 		FROM organization_activity a LEFT JOIN people p ON p.id = a.person_id
 		WHERE a.organization_id = $1 AND ($2 = 0 OR a.id < $2)
 		ORDER BY a.id DESC LIMIT $3`, caller.Organization, req.Msg.Before, limit+1)

@@ -66,12 +66,16 @@ message Person {
   int32 devices = 9;
   // sessions in the organization. Set for admins and owners.
   int32 sessions = 10;
+  // version changes with the role and the teams.
+  string version = 11;
 }
 
 message Team {
   string id = 1;
   string name = 2;
   repeated string person_ids = 3;
+  // version changes with the name and the people.
+  string version = 4;
 }
 
 // Access lets the people of one team see those of another, or each other when
@@ -223,10 +227,13 @@ message OrganizationsServiceWithdrawInvitationRequest {
 }
 message OrganizationsServiceWithdrawInvitationResponse {}
 
+// UpdatePerson and SaveTeam say all there is, so they are refused when someone
+// else has changed it since the version that was read.
 message OrganizationsServiceUpdatePersonRequest {
   string person_id = 1;
   string role = 2;
   repeated string team_ids = 3;
+  string version = 4;
 }
 message OrganizationsServiceUpdatePersonResponse {}
 
@@ -241,6 +248,7 @@ message OrganizationsServiceSaveTeamRequest {
   string name = 2;
   string level = 3;
   repeated string person_ids = 4;
+  string version = 5; // of the team, when there is one
 }
 message OrganizationsServiceSaveTeamResponse {
   string id = 1;
@@ -255,6 +263,8 @@ message OrganizationsServiceSetAccessRequest {
   string viewer_team = 1;
   string seen_team = 2;
   string level = 3; // "" takes the rule away
+  // before is what the rule said when it was read. Set for a change to one.
+  optional string before = 4;
 }
 message OrganizationsServiceSetAccessResponse {}
 

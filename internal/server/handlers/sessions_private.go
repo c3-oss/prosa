@@ -23,13 +23,13 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 		if err := auth.Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, caller.Person); err != nil {
+		if err := lockPerson(ctx, tx, caller.Person); err != nil {
 			return err
 		}
-		query := `WITH RECURSIVE family AS (
-			SELECT id, person_id, organization_id FROM sessions s
-			WHERE organization_id = $2 AND person_id = $3 AND started_at < $1
-			  AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id = s.parent_session_id AND ` + sameOwner + `)` + below
+		// All until a moment are those that began a family here by then. One whose
+		// family began in another organization follows that when it is private.
+		first := `organization_id = $2 AND person_id = $3 AND started_at < $1
+			AND NOT EXISTS (SELECT 1 FROM sessions o WHERE ` + startedBy + ` AND (o.organization_id = s.organization_id OR (o.private AND NOT $4)))`
 		args := []any{tsToTime(req.Msg.StartedBefore), caller.Organization, caller.Person, req.Msg.Private}
 		if req.Msg.Id != "" {
 			var found bool
@@ -42,22 +42,20 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 			}
 			// A private session has nothing below it that others read.
 			var inside bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE s.id = $1 AND o.private)`,
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON `+startedBy+` WHERE s.id = $1 AND o.private)`,
 				req.Msg.Id).Scan(&inside); err != nil {
 				return err
 			}
 			if inside && !req.Msg.Private {
 				return refuse(connect.CodeFailedPrecondition, "The session that started this one is Only you. Share that one.")
 			}
-			query, args[0] = family, req.Msg.Id
+			first, args[0] = `id = $1`, req.Msg.Id
 		}
-		tag, err := tx.Exec(ctx, query+`UPDATE sessions s SET private = $4 FROM family f
-			WHERE s.id = f.id AND s.organization_id = $2 AND s.person_id = $3 AND s.private <> $4`, args...)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		out.Changed = int32(tag.RowsAffected())
-		return bumpSeen(ctx, tx, caller.Organization)
+		// Only you goes with the family wherever it is. Sharing is for here.
+		var err error
+		out.Changed, err = markPrivate(ctx, tx, familyOf(first, !req.Msg.Private)+`UPDATE sessions s SET private = $4 FROM family f
+			WHERE s.id = f.id AND (s.organization_id = $2 OR $4) AND s.person_id = $3 AND s.private <> $4`, args...)
+		return err
 	})
 	if err != nil {
 		return nil, asConnect(err)

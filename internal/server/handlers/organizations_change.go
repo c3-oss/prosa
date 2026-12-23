@@ -82,7 +82,7 @@ func (c change) log(ctx context.Context, action string, detail ...string) error 
 		}
 	}
 	_, err := c.Exec(ctx, `INSERT INTO organization_activity(organization_id, person_id, action, detail)
-		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), (SELECT split_part(MIN(email), '@', 1) FROM person_emails WHERE person_id = p.id), ''))
+		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), split_part(`+addressIn("$1", "p.id")+`, '@', 1)))
 		FROM people p WHERE p.id = $2`,
 		c.caller.Organization, c.caller.Person, action, values)
 	return err
@@ -90,16 +90,16 @@ func (c change) log(ctx context.Context, action string, detail ...string) error 
 
 // member is another person in the organization.
 type member struct {
-	name, role string
-	left       bool
+	name, role, version string
+	left                bool
 }
 
 func (c change) member(ctx context.Context, person string) (member, error) {
 	var m member
 	var id, email string
-	err := c.QueryRow(ctx, `SELECT `+personColumns+`, op.role, op.left_at IS NOT NULL
+	err := c.QueryRow(ctx, `SELECT `+personIn("$1")+`, op.role, op.left_at IS NOT NULL, `+personVersion+`
 		FROM organization_people op JOIN people p ON p.id = op.person_id
-		WHERE op.organization_id = $1 AND op.person_id = $2`, c.caller.Organization, person).Scan(&id, &m.name, &email, &m.role, &m.left)
+		WHERE op.organization_id = $1 AND op.person_id = $2`, c.caller.Organization, person).Scan(&id, &m.name, &email, &m.role, &m.left, &m.version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, refuse(connect.CodeNotFound, "This person is not in the organization.")
 	}
@@ -187,7 +187,7 @@ func (h *OrganizationsHandler) Create(ctx context.Context, req *connect.Request[
 		if _, err := tx.Exec(ctx, `INSERT INTO organizations(id, name) VALUES ($1, $2)`, c.caller.Organization, name); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, 'owner')`, c.caller.Organization, c.caller.Person); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ($1, $2, $3, 'owner')`, c.caller.Organization, c.caller.Person, c.caller.Email); err != nil {
 			return err
 		}
 		return c.log(ctx, "organization.created", "organization", name)
@@ -224,9 +224,9 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 				return refuse(connect.CodeAborted, "What you would join has just changed. Read it again.")
 			}
 		}
-		var role string
+		var email, role string
 		var teams []string
-		err = tx.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 RETURNING role, team_ids`, req.Msg.Id).Scan(&role, &teams)
+		err = tx.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 RETURNING email, role, team_ids`, req.Msg.Id).Scan(&email, &role, &teams)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return gone
 		}
@@ -238,10 +238,10 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 		}
 		// Someone who is here already, under another address, keeps their role: an
 		// invitation must not be a way to make an owner a member.
-		tag, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, $3)
-			ON CONFLICT (organization_id, person_id) DO UPDATE SET role = EXCLUDED.role, joined_at = NOW(), left_at = NULL
+		tag, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, role, email) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (organization_id, person_id) DO UPDATE SET role = EXCLUDED.role, email = EXCLUDED.email, joined_at = NOW(), left_at = NULL
 			WHERE organization_people.left_at IS NOT NULL`,
-			c.caller.Organization, c.caller.Person, role)
+			c.caller.Organization, c.caller.Person, role, email)
 		if err != nil {
 			return err
 		}
@@ -292,9 +292,10 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 		if err != nil {
 			return err
 		}
+		// Only by the address that is known here: another one of theirs is not told.
 		var here bool
-		if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op JOIN person_emails e ON e.person_id = op.person_id
-			WHERE op.organization_id = $1 AND op.left_at IS NULL AND e.email = $2)`, c.caller.Organization, email).Scan(&here); err != nil {
+		if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op
+			WHERE op.organization_id = $1 AND op.left_at IS NULL AND `+addressIn("$1", "op.person_id")+` = $2)`, c.caller.Organization, email).Scan(&here); err != nil {
 			return err
 		}
 		if here {
@@ -349,6 +350,9 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 		}
 		if m.left {
 			return refuse(connect.CodeFailedPrecondition, "%s has left. Invite them again.", m.name)
+		}
+		if m.version != req.Msg.Version {
+			return refuse(connect.CodeAborted, "Someone else has just changed the role or the teams of %s. This is how they are now.", m.name)
 		}
 		if m.role != req.Msg.Role {
 			if m.role == auth.RoleOwner && c.caller.Role != auth.RoleOwner {
@@ -473,13 +477,20 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 			if err := c.log(ctx, "team.created", "team", name); err != nil {
 				return err
 			}
-			if err := c.setAccess(ctx, out.Id, out.Id, req.Msg.Level); err != nil {
+			if err := c.setAccess(ctx, out.Id, out.Id, req.Msg.Level, nil); err != nil {
 				return err
 			}
 		} else {
 			before, err := c.teamNames(ctx, []string{out.Id})
 			if err != nil {
 				return err
+			}
+			var version string
+			if err := c.QueryRow(ctx, `SELECT `+teamVersion+` FROM teams t WHERE t.id = $1`, out.Id).Scan(&version); err != nil {
+				return err
+			}
+			if version != req.Msg.Version {
+				return refuse(connect.CodeAborted, "Someone else has just changed the team %s. This is how it is now.", before)
 			}
 			if before != name {
 				if err := c.nameTeam(ctx, name, `UPDATE teams SET name = $3 WHERE organization_id = $1 AND id = $2`, c.caller.Organization, out.Id, name); err != nil {
@@ -511,7 +522,7 @@ func (c change) setPeople(ctx context.Context, team, name string, ids []string) 
 			p, err := scanPerson(row)
 			return p.Name, err
 		}, `WITH changed AS (`+query+` RETURNING person_id)
-			SELECT `+personColumns+` FROM changed JOIN people p ON p.id = changed.person_id ORDER BY lower(p.name)`, c.caller.Organization, team, ids)
+			SELECT `+personIn("$1")+` FROM changed JOIN people p ON p.id = changed.person_id ORDER BY lower(p.name)`, c.caller.Organization, team, ids)
 		if err != nil || len(names) == 0 {
 			return err
 		}
@@ -547,12 +558,14 @@ func (h *OrganizationsHandler) DeleteTeam(ctx context.Context, req *connect.Requ
 
 func (h *OrganizationsHandler) SetAccess(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSetAccessRequest]) (*connect.Response[prosav1.OrganizationsServiceSetAccessResponse], error) {
 	err := h.change(ctx, func(c change) error {
-		return c.setAccess(ctx, req.Msg.ViewerTeam, req.Msg.SeenTeam, req.Msg.Level)
+		return c.setAccess(ctx, req.Msg.ViewerTeam, req.Msg.SeenTeam, req.Msg.Level, req.Msg.Before)
 	})
 	return connect.NewResponse(&prosav1.OrganizationsServiceSetAccessResponse{}), err
 }
 
-func (c change) setAccess(ctx context.Context, viewer, seen, level string) error {
+// setAccess makes, changes or takes away a rule. read is what the rule said to
+// whoever changes it, nil for a new one.
+func (c change) setAccess(ctx context.Context, viewer, seen, level string, read *string) error {
 	if level != "" && level != auth.SeeFigures && level != auth.SeeSessions {
 		return refuse(connect.CodeInvalidArgument, "Choose what they can see.")
 	}
@@ -571,6 +584,9 @@ func (c change) setAccess(ctx context.Context, viewer, seen, level string) error
 	}
 	if before == level {
 		return nil
+	}
+	if read != nil && *read != before {
+		return refuse(connect.CodeAborted, "Someone else has just changed this rule. This is how the rules are now.")
 	}
 	if level == "" {
 		_, err = c.Exec(ctx, `DELETE FROM team_access WHERE viewer_team = $1 AND seen_team = $2`, viewer, seen)

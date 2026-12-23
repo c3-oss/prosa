@@ -95,7 +95,7 @@ func (h *AuthHandler) Whoami(ctx context.Context, _ *connect.Request[prosav1.Who
 	var alone bool
 	err := h.Svc.Pool.QueryRow(ctx, `
 		SELECT d.hostname, d.friendly_name, o.name, p.name,
-		       COALESCE((SELECT email FROM person_emails WHERE person_id = p.id ORDER BY added_at, email LIMIT 1), ''),
+		       `+addressIn("o.id", "p.id")+`,
 		       NOT EXISTS (SELECT 1 FROM organization_people op WHERE op.left_at IS NULL
 		                   AND ((op.organization_id = o.id AND op.person_id <> p.id) OR (op.person_id = p.id AND op.organization_id <> o.id)))
 		FROM devices d

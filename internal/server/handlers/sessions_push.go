@@ -202,8 +202,9 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 	return sess, nil
 }
 
-// errNotYours refuses a session that is on the server under someone else.
-var errNotYours = connect.NewError(connect.CodePermissionDenied, errors.New("this session is already here under another person"))
+// errNotYours refuses a session that is on the server under someone else, which
+// is what a computer that two people use has. The CLI goes on after it.
+var errNotYours = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is already here under another person"))
 
 // errElsewhere refuses one of the same person in another organization, so that
 // work sent from here never reaches the people there. The CLI goes on after it.
@@ -394,7 +395,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 	}
 	// The sessions of a person are saved one at a time, and not while SetPrivate
 	// looks: a subagent must find out that the one above it is Only you.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, caller.Person); err != nil {
+	if err := lockPerson(ctx, tx, caller.Person); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
@@ -420,7 +421,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 	if err := upsertSession(ctx, tx, caller, sess); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if err := inheritPrivate(ctx, tx, caller.Organization, sess.Id); err != nil {
+	if err := inheritPrivate(ctx, tx, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := replaceSessionUsage(ctx, tx, sess.Id, sess.Usage); err != nil {
@@ -666,33 +667,65 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 // same organization. A session can name any other as its parent.
 const sameOwner = `s.person_id = o.person_id AND s.organization_id = o.organization_id`
 
-// below adds to the first sessions of a family all that they started.
-const below = `
-		UNION
-		SELECT s.id, s.person_id, s.organization_id FROM sessions s JOIN family o ON s.parent_session_id = o.id AND ` + sameOwner + `
-	) `
+// startedBy is whether o started s. Only you follows it into every organization of
+// the person, unlike what an organization is told of a family.
+const startedBy = `o.id = s.parent_session_id AND o.person_id = s.person_id`
 
-// family are a session and all below it.
-const family = `WITH RECURSIVE family AS (
-		SELECT id, person_id, organization_id FROM sessions WHERE id = $1` + below
+// familyOf are the sessions that a query on s picks, and all that they started.
+// What a session in another organization started is left out when only here is set.
+func familyOf(first string, onlyHere bool) string {
+	below := startedBy
+	if onlyHere {
+		below = sameOwner + ` AND ` + startedBy
+	}
+	return `WITH RECURSIVE family AS (
+		SELECT id, person_id, organization_id FROM sessions s WHERE ` + first + `
+		UNION
+		SELECT s.id, s.person_id, s.organization_id FROM sessions s JOIN family o ON ` + below + `
+	) `
+}
+
+// lockPerson is for what changes who sees sessions of a person. A family can be in
+// several organizations, so their changes wait, and those before this go first.
+func lockPerson(ctx context.Context, tx pgx.Tx, person string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, organization) FROM (
+			SELECT DISTINCT hashtext(organization_id) AS organization FROM organization_people WHERE person_id = $1 ORDER BY organization
+		) AS theirs`, person); err != nil {
+		return fmt.Errorf("lock organizations: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, person); err != nil {
+		return fmt.Errorf("lock person: %w", err)
+	}
+	return nil
+}
 
 // inheritPrivate makes a pushed session private when the one that started it is,
 // and then those it started.
-func inheritPrivate(ctx context.Context, tx pgx.Tx, organization, id string) error {
-	up, err := tx.Exec(ctx, `UPDATE sessions s SET private = TRUE FROM sessions o
-		WHERE s.id = $1 AND o.id = s.parent_session_id AND `+sameOwner+` AND o.private AND NOT s.private`, id)
-	if err != nil {
+func inheritPrivate(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := markPrivate(ctx, tx, `UPDATE sessions s SET private = TRUE FROM sessions o
+		WHERE s.id = $1 AND `+startedBy+` AND o.private AND NOT s.private`, id); err != nil {
 		return fmt.Errorf("inherit private %s: %w", id, err)
 	}
-	down, err := tx.Exec(ctx, family+`UPDATE sessions s SET private = TRUE FROM family f
-		WHERE s.id = f.id AND NOT s.private AND (SELECT private FROM sessions WHERE id = $1)`, id)
-	if err != nil {
+	if _, err := markPrivate(ctx, tx, familyOf(`id = $1`, false)+`UPDATE sessions s SET private = TRUE FROM family f
+		WHERE s.id = f.id AND NOT s.private AND (SELECT private FROM sessions WHERE id = $1)`, id); err != nil {
 		return fmt.Errorf("pass on private %s: %w", id, err)
 	}
-	if up.RowsAffected()+down.RowsAffected() == 0 {
-		return nil
+	return nil
+}
+
+// markPrivate runs an update of sessions s, and tells the panel in each
+// organization that has one of them.
+func markPrivate(ctx context.Context, tx pgx.Tx, update string, args ...any) (changed int32, err error) {
+	in, err := collect(ctx, tx, pgx.RowTo[string], update+` RETURNING s.organization_id`, args...)
+	if err != nil {
+		return 0, err
 	}
-	return bumpSeen(ctx, tx, organization)
+	for _, organization := range unique(in) {
+		if err := bumpSeen(ctx, tx, organization); err != nil {
+			return 0, err
+		}
+	}
+	return int32(len(in)), nil
 }
 
 // lockFamilies keeps other pushes from changing who the children of these

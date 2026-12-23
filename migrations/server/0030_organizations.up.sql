@@ -25,10 +25,12 @@ CREATE TABLE organizations (
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- The row of someone who left stays, because their sessions do.
+-- The row of someone who left stays, because their sessions do. email is the
+-- address they came with, the only one that this organization is shown.
 CREATE TABLE organization_people (
   organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   person_id       TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  email           TEXT,
   role            TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
   joined_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   left_at         TIMESTAMPTZ,

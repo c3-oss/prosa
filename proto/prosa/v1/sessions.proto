@@ -382,6 +382,9 @@ message ManifestRequest {
   string after_id = 1;
   // 1..5000, default 1000.
   int32 limit = 2;
+  // Up to 5000 sessions of this computer that no page named. Instead of a page,
+  // the answer then has those that someone else who uses it sent, as elsewhere.
+  repeated string ask_ids = 3;
 }
 
 // An entry with elsewhere set has only an ID.
@@ -390,8 +393,8 @@ message ManifestEntry {
   string raw_hash = 2;
   google.protobuf.Timestamp last_synced_at = 3;
   int32 projection_version = 4;
-  // The session is in another organization of the same person, and stays there.
-  // This device cannot send it.
+  // The session is in another organization of the same person, or under another
+  // person, and stays there. This device cannot send it.
   bool elsewhere = 5;
 }
 

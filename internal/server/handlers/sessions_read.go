@@ -63,6 +63,9 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	if limit > 5000 {
 		limit = 5000
 	}
+	if len(req.Msg.AskIds) > 0 {
+		return h.takenByOthers(ctx, caller, req.Msg.AskIds)
+	}
 
 	rows, err := h.Pool.Query(
 		ctx, `
@@ -114,6 +117,28 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		out.NextAfterId = out.Entries[len(out.Entries)-1].Id
 	}
 	return connect.NewResponse(out), nil
+}
+
+// takenByOthers names the sessions, of those a device has, that another person
+// sent from the same computer. It cannot send them, and need not try.
+func (h *SessionsHandler) takenByOthers(ctx context.Context, caller auth.Caller, ids []string) (*connect.Response[prosav1.ManifestResponse], error) {
+	if len(ids) > 5000 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("more than 5000 ask_ids"))
+	}
+	entries, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.ManifestEntry, error) {
+		e := &prosav1.ManifestEntry{Elsewhere: true}
+		return e, row.Scan(&e.Id)
+	}, `
+		SELECT s.id
+		FROM sessions s
+		JOIN devices theirs ON theirs.id = s.device_id
+		JOIN devices d ON d.machine_id = theirs.machine_id AND d.id = $1
+		WHERE s.id = ANY($2) AND s.person_id <> $3
+		ORDER BY s.id`, caller.Device, ids, caller.Person)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("manifest of others: %w", err))
+	}
+	return connect.NewResponse(&prosav1.ManifestResponse{Entries: entries}), nil
 }
 
 // ListChildren returns every session whose parent_session_id matches

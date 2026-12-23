@@ -18,7 +18,7 @@ import (
 )
 
 // SSEHandler streams session-changed events to the panel, each time only for the
-// sessions that the person it speaks for may read.
+// sessions that the person it speaks for may read, or with ?mine=1 their own.
 type SSEHandler struct {
 	caller     func(ctx context.Context, h http.Header) (auth.Caller, error)
 	feed       *sessionFeed
@@ -101,6 +101,9 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			caller, err := h.caller(r.Context(), r.Header)
 			if err != nil {
 				return false
+			}
+			if r.URL.Query().Get("mine") != "" {
+				caller.Scope.Read = nil
 			}
 			mine, err := h.readable(r.Context(), caller.Scope, sessions)
 			if err != nil {
