@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
@@ -33,6 +36,8 @@ func NewAnalyticsHandler(pool *pgxpool.Pool) *AnalyticsHandler {
 // errors report: any of these terms in an assistant turn flags the
 // session.
 const errorTriggers = "error | exception | traceback | panic | fatal"
+
+var errNoComparison = connect.NewError(connect.CodeInvalidArgument, errors.New("this report takes no compare_since"))
 
 // GetReport dispatches by report name.
 func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[prosav1.GetReportRequest]) (*connect.Response[prosav1.GetReportResponse], error) {
@@ -103,44 +108,40 @@ func runReport(
 	spec querySpec,
 	headers []string,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
-	whereSQL, args, err := buildWhere(ctx, msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	q, args := spec(whereSQL, args)
-	rows, err := pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
-	}
-	defer rows.Close()
-
 	out := &prosav1.GetReportResponse{Headers: headers}
-	for rows.Next() {
-		desc := rows.FieldDescriptions()
-		holders := make([]any, len(desc))
-		strs := make([]*string, len(desc))
-		for i := range desc {
-			strs[i] = new(string)
-			holders[i] = strs[i]
+	if err := readAtOnce(ctx, pool, func(tx pgx.Tx) (err error) {
+		if out.Rows, err = reportRows(ctx, tx, msg, spec); err != nil || msg.CompareSince == nil {
+			return err
 		}
-		if err := rows.Scan(holders...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		values := make([]string, len(strs))
-		for i, p := range strs {
-			values[i] = *p
-		}
-		out.Rows = append(out.Rows, &prosav1.AnalyticsRow{Values: values})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		before := proto.Clone(msg).(*prosav1.GetReportRequest)
+		before.Since, before.Until = msg.CompareSince, timestamppb.New(tsToTime(msg.Since).Add(-time.Microsecond))
+		out.PreviousRows, err = reportRows(ctx, tx, before, spec)
+		return err
+	}); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
 	}
 	return connect.NewResponse(out), nil
 }
 
+func reportRows(ctx context.Context, db querier, msg *prosav1.GetReportRequest, spec querySpec) ([]*prosav1.AnalyticsRow, error) {
+	q, args := spec(buildWhere(msg))
+	rows, err := db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.AnalyticsRow, error) {
+		values := make([]string, len(row.FieldDescriptions()))
+		holders := make([]any, len(values))
+		for i := range values {
+			holders[i] = &values[i]
+		}
+		return &prosav1.AnalyticsRow{Values: values}, row.Scan(holders...)
+	})
+}
+
 // buildWhere produces the WHERE clause shared by every report. Honors
 // time bounds (required), agent / device_name / project filters.
-func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any, error) {
+func buildWhere(msg *prosav1.GetReportRequest) (string, []any) {
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
 	args := []any{tsToTime(msg.Since), tsToTime(msg.Until)}
 	idx := 3
@@ -201,7 +202,7 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 		args = append(args, devices)
 		idx++
 	}
-	return "WHERE " + strings.Join(conds, " AND "), args, nil
+	return "WHERE " + strings.Join(conds, " AND "), args
 }
 
 func runHeatmap(
@@ -209,10 +210,10 @@ func runHeatmap(
 	pool *pgxpool.Pool,
 	msg *prosav1.GetReportRequest,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
-	whereSQL, args, err := buildWhere(ctx, msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if msg.CompareSince != nil {
+		return nil, errNoComparison
 	}
+	whereSQL, args := buildWhere(msg)
 	q := `
 		SELECT to_char((s.started_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS day,
 		       s.agent,
@@ -424,7 +425,7 @@ func queryErrorRates(whereSQL string, args []any) (string, []any) {
 		       COUNT(*)::text                       AS checked,
 		       (SELECT COUNT(*) FROM checked)::text AS all_checked,
 		       COALESCE(array_to_json((array_agg(
-		         json_build_array(to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), c.agent, c.project, c.id)
+		         json_build_array(to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), c.agent, c.project, c.id)
 		         ORDER BY c.started_at DESC, c.id
 		       ) FILTER (WHERE f.id IS NOT NULL))[1:10])::text, '[]') AS latest
 		FROM checked c

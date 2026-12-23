@@ -89,6 +89,7 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	push("s1", "claude-opus-4-5", 9, "all good, shipped clean")
 	push("s2", "claude-opus-4-5", 9, "panic: something failed badly")
 	push("s3", "gpt-5-codex", 14, "looks fine to me")
+	push("s0", "gpt-5-codex", -30, "an exception, the day before")
 
 	report := func(name string) *prosav1.GetReportResponse {
 		t.Helper()
@@ -134,11 +135,29 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 
 	rates := report("error_rates")
 	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED", "LATEST"}, rates.Headers)
-	at := day.Add(9 * time.Hour).Format("2006-01-02T15:04:05Z")
+	at := day.Add(9 * time.Hour).Format("2006-01-02T15:04:05.000000Z")
 	require.Equal(t, map[string][]string{
 		"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3", `[["` + at + `", "claude-code", "(unscoped)", "s2"]]`},
 		"gpt-5-codex":     {"gpt-5-codex", "0", "1", "3", "[]"},
 	}, rowMap(rates))
+	require.Empty(t, rates.PreviousRows)
+
+	compared := func(name string) (*connect.Response[prosav1.GetReportResponse], error) {
+		req := connect.NewRequest(&prosav1.GetReportRequest{
+			Report: name, CompareSince: timestamppb.New(day.AddDate(0, 0, -2)), Since: timestamppb.New(day.Add(9 * time.Hour)), Until: timestamppb.New(day.Add(48 * time.Hour)),
+		})
+		req.Header().Set("Authorization", "Bearer "+bearer)
+		return anClient.GetReport(ctx, req)
+	}
+	both, err := compared("error_rates")
+	require.NoError(t, err)
+	require.Equal(t, rates.Rows[0].Values, both.Msg.Rows[0].Values, "a session at the start is in this window")
+	require.Len(t, both.Msg.PreviousRows, 1, "and not in the one before")
+	require.Equal(t, []string{"gpt-5-codex", "1", "1", "1"}, both.Msg.PreviousRows[0].Values[:4])
+	for _, name := range []string{"heatmap", "usage"} {
+		_, err := compared(name)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	}
 }
 
 func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {

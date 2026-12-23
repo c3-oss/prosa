@@ -69,8 +69,11 @@ path, remote or marker. `projects` matches exactly: the remote of a session,
 its marker without a remote, or its path without either. A device filter takes
 IDs and names. A value that is the ID of a device means that device only, also
 when another one is named so. Lists and searches read it the same way. Reports
-combine the active filters with AND. These reports have **no SQLite/CLI
-mirror**. The panel reads `error_rates`, and app tokens open all of them:
+combine the active filters with AND. With `compare_since` a report also has
+`previous_rows`, about the time from there to `since`. Both come from one
+transaction, so a session that moves between the windows counts in one of them.
+The heatmap and the reports of usage do without. The reports below have **no
+SQLite/CLI mirror**. The panel reads `error_rates`, and app tokens open all of them:
 
 | Report | Shape | Good for |
 | --- | --- | --- |
