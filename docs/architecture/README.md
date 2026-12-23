@@ -43,6 +43,7 @@ direct CLI ↔ panel communication. Each binary is independently deployable.
 | Server internals — HTTP, Connect, schema, S3 | [server.md](server.md) |
 | Panel internals — templates, HTMX, OAuth, SSE | [panel.md](panel.md) |
 | Runner — starting agents, copies of projects, threat model | [runner.md](runner.md) |
+| Boards — cards, agents that work together, skills, threat model | [boards.md](boards.md) |
 | Importer plugin interface and contract | [importers.md](importers.md) |
 | Local store — SQLite schema, FTS5, raw layout, sync_state | [store.md](store.md) |
 | Canonical session contract (the type every importer maps to) | [canonical-session.md](canonical-session.md) |

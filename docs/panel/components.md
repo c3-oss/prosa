@@ -468,7 +468,31 @@ that session in place.
 Pages with `data-live` keep up by themselves. `agents.js` asks for the page again
 when `/events` has news, and replaces only the `[data-part]` that are different. A
 part that somebody types in stays. A part with `data-grows` gets only what is new,
-so the transcript does not jump.
+so the transcript does not jump. The
+[other rules](../architecture/panel.md#pages-that-keep-up-by-themselves) are with the
+scripts.
+
+---
+
+## Boards
+
+`card.html` has the parts of a card, `board.html` the columns and `boards.css` their look.
+
+- `.board-card` is a card in a column: title and number, then why it waits (`.tag`)
+  or what an agent does now (`.run-pulse`), then the [faces](#faces) of its agents,
+  comments and cost. A line without anything to say is left out. The whole card opens
+  it, and the text on it is found by **Find a card**.
+- `.board-grip` opens the columns to move it to. It shows on hover and on focus, and
+  always on a touch screen, where a card is not dragged.
+- While a card is moved, `.is-lifted` marks its place, and with the mouse `.is-ghost`
+  follows the pointer. Every step is said in `#board-said` for screen readers.
+- `.board-tile` is a board in a list, with a bar (`.board-bars`) of its columns.
+- `card-needs` is a card in **Needs you** on the Agents page, with its question to
+  answer right there.
+- `.card-seat` is an agent on a card and what it does. `.card-choose` picks who works
+  on it and in which order, as one menu for each agent.
+- A comment is a `.bubble`, as in the [transcript](#transcript). Everything else that
+  happened is a `.card-event`, one quiet line.
 
 ---
 

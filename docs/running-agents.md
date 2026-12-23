@@ -8,6 +8,9 @@ changes.
 It works with Claude Code, Codex and Grok Build. The agent runs on your machine
 with your login. prosa only starts it.
 
+To plan work on cards, and to have several agents of your own work on one, see
+[boards](boards.md).
+
 For how it is built and what protects you, see
 [the runner](architecture/runner.md).
 

@@ -26,7 +26,7 @@ Every signed-in page has a bar on top and one column of content below it.
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
   It folds away up to 960 px wide, and Sessions has its own.
-- The number on **Agents** counts the runs that wait for you.
+- The number on **Agents** counts the runs and the cards that wait for you.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
@@ -199,7 +199,56 @@ figures against the window before, activity over time, the sessions by day, and
 side lists of agents, models, tools, folders, profiles and devices. A list needs
 two entries. What every session has in common is one sentence, such as "Every
 session here ran in Codex, on Laptop". Other projects of the region close the
-page.
+page. **Make a board** or **Open its board** leads to its [board](#boards-boards).
+
+---
+
+## Boards `/boards`
+
+Lists the boards, each with its open cards by column and how many need you, and has the
+form that makes one. The headline says when cards need you. Projects shows the ones that
+were used last. For what a board does, see [boards](../boards.md).
+
+### Board `/boards/<board>`
+
+Five columns: Backlog, To do, In progress, Blocked and Done. The board fills the window
+and each column scrolls by itself. On top are cards in work, cards that need you, where
+its agents work, and **Find a card**.
+
+- **Backlog** and **To do** have a field for a new card. Enter adds it and the field
+  stays ready.
+- **A card moves** by mouse, by keys, or with its menu of columns. One that prosa moves
+  does so in front of you, but never while you hold a card.
+- **Done** shows the last 30, with a link to the others.
+- **Phones** show one column, with the others as tabs. It begins with the first one that
+  has cards: Blocked, In progress, To do, Backlog, Done.
+
+| Key | On a card |
+| --- | --- |
+| arrows | go to another card, or move the one that is picked up |
+| `Enter` | open it, or put it down |
+| `Space` | pick it up, or put it down |
+| `Esc` | put it back where it was |
+| `m` | the menu of columns |
+| `n` | a new card, from anywhere on the board |
+
+### Card `/boards/<board>/<number>`
+
+Opens beside the board, in the place of an open session. On phones it covers the page.
+
+- **Header**: board and number, the column as a button that moves it, title, who made it,
+  and what was changed.
+- **What it waits for** is on top: the question of an agent to answer, or why the work
+  stopped.
+- **The description**, with a form to change it. If somebody else was faster, their text
+  shows above yours.
+- **Who works on it**: each agent with what it does now, turns, cost and its
+  conversation, the money and turns of the card, and **Stop all**.
+- **Give it to agents**: who starts when, the most they may do, and the limits. It never
+  begins at Full.
+- **What changed**, for all agents together, with one decision.
+- **What happened**: comments, and everything else as quiet lines. Below are the cards
+  that came out of this one, and the field for a comment, with **Ask**.
 
 ---
 

@@ -154,6 +154,11 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | leave on a branch | deixar em um branch | dejar en una rama |
 | throw away | descartar | descartar |
 | board, card | quadro, cartão | tablero, tarjeta |
+| Backlog, To do, In progress, Blocked, Done | Backlog, A fazer, Em andamento, Bloqueado, Concluído | Backlog, Por hacer, En curso, Bloqueado, Hecho |
+| comment | comentário | comentario |
+| turn (a start of an agent on a card) | turno | turno |
+| ask (an agent, in a comment) | pedir a | pedir a |
+| stuck (a card) | parado | atascado |
 | face (of an agent) | rosto | cara |
 | what it is for | para que serve | para qué sirve |
 | version, the newest | versão, a mais nova | versión, la más reciente |

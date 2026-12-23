@@ -25,7 +25,8 @@ agents and models, using which tools, taking how long, costing roughly what.
 
 It also starts agents. Write what you want in the panel or in a terminal, watch
 the conversation while it happens, answer from your phone, and decide what
-becomes of the changes. See [Running agents](docs/running-agents.md).
+becomes of the changes. See [Running agents](docs/running-agents.md). Or put the tasks
+of a project on a [board](docs/boards.md), and give them to agents of your own.
 
 [ci-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/ci.yml?label=ci&logo=github&style=flat-square
 [ci-url]: https://github.com/c3-oss/prosa/actions/workflows/ci.yml
@@ -156,6 +157,7 @@ it can detect one, and shows the last 7 days. `--all` lifts the scope.
 | `prosa run <what to do>`             | Start an agent and watch it                        |
 | `prosa runs`                         | Runs, what needs you, answers and changes          |
 | `prosa runner on <folder>`           | Let this machine start agents in a folder          |
+| `prosa cards`                        | The board of a project, and its cards              |
 | `prosa devices list \| rename \| revoke` | Manage known machines (cross-device)             |
 | `prosa schedule install \| status \| uninstall` | Manage the background sync job              |
 | `prosa prune`                        | Delete local raws of old sessions already on the server |
@@ -230,6 +232,7 @@ docs/
 ├── install.md                       end-user install across channels
 ├── usage.md                         CLI tutorial + command reference
 ├── running-agents.md                start agents, answer them, keep their work
+├── boards.md                        cards, and agents of your own that work on them
 ├── self-hosting.md                  server + panel deployment
 ├── concepts.md                      session lifecycle, identity, MVP scope
 ├── contributing.md                  code conventions + adding an importer

@@ -32,6 +32,7 @@ docs/
 ├── install.md                end-user install across channels
 ├── usage.md                  CLI tutorial + complete command reference
 ├── running-agents.md         start agents on your machines and decide about their work
+├── boards.md                 cards for a project, and agents of your own that work on them
 ├── self-hosting.md           server + panel deployment for owners
 ├── concepts.md               session lifecycle, identity, MVP scope
 ├── contributing.md           code conventions + adding an importer
@@ -43,6 +44,7 @@ docs/
 │   ├── server.md             server internals + env vars
 │   ├── panel.md              panel internals
 │   ├── runner.md             how agents are started, and the threat model
+│   ├── boards.md             boards, cards, agents that work together, and their threat model
 │   ├── importers.md          plugin interface
 │   ├── store.md              SQLite + raw layout + sync_state
 │   └── canonical-session.md  the contract every importer must satisfy
@@ -87,6 +89,7 @@ docs/
 **End user** (you just want to use prosa):
 1. [`../README.md`](../README.md) → [`install.md`](install.md) → [`usage.md`](usage.md).
 2. To start agents from the panel or a terminal: [`running-agents.md`](running-agents.md).
+   To give them cards on a board: [`boards.md`](boards.md).
 3. If something looks wrong: [`../TECH_DEBT.md`](../TECH_DEBT.md) and the
    [GitHub issues](https://github.com/c3-oss/prosa/issues).
 

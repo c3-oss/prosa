@@ -87,6 +87,15 @@ Routes (current MVP cut), all served from the same mux:
   `/sessions/<id>/turns?before=N` returns earlier turns
 - `GET /projects` — the map of projects and the list by region
 - `GET /projects/<slug>` — one project or folder
+- `GET /boards` — all boards and the form that makes one. `?edit=<board>` changes
+  one, and `?place=<slug>` is the project that a new one is for. `POST` saves it
+- `GET /boards/<board>` — a board. `?all=yes` shows more than the last 30 cards in
+  Done
+- `GET /boards/<board>/<number>` — the board with a card beside it. With HTMX or
+  `?only=card`, the card alone
+- `POST /boards/<board>/cards` — a new card
+- `POST /boards/<board>/<number>/<action>` — `move`, `edit`, `comment`, `give`,
+  `stop`, `keep`, `branch`, `discard` or `remove`
 - `GET /agents` — what needs you, the form that starts a run, and all runs.
   `?session=<id>` goes on with a session, `?again=<run>` fills in an earlier run
   and `?change=<run>` changes a saved one. The form sends along what the
@@ -326,6 +335,10 @@ Shared by every page:
 - `side_panel.html`, `raw_chunk.html` — the open session and its raw
   transcript.
 - `icons.html` — icons and the marks of the agents.
+- `runs.html` — what the Agents page and a run share.
+- `card.html` — a card in a column, in a list of what needs you, and open with all
+  that happened to it. Also the boards on other pages.
+- `crew_parts.html` — what the pages below Agents share.
 
 `trouble.html` is the page for an address that leads nowhere and for a server
 that does not answer.
@@ -333,8 +346,10 @@ that does not answer.
 One per page: `home.html`, `sessions.html`, `projects.html`,
  `place.html` (one project), `insights.html` (the summary
 and every topic), `profiles.html`, `devices.html`, `settings.html`,
-`login.html` and `cli_authorize.html`. `transcript_page.html` is the
-fragment with earlier turns.
+`agents.html`, `run.html`, `boards.html` (all boards), `board.html` (one),
+`crew.html` (your agents), `skills.html`, `login.html` and `cli_authorize.html`.
+`run_settings.html` is the part of the form that `/agents/settings` draws again.
+`transcript_page.html` is the fragment with earlier turns.
 
 ## Static assets
 
@@ -365,6 +380,9 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   connections to one host.
 - `agents.js` — keeps the Agents page and the page of a run up to date, sends
   their forms, and counts the runs that need you.
+- `boards.js` — moves cards by mouse, keys and a menu of columns, shows one column at
+  a time on a phone, and marks the card that is open. A card is where it was put at
+  once, and goes back when the server refuses.
 - `crew.js` — shows a face while it is chosen, and reads a folder that becomes a
   skill. Loaded below Agents only.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
@@ -377,6 +395,46 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 
 [`../panel/components.md`](../panel/components.md) describes the pieces these
 files draw.
+
+### Boards
+
+`handlers_boards.go` has the routes, and `board_view.go` turns what the server says
+into what the templates show: columns, why a card waits, who is on it, and what
+happened. An open card uses the slot of the open session, so the board stays beside it.
+
+A `card` in `prosa:news` draws the board and its open card again. Every form also
+works as an ordinary request. A refusal is a `409` with a sentence in the reader's
+language.
+
+`card_parts.go` tells apart who wrote a message in the conversation of an agent on a
+card. The server puts what another agent asked, answered or described into it, with
+its name in front. The transcript shows that under the agent's name and not under
+yours.
+
+### Pages that keep up by themselves
+
+`agents.js` draws every `[data-live]` again when `/events` has news, when the page
+comes back into sight and every 15 seconds. It puts in only the `[data-part]` that are
+different. A page can have several, such as a board and the card beside it. These rules
+keep somebody's work safe meanwhile:
+
+| Rule | Meaning |
+| --- | --- |
+| `data-draft="<name>"` | a form that somebody is filling in stays, while the part around it is drawn again |
+| `data-grows` | the part only gets what is new at its end |
+| `data-held` | somebody holds something in here, such as a card in the air. The whole `[data-live]` waits |
+| `prosa:letgo` | an event on `document`: it was let go. What waited is drawn now |
+
+A form with `data-send` is sent without leaving the page. `data-send="clear"` also gives
+it a name, so that sending it twice is asking once.
+
+| Rule | Meaning |
+| --- | --- |
+| `data-stay` | the keyboard stays in the field after sending, for the next card |
+| `data-folds` | the `<details>` around the form closes after sending |
+| `data-version` | on an element of the same `[data-part]`: the version that the page shows. After a `409`, a form with a `version` field takes it over, so theirs is above the draft and sending again is meant |
+| `data-sure` | on a button: the question before it does something that cannot be undone |
+| `prosa:sent` | an event on the form after it was sent, with what was sent in `detail` |
 
 ### Markdown rendering
 
