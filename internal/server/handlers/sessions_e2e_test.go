@@ -381,6 +381,7 @@ func newTestObjectStoreWithFake(t *testing.T) (*storage.ObjectStore, *fakeS3) {
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
+	stored  func() // called before the answer to a PUT
 }
 
 func newFakeS3() *fakeS3 {
@@ -411,6 +412,9 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.objects[key] = body
 		s.mu.Unlock()
+		if s.stored != nil {
+			s.stored()
+		}
 		w.Header().Set("ETag", `"test-etag"`)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodHead:

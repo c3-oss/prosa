@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,4 +188,128 @@ func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, a
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
+}
+
+// deafConn loses the answers of the database once a commit is under way.
+type deafConn struct {
+	net.Conn
+	armed *atomic.Bool
+	deaf  atomic.Bool
+}
+
+func (c *deafConn) Write(b []byte) (int, error) {
+	if c.armed.Load() && bytes.Contains(b, []byte("commit\x00")) {
+		c.deaf.Store(true)
+	}
+	return c.Conn.Write(b)
+}
+
+func (c *deafConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err == nil && c.deaf.Load() {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+// The transcript of a push stays when Postgres committed it and only the
+// answer was lost.
+func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	var armed atomic.Bool
+	cfg := pool.Config()
+	dial := cfg.ConnConfig.DialFunc
+	cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		return &deafConn{Conn: conn, armed: &armed}, err
+	}
+	deaf, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(deaf.Close)
+	client := newPushClient(t, deaf, obj, "admin-token")
+
+	armed.Store(true)
+	_, err = client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	armed.Store(false)
+	var hash string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT last_hash FROM sync_state WHERE session_id = 'one'`).Scan(&hash))
+	require.Equal(t, sha256Hex([]byte("raw")), hash)
+	raw, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
+	require.True(t, found)
+	require.Equal(t, "raw", string(raw))
+	again, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
+	require.NoError(t, err)
+	require.True(t, again.Msg.Skipped)
+}
+
+// A client that hangs up while its transcript is on the way to the store does
+// not leave it under the row of the old one.
+func TestPushStoresWithoutItsClient(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, obj, "admin-token")
+	pushKindSession(t, ctx, client, "bearer-a", "one", "", "old")
+
+	calling, hangUp := context.WithCancel(ctx)
+	defer hangUp()
+	answer := make(chan struct{})
+	fake.stored = func() {
+		hangUp()
+		<-answer
+	}
+	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
+	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+	time.Sleep(50 * time.Millisecond) // for the server to know
+	close(answer)
+	require.Eventually(t, func() bool {
+		var hash string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT last_hash FROM sync_state WHERE session_id = 'one'`).Scan(&hash))
+		return hash == sha256Hex([]byte("new"))
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+// Two first pushes of a session, of which one fails, leave the transcript of
+// the other.
+func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, obj, "admin-token")
+	_, err := pool.Exec(ctx, `ALTER TABLE turns ADD CONSTRAINT polite CHECK (content <> 'bad')`)
+	require.NoError(t, err)
+
+	first, second := make(chan struct{}), make(chan struct{})
+	var puts atomic.Int32
+	fake.stored = func() {
+		if puts.Add(1) == 1 {
+			close(first)
+			<-second
+		}
+	}
+	failed, pushed := make(chan error, 1), make(chan error, 1)
+	go func() {
+		req := kindSessionPush("bearer-a", "one", "", "one")
+		req.Msg.Turns[0].Content = "bad"
+		_, err := client.Push(ctx, req)
+		failed <- err
+	}()
+	<-first
+	go func() {
+		_, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "two"))
+		pushed <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // for the other to get as far as it can
+	close(second)
+	require.Error(t, <-failed)
+	require.NoError(t, <-pushed)
+	raw, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
+	require.True(t, found)
+	require.Equal(t, "two", string(raw))
 }

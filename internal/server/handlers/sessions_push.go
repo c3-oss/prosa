@@ -26,9 +26,9 @@ import (
 
 const (
 	deviceLastSyncMinInterval = time.Minute
-	// pushFinishLimit bounds a push whose transcript is stored, with or without
-	// its client.
-	pushFinishLimit = 5 * time.Minute
+	// pushFinishLimit bounds a push that has all its data, with or without its
+	// client.
+	pushFinishLimit = 10 * time.Minute
 )
 
 func (h *SessionsHandler) Push(ctx context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
@@ -260,6 +260,10 @@ func sweepStalePushChunks(dir string, now time.Time) {
 // pushChunkLocks serializes concurrent chunk writes to the same staging file.
 var pushChunkLocks = &keyedMutex{}
 
+// pushLocks lets one push of a session at a time store its transcript and its
+// metadata, so that the two stay a pair.
+var pushLocks = &keyedMutex{}
+
 // keyedMutex hands out a mutex per key and reclaims it once no goroutine
 // holds or waits on it, so the map can't grow without bound across the
 // server's lifetime.
@@ -340,6 +344,14 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 }
 
 func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	defer pushLocks.lock(sess.Id)()
+	if err := ctx.Err(); err != nil {
+		return nil, connect.NewError(connect.CodeCanceled, err)
+	}
+	// The transcript may replace an older one, so the metadata has to follow.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushFinishLimit)
+	defer cancel()
+
 	started := sess.StartedAt.AsTime().UTC()
 	key := rawKey(deviceID, sess.Agent, sess.Id, started)
 
@@ -358,17 +370,14 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
 	sess.RawUri = uri
-	// The transcript may have replaced an older one, so the metadata has to follow.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushFinishLimit)
-	defer cancel()
 
 	// The raw object is uploaded before the metadata tx commits. If any
 	// metadata write fails the tx rolls back, but the object would stay in
 	// the bucket forever (there is no GC path). Best-effort remove it on
 	// the failure path, but only when we created it (see objectIsNew).
-	committed := false
+	orphaned := objectIsNew
 	defer func() {
-		if committed || !objectIsNew {
+		if !orphaned {
 			return
 		}
 		// ctx may be past its limit.
@@ -396,7 +405,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
-		committed = true
+		orphaned = false
 		return connect.NewResponse(&prosav1.PushResponse{Skipped: true, RawUri: uri}), nil
 	}
 
@@ -441,10 +450,10 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		}
 	}
 
+	orphaned = false // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	committed = true
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
 }
