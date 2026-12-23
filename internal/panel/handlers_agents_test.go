@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,24 @@ func TestGoingOnWithASession(t *testing.T) {
 	postForm(t, p, "/agents/start", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
+}
+
+func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
+	m := testMachine()
+	at := func(remote string) *composer {
+		return newComposer(url.Values{}, []*prosav1.Machine{m}, newRunSource(&prosav1.Session{
+			Id: "s-9", Agent: "claude-code", DeviceId: "dev-2", Model: "claude-haiku-4-5", ProjectPath: "/home/marlow/there", ProjectRemote: remote,
+		}), nil)
+	}
+	c := at("git@example.com:marlow/other.git")
+	require.True(t, c.Source.Elsewhere)
+	require.Empty(t, c.folder)
+	_, err := c.request(url.Values{"project": {""}, "prompt": {"Go on"}}, "marlow")
+	require.ErrorContains(t, err, "choose a project")
+
+	c = at("git@example.com:marlow/dungeon.git")
+	require.Equal(t, "/work/dungeon", c.folder)
+	require.True(t, slices.ContainsFunc(c.Models, func(o option) bool { return o.Value == "claude-haiku-4-5" && o.Selected }), "the model stays the same")
 }
 
 func TestRunPageAsksAndAnswers(t *testing.T) {

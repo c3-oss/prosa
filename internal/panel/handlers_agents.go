@@ -413,7 +413,7 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	}
 	page := runPage{
 		CSRF: p.csrfFromRequest(r), Run: p.newRunLines(r, machines, []*prosav1.Run{run}).of(run), PlaceURL: placeURL(runPlace(run).Slug),
-		Changes: newChangeViews(resp.Msg.Changes), Folder: shortenHomePath(run.Folder), Asked: askedLines(resp.Msg.Messages),
+		Changes: newChangeViews(resp.Msg.Changes, !runs.Ended(run.State)), Folder: shortenHomePath(run.Folder), Asked: askedLines(resp.Msg.Messages),
 	}
 	if run.Model != "" {
 		page.Model = displayModel(run.Model)

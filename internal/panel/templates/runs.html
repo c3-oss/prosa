@@ -22,8 +22,8 @@
   {{if .IsChoice}}
     {{range $i, $c := .Choices}}
       <fieldset class="run-choice">
-        <legend>{{$c.Question}}</legend>
-        {{range $c.Options}}<label class="menu-option">{{if $c.Multiple}}<input type="checkbox" name="answer-{{$i}}" value="{{.Label}}">{{else}}<input type="radio" name="answer-{{$i}}" value="{{.Label}}">{{end}}<span><b>{{.Label}}</b>{{if .Description}} <small>{{.Description}}</small>{{end}}</span></label>{{end}}
+        <legend>{{codeSpans $c.Question}}</legend>
+        {{range $c.Options}}<label class="menu-option">{{if $c.Multiple}}<input type="checkbox" name="answer-{{$i}}" value="{{.Label}}">{{else}}<input type="radio" name="answer-{{$i}}" value="{{.Label}}">{{end}}<span><b>{{codeSpans .Label}}</b>{{if .Description}} <small>{{codeSpans .Description}}</small>{{end}}</span></label>{{end}}
         <input class="input" type="text" name="other-{{$i}}" placeholder="Or say it in your own words" aria-label="Your own answer to: {{$c.Question}}" autocomplete="off">
       </fieldset>
     {{end}}
@@ -61,11 +61,12 @@
   {{with .Source}}
     <input type="hidden" name="session" value="{{.ID}}">
     <p class="run-source">{{if .Same}}Goes on in the same session: <a href="{{.URL}}">{{.Title}}</a>{{else}}Starts a new session that knows what was said in <a href="{{.URL}}">{{.Title}}</a>{{end}}</p>
+    {{if .Elsewhere}}<p class="note">{{.Place}} is not among the projects that agents may work in on {{$.Machine}}, so choose where to work.</p>{{end}}
     {{with .Lost}}<p class="note">To go on in the same session, open its folder to agents first. Run on that machine: <code>{{.}}</code></p>{{end}}
   {{end}}
   <div class="run-fields" hx-get="/agents/settings" hx-trigger="change from:find select" hx-include="closest form" hx-params="not prompt,csrf,request,then" hx-target="#run-settings" hx-swap="outerHTML">
     <label class="field" for="run-project"><span>Project{{if .Machine}} on {{.Machine}}{{end}}</span>
-      <select class="input" id="run-project" name="project">{{range .Projects}}<optgroup label="{{.Label}}">{{template "options" .Options}}</optgroup>{{end}}</select></label>
+      <select class="input" id="run-project" name="project" required>{{range .Projects}}{{if .Label}}<optgroup label="{{.Label}}">{{template "options" .Options}}</optgroup>{{else}}{{template "options" .Options}}{{end}}{{end}}</select></label>
     <label class="field" for="run-agent"><span>Agent</span>
       <select class="input" id="run-agent" name="agent">{{template "options" .Agents}}</select></label>
     <label class="field" for="run-model"><span>Model</span>

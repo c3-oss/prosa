@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -231,9 +232,14 @@ func (c changeView) Word() string {
 	return ""
 }
 
-func newChangeViews(in []*prosav1.RunChange) []changeView {
+// newChangeViews opens the files by themselves, as long as they are short. At
+// work they stay closed, below what the agent does.
+func newChangeViews(in []*prosav1.RunChange, working bool) []changeView {
 	out := make([]changeView, 0, len(in))
-	room := 400 // lines that open by themselves
+	room := 400
+	if working {
+		room = 0
+	}
 	for _, c := range in {
 		v := changeView{RunChange: c, Lines: parsePatch(c.Patch)}
 		if len(v.Lines) > 0 && len(v.Lines) <= room {
@@ -333,4 +339,11 @@ func squeeze(s string) string { return strings.Join(strings.Fields(s), " ") }
 // startsUntil says until when a queued run waits for a machine that is away.
 func startsUntil(run *prosav1.Run) string {
 	return dayTime(run.CreatedAt.AsTime().Add(runs.StartWaits))
+}
+
+var backticks = regexp.MustCompile("`([^`\n]+)`")
+
+// codeSpans shows what an agent put between backticks as code.
+func codeSpans(s string) template.HTML {
+	return template.HTML(backticks.ReplaceAllString(template.HTMLEscapeString(s), "<code>$1</code>")) // #nosec G203 -- escaped above
 }

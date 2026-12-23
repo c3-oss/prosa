@@ -29,7 +29,7 @@
   // Opens in the new copy what was open in the old one.
   function keepOpen(old, now) {
     const before = [...old.querySelectorAll('details')];
-    now.querySelectorAll('details').forEach((details, i) => { if (before[i]) details.open = before[i].open; });
+    now.querySelectorAll('details').forEach((details, i) => { if (before[i]?.open) details.open = true; });
     if (isOpen(old) && !isOpen(now)) now.querySelector('.tool-group-summary, .thinking-summary')?.click();
   }
 
@@ -67,6 +67,14 @@
   // --- reading the page again ----------------------------------------------------------
   let asking = false, again = false, timer;
 
+  // The end of the page, or the question when that would leave it out of sight.
+  function toEnd() {
+    const ask = document.querySelector('.run-page .run-asks');
+    const end = document.documentElement.scrollHeight - window.innerHeight;
+    const top = ask ? ask.getBoundingClientRect().top + window.scrollY - 70 : end;
+    window.scrollTo(0, Math.min(end, top));
+  }
+
   const atEnd = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
 
   async function refresh() {
@@ -79,6 +87,7 @@
       const from = page.querySelector('[data-from]')?.dataset.from;
       if (from) url.searchParams.set('from', from);
       const answer = await fetch(url, { headers: { Accept: 'text/html' } });
+      if (answer.status === 404) delete page.dataset.live; // it was deleted
       if (!answer.ok || answer.redirected || !page.isConnected) return;
       const next = parse(await answer.text()).querySelector('[data-live]');
       if (!next) return;
@@ -95,7 +104,7 @@
       });
       if (!changed) return;
       page.dispatchEvent(new CustomEvent('htmx:afterSwap', { bubbles: true, detail: {} }));
-      if (follow) window.scrollTo({ top: document.documentElement.scrollHeight });
+      if (follow) toEnd();
     } catch { // the next piece of news tries again
     } finally {
       asking = false;
@@ -176,5 +185,5 @@
   }, true);
 
   // A conversation that goes on opens at its end.
-  if (document.querySelector('.run-page .run-pulse, .run-page .run-ask')) window.scrollTo(0, document.documentElement.scrollHeight);
+  if (document.querySelector('.run-page .run-pulse, .run-page .run-ask')) toEnd();
 })();

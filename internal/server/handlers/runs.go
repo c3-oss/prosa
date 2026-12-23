@@ -102,7 +102,7 @@ func (a asker) mayUse(m *prosav1.Machine) error {
 
 const machineQuery = `
 	SELECT r.offer, r.last_seen, COALESCE(NULLIF(d.friendly_name, ''), d.hostname), r.device_id,
-	       (SELECT COUNT(*) FROM runs x WHERE x.device_id = r.device_id AND x.state IN ('running', 'waiting')),
+	       (SELECT COUNT(*) FROM runs x WHERE x.device_id = r.device_id AND x.state = 'running'),
 	       (SELECT COUNT(*) FROM runs x WHERE x.device_id = r.device_id AND x.state = 'queued')
 	FROM runners r JOIN devices d ON d.id = r.device_id
 	WHERE d.revoked_at IS NULL`

@@ -55,14 +55,18 @@ type runSource struct {
 	ID, Title, URL, Agent string
 	Same                  bool // the same agent goes on in the same session
 	Lost                  string
+	Place                 string
+	Elsewhere             bool // its project is not on the chosen machine
 	device, agent, folder string
+	model                 string
 }
 
 func newRunSource(s *prosav1.Session) *runSource {
 	title, _ := promptTitle(s.GetFirstPrompt())
 	return &runSource{
 		ID: s.Id, Title: title, URL: sessionURL(s.Id), Agent: displayAgent(s.Agent),
-		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath,
+		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).Name,
+		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(),
 	}
 }
 
@@ -82,6 +86,9 @@ func newComposer(form url.Values, machines []*prosav1.Machine, source *runSource
 	case source != nil:
 		device, folder = source.device, source.folder
 		agent = firstNonEmpty(agent, source.agent)
+		if model == "" && agent == source.agent {
+			model = source.model
+		}
 	case last != nil:
 		device, folder = last.DeviceId, last.Folder
 		if agent == "" {
@@ -98,7 +105,8 @@ func newComposer(form url.Values, machines []*prosav1.Machine, source *runSource
 	c.chooseLimit(form.Get("limit"))
 	if source != nil {
 		source.Same = source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
-		if source.device == c.at.DeviceId && !source.Same && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" {
+		worktree := strings.Contains(source.folder, "/worktrees/")
+		if source.device == c.at.DeviceId && !source.Same && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
 			source.Lost = "prosa runner allow " + shortenHomePath(source.folder)
 		}
 	}
@@ -108,6 +116,16 @@ func newComposer(form url.Values, machines []*prosav1.Machine, source *runSource
 // opens reports whether a machine lets agents into a folder.
 func opens(m *prosav1.Machine, folder string) bool {
 	return slices.ContainsFunc(m.Folders, func(f *prosav1.MachineFolder) bool { return runs.Below(folder, f.Path) })
+}
+
+// samePlace finds the project of the source on a machine.
+func (s *runSource) samePlace(m *prosav1.Machine) string {
+	for _, f := range m.Folders {
+		if f.Git && s.Place != "" && (f.Name == s.Place || placeOf(firstNonEmpty(f.Remote, f.Path)).Name == s.Place) {
+			return f.Path
+		}
+	}
+	return ""
 }
 
 func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder string) {
@@ -135,6 +153,9 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 		c.folder = folder
 	case c.at.DeviceId == device && opens(c.at, folder):
 		c.folder = folder
+	case c.Source != nil:
+		c.folder = c.Source.samePlace(c.at)
+		c.Source.Elsewhere = c.folder == ""
 	default:
 		c.folder = c.at.Folders[0].Path
 		if i := slices.IndexFunc(c.at.Folders, func(f *prosav1.MachineFolder) bool { return f.Git }); i >= 0 {
@@ -168,10 +189,13 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 				cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)),
 			)
 		})
-		if m == c.at && !found { // a folder inside a project
+		if m == c.at && !found && c.folder != "" { // a folder inside a project
 			g.Options = append([]option{{Value: m.DeviceId + "|" + c.folder, Label: shortenHomePath(c.folder), Selected: true}}, g.Options...)
 		}
 		c.Projects = append(c.Projects, g)
+	}
+	if c.folder == "" {
+		c.Projects = append([]optionGroup{{Options: []option{{Label: "Choose one", Selected: true}}}}, c.Projects...)
 	}
 	c.Machine, c.Away = c.at.Name, !c.at.Online
 	var in *prosav1.MachineFolder
@@ -180,7 +204,7 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 			in = f
 		}
 	}
-	c.Git = in != nil && in.Git
+	c.Git = c.folder == "" || in != nil && in.Git
 }
 
 func (c *composer) chooseAgent(agent string) {
@@ -281,6 +305,9 @@ func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunReques
 		return nil, fmt.Errorf("no machine takes runs yet")
 	}
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
+	if folder == "" {
+		return nil, fmt.Errorf("choose a project to work in first")
+	}
 	limit := 0.0
 	if s := strings.TrimSpace(strings.ReplaceAll(form.Get("limit"), ",", ".")); s != "" {
 		v, err := strconv.ParseFloat(strings.TrimPrefix(s, "$"), 64)

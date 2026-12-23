@@ -3,7 +3,7 @@
 
 {{define "content"}}
 <div class="page page-agents" data-live="{{.LiveURL}}">
-  <header class="head" data-part="headline"><h1>{{.Headline}}</h1></header>
+  <header class="head" data-part="headline"><div class="head-line"><h1>{{.Headline}}</h1>{{if and .Needs .Composer}}<a class="btn" href="#run-prompt">Start something else</a>{{end}}</div></header>
   {{if .Machines}}
   <div class="with-aside">
     <div class="stack">
