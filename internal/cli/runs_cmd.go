@@ -461,7 +461,7 @@ func stateStyle(run *prosav1.Run) func(...string) string {
 }
 
 func (r *remoteRuns) get(ctx context.Context, id string, changes bool) (*prosav1.GetRunResponse, error) {
-	resp, err := r.runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id, WithChanges: changes}))
+	resp, err := r.runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id, WithChanges: changes, MarkSeen: true}))
 	if err != nil {
 		return nil, said(err)
 	}

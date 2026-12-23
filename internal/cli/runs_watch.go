@@ -85,7 +85,7 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 		misses int
 	)
 	for {
-		got, err := w.r.runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: w.id}))
+		got, err := w.r.runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: w.id, MarkSeen: true}))
 		switch {
 		case ctx.Err() != nil:
 			return run, ctx.Err()

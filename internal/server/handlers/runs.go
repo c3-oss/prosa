@@ -435,15 +435,14 @@ func nonNil(s []string) []string {
 }
 
 func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.GetRunRequest]) (*connect.Response[prosav1.GetRunResponse], error) {
-	who, err := h.asker(ctx, "")
-	if err != nil {
+	if _, err := h.asker(ctx, ""); err != nil {
 		return nil, err
 	}
 	run, err := h.find(ctx, req.Msg.Id)
 	if err != nil {
 		return nil, err
 	}
-	if req.Msg.MarkSeen && who.owner && !run.Seen {
+	if req.Msg.MarkSeen && !run.Seen {
 		if _, err := h.pool.Exec(ctx, `UPDATE runs SET seen = TRUE WHERE id = $1`, run.Id); err != nil {
 			return nil, internal(err)
 		}
