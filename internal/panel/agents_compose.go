@@ -32,7 +32,9 @@ type composer struct {
 	Limit    string
 	MostRun  string
 	Git      bool // the project can be copied
+	Perhaps  bool // only the machine knows whether it can
 	InPlace  bool
+	Gone     string // the project that was chosen, which is not open anymore
 
 	at      *prosav1.Machine
 	folder  string
@@ -58,15 +60,19 @@ type runSource struct {
 	Place                 string
 	Elsewhere             bool // its project is not on the chosen machine
 	device, agent, folder string
-	model                 string
+	model, repo           string
 }
 
 func newRunSource(s *prosav1.Session) *runSource {
 	title, _ := promptTitle(s.GetFirstPrompt())
+	repo := ""
+	if at := placeOf(s.ProjectRemote); at.Repo {
+		repo = at.Slug
+	}
 	return &runSource{
 		ID: s.Id, Title: title, URL: sessionURL(s.Id), Agent: displayAgent(s.Agent),
 		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).Name,
-		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(),
+		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(), repo: repo,
 	}
 }
 
@@ -95,7 +101,7 @@ func newComposer(form url.Values, machines []*prosav1.Machine, source *runSource
 			agent, model, effort, profile = last.Agent, last.Model, last.Effort, last.Profile
 		}
 	}
-	c.chooseProject(machines, device, folder)
+	c.chooseProject(machines, device, folder, form.Has("project"))
 	if c.at == nil {
 		return c
 	}
@@ -118,17 +124,24 @@ func opens(m *prosav1.Machine, folder string) bool {
 	return slices.ContainsFunc(m.Folders, func(f *prosav1.MachineFolder) bool { return runs.Below(folder, f.Path) })
 }
 
-// samePlace finds the project of the source on a machine.
-func (s *runSource) samePlace(m *prosav1.Machine) string {
+// samePlace finds the repository of the source on a machine. The same name is
+// not enough, and neither is one of two.
+func (s *runSource) samePlace(m *prosav1.Machine) (folder string) {
 	for _, f := range m.Folders {
-		if f.Git && s.Place != "" && (f.Name == s.Place || placeOf(firstNonEmpty(f.Remote, f.Path)).Name == s.Place) {
-			return f.Path
+		if here := placeOf(f.Remote); s.repo == "" || !here.Repo || here.Slug != s.repo {
+			continue
 		}
+		if folder != "" {
+			return ""
+		}
+		folder = f.Path
 	}
-	return ""
+	return folder
 }
 
-func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder string) {
+// chooseProject takes the project that the form or the last run names. One
+// that a person asked for is never replaced by another.
+func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder string, asked bool) {
 	machines = slices.Clone(machines)
 	slices.SortStableFunc(machines, func(a, b *prosav1.Machine) int {
 		if a.Online != b.Online {
@@ -153,9 +166,12 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 		c.folder = folder
 	case c.at.DeviceId == device && opens(c.at, folder):
 		c.folder = folder
+	case asked && device != "":
+		c.Gone = path.Base(folder)
 	case c.Source != nil:
 		c.folder = c.Source.samePlace(c.at)
 		c.Source.Elsewhere = c.folder == ""
+	case asked: // nothing was chosen yet
 	default:
 		c.folder = c.at.Folders[0].Path
 		if i := slices.IndexFunc(c.at.Folders, func(f *prosav1.MachineFolder) bool { return f.Git }); i >= 0 {
@@ -204,7 +220,8 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 			in = f
 		}
 	}
-	c.Git = c.folder == "" || in != nil && in.Git
+	c.Perhaps = in != nil && !in.Git && in.Path != c.folder
+	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
 }
 
 func (c *composer) chooseAgent(agent string) {
@@ -262,14 +279,23 @@ func (c *composer) chooseFreedom(want string) {
 		want = runs.Look
 	}
 	c.freedom = want
-	c.Freedoms = freedoms(c.agent, c.Git && !c.InPlace, c.at, want)
+	where := inProject
+	switch {
+	case c.InPlace || !c.Git:
+	case c.Perhaps:
+		where = "Changes files in a copy, or in the folder itself when it has no git."
+	default:
+		where = inCopy
+	}
+	c.Freedoms = freedoms(c.agent, where, c.at, want)
 }
 
-func freedoms(agent string, copied bool, m *prosav1.Machine, chosen string) []option {
-	where := "Changes files right in the project."
-	if copied {
-		where = "Changes files in a copy."
-	}
+const (
+	inProject = "Changes files right in the project."
+	inCopy    = "Changes files in a copy."
+)
+
+func freedoms(agent, where string, m *prosav1.Machine, chosen string) []option {
 	edit := where + " Asks you before it runs a command."
 	if agent != "claude-code" {
 		edit = where + " Runs commands in its own sandbox."
@@ -311,7 +337,7 @@ func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunReques
 	limit := 0.0
 	if s := strings.TrimSpace(strings.ReplaceAll(form.Get("limit"), ",", ".")); s != "" {
 		v, err := strconv.ParseFloat(strings.TrimPrefix(s, "$"), 64)
-		if err != nil || v < 0 {
+		if err != nil || !(v > 0) {
 			return nil, fmt.Errorf("the limit is an amount of dollars, such as 2.50")
 		}
 		limit = v

@@ -17,12 +17,36 @@
   remember(root());
 
   // --- parts -----------------------------------------------------------------------
-  // What someone is writing or has written stays.
-  const inUse = part => [...part.querySelectorAll('input, textarea, select')].some(field => {
+  // What someone is writing or has chosen.
+  const touched = field => {
     if (field.type === 'hidden') return false;
     if (field.type === 'radio' || field.type === 'checkbox') return field.checked !== field.defaultChecked;
     return field === document.activeElement || (field.tagName !== 'SELECT' && field.value !== field.defaultValue);
-  });
+  };
+  const inUse = form => [...form.querySelectorAll('input, textarea, select')].some(touched);
+
+  const childWith = (parent, node) => [...parent.childNodes].find(child => child.contains(node));
+
+  // Gives old the content of now, around the nodes in kept. Those stay in the
+  // page, because a field that is moved loses the keyboard of a phone.
+  function renew(old, now, kept, update) {
+    const pairs = new Map(); // by child of now: the child of old that stays for it
+    kept.forEach((news, node) => {
+      const mine = childWith(old, node), theirs = childWith(now, news);
+      if (mine && theirs && ![...pairs.values()].includes(mine)) pairs.set(theirs, mine);
+    });
+    const stay = [...pairs.values()], all = [...now.childNodes].map(child => pairs.get(child) || child);
+    [...old.childNodes].forEach(child => { if (!stay.includes(child)) child.remove(); });
+    const still = stay.find(child => child.contains(document.activeElement)), at = all.indexOf(still);
+    if (still) {
+      still.before(...all.slice(0, at));
+      still.after(...all.slice(at + 1));
+    } else old.append(...all);
+    pairs.forEach((mine, theirs) => {
+      if (!kept.has(mine)) renew(mine, theirs, kept, update);
+      else update?.(mine, theirs);
+    });
+  }
 
   const isOpen = group => group.querySelector('.tool-group-summary, .thinking-summary')?.getAttribute('aria-expanded') === 'true';
 
@@ -48,21 +72,58 @@
     return old.length || now.length > same;
   }
 
+  const older = new WeakSet(); // parts with a draft in them that the server draws differently by now
+
+  // A default never gives an agent more than the one that somebody saw.
+  const may = ['look', 'edit', 'full'], chosen = el => el.querySelector('[name="freedom"]:checked')?.value;
+  function settleFreedom(el, value) {
+    el.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.defaultChecked = field.value === value; });
+  }
+
   function replace(part, next) {
-    const html = next.innerHTML;
-    if (sent.get(part) === html || inUse(part)) return false;
-    const focused = part.contains(document.activeElement);
-    const kept = document.createElement('div');
-    kept.append(...part.childNodes);
-    part.append(...next.childNodes);
-    keepOpen(kept, part);
+    const html = next.innerHTML, kept = new Map();
+    part.querySelectorAll('[data-draft]').forEach(form => {
+      const news = inUse(form) && next.querySelector('[data-draft="' + CSS.escape(form.dataset.draft) + '"]');
+      if (news) kept.set(form, news);
+    });
+    if (sent.get(part) === html && (kept.size || !older.has(part))) return false;
+    if (kept.size) older.add(part);
+    else older.delete(part);
+    const active = part.contains(document.activeElement) && document.activeElement, had = chosen(part);
+    const open = [...part.querySelectorAll('details')].map(details => details.open);
+    renew(part, next, kept);
+    part.querySelectorAll('details').forEach((details, i) => { if (open[i]) details.open = true; });
+    if (had && may.indexOf(chosen(part)) > may.indexOf(had)) settleFreedom(part, had);
     sent.set(part, html);
-    if (focused) {
+    if (active && !active.isConnected) {
       part.tabIndex = -1;
       part.focus({ preventScroll: true });
     }
     return true;
   }
+
+  // --- what comes under somebody's finger -------------------------------------------------
+  // A button that came or moved a moment ago is not the one that was aimed at.
+  const fresh = new WeakMap();
+  const buttons = () => [...document.querySelectorAll('form[data-send] button:not([hidden])')].filter(b => !b.form.action.endsWith('/stop'));
+  const places = () => new Map(buttons().map(button => [button, button.getBoundingClientRect()]));
+  function guard(before) {
+    buttons().forEach(button => {
+      const was = before.get(button), is = button.getBoundingClientRect();
+      if (was && Math.abs(was.top - is.top) + Math.abs(was.left - is.left) < 5) return;
+      clearTimeout(fresh.get(button));
+      button.classList.add('is-fresh');
+      fresh.set(button, setTimeout(() => {
+        fresh.delete(button);
+        button.classList.remove('is-fresh');
+      }, 700));
+    });
+  }
+  document.addEventListener('click', ev => {
+    if (!ev.detail || !fresh.has(ev.target.closest?.('button'))) return; // the keyboard has to get there first
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }, true);
 
   // --- reading the page again ----------------------------------------------------------
   let asking = false, again = false, timer;
@@ -93,18 +154,20 @@
       if (!next) return;
       // The first machine brings the form, and that takes the whole page.
       if (next.querySelectorAll('[data-part]').length !== page.querySelectorAll('[data-part]').length) return location.reload();
-      const follow = atEnd() && 'run' in page.dataset;
+      const follow = atEnd() && 'run' in page.dataset, before = places();
       page.dataset.session = next.dataset.session || '';
       let changed = false;
       next.querySelectorAll('[data-part]').forEach(news => {
         const part = page.querySelector('[data-part="' + news.dataset.part + '"]');
         if (!part) return;
         if (news.dataset.title) document.title = news.dataset.title + ' · prosa';
+        if (news.dataset.from) part.dataset.from = news.dataset.from;
         changed = ('grows' in part.dataset ? grow(part, news) : replace(part, news)) || changed;
       });
       if (!changed) return;
       page.dispatchEvent(new CustomEvent('htmx:afterSwap', { bubbles: true, detail: {} }));
       if (follow) toEnd();
+      guard(before);
     } catch { // the next piece of news tries again
     } finally {
       asking = false;
@@ -142,8 +205,14 @@
   });
 
   // News may get lost on the way, and a machine that goes away sends none.
+  const catchUp = () => {
+    if (document.hidden) return;
+    refresh();
+    count();
+  };
   setInterval(() => { if (!document.hidden) refresh(); }, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  setInterval(() => { if (!document.hidden) count(); }, 60000);
+  document.addEventListener('visibilitychange', catchUp);
 
   // --- forms that stay on the page -------------------------------------------------------
   // What someone writes has a name, so that sending it twice is asking once.
@@ -151,14 +220,117 @@
 
   // Going back to a page the browser kept brings a form that was sent.
   window.addEventListener('pageshow', ev => {
-    if (ev.persisted) document.querySelectorAll('.run-new [name="request"]').forEach(field => { field.value = newName(); });
+    if (!ev.persisted) return;
+    document.querySelectorAll('.run-new [name="request"]').forEach(field => { field.value = newName(); });
+    catchUp();
   });
+
+  // --- the form that starts a run --------------------------------------------------------
+  // A choice changes what else can be chosen, and the server knows how. What
+  // somebody chose while it answered is asked again, and never overwritten.
+  const drawing = new WeakMap(), held = new WeakSet();
+
+  function choices(form) {
+    const all = new FormData(form);
+    ['csrf', 'request', 'prompt'].forEach(name => all.delete(name));
+    return new URLSearchParams(all).toString();
+  }
+
+  function tell(form, words) {
+    form.querySelector('.run-told')?.remove();
+    if (!words) return;
+    const p = document.createElement('p');
+    p.className = 'notice run-told';
+    p.setAttribute('role', 'status');
+    p.textContent = words;
+    form.querySelector('.run-buttons').before(p);
+  }
+
+  // The field that somebody is in stays, with what the server says about it.
+  function takeOver(field, news) {
+    if (field.tagName === 'SELECT') {
+      const { value } = news;
+      field.replaceChildren(...news.childNodes);
+      field.value = value;
+      return;
+    }
+    if (field.type === 'radio' || field.type === 'checkbox') field.checked = news.checked;
+    else field.value = news.value;
+    ['disabled', 'max', 'placeholder'].forEach(name => { if (name in news) field[name] = news[name]; });
+  }
+
+  async function draw(form) {
+    for (;;) {
+      const asked = choices(form);
+      const answer = await fetch('/agents/settings?' + asked, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
+      const next = answer?.ok && parse(await answer.text()).getElementById('run-settings');
+      if (!next) {
+        failures.say('settings', 'The other settings did not load, so they may not fit what you chose.', () => redraw(form));
+        return;
+      }
+      if (choices(form) !== asked) continue;
+      failures.settle('settings');
+      const field = document.activeElement, kept = new Map(), old = form.querySelector('#run-settings');
+      if (field.name && old.contains(field)) {
+        const same = field.type === 'radio' ? '[value="' + CSS.escape(field.value) + '"]' : '';
+        const news = next.querySelector('[name="' + CSS.escape(field.name) + '"]' + same);
+        if (news) kept.set(field, news);
+      }
+      renew(old, next, kept, takeOver);
+      return;
+    }
+  }
+
+  function redraw(form) {
+    if (!drawing.has(form)) drawing.set(form, draw(form).finally(() => drawing.delete(form)));
+  }
+
+  document.addEventListener('change', ev => {
+    const form = ev.target.form;
+    if (!form?.querySelector('#run-settings')) return;
+    tell(form);
+    if (['project', 'agent', 'in_place'].includes(ev.target.name)) redraw(form);
+  });
+
+  // Starting waits for the settings, and only goes on with what was in sight.
+  async function startWhenDrawn(form, button) {
+    if (held.has(form)) return;
+    held.add(form);
+    button?.classList.add('is-used');
+    const before = choices(form);
+    await drawing.get(form);
+    held.delete(form);
+    button?.classList.remove('is-used');
+    if (choices(form) === before) form.requestSubmit(button);
+    else tell(form, 'The settings changed with what you chose. Look at them, then press the button again.');
+  }
+
+  // --- an answer says all that it should -------------------------------------------------
+  function wrong(field, words) {
+    field.setCustomValidity(words);
+    field.reportValidity();
+    field.form.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+    return true;
+  }
+
+  function unclear(form, button) {
+    if (!form.matches('.run-ask') || !button?.value) return false;
+    const note = form.elements.note;
+    if (note?.value.trim()) return wrong(note, 'This only goes along when you don’t allow it. Take it away to allow this.');
+    const open = [...form.querySelectorAll('.run-choice')].find(one => !one.querySelector(':checked') && !one.querySelector('[type="text"]').value.trim());
+    return !!open && wrong(open.querySelector('[type="text"]'), 'Choose an answer, or write your own.');
+  }
 
   const written = new WeakMap(); // by form: what was sent, and its name
 
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
     if (ev.defaultPrevented) return;
+    if (drawing.has(form)) {
+      ev.preventDefault();
+      return startWhenDrawn(form, button);
+    }
+    if (unclear(form, button)) return ev.preventDefault();
     if (button?.dataset.sure && !window.confirm(button.dataset.sure)) return ev.preventDefault();
     if (!('send' in form.dataset)) return;
     ev.preventDefault();
@@ -180,6 +352,8 @@
       const to = answer.headers.get('HX-Redirect');
       if (to) return location.assign(to);
       written.delete(form);
+      // The next reply starts with what this one had, but never with Full.
+      if (body.has('freedom')) settleFreedom(form, body.get('freedom') === 'full' ? 'edit' : body.get('freedom'));
       // What was written since then stays.
       if (new URLSearchParams(new FormData(form, button)).toString() === text) {
         form.reset();

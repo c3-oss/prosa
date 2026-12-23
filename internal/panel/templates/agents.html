@@ -12,6 +12,7 @@
       <form class="sheet run-new" method="post" action="/agents/start" id="new">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="request" value="{{.RequestID}}">
+        {{template "no-enter"}}
         {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
         <label for="run-prompt">{{if .Source}}What next?{{else}}What should be done?{{end}}</label>
         <textarea class="input" id="run-prompt" name="prompt" rows="3" required placeholder="Find out why the test for saving a game fails, and fix it">{{.Prompt}}</textarea>
@@ -62,7 +63,7 @@
 {{if .Finished}}<section class="sheet" aria-label="Finished">
   {{template "sheet-head" (list "Finished")}}
   <ol class="lines is-dated">{{range .Finished}}{{template "run-line" .}}{{end}}</ol>
-  {{if .AllURL}}<a class="btn show-more" href="{{.AllURL}}">Show all {{.FinishedCount}}</a>{{end}}
+  {{if .AllURL}}<a class="btn show-more" href="{{.AllURL}}">{{if .FinishedCount}}Show all {{.FinishedCount}}{{else}}Show more{{end}}</a>{{end}}
 </section>{{end}}
 </div>
 {{end}}

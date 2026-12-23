@@ -3,9 +3,11 @@ package panel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/runs"
 )
 
 type fakeRuns struct {
@@ -36,8 +39,14 @@ func (f *fakeRuns) ListMachines(context.Context, *connect.Request[prosav1.ListMa
 	return connect.NewResponse(&prosav1.ListMachinesResponse{Machines: f.machines}), nil
 }
 
-func (f *fakeRuns) ListRuns(context.Context, *connect.Request[prosav1.ListRunsRequest]) (*connect.Response[prosav1.ListRunsResponse], error) {
-	return connect.NewResponse(&prosav1.ListRunsResponse{Runs: f.runs}), nil
+func (f *fakeRuns) ListRuns(_ context.Context, req *connect.Request[prosav1.ListRunsRequest]) (*connect.Response[prosav1.ListRunsResponse], error) {
+	var out []*prosav1.Run
+	for _, run := range f.runs {
+		if (len(req.Msg.States) == 0 || slices.Contains(req.Msg.States, run.State)) && (!req.Msg.NeedsYou || runs.NeedsYou(run.State, run.Review)) && len(out) < int(req.Msg.Limit) {
+			out = append(out, run)
+		}
+	}
+	return connect.NewResponse(&prosav1.ListRunsResponse{Runs: out}), nil
 }
 
 func (f *fakeRuns) GetRun(_ context.Context, req *connect.Request[prosav1.GetRunRequest]) (*connect.Response[prosav1.GetRunResponse], error) {
@@ -74,10 +83,19 @@ func (f *fakeRuns) ControlRun(_ context.Context, req *connect.Request[prosav1.Co
 
 type oneSession struct {
 	prosav1connect.UnimplementedSessionsServiceHandler
+	turns int64
 }
 
-func (oneSession) Get(context.Context, *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
-	return connect.NewResponse(&prosav1.GetResponse{Session: &prosav1.Session{
+func (s oneSession) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	var turns []*prosav1.Turn
+	from := req.Msg.TurnOffset
+	if req.Msg.TurnTail {
+		from = s.turns - int64(req.Msg.TurnLimit)
+	}
+	for i := max(0, from); i < s.turns && len(turns) < int(req.Msg.TurnLimit); i++ {
+		turns = append(turns, &prosav1.Turn{Role: "assistant", Kind: "message", Content: fmt.Sprintf("turn number %d.", i), Ts: timestamppb.Now()})
+	}
+	return connect.NewResponse(&prosav1.GetResponse{Turns: turns, TotalTurns: s.turns, Session: &prosav1.Session{
 		Id: "s-1", DeviceId: "dev-1", Agent: "claude-code", ProjectPath: "/work/dungeon", FirstPrompt: "Draw a map",
 		StartedAt: timestamppb.Now(), LastActivityAt: timestamppb.Now(),
 	}}), nil
@@ -94,11 +112,13 @@ func testMachine() *prosav1.Machine {
 	}
 }
 
-func newAgentsPanel(t *testing.T, f *fakeRuns) *Panel {
+func newAgentsPanel(t *testing.T, f *fakeRuns) *Panel { return newAgentsPanelWith(t, f, oneSession{}) }
+
+func newAgentsPanelWith(t *testing.T, f *fakeRuns, sessions oneSession) *Panel {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(prosav1connect.NewRunsServiceHandler(f))
-	mux.Handle(prosav1connect.NewSessionsServiceHandler(oneSession{}))
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(sessions))
 	upstream := httptest.NewServer(mux)
 	t.Cleanup(upstream.Close)
 	p, err := New(Config{
@@ -200,9 +220,79 @@ func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
 	_, err := c.request(url.Values{"project": {""}, "prompt": {"Go on"}}, "marlow")
 	require.ErrorContains(t, err, "choose a project")
 
-	c = at("git@example.com:marlow/dungeon.git")
+	const remote = "git@example.com:marlow/dungeon.git"
+	require.Empty(t, at(remote).folder, "the same name is not the same project")
+	m.Folders[1].Remote = "https://example.com/somebody-else/dungeon"
+	require.Empty(t, at(remote).folder)
+	m.Folders[1].Remote = "https://example.com/marlow/dungeon"
+	m.Folders = append(m.Folders, &prosav1.MachineFolder{Path: "/work/copy", Name: "copy", Git: true, Remote: remote})
+	require.Empty(t, at(remote).folder, "there are two, and only a person knows which one")
+	m.Folders = m.Folders[:2]
+	c = at(remote)
 	require.Equal(t, "/work/dungeon", c.folder)
 	require.True(t, slices.ContainsFunc(c.Models, func(o option) bool { return o.Value == "claude-haiku-4-5" && o.Selected }), "the model stays the same")
+}
+
+func TestTheFormNeverTurnsAChoiceIntoAnother(t *testing.T) {
+	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+	page := getPage(t, p, "/agents/settings?project=dev-1|/away/closed&agent=claude-code&freedom=edit&limit=1")
+	require.Contains(t, page, "closed is not open to agents any more")
+	require.Contains(t, page, `<option value="" selected>Choose one</option>`)
+	page = getPage(t, p, "/agents/settings?project=&agent=claude-code")
+	require.Contains(t, page, `<option value="" selected>Choose one</option>`, "it is still not chosen")
+
+	page = getPage(t, p, "/agents/settings?project=dev-1|/work/dungeon&agent=codex&model=haiku&effort=high&freedom=edit&limit=1")
+	require.NotContains(t, page, `value="haiku"`, "a model stays with its agent")
+	require.Contains(t, page, `value="edit" checked`)
+	require.Contains(t, page, `value="1"`)
+	require.Contains(t, getPage(t, p, "/agents/settings?project=dev-1|/work/deep/er&freedom=edit"), "in a copy, or in the folder itself when it has no git")
+
+	for _, limit := range []string{"0", "-1", "NaN"} {
+		rec := postForm(t, p, "/agents/start", url.Values{"prompt": {"x"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "limit": {limit}}, false)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, limit)
+	}
+}
+
+func TestEnterNeverAllowsOrStartsAnything(t *testing.T) {
+	first := regexp.MustCompile(`(?s)<form class="(?:run-ask|sheet run-new|run-new run-reply)".*?(<button.*?>)`)
+	run := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "edit", State: "waiting", Title: "Fix", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now(),
+		Question: &prosav1.RunQuestion{Id: "7-1", Kind: "permission", Title: "Run the tests"},
+	}
+	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{run}})
+	for path, want := range map[string][]string{"/agents": {`value=""`, "disabled"}, "/agents/runs/r1": {`value=""`, "disabled"}} {
+		found := first.FindAllStringSubmatch(getPage(t, p, path), -1)
+		require.Len(t, found, len(want), path)
+		for i, w := range want {
+			require.Contains(t, found[i][1], w, path)
+		}
+	}
+}
+
+func TestOldRunsThatNeedSomebodyStay(t *testing.T) {
+	old := func(id, state string) *prosav1.Run {
+		at := timestamppb.New(time.Now().Add(-1000 * time.Hour))
+		return &prosav1.Run{Id: id, DeviceId: "dev-1", Agent: "codex", State: state, Title: "Old " + state, CreatedAt: at, UpdatedAt: at}
+	}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
+	for i := range 250 {
+		f.runs = append(f.runs, &prosav1.Run{Id: fmt.Sprintf("n%d", i), DeviceId: "dev-1", Agent: "codex", State: "done", Title: "New", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now()})
+	}
+	f.runs = append(f.runs, old("r-saved", "saved"), old("r-waiting", "waiting"))
+	page := getPage(t, newAgentsPanel(t, f), "/agents")
+	require.Contains(t, page, "Old saved")
+	require.Contains(t, page, "Old waiting")
+	require.Contains(t, page, "Show more", "nobody knows how many there are")
+}
+
+func TestAnOpenPageGetsToTheEndOfALongConversation(t *testing.T) {
+	run := &prosav1.Run{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", State: "running", SessionId: "s-1", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now()}
+	p := newAgentsPanelWith(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{run}}, oneSession{turns: liveTurns + 200})
+	page := getPage(t, p, "/agents/runs/r1?from=100")
+	require.Contains(t, page, "turn number 5199.")
+	require.Contains(t, page, `data-from="4700"`, "the page goes on from here")
+	require.Contains(t, page, "Earlier turns are in Sessions")
+	require.Contains(t, getPage(t, p, "/agents/runs/r1?from=4700"), `data-from="4700"`)
 }
 
 func TestRunPageAsksAndAnswers(t *testing.T) {

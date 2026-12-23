@@ -14,9 +14,13 @@
 
 {{define "run-status"}}<span class="tag{{if .Status.Bad}} is-bad{{else if .Status.On}} is-on{{end}}"{{if .Error}} title="{{.Error}}"{{end}}>{{.Status.Word}}</span>{{end}}
 
+{{/* no-enter is the first button of a form that only its own buttons send. Enter
+in a field presses the first one, and this one does nothing. */}}
+{{define "no-enter"}}<button type="submit" hidden disabled></button>{{end}}
+
 {{/* run-ask is a question of an agent, and the form that answers it. Dot is a runAsk. */}}
 {{define "run-ask"}}
-<form class="run-ask" method="post" action="/agents/runs/{{.RunID}}/answer" data-send>
+<form class="run-ask" method="post" action="/agents/runs/{{.RunID}}/answer" data-send data-draft="{{.RunID}} {{.Id}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="question" value="{{.Id}}">
   {{if .IsChoice}}
@@ -29,15 +33,17 @@
     {{end}}
     <div class="run-buttons">
       <button class="btn btn-primary" name="allow" value="yes" type="submit">Answer</button>
-      <button class="btn btn-quiet" name="allow" value="" type="submit">Let the agent decide</button>
+      <button class="btn btn-quiet" name="allow" value="" type="submit" formnovalidate>Let the agent decide</button>
     </div>
   {{else}}
+    {{/* Enter in the note presses the first button, so that one refuses. */}}
+    <button class="sr-only" name="allow" value="" type="submit" formnovalidate tabindex="-1" aria-hidden="true">Don’t allow</button>
     <p><b>{{.Agent}} asks:</b> {{.Title}}</p>
     {{if .Detail}}<pre class="extra-block" tabindex="0">{{.Detail}}</pre>{{end}}
     <div class="run-buttons">
       <button class="btn btn-primary" name="allow" value="yes" type="submit">Allow</button>
       {{if .Rule}}<button class="btn" name="allow" value="always" type="submit" title="Until this run ends">Always allow {{.Rule}}</button>{{end}}
-      <button class="btn btn-danger" name="allow" value="" type="submit">Don’t allow</button>
+      <button class="btn btn-danger" name="allow" value="" type="submit" formnovalidate>Don’t allow</button>
       <input class="input" type="text" name="note" placeholder="Tell it why, or what to do instead" aria-label="A word to the agent when you don’t allow it" autocomplete="off">
     </div>
   {{end}}
@@ -64,7 +70,8 @@
     {{if .Elsewhere}}<p class="note">{{.Place}} is not among the projects that agents may work in on {{$.Machine}}, so choose where to work.</p>{{end}}
     {{with .Lost}}<p class="note">To go on in the same session, open its folder to agents first. Run on that machine: <code>{{.}}</code></p>{{end}}
   {{end}}
-  <div class="run-fields" hx-get="/agents/settings" hx-trigger="change from:find select" hx-include="closest form" hx-params="not prompt,csrf,request,then" hx-target="#run-settings" hx-swap="outerHTML">
+  {{with .Gone}}<p class="notice is-bad">{{.}} is not open to agents any more, so choose where to work.</p>{{end}}
+  <div class="run-fields">
     <label class="field" for="run-project"><span>Project{{if .Machine}} on {{.Machine}}{{end}}</span>
       <select class="input" id="run-project" name="project" required>{{range .Projects}}{{if .Label}}<optgroup label="{{.Label}}">{{template "options" .Options}}</optgroup>{{else}}{{template "options" .Options}}{{end}}{{end}}</select></label>
     <label class="field" for="run-agent"><span>Agent</span>
@@ -76,10 +83,10 @@
     {{if .Profiles}}<label class="field" for="run-profile"><span>Profile</span>
       <select class="input" id="run-profile" name="profile">{{template "options" .Profiles}}</select></label>{{end}}
     <label class="field" for="run-limit"><span>Stop at, in dollars</span>
-      <input class="input" id="run-limit" name="limit" type="number" inputmode="decimal" min="0.01" step="0.01"{{if .MostRun}} max="{{.MostRun}}"{{end}} value="{{.Limit}}" placeholder="No limit"></label>
+      <input class="input" id="run-limit" name="limit" type="number" inputmode="decimal" min="0.01" step="0.01"{{if .MostRun}} max="{{.MostRun}}"{{end}} value="{{.Limit}}" placeholder="{{if .MostRun}}{{.MostRun}}{{else}}No limit{{end}}"></label>
   </div>
   {{template "freedoms" .Freedoms}}
-  {{if .Git}}<label class="menu-option run-in-place"><input type="checkbox" name="in_place" value="yes"{{if .InPlace}} checked{{end}} hx-get="/agents/settings" hx-include="closest form" hx-params="not prompt,csrf,request,then" hx-target="#run-settings" hx-swap="outerHTML"><span>Work right in the project, without a copy</span></label>{{end}}
+  {{if .Git}}<label class="menu-option run-in-place"><input type="checkbox" name="in_place" value="yes"{{if .InPlace}} checked{{end}}><span>Work right in the project, without a copy</span></label>{{end}}
   {{with .Problem}}<p class="notice is-bad">{{.}}</p>{{end}}
   {{if .Away}}<p class="note">{{.Machine}} is away. A run waits for it up to 12 hours, then goes to Later.</p>{{end}}
 </div>

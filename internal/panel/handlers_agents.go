@@ -25,8 +25,10 @@ import (
 const (
 	finishedRuns    = 12
 	allFinishedRuns = 1000
-	// liveTurns bounds how far an open page follows a conversation.
-	liveTurns = 5000
+	// liveTurns bounds how much of a conversation an open page holds. Past it,
+	// the page goes on with the last laterTurns.
+	liveTurns  = 5000
+	laterTurns = 500
 )
 
 func (p *Panel) agentRoutes() {
@@ -58,16 +60,15 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 		return
 	}
 	all := form.Get("all") != ""
-	limit := int32(200)
+	most := int32(200)
 	if all {
-		limit = allFinishedRuns
+		most = allFinishedRuns
 	}
-	resp, err := p.clients.Runs.ListRuns(r.Context(), connect.NewRequest(&prosav1.ListRunsRequest{Limit: limit}))
+	list, more, err := p.allRuns(r.Context(), most)
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	list := resp.Msg.Runs
 	lines := p.newRunLines(r, machines, list)
 	var needs, working, next, later, finished []runLine
 	for _, run := range list {
@@ -91,7 +92,10 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 		"Needs": needs, "Working": working, "Next": next, "Later": later, "LiveURL": withQuery("/agents", url.Values{}, "all", form.Get("all")),
 	}
 	if len(finished) > finishedRuns+3 && !all {
-		data["AllURL"], data["FinishedCount"] = "/agents?all=yes", len(finished)
+		data["AllURL"] = "/agents?all=yes"
+		if !more { // or else the number would be wrong
+			data["FinishedCount"] = len(finished)
+		}
 		finished = finished[:finishedRuns]
 	}
 	data["Finished"] = finished
@@ -114,6 +118,31 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
 	p.render(w, r, "agents", data)
+}
+
+// allRuns are the runs that something can still happen with, however old, and
+// the last ones that ended. more says that there are older ones.
+func (p *Panel) allRuns(ctx context.Context, most int32) (list []*prosav1.Run, more bool, err error) {
+	seen := map[string]bool{}
+	for _, ask := range []*prosav1.ListRunsRequest{
+		{NeedsYou: true, Limit: 1000},
+		{States: []string{runs.Running, runs.Queued, runs.Saved}, Limit: 1000},
+		{States: []string{runs.Done, runs.Failed, runs.Stopped, runs.Interrupted}, Limit: most},
+	} {
+		resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(ask))
+		if err != nil {
+			return nil, false, err
+		}
+		more = ask.Limit == most && len(resp.Msg.Runs) == int(most)
+		for _, run := range resp.Msg.Runs {
+			if !seen[run.Id] {
+				seen[run.Id] = true
+				list = append(list, run)
+			}
+		}
+	}
+	slices.SortStableFunc(list, func(a, b *prosav1.Run) int { return b.UpdatedAt.AsTime().Compare(a.UpdatedAt.AsTime()) })
+	return list, more, nil
 }
 
 func agentsHeadline(needs, working, machines int) string {
@@ -176,7 +205,7 @@ func againForm(old *prosav1.GetRunResponse) url.Values {
 	if run.Freedom != runs.Full {
 		form.Set("freedom", run.Freedom)
 	}
-	if run.Freedom != runs.Look && !run.OwnCopy {
+	if run.InPlace {
 		form.Set("in_place", "yes")
 	}
 	if run.LimitUsd > 0 {
@@ -452,7 +481,11 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		if chosen == runs.Full {
 			chosen = runs.Edit
 		}
-		page.Reply = freedoms(run.Agent, run.OwnCopy, machines[i], chosen)
+		where := inProject
+		if run.OwnCopy {
+			where = inCopy
+		}
+		page.Reply = freedoms(run.Agent, where, machines[i], chosen)
 	}
 	return page, nil
 }
@@ -475,6 +508,14 @@ func (p *Panel) readTurns(ctx context.Context, run *prosav1.Run, from int64, pag
 	}
 	sess := resp.Msg.Session
 	page.SessionURL = sessionURL(sess.Id)
+	if from >= 0 && resp.Msg.TotalTurns > from+int64(len(resp.Msg.Turns)) { // the page would never get to the end
+		tail, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: run.SessionId, TurnLimit: laterTurns, TurnTail: true}))
+		if err != nil {
+			slog.Warn("run conversation failed", "run", run.Id, "err", err)
+			return nil
+		}
+		resp, sess, from = tail, tail.Msg.Session, -1
+	}
 	if from < 0 {
 		page.From = max(0, resp.Msg.TotalTurns-int64(len(resp.Msg.Turns)))
 	}

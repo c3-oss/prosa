@@ -130,6 +130,11 @@
   display: none;
 }
 
+/* It came a moment ago, and a click on it does not count yet. */
+.btn.is-fresh {
+  opacity: 0.55;
+}
+
 .run-buttons {
   display: flex;
   flex-wrap: wrap;

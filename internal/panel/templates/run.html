@@ -8,7 +8,7 @@
   <header class="sp-header" data-part="head" data-title="{{.Run.Status.Word}}: {{.Run.Title}}">{{template "run-head" .}}</header>
   <div class="sp-body">
     <div class="sp-main">
-      {{if .EarlierURL}}<p class="note"><a href="{{.EarlierURL}}">Earlier turns are in Sessions</a></p>{{end}}
+      <div data-part="earlier">{{if .EarlierURL}}<p class="note"><a href="{{.EarlierURL}}">Earlier turns are in Sessions</a></p>{{end}}</div>
       <section class="transcript" aria-label="Conversation" tabindex="-1" data-part="turns" data-grows data-from="{{.From}}">{{template "turn_groups" .TurnGroups}}</section>
       <div data-part="now">{{template "run-current" .}}</div>
       <div data-part="changes" id="changes">{{template "run-changes" .}}</div>
@@ -42,6 +42,7 @@
 {{define "run-current"}}
   {{if .Live}}<div class="transcript"><article class="bubble bubble-assistant"><p class="bubble-meta"><span class="bubble-role">Agent</span></p><div class="bubble-body">{{.Live}}</div></article></div>{{end}}
   {{with .Run.Ask}}<div class="sheet run-asks" role="group" aria-label="The agent asks">{{template "run-ask" .}}</div>{{end}}
+  {{if and .Run.Ended .Run.Unsent}}<p class="run-say">The end of this conversation is still on {{.Run.Machine}}. It comes here by itself.</p>{{end}}
   {{if .Doing}}<p class="run-now"><span class="run-pulse"></span>{{.Doing}}</p>{{end}}
   {{with .Say}}<p class="run-say{{if .Bad}} notice is-bad{{end}}">{{.Text}}</p>{{end}}
   {{if eq .Run.State "saved"}}<form class="run-buttons" method="post" action="{{.Run.URL}}/start" data-send>
@@ -75,8 +76,9 @@
 {{end}}{{end}}
 
 {{define "run-reply"}}{{if .Reply}}
-<form class="run-new run-reply" method="post" action="{{.Run.URL}}/reply" data-send="clear" id="reply">
+<form class="run-new run-reply" method="post" action="{{.Run.URL}}/reply" data-send="clear" data-draft="reply" id="reply">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{template "no-enter"}}
   <label for="reply-body">Reply</label>
   <textarea class="input" id="reply-body" name="body" rows="3" required placeholder="{{if .CanStop}}It reads this when it is done with what it does now{{else}}Ask for more, or tell it what to change{{end}}"></textarea>
   <div class="run-buttons">
