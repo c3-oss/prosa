@@ -30,18 +30,18 @@ func TestCalPeriod(t *testing.T) {
 		start, end, prevFrom string
 		current              bool
 	}{
-		{calDay, "", "Wednesday, 20 May 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
-		{calWeek, "", "14 to 20 May 2026", "2026-05-14", "2026-05-21", "2026-05-07", true},
-		{calWeek, "2026-05-03", "27 Apr to 3 May 2026", "2026-04-27", "2026-05-04", "2026-04-20", false},
-		{calWeek, "2026-01-02", "27 Dec 2025 to 2 Jan 2026", "2025-12-27", "2026-01-03", "2025-12-20", false},
+		{calDay, "", "Wednesday, May 20, 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
+		{calWeek, "", "May 14 – 20, 2026", "2026-05-14", "2026-05-21", "2026-05-07", true},
+		{calWeek, "2026-05-03", "Apr 27 – May 3, 2026", "2026-04-27", "2026-05-04", "2026-04-20", false},
+		{calWeek, "2026-01-02", "Dec 27, 2025 – Jan 2, 2026", "2025-12-27", "2026-01-03", "2025-12-20", false},
 		{calMonth, "2026-02-14", "February 2026", "2026-02-01", "2026-03-01", "2026-01-01", false},
 		{calYear, "", "2026", "2026-01-01", "2027-01-01", "2025-01-01", true},
-		{calDay, "2027-01-01", "Wednesday, 20 May 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
-		{calDay, "nonsense", "Wednesday, 20 May 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
+		{calDay, "2027-01-01", "Wednesday, May 20, 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
+		{calDay, "nonsense", "Wednesday, May 20, 2026", "2026-05-20", "2026-05-21", "2026-05-19", true},
 	} {
 		t.Run(tc.view+" "+tc.date, func(t *testing.T) {
 			p := newCalPeriod(tc.view, tc.date, now)
-			require.Equal(t, tc.title, p.Title())
+			require.Equal(t, tc.title, p.Title(en))
 			require.Equal(t, day(tc.start), p.Start)
 			require.Equal(t, day(tc.end), p.End)
 			require.Equal(t, day(tc.prevFrom), p.PrevStart)
@@ -60,14 +60,14 @@ func TestCalPhrase(t *testing.T) {
 		{calDay, "", "Today"},
 		{calDay, "2026-05-19", "Yesterday"},
 		{calWeek, "", "In the last 7 days"},
-		{calWeek, "2026-05-10", "From 4 May to 10 May"},
+		{calWeek, "2026-05-10", "From May 4 to May 10"},
 		{calMonth, "", "This month"},
 		{calMonth, "2026-03-02", "In March"},
 		{calMonth, "2025-03-02", "In March 2025"},
 		{calYear, "", "This year"},
 		{calYear, "2025-03-02", "In 2025"},
 	} {
-		require.Equal(t, tc.want, newCalPeriod(tc.view, tc.date, now).Phrase(), tc.view+" "+tc.date)
+		require.Equal(t, tc.want, newCalPeriod(tc.view, tc.date, now).Phrase(en), tc.view+" "+tc.date)
 	}
 }
 
@@ -76,16 +76,16 @@ func TestCalLinksRoundTrip(t *testing.T) {
 	l := calLinks{q: url.Values{"agent": {"codex"}}, today: localDay(now)}
 	for _, view := range []string{calDay, calWeek, calMonth, calYear} {
 		here := newCalPeriod(view, "2025-03-10", now)
-		next, err := url.Parse(l.nav(here).Next)
+		next, err := url.Parse(l.nav(en, here).Next)
 		require.NoError(t, err)
 		require.Equal(t, "codex", next.Query().Get("agent"))
 		after := newCalPeriod(view, next.Query().Get("date"), now)
 		require.Equal(t, here.End, after.Start, view)
-		prev, err := url.Parse(l.nav(after).Prev)
+		prev, err := url.Parse(l.nav(en, after).Prev)
 		require.NoError(t, err)
 		require.Equal(t, here.Start, newCalPeriod(view, prev.Query().Get("date"), now).Start, view)
 	}
-	require.Empty(t, l.nav(newCalPeriod(calWeek, "", now)).Next, "nothing after today")
+	require.Empty(t, l.nav(en, newCalPeriod(calWeek, "", now)).Next, "nothing after today")
 }
 
 func newestFirst(facts ...*fact) []*fact {
@@ -146,12 +146,12 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 
 	require.Len(t, w.Items, 2, "only sessions the owner started count as sessions")
 	require.Len(t, w.Blocks, 3)
-	require.Equal(t, "1 subagent", segs[0].Count.String())
+	require.Equal(t, "1 subagent", segs[0].Count.label(en))
 	require.Equal(t, "helper", segs[0].Items[0].ID)
-	require.Equal(t, "1 session, 1 subagent", segs[1].Count.String())
+	require.Equal(t, "1 session, 1 subagent", segs[1].Count.label(en))
 	require.True(t, w.Blocks[1].End.Equal(calTime(day, "16:00")), "a subagent that outlasts its session extends the block")
 	require.Equal(t, "elsewhere", segs[2].Items[0].ID)
-	require.Equal(t, "1 subagent", segs[2].Count.String(), "it counts where it worked")
+	require.Equal(t, "1 subagent", segs[2].Count.label(en), "it counts where it worked")
 
 	require.InDelta(t, 2, w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9)
 	require.InDelta(t, sumFacts(facts).Busy().Hours(), w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9, "the same hours as on the other pages")
@@ -186,10 +186,10 @@ func TestCalSegmentNamesWhoWorkedThatDay(t *testing.T) {
 	first, second := segs["2026-05-19"][0], segs["2026-05-20"][0]
 	require.Len(t, first.Items, 1)
 	require.Equal(t, "parent", first.Items[0].ID)
-	require.Equal(t, "1 session, 1 subagent", first.Count.String(), "the other one started on the day after")
+	require.Equal(t, "1 session, 1 subagent", first.Count.label(en), "the other one started on the day after")
 	require.Len(t, second.Items, 1)
 	require.Equal(t, "child", second.Items[0].ID)
-	require.Equal(t, "2 subagents", second.Count.String())
+	require.Equal(t, "2 subagents", second.Count.label(en))
 	require.Equal(t, 2.0, second.To)
 }
 
@@ -243,7 +243,7 @@ func TestLayoutLanesKeepsBlocksApart(t *testing.T) {
 
 func TestCalHours(t *testing.T) {
 	for in, want := range map[float64]string{0: "<1m", 0.5: "30m", 2: "2h", 26.5: "26h 30m", 150.2: "150h"} {
-		require.Equal(t, want, calHours(in), fmt.Sprint(in))
+		require.Equal(t, want, calHours(en, in), fmt.Sprint(in))
 	}
 }
 
@@ -261,7 +261,7 @@ func TestCalendarPages(t *testing.T) {
 	require.NotContains(t, week, "session=one-child", "subagents stay behind their session")
 
 	day := getPage(t, p, "/?view=day&date="+date)
-	require.Contains(t, day, started.Format("Monday, 2 January 2006"))
+	require.Contains(t, day, started.Format("Monday, January 2, 2006"))
 	require.Contains(t, day, "prompt three")
 
 	require.Contains(t, getPage(t, p, "/?view=month&date="+date), "/?date="+date+"&amp;view=day")
@@ -346,10 +346,10 @@ func TestDayWithoutNewSessionsSaysWhy(t *testing.T) {
 	night := testFact("night", "github.com/a/x", day.Add(-time.Hour), 2*time.Hour, 0)
 	w := newCalWork([]*fact{night}, nil, time.Time{})
 	segs := w.segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
-	require.Equal(t, "overnight", startedLabel(nil, day, segs))
+	require.Equal(t, "overnight", startedLabel(en, nil, day, segs))
 
 	child := testFact("child", "github.com/a/x", day.Add(time.Hour), time.Hour, 0)
 	child.Parent = "elsewhere"
 	segs = newCalWork([]*fact{child}, nil, time.Time{}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
-	require.Equal(t, "subagents only", startedLabel(nil, day, segs))
+	require.Equal(t, "subagents only", startedLabel(en, nil, day, segs))
 }

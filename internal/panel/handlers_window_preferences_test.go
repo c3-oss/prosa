@@ -57,14 +57,14 @@ func TestWindowPreferencePersistsPerPage(t *testing.T) {
 	rec = httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle("7d")+`">7d</a>`)
+	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle(en, "7d")+`">7d</a>`)
 
 	req = httptest.NewRequest(http.MethodGet, "/projects", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle("30d")+`">30d</a>`)
+	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle(en, "30d")+`">30d</a>`)
 }
 
 func TestWindowPreferenceClearFallsBackToDefault(t *testing.T) {
@@ -81,14 +81,14 @@ func TestWindowPreferenceClearFallsBackToDefault(t *testing.T) {
 
 	prefs := fake.snapshotPrefs()
 	require.NotContains(t, prefs, windowPageKey(windowPageHome))
-	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle("30d")+`">30d</a>`)
+	require.Contains(t, rec.Body.String(), `aria-current="true" title="`+windowTitle(en, "30d")+`">30d</a>`)
 }
 
 func TestDevicesRememberTheirWindow(t *testing.T) {
 	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
 	getPage(t, p, "/devices?last=7d")
 	require.Equal(t, "7d", fake.snapshotPrefs()[windowPageKey(windowPageDevices)])
-	require.Contains(t, getPage(t, p, "/devices"), `aria-current="true" title="`+windowTitle("7d")+`">7d</a>`)
+	require.Contains(t, getPage(t, p, "/devices"), `aria-current="true" title="`+windowTitle(en, "7d")+`">7d</a>`)
 }
 
 func TestColorsBelongToTheirOwner(t *testing.T) {

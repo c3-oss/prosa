@@ -3,6 +3,8 @@ package panel
 import (
 	"context"
 	"fmt"
+	"html"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -65,13 +67,13 @@ func TestInsightsTopics(t *testing.T) {
 			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
 			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
 			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
-			"About <strong>$15.00</strong>", "<strong>Opus 4.5</strong> ran every session.",
-			"<strong>Read</strong> was the most used tool, with 10 calls.",
-			"<strong>50% of your sessions</strong> mention an error, 3 in all.", `class="topic-picture mini-plot"`,
+			"About <b>$15.00</b>", "<b>Opus 4.5</b> ran every session.",
+			"<b>Read</b> was the most used tool, with 10 calls.",
+			"<b>50% of your sessions</b> mention an error, 3 in all.", `class="topic-picture mini-plot"`,
 		}},
 		{"/insights/time", nil, []string{
 			">Punch card<", ">Hour of day<", `data-chart="hour-of-day"`, ">Busiest hour<", "punchcard-cell relief level-",
-			">Outside 09–18h<", ">Weekend sessions<", ">Active days<", "1 / 31 days",
+			">Outside 9 AM to 6 PM<", ">Weekend sessions<", ">Active days<", "1 of 31 days",
 			">Session duration<", ">Median<", ">Average<", ">9 in 10 under<", ">Longest<",
 		}},
 		{"/insights/spend", nil, []string{
@@ -79,7 +81,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Read from cache<", ">Usage by agent<", ">Measured<", ">Cached<",
 		}},
 		{"/insights/models", []string{"usage_by_model"}, []string{
-			">Model share<", "Share of sessions each day", `data-chart="model-share"`, ">Every model<",
+			">Model share<", "Share of sessions", `data-chart="model-share"`, ">Every model<",
 			`class="table models-board"`, "models-row", ">Across the day<", `data-chart="day-models"`, "busiest model Opus 4.5",
 		}},
 		{"/insights/tools", []string{"session_kinds", "tools"}, []string{
@@ -114,7 +116,7 @@ func TestInsightsTopics(t *testing.T) {
 func TestChartsFollowTheShape(t *testing.T) {
 	p, _ := newInsightsPanel(t)
 	for shape, soft := range map[string]bool{shapeSharp: false, shapeRound: true} {
-		p.cacheLook("owner@example.com", look{defaultLook.Theme, shape})
+		p.cacheLook("owner@example.com", look{defaultLook.Theme, shape, ""})
 		for _, page := range []string{"/insights", "/insights/spend"} {
 			var paths strings.Builder
 			for _, m := range regexp.MustCompile(`class="series [^"]*" d="([^"]*)"`).FindAllStringSubmatch(getPage(t, p, page), -1) {
@@ -328,7 +330,7 @@ func TestNoProjectPageAsksForItsTools(t *testing.T) {
 // the counts its rates divide by.
 func TestErrorRateComesFromOneReport(t *testing.T) {
 	facts := []*fact{modelFact("known", "m", time.Now().Add(-time.Hour))}
-	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), pick: func(_, _ time.Time) []*fact { return nil }}
+	s := &insightsScope{l: en, insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), pick: func(_, _ time.Time) []*fact { return nil }}
 	s.reports.errors = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{
 		aRow("m", "2", "3", "8", `[["2026-05-20T10:00:00Z", "codex", "acme/rocket", "a"], ["2026-05-18T10:00:00Z", "codex", "acme/rocket", "c"]]`),
 		aRow("n", "1", "1", "8", `[["2026-05-19T10:00:00Z", "codex", "acme/rocket", "b"]]`), aRow("clean", "0", "4", "8", "[]"),
@@ -390,66 +392,60 @@ func TestFlaggedSessionsKeepTheOrderOfTheReport(t *testing.T) {
 	}
 	require.Equal(t, []string{"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"}, listed)
 	require.Contains(t, body, "s0 prompt")
-	require.Contains(t, body, dayTime(calTime("2026-05-20", "12:00")))
-	require.NotContains(t, body, dayTime(calTime("2026-05-18", "12:00")))
+	require.Contains(t, body, dayTime(en, calTime("2026-05-20", "12:00")))
+	require.NotContains(t, body, dayTime(en, calTime("2026-05-18", "12:00")))
 }
 
 // A session without a main model is part of every share.
 func TestSessionsWithoutAModelStayInTheShares(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	facts := []*fact{modelFact("a", "gpt-5.5", at), modelFact("b", "", at), modelFact("c", "gpt-5.5", at), modelFact("d", "gpt-5.5", at)}
-	text, bars := summaryModels(facts)
+	text, bars := summaryModels(en, facts)
 	require.Equal(t, "GPT-5.5 ran 75% of your sessions, ahead of Unknown model with 25%.", plain(text))
 	require.Equal(t, "25%", bars[1].Value)
-	board := buildModelBoard(facts, []*prosav1.AnalyticsRow{aRow("(none)", "1", "9", "", "", "", ""), aRow("gpt-5.5", "3", "90", "", "", "", "")})
+	board := buildModelBoard(en, facts, []*prosav1.AnalyticsRow{aRow("(none)", "1", "9", "", "", "", ""), aRow("gpt-5.5", "3", "90", "", "", "", "")})
 	require.Len(t, board, 2)
 	require.Equal(t, []string{"Unknown model", "1", "9"}, []string{board[1].Model, board[1].Sessions, board[1].Tokens})
 }
 
-func plain(parts []textPart) string {
-	var b strings.Builder
-	for _, p := range parts {
-		b.WriteString(p.Text)
-	}
-	return b.String()
+func plain(text template.HTML) string {
+	return html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(string(text), ""))
 }
 
 func TestSentencesNameTheFinding(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, []textPart{{Text: "In "}, {Text: "a*b", Strong: true}, {Text: ", 5%."}}, sentence("In *%s*, 5%%.", "a*b"))
-
 	var grid punchcardGrid
-	require.Equal(t, "No sessions in this window.", plain(timeSentence(grid)))
+	require.Equal(t, "No sessions in this window.", plain(timeSentence(en, grid)))
 	grid[time.Tuesday][23] = 2
-	require.Equal(t, "2 sessions in this window, on Tuesday.", plain(timeSentence(grid)))
+	require.Equal(t, "2 sessions in this window, on Tuesday.", plain(timeSentence(en, grid)))
 	grid[time.Tuesday][1], grid[time.Friday][12] = 30, 28
-	require.Equal(t, "More than half of your sessions start between 22h and 02h. Tuesday is the busiest weekday.", plain(timeSentence(grid)))
+	require.Equal(t, "More than half of your sessions start between 10 PM and 2 AM. The busiest weekday is Tuesday.", plain(timeSentence(en, grid)))
 
 	usd := 700.0
 	total := &tally{Sessions: 9, Tokens: 2_500_000_000}
-	require.Equal(t, "2.5 billion tokens, with no known price.", plain(spendSentence(total, nil)))
+	require.Equal(t, "2.5 billion tokens, with no known price.", plain(spendSentence(en, total, nil)))
 	total.Cost.USD = &usd
 	days := map[string]float64{"2026-03-01": 50, "2026-03-02": 50, "2026-03-03": 50, "2026-03-04": 500}
-	require.Equal(t, "About $700 for 2.5 billion tokens.", plain(spendSentence(total, days)), "four days are too few")
+	require.Equal(t, "About $700 for 2.5 billion tokens.", plain(spendSentence(en, total, days)), "four days are too few")
 	days["2026-03-05"] = 50
-	require.Contains(t, plain(spendSentence(total, days)), "4 March")
-	require.Contains(t, plain(spendSentence(total, days)), "cost the most, $500, 10 times a typical day.")
+	require.Contains(t, plain(spendSentence(en, total, days)), "March 4")
+	require.Contains(t, plain(spendSentence(en, total, days)), "cost the most, $500, 10 times a typical day.")
 
 	days["2026-03-04"] = 5000
-	require.True(t, strings.HasSuffix(plain(spendSentence(total, days)), "cost the most, $5,000."))
+	require.True(t, strings.HasSuffix(plain(spendSentence(en, total, days)), "cost the most, $5,000."))
 
 	models := []modelUse{{"A", 60, 1}, {"B", 40, 9}}
-	require.Equal(t, "A ran 60% of your sessions. B cost the most, 90% of the spend.", plain(modelSentence(models)))
+	require.Equal(t, "A ran 60% of your sessions. B cost the most, 90% of the spend.", plain(modelSentence(en, models)))
 	models[0].Spend = 31
-	require.Equal(t, "A ran 60% of your sessions and took 78% of the spend.", plain(modelSentence(models)))
+	require.Equal(t, "A ran 60% of your sessions and took 78% of the spend.", plain(modelSentence(en, models)))
 	models[0].Spend, models[1].Spend = 0, 0
-	require.Equal(t, "A and B each ran 50% of your sessions.", plain(modelSentence([]modelUse{{"A", 1, 0}, {"B", 1, 0}})))
-	require.Equal(t, "A ran 60% of your sessions, ahead of B with 40%.", plain(modelSentence(models)))
+	require.Equal(t, "A and B each ran 50% of your sessions.", plain(modelSentence(en, []modelUse{{"A", 1, 0}, {"B", 1, 0}})))
+	require.Equal(t, "A ran 60% of your sessions, ahead of B with 40%.", plain(modelSentence(en, models)))
 
-	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions, up from 40% in the 30 days before.", plain(delegationSentence(9, .68, .4, "30d")))
-	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions.", plain(delegationSentence(9, .68, .66, "30d")))
-	require.Equal(t, "Subagents used 68% of your tokens in 1 session.", plain(delegationSentence(1, .68, -1, "all")))
-	require.Equal(t, "Subagents ran 9 sessions.", plain(delegationSentence(9, 0, 0, "30d")))
+	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions, up from 40% in the 30 days before.", plain(delegationSentence(en, 9, .68, .4, "30d")))
+	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions.", plain(delegationSentence(en, 9, .68, .66, "30d")))
+	require.Equal(t, "Subagents used 68% of your tokens in 1 session.", plain(delegationSentence(en, 1, .68, -1, "all")))
+	require.Equal(t, "Subagents ran 9 sessions.", plain(delegationSentence(en, 9, 0, 0, "30d")))
 }
 
 func insightsFacts(now time.Time) []*fact {
@@ -472,7 +468,7 @@ func TestTopicsKeepCostCoverage(t *testing.T) {
 	w, err := newInsightsWindow("7d", now)
 	require.NoError(t, err)
 	facts := insightsFacts(now)
-	s := &insightsScope{insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}, held: newSessionList(facts)}
+	s := &insightsScope{l: en, insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}, held: newSessionList(facts)}
 
 	spend := s.spendTopic()
 	require.Equal(t, []string{"$2.50", "$2.50 (partial)"}, []string{spend.SpendTotal, spend.SpendFull})
@@ -509,7 +505,7 @@ func TestIndexRowsMatchTheReports(t *testing.T) {
 		{"2026-05-20", "", "0"},
 	}, got)
 
-	_, grid := buildPunchcardTZ(slotRows(facts), 0)
+	_, grid := buildPunchcardTZ(en, slotRows(facts), 0)
 	require.Equal(t, int64(2), grid[time.Tuesday][15])
 	require.Equal(t, []string{"15", "3"}, hourRows(grid)[15].Values)
 }
@@ -517,7 +513,7 @@ func TestIndexRowsMatchTheReports(t *testing.T) {
 func TestFlaggedModelsShowTheirRate(t *testing.T) {
 	t.Parallel()
 	rows := []*prosav1.AnalyticsRow{aRow("model-b", "1", "2", "4802"), aRow("busy", "1200", "4800", "4802")}
-	got := flaggedModels(rows, 8)
+	got := flaggedModels(en, rows, 8)
 	require.Equal(t, []string{"1,200", "25%"}, []string{got[0].Value, got[0].Rate})
 	require.Equal(t, []string{"1", "50%"}, []string{got[1].Value, got[1].Rate})
 }

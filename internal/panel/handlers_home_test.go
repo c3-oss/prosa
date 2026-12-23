@@ -159,6 +159,7 @@ func TestBuildDays(t *testing.T) {
 		facts = append(facts, testFact(strconv.Itoa(i), "github.com/a/x", noon.AddDate(0, 0, -i), time.Hour, 10))
 	}
 	o := dayOptions{
+		l:       en,
 		Measure: measureSessions, Families: newFamilies(), PlaceURL: placeURL,
 		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
 	}
@@ -187,6 +188,7 @@ func TestBuildDaysSplitsANight(t *testing.T) {
 	t.Parallel()
 	night := time.Date(2026, 5, 18, 23, 0, 0, 0, time.Local)
 	o := dayOptions{
+		l:       en,
 		Measure: measureHours, Families: newFamilies(), PlaceURL: placeURL,
 		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
 	}
@@ -195,10 +197,9 @@ func TestBuildDaysSplitsANight(t *testing.T) {
 	require.Len(t, days, 2)
 	for i, date := range []string{"2026-05-19", "2026-05-18"} {
 		require.Equal(t, date, days[i].Date)
-		require.Equal(t, "1h", days[i].Figures[1].Value)
+		require.Equal(t, "1h", days[i].Figures[i].Value, "nothing is said of the sessions of a day without any")
 		require.Equal(t, "1h", days[i].Places[0].Value, "a project has the hours of the day")
 	}
-	require.Equal(t, "0", days[0].Figures[0].Value)
 	require.Equal(t, "Continued from the day before", days[0].Places[0].More)
 	require.Len(t, days[1].Places[0].Works, 1)
 }
@@ -216,14 +217,14 @@ func TestHomeListsWorkOlderThanAYear(t *testing.T) {
 func TestYearStrip(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	from := yearStart(now)
-	require.Equal(t, time.Monday, from.Weekday())
+	from := yearStart(en, now)
+	require.Equal(t, time.Sunday, from.Weekday())
 	facts := []*fact{
 		testFact("a", "", now, 0, 0), testFact("b", "", now.AddDate(0, 0, -1), 0, 0),
 		testFact("c", "", now.AddDate(0, 0, -1), 0, 0), testFact("d", "", now.AddDate(0, 0, -4), 0, 0),
 		testFact("e", "", now.AddDate(0, 0, -5), 0, 0), testFact("f", "", now.AddDate(0, 0, -6), 0, 0),
 	}
-	s := buildYearStrip(facts, from, span{now.AddDate(0, 0, -30), now}, now, measureSessions, "", func(date string) string { return date })
+	s := buildYearStrip(en, facts, from, span{now.AddDate(0, 0, -30), now}, now, measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
 	require.Equal(t, localDate(now), last.Date)
 	require.Equal(t, yearWeeks+1, last.Week)

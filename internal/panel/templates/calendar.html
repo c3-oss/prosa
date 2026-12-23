@@ -4,16 +4,16 @@
 <section class="calendar is-{{.View}}" id="days" aria-label="{{.Heading}}">
   <header class="head-line cal-head">
     <h2>{{.Heading}}</h2>
-    <nav class="steps" aria-label="Move through time">
+    <nav class="steps" aria-label="{{t "Move through time"}}">
       <a class="btn btn-icon" href="{{.Steps.Prev}}#days" aria-label="{{.Steps.PrevLabel}}" title="{{.Steps.PrevLabel}}" rel="prev">{{template "i-left"}}</a>
       {{if .Steps.Next}}<a class="btn btn-icon" href="{{.Steps.Next}}#days" aria-label="{{.Steps.NextLabel}}" title="{{.Steps.NextLabel}}" rel="next">{{template "i-right"}}</a>
       {{else}}<span class="btn btn-icon is-off" aria-hidden="true">{{template "i-right"}}</span>{{end}}
-      {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}#days">Today</a>{{end}}
+      {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}#days">{{t "Today"}}</a>{{end}}
     </nav>
     <div class="day-tools">{{template "day-pick" .Pick}}</div>
   </header>
   {{if .Empty}}
-    <p class="empty">No sessions here. {{if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last {{.View}} with work</a>{{if .Filters.Active}} or <a href="{{.Filters.Clear}}">clear the filters</a>{{end}}.{{else if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}#days">Go to the {{.View}} before</a>.{{end}}</p>
+    <p class="empty">{{t "No sessions here."}} {{if .Filters.Active}}{{rich "[Clear the filters]({url})." "url" .Filters.Clear}} {{end}}{{.Elsewhere}}</p>
   {{else if .Grid}}{{template "cal-grid" .}}
   {{else if .Month}}{{template "cal-month" .Month}}
   {{else}}{{template "cal-year" .}}{{end}}
@@ -27,19 +27,19 @@
     {{if not $grid.Day}}<div class="cal-days">
       <span class="cal-gutter"></span>
       {{range $grid.Columns}}
-        <a class="cal-day{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" title="Open {{.Label}}">
+        <a class="cal-day{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" title="{{t "Open {day}" "day" .Label}}">
           <strong>{{.Weekday}} <em>{{.Num}}</em></strong>
-          <span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}{{or .Sessions "Nothing"}}</span>
+          <span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}{{or .Sessions (t "Nothing // on this day")}}</span>
         </a>
       {{end}}
     </div>{{end}}
     {{if $grid.Open}}
     <div class="cal-open">
-      <button class="link-btn cal-gutter" type="button" popovertarget="{{$grid.OpenList}}" title="Sessions left open for 12 hours or more">{{$grid.Open}} open</button>
+      <button class="link-btn cal-gutter" type="button" popovertarget="{{$grid.OpenList}}" title="{{t "Sessions left open for 12 hours or more"}}">{{n $grid.Open "{n} open|{n} open // sessions left open"}}</button>
       {{range $grid.Bars}}<a class="cal-bar {{.Land}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" data-tip="{{.Place}}"><span>{{.Title}}</span> <b>{{.Length}}</b></a>{{end}}
     </div>
     {{end}}
-    {{if $grid.Bare}}<p class="cal-bare">No other work {{if $grid.Day}}this day{{else}}this week{{end}}.</p>
+    {{if $grid.Bare}}<p class="cal-bare">{{if $grid.Day}}{{t "No other work this day."}}{{else}}{{t "No other work this week."}}{{end}}</p>
     {{else}}<div class="cal-hours">
       {{range $grid.Marks}}<span class="cal-mark" style="{{.Style}}"><time>{{.Label}}</time></span>{{end}}
       {{range $grid.Quiet}}<span class="cal-quiet" style="{{.Style}}"><span>{{.Label}}</span></span>{{end}}
@@ -52,8 +52,8 @@
     </div>{{end}}
   </div>
 
-  {{if $grid.Open}}<button class="link-btn cal-agenda-open" type="button" popovertarget="{{$grid.OpenList}}">{{pluralize $grid.Open "session" "sessions"}} left open for 12 hours or more</button>{{end}}
-  <ol class="cal-agenda" aria-label="{{if $grid.Day}}The day in order{{else}}The week, day by day{{end}}">
+  {{if $grid.Open}}<button class="link-btn cal-agenda-open" type="button" popovertarget="{{$grid.OpenList}}">{{n $grid.Open "{n} session left open for 12 hours or more|{n} sessions left open for 12 hours or more"}}</button>{{end}}
+  <ol class="cal-agenda" aria-label="{{if $grid.Day}}{{t "The day in order"}}{{else}}{{t "The week, day by day"}}{{end}}">
     {{range $grid.Columns}}{{if or $grid.Day .Entries}}
       <li class="cal-agenda-day">
         {{if not $grid.Day}}<h2><a href="{{.URL}}">{{.Label}}</a> <span>{{if .Hours}}{{.Hours}}, {{end}}{{.Sessions}}</span></h2>{{end}}
@@ -62,7 +62,7 @@
             <li class="cal-entry">
               <p class="cal-entry-head"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a> <span>{{.Clock}}, {{.Length}}{{if .Count}}, {{.Count}}{{end}}</span></p>
               {{template "sessions-list" .Titles}}
-              {{if .Pop}}<p class="day-rest"><button class="link-btn" type="button" popovertarget="{{.Pop}}">{{.More}} more</button></p>{{end}}
+              {{if .Pop}}<p class="day-rest"><button class="link-btn" type="button" popovertarget="{{.Pop}}">{{n .More "{n} more|{n} more"}}</button></p>{{end}}
             </li>
           {{end}}
         </ol>
@@ -76,7 +76,7 @@
   <header>
     <h2>{{if .ProjectURL}}<a class="plate {{.Land}}" href="{{.ProjectURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2>
     <p>{{if .Range}}{{.Range}}<br>{{end}}{{.Note}}</p>
-    <button class="btn btn-quiet btn-icon" type="button" popovertarget="{{.ID}}" popovertargetaction="hide" aria-label="Close" title="Close">{{template "i-close"}}</button>
+    <button class="btn btn-quiet btn-icon" type="button" popovertarget="{{.ID}}" popovertargetaction="hide" aria-label="{{t "Close"}}" title="{{t "Close"}}">{{template "i-close"}}</button>
   </header>
   {{template "sessions-list" .Rows}}
 </div>
@@ -109,7 +109,7 @@
         {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}">
           <span class="cal-date-head"><strong>{{.Num}}</strong>{{if .Sessions}}<span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}<small>{{.Sessions}}</small></span>{{end}}</span>
           {{if .Rows}}<span class="cal-date-rows">{{range .Rows}}<span class="{{.Land}}"><span>{{.Name}}</span><b>{{.Value}}</b></span>{{end}}</span>{{end}}
-          {{if .Rest}}<span class="cal-date-rest">{{.Rest}} more</span>{{end}}
+          {{if .Rest}}<span class="cal-date-rest">{{n .Rest "{n} more|{n} more"}}</span>{{end}}
         </a>
         {{else}}<span class="cal-date is-off{{if .Outside}} is-outside{{end}}"><span class="cal-date-head"><strong>{{.Num}}</strong></span></span>{{end}}
       {{end}}
@@ -124,7 +124,7 @@
     <section class="cal-mini{{if .Future}} is-future{{end}}">
       <h2>{{if .Future}}{{.Name}}{{else}}<a href="{{.URL}}">{{.Name}}</a> <span>{{.Hours}}</span>{{end}}</h2>
       <div class="cal-mini-days">
-        {{range .Weekdays}}<span class="cal-mini-name" aria-hidden="true">{{slice . 0 1}}</span>{{end}}
+        {{range .Initials}}<span class="cal-mini-name" aria-hidden="true">{{.}}</span>{{end}}
         {{range .Weeks}}{{range .}}
           {{if .Outside}}<span></span>
           {{else if .URL}}<a class="{{.Land}}{{if .Level}} is-level-{{.Level}}{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}">{{.Num}}</a>
@@ -134,5 +134,5 @@
     </section>
   {{end}}
 </div>
-<p class="note cal-key">Each day takes the color of the project with the most hours. The color fills in from <span><i class="swatch s0 is-level-1"></i>any work</span> <span><i class="swatch s0 is-level-2"></i>1h</span> <span><i class="swatch s0 is-level-3"></i>3h</span> <span><i class="swatch s0 is-level-4"></i>6h</span></p>
+<p class="note cal-key">{{t "Each day takes the color of the project with the most hours. The color fills in from // then a scale: any work, 1h, 3h"}} <span><i class="swatch s0 is-level-1"></i>{{t "any work"}}</span> <span><i class="swatch s0 is-level-2"></i>{{hours "1"}}</span> <span><i class="swatch s0 is-level-3"></i>{{hours "3"}}</span> <span><i class="swatch s0 is-level-4"></i>{{hours "6"}}</span></p>
 {{end}}

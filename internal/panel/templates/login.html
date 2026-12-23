@@ -1,25 +1,26 @@
 {{define "login"}}<!doctype html>
-<html lang="en" data-theme="atlas">
+<html lang="{{lang}}" data-theme="atlas">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Login · prosa</title>
+  <title>{{t "Login"}} · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
 </head>
 <body class="gate">
   {{template "gate-map"}}
   <main class="gate-box">
     <h1>prosa</h1>
-    <p>{{.Tagline}}</p>
+    <p>{{t "The map of your work with AI agents."}}</p>
     {{if .Error}}<p class="notice is-bad" role="alert">{{.Error}}</p>{{end}}
-    {{if .GitHubURL}}<a class="btn btn-primary btn-large" href="{{.GitHubURL}}">Sign in with GitHub</a>{{end}}
+    {{if .GitHubURL}}<a class="btn btn-primary btn-large" href="{{.GitHubURL}}">{{t "Sign in with GitHub"}}</a>{{end}}
     {{if .DevLoginEnabled}}
       <form method="post" action="/dev-login">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="btn btn-large{{if not .GitHubURL}} btn-primary{{end}}" type="submit">Dev login as {{.DevLoginEmail}}</button>
+        <button class="btn btn-large{{if not .GitHubURL}} btn-primary{{end}}" type="submit">{{t "Dev login as {email}" "email" .DevLoginEmail}}</button>
       </form>
-      <p class="note"><code>PROSA_PANEL_DEV_LOGIN</code> is set, so sign-in is skipped on this machine. Do not use it in production.</p>
+      <p class="note">{{rich "`PROSA_PANEL_DEV_LOGIN` is set, so sign-in is skipped on this machine. Do not use it in production."}}</p>
     {{end}}
+    <nav class="gate-languages" aria-label="{{t "Language"}}">{{range .Languages}}<a href="/login?lang={{.Tag}}" lang="{{.Tag}}"{{if eq .Tag lang}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
   </main>
 </body>
 </html>{{end}}

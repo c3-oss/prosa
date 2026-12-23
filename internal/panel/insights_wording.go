@@ -1,99 +1,68 @@
 package panel
 
 import (
-	"fmt"
+	"html/template"
 	"math"
 	"slices"
 	"strings"
-	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
-// textPart is a run of a sentence; Strong runs carry the finding.
-type textPart struct {
-	Text   string
-	Strong bool
-}
-
-// sentence splits "plain *strong* plain" into parts. Data goes through args,
-// so an asterisk in a name never changes the emphasis.
-func sentence(format string, args ...any) []textPart {
-	var out []textPart
-	i := 0
-	for n, chunk := range strings.Split(format, "*") {
-		verbs := strings.Count(strings.ReplaceAll(chunk, "%%", ""), "%")
-		if chunk != "" {
-			out = append(out, textPart{Text: fmt.Sprintf(chunk, args[i:i+verbs]...), Strong: n%2 == 1})
+// sentences puts one after the other.
+func sentences(parts ...template.HTML) template.HTML {
+	var out strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			out.WriteByte(' ')
 		}
-		i += verbs
+		out.WriteString(string(part))
 	}
-	return out
+	return template.HTML(out.String()) //nolint:gosec // each part is HTML already
 }
 
-// shareWords turns a share into everyday words, for the start of a sentence.
-func shareWords(share float64) string {
+// shareWords turns a share of the sessions into everyday words.
+func shareWords(l *i18n.Locale, share float64) string {
 	switch {
 	case share >= .995:
-		return "All"
+		return l.T("All of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .85:
-		return "Nearly all"
+		return l.T("Nearly all of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .7:
-		return "Most"
+		return l.T("Most of your sessions // before: start between 2 PM and 6 PM")
 	case share > .52:
-		return "More than half"
+		return l.T("More than half of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .48:
-		return "About half"
+		return l.T("About half of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .42:
-		return "Nearly half"
+		return l.T("Nearly half of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .31 && share < .36:
-		return "About a third"
+		return l.T("About a third of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .23 && share < .28:
-		return "About a quarter"
+		return l.T("About a quarter of your sessions // before: start between 2 PM and 6 PM")
 	}
-	return formatShare(share, 1)
+	return l.T("{share} of your sessions // before: start between 2 PM and 6 PM", "share", l.Share(share, 1))
 }
 
-// timesWords writes a ratio as "2.5 times" or "12 times".
-func timesWords(ratio float64) string {
-	if ratio < 9.95 {
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", ratio), ".0") + " times"
-	}
-	return fmt.Sprintf("%.0f times", ratio)
-}
-
-// tokenWords spells large token counts out for sentences: "65.8 billion".
-func tokenWords(n int64) string {
-	for _, u := range []struct {
-		div  float64
-		name string
-	}{{1e9, "billion"}, {1e6, "million"}} {
-		if float64(n) >= u.div {
-			return formatCompactDecimal(math.Round(float64(n)/u.div*10)/10) + " " + u.name
-		}
-	}
-	return formatPanelInt(n)
+func tokenWords(l *i18n.Locale, n int64) string {
+	return l.N(l.InWords(n), "{n} token|{n} tokens")
 }
 
 // windowBefore names the window a comparison is made with.
-func windowBefore(last string) string {
+func windowBefore(l *i18n.Locale, last string) string {
 	switch last {
 	case "12h":
-		return "the 12 hours before"
+		return l.T("in the 12 hours before")
 	case "365d":
-		return "the year before"
+		return l.T("in the year before")
 	}
-	return "the " + strings.TrimSuffix(last, "d") + " days before"
+	return l.T("in the {days} days before", "days", strings.TrimSuffix(last, "d"))
 }
 
-// longDay formats a YYYY-MM-DD day as "24 November".
-func longDay(day string) string {
-	t, err := time.Parse(time.DateOnly, day)
-	if err != nil {
-		return day
-	}
-	if t.Year() != nowFn().Year() {
-		return t.Format("2 January 2006")
-	}
-	return t.Format("2 January")
+// onDay has the weekdays from Sunday, as a sentence names them.
+var onDay = [7]string{
+	i18n.Msg("on Sunday"), i18n.Msg("on Monday"), i18n.Msg("on Tuesday"), i18n.Msg("on Wednesday"),
+	i18n.Msg("on Thursday"), i18n.Msg("on Friday"), i18n.Msg("on Saturday"),
 }
 
 // dayPeak finds the largest day and the median of the active ones.
@@ -154,12 +123,12 @@ func busyHours(grid punchcardGrid) (start int, share float64, total int64) {
 	return start, float64(best) / float64(total), total
 }
 
-func timeSentence(grid punchcardGrid) []textPart {
+func timeSentence(l *i18n.Locale, grid punchcardGrid) template.HTML {
 	start, share, total := busyHours(grid)
-	day := buildScheduleKPIs(grid).BusiestDay
+	busiest := busiestDay(grid)
 	switch {
 	case total == 0:
-		return sentence("No sessions in this window.")
+		return l.Rich("No sessions in this window.")
 	case total < minBusyHoursSession:
 		only := 0
 		for d := range grid {
@@ -168,31 +137,39 @@ func timeSentence(grid punchcardGrid) []textPart {
 			}
 		}
 		if only == 1 {
-			return sentence("*%s* in this window, on *%s*.", pluralize(total, "session", "sessions"), day)
+			return l.RichN(total, "*{n} session* in this window, *{day}*.|*{n} sessions* in this window, *{day}*. // day: on Monday", "day", l.T(onDay[busiest]))
 		}
-		return sentence("*%s* in this window, most on *%s*.", pluralize(total, "session", "sessions"), day)
+		return l.RichN(total, "*{n} session* in this window, most *{day}*.|*{n} sessions* in this window, most *{day}*. // day: on Monday", "day", l.T(onDay[busiest]))
 	}
-	return sentence("*%s* of your sessions start between *%02dh and %02dh*. *%s* is the busiest weekday.",
-		shareWords(share), start, (start+busyHoursSpan)%24, day)
+	return sentences(
+		l.Rich("*{sessions}* start between *{from} and {to}*. // sessions: Most of your sessions", "sessions", shareWords(l, share),
+			"from", l.HourOf(start), "to", l.HourOf(start+busyHoursSpan)),
+		l.Rich("The busiest weekday is *{day}*.", "day", l.Dates.Days[busiest]),
+	)
 }
 
-func spendSentence(total *tally, byDay map[string]float64) []textPart {
+func spendSentence(l *i18n.Locale, total *tally, byDay map[string]float64) template.HTML {
 	if total.Tokens == 0 {
-		return sentence("No tokens were measured in this window.")
+		return l.Rich("No tokens were measured in this window.")
 	}
+	tokens := tokenWords(l, total.Tokens)
 	if total.usd() == 0 {
-		return sentence("*%s tokens*, with no known price.", tokenWords(total.Tokens))
+		return l.Rich("*{tokens}*, with no known price.", "tokens", tokens)
 	}
-	out := sentence("About *%s* for *%s tokens*.", formatUSDShort(total.usd()), tokenWords(total.Tokens))
+	out := l.Rich("About *{spend}* for *{tokens}*.", "spend", l.USDShort(total.usd()), "tokens", tokens)
 	day, top, median, active := dayPeak(byDay)
 	if active < minPeakDays || top < median*peakDayRatio {
 		return out
 	}
 	if top > median*maxPeakDayRatio {
-		return append(out, sentence(" *%s* cost the most, %s.", longDay(day), formatUSDShort(top))...)
+		return sentences(out, l.Rich("*{day}* cost the most, {spend}.", "day", longDay(l, day), "spend", l.USDShort(top)))
 	}
-	return append(out, sentence(" *%s* cost the most, %s, %s a typical day.",
-		longDay(day), formatUSDShort(top), timesWords(top/median))...)
+	digits := 0
+	if top/median < 9.95 {
+		digits = 1
+	}
+	return sentences(out, l.Rich("*{day}* cost the most, {spend}, {times} times a typical day.",
+		"day", longDay(l, day), "spend", l.USDShort(top), "times", l.Decimal(top/median, digits)))
 }
 
 // modelUse is what one model did in a window.
@@ -204,7 +181,7 @@ type modelUse struct {
 
 // modelSentence names the model that ran most and, when spend is known, the
 // one that cost most. Models come busiest first.
-func modelSentence(models []modelUse) []textPart {
+func modelSentence(l *i18n.Locale, models []modelUse) template.HTML {
 	var sessions int64
 	var spend float64
 	costliest := modelUse{}
@@ -216,77 +193,78 @@ func modelSentence(models []modelUse) []textPart {
 		}
 	}
 	if sessions == 0 {
-		return sentence("No model ran in this window.")
+		return l.Rich("No model ran in this window.")
 	}
 	first := models[0]
-	share := formatShare(float64(first.Sessions), float64(sessions))
+	share := l.Share(float64(first.Sessions), float64(sessions))
 	switch {
 	case len(models) == 1:
-		return sentence("*%s* ran every session.", first.Name)
+		return l.Rich("*{name}* ran every session.", "name", first.Name)
 	case spend == 0:
-		next := formatShare(float64(models[1].Sessions), float64(sessions))
+		second := models[1]
+		next := l.Share(float64(second.Sessions), float64(sessions))
 		if next == share {
-			return sentence("*%s* and *%s* each ran *%s* of your sessions.", first.Name, models[1].Name, share)
+			return l.Rich("*{first}* and *{second}* each ran *{share}* of your sessions.", "first", first.Name, "second", second.Name, "share", share)
 		}
-		return sentence("*%s* ran *%s* of your sessions, ahead of *%s* with %s.", first.Name, share, models[1].Name, next)
+		return l.Rich("*{first}* ran *{share}* of your sessions, ahead of *{second}* with {next}.", "first", first.Name, "share", share, "second", second.Name, "next", next)
 	case costliest.Name == first.Name:
-		return sentence("*%s* ran *%s* of your sessions and took *%s* of the spend.", first.Name, share,
-			formatShare(first.Spend, spend))
+		return l.Rich("*{name}* ran *{share}* of your sessions and took *{spend}* of the spend.", "name", first.Name, "share", share,
+			"spend", l.Share(first.Spend, spend))
 	}
-	return sentence("*%s* ran *%s* of your sessions. *%s* cost the most, %s of the spend.", first.Name, share,
-		costliest.Name, formatShare(costliest.Spend, spend))
+	return sentences(
+		l.Rich("*{name}* ran *{share}* of your sessions.", "name", first.Name, "share", share),
+		l.Rich("*{name}* cost the most, {share} of the spend.", "name", costliest.Name, "share", l.Share(costliest.Spend, spend)),
+	)
 }
 
 // toolSentence names the busiest agents and the most used tool. Agents come
 // busiest first.
-func toolSentence(facts []*fact, tools []barRow) []textPart {
+func toolSentence(l *i18n.Locale, facts []*fact, tools []barRow) template.HTML {
 	agents, groups := splitFacts(facts, factAgent)
 	if len(agents) == 0 {
-		return sentence("No agent ran in this window.")
+		return l.Rich("No agent ran in this window.")
 	}
-	share := func(i int) string { return formatShare(float64(len(groups[agents[i]])), float64(len(facts))) }
+	share := func(i int) string { return l.Share(float64(len(groups[agents[i]])), float64(len(facts))) }
 	name := func(i int) string { return displayAgent(agents[i]) }
-	out := sentence("*%s* ran every session.", name(0))
+	out := l.Rich("*{name}* ran every session.", "name", name(0))
 	switch {
 	case len(agents) > 1 && share(0) == share(1):
-		out = sentence("*%s* and *%s* each ran *%s* of your sessions.", name(0), name(1), share(0))
+		out = l.Rich("*{first}* and *{second}* each ran *{share}* of your sessions.", "first", name(0), "second", name(1), "share", share(0))
 	case len(agents) > 1:
-		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", name(0), share(0), name(1), share(1))
+		out = l.Rich("*{first}* ran *{share}* of your sessions and *{second}* {next}.", "first", name(0), "share", share(0), "second", name(1), "next", share(1))
 	}
 	if len(tools) == 0 {
 		return out
 	}
-	return append(out, sentence(" *%s* was the most used tool, with %s calls.", tools[0].Name, tools[0].Value)...)
+	return sentences(out, l.RichN(tools[0].Count, "*{name}* was the most used tool, with {n} call.|*{name}* was the most used tool, with {n} calls.", "name", tools[0].Name))
 }
 
 // delegationSentence compares the share of tokens that subagents used with
 // the window before; before is negative when there is none.
-func delegationSentence(children int64, share, before float64, last string) []textPart {
+func delegationSentence(l *i18n.Locale, children int64, share, before float64, last string) template.HTML {
 	if children == 0 {
-		return sentence("No session used subagents in this window.")
+		return l.Rich("No session used subagents in this window.")
 	}
-	ran := pluralize(children, "session", "sessions")
 	if share == 0 {
-		return sentence("Subagents ran *%s*.", ran)
+		return l.RichN(children, "Subagents ran *{n} session*.|Subagents ran *{n} sessions*.")
 	}
-	out := sentence("Subagents used *%s of your tokens* in %s", formatShare(share, 1), ran)
+	args := []any{"share", l.Share(share, 1), "before", l.Share(before, 1), "when", windowBefore(l, last)}
 	switch {
 	case before < 0 || math.Abs(share-before) < clearChange:
-		return append(out, textPart{Text: "."})
+		return l.RichN(children, "Subagents used *{share} of your tokens* in {n} session.|Subagents used *{share} of your tokens* in {n} sessions.", args...)
 	case share > before:
-		return append(out, sentence(", up from %s in %s.", formatShare(before, 1), windowBefore(last))...)
+		return l.RichN(children, "Subagents used *{share} of your tokens* in {n} session, up from {before} {when}.|Subagents used *{share} of your tokens* in {n} sessions, up from {before} {when}. // when: in the 30 days before", args...)
 	}
-	return append(out, sentence(", down from %s in %s.", formatShare(before, 1), windowBefore(last))...)
+	return l.RichN(children, "Subagents used *{share} of your tokens* in {n} session, down from {before} {when}.|Subagents used *{share} of your tokens* in {n} sessions, down from {before} {when}. // when: in the 30 days before", args...)
 }
 
-func issueSentence(v issuesView, sessions int64) []textPart {
+func issueSentence(l *i18n.Locale, v issuesView, sessions int64) template.HTML {
 	if v.Flagged == 0 {
-		return sentence("No session mentions an error in this window.")
+		return l.Rich("No session mentions an error in this window.")
 	}
-	out := sentence("*%s of your sessions* mention an error, %s in all.",
-		formatShare(float64(v.Flagged), float64(sessions)), formatPanelInt(v.Flagged))
+	out := l.Rich("*{share} of your sessions* mention an error, {n} in all.", "share", l.Share(float64(v.Flagged), float64(sessions)), "n", v.Flagged)
 	if v.TopModelRaw == "" {
 		return out
 	}
-	return append(out, sentence(" *%s* has the most, %s.", v.TopModel, v.PerModelBars[0].Value)...)
+	return sentences(out, l.Rich("*{model}* has the most, {n}.", "model", v.TopModel, "n", v.PerModelBars[0].Value))
 }

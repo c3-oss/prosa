@@ -4,12 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/oauth"
 )
 
@@ -23,12 +23,37 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if next := safeNextPath(r.URL.Query().Get("next")); next != "" {
 		setNextCookie(w, p.cfg.CookieSecure, next)
 	}
+	if tag := r.URL.Query().Get("lang"); tag != "" {
+		p.chooseAtLogin(w, tag)
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	p.loginPage(w, r, http.StatusOK, r.URL.Query().Get("error"), "")
+}
+
+// loginErrors say what went wrong with a sign-in, by the code in the address.
+var loginErrors = map[string]string{
+	"expired": i18n.Msg("This sign-in expired. Try again."),
+	"denied":  i18n.Msg("You cancelled the sign-in on GitHub."),
+	"github":  i18n.Msg("GitHub did not finish the sign-in. Try again."),
+	"email":   i18n.Msg("GitHub did not share your email address. Try again."),
+	"owner":   i18n.Msg("{email} does not own this panel. Sign in with another account."),
+}
+
+func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, problem, email string) {
+	l := p.browserLanguage(r)
+	r = withLanguage(r, l)
+	message := ""
+	if problem != "" {
+		message = l.T(firstNonEmpty(loginErrors[problem], loginErrors["github"]), "email", email)
+	}
+	w.Header().Add("Vary", "Accept-Language, Cookie")
+	w.Header().Set("Cache-Control", "no-store")
 	data := map[string]any{
-		"Title":           "Login",
-		"Tagline":         "The map of your work with AI agents.",
+		"Languages":       i18n.All,
 		"DevLoginEnabled": p.cfg.DevLoginEmail != "",
 		"DevLoginEmail":   p.cfg.DevLoginEmail,
-		"Error":           r.URL.Query().Get("error"),
+		"Error":           message,
 	}
 	if p.cfg.DevLoginEmail != "" {
 		csrf, err := setLoginCSRFCookie(w, p.cfg.CookieSecure)
@@ -61,6 +86,8 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 			state,
 		)
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	p.render(w, r, "login", data)
 }
 
@@ -69,18 +96,22 @@ func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
-		redirectLoginError(w, r, e)
+		code := "github"
+		if e == "access_denied" {
+			code = "denied"
+		}
+		redirectLoginError(w, r, code)
 		return
 	}
 	code := q.Get("code")
 	state := q.Get("state")
 	if code == "" || state == "" {
-		redirectLoginError(w, r, "missing code or state")
+		redirectLoginError(w, r, "expired")
 		return
 	}
 	cookie, err := r.Cookie("prosa_oauth_state")
 	if err != nil || cookie.Value != state {
-		redirectLoginError(w, r, "state mismatch")
+		redirectLoginError(w, r, "expired")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -95,18 +126,18 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("oauth exchange failed", "err", err)
-		redirectLoginError(w, r, "github exchange failed")
+		redirectLoginError(w, r, "github")
 		return
 	}
 	email, err := oauth.GitHubPrimaryEmail(r.Context(), tok)
 	if err != nil {
 		slog.Error("oauth email fetch failed", "err", err)
-		redirectLoginError(w, r, "could not read github email")
+		redirectLoginError(w, r, "email")
 		return
 	}
 	if !p.cfg.IsOwnerEmail(email) {
 		slog.Warn("login denied — email not in whitelist", "email", email)
-		http.Error(w, fmt.Sprintf("403 — %s is not on the owner whitelist", email), http.StatusForbidden)
+		p.loginPage(w, r, http.StatusForbidden, "owner", email)
 		return
 	}
 	if err := p.cookie.Issue(w, email); err != nil {
@@ -115,6 +146,7 @@ func (p *Panel) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("login ok", "email", email, "source", "github")
+	p.keepLoginLanguage(w, r, email)
 	redirectAfterLogin(w, r)
 }
 
@@ -137,6 +169,7 @@ func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	clearLoginCSRFCookie(w, p.cfg.CookieSecure)
 	slog.Warn("dev-login used — bypassing OAuth", "email", p.cfg.DevLoginEmail,
 		"remote", r.RemoteAddr)
+	p.keepLoginLanguage(w, r, p.cfg.DevLoginEmail)
 	redirectAfterLogin(w, r)
 }
 
@@ -152,8 +185,8 @@ func (p *Panel) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
-func redirectLoginError(w http.ResponseWriter, r *http.Request, msg string) {
-	url := &url.URL{Path: "/login", RawQuery: "error=" + queryEscape(msg)}
+func redirectLoginError(w http.ResponseWriter, r *http.Request, code string) {
+	url := &url.URL{Path: "/login", RawQuery: "error=" + queryEscape(code)}
 	http.Redirect(w, r, url.String(), http.StatusFound)
 }
 

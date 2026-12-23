@@ -6,11 +6,11 @@
   <header class="head">
     <div class="head-line home-head">
       <h1>{{unbroken .Headline}}</h1>
-      {{template "choices" (list "Show the work as" .Views)}}
+      {{template "choices" (list (t "Show the work as") .Views)}}
     </div>
     <div class="filter-line">
       {{template "filters" .Filters}}
-      {{if not .Calendar}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
+      {{if not .Calendar}}{{template "fold" (list (t "Totals") "totals" "home.totals" .TotalsFolded)}}{{end}}
     </div>
   </header>
 
@@ -20,15 +20,15 @@
   <div class="with-aside" id="days">
     <div class="day-finder">
     <div class="day-tools">
-      {{template "fold" (list "Last year" "last-year" "home.year" .YearFolded)}}
+      {{template "fold" (list (t "Last year // the last 365 days") "last-year" "home.year" .YearFolded)}}
       {{template "day-pick" .Pick}}
     </div>
-    <aside class="aside{{if .YearFolded}} is-folded{{end}}" id="last-year" aria-label="The last year, day by day">
+    <aside class="aside{{if .YearFolded}} is-folded{{end}}" id="last-year" aria-label="{{t "The last year, day by day"}}">
       {{with .Year}}
       <section class="year" id="year">
         <div class="year-scroll">
-          <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
-            <span class="year-weekday" style="--d: 2">Mon</span><span class="year-weekday" style="--d: 4">Wed</span><span class="year-weekday" style="--d: 6">Fri</span>
+          <div class="year-grid" role="group" aria-label="{{t "Each day of the last year. Arrow keys move between days."}}" data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
+            {{range .Weekdays}}<span class="year-weekday" style="--d: {{.Row}}">{{.Label}}</span>{{end}}
             {{range .Months}}<span class="year-month{{if .Tight}} is-tight{{end}}" style="--first: {{.First}}; --last: {{.Last}}">{{.Label}}</span>{{end}}
             {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="--w: {{.Week}}; --d: {{.Weekday}}"></a>{{end}}
             {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="--first: {{.WinFrom}}; --last: {{.WinTo}}"></span>{{end}}
@@ -36,27 +36,27 @@
         </div>
         <div class="year-facts">
           {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
-          {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
-          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions{{if eq .Streak .Longest}}, your longest run{{end}}</p>{{end}}
-          {{if gt .Longest .Streak}}<p>Longest run: {{pluralize .Longest "day" "days"}} in a row</p>{{end}}
+          {{if .Peak.Date}}<p>{{t "Busiest day:"}} <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
+          {{if gt .Streak 1}}<p>{{if eq .Streak .Longest}}{{n .Streak "{n} day in a row with sessions, your longest run|{n} days in a row with sessions, your longest run"}}{{else}}{{n .Streak "{n} day in a row with sessions|{n} days in a row with sessions"}}{{end}}</p>{{end}}
+          {{if gt .Longest .Streak}}<p>{{n .Longest "Longest run: {n} day in a row|Longest run: {n} days in a row"}}</p>{{end}}
         </div>
       </section>
       {{else}}
-      <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML"><span class="sr-only">Loading the year</span></div>
+      <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML"><span class="sr-only">{{t "Loading the year"}}</span></div>
       {{end}}
     </aside>
     </div>
-    <section class="day-log" aria-label="Day by day">
-      {{if .From}}<p class="day-bar"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
+    <section class="day-log" aria-label="{{t "Day by day"}}">
+      {{if .From}}<p class="day-bar"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">{{t "Back to the latest"}}</a></p>{{end}}
       {{if .Empty}}
-        <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a>{{if .EarlierURL}} or go to <a href="{{.EarlierURL}}#days">the last day with work</a>{{end}}.{{else if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last day with work</a>{{else}}Choose a longer window.{{end}}</p>
+        <p class="empty">{{t "No sessions here."}} {{if .Filters.Active}}{{rich "[Clear the filters]({url})." "url" .Filters.Clear}} {{end}}{{if .EarlierURL}}{{rich "[Go to the last day with work]({url})." "url" (print .EarlierURL "#days")}}{{else if not .Filters.Active}}{{t "Choose a longer window."}}{{end}}</p>
       {{else}}
       <ol class="days" id="day-list">
         {{range .Days}}
           <li class="day">
             <header class="day-head">
-              <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
-              <p class="day-figures">{{range .Figures}}{{if not (or (eq .Value "n/a") (eq .Value "0"))}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}{{end}}</p>
+              <h2><a href="{{.URL}}" title="{{t "Open in the calendar"}}">{{.Label}}</a> <span>{{.Full}}</span></h2>
+              <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
             </header>
             {{if gt (len .Bars) 1}}<div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>{{end}}
             {{$day := .}}
@@ -69,10 +69,10 @@
                 </div>
               </section>
             {{end}}
-            {{if .Also}}<p class="note day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}" data-tip title="{{.Rest}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
+            {{if .Also}}<p class="note day-also">{{t "Also // before the names of smaller projects"}} {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} <a href="{{.URL}}" data-tip title="{{.Rest}}">{{n .AlsoN "and {n} more|and {n} more"}}</a>{{end}}</p>{{end}}
           </li>
         {{end}}
-        {{if .EarlierURL}}<li class="days-more"><a class="btn" href="{{.EarlierURL}}#days" hx-get="{{.EarlierURL}}" hx-select="#day-list > li" hx-target="closest li" hx-swap="outerHTML">Show earlier days</a></li>{{end}}
+        {{if .EarlierURL}}<li class="days-more"><a class="btn" href="{{.EarlierURL}}#days" hx-get="{{.EarlierURL}}" hx-select="#day-list > li" hx-target="closest li" hx-swap="outerHTML">{{t "Show earlier days"}}</a></li>{{end}}
       </ol>
       {{end}}
     </section>
@@ -89,7 +89,7 @@
 {{define "day-pick"}}
 <form class="day-pick" action="/#days" method="get">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  <input class="input" type="date" name="{{.Name}}" value="{{.Value}}" max="{{.Max}}" aria-label="Day" tabindex="-1">
-  <button class="btn" type="button">{{template "i-calendar"}}Go to a day</button>
+  <input class="input" type="date" name="{{.Name}}" value="{{.Value}}" max="{{.Max}}" aria-label="{{t "Day"}}" tabindex="-1">
+  <button class="btn" type="button">{{template "i-calendar"}}{{t "Go to a day"}}</button>
 </form>
 {{end}}

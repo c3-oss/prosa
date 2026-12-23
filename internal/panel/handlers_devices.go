@@ -21,7 +21,8 @@ const (
 type deviceDetail struct {
 	ID, Name, Friendly, Hostname string
 	InWindow, SessionsURL        string
-	Sessions, AllTimeURL         string // since the device was added
+	Sessions                     int64 // since the device was added
+	AllTimeURL                   string
 	LastSync, SyncedAt, Added    string
 	Revoked, HasData, Started    bool
 	Figures                      []figure
@@ -34,6 +35,7 @@ type deviceDetail struct {
 // handleDevices renders one device beside the list of all: the one that
 // ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
 	resp, err := p.clients.Devices.List(r.Context(),
 		connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
 	if err != nil {
@@ -52,20 +54,20 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 	list := make([]sideItem, 0, len(devices))
 	for i, d := range devices {
 		link := sideItem{
-			Name: d.Name, Note: "synced " + d.LastSync, Value: d.InWindow, Current: i == at,
+			Name: d.Name, Note: l.T("synced {ago}", "ago", d.LastSync), Value: d.InWindow, Current: i == at,
 			URL: withQuery("/devices", url.Values{"last": {last}, "device": {d.ID}}),
 		}
 		switch {
 		case d.Revoked:
-			link.Note = "revoked"
+			link.Note = l.T("revoked // a device")
 		case d.SyncedAt == "":
-			link.Note = "never synced"
+			link.Note = l.T("never synced")
 		}
 		list = append(list, link)
 	}
 	notice := ""
 	if r.URL.Query().Get("notice") != "" {
-		notice = "Device updated."
+		notice = l.T("Device updated.")
 	}
 	filters := newPageFilters(r, "/devices", last, nil, defaultLast)
 	var one *deviceDetail
@@ -76,13 +78,14 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.render(w, r, "devices", map[string]any{
-		"Title": "Devices", "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
-		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(last),
+		"Title": l.T("Devices"), "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
+		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(l, last),
 	})
 }
 
 // deviceDetails puts the devices in use first, the last synced on top.
 func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win factWindow, last string) []deviceDetail {
+	l := langOf(r)
 	devices = slices.Clone(devices)
 	slices.SortStableFunc(devices, func(a, b *prosav1.Device) int {
 		if a.Revoked != b.Revoked {
@@ -108,26 +111,26 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		places, _ := now.places(measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: names.of(d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
-			InWindow: startedOrRan(now.sum()), SessionsURL: withQuery("/sessions", query),
-			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
-			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
-			Figures:  fleetFigures(now.sum(), win.before(mine).sum(), total, win.Compare),
-			Projects: fleetProjects(places, fam, deviceProjectLimit, query),
-			Latest:   latestSessions(own, fam, deviceSessionLimit, query),
+			InWindow: startedOrRan(l, now.sum()), SessionsURL: withQuery("/sessions", query),
+			Sessions: int64(d.Sessions), AllTimeURL: withQuery("/sessions", query, "last", "all"),
+			LastSync: l.T("never // synced"), Added: tokenTime(l, d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
+			Figures:  fleetFigures(l, now.sum(), win.before(mine).sum(), total, win.Compare),
+			Projects: fleetProjects(l, places, fam, deviceProjectLimit, query),
+			Latest:   latestSessions(l, own, fam, deviceSessionLimit, query),
 		}
 		if d.LastSync != nil {
-			v.LastSync, v.SyncedAt = relativeTime(d.LastSync.AsTime()), tokenTime(d.LastSync)
+			v.LastSync, v.SyncedAt = relativeTime(l, d.LastSync.AsTime()), tokenTime(l, d.LastSync)
 		}
 		var series []fleetSeries
 		for _, g := range groupFacts(own, func(f *fact) string { return f.Agent }, strings.Compare) {
 			series = append(series, fleetSeries{Name: displayAgent(g.Key), Class: agentColors.of(g.Key), URL: withQuery("/sessions", query, "agent", g.Key), Facts: g.Facts})
 		}
-		v.Trend = fleetTrend(facts, win.Since, win.Until, series)
+		v.Trend = fleetTrend(l, facts, win.Since, win.Until, series)
 		v.Trend.Chart.Height = 170
 		profiles := groupFacts(own, profileOf, profileKey.compare)
 		for _, g := range profiles[:min(6, len(profiles))] {
 			v.Profiles = append(v.Profiles, barRow{
-				Name: g.Key.label(), Value: formatPanelInt(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
+				Name: g.Key.label(), Value: l.Int(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
 				URL: withQuery("/profiles", url.Values{"last": {last}, "agent": {g.Key.Agent}, "profile": {g.Key.Profile}, "device": {d.Id}}),
 			})
 		}

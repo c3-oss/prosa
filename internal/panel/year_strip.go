@@ -3,14 +3,17 @@ package panel
 import (
 	"math"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const yearWeeks = 53
 
-// yearStrip is the last year by week and weekday, Monday first. Every day
+// yearStrip is the last year by week and weekday. Every day
 // links to its place in the day list. The style sheet lays the weeks out from
 // left to right, or from the latest down.
 type yearStrip struct {
+	Weekdays       []yearRow
 	Months         []yearMonth
 	Days           []yearDay
 	Weeks          int
@@ -29,6 +32,12 @@ type yearMonth struct {
 	Tight       bool // no room for the label above the weeks
 }
 
+// yearRow names a weekday beside its row. Only some have room.
+type yearRow struct {
+	Label string
+	Row   int
+}
+
 type yearDay struct {
 	Date, Title, URL string
 	Value            string
@@ -38,13 +47,13 @@ type yearDay struct {
 	First            bool // the Tab key lands here
 }
 
-// yearStart is the Monday the strip begins on.
-func yearStart(now time.Time) time.Time {
-	return addDays(now, -sinceMonday(localDay(now))-7*(yearWeeks-1))
+// yearStart is the first day of the week the strip begins with.
+func yearStart(l *i18n.Locale, now time.Time) time.Time {
+	return addDays(now, -l.Into(localDay(now).Weekday())-7*(yearWeeks-1))
 }
 
-func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
-	amounts := timeline{key: time.DateOnly, until: until}.split(map[string][]*fact{"": facts}, measure)[""]
+func buildYearStrip(l *i18n.Locale, facts []*fact, from time.Time, window span, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
+	amounts := timeline{l: l, key: time.DateOnly, until: until}.split(map[string][]*fact{"": facts}, measure)[""]
 	// The scale counts whole steps, so cents and minutes keep small days apart.
 	step := map[string]float64{measureHours: 60, measureSpend: 100}[measure]
 	if step == 0 {
@@ -60,14 +69,17 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 	}
 	scale := newRelief(int64(math.Ceil(peak * step)))
 
-	s := &yearStrip{Weeks: yearWeeks, Scale: scale.Legend()}
+	s := &yearStrip{Weeks: yearWeeks, Scale: scale.Legend(l)}
+	for _, day := range []time.Weekday{time.Monday, time.Wednesday, time.Friday} {
+		s.Weekdays = append(s.Weekdays, yearRow{l.Dates.ShortDays[day], l.Into(day) + 2})
+	}
 	for i, from := range scale {
-		s.Scale[i].From = formatAmount(measure, float64(from)/step)
+		s.Scale[i].From = formatAmount(l, measure, float64(from)/step)
 	}
 	week := map[string]int{}
 	for i := range yearWeeks * 7 {
 		day := addDays(from, i)
-		if sinceMonday(day) != i%7 { // that date was skipped
+		if l.Into(day.Weekday()) != i%7 { // that date was skipped
 			continue
 		}
 		date := day.Format(time.DateOnly)
@@ -81,19 +93,19 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 				first++
 			}
 			s.Months = append(s.Months, yearMonth{
-				Label: day.Format("Jan"), First: first, Last: first, Tight: first > yearWeeks-1 || i == 0 && day.Day() >= 20,
+				Label: l.Dates.ShortMonths[day.Month()-1], First: first, Last: first, Tight: first > yearWeeks-1 || i == 0 && day.Day() >= 20,
 			})
 		}
 		if i%7 == 6 || date == today {
 			s.Months[len(s.Months)-1].Last = i/7 + 2
 		}
 		v := amounts[date]
-		value := "nothing"
+		value := l.T("nothing")
 		if v > 0 {
-			value = withUnit(formatAmount(measure, v), measure)
+			value = amountWords(l, measure, v)
 		}
 		yd := yearDay{
-			Date: date, Value: value, Title: day.Format("Mon, 2 Jan 2006") + ": " + value, URL: dayURL(date),
+			Date: date, Value: value, Title: i18n.Upper(l.Format(day, l.Dates.WeekdayYear)) + ": " + value, URL: dayURL(date),
 			Level: scale.level(int64(math.Ceil(v * step))), Weekday: i%7 + 2, Week: i/7 + 2, Marked: date == marked,
 		}
 		if v > 0 && v == peak {

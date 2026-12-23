@@ -6,6 +6,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -102,6 +104,25 @@ func slugLabel(slug string) string {
 		return "/"
 	}
 	return strings.TrimPrefix(slug, rootMark)
+}
+
+// label is the name to show. Name and Region stay as they are in addresses and
+// saved colors.
+func (p place) label(l *i18n.Locale) string {
+	if p.Region == regionUnscoped {
+		return regionName(l, p.Region)
+	}
+	return p.Name
+}
+
+func regionName(l *i18n.Locale, region string) string {
+	switch region {
+	case regionUnscoped:
+		return l.T("No project")
+	case regionOther:
+		return l.T("Other folders")
+	}
+	return region
 }
 
 func (p place) URL() string { return placeURL(p.Slug) }

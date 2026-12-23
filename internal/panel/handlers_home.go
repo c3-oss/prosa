@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 // handleHome answers "what did I work on", as a log of days or on a calendar.
@@ -47,11 +49,11 @@ func homeView(q url.Values, saved string) string {
 }
 
 // homeViews switches between the two and keeps the filters and the day.
-func homeViews(q url.Values, current, date string) []choice {
+func homeViews(l *i18n.Locale, q url.Values, current, date string) []choice {
 	q = stripQuery(q, "last", "day", "date", "view")
 	return []choice{
-		{Value: homeLog, Label: "Log", Title: "Each day with its projects and prompts", URL: withQuery("/", q, "view", homeLog, "day", date), Current: current == homeLog, Keep: homeViewKey},
-		{Value: homeCalendar, Label: "Calendar", Title: "The work at the time it happened", URL: withQuery("/", q, "view", homeCalendar, "date", date), Current: current == homeCalendar, Keep: homeViewKey},
+		{Value: homeLog, Label: l.T("Log // the list of days"), Title: l.T("Each day with its projects and prompts"), URL: withQuery("/", q, "view", homeLog, "day", date), Current: current == homeLog, Keep: homeViewKey},
+		{Value: homeCalendar, Label: l.T("Calendar"), Title: l.T("The work at the time it happened"), URL: withQuery("/", q, "view", homeCalendar, "date", date), Current: current == homeCalendar, Keep: homeViewKey},
 	}
 }
 
@@ -66,11 +68,19 @@ func regionsOf(facts []*fact, regions []*regionSum) []string {
 	return dedupe(names)
 }
 
+// scaleTitles go before the amounts from which a day gets a fuller color.
+var scaleTitles = map[string]string{
+	measureSessions: i18n.Msg("Sessions from // before a scale: 1, 3, 10"),
+	measureHours:    i18n.Msg("Hours from // before a scale: 1, 3, 10"),
+	measureTokens:   i18n.Msg("Tokens from // before a scale: 1, 3, 10"),
+	measureSpend:    i18n.Msg("Spend from // before a scale: 1, 3, 10"),
+}
+
 // homeLog lists the days of the window, each with its projects and prompts.
 func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string]string) {
-	asked := r.URL.Query()
+	l, asked := langOf(r), r.URL.Query()
 	day, dayGiven := parseDay(asked.Get("day"))
-	yearFrom := yearStart(nowFn())
+	yearFrom := yearStart(l, nowFn())
 	folded := prefs[homeYearKey] == partFolded
 	var loadFrom time.Time // unset without the year
 	// The year needs far more sessions than the window. While the index is
@@ -105,6 +115,7 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 
 	dayURL := func(date string) string { return withQuery("/", q, "day", date) + "#days" }
 	o := dayOptions{
+		l:       l,
 		Measure: measure, Up: wf.held.up, Families: fam,
 		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), wf.Query) },
 		SessionURL: func(f *fact) string {
@@ -135,19 +146,19 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 	}
 	total := wf.Now.sum()
 	data := map[string]any{
-		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
-		"Headline": homeHeadline(windowPhrase(wf.Last), measure, places, total),
-		"View":     homeLog, "Views": homeViews(q, homeLog, chosen), "Filters": wf.Filters,
-		"Measures": buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure), "Measure": measure, "Scale": strings.ToUpper(measure[:1]) + measure[1:] + " from",
+		"Title": l.T("Home"), "Nav": "home", "CSRF": p.csrfFromRequest(r),
+		"Headline": homeHeadline(l, windowPhrase(l, wf.Last), measure, places, total),
+		"View":     homeLog, "Views": homeViews(l, q, homeLog, chosen), "Filters": wf.Filters,
+		"Measures": buildMeasures(l, "/", q, wf, wf.Now, wf.Prev, total, measure), "Measure": measure, "Scale": l.T(scaleTitles[measure]),
 		"TotalsFolded": prefs[homeTotalsKey] == partFolded, "YearFolded": folded,
 		"YearURL": withQuery("/", q, "year", "1"),
 	}
 	if ready && (!folded || wf.Params.Get("year") != "") {
-		data["Year"] = buildYearStrip(pool, yearFrom, span{wf.Since, wf.Until}, wf.Until, measure, chosen, dayURL)
+		data["Year"] = buildYearStrip(l, pool, yearFrom, span{wf.Since, wf.Until}, wf.Until, measure, chosen, dayURL)
 	}
 	data["Pick"] = dayPick{"day", chosen, localDate(nowFn()), dayFormFields(q)}
 	data["Days"], data["Empty"] = days, len(days) == 0
-	data["From"], data["LatestURL"] = dayHeading(day, dayGiven), withQuery("/", q, "day", "")
+	data["From"], data["LatestURL"] = dayHeading(l, day, dayGiven), withQuery("/", q, "day", "")
 	if earlier != "" {
 		data["EarlierURL"] = withQuery("/", q, "day", earlier)
 	}

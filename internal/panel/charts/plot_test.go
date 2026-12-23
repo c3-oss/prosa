@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 func TestNiceTop(t *testing.T) {
@@ -31,14 +33,14 @@ func TestTicksAreToldApart(t *testing.T) {
 		peak float64
 		want string
 	}{
-		{Spec{ValuePrefix: "$"}, 0.04, "$0 $0.01 $0.02 $0.03 $0.04"},
-		{Spec{ValuePrefix: "$"}, 0.0038, "$0 $0.001 $0.002 $0.003 $0.004"},
-		{Spec{ValuePrefix: "$"}, 7, "$0 $2.50 $5.00 $7.50"},
-		{Spec{ValuePrefix: "$"}, 1.4, "$0 $0.50 $1.00 $1.50"},
-		{Spec{ValueSuffix: "h"}, 0.75, "0h 1h"},
-		{Spec{ValueSuffix: " tokens"}, 4_600_000, "0 1m 2m 3m 4m 5m"},
+		{Spec{Unit: Dollars}, 0.04, "$0 $0.01 $0.02 $0.03 $0.04"},
+		{Spec{Unit: Dollars}, 0.0038, "$0 $0.001 $0.002 $0.003 $0.004"},
+		{Spec{Unit: Dollars}, 7, "$0 $2.50 $5.00 $7.50"},
+		{Spec{Unit: Dollars}, 1.4, "$0 $0.50 $1.00 $1.50"},
+		{Spec{Unit: Hours}, 0.75, "0h 1h"},
+		{Spec{Unit: Tokens}, 4_600_000, "0 1M 2M 3M 4M 5M"},
 	} {
-		tc.spec.Labels, tc.spec.Datasets = []string{"a"}, []Dataset{{Name: "x", Values: []float64{tc.peak}}}
+		tc.spec.Lang, tc.spec.Labels, tc.spec.Datasets = i18n.English, []string{"a"}, []Dataset{{Name: "x", Values: []float64{tc.peak}}}
 		var got []string
 		for _, tick := range tc.spec.Plot().YTicks {
 			got = append(got, tick.Label)
@@ -49,7 +51,7 @@ func TestTicksAreToldApart(t *testing.T) {
 	}
 	for peak := 0.001; peak < 1e10; peak *= 1.37 {
 		seen := map[string]bool{}
-		for _, tick := range (Spec{ValuePrefix: "$", Labels: []string{"a"}, Datasets: []Dataset{{Values: []float64{peak}}}}).Plot().YTicks {
+		for _, tick := range (Spec{Lang: i18n.English, Unit: Dollars, Labels: []string{"a"}, Datasets: []Dataset{{Values: []float64{peak}}}}).Plot().YTicks {
 			if seen[tick.Label] {
 				t.Errorf("two ticks up to %v read %q", peak, tick.Label)
 			}
@@ -60,16 +62,16 @@ func TestTicksAreToldApart(t *testing.T) {
 
 func TestPlotStacksAndTotals(t *testing.T) {
 	p := Spec{
-		Labels:      []string{"05-01", "05-02"},
-		Datasets:    []Dataset{{Name: "a", Values: []float64{3, 5}}, {Name: "b", Values: []float64{1, 0}}},
-		Stacked:     true,
-		ValueSuffix: " sessions",
+		Labels:   []string{"May 1", "May 2"},
+		Datasets: []Dataset{{Name: "a", Values: []float64{3, 5}}, {Name: "b", Values: []float64{1, 0}}},
+		Stacked:  true,
+		Lang:     i18n.English,
 	}.Plot()
-	if len(p.Series) != 2 || len(p.Rows) != 2 || p.Rows[0].Label != "1 May" {
+	if len(p.Series) != 2 || len(p.Rows) != 2 || p.Rows[0].Label != "May 1" {
 		t.Fatalf("unexpected plot: %+v", p)
 	}
 	data := string(p.Data)
-	for _, want := range []string{`"unit":"sessions"`, `"totals":["4","5"]`, `"values":["3","5"]`} {
+	for _, want := range []string{`"titles":["May 1: 4 sessions","May 2: 5 sessions"]`, `"values":["3","5"]`} {
 		if !strings.Contains(data, want) {
 			t.Fatalf("data island misses %s: %s", want, data)
 		}
@@ -78,7 +80,7 @@ func TestPlotStacksAndTotals(t *testing.T) {
 
 // The layer in the middle is empty where the one below it moves the most.
 func TestSoftPathsStayWithTheValues(t *testing.T) {
-	s := Spec{Stacked: true, Labels: make([]string, 6), Datasets: []Dataset{
+	s := Spec{Lang: i18n.English, Stacked: true, Labels: make([]string, 6), Datasets: []Dataset{
 		{Name: "a", Values: []float64{0, 9, 1, 0, 0, 4}}, {Name: "b", Values: []float64{5, 0, 0, 0, 3, 3}},
 	}}
 	p := s.Plot()
@@ -109,7 +111,7 @@ func TestSoftPathsStayWithTheValues(t *testing.T) {
 		{{0, 100, 50, 0}, {0, 0, 50, 0}}, // the total is flat while the layers trade places
 		{{1, 1e6, 0, 3}, {0, 0, 0, 0}, {7, 1e-3, 1e6, 2}},
 	} {
-		s := Spec{Stacked: true, Labels: make([]string, len(values[0]))}
+		s := Spec{Lang: i18n.English, Stacked: true, Labels: make([]string, len(values[0]))}
 		for _, v := range values {
 			s.Datasets = append(s.Datasets, Dataset{Values: v})
 		}
@@ -122,7 +124,7 @@ func TestSoftPathsStayWithTheValues(t *testing.T) {
 
 func TestFewPointsAreColumns(t *testing.T) {
 	for _, values := range [][]float64{{4}, {4, 1}} {
-		p := Spec{Labels: make([]string, len(values)), Datasets: []Dataset{{Values: values}}}.Plot()
+		p := Spec{Lang: i18n.English, Labels: make([]string, len(values)), Datasets: []Dataset{{Values: values}}}.Plot()
 		if !p.Columns {
 			t.Fatalf("%v is an area", values)
 		}
@@ -138,7 +140,7 @@ func TestFewPointsAreColumns(t *testing.T) {
 func TestSoftColumnsRoundOnlyTheTop(t *testing.T) {
 	// The first column ends in a thick layer, the second in one thinner than
 	// the corner, the third in the lower layer.
-	p := Spec{Type: "bar", Stacked: true, Labels: []string{"x", "y", "z"}, Datasets: []Dataset{
+	p := Spec{Lang: i18n.English, Type: "bar", Stacked: true, Labels: []string{"x", "y", "z"}, Datasets: []Dataset{
 		{Name: "a", Values: []float64{50, 99.9, 80}}, {Name: "b", Values: []float64{50, 0.1, 0}},
 	}}.Plot()
 	for i, want := range []string{"0 2 2", "2 2 0"} {
@@ -159,14 +161,14 @@ func TestSoftColumnsRoundOnlyTheTop(t *testing.T) {
 }
 
 func TestPlotEscapesNames(t *testing.T) {
-	p := Spec{Labels: []string{"x"}, Datasets: []Dataset{{Name: "</script><b>", Values: []float64{1}}}}.Plot()
+	p := Spec{Lang: i18n.English, Labels: []string{"x"}, Datasets: []Dataset{{Name: "</script><b>", Values: []float64{1}}}}.Plot()
 	if strings.Contains(string(p.Data), "</script>") {
 		t.Fatalf("markup leaked into the island: %s", p.Data)
 	}
 }
 
 func TestPlotWithoutData(t *testing.T) {
-	for _, s := range []Spec{{}, {Labels: []string{"a"}, Datasets: []Dataset{{Name: "x", Values: []float64{0}}}}} {
+	for _, s := range []Spec{{}, {Lang: i18n.English, Labels: []string{"a"}, Datasets: []Dataset{{Name: "x", Values: []float64{0}}}}} {
 		if out := fmt.Sprintf("%+v", s.Plot()); strings.Contains(out, "NaN") || strings.Contains(out, "Inf") {
 			t.Fatalf("empty spec drew broken numbers: %s", out)
 		}

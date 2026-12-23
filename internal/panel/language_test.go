@@ -1,0 +1,180 @@
+package panel
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/i18n"
+)
+
+var en, es = i18n.English, i18n.Find("es-ES")
+
+func ask(t *testing.T, p *Panel, method, target string, form url.Values, change func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, strings.NewReader(form.Encode()))
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if change != nil {
+		change(req)
+	}
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func speaks(tag string) func(*http.Request) {
+	return func(r *http.Request) { r.Header.Set("Accept-Language", tag) }
+}
+
+func TestEveryPageSpeaksEveryLanguage(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPanel(t, nil)
+	owner := cookieFor(t, p, "owner@example.com")
+	pages := []string{
+		"/", "/?view=log", "/?view=day", "/?view=week", "/?view=month", "/?view=year", "/sessions", "/sessions?session=one",
+		"/projects", "/projects/acme/rocket", "/insights", "/insights/time", "/insights/spend", "/insights/models", "/insights/tools",
+		"/insights/delegation", "/insights/issues", "/profiles", "/profiles?agent=codex&profile=default", "/devices",
+	}
+	for _, l := range i18n.All {
+		for _, page := range pages {
+			rec := ask(t, p, http.MethodGet, page, nil, func(r *http.Request) {
+				r.AddCookie(owner)
+				speaks(l.Tag)(r)
+			})
+			require.Equal(t, http.StatusOK, rec.Code, "%s in %s", page, l.Tag)
+			require.Equal(t, l.Tag, rec.Header().Get("Content-Language"), page)
+			body := rec.Body.String()
+			require.Contains(t, body, `<html lang="`+l.Tag+`"`, page)
+			require.Contains(t, body, ">"+l.T("Projects")+"</a>", page)
+			require.NotContains(t, body, "ZgotmplZ", "%s in %s", page, l.Tag)
+			require.NotRegexp(t, `>[^<>{}]*\{\w+\}[^<>{}]*<`, body, "%s in %s: a value is missing", page, l.Tag)
+		}
+	}
+}
+
+func TestLoginFollowsTheBrowserAndKeepsAChoice(t *testing.T) {
+	t.Parallel()
+	p := newPanelWithOwners(t, "dev@localhost")
+	rec := ask(t, p, http.MethodGet, "/login", nil, speaks("es-MX,es;q=0.9"))
+	require.Contains(t, rec.Body.String(), "El mapa de tu trabajo con agentes de IA.")
+	require.Contains(t, rec.Header().Get("Vary"), "Accept-Language")
+
+	rec = ask(t, p, http.MethodGet, "/login?lang=pt-BR", nil, speaks("es"))
+	require.Equal(t, http.StatusFound, rec.Code)
+	chosen := findCookie(rec.Result().Cookies(), languageCookie)
+	require.NotNil(t, chosen)
+	rec = ask(t, p, http.MethodGet, "/login", nil, func(r *http.Request) { speaks("es")(r); r.AddCookie(chosen) })
+	require.Contains(t, rec.Body.String(), "O mapa do seu trabalho com agentes de IA.")
+
+	rec = ask(t, p, http.MethodGet, "/login?lang=xx", nil, nil)
+	require.Nil(t, findCookie(rec.Result().Cookies(), languageCookie), "an unknown language is not kept")
+}
+
+func TestAChoiceAtTheLoginIsSaved(t *testing.T) {
+	t.Parallel()
+	p, fake := newPanelWithPreferences(t)
+	rec := httptest.NewRecorder()
+	p.keepLoginLanguage(rec, func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/dev-login", nil)
+		r.AddCookie(&http.Cookie{Name: languageCookie, Value: newChoice + "pt-BR"})
+		return r
+	}(), "dev@localhost")
+	require.Equal(t, "pt-BR", fake.snapshotPrefs()[languagePrefKey])
+
+	// The cookie of an earlier visit is not a choice.
+	require.NoError(t, p.saveLanguage(t.Context(), "dev@localhost", "es-ES"))
+	r := httptest.NewRequest(http.MethodPost, "/dev-login", nil)
+	r.AddCookie(findCookie(rec.Result().Cookies(), languageCookie))
+	p.keepLoginLanguage(httptest.NewRecorder(), r, "dev@localhost")
+	require.Equal(t, "es-ES", fake.snapshotPrefs()[languagePrefKey])
+}
+
+func TestSettingsChooseTheLanguage(t *testing.T) {
+	t.Parallel()
+	p, fake := newPanelWithPreferences(t)
+	owner := issueTestSessionCookie(t, p)
+	csrf := csrfForTestSessionCookie(t, p, owner)
+	choose := func(tag string) *httptest.ResponseRecorder {
+		return ask(t, p, http.MethodPost, "/settings/language", url.Values{"csrf": {csrf}, "language": {tag}}, func(r *http.Request) { r.AddCookie(owner) })
+	}
+	settings := func() string {
+		return ask(t, p, http.MethodGet, "/settings", nil, func(r *http.Request) { r.AddCookie(owner); speaks("es")(r) }).Body.String()
+	}
+	require.Contains(t, settings(), "<h1>Ajustes</h1>")
+	require.Contains(t, settings(), `value="auto" checked`)
+
+	require.Equal(t, http.StatusSeeOther, choose("pt-BR").Code)
+	require.Equal(t, "pt-BR", fake.snapshotPrefs()[languagePrefKey])
+	require.Contains(t, settings(), "<h1>Configurações</h1>", "the choice wins over the browser")
+	require.Contains(t, settings(), `value="pt-BR" checked`)
+
+	require.Equal(t, http.StatusBadRequest, choose("xx").Code)
+	require.Equal(t, http.StatusSeeOther, choose("auto").Code)
+	require.NotContains(t, fake.snapshotPrefs(), languagePrefKey)
+	require.Contains(t, settings(), "<h1>Ajustes</h1>")
+}
+
+// A page left open does not get parts in another language.
+func TestAPageInTheOldLanguageLoadsAgain(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPanel(t, nil)
+	owner := cookieFor(t, p, "owner@example.com")
+	part := func(has string) *httptest.ResponseRecorder {
+		return ask(t, p, http.MethodGet, "/sessions", nil, func(r *http.Request) {
+			r.AddCookie(owner)
+			speaks("pt-BR")(r)
+			r.Header.Set("HX-Request", "true")
+			r.Header.Set(languageHeader, has)
+		})
+	}
+	require.Equal(t, "true", part("en-US").Header().Get("HX-Refresh"))
+	require.Empty(t, part("pt-BR").Header().Get("HX-Refresh"))
+}
+
+func TestThePseudoLanguageNeedsTheDevLogin(t *testing.T) {
+	t.Parallel()
+	p := newPanelWithOwners(t, "dev@localhost")
+	require.Nil(t, p.findLanguage("en-XA"))
+	p.cfg.DevLoginEmail = "dev@localhost"
+	require.Equal(t, i18n.Pseudo, p.findLanguage("en-XA"))
+}
+
+func TestNamesSortByTheLanguage(t *testing.T) {
+	t.Parallel()
+	require.Negative(t, en.Compare("ágil", "beta"))
+	require.Negative(t, es.Compare("nube", "ñandú"))
+	require.Negative(t, es.Compare("ñandú", "oro"))
+}
+
+// What a language costs in a page full of words.
+func BenchmarkSettings(b *testing.B) {
+	views, err := allViews()
+	require.NoError(b, err)
+	for _, l := range i18n.All {
+		b.Run(l.Tag, func(b *testing.B) {
+			own, err := views[look{Shape: shapeSharp, Lang: l.Tag}]()
+			require.NoError(b, err)
+			data := map[string]any{"Title": "x", "Themes": Themes, "Shapes": Shapes, "Languages": i18n.All, "Browser": l, "Windows": windowChoices(l, "30d")}
+			for b.Loop() {
+				require.NoError(b, own["settings"].ExecuteTemplate(io.Discard, "settings", data))
+			}
+		})
+	}
+}
+
+func BenchmarkFirstLanguage(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		views, err := allViews()
+		require.NoError(b, err)
+		_, err = views[look{Shape: shapeSharp, Lang: "en-US"}]()
+		require.NoError(b, err)
+	}
+}

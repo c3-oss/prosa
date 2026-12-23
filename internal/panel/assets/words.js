@@ -1,0 +1,34 @@
+// The words of the scripts, in the language of the page. t('…') and
+// tn(count, '…') take the English text, as the templates do.
+(function () {
+  'use strict';
+
+  const root = document.documentElement;
+  const words = JSON.parse(document.getElementById('words').textContent);
+  const plural = new Intl.PluralRules(root.lang);
+  const numbers = new Intl.NumberFormat(root.lang);
+
+  const inLanguage = message => words[message] ?? message.split(' // ')[0];
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
+
+  window.t = (message, values = {}) => fill(inLanguage(message), values);
+  window.tn = (count, message, values = {}) => {
+    const [one, many = one] = inLanguage(message).split('|');
+    // Portuguese says "0 sessões", as in the package i18n.
+    return fill(count && plural.select(count) === 'one' ? one : many, { n: numbers.format(count), ...values });
+  };
+
+  // The server reloads a page whose parts would come in another language.
+  document.addEventListener('htmx:configRequest', ev => { ev.detail.headers['X-Prosa-Language'] = root.lang; });
+
+  // So does a page that the browser kept from before the change.
+  const key = 'prosa.language';
+  const remember = () => { try { localStorage.setItem(key, root.lang); } catch { /* storage may be off */ } };
+  remember();
+  window.addEventListener('pageshow', ev => {
+    if (!ev.persisted) return;
+    try {
+      if (localStorage.getItem(key) !== root.lang) location.reload();
+    } catch { /* storage may be off */ }
+  });
+})();

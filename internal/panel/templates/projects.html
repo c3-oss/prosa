@@ -9,12 +9,12 @@
   </header>
 
   {{if not .Groups}}
-    {{if .Zoom}}<p class="empty empty-page">No projects match. <a href="{{.AllURL}}">Show every region</a></p>{{else}}{{template "nothing" (list "No projects match." .Filters)}}{{end}}
+    {{if .Zoom}}<p class="empty empty-page">{{rich "No projects match. [Show every region]({url})" "url" .AllURL}}</p>{{else}}{{template "nothing" (list (t "No projects match.") .Filters)}}{{end}}
   {{else}}
   {{template "figure-choices" .Measures}}
 
-  <section class="atlas" aria-label="Map of projects by {{.Measure}}">
-      {{if .Zoom}}{{template "tabs" (list "Regions" .Regions)}}{{end}}
+  <section class="atlas" aria-label="{{.MapLabel}}">
+      {{if .Zoom}}{{template "tabs" (list (t "Regions") .Regions)}}{{end}}
       <div class="map{{if .Single}} is-single{{end}}" style="aspect-ratio: {{.Map.Width}} / {{.Map.Height}}">
         {{range $i, $region := .Map.Regions}}
           {{if .Strip}}<a class="map-region" href="{{.URL}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%">{{.Name}} <span>{{.Value}}</span></a>{{end}}
@@ -43,23 +43,23 @@
         {{end}}
       </div>
       {{if not .Single}}<p class="note">
-        {{if .Map.True}}True areas: a project with 10 times the {{.Measure}} is drawn 10 times larger. <a href="{{.ScaleURL}}">Compress the scale</a>
-        {{else}}Compressed scale, so small projects stay visible: 10 times the {{.Measure}} is drawn 4 times larger. <a href="{{.ScaleURL}}">Show true areas</a>{{end}}
+        {{if .Map.True}}{{rich "True areas: 10 times as much is drawn 10 times larger. [Compress the scale]({url})" "url" .ScaleURL}}
+        {{else}}{{rich "Compressed scale, so small projects stay visible: 10 times as much is drawn 4 times larger. [Show true areas]({url})" "url" .ScaleURL}}{{end}}
       </p>{{end}}
   </section>
 
   <section class="sheet project-trend">
-    {{template "sheet-head" (list "Regions over time" (commas .Window .Trend.Bucket .Trend.Note))}}
+    {{template "sheet-head" (list (t "Regions over time") (commas .Window .Trend.Bucket .Trend.Note))}}
     {{template "legend" .Trend.Legend}}
-    {{template "chart" (list .Trend.Chart.Plot "Work over time by region" "regions")}}
+    {{template "chart" (list .Trend.Chart.Plot (t "Work over time by region") "regions")}}
   </section>
 
   <div class="list-tools" id="list">
     {{template "find-project" "#project-groups"}}
-    {{template "named-choices" (list "Sort by" .Sorts)}}
+    {{template "named-choices" (list (t "Sort by") .Sorts)}}
   </div>
 
-  <div class="project-list" id="project-groups" data-by="{{.Measure}}" role="table" aria-label="Projects">
+  <div class="project-list" id="project-groups" data-by="{{.Measure}}" role="table" aria-label="{{t "Projects"}}">
     {{template "project-sorts" .Heads}}
     {{range .Groups}}
       <section class="project-group" data-find-group>
@@ -68,7 +68,7 @@
       </section>
     {{end}}
   </div>
-  <p class="find-empty empty" hidden>No project has that name in this window.</p>
+  <p class="find-empty empty" hidden>{{t "No project has that name in this window."}}</p>
 
   {{end}}
 </div>

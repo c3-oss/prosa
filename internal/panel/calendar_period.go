@@ -2,7 +2,10 @@ package panel
 
 import (
 	"net/url"
+	"strconv"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -41,7 +44,9 @@ var keptChoices = map[string]func(string) bool{
 
 func validPart(v string) bool { return v == partOpen || v == partFolded }
 
-var calViews = []windowOption{{calDay, "Day"}, {calWeek, "Week"}, {calMonth, "Month"}, {calYear, "Year"}}
+var calViews = []windowOption{
+	{calDay, i18n.Msg("Day")}, {calWeek, i18n.Msg("Week")}, {calMonth, i18n.Msg("Month")}, {calYear, i18n.Msg("Year")},
+}
 
 func validCalView(v string) bool {
 	return v == calDay || v == calWeek || v == calMonth || v == calYear
@@ -97,49 +102,44 @@ func (p calPeriod) Days() []time.Time {
 	return out
 }
 
-func (p calPeriod) Title() string {
-	last := addDays(p.End, -1)
+func (p calPeriod) Title(l *i18n.Locale) string {
 	switch p.View {
 	case calDay:
-		return p.Start.Format("Monday, 2 January 2006")
+		return i18n.Upper(l.Format(p.Start, l.Dates.FullDayYear))
 	case calMonth:
-		return p.Start.Format("January 2006")
+		return i18n.Upper(l.Format(p.Start, l.Dates.Month))
 	case calYear:
-		return p.Start.Format("2006")
+		return strconv.Itoa(p.Start.Year())
 	}
-	switch {
-	case p.Start.Year() != last.Year():
-		return p.Start.Format("2 Jan 2006") + " to " + last.Format("2 Jan 2006")
-	case p.Start.Month() != last.Month():
-		return p.Start.Format("2 Jan") + " to " + last.Format("2 Jan 2006")
-	}
-	return p.Start.Format("2") + " to " + last.Format("2 January 2006")
+	return l.Between(p.Start, addDays(p.End, -1))
 }
 
 // Phrase opens a sentence about the period.
-func (p calPeriod) Phrase() string {
-	last := addDays(p.End, -1)
+func (p calPeriod) Phrase(l *i18n.Locale) string {
+	last, thisYear := addDays(p.End, -1), p.Start.Year() == p.Today.Year()
 	switch {
 	case p.View == calDay && p.Current():
-		return "Today"
+		return l.T("Today")
 	case p.View == calDay && p.End.Equal(p.Today):
-		return "Yesterday"
+		return l.T("Yesterday")
+	case p.View == calDay && thisYear:
+		return l.T("On {day}", "day", l.Format(p.Start, l.Dates.LongDay))
 	case p.View == calDay:
-		return "On " + dayBucket(p.Start)
+		return l.T("On {day}", "day", l.Format(p.Start, l.Dates.LongDayYear))
 	case p.View == calMonth && p.Current():
-		return "This month"
-	case p.View == calMonth && p.Start.Year() == p.Today.Year():
-		return "In " + p.Start.Format("January")
+		return l.T("This month")
+	case p.View == calMonth && thisYear:
+		return l.T("In {month}", "month", l.Dates.Months[p.Start.Month()-1])
 	case p.View == calMonth:
-		return "In " + p.Start.Format("January 2006")
+		return l.T("In {month}", "month", l.Format(p.Start, l.Dates.Month))
 	case p.View == calYear && p.Current():
-		return "This year"
+		return l.T("This year")
 	case p.View == calYear:
-		return "In " + p.Start.Format("2006")
+		return l.T("In {year}", "year", strconv.Itoa(p.Start.Year()))
 	case p.Current():
-		return "In the last 7 days"
+		return windowPhrase(l, "7d")
 	}
-	return "From " + p.Start.Format("2 Jan") + " to " + last.Format("2 Jan")
+	return l.T("From {from} to {to} // two dates", "from", l.Format(p.Start, l.Dates.Day), "to", l.Format(last, l.Dates.Day))
 }
 
 // calLinks builds the calendar's own URLs. The filters of q carry over.
@@ -148,12 +148,19 @@ type calLinks struct {
 	today time.Time
 }
 
-func (l calLinks) at(view string, date time.Time) string {
+var calSteps = map[string][2]string{
+	calDay:   {i18n.Msg("Previous day"), i18n.Msg("Next day")},
+	calWeek:  {i18n.Msg("Previous week"), i18n.Msg("Next week")},
+	calMonth: {i18n.Msg("Previous month"), i18n.Msg("Next month")},
+	calYear:  {i18n.Msg("Previous year"), i18n.Msg("Next year")},
+}
+
+func (c calLinks) at(view string, date time.Time) string {
 	d := ""
-	if date.Before(l.today) {
+	if date.Before(c.today) {
 		d = date.Format(time.DateOnly)
 	}
-	return withQuery("/", l.q, "view", view, "date", d)
+	return withQuery("/", c.q, "view", view, "date", d)
 }
 
 type calNav struct {
@@ -162,8 +169,8 @@ type calNav struct {
 	IsToday              bool
 }
 
-func (l calLinks) nav(p calPeriod) calNav {
-	n := calNav{Today: l.at(p.View, l.today), IsToday: p.Current(), PrevLabel: "Previous " + p.View, NextLabel: "Next " + p.View}
+func (c calLinks) nav(l *i18n.Locale, p calPeriod) calNav {
+	n := calNav{Today: c.at(p.View, c.today), IsToday: p.Current(), PrevLabel: l.T(calSteps[p.View][0]), NextLabel: l.T(calSteps[p.View][1])}
 	next := p.End
 	switch p.View {
 	case calWeek:
@@ -173,9 +180,9 @@ func (l calLinks) nav(p calPeriod) calNav {
 	case calYear:
 		next = addDays(dayOf(p.End.Year()+1, 1, 1), -1)
 	}
-	n.Prev = l.at(p.View, addDays(p.Start, -1))
+	n.Prev = c.at(p.View, addDays(p.Start, -1))
 	if !p.Current() {
-		n.Next = l.at(p.View, next)
+		n.Next = c.at(p.View, next)
 	}
 	return n
 }

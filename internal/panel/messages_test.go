@@ -1,0 +1,435 @@
+package panel
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"text/template/parse"
+	"unicode"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/i18n"
+	"github.com/c3-oss/prosa/internal/panel/assets"
+	"github.com/c3-oss/prosa/internal/panel/templates"
+)
+
+// message is a text of the panel and how it is used.
+type message struct {
+	text         string
+	where        string
+	forms, marks bool // one form per number, markup
+}
+
+// goSource reads the Go files that make text for a browser.
+func goSource(t *testing.T, visit func(name string, set *token.FileSet, file *ast.File)) {
+	t.Helper()
+	for _, dir := range []string{".", "charts", "render", "../i18n"} {
+		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		require.NoError(t, err)
+		if dir == "." {
+			names = append(names, loginPage)
+		}
+		for _, name := range names {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			set := token.NewFileSet()
+			file, err := parser.ParseFile(set, name, nil, 0)
+			require.NoError(t, err)
+			visit(name, set, file)
+		}
+	}
+}
+
+// loginPage is the page that the CLI shows in the browser after a login.
+const loginPage = "../cli/login_page.go"
+
+// translates tells which argument of a call is a message.
+var translates = map[string]int{"T": 0, "N": 1, "Rich": 0, "RichN": 1, "Msg": 0, "t": 0, "n": 1, "rich": 0, "richn": 1}
+
+func eachTemplate(t *testing.T, visit func(name string, tree *parse.Tree)) {
+	t.Helper()
+	names, err := fs.Glob(templates.FS, "*.html")
+	require.NoError(t, err)
+	for _, file := range names {
+		text, err := fs.ReadFile(templates.FS, file)
+		require.NoError(t, err)
+		trees, one := map[string]*parse.Tree{}, parse.New(file)
+		one.Mode = parse.SkipFuncCheck
+		_, err = one.Parse(string(text), "", "", trees)
+		require.NoError(t, err)
+		for name, tree := range trees {
+			visit(file+" "+name, tree)
+		}
+	}
+}
+
+// eachCommand visits the commands of a template, also those between brackets.
+func eachCommand(node parse.Node, visit func(*parse.CommandNode)) {
+	var pipe func(*parse.PipeNode)
+	pipe = func(p *parse.PipeNode) {
+		if p == nil {
+			return
+		}
+		for _, cmd := range p.Cmds {
+			visit(cmd)
+			for _, arg := range cmd.Args {
+				if chain, ok := arg.(*parse.ChainNode); ok {
+					arg = chain.Node
+				}
+				if inner, ok := arg.(*parse.PipeNode); ok {
+					pipe(inner)
+				}
+			}
+		}
+	}
+	branch := func(b *parse.BranchNode) {
+		pipe(b.Pipe)
+		eachCommand(b.List, visit)
+		if b.ElseList != nil {
+			eachCommand(b.ElseList, visit)
+		}
+	}
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, one := range n.Nodes {
+			eachCommand(one, visit)
+		}
+	case *parse.ActionNode:
+		pipe(n.Pipe)
+	case *parse.IfNode:
+		branch(&n.BranchNode)
+	case *parse.RangeNode:
+		branch(&n.BranchNode)
+	case *parse.WithNode:
+		branch(&n.BranchNode)
+	case *parse.TemplateNode:
+		pipe(n.Pipe)
+	}
+}
+
+func messages(t *testing.T) []message {
+	t.Helper()
+	var out []message
+	add := func(call, text, where string) {
+		out = append(out, message{text, where, strings.EqualFold(call, "n") || strings.EqualFold(call, "richn"), strings.HasPrefix(strings.ToLower(call), "rich")})
+	}
+	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			at := messageOf(call)
+			if at < 0 {
+				return true
+			}
+			if lit, ok := call.Args[at].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				text, err := strconv.Unquote(lit.Value)
+				require.NoError(t, err)
+				add(call.Fun.(*ast.SelectorExpr).Sel.Name, text, set.Position(lit.Pos()).String())
+			}
+			return true
+		})
+	})
+	eachTemplate(t, func(name string, tree *parse.Tree) {
+		eachCommand(tree.Root, func(cmd *parse.CommandNode) {
+			fun, ok := cmd.Args[0].(*parse.IdentifierNode)
+			if !ok {
+				return
+			}
+			at, ok := translates[fun.Ident]
+			if !ok || len(cmd.Args) <= at+1 {
+				return
+			}
+			if lit, ok := cmd.Args[at+1].(*parse.StringNode); ok {
+				add(fun.Ident, lit.Text, name)
+			}
+		})
+	})
+	for _, text := range scriptMessages() {
+		out = append(out, message{text: text, where: "scripts", forms: strings.Contains(text, "|")})
+	}
+	return out
+}
+
+var (
+	placeholder = regexp.MustCompile(`\{\w+\}`)
+	link        = regexp.MustCompile(`\[[^]]+\]\((\{\w+\})\)`)
+)
+
+func placeholders(text string) []string {
+	found := placeholder.FindAllString(text, -1)
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// Every language says everything, with the same values and the same markup.
+func TestEveryMessageIsTranslated(t *testing.T) {
+	t.Parallel()
+	every := messages(t)
+	require.NotEmpty(t, every)
+	used := map[string]bool{}
+	for _, m := range every {
+		used[m.text] = true
+	}
+	for _, l := range i18n.All {
+		if l == i18n.English {
+			require.Empty(t, l.Words, "the English text is in the code")
+			continue
+		}
+		var missing []string
+		for _, m := range every {
+			text, ok := l.Words[m.text]
+			if !ok {
+				if line := fmt.Sprintf("%q: \"\", // %s", m.text, m.where); !slices.Contains(missing, line) {
+					missing = append(missing, line)
+				}
+				continue
+			}
+			require.NotEmpty(t, strings.TrimSpace(text), "%s: %q", l.Tag, m.text)
+			require.NotContains(t, text, " // ", "%s: the note of %q is for the translator", l.Tag, m.text)
+			forms := []string{text}
+			if m.forms {
+				forms = strings.Split(text, "|")
+				require.LessOrEqual(t, len(forms), l.Forms, "%s: %q", l.Tag, m.text)
+			} else {
+				require.Equal(t, strings.Count(i18n.Plain(m.text), "|"), strings.Count(text, "|"), "%s: %q", l.Tag, m.text)
+			}
+			want := placeholders(i18n.Plain(m.text))
+			for i, form := range forms {
+				got := placeholders(form)
+				if m.forms && i == 0 { // "a session" may say no number
+					got, want = without(got, "{n}"), without(want, "{n}")
+				}
+				require.ElementsMatch(t, want, got, "%s: the values of %q in %q", l.Tag, m.text, form)
+				want = placeholders(i18n.Plain(m.text))
+				if m.marks {
+					require.Equal(t, link.FindAllString(i18n.Plain(m.text), -1) != nil, link.FindAllString(form, -1) != nil, "%s: the link of %q", l.Tag, m.text)
+					require.Zero(t, strings.Count(form, "*")%2, "%s: %q", l.Tag, form)
+					require.Equal(t, strings.Count(i18n.Plain(m.text), "`")/max(1, strings.Count(m.text, "|")+1), strings.Count(form, "`"), "%s: %q", l.Tag, form)
+				}
+			}
+		}
+		require.Empty(t, missing, "%s says nothing for these messages. Add them to its Words:\n%s", l.Tag, strings.Join(missing, "\n"))
+		for text := range l.Words {
+			require.True(t, used[text], "%s: no page says %q anymore", l.Tag, text)
+		}
+	}
+}
+
+func without(list []string, one string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return s == one })
+}
+
+// reads tells whether a text looks like words for a reader.
+func reads(text string) bool {
+	return strings.ContainsFunc(text, unicode.IsLetter)
+}
+
+// Names that are the same in every language.
+var sameEverywhere = []string{"prosa", "SHA-256", "ID", "default"}
+
+var (
+	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|placeholder|alt|data-confirm|data-tip|data-short|data-unit|data-label|aria-roledescription)="([^"]*)"`)
+	hiddenParts  = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<!--.*?-->`)
+	tags         = regexp.MustCompile(`(?s)<(?:"[^"]*"|'[^']*'|[^>"'])*>`)
+	entities     = regexp.MustCompile(`&\w+;`)
+)
+
+// plainText joins the text of a template, without what its actions print.
+func plainText(node parse.Node, out *strings.Builder) {
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, one := range n.Nodes {
+			plainText(one, out)
+		}
+	case *parse.TextNode:
+		out.Write(n.Text)
+	case *parse.IfNode:
+		plainText(n.List, out)
+		plainText(n.ElseList, out)
+	case *parse.RangeNode:
+		plainText(n.List, out)
+		plainText(n.ElseList, out)
+	case *parse.WithNode:
+		plainText(n.List, out)
+		plainText(n.ElseList, out)
+	}
+}
+
+// A template writes words only with t, n, rich and richn.
+func TestTemplatesHoldNoLooseText(t *testing.T) {
+	t.Parallel()
+	eachTemplate(t, func(name string, tree *parse.Tree) {
+		if strings.HasSuffix(name, "-class") {
+			return
+		}
+		var b strings.Builder
+		plainText(tree.Root, &b)
+		text := hiddenParts.ReplaceAllString(b.String(), "")
+		loose := visibleAttrs.FindAllStringSubmatch(text, -1)
+		for _, part := range strings.Split(tags.ReplaceAllString(text, "\x00"), "\x00") {
+			loose = append(loose, []string{"", part})
+		}
+		for _, m := range loose {
+			for _, word := range strings.Fields(entities.ReplaceAllString(m[1], "")) {
+				require.True(t, !reads(word) || slices.Contains(sameEverywhere, word), "%s: %q is not translated: use {{t}}", name, strings.TrimSpace(m[1]))
+			}
+		}
+		eachCommand(tree.Root, func(cmd *parse.CommandNode) {
+			for i, arg := range cmd.Args {
+				lit, ok := arg.(*parse.StringNode)
+				if !ok {
+					continue
+				}
+				if fun, ok := cmd.Args[0].(*parse.IdentifierNode); ok {
+					if at, ok := translates[fun.Ident]; ok && i >= at+1 {
+						continue
+					}
+				}
+				require.False(t, prose(lit.Text), "%s: %q is not translated: use (t …)", name, lit.Text)
+			}
+		})
+	})
+}
+
+var (
+	selector = regexp.MustCompile(`^[.\[(#]|[<>={}#\[]|, [.\[]|^(use strict|a, |input, |ol, |f%?d? |f0 |%s)`)
+	constant = regexp.MustCompile(`^[A-Z0-9_]+$|^X?-?[A-Z]+-[A-Z]`)
+)
+
+// prose tells a text for a reader from a name in the code: it has several
+// words, or starts with a capital.
+func prose(text string) bool {
+	text = strings.TrimSpace(text)
+	if !reads(text) || selector.MatchString(text) || constant.MatchString(text) || slices.Contains(sameInCode, text) {
+		return false
+	}
+	return unicode.IsUpper([]rune(text)[0]) || strings.Contains(text, " ")
+}
+
+// Text in Go goes through a Locale. These calls and names hold text for the
+// log, for a program or for another part of the code.
+func TestGoHoldsNoLooseText(t *testing.T) {
+	t.Parallel()
+	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
+		if strings.HasPrefix(name, "../i18n") {
+			return
+		}
+		var skip func(ast.Node) bool
+		skip = func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.ImportSpec, *ast.Field:
+				return false
+			case *ast.KeyValueExpr: // the data of a page has names
+				if _, ok := n.Key.(*ast.BasicLit); ok {
+					ast.Inspect(n.Value, skip)
+					return false
+				}
+			case *ast.IndexExpr:
+				return false
+			case *ast.CallExpr:
+				if silentCall(n) {
+					return false
+				}
+				if at := messageOf(n); at >= 0 {
+					for i, arg := range n.Args {
+						if _, literal := arg.(*ast.BasicLit); i != at || !literal {
+							ast.Inspect(arg, skip)
+						}
+					}
+					return false
+				}
+			case *ast.BasicLit:
+				if n.Kind != token.STRING {
+					return true
+				}
+				text, err := strconv.Unquote(n.Value)
+				require.NoError(t, err)
+				if prose(text) {
+					t.Errorf("%s: %q is not translated: use l.T, or i18n.Msg in a table", set.Position(n.Pos()), text)
+				}
+			}
+			return true
+		}
+		ast.Inspect(file, skip)
+	})
+}
+
+// messageOf is the argument of a call that is a message, or -1.
+func messageOf(call *ast.CallExpr) int {
+	if fun, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if at, ok := translates[fun.Sel.Name]; ok && at < len(call.Args) {
+			return at
+		}
+	}
+	return -1
+}
+
+func silentCall(call *ast.CallExpr) bool {
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	if of, ok := fun.X.(*ast.Ident); ok && slices.Contains([]string{"slog", "errors", "regexp"}, of.Name) {
+		return true
+	}
+	return slices.Contains([]string{"Errorf", "Error", "Get", "Set", "Add", "Del", "Warn", "Info", "Format"}, fun.Sel.Name)
+}
+
+// Names of keys, classes, models and headers.
+var sameInCode = []string{
+	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn show-more", "n project-last",
+	// drawings, logs and the event stream
+	"grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
+	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
+	// models, agents and themes
+	"GPT-", "Gemini", "OpenCode", "Atlas", "Almanac", "Nord", "Solarized Dark", "Solarized Light", "Dracula", "Gruvbox",
+	// what agents write in a transcript
+	"user request", "Async agent launched", "Subagent started in background", "Fork started", "The user doesn't want to", "Error:", "Workflow", "Launching skill:",
+	// regions and series, which addresses name; the page has their labels
+	"No project", "Other folders", "Other",
+}
+
+var (
+	jsComments = regexp.MustCompile(`(?m)//.*$|/\*(?s:.*?)\*/`)
+	jsCalls    = regexp.MustCompile(`\btn?\((?:[^'"()]*,\s*)?'[^']*'`)
+	jsStrings  = regexp.MustCompile("'([^'\n]*)'|\"([^\"\n]*)\"|`([^`]*)`")
+)
+
+// A script writes words only with t and tn.
+func TestScriptsHoldNoLooseText(t *testing.T) {
+	t.Parallel()
+	names, err := fs.Glob(assets.FS, "*.js")
+	require.NoError(t, err)
+	for _, name := range names {
+		if strings.HasSuffix(name, ".min.js") {
+			continue
+		}
+		text, err := fs.ReadFile(assets.FS, name)
+		require.NoError(t, err)
+		rest := jsCalls.ReplaceAllString(string(text), "")
+		rest = jsComments.ReplaceAllString(rest, "")
+		for _, m := range jsStrings.FindAllStringSubmatch(rest, -1) {
+			if text := m[1] + m[2] + m[3]; prose(text) {
+				t.Errorf("%s: %q is not translated: use t()", name, text)
+			}
+		}
+	}
+}

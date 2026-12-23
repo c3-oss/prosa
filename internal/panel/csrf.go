@@ -15,7 +15,15 @@ const loginCSRFName = "prosa_panel_login_csrf"
 func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && !p.validCSRF(r) {
-			http.Error(w, "invalid csrf token", http.StatusForbidden)
+			if _, ok := p.cookie.FromRequest(r); !ok {
+				p.loginPage(w, r, http.StatusForbidden, "expired", "")
+				return
+			}
+			l := langOf(r)
+			p.answer(w, r, http.StatusForbidden, trouble{
+				Title: l.T("This page is out of date"), Text: l.T("You logged in again since it was opened. Open it once more and try again."),
+				URL: "/", Action: l.T("Go to Home"),
+			})
 			return
 		}
 		next(w, r)

@@ -232,7 +232,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 		windowPageKey(windowPageHome): "12h",
 	}
 	fake.mu.Unlock()
-	p.cacheLook("dev@localhost", look{"dracula", shapeRound})
+	p.cacheLook("dev@localhost", look{"dracula", shapeRound, ""})
 
 	cookie := issueTestSessionCookie(t, p)
 	req := httptest.NewRequest(http.MethodPost, "/settings/reset",
@@ -302,7 +302,7 @@ func TestThemeAndFinishSaveTogether(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		require.Equal(t, look{"dracula", "round"}, p.lookFor(t.Context(), "dev@localhost"))
+		require.Equal(t, look{"dracula", "round", ""}, p.lookFor(t.Context(), "dev@localhost"))
 	}
 }
 
@@ -317,10 +317,10 @@ func TestOlderReadDoesNotUndoAChange(t *testing.T) {
 	page := make(chan look)
 	go func() { page <- p.lookFor(t.Context(), owner) }()
 	<-reading
-	p.cacheLook(owner, look{"dracula", shapeRound})
+	p.cacheLook(owner, look{"dracula", shapeRound, ""})
 	close(answer)
-	require.Equal(t, look{"dracula", shapeRound}, <-page)
-	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), owner))
+	require.Equal(t, look{"dracula", shapeRound, ""}, <-page)
+	require.Equal(t, look{"dracula", shapeRound, ""}, p.lookFor(t.Context(), owner))
 }
 
 // The look is read again after a change that could not read the rest of it.
@@ -337,5 +337,5 @@ func TestChangeAfterAFailedReadKeepsTheOtherSetting(t *testing.T) {
 	fake.mu.Lock()
 	fake.getErr = nil
 	fake.mu.Unlock()
-	require.Equal(t, look{"dracula", shapeRound}, p.lookFor(t.Context(), "dev@localhost"))
+	require.Equal(t, look{"dracula", shapeRound, ""}, p.lookFor(t.Context(), "dev@localhost"))
 }
