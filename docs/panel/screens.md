@@ -29,11 +29,19 @@ Every signed-in page has a bar on top and one column of content below it.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
+- With other people in the organization, **People** is the last tab. In two
+  organizations, or with an invitation waiting, the name of the current one
+  stands beside **prosa** and opens a menu to go to another.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
   into a **More** menu.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
+
+In an organization the first menu of the filter row says whose sessions the page
+is about: **You**, **Everyone you see**, a team or a person. A page starts with
+You. `?who=` sets it, and the texts name the person or the team. When some of them
+show only figures, a note says of how many.
 
 While the server works, a line runs along the top and the control that was used
 pulses. A part of a page that does not load leaves a notice with **Try again**.
@@ -120,6 +128,9 @@ The list has the whole width, and an open session stands beside it.
   title is the first prompt with its boilerplate removed. Tokens and cost
   include the subagents that match the filters. The device shows when there are
   two or more. A narrow list drops it first and then stacks.
+- **People**: when the list is about others, a row has the name of its person. One
+  whose figures alone are visible reads **Figures only** in place of the title,
+  and does not open.
 - **Columns**: their names stay on top while the list scrolls, and sort it.
   Choosing the current one reverses it. Days divide the list when it is sorted
   by time. **Sort by device** stands above a list too narrow for that column. A
@@ -147,6 +158,9 @@ On phones the session takes the full screen.
 - **Header**, in the project's color: project, title, agent and model, start,
   duration, turns, tool calls, tokens and cost, each when it has a value. A
   subagent also has a link back to its parent and arrows to its siblings.
+- **Whose**: a session of someone else has their name in the header and on their
+  turns. One of the viewer says who can read it, with **Only you** to stop that and
+  **Share it again** to undo it. Subagents follow their session.
 - **Transcript**: a chat with your turns on the right and the agent's on the
   left. The last 200 turns load first, and a button on top brings the 200
   before them. A run of tool calls is a line of counts, and subagents are a card
@@ -269,6 +283,27 @@ the left picks it, when there are two or more.
 
 ---
 
+## People `/people`
+
+For an organization with more than one person. Alone, **Settings** leads here to
+invite the first other one, and the page has only that.
+
+- **People**: who is here, with role and teams, and who was invited. Owners and
+  admins invite, change and remove. An invitation has the address of the panel to
+  pass on, since prosa sends no mail. Someone who left stays in the list while
+  their sessions do, and an owner can delete those.
+- **Who sees whom** `/people/access`: the rules as sentences, "Platform can see
+  Orders' sessions". A new one is a sentence with three choices. Everyone reads
+  this page, and owners and admins change it. The teams and their people are
+  below.
+- **Who sees you** `/people/you`: the people who read the viewer's sessions, those
+  who see figures, and why. **Keep earlier sessions to yourself** marks all until
+  now as Only you. The way to leave is here too.
+- **Activity** `/people/activity`: every change of people, teams and rules, with
+  who made it. Everyone reads it.
+
+---
+
 ## Settings `/settings`
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
@@ -279,11 +314,14 @@ the left picks it, when there are two or more.
 - **App tokens**: create and revoke tokens that let another program read the
   analytics.
 - **Account**: the signed-in email and **Log out**.
+- **Other people**, or **Organization** when there are some: the way to People. An
+  owner also starts another organization here, or deletes one that has nobody
+  else, by typing its name.
 - **Reset** clears the saved theme, shape, view of Home and what is folded there,
   calendar period and time windows.
 
-Shape and theme apply at once and are saved for the owner, so every browser
-gets them.
+Shape and theme apply at once and are saved for the person, so every browser
+of theirs gets them.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
@@ -292,8 +330,22 @@ gets them.
 ## Login `/login` and CLI approval `/cli/authorize`
 
 Login offers GitHub, and a development form when `PROSA_PANEL_DEV_LOGIN` is
-set. CLI approval names the device that asks for access and has one button to
-approve it.
+set. That form has a button for each person when there are several, by
+organization, and **Become someone else** in the bar comes back to it.
+
+CLI approval names the device that asks for access and has one button to approve
+it. Someone in two organizations chooses where its sessions go. In a shared one
+they also choose if what is on the device already is only for them, which is
+marked at first.
+
+## Join `/join` and no access
+
+An invitation says who invited, with which role and teams, and who would read the
+sessions of the person and who would see figures. They accept, decline, or log
+out.
+
+Someone without an organization or an invitation gets a page that says that this
+address has no access, and names nothing.
 
 ---
 
@@ -305,7 +357,7 @@ approve it.
 - A value that does not exist reads `n/a`. A cost with unpriced tokens reads
   `(partial)`, and an estimate starts with `~`.
 - When `prosa-server` cannot be reached, a page whose window is in memory shows
-  it for up to five minutes. A window that is not, a search, a topic of Insights
+  it for up to five minutes, unless the viewer sees other people. A window that is not, a search, a topic of Insights
   whose report is not kept, and Devices answer with status 502 and a page that
   says so, offers **Try again** and has the error folded. The parts that load on a
   click leave the page as it is and show the notice: a session opened from the

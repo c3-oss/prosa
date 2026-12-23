@@ -12,7 +12,7 @@ The panel is functional and lean:
 - HTMX for partial swaps;
 - SSE for the count of new and changed sessions;
 - 7 screens: Home, Sessions, Projects, Insights, Profiles, Devices and
-  Settings;
+  Settings, and People in an organization;
 - Auth via GitHub OAuth with a `PROSA_PANEL_DEV_LOGIN` bypass for dev.
 
 ## Central direction
@@ -31,6 +31,9 @@ a repository or a folder, and the whole panel is organized by that place.
   one option, a chart with one bar and a value that is not there are left out.
 - **Words for people.** Titles are what you asked for, with the machine text
   removed. Labels name the thing and its unit.
+- **Alone, nothing about others.** With one person there is no organization, no
+  person filter and no empty menu. With others, a page is still about the viewer
+  until they choose someone, and says whose work it shows.
 - **Everything leads somewhere.** A figure, a day, a tile or a name opens
   what is behind it.
 
@@ -53,7 +56,7 @@ Everything ships as **a single binary** with embedded assets.
 
 ## Visual language
 
-The look has two independent parts, and both are the owner's choice.
+The look has two independent parts, and both are the choice of each person.
 
 **Theme** sets the colors. The default, Atlas, is a map in daylight: cool
 water-grey ground, deep teal ink and accent, and land colors for the regions.

@@ -59,3 +59,82 @@ report and the device names.
 | A device | another person, whatever the rules | nothing |
 | A device | its own person | sessions |
 | An app token | another person, whatever the rules | nothing |
+
+## Who may change what
+
+| | Member | Admin | Owner |
+|---|---|---|---|
+| Read who sees whom, and the activity | yes | yes | yes |
+| Keep own sessions as Only you | yes | yes | yes |
+| Invite, change and remove members and admins | no | yes | yes |
+| Make teams and rules | no | yes | yes |
+| Make, change and remove an owner | no | no | yes |
+| Delete the sessions of someone who left | no | no | yes |
+| Start another organization, or delete this one | no | no | yes |
+
+An organization always has an owner: the last one cannot leave or become
+something else. It can be deleted when nobody else is in it.
+
+An admin can add themselves to a team and so read more. That is on purpose, since
+somebody has to manage the rules, and it is why every change is in the
+**activity**, which everyone in the organization reads. Nothing there can be
+edited.
+
+## Where it is applied
+
+The rules are in one SQL expression, `auth.Sight`: a row for each person who sees
+another one, and whether that includes sessions. For each call:
+
+1. `auth.Rules` says who may call the procedure: which role in the panel, a
+   device, an app token. A procedure without a rule is refused, and fails
+   `TestEveryProcedureHasARule`.
+2. The interceptor finds the caller and their `Scope`: whose sessions they read,
+   and of whom they see figures. Nothing of this is kept between calls, so a
+   change holds from the next one on. Live events look again before each batch.
+3. The handler queries through `Scope.Reader`. It puts a common table expression
+   named `sessions` before the query, with the allowed rows, and with the columns
+   that figures do not have already empty. The tables of turns, tools, kinds,
+   usage and devices get the same. A filter, a sort, a search or a count works on
+   that, so it cannot tell anything about the rest.
+
+What is not there and what may not be seen give the same answer.
+
+Postgres row-level security was the other way. It is not used, for three reasons:
+
+- Full-text search (`@@`) is not a leakproof operator, so under a policy Postgres
+  does not use the GIN index for it, and every search reads all turns.
+- The role that most small installations connect with is a superuser. Policies do
+  not apply to it, and nothing says so.
+- Policies hide rows, and figures hide columns.
+
+The price is that a query can forget the reader. The tests ask every procedure
+that answers with sessions for those of others, by ID, filter, search and report,
+and a new one has to be on one of two lists there.
+
+## Coming, going and moving
+
+- An **invitation** is for an address, with a role and teams. It opens nothing by
+  itself. The person signs in with a verified address, reads who would see their
+  sessions, and accepts or declines.
+- Someone who **leaves** or is removed loses the panel, their devices and their
+  app tokens at once. Their sessions stay, for whoever could see them. An owner
+  can delete those for good. Coming back takes a new invitation and a new login on
+  each device.
+- A **device** belongs to one person in one organization. The same computer can
+  log in for another one, and gets a second entry. On approval in a shared
+  organization, the person chooses if what the computer has from before is only
+  for them, which is what is marked at first.
+- A **session** stays in the organization where it was first sent. After the
+  computer logs in to another one, sync says how many it leaves where they are.
+- **Renaming** changes only the name. The activity keeps the names of its time.
+  **Deleting a team** deletes its rules, so it never shows anyone more.
+- The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration
+  `0030` gives them everything there was.
+
+## What a single sign-on needs
+
+The panel proves an address, and the server knows people by address. Another
+provider is another way to prove one, in `internal/panel/oauth`. Two things would
+be new: a column on `person_emails` with the identity at the provider, since
+addresses change, and a table that says which domain joins which organization
+and with what role, in place of the invitation. The rules stay as they are.

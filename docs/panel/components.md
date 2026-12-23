@@ -110,7 +110,9 @@ does:
 | act or unfold inside running text | link button | `.link-btn` |
 | pick one of a few values | segments | `choices`, or `named-choices` with its name in front |
 | move between views of a page | tabs | `tabs` |
-| pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
+| pick several values | menu | `.menu`, drawn by [`filters`](#filter-row), or `pick-many` in a form |
+| pick one value in a form | segments with radio buttons | `pick-one` |
+| go to one of many | menu of links or buttons | `.menu` with `.menu-option` |
 | type | input | `.input`, inside `.field` when it has a label |
 | narrow a list by name | find box | `find-project`, or `.input .input-find` |
 | remove a filter | chip | `.chip` |
@@ -268,6 +270,8 @@ sessions is bad, more spend is neutral.
 `filters.html` draws it for every data page from a `pageFilters`.
 
 - **Window**: `12h`, `7d`, `30d`, `1y` and `all`, as links.
+- **Whose**: in an organization, a menu of links with You, everyone, the teams and
+  the people the viewer sees. **figures** stands beside those without text.
 - **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**. They
   list what ran in the window. Device has every device, and Kind every kind. A
   menu with one option is left out. The button names the current choice, and only
@@ -350,6 +354,10 @@ opens its list as a native popover.
   nothing matches.
 - **Session row**: time, title, kinds, subagents, agent with its mark, length,
   tokens and cost, in the same columns wherever sessions are listed.
+- **Person**: in lists about others, their name stands after the title. A session
+  with only figures has **Figures only** for a title.
+- **People, teams and rules** (`people.css`): one `.person` or `.rule` per line,
+  with **Change** to unfold its form below it.
 - **Session title**: the first prompt with commands, tags and boilerplate
   removed. A title with nothing written by a person is set quieter
   (`is-tool`).
@@ -370,7 +378,8 @@ list. Each agent has a mark, drawn in
 The open session's conversation. Turns are grouped on the server by
 `render.GroupTurns`.
 
-- **Your turns** sit on the right in the project's color, as plain text.
+- **Your turns** sit on the right in the project's color, as plain text. In a
+  session of someone else they have that person's name.
   Boilerplate that agents inject is taken out: a slash command becomes a
   chip, and the rest folds into named blocks below. A turn taller than
   560 px opens short, with **Show the whole message**.

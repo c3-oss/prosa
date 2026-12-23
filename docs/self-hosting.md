@@ -3,8 +3,9 @@
 This is the guide for the owner who runs their own `prosa-server` and
 `prosa-panel`. If you only use the local CLI, you can skip this file.
 
-prosa is designed for a **single owner**: one identity per server, an
-owner-email whitelist, no tenancy. The server is small (a thin Postgres + S3
+One server serves one person or several organizations. It starts with one: the
+**owner**, whose addresses are in `PROSA_OWNER_EMAILS`. They can
+[invite others](#other-people). The server is small (a thin Postgres + S3
 facade); the panel is small (server-rendered HTML + HTMX). Both ship inside
 the same Docker image; the entrypoint defaults to `prosa-server`.
 
@@ -76,7 +77,8 @@ bucket level if you want them; prosa won't manage them.
 
 ### Postgres schema
 
-The server schema is roughly: `devices`, `sessions`, `session_tools`,
+The server schema is roughly: `people`, `organizations`, `teams` and the rules
+between them, `devices`, `sessions`, `session_tools`,
 `turns` (with a generated `content_tsv` column for FTS), `sync_state`,
 `auth_codes`, `device_tokens`. The `turns` table uses Postgres's native
 FTS (simple tokenizer; no stemming) — different from the local store, which
@@ -107,7 +109,7 @@ assets are embedded.
 | `PROSA_PANEL_OAUTH_GH_SECRET` | yes (unless dev-login) | GitHub OAuth app secret. |
 | `PROSA_PANEL_COOKIE_KEY` | yes | 32+ bytes of hex. Used to HMAC-sign the session cookie. |
 | `PROSA_PANEL_COOKIE_SECURE` | optional (default `false`) | Set to `true` behind HTTPS. |
-| `PROSA_OWNER_EMAILS` | yes | CSV whitelist. Any verified GitHub email not in the list gets a 403. |
+| `PROSA_OWNER_EMAILS` | yes | The addresses of the owner of the server, separated by commas. All of them are one person. Others get in by [invitation](#other-people). |
 | `PROSA_PANEL_DEV_LOGIN` | optional (dev only) | If set to an email, exposes a passwordless `/dev-login` route. **Never enable in production** — the panel refuses to start if this is set together with `PROSA_PANEL_COOKIE_SECURE=true`. |
 
 ### OAuth setup
@@ -118,12 +120,31 @@ Create a GitHub OAuth app with:
 - Authorization callback URL: `https://your-panel.example.com/oauth/github/callback`
 
 Put the client ID and secret in the env vars above. Put your own email (or
-emails — comma-separated) in `PROSA_OWNER_EMAILS`. Anyone else who logs in
-gets a 403 page.
+emails — comma-separated) in `PROSA_OWNER_EMAILS`. Anyone else needs an
+invitation, and gets a 403 page without one.
 
 The panel session cookie is HMAC-signed with `PROSA_PANEL_COOKIE_KEY`,
 marked `HttpOnly`, `Secure` (when `PROSA_PANEL_COOKIE_SECURE=true`),
 `SameSite=Lax`, with a 30-day TTL.
+
+### Other people
+
+Open **Settings** and choose **Invite someone**. The invitation is for an email
+address, and prosa sends no mail: pass on the address of the panel. The person
+continues with a GitHub account that has that address verified, sees who would
+read their sessions, and accepts.
+
+From then on the panel has a page **People**, with the people, the teams, who
+sees whom, and every change. What the owner has stays theirs alone until a rule
+opens it. [`architecture/access.md`](architecture/access.md) says who sees what.
+
+The person then runs `prosa login --server <url>` on their computer. Someone in
+two organizations chooses there where the sessions of that device go.
+
+Two things stay with whoever runs the server. Whoever can read the database or
+the bucket reads every session, whatever the rules say. And whoever has
+`PROSA_ADMIN_TOKEN` can speak for anyone, so it belongs in the server and the
+panel only.
 
 ### Dev-login bypass
 
@@ -134,8 +155,9 @@ PROSA_PANEL_DEV_LOGIN=hi@caian.org ./bin/prosa-panel
 ```
 
 A `/dev-login` POST endpoint appears that issues a session cookie for the
-given email, with no OAuth roundtrip. The server logs a loud warning at
-boot.
+given email, with no OAuth roundtrip. With more than one person on the server,
+the login page lists all of them, to become any in one click. The server logs a
+loud warning at boot.
 
 Do not enable this in production. The route prints a warning, but the
 route is the wrong shape for a public deployment.
@@ -202,6 +224,22 @@ The local store is per-device (no central source of truth for it). If you
 lose the SQLite store on a device, the next `prosa sync` rebuilds it from
 the server's manifest.
 
+## Going back to a version without organizations
+
+Migration `0030` gives everything there is to the owner and changes nothing else.
+With one person on the server, its down file takes the tables away again and
+keeps every session:
+
+```sh
+psql "$PROSA_DB_URL" -1 -f migrations/server/0030_organizations.down.sql \
+  -c "DELETE FROM schema_migrations WHERE version = 30"
+```
+
+With other people, or sessions marked Only you, the older version would show all
+of them to the owner. The file stops and says so. To go on anyway, put
+`-c "SET prosa.show_everything = 'yes'"` before `-f`. The tokens of the others stop
+working. Take a backup first: who had what is not kept.
+
 ## Observability
 
 - The server logs to stderr in `log/slog` text format.
@@ -213,7 +251,7 @@ the server's manifest.
 
 - TLS termination inside the server. Use a reverse proxy.
 - Built-in backup / restore CLI.
-- Multi-tenant data partitioning. The schema has no `user_id`.
+- Single sign-on and invitations by mail.
 - Pre-MVP redaction at upload time. TLS in transit; trust at rest.
 
 These are documented as out-of-scope in

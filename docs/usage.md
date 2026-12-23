@@ -193,6 +193,17 @@ prosa devices revoke <id|self>
 The local store only knows about this machine; `prosa devices` always
 queries the server.
 
+### With other people
+
+On a server with an organization, `prosa login` ends with your name and the
+organization that this device sends to. `--remote`, `devices` and the other
+commands show what is yours, whatever the rules let you see: sessions of others
+are in the panel.
+
+If you are in two organizations, the approval page asks which one the device is
+for. Run `prosa login` again to change that. Sessions already sent stay where they
+are, `prosa sync` says how many, and `prosa prune` keeps their files.
+
 ### Schedule control
 
 ```sh

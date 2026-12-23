@@ -25,8 +25,10 @@ becomes a real plan only when the central question demands it.
 - Token / cost ingestion across importers (the data is in the raw; the
   canonical schema needs the slots).
 - Optional MCP server (high-value, intentionally post-MVP per INTENT).
-- Organizations / users (also intentionally post-MVP per INTENT — schema
-  doesn't carry hooks yet).
+- Single sign-on for organizations: another way to prove an address, and a place
+  to say which domains join which organization
+  ([what it needs](docs/architecture/access.md#what-a-single-sign-on-needs)).
+- Invitations by mail. Today the panel gives a link to pass on.
 
 When something here graduates to active work, it moves up under **Next** with
 a concrete checklist.

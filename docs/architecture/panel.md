@@ -52,12 +52,12 @@ Env-driven, no CLI flags. The full list is in
 
 - `PROSA_PANEL_LISTEN_ADDR` (default `:8080`)
 - `PROSA_PANEL_SERVER_URL` (default `http://localhost:7070`)
-- `PROSA_ADMIN_TOKEN` — used to talk to the server as the owner
+- `PROSA_ADMIN_TOKEN` — used to talk to the server for whoever is signed in
 - `PROSA_PANEL_OAUTH_GH_CLIENT_ID`, `PROSA_PANEL_OAUTH_GH_SECRET`
 - `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction
 - `PROSA_PANEL_COOKIE_KEY` — HMAC key, ≥ 32 bytes hex
 - `PROSA_PANEL_COOKIE_SECURE` — `true` behind HTTPS
-- `PROSA_OWNER_EMAILS` — CSV whitelist
+- `PROSA_OWNER_EMAILS` — the addresses of the owner of the server
 - `PROSA_PANEL_DEV_LOGIN` — dev bypass; loud warning on boot
 
 ## HTTP shape
@@ -99,6 +99,14 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`
 - `POST /settings/reset` — reset panel UI preferences
+- `GET /people`, `/people/access`, `/people/you`, `/people/activity` — people and
+  teams, who sees whom, who sees the viewer, and every change
+- `POST /people/<action>` — invite, change and remove people, teams and rules,
+  and leave
+- `POST /private` — keep a session to its person, or share it again
+- `POST /organization`, `/organization/start` and `/organization/delete` — go to
+  another organization, start one, or delete the current one
+- `GET /join` and `POST /join/answer` — answer an invitation
 - `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX fragment)
 - `GET /cli/authorize` — CLI login confirmation (session required)
 - `POST /cli/authorize/approve` — approve CLI device, redirect to localhost callback
@@ -119,6 +127,24 @@ Each handler:
 4. Writes the result to `http.ResponseWriter`.
 
 ## Data
+
+### One memory for each viewer
+
+`viewer.go` asks the server who a cookie belongs to on every request (`Me`), and
+gets their person, their organization, whom they see, and a stamp that changes
+with any of it. What the panel keeps in memory, the session index and the
+reports, is under a key of person, organization, stamp and the choice of people.
+Nothing in it is shared, and a changed rule starts an empty one. Memories go after
+two hours without a visit, or when there are more than 64.
+
+`?who=` says whose sessions a page is about: a team, a person, or `everyone` the
+viewer sees. Without it a page is about the viewer. One that the viewer does not
+see shows nothing. The choice goes to the server with each call, which narrows
+the scope and never widens it.
+
+When the server does not answer, someone who sees only their own sessions keeps
+the pages in memory for five minutes. Someone who sees others gets an error,
+because a rule may have changed.
 
 ### Session index
 
@@ -249,7 +275,7 @@ subagents count.
 `lineage` knows the parent of every subagent in memory. A subagent counts for
 the nearest session above it that is in the list, also when the one between them
 is filtered out. Sessions that name each other as parent stand alone: in memory
-they have no parent, so every list takes them for the owner's. The list keeps the
+they have no parent, so every list takes them for a person's. The list keeps the
 parent each named, and works the families out again after every change.
 
 The day log on Home splits work by project and day, and its rows add up to
@@ -363,7 +389,7 @@ loses information.
 
 ## Auth
 
-Two flows, both single-user.
+Two flows. Both end in a cookie with an address and an organization.
 
 ### OAuth (production)
 
@@ -374,8 +400,9 @@ GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
    redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`.
 3. `GET /oauth/github/callback` validates `state`, exchanges `code` for an
    access token, fetches verified emails.
-4. The first email matching `PROSA_OWNER_EMAILS` succeeds; anything else
-   returns 403.
+4. `SignIn` on the server finds the person behind those emails. An address in
+   `PROSA_OWNER_EMAILS` is the owner, and others need an organization or an
+   invitation. Anyone else gets a page that names nothing, with a 403.
 5. The handler sets an HMAC-signed session cookie (`HttpOnly`, `Secure`,
    `SameSite=Lax`, TTL 30 days) and redirects to `/`.
 
@@ -383,8 +410,9 @@ GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 
 `PROSA_PANEL_DEV_LOGIN=<email>` exposes `POST /dev-login`. The handler
 requires the login page CSRF token, issues a session for the given email
-with no OAuth roundtrip, and prints a loud warning at boot. Do not enable
-in production.
+with no OAuth roundtrip, and prints a loud warning at boot. With more than one
+person on the server, `/login` lists all of them by organization, and
+`/login?switch=1` does it for someone signed in. Do not enable in production.
 
 ### Session cookie
 
@@ -392,20 +420,23 @@ in production.
 `PROSA_PANEL_COOKIE_KEY`. Cookie attributes: `HttpOnly`, `Secure` when
 `PROSA_PANEL_COOKIE_SECURE=true`, `SameSite=Lax`, 30-day Max-Age. The
 signed payload also carries the CSRF token rendered into state-changing
-POST forms (`/logout`, `/cli/authorize/approve`, and device actions).
+POST forms (`/logout`, `/cli/authorize/approve`, and device actions). It names the
+organization too, and going to another one makes a new token, so a form of the one
+before is refused.
 
 ## Talking to the server
 
 `internal/panel/rpc/client.go` builds Connect clients for
 `SessionsService`, `DevicesService`, `AuthService`, `AnalyticsService`,
-`PreferencesService`. Each call sends `Authorization: Admin
-<PROSA_ADMIN_TOKEN>` so the server treats the panel as the owner.
+`PreferencesService`, `OrganizationsService`. Each call sends `Authorization:
+Admin <PROSA_ADMIN_TOKEN>`, with the address of the viewer in `Prosa-Email` and
+their organization in `Prosa-Organization`. The server decides what they read.
 
 `PreferencesService` stores panel UI preferences in the
-`panel_preferences` Postgres table, keyed by owner email. Stored keys
+`panel_preferences` Postgres table, keyed by the address of the person. Stored keys
 cover the theme, the shape, the view of Home, what is folded there, the calendar
 period, the default time window, each page's saved time window, and the colors given to regions and
-projects. The panel resolves the owner's theme and shape on every full-page render — cached
+projects. The panel resolves the viewer's theme and shape on every full-page render — cached
 in-process, updated on write — and stamps them onto
 `<html data-theme data-shape>` server-side, so the first paint is correct
 with no flash. Window filters resolve from `?last=`, then the page preference,

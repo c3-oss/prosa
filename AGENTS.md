@@ -120,8 +120,9 @@ INTENT § **Out of scope, intentionally** is the source of truth. Highlights:
 - No DuckDB / Parquet / columnar sidecars.
 - No bidirectional sync — push-only stays push-only (a pruned session's
   raw streams from the server on read, but never re-enters the local store).
-- No multi-user / multi-tenant in the MVP (post-MVP direction; no hooks
-  pre-baked).
+- No single sign-on, custom roles or rules per project. Who sees what is in
+  [`docs/architecture/access.md`](docs/architecture/access.md): a new procedure
+  or route needs a rule, and queries over sessions go through `auth.Reader`.
 - No redaction at upload time.
 - No automatic retention — `prosa prune` is explicit and server-verified;
   sync only advertises what it would reclaim.

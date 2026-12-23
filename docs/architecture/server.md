@@ -47,8 +47,9 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | Service | Methods | Purpose |
 | --- | --- | --- |
 | `AuthService` | `BeginLogin`, `ExchangeCode`, `GetLoginRequest`, `ApproveLogin`, `Whoami` | PKCE CLI login |
-| `AppTokensService` | `Create`, `List`, `Revoke` | Owner-managed read-only automation tokens |
-| `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw` | Session CRUD + reconcile |
+| `AppTokensService` | `Create`, `List`, `Revoke` | Read-only automation tokens of a person |
+| `SessionsService` | `Push`, `PushChunk`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ListChildren`, `SetPrivate` | Sessions, and which only their person sees |
+| `OrganizationsService` | `SignIn`, `Me`, `Get`, `Invite`, `SaveTeam`, `SetAccess` and more | People, teams, rules and activity |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `HealthService` | standard gRPC health | Liveness probe |
@@ -179,14 +180,15 @@ request facts in batches of 500. Responses carry the summary and actual
 projection version. The panel consumes this summary for display and cost
 sorting; uploads supply the measured facts that determine it.
 
-There's no Redis, no in-memory cache. Postgres is fast enough for
-single-user volumes.
+There's no Redis, no in-memory cache. Postgres is fast enough.
 
 ### Manifest
 
 `Manifest` returns a paginated catalog of `(session_id, raw_hash,
 last_synced_at)` for a device. The CLI uses it during `prosa sync` to
-detect what's missing or stale on the server.
+detect what's missing or stale on the server. A session of the same person and
+computer that is in another organization comes with `elsewhere` and without a
+hash: sync does not send it again, and `prosa prune` keeps its file.
 
 ### GetRaw
 
@@ -221,8 +223,11 @@ tokens on every request.
 A Connect interceptor runs on every request:
 
 - Extracts the `Authorization` header.
-- If it starts with `Admin `, verifies against `PROSA_ADMIN_TOKEN` and
-  attaches a `(role=owner)` context.
+- Looks up the rule of the procedure in `auth.Rules`. One without a rule is
+  refused.
+- If it starts with `Admin `, verifies against `PROSA_ADMIN_TOKEN`, and reads the
+  person in `Prosa-Email` and the organization in `Prosa-Organization`. The token
+  alone reads no session.
 - If it starts with `App `, looks up `sha256(token)` in `app_tokens`,
   verifies the token is live, and permits analytics reports only.
 - If it starts with `Bearer `, looks up `sha256(token)` in
@@ -230,13 +235,13 @@ A Connect interceptor runs on every request:
   context.
 - Otherwise rejects with `Unauthenticated`.
 
-Handlers read the context to decide who the caller is.
+Handlers take the caller and their **scope** from the context: whose sessions they
+read, and of whom they see only figures. Every query over sessions runs through
+`Scope.Reader`, so a filter or a count cannot tell anything about the rest.
+[access.md](access.md) has the rules and how they are applied.
 
-Because the MVP is single-user, bearer (device) callers are not scoped to
-their own sessions on read paths: `List`, `Get`, `Search`, `GetRaw`,
-`ListChildren`, and `GetReport` return data across every device. The device
-identity is used only to attribute pushes and to scope `Push` and
-`Manifest`, which stay device-scoped.
+A device and an app token read what their own person has in their own
+organization, on every device of theirs, and nothing of others.
 
 ## Schema
 
@@ -250,6 +255,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0002_manifest_index` | composite `(device_id, started_at DESC)` index on `sessions` |
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
+| `0030_organizations` | `people`, `person_emails`, `organizations`, `organization_people`, `teams`, `team_people`, `team_access`, `invitations`, `organization_activity`; the person and organization of `sessions`, `devices` and `app_tokens` |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:
@@ -270,8 +276,8 @@ Objects are written as
 `<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`, with `.json` for
 Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others. The random
 part is new for each push. `sessions.raw_uri` says which object a session has, so one
-under any other key is found too. One bucket. No per-tenant prefix; there is no
-tenancy.
+under any other key is found too. One bucket for all organizations: only the
+server reads it, and it looks up the row of a session within the scope first.
 
 The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
 that URI is only meaningful inside the deployment — the panel always
@@ -282,7 +288,7 @@ object up again when a push has just replaced it.
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
 proxies the stream to browsers) receive a `session.changed` event with the ID of
-each session whose row in `sync_state` a push has written: the session itself,
+each session they read whose row in `sync_state` a push has written: the session itself,
 new or updated, and the parent that a subagent has left. An update counts even
 when the transcript is the same and only what was read from it changed.
 
@@ -317,7 +323,7 @@ server uses short upsert / read transactions.
 - Built-in TLS termination. Put a reverse proxy in front.
 - Built-in metrics. Front it with a proxy that handles Prometheus.
 - Backup / restore CLI.
-- Multi-tenant data partitioning (intentional; see INTENT).
+- A schema or a bucket per organization. Rows carry the organization.
 - Server-side redaction (intentional; see INTENT).
 
 ## When changing the server
