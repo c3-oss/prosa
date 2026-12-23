@@ -364,6 +364,15 @@ func TestALongAnswerIsPrintedFromItsBeginning(t *testing.T) {
 	require.ErrorContains(t, err, "not all that it said")
 }
 
+func TestOnlyClaudeCodeIsSaidToAsk(t *testing.T) {
+	require.Contains(t, freedomOf("edit", "claude-code"), "asks before commands")
+	require.Contains(t, freedomOf("edit", "codex"), "without asking")
+	for _, all := range []string{freedomOf("edit", ""), newRunCmd().Long} {
+		require.Contains(t, all, "Claude Code asks")
+		require.Contains(t, all, "sandbox")
+	}
+}
+
 func TestClosingAFolderSaysWhatIsStillOpen(t *testing.T) {
 	c := func(folders ...string) *runner.Config { return &runner.Config{Folders: folders} }
 	left, err := closeFolders(c("/w/code", "/w/notes"), []string{"/w/notes"})

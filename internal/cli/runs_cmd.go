@@ -46,8 +46,11 @@ func newRunCmd() *cobra.Command {
 			"page of the panel, so you can go on from your phone.\n\n" +
 			"An agent only looks, until you give it more freedom:\n" +
 			"  look   reads and answers, changes nothing\n" +
-			"  edit   changes files in a copy of the project, asks before commands\n" +
-			"  full   never asks, where the machine allows it",
+			"  edit   changes files. Claude Code asks before commands. Codex and Grok Build do not\n" +
+			"         ask, and run them in their own sandbox\n" +
+			"  full   never asks, where the machine allows it\n\n" +
+			"In a git project, an agent that edits works in a copy, unless you say --in-place.\n" +
+			"Anywhere else it works right in the folder.",
 		Example: "  prosa run \"why does the login test fail?\"\n" +
 			"  prosa run --freedom edit \"fix the login test\"\n" +
 			"  prosa run --on workshop --in dungeon --agent codex \"explain the save format\"\n" +
@@ -496,7 +499,7 @@ func (r *remoteRuns) show(ctx context.Context, id string) error {
 	line("run", run.Id+", "+runState(run))
 	line("agent", strings.TrimSpace(run.Agent+" "+run.Model)+" on "+name)
 	line("folder", run.Folder)
-	line("may", run.Freedom+", "+freedomWords[run.Freedom])
+	line("may", run.Freedom+", "+freedomOf(run.Freedom, run.Agent))
 	if run.CostUsd > 0 {
 		line("spent", dollars(run.CostUsd))
 	}
