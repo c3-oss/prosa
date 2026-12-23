@@ -4,6 +4,8 @@
 (function () {
   'use strict';
 
+  if (!HTMLElement.prototype.showPopover) return; // the browser's own list still works
+
   const LONG = 10; // a longer list gets a field to find an option
   const fold = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const part = name => document.getElementById('pick-parts').content.querySelector(name).cloneNode(true);
@@ -83,7 +85,7 @@
     pop.style.setProperty('--y', (up ? at.top - pop.offsetHeight - 4 : at.bottom + 4) + 'px');
   }
 
-  function show(button) {
+  function show(button, byKeys) {
     if (open) hide();
     const select = selectOf(button);
     const items = [];
@@ -109,7 +111,8 @@
         continue;
       }
       const group = part('[role=group]');
-      group.ariaLabel = group.querySelector('.pick-group').textContent = entry.label;
+      group.querySelector('.pick-group').textContent = entry.label;
+      group.ariaLabel = entry.label;
       group.append(...[...entry.children].map(row).filter(Boolean));
       list.append(group);
     }
@@ -124,7 +127,9 @@
     place();
     point(items.find(item => item.option.selected) ?? items[0], true);
     pop.classList.remove('by-keys');
-    if (open.find && matchMedia('(hover: hover)').matches) open.find.focus({ preventScroll: true });
+    // Safari gives a pressed button no focus, and the keys follow the focus.
+    const search = open.find && (byKeys || matchMedia('(hover: hover)').matches);
+    (search ? open.find : button).focus({ preventScroll: true });
   }
 
   function hide() {
@@ -186,7 +191,7 @@
     if (!open) {
       if (!({ Enter: 1, ArrowDown: 1, ArrowUp: 1, F4: 1 })[ev.key] && !letter) return;
       done();
-      show(button);
+      show(button, true);
       if (!open || !letter || letter === ' ') return;
       if (!open.find) return type(letter);
       open.find.value = letter;
@@ -255,7 +260,7 @@
     }
   }, true);
 
-  // The focus stays on the button while the list is open.
+  // A press in the list leaves the focus where it is.
   document.addEventListener('mousedown', ev => {
     if (open?.pop.contains(ev.target) && !ev.target.closest('input')) ev.preventDefault();
   });
