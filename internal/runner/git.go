@@ -143,6 +143,9 @@ type workspace struct {
 	// was before an agent could write.
 	Programs []string `json:"programs,omitempty"`
 	GitDir   string   `json:"git_dir,omitempty"`
+	// Settled says that the changes are where somebody wanted them, so that only
+	// the copy is left to take away.
+	Settled bool `json:"settled,omitempty"`
 }
 
 // place is where git works for this run.
@@ -521,6 +524,42 @@ func (w workspace) plain(ctx context.Context) {
 	}
 }
 
+// settle does what somebody decided about the changes. It calls settled when they
+// are where they belong and before the copy goes, so that a stop in between leaves
+// nothing to do twice.
+func (w workspace) settle(ctx context.Context, order, title string, settled func()) (review string, err error) {
+	switch order {
+	case runs.OrderKeep:
+		review = runs.ReviewKept
+		if !w.Settled {
+			err = w.keep(ctx, title)
+		}
+	case runs.OrderBranch:
+		review = runs.ReviewBranched
+		if !w.Settled {
+			err = w.commit(ctx, title)
+		}
+	case runs.OrderDiscard:
+		review = runs.ReviewDiscarded
+	default:
+		err = fmt.Errorf("prosa does not know how to %s changes", order)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !w.Settled {
+		settled()
+	}
+	// A stop in the middle of this leaves files without the link that makes them a
+	// copy, and git does not take those away.
+	if _, err := os.Lstat(filepath.Join(w.Copy, ".git")); w.Settled && errors.Is(err, os.ErrNotExist) {
+		if err := os.RemoveAll(w.Copy); err != nil {
+			return "", err
+		}
+	}
+	return review, w.remove(ctx, order != runs.OrderBranch)
+}
+
 // keep brings the changes into the branch that the project is on.
 func (w workspace) keep(ctx context.Context, message string) error {
 	if err := w.commit(ctx, message); err != nil {
@@ -542,7 +581,7 @@ func (w workspace) keep(ctx context.Context, message string) error {
 	}
 	out, err := git(ctx, w.Repo, who, "merge", "--no-edit", "--no-verify", w.Branch)
 	if err == nil {
-		return w.remove(ctx, true)
+		return nil
 	}
 	if gitLine(ctx, w.Repo, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") != "" {
 		if _, aerr := git(ctx, w.Repo, nil, "merge", "--abort"); aerr != nil {

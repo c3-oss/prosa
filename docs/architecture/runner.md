@@ -83,6 +83,9 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - An answer makes an agent work again, so it takes a place under
   `--max-running` like a start does. Without one it waits on the machine, and it
   goes before new starts.
+- A decision about the changes has two steps: the changes go where they belong, and
+  the copy goes away. The record says when the first one is done, so a runner that
+  stops in between does nothing twice.
 - The first decision about the changes counts. Another one is refused until the
   machine says how it went.
 - A start that was not sent is free: it can be stopped, deleted, changed and

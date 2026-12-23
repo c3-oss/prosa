@@ -300,6 +300,18 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	require.Equal(t, "s-1", f.changed.Run.ResumeSessionId)
 	require.True(t, f.changed.Run.SaveOnly)
 
+	// Somebody else may change it first. Sending it again says that this is meant.
+	require.Contains(t, page, `name="seen" value="`+saved.UpdatedAt.AsTime().Format(time.RFC3339Nano)+`"`)
+	was := saved.UpdatedAt
+	form.Set("seen", was.AsTime().Format(time.RFC3339Nano))
+	saved.UpdatedAt = timestamppb.New(was.AsTime().Add(time.Minute))
+	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this run in the meantime. Look at it before you save yours over it"))
+	again := postForm(t, p, "/agents/start", form, false).Body.String()
+	require.True(t, was.AsTime().Equal(f.changed.Seen.AsTime()))
+	require.Contains(t, again, "Somebody changed this run in the meantime.")
+	require.Contains(t, again, ">Go on, and test it</textarea>")
+	require.Contains(t, again, `name="seen" value="`+saved.UpdatedAt.AsTime().Format(time.RFC3339Nano)+`"`)
+
 	// By the time it is sent, the run may have started or may be gone.
 	saved.State = "queued"
 	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("this run has started already"))
@@ -545,6 +557,9 @@ func TestARunSaysUntilWhenItWaits(t *testing.T) {
 	run.StartedAt = timestamppb.New(now)
 	_, say = runNews(i18n.English, run, messages)
 	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text)
+	run.StartedAt, messages[0].Outcome = nil, "interrupted"
+	_, say = runNews(i18n.English, run, messages)
+	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text, "it may have begun, so it does not go to Later")
 	messages[0].OnItsWay = true
 	_, say = runNews(i18n.English, run, messages)
 	require.Contains(t, say.Text, "it may have started. If there is no news until 7:00 PM, it ends as cut off.")

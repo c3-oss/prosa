@@ -37,6 +37,7 @@ type composer struct {
 	InPlace  bool
 	Gone     string       // the project that was chosen, which is not open anymore
 	Change   string       // the saved run that this form changes
+	Seen     string       // when that run changed last, as this form knows it
 	Behind   []behindLine // the replies that wait behind what this form changes
 	Terms    string       // where the agent changes files and how it runs commands, as the notes of Freedoms say
 
@@ -110,18 +111,19 @@ func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, s
 	}
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
 	agent, model, effort, profile := form.Get("agent"), form.Get("model"), form.Get("effort"), form.Get("profile")
+	of := form.Get("model_of") // the agent that the model was chosen for
 	switch {
 	case device != "":
 	case source != nil:
 		device, folder = source.device, source.folder
 		agent = firstNonEmpty(agent, source.agent)
 		if model == "" && agent == source.agent {
-			model = source.model
+			model, of = source.model, source.agent
 		}
 	case last != nil:
 		device, folder = last.DeviceId, last.Folder
 		if agent == "" {
-			agent, model, effort, profile = last.Agent, last.Model, last.Effort, last.Profile
+			agent, model, effort, profile, of = last.Agent, last.Model, last.Effort, last.Profile, last.Agent
 		}
 	}
 	c.chooseProject(machines, device, folder, form.Has("project"))
@@ -129,7 +131,7 @@ func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, s
 		return c
 	}
 	c.chooseAgent(agent)
-	c.chooseHow(model, effort, profile)
+	c.chooseHow(model, of, effort, profile)
 	c.chooseFreedom(form.Get("freedom"))
 	c.chooseLimit(form.Get("limit"))
 	if source != nil {
@@ -302,7 +304,7 @@ func (c *composer) chooseAgent(agent string) {
 	}
 }
 
-func (c *composer) chooseHow(model, effort, profile string) {
+func (c *composer) chooseHow(model, of, effort, profile string) {
 	i := slices.IndexFunc(c.at.Agents, func(a *prosav1.MachineAgent) bool { return a.Name == c.agent })
 	if i < 0 {
 		return
@@ -316,7 +318,7 @@ func (c *composer) chooseHow(model, effort, profile string) {
 		return out
 	}
 	models := a.Models
-	if model != "" && !slices.Contains(models, model) && runs.ValidModel(model) && modelFits(c.agent, model) {
+	if model != "" && !slices.Contains(models, model) && runs.ValidModel(model) && of == c.agent {
 		models = append(slices.Clone(models), model)
 	}
 	c.Models = pick(c.l.T("As set there // model or effort, in the settings of the agent"), models, model, func(s string) string { return displayModel(c.l, s) })
@@ -344,11 +346,8 @@ func effortName(l *i18n.Locale, effort string) string {
 	return titleWord(effort)
 }
 
-// modelFits keeps the name of a model from moving to another agent.
-func modelFits(agent, model string) bool {
-	claude := strings.HasPrefix(model, "claude") || slices.Contains([]string{"haiku", "sonnet", "opus", "fable"}, model)
-	return claude == (agent == "claude-code")
-}
+// Agent is the one that the settings are drawn for.
+func (c *composer) Agent() string { return c.agent }
 
 func (c *composer) chooseFreedom(want string) {
 	if !runs.ValidFreedom(want) || !runs.Within(want, c.at.MaxFreedom) {

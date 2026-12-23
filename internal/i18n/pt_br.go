@@ -1068,5 +1068,8 @@ var ptBR = &Locale{
 		// a run whose machine went away
 		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} saiu do ar enquanto isto ia para lá, então pode ter começado. Se não houver notícia até {time}, termina como interrompida.",
 		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Isto não pode mais ser enviado daqui. Copie o que você escreveu se quiser guardar.",
+
+		// a saved run that two people change
+		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguém mudou esta execução enquanto isso. Veja como ela está antes de salvar a sua por cima.",
 	},
 }

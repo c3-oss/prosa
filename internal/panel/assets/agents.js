@@ -130,14 +130,20 @@
   function replace(part, next) {
     const html = next.innerHTML, kept = new Map(), over = new Set();
     part.querySelectorAll('[data-draft]').forEach(form => {
-      let news = inUse(form) && next.querySelector('[data-draft="' + CSS.escape(form.dataset.draft) + '"]');
-      if (!news && wrote(form)) {
-        news = form.cloneNode();
-        next.append(news);
-        over.add(form);
-      }
+      const news = inUse(form) && next.querySelector('[data-draft="' + CSS.escape(form.dataset.draft) + '"]');
       if (news) kept.set(form, news);
+      else if (wrote(form)) over.add(form);
     });
+    // One without a place gets one like the old, with what was around it.
+    const around = new Map([[part, next]]);
+    kept.forEach((news, form) => {
+      for (let old = form.parentNode, now = news.parentNode; old !== part && now !== next; old = old.parentNode, now = now.parentNode) around.set(old, now);
+    });
+    const placeOf = old => {
+      if (!around.has(old)) around.set(old, placeOf(old.parentNode).appendChild(old.cloneNode()));
+      return around.get(old);
+    };
+    over.forEach(form => kept.set(form, placeOf(form.parentNode).appendChild(form.cloneNode())));
     if (sent.get(part) === html && (kept.size || !older.has(part))) return false;
     if (kept.size) older.add(part);
     else older.delete(part);

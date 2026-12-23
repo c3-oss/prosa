@@ -236,6 +236,10 @@ message ChangeRunRequest {
   // The ID of a run that never started.
   string id = 1;
   CreateRunRequest run = 2;
+  // updated_at of the run that somebody looked at while they changed it. It is
+  // refused when somebody else changed the run since then. Missing means that it
+  // does not matter.
+  google.protobuf.Timestamp seen = 3;
 }
 
 message ChangeRunResponse {

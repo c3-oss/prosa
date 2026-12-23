@@ -1076,5 +1076,8 @@ var esES = &Locale{
 		// a run whose machine went away
 		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} perdió la conexión mientras esto iba hacia allí, así que puede haber empezado. Si no hay noticias hasta {time}, termina como interrumpida.",
 		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Esto ya no se puede enviar desde aquí. Copia lo que escribiste si quieres guardarlo.",
+
+		// a saved run that two people change
+		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguien cambió esta ejecución mientras tanto. Mírala antes de guardar la tuya encima.",
 	},
 }

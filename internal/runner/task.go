@@ -247,7 +247,9 @@ func (t *task) recover(ctx context.Context) {
 	_ = os.Remove(pid)
 	end := t.reporting(ctx)
 	t.sync(ctx)
-	if cut || work.Copy != "" { // in the folder itself, somebody else may have changed something since
+	// In the folder itself, somebody else may have changed something since. After a
+	// decision that was cut off, the changes may be where they belong already.
+	if cut || work.Copy != "" && order == "" {
 		_ = t.look(ctx) // it is in the log
 	}
 	if cut {
@@ -450,7 +452,10 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 	title := run.Title
 	t.mu.Unlock()
 	t.save()
-	refused := t.r.mayChange(run.Folder)
+	var refused error
+	if !work.Settled { // or else it is done, and only the copy is left
+		refused = t.r.mayChange(run.Folder)
+	}
 	entry := Entry{Event: order, Run: run.Id, By: by, Folder: work.Repo, Text: title}
 	if refused != nil {
 		entry.Event, entry.Text = "refuse", order+": "+title
@@ -461,27 +466,19 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 	t.r.wait.Go(func() {
 		end := t.reporting(ctx)
 		ctx := context.WithoutCancel(ctx)
-		var (
-			err    error
-			review string
-		)
-		switch {
-		case refused != nil:
-			err = refused
-		case order == runs.OrderKeep:
-			review, err = runs.ReviewKept, work.keep(ctx, title)
-		case order == runs.OrderBranch:
-			review = runs.ReviewBranched
-			if err = work.commit(ctx, title); err == nil {
-				err = work.remove(ctx, false)
-			}
-		case order == runs.OrderDiscard:
-			review, err = runs.ReviewDiscarded, work.remove(ctx, true)
+		review, err := "", refused
+		if err == nil {
+			review, err = work.settle(ctx, order, title, func() {
+				t.mu.Lock()
+				t.rec.Work.Settled = true
+				t.mu.Unlock()
+				t.save()
+			})
 		}
 		t.mu.Lock()
 		t.rec.Order, run.Activity = "", ""
 		if err != nil {
-			run.Error = sentence(err)
+			run.Error, t.rec.Work.Settled = sentence(err), false
 		} else {
 			run.Review = review
 			t.rec.Work = workspace{}
