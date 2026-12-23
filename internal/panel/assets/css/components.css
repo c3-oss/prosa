@@ -892,13 +892,10 @@
     grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(3, 62px);
   }
 
-  .project-row :is(.by-hours, .project-last),
-  [data-by="hours"] .by-tokens {
+  .project-list:not([data-by="hours"]) .by-hours,
+  .project-list[data-by="hours"] .by-tokens,
+  .project-list .project-row .project-last {
     display: none;
-  }
-
-  [data-by="hours"] .project-row .by-hours {
-    display: block;
   }
 }
 
@@ -918,7 +915,7 @@
     grid-column: 1 / 4;
   }
 
-  .project-row .project-last {
+  .project-list .project-row .project-last {
     display: block;
     grid-row: 1;
     grid-column: 4;
