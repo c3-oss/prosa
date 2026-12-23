@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -229,10 +231,18 @@ var loadPruneManifest = func(ctx context.Context, server, token string) (map[str
 // confirmHeld asks the server to read the file whole right before this copy goes. The
 // manifest may be old by then. Tests replace it.
 var confirmHeld = func(ctx context.Context, server, token string, c store.PruneCandidate) error {
-	resp, err := rpc.Sessions(server, token).ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
+	client := rpc.Sessions(server, token)
+	resp, err := client.ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
 	switch {
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
-		return nil // an older server has only its manifest
+		// An older server cannot look, so its copy is read here.
+		sum := sha256.New()
+		if err := streamRemoteRaw(ctx, client, c.ID, sum); err != nil {
+			return fmt.Errorf("the server could not send its copy, so this one stays: %w", err)
+		}
+		if hex.EncodeToString(sum.Sum(nil)) != c.RawHash {
+			return errors.New("the server's copy is damaged, so this one stays")
+		}
 	case err != nil:
 		return fmt.Errorf("the server could not read its copy, so this one stays: %s", rpc.ConnectError(err))
 	case !resp.Msg.Held:
