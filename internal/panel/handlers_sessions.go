@@ -215,7 +215,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 	againURL := ""
 	if !whole {
-		againURL = withQuery("/sessions", q)
+		againURL = withQuery("/sessions", q, "session", "")
 	}
 
 	placeLink := func(slug string) string {
@@ -357,10 +357,10 @@ func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out
 }
 
 // searchOnce starts each page with the last match of the one before. Another in
-// its place, or one that comes twice, means that the matches moved.
+// its place, one that comes twice or another total means that the matches moved.
 func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, whole bool, err error) {
 	places, seen := map[string]*place{}, map[string]bool{}
-	last := ""
+	last, total := "", int64(0)
 	whole = true
 	for offset := 0; ; {
 		req := proto.Clone(base).(*prosav1.ListRequest)
@@ -371,12 +371,14 @@ func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out 
 		}
 		found := resp.Msg.Sessions
 		if last != "" {
+			whole = whole && resp.Msg.TotalCount == total
 			if len(found) == 0 || found[0].Id != last {
 				whole = false
 			} else {
 				found = found[1:]
 			}
 		}
+		total = resp.Msg.TotalCount
 		for _, s := range found {
 			if seen[s.Id] {
 				whole = false
@@ -386,7 +388,7 @@ func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out 
 			out = append(out, newFact(s, places))
 		}
 		read := len(resp.Msg.Sessions)
-		if read < sessionsListBatch || int64(offset+read) >= resp.Msg.TotalCount {
+		if read < sessionsListBatch || int64(offset+read) >= total {
 			return out, whole, nil
 		}
 		last = resp.Msg.Sessions[read-1].Id

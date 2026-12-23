@@ -505,7 +505,7 @@ func TestSearchListsEveryMatchOnce(t *testing.T) {
 		page := ""
 		if !whole {
 			times = indexLooks
-			page = getPage(t, p, "/sessions?last=7d&q=prompt")
+			page = getPage(t, p, "/sessions?last=7d&q=prompt&session=s0005")
 		}
 		return ids(found), page
 	}
@@ -524,6 +524,12 @@ func TestSearchListsEveryMatchOnce(t *testing.T) {
 		s.push("new", "", testRocket, noon.Add(-20*time.Hour), 1)
 	})
 	require.Equal(t, append(slices.Clone(all[1:]), "new"), got, "and there is another, so the number stays")
+
+	got, _ = search(1, func(s *fakeServer) {
+		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
+		s.push(last, "", testRocket, noon.Add(time.Minute), 1)
+	})
+	require.Equal(t, append([]string{last}, all[1:sessionsListBatch]...), got, "one leaves and another takes its place")
 
 	moved := 0
 	got, page = search(indexLooks, func(s *fakeServer) {
