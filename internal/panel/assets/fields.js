@@ -20,7 +20,7 @@
   // --- a question ----------------------------------------------------------------
   // ask('Revoke it? It stops working.', 'Revoke') answers true or false. The first
   // sentence is the question and the rest says what happens.
-  window.ask = (question, yes, danger = true) => new Promise(resolve => {
+  window.ask = (question, yes, danger = true, from = document.activeElement) => new Promise(resolve => {
     const [, first, rest] = question.match(/^(.*?[?？])\s+(.+)$/s) ?? [null, question, ''];
     const box = make('dialog', 'pop ask');
     box.setAttribute('role', 'alertdialog');
@@ -46,7 +46,7 @@
     box.addEventListener('click', ev => { if (ev.target === box) box.close(); }); // beside it
     box.addEventListener('keydown', ev => ev.stopPropagation()); // no shortcut of the page
     box.addEventListener('close', () => { box.remove(); resolve(answer); });
-    floor(document.activeElement).append(box);
+    floor(from).append(box);
     box.showModal();
   });
 
@@ -60,7 +60,7 @@
     }
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    if (!await ask(question, button?.textContent.trim()) || !form.isConnected) return;
+    if (!await ask(question, button?.textContent.trim(), true, form) || !form.isConnected) return;
     agreed = form;
     form.requestSubmit(button?.isConnected ? button : undefined);
     agreed = null;

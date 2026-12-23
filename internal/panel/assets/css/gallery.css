@@ -330,6 +330,10 @@
   zoom: 0.5;
 }
 
+.gal-box form > .field + .btn {
+  margin-top: var(--space-3);
+}
+
 /* Centered on what can be seen of it. */
 .gal-sample .empty {
   max-width: 460px;
