@@ -152,6 +152,9 @@ func (h *DevicesHandler) Revoke(ctx context.Context, req *connect.Request[prosav
 	); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if err := takeOff(ctx, tx, target); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

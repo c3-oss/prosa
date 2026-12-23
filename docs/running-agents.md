@@ -114,6 +114,12 @@ away, a run waits up to 12 hours and then goes to **Later**, so nothing old
 starts by surprise. A reply waits as long, and then the run says that it was not
 sent.
 
+**Take off this list** removes a machine that is away. What waits for it goes to
+Later at once, where you can delete it or move it to another machine with
+**Change**. The machine comes back when its runner is on again, and starts
+nothing of that. `prosa devices revoke` does the same to a machine that you
+revoke.
+
 ## While it works
 
 The Agents page has what needs you on top. The number on the Agents tab says how
@@ -138,6 +144,7 @@ many there are.
   a reply goes on from there.
 - **Run again** fills the form with what was asked, so you can change it first.
 - **Change** does the same for a saved run, and what you send takes its place.
+  Replies that wait behind it stay as they are. The form shows them.
 
 The conversation is an ordinary session. It is in Sessions, in search and in
 Insights, once, with the same ID that the agent gives it. The details of a run
@@ -182,6 +189,11 @@ started that session yourself in a terminal. Otherwise a new session starts that
 knows what was said before. On another machine prosa chooses the project for you
 only when exactly one there is the same repository. So you can begin with Claude Code on one machine and
 go on with Codex on another.
+
+The form says which of the two it does. When that is not possible any more, such
+as after you continued the session in another tab, nothing starts and the form
+says what it would do now. `prosa run --continue` only goes on in the same
+session, and `--with` always starts a new one.
 
 prosa does not go on with a session that somebody used in the last 20 seconds,
 so two agents never write to one conversation.

@@ -130,6 +130,8 @@ message Run {
   bool in_place = 34;
   // The run ended, and the server does not have the end of its conversation yet.
   bool unsent = 35;
+  // Until when a queued run waits for a machine that is away. Only GetRun says it.
+  google.protobuf.Timestamp waits_until = 36;
 }
 
 message RunMessage {

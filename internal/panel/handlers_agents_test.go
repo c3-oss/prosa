@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -203,15 +204,76 @@ func TestGoingOnWithASession(t *testing.T) {
 	p := newAgentsPanel(t, f)
 	require.Contains(t, getPage(t, p, "/agents?session=s-1"), "Goes on in the same session")
 
-	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}}
+	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
 	postForm(t, p, "/agents/start", form, false)
 	require.Equal(t, "s-1", f.created.ResumeSessionId)
 	require.Empty(t, f.created.ContextSessionId)
 
 	form.Set("agent", "codex")
+	form.Set("goes", "new")
 	postForm(t, p, "/agents/start", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
+}
+
+func TestTwoFoldersNeverReadTheSame(t *testing.T) {
+	t.Parallel()
+	labels := func(paths ...string) []string {
+		m := &prosav1.Machine{DeviceId: "dev-1", Name: "Workshop", Online: true}
+		for _, p := range paths {
+			m.Folders = append(m.Folders, &prosav1.MachineFolder{Path: p, Name: path.Base(p), Git: true})
+		}
+		var out []string
+		for _, o := range newComposer(i18n.English, url.Values{}, []*prosav1.Machine{m}, nil, nil).Projects[0].Options {
+			out = append(out, o.Label)
+		}
+		return out
+	}
+	require.Equal(t, []string{"map", "shop, in a", "shop, in b"}, labels("/work/a/shop", "/work/b/shop", "/work/map"))
+	require.Equal(t, []string{"shop, in client-a/src", "shop, in client-b/src", "shop, in tools"},
+		labels("/work/client-a/src/shop", "/work/client-b/src/shop", "/work/tools/shop"))
+	require.Equal(t, []string{"shop, in old/work", "shop, in /work"}, labels("/old/work/shop", "/work/shop"))
+	require.Equal(t, []string{"shop, in ana/code", "shop, in bea/code"}, labels("/home/ana/code/shop", "/home/bea/code/shop"))
+	require.Equal(t, []string{"shop, in /", "shop, in work"}, labels("/work/shop", "/shop"))
+
+	one, two := testMachine(), testMachine()
+	one.DeviceId, two.DeviceId = "aaaaaaaa11", "bbbbbbbb22"
+	projects := newComposer(i18n.English, url.Values{}, []*prosav1.Machine{one, two}, nil, nil).Projects
+	require.Equal(t, []string{"Workshop (aaaaaaaa)", "Workshop (bbbbbbbb)"}, []string{projects[0].Label, projects[1].Label})
+}
+
+// A form does what it said, or nothing.
+func TestAContinuationNeverTurnsIntoANewConversation(t *testing.T) {
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
+	p := newAgentsPanel(t, f)
+	require.Contains(t, getPage(t, p, "/agents?session=s-1"), `name="goes" value="same"`)
+	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
+
+	// Another tab was faster, so the server has to say no.
+	f.runs = []*prosav1.Run{{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", State: "running", SessionId: "s-1", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now()}}
+	f.refuse = connect.NewError(connect.CodeAlreadyExists, errors.New("this session belongs to run r1. Reply there"))
+	rec := postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, "s-1", f.created.ResumeSessionId, "the same request again still gets its run")
+	require.Empty(t, f.created.ContextSessionId)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), ">More</textarea>")
+	require.Contains(t, rec.Body.String(), "This session belongs to run r1. Reply there.")
+	require.Contains(t, rec.Body.String(), `That session belongs to <a href="/agents/runs/r1">a run</a>.`)
+	require.Contains(t, rec.Body.String(), "Starts a new session")
+	require.Contains(t, rec.Body.String(), `name="goes" value="new"`, "and the next press means that")
+	f.refuse = nil
+	form.Set("goes", "new")
+	postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, "s-1", f.created.ContextSessionId)
+
+	// Without a script the settings can be others than the page was drawn for.
+	f.created, f.runs = nil, nil
+	form.Set("goes", "same")
+	form.Set("agent", "codex")
+	require.Contains(t, postForm(t, p, "/agents/start", form, false).Body.String(), "The settings changed with what you chose.")
+	form.Del("goes")
+	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/agents/start", form, false).Code)
+	require.Nil(t, f.created)
 }
 
 func TestChangingASavedRunIsNotANewOne(t *testing.T) {
@@ -230,7 +292,7 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 
 	form := url.Values{
 		"prompt": {"Go on, and test it"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"edit"},
-		"session": {"s-1"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
+		"session": {"s-1"}, "goes": {"same"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
 	}
 	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code)
 	require.Nil(t, f.created, "there is one run, the one that was saved")
@@ -252,6 +314,22 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
 }
 
+func TestChangingASavedRunShowsTheRepliesBehindIt(t *testing.T) {
+	saved := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "look", State: "saved", Title: "Look",
+		CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now(),
+	}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{saved}, messages: []*prosav1.RunMessage{
+		{Body: "Find the trap", Freedom: "look"}, {Body: "Then <b>disarm</b> it", Freedom: "edit"},
+	}}
+	page := getPage(t, newAgentsPanel(t, f), "/agents?change=r1")
+	require.Contains(t, page, ">Find the trap</textarea>")
+	require.Contains(t, page, "These replies wait behind it and stay as they are:")
+	require.Contains(t, page, "Then &lt;b&gt;disarm&lt;/b&gt; it<br><small>may edit</small>")
+	f.messages = f.messages[:1]
+	require.NotContains(t, getPage(t, newAgentsPanel(t, f), "/agents?change=r1"), "wait behind it")
+}
+
 // The session of a run is its own, so another run gets it as text.
 func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	old := &prosav1.Run{
@@ -263,7 +341,7 @@ func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	page := getPage(t, p, "/agents?again=r1")
 	require.Contains(t, page, "Starts a new session that knows what was said in")
 	require.Contains(t, page, `value="look" checked`, "full freedom was for one time")
-	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}}, false)
+	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"new"}}, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId)
 }
@@ -452,6 +530,21 @@ func TestPendingGroupsInALongConversation(t *testing.T) {
 	} {
 		require.Len(t, pendingGroups(tc.messages, turns, 300, true), tc.want, name)
 	}
+}
+
+// The server says until when a run waits. When it was written says less.
+func TestARunSaysUntilWhenItWaits(t *testing.T) {
+	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.Local)
+	was := nowFn
+	t.Cleanup(func() { nowFn = was })
+	nowFn = func() time.Time { return now }
+	run := runLine{Machine: "Workshop", Away: true, Run: &prosav1.Run{State: "queued", WaitsUntil: timestamppb.New(now.Add(10 * time.Hour))}}
+	messages := []*prosav1.RunMessage{{CreatedAt: timestamppb.New(now.Add(-5 * time.Hour))}, {CreatedAt: timestamppb.New(now.Add(-time.Hour))}}
+	_, say := runNews(i18n.English, run, messages)
+	require.Equal(t, "Workshop is away. This starts when it is back, until 7:00 PM. After that it goes to Later.", say.Text)
+	run.StartedAt = timestamppb.New(now)
+	_, say = runNews(i18n.English, run, messages)
+	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text)
 }
 
 func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {

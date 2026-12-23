@@ -364,6 +364,44 @@ func TestALongAnswerIsPrintedFromItsBeginning(t *testing.T) {
 	require.ErrorContains(t, err, "not all that it said")
 }
 
+type takenSession struct {
+	scriptedRuns
+	asked []*prosav1.CreateRunRequest
+}
+
+func (s *takenSession) ListMachines(context.Context, *connect.Request[prosav1.ListMachinesRequest]) (*connect.Response[prosav1.ListMachinesResponse], error) {
+	return connect.NewResponse(&prosav1.ListMachinesResponse{}), nil
+}
+
+func (s *takenSession) CreateRun(_ context.Context, req *connect.Request[prosav1.CreateRunRequest]) (*connect.Response[prosav1.CreateRunResponse], error) {
+	s.asked = append(s.asked, req.Msg)
+	return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("this session belongs to run r1. Reply there"))
+}
+
+func TestContinueNeverTurnsIntoANewConversation(t *testing.T) {
+	t.Setenv("PROSA_CONFIG_HOME", t.TempDir())
+	s := &takenSession{}
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewRunsServiceHandler(s))
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(s))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	require.NoError(t, rpc.SaveAuth(rpc.AuthFile{Server: srv.URL, DeviceID: "d", Token: "t"}))
+
+	err := startRun(t.Context(), runFlags{goOn: "s", detach: true}, "more")
+	require.ErrorContains(t, err, "belongs to run r1")
+	require.ErrorContains(t, err, "--with")
+	require.Len(t, s.asked, 1, "nothing else is tried")
+	require.Equal(t, "s", s.asked[0].ResumeSessionId)
+	require.Empty(t, s.asked[0].ContextSessionId)
+
+	had := g
+	t.Cleanup(func() { g = had })
+	g.Profile = "work"
+	require.ErrorContains(t, startRun(t.Context(), runFlags{goOn: "s", detach: true}, "more"), "its agent and profile")
+	require.Len(t, s.asked, 1)
+}
+
 func TestOnlyClaudeCodeIsSaidToAsk(t *testing.T) {
 	require.Contains(t, freedomOf("edit", "claude-code"), "asks before commands")
 	require.Contains(t, freedomOf("edit", "codex"), "without asking")

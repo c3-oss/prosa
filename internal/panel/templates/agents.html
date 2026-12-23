@@ -18,6 +18,8 @@
         {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
         <label for="run-prompt">{{if .Source}}{{t "What next?"}}{{else}}{{t "What should be done?"}}{{end}}</label>
         <textarea class="input" id="run-prompt" name="prompt" rows="3" required placeholder="{{t "Find out why the test for saving a game fails, and fix it"}}">{{.Prompt}}</textarea>
+        {{with .Behind}}<div class="run-behind"><p class="note">{{t "These replies wait behind it and stay as they are:"}}</p>
+        <ol class="run-log">{{range .}}<li>{{.Text}}<br><small>{{.May}}</small></li>{{end}}</ol></div>{{end}}
         {{template "run-settings" .}}
         <div class="run-buttons">
           <button class="btn btn-primary" type="submit" name="then" value="start" title="{{t "Ctrl+Enter"}}">{{t "Start // a run"}}</button>
@@ -80,7 +82,7 @@
     {{if .Limits}}<dt>{{t "Limits"}}</dt><dd>{{.Limits}}</dd>{{end}}
     <dt>{{t "Open to agents // folders"}}</dt><dd title="{{.FolderList}}">{{.Folders}}</dd>
   </dl>
-  {{if not .Online}}<form method="post" action="/agents/machines/{{.DeviceId}}/forget" data-send data-confirm="{{t "Take {machine} off this list? It comes back when its runner is on again." "machine" .Name}}">
+  {{if not .Online}}<form method="post" action="/agents/machines/{{.DeviceId}}/forget" data-send data-confirm="{{t "Take {machine} off this list? What waits for it goes to Later. It comes back when its runner is on again." "machine" .Name}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link-btn" type="submit">{{t "Take off this list"}}</button>
   </form>{{end}}
 </section>{{end}}

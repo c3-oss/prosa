@@ -55,6 +55,12 @@
   overflow-wrap: anywhere;
 }
 
+.run-behind {
+  display: grid;
+  gap: 6px;
+}
+
+.run-behind .note,
 .run-settings .note {
   margin: 0;
 }

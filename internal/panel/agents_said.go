@@ -21,8 +21,9 @@ import (
 // reader. What an agent, git or the system said stays as it is.
 
 // said is a list of sentences with placeholders. Of these, {usd} is a sum, {n}
-// a number, and {doing} what a run does. A command or a reason at the end of a
-// sentence goes without the period that the machine puts after it.
+// a number, {doing} what a run does, {freedom} what it may do, and {files} are
+// names or what git says instead. A command or a reason at the end of a sentence
+// goes without the period that the machine puts after it.
 type said func() []saying
 
 type saying struct {
@@ -79,6 +80,10 @@ func (s said) in(l *i18n.Locale, text string) (string, bool) {
 				value = l.USD(v)
 			case "doing":
 				value = activities.within(l, found[i+1])
+			case "freedom":
+				value = freedomName(l, found[i+1])
+			case "files":
+				value = conflicts.within(l, found[i+1])
 			}
 			args = append(args, name, value)
 		}
@@ -113,6 +118,7 @@ func (s said) or(l *i18n.Locale, text string) string {
 var activities = sayings(
 	i18n.Msg("{doing} · quiet for {n} min"),
 	i18n.Msg("Getting ready"),
+	i18n.Msg("Starting {agent}"),
 	i18n.Msg("Making a copy of the project"),
 	i18n.Msg("Thinking"),
 	i18n.Msg("Writing"),
@@ -143,13 +149,19 @@ var problems = sayings(
 	i18n.Msg("Stopped at its limit of {usd}. Reply to let it go on for as much again."),
 	i18n.Msg("Stopped, because this machine has spent its {usd} for today."),
 	i18n.Msg("The runner on this machine was turned off. What was said is saved, and you can go on from here."),
+	i18n.Msg("The runner on this machine stopped in the middle. What was said is saved, and you can go on from here."),
 	i18n.Msg("{agent} is not signed in on this machine. Run there: {command}. Then reply here to go on."),
 	i18n.Msg("{agent} ended without an answer."),
 	i18n.Msg("{agent} did not start: {why}"),
+	i18n.Msg("Prosa could not start the agent: {why}"),
+	i18n.Msg("The session could not be read: {why}"),
 	i18n.Msg("{agent} answered with something prosa does not understand, so it was stopped. What it did until then is saved."),
 	i18n.Msg("Your last message was not sent, because the run was stopped."),
+	i18n.Msg("Your last message was not sent, because the run ended before it."),
 	i18n.Msg("Your last message was not sent, because it waited for its machine for more than 12 hours."),
 	i18n.Msg("This waited for its machine for more than 12 hours, so it did not start by itself."),
+	i18n.Msg("The machine that this waited for was taken off the list, so it did not start."),
+	i18n.Msg("Your last message was not sent, because its machine was taken off the list."),
 	i18n.Msg("It did not work, and nobody said why."),
 	// what a machine has and allows
 	i18n.Msg("{agent} is here but does not start. Run there: {command}"),
@@ -164,9 +176,16 @@ var problems = sayings(
 	i18n.Msg("{folder} is not on this machine any more."),
 	i18n.Msg("This machine lets agents only look now, so nothing changes here. To change that, run there: {command}"),
 	i18n.Msg("This machine does not allow the agent {agent}."),
+	i18n.Msg(`This machine allows no more freedom than "{freedom}". To change that, run there: {command}`),
 	i18n.Msg("This machine has spent its {usd} for today. To change that, run there: {command}"),
 	i18n.Msg("This machine does not take runs. Run there: {command}"),
 	i18n.Msg("{machine} does not offer this agent."),
+	i18n.Msg(`This agent has no effort called "{effort}".`),
+	i18n.Msg(`{agent} has no effort called "{effort}".`),
+	i18n.Msg(`This agent has no profile called "{profile}".`),
+	i18n.Msg("{agent} has no profile called {profile} on this machine."),
+	i18n.Msg("This does not look like the name of a model."),
+	i18n.Msg(`"{model}" does not look like the name of a model.`),
 	i18n.Msg("{machine} allows up to {usd} per run."),
 	i18n.Msg("{machine} does not allow this much freedom. To change that, run there: {command}"),
 	// copies and branches
@@ -174,6 +193,11 @@ var problems = sayings(
 	i18n.Msg("{folder} is not in the last commit, so it is not in a copy. Commit it first, or work in the folder itself."),
 	i18n.Msg("Git cannot open the project of {folder}, so there is no copy to work in. See what it says there: {command}"),
 	i18n.Msg("Git could not make a copy of the project: {why}"),
+	i18n.Msg("Git could not show the branch {branch}: {why}"),
+	i18n.Msg("The git settings of {project} changed during the run, and they can start programs. So prosa does not touch it. Look at .git/config there."),
+	i18n.Msg("The git settings of {project} start programs, so a run that only looks cannot open the branch {branch}. Reply with Edit instead."),
+	i18n.Msg("The folder {folder} is a git project of its own, and its work is only in this copy. Ask the agent to make plain files of it, or take it out of {copy} yourself."),
+	i18n.Msg("The changes do not fit the project, and git could not undo the try: {why}"),
 	i18n.Msg("The project is not on a branch right now. Leave the changes as a branch instead."),
 	i18n.Msg("The project is in the middle of a merge. Finish that first."),
 	i18n.Msg("The project has its own {file}, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch."),
@@ -187,6 +211,8 @@ var problems = sayings(
 	i18n.Msg("This session belongs to run {run}. Reply there."),
 	i18n.Msg("The session to continue is not here."),
 	i18n.Msg("The session to hand over is not here."),
+	i18n.Msg("This session is on another machine. Hand it over as text instead."),
+	i18n.Msg("A limit is an amount of dollars."),
 	i18n.Msg("{model} is a model of another agent. Choose one of this agent."),
 	i18n.Msg("This run has not started yet."),
 	i18n.Msg("This run has started already."),
@@ -199,6 +225,12 @@ var problems = sayings(
 	i18n.Msg("This was decided already: {doing}."),
 	i18n.Msg("There are no changes to settle."),
 	i18n.Msg("Wait until the agent is done, or stop it first."),
+)
+
+// conflicts are the files that two sides changed.
+var conflicts = sayings(
+	i18n.Msg("Git could not merge them"),
+	i18n.Msg("{names}, {n} more // files"),
 )
 
 // asks are what a machine calls the things an agent wants to do.

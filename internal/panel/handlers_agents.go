@@ -170,6 +170,7 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 	var (
 		source *runSource
 		last   *prosav1.Run
+		behind []behindLine
 	)
 	if len(recent) > 0 {
 		last = recent[0]
@@ -192,6 +193,10 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		default:
 			if resp.Msg.Run.State != runs.Saved {
 				change = ""
+			} else {
+				for _, m := range resp.Msg.Messages[min(1, len(resp.Msg.Messages)):] {
+					behind = append(behind, behindLine{runs.Title(m.Body), mayDo(langOf(r), m.Freedom)})
+				}
 			}
 			if !form.Has("project") { // the page was just opened
 				last, form = resp.Msg.Run, againForm(resp.Msg)
@@ -211,10 +216,12 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		if err != nil {
 			return nil, err
 		}
-		source.taken = len(theirs.Msg.Runs) > 0 && theirs.Msg.Runs[0].Id != change
+		if of := theirs.Msg.Runs; len(of) > 0 && of[0].Id != change {
+			source.RunURL = "/agents/runs/" + of[0].Id
+		}
 	}
 	c := newComposer(langOf(r), form, machines, source, last)
-	c.Change = change
+	c.Change, c.Behind = change, behind
 	return c, nil
 }
 
@@ -567,11 +574,12 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 	case runs.Saved:
 		return "", &runSay{Text: l.T("Saved for later. It starts when you say so.")}
 	case runs.Queued:
-		switch {
-		case run.Away && len(messages) > 1:
-			return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", startsUntil(l, messages))}
-		case run.Away && len(messages) > 0:
-			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", startsUntil(l, messages))}
+		if run.Away && run.WaitsUntil != nil {
+			until := deadline(l, run.WaitsUntil.AsTime())
+			if run.StartedAt != nil {
+				return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", until)}
+			}
+			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", until)}
 		}
 		return l.T("Waiting for its turn on {machine}", "machine", run.Machine), nil
 	case runs.Running:
@@ -602,18 +610,22 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 	return "", nil
 }
 
+func mayDo(l *i18n.Locale, freedom string) string {
+	switch freedom {
+	case runs.Edit:
+		return l.T("may edit // an agent")
+	case runs.Full:
+		return l.T("may do anything // an agent")
+	}
+	return l.T("may look // an agent")
+}
+
 func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
 	out := make([]askedLine, 0, len(messages))
 	for _, m := range messages {
-		from, may, end := l.T("from the panel"), l.T("may look // an agent"), ""
+		from, end := l.T("from the panel"), ""
 		if m.AskedVia == "cli" {
 			from = l.T("from the command line")
-		}
-		switch m.Freedom {
-		case runs.Edit:
-			may = l.T("may edit // an agent")
-		case runs.Full:
-			may = l.T("may do anything // an agent")
 		}
 		switch {
 		case m.Outcome == runs.Done:
@@ -628,7 +640,7 @@ func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
 			end = l.T("stopped // what was asked")
 		}
 		at := m.CreatedAt.AsTime()
-		out = append(out, askedLine{When: dayTime(l, at), Full: stampSeconds(l, at), By: m.AskedBy, How: commas(from, may, end, runCost(l, m.CostUsd))})
+		out = append(out, askedLine{When: dayTime(l, at), Full: stampSeconds(l, at), By: m.AskedBy, How: commas(from, mayDo(l, m.Freedom), end, runCost(l, m.CostUsd))})
 	}
 	return out
 }
