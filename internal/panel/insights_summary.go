@@ -1,10 +1,7 @@
 package panel
 
 import (
-	"cmp"
 	"html/template"
-	"maps"
-	"slices"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/i18n"
@@ -104,27 +101,18 @@ func summaryModels(l *i18n.Locale, facts []*fact) (template.HTML, []barRow) {
 }
 
 // modelUses counts sessions by main model, busiest first, and adds the spend
-// known per model id. Ids that read the same are one model. Models that only
-// helped in a session come last.
+// known per model id. Models that only helped in a session come last.
 func modelUses(l *i18n.Locale, facts []*fact, spend map[string]float64) []modelUse {
 	names, groups := splitFacts(facts, factModel)
-	for _, name := range slices.Sorted(maps.Keys(spend)) {
-		if groups[name] == nil {
-			names = append(names, name)
-		}
-	}
-	uses, at := make([]modelUse, 0, len(names)), map[string]int{}
+	uses := make([]modelUse, 0, len(names))
 	for _, name := range names {
-		shown := displayModel(l, name)
-		i, seen := at[shown]
-		if !seen {
-			i, at[shown] = len(uses), len(uses)
-			uses = append(uses, modelUse{Name: shown})
-		}
-		uses[i].Sessions += int64(len(groups[name]))
-		uses[i].Spend += spend[name]
+		uses = append(uses, modelUse{Name: displayModel(l, name), Sessions: int64(len(groups[name])), Spend: spend[name]})
 	}
-	slices.SortStableFunc(uses, func(a, b modelUse) int { return cmp.Compare(b.Sessions, a.Sessions) })
+	for name, usd := range spend {
+		if groups[name] == nil {
+			uses = append(uses, modelUse{Name: displayModel(l, name), Spend: usd})
+		}
+	}
 	return uses
 }
 
