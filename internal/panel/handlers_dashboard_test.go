@@ -134,3 +134,9 @@ func TestBuildKPIDelta(t *testing.T) {
 	require.Equal(t, "flat", d.Dir)
 	require.Equal(t, "muted", d.Tone)
 }
+
+func TestChangeNeedsAWindowToCompareWith(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "+900%", changeFrom(1, 10, deltaUpBad).Text)
+	require.Nil(t, changeFrom(1, 1021, deltaUpBad))
+}

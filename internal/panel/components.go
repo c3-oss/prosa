@@ -110,15 +110,20 @@ func (l sessionLine) inPlace(name, land string) sessionLine {
 	return l
 }
 
-// measureDelta compares a measure with the span before it. More than ten
-// times the span before says that the history starts there.
+// measureDelta compares a measure with the span before it.
 func measureDelta(measure string, now, before float64) *kpiDelta {
-	if before > 0 && now > 10*before {
-		return nil
-	}
 	tone := deltaNeutral
 	if measure == measureSessions || measure == measureTokens {
 		tone = deltaUpGood
+	}
+	return changeFrom(before, now, tone)
+}
+
+// changeFrom is the change since the span before. More than ten times as much
+// says that the history starts there, so there is nothing to compare.
+func changeFrom(before, now float64, tone deltaTone) *kpiDelta {
+	if before > 0 && now > 10*before {
+		return nil
 	}
 	return buildKPIDelta(now, before, tone)
 }

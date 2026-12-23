@@ -230,7 +230,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	v.Text = issueSentence(v.issuesView, ran)
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
-		v.Delta = buildKPIDelta(float64(v.Flagged), float64(before), deltaUpBad)
+		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
 	s.fill(v.Recent)
 	return v

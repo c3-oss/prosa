@@ -38,6 +38,12 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The fragment has no styles of its own, so an address typed by hand opens
+	// the session on its page.
+	if r.Header.Get("Sec-Fetch-Dest") == "document" {
+		http.Redirect(w, r, withQuery("/sessions", url.Values{"last": {"all"}, "session": {sid}}), http.StatusFound)
+		return
+	}
 	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)

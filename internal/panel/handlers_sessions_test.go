@@ -3,6 +3,8 @@ package panel
 import (
 	"fmt"
 	"html"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -83,6 +85,17 @@ func TestProjectListsSortByWhatTheyShow(t *testing.T) {
 	require.Equal(t, "2", list[0].Id)
 	p.sortSessions(list, "project", "asc", nil)
 	require.Equal(t, "1", list[0].Id)
+}
+
+func TestTypedSessionAddressOpensItsPage(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	req := httptest.NewRequest(http.MethodGet, "/sessions/one", nil)
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, "/sessions?last=all&session=one", rec.Header().Get("Location"))
 }
 
 func TestTrimSharedKeepsWhatDiffers(t *testing.T) {
