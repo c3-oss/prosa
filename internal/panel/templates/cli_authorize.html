@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{t "Authorize CLI"}} · prosa</title>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
+  {{/* A page that the browser kept may be in the language of before. An address without a request answers a form. */}}
+  <script>addEventListener('pageshow', ev => { if (ev.persisted && location.search) location.reload(); });</script>
 </head>
 <body class="gate">
   {{template "gate-map"}}

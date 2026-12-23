@@ -123,6 +123,14 @@ func TestStandaloneViewsUseDeviceViewport(t *testing.T) {
 	}
 }
 
+func TestAKeptAuthorizePageLoadsAgain(t *testing.T) {
+	views, err := loadViews()
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, views["cli_authorize"].ExecuteTemplate(&out, "cli_authorize", nil))
+	require.Contains(t, out.String(), "if (ev.persisted && location.search) location.reload()")
+}
+
 func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
