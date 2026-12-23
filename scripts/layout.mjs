@@ -39,6 +39,9 @@ const pages = [
   await first('/profiles', /href="(\/profiles\?agent[^"]+)"/), await first('/devices', /href="(\/devices[/?][^"]+)"/),
   await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
 ].filter(page => page && page.includes(filter));
+// The pages that answer with an error, and those without the shape of the panel.
+const statuses = { '/nowhere': 404 };
+const plain = /^\/(login|cli\/authorize)/;
 if (!pages.length) throw new Error('no page has ' + filter);
 
 // --- what is measured, in the page --------------------------------------------------
@@ -73,6 +76,11 @@ function measure(wide) {
     return out;
   };
   const margin = Math.min(...[...document.querySelectorAll('.top .brand, h1')].map(el => el.getBoundingClientRect().left)); // of the page
+  for (const row of document.querySelectorAll('.line-meta, .cal-date-head > span')) {
+    const parts = [...row.children].map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
+    const middles = parts.flat().map(r => r.top + r.height / 2);
+    if (shown(row) && Math.max(...middles) - Math.min(...middles) > 8) say('breaks its row', row);
+  }
   const pen = document.createElement('canvas').getContext('2d');
   for (const field of document.querySelectorAll('input[placeholder]')) {
     const style = getComputedStyle(field);
@@ -122,36 +130,52 @@ function measure(wide) {
 }
 
 // --- the browser --------------------------------------------------------------------
-const profile = mkdtempSync(join(tmpdir(), 'prosa-layout-'));
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--hide-scrollbars', '--no-first-run', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-const address = await new Promise((resolve, reject) => {
-  let out = '';
-  chrome.stderr.on('data', data => { out += data; const m = out.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
-  chrome.on('exit', () => reject(new Error('Chrome did not start:\n' + out)));
-  chrome.on('error', reject);
-});
-const socket = new WebSocket(address);
-await new Promise(resolve => { socket.onopen = resolve; });
-let id = 0;
-const answers = new Map(), waiting = new Map();
-socket.onmessage = ({ data }) => {
-  const msg = JSON.parse(data);
-  if (msg.id) answers.get(msg.id)(msg);
-  else waiting.get(msg.sessionId + msg.method)?.();
-};
-const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-  answers.set(++id, msg => { answers.delete(msg.id); msg.error ? reject(new Error(method + ': ' + msg.error.message)) : resolve(msg.result); });
-  socket.send(JSON.stringify({ id, method, params, sessionId }));
-});
+// What the run changes is put back at the end, the last thing first.
+const undo = [];
+let send, waiting, gone;
+async function openBrowser() {
+  const profile = mkdtempSync(join(tmpdir(), 'prosa-layout-'));
+  undo.push(() => rmSync(profile, { recursive: true, force: true, maxRetries: 5 }));
+  const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--hide-scrollbars', '--no-first-run', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const over = new Promise(resolve => { chrome.on('close', resolve); chrome.on('error', resolve); });
+  undo.push(() => { chrome.kill(); return over; });
+  const address = await new Promise((resolve, reject) => {
+    let out = '';
+    chrome.stderr.on('data', data => { out += data; const m = out.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
+    chrome.on('exit', () => reject(new Error('Chrome did not start:\n' + out)));
+    chrome.on('error', reject);
+  });
+  const socket = new WebSocket(address);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('Chrome does not answer.')); });
+  gone = new Promise((_, reject) => { socket.onclose = () => reject(new Error('Chrome closed before the end.')); });
+  gone.catch(() => {}); // at the end it closes too
+  let id = 0;
+  const answers = new Map();
+  waiting = new Map();
+  socket.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.id) answers.get(msg.id)(msg);
+    else waiting.get(msg.sessionId + msg.method)?.();
+  };
+  send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    answers.set(++id, msg => { answers.delete(msg.id); msg.error ? reject(new Error(method + ': ' + msg.error.message)) : resolve(msg.result); });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+}
 
-// The shape and the language are chosen in Settings, and put back at the end.
-const settings = await (await get('/settings')).text();
-const chosen = settings.match(/data-shape="([^"]+)"/)[1];
-const token = settings.match(/name="csrf" value="([^"]*)"/)[1];
-const spoken = settings.match(/name="language" value="([^"]+)" checked/)?.[1] ?? 'auto';
+// The shape and the language are chosen in Settings.
+let token = '';
 async function choose(field, value) {
   const res = await get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
   if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
+}
+async function readSettings() {
+  const page = await (await get('/settings')).text();
+  const chosen = name => page.match(new RegExp(`name="${name}" value="([^"]+)" checked`))?.[1];
+  token = page.match(/name="csrf" value="([^"]*)"/)?.[1];
+  const shape = chosen('shape'), language = chosen('language');
+  if (!token || !shape || !language) throw new Error('Settings does not say which shape and language are chosen.');
+  undo.push(() => choose('shape', shape), () => choose('language', language));
 }
 
 let work = [], shape = '';
@@ -167,21 +191,25 @@ async function openTab() {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  const open = async url => {
+    const loaded = new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
+    await say('Page.navigate', { url });
+    await loaded;
+  };
   await say('Page.enable');
   await say('Emulation.setFocusEmulationEnabled', { enabled: true });
   let last = '';
   return async () => { for (let job = work.shift(); job; job = work.shift()) {
-    if (job.lang !== last) await say('Page.navigate', { url: 'about:blank' }); // an open page would reload itself
+    if (job.lang !== last) await open('about:blank'); // an open page would reload itself
     last = job.lang;
     if (job.page === '/login') await say('Network.clearBrowserCookies');
     for (const [name, value] of [...(job.page === '/login' ? [] : jar), ['prosa_panel_lang', job.lang]]) await say('Network.setCookie', { name, value, url: base });
     await say('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     const began = Date.now();
-    const loaded = new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
-    await say('Page.navigate', { url: base + job.page });
-    await loaded;
-    if (await run('document.documentElement.lang') !== job.lang) throw new Error(`${job.page} is not in ${job.lang}`);
-    if (![undefined, shape].includes(await run('document.documentElement.dataset.shape'))) throw new Error(`${job.page} is not in the shape ${shape}`);
+    await open(base + job.page);
+    const seen = await run(`({ status: performance.getEntriesByType('navigation')[0].responseStatus, address: location.pathname + location.search, lang: document.documentElement.lang, shape: document.documentElement.dataset.shape })`);
+    const wanted = { status: statuses[job.page] ?? 200, address: job.page, lang: job.lang, shape: plain.test(job.page) ? undefined : shape };
+    for (const what in wanted) if (seen[what] !== wanted[what]) throw new Error(`${job.page} in ${job.lang}: the ${what} is ${seen[what]}, not ${wanted[what]}`);
     await run('document.fonts.ready.then(() => 1)');
     const ready = Date.now();
     for (const width of widths) {
@@ -197,7 +225,7 @@ async function openTab() {
     if (process.env.TIMES) console.error(job.lang, job.page, ready - began, Date.now() - ready);
   } };
 }
-try {
+async function look() {
   const open = await Promise.all(Array.from({ length: tabs }, openTab));
   for (shape of shapes) {
     await choose('shape', shape);
@@ -207,19 +235,24 @@ try {
       await Promise.all(open.map(run => run()));
     }
   }
+}
+const stopped = new Promise((_, reject) => {
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => reject(new Error('Stopped before the end.')));
+});
+stopped.catch(() => {});
+try {
+  await readSettings();
+  await Promise.race([openBrowser(), stopped]);
+  await Promise.race([look(), gone, stopped]);
 } finally {
-  await choose('shape', chosen);
-  await choose('language', spoken);
-  socket.close();
-  chrome.removeAllListeners('exit');
-  const gone = new Promise(resolve => chrome.on('exit', resolve));
-  chrome.kill();
-  await gone;
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  work = [];
+  for (const step of undo.reverse()) {
+    try { await step(); } catch (err) { console.error('Not put back: ' + err.message); process.exitCode = 1; }
+  }
 }
 for (const [key, at] of [...report].sort()) {
   const [kind, where, text] = key.split('\t');
   console.log(`${kind}: ${where} "${text}"\n    ${[...at.langs].join(' ')}, ${[...at.widths].join(' ')} px, ${[...at.shapes].join(' and ')}, ${[...at.pages].slice(0, 3).join(' ')}`);
 }
 console.log(`${report.size} findings in ${pages.length} pages, ${tested.length} languages, ${widths.length} widths and ${shapes.length} shapes.`);
-process.exitCode = report.size ? 1 : 0;
+if (report.size) process.exitCode = 1;
