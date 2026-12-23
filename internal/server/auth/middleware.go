@@ -21,6 +21,21 @@ type ownerKey struct{}
 // appTokenKey is the unexported context key for app-token callers.
 type appTokenKey struct{}
 
+// runKey is the unexported context key for the agent of a run.
+type runKey struct{}
+
+// RunCaller is an agent at work on a card. All of it is read from the server's
+// own records, and nothing from the request.
+type RunCaller struct {
+	Run     string
+	Message int64
+	Agent   string
+	Name    string
+	Card    int64
+	Board   string
+	Freedom string
+}
+
 // AppToken is the context projection for a live application token.
 type AppToken struct {
 	ID   string
@@ -47,6 +62,16 @@ func AppTokenFromContext(ctx context.Context) (AppToken, bool) {
 	return v, ok && v.ID != ""
 }
 
+// RunFromContext returns the agent stamped by Interceptor.
+func RunFromContext(ctx context.Context) (RunCaller, bool) {
+	v, ok := ctx.Value(runKey{}).(RunCaller)
+	return v, ok && v.Run != ""
+}
+
+func withRun(ctx context.Context, run RunCaller) context.Context {
+	return context.WithValue(ctx, runKey{}, run)
+}
+
 func withDevice(ctx context.Context, deviceID string) context.Context {
 	return context.WithValue(ctx, ctxKey{}, deviceID)
 }
@@ -70,6 +95,16 @@ var PublicRPCs = map[string]struct{}{
 // AppTokenRPCs are the read-only procedures available to app tokens.
 var AppTokenRPCs = map[string]struct{}{
 	"/prosa.v1.AnalyticsService/GetReport": {},
+}
+
+// RunRPCs are the procedures that the agent of a run may call, on the board of
+// its card. What it may do with each is up to the handler.
+var RunRPCs = map[string]struct{}{
+	"/prosa.v1.BoardsService/GetBoard":    {},
+	"/prosa.v1.BoardsService/GetCard":     {},
+	"/prosa.v1.BoardsService/CreateCard":  {},
+	"/prosa.v1.BoardsService/MoveCard":    {},
+	"/prosa.v1.BoardsService/CommentCard": {},
 }
 
 // Interceptor is a Connect unary interceptor that pulls the bearer
@@ -101,6 +136,17 @@ func Interceptor(svc *Service) connect.UnaryInterceptorFunc {
 					return nil, connect.NewError(connect.CodeUnauthenticated, err)
 				}
 				return next(withAppToken(ctx, app), req)
+			}
+			if tok, ok := schemeToken(h, "run "); ok {
+				if _, allowed := RunRPCs[req.Spec().Procedure]; !allowed {
+					return nil, connect.NewError(connect.CodePermissionDenied,
+						errors.New("an agent cannot do this"))
+				}
+				run, err := svc.RunFromBearer(ctx, tok)
+				if err != nil {
+					return nil, connect.NewError(connect.CodeUnauthenticated, err)
+				}
+				return next(withRun(ctx, run), req)
 			}
 			bearer, ok := bearerToken(h)
 			if !ok {

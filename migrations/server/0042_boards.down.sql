@@ -1,0 +1,12 @@
+DROP TABLE run_keys;
+DROP TABLE card_orders;
+DROP TABLE card_notes;
+DROP TABLE card_agents;
+ALTER TABLE run_messages DROP COLUMN by_run, DROP COLUMN comes_back, DROP COLUMN notes;
+ALTER TABLE runs DROP COLUMN card_id, DROP COLUMN agent_id, DROP COLUMN agent_version, DROP COLUMN skills;
+DROP TABLE cards;
+DROP TABLE boards;
+DROP TABLE agent_versions;
+DROP TABLE agents;
+DROP TABLE skill_versions;
+DROP TABLE skills;

@@ -26,6 +26,10 @@ type runsLab struct {
 	owner, laptop prosav1connect.RunsServiceClient
 	studio, other prosav1connect.RunnerServiceClient
 	offer         *prosav1.Machine
+	boards        prosav1connect.BoardsServiceClient
+	crew          prosav1connect.AgentsServiceClient
+	url           string
+	as            func(token string) connect.ClientOption
 }
 
 func newRunsLab(t *testing.T) *runsLab {
@@ -46,6 +50,8 @@ func newRunsLab(t *testing.T) *runsLab {
 	with := connect.WithInterceptors(auth.Interceptor(svc))
 	mux.Handle(prosav1connect.NewRunsServiceHandler(h, with))
 	mux.Handle(prosav1connect.NewRunnerServiceHandler(NewRunnerHandler(h), with))
+	mux.Handle(prosav1connect.NewBoardsServiceHandler(NewBoardsHandler(h), with))
+	mux.Handle(prosav1connect.NewAgentsServiceHandler(NewAgentsHandler(h), with))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	as := func(token string) connect.ClientOption {
@@ -57,7 +63,9 @@ func newRunsLab(t *testing.T) *runsLab {
 		}))
 	}
 	return &runsLab{
-		ctx: ctx, pool: pool,
+		ctx: ctx, pool: pool, url: srv.URL, as: as,
+		boards: prosav1connect.NewBoardsServiceClient(srv.Client(), srv.URL, as("Admin admin")),
+		crew:   prosav1connect.NewAgentsServiceClient(srv.Client(), srv.URL, as("Admin admin")),
 		owner:  prosav1connect.NewRunsServiceClient(srv.Client(), srv.URL, as("Admin admin")),
 		laptop: prosav1connect.NewRunsServiceClient(srv.Client(), srv.URL, as("Bearer laptop-token")),
 		studio: prosav1connect.NewRunnerServiceClient(srv.Client(), srv.URL, as("Bearer studio-token")),

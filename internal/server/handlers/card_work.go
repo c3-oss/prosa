@@ -1,0 +1,1206 @@
+package handlers
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boards"
+	"github.com/c3-oss/prosa/internal/runs"
+	"github.com/c3-oss/prosa/internal/server/auth"
+)
+
+const (
+	// leastUSD is the smallest amount that is worth starting an agent with.
+	leastUSD = 0.01
+	// cardTextBytes is how much of what was said on a card goes along.
+	cardTextBytes = 24 << 10
+)
+
+// made is an agent that somebody made, in one version.
+type made struct {
+	id, name, runsOn, profile, model, effort, freedom string
+	version                                           int32
+	skills                                            []string
+}
+
+func madeAgent(ctx context.Context, q querier, id string) (*made, error) {
+	a := &made{}
+	err := q.QueryRow(ctx, `
+		SELECT a.id, a.version, v.name, v.runs_on, v.profile, v.model, v.effort, v.freedom, v.skills
+		FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.version
+		WHERE a.removed_at IS NULL AND (a.id = $1 OR lower(v.name) = lower($1)) ORDER BY a.id = $1 DESC LIMIT 1
+	`, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(id), "@"))).Scan(&a.id, &a.version, &a.name, &a.runsOn, &a.profile, &a.model, &a.effort, &a.freedom, &a.skills)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("there is no agent called %s", id))
+	}
+	return a, err
+}
+
+// turn is a start of an agent on a card, before it is in the queue.
+type turn struct {
+	agent     string
+	body      string // what is asked, besides the card itself
+	who       actor
+	byRun     string // the run that asks, when an agent does
+	comesBack bool
+	fresh     bool // by a person who starts the card: a changed agent begins anew
+}
+
+// left is what the card, or the one whose limits it uses, still allows.
+func (c *card) left() (turns int32, usd float64) {
+	return c.Limits.MaxTurns - c.Turns, c.Limits.MaxUsd - c.SpentUsd
+}
+
+// limitReached says which limit of the card is used up.
+func (c *card) limitReached() string {
+	turns, usd := c.left()
+	switch {
+	case turns <= 0:
+		return fmt.Sprintf("the card has used its %d turns. Allow more to let it go on", c.Limits.MaxTurns)
+	case usd < leastUSD:
+		return fmt.Sprintf("the card has used its $%.2f. Allow more to let it go on", c.Limits.MaxUsd)
+	}
+	return ""
+}
+
+// startTurn puts a turn of an agent in the queue of its machine. The card is
+// locked.
+func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if c.Settling != "" {
+		return refused("the changes of this card are being put away. Try again in a moment")
+	}
+	if why := c.limitReached(); why != "" {
+		return connect.NewError(connect.CodeResourceExhausted, errors.New(why))
+	}
+	a, err := madeAgent(ctx, tx, t.agent)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == a.id })
+	if at < 0 {
+		return refused("%s is not on this card", a.name)
+	}
+	seat := c.Agents[at]
+	var device, folder string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(device_id, ''), folder FROM boards WHERE id = $1`, c.BoardId).Scan(&device, &folder); err != nil {
+		return err
+	}
+	if device == "" || folder == "" {
+		return refused("choose where the agents of this project work: a machine and a folder")
+	}
+	m, err := h.machineIn(ctx, tx, device)
+	if err != nil {
+		return err
+	}
+	if t.who.kind() == "person" {
+		if err := t.who.mayUse(m); err != nil {
+			return err
+		}
+	}
+
+	run := seat.RunId
+	if run != "" {
+		var hasDevice, hasFolder string
+		if err := tx.QueryRow(ctx, `SELECT device_id, folder FROM runs WHERE id = $1`, run).Scan(&hasDevice, &hasFolder); err != nil {
+			return err
+		}
+		if hasDevice != device || hasFolder != folder || t.fresh && seat.AgentVersion != a.version {
+			run = "" // the conversation cannot go on, or should not
+		}
+	}
+	freedom := boards.Least(a.freedom, c.Limits.Freedom, m.MaxFreedom)
+	body := t.body
+	if run == "" {
+		body = strings.TrimSpace(c.Title + "\n\n" + strings.TrimSpace(c.Body+"\n\n"+t.body))
+		if run, err = h.createCardRun(ctx, tx, c, a, m, folder, freedom, t.who); err != nil {
+			return err
+		}
+	}
+	body = cmp.Or(body, "Go on with this card.")
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO run_messages(run_id, body, freedom, asked_by, asked_via, by_run, comes_back) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7)
+	`, run, body, freedom, t.who.by, t.who.from, t.byRun, t.comesBack); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE runs SET state = 'queued', error = '', activity = '', seen = TRUE, updated_at = NOW() WHERE id = $1 AND state IN ('done', 'failed', 'stopped', 'interrupted')
+	`, run); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE card_agents SET run_id = $3, waits = FALSE WHERE card_id = $1 AND agent_id = $2`, id, a.id, run); err != nil {
+		return err
+	}
+	// What this agent was stuck on is behind it.
+	if _, err := tx.Exec(ctx, `UPDATE cards SET halt = '', halt_text = '', halt_agent = NULL, updated_at = NOW() WHERE id = $1 AND (halt_agent = $2 OR halt = 'limit')`, id, a.id); err != nil {
+		return err
+	}
+	return tellMachine(ctx, tx, device, run)
+}
+
+func (h *RunsHandler) createCardRun(ctx context.Context, tx pgx.Tx, c *card, a *made, m *prosav1.Machine, folder, freedom string, who actor) (string, error) {
+	run := &prosav1.Run{
+		Id: newRunID(), DeviceId: m.DeviceId, Title: c.Title, Agent: a.runsOn, Profile: a.profile,
+		Folder: folder, Model: a.model, Effort: a.effort, Freedom: freedom, AskedBy: who.by, AskedVia: who.from,
+	}
+	if err := checkOffer(m, run); err != nil {
+		return "", err
+	}
+	type pin struct {
+		Name    string `json:"name"`
+		Version int32  `json:"version"`
+		Hash    string `json:"hash"`
+	}
+	pins := []pin{}
+	for _, name := range a.skills {
+		p := pin{Name: name}
+		err := tx.QueryRow(ctx, `SELECT v.version, v.hash FROM skills s JOIN skill_versions v ON v.skill_id = s.id AND v.version = s.version WHERE s.id = $1 AND s.removed_at IS NULL`, name).Scan(&p.Version, &p.Hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", refused("%s has the skill %s, which is not there any more. Take it away from the agent first", a.name, name)
+		}
+		if err != nil {
+			return "", err
+		}
+		pins = append(pins, p)
+	}
+	skills, err := json.Marshal(pins)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO runs(id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, limit_usd, state, asked_by, asked_via, card_id, agent_id, agent_version, skills)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13, $14, $15, $16, $17, $18)
+	`, run.Id, run.DeviceId, run.Title, run.Agent, run.Profile, run.Folder, run.ProjectRemote, run.Model, run.Effort, run.Freedom, run.OwnCopy, run.LimitUsd,
+		run.AskedBy, run.AskedVia, c.id, a.id, a.version, skills)
+	return run.Id, err
+}
+
+// --- what people do --------------------------------------------------------------
+
+func (h *BoardsHandler) GiveCard(ctx context.Context, req *connect.Request[prosav1.GiveCardRequest]) (*connect.Response[prosav1.GiveCardResponse], error) {
+	msg := req.Msg
+	who, err := h.person(ctx, msg.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	id, err := h.cardID(ctx, msg.Card, who)
+	if err != nil {
+		return nil, err
+	}
+	if len(msg.Agents) > boards.MaxAgents {
+		return nil, invalid("a card has room for %d agents", boards.MaxAgents)
+	}
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		if err := lockCard(ctx, tx, id); err != nil {
+			return err
+		}
+		if msg.Start && msg.RequestId != "" {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM card_notes WHERE request_id = $1`, msg.RequestId).Scan(&n); err != nil || n > 0 {
+				return err
+			}
+		}
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if msg.Limits != nil {
+			if err := h.setLimits(ctx, tx, c, msg.Limits, who); err != nil {
+				return err
+			}
+		}
+		now, err := h.seat(ctx, tx, c, msg.Agents, msg.Start)
+		if err != nil {
+			return err
+		}
+		if msg.Start {
+			if err := h.startCard(ctx, tx, id, now, who, msg.RequestId); err != nil {
+				return err
+			}
+		}
+		return tellCard(ctx, tx, c.BoardId, c.Number)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	c, err := h.card(ctx, h.pool, id)
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.GiveCardResponse{Card: c.Card}), nil
+}
+
+// seat writes who is on a card, and returns who starts now.
+func (h *BoardsHandler) seat(ctx context.Context, tx pgx.Tx, c *card, seats []*prosav1.CardSeat, start bool) (now []*made, err error) {
+	keep := []string{}
+	for i, s := range seats {
+		a, err := madeAgent(ctx, tx, s.Agent)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(keep, a.id) {
+			return nil, invalid("%s is on the card twice", a.name)
+		}
+		starts := cmp.Or(s.Starts, boards.StartsAfter)
+		if !slices.Contains([]string{boards.StartsNow, boards.StartsAfter, boards.StartsAsked}, starts) {
+			return nil, invalid("an agent starts now, after the ones before it, or when it is asked")
+		}
+		keep = append(keep, a.id)
+		if starts == boards.StartsNow {
+			now = append(now, a)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO card_agents(card_id, agent_id, position, starts, waits) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (card_id, agent_id) DO UPDATE SET position = EXCLUDED.position, starts = EXCLUDED.starts, waits = EXCLUDED.waits OR card_agents.waits AND NOT $6
+		`, c.id, a.id, i, starts, start && starts == boards.StartsAfter, start); err != nil {
+			return nil, err
+		}
+	}
+	for _, s := range c.Agents {
+		if !slices.Contains(keep, s.AgentId) && atWork(s.State) {
+			return nil, refused("%s is at work on this card. Stop it first", s.Name)
+		}
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM card_agents WHERE card_id = $1 AND NOT agent_id = ANY($2)`, c.id, keep)
+	return now, err
+}
+
+func atWork(state string) bool {
+	return state == runs.Queued || state == runs.Running || state == runs.Waiting
+}
+
+func (h *BoardsHandler) startCard(ctx context.Context, tx pgx.Tx, id int64, now []*made, who actor, request string) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if len(now) == 0 {
+		return invalid("choose at least one agent that starts now")
+	}
+	if c.active {
+		return refused("agents are at work on this card already")
+	}
+	if err := h.goes(ctx, tx, id); err != nil {
+		return err
+	}
+	names := []string{}
+	for _, a := range c.Agents {
+		names = append(names, a.Name)
+	}
+	if _, err := note(ctx, tx, id, "started", who, "", noteData{Names: names}, request); err != nil {
+		return err
+	}
+	for _, a := range now {
+		if err := h.startTurn(ctx, tx, id, turn{agent: a.id, who: who, fresh: true}); err != nil {
+			return err
+		}
+	}
+	return h.rule(ctx, tx, id)
+}
+
+// goes opens a card for work: a person starts it, so what stopped it and where
+// somebody put it do not count any more.
+func (h *RunsHandler) goes(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `UPDATE cards SET live = TRUE, placed_by_you = FALSE, halt = '', halt_text = '', halt_agent = NULL, problem = '', updated_at = NOW() WHERE id = $1`, id)
+	return err
+}
+
+func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[prosav1.CommentCardRequest]) (*connect.Response[prosav1.CommentCardResponse], error) {
+	msg := req.Msg
+	who, err := h.actor(ctx, msg.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	body, err := checkText(msg.Body, boards.MaxComment, "a comment")
+	if err != nil {
+		return nil, err
+	}
+	if body == "" {
+		return nil, invalid("write something first")
+	}
+	id, err := h.cardID(ctx, msg.Card, who)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		written int64
+		said    string
+	)
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		if err := lockCard(ctx, tx, id); err != nil {
+			return err
+		}
+		if msg.RequestId != "" {
+			err := tx.QueryRow(ctx, `SELECT id FROM card_notes WHERE request_id = $1 AND card_id = $2`, msg.RequestId, id).Scan(&written)
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		var asked *made
+		if msg.Ask != "" {
+			if asked, err = madeAgent(ctx, tx, msg.Ask); err != nil {
+				return err
+			}
+		}
+		if who.run != nil {
+			tag, err := tx.Exec(ctx, `UPDATE run_messages SET notes = notes + 1 WHERE id = $1 AND notes < $2`, who.run.Message, boards.MaxNotes)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return refused("you wrote %d comments in this turn, which is the most", boards.MaxNotes)
+			}
+		}
+		data := noteData{}
+		if asked != nil {
+			data.Names = []string{asked.name}
+		}
+		if written, err = note(ctx, tx, id, "comment", who, body, data, msg.RequestId); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cards SET updated_at = NOW() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if asked != nil {
+			if said, err = h.ask(ctx, tx, id, who, asked, body, msg.ComesBack); err != nil {
+				return err
+			}
+		}
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return tellCard(ctx, tx, c.BoardId, c.Number)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	c, err := h.card(ctx, h.pool, id)
+	if err != nil {
+		return nil, internal(err)
+	}
+	n, err := scanNote(h.pool.QueryRow(ctx, noteQuery+` WHERE n.id = $1`, written))
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.CommentCardResponse{Comment: n, Card: c.Card, Note: said}), nil
+}
+
+// ask wakes an agent of the card. When a person asks, the card goes on. When an
+// agent asks, only what the person allowed counts, and a refusal is said and not
+// an error, because the comment stays.
+func (h *BoardsHandler) ask(ctx context.Context, tx pgx.Tx, id int64, who actor, a *made, body string, back bool) (string, error) {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	on := slices.ContainsFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == a.id })
+	if who.run == nil {
+		if !on {
+			if len(c.Agents) >= boards.MaxAgents {
+				return "", invalid("a card has room for %d agents", boards.MaxAgents)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO card_agents(card_id, agent_id, position, starts) VALUES ($1, $2, $3, 'asked')`, id, a.id, len(c.Agents)); err != nil {
+				return "", err
+			}
+		}
+		if err := h.goes(ctx, tx, id); err != nil {
+			return "", err
+		}
+		if err := h.startTurn(ctx, tx, id, turn{agent: a.id, body: body, who: who, fresh: true}); err != nil {
+			return "", err
+		}
+		return "", h.rule(ctx, tx, id)
+	}
+	switch {
+	case c.id != who.run.Card:
+		return fmt.Sprintf("%s was not asked. You can only ask somebody on the card that you work on.", a.name), nil
+	case a.id == who.run.Agent:
+		return "You cannot ask yourself.", nil
+	case !c.Limits.MayAsk:
+		return fmt.Sprintf("%s was not asked, because agents may not ask each other on this card. A person reads your comment.", a.name), nil
+	case !c.Live:
+		return fmt.Sprintf("%s was not asked, because this card was stopped.", a.name), nil
+	case !on:
+		return fmt.Sprintf("%s is not on this card, so nobody was asked. A person can add it.", a.name), nil
+	}
+	if why := c.limitReached(); why != "" {
+		if err := h.halt(ctx, tx, c, boards.WaitsLimit, "", who.run.Agent); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s was not asked: %s. Finish what you can and end your turn.", a.name, why), nil
+	}
+	err = h.startTurn(ctx, tx, id, turn{
+		agent: a.id, body: fmt.Sprintf("%s asks you on this card:\n\n%s", who.by, boards.Quote(body)), who: who, byRun: who.run.Run, comesBack: back,
+	})
+	var known *connect.Error
+	if errors.As(err, &known) {
+		return fmt.Sprintf("%s was not asked: %s.", a.name, known.Message()), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if back {
+		return fmt.Sprintf("%s was asked. Finish your turn now. You wake up again with the answer.", a.name), nil
+	}
+	return fmt.Sprintf("%s was asked and answers on the card.", a.name), nil
+}
+
+func (h *BoardsHandler) ControlCard(ctx context.Context, req *connect.Request[prosav1.ControlCardRequest]) (*connect.Response[prosav1.ControlCardResponse], error) {
+	msg := req.Msg
+	who, err := h.person(ctx, msg.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	id, err := h.cardID(ctx, msg.Card, who)
+	if err != nil {
+		return nil, err
+	}
+	removed := false
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		if err := lockCard(ctx, tx, id); err != nil {
+			return err
+		}
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := h.mayControl(ctx, tx, c, who); err != nil {
+			return err
+		}
+		switch msg.Action {
+		case "stop":
+			err = h.stopCard(ctx, tx, c, who)
+		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
+			err = h.settleCard(ctx, tx, c, msg.Action, who)
+		case "remove":
+			switch {
+			case c.active:
+				return refused("agents are at work on this card. Stop them first")
+			case c.Review == runs.ReviewOpen || c.Settling != "":
+				return refused("the changes of this card wait for a decision. Keep them or throw them away first")
+			}
+			removed = true
+			_, err = tx.Exec(ctx, `UPDATE cards SET removed_at = NOW(), live = FALSE WHERE id = $1`, id)
+		default:
+			return invalid("a card can be stopped, kept, branched, discarded or removed")
+		}
+		if err != nil {
+			return err
+		}
+		return tellCard(ctx, tx, c.BoardId, c.Number)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	if removed {
+		return connect.NewResponse(&prosav1.ControlCardResponse{}), nil
+	}
+	c, err := h.card(ctx, h.pool, id)
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.ControlCardResponse{Card: c.Card}), nil
+}
+
+// mayControl checks the machine that the card has agents on, as for a run.
+func (h *BoardsHandler) mayControl(ctx context.Context, tx pgx.Tx, c *card, who actor) error {
+	for _, a := range c.Agents {
+		if a.RunId == "" {
+			continue
+		}
+		var device string
+		if err := tx.QueryRow(ctx, `SELECT device_id FROM runs WHERE id = $1`, a.RunId).Scan(&device); err != nil {
+			return err
+		}
+		m, err := h.machineIn(ctx, tx, device)
+		if err != nil {
+			return err
+		}
+		if err := who.mayUse(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who actor) error {
+	if !c.active && !slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits }) {
+		return refused("nobody is at work on this card")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cards SET live = FALSE, updated_at = NOW() WHERE id = $1`, c.id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE card_id = $1`, c.id); err != nil {
+		return err
+	}
+	if _, err := note(ctx, tx, c.id, "stopped", who, "", noteData{}, ""); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+runColumns+` FROM runs WHERE card_id = $1 AND EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = runs.id AND m.outcome = '') ORDER BY id FOR UPDATE`, c.id)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.Run, error) { return scanRun(row) })
+	if err != nil {
+		return err
+	}
+	for _, run := range list {
+		if err := stopRun(ctx, tx, run, who.asker); err != nil {
+			return err
+		}
+		if err := tellMachine(ctx, tx, run.DeviceId, run.Id); err != nil {
+			return err
+		}
+	}
+	return h.rule(ctx, tx, c.id)
+}
+
+func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, action string, who actor) error {
+	switch {
+	case c.active:
+		return refused("wait until the agents are done, or stop them first")
+	case c.Settling == action:
+		return nil
+	case c.Settling != "":
+		return refused("this was decided already: %s", lower(settling[c.Settling]))
+	case c.Review != runs.ReviewOpen:
+		return refused("there are no changes to settle")
+	}
+	// The copy is on the machine of the last agent that worked here.
+	var device, run string
+	if err := tx.QueryRow(ctx, `
+		SELECT r.device_id, r.id FROM runs r JOIN run_messages m ON m.run_id = r.id WHERE r.card_id = $1 AND m.started_at IS NOT NULL ORDER BY m.id DESC LIMIT 1
+	`, c.id).Scan(&device, &run); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, asked_by) VALUES ($1, $2, $3, $4)`, c.id, device, action, who.by); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cards SET settling = $2, problem = '', live = FALSE, updated_at = NOW() WHERE id = $1`, c.id, action); err != nil {
+		return err
+	}
+	if _, err := note(ctx, tx, c.id, "settled", who, "", noteData{To: action}, ""); err != nil {
+		return err
+	}
+	return tellMachine(ctx, tx, device, run)
+}
+
+func lower(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
+// replyOnCard is a person who writes in the conversation of an agent on a card.
+func (h *RunsHandler) replyOnCard(ctx context.Context, tx pgx.Tx, id int64, run *prosav1.Run, body string, who asker) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.RunId == run.Id }) {
+		return refused("%s has a newer conversation on %s. Go on there", run.AgentName, c.ref())
+	}
+	if err := h.goes(ctx, tx, id); err != nil {
+		return err
+	}
+	return h.startTurn(ctx, tx, id, turn{agent: run.AgentId, body: body, who: actor{asker: who}})
+}
+
+// --- what agents do ----------------------------------------------------------------
+
+// agentMoves decides about a move that an agent wants. When it says something,
+// the card stays where it is.
+func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c *card, col, reason string) (said string, err error) {
+	var placed bool
+	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, c.id).Scan(&placed); err != nil {
+		return "", err
+	}
+	own := c.id == who.run.Card
+	if !own && c.active {
+		return "", refused("other agents are at work on %s, so it is theirs to move", c.ref())
+	}
+	if col == boards.Blocked {
+		if reason == "" {
+			return "", invalid("say in reason what you need to go on, because a person reads it on the card")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cards SET halt = 'stuck', halt_text = $2, halt_agent = $3, updated_at = NOW() WHERE id = $1`, c.id, clipText(reason, 600), who.run.Agent); err != nil {
+			return "", err
+		}
+	}
+	if placed {
+		if col == boards.Blocked {
+			return "A person put this card where it is, so it stays there. What you need is written on it.", tellCard(ctx, tx, c.BoardId, c.Number)
+		}
+		return "", refused("a person put this card in %s, so it stays there until a person starts it again", boards.ColumnName(c.Column))
+	}
+	if !own {
+		if col == boards.Doing {
+			return "", refused("a card is in In progress while an agent works on it, and only a person starts one")
+		}
+		if col == boards.Done && c.Review == runs.ReviewOpen {
+			return "", refused("the changes of this card wait for a person")
+		}
+		return "", nil
+	}
+	switch col {
+	case boards.Backlog, boards.Todo, boards.Doing:
+		return "You work on this card, so it is in In progress until you finish.", nil
+	case boards.Done:
+		if c.Review == runs.ReviewOpen || c.Settling != "" {
+			return "A person has to look at the changes first. The card goes to Done when they are kept, so finish your turn.", nil
+		}
+		var others int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = $1 AND m.outcome = '' AND m.id <> $2`, c.id, who.run.Message).Scan(&others); err != nil {
+			return "", err
+		}
+		if others > 0 || slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits }) {
+			return "Others still have work on this card. It goes to Done when everybody has finished.", nil
+		}
+	}
+	return "", nil
+}
+
+// mayMake keeps an agent from filling a board.
+func (h *BoardsHandler) mayMake(ctx context.Context, tx pgx.Tx, who actor, title string) error {
+	var n int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM cards n JOIN runs r ON r.id = n.made_by_run JOIN cards c ON c.id = $1 WHERE r.card_id IN (`+family+`)
+	`, who.run.Card).Scan(&n); err != nil {
+		return err
+	}
+	if n >= boards.MaxNewCards {
+		return refused("agents made %d cards from this one already, which is the most. Write the rest in a comment", n)
+	}
+	var same int32
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT number FROM cards WHERE board_id = $1 AND lower(title) = lower($2) AND col <> 'done' AND removed_at IS NULL LIMIT 1), 0)
+	`, who.run.Board, title).Scan(&same); err != nil {
+		return err
+	}
+	if same > 0 {
+		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("the board has this card already: %s", boards.Ref(who.run.Board, same)))
+	}
+	return nil
+}
+
+// startMade starts a card that an agent made, when the owner allowed that. It
+// says what became of it.
+func (h *BoardsHandler) startMade(ctx context.Context, tx pgx.Tx, who actor, id int64, agent string) (string, error) {
+	const waits = "The card waits for a person."
+	if agent == "" {
+		return waits, nil
+	}
+	c, err := h.card(ctx, tx, who.run.Card)
+	if err != nil {
+		return "", err
+	}
+	a, err := madeAgent(ctx, tx, agent)
+	var known *connect.Error
+	if errors.As(err, &known) {
+		return waits + " " + sentenceOf(known.Message()), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !slices.ContainsFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == a.id }):
+		return fmt.Sprintf("%s %s is not on the card that you work on.", waits, a.name), nil
+	case !c.Limits.MayStart || !c.Live:
+		_, err := tx.Exec(ctx, `INSERT INTO card_agents(card_id, agent_id, position, starts) VALUES ($1, $2, 0, 'now')`, id, a.id)
+		return fmt.Sprintf("%s It is given to %s, and does not start by itself.", waits, a.name), err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO card_agents(card_id, agent_id, position, starts) VALUES ($1, $2, 0, 'now')`, id, a.id); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE cards n SET root_id = COALESCE(c.root_id, c.id), live = TRUE, freedom = c.freedom FROM cards c WHERE n.id = $1 AND c.id = $2
+	`, id, c.id); err != nil {
+		return "", err
+	}
+	if why := c.limitReached(); why != "" {
+		return waits + " " + sentenceOf(why), nil
+	}
+	err = h.startTurn(ctx, tx, id, turn{agent: a.id, who: who, byRun: who.run.Run})
+	if errors.As(err, &known) {
+		return waits + " " + sentenceOf(known.Message()), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s starts on it now.", a.name), nil
+}
+
+func sentenceOf(s string) string { return strings.ToUpper(s[:1]) + s[1:] + "." }
+
+// --- what follows by itself ----------------------------------------------------------
+
+// afterReport brings the card of a run up to date with what its machine said.
+// ended is true once for each message.
+func (h *RunsHandler) afterReport(ctx context.Context, tx pgx.Tx, id int64, msg *prosav1.ReportRequest, ended bool) error {
+	if ended {
+		if err := h.turnEnded(ctx, tx, id, msg); err != nil {
+			return err
+		}
+	}
+	return h.rule(ctx, tx, id)
+}
+
+func (h *RunsHandler) turnEnded(ctx context.Context, tx pgx.Tx, id int64, msg *prosav1.ReportRequest) error {
+	var (
+		agent, name, byRun string
+		back               bool
+		notes              int
+		cost, limit        float64
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT r.agent_id, v.name, COALESCE(m.by_run, ''), m.comes_back, m.notes, m.cost_usd, r.limit_usd
+		FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN agent_versions v ON v.agent_id = r.agent_id AND v.version = r.agent_version WHERE m.id = $1
+	`, msg.MessageId).Scan(&agent, &name, &byRun, &back, &notes, &cost, &limit); err != nil {
+		return err
+	}
+	who := actor{asker: asker{by: name, from: "run"}, run: &auth.RunCaller{Run: msg.Run.Id, Message: msg.MessageId, Agent: agent, Name: name, Card: id}}
+	if _, err := tx.Exec(ctx, `DELETE FROM run_keys WHERE message_id = $1`, msg.MessageId); err != nil {
+		return err
+	}
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if msg.Run.State != runs.Done {
+		if _, err := note(ctx, tx, id, "ended", who, msg.Run.Error, noteData{To: msg.Run.State}, ""); err != nil {
+			return err
+		}
+		switch {
+		case msg.Run.State != runs.Stopped:
+			return h.halt(ctx, tx, c, boards.WaitsFailed, msg.Run.Error, agent)
+		case limit > 0 && cost >= limit:
+			return h.halt(ctx, tx, c, boards.WaitsLimit, "", agent)
+		case msg.Run.Error != "":
+			return h.halt(ctx, tx, c, boards.WaitsFailed, msg.Run.Error, agent)
+		}
+		return nil
+	}
+	// Every turn leaves a word on the card, also of an agent that has no way to
+	// the board or forgot about it.
+	if words := strings.TrimSpace(strings.ReplaceAll(msg.LastWords, "\x00", "")); notes == 0 && words != "" {
+		if _, err := note(ctx, tx, id, "comment", who, clipText(words, boards.MaxComment), noteData{}, ""); err != nil {
+			return err
+		}
+	}
+	if !c.Live || c.halt != "" {
+		return nil
+	}
+	if back && byRun != "" {
+		if err := h.bringBack(ctx, tx, c, who, byRun); err != nil {
+			return err
+		}
+	}
+	return h.next(ctx, tx, id)
+}
+
+// bringBack wakes the agent that asked, with the answer.
+func (h *RunsHandler) bringBack(ctx context.Context, tx pgx.Tx, c *card, who actor, byRun string) error {
+	at := slices.IndexFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.RunId == byRun })
+	if at < 0 {
+		return nil
+	}
+	var answer string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT body FROM card_notes WHERE card_id = $1 AND run_id = $2 AND kind = 'comment' ORDER BY id DESC LIMIT 1), '')
+	`, c.id, who.run.Run).Scan(&answer); err != nil {
+		return err
+	}
+	body := fmt.Sprintf("%s answered you on this card:\n\n%s", who.by, boards.Quote(cmp.Or(answer, "(It ended without a comment.)")))
+	return h.orHalt(ctx, tx, c, c.Agents[at].AgentId, h.startTurn(ctx, tx, c.id, turn{agent: c.Agents[at].AgentId, body: body, who: who, byRun: who.run.Run}))
+}
+
+// next starts the agent that waits for the ones before it, once they are done.
+func (h *RunsHandler) next(ctx context.Context, tx pgx.Tx, id int64) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits })
+	if at < 0 || c.active || !c.Live || c.halt != "" {
+		return nil
+	}
+	return h.orHalt(ctx, tx, c, c.Agents[at].AgentId, h.startTurn(ctx, tx, id, turn{agent: c.Agents[at].AgentId, who: prosaItself, fresh: true}))
+}
+
+// orHalt turns a start that was refused into a reason on the card, because
+// nobody is there to read an error.
+func (h *RunsHandler) orHalt(ctx context.Context, tx pgx.Tx, c *card, agent string, err error) error {
+	var known *connect.Error
+	if !errors.As(err, &known) {
+		return err
+	}
+	if known.Code() == connect.CodeResourceExhausted {
+		return h.halt(ctx, tx, c, boards.WaitsLimit, "", agent)
+	}
+	return h.halt(ctx, tx, c, boards.WaitsFailed, sentenceOf(known.Message()), agent)
+}
+
+// halt stops a card until a person looks at it. Who is at work finishes, and
+// nobody else starts. Those who wait for the others keep their place for when
+// somebody lets the card go on.
+func (h *RunsHandler) halt(ctx context.Context, tx pgx.Tx, c *card, kind, text, agent string) error {
+	if c.halt != "" && c.halt != boards.WaitsStuck {
+		return nil // the first reason counts
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cards SET halt = $2, halt_text = $3, halt_agent = NULLIF($4, ''), live = FALSE, updated_at = NOW() WHERE id = $1`, c.id, kind, clipText(text, 600), agent); err != nil {
+		return err
+	}
+	c.halt = kind
+	rows, err := tx.Query(ctx, `
+		UPDATE run_messages m SET outcome = 'stopped', error = 'The card stopped before this began.', finished_at = NOW()
+		FROM runs r WHERE r.id = m.run_id AND r.card_id = $1 AND m.outcome = '' AND m.sent_at IS NULL RETURNING r.id
+	`, c.id)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, run := range list {
+		if err := asBefore(ctx, tx, run, ""); err != nil {
+			return err
+		}
+	}
+	_, err = note(ctx, tx, c.id, "halted", prosaItself, text, noteData{To: kind}, "")
+	return err
+}
+
+// rule puts a card where it belongs. While agents work it is in In progress.
+// When they stop it goes to Blocked if something waits for a person, and to Done
+// if nothing does.
+func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	var placed bool
+	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil {
+		return err
+	}
+	col := c.Column
+	at := slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.State == runs.Running || a.State == runs.Waiting })
+	switch {
+	case placed:
+	case c.WaitsFor == boards.WaitsQuestion:
+		col = boards.Blocked
+	case c.active:
+		if at && c.halt == "" && col != boards.Done {
+			col = boards.Doing
+		}
+	case c.WaitsFor != "":
+		col = boards.Blocked
+	case c.Settling != "":
+	case col == boards.Doing || col == boards.Blocked:
+		if col = boards.Todo; c.Live || c.Review == runs.ReviewKept || c.Review == runs.ReviewBranched {
+			col = boards.Done
+		}
+	}
+	if col == c.Column {
+		return tellCard(ctx, tx, c.BoardId, c.Number)
+	}
+	return h.moveTo(ctx, tx, c, col, 0, prosaItself, "")
+}
+
+// --- for the machine -------------------------------------------------------------------
+
+// allowance is what a turn may spend: what is left on the card, less what the
+// agents at work may still spend, shared by the starts that wait.
+func (h *RunsHandler) allowance(ctx context.Context, tx pgx.Tx, id int64) (float64, error) {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return 0, err
+	}
+	var (
+		held  float64
+		waits int
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(SUM(GREATEST(r.limit_usd - m.cost_usd, 0)) FILTER (WHERE m.sent_at IS NOT NULL), 0), COUNT(*) FILTER (WHERE m.sent_at IS NULL)
+		FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = $1 WHERE m.outcome = '' AND r.card_id IN (`+family+`)
+	`, id).Scan(&held, &waits); err != nil {
+		return 0, err
+	}
+	_, usd := c.left()
+	return (usd - held) / float64(max(1, waits)), nil
+}
+
+// mayStart gives a turn its share of the money, and keeps two agents of a card
+// from writing at once when both became free in the same look.
+func (h *RunsHandler) mayStart(ctx context.Context, tx pgx.Tx, id int64, run string, taken map[string]bool) (bool, error) {
+	var freedom string
+	if err := tx.QueryRow(ctx, `SELECT freedom FROM run_messages WHERE run_id = $1 AND outcome = '' ORDER BY id LIMIT 1`, run).Scan(&freedom); err != nil {
+		return false, err
+	}
+	writes := fmt.Sprintf("card %d", id)
+	if freedom != runs.Look && taken[writes] {
+		return false, nil
+	}
+	usd, err := h.allowance(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	if usd < leastUSD {
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if _, spent := c.left(); spent >= leastUSD {
+			return false, nil // the ones at work may leave something
+		}
+		if err := h.halt(ctx, tx, c, boards.WaitsLimit, "", ""); err != nil {
+			return false, err
+		}
+		return false, h.rule(ctx, tx, id)
+	}
+	taken[writes] = taken[writes] || freedom != runs.Look
+	_, err = tx.Exec(ctx, `
+		UPDATE runs SET limit_usd = LEAST($2::float8, COALESCE(NULLIF((SELECT (offer->>'maxCostRun')::float8 FROM runners WHERE device_id = runs.device_id), 0), $2)) WHERE id = $1
+	`, run, usd)
+	return err == nil, err
+}
+
+// kit is what the agent of a run brings, with a new key for its board.
+func (h *RunsHandler) kit(ctx context.Context, tx pgx.Tx, run *prosav1.Run, message int64) (*prosav1.RunKit, error) {
+	var (
+		id   int64
+		pins []byte
+		kit  = &prosav1.RunKit{Key: auth.NewRunKey()}
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT r.card_id, r.skills, v.prompt FROM runs r JOIN agent_versions v ON v.agent_id = r.agent_id AND v.version = r.agent_version WHERE r.id = $1
+	`, run.Id).Scan(&id, &pins, &kit.Prompt); err != nil {
+		return nil, err
+	}
+	var skills []struct {
+		Name    string `json:"name"`
+		Version int32  `json:"version"`
+	}
+	if err := json.Unmarshal(pins, &skills); err != nil {
+		return nil, err
+	}
+	for _, s := range skills {
+		full, err := readSkill(ctx, tx, s.Name, s.Version)
+		if err != nil {
+			return nil, err
+		}
+		kit.Skills = append(kit.Skills, &prosav1.KitSkill{Name: full.Name, Description: full.Description, Files: full.Files, Hash: full.Hash})
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO run_keys(hash, run_id, message_id) VALUES ($1, $2, $3)`, auth.HashBearer(kit.Key), run.Id, message); err != nil {
+		return nil, err
+	}
+	var err error
+	kit.Card, err = h.cardText(ctx, tx, id, run, message)
+	return kit, err
+}
+
+// cardText is what an agent should know about its card besides the task: who is
+// there, and what was said since its last turn. Each part says who wrote it, and
+// what somebody wrote is quoted, so that it cannot pretend to be somebody else.
+func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *prosav1.Run, message int64) (string, error) {
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "This is card %s, %q.\n", c.ref(), c.Title)
+	if c.MadeBy.GetKind() == "agent" {
+		fmt.Fprintf(&b, "%s, an agent, wrote its description.\n", c.MadeBy.Name)
+	}
+	var about string
+	for _, a := range c.Agents {
+		if err := tx.QueryRow(ctx, `SELECT about FROM agent_versions WHERE agent_id = $1 AND version = $2`, a.AgentId, a.AgentVersion).Scan(&about); err != nil {
+			return "", err
+		}
+		switch {
+		case a.AgentId == run.AgentId:
+			fmt.Fprintf(&b, "You are %s.\n", a.Name)
+		case about != "":
+			fmt.Fprintf(&b, "%s is on this card too: %s\n", a.Name, strings.Join(strings.Fields(about), " "))
+		default:
+			fmt.Fprintf(&b, "%s is on this card too.\n", a.Name)
+		}
+	}
+	if len(c.Agents) > 1 && !c.Limits.MayAsk {
+		b.WriteString("Agents may not ask each other here.\n")
+	}
+	rows, err := tx.Query(ctx, noteQuery+`
+		WHERE n.card_id = $1 AND n.kind = 'comment' AND n.run_id IS DISTINCT FROM $2
+		  AND n.created_at > COALESCE((SELECT MAX(p.sent_at) FROM run_messages p WHERE p.run_id = $2 AND p.id < $3), '-infinity') ORDER BY n.id DESC LIMIT 60
+	`, id, run.Id, message)
+	if err != nil {
+		return "", err
+	}
+	notes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.CardNote, error) { return scanNote(row) })
+	if err != nil {
+		return "", err
+	}
+	room := cardTextBytes
+	var said []string
+	for _, n := range notes {
+		kind := "a person"
+		if n.By.Kind == "agent" {
+			kind = "an agent"
+		}
+		text := fmt.Sprintf("%s, %s, on %s:\n%s", n.By.Name, kind, n.CreatedAt.AsTime().UTC().Format("Jan 2 15:04"), boards.Quote(n.Body))
+		if room -= len(text); room < 0 {
+			said = append(said, "(There are older comments. Read them with read_card.)")
+			break
+		}
+		said = append(said, text)
+	}
+	slices.Reverse(said)
+	if len(said) > 0 {
+		b.WriteString("\nComments:\n\n" + strings.Join(said, "\n\n"))
+	}
+	return strings.TrimSpace(b.String()), nil
+}
+
+// lateCards stops cards whose start waited too long for the machine.
+func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT r.card_id FROM run_messages m JOIN runs r ON r.id = m.run_id
+		WHERE r.device_id = $1 AND r.card_id IS NOT NULL AND r.state = 'queued' AND m.sent_at IS NULL AND m.outcome = ''
+		  AND m.created_at < NOW() - make_interval(secs => $2)
+		  AND NOT EXISTS (SELECT 1 FROM run_messages o JOIN runs x ON x.id = o.run_id WHERE x.card_id = r.card_id AND o.outcome = '' AND o.sent_at IS NOT NULL)
+		ORDER BY 1
+	`, device, runs.StartWaits.Seconds())
+	if err != nil {
+		return err
+	}
+	late, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range late {
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := h.halt(ctx, tx, c, boards.WaitsFailed, "This waited for its machine for more than 12 hours, so it did not start by itself.", ""); err != nil {
+			return err
+		}
+		if err := h.rule(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReportCard stores what the agents of a card changed together, and what became
+// of it.
+func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[prosav1.ReportCardRequest]) (*connect.Response[prosav1.ReportCardResponse], error) {
+	device, ok := auth.DeviceFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only a machine reports its cards"))
+	}
+	w := req.Msg.Work
+	board, number, ok := boards.ParseRef(w.GetCard())
+	if !ok {
+		return nil, invalid("missing card")
+	}
+	if !slices.Contains([]string{"", runs.ReviewOpen, runs.ReviewKept, runs.ReviewBranched, runs.ReviewDiscarded}, w.Review) {
+		return nil, invalid("a machine cannot report the review %q", w.Review)
+	}
+	var changes []byte
+	if req.Msg.HasChanges {
+		var err error
+		if changes, err = json.Marshal(req.Msg.Changes); err != nil {
+			return nil, internal(err)
+		}
+	}
+	err := h.begin(ctx, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(ctx, `
+			SELECT c.id FROM cards c WHERE c.board_id = $1 AND c.number = $2 AND EXISTS (SELECT 1 FROM runs r WHERE r.card_id = c.id AND r.device_id = $3)
+		`, board, number, device).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // a card of another machine
+		}
+		if err != nil {
+			return err
+		}
+		if err := lockCard(ctx, tx, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE cards SET branch = $2, review = $3, files_changed = $4, lines_added = $5, lines_removed = $6, problem = $7,
+			       changes = CASE WHEN $8 THEN $9::jsonb ELSE changes END, seq = $10,
+			       settling = CASE WHEN $7 <> '' OR $3 <> 'open' THEN '' ELSE settling END, updated_at = NOW()
+			WHERE id = $1 AND seq < $10
+		`, id, w.Branch, w.Review, w.FilesChanged, w.LinesAdded, w.LinesRemoved, w.Problem, req.Msg.HasChanges, changes, req.Msg.Seq)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return h.rule(ctx, tx, id)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.ReportCardResponse{}), nil
+}
+
+// cardControls are the decisions about cards that a machine has not done yet.
+func (h *RunnerHandler) cardControls(ctx context.Context, tx pgx.Tx, device string, out *[]*prosav1.RunOrder) error {
+	rows, err := tx.Query(ctx, `
+		SELECT o.id, o.kind, o.asked_by, c.board_id, c.number, c.title, c.branch FROM card_orders o JOIN cards c ON c.id = o.card_id
+		WHERE o.device_id = $1 AND o.done_at IS NULL ORDER BY o.id
+	`, device)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.RunOrder, error) {
+		var (
+			id     int64
+			board  string
+			number int32
+			o      = &prosav1.RunOrder{Card: &prosav1.CardWork{}}
+		)
+		err := row.Scan(&id, &o.Kind, &o.AskedBy, &board, &number, &o.Card.Title, &o.Card.Branch)
+		o.Key, o.Card.Card = fmt.Sprintf("c%d", id), boards.Ref(board, number)
+		return o, err
+	})
+	*out = append(*out, list...)
+	return err
+}
+
+// lockWaitingCards takes every card that a poll may start something on, in the
+// order that everybody uses.
+func lockWaitingCards(ctx context.Context, tx pgx.Tx, device string) error {
+	_, err := tx.Exec(ctx, `
+		SELECT 1 FROM cards WHERE id IN (
+			SELECT unnest(ARRAY[c.id, c.root_id]) FROM cards c JOIN runs r ON r.card_id = c.id JOIN run_messages m ON m.run_id = r.id
+			WHERE r.device_id = $1 AND m.outcome = '' AND m.started_at IS NULL
+		) ORDER BY id FOR UPDATE
+	`, device)
+	return err
+}
+
+// cardOf is the card of a run, or 0, with the card locked.
+func cardOf(ctx context.Context, tx pgx.Tx, run string) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT card_id FROM runs WHERE id = $1), 0)`, run).Scan(&id)
+	if err != nil || id == 0 {
+		return 0, err
+	}
+	return id, lockCard(ctx, tx, id)
+}

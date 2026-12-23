@@ -162,6 +162,10 @@ func (s *Server) registerRuns(opts ...connect.HandlerOption) {
 	s.mux.Handle(path, handler)
 	path, handler = prosav1connect.NewRunnerServiceHandler(handlers.NewRunnerHandler(s.runs), opts...)
 	s.mux.Handle(path, handler)
+	path, handler = prosav1connect.NewBoardsServiceHandler(handlers.NewBoardsHandler(s.runs), opts...)
+	s.mux.Handle(path, handler)
+	path, handler = prosav1connect.NewAgentsServiceHandler(handlers.NewAgentsHandler(s.runs), opts...)
+	s.mux.Handle(path, handler)
 }
 
 // recoverHandler is the connect.WithRecover callback; panic value never leaks to the caller.

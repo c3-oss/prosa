@@ -130,7 +130,11 @@ func scanMachine(row pgx.Row) (*prosav1.Machine, error) {
 }
 
 func (h *RunsHandler) machine(ctx context.Context, device string) (*prosav1.Machine, error) {
-	m, err := scanMachine(h.pool.QueryRow(ctx, machineQuery+` AND r.device_id = $1`, device))
+	return h.machineIn(ctx, h.pool, device)
+}
+
+func (h *RunsHandler) machineIn(ctx context.Context, q querier, device string) (*prosav1.Machine, error) {
+	m, err := scanMachine(q.QueryRow(ctx, machineQuery+` AND r.device_id = $1`, device))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refused("this machine does not take runs. Run there: prosa runner on <folder>")
 	}
@@ -174,7 +178,12 @@ func (h *RunsHandler) ForgetMachine(ctx context.Context, req *connect.Request[pr
 const runColumns = `id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, in_place, limit_usd,
 	state, session_id, unsent, resume_session_id, context_session_id, activity, live_text, question, error, cost_usd,
 	branch, review, files_changed, lines_added, lines_removed, asked_by, asked_via, seen,
-	created_at, started_at, finished_at, updated_at`
+	created_at, started_at, finished_at, updated_at,
+	COALESCE((SELECT c.board_id || '/' || c.number FROM cards c WHERE c.id = runs.card_id), ''), COALESCE((SELECT c.title FROM cards c WHERE c.id = runs.card_id), ''),
+	COALESCE(agent_id, ''), agent_version,
+	COALESCE((SELECT v.name FROM agent_versions v WHERE v.agent_id = runs.agent_id AND v.version = runs.agent_version), ''),
+	COALESCE((SELECT v.face FROM agent_versions v WHERE v.agent_id = runs.agent_id AND v.version = runs.agent_version), ''),
+	ARRAY(SELECT s->>'name' FROM jsonb_array_elements(COALESCE(skills, '[]')) s)`
 
 func scanRun(row pgx.Row) (*prosav1.Run, error) {
 	var (
@@ -188,6 +197,7 @@ func scanRun(row pgx.Row) (*prosav1.Run, error) {
 		&r.State, &r.SessionId, &r.Unsent, &r.ResumeSessionId, &r.ContextSessionId, &r.Activity, &r.LiveText, &question, &r.Error, &r.CostUsd,
 		&r.Branch, &r.Review, &r.FilesChanged, &r.LinesAdded, &r.LinesRemoved, &r.AskedBy, &r.AskedVia, &r.Seen,
 		&created, &started, &finished, &updated,
+		&r.Card, &r.CardTitle, &r.AgentId, &r.AgentVersion, &r.AgentName, &r.AgentFace, &r.Skills,
 	); err != nil {
 		return nil, err
 	}
@@ -639,13 +649,22 @@ func (h *RunsHandler) change(ctx context.Context, id, askedBy string, fn func(tx
 	if err := who.mayUse(m); err != nil {
 		return nil, err
 	}
-	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		card, err := cardOf(ctx, tx, run.Id)
+		if err != nil {
+			return err
+		}
 		run, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE id = $1 FOR UPDATE`, run.Id))
 		if err != nil {
 			return err
 		}
 		if err := fn(tx, run, m, who); err != nil {
 			return err
+		}
+		if card != 0 {
+			if err := h.rule(ctx, tx, card); err != nil {
+				return err
+			}
 		}
 		return tellMachine(ctx, tx, run.DeviceId, run.Id)
 	})
@@ -664,6 +683,23 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error {
 		if run.State == runs.Saved {
 			return refused("this run has not started yet")
+		}
+		if run.Card != "" {
+			card, err := cardOf(ctx, tx, run.Id)
+			if err != nil {
+				return err
+			}
+			if req.Msg.RequestId != "" {
+				if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM run_messages WHERE request_id = $1), 0)`, req.Msg.RequestId).Scan(&id); err != nil || id != 0 {
+					return err
+				}
+			}
+			if err := h.replyOnCard(ctx, tx, card, run, body, who); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `
+				UPDATE run_messages SET request_id = NULLIF($2, '') WHERE id = (SELECT MAX(id) FROM run_messages WHERE run_id = $1) RETURNING id
+			`, run.Id, req.Msg.RequestId).Scan(&id)
 		}
 		freedom := req.Msg.Freedom
 		if freedom == "" {
@@ -755,16 +791,6 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 		return h.deleteRun(ctx, req.Msg)
 	}
 	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, who asker) error {
-		order := func(activity string) error {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO run_orders(run_id, kind, asked_by)
-				SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
-			`, run.Id, req.Msg.Action, who.by); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, `UPDATE runs SET activity = $2, updated_at = NOW() WHERE id = $1`, run.Id, activity)
-			return err
-		}
 		switch req.Msg.Action {
 		case runs.OrderStart:
 			if run.State != runs.Saved {
@@ -776,22 +802,7 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			_, err := tx.Exec(ctx, `UPDATE runs SET state = 'queued', error = '', updated_at = NOW() WHERE id = $1`, run.Id)
 			return err
 		case runs.OrderStop:
-			// What is still in the queue never starts.
-			if _, err := tx.Exec(ctx, `UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run was stopped.', finished_at = NOW() WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL`, run.Id); err != nil {
-				return err
-			}
-			var sent int
-			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND outcome = ''`, run.Id).Scan(&sent); err != nil {
-				return err
-			}
-			if sent > 0 {
-				return order("Stopping")
-			}
-			if run.State != runs.Queued && run.State != runs.Saved {
-				return refused("this run is not working")
-			}
-			_, err := tx.Exec(ctx, `UPDATE runs SET state = 'stopped', activity = '', finished_at = NOW(), updated_at = NOW() WHERE id = $1`, run.Id)
-			return err
+			return stopRun(ctx, tx, run, who)
 		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
 			if run.Review != runs.ReviewOpen {
 				return refused("there are no changes to settle")
@@ -809,7 +820,7 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			want := settling[req.Msg.Action]
 			switch decided := cmp.Or(settling[open], run.Activity); decided {
 			case "":
-				return order(want)
+				return orderRun(ctx, tx, run, req.Msg.Action, want, who)
 			case want:
 				return nil
 			default:
@@ -822,6 +833,37 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 		return nil, err
 	}
 	return connect.NewResponse(&prosav1.ControlRunResponse{Run: run}), nil
+}
+
+// orderRun gives the machine of a run something to do, once.
+func orderRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, kind, activity string, who asker) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO run_orders(run_id, kind, asked_by)
+		SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
+	`, run.Id, kind, who.by); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE runs SET activity = $2, updated_at = NOW() WHERE id = $1`, run.Id, activity)
+	return err
+}
+
+func stopRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, who asker) error {
+	// What is still in the queue never starts.
+	if _, err := tx.Exec(ctx, `UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run was stopped.', finished_at = NOW() WHERE run_id = $1 AND outcome = '' AND sent_at IS NULL`, run.Id); err != nil {
+		return err
+	}
+	var sent int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM run_messages WHERE run_id = $1 AND outcome = ''`, run.Id).Scan(&sent); err != nil {
+		return err
+	}
+	if sent > 0 {
+		return orderRun(ctx, tx, run, runs.OrderStop, "Stopping", who)
+	}
+	if run.State != runs.Queued && run.State != runs.Saved {
+		return refused("this run is not working")
+	}
+	_, err := tx.Exec(ctx, `UPDATE runs SET state = 'stopped', activity = '', finished_at = NOW(), updated_at = NOW() WHERE id = $1`, run.Id)
+	return err
 }
 
 // deleteRun removes a run that never started. One that did is the record of

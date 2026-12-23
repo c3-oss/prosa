@@ -87,7 +87,7 @@ func (h *RunnerHandler) Poll(ctx context.Context, req *connect.Request[prosav1.P
 
 // acknowledge marks what the machine has on its disk, so it does not come again.
 func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []string) error {
-	var orders, messages []int64
+	var orders, messages, cards []int64
 	for _, key := range keys {
 		id, err := strconv.ParseInt(key[min(1, len(key)):], 10, 64)
 		if err != nil {
@@ -98,9 +98,16 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 			orders = append(orders, id)
 		case 'm':
 			messages = append(messages, id)
+		case 'c':
+			cards = append(cards, id)
 		}
 	}
-	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+	return h.begin(ctx, func(tx pgx.Tx) error {
+		if len(cards) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE card_orders SET done_at = NOW() WHERE device_id = $1 AND id = ANY($2) AND done_at IS NULL`, device, cards); err != nil {
+				return err
+			}
+		}
 		if len(messages) > 0 {
 			if _, err := tx.Exec(ctx, `
 				UPDATE run_messages m SET started_at = NOW() FROM runs r
@@ -124,9 +131,19 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 		if err != nil {
 			return err
 		}
+		slices.Sort(stopped)
 		for _, id := range stopped {
+			card, err := cardOf(ctx, tx, id)
+			if err != nil {
+				return err
+			}
 			if err := h.neverSent(ctx, tx, id); err != nil {
 				return err
+			}
+			if card != 0 {
+				if err := h.rule(ctx, tx, card); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -162,13 +179,19 @@ func asBefore(ctx context.Context, tx pgx.Tx, run, why string) error {
 // orders are the ones not acknowledged, and new starts while there is room.
 func (h *RunnerHandler) orders(ctx context.Context, device string, room int32) ([]*prosav1.RunOrder, error) {
 	var out []*prosav1.RunOrder
-	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+	err := h.begin(ctx, func(tx pgx.Tx) error {
 		out = nil
+		if err := lockWaitingCards(ctx, tx, device); err != nil {
+			return err
+		}
 		// One poll of a machine at a time hands out starts.
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR UPDATE`, device); err != nil {
 			return err
 		}
 		if err := h.controls(ctx, tx, device, &out); err != nil {
+			return err
+		}
+		if err := h.cardControls(ctx, tx, device, &out); err != nil {
 			return err
 		}
 		if err := h.tooOld(ctx, tx, device); err != nil {
@@ -221,7 +244,7 @@ func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, 
 func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) error {
 	rows, err := tx.Query(ctx, `
 		UPDATE run_messages m SET held = TRUE FROM runs r
-		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NULL
+		WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NULL AND r.state = 'queued' AND r.started_at IS NULL
 		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
 		RETURNING m.run_id
 	`, device, runs.StartWaits.Seconds())
@@ -242,7 +265,10 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 			return err
 		}
 	}
-	return h.lateReplies(ctx, tx, device)
+	if err := h.lateReplies(ctx, tx, device); err != nil {
+		return err
+	}
+	return h.lateCards(ctx, tx, device)
 }
 
 // lateReplies are not sent, and their runs are again how they were.
@@ -250,7 +276,7 @@ func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device strin
 	const why = "Your last message was not sent, because it waited for its machine for more than 12 hours."
 	rows, err := tx.Query(ctx, `
 		UPDATE run_messages m SET outcome = 'stopped', error = $3, finished_at = NOW() FROM runs r
-		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NOT NULL
+		WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NULL AND r.state = 'queued' AND r.started_at IS NOT NULL
 		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = ''
 		  -- the time that the agent needed for the message before it does not count
 		  AND GREATEST(m.created_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) < NOW() - make_interval(secs => $2)
@@ -274,7 +300,7 @@ func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device strin
 func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, room int32, out *[]*prosav1.RunOrder) error {
 	// A message that was sent and never acknowledged goes out again. A new one
 	// waits for room, for the message before it, and for another run that
-	// changes the same folder in place.
+	// changes the same folder in place or the same copy of a card.
 	rows, err := tx.Query(ctx, `
 		SELECT m.id, m.sent_at IS NOT NULL, r.id FROM run_messages m JOIN runs r ON r.id = m.run_id
 		WHERE r.device_id = $1 AND m.outcome = '' AND m.started_at IS NULL AND NOT m.held
@@ -285,6 +311,10 @@ func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, ro
 		        SELECT 1 FROM runs b JOIN run_messages bm ON bm.run_id = b.id
 		        WHERE b.device_id = $1 AND b.id <> r.id AND b.folder = r.folder AND NOT b.own_copy
 		          AND bm.freedom <> 'look' AND bm.outcome = '' AND bm.sent_at IS NOT NULL))
+		  AND (r.card_id IS NULL OR NOT EXISTS (SELECT 1 FROM card_orders o WHERE o.card_id = r.card_id AND o.done_at IS NULL)
+		        AND (m.sent_at IS NOT NULL OR m.freedom = 'look' OR NOT EXISTS (
+		          SELECT 1 FROM runs b JOIN run_messages bm ON bm.run_id = b.id
+		          WHERE b.card_id = r.card_id AND b.id <> r.id AND bm.freedom <> 'look' AND bm.outcome = '' AND bm.sent_at IS NOT NULL)))
 		ORDER BY m.sent_at NULLS LAST, m.id
 	`, device)
 	if err != nil {
@@ -314,6 +344,17 @@ func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, ro
 		if !s.sent && busy >= max(1, room) {
 			continue
 		}
+		card, err := cardOf(ctx, tx, s.run)
+		if err != nil {
+			return err
+		}
+		if card != 0 && !s.sent {
+			if ok, err := h.mayStart(ctx, tx, card, s.run, folders); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+		}
 		m, err := scanRunMessage(tx.QueryRow(ctx, `
 			UPDATE run_messages SET sent_at = COALESCE(sent_at, NOW()) WHERE id = $1
 			RETURNING `+messageColumns, s.message))
@@ -339,6 +380,11 @@ func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, ro
 		o := &prosav1.RunOrder{Key: fmt.Sprintf("m%d", m.Id), Kind: runs.OrderStart, Run: run, Message: m, AskedBy: m.AskedBy}
 		if run.ContextSessionId != "" && run.SessionId == "" {
 			if o.Context, err = handover(ctx, tx, run.ContextSessionId); err != nil {
+				return err
+			}
+		}
+		if card != 0 {
+			if o.Kit, err = h.kit(ctx, tx, run, m.Id); err != nil {
 				return err
 			}
 		}
@@ -410,9 +456,14 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 			return nil, internal(err)
 		}
 	}
-	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		r := proto.CloneOf(r) // a second try begins with what the machine said
+		card, err := cardOf(ctx, tx, r.Id)
+		if err != nil {
+			return err
+		}
 		var state, outcome, problem string
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
 		`, r.Id, device, req.Msg.MessageId).Scan(&state, &problem, &outcome)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -456,6 +507,9 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 			_, err = tx.Exec(ctx, `UPDATE run_messages SET cost_usd = $3 WHERE id = $1 AND run_id = $2`, req.Msg.MessageId, r.Id, req.Msg.MessageCostUsd)
 		} else {
 			err = h.settleMessage(ctx, tx, req.Msg)
+		}
+		if err == nil && card != 0 {
+			err = h.afterReport(ctx, tx, card, req.Msg, !again && runs.Ended(r.State) && req.Msg.MessageId > 0)
 		}
 		if err != nil {
 			return err
