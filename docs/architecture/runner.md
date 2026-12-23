@@ -88,6 +88,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - A start that was not sent is free: it can be stopped, deleted, changed and
   moved without its machine. It goes to Later when it waited for 12 hours, and at
   once when the machine leaves the list, forgotten or revoked.
+- The server looks every minute for what waited too long, so the 12 hours also end
+  while the machine is away. Several servers can share one database.
 - A start that was sent and never acknowledged may be at work on the machine. After
   the same 12 hours, or when the machine leaves the list, the run is **Cut off** and
   says so. It stays with that machine, does not go out again and cannot be

@@ -42,10 +42,12 @@ type RunsHandler struct {
 }
 
 func NewRunsHandler(pool *pgxpool.Pool) *RunsHandler {
-	return &RunsHandler{pool: pool, feed: newRunFeed(pool)}
+	h := &RunsHandler{pool: pool, feed: newRunFeed(pool)}
+	go h.lookForOld()
+	return h
 }
 
-// Close ends every wait and the connection behind them.
+// Close ends every wait, the connection behind them and the look for old work.
 func (h *RunsHandler) Close() { h.feed.close() }
 
 func invalid(format string, args ...any) error {

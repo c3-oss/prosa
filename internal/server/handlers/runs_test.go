@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -380,6 +381,36 @@ func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
 	got := l.get(t, run.Id).Run
 	require.Equal(t, runs.Saved, got.State)
 	require.Contains(t, got.Error, "12 hours")
+}
+
+// The machine never asks again here, so the server has to look by itself.
+func TestWorkStopsWaitingWhileItsMachineIsAway(t *testing.T) {
+	l := newRunsLab(t)
+	begun := l.done(t, runs.Edit)
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: begun.Id, Body: "two"}))
+	require.NoError(t, err)
+	onItsWay := l.create(t, l.ask("/w/shop", "", "on its way"))
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET sent_at = NOW() WHERE run_id = $1`, onItsWay.Id)
+	require.NoError(t, err)
+	old := l.create(t, l.ask("/w/shop", "", "old"))
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = created_at - INTERVAL '13 hours', sent_at = sent_at - INTERVAL '13 hours', finished_at = finished_at - INTERVAL '13 hours'`)
+	require.NoError(t, err)
+	young := l.create(t, l.ask("/w/shop", "", "young"))
+
+	for range 2 { // two servers on one database
+		h := NewRunsHandler(l.pool)
+		t.Cleanup(h.Close)
+	}
+	states := func() []string {
+		var out []string
+		for _, id := range []string{begun.Id, onItsWay.Id, old.Id, young.Id} {
+			out = append(out, l.get(t, id).Run.State)
+		}
+		return out
+	}
+	want := []string{runs.Done, runs.Interrupted, runs.Saved, runs.Queued}
+	require.Eventually(t, func() bool { return slices.Equal(want, states()) }, 10*time.Second, 50*time.Millisecond)
+	require.Contains(t, l.get(t, begun.Id).Run.Error, "was not sent")
 }
 
 func TestALateReplyIsNotSent(t *testing.T) {

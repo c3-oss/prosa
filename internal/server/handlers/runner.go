@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 const (
 	pollWait = 25 * time.Second
 	pollLook = 5 * time.Second // looks again by itself, in case no news came
+	oldLook  = time.Minute     // looks for work that waited too long
 	// handoverBytes is how much of an earlier conversation goes along.
 	handoverBytes = 48 << 10
 )
@@ -274,6 +276,41 @@ func tooOld(ctx context.Context, tx pgx.Tx, device string) error {
 	return putAside(ctx, tx, device, runs.StartWaits,
 		"This waited for its machine for more than 12 hours, so it did not start by itself.",
 		"Your last message was not sent, because it waited for its machine for more than 12 hours.")
+}
+
+// lookForOld does for the machines that stay away what a poll does for its own.
+func (h *RunsHandler) lookForOld() {
+	again := time.NewTicker(oldLook)
+	defer again.Stop()
+	for {
+		if err := h.putOldAside(h.feed.ctx); err != nil && h.feed.ctx.Err() == nil {
+			slog.Warn("runs: old work not put aside", "err", err)
+		}
+		select {
+		case <-again.C:
+		case <-h.feed.ctx.Done():
+			return
+		}
+	}
+}
+
+func (h *RunsHandler) putOldAside(ctx context.Context) error {
+	rows, err := h.pool.Query(ctx, `SELECT device_id FROM runners ORDER BY device_id`)
+	if err != nil {
+		return err
+	}
+	devices, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, device := range devices {
+		err = errors.Join(err, pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+			// While its poll, another server or a change has the machine, the next look does it.
+			tag, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR UPDATE SKIP LOCKED`, device)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			return tooOld(ctx, tx, device)
+		}))
+	}
+	return err
 }
 
 // lostOnTheWay ends the runs with a message that was sent this long ago and that
