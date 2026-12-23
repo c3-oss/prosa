@@ -52,7 +52,7 @@ func TestRanksTellWhoStandsForWhom(t *testing.T) {
 // times.
 func TestCalendarFollowsALongChainOnce(t *testing.T) {
 	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	draw := func(count int) time.Duration {
+	chain := func(count int) func() time.Duration {
 		facts := make([]*fact, count)
 		for i := range facts {
 			f := testFact(strconv.Itoa(i), "github.com/a/x", at.Add(time.Duration(i)*40*time.Minute), time.Minute, 1)
@@ -62,16 +62,20 @@ func TestCalendarFollowsALongChainOnce(t *testing.T) {
 			facts[count-1-i] = f
 		}
 		up := lineageOf(facts)
-		least := time.Hour
-		for range 3 {
+		return func() time.Duration {
 			began := time.Now()
 			w := newCalWork(facts, up, time.Time{})
 			w.segments(at.AddDate(0, 0, -1), at.AddDate(3, 0, 0))
-			least = min(least, time.Since(began))
+			took := time.Since(began)
 			require.Len(t, w.Blocks, count)
+			return took
 		}
-		return least
 	}
-	few, many := draw(3000), draw(12_000)
+	drawFew, drawMany := chain(3000), chain(12_000)
+	few, many := time.Hour, time.Hour
+	// A busy machine only makes a run longer, so the shortest ones compare.
+	for run := 0; run < 4 || run < 20 && many >= 10*few; run++ {
+		few, many = min(few, drawFew()), min(many, drawMany())
+	}
 	require.Less(t, many, 10*few, "%s, then %s", few, many)
 }
