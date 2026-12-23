@@ -397,13 +397,17 @@ that session in place.
   started". An answer of more than one line opens below the rows.
 - Claude Code and Grok Build name the session of a subagent. Codex names only
   the task, so its session is the child that began within two seconds of the
-  call. Each must be clearly the nearest to the other. A row without a sure
-  session has no link, and every page of a transcript gives the same answer.
+  call. Each must be clearly the nearest to the other, and a session that a call
+  near by names is not up for that. The launch of a subagent and its report both
+  open its session. A row without a sure session has no link, and every page of a
+  transcript gives the same answer, because only the calls around one decide it.
 - When some sessions are missing, the head says how many there are, such as
   "2 of 3 found", and names no model. Its totals are from those. With none there
   are no totals, and the rows are plain names.
 - A Codex subagent, and a fork in Claude Code, starts with a copy of its parent's
-  history. The card says so there, and its rows are plain names.
+  history. The card says so there, and its rows are plain names. In Claude Code
+  that is a call in the first two seconds without a name, or with the name of a
+  session older than the open one.
 
 ---
 

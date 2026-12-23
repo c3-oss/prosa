@@ -275,19 +275,19 @@ func hasAgents(turns []render.Turn) bool {
 }
 
 // linkAgents finds the session behind each subagent the turns mention.
-// Claude Code and Grok Build name it: a child of self or, when self is a
-// subagent too, a sibling. Codex names a task, and the session is the child
+// Claude Code and Grok Build name it: a child of the open session or, when that
+// is a subagent too, a sibling. Codex names a task, and the session is the child
 // that starts at that moment. cut tells whether the session has turns before
-// and after these.
+// and after these. Only what lies within spawnReach of a call decides its link,
+// so every page of a transcript gives the same one.
 func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link func(string) string) {
-	self, children, siblings := rel.self, rel.children, rel.siblings
-	family := map[string]*prosav1.Session{}
-	for _, s := range slices.Concat(children, siblings) {
-		family[s.Id] = s
+	self, near := rel.self, map[string]*prosav1.Session{}
+	for _, s := range slices.Concat(rel.children, rel.siblings) {
+		if s.Id != self.Id {
+			near[s.Id] = s
+		}
 	}
-	taken := map[string]bool{self.Id: true}
 	claim := func(a *render.Spawned, s *prosav1.Session) {
-		taken[s.Id] = true
 		fillSpawned(a, s, link)
 		if s.FirstPrompt == self.FirstPrompt {
 			a.Task = "" // a copy of this session, with its prompt
@@ -295,6 +295,7 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 	}
 	began := sessionStartedAt(self)
 	var unnamed []*render.Turn
+	named := map[string][]time.Time{} // when the turns name a session
 	for i := range turns {
 		t := &turns[i]
 		c := t.Tool
@@ -302,27 +303,29 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 			continue
 		}
 		if c.To != "" {
-			if s := p.sessionNamed(c.To, family); s != nil {
+			if s := p.sessionNamed(c.To, near); s != nil {
 				title, _ := promptTitle(s.FirstPrompt)
 				c.Detail, c.Title = "to "+title, s.FirstPrompt
 			}
 		}
+		if c.Agent == nil || c.Failed != "" {
+			continue
+		}
+		s := firstOf(near, "agent-"+c.Agent.ID, c.Agent.ID)
+		// Codex, and a fork in Claude Code, start with a copy of the parent's
+		// history. What it names there began before the copy.
+		first := self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack
 		switch {
-		case c.Agent == nil || c.Failed != "":
-		case self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack && (c.Agent.ID == "" || self.Agent == "codex"):
-			// Codex, and a fork in Claude Code, start with a copy of the
-			// parent's history.
+		case first && (c.Agent.ID == "" || self.Agent == "codex" || s != nil && sessionStartedAt(s).Before(began)):
 			c.Agent.Inherited = true
 		case c.Agent.ID == "":
 			unnamed = append(unnamed, t)
-		default:
-			if s := firstOf(family, "agent-"+c.Agent.ID, c.Agent.ID); s != nil && !taken[s.Id] {
-				claim(c.Agent, s)
-			}
+		case s != nil:
+			claim(c.Agent, s)
+			named[s.Id] = append(named[s.Id], t.Ts)
 		}
 	}
-	rest := slices.DeleteFunc(slices.Clone(children), func(s *prosav1.Session) bool { return taken[s.Id] })
-	for t, s := range pairByTime(unnamed, rest) {
+	for t, s := range pairByTime(unnamed, rel.children, named) {
 		if !cut.near(turns, t.Ts) {
 			claim(t.Tool.Agent, s)
 		}
@@ -363,20 +366,34 @@ func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *pro
 
 // pairByTime pairs each call with the session that began at that moment, or
 // ended when the call holds its report. Both must be clearly the nearest to
-// each other.
-func pairByTime(calls []*render.Turn, sessions []*prosav1.Session) map[*render.Turn]*prosav1.Session {
+// each other. named has the calls that name a session, which leave it to no
+// other call around them.
+func pairByTime(calls []*render.Turn, sessions []*prosav1.Session, named map[string][]time.Time) map[*render.Turn]*prosav1.Session {
+	const never = time.Duration(math.MaxInt64)
 	calls = slices.DeleteFunc(slices.Clone(calls), func(t *render.Turn) bool { return t.Ts.IsZero() })
-	gap := func(call, session int) time.Duration {
-		at, end := sessionSpan(sessions[session])
-		if calls[call].Tool.Agent.Report {
+	gap := func(t *render.Turn, s *prosav1.Session) time.Duration {
+		if slices.ContainsFunc(named[s.Id], func(at time.Time) bool { return at.Sub(t.Ts).Abs() <= spawnReach }) {
+			return never
+		}
+		at, end := sessionSpan(s)
+		if t.Tool.Agent.Report {
 			at = end
 		}
-		return calls[call].Ts.Sub(at).Abs()
+		return t.Ts.Sub(at).Abs()
 	}
 	out := map[*render.Turn]*prosav1.Session{}
 	for i, t := range calls {
-		k := clearlyNearest(len(sessions), func(k int) time.Duration { return gap(i, k) })
-		if k >= 0 && clearlyNearest(len(calls), func(i int) time.Duration { return gap(i, k) }) == i {
+		k := clearlyNearest(len(sessions), func(k int) time.Duration { return gap(t, sessions[k]) })
+		if k < 0 {
+			continue
+		}
+		// The launch of a subagent and its report both belong to it.
+		if clearlyNearest(len(calls), func(j int) time.Duration {
+			if calls[j].Tool.Agent.Report != t.Tool.Agent.Report {
+				return never
+			}
+			return gap(calls[j], sessions[k])
+		}) == i {
 			out[t] = sessions[k]
 		}
 	}
@@ -435,16 +452,19 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	var from, to time.Time
 	var tokens int64
 	started, linked := 0, 0
+	counted := map[string]bool{} // by the session, which several calls may name
 	for _, t := range calls {
 		a := t.Tool.Agent
-		if t.Tool.Failed == "" {
-			started++
-		}
 		f.Notices = f.Notices || a.Notice
 		f.Inherited = f.Inherited || a.Inherited
+		if t.Tool.Failed != "" || a.URL != "" && counted[a.ID] {
+			continue
+		}
+		started++
 		if a.URL == "" {
 			continue
 		}
+		counted[a.ID] = true
 		linked++
 		tokens += a.Tokens
 		if model := firstNonEmpty(a.Model, a.Agent); linked == 1 {

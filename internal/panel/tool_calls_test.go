@@ -159,6 +159,11 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 	require.Equal(t, []string{"agent-b"}, links(a, nil, []*prosav1.Session{a, b}, call{"Async agent launched\nagentId: b", ms(9000)}), "a subagent of a subagent is its sibling")
 	require.Equal(t, []string{""}, links(a, nil, nil, call{"Async agent launched\nagentId: b", ms(9000)}))
 	require.Equal(t, []string{"agent-b"}, links(a, nil, []*prosav1.Session{b}, call{"Async agent launched\nagentId: b", ms(100)}), "at work from its first second")
+	older := session("agent-b", "root", ms(-9000), time.Minute)
+	require.Equal(t, []string{"", "agent-b"}, links(a, nil, []*prosav1.Session{older},
+		call{"All good.\nagentId: b", ms(0)}, call{"All good.\nagentId: b", ms(9000)}), "a fork has the calls of its parent first")
+	require.Equal(t, []string{"agent-b", "agent-b"}, links(root, []*prosav1.Session{b}, nil,
+		call{"Async agent launched\nagentId: b", ms(100)}, call{"Async agent launched\nagentId: b", ms(9000)}), "named again")
 	copied := session("copied", "root", ms(0), time.Minute)
 	copied.Agent = "codex"
 	require.Equal(t, []string{""}, links(copied, nil, []*prosav1.Session{b}, call{`{"agent_id":"b"}`, ms(100)}), "a copy of the parent's history")
@@ -173,6 +178,8 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 	require.Equal(t, []string{"later"}, links(root, both, nil, call{"{\n  \"nickname\": \"Ada\",\n  \"task_name\": \"/root/x\"\n}", ms(100)}), "a launch in any layout")
 
 	alone := []*prosav1.Session{later}
+	require.Equal(t, []string{"later", "later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(300)}, call{"All good.", ms(60300)}), "its launch and its report")
+	require.Equal(t, []string{"later", ""}, links(root, alone, nil, call{`{"agent_id":"later"}`, ms(400)}, call{`{"task_name":"/root/x"}`, ms(300)}), "the name goes first")
 	require.Equal(t, []string{"later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2200)}), "1.9 s apart")
 	require.Equal(t, []string{""}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2400)}), "2.1 s apart")
 }
@@ -273,6 +280,11 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 	f := &render.Fleet{}
 	sumFleet(f, calls)
 	require.Equal(t, render.Fleet{Title: "2 subagents", Known: "1 of 2 found", Span: "1m"}, *f)
+
+	twice := &render.Fleet{}
+	again := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a", URL: "/a", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}}
+	sumFleet(twice, []render.Turn{again, again})
+	require.Equal(t, []string{"1 subagent", "1k"}, []string{twice.Title, twice.Tokens}, "a subagent that two calls name counts once")
 
 	views, err := loadViews()
 	require.NoError(t, err)
