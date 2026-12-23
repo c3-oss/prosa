@@ -92,9 +92,9 @@ func programs(ctx context.Context, dir string) []string {
 	return found
 }
 
-// links are the submodules and the like in the index of dir.
+// links are the submodules and the like of the whole repository, seen from dir.
 func links(ctx context.Context, dir string) (names []string) {
-	out, _ := git(ctx, dir, nil, "ls-files", "--stage", "-z")
+	out, _ := git(ctx, dir, nil, "ls-files", "--stage", "-z", ":(top)")
 	for entry := range strings.SplitSeq(out, "\x00") {
 		if about, name, _ := strings.Cut(entry, "\t"); strings.HasPrefix(about, "160000 ") {
 			names = append(names, name)
@@ -451,8 +451,15 @@ func (w workspace) nested(ctx context.Context) error {
 	only := func(name string) error {
 		return fmt.Errorf("the folder %s is a git project of its own, and its work is only in this copy. Ask the agent to make plain files of it, or take it out of %s yourself", name, w.Copy)
 	}
-	for _, name := range repositories(ctx, w.Copy) {
-		if said, err := git(ctx, filepath.Join(w.Copy, name), nil, "status", "--porcelain"); err != nil || said != "" {
+	for _, name := range links(ctx, w.Copy) {
+		dir := filepath.Join(w.Copy, name)
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+			if files, _ := os.ReadDir(dir); len(files) > 0 {
+				return only(name) // git looks at nothing in there
+			}
+			continue
+		}
+		if said, err := git(ctx, dir, nil, "status", "--porcelain"); err != nil || said != "" {
 			return only(name)
 		}
 	}
@@ -475,6 +482,12 @@ func (w workspace) nested(ctx context.Context) error {
 	return nil
 }
 
+// had says whether the project has this submodule without the changes.
+func (w workspace) had(ctx context.Context, name string) bool {
+	out, _ := git(ctx, w.Copy, []string{"GIT_LITERAL_PATHSPECS=1"}, "ls-tree", w.since(ctx), "--", name)
+	return strings.HasPrefix(out, "160000 ")
+}
+
 // plain lets git see the files of a folder that was a git project and is not
 // any more.
 func (w workspace) plain(ctx context.Context) {
@@ -483,7 +496,8 @@ func (w workspace) plain(ctx context.Context) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
 			continue
 		}
-		if files, _ := os.ReadDir(dir); len(files) > 0 {
+		// A submodule of the project is empty here until somebody asks for it.
+		if files, _ := os.ReadDir(dir); len(files) > 0 && !w.had(ctx, name) {
 			_, _ = git(ctx, w.Copy, []string{"GIT_LITERAL_PATHSPECS=1"}, "rm", "--quiet", "--cached", "--", name)
 		}
 	}

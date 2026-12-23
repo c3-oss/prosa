@@ -87,6 +87,13 @@ func New(o Options) (*Runner, error) {
 // Run works until ctx ends, and then stops the agents in an orderly way.
 func (r *Runner) Run(ctx context.Context) error {
 	lock, err := lockFile(r.disk.path("lock"))
+	for range 20 { // a look at the status holds it for a moment
+		if !errors.Is(err, ErrAlreadyOn) || ctx.Err() != nil {
+			break
+		}
+		sleep(ctx, 50*time.Millisecond)
+		lock, err = lockFile(r.disk.path("lock"))
+	}
 	if err != nil {
 		return err
 	}

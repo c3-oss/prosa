@@ -285,6 +285,17 @@ func TestTheMachineRefusesWhatItDoesNotAllow(t *testing.T) {
 	require.True(t, slices.ContainsFunc(entries, func(e Entry) bool { return e.Event == "refuse" && e.By == "Marlow" }))
 }
 
+func TestLookingAtTheStatusStopsNoRunner(t *testing.T) {
+	l := newLab(t, nil)
+	l.stop()
+	lock, err := lockFile(filepath.Join(l.home, "prosa", "runner", "lock"))
+	require.NoError(t, err)
+	time.AfterFunc(300*time.Millisecond, func() { _ = lock.Close() })
+	l.start()
+	l.ask("locked001", runs.Look, "say hello", nil)
+	l.wait("locked001", in(runs.Done))
+}
+
 func TestAStartHappensOnce(t *testing.T) {
 	l := newLab(t, nil)
 	require.Eventually(t, func() bool {
@@ -610,6 +621,11 @@ func TestWorkInASubmodule(t *testing.T) {
 	require.Contains(t, got.Error, "The folder up is a git project of its own")
 	copies, _ := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*", "up", "c.txt"))
 	require.Len(t, copies, 1)
+
+	l.ask("submod002", runs.Edit, "write up/c.txt two\nwrite b.txt two", nil)
+	l.wait("submod002", in(runs.Done))
+	l.keepFails("submod002", "folder up is a git project of its own")
+	require.Contains(t, l.git("ls-files", "--stage", "up"), "160000")
 }
 
 func TestAClosedFolderStopsItsAgent(t *testing.T) {
@@ -631,6 +647,8 @@ func TestSettingsOfARepositoryInside(t *testing.T) {
 	require.Equal(t, allow, judge(runs.Look, l.repo, bash("git status")))
 	l.git("-C", "app", "config", "filter.x.clean", "touch x")
 	require.Equal(t, refuse, judge(runs.Look, l.repo, bash("git status")))
+	require.NoError(t, os.Mkdir(filepath.Join(l.repo, "pkg"), 0o700))
+	require.Equal(t, refuse, judge(runs.Look, filepath.Join(l.repo, "pkg"), bash("git status")), "git looks at all of the project")
 	require.NoError(t, os.RemoveAll(filepath.Join(l.repo, "app", ".git")))
 	require.NoError(t, os.Mkdir(filepath.Join(l.repo, "app", ".git"), 0o700))
 	require.Equal(t, refuse, judge(runs.Look, l.repo, bash("git status")), "a broken one has no end")

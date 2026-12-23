@@ -372,6 +372,8 @@ func TestStoppingAReplyThatIsOnItsWay(t *testing.T) {
 	require.Nil(t, got.Messages[1].StartedAt)
 	l.report(t, 10, got.Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Stopped})
 	require.Equal(t, runs.Done, l.get(t, run.Id).Run.State)
+	l.report(t, 11, got.Messages[0].Id, &prosav1.Run{Id: run.Id, State: runs.Stopped, Error: "It does not fit."})
+	require.Equal(t, "It does not fit.", l.get(t, run.Id).Run.Error)
 }
 
 func TestFullFreedomDoesNotCarryOver(t *testing.T) {

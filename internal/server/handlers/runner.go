@@ -429,7 +429,10 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		case again && state == runs.Queued:
 			r.State, r.Error, r.Activity = runs.Queued, "", ""
 		case again && r.State == runs.Stopped && runs.Ended(state): // there was nothing left to stop
-			r.State, r.Error = state, problem
+			r.State = state
+			if r.Error == "" {
+				r.Error = problem
+			}
 		}
 		// seen turns off when a run comes to need its owner, or ends.
 		tag, err := tx.Exec(ctx, `
