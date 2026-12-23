@@ -72,6 +72,7 @@ function measure(wide) {
     known.set(el, out);
     return out;
   };
+  const margin = Math.min(...[...document.querySelectorAll('.top .brand, h1')].map(el => el.getBoundingClientRect().left)); // of the page
   const pen = document.createElement('canvas').getContext('2d');
   for (const field of document.querySelectorAll('input[placeholder]')) {
     const style = getComputedStyle(field);
@@ -93,7 +94,7 @@ function measure(wide) {
       const edge = clip.getBoundingClientRect();
       if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
       if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
-    } else if (!scrolls && box.right > wide + 1) say('outside', el);
+    } else if (!scrolls && (box.right > wide + 1 || !layer && box.left < margin - 1.5)) say('outside', el);
     const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
@@ -185,7 +186,7 @@ async function openTab() {
     const ready = Date.now();
     for (const width of widths) {
       await say('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
-      const found = await run(`new Promise(done => requestAnimationFrame(() => done((${measure})(${width}))))`);
+      const found = await run(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done((${measure})(${width})))))`);
       for (const { kind, where, text } of found) {
         const key = [kind, where, text].join('\t');
         const at = report.get(key) ?? { pages: new Set(), langs: new Set(), widths: new Set(), shapes: new Set() };
