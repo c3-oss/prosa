@@ -98,11 +98,13 @@ type factWindow struct {
 	From, To     time.Time // the window compared with
 	Compare      bool
 	Facts        []*fact
-	up           lineage
+	held         *sessionList // where Facts are from
 	badWindow    bool
 }
 
-func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
+// loadWindow reads the sessions of a window. A page that shows more than that
+// says from when on with reach.
+func (p *Panel) loadWindow(r *http.Request, last string, reach func(since time.Time) time.Time) (factWindow, error) {
 	since, until, err := parseDashboardWindow(last, nowFn().UTC())
 	if err != nil {
 		return factWindow{badWindow: true}, err
@@ -111,12 +113,24 @@ func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
 	if win.Compare {
 		win.From = since.Add(-until.Sub(since))
 	}
-	win.Facts, err = p.index.Facts(r.Context(), win.From.Add(-openCutoff))
-	win.up = p.index.lineage()
-	return win, err
+	first := win.From.Add(-openCutoff)
+	from := first
+	if reach != nil {
+		if far := reach(since); far.Before(from) {
+			from = far
+		}
+	}
+	if win.held, err = p.index.Read(r.Context(), from); err != nil {
+		return win, err
+	}
+	win.Facts = win.held.since(first)
+	return win, nil
 }
 
-func (win factWindow) fail(w http.ResponseWriter, err error) {
+func (win factWindow) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return // the page was closed
+	}
 	if win.badWindow {
 		http.Error(w, "bad last= "+err.Error(), http.StatusBadRequest)
 		return
@@ -128,7 +142,7 @@ func (win factWindow) fail(w http.ResponseWriter, err error) {
 // now applies ff to this window.
 func (win factWindow) now(ff factFilter) selection {
 	ff.Since, ff.Until = win.Since, win.Until
-	return ff.pick(win.Facts).folded(win.up)
+	return ff.pick(win.Facts).folded(win.held.up)
 }
 
 // before applies ff to the window before this one.
@@ -155,13 +169,13 @@ type pageFacts struct {
 
 // loadPage reads the page's window and filters and picks its sessions. It
 // answers the request itself when it returns nil.
-func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action string) *pageFacts {
+func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action string, reach func(since time.Time) time.Time) *pageFacts {
 	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, page)
-	win, err := p.loadWindow(r, last)
+	win, err := p.loadWindow(r, last, reach)
 	if err != nil {
-		win.fail(w, err)
+		win.fail(w, r, err)
 		return nil
 	}
 

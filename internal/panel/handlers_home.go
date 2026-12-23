@@ -119,45 +119,43 @@ func regionsOf(facts []*fact, regions []*regionSum) []string {
 
 // homeLog lists the days of the window, each with its projects and prompts.
 func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request) {
-	wf := p.loadPage(w, r, windowPageHome, "/")
+	asked := r.URL.Query()
+	day, dayGiven := parseDay(asked.Get("day"))
+	yearFrom := yearStart(nowFn())
+	var loadFrom time.Time // unset without the year
+	// The year needs far more sessions than the window. A cold index answers
+	// without it and the page asks again.
+	wf := p.loadPage(w, r, windowPageHome, "/", func(since time.Time) time.Time {
+		from := yearFrom
+		if dayGiven && addDays(day, -90).Before(from) {
+			from = addDays(day, -365)
+		}
+		if since.Before(from) {
+			from = since
+		}
+		from = from.Add(-openCutoff)
+		if !p.index.covers(from) && !dayGiven && asked.Get("year") == "" {
+			return since
+		}
+		loadFrom = from
+		return from
+	})
 	if wf == nil {
 		return
 	}
 	q := stripQuery(wf.Params, "session", "page", "year", "region", "date")
 	measure := wf.Now.measure(validMeasure(q.Get("by")))
 	places, regions := wf.Now.places(measure)
-
-	// The year needs far more sessions than the window. A cold index answers
-	// without it and the page asks again.
-	yearFrom := yearStart(nowFn())
-	day, dayGiven := parseDay(q.Get("day"))
-	loadFrom := yearFrom
-	if dayGiven && addDays(day, -90).Before(loadFrom) {
-		loadFrom = addDays(day, -365)
-	}
-	if wf.Since.Before(loadFrom) {
-		loadFrom = wf.Since
-	}
-	loadFrom = loadFrom.Add(-openCutoff)
-	pool := wf.between(wf.Facts, wf.From.Add(-openCutoff), wf.Until)
-	ready := p.index.covers(loadFrom) || dayGiven || wf.Params.Get("year") != ""
+	ready, from := !loadFrom.IsZero(), wf.From.Add(-openCutoff)
 	if ready {
-		all, err := p.index.Facts(r.Context(), loadFrom)
-		if r.Context().Err() != nil {
-			return // the page was closed while the year loaded
-		}
-		if err != nil {
-			slog.Error("home year failed", "err", err)
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		pool = wf.between(all, loadFrom, wf.Until)
+		from = loadFrom
 	}
+	pool := wf.between(wf.held.since(from), from, wf.Until)
 	fam := p.familiesFor(r, regionsOf(pool, regions))
 
 	dayURL := func(date string) string { return withQuery("/", q, "day", date) + "#days" }
 	o := dayOptions{
-		Measure: measure, Up: wf.up, Families: fam,
+		Measure: measure, Up: wf.held.up, Families: fam,
 		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), wf.Query) },
 		SessionURL: func(f *fact) string {
 			return "/sessions?" + url.Values{"last": {coveringWindow(f.Start)}, "place": {f.Place.Slug}, "session": {f.ID}}.Encode()

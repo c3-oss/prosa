@@ -130,10 +130,10 @@ func TestIndexFollowsTheServer(t *testing.T) {
 	read := func() []*fact {
 		t.Helper()
 		server.age(x, 10*time.Minute)
-		facts, err := x.Facts(t.Context(), since)
+		held, err := x.Read(t.Context(), since)
 		require.NoError(t, err)
-		require.True(t, slices.IsSortedFunc(facts, newer))
-		return facts
+		require.True(t, slices.IsSortedFunc(held.facts, newer))
+		return held.since(since)
 	}
 	server.push("parent", "", testRocket, now.AddDate(0, 0, -6), 100)
 	server.push("old", "", testRocket, now.AddDate(0, 0, -20), 1)
@@ -171,7 +171,7 @@ func TestIndexKeepsWhatChangedDuringAFullRead(t *testing.T) {
 	x := newSessionIndex(server.client(t))
 	since := now.AddDate(0, 0, -30)
 	server.push("first", "", testRocket, now.Add(-2*time.Hour), 1)
-	_, err := x.Facts(t.Context(), since)
+	_, err := x.Read(t.Context(), since)
 	require.NoError(t, err)
 
 	x.mu.Lock()
@@ -187,14 +187,14 @@ func TestIndexKeepsWhatChangedDuringAFullRead(t *testing.T) {
 				x.mu.Lock()
 				x.seenAt = x.seenAt.Add(-2 * indexCurrent)
 				x.mu.Unlock()
-				_, _ = x.Facts(context.Background(), since)
+				_, _ = x.Read(context.Background(), since)
 			})
 		}
 	}
 	server.mu.Unlock()
 	require.NoError(t, x.reloadAll(t.Context()))
 	require.False(t, x.fullDue())
-	require.Equal(t, []string{"second", "first"}, ids(x.loaded()))
+	require.Equal(t, []string{"second", "first"}, ids(x.loaded().facts))
 }
 
 // Sessions that move while a long list is read hide no other one, whether they
@@ -226,8 +226,9 @@ func TestIndexMissesNothingWhileSessionsMove(t *testing.T) {
 				}
 			}
 			x := newSessionIndex(server.client(t))
-			facts, err := x.Facts(t.Context(), at.AddDate(0, 0, -1))
+			held, err := x.Read(t.Context(), at.AddDate(0, 0, -1))
 			require.NoError(t, err)
+			facts := held.facts
 			seen := map[string]bool{}
 			for _, f := range facts {
 				seen[f.ID] = true
@@ -255,9 +256,9 @@ func TestSessionFromAClockAheadShowsUpInTime(t *testing.T) {
 	read := func() []string {
 		t.Helper()
 		server.age(x, 2*time.Minute)
-		facts, err := x.Facts(t.Context(), now.AddDate(0, 0, -1))
+		held, err := x.Read(t.Context(), now.AddDate(0, 0, -1))
 		require.NoError(t, err)
-		return ids(facts)
+		return ids(held.started())
 	}
 	require.Equal(t, []string{"one"}, read())
 	setNow(t, now.Add(31*time.Minute))
@@ -270,18 +271,18 @@ func TestIndexStandsInForAFailingServer(t *testing.T) {
 	x := newSessionIndex(server.client(t))
 	since := time.Now().AddDate(0, 0, -30)
 	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
-	_, err := x.Facts(t.Context(), since)
+	_, err := x.Read(t.Context(), since)
 	require.NoError(t, err)
 	server.mu.Lock()
 	server.fail = func(*prosav1.ListRequest) error { return errors.New("down") }
 	server.mu.Unlock()
 
 	server.age(x, 2*time.Minute)
-	facts, err := x.Facts(t.Context(), since)
+	held, err := x.Read(t.Context(), since)
 	require.NoError(t, err)
-	require.Len(t, facts, 1)
+	require.Len(t, held.facts, 1)
 	server.age(x, indexServeStale)
-	_, err = x.Facts(t.Context(), since)
+	_, err = x.Read(t.Context(), since)
 	require.Error(t, err)
 }
 
@@ -331,6 +332,22 @@ func TestRowsCountTheSubagentsThatThePageCounts(t *testing.T) {
 		require.Contains(t, getPage(t, p, page), `title="107 tokens, with its subagents"`, page)
 	}
 	require.Contains(t, getPage(t, p, "/sessions?last=7d&kind=orchestrator"), `title="116 tokens, with its subagents"`, "a kind picks sessions, not their subagents")
+}
+
+// An older day needs more sessions than the window, and their subagents too.
+func TestAnOlderDayCountsItsSubagents(t *testing.T) {
+	setNow(t, calTime("2026-07-20", "18:00"))
+	noon := calTime("2026-05-20", "12:00")
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("recent", "", testRocket, calTime("2026-07-19", "12:00"), 1)
+	server.push("parent", "", testRocket, noon, 100)
+	server.push("child", "parent", testRocket, noon.Add(time.Minute), 7)
+	getPage(t, p, "/?last=7d")
+	require.Len(t, p.index.loaded().facts, 1)
+	body := getPage(t, p, "/?last=7d&day=2026-05-20")
+	require.Contains(t, body, `title="107 tokens, with its subagents in this project that day"`)
+	require.NotContains(t, body, "child prompt")
 }
 
 // A subagent counts for the session at the top also when a filter leaves out

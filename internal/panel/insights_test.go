@@ -368,7 +368,7 @@ func TestNoProjectPageAsksForItsTools(t *testing.T) {
 // the counts its rates divide by.
 func TestErrorRateComesFromOneReport(t *testing.T) {
 	facts := []*fact{modelFact("known", "m", time.Now().Add(-time.Hour))}
-	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), index: newSessionIndex(nil)}
+	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), pick: func(_, _ time.Time) []*fact { return nil }}
 	s.reports.errors = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{
 		aRow("m", "2", "3", "8", `[["2026-05-20T10:00:00Z", "codex", "acme/rocket", "a"], ["2026-05-18T10:00:00Z", "codex", "acme/rocket", "c"]]`),
 		aRow("n", "1", "1", "8", `[["2026-05-19T10:00:00Z", "codex", "acme/rocket", "b"]]`), aRow("clean", "0", "4", "8", "[]"),
@@ -384,6 +384,24 @@ func TestErrorRateComesFromOneReport(t *testing.T) {
 	v = s.issuesTopic()
 	require.Equal(t, []string{"0%", "1"}, []string{v.Rate, v.Sessions})
 	require.Empty(t, v.Models)
+}
+
+// A session may leave the selection while its report is kept.
+func TestFlaggedSessionsStayAsCounted(t *testing.T) {
+	setNow(t, calTime("2026-05-20", "18:00"))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
+		"error_rates": {Rows: []*prosav1.AnalyticsRow{
+			aRow("m", "2", "2", "2", `[["2026-05-20T10:00:00Z", "codex", "acme/rocket", "moved"], ["2026-05-20T09:00:00Z", "codex", "acme/rocket", "stays"]]`),
+		}},
+	}})
+	server.push("stays", "", testRocket, calTime("2026-05-20", "09:00"), 1)
+	server.push("moved", "", testAnvil, calTime("2026-05-20", "10:00"), 1)
+	body := getPage(t, p, "/insights/issues?last=7d&project=rocket")
+	require.Contains(t, body, "session=moved")
+	require.Contains(t, body, "stays prompt")
+	require.NotContains(t, body, "moved prompt")
+	require.Contains(t, getPage(t, p, "/insights/issues?last=7d"), "moved prompt")
 }
 
 // A session without a main model is part of every share.
@@ -464,7 +482,7 @@ func TestTopicsKeepCostCoverage(t *testing.T) {
 	w, err := newInsightsWindow("7d", now)
 	require.NoError(t, err)
 	facts := insightsFacts(now)
-	s := &insightsScope{insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}}
+	s := &insightsScope{insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}, held: newSessionList(facts)}
 
 	spend := s.spendTopic()
 	require.Equal(t, []string{"$2.50", "$2.50 (partial)"}, []string{spend.SpendTotal, spend.SpendFull})

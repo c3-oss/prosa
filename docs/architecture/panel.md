@@ -139,6 +139,12 @@ from the index. Every page uses the same sums, so their figures agree.
 - Every 6 hours it loads the full list again in the background.
 - `warm` fills it when the panel starts, recent sessions first.
 
+What is in memory is a `sessionList`: the sessions and which one started which.
+A change makes a new list, and an old one stays as it is. A page takes one list
+and adds everything up from it, so its rows, figures and totals fit together
+also while sessions are pushed. Home asks for its window and the year, or an
+older day, in one read.
+
 `fact` is one session. A window is a `selection`: the sessions that started in
 it, and the part inside it of those already running. `tally` adds up sessions,
 tokens, spend and hours. Sessions, tokens and spend come from the first group,
@@ -182,7 +188,9 @@ the longest.
 A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
 its sessions were checked, how many were checked in all, also when none is
-flagged, and the latest flagged ones for the list. Reports that a page compares
+flagged, and the latest flagged ones for the list. A row of that list takes its
+prompt and figures from the index while its session still matches the filters,
+and is as the report has it otherwise. Reports that a page compares
 are one entry of the cache and always of one age: `error_rates` of the window and
 of the one before, which ends a microsecond earlier. The length of sessions and
 the figures of Delegation come from the index alone. The tools of a project

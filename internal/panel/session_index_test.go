@@ -337,9 +337,9 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 
 	warm := make(chan error, 1)
 	go func() {
-		_, err := x.Facts(context.Background(), older)
+		_, err := x.Read(context.Background(), older)
 		if err == nil {
-			_, err = x.Facts(context.Background(), everything)
+			_, err = x.Read(context.Background(), everything)
 		}
 		warm <- err
 	}()
@@ -347,8 +347,8 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 
 	page := make(chan int, 1)
 	go func() {
-		facts, _ := x.Facts(context.Background(), recent)
-		page <- len(facts)
+		held, _ := x.Read(context.Background(), recent)
+		page <- len(held.facts)
 	}()
 	time.Sleep(50 * time.Millisecond) // the page is waiting for the first load by now
 	close(recentGo)
@@ -362,7 +362,7 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	<-started
-	_, err := x.Facts(ctx, everything)
+	_, err := x.Read(ctx, everything)
 	require.ErrorIs(t, err, context.Canceled, "a closed page stops waiting")
 	close(allGo)
 	require.NoError(t, <-warm)
@@ -381,14 +381,14 @@ func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 		return &prosav1.ListResponse{Sessions: atlasSessions()}, nil
 	}
 	since := time.Now().AddDate(0, -6, 0)
-	_, err := x.Facts(t.Context(), since)
+	_, err := x.Read(t.Context(), since)
 	require.NoError(t, err)
 
 	x.mu.Lock()
 	seen := time.Now().Add(-10 * time.Minute)
 	x.asOf, x.seenAt, x.fullAt = seen, time.Now().Add(-10*time.Minute), time.Now().Add(-7*time.Hour)
 	x.mu.Unlock()
-	_, err = x.Facts(t.Context(), since)
+	_, err = x.Read(t.Context(), since)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return !x.fullDue() }, 5*time.Second, time.Millisecond)
 	mu.Lock()
@@ -422,7 +422,7 @@ func TestHoursStopAtTheWindow(t *testing.T) {
 		testFact("across", "github.com/b/y", since.Add(-30*time.Minute), time.Hour, 3),
 		testFact("left open", "github.com/a/x", since.Add(-2*time.Hour), 30*time.Hour, 1),
 	}
-	win := factWindow{Since: since, Until: since.Add(12 * time.Hour), From: since.Add(-12 * time.Hour), To: since.Add(-1), Compare: true, Facts: facts}
+	win := factWindow{Since: since, Until: since.Add(12 * time.Hour), From: since.Add(-12 * time.Hour), To: since.Add(-1), Compare: true, Facts: facts, held: newSessionList(facts)}
 
 	now, before := win.now(factFilter{}), win.before(factFilter{})
 	require.Equal(t, int64(1), now.sum().Sessions, "a session belongs to the window it started in")

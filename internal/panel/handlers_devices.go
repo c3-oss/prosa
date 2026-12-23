@@ -42,9 +42,9 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last, defaultLast := p.resolvePageWindow(r, windowPageDevices)
-	win, err := p.loadWindow(r, last)
+	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		win.fail(w, err)
+		win.fail(w, r, err)
 		return
 	}
 	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)

@@ -84,9 +84,9 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	r, devices := p.withDevices(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
-	win, err := p.loadWindow(r, last)
+	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		win.fail(w, err)
+		win.fail(w, r, err)
 		return
 	}
 	c := pickFilters(q)
@@ -111,7 +111,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		return withQuery("/profiles", carry, "agent", k.Agent, "profile", k.Profile)
 	}
 	lastUse := map[profileKey]time.Time{}
-	for _, f := range p.index.loaded() {
+	for _, f := range win.held.started() {
 		if k := profileOf(f); f.End.After(lastUse[k]) {
 			lastUse[k] = f.End
 		}

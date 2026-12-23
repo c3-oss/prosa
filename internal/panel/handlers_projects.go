@@ -33,7 +33,7 @@ type projectGroup struct {
 // handleProjects draws the window's projects as a map and lists them below
 // it. A region narrows both.
 func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
-	wf := p.loadPage(w, r, windowPageProjects, "/projects")
+	wf := p.loadPage(w, r, windowPageProjects, "/projects", nil)
 	if wf == nil {
 		return
 	}

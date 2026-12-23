@@ -281,7 +281,7 @@ func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children 
 			if s := byID[full]; s != nil {
 				return s
 			}
-			if f := p.index.byID(full); f != nil {
+			if f := p.index.loaded().byID(full); f != nil {
 				return f.S
 			}
 		}

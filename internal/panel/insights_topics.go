@@ -30,7 +30,7 @@ func (s *insightsScope) line(f *fact, url string) sessionLine {
 
 // delegators are the sessions that used subagents, those with the most first.
 func (s *insightsScope) delegators() []*fact {
-	out := slices.DeleteFunc(standing(s.facts, s.up), func(f *fact) bool { return f.Subs.Count == 0 })
+	out := slices.DeleteFunc(standing(s.facts, s.held.up), func(f *fact) bool { return f.Subs.Count == 0 })
 	slices.SortStableFunc(out, func(a, b *fact) int { return cmp.Compare(b.Subs.Count, a.Subs.Count) })
 	return out
 }
@@ -264,9 +264,11 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
-	for i, l := range v.Recent {
-		if f := s.index.byID(l.ID); f != nil {
-			v.Recent[i] = s.line(f, l.URL)
+	// The report may be older. A session that has left the selection since stays
+	// as the report has it.
+	for _, f := range s.pick(s.since, s.until) {
+		if i := slices.IndexFunc(v.Recent, func(l sessionLine) bool { return l.ID == f.ID }); i >= 0 {
+			v.Recent[i] = s.line(f, v.Recent[i].URL)
 		}
 	}
 	return v

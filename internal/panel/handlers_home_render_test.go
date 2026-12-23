@@ -57,11 +57,15 @@ func (s fakeDevicesService) List(context.Context, *connect.Request[prosav1.Devic
 type fakeAnalyticsService struct {
 	prosav1connect.UnimplementedAnalyticsServiceHandler
 	onReport func(*prosav1.GetReportRequest)
+	reports  map[string]*prosav1.GetReportResponse // in the place of the canned ones
 }
 
 func (s fakeAnalyticsService) GetReport(_ context.Context, req *connect.Request[prosav1.GetReportRequest]) (*connect.Response[prosav1.GetReportResponse], error) {
 	if s.onReport != nil {
 		s.onReport(req.Msg)
+	}
+	if out := s.reports[req.Msg.Report]; out != nil {
+		return connect.NewResponse(out), nil
 	}
 	row := func(vals ...string) *prosav1.AnalyticsRow { return &prosav1.AnalyticsRow{Values: vals} }
 	canned := map[string]*prosav1.GetReportResponse{

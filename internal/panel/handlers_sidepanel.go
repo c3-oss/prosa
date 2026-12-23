@@ -261,7 +261,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 			sibs := sibResp.Msg.Sessions
 			if len(children) == 0 {
 				family, trunk = sibs, nil
-				if f := p.index.byID(parentID); f != nil {
+				if f := p.index.loaded().byID(parentID); f != nil {
 					trunk = f.S
 				}
 			}

@@ -55,6 +55,40 @@ func (f *fact) whole() (tokens int64, cost session.CostSummary) {
 	return f.Tokens + f.Subs.Tokens, pricing.CombineCosts(f.Cost, f.Subs.Cost)
 }
 
+// sessionList is every session in memory at one moment. It never changes, so
+// the figures of a page that keeps to one fit together.
+type sessionList struct {
+	facts []*fact // newest first, those dated ahead of the clock too
+	up    lineage
+}
+
+func newSessionList(facts []*fact) *sessionList {
+	return &sessionList{facts: facts, up: lineageOf(facts)}
+}
+
+// started returns the sessions that have started. The clock of a device may be
+// ahead, so some start later.
+func (l *sessionList) started() []*fact {
+	now := nowFn()
+	return l.facts[sort.Search(len(l.facts), func(i int) bool { return !l.facts[i].Start.After(now) }):]
+}
+
+// since returns those that started at or after t.
+func (l *sessionList) since(t time.Time) []*fact {
+	facts := l.started()
+	n := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(t) })
+	return facts[:n:n]
+}
+
+func (l *sessionList) byID(id string) *fact {
+	for _, f := range l.facts {
+		if f.ID == id {
+			return f
+		}
+	}
+	return nil
+}
+
 // sessionIndex keeps the session list in memory so pages can group it by
 // project, a cut the server reports do not offer for tokens, spend or hours.
 type sessionIndex struct {
@@ -65,8 +99,7 @@ type sessionIndex struct {
 
 	mu     sync.RWMutex
 	filled chan struct{} // closed when a full read is in, then replaced
-	facts  []*fact       // newest first, those dated ahead of the clock too
-	up     lineage
+	held   *sessionList
 	since  time.Time
 	asOf   time.Time // where the next look for changes starts, by the server
 	seenAt time.Time // the last look, by this clock
@@ -78,7 +111,7 @@ func newSessionIndex(client interface {
 	List(context.Context, *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error)
 },
 ) *sessionIndex {
-	return &sessionIndex{load: make(chan struct{}, 1), look: make(chan struct{}, 1), filled: make(chan struct{}), list: func(ctx context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+	return &sessionIndex{load: make(chan struct{}, 1), look: make(chan struct{}, 1), filled: make(chan struct{}), held: &sessionList{}, list: func(ctx context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
 		resp, err := client.List(ctx, connect.NewRequest(req))
 		if err != nil {
 			return nil, err
@@ -87,9 +120,9 @@ func newSessionIndex(client interface {
 	}}
 }
 
-// Facts returns every session started at or after since, newest first, as the
-// server has them now.
-func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, error) {
+// Read returns the sessions as the server has them now, with all that started
+// at or after since. Older ones may be there too.
+func (x *sessionIndex) Read(ctx context.Context, since time.Time) (*sessionList, error) {
 	asked := time.Now()
 	if !x.covers(since) {
 		if err := x.reload(ctx, since); err != nil {
@@ -108,32 +141,14 @@ func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, err
 	if x.fullDue() {
 		x.reloadInBackground(ctx)
 	}
-
-	facts := x.loaded()
-	n, _ := slices.BinarySearchFunc(facts, since, func(f *fact, t time.Time) int {
-		if f.Start.Before(t) {
-			return 1
-		}
-		return -1
-	})
-	return facts[:n:n], nil
+	return x.loaded(), nil
 }
 
-// loaded returns the sessions in memory that have started, newest first. The
-// clock of a device may be ahead, so some start later.
-func (x *sessionIndex) loaded() []*fact {
-	x.mu.RLock()
-	facts := x.facts
-	x.mu.RUnlock()
-	now := nowFn()
-	return facts[sort.Search(len(facts), func(i int) bool { return !facts[i].Start.After(now) }):]
-}
-
-// lineage tells which session started which, of all in memory.
-func (x *sessionIndex) lineage() lineage {
+// loaded returns what is in memory without asking the server.
+func (x *sessionIndex) loaded() *sessionList {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	return x.up
+	return x.held
 }
 
 // covers reports whether everything since is already in memory.
@@ -145,7 +160,7 @@ func (x *sessionIndex) covers(since time.Time) bool {
 
 // regionRank sums the regions loaded so far, busiest first.
 func (x *sessionIndex) regionRank() []*regionSum {
-	_, regions := sumPlaces(x.loaded(), measureSessions)
+	_, regions := sumPlaces(x.loaded().started(), measureSessions)
 	return regions
 }
 
@@ -236,10 +251,10 @@ func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
 	if err != nil {
 		return err
 	}
-	facts = merge(facts, changed, since)
+	held := newSessionList(merge(facts, changed, since))
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.facts, x.up = facts, lineageOf(facts)
+	x.held = held
 	x.since, x.asOf, x.seenAt, x.fullAt = since, asOf, seenAt, time.Now()
 	close(x.filled)
 	x.filled = make(chan struct{})
@@ -254,7 +269,7 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 	}
 	defer func() { <-x.look }()
 	x.mu.RLock()
-	facts, since, asOf, seenAt := x.facts, x.since, x.asOf, x.seenAt
+	held, since, asOf, seenAt := x.held, x.since, x.asOf, x.seenAt
 	x.mu.RUnlock()
 	if asked.Sub(seenAt) < indexCurrent {
 		return nil
@@ -264,16 +279,12 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 	if err != nil {
 		return err
 	}
-	facts = merge(facts, changed, since)
-	x.mu.RLock()
-	up := x.up
-	x.mu.RUnlock()
 	if len(changed) > 0 {
-		up = lineageOf(facts)
+		held = newSessionList(merge(held.facts, changed, since))
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.facts, x.up, x.asOf, x.seenAt = facts, up, asOf, seenAt
+	x.held, x.asOf, x.seenAt = held, asOf, seenAt
 	return nil
 }
 
@@ -291,9 +302,6 @@ func newer(a, b *fact) int {
 // merge puts changed sessions in the place of their earlier versions. Pages may
 // still read old, so it stays as it is.
 func merge(old, changed []*fact, since time.Time) []*fact {
-	if len(changed) == 0 {
-		return old
-	}
 	next := make(map[string]*fact, len(changed))
 	for _, f := range changed {
 		next[f.ID] = f
@@ -678,15 +686,4 @@ func sharedHours(groups map[string]spans, key string) map[string]map[string]floa
 		})
 	}
 	return out
-}
-
-func (x *sessionIndex) byID(id string) *fact {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	for _, f := range x.facts {
-		if f.ID == id {
-			return f
-		}
-	}
-	return nil
 }

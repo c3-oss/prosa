@@ -47,18 +47,19 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if compare {
 		loadFrom = since.Add(-until.Sub(since))
 	}
-	all, err := p.index.Facts(r.Context(), loadFrom.Add(-openCutoff))
+	held, err := p.index.Read(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	all := held.since(loadFrom.Add(-openCutoff))
 	sel := pickFilters(q)
 	sel.Projects = nil
 	ff := factFilter{Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until}
 	inside := func(f *fact) bool { return f.Place.Holds(slug) }
 	window := ff.pick(all)
-	now, prev := window.where(inside).folded(p.index.lineage()), selection{}
+	now, prev := window.where(inside).folded(held.up), selection{}
 	facts := now.Facts
 	if compare {
 		pf := ff
@@ -66,7 +67,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		prev = pf.pick(all).where(inside)
 	}
 
-	here, lastSeen, known := p.index.find(slug)
+	here, lastSeen, known := held.find(slug)
 	if !known {
 		here = guessPlace(slug)
 	}
@@ -164,7 +165,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Known":       known,
 		"AllTimeURL":  withQuery(placeURL(slug), carry, "last", "all"),
 		"Trend":       placeTrend(facts, since, until, fam.land(here)),
-		"Days":        buildPlaceDays(facts, p.index.lineage(), sessionsQuery),
+		"Days":        buildPlaceDays(facts, held.up, sessionsQuery),
 		"DayLimit":    placeDays,
 		"SessionsURL": withQuery("/sessions", sessionsQuery),
 		"Agents":      agents,
@@ -181,10 +182,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 
 // find looks a slug up in everything loaded so far and says when it was
 // last active.
-func (x *sessionIndex) find(slug string) (place, time.Time, bool) {
+func (l *sessionList) find(slug string) (place, time.Time, bool) {
 	var out place
 	var last time.Time
-	for _, f := range x.loaded() {
+	for _, f := range l.started() {
 		if !f.Place.Holds(slug) {
 			continue
 		}

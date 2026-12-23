@@ -127,14 +127,13 @@ func (p *Panel) warmInsights(ctx context.Context, c filterChoice, last string) {
 type insightsScope struct {
 	insightsWindow
 	reports insightsReports
-	up      lineage
 	facts   []*fact
 	prev    []*fact // the window before, empty on "all"
 	year    []*fact // the trailing 53 weeks, for the time topic only
 	total   *tally
 	before  *tally
 	fam     *families
-	index   *sessionIndex
+	held    *sessionList
 	carry   func(path string, set ...string) string // path with this page's window and filters
 	pick    func(since, until time.Time) []*fact    // the filters over another window
 }
@@ -166,8 +165,8 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		loadFrom = yearSince
 	}
 	sel := pickFilters(q)
-	s := &insightsScope{insightsWindow: win, index: p.index}
-	all, err := p.index.Facts(r.Context(), loadFrom)
+	s := &insightsScope{insightsWindow: win}
+	s.held, err = p.index.Read(r.Context(), loadFrom)
 	if err == nil {
 		err = p.loadReports(r.Context(), s.reports.specs(sel, win, slug))
 	}
@@ -177,14 +176,14 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	all := s.held.since(loadFrom)
 	s.pick = func(since, until time.Time) []*fact {
 		return factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 			Since: since, Until: until,
 		}.apply(all)
 	}
-	s.up = p.index.lineage()
-	s.facts = foldSubagents(s.pick(win.since, win.until), s.up)
+	s.facts = foldSubagents(s.pick(win.since, win.until), s.held.up)
 	if !win.prevSince.IsZero() {
 		s.prev = s.pick(win.prevSince, win.since.Add(-1))
 	}

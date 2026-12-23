@@ -159,7 +159,7 @@ func (p *Panel) Serve(ctx context.Context) error {
 func (p *Panel) warm(ctx context.Context) {
 	now := nowFn().UTC()
 	for _, days := range []int{65, 100 * 366} {
-		if _, err := p.index.Facts(ctx, now.AddDate(0, 0, -days)); err != nil {
+		if _, err := p.index.Read(ctx, now.AddDate(0, 0, -days)); err != nil {
 			slog.Warn("session index warm-up failed", "err", err)
 			return
 		}

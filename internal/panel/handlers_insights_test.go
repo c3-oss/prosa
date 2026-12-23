@@ -212,7 +212,7 @@ func TestTopDelegatorsLinksAndCap(t *testing.T) {
 		}
 	}
 	up := lineageOf(facts)
-	s := &insightsScope{up: up, facts: foldSubagents(facts, up), fam: newFamilies()}
+	s := &insightsScope{held: &sessionList{up: up}, facts: foldSubagents(facts, up), fam: newFamilies()}
 	out := s.topDelegators(8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)

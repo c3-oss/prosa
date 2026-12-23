@@ -38,7 +38,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request) {
 	if from := yearFrom.Add(-openCutoff); ready && from.Before(loadFrom) {
 		loadFrom = from
 	}
-	all, err := p.index.Facts(r.Context(), loadFrom)
+	held, err := p.index.Read(r.Context(), loadFrom)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -47,12 +47,12 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	until := per.End.Add(-1)
+	all, until := held.since(loadFrom), per.End.Add(-1)
 	if per.Now.Before(until) {
 		until = per.Now
 	}
 	wf := p.pageOf(q, factWindow{
-		Since: per.Start, Until: until, From: per.PrevStart, To: per.PrevTo.Add(-1), Compare: true, Facts: all, up: p.index.lineage(),
+		Since: per.Start, Until: until, From: per.PrevStart, To: per.PrevTo.Add(-1), Compare: true, Facts: all, held: held,
 	}, windowSince(per.Start, per.Now))
 	measure := wf.Now.measure(validMeasure(q.Get("by")))
 	places, regions := wf.Now.places(measure)
@@ -61,7 +61,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request) {
 
 	links := calLinks{q: stripQuery(q, "view", "date"), today: per.Today}
 	d := &calDrawing{
-		period: per, work: newCalWork(foldSubagents(wf.between(all, calFrom, per.Now), wf.up), wf.up, per.Now), fam: fam, links: links,
+		period: per, work: newCalWork(foldSubagents(wf.between(all, calFrom, per.Now), held.up), held.up, per.Now), fam: fam, links: links,
 		carry: stripQuery(links.q, "project", "by"),
 	}
 	segs := d.work.segments(per.Start, per.End)

@@ -96,15 +96,15 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 	// A search goes to the server and does not wait for the index, which only
 	// fills the menus then.
-	all := p.index.loaded()
+	held := p.index.loaded()
 	if queryStr == "" {
-		if all, err = p.index.Facts(r.Context(), since); err != nil {
+		if held, err = p.index.Read(r.Context(), since); err != nil {
 			slog.Error("sessions index failed", "err", err)
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 	}
-	window := factFilter{Since: since, Until: until}.apply(all)
+	window := factFilter{Since: since, Until: until}.apply(held.since(since))
 	var scoped, matches []*fact // the rows of every project, and those of the chosen one
 	var hidden int              // subagents that a grouped list leaves out
 	if queryStr != "" {
@@ -141,7 +141,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			return out, subagents
 		}
 		scoped, _ = rows(filtered)
-		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel), p.index.lineage()))
+		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel), held.up))
 	}
 	if activeSort != sortRelevance {
 		sortFacts(matches, activeSort, activeDir, devices, groupSubagents)
@@ -218,7 +218,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		RegionURL: func(string) string { return "" },
 	}
 	if placeSel != "" {
-		if here, _, ok := p.index.find(placeSel); ok {
+		if here, _, ok := held.find(placeSel); ok {
 			opts.Here = here
 		}
 	}
