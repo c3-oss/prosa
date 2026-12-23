@@ -357,10 +357,11 @@ func (s Spec) tick(v, step float64) string {
 	return s.sign(s.Lang.Scaled(v, digits))
 }
 
-// format writes a value; bare leaves out the name of what it counts.
+// format writes a value; bare leaves out the name of what it counts, and the
+// cents.
 func (s Spec) format(v float64, bare bool) string {
 	l, abs := s.Lang, math.Abs(v)
-	if v > 0 && !bare { // a little is not nothing
+	if v > 0 { // a little is not nothing
 		switch {
 		case s.Unit == Dollars && v < 0.005:
 			return "<" + l.USD(0.01)

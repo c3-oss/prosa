@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -169,6 +170,24 @@ func TestALittleIsNotNothing(t *testing.T) {
 		if got := [2]string{s.format(0.0038, false), s.format(0, false)}; got != want {
 			t.Errorf("unit %v: got %q, want %q", unit, got, want)
 		}
+	}
+}
+
+// The tooltip of a stacked chart leaves out the layers that read as its zero.
+func TestTheTooltipKeepsALittle(t *testing.T) {
+	t.Parallel()
+	p := Spec{Lang: i18n.English, Unit: Hours, Stacked: true, Labels: []string{"Mon", "Tue"}, Datasets: []Dataset{
+		{Name: "a", Values: []float64{0.02, 0}}, {Name: "b", Values: []float64{3, 2}}, {Name: "c", Values: []float64{0, 1}},
+	}}.Plot()
+	var data struct {
+		Zero   string
+		Series []struct{ Values []string }
+	}
+	if err := json.Unmarshal([]byte(p.Data), &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Zero != "0h" || data.Series[0].Values[0] != "<0.1h" || data.Series[0].Values[1] != data.Zero {
+		t.Errorf("zero is %q and the little layer reads %q", data.Zero, data.Series[0].Values)
 	}
 }
 
