@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,7 +64,7 @@ func newRunsLab(t *testing.T) *runsLab {
 		other:  prosav1connect.NewRunnerServiceClient(srv.Client(), srv.URL, as("Bearer laptop-token")),
 		offer: &prosav1.Machine{
 			MaxFreedom: runs.Edit, MaxRunning: 1, MaxCostRun: 2,
-			Agents:  []*prosav1.MachineAgent{{Name: "claude-code", Efforts: []string{"low"}}, {Name: "codex", Problem: "Codex is not logged in"}},
+			Agents:  []*prosav1.MachineAgent{{Name: "claude-code", Efforts: []string{"low"}}, {Name: "codex", Models: []string{"gpt-6"}, Problem: "Codex is not logged in"}},
 			Folders: []*prosav1.MachineFolder{{Path: "/w/shop", Git: true, Remote: "github.com/marlow/shop"}, {Path: "/w/notes"}},
 		},
 	}
@@ -125,6 +126,9 @@ func TestRunsStayInsideWhatTheMachineOffers(t *testing.T) {
 		"folder by prefix": {func(r *prosav1.CreateRunRequest) { r.Folder = "/w/shopping" }, "not open to prosa"},
 		"too much freedom": {func(r *prosav1.CreateRunRequest) { r.Freedom = runs.Full }, "this much freedom"},
 		"unknown freedom":  {func(r *prosav1.CreateRunRequest) { r.Freedom = "yolo" }, "look, edit or full"},
+		"no number":        {func(r *prosav1.CreateRunRequest) { r.LimitUsd = math.NaN() }, "amount of dollars"},
+		"no such profile":  {func(r *prosav1.CreateRunRequest) { r.Profile = "work" }, "no profile called"},
+		"model of another": {func(r *prosav1.CreateRunRequest) { r.Model = "gpt-6" }, "a model of another agent"},
 		"unknown agent":    {func(r *prosav1.CreateRunRequest) { r.Agent = "bash" }, "does not offer"},
 		"agent with a problem": {
 			func(r *prosav1.CreateRunRequest) { r.Agent = "codex" }, "not logged in",
@@ -287,8 +291,64 @@ func TestStopAnswerAndReview(t *testing.T) {
 	require.Equal(t, runs.OrderStop, orders[0].Kind)
 	l.report(t, 2, m, &prosav1.Run{Id: run.Id, State: runs.Stopped, Review: runs.ReviewOpen, FilesChanged: 1})
 	require.NoError(t, control(run.Id, "keep"))
-	require.Equal(t, runs.OrderKeep, l.poll(t, orders[0].Key)[0].Kind)
+	require.NoError(t, control(run.Id, "keep"))
+	require.ErrorContains(t, control(run.Id, "discard"), "decided already: bringing", "the first decision counts")
+	orders = l.poll(t, orders[0].Key)
+	require.Len(t, orders, 1)
+	require.Equal(t, runs.OrderKeep, orders[0].Kind)
+	l.report(t, 3, m, &prosav1.Run{Id: run.Id, State: runs.Stopped, Review: runs.ReviewOpen, FilesChanged: 1})
+	require.NotEmpty(t, l.get(t, run.Id).Run.Activity, "a report from before the decision does not hide it")
+	l.poll(t, orders[0].Key)
+	require.ErrorContains(t, control(run.Id, "discard"), "decided already", "the machine is at it")
+	l.report(t, 4, m, &prosav1.Run{Id: run.Id, State: runs.Stopped, Review: runs.ReviewOpen, FilesChanged: 1, Error: "It does not fit."})
+	require.NoError(t, control(run.Id, "discard"), "keeping did not work, so there is a new decision")
 	require.ErrorContains(t, control(run.Id, "delete"), "stays in the record")
+}
+
+func TestAnAnswerSaysAllThatItShould(t *testing.T) {
+	one := &prosav1.RunQuestion{Kind: runs.Choice, Choices: []*prosav1.RunChoice{{}}}
+	two := &prosav1.RunQuestion{Kind: runs.Choice, Choices: []*prosav1.RunChoice{{}, {}}}
+	permission := &prosav1.RunQuestion{Kind: runs.Permission}
+	for name, tc := range map[string]struct {
+		q    *prosav1.RunQuestion
+		a    *prosav1.AnswerRunRequest
+		says string
+	}{
+		"allowed":             {permission, &prosav1.AnswerRunRequest{Allow: true}, ""},
+		"refused with a note": {permission, &prosav1.AnswerRunRequest{Note: "Use the other"}, ""},
+		"allowed with a note": {permission, &prosav1.AnswerRunRequest{Allow: true, Note: "Use the other"}, "only goes along when you don't allow it"},
+		"no answer":           {one, &prosav1.AnswerRunRequest{Allow: true, Answers: []string{" "}}, "choose an answer"},
+		"half an answer":      {two, &prosav1.AnswerRunRequest{Allow: true, Answers: []string{"a"}}, "asks 2 things"},
+		"both answers":        {two, &prosav1.AnswerRunRequest{Allow: true, Answers: []string{"a", "b"}}, ""},
+		"left to the agent":   {two, &prosav1.AnswerRunRequest{}, ""},
+	} {
+		if err := checkAnswer(tc.q, tc.a); tc.says == "" {
+			require.NoError(t, err, name)
+		} else {
+			require.ErrorContains(t, err, tc.says, name)
+		}
+	}
+}
+
+func TestTheMachineSaysWhereAndWhetherAllArrived(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	req := l.ask("/w/notes/deep/project", runs.Edit, "one")
+	run := l.create(t, req)
+	require.False(t, run.OwnCopy || run.InPlace, "the list does not have this folder")
+	require.False(t, l.poll(t)[0].Run.InPlace, "the machine hears that nobody asked for it")
+	m := l.get(t, run.Id).Messages[0].Id
+	l.report(t, 1, m, &prosav1.Run{Id: run.Id, State: runs.Running, OwnCopy: true, Unsent: true})
+	got := l.get(t, run.Id).Run
+	require.True(t, got.OwnCopy)
+	require.False(t, got.Unsent, "it is not at its end")
+	l.report(t, 2, m, &prosav1.Run{Id: run.Id, State: runs.Done, OwnCopy: true, Unsent: true})
+	require.True(t, l.get(t, run.Id).Run.Unsent)
+	l.report(t, 3, m, &prosav1.Run{Id: run.Id, State: runs.Done, OwnCopy: true})
+	require.False(t, l.get(t, run.Id).Run.Unsent)
+
+	req.InPlace = true
+	require.True(t, l.create(t, req).InPlace)
 }
 
 func TestAnOldRequestDoesNotStartByItself(t *testing.T) {

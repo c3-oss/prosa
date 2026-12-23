@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -22,6 +24,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/runs"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 const (
@@ -168,8 +171,8 @@ func (h *RunsHandler) ForgetMachine(ctx context.Context, req *connect.Request[pr
 
 // --- runs ----------------------------------------------------------------------
 
-const runColumns = `id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, limit_usd,
-	state, session_id, resume_session_id, context_session_id, activity, live_text, question, error, cost_usd,
+const runColumns = `id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, in_place, limit_usd,
+	state, session_id, unsent, resume_session_id, context_session_id, activity, live_text, question, error, cost_usd,
 	branch, review, files_changed, lines_added, lines_removed, asked_by, asked_via, seen,
 	created_at, started_at, finished_at, updated_at`
 
@@ -181,8 +184,8 @@ func scanRun(row pgx.Row) (*prosav1.Run, error) {
 		started, finished *time.Time
 	)
 	if err := row.Scan(
-		&r.Id, &r.DeviceId, &r.Title, &r.Agent, &r.Profile, &r.Folder, &r.ProjectRemote, &r.Model, &r.Effort, &r.Freedom, &r.OwnCopy, &r.LimitUsd,
-		&r.State, &r.SessionId, &r.ResumeSessionId, &r.ContextSessionId, &r.Activity, &r.LiveText, &question, &r.Error, &r.CostUsd,
+		&r.Id, &r.DeviceId, &r.Title, &r.Agent, &r.Profile, &r.Folder, &r.ProjectRemote, &r.Model, &r.Effort, &r.Freedom, &r.OwnCopy, &r.InPlace, &r.LimitUsd,
+		&r.State, &r.SessionId, &r.Unsent, &r.ResumeSessionId, &r.ContextSessionId, &r.Activity, &r.LiveText, &question, &r.Error, &r.CostUsd,
 		&r.Branch, &r.Review, &r.FilesChanged, &r.LinesAdded, &r.LinesRemoved, &r.AskedBy, &r.AskedVia, &r.Seen,
 		&created, &started, &finished, &updated,
 	); err != nil {
@@ -259,7 +262,7 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	run := &prosav1.Run{
 		Id: newRunID(), DeviceId: m.DeviceId, Title: runs.Title(prompt), Agent: msg.Agent, Profile: msg.Profile,
 		Folder: path.Clean(msg.Folder), Model: strings.TrimSpace(msg.Model), Effort: msg.Effort, Freedom: msg.Freedom,
-		LimitUsd: msg.LimitUsd, State: runs.Queued, ResumeSessionId: msg.ResumeSessionId, ContextSessionId: msg.ContextSessionId,
+		InPlace: msg.InPlace, LimitUsd: msg.LimitUsd, State: runs.Queued, ResumeSessionId: msg.ResumeSessionId, ContextSessionId: msg.ContextSessionId,
 		AskedBy: who.by, AskedVia: who.from,
 	}
 	if run.Freedom == "" {
@@ -271,7 +274,7 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	if err := h.checkSource(ctx, run); err != nil {
 		return nil, err
 	}
-	if err := checkOffer(m, run, msg.InPlace); err != nil {
+	if err := checkOffer(m, run); err != nil {
 		return nil, err
 	}
 
@@ -290,11 +293,11 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 			}
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO runs(id, request_id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, limit_usd,
+			INSERT INTO runs(id, request_id, device_id, title, agent, profile, folder, project_remote, model, effort, freedom, own_copy, in_place, limit_usd,
 			                 state, session_id, resume_session_id, context_session_id, asked_by, asked_via)
-			VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 			ON CONFLICT (request_id) DO NOTHING
-		`, run.Id, msg.RequestId, run.DeviceId, run.Title, run.Agent, run.Profile, run.Folder, run.ProjectRemote, run.Model, run.Effort, run.Freedom, run.OwnCopy,
+		`, run.Id, msg.RequestId, run.DeviceId, run.Title, run.Agent, run.Profile, run.Folder, run.ProjectRemote, run.Model, run.Effort, run.Freedom, run.OwnCopy, run.InPlace,
 			run.LimitUsd, run.State, run.SessionId, run.ResumeSessionId, run.ContextSessionId, run.AskedBy, run.AskedVia)
 		if err != nil {
 			return err
@@ -388,7 +391,7 @@ func (h *RunsHandler) checkSource(ctx context.Context, run *prosav1.Run) error {
 
 // checkOffer compares a run with what its machine offers. The machine checks
 // again, so this is here to answer early and in words.
-func checkOffer(m *prosav1.Machine, run *prosav1.Run, inPlace bool) error {
+func checkOffer(m *prosav1.Machine, run *prosav1.Run) error {
 	at := slices.IndexFunc(m.Agents, func(a *prosav1.MachineAgent) bool { return a.Name == run.Agent })
 	if at < 0 {
 		return refused("%s does not offer this agent", m.Name)
@@ -402,10 +405,15 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run, inPlace bool) error {
 	if !runs.ValidModel(run.Model) {
 		return invalid("%q does not look like the name of a model", run.Model)
 	}
+	if run.ResumeSessionId == "" {
+		if err := checkFits(m, at, run); err != nil {
+			return err
+		}
+	}
 	if err := checkFreedom(m, run.Freedom); err != nil {
 		return err
 	}
-	if run.LimitUsd < 0 {
+	if !(run.LimitUsd >= 0) || math.IsInf(run.LimitUsd, 0) { // also what is no number
 		return invalid("a limit is an amount of dollars")
 	}
 	if m.MaxCostRun > 0 {
@@ -425,7 +433,24 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run, inPlace bool) error {
 	if folder == nil {
 		return refused("%s is not open to prosa on %s. Run there: prosa runner allow %s", run.Folder, m.Name, run.Folder)
 	}
-	run.OwnCopy, run.ProjectRemote = folder.Git && !inPlace, folder.Remote
+	// The machine looks again: a project may be too deep to be on the list.
+	run.OwnCopy, run.ProjectRemote = folder.Git && !run.InPlace, folder.Remote
+	return nil
+}
+
+// checkFits refuses a model or a profile that belongs to another agent of the
+// machine, which a form may still have after the agent changed.
+func checkFits(m *prosav1.Machine, at int, run *prosav1.Run) error {
+	a := m.Agents[at]
+	if run.Profile != "" && run.Profile != session.DefaultProfile && !slices.Contains(a.Profiles, run.Profile) {
+		return invalid("this agent has no profile called %q", run.Profile)
+	}
+	if run.Model == "" || slices.Contains(a.Models, run.Model) {
+		return nil
+	}
+	if slices.ContainsFunc(m.Agents, func(o *prosav1.MachineAgent) bool { return slices.Contains(o.Models, run.Model) }) {
+		return invalid("%s is a model of another agent. Choose one of this agent", run.Model)
+	}
 	return nil
 }
 
@@ -560,6 +585,7 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 	if err != nil {
 		return nil, err
 	}
+	var id int64
 	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, m *prosav1.Machine, who asker) error {
 		if run.State == runs.Saved {
 			return refused("this run has not started yet")
@@ -574,11 +600,14 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 		if err := checkFreedom(m, freedom); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
+		err := tx.QueryRow(ctx, `
 			INSERT INTO run_messages(request_id, run_id, body, freedom, asked_by, asked_via) VALUES (NULLIF($1, ''), $2, $3, $4, $5, $6)
-			ON CONFLICT (request_id) DO NOTHING
-		`, req.Msg.RequestId, run.Id, body, freedom, who.by, who.from)
-		if err != nil || tag.RowsAffected() == 0 || !runs.Ended(run.State) {
+			ON CONFLICT (request_id) DO NOTHING RETURNING id
+		`, req.Msg.RequestId, run.Id, body, freedom, who.by, who.from).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) { // the same reply again
+			return tx.QueryRow(ctx, `SELECT id FROM run_messages WHERE request_id = $1`, req.Msg.RequestId).Scan(&id)
+		}
+		if err != nil || !runs.Ended(run.State) {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE runs SET state = 'queued', error = '', activity = '', seen = TRUE, updated_at = NOW() WHERE id = $1`, run.Id)
@@ -587,13 +616,16 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&prosav1.ReplyToRunResponse{Run: run}), nil
+	return connect.NewResponse(&prosav1.ReplyToRunResponse{Run: run, MessageId: id}), nil
 }
 
 func (h *RunsHandler) AnswerRun(ctx context.Context, req *connect.Request[prosav1.AnswerRunRequest]) (*connect.Response[prosav1.AnswerRunResponse], error) {
 	run, err := h.change(ctx, req.Msg.Id, req.Msg.AskedBy, func(tx pgx.Tx, run *prosav1.Run, _ *prosav1.Machine, who asker) error {
 		if run.State != runs.Waiting || run.Question == nil || run.Question.Id != req.Msg.QuestionId {
 			return refused("this question has been answered already")
+		}
+		if err := checkAnswer(run.Question, req.Msg); err != nil {
+			return err
 		}
 		answer := &prosav1.AnswerRunRequest{
 			Id: run.Id, QuestionId: req.Msg.QuestionId, Allow: req.Msg.Allow, Always: req.Msg.Always,
@@ -613,6 +645,34 @@ func (h *RunsHandler) AnswerRun(ctx context.Context, req *connect.Request[prosav
 		return nil, err
 	}
 	return connect.NewResponse(&prosav1.AnswerRunResponse{Run: run}), nil
+}
+
+// checkAnswer refuses an answer that says less, or something else, than the
+// person who gave it may think.
+func checkAnswer(q *prosav1.RunQuestion, a *prosav1.AnswerRunRequest) error {
+	if !a.Allow {
+		return nil
+	}
+	if q.Kind != runs.Choice {
+		if strings.TrimSpace(a.Note) != "" {
+			return refused("what you wrote only goes along when you don't allow it. Take it away to allow this, or refuse")
+		}
+		return nil
+	}
+	for i := range q.Choices {
+		if i >= len(a.Answers) || strings.TrimSpace(a.Answers[i]) == "" {
+			if len(q.Choices) == 1 {
+				return refused("choose an answer, write your own, or let the agent decide")
+			}
+			return refused("the agent asks %d things. Answer each, or let the agent decide", len(q.Choices))
+		}
+	}
+	return nil
+}
+
+// settling are the words for what a machine does about the changes.
+var settling = map[string]string{
+	runs.OrderKeep: "Bringing the changes into the project", runs.OrderBranch: "Putting the changes on a branch", runs.OrderDiscard: "Throwing the changes away",
 }
 
 func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosav1.ControlRunRequest]) (*connect.Response[prosav1.ControlRunResponse], error) {
@@ -664,9 +724,22 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			if !runs.Ended(run.State) {
 				return refused("wait until the agent is done, or stop it first")
 			}
-			return order(map[string]string{
-				runs.OrderKeep: "Bringing the changes into the project", runs.OrderBranch: "Putting the changes on a branch", runs.OrderDiscard: "Throwing the changes away",
-			}[req.Msg.Action])
+			// The first decision counts, until the machine says how it went.
+			var open string
+			if err := tx.QueryRow(ctx, `
+				SELECT COALESCE((SELECT kind FROM run_orders WHERE run_id = $1 AND kind IN ('keep', 'branch', 'discard') AND done_at IS NULL LIMIT 1), '')
+			`, run.Id).Scan(&open); err != nil {
+				return err
+			}
+			want := settling[req.Msg.Action]
+			switch decided := cmp.Or(settling[open], run.Activity); decided {
+			case "":
+				return order(want)
+			case want:
+				return nil
+			default:
+				return refused("this was decided already: %s", strings.ToLower(decided[:1])+decided[1:])
+			}
 		}
 		return invalid("a run can be started, stopped, kept, branched, discarded or deleted")
 	})

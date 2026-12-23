@@ -437,16 +437,19 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		// seen turns off when a run comes to need its owner, or ends.
 		tag, err := tx.Exec(ctx, `
 			UPDATE runs SET
-				state = $4, session_id = CASE WHEN $5 = '' THEN session_id ELSE $5 END, activity = $6, live_text = $7, question = $8, error = $9,
+				state = $4, session_id = CASE WHEN $5 = '' THEN session_id ELSE $5 END, live_text = $7, question = $8, error = $9,
 				cost_usd = $10, branch = $11, review = $12, files_changed = $13, lines_added = $14, lines_removed = $15,
-				changes = CASE WHEN $16 THEN $17::jsonb ELSE changes END,
+				changes = CASE WHEN $16 THEN $17::jsonb ELSE changes END, own_copy = $18, unsent = $19,
+				-- what was decided about the changes stays in sight until it is done
+				activity = CASE WHEN $6 = '' AND $9 = '' AND $12 = 'open' AND state = $4 AND EXISTS (
+					SELECT 1 FROM run_orders WHERE run_id = $1 AND kind IN ('keep', 'branch', 'discard') AND done_at IS NULL) THEN activity ELSE $6 END,
 				seen = CASE WHEN state <> $4 AND $4 <> 'running' THEN FALSE ELSE seen END,
 				started_at = CASE WHEN state = 'queued' OR started_at IS NULL THEN NOW() ELSE started_at END,
 				finished_at = CASE WHEN $4 IN ('running', 'waiting') THEN NULL WHEN state <> $4 OR finished_at IS NULL THEN NOW() ELSE finished_at END,
 				seq = $3, updated_at = NOW()
 			WHERE id = $1 AND device_id = $2 AND seq < $3
 		`, r.Id, device, req.Msg.Seq, r.State, r.SessionId, r.Activity, r.LiveText, question, r.Error,
-			r.CostUsd, r.Branch, r.Review, r.FilesChanged, r.LinesAdded, r.LinesRemoved, req.Msg.HasChanges, changes)
+			r.CostUsd, r.Branch, r.Review, r.FilesChanged, r.LinesAdded, r.LinesRemoved, req.Msg.HasChanges, changes, r.OwnCopy, r.Unsent && runs.Ended(r.State))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err // an older report
 		}
