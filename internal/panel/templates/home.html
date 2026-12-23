@@ -51,7 +51,7 @@
               <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
               <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
             </header>
-            <div class="strip" aria-hidden="true">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>
+            <div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>
             {{$day := .}}
             {{range .Places}}
               <section class="day-place">

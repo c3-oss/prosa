@@ -61,6 +61,9 @@
   // --- balloons --------------------------------------------------------------
   let held = null; // {block, title, text, at, opened, timer}
   let cooled = 0;
+  let stepped = false; // the focus moves by key
+
+  const words = new MutationObserver(() => hold(held.block, held.at));
 
   const landOf = block => [...block.classList].filter(c => /^[ft]\d+$/.test(c)).join(' ');
   const isColor = block => block.matches('.relief') || landOf(block) !== '';
@@ -113,6 +116,7 @@
 
   function speak() {
     const { block, text } = held;
+    if (!block.isConnected) return release();
     held.opened = true;
     const land = landOf(block);
     open('is-balloon ' + (land && 'is-land ' + land), !held.at);
@@ -120,10 +124,14 @@
     place();
   }
 
+  // Under the pointer the title is empty, so the browser shows neither it nor
+  // the title of a parent.
   function take() {
-    held.title = held.block.getAttribute('title');
-    held.block.removeAttribute('title');
-    held.text = (held.title ?? held.block.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
+    const { block, at } = held;
+    held.title = block.getAttribute('title');
+    held.text = (held.title ?? block.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
+    if (at) block.setAttribute('title', '');
+    words.observe(block, { attributeFilter: ['title', 'aria-label'] });
   }
 
   function hush() {
@@ -139,7 +147,12 @@
   function release() {
     if (!held) return;
     hush();
-    if (held.title !== null && !held.block.hasAttribute('title')) held.block.setAttribute('title', held.title);
+    words.disconnect();
+    const { block, title, at } = held;
+    if (at && block.getAttribute('title') === '') {
+      if (title === null) block.removeAttribute('title');
+      else block.setAttribute('title', title);
+    }
     held = null;
   }
 
@@ -166,17 +179,25 @@
   document.addEventListener('mousemove', ev => {
     if (!held?.at) return;
     held.at = { x: ev.clientX, y: ev.clientY };
-    if (held.block.hasAttribute('title')) hold(held.block, held.at); // its words changed
-    else if (held.opened) place();
+    if (held.opened) place();
   });
   document.documentElement.addEventListener('mouseleave', release);
   document.addEventListener('focusin', ev => {
     const block = ev.target.closest?.('[title], [data-tip], .heatmap-cell[data-date]');
-    if (block === ev.target && block.matches(':focus-visible') && (isColor(block) || !block.textContent.trim())) hold(block);
+    if (block !== ev.target || !stepped || !block.matches(':focus-visible')) return;
+    if (isColor(block) || block.dataset.tip !== undefined || !block.textContent.trim()) hold(block);
   });
   document.addEventListener('focusout', () => { if (held && !held.at) release(); });
-  document.addEventListener('pointerdown', hush);
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') hush(); });
+  document.addEventListener('pointerdown', () => {
+    stepped = false;
+    hush();
+  });
+  document.addEventListener('keydown', ev => {
+    stepped = /^(Tab|Arrow|Home|End)/.test(ev.key);
+    if (ev.key !== 'Escape' || !held?.opened) return;
+    if (!held.at) ev.preventDefault(); // the next one closes what is behind
+    hush();
+  }, true);
   document.addEventListener('scroll', () => {
     if (held?.opened) held.at ? hush() : place();
   }, { capture: true, passive: true });
@@ -184,4 +205,7 @@
     release();
     tip?.remove();
   });
+  for (const type of ['htmx:afterSwap', 'htmx:historyRestore']) {
+    document.addEventListener(type, () => { if (held && !held.block.isConnected) release(); });
+  }
 })();

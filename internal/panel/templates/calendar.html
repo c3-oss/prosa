@@ -105,7 +105,7 @@
   {{range .Weeks}}
     <div class="cal-week">
       {{range .}}
-        {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" data-tip title="{{.Title}}">
+        {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}">
           <span class="cal-date-head"><strong>{{.Num}}</strong>{{if .Sessions}}<span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}<small>{{.Sessions}}</small></span>{{end}}</span>
           {{if .Rows}}<span class="cal-date-rows">{{range .Rows}}<span class="{{.Land}}"><span>{{.Name}}</span><b>{{.Value}}</b></span>{{end}}</span>{{end}}
           {{if .Rest}}<span class="cal-date-rest">{{.Rest}} more</span>{{end}}
@@ -126,7 +126,7 @@
         {{range .Weekdays}}<span class="cal-mini-name" aria-hidden="true">{{slice . 0 1}}</span>{{end}}
         {{range .Weeks}}{{range .}}
           {{if .Outside}}<span></span>
-          {{else if .URL}}<a class="{{.Land}}{{if .Level}} is-level-{{.Level}}{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}" data-tip title="{{.Title}}">{{.Num}}</a>
+          {{else if .URL}}<a class="{{.Land}}{{if .Level}} is-level-{{.Level}}{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}">{{.Num}}</a>
           {{else}}<span class="is-off">{{.Num}}</span>{{end}}
         {{end}}{{end}}
       </div>

@@ -52,6 +52,10 @@
   document.addEventListener('focusout', ev => { if (ev.target.matches?.('.chart-plot')) hide(); });
   document.addEventListener('keydown', ev => {
     if (!ev.target.matches?.('.chart-plot')) return;
+    if (ev.key === 'Escape' && active) {
+      ev.preventDefault();
+      return hide();
+    }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
     if (!step) return;
     ev.preventDefault();
