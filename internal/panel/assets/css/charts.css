@@ -42,6 +42,14 @@
   vector-effect: non-scaling-stroke;
 }
 
+.series {
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.series.is-dim {
+  opacity: 0.18;
+}
+
 .is-columns .series {
   stroke-width: 1px;
 }

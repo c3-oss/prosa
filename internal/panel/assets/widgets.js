@@ -151,6 +151,70 @@
   foldLists(document);
   document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
 
+  // --- tables in the order of a column -----------------------------------------
+  const units = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
+
+  // What a cell is worth: 35.2b is more than 803m, and n/a comes last.
+  function worth(cell) {
+    const [, number, unit] = cell.textContent.replace(/[,~$<\s]/g, '').match(/^([\d.]+)([kmbt]?)/) || [];
+    return number ? number * (units[unit] || 1) : NaN;
+  }
+
+  // Bars that stand beside the numbers show the column that gives the order.
+  function drawBars(rows, at) {
+    const values = rows.map(row => worth(row.cells[at]) || 0), most = Math.max(...values);
+    rows.forEach((row, i) => {
+      const bar = row.querySelector('.bar:only-child');
+      if (bar && most) bar.style.width = 100 * values[i] / most + '%';
+    });
+  }
+
+  function sortBy(head) {
+    const table = head.closest('table'), body = table.tBodies[0], at = head.cellIndex;
+    const byNumber = head.matches('.n') || at > 0;
+    const down = head.ariaSort ? head.ariaSort !== 'descending' : byNumber;
+    const rows = [...body.rows], shown = rows.filter(row => !row.hidden).length;
+    rows.sort((a, b) => {
+      const [x, y] = [a, b].map(row => (byNumber ? worth(row.cells[at]) : row.cells[at].textContent.trim()));
+      if (!byNumber) return (down ? -1 : 1) * x.localeCompare(y);
+      return Number.isNaN(x) - Number.isNaN(y) || (down ? y - x : x - y);
+    });
+    rows.forEach((row, i) => { row.hidden = i >= shown; });
+    body.append(...rows);
+    if (byNumber) drawBars(rows, at);
+    table.querySelectorAll('[aria-sort]').forEach(other => other.removeAttribute('aria-sort'));
+    head.ariaSort = down ? 'descending' : 'ascending';
+  }
+
+  // The server's order is by the first column whose numbers only go down.
+  function sortable(root) {
+    root.querySelectorAll('table[data-sort]').forEach(table => {
+      table.removeAttribute('data-sort');
+      const rows = [...table.tBodies[0].rows];
+      if (rows.length < 2) return;
+      let found = false;
+      [...table.tHead.rows[0].cells].forEach((head, at) => {
+        if (!head.textContent) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'th-sort';
+        button.append(...head.childNodes);
+        head.append(button);
+        if (found || at === 0) return;
+        const values = rows.map(row => worth(row.cells[at]));
+        found = values.every((v, i) => !i || !(v > values[i - 1]));
+        if (found) head.ariaSort = 'descending';
+      });
+    });
+  }
+
+  document.addEventListener('click', ev => {
+    const button = ev.target.closest('.th-sort');
+    if (button) sortBy(button.parentElement);
+  });
+
+  sortable(document);
+
   // --- pick a day ----------------------------------------------------------------
   document.addEventListener('click', ev => {
     const button = ev.target.closest('.day-pick .btn');

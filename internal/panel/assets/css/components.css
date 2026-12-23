@@ -267,6 +267,19 @@
   align-items: center;
 }
 
+.legend-pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.legend-pick[aria-pressed="true"] .swatch {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+
 .legend .swatch,
 .tip .swatch {
   background: var(--mark, var(--land));
@@ -370,6 +383,36 @@
 
 .table-scroll {
   overflow: auto;
+}
+
+/* The name of a column, which puts the table in its order. */
+.th-sort {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+[aria-sort] .th-sort {
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+}
+
+[aria-sort] .th-sort::after {
+  content: "\2193";
+  display: inline-block;
+  margin-left: 4px;
+}
+
+[aria-sort="ascending"] .th-sort::after {
+  content: "\2191";
 }
 
 .table {

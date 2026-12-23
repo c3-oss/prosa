@@ -47,6 +47,33 @@
     show(plot, data.columns ? Math.floor(part * data.labels.length) : Math.round(part * (data.labels.length - 1)));
   }
 
+  // --- one series of several ---------------------------------------------------
+  // The pointer picks a series out for as long as it is on its name, and the
+  // swatch keeps it.
+  const chartOf = item => item.closest('.sheet, .topic')?.querySelector('.chart-plot svg, .mini-plot svg');
+  const keptIn = legend => legend.querySelector('[aria-pressed="true"]')?.parentElement;
+
+  function pickOut(item, svg) {
+    svg?.querySelectorAll('.series').forEach(path => {
+      path.classList.toggle('is-dim', !!item && path.getAttribute('class').replace(' is-dim', '') !== 'series ' + item.dataset.series);
+    });
+  }
+
+  document.addEventListener('pointerover', ev => {
+    const item = ev.target.closest?.('.legend [data-series]');
+    const left = ev.relatedTarget?.closest?.('.legend [data-series]');
+    if (item === left) return;
+    if (item) pickOut(item, chartOf(item));
+    else if (left) pickOut(keptIn(left.parentElement), chartOf(left));
+  });
+  document.addEventListener('click', ev => {
+    const pick = ev.target.closest?.('.legend-pick');
+    if (!pick) return;
+    const item = pick.parentElement, on = pick.getAttribute('aria-pressed') !== 'true';
+    item.parentElement.querySelectorAll('.legend-pick').forEach(other => other.setAttribute('aria-pressed', String(on && other === pick)));
+    pickOut(on ? item : null, chartOf(item));
+  });
+
   document.addEventListener('pointermove', track);
   document.addEventListener('pointerdown', track);
   document.addEventListener('focusout', ev => { if (ev.target.matches?.('.chart-plot')) hide(); });

@@ -46,7 +46,7 @@
 
         <section class="sheet">
           {{template "sheet-head" (list "Tokens and spend per profile")}}
-          <table class="table fleet-rank">
+          <table class="table fleet-rank" data-sort>
             <thead><tr><th>Profile</th><th>Tokens</th><th class="n fleet-wide">Sessions</th><th class="n">Spend</th></tr></thead>
             <tbody>
               {{range .Rows}}

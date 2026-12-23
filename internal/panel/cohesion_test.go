@@ -20,7 +20,7 @@ var controlClasses = []string{"btn", "link-btn", "tab", "input", "top-link"}
 
 // ownControls have a look of their own on purpose. docs/panel/components.md
 // says why.
-var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|tool-group-summary|tool-entry-summary|thinking-summary|blk|cal-|menu-)`)
+var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|cal-|menu-)`)
 
 func readAll(t *testing.T, fsys fs.FS, pattern string) map[string]string {
 	t.Helper()
