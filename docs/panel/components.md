@@ -436,6 +436,32 @@ that session in place.
 
 ---
 
+## Runs
+
+`runs.html` has the parts that the Agents page and a run share.
+
+- `run-line` is a run in a [list](#lists), in the columns of sessions. Its state
+  is a `.tag`: filled when it works or needs you, red when it went wrong. A run that
+  is just done has none.
+- `run-ask` is a question of an agent with its form. A choice is a list of
+  options with a field for your own words. A permission shows the whole command
+  and says what **Always allow** covers. On the page of a run it has an accent
+  edge (`.run-asks`).
+- `.run-freedom` is a row of three cards, **Look**, **Edit** and **Full**, that say
+  what they mean here. In a reply it is `.seg`.
+- `.run-file` folds the changes of a file. Lines have a number, a sign and a
+  background of `--ok` or `--danger`, so color is never alone. A long line scrolls
+  inside its file.
+- `.run-pulse` is a dot that breathes while an agent works, and `.run-dot` a
+  steady one for a machine that is on.
+
+Pages with `data-live` keep up by themselves. `agents.js` asks for the page again
+when `/events` has news, and replaces only the `[data-part]` that are different. A
+part that somebody types in stays. A part with `data-grows` gets only what is new,
+so the transcript does not jump.
+
+---
+
 ## Subagent axis
 
 `branches.go` lays the parent and its subagents on one time axis. Each row

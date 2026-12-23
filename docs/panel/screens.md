@@ -12,7 +12,7 @@ Every signed-in page has a bar on top and one column of content below it.
 
 ```
 +--------------------------------------------------------------------+
-| prosa  Home Sessions Projects Insights Profiles Devices            |
+| prosa  Home Sessions Projects Agents 2 Insights Profiles Devices   |
 |                               [Search sessions  /] 3 new Settings  |
 +--------------------------------------------------------------------+
 | Headline                                                           |
@@ -26,6 +26,7 @@ Every signed-in page has a bar on top and one column of content below it.
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
   It folds away up to 960 px wide, and Sessions has its own.
+- The number on **Agents** counts the runs that wait for you.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
@@ -198,6 +199,49 @@ side lists of agents, models, tools, folders, profiles and devices. A list needs
 two entries. What every session has in common is one sentence, such as "Every
 session here ran in Codex, on Laptop". Other projects of the region close the
 page.
+
+---
+
+## Agents `/agents`
+
+Starts agents and says what they need. The headline is the state of things, such
+as "2 runs need you". For what a run is and what the words mean, see
+[running agents](../running-agents.md).
+
+![Agents: what needs you, the form and the machines](screenshots/agents.png)
+
+- **Needs you**: questions of agents, answered right here, and work to look at.
+- **What should be done?** The form knows what each machine offers. A choice that
+  a machine does not allow says so. It begins with the project, agent and model of
+  the last run, and always with **Look**.
+- **Working**, **Up next**, **Later** and **Finished**. A finished run that you have
+  not opened is bold.
+- At the side, each machine: on or away, its agents, the most freedom, limits
+  and folders. **Add a machine** has the command.
+- Without a machine, the page explains the three steps to the first one, and
+  turns into the form when a machine arrives.
+
+### Run `/agents/runs/<id>`
+
+Has the frame of an open session, in the color of the project.
+
+![A run that is done, with its changes to decide about](screenshots/agents-run.png)
+
+- **Header**: title, state, agent and model, machine, time, cost and changes, and
+  **Stop**, or **Run again** when it is over.
+- The [transcript](components.md#transcript) grows while the agent works, with
+  the text it is writing and what it does now below. The page follows when you
+  are at its end.
+- **A question** stands below the conversation, and the page opens there.
+- **What changed**: each file with its changed lines. They open when the agent is
+  done, up to 400 lines, with **Keep the changes**, **Leave on a branch** and
+  **Throw away**.
+- **Reply**, with how much the agent may do.
+- **Details**: freedom, folder, branch, model, limit, tokens, the session, the
+  command to go on in a terminal, and who asked for each message.
+
+An open session has **Continue**, which goes to the form or to the run that the
+session belongs to.
 
 ---
 
