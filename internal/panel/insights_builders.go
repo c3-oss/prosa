@@ -497,7 +497,7 @@ func buildSubagents(delegators []*fact) subagentsView {
 		if by[f.Agent] == nil {
 			by[f.Agent] = &sum{}
 		}
-		n := int64(len(f.Subs.IDs))
+		n := f.Subs.Count
 		for _, one := range []*sum{&all, by[f.Agent]} {
 			one.parents, one.children, one.most = one.parents+1, one.children+n, max(one.most, n)
 		}
@@ -539,7 +539,7 @@ func buildFanoutHistogram(delegators []*fact) fanoutView {
 	counts := map[string]int64{}
 	var max, total int64
 	for _, f := range delegators {
-		c := len(f.Subs.IDs)
+		c := f.Subs.Count
 		var bucket string
 		switch {
 		case c == 1:

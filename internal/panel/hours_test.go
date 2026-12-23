@@ -131,7 +131,7 @@ func TestCalendarStartsADayAtItsFirstHour(t *testing.T) {
 	loc := zone(t, "America/Santiago")
 	sunday := time.Date(2026, 9, 6, 1, 0, 0, 0, loc)
 	facts := []*fact{testFact("night", "github.com/a/x", sunday.Add(-30*time.Minute), 2*time.Hour, 1)}
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-09-06", sunday.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{period: newCalPeriod(calDay, "2026-09-06", sunday.AddDate(0, 0, 3)), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
 	segs := d.work.segments(d.period.Start, d.period.End)["2026-09-06"]
 	require.Len(t, segs, 1)
 	require.Equal(t, []float64{1, 2.5}, []float64{segs[0].From, segs[0].To})
@@ -160,7 +160,7 @@ func TestHoursStopAtTheEndOfTheWindow(t *testing.T) {
 
 	year := buildYearStrip([]*fact{f}, yearStart(now), now, now, measureHours, "", func(string) string { return "" })
 	require.Contains(t, year.Days[len(year.Days)-1].Title, "10m")
-	work := newCalWork([]*fact{f}, now)
+	work := newCalWork([]*fact{f}, nil, now)
 	require.Equal(t, now, work.Blocks[0].End)
 }
 
@@ -200,7 +200,7 @@ func TestProjectPartsAddUpToTheDay(t *testing.T) {
 	require.Equal(t, []dayBar{{days[0].Bars[0].Land, "a: 1h 30m of 2h", 75}, {days[0].Bars[1].Land, "b: 30m of 2h", 25}}, days[0].Bars)
 	require.Equal(t, "2h", days[0].Places[0].Value, "the project itself ran for two hours")
 
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
+	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
 	shares := d.shares(d.work.segments(d.period.Start, d.period.End))
 	require.Equal(t, []string{"1h 30m", "30m"}, []string{shares[0].Value, shares[1].Value})
 	require.InDelta(t, d.work.hoursIn(d.period.Start, d.period.End), shares[0].Grow+shares[1].Grow, 1e-3)
@@ -212,10 +212,12 @@ func TestEveryListCountsFoldedSubagents(t *testing.T) {
 	child := testFact("child", rocket, nine.Add(10*time.Minute), 10*time.Minute, 7)
 	child.Parent = "parent"
 	facts := []*fact{testFact("next", rocket, nine.Add(30*time.Minute), 10*time.Minute, 3), child, testFact("parent", rocket, nine, 30*time.Minute, 100)}
-	facts = foldSubagents(facts)
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
+	up, o := lineageOf(facts), testDayOptions(measureSessions)
+	o.Up = up
+	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), o)
+	facts = foldSubagents(facts, up)
+	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, up, time.Time{}), fam: newFamilies()}
 	segs := d.work.segments(d.period.Start, d.period.End)["2026-05-20"]
-	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), testDayOptions(measureSessions))
 	for name, rows := range map[string][]sessionLine{
 		"popover": d.rows(d.work.Items, false), "agenda": d.entries(nine, segs, nil, nil)[0].Titles,
 		"day log": days[0].Places[0].Works, "latest": latestSessions(facts[2:], newFamilies(), 5, nil),
@@ -360,7 +362,7 @@ func TestCalendarTellsTheRepeatedHourApart(t *testing.T) {
 	zone(t, "America/New_York")
 	at := time.Date(2026, 11, 1, 5, 50, 0, 0, time.UTC)
 	facts := []*fact{testFact("night", "github.com/a/x", at, 20*time.Minute, 1)}
-	w := newCalWork(facts, time.Time{})
+	w := newCalWork(facts, nil, time.Time{})
 	s := w.segments(localDay(at), nextDay(at))["2026-11-01"][0]
 	require.InDelta(t, 1.0/3, s.To-s.From, 1e-9, "as long as it ran")
 	require.Equal(t, "01:50 EDT to 01:10 EST", calRange(s.Start, s.End))

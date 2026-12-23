@@ -179,7 +179,7 @@ func (d *calDrawing) popover(p calPopover) string {
 // countItems counts the sessions the owner started and all their subagents.
 func countItems(items []*calItem) (own, subagents int) {
 	for _, it := range items {
-		subagents += len(it.Subs.IDs)
+		subagents += int(it.Subs.Count)
 		if it.apart() {
 			subagents++
 		} else {

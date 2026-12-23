@@ -99,10 +99,10 @@ func newSessionLine(f *fact, url string) sessionLine {
 	title, plain := promptTitle(f.Prompt)
 	l := sessionLine{
 		ID: f.ID, URL: url, When: clock(f.Start), WhenFull: stampSeconds(f.Start), Title: title, Full: f.Prompt, Plain: plain,
-		Kinds: f.Kinds, Subagents: int64(len(f.Subs.IDs)), Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)), at: f.Start,
+		Kinds: f.Kinds, Subagents: f.Subs.Count, Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)), at: f.Start,
 	}
 	l.use(f.whole())
-	if len(f.Subs.IDs) > 0 {
+	if f.Subs.Count > 0 {
 		l.With = ", with its subagents"
 	}
 	return l

@@ -3,24 +3,123 @@ package panel
 import (
 	"slices"
 	"sort"
+
+	"github.com/c3-oss/prosa/internal/pricing"
 )
 
-// standing leaves out the sessions that another one of the list stands for.
-func standing(facts []*fact) []*fact {
-	covered := map[string]bool{}
+// lineage is the parent of every subagent. Sessions that lead to each other
+// have none.
+type lineage map[string]string
+
+func lineageOf(facts []*fact) lineage {
+	up := lineage{}
 	for _, f := range facts {
-		for _, id := range f.Subs.IDs {
-			covered[id] = true
+		if f.Parent != "" {
+			up[f.ID] = f.Parent
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(facts), func(f *fact) bool { return covered[f.ID] })
+	walk := make(map[string]int, len(up))
+	for i, f := range facts {
+		id := f.ID
+		for up[id] != "" && walk[id] == 0 {
+			walk[id], id = i+1, up[id]
+		}
+		if walk[id] != i+1 {
+			continue
+		}
+		for up[id] != "" { // around the loop
+			next := up[id]
+			delete(up, id)
+			id = next
+		}
+	}
+	return up
+}
+
+// within gives the place of the nearest session above each of facts that is
+// among them too, or -1.
+func (up lineage) within(facts []*fact) []int {
+	at := make(map[string]int, len(facts))
+	for i, f := range facts {
+		at[f.ID] = i
+	}
+	out := make([]int, len(facts))
+	var passed []string
+	for i, f := range facts {
+		out[i], passed = -1, passed[:0]
+		for id := up[f.ID]; id != ""; id = up[id] {
+			if j, ok := at[id]; ok {
+				out[i] = j
+				break
+			}
+			passed = append(passed, id)
+		}
+		for _, id := range passed {
+			at[id] = out[i]
+		}
+	}
+	return out
+}
+
+// foldSubagents adds each of facts to the nearest session above it, from the
+// last subagent up. Pages share facts, so the changed ones are copies.
+func foldSubagents(facts []*fact, up lineage) []*fact {
+	out, above := slices.Clone(facts), up.within(facts)
+	open := make([]int, len(facts)) // subagents still to add
+	for _, j := range above {
+		if j >= 0 {
+			open[j]++
+		}
+	}
+	var ready []int
+	for i, n := range open {
+		if n == 0 {
+			ready = append(ready, i)
+		}
+	}
+	for len(ready) > 0 {
+		i := ready[len(ready)-1]
+		ready = ready[:len(ready)-1]
+		j := above[i]
+		if j < 0 {
+			continue
+		}
+		if out[j] == facts[j] {
+			one := *facts[j]
+			out[j] = &one
+		}
+		out[j].Subs.add(out[i])
+		if open[j]--; open[j] == 0 {
+			ready = append(ready, j)
+		}
+	}
+	return out
+}
+
+func (s *subagentSum) add(f *fact) {
+	tokens, cost := f.whole()
+	if s.Count > 0 {
+		cost = pricing.CombineCosts(s.Cost, cost)
+	}
+	s.Count, s.Tokens, s.Cost = s.Count+1+f.Subs.Count, s.Tokens+tokens, cost
+}
+
+// standing leaves out the sessions that another one of the list stands for.
+func standing(facts []*fact, up lineage) []*fact {
+	var out []*fact
+	for i, j := range up.within(facts) {
+		if j < 0 {
+			out = append(out, facts[i])
+		}
+	}
+	return out
 }
 
 // largestWorks picks the sessions with the most tokens, preferring prompts a
-// person wrote and skipping subagents and repeats, in the order they started.
+// person wrote and skipping repeats, in the order they started.
 // rest is how many more there are.
 func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out []sessionLine, rest int) {
-	sorted := standing(facts)
+	sorted := slices.Clone(facts)
 	rank := func(f *fact) int {
 		_, plain := promptTitle(f.Prompt)
 		switch {

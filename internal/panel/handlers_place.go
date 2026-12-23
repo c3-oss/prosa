@@ -58,7 +58,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	ff := factFilter{Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until}
 	inside := func(f *fact) bool { return f.Place.Holds(slug) }
 	window := ff.pick(all)
-	now, prev := window.where(inside).folded(), selection{}
+	now, prev := window.where(inside).folded(p.index.lineage()), selection{}
 	facts := now.Facts
 	if compare {
 		pf := ff
@@ -163,7 +163,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Known":       known,
 		"AllTimeURL":  withQuery(placeURL(slug), carry, "last", "all"),
 		"Trend":       placeTrend(facts, since, until, fam.land(here)),
-		"Days":        buildPlaceDays(facts, sessionsQuery),
+		"Days":        buildPlaceDays(facts, p.index.lineage(), sessionsQuery),
 		"DayLimit":    placeDays,
 		"SessionsURL": withQuery("/sessions", sessionsQuery),
 		"Agents":      agents,
@@ -256,7 +256,7 @@ func placeTrend(facts []*fact, since, until time.Time, land string) regionTrend 
 	return out
 }
 
-func buildPlaceDays(facts []*fact, sessionsQuery url.Values) []placeDay {
+func buildPlaceDays(facts []*fact, up lineage, sessionsQuery url.Values) []placeDay {
 	var out []placeDay
 	for start := 0; start < len(facts) && len(out) < placeDays; {
 		label := dayBucket(facts[start].Start)
@@ -274,7 +274,7 @@ func buildPlaceDays(facts []*fact, sessionsQuery url.Values) []placeDay {
 			}
 		}
 		if len(tops) == 0 {
-			tops = standing(batch)
+			tops = standing(batch, up)
 		}
 		for i, f := range tops {
 			if i == placeDaySessions {

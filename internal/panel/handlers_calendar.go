@@ -26,10 +26,11 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sel := pickFilters(q)
+	up := p.index.lineage()
 	facts := foldSubagents(factFilter{
 		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 		Since: loadFrom, Until: per.Now,
-	}.apply(all))
+	}.apply(all), up)
 	window := factsBetween(all, per.Start, per.End)
 	own := factsBetween(facts, per.Start, per.End)
 
@@ -40,7 +41,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 	links := calLinks{q: stripQuery(q, "session", "page", "last"), today: per.Today}
 	d := &calDrawing{
-		period: per, work: newCalWork(facts, per.Now), fam: p.familiesFor(r, names), links: links,
+		period: per, work: newCalWork(facts, up, per.Now), fam: p.familiesFor(r, names), links: links,
 		carry: stripQuery(links.q, "view", "date", "project"),
 	}
 	segs := d.work.segments(per.Start, per.End)

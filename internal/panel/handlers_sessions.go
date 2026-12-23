@@ -141,7 +141,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			return out, subagents
 		}
 		scoped, _ = rows(filtered)
-		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel)))
+		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel), p.index.lineage()))
 	}
 	if activeSort != sortRelevance {
 		sortFacts(matches, activeSort, activeDir, devices, groupSubagents)

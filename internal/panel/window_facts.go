@@ -44,8 +44,8 @@ func (s selection) where(keep func(*fact) bool) selection {
 }
 
 // folded has rows that stand for their subagents, of those selected.
-func (s selection) folded() selection {
-	s.Facts = foldSubagents(s.Facts)
+func (s selection) folded(up lineage) selection {
+	s.Facts = foldSubagents(s.Facts, up)
 	return s
 }
 
@@ -97,6 +97,7 @@ type factWindow struct {
 	Since, Until, From time.Time
 	Compare            bool
 	Facts              []*fact
+	up                 lineage
 	badWindow          bool
 }
 
@@ -110,6 +111,7 @@ func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
 		win.From = since.Add(-until.Sub(since))
 	}
 	win.Facts, err = p.index.Facts(r.Context(), win.From.Add(-openCutoff))
+	win.up = p.index.lineage()
 	return win, err
 }
 
@@ -125,7 +127,7 @@ func (win factWindow) fail(w http.ResponseWriter, err error) {
 // now applies ff to this window.
 func (win factWindow) now(ff factFilter) selection {
 	ff.Since, ff.Until = win.Since, win.Until
-	return ff.pick(win.Facts).folded()
+	return ff.pick(win.Facts).folded(win.up)
 }
 
 // before applies ff to the window before this one.

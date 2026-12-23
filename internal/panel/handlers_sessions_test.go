@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -42,26 +43,44 @@ func TestSubagentsAddUpAtAnyDepth(t *testing.T) {
 		return newFact(s, map[string]*place{})
 	}
 	top, middle, leaf := made("top", "", 100), made("middle", "top", 20), made("leaf", "middle", 3)
-	facts := foldSubagents([]*fact{leaf, middle, top})
-	require.Equal(t, [][]string{nil, {"leaf"}, {"leaf", "middle"}}, [][]string{facts[0].Subs.IDs, facts[1].Subs.IDs, facts[2].Subs.IDs})
-	require.Equal(t, []*fact{facts[2]}, standing(facts))
+	up := lineageOf([]*fact{leaf, middle, top})
+	facts := foldSubagents([]*fact{leaf, middle, top}, up)
+	require.Equal(t, []int64{0, 1, 2}, []int64{facts[0].Subs.Count, facts[1].Subs.Count, facts[2].Subs.Count})
+	require.Equal(t, []*fact{facts[2]}, standing(facts, up))
 	tokens, cost := facts[2].whole()
 	require.Equal(t, int64(123), tokens)
 	require.InDelta(t, *top.Cost.USD+*middle.Cost.USD+*leaf.Cost.USD, *cost.USD, 1e-12)
-	require.Empty(t, top.Subs.IDs, "other pages read the same facts")
+	require.Zero(t, top.Subs, "other pages read the same facts")
 
-	chain := []*fact{top}
-	for i := range 40 {
-		chain = append(chain, made(fmt.Sprint(i), chain[i].ID, 1))
+	// A filter may leave out a session between two others.
+	facts = foldSubagents([]*fact{leaf, top}, up)
+	require.Equal(t, int64(1), facts[1].Subs.Count)
+	tokens, _ = facts[1].whole()
+	require.Equal(t, int64(103), tokens)
+	require.Equal(t, []*fact{facts[1]}, standing(facts, up))
+
+	chain, every := []*fact{top}, []*fact{top}
+	for i := range 20_000 {
+		every = append(every, made(fmt.Sprint(i), every[i].ID, 1))
+		if i%2 == 0 {
+			chain = append(chain, every[i+1])
+		}
 	}
-	tokens, _ = foldSubagents(chain)[0].whole()
-	require.Equal(t, int64(140), tokens)
+	began := time.Now()
+	up = lineageOf(every)
+	tokens, _ = foldSubagents(every, up)[0].whole()
+	require.Equal(t, int64(20_100), tokens)
+	tokens, _ = foldSubagents(chain, up)[0].whole()
+	require.Equal(t, int64(10_100), tokens)
+	require.Less(t, time.Since(began), 2*time.Second, "a long chain is added up once")
 
 	// Sessions that name each other as parent have no first one.
 	one, two, below := made("one", "two", 1), made("two", "one", 10), made("below", "one", 100)
-	loop := foldSubagents([]*fact{below, two, one})
-	require.Equal(t, []*fact{two}, standing(loop)[:1])
-	require.Equal(t, []string{"below"}, loop[2].Subs.IDs)
+	up = lineageOf([]*fact{below, two, one})
+	loop := foldSubagents([]*fact{below, two, one}, up)
+	require.Equal(t, []*fact{two, loop[2]}, standing(loop, up))
+	require.Equal(t, int64(1), loop[2].Subs.Count)
+	require.Equal(t, int64(100), loop[2].Subs.Tokens)
 }
 
 func TestEmptyListOffersTheSubagents(t *testing.T) {

@@ -47,6 +47,7 @@ type dayPlace struct {
 
 type dayOptions struct {
 	Measure     string
+	Up          lineage
 	Families    *families
 	PlaceURL    func(slug string) string
 	SessionURL  func(*fact) string
@@ -143,7 +144,7 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
 		switch {
 		case i < dayPlaces || len(places) == dayPlaces+1:
-			works, rest := largestWorks(byPlace[ps.Slug], dayWorks, o.SessionURL)
+			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, o.SessionURL)
 			if dp.Works = works; rest > 0 {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
 			}

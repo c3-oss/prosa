@@ -302,19 +302,40 @@ func TestRowsCountTheSubagentsThatThePageCounts(t *testing.T) {
 	server.push("away", "parent", testAnvil, noon.Add(2*time.Minute), 9)
 
 	for _, page := range []string{"/calendar?view=day", "/sessions?last=7d", "/?last=7d", "/profiles?last=7d&agent=claude-code&profile=work"} {
-		require.Contains(t, getPage(t, p, page), `title="116 tokens, with its subagents"`, page)
+		want := `title="116 tokens, with its subagents"`
+		if page == "/?last=7d" { // a project's day has its own share
+			want = `title="107 tokens, with its subagents"`
+		}
+		require.Contains(t, getPage(t, p, page), want, page)
 		if strings.HasPrefix(page, "/profiles") {
 			continue
 		}
 		body := getPage(t, p, page+"&project=rocket")
 		require.Contains(t, body, `title="107 tokens, with its subagents"`, page)
 		require.Contains(t, body, `class="subs" title="1 subagent"`, page)
-		require.NotContains(t, body, "116", page)
+		require.NotContains(t, body, `title="116 tokens`, page)
 	}
 	for _, page := range []string{"/projects/acme/rocket?last=7d", "/sessions?last=7d&place=acme%2Frocket"} {
 		require.Contains(t, getPage(t, p, page), `title="107 tokens, with its subagents"`, page)
 	}
 	require.Contains(t, getPage(t, p, "/sessions?last=7d&kind=orchestrator"), `title="116 tokens, with its subagents"`, "a kind picks sessions, not their subagents")
+}
+
+// A subagent counts for the session at the top also when a filter leaves out
+// the one between them.
+func TestRowsCountASubagentPastTheFilter(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("top", "", testRocket, noon, 100)
+	server.push("between", "top", testAnvil, noon.Add(time.Minute), 7)
+	server.push("last", "between", testRocket, noon.Add(2*time.Minute), 9)
+	for _, page := range []string{
+		"/calendar?view=day&project=rocket", "/sessions?last=7d&project=rocket", "/?last=7d&project=rocket", "/projects/acme/rocket?last=7d", "/insights/delegation?last=7d&project=rocket",
+	} {
+		require.Contains(t, getPage(t, p, page), `title="109 tokens, with its subagents"`, page)
+	}
 }
 
 // The day log names each session of a project once, alone or by its parent.
@@ -326,10 +347,12 @@ func TestDayLogShowsASubagentOnce(t *testing.T) {
 		f.Parent = parent
 		return f
 	}
-	facts := foldSubagents([]*fact{
-		made("parent", "", testRocket, 100), made("child", "parent", testRocket, 7), made("nested", "child", testRocket, 2), made("away", "nested", testAnvil, 9),
-	})
-	days, _ := buildDays(facts, noon.Add(-time.Hour), noon.Add(time.Hour), testDayOptions(measureTokens))
+	facts := []*fact{
+		made("parent", "", testRocket, 100), made("child", "parent", testRocket, 7), made("away", "child", testAnvil, 9), made("nested", "away", testRocket, 2),
+	}
+	o := testDayOptions(measureTokens)
+	o.Up = lineageOf(facts)
+	days, _ := buildDays(facts, noon.Add(-time.Hour), noon.Add(time.Hour), o)
 	shown := map[string][]string{}
 	for _, place := range days[0].Places {
 		for _, line := range place.Works {
@@ -337,7 +360,7 @@ func TestDayLogShowsASubagentOnce(t *testing.T) {
 		}
 		require.Empty(t, place.More)
 	}
-	require.Equal(t, map[string][]string{"rocket": {"parent 118"}, "anvil": {"away 9"}}, shown)
+	require.Equal(t, map[string][]string{"rocket": {"parent 109"}, "anvil": {"away 9"}}, shown, "the rows add up to the day")
 }
 
 func TestSearchDoesWithoutTheIndex(t *testing.T) {

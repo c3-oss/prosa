@@ -43,14 +43,13 @@ type fact struct {
 
 // subagentSum is what the subagents of a session add, at any depth.
 type subagentSum struct {
-	IDs    []string
-	Tokens int64
-	Cost   session.CostSummary
+	Count, Tokens int64
+	Cost          session.CostSummary
 }
 
 // whole is what a session and its subagents used.
 func (f *fact) whole() (tokens int64, cost session.CostSummary) {
-	if len(f.Subs.IDs) == 0 {
+	if f.Subs.Count == 0 {
 		return f.Tokens, f.Cost
 	}
 	return f.Tokens + f.Subs.Tokens, pricing.CombineCosts(f.Cost, f.Subs.Cost)
@@ -67,6 +66,7 @@ type sessionIndex struct {
 	mu     sync.RWMutex
 	filled chan struct{} // closed when a full read is in, then replaced
 	facts  []*fact       // newest first, those dated ahead of the clock too
+	up     lineage
 	since  time.Time
 	asOf   time.Time // where the next look for changes starts, by the server
 	seenAt time.Time // the last look, by this clock
@@ -127,6 +127,13 @@ func (x *sessionIndex) loaded() []*fact {
 	x.mu.RUnlock()
 	now := nowFn()
 	return facts[sort.Search(len(facts), func(i int) bool { return !facts[i].Start.After(now) }):]
+}
+
+// lineage tells which session started which, of all in memory.
+func (x *sessionIndex) lineage() lineage {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.up
 }
 
 // covers reports whether everything since is already in memory.
@@ -238,7 +245,8 @@ func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.facts, x.since, x.asOf, x.seenAt, x.fullAt = facts, since, asOf, seenAt, time.Now()
+	x.facts, x.up = facts, lineageOf(facts)
+	x.since, x.asOf, x.seenAt, x.fullAt = since, asOf, seenAt, time.Now()
 	close(x.filled)
 	x.filled = make(chan struct{})
 	return nil
@@ -263,9 +271,15 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 		return err
 	}
 	facts = merge(facts, changed, since)
+	x.mu.RLock()
+	up := x.up
+	x.mu.RUnlock()
+	if len(changed) > 0 {
+		up = lineageOf(facts)
+	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.facts, x.asOf, x.seenAt = facts, asOf, seenAt
+	x.facts, x.up, x.asOf, x.seenAt = facts, up, asOf, seenAt
 	return nil
 }
 
@@ -672,59 +686,6 @@ func sharedHours(groups map[string]spans, key string) map[string]map[string]floa
 				out[name][at] += hours / float64(len(running))
 			}
 		})
-	}
-	return out
-}
-
-// above lists the sessions that led to f, the nearest first, as far as byID has
-// them.
-func above(f *fact, byID map[string]*fact) []*fact {
-	var out []*fact
-	for up := byID[f.Parent]; up != nil; up = byID[up.Parent] {
-		if up.ID == f.ID {
-			return nil // sessions that lead to each other stand alone
-		}
-		if i := slices.Index(out, up); i >= 0 {
-			return out[:i+1]
-		}
-		out = append(out, up)
-	}
-	return out
-}
-
-func factsByID(facts []*fact) map[string]*fact {
-	out := make(map[string]*fact, len(facts))
-	for _, f := range facts {
-		out[f.ID] = f
-	}
-	return out
-}
-
-// foldSubagents adds the subagents among facts to every session above them.
-// Pages share facts, so the changed ones are copies.
-func foldSubagents(facts []*fact) []*fact {
-	byID := factsByID(facts)
-	subs := map[string]*subagentSum{}
-	for _, f := range facts {
-		for _, up := range above(f, byID) {
-			sum := subs[up.ID]
-			if sum == nil {
-				sum = &subagentSum{Cost: f.Cost}
-				subs[up.ID] = sum
-			} else {
-				sum.Cost = pricing.CombineCosts(sum.Cost, f.Cost)
-			}
-			sum.IDs = append(sum.IDs, f.ID)
-			sum.Tokens += f.Tokens
-		}
-	}
-	out := slices.Clone(facts)
-	for i, f := range out {
-		if sum := subs[f.ID]; sum != nil {
-			one := *f
-			one.Subs = *sum
-			out[i] = &one
-		}
 	}
 	return out
 }

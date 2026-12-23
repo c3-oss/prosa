@@ -131,7 +131,7 @@ func TestBuildDurationsEmpty(t *testing.T) {
 
 func delegator(id, agent string, subagents int) *fact {
 	f := testFact(id, "", time.Now(), 0, 1)
-	f.Agent, f.Subs.IDs = agent, make([]string, subagents)
+	f.Agent, f.Subs.Count = agent, int64(subagents)
 	return f
 }
 
@@ -183,7 +183,8 @@ func TestTopDelegatorsLinksAndCap(t *testing.T) {
 			facts = append(facts, sub)
 		}
 	}
-	s := &insightsScope{facts: foldSubagents(facts), fam: newFamilies()}
+	up := lineageOf(facts)
+	s := &insightsScope{up: up, facts: foldSubagents(facts, up), fam: newFamilies()}
 	out := s.topDelegators(8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)

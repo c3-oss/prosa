@@ -128,6 +128,7 @@ func (p *Panel) warmInsights(ctx context.Context, c filterChoice, last string) {
 type insightsScope struct {
 	insightsWindow
 	reports insightsReports
+	up      lineage
 	facts   []*fact
 	prev    []*fact // the window before, empty on "all"
 	year    []*fact // the trailing 53 weeks, for the time topic only
@@ -183,7 +184,8 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 			Since: since, Until: until,
 		}.apply(all)
 	}
-	s.facts = foldSubagents(s.pick(win.since, win.until))
+	s.up = p.index.lineage()
+	s.facts = foldSubagents(s.pick(win.since, win.until), s.up)
 	if !win.prevSince.IsZero() {
 		s.prev = s.pick(win.prevSince, win.since.Add(-1))
 	}

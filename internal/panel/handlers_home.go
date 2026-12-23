@@ -68,7 +68,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 
 	dayURL := func(date string) string { return withQuery("/", q, "day", date) + "#days" }
 	o := dayOptions{
-		Measure: measure, Families: fam,
+		Measure: measure, Up: wf.up, Families: fam,
 		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), carry) },
 		SessionURL: func(f *fact) string {
 			return "/sessions?" + url.Values{"last": {coveringWindow(f.Start)}, "place": {f.Place.Slug}, "session": {f.ID}}.Encode()
@@ -84,7 +84,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 			until = end
 		}
 	}
-	days, earlier := buildDays(foldSubagents(pool), since, until, o)
+	days, earlier := buildDays(pool, since, until, o)
 
 	var year *yearStrip
 	if ready {

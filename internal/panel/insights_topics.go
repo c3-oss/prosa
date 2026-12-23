@@ -30,8 +30,8 @@ func (s *insightsScope) line(f *fact, url string) sessionLine {
 
 // delegators are the sessions that used subagents, those with the most first.
 func (s *insightsScope) delegators() []*fact {
-	out := slices.DeleteFunc(standing(s.facts), func(f *fact) bool { return len(f.Subs.IDs) == 0 })
-	slices.SortStableFunc(out, func(a, b *fact) int { return cmp.Compare(len(b.Subs.IDs), len(a.Subs.IDs)) })
+	out := slices.DeleteFunc(standing(s.facts, s.up), func(f *fact) bool { return f.Subs.Count == 0 })
+	slices.SortStableFunc(out, func(a, b *fact) int { return cmp.Compare(b.Subs.Count, a.Subs.Count) })
 	return out
 }
 
@@ -203,12 +203,12 @@ func (s *insightsScope) delegationTopic() delegationView {
 		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(delegators),
 		Fanout: buildFanoutHistogram(delegators), Top: s.topDelegators(8),
 	}
-	outside := len(sub)
+	outside := int64(len(sub))
 	for _, f := range delegators {
-		outside -= len(f.Subs.IDs)
+		outside -= f.Subs.Count
 	}
 	if outside > 0 {
-		v.Outside = pluralizeInt(outside, "more subagent was started by a session", "more subagents were started by sessions") + " outside this selection."
+		v.Outside = pluralize(outside, "more subagent was started by a session", "more subagents were started by sessions") + " outside this selection."
 	}
 	return v
 }

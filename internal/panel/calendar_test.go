@@ -90,16 +90,17 @@ func TestCalWorkMergesAProjectsSessions(t *testing.T) {
 		testFact("later", rocket, calTime(day, "12:00"), time.Hour, 5),
 		testFact("forgotten", rocket, calTime(day, "13:00"), 40*time.Hour, 9),
 	)
-	w := newCalWork(foldSubagents(facts), time.Time{})
+	up := lineageOf(facts)
+	w := newCalWork(foldSubagents(facts, up), up, time.Time{})
+	from := calTime(day, "00:00")
+	segs := w.segments(from, nextDay(from))[day]
 
 	require.Len(t, w.Items, 5, "the subagent is folded into its session")
-	require.Equal(t, 1, len(w.Items[0].Subs.IDs))
+	require.Equal(t, int64(1), w.Items[0].Subs.Count)
 	require.Len(t, w.Blocks, 3, "a pause of 20 minutes joins, one of an hour splits")
-	require.Len(t, w.Blocks[0].Items, 2)
+	require.Len(t, segs[0].Items, 2)
 	require.True(t, w.Blocks[0].End.Equal(calTime(day, "11:00")))
 	require.Len(t, w.Open, 1)
-
-	from := calTime(day, "00:00")
 	require.InDelta(t, 3.5, w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9, "overlaps count once, the forgotten session not at all")
 	require.Len(t, w.openIn(from.AddDate(0, 0, 1), from.AddDate(0, 0, 2)), 1, "still open the day after")
 	require.Empty(t, w.openIn(from.AddDate(0, 0, 3), from.AddDate(0, 0, 4)))
@@ -120,17 +121,19 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 		sub("inside", "short", rocket, "15:00", time.Hour),
 		sub("elsewhere", "short", anvil, "15:10", 20*time.Minute),
 	)
-	w := newCalWork(foldSubagents(facts), time.Time{})
+	up := lineageOf(facts)
+	w := newCalWork(foldSubagents(facts, up), up, time.Time{})
+	from := calTime(day, "00:00")
+	segs := w.segments(from, nextDay(from))[day]
 
 	require.Len(t, w.Items, 2, "only sessions the owner started count as sessions")
 	require.Len(t, w.Blocks, 3)
-	require.Equal(t, "1 subagent", calCount(w.Blocks[0].Items))
-	require.Equal(t, "helper", w.Blocks[0].Items[0].ID)
-	require.Equal(t, "1 session, 2 subagents", calCount(w.Blocks[1].Items))
+	require.Equal(t, "1 subagent", calCount(segs[0].Items))
+	require.Equal(t, "helper", segs[0].Items[0].ID)
+	require.Equal(t, "1 session, 2 subagents", calCount(segs[1].Items))
 	require.True(t, w.Blocks[1].End.Equal(calTime(day, "16:00")), "a subagent that outlasts its session extends the block")
-	require.Equal(t, "elsewhere", w.Blocks[2].Items[0].ID)
+	require.Equal(t, "elsewhere", segs[2].Items[0].ID)
 
-	from := calTime(day, "00:00")
 	require.InDelta(t, 2, w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9)
 	require.InDelta(t, sumFacts(facts).Busy().Hours(), w.hoursIn(from, from.AddDate(0, 0, 1)), 1e-9, "the same hours as on the other pages")
 	require.InDelta(t, 0.5, w.hoursIn(calTime(day, "10:30"), calTime(day, "15:00")), 1e-9)
@@ -138,7 +141,7 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 }
 
 func TestCalSegmentsCrossMidnight(t *testing.T) {
-	w := newCalWork([]*fact{testFact("night", "git@github.com:acme/rocket.git", calTime("2026-05-19", "22:00"), 5*time.Hour, 1)}, time.Time{})
+	w := newCalWork([]*fact{testFact("night", "git@github.com:acme/rocket.git", calTime("2026-05-19", "22:00"), 5*time.Hour, 1)}, nil, time.Time{})
 	segs := w.segments(calTime("2026-05-19", "00:00"), calTime("2026-05-21", "00:00"))
 	first, second := segs["2026-05-19"], segs["2026-05-20"]
 	require.Len(t, first, 1)
@@ -149,6 +152,25 @@ func TestCalSegmentsCrossMidnight(t *testing.T) {
 	require.True(t, second[0].Before)
 	require.Len(t, first[0].Started, 1)
 	require.Empty(t, second[0].Started, "it counts on the day it started")
+}
+
+// A subagent may work on past midnight without the session that started it.
+func TestCalSegmentNamesWhoWorkedThatDay(t *testing.T) {
+	const rocket = "git@github.com:acme/rocket.git"
+	child := testFact("child", rocket, calTime("2026-05-19", "23:00"), 3*time.Hour, 7)
+	nested := testFact("nested", rocket, calTime("2026-05-20", "00:30"), time.Hour, 2)
+	child.Parent, nested.Parent = "parent", "child"
+	facts := newestFirst(testFact("parent", rocket, calTime("2026-05-19", "22:00"), 90*time.Minute, 100), child, nested)
+	up := lineageOf(facts)
+	segs := newCalWork(foldSubagents(facts, up), up, time.Time{}).segments(calTime("2026-05-19", "00:00"), calTime("2026-05-21", "00:00"))
+
+	first, second := segs["2026-05-19"][0], segs["2026-05-20"][0]
+	require.Len(t, first.Items, 1)
+	require.Equal(t, "parent", first.Items[0].ID)
+	require.Len(t, second.Items, 1)
+	require.Equal(t, "child", second.Items[0].ID)
+	require.Equal(t, "2 subagents", calCount(second.Items))
+	require.Equal(t, 2.0, second.To)
 }
 
 func calSegs(spans ...[2]float64) []*calSegment {
@@ -264,12 +286,12 @@ func TestDayWithoutNewSessionsSaysWhy(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2026, 5, 19, 0, 0, 0, 0, time.Local)
 	night := testFact("night", "github.com/a/x", day.Add(-time.Hour), 2*time.Hour, 0)
-	w := newCalWork([]*fact{night}, time.Time{})
+	w := newCalWork([]*fact{night}, nil, time.Time{})
 	segs := w.segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
 	require.Equal(t, "overnight", startedLabel(nil, day, segs))
 
 	child := testFact("child", "github.com/a/x", day.Add(time.Hour), time.Hour, 0)
 	child.Parent = "elsewhere"
-	segs = newCalWork([]*fact{child}, time.Time{}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
+	segs = newCalWork([]*fact{child}, nil, time.Time{}).segments(day, day.AddDate(0, 0, 1))["2026-05-19"]
 	require.Equal(t, "subagents only", startedLabel(nil, day, segs))
 }

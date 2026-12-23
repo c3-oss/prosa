@@ -138,7 +138,7 @@ func TestSortFacts(t *testing.T) {
 		row("new", "codex", "1", "github.com/acme/rocket", 5, 0, session.CostSummary{}),
 		row("old", "claude-code", "1", "", 0, 99, usd(1)),
 	}
-	rows[3].Subs = subagentSum{IDs: []string{"sub"}, Tokens: 1, Cost: usd(9)}
+	rows[3].Subs = subagentSum{Count: 1, Tokens: 1, Cost: usd(9)}
 	devices := deviceNames{"1": "Workstation", "2": "Laptop"}
 	for _, tc := range []struct {
 		by, dir string
