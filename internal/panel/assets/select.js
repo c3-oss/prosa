@@ -109,7 +109,8 @@
         continue;
       }
       const group = part('[role=group]');
-      group.ariaLabel = group.querySelector('.pick-group').textContent = entry.label;
+      group.querySelector('.pick-group').textContent = entry.label;
+      group.ariaLabel = entry.label;
       group.append(...[...entry.children].map(row).filter(Boolean));
       list.append(group);
     }
