@@ -71,7 +71,8 @@ func Install(ctx context.Context, binary string) error {
 	return nil
 }
 
-// Uninstall turns the runner off for good. It reports whether it was on.
+// Uninstall turns the runner off for good. It reports whether it was on. When
+// the system does not stop it, everything stays as it was.
 func Uninstall(ctx context.Context) (bool, error) {
 	path, err := ServicePath()
 	if err != nil {
@@ -80,10 +81,8 @@ func Uninstall(ctx context.Context) (bool, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	if runtime.GOOS == "darwin" {
-		_ = say(ctx, "launchctl", "bootout", "gui/"+uid(), path)
-	} else {
-		_ = say(ctx, "systemctl", "--user", "disable", "--now", unitName)
+	if err := stopService(ctx, path); err != nil {
+		return true, fmt.Errorf("the runner could not be turned off, so agents can still start here: %w", err)
 	}
 	if err := os.Remove(path); err != nil {
 		return true, err
@@ -92,6 +91,22 @@ func Uninstall(ctx context.Context) (bool, error) {
 		_ = say(ctx, "systemctl", "--user", "daemon-reload")
 	}
 	return true, nil
+}
+
+// stopService fails when the service may still be there afterwards. A system
+// that does not know the service has nothing to stop.
+func stopService(ctx context.Context, path string) error {
+	if runtime.GOOS == "darwin" {
+		err := say(ctx, "launchctl", "bootout", "gui/"+uid(), path)
+		if err != nil && say(ctx, "launchctl", "print", "gui/"+uid()+"/"+agentName) != nil {
+			return nil
+		}
+		return err
+	}
+	if err := say(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
+		return err
+	}
+	return say(ctx, "systemctl", "--user", "disable", "--now", unitName)
 }
 
 func uid() string { return fmt.Sprint(os.Getuid()) }

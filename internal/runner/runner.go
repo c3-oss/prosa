@@ -59,6 +59,7 @@ type Runner struct {
 
 	mu    sync.Mutex
 	tasks map[string]*task
+	room  sync.Mutex // while somebody looks for a place among the ones at work
 	money sync.Mutex
 	wait  sync.WaitGroup
 
@@ -290,6 +291,8 @@ func (r *Runner) start(ctx context.Context, t *task, o *prosav1.RunOrder) bool {
 	if m == nil || m.Id == 0 || t.hasStarted(m.Id) {
 		return true
 	}
+	r.room.Lock()
+	defer r.room.Unlock()
 	if r.busy() >= r.config().MaxRunning {
 		return false
 	}
@@ -311,6 +314,17 @@ func (r *Runner) busy() int {
 		}
 	}
 	return n
+}
+
+// resume lets an agent that waited go on, when there is room for it.
+func (r *Runner) resume(t *task) bool {
+	r.room.Lock()
+	defer r.room.Unlock()
+	if r.busy() >= r.config().MaxRunning {
+		return false
+	}
+	t.park(false)
+	return true
 }
 
 // mayChange says whether runs may still change what is in a folder.
@@ -342,7 +356,7 @@ func (r *Runner) check(run *prosav1.Run, freedom string) (dir string, limit floa
 		return "", 0, err
 	}
 	limit = run.LimitUsd
-	if conf.MaxCostRun > 0 && (limit <= 0 || limit > conf.MaxCostRun) {
+	if conf.MaxCostRun > 0 && !(limit > 0 && limit <= conf.MaxCostRun) { // also what is no number
 		limit = conf.MaxCostRun
 	}
 	if day := conf.MaxCostDay; day > 0 && r.disk.spentToday() >= day {

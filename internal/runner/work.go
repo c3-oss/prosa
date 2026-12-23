@@ -228,6 +228,11 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 		t.mu.Unlock()
 		return nil
 	}
+	// Only its owner can say that a project is worked on in place, and only
+	// this machine can tell what is a project.
+	t.mu.Lock()
+	run.OwnCopy = !run.InPlace && inGit(ctx, dir)
+	t.mu.Unlock()
 	copies, left := "", ""
 	if run.Review == runs.ReviewBranched {
 		left = run.Branch
@@ -355,10 +360,11 @@ type live struct {
 
 	asks    []request
 	asked   int
-	last    time.Time // of the last sign of life
-	base    string    // what it does, without how long
-	done    bool      // it said that it is done
-	closed  bool      // it gets no more words
+	given   *prosav1.AnswerRunRequest // to the first question, and not passed on yet
+	last    time.Time                 // of the last sign of life
+	base    string                    // what it does, without how long
+	done    bool                      // it said that it is done
+	closed  bool                      // it gets no more words
 	edited  bool
 	failure string
 }
@@ -452,7 +458,11 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 				giveUp = time.After(30 * time.Second)
 			}
 		case a := <-t.answers:
-			l.answered(a)
+			if len(l.asks) > 0 && l.given == nil && l.asks[0].q.Id == a.QuestionId {
+				l.given = a
+				l.show()
+				l.deliver()
+			}
 		case e := <-t.halt:
 			stop(e)
 		case <-quitting:
@@ -471,6 +481,7 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 				stop(ending{state: runs.Stopped, why: why})
 			}
 		case <-tick.C:
+			l.deliver()
 			l.quiet()
 			if !t.r.config().open(t.folder()) {
 				stop(ending{state: runs.Stopped, why: closed(t.folder())})

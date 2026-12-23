@@ -162,6 +162,19 @@ func (w workspace) noted(ctx context.Context) workspace {
 	return w
 }
 
+// inGit says whether a folder is part of a git project, also of one that git
+// itself does not open.
+func inGit(ctx context.Context, dir string) bool {
+	for at := dir; ; at = filepath.Dir(at) {
+		if hasGit(at) {
+			return true
+		}
+		if at == filepath.Dir(at) {
+			return gitLine(ctx, dir, "rev-parse", "--show-toplevel") != ""
+		}
+	}
+}
+
 // openWorkspace prepares the folder of a run: a worktree on a new branch, or
 // the folder itself with a note of how it was.
 //
@@ -171,7 +184,7 @@ func openWorkspace(ctx context.Context, folder, own, title, id, left string) (wo
 	top := gitLine(ctx, folder, "rev-parse", "--show-toplevel")
 	if top == "" {
 		if own != "" {
-			return w, fmt.Errorf("%s is not a git project, so there is nothing to make a copy of", filepath.Base(folder))
+			return w, fmt.Errorf("git cannot open the project of %s, so there is no copy to work in. See what it says there: git status", filepath.Base(folder))
 		}
 		return w, nil
 	}

@@ -335,6 +335,77 @@ func TestPermissionAndRules(t *testing.T) {
 	require.Contains(t, said[4], "The person said no. Leave it.")
 }
 
+// An answer makes an agent work again, so it takes a place like a start does.
+func TestAnAnswerWaitsForRoom(t *testing.T) {
+	l := newLab(t, func(c *Config) { c.MaxRunning = 1 })
+	const asks = `use Bash {"command":"npm test"}`
+	yes := func(r *prosav1.ReportRequest) *prosav1.AnswerRunRequest {
+		return &prosav1.AnswerRunRequest{QuestionId: r.Run.Question.Id, Allow: true, AskedBy: "Marlow"}
+	}
+	l.ask("first0001", runs.Edit, asks, nil)
+	first := l.wait("first0001", in(runs.Waiting))
+	l.ask("second001", runs.Edit, "say at work\nsleep 2500\n"+asks, nil)
+	l.wait("second001", in(runs.Running))
+	l.order("first0001", runs.OrderAnswer, yes(first))
+	held := l.wait("first0001", func(r *prosav1.ReportRequest) bool { return r.Run.Activity == "Waiting for its turn" })
+	require.Equal(t, runs.Running, held.Run.State, "it is answered, so it asks nobody")
+	require.Nil(t, held.Run.Question)
+	require.NotContains(t, strings.Join(l.conversation(held.Run), " "), "answer", "the agent has not heard it yet")
+	second := l.wait("second001", in(runs.Waiting))
+	got := l.wait("first0001", in(runs.Done))
+	require.Contains(t, strings.Join(l.conversation(got.Run), " "), `"behavior":"allow"`)
+
+	l.ask("third0001", runs.Edit, "sleep 60000", nil)
+	l.wait("third0001", in(runs.Running))
+	l.order("second001", runs.OrderAnswer, yes(second))
+	l.wait("second001", func(r *prosav1.ReportRequest) bool { return r.Run.Activity == "Waiting for its turn" })
+	l.order("second001", runs.OrderStop, nil)
+	l.wait("second001", in(runs.Stopped))
+	require.NotContains(t, strings.Join(l.conversation(l.wait("second001", in(runs.Stopped)).Run), " "), `"behavior":"allow"`)
+}
+
+// The list of projects ends somewhere, and the promise of a copy does not.
+func TestAProjectThatIsNotOnTheListGetsACopy(t *testing.T) {
+	l := newLab(t, nil)
+	deep := filepath.Join(l.home, "code", "company", "team", "project")
+	require.NoError(t, os.MkdirAll(filepath.Join(deep, "part"), 0o700))
+	l.repo = deep
+	l.git("init", "-q", "-b", "main")
+	l.git("config", "user.email", "marlow@example.com")
+	l.git("config", "user.name", "Marlow")
+	l.write("part/a.txt", "one\n")
+	l.git("add", ".")
+	l.git("commit", "-qm", "first")
+	guess := func(o *prosav1.RunOrder) { o.Run.OwnCopy, o.Run.Folder = false, filepath.Join(deep, "part") }
+	l.ask("deep00001", runs.Edit, "write a.txt two", guess)
+	got := l.wait("deep00001", in(runs.Done))
+	require.True(t, got.Run.OwnCopy)
+	require.Equal(t, runs.ReviewOpen, got.Run.Review)
+	require.Empty(t, l.git("status", "--porcelain"), "the project is as it was")
+
+	l.ask("deep00002", runs.Edit, "write a.txt two", func(o *prosav1.RunOrder) { guess(o); o.Run.InPlace = true })
+	require.False(t, l.wait("deep00002", in(runs.Done)).Run.OwnCopy)
+	require.NotEmpty(t, l.git("status", "--porcelain"), "somebody asked for this")
+
+	require.NoError(t, os.WriteFile(filepath.Join(deep, ".git", "HEAD"), []byte("broken"), 0o600))
+	l.ask("deep00003", runs.Edit, "write b.txt two", guess)
+	require.Contains(t, l.wait("deep00003", in(runs.Failed)).Run.Error, "no copy to work in")
+	require.NoFileExists(t, filepath.Join(deep, "part", "b.txt"))
+}
+
+func TestTheServerHearsWhenTheEndDidNotArrive(t *testing.T) {
+	l := newLab(t, nil)
+	l.mu.Lock()
+	l.offline = true
+	l.mu.Unlock()
+	l.ask("unsent001", runs.Look, "say hello", nil)
+	require.True(t, l.wait("unsent001", in(runs.Done)).Run.Unsent)
+	l.mu.Lock()
+	l.offline = false
+	l.mu.Unlock()
+	l.wait("unsent001", func(r *prosav1.ReportRequest) bool { return r.Run.State == runs.Done && !r.Run.Unsent })
+}
+
 func TestLookingRefusesByItself(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("looks0001", runs.Look, `use Bash {"command":"rm a.txt"}`+"\n"+`use Write {"file_path":"a.txt"}`, nil)
@@ -357,7 +428,7 @@ func alive(t *testing.T, file string) bool {
 
 func TestStoppingReachesEverything(t *testing.T) {
 	l := newLab(t, nil)
-	l.ask("stops0001", runs.Edit, "say hello\nchild\nhang", func(o *prosav1.RunOrder) { o.Run.OwnCopy = false })
+	l.ask("stops0001", runs.Edit, "say hello\nchild\nhang", func(o *prosav1.RunOrder) { o.Run.InPlace = true })
 	child := filepath.Join(l.repo, "child.pid")
 	l.wait("stops0001", in(runs.Running))
 	require.Eventually(t, func() bool { _, err := os.Stat(child); return err == nil }, 10*time.Second, 20*time.Millisecond)
@@ -700,7 +771,7 @@ func TestSettingsOfARepositoryInside(t *testing.T) {
 
 func TestAClosedFolderSaysNothingMore(t *testing.T) {
 	l := newLab(t, nil)
-	in1 := func(o *prosav1.RunOrder) { o.Run.OwnCopy = false }
+	in1 := func(o *prosav1.RunOrder) { o.Run.InPlace = true }
 	l.ask("closed001", runs.Edit, "write b.txt two", in1)
 	l.wait("closed001", in(runs.Done))
 	conf, err := LoadConfig()

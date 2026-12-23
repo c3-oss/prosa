@@ -65,9 +65,15 @@ func (l *live) question(raw json.RawMessage) {
 
 // show puts the first open question on the page.
 func (l *live) show() {
+	const held = "Waiting for its turn"
+	l.t.park(len(l.asks) > 0)
 	l.t.set(func(run *prosav1.Run) {
-		if len(l.asks) == 0 {
-			if run.State == runs.Waiting {
+		switch {
+		case l.given != nil:
+			run.State, run.Question, run.Activity = runs.Running, nil, held
+			return
+		case len(l.asks) == 0:
+			if run.State == runs.Waiting || run.Activity == held {
 				run.State, run.Question, run.Activity = runs.Running, nil, "Thinking"
 			}
 			return
@@ -86,6 +92,24 @@ func (l *live) reply(id string, ok bool, input json.RawMessage, why string) {
 	}})
 }
 
+// deliver passes on what a person answered, as soon as this machine has room
+// for one more agent at work.
+func (l *live) deliver() {
+	if l.given == nil {
+		return
+	}
+	if len(l.asks) == 0 || l.asks[0].q.Id != l.given.QuestionId {
+		l.given = nil
+		l.show()
+		return
+	}
+	if l.t.r.resume(l.t) {
+		a := l.given
+		l.given = nil
+		l.answered(a)
+	}
+}
+
 // answered passes an answer on. Without one it refuses what is still open.
 func (l *live) answered(a *prosav1.AnswerRunRequest) {
 	if len(l.asks) == 0 {
@@ -95,7 +119,7 @@ func (l *live) answered(a *prosav1.AnswerRunRequest) {
 		for _, r := range l.asks {
 			l.reply(r.id, false, nil, "The person stopped this run.")
 		}
-		l.asks = nil
+		l.asks, l.given = nil, nil
 		return
 	}
 	r := l.asks[0]

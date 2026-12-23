@@ -23,6 +23,7 @@ type task struct {
 	mu      sync.Mutex
 	rec     *record
 	working bool // something is going on, so nothing new begins
+	parked  bool // the agent waits for an answer, or for room to go on with one
 	started bool // the agent of this message did, which only work reads and writes
 	seq     int64
 	dirty   chan struct{}
@@ -55,7 +56,13 @@ func (t *task) hasStarted(message int64) bool {
 func (t *task) isBusy() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.working && t.rec.Run.State == runs.Running
+	return t.working && !t.parked && t.rec.Run.State == runs.Running
+}
+
+func (t *task) park(on bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.parked = on
 }
 
 // begin writes down that a message is about to start. After this it never
@@ -69,7 +76,7 @@ func (t *task) begin(o *prosav1.RunOrder) bool {
 	had, now := t.rec.Run.Run, proto.Clone(o.Run).(*prosav1.Run)
 	if len(t.rec.Started) > 0 { // what happened here is known best here
 		now.SessionId, now.Branch, now.Review, now.CostUsd = had.SessionId, had.Branch, had.Review, had.CostUsd
-		now.Folder, now.Agent, now.Profile, now.OwnCopy = had.Folder, had.Agent, had.Profile, had.OwnCopy
+		now.Folder, now.Agent, now.Profile, now.OwnCopy, now.InPlace = had.Folder, had.Agent, had.Profile, had.OwnCopy, had.InPlace
 		now.FilesChanged, now.LinesAdded, now.LinesRemoved = had.FilesChanged, had.LinesAdded, had.LinesRemoved
 	}
 	now.State, now.Activity, now.Error, now.Question, now.LiveText = runs.Running, "Getting ready", "", nil, ""
@@ -87,7 +94,7 @@ func (t *task) begin(o *prosav1.RunOrder) bool {
 	for len(t.answers) > 0 {
 		<-t.answers
 	}
-	t.working = true
+	t.working, t.parked = true, false
 	return true
 }
 
@@ -122,6 +129,7 @@ func (t *task) report(ctx context.Context) error {
 		Run: proto.Clone(t.rec.Run.Run).(*prosav1.Run), MessageId: t.rec.Message, Seq: t.seq,
 		MessageCostUsd: max(0, t.rec.Run.CostUsd-t.rec.AtStart), HasChanges: t.newChanges, Changes: t.changes,
 	}
+	req.Run.Unsent = runs.Ended(req.Run.State) && !t.rec.Synced
 	if folder := t.rec.Run.Folder; !t.r.config().open(folder) {
 		// What was said and changed there stays here, in case it is opened again.
 		req.HasChanges, req.Changes = false, nil
