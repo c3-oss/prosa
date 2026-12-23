@@ -286,6 +286,18 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 }
 
 // Two settings changed at once both stay.
+func TestSettingsDoNotShowDefaultsAsChoices(t *testing.T) {
+	t.Parallel()
+	p, prefs := newPanelWithPreferences(t)
+	prefs.getErr = errors.New("away")
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.AddCookie(issueTestSessionCookie(t, p))
+	rr := httptest.NewRecorder()
+	p.mux.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusBadGateway, rr.Code)
+	require.NotContains(t, rr.Body.String(), `name="window"`)
+}
+
 func TestThemeAndFinishSaveTogether(t *testing.T) {
 	t.Parallel()
 	for range 20 {

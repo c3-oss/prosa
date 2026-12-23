@@ -64,19 +64,6 @@ func defaultWindowFromPrefs(prefs map[string]string) string {
 	return defaultWindowValue
 }
 
-func (p *Panel) currentDefaultWindow(r *http.Request) string {
-	s, ok := p.cookie.FromRequest(r)
-	if !ok {
-		return defaultWindowValue
-	}
-	prefs, err := p.preferencesFor(r.Context(), s.Email)
-	if err != nil {
-		slog.Warn("preferences.get failed", "email", s.Email, "err", err)
-		return defaultWindowValue
-	}
-	return defaultWindowFromPrefs(prefs)
-}
-
 func (p *Panel) resolvePageWindow(r *http.Request, page string) (last, defaultLast string) {
 	defaultLast = defaultWindowValue
 	s, ok := p.cookie.FromRequest(r)

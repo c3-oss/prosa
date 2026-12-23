@@ -16,15 +16,25 @@ import (
 // handleSettings renders the owner settings page. The cookie is already
 // validated by requireSession, so FromRequest should always succeed here.
 func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, "settings", p.settingsData(r, "", trouble{}))
+	data, err := p.settingsData(r, "", trouble{})
+	if err != nil { // the defaults would look like choices
+		p.unavailable(w, r, err)
+		return
+	}
+	p.render(w, r, "settings", data)
 }
 
-func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appTokenTrouble trouble) map[string]any {
+// settingsData also tells when the saved choices were not read.
+func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appTokenTrouble trouble) (map[string]any, error) {
 	l, email := langOf(r), ""
 	if s, ok := p.cookie.FromRequest(r); ok {
 		email = s.Email
 	}
-	defaultWindow := p.currentDefaultWindow(r)
+	prefs, unread := p.preferencesFor(r.Context(), email)
+	defaultWindow := defaultWindowFromPrefs(prefs)
+	if unread == nil {
+		_, unread = p.loadLook(r.Context(), email)
+	}
 	appTokens, err := p.appTokens(r.Context(), l)
 	if err != nil {
 		slog.Error("app_tokens.list failed", "err", err)
@@ -45,7 +55,16 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 		"Language":        p.savedLanguage(r),
 		"Languages":       p.offeredLanguages(r),
 		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),
+	}, unread
+}
+
+// renderTokens answers a change to the app tokens with the page of settings.
+func (p *Panel) renderTokens(w http.ResponseWriter, r *http.Request, secret string, t trouble) {
+	data, err := p.settingsData(r, secret, t)
+	if err != nil {
+		slog.Warn("preferences.get failed", "err", err)
 	}
+	p.render(w, r, "settings", data)
 }
 
 func windowChoices(l *i18n.Locale, current string) []choice {
@@ -180,17 +199,17 @@ func (p *Panel) handleCreateAppToken(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	if name == "" {
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("Give the token a name.")}))
+		p.renderTokens(w, r, "", trouble{Text: langOf(r).T("Give the token a name.")})
 		return
 	}
 	resp, err := p.clients.AppTokens.Create(r.Context(),
 		connect.NewRequest(&prosav1.AppTokensServiceCreateRequest{Name: name}))
 	if err != nil {
 		slog.Error("app_tokens.create failed", "err", err)
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not created. Try again."), Reason: err.Error()}))
+		p.renderTokens(w, r, "", trouble{Text: langOf(r).T("The token was not created. Try again."), Reason: err.Error()})
 		return
 	}
-	p.render(w, r, "settings", p.settingsData(r, resp.Msg.Secret, trouble{}))
+	p.renderTokens(w, r, resp.Msg.Secret, trouble{})
 }
 
 func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +229,7 @@ func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
 	if _, err := p.clients.AppTokens.Revoke(r.Context(),
 		connect.NewRequest(&prosav1.AppTokensServiceRevokeRequest{Id: id})); err != nil {
 		slog.Error("app_tokens.revoke failed", "err", err)
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not revoked. Try again."), Reason: err.Error()}))
+		p.renderTokens(w, r, "", trouble{Text: langOf(r).T("The token was not revoked. Try again."), Reason: err.Error()})
 		return
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)

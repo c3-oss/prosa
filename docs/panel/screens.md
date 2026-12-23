@@ -317,8 +317,8 @@ language, and the one picked there is saved with the login.
   `(partial)`, and an estimate starts with `~`.
 - When `prosa-server` cannot be reached, a page whose window is in memory shows
   it for up to five minutes. A window that is not, a search, a topic of Insights
-  whose report is not kept, and Devices answer with status 502 and a page that
-  says so, offers **Try again** and has the error folded. The parts that load on a
+  whose report is not kept, Devices, and Settings without its saved choices answer
+  with status 502 and a page that says so, offers **Try again** and has the error folded. The parts that load on a
   click leave the page as it is and show the notice: a session opened from the
   list, its earlier turns and its raw transcript. A link to an open session shows
   the list without it and says that the session did not load or was not found, a
