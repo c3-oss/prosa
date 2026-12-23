@@ -574,11 +574,12 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 	case runs.Saved:
 		return "", &runSay{Text: l.T("Saved for later. It starts when you say so.")}
 	case runs.Queued:
-		switch {
-		case run.Away && len(messages) > 1:
-			return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", startsUntil(l, messages))}
-		case run.Away && len(messages) > 0:
-			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", startsUntil(l, messages))}
+		if run.Away && run.WaitsUntil != nil {
+			until := deadline(l, run.WaitsUntil.AsTime())
+			if run.StartedAt != nil {
+				return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", until)}
+			}
+			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", until)}
 		}
 		return l.T("Waiting for its turn on {machine}", "machine", run.Machine), nil
 	case runs.Running:

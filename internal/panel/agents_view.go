@@ -364,9 +364,8 @@ func neverSent(messages []*prosav1.RunMessage) bool {
 
 func squeeze(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// startsUntil says until when what was asked last waits for a machine that is away.
-func startsUntil(l *i18n.Locale, messages []*prosav1.RunMessage) string {
-	until := messages[len(messages)-1].CreatedAt.AsTime().Add(runs.StartWaits)
+// deadline is a time that is hours away.
+func deadline(l *i18n.Locale, until time.Time) string {
 	if localDay(until).Equal(localDay(nowFn())) {
 		return clock(l, until)
 	}

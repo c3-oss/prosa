@@ -402,6 +402,34 @@ func TestALateReplyIsNotSent(t *testing.T) {
 	require.Equal(t, runs.Stopped, got.Messages[1].Outcome)
 }
 
+// The page says until when a run waits, and the server has to mean the same.
+func TestARunSaysUntilWhenItWaits(t *testing.T) {
+	l := newRunsLab(t)
+	until := func(id string) time.Time {
+		at := l.get(t, id).Run.WaitsUntil
+		require.NotNil(t, at)
+		return at.AsTime()
+	}
+	in := func(d time.Duration) time.Time { return time.Now().Add(d) }
+	run := l.done(t, runs.Edit)
+	require.Nil(t, l.get(t, run.Id).Run.WaitsUntil)
+	_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: run.Id, Body: "and this"}))
+	require.NoError(t, err)
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '5 hours'`)
+	require.NoError(t, err)
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET finished_at = NOW() - INTERVAL '2 hours' WHERE finished_at IS NOT NULL`)
+	require.NoError(t, err)
+	require.WithinDuration(t, in(10*time.Hour), until(run.Id), time.Minute, "since the agent was done with the message before it")
+
+	// A run that never began goes to Later with its first message.
+	first := l.create(t, l.ask("/w/shop", "", "one"))
+	_, err = l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '5 hours' WHERE run_id = $1`, first.Id)
+	require.NoError(t, err)
+	_, err = l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: first.Id, Body: "two"}))
+	require.NoError(t, err)
+	require.WithinDuration(t, in(7*time.Hour), until(first.Id), time.Minute)
+}
+
 // A machine can go to sleep while an order is on its way to it.
 func TestAnOrderThatGotLostDoesNotStartDaysLater(t *testing.T) {
 	l := newRunsLab(t)

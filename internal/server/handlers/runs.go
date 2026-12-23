@@ -635,6 +635,17 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 	if err != nil {
 		return nil, internal(err)
 	}
+	if run.State == runs.Queued {
+		var since *time.Time
+		if err := h.pool.QueryRow(ctx, `
+			SELECT MIN(`+waitsSince+`) FROM run_messages m WHERE m.run_id = $1 AND m.outcome = '' AND m.started_at IS NULL AND NOT m.held
+		`, run.Id).Scan(&since); err != nil {
+			return nil, internal(err)
+		}
+		if since != nil {
+			run.WaitsUntil = timestamppb.New(since.Add(runs.StartWaits))
+		}
+	}
 	if req.Msg.WithChanges {
 		var changes []byte
 		if err := h.pool.QueryRow(ctx, `SELECT changes FROM runs WHERE id = $1`, run.Id).Scan(&changes); err != nil {

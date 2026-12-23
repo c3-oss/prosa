@@ -505,6 +505,21 @@ func TestPendingGroupsInALongConversation(t *testing.T) {
 	}
 }
 
+// The server says until when a run waits. When it was written says less.
+func TestARunSaysUntilWhenItWaits(t *testing.T) {
+	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.Local)
+	was := nowFn
+	t.Cleanup(func() { nowFn = was })
+	nowFn = func() time.Time { return now }
+	run := runLine{Machine: "Workshop", Away: true, Run: &prosav1.Run{State: "queued", WaitsUntil: timestamppb.New(now.Add(10 * time.Hour))}}
+	messages := []*prosav1.RunMessage{{CreatedAt: timestamppb.New(now.Add(-5 * time.Hour))}, {CreatedAt: timestamppb.New(now.Add(-time.Hour))}}
+	_, say := runNews(i18n.English, run, messages)
+	require.Equal(t, "Workshop is away. This starts when it is back, until 7:00 PM. After that it goes to Later.", say.Text)
+	run.StartedAt = timestamppb.New(now)
+	_, say = runNews(i18n.English, run, messages)
+	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text)
+}
+
 func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
 	at := timestamppb.Now()
 	run := &prosav1.Run{
