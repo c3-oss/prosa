@@ -10,7 +10,7 @@
 
   <section class="sheet">
     {{template "sheet-head" (list "To")}}
-    <p>{{.To.Kind}}, {{.To.Where}}</p>
+    <p>{{.To.Kind}}, {{.To.Where}} <span class="tag">{{.To.Name}}</span></p>
     <p class="note">{{.To.Free}}{{if .Plan.AlreadyThere}} {{pluralize .Plan.AlreadyThere "file is" "files are"}} there already.{{end}}</p>
     <div class="storage-test" role="status" hx-post="/settings/storage/test" hx-trigger="load" hx-vals='{"csrf": "{{.CSRF}}", "name": "{{.To.Name}}"}'><p class="note">Testing the place</p></div>
   </section>
@@ -19,7 +19,7 @@
 
   <section class="sheet">
     {{template "sheet-head" (list "What moves")}}
-    {{if .From}}<ul class="storage-problems">{{range .From}}<li><p>{{or .Kind "A place that is not set up"}}, {{.Where}}</p><p class="note">{{.Size}}</p></li>{{end}}</ul>
+    {{if .From}}<ul class="storage-problems">{{range .From}}<li><p>{{or .Kind "A place that is not set up"}}, {{.Where}}{{if .Name}} <span class="tag">{{.Name}}</span>{{end}}</p><p class="note">{{.Size}}</p></li>{{end}}</ul>
     {{template "figures" (list (figure "Files" (grouped .Plan.Files)) (figure "Size" (fileSize .Plan.RawBytes)) (figure "Room it needs" (fileSize .Plan.NeedBytes) .Need))}}
     {{else}}<p>Every file is there already.</p>{{end}}
     {{if .Plan.OutOfReach}}<p class="storage-bad">{{pluralize .Plan.OutOfReach "file is" "files are"}} in a place that is not set up, so {{if eq .Plan.OutOfReach 1}}it stays{{else}}they stay{{end}} there.</p>{{end}}
