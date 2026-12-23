@@ -1,0 +1,213 @@
+// Opens every page of a running panel in every language, at six widths and in
+// both shapes, and measures what does not fit. It needs Google Chrome or
+// Chromium (CHROME=path) and a panel with the dev login:
+//
+//   node scripts/layout.mjs http://localhost:7070 [languages] [page filter]
+//
+// The language en-XA is English a third longer: it shows where there is little
+// room for a new one.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const [base, languages = 'en-US,pt-BR,es-ES', filter = ''] = process.argv.slice(2);
+if (!base) throw new Error('usage: node scripts/layout.mjs <address of the panel> [languages] [page filter]');
+const widths = [320, 360, 390, 768, 1024, 1440];
+const shapes = ['sharp', 'round'];
+const tabs = 4;
+
+// --- the pages --------------------------------------------------------------------
+const jar = new Map();
+async function get(path, options = {}) {
+  const res = await fetch(base + path, { redirect: 'manual', ...options, headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...options.headers } });
+  for (const line of res.headers.getSetCookie()) jar.set(...line.split(';')[0].split(/=(.*)/s, 2));
+  return res;
+}
+const login = await (await get('/login')).text();
+const csrf = login.match(/name="csrf" value="([^"]*)"/)?.[1] ?? '';
+await get('/dev-login', { method: 'POST', body: new URLSearchParams({ csrf }), headers: { origin: base } });
+const first = async (path, pattern) => (await (await get(path)).text()).match(pattern)?.[1].replaceAll('&amp;', '&');
+const pages = [
+  '/login', '/?view=log', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&agent=nobody',
+  '/sessions', '/sessions?q=payment', '/sessions?q=nothing-has-this', '/projects', '/projects?by=tokens', '/projects?last=12h',
+  '/insights', '/insights/time', '/insights/spend', '/insights/models', '/insights/tools', '/insights/delegation', '/insights/issues', '/insights/spend?last=12h',
+  '/profiles', '/devices', '/settings', '/nowhere', '/cli/authorize?request_id=none',
+  await first('/projects', /class="tile [^>]*href="([^"]+)"/), await first('/projects', /class="map-region" href="([^"]+)"/),
+  await first('/profiles', /href="(\/profiles\?agent[^"]+)"/), await first('/devices', /href="(\/devices[/?][^"]+)"/),
+  await first('/sessions', /hx-get="([^"]*\/panel[^"]*)"/) && null, await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
+].filter(page => page && page.includes(filter));
+
+// --- what is measured, in the page --------------------------------------------------
+function measure() {
+  const found = [];
+  const root = document.documentElement;
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only, [aria-hidden=true]:not(svg)');
+  const name = el => {
+    const own = el.classList?.length ? '.' + [...el.classList].slice(0, 2).join('.') : '';
+    return (el.parentElement?.className?.split?.(' ')[0] ?? '') + ' > ' + el.tagName.toLowerCase() + own;
+  };
+  const say = (kind, el, text) => found.push({ kind, where: name(el), text: (text ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 70) });
+  // What people wrote may be cut, with the whole of it a click away.
+  const written = '.cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name';
+
+  if (root.scrollWidth > innerWidth) {
+    const wide = [...document.body.querySelectorAll('*')].filter(el => shown(el) && el.getBoundingClientRect().right > innerWidth + 1);
+    say('scrolls sideways', wide.at(-1) ?? root);
+  }
+  // The nearest element that cuts what leaves it or scrolls it, and the layer
+  // that lies over the page.
+  const known = new Map([[document.body, {}]]);
+  const around = el => {
+    if (!el) return {};
+    if (known.has(el)) return known.get(el);
+    const style = getComputedStyle(el), flow = style.overflowX + style.overflowY, above = around(el.parentElement);
+    const over = /fixed|sticky/.test(style.position) || el.matches('.pop, [popover], dialog');
+    const out = over ? { layer: el } : { ...above };
+    if (/auto|scroll/.test(flow)) Object.assign(out, { scrolls: true, clip: null });
+    else if (/hidden|clip/.test(flow)) Object.assign(out, { scrolls: false, clip: el });
+    known.set(el, out);
+    return out;
+  };
+  const pen = document.createElement('canvas').getContext('2d');
+  for (const field of document.querySelectorAll('input[placeholder]')) {
+    const style = getComputedStyle(field);
+    pen.font = style.font;
+    if (shown(field) && pen.measureText(field.placeholder).width > field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + 1) say('cut hint', field, field.placeholder);
+  }
+  const boxes = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const el = node.parentElement;
+    if (!node.data.trim() || !el || el.closest('script, style, noscript') || !shown(el)) continue;
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+    if (!rects.length) continue;
+    const box = range.getBoundingClientRect();
+    const { clip, scrolls, layer } = around(el);
+    if (clip) {
+      const edge = clip.getBoundingClientRect();
+      if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
+      if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
+    } else if (!scrolls && box.right > innerWidth + 1) say('outside', el);
+    const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
+    if (button && !button.closest('.bubble') && !button.matches('.plate')) {
+      const lines = new Set(rects.map(r => Math.round(r.top / 6)));
+      if (lines.size > 1 && !button.matches('th')) say('wrapped', button);
+      const edge = button.getBoundingClientRect();
+      if (!clip && (box.right > edge.right + 1 || box.left < edge.left - 1)) say('leaves its box', button);
+    }
+    if (/^\S{2,18}$/.test(node.data.trim()) && !el.closest(written + ', code') && new Set(rects.map(r => Math.round(r.top))).size > 1) say('broken word', el);
+    // The box of a line is taller than its letters.
+    for (const { top, bottom, left, right, height } of rects) boxes.push({ el, r: { top: top + height / 5, bottom: bottom - height / 5, left, right }, layer, clip: clip?.getBoundingClientRect() });
+  }
+  boxes.sort((a, b) => a.r.top - b.r.top);
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    for (let k = i + 1; k < boxes.length && boxes[k].r.top < a.r.bottom; k++) {
+      const b = boxes[k];
+      if (a.el === b.el || a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const right = Math.min(a.r.right, b.r.right, a.clip?.right ?? 1e9, b.clip?.right ?? 1e9);
+      const left = Math.max(a.r.left, b.r.left);
+      const bottom = Math.min(a.r.bottom, b.r.bottom, a.clip?.bottom ?? 1e9, b.clip?.bottom ?? 1e9);
+      if (right - left > 2 && bottom - b.r.top > 3) say('overlaps', a.el, a.el.textContent + ' × ' + b.el.textContent);
+    }
+  }
+  return found;
+}
+
+// --- the browser --------------------------------------------------------------------
+const profile = mkdtempSync(join(tmpdir(), 'prosa-layout-'));
+const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--hide-scrollbars', '--no-first-run', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const address = await new Promise((resolve, reject) => {
+  let out = '';
+  chrome.stderr.on('data', data => { out += data; const m = out.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
+  chrome.on('exit', () => reject(new Error('Chrome did not start:\n' + out)));
+  chrome.on('error', reject);
+});
+const socket = new WebSocket(address);
+await new Promise(resolve => { socket.onopen = resolve; });
+let id = 0;
+const answers = new Map(), waiting = new Map();
+socket.onmessage = ({ data }) => {
+  const msg = JSON.parse(data);
+  if (msg.id) answers.get(msg.id)(msg);
+  else waiting.get(msg.sessionId + msg.method)?.();
+};
+const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  answers.set(++id, msg => { answers.delete(msg.id); msg.error ? reject(new Error(method + ': ' + msg.error.message)) : resolve(msg.result); });
+  socket.send(JSON.stringify({ id, method, params, sessionId }));
+});
+
+// The server draws some parts for the shape, so it is chosen in Settings.
+const settings = await (await get('/settings')).text();
+const chosen = settings.match(/data-shape="([^"]+)"/)[1];
+const token = settings.match(/name="csrf" value="([^"]*)"/)[1];
+const setShape = shape => get('/settings/shape', { method: 'POST', body: new URLSearchParams({ csrf: token, shape }), headers: { origin: base } });
+
+const every = languages.split(',').flatMap(lang => pages.map(page => ({ lang, page })));
+let work = [], shape = '';
+const report = new Map();
+async function openTab() {
+  // One context for each tab, since the language is a cookie.
+  const { browserContextId } = await send('Target.createBrowserContext');
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const say = (method, params) => send(method, params, sessionId);
+  const run = async expression => {
+    const { result, exceptionDetails } = await say('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  await say('Page.enable');
+  await say('Emulation.setFocusEmulationEnabled', { enabled: true });
+  let last = '';
+  return async () => { for (let job = work.shift(); job; job = work.shift()) {
+    if (job.lang !== last) await say('Page.navigate', { url: 'about:blank' }); // an open page would reload itself
+    last = job.lang;
+    if (job.page === '/login') await say('Network.clearBrowserCookies');
+    for (const [name, value] of [...(job.page === '/login' ? [] : jar), ['prosa_panel_lang', job.lang]]) await say('Network.setCookie', { name, value, url: base });
+    await say('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    const began = Date.now();
+    const loaded = new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
+    await say('Page.navigate', { url: base + job.page });
+    await loaded;
+    if (await run('document.documentElement.lang') !== job.lang) throw new Error(`${job.page} is not in ${job.lang}. In Settings, choose "Same as the browser".`);
+    await run('document.fonts.ready.then(() => 1)');
+    const ready = Date.now();
+    for (const width of widths) {
+      await say('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
+      const found = await run(`new Promise(done => requestAnimationFrame(() => done((${measure})())))`);
+      for (const { kind, where, text } of found) {
+        const key = [kind, where, text].join('\t');
+        const at = report.get(key) ?? { pages: new Set(), langs: new Set(), widths: new Set(), shapes: new Set() };
+        at.pages.add(job.page); at.langs.add(job.lang); at.widths.add(width); at.shapes.add(shape);
+        report.set(key, at);
+      }
+    }
+    if (process.env.TIMES) console.error(job.lang, job.page, ready - began, Date.now() - ready);
+  } };
+}
+try {
+  const open = await Promise.all(Array.from({ length: tabs }, openTab));
+  for (shape of shapes) {
+    await setShape(shape);
+    work = [...every];
+    await Promise.all(open.map(run => run()));
+  }
+  await setShape(chosen);
+} finally {
+  socket.close();
+  chrome.removeAllListeners('exit');
+  const gone = new Promise(resolve => chrome.on('exit', resolve));
+  chrome.kill();
+  await gone;
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+}
+for (const [key, at] of [...report].sort()) {
+  const [kind, where, text] = key.split('\t');
+  console.log(`${kind}: ${where} "${text}"\n    ${[...at.langs].join(' ')}, ${[...at.widths].join(' ')} px, ${[...at.shapes].join(' and ')}, ${[...at.pages].slice(0, 3).join(' ')}`);
+}
+console.log(`${report.size} findings in ${every.length} pages, ${widths.length} widths and ${shapes.length} shapes.`);
+process.exitCode = report.size ? 1 : 0;
