@@ -51,7 +51,7 @@ func (l *live) question(raw json.RawMessage) {
 			}
 		}
 		if v != ask {
-			l.reply(r.id, v == allow, r.Input, onlyLooks)
+			l.reply(r.id, v == allow, r.Input, refusal(r.use))
 			return
 		}
 		r.q = l.permission(&r)

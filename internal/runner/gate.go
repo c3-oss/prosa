@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,7 +20,18 @@ const (
 	ask
 )
 
-const onlyLooks = "This run may only look. Do not try another way. Say what you would do, and the person can start a run that may edit."
+const (
+	onlyLooks  = "This run may only look, so that is not possible here. Say what you would do, and the person can start a run that may edit."
+	onlySimple = "This run may only look, and it was not certain that this command only reads. Go on with Read, Grep and Glob, or with one plain command such as ls, git log or grep -rn. Do not ask the person about it."
+)
+
+// refusal tells the agent how to go on without what it wanted.
+func refusal(u use) string {
+	if u.Tool == "Bash" {
+		return onlySimple
+	}
+	return onlyLooks
+}
 
 // use is one thing that an agent wants to do.
 type use struct {
@@ -65,6 +77,8 @@ var readers = map[string][]string{
 
 var gitReaders = []string{"status", "log", "diff", "show", "blame", "ls-files", "ls-tree", "rev-parse", "describe", "shortlog", "grep", "cat-file", "rev-list", "merge-base"}
 
+var linesOnly = regexp.MustCompile(`^\d+(,(\d+|\$))?p$`)
+
 // onlyReads says whether a shell line only reads files below dir. It is meant
 // to be wrong on the safe side: a line with anything unusual in it is not.
 func onlyReads(line, dir string) bool {
@@ -73,6 +87,13 @@ func onlyReads(line, dir string) bool {
 }
 
 func reads(words []string, dir string) bool {
+	switch words[0] {
+	case "cd": // to where it is already
+		return len(words) == 2 && filepath.IsAbs(words[1]) && filepath.Clean(words[1]) == filepath.Clean(dir)
+	case "sed": // it can write and run things, but not when it prints lines
+		return len(words) > 2 && words[1] == "-n" && linesOnly.MatchString(words[2]) &&
+			!slices.ContainsFunc(words[3:], func(w string) bool { return strings.HasPrefix(w, "-") || !stays(w, dir) })
+	}
 	bad, known := readers[words[0]]
 	if !known || words[0] == "git" && (len(words) < 2 || !slices.Contains(gitReaders, words[1])) {
 		return false
@@ -137,7 +158,7 @@ func leaves(path, dir string) bool {
 	})
 }
 
-// simpleCommands splits a shell line at |, && and ||. It gives up on
+// simpleCommands splits a shell line at |, ;, && and ||. It gives up on
 // everything else that a shell would act on.
 func simpleCommands(line string) ([][]string, bool) {
 	line = strings.TrimSpace(strings.NewReplacer(" 2>/dev/null", " ", " 2>&1", " ").Replace(line))
@@ -167,18 +188,26 @@ func simpleCommands(line string) ([][]string, bool) {
 		switch c {
 		case ' ', '\t':
 			push()
-		case '\'', '"':
+		case '\'':
 			end := strings.IndexByte(line[i+1:], c)
 			if end < 0 {
 				return nil, false
 			}
-			text := line[i+1 : i+1+end]
-			if c == '"' && strings.ContainsAny(text, "$`\\!") {
+			word.WriteString(line[i+1 : i+1+end])
+			in = true
+			i += end + 1
+		case '"':
+			text, size, ok := doubleQuoted(line[i+1:])
+			if !ok {
 				return nil, false
 			}
 			word.WriteString(text)
 			in = true
-			i += end + 1
+			i += size
+		case ';':
+			if !next() {
+				return nil, false
+			}
 		case '|', '&':
 			double := i+1 < len(line) && line[i+1] == c
 			if c == '&' && !double || !next() {
@@ -187,7 +216,7 @@ func simpleCommands(line string) ([][]string, bool) {
 			if double {
 				i++
 			}
-		case ';', '<', '>', '$', '`', '(', ')', '{', '}', '\n', '\r', '\\', '!', '#', 0:
+		case '<', '>', '$', '`', '(', ')', '{', '}', '\n', '\r', '\\', '!', '#', 0:
 			return nil, false
 		default:
 			word.WriteByte(c)
@@ -198,6 +227,32 @@ func simpleCommands(line string) ([][]string, bool) {
 		return nil, false
 	}
 	return out, true
+}
+
+// doubleQuoted reads up to the closing quote, the way a shell does. size counts
+// the quote. It gives up on what a shell would replace.
+func doubleQuoted(s string) (text string, size int, ok bool) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '"':
+			return b.String(), i + 1, true
+		case '$', '`', '\n', '\r', 0:
+			return "", 0, false
+		case '\\':
+			if i+1 == len(s) || s[i+1] == '\n' {
+				return "", 0, false
+			}
+			if strings.IndexByte("$`\"\\", s[i+1]) < 0 {
+				b.WriteByte(c)
+			}
+			i++
+			b.WriteByte(s[i])
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return "", 0, false
 }
 
 // rule is what "allow for the rest of the run" covers.
