@@ -85,8 +85,8 @@ people who were invited.
 
 Each organization knows a person by the address they came with. It never shows
 another one of theirs. Two people with one name go by that address too, wherever
-they are named, and so does anyone with an address in their name. Nobody can give two of their own organizations one name. When an
-invitation brings a second one, the panel adds the address of its owner.
+they are named, and so does anyone with an address in their name. Nobody can give
+two of their own organizations one name. When an invitation brings a second one, the panel adds the address of its owner.
 
 Several people can manage at once, and a page can stay open for days. So whatever
 changes, removes, deletes or shares goes with what the page was drawn from, and
@@ -101,7 +101,10 @@ A team is its name, its people and the rules about it:
 | Change a rule, or add one | what the rule says, or that there was none, or either team |
 | Put a person in a team, or invite to one | that team |
 | Share sessions that are Only you | who sees the person, and how much |
-| Accept an invitation | its role, its teams, or who would see the person |
+| Accept an invitation | its role, its teams, a name of these or of the organization, or who would see the person |
+
+A team is saved only with people who are in the organization. When one of those
+chosen has left, the server names them and saves nothing.
 
 An invitation cannot be changed, only withdrawn and made again.
 
@@ -152,7 +155,9 @@ and a new one has to be on one of two lists there.
   app tokens at once, and any invitation or login that is not finished. Their
   sessions stay, for whoever could see them, and stay under the rules of the teams
   the person was in. The page of teams names who left them. An owner can delete
-  those sessions for good.
+  those sessions for good. Their raw files go too. The server keeps a list of
+  those that the storage did not remove, tries them again every five minutes, and
+  the panel says that some are left.
   The person's computer has its own copy until `prosa prune` deletes it there. One
   that is sent again is Only you. Coming back takes a new invitation and a new
   login on each device.
@@ -169,7 +174,8 @@ and a new one has to be on one of two lists there.
   can ask which of the sessions it holds are there from another login, also when
   it has a copy from another computer. It gets a yes for those and nothing else,
   the same as when it sends one and is refused.
-  `prosa setup` keeps the login that a computer has, so the panel gives the command
+  `prosa setup` keeps the login that a computer has, as long as the server accepts
+  it, so the panel gives the command
   to log in first. Only someone with one organization, on a server where nobody
   else has ever signed in, gets `prosa setup` by itself.
 - **Renaming** changes only the name. **Deleting a team** deletes its rules, so it

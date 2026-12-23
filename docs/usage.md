@@ -15,6 +15,7 @@ A short wizard:
 1. Server URL (default `https://prosa.c3.do`; configurable).
 2. Browser-based PKCE auth (opens the panel authorize URL; click
    **Authorize this device**; the CLI captures the callback on localhost).
+   A login that the computer already has is kept while the server accepts it.
 3. Detection of local agent histories (`~/.claude/projects`,
    `~/.codex/sessions`, `~/.cursor/`, `~/.gemini/`,
    `~/.gemini/antigravity-cli/conversations/`, `~/.hermes/sessions/`,
@@ -195,8 +196,9 @@ queries the server.
 
 ### With other people
 
-On a server with an organization, `prosa login` ends with your name and the
-organization that this device sends to. `--remote`, `devices` and the other
+When someone else has signed in on the server too, `prosa login` and `prosa setup`
+say whose sessions this device sends, by name and address, and to which
+organization. `--remote`, `devices` and the other
 commands show what is yours, whatever the rules let you see: sessions of others
 are in the panel.
 

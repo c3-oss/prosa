@@ -257,7 +257,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0002_manifest_index` | composite `(device_id, started_at DESC)` index on `sessions` |
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
-| `0030_organizations` | `people`, `person_emails`, `organizations`, `organization_people`, `teams`, `team_people`, `team_access`, `invitations`, `organization_activity`; the person and organization of `sessions`, `devices` and `app_tokens` |
+| `0030_organizations` | `people`, `person_emails`, `organizations`, `organization_people`, `teams`, `team_people`, `team_access`, `invitations`, `organization_activity`, `deleted_sessions`, `raw_removals`; the person and organization of `sessions`, `devices` and `app_tokens` |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:
@@ -280,6 +280,10 @@ Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others. The random
 part is new for each push. `sessions.raw_uri` says which object a session has, so one
 under any other key is found too. One bucket for all organizations: only the
 server reads it, and it looks up the row of a session within the scope first.
+
+A file that no session has any more is removed at once. When the storage does not
+do it, its address stays in `raw_removals`, and the server tries again when it
+starts and every five minutes.
 
 The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
 that URI is only meaningful inside the deployment — the panel always
