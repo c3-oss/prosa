@@ -219,6 +219,8 @@ chose.
 - A form that goes on with a session sends how it said it would: in the same one,
   or in a new one that knows it. When that does not fit any more, nothing starts.
 - A form that somebody writes in stays while the page around it changes.
+- Sending takes the keyboard of a phone away at once. What the person goes to
+  while it is on its way keeps the focus.
 - A button that came or moved in the last 0.7 seconds takes no click, because it
   is not the one that somebody aimed at.
 - An answer names its question. The server refuses one for another question, one

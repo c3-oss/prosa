@@ -386,6 +386,10 @@
     if (form.ariaBusy) return;
     form.ariaBusy = 'true';
     button?.classList.add('is-used');
+    // The keyboard of a phone goes now. After the answer, the focus is where the
+    // person went meanwhile, and that may be another draft.
+    const field = document.activeElement?.matches('input, textarea') && form.contains(document.activeElement) && document.activeElement;
+    if (field) field.blur();
     const body = new URLSearchParams(new FormData(form, button)), text = body.toString();
     if (form.dataset.send === 'clear') {
       if (named.get(form)?.text !== text) named.set(form, { text, name: newName() });
@@ -403,16 +407,14 @@
       named.delete(form);
       // What was written or chosen since then stays.
       const had = body.get('freedom'), now = chosen(form);
-      if (written(new FormData(form, button)) === written(text)) {
-        form.reset();
-        document.activeElement?.blur?.();
-      }
+      if (written(new FormData(form, button)) === written(text)) form.reset();
       // The next reply starts with what this one had, but never with Full.
       if (now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
       else if (had) settleFreedom(form, had === 'full' ? 'edit' : had);
       refresh();
       return;
     }
+    if (field?.isConnected && document.activeElement === document.body) field.focus({ preventScroll: true });
     const words = answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.');
     failures.say('send', words.trim(), () => location.reload(), t('Reload'));
   });
