@@ -47,9 +47,10 @@ async function findPages() {
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
     ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
-    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/nowhere', '/cli/authorize?request_id=none',
+    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/storage', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    await first('/settings/storage', /href="(\/settings\/storage\/move[^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
