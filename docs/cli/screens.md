@@ -331,6 +331,9 @@ step=first_scan	status=skipped
 status	ready
 ```
 
+The browser ends on a page that says the login is done, in the language of the
+browser. What the CLI prints is always in English.
+
 `prosa login` plain mode keeps the auth handshake intermediate
 states explicit:
 

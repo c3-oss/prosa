@@ -273,17 +273,21 @@ the left picks it, when there are two or more.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
+- **Language**: the same as the browser, or English, Portuguese or Spanish. Each
+  one is written in itself. [`languages.md`](languages.md) says what follows it.
 - **Theme**: twelve, each previewed in its own colors.
 - **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
 - **App tokens**: create and revoke tokens that let another program read the
   analytics.
 - **Account**: the signed-in email and **Log out**.
-- **Reset** clears the saved theme, shape, view of Home and what is folded there,
+- **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
   calendar period and time windows.
 
-Shape and theme apply at once and are saved for the owner, so every browser
-gets them.
+Language, theme and shape apply at once and are saved for the owner, so every
+browser gets them. A new language loads the page again in its place, so the arrow keys
+only move through the languages and Enter chooses one. When the page shows a new
+app token, the language changes on the next page.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
@@ -294,6 +298,9 @@ gets them.
 Login offers GitHub, and a development form when `PROSA_PANEL_DEV_LOGIN` is
 set. CLI approval names the device that asks for access and has one button to
 approve it.
+
+Both follow the language of the browser. The login page has a link for each
+language, and the one picked there is saved with the login.
 
 ---
 
