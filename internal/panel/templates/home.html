@@ -8,22 +8,21 @@
       <h1>{{unbroken .Headline}}</h1>
       {{template "choices" (list "Show the work as" .Views)}}
     </div>
-    {{template "filters" .Filters}}
+    <div class="filter-line">
+      {{template "filters" .Filters}}
+      {{if not .Calendar}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
+    </div>
   </header>
 
   {{if .Calendar}}{{template "calendar" .}}{{else}}
   <div class="totals{{if .TotalsFolded}} is-folded{{end}}" id="totals">{{template "figure-choices" .Measures}}</div>
 
-  <div class="day-bar" id="days">
-    {{if .From}}<b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a>{{end}}
+  <div class="with-aside" id="days">
+    <div class="day-finder">
     <div class="day-tools">
-      {{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}
       {{template "fold" (list "Last year" "last-year" "home.year" .YearFolded)}}
       {{template "day-pick" .Pick}}
     </div>
-  </div>
-
-  <div class="with-aside">
     <aside class="aside{{if .YearFolded}} is-folded{{end}}" id="last-year" aria-label="The last year, day by day">
       {{with .Year}}
       <section class="year" id="year">
@@ -38,14 +37,17 @@
         <div class="year-facts">
           {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
           {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
-          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
+          {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions{{if eq .Streak .Longest}}, your longest run{{end}}</p>{{end}}
+          {{if gt .Longest .Streak}}<p>Longest run: {{pluralize .Longest "day" "days"}} in a row</p>{{end}}
         </div>
       </section>
       {{else}}
       <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="intersect once" hx-select="#year" hx-swap="outerHTML"><span class="sr-only">Loading the year</span></div>
       {{end}}
     </aside>
-    <section aria-label="Day by day">
+    </div>
+    <section class="day-log" aria-label="Day by day">
+      {{if .From}}<p class="day-bar"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
       {{if .Empty}}
         <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a>{{if .EarlierURL}} or go to <a href="{{.EarlierURL}}#days">the last day with work</a>{{end}}.{{else if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last day with work</a>{{else}}Choose a longer window.{{end}}</p>
       {{else}}
@@ -54,9 +56,9 @@
           <li class="day">
             <header class="day-head">
               <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
-              <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
+              <p class="day-figures">{{range .Figures}}{{if not (or (eq .Value "n/a") (eq .Value "0"))}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}{{end}}</p>
             </header>
-            <div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>
+            {{if gt (len .Bars) 1}}<div class="strip" role="img" aria-label="{{range $i, $bar := .Bars}}{{if $i}}; {{end}}{{$bar.Title}}{{end}}">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" data-tip aria-label="{{.Title}}"></span>{{end}}</div>{{end}}
             {{$day := .}}
             {{range .Places}}
               <section class="day-place">

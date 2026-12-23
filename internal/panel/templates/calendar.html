@@ -13,7 +13,7 @@
     <div class="day-tools">{{template "day-pick" .Pick}}</div>
   </header>
   {{if .Empty}}
-    <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}#days">Go to the {{.View}} before</a>.{{end}}</p>
+    <p class="empty">No sessions here. {{if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last {{.View}} with work</a>{{if .Filters.Active}} or <a href="{{.Filters.Clear}}">clear the filters</a>{{end}}.{{else if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}#days">Go to the {{.View}} before</a>.{{end}}</p>
   {{else if .Grid}}{{template "cal-grid" .}}
   {{else if .Month}}{{template "cal-month" .Month}}
   {{else}}{{template "cal-year" .}}{{end}}

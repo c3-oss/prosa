@@ -221,6 +221,7 @@ func TestYearStrip(t *testing.T) {
 	facts := []*fact{
 		testFact("a", "", now, 0, 0), testFact("b", "", now.AddDate(0, 0, -1), 0, 0),
 		testFact("c", "", now.AddDate(0, 0, -1), 0, 0), testFact("d", "", now.AddDate(0, 0, -4), 0, 0),
+		testFact("e", "", now.AddDate(0, 0, -5), 0, 0), testFact("f", "", now.AddDate(0, 0, -6), 0, 0),
 	}
 	s := buildYearStrip(facts, from, span{now.AddDate(0, 0, -30), now}, now, measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
@@ -229,6 +230,7 @@ func TestYearStrip(t *testing.T) {
 	require.Equal(t, localDate(now.AddDate(0, 0, -1)), s.Peak.Date)
 	require.Contains(t, s.Peak.Title, "2 sessions")
 	require.Equal(t, 2, s.Streak)
+	require.Equal(t, 3, s.Longest)
 	require.Positive(t, s.WinFrom)
 }
 

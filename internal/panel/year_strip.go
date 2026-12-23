@@ -16,6 +16,7 @@ type yearStrip struct {
 	Weeks          int
 	WinFrom, WinTo int // the weeks of the page's window; 0 when it covers all
 	Streak         int
+	Longest        int // days in a row with sessions
 	Peak           yearDay
 	Scale          []reliefKey
 }
@@ -106,6 +107,14 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 	started := make(map[string]bool, len(amounts))
 	for _, f := range facts {
 		started[localDate(f.Start)] = true
+	}
+	run := 0
+	for _, d := range s.Days {
+		run++
+		if !started[d.Date] {
+			run = 0
+		}
+		s.Longest = max(s.Longest, run)
 	}
 	for i := len(s.Days) - 1; i >= 0; i-- {
 		if !started[s.Days[i].Date] {

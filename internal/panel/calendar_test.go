@@ -274,6 +274,11 @@ func TestCalendarPages(t *testing.T) {
 
 	empty := getPage(t, p, "/?view=day&date=2020-01-01")
 	require.Contains(t, empty, "No sessions here")
+	require.Contains(t, empty, "Go to the day before", "nothing ran before it")
+	empty = getPage(t, p, "/?view=day&date="+started.AddDate(0, 0, 1).Format(time.DateOnly)+"&agent=claude-code&project=acme/anvil")
+	if strings.Contains(empty, "No sessions here") {
+		require.Contains(t, empty, "Clear the filters")
+	}
 }
 
 func TestCalendarShowsSessionsLeftOpen(t *testing.T) {

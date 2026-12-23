@@ -32,23 +32,36 @@
   display: none;
 }
 
-/* What moves through the days stands above them, on both views. */
-.day-bar,
-.day-tools {
+/* The filters, and what folds the totals below them. */
+.filter-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 14px;
   align-items: center;
 }
 
+.filter-line > [data-fold] {
+  margin-left: auto;
+}
+
+.filter-line > .active-filters {
+  order: 1;
+  flex: 1 0 100%;
+}
+
+/* What finds a day: the calendar of the browser and the map of the year. */
+.day-tools,
 .day-bar {
-  gap: 8px 16px;
-  margin-block: var(--space-4) var(--space-3);
-  scroll-margin-top: 64px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin-bottom: var(--space-3);
 }
 
 .day-tools {
-  margin-left: auto;
+  gap: 8px;
+  justify-content: space-between;
 }
 
 [data-fold] {
@@ -82,20 +95,34 @@
 /* The year stands beside the log and runs the same way: the latest week on
    top, a row per week. */
 .page-home .with-aside {
-  grid-template-columns: minmax(0, 1fr) 226px;
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 28px;
+  margin-top: var(--space-4);
 }
 
-.page-home .with-aside:has(> .is-folded) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.page-home .aside {
+.day-finder {
   position: sticky;
-  display: block;
   top: 66px;
   grid-area: 1 / 2;
   align-self: start;
+}
+
+.page-home .with-aside:has(.aside.is-folded) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.day-finder:has(> .is-folded) {
+  position: static;
+  grid-area: auto;
+}
+
+.day-finder:has(> .is-folded) .day-tools {
+  justify-content: flex-end;
+}
+
+.page-home .aside {
+  display: block;
 }
 
 .page-home .aside.is-folded {
@@ -236,10 +263,14 @@
     gap: var(--space-5);
   }
 
-  .page-home .aside {
+  .day-finder {
     position: static;
     grid-area: auto;
     min-width: 0;
+  }
+
+  .day-finder .day-tools {
+    justify-content: flex-end;
   }
 
   .year {
@@ -293,8 +324,28 @@
 }
 
 @media (max-width: 760px) {
-  .home-head {
-    flex-wrap: wrap;
+  /* The views and the totals share the row below the headline. */
+  .page-home .head {
+    flex-flow: row wrap;
+    gap: 8px;
+  }
+
+  .home-head,
+  .filter-line {
+    display: contents;
+  }
+
+  .home-head h1,
+  .filter-line > .filters {
+    flex: 1 0 100%;
+  }
+
+  .filter-line > .filters {
+    order: 1;
+  }
+
+  .filter-line > .active-filters {
+    order: 2;
   }
 
   /* Laid out right to left, the strip opens on the latest weeks. */
@@ -320,8 +371,8 @@
     --cell: 14px;
   }
 
-  .day-tools {
-    margin-left: 0;
+  .day-finder .day-tools {
+    justify-content: flex-start;
   }
 
   .day-place {

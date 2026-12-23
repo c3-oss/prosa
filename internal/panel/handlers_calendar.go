@@ -69,6 +69,9 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 		"Pick":  dayPick{"date", q.Get("date"), localDate(nowFn()), dayFormFields(q)},
 		"Empty": len(wf.Now.Facts) == 0 && len(segs) == 0 && len(d.work.openIn(per.Start, per.End)) == 0,
 	}
+	if past := wf.between(held.started(), time.Time{}, per.Start.Add(-1)); len(past) > 0 {
+		data["EarlierURL"] = links.at(per.View, dayOf(past[0].Start.Date()))
+	}
 	switch per.View {
 	case calMonth:
 		data["Month"] = d.month(per.Start, segs, 3)

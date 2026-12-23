@@ -2,6 +2,10 @@
   margin-block: var(--space-4) var(--space-3);
 }
 
+.cal-head .day-tools {
+  margin: 0;
+}
+
 /* Day and week */
 .cal {
   --gutter: 58px;
