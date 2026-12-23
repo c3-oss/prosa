@@ -101,7 +101,8 @@ with work. `/calendar` leads here with its query.
   that end on the chosen date.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
   the grid and add no hours.
-- **Month**: each date lists its projects by hours and opens the day.
+- **Month**: each date lists its projects by hours and opens the day. On a phone
+  the date has its hours in short ("8.3h") and a colored line for each project.
 - **Year**: twelve small months. A day takes the color of the project with the
   most hours, and fills in as the hours grow.
 

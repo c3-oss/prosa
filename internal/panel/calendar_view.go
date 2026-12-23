@@ -98,6 +98,7 @@ type calDate struct {
 	Today, Weekend  bool
 	Outside, Future bool
 	Sessions, Hours string
+	Short           string // Hours for a narrow cell
 	Rows            []calLine
 	Rest            int
 	Land            string
@@ -494,7 +495,7 @@ func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate 
 	hours := d.work.hoursIn(day, next)
 	c.Sessions = startedLabel(l, started, day, segs)
 	if len(segs) > 0 {
-		c.Hours = calHours(l, hours)
+		c.Hours, c.Short = calHours(l, hours), calShort(l, hours)
 	}
 	var open []*calItem
 	for _, it := range started {

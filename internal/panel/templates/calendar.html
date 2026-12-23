@@ -107,7 +107,7 @@
     <div class="cal-week">
       {{range .}}
         {{if .URL}}<a class="cal-date{{if .Today}} is-today{{end}}{{if .Weekend}} is-weekend{{end}}" href="{{.URL}}" data-tip aria-label="{{.Title}}">
-          <span class="cal-date-head"><strong>{{.Num}}</strong>{{if .Sessions}}<span>{{if .Hours}}<b>{{.Hours}}</b> {{end}}<small>{{.Sessions}}</small></span>{{end}}</span>
+          <span class="cal-date-head"><strong>{{.Num}}</strong>{{if .Sessions}}<span>{{if .Hours}}<b>{{.Hours}}</b><b class="is-short">{{.Short}}</b> {{end}}<small>{{.Sessions}}</small></span>{{end}}</span>
           {{if .Rows}}<span class="cal-date-rows">{{range .Rows}}<span class="{{.Land}}"><span>{{.Name}}</span><b>{{.Value}}</b></span>{{end}}</span>{{end}}
           {{if .Rest}}<span class="cal-date-rest">{{n .Rest "{n} more|{n} more"}}</span>{{end}}
         </a>

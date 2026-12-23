@@ -154,6 +154,14 @@ func calHours(l *i18n.Locale, h float64) string {
 	return l.Hours(h)
 }
 
+// calShort is calHours in few letters: "8.3h", and minutes under an hour.
+func calShort(l *i18n.Locale, h float64) string {
+	if h < 1 {
+		return calHours(l, h)
+	}
+	return l.HoursOf(l.Decimal(h, 1))
+}
+
 // wall writes a time as the clock shows it, with the zone when it shows it
 // twice.
 func wall(l *i18n.Locale, t time.Time, pattern string) string {

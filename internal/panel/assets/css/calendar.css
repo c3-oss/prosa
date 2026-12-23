@@ -522,6 +522,10 @@ a.cal-date:hover {
   white-space: nowrap;
 }
 
+.cal-date-head .is-short {
+  display: none;
+}
+
 /* The full count stays in the title of the date. */
 @container date (max-width: 165px) {
   .cal-date small {
@@ -732,8 +736,12 @@ a.cal-date:hover {
     text-align: center;
   }
 
-  .cal-date-head > span {
-    white-space: normal;
+  .cal-date-head b:not(.is-short) {
+    display: none;
+  }
+
+  .cal-date-head .is-short {
+    display: inline;
   }
 
   .cal-date.is-today strong {
