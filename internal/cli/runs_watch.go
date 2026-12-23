@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ type watcher struct {
 	all         bool      // from the last thing that was asked
 	message     int64     // only what comes after this message, or newest for the last one
 	missing     bool      // the server has no such conversation
+	cut         bool      // a part of what was said could not be printed
 	shown       string
 }
 
@@ -137,6 +139,9 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 				if w.missing && run.State == runs.Done {
 					return run, errors.New("the agent is done, but the server does not have the conversation")
 				}
+				if w.cut && run.State != runs.Failed && run.State != runs.Interrupted { // these say why themselves
+					return run, fmt.Errorf("the agent is done, but not all that it said is shown here. See it with: prosa show %s --remote", run.SessionId)
+				}
 				return run, nil
 			case until.IsZero():
 				until = time.Now().Add(arrives)
@@ -180,10 +185,37 @@ func (w *watcher) mine(messages []*prosav1.RunMessage) *prosav1.RunMessage {
 	return nil
 }
 
+// place finds where the printing starts, when that is known. It gives false
+// while the agent does not have the message yet.
+func (w *watcher) place(run *prosav1.Run, messages []*prosav1.RunMessage) bool {
+	m := w.mine(messages)
+	if m == nil && w.message == 0 { // the last one that the agent got
+		for _, one := range slices.Backward(messages) {
+			if one.StartedAt != nil && (one.Outcome == "" || one.TurnsBefore == nil || *one.TurnsBefore >= 0) {
+				m = one
+				break
+			}
+		}
+		if m == nil && len(messages) > 0 {
+			return false
+		}
+	}
+	switch {
+	case m == nil:
+	case m.TurnsBefore != nil && *m.TurnsBefore >= 0:
+		w.next = *m.TurnsBefore
+	case m.TurnsBefore != nil:
+		return false
+	case m.Outcome == "" && run.State == runs.Queued: // the machine took it a moment ago and said nothing yet
+		return false
+	}
+	return true
+}
+
 // turns prints all that was said since the last time.
 func (w *watcher) turns(ctx context.Context, run *prosav1.Run, messages []*prosav1.RunMessage) error {
 	const page = 500
-	if run.SessionId == "" {
+	if run.SessionId == "" || w.next < 0 && !w.place(run, messages) {
 		return nil
 	}
 	for {
@@ -199,17 +231,20 @@ func (w *watcher) turns(ctx context.Context, run *prosav1.Run, messages []*prosa
 			return err
 		}
 		turns := resp.Msg.Turns
-		if w.next < 0 {
-			skip := 0
+		if w.next < 0 { // the machine does not say where, so the words and the time have to do
+			skip, sure := 0, false
 			if mine := w.mine(messages); mine == nil {
 				skip = firstNew(turns, messages)
-			} else if skip = turnOf(turns, mine); skip < 0 {
+			} else if skip = turnOf(turns, mine); skip >= 0 {
+				sure = true
+			} else {
 				if !runs.Ended(run.State) || run.Unsent {
 					return nil // the message itself is not here yet
 				}
 				skip = firstNew(turns, []*prosav1.RunMessage{mine})
 			}
 			w.next = max(0, resp.Msg.TotalTurns-int64(len(turns))) + int64(skip)
+			w.cut = w.next > 0 && skip == 0 && !sure
 			turns = turns[skip:]
 		}
 		w.next += int64(len(turns))
@@ -217,6 +252,8 @@ func (w *watcher) turns(ctx context.Context, run *prosav1.Run, messages []*prosa
 			w.turn(t)
 		}
 		if len(turns) == 0 || w.next >= resp.Msg.TotalTurns {
+			// An agent may have shortened its own file.
+			w.cut = w.cut || w.next > resp.Msg.TotalTurns && runs.Ended(run.State) && !run.Unsent
 			return nil
 		}
 	}

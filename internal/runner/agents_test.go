@@ -53,8 +53,8 @@ func TestFreedomReachesEveryAgent(t *testing.T) {
 	}
 }
 
-// Claude Code keeps more than its helpers in that folder. Such a file names the
-// session above it, so an import would put it in place of the conversation.
+// A file with another name in that folder counts as the session above it, so an
+// import would put it in place of the conversation.
 func TestOnlyHelpersComeAlongWithASession(t *testing.T) {
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 	home := t.TempDir()
