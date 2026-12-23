@@ -292,7 +292,7 @@ invite the first other one, and the page has only that.
   admins invite, change and remove. An invitation has the address of the panel to
   pass on, since prosa sends no mail. Someone who left stays in the list while
   their sessions do, and an owner can delete those.
-- **Who sees whom** `/people/access`: the rules as sentences, "Platform can see
+- **Teams and access** `/people/access`: the rules as sentences, "Platform can see
   Orders' sessions". A new one is a sentence with three choices. Everyone reads
   this page, and owners and admins change it. The teams and their people are
   below.

@@ -38,7 +38,7 @@
 
 {{/* who-menu chooses whose sessions the page is about. Dot is a whoMenu. */}}
 {{define "who-menu"}}
-<details class="menu{{if .Active}} is-active{{end}}" data-popup>
+<details class="menu who{{if .Active}} is-active{{end}}" data-popup>
   <summary aria-label="Whose sessions: {{.Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop">
     {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find a person or a team" autocomplete="off">{{end}}

@@ -561,6 +561,10 @@ button.menu-option {
     min-width: 0;
   }
 
+  .menus > .who {
+    flex-basis: 100%;
+  }
+
   .menu > summary {
     justify-content: space-between;
     gap: 4px;

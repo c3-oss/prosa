@@ -128,6 +128,10 @@ html.is-waiting::before {
     margin-right: 14px;
   }
 
+  .top .switcher {
+    margin: 0 10px 0 -4px;
+  }
+
   .nav .tab {
     padding-inline: 8px;
   }
