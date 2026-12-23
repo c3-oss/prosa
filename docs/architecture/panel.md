@@ -157,8 +157,8 @@ family fits together also when its members were read at different moments. A
 search and an open session are read when they are asked for, so they show the
 parent and the kinds of that moment. The list, looked at again after that, only
 tells them which sessions name each other in a loop: those have no parent there.
-They wait up to two seconds for the list after a start, and go by the server when
-it is not there by then.
+Each waits up to two seconds for that, and goes by the server alone when the list
+is not there by then.
 A change makes a new list, and an old one stays as it is. A page takes one list
 and adds everything up from it, so its rows, figures and totals fit together
 also while sessions are pushed. Home asks for its window and the year, or an
@@ -233,8 +233,8 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page, gives both the feed and the counts of the projects beside it, and does not
-wait for the index. The filter menus then list what is in memory.
+page and gives both the feed and the counts of the projects beside it. The filter
+menus then list what is in memory.
 
 ### Figures of a session
 

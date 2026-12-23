@@ -491,6 +491,7 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 		require.Contains(t, found, "<h1>1 match for “prompt”</h1>")
 		require.Contains(t, found, "lead prompt")
 		require.Contains(t, found, orchestratorBadge)
+		require.NotContains(t, found, "in this window", "the menus have what the list has by then")
 	}
 }
 
@@ -515,11 +516,24 @@ func TestAnOpenSessionKnowsTheLoopsOfNow(t *testing.T) {
 	require.Contains(t, panel, "Back to parent session")
 	require.NotContains(t, panel, "one prompt", "what names two as its parent in a loop is no sibling")
 
-	server.age(p.index, 2*time.Minute)
+	// Right after, and also when the list cannot say so.
 	server.push("three", "", testRocket, noon, 1)
 	panel = getPage(t, p, "/sessions/three")
 	require.Contains(t, panel, "two prompt")
 	require.Contains(t, panel, orchestratorBadge)
+	require.Contains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
+	server.push("three", "one", testRocket, noon, 1)
+	require.NotContains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
+	server.age(p.index, 2*indexServeStale)
+	server.mu.Lock()
+	server.fail = func(req *prosav1.ListRequest) error {
+		if req.SyncedSince != nil {
+			return errors.New("down")
+		}
+		return nil
+	}
+	server.mu.Unlock()
+	server.push("three", "", testRocket, noon, 1)
 	require.Contains(t, getPage(t, p, "/sessions/two"), "Back to parent session")
 }
 

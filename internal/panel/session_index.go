@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -150,6 +151,8 @@ type sessionIndex struct {
 	seenAt time.Time // the last look, by this clock
 	fullAt time.Time
 	busy   bool
+
+	whole singleflight.Group // the load of everything that pages wait for
 }
 
 func newSessionIndex(client interface {
@@ -170,7 +173,9 @@ func newSessionIndex(client interface {
 func (x *sessionIndex) warm(ctx context.Context, recent time.Time) error {
 	for _, since := range []time.Time{recent, indexFrom} {
 		for {
-			_, err := x.Read(ctx, since)
+			attempt, cancel := context.WithTimeout(ctx, indexLoadLimit)
+			_, err := x.Read(attempt, since)
+			cancel()
 			if err == nil {
 				break
 			}
@@ -188,13 +193,18 @@ func (x *sessionIndex) warm(ctx context.Context, recent time.Time) error {
 // Read returns the sessions as the server has them now, with all that started
 // at or after since. Older ones may be there too.
 func (x *sessionIndex) Read(ctx context.Context, since time.Time) (*sessionList, error) {
+	return x.read(ctx, since, indexCurrent)
+}
+
+// read is Read with the age that a look for changes may have.
+func (x *sessionIndex) read(ctx context.Context, since time.Time, current time.Duration) (*sessionList, error) {
 	asked := time.Now()
 	if !x.covers(since) {
 		if err := x.reload(ctx, since); err != nil {
 			return nil, err
 		}
 	}
-	if err := x.catchUp(ctx, asked); err != nil {
+	if err := x.catchUp(ctx, asked, current); err != nil {
 		x.mu.RLock()
 		old := asked.Sub(x.seenAt) > indexServeStale
 		x.mu.RUnlock()
@@ -216,32 +226,29 @@ func (x *sessionIndex) loaded() *sessionList {
 	return x.held
 }
 
-// settled returns every session as the server has it now. A page that asked the
-// server itself needs that only to tell loops, so it does not wait for long.
+// settled returns every session as the server has it now, for a page that asked
+// the server itself and needs the list only to tell loops. It does not wait for
+// long, and what it cannot find out in that time it leaves to the server's answer.
 func (x *sessionIndex) settled(ctx context.Context) *sessionList {
 	ctx, cancel := context.WithTimeout(ctx, indexSettles)
 	defer cancel()
 	if !x.covers(indexFrom) {
-		done := make(chan struct{})
-		go func() { // goes on for the next page
-			defer close(done)
+		load := x.whole.DoChan("", func() (any, error) { // goes on for the next page
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexLoadLimit)
 			defer cancel()
-			if err := x.reload(ctx, indexFrom); err != nil {
-				slog.Warn("session index load failed", "err", err)
-			}
-		}()
+			return nil, x.reload(ctx, indexFrom)
+		})
 		select {
-		case <-done:
+		case <-load:
 		case <-ctx.Done():
 		}
 	}
 	if x.covers(indexFrom) {
-		if held, err := x.Read(ctx, indexFrom); err == nil {
+		if held, err := x.read(ctx, indexFrom, 0); err == nil {
 			return held
 		}
 	}
-	return x.loaded()
+	return &sessionList{}
 }
 
 // covers reports whether everything since is already in memory.
@@ -356,7 +363,7 @@ func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
 
 // catchUp reads the sessions pushed since the last look, for a page asked for
 // at that time.
-func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
+func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time, current time.Duration) error {
 	if err := hold(ctx, x.look); err != nil {
 		return err
 	}
@@ -364,7 +371,7 @@ func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
 	x.mu.RLock()
 	held, since, asOf, seenAt := x.held, x.since, x.asOf, x.seenAt
 	x.mu.RUnlock()
-	if asked.Sub(seenAt) < indexCurrent {
+	if asked.Sub(seenAt) < current {
 		return nil
 	}
 	seenAt = time.Now()

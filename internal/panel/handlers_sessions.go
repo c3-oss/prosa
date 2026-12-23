@@ -100,17 +100,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	pageLimit := resolveSessionsLimit(q.Get("limit"))
 
-	// A search goes to the server and does not wait for the index, which only
-	// fills the menus then.
-	held := p.index.loaded()
-	if queryStr == "" {
-		if held, err = p.index.Read(r.Context(), since); err != nil {
-			slog.Error("sessions index failed", "err", err)
-			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
-			return
-		}
-	}
-	window := factFilter{Since: since, Until: until}.apply(held.since(since))
+	var held *sessionList
 	var scoped, matches []*fact // the rows of every project, and those of the chosen one
 	var hidden int              // subagents that a grouped list leaves out
 	// The kind says which sessions are listed, not which of their subagents
@@ -131,7 +121,14 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		scoped = slices.DeleteFunc(scoped, func(f *fact) bool { return !wanted(f) })
 		matches = factsIn(scoped, placeSel)
-	} else {
+		held = p.index.loaded() // for the menus
+	} else if held, err = p.index.Read(r.Context(), since); err != nil {
+		slog.Error("sessions index failed", "err", err)
+		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	window := factFilter{Since: since, Until: until}.apply(held.since(since))
+	if queryStr == "" {
 		filtered := factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until,
 		}.apply(window)
@@ -341,28 +338,26 @@ func factsIn(facts []*fact, slug string) []*fact {
 
 // searchFacts returns every match of a full-text search, best first.
 func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*fact, error) {
-	places := map[string]*place{}
-	var held *sessionList
-	var out []*fact
+	var found []*prosav1.Session
 	for {
 		req := proto.Clone(base).(*prosav1.ListRequest)
-		req.Limit, req.Offset = sessionsListBatch, int32(len(out))
+		req.Limit, req.Offset = sessionsListBatch, int32(len(found))
 		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
 		if err != nil {
 			return nil, err
 		}
-		if held == nil {
-			held = p.index.settled(ctx)
-		}
-		for _, s := range resp.Msg.Sessions {
-			f := newFact(s, places)
-			f.Parent, f.Kinds = held.relation(s)
-			out = append(out, f)
-		}
-		if len(resp.Msg.Sessions) < sessionsListBatch || int64(len(out)) >= resp.Msg.TotalCount {
-			return out, nil
+		found = append(found, resp.Msg.Sessions...)
+		if len(resp.Msg.Sessions) < sessionsListBatch || int64(len(found)) >= resp.Msg.TotalCount {
+			break
 		}
 	}
+	places, held := map[string]*place{}, p.index.settled(ctx)
+	out := make([]*fact, len(found))
+	for i, s := range found {
+		out[i] = newFact(s, places)
+		out[i].Parent, out[i].Kinds = held.relation(s)
+	}
+	return out, nil
 }
 
 // placeQuery is the part of a feed's query that a project page understands.
