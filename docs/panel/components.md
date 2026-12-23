@@ -9,8 +9,12 @@ what no other screen has.
 | [Page and content](#page-and-content) | `templates/components.html` | `css/components.css` | `components.go` |
 | [Charts](#charts) | `templates/charts.html` | `css/charts.css` | `charts.Plot` |
 
-`cohesion_test.go` fails when a control has none of the shared looks or when
-a style has no user.
+[parts.md](parts.md) has each of them with its states and the markup to copy, and a
+panel with the dev login draws them at `/design`. This page has the rules behind them.
+[design-system.md](design-system.md) says how the two stay true.
+
+`cohesion_test.go` fails when a control has none of the shared looks, when a style
+has no user, when the browser would draw a field, and on a color that is no token.
 
 ---
 
@@ -111,7 +115,7 @@ does:
 | do something small beside a title | quiet button | `.btn .btn-quiet` |
 | step back and forward | icon buttons side by side | `.steps` with `.btn .btn-icon` |
 | act or unfold inside running text | link button | `.link-btn` |
-| pick one of a few values | segments | `choices`, or `named-choices` with its name in front |
+| pick one of a few values | segments | `choices`, or `named-choices` with its name in front. `pick-one` in a form |
 | move between views of a page | tabs | `tabs` |
 | pick one of many values | dropdown | `<select class="input">`, whose list [`select.js`](#dropdowns) draws |
 | pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
@@ -120,7 +124,12 @@ does:
 | remove a filter | chip | `.chip` |
 | put a table in the order of a column | the name of the column | `<table data-sort>` |
 | fold a part of a page and remember it | button with an arrow | `fold` |
-| go to a date | day picker | `day-pick` |
+| go to a date | day picker, whose calendar `day.js` draws | `day-pick` |
+| ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
+| say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
+| write an amount | number field | `<input class="input" type="number">` |
+| take a text elsewhere | text to copy | `copy` |
+| offer two or three actions together | button row | `.btn-row` |
 | pick the language | cards with the name of each in itself | `.language-options` in Settings, `.gate-languages` links on the login page |
 
 Three states look the same everywhere: the pointer darkens the surface, the
@@ -137,6 +146,10 @@ content**.
 Every text a control shows goes through `t`, `n` or `rich`, as
 [`languages.md`](languages.md#writing-a-text) says. Leave room for words a third
 longer than in English.
+
+A form says what is wrong below the field, and the message goes once the value is
+right. A question names the thing and what happens to it, repeats the words of the
+button, and starts on **Cancel**.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -181,9 +194,10 @@ These templates fill it:
 | `legend` | the names and totals of a chart's series |
 | `side-item` | an entry of a list beside the content |
 | `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
-| `project-head`, `project-row` | projects, one per line. `project-sorts` is a head whose names sort them |
+| `projects-list` | projects, one per line, by their sessions. It is made of `project-head` and `project-row`, and `project-sorts` is a head whose names sort them |
 | `repo` | the link to a repository |
 | `nothing` | why a page is empty and how to widen it |
+| `reason` | what a program answered, folded below a notice |
 
 Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.
