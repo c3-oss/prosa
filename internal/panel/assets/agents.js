@@ -117,7 +117,7 @@
   const isOver = form => !!form.querySelector('[data-over]');
   function setOver(form, over) {
     if (isOver(form) === over) return;
-    form.querySelectorAll('button:not([type="button"])').forEach(button => { button.disabled = over; });
+    form.querySelectorAll('button:not([type="button"], [hidden])').forEach(button => { button.disabled = over; });
     if (!over) return form.querySelector('[data-over]').remove();
     const p = document.createElement('p');
     p.className = 'notice';
