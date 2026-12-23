@@ -424,6 +424,11 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err := recordSync(ctx, tx, sess.Id, sess.RawHash, sess.ProjectionVersion); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if oldParent != sess.ParentSessionId {
+		if err := touchSync(ctx, tx, oldParent); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -700,6 +705,14 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 		pgx.CopyFromRows(rows),
 	); err != nil {
 		return fmt.Errorf("copy turns: %w", err)
+	}
+	return nil
+}
+
+// touchSync dates a session that changed because of another one's push.
+func touchSync(ctx context.Context, tx pgx.Tx, sessionID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2 WHERE session_id = $1`, sessionID, time.Now().UTC()); err != nil {
+		return fmt.Errorf("touch sync_state %s: %w", sessionID, err)
 	}
 	return nil
 }

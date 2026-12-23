@@ -15,6 +15,10 @@ import (
 	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
+// syncOverlap is how far as_of lies before a read. A push is dated shortly
+// before it commits, so the next read has to look back that far.
+const syncOverlap = time.Minute
+
 func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
 	_, isDevice := auth.DeviceFromContext(ctx)
 	if !isDevice && !auth.IsOwner(ctx) {
@@ -31,7 +35,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	asOf := time.Now()
+	asOf := time.Now().Add(-syncOverlap)
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
 	args := []any{tsToTime(req.Msg.Since), tsToTime(req.Msg.Until)}
 	idx := 3
@@ -118,7 +122,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		conds = append(conds, "s.parent_session_id IS NULL")
 	}
 	if req.Msg.SyncedSince != nil {
-		// The kinds of a parent depend on its children.
+		// The kinds and the count of a parent depend on its children.
 		conds = append(conds, fmt.Sprintf(`s.id IN (
 			SELECT session_id FROM sync_state WHERE last_synced_at >= $%d
 			UNION

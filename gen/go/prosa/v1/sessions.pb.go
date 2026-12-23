@@ -1017,8 +1017,9 @@ type ListRequest struct {
 	// Populate grouped_cost for parents with children in top-level lists.
 	IncludeChildCosts bool `protobuf:"varint,21,opt,name=include_child_costs,json=includeChildCosts,proto3" json:"include_child_costs,omitempty"`
 	// synced_since restricts results to sessions pushed at or after this
-	// time, and to the parents of those. A client that keeps a copy of the
-	// list passes the as_of of its last read to get what changed.
+	// time, and to their parents before and after the push. A client that
+	// keeps a copy of the list passes the as_of of its last read to get what
+	// changed.
 	SyncedSince   *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=synced_since,json=syncedSince,proto3" json:"synced_since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1215,7 +1216,9 @@ type ListResponse struct {
 	// (and query, when set), ignoring limit/offset. Lets paginators
 	// render "page N of M" without a separate count call.
 	TotalCount int64 `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`
-	// as_of is the server's time when it began to read the list.
+	// as_of is where the next read has to start, on the server's clock: a
+	// minute before this one began, because a push is dated shortly before it
+	// can be read. A session pushed in that minute comes back once more.
 	AsOf          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

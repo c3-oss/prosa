@@ -140,6 +140,11 @@ func TestListSyncedSince(t *testing.T) {
 		_, err := client.Push(ctx, req)
 		require.NoError(t, err)
 	}
+	settle := func() { // what was pushed so far was pushed long ago
+		t.Helper()
+		_, err := pool.Exec(ctx, `UPDATE sync_state SET last_synced_at = last_synced_at - interval '1 hour'`)
+		require.NoError(t, err)
+	}
 	list := func(since *timestamppb.Timestamp) (ids []string, asOf *timestamppb.Timestamp) {
 		t.Helper()
 		req := connect.NewRequest(&prosav1.ListRequest{
@@ -159,14 +164,50 @@ func TestListSyncedSince(t *testing.T) {
 	push("other", "", "two")
 	all, first := list(nil)
 	require.Equal(t, []string{"other", "parent"}, all)
-	require.NotNil(t, first)
+	settle()
 	changed, second := list(first)
 	require.Empty(t, changed)
 
 	push("child", "parent", "three")
 	changed, third := list(second)
 	require.Equal(t, []string{"child", "parent"}, changed, "a parent comes with its subagent")
+	settle()
 	push("other", "", "two, and more")
-	changed, _ = list(third)
+	changed, fourth := list(third)
 	require.Equal(t, []string{"other"}, changed)
+	settle()
+	push("child", "other", "four")
+	changed, _ = list(fourth)
+	require.Equal(t, []string{"child", "other", "parent"}, changed, "and the parent it left")
+}
+
+// A push is dated before it commits, so a list may be read in between.
+func TestListSyncedSinceReturnsAPushThatWasStillOpen(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	at := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+	list := func(since *timestamppb.Timestamp) *prosav1.ListResponse {
+		t.Helper()
+		req := connect.NewRequest(&prosav1.ListRequest{
+			Since: timestamppb.New(at.AddDate(0, 0, -1)), Until: timestamppb.New(at.AddDate(0, 0, 1)), SyncedSince: since,
+		})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := client.List(ctx, req)
+		require.NoError(t, err)
+		return resp.Msg
+	}
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	require.NoError(t, upsertSession(ctx, tx, &prosav1.Session{
+		Id: "open", Agent: "codex", DeviceId: "device-a", StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
+	}))
+	require.NoError(t, recordSync(ctx, tx, "open", "hash", 1))
+	before := list(nil)
+	require.Empty(t, before.Sessions)
+	require.NoError(t, tx.Commit(ctx))
+	require.Len(t, list(before.AsOf).Sessions, 1)
 }
