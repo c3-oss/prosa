@@ -195,7 +195,7 @@ func TestModelChartsAgreeOnSessions(t *testing.T) {
 	require.True(t, v.HasData)
 	require.Len(t, v.Legend, modelShareTopN+1)
 	require.Equal(t, legendRow{Name: "Model A", Title: "model-a", Class: "s1", Value: "9"}, v.Legend[0])
-	require.Equal(t, legendRow{Name: "Other", Class: otherSeries, Value: "3"}, v.Legend[modelShareTopN])
+	require.Equal(t, legendRow{Name: "Other", Class: otherSeries, Value: "4"}, v.Legend[modelShareTopN])
 	require.Len(t, v.Chart.Labels, 31, "the axis is the window, quiet days included")
 	for i := range v.Chart.Labels {
 		var sum float64

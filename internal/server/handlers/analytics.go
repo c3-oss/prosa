@@ -65,6 +65,8 @@ func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[p
 		return runReport(ctx, h.Pool, req.Msg, queryHours, []string{"HOUR", "SESSIONS"})
 	case "errors_by_model":
 		return runReport(ctx, h.Pool, req.Msg, queryErrorsByModel, []string{"MODEL", "SESSIONS"})
+	case "error_rates":
+		return runReport(ctx, h.Pool, req.Msg, queryErrorRates, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"})
 	case "usage_by_hour":
 		return runReport(ctx, h.Pool, req.Msg, queryUsageByHour,
 			[]string{"HOUR", "MODEL", "SESSIONS", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "CACHE_READ", "CACHE_CREATION"})
@@ -85,7 +87,7 @@ func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[p
 		return runReport(ctx, h.Pool, req.Msg, querySessionKinds, []string{"KIND", "SESSIONS"})
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown report %q (want sessions|tools|models|projects|profiles|errors|heatmap|usage|hours|usage_by_model|errors_by_model|usage_by_day|usage_by_hour|punchcard|durations|duration_stats|subagents|session_kinds|subagent_usage_by_day|subagent_parents|profile_usage|profiles_by_day)", req.Msg.Report))
+			fmt.Errorf("unknown report %q (want sessions|tools|models|projects|profiles|errors|heatmap|usage|hours|usage_by_model|errors_by_model|error_rates|usage_by_day|usage_by_hour|punchcard|durations|duration_stats|subagents|session_kinds|subagent_usage_by_day|subagent_parents|profile_usage|profiles_by_day)", req.Msg.Report))
 	}
 }
 
@@ -155,6 +157,13 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	}
 	if msg.ProjectPath != "" {
 		addEq("project_path", msg.ProjectPath)
+	}
+	if len(msg.Projects) > 0 {
+		conds = append(conds, fmt.Sprintf(
+			"COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), s.project_path) = ANY($%d)", idx,
+		))
+		args = append(args, msg.Projects)
+		idx++
 	}
 	projects := msg.ProjectMatches
 	if len(projects) == 0 && msg.ProjectMatch != "" {
@@ -393,6 +402,35 @@ func queryErrorsByModel(whereSQL string, args []any) (string, []any) {
 		             AND t.content_tsv @@ to_tsquery('simple', ` + tsParam + `)
 		GROUP BY model
 		ORDER BY COUNT(DISTINCT s.id) DESC`
+	return q, args
+}
+
+// queryErrorRates counts, for each model with flagged sessions, those and all
+// the sessions checked. Every row ends with the number checked in total.
+func queryErrorRates(whereSQL string, args []any) (string, []any) {
+	args = append(args, errorTriggers)
+	tsParam := fmt.Sprintf("$%d", len(args))
+	q := `
+		WITH checked AS (
+			SELECT s.id, COALESCE(NULLIF(s.model, ''), '(none)') AS model
+			FROM sessions s
+			` + whereSQL + `
+		), flagged AS (
+			SELECT DISTINCT s.id
+			FROM checked s
+			JOIN turns t ON t.session_id = s.id
+			WHERE t.role = 'assistant'
+			  AND t.content_tsv @@ to_tsquery('simple', ` + tsParam + `)
+		)
+		SELECT c.model,
+		       COUNT(f.id)::text                    AS flagged,
+		       COUNT(*)::text                       AS checked,
+		       (SELECT COUNT(*) FROM checked)::text AS all_checked
+		FROM checked c
+		LEFT JOIN flagged f ON f.id = c.id
+		GROUP BY c.model
+		HAVING COUNT(f.id) > 0
+		ORDER BY COUNT(f.id) DESC, c.model`
 	return q, args
 }
 

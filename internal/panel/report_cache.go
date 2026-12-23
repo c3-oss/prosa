@@ -32,9 +32,7 @@ type reportCache struct {
 type cachedReport struct {
 	resp  *prosav1.GetReportResponse
 	at    time.Time
-	span  span // the window it was asked for
 	stale time.Duration
-	busy  bool
 }
 
 // staleAfter is how long a report may still be shown. The longer its window,
@@ -48,8 +46,6 @@ type reportSpec struct {
 	name string
 	req  *prosav1.GetReportRequest
 	dst  **prosav1.GetReportResponse
-	// covers, when set, receives the window of the report that was used.
-	covers *span
 }
 
 // loadReports runs every report at once and stores each in its dst.
@@ -57,54 +53,45 @@ func (p *Panel) loadReports(ctx context.Context, specs []reportSpec) error {
 	g, gctx := errgroup.WithContext(ctx)
 	for _, spec := range specs {
 		g.Go(func() error {
-			got, err := p.report(gctx, spec.req)
+			resp, err := p.report(gctx, spec.req)
 			if err != nil {
 				return fmt.Errorf("analytics %s: %w", spec.name, err)
 			}
-			*spec.dst = got.resp
-			if spec.covers != nil {
-				*spec.covers = got.span
-			}
+			*spec.dst = resp
 			return nil
 		})
 	}
 	return g.Wait()
 }
 
-func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*cachedReport, error) {
+func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
 	if p.reports == nil {
-		resp, err := p.fetchReport(ctx, req)
-		return newCachedReport(req, resp), err
+		return p.fetchReport(ctx, req)
 	}
 	key := reportKey(req)
 	p.reports.mu.Lock()
 	hit := p.reports.entries[key]
-	if hit != nil {
-		age := time.Since(hit.at)
-		if age < reportFresh || (age < hit.stale && hit.busy) {
-			p.reports.mu.Unlock()
-			return hit, nil
-		}
-		if age < hit.stale {
-			hit.busy = true
-			p.reports.mu.Unlock()
-			go p.refreshReport(context.WithoutCancel(ctx), key, req)
-			return hit, nil
-		}
-	}
 	p.reports.mu.Unlock()
+	if hit != nil && time.Since(hit.at) < reportFresh {
+		return hit.resp, nil
+	}
 
 	// Pages that need the same report wait for one request, which goes on if
-	// they are closed.
+	// they are closed. A stale report is shown without waiting for it.
 	done := p.reports.flight.DoChan(key, func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		resp, err := p.fetchReport(ctx, req)
 		if err != nil {
+			slog.Warn("report failed", "report", req.Report, "err", err)
 			return nil, err
 		}
-		return p.reports.put(key, newCachedReport(req, resp)), nil
+		p.reports.put(key, &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)})
+		return resp, nil
 	})
+	if hit != nil && time.Since(hit.at) < hit.stale {
+		return hit.resp, nil
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -112,24 +99,8 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*cac
 		if r.Err != nil {
 			return nil, r.Err
 		}
-		return r.Val.(*cachedReport), nil
+		return r.Val.(*prosav1.GetReportResponse), nil
 	}
-}
-
-func (p *Panel) refreshReport(ctx context.Context, key string, req *prosav1.GetReportRequest) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	resp, err := p.fetchReport(ctx, req)
-	if err != nil {
-		slog.Warn("report refresh failed", "report", req.Report, "err", err)
-		p.reports.mu.Lock()
-		if e := p.reports.entries[key]; e != nil {
-			e.busy = false
-		}
-		p.reports.mu.Unlock()
-		return
-	}
-	p.reports.put(key, newCachedReport(req, resp))
 }
 
 func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
@@ -140,11 +111,7 @@ func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) 
 	return resp.Msg, nil
 }
 
-func newCachedReport(req *prosav1.GetReportRequest, resp *prosav1.GetReportResponse) *cachedReport {
-	return &cachedReport{resp: resp, at: time.Now(), span: span{req.Since.AsTime(), req.Until.AsTime()}, stale: staleAfter(req)}
-}
-
-func (c *reportCache) put(key string, report *cachedReport) *cachedReport {
+func (c *reportCache) put(key string, report *cachedReport) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -156,12 +123,11 @@ func (c *reportCache) put(key string, report *cachedReport) *cachedReport {
 		}
 	}
 	c.entries[key] = report
-	return report
 }
 
 // reportKey names a report by its filters and by its window relative to now,
-// so "last 30 days" keeps one key as the clock moves. Short windows are told
-// apart to the minute.
+// so "last 30 days" keeps one key as the clock moves. Where a short window
+// ends is told apart to the minute.
 func reportKey(req *prosav1.GetReportRequest) string {
 	since, until := req.Since.AsTime(), req.Until.AsTime()
 	step := 6 * time.Hour
@@ -170,9 +136,9 @@ func reportKey(req *prosav1.GetReportRequest) string {
 	}
 	return strings.Join([]string{
 		req.Report,
-		until.Sub(since).Round(step).String(),
+		until.Sub(since).String(),
 		nowFn().Sub(until).Round(step).String(),
-		req.Agent, req.ProjectMatch, req.ProjectRemote, req.ProjectMarker, req.ProjectPath,
-		fmt.Sprintf("%q %q %q %q", req.Agents, req.ProjectMatches, req.DeviceNames, req.Profiles),
+		req.Agent, req.ProjectMatch,
+		fmt.Sprintf("%q %q %q %q %q", req.Agents, req.ProjectMatches, req.Projects, req.DeviceNames, req.Profiles),
 	}, "|")
 }

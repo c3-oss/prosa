@@ -104,7 +104,7 @@
             {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{pluralize .MoreProjects "more project" "more projects"}}</a></p>{{end}}
           </section>
           <div class="stack">
-            <section class="sheet">{{template "sheet-head" (list "Models")}}{{if .Models}}{{template "bars" .Models}}{{else}}<p class="empty">No model recorded.</p>{{end}}</section>
+            <section class="sheet">{{template "sheet-head" (list "Models")}}{{template "bars" .Models}}</section>
             <section class="sheet">{{template "sheet-head" (list "Devices")}}{{template "bars" .Devices}}</section>
           </div>
         </div>

@@ -71,7 +71,6 @@ func newInsightsWindow(last string, now time.Time) (insightsWindow, error) {
 type insightsReports struct {
 	tools, kinds, usageByModel        *prosav1.GetReportResponse
 	errors, errorsByModel, prevErrors *prosav1.GetReportResponse
-	errorsSpan                        span // what errorsByModel covers
 	durations, durationStats          *prosav1.GetReportResponse
 	subagents, subagentParents        *prosav1.GetReportResponse
 }
@@ -101,11 +100,8 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	window("subagents", &out.subagents, topicDelegation)
 	window("subagent_parents", &out.subagentParents, topicDelegation)
 	window("errors", &out.errors, topicIssues)
-	if need(topicSummary, topicIssues) {
-		window("errors_by_model", &out.errorsByModel, topicSummary, topicIssues)
-		specs[len(specs)-1].covers = &out.errorsSpan
-	}
-	add(need(topicIssues) && !w.prevSince.IsZero(), "errors_by_model_prev", "errors_by_model", w.prevSince, w.since, &out.prevErrors)
+	window("error_rates", &out.errorsByModel, topicSummary, topicIssues)
+	add(need(topicIssues) && !w.prevSince.IsZero(), "error_rates_prev", "error_rates", w.prevSince, w.since, &out.prevErrors)
 	return specs
 }
 

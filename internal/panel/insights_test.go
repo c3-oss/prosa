@@ -56,7 +56,7 @@ func TestInsightsTopics(t *testing.T) {
 		reports []string
 		want    []string
 	}{
-		{"/insights", []string{"errors_by_model", "tools"}, []string{
+		{"/insights", []string{"error_rates", "tools"}, []string{
 			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
 			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
 			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
@@ -86,7 +86,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
 			">Top delegating sessions<", "/sessions?session=sess-1", ">By parent agent<", "subagents-table",
 		}},
-		{"/insights/issues", []string{"errors", "errors_by_model", "errors_by_model"}, []string{
+		{"/insights/issues", []string{"error_rates", "error_rates", "errors"}, []string{
 			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",
 			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
 		}},
@@ -155,7 +155,7 @@ func TestWarmInsightsCoversEveryTopic(t *testing.T) {
 	}
 	slices.Sort(names)
 	require.Equal(t, []string{
-		"duration_stats", "durations", "errors", "errors_by_model", "errors_by_model", "session_kinds",
+		"duration_stats", "durations", "error_rates", "error_rates", "errors", "session_kinds",
 		"subagent_parents", "subagents", "tools", "usage_by_model",
 	}, names)
 }
@@ -193,32 +193,74 @@ func TestReportsShareOneRequest(t *testing.T) {
 	require.Equal(t, 15*time.Minute, staleAfter(req))
 }
 
+// A page that finds a stale report starts a new one. A page that finds it
+// expired waits for the same request, so an older answer cannot come last.
+func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
+	var asked atomic.Int32
+	release := make(chan struct{})
+	p := newPanelWithFakes(t, fakeSessionsService{}, fakeAnalyticsService{onReport: func(*prosav1.GetReportRequest) {
+		asked.Add(1)
+		<-release
+	}})
+	now := time.Now()
+	req := dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
+	old := &cachedReport{resp: &prosav1.GetReportResponse{Headers: []string{"old"}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
+	p.reports = &reportCache{entries: map[string]*cachedReport{reportKey(req): old}}
+
+	got, err := p.report(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []string{"old"}, got.Headers)
+	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
+
+	p.reports.mu.Lock()
+	p.reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
+	p.reports.mu.Unlock()
+	fresh := make(chan *prosav1.GetReportResponse)
+	go func() {
+		got, _ := p.report(t.Context(), req)
+		fresh <- got
+	}()
+	time.Sleep(30 * time.Millisecond)
+	close(release)
+	require.NotEqual(t, []string{"old"}, (<-fresh).GetHeaders())
+	require.Equal(t, int32(1), asked.Load())
+}
+
 func TestReportKeysTellWindowsApart(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	key := func(from, to time.Duration) string {
-		return reportKey(dashboardReportRequest("errors_by_model", now.Add(-from), now.Add(-to), nil, nil, nil, nil))
+		return reportKey(dashboardReportRequest("error_rates", now.Add(-from), now.Add(-to), nil, nil, nil, nil))
 	}
 	day := 24 * time.Hour
 	seen := map[string]bool{}
-	for _, w := range [][2]time.Duration{{time.Hour, 0}, {2 * time.Hour, time.Hour}, {2 * time.Hour, 0}, {4 * time.Hour, 2 * time.Hour}, {30 * day, 0}, {60 * day, 30 * day}} {
+	for _, w := range [][2]time.Duration{{time.Hour, 0}, {2 * time.Hour, time.Hour}, {2 * time.Hour, 0}, {4 * time.Hour, 2 * time.Hour}, {30 * day, 0}, {60 * day, 30 * day}, {48 * time.Hour, 0}, {49 * time.Hour, 0}, {50 * time.Hour, 0}} {
 		seen[key(w[0], w[1])] = true
 	}
-	require.Len(t, seen, 6)
+	require.Len(t, seen, 9)
 	require.Equal(t, key(30*day, 0), key(30*day+time.Minute, time.Minute), "a long window keeps its key as the clock moves")
 }
 
-// A report is some minutes old when it is shown again. Its counts are shares
-// of the sessions of the window it was asked for.
-func TestErrorRateUsesTheWindowOfItsReport(t *testing.T) {
-	now := time.Now()
-	facts := []*fact{modelFact("new", "m", now.Add(-time.Hour)), modelFact("gone", "m", now.Add(-12*time.Hour-time.Minute))}
-	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts[:1], total: sumFacts(facts[:1]), index: newSessionIndex(nil)}
-	s.pick = func(since, until time.Time) []*fact { return factFilter{Since: since, Until: until}.apply(facts) }
-	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2")}}
-	s.reports.errorsSpan = span{now.Add(-12*time.Hour - 2*time.Minute), now.Add(-2 * time.Minute)}
+// The report and the index are read at different moments, so the report brings
+// the counts its rates divide by.
+func TestErrorRateComesFromOneReport(t *testing.T) {
+	facts := []*fact{modelFact("known", "m", time.Now().Add(-time.Hour))}
+	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), index: newSessionIndex(nil)}
+	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2", "4", "8")}}
 	v := s.issuesTopic()
-	require.Equal(t, []string{"100%", "2", "100%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
+	require.Equal(t, []string{"25%", "8", "50%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
+}
+
+// A session without a main model is part of every share.
+func TestSessionsWithoutAModelStayInTheShares(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	facts := []*fact{modelFact("a", "gpt-5.5", at), modelFact("b", "", at), modelFact("c", "gpt-5.5", at), modelFact("d", "gpt-5.5", at)}
+	text, bars := summaryModels(facts)
+	require.Equal(t, "GPT-5.5 ran 75% of your sessions, ahead of Unknown model with 25%.", plain(text))
+	require.Equal(t, "25%", bars[1].Value)
+	board := buildModelBoard(facts, []*prosav1.AnalyticsRow{aRow("(none)", "1", "9", "", "", "", ""), aRow("gpt-5.5", "3", "90", "", "", "", "")})
+	require.Len(t, board, 2)
+	require.Equal(t, []string{"Unknown model", "1", "9"}, []string{board[1].Model, board[1].Sessions, board[1].Tokens})
 }
 
 func plain(parts []textPart) string {
@@ -334,9 +376,8 @@ func TestIndexRowsMatchTheReports(t *testing.T) {
 
 func TestFlaggedModelsShowTheirRate(t *testing.T) {
 	t.Parallel()
-	facts := insightsFacts(time.Now())
-	rows := []*prosav1.AnalyticsRow{aRow("model-b", "1"), aRow("gone", "1200")}
-	got := flaggedModels(facts, rows, 8)
-	require.Equal(t, []string{"1,200", ""}, []string{got[0].Value, got[0].Rate})
+	rows := []*prosav1.AnalyticsRow{aRow("model-b", "1", "2", "4802"), aRow("busy", "1200", "4800", "4802")}
+	got := flaggedModels(rows, 8)
+	require.Equal(t, []string{"1,200", "25%"}, []string{got[0].Value, got[0].Rate})
 	require.Equal(t, []string{"1", "50%"}, []string{got[1].Value, got[1].Rate})
 }

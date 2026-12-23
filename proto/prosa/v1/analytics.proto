@@ -47,6 +47,9 @@ message GetReportRequest {
   // Nonempty lists take precedence over the corresponding single filter.
   repeated string agents = 13;
   repeated string project_matches = 14;
+  // projects matches the one project a session belongs to: its remote, or
+  // its marker without a remote, or its path without either.
+  repeated string projects = 15;
 }
 
 message GetReportResponse {

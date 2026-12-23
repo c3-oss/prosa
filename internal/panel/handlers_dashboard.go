@@ -14,43 +14,26 @@ import (
 )
 
 // buildBarRows turns analytics rows whose first column is the label and
-// second column is a count into bar rows (sorted desc, capped at limit),
-// formatted with thousands separators. Shared machinery lives in
-// barsFromPairs.
+// second column is a count into bar rows, sorted desc and capped at limit.
+// Each bar gets a minimum width so a small value is always visible.
 func buildBarRows(rows []*prosav1.AnalyticsRow, limit int) []barRow {
-	labels := make([]string, 0, len(rows))
-	counts := make([]int64, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 2 {
-			continue
-		}
-		labels = append(labels, row.Values[0])
-		counts = append(counts, parsePanelInt(row.Values[1]))
-	}
-	return barsFromPairs(labels, counts, limit, formatPanelInt)
-}
-
-// barsFromPairs builds a sorted, capped bar leaderboard from parallel
-// label/count slices, formatting each count with the given formatter. It is
-// the shared core behind buildBarRows and the per-model
-// token bars (whose counts live in a column other than 1, or want compact
-// formatting). Empty labels and non-positive counts are dropped; each bar
-// gets a minimum 3% width so a non-zero value is always visible.
-func barsFromPairs(labels []string, counts []int64, limit int, format func(int64) string) []barRow {
 	type parsed struct {
 		label string
 		count int64
 	}
-	xs := make([]parsed, 0, len(labels))
+	xs := make([]parsed, 0, len(rows))
 	var max int64
-	for i, label := range labels {
-		label = strings.TrimSpace(label)
-		if label == "" || counts[i] <= 0 {
+	for _, row := range rows {
+		if len(row.Values) < 2 {
 			continue
 		}
-		xs = append(xs, parsed{label: label, count: counts[i]})
-		if counts[i] > max {
-			max = counts[i]
+		one := parsed{strings.TrimSpace(row.Values[0]), parsePanelInt(row.Values[1])}
+		if one.label == "" || one.count <= 0 {
+			continue
+		}
+		xs = append(xs, one)
+		if one.count > max {
+			max = one.count
 		}
 	}
 	sort.SliceStable(xs, func(i, j int) bool {
@@ -71,7 +54,7 @@ func barsFromPairs(labels []string, counts []int64, limit int, format func(int64
 				percent = 3
 			}
 		}
-		out = append(out, barRow{Name: x.label, Value: format(x.count), Percent: float64(percent)})
+		out = append(out, barRow{Name: x.label, Value: formatPanelInt(x.count), Percent: float64(percent)})
 	}
 	return out
 }
@@ -387,10 +370,10 @@ func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardR
 	}
 	by := map[string]used{}
 	for _, row := range usage {
-		if len(row.Values) < 6 || strings.TrimSpace(row.Values[0]) == "" {
+		if len(row.Values) < 6 {
 			continue
 		}
-		name, tokens := strings.TrimSpace(row.Values[0]), parsePanelInt(row.Values[2])
+		name, tokens := firstNonEmpty(row.Values[0], noModel), parsePanelInt(row.Values[2])
 		by[name] = used{tokens, reportCost(row.Values, 5, tokens)}
 	}
 	ranked := len(names)
@@ -490,7 +473,7 @@ type issuesView struct {
 	Recent       []sessionLine
 }
 
-// buildIssues derives the Issues section from errors_by_model (the full
+// buildIssues derives the Issues section from error_rates (the full
 // per-model flagged counts) and errors (the recent-rows list), plus the total
 // session count for the rate.
 func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions int64) issuesView {
@@ -539,7 +522,7 @@ func buildIssues(errModelRows, errRows []*prosav1.AnalyticsRow, totalSessions in
 	}
 }
 
-// flaggedTotal sums the per-model flagged-session counts of an errors_by_model report.
+// flaggedTotal sums the per-model flagged-session counts of an error_rates report.
 func flaggedTotal(rows []*prosav1.AnalyticsRow) int64 {
 	var flagged int64
 	for _, row := range rows {

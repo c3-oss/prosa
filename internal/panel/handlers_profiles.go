@@ -270,7 +270,7 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev select
 		}
 	}
 	d.Trend = placeSeries(facts, places, win, fam, query)
-	d.Models, d.ModelCount = countBy(facts, 8, func(f *fact) string { return f.Model }, func(m string) barRow {
+	d.Models, d.ModelCount = countBy(facts, 8, factModel, func(m string) barRow {
 		return barRow{Name: displayModel(m), Title: m}
 	})
 	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return firstNonEmpty(deviceNames[f.DeviceID], f.DeviceID) }, func(name string) barRow {

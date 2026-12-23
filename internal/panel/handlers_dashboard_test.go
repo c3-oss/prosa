@@ -30,10 +30,11 @@ func TestModelBoardCountsMainModels(t *testing.T) {
 		aRow("", "9", "1", "1", "0", ""),
 		aRow("short"),
 	})
-	require.Len(t, board, 3)
+	require.Len(t, board, 4)
 	require.Equal(t, []string{"GPT-5 Codex", "2", "300", "n/a", "s1"}, []string{board[0].Model, board[0].Sessions, board[0].Tokens, board[0].Cost, board[0].Class})
 	require.Equal(t, []string{"Opus 4.5", "1", "1.5k", "~$0.12", "s2"}, []string{board[1].Model, board[1].Sessions, board[1].Tokens, board[1].Cost, board[1].Class})
 	require.Equal(t, []string{"Haiku 4.5", "0", otherSeries}, []string{board[2].Model, board[2].Sessions, board[2].Class})
+	require.Equal(t, []string{"Unknown model", "0", "1"}, []string{board[3].Model, board[3].Sessions, board[3].Tokens})
 	require.Equal(t, []float64{100, 50, 0}, []float64{board[0].Percent, board[1].Percent, board[2].Percent})
 	require.Empty(t, buildModelBoard(nil, nil))
 }

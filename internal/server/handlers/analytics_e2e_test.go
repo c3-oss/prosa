@@ -131,6 +131,10 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	require.Equal(t, "1", e["claude-opus-4-5"][1]) // only s2 has trigger words
 	_, codexFlagged := e["gpt-5-codex"]
 	require.False(t, codexFlagged)
+
+	rates := report("error_rates")
+	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"}, rates.Headers)
+	require.Equal(t, map[string][]string{"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3"}}, rowMap(rates))
 }
 
 func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {
@@ -570,4 +574,24 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 		}))
 	}
 	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Agent: "codex", ProjectMatch: "beta"}))
+
+	// Three sessions in one folder belong to three projects.
+	_, err = pool.Exec(ctx, `
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
+ SELECT id,'codex','device-a','/work/demo',remote,marker,$1,$1,'raw',id,1 FROM (VALUES
+ ('in-folder',NULL,NULL),
+ ('in-marker','','demo'),
+ ('in-remote','git@example.com:org/demo.git','demo')
+ ) AS sample(id,remote,marker)`, at)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+ INSERT INTO session_tools(session_id,name,count) VALUES ('in-folder','Read',1), ('in-marker','Read',10), ('in-remote','Read',100)`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO session_tools(session_id,name,count) SELECT 'in-remote', 'busy-' || n, 1000 FROM generate_series(1,20) n`)
+	require.NoError(t, err)
+	for project, uses := range map[string]string{"/work/demo": "1", "demo": "10"} {
+		require.Equal(t, map[string]string{"Read": uses}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{project}}), project)
+	}
+	require.Equal(t, map[string]string{"Read": "11"}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{"/work/demo", "demo"}}))
+	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Projects: []string{"git@example.com:org/demo.git"}}))
 }

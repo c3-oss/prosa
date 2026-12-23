@@ -86,11 +86,11 @@ func formatCompactDecimal(v float64) string {
 //	gpt-5.3-codex              → "GPT-5.3 Codex"
 //	gpt-daybreak-blue-latest   → "GPT-Daybreak Blue" (trailing "latest" dropped)
 //	gemini-2.5-pro             → "Gemini 2.5 Pro"
-//	"" / "(none)"              → "(none)"
+//	"" / "(none)"              → "Unknown model"
 func displayModel(raw string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" || s == "(none)" {
-		return "(none)"
+	if s == "" || s == noModel {
+		return "Unknown model"
 	}
 	low := strings.ToLower(s)
 

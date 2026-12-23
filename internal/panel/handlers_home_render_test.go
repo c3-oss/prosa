@@ -83,8 +83,8 @@ func (s fakeAnalyticsService) GetReport(_ context.Context, req *connect.Request[
 		"usage_by_model": {Headers: []string{"MODEL", "SESSIONS", "TOTAL", "INPUT", "OUTPUT", "EST_COST_USD"}, Rows: []*prosav1.AnalyticsRow{
 			row("claude-opus-4-5", "2", "1500", "1200", "300", "0.1200"),
 		}},
-		"errors_by_model": {Headers: []string{"MODEL", "SESSIONS"}, Rows: []*prosav1.AnalyticsRow{
-			row("claude-opus-4-5", "2"), row("gpt-5-codex", "1"),
+		"error_rates": {Headers: []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"}, Rows: []*prosav1.AnalyticsRow{
+			row("claude-opus-4-5", "2", "2", "6"), row("gpt-5-codex", "1", "4", "6"),
 		}},
 		"hours": {Headers: []string{"HOUR", "SESSIONS"}, Rows: []*prosav1.AnalyticsRow{
 			row("09", "5"), row("14", "3"),

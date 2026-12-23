@@ -107,11 +107,7 @@ func TestFolderToolsLeaveRepositoriesOut(t *testing.T) {
 		{Id: "after", Agent: "codex", ProjectPath: path, ProjectRemote: "git@github.com:acme/demo.git", StartedAt: at, LastActivityAt: at},
 	}
 	p := newPanelWithFakes(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: 2}}, toolsByScope(func(req *prosav1.GetReportRequest) string {
-		require.NotEmpty(t, req.ProjectPath+req.ProjectRemote)
-		if req.ProjectRemote != "" {
-			return "7"
-		}
-		return "10"
+		return map[string]string{path: "3", "git@github.com:acme/demo.git": "7"}[strings.Join(req.Projects, ",")]
 	}))
 	require.Regexp(t, `>Read<.*\n?.*>3<`, getPage(t, p, "/projects/~/Projects/demo"))
 	require.Regexp(t, `>Read<.*\n?.*>7<`, getPage(t, p, "/projects/acme/demo"))

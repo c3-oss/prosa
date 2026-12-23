@@ -74,7 +74,7 @@ func (s *insightsScope) summary() []topicPanel {
 	delegation.Text, delegation.Plot = s.delegationText(), newMiniPlot(delegationTrend(s.facts, tl), tl)
 
 	issues := panel(topicIssues)
-	ran := int64(len(s.checked()))
+	ran := s.checked()
 	flagged := buildIssues(s.reports.errorsByModel.GetRows(), nil, ran)
 	issues.Text = issueSentence(flagged, ran)
 	issues.Bars = flagged.PerModelBars[:min(summaryIssueBars, len(flagged.PerModelBars))]
@@ -116,19 +116,16 @@ func modelUses(facts []*fact, spend map[string]float64) []modelUse {
 }
 
 // flaggedModels adds to each count the share of the model's sessions it is.
-func flaggedModels(facts []*fact, rows []*prosav1.AnalyticsRow, limit int) []barRow {
-	_, ran := splitFacts(facts, factModel)
-	flagged := map[string]int64{}
+func flaggedModels(rows []*prosav1.AnalyticsRow, limit int) []barRow {
+	rate := map[string]string{}
 	for _, row := range rows {
-		if len(row.Values) > 1 {
-			flagged[strings.TrimSpace(row.Values[0])] += parsePanelInt(row.Values[1])
+		if len(row.Values) > 2 {
+			rate[row.Values[0]] = formatShare(float64(parsePanelInt(row.Values[1])), float64(parsePanelInt(row.Values[2])))
 		}
 	}
 	bars := buildBarRows(rows, limit)
 	for i, b := range bars {
-		if n := len(ran[b.Name]); n > 0 {
-			bars[i].Rate = formatShare(float64(flagged[b.Name]), float64(n))
-		}
+		bars[i].Rate = rate[b.Name]
 		bars[i].Name, bars[i].Title = displayModel(b.Name), b.Name
 	}
 	return bars

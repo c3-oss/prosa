@@ -134,7 +134,7 @@ func (s *insightsScope) modelsTopic() modelsView {
 			continue
 		}
 		if cost := reportCost(row.Values, 5, 0); cost.USD != nil {
-			spend[strings.TrimSpace(row.Values[0])] = *cost.USD
+			spend[firstNonEmpty(row.Values[0], noModel)] = *cost.USD
 		}
 	}
 	return modelsView{
@@ -210,21 +210,22 @@ type issuesTopicView struct {
 	Sessions string
 }
 
-// checked is the sessions the error counts were taken from. A report may be
-// some minutes old, and its counts are shares of the window it was asked for.
-func (s *insightsScope) checked() []*fact {
-	if s.reports.errorsSpan.to.IsZero() {
-		return s.facts
+// checked is how many sessions the error counts were taken from. The report
+// says so itself, because it may be older than the session index.
+func (s *insightsScope) checked() int64 {
+	for _, row := range s.reports.errorsByModel.GetRows() {
+		if len(row.Values) > 3 {
+			return parsePanelInt(row.Values[3])
+		}
 	}
-	return s.pick(s.reports.errorsSpan.from, s.reports.errorsSpan.to)
+	return int64(len(s.facts))
 }
 
 func (s *insightsScope) issuesTopic() issuesTopicView {
-	byModel, checked := s.reports.errorsByModel.GetRows(), s.checked()
-	ran := int64(len(checked))
+	byModel, ran := s.reports.errorsByModel.GetRows(), s.checked()
 	v := issuesTopicView{
 		issuesView: buildIssues(byModel, s.reports.errors.GetRows(), ran),
-		Models:     flaggedModels(checked, byModel, 10),
+		Models:     flaggedModels(byModel, 10),
 		Before:     windowBefore(s.last), Sessions: formatPanelInt(ran),
 	}
 	v.Text = issueSentence(v.issuesView, ran)

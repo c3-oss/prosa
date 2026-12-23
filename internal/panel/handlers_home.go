@@ -97,7 +97,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	agents, _ := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
 		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
 	})
-	models, modelCount := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Model }, func(k string) barRow {
+	models, modelCount := countBy(wf.Now.Facts, homeCounts, factModel, func(k string) barRow {
 		return barRow{Name: displayModel(k), Title: k}
 	})
 

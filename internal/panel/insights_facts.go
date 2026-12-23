@@ -110,7 +110,10 @@ func splitFacts(facts []*fact, key func(*fact) string) (names []string, groups m
 
 func factAgent(f *fact) string { return f.Agent }
 
-func factModel(f *fact) string { return f.Model }
+// noModel is how the server's reports name sessions without a main model.
+const noModel = "(none)"
+
+func factModel(f *fact) string { return firstNonEmpty(f.Model, noModel) }
 
 func sumUsage(facts []*fact) (u session.TokenUsage, measured int64) {
 	for _, f := range facts {
