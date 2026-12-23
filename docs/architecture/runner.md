@@ -71,6 +71,10 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   writing it to its disk. A start that is on the disk never happens a second
   time.
 - A report carries a number that grows. The server ignores an older one.
+- An end that comes again, because changes were settled or an answer got lost,
+  does not touch a reply that waits by then.
+- One session has one run. Two requests to continue it at once get the same
+  answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as
   many as it has room for, and one per run at a time.
 - Postgres notifications wake machines and open pages. They may get lost, so
@@ -85,10 +89,14 @@ A run that may change a git project gets a worktree of its last commit, on a
 branch `prosa/<title>-<id>`, under prosa's data folder. What it changed is the
 difference to that commit, taken through an index of its own, so the project's
 index is not touched. Keeping commits on the branch and merges it. A merge that
-does not fit is undone.
+does not fit is undone, and one that would replace a file that git ignores does
+not begin. A branch that exists is never reset. A reply after **Leave on a
+branch** goes on from that branch, on a new one.
 
-Git runs without hooks, file monitors and external diffs here, because an agent
-may have written the repository's settings.
+An agent can write a repository's settings, and some of them start programs. So
+git runs here without hooks, file monitors and external diffs, and the runner
+notes the settings that name a program before the agent starts. When they are
+different afterwards, it does not touch the repository and says so.
 
 ## Threat model
 
@@ -103,9 +111,14 @@ money that agents spend. The conversations.
 
 ### Who decides
 
-The owner of the machine, in `runner.json` on that machine. The runner checks
-each order against it, whatever the server says. An empty or broken file allows
-nothing. Only `prosa runner` on that machine changes it. No order can.
+The owner of the machine, in `runner.json` on that machine. The runner reads it
+again for each order and checks the order against it, whatever the server says:
+starts, replies, and also bringing changes into a project. An empty or broken
+file allows nothing. Only `prosa runner` on that machine changes it. No order
+can.
+
+A run stays in the folder and with the agent it began with. A session that this
+machine did not start is only continued when its own folder is allowed.
 
 ### Who could attack, and what stops them
 
@@ -123,8 +136,9 @@ nothing. Only `prosa runner` on that machine changes it. No order can.
 ### How much each freedom is worth
 
 - **Look** in Claude Code is a list of tools that read, inside the project. A
-  shell command goes through when `gate.go` is sure that it only reads. It is
-  wrong on the safe side: anything unusual is refused.
+  shell command goes through when `gate.go` knows the command and each of its
+  options as ones that only read. Everything else is refused, also what would
+  have been harmless. Git is refused when the project's settings name a program.
 - **Edit** in Claude Code lets it change files in its folder. Every command that
   does more than read, and everything outside of the folder, asks.
   **Always allow** covers what its button says, until the run ends.
@@ -142,6 +156,10 @@ that you do not trust, run the runner as another user or in a virtual machine.
 end with who asked and from where. Only the machine writes it, so a server that
 was taken over cannot change it. `prosa runner log` shows it. The server keeps
 who asked for each message of a run, and a run that started cannot be deleted.
+
+The server gets the names of the folders you allow and the addresses of their
+repositories, without the names, passwords and tokens that some people keep in
+such an address.
 
 The settings, the records and the log can only be read by you. The service file
 has paths and no keys. An agent does not get prosa's own settings in its

@@ -107,7 +107,8 @@ agent, so a run can end slightly above its limit.
 
 When the machine is full, a run waits and is **Up next**. When the machine is
 away, a run waits up to 12 hours and then goes to **Later**, so nothing old
-starts by surprise.
+starts by surprise. A reply waits as long, and then the run says that it was not
+sent.
 
 ## While it works
 
@@ -127,7 +128,7 @@ many there are.
 - **Answer** a question in place. **Always allow** holds until this run ends.
   When you refuse, you can tell the agent what to do instead.
 - **Reply** at any time. A working agent reads it when it is done with what it
-  does now.
+  does now. A reply may do as much as the run, but after Full it starts at Edit.
 - **Stop** ends the agent and everything it started. What was said is saved, and
   a reply goes on from there.
 - **Run again** fills the form with what was asked, so you can change it first.
@@ -147,7 +148,8 @@ When it is done, the run shows every changed line.
 
 - **Keep the changes** commits them and merges them into the branch that your
   project is on. When they do not fit, nothing changes and the run says where.
-- **Leave on a branch** commits them on their branch and removes the copy.
+- **Leave on a branch** commits them on their branch and removes the copy. When
+  you reply later, the agent goes on from there on a new branch.
 - **Throw away** removes the copy and its branch.
 
 A folder without git has no copy. The agent works right in it, and there is
@@ -183,7 +185,7 @@ so two agents never write to one conversation.
 | `prosa runs start\|stop\|delete <run>` | starts a saved one, stops one, deletes one that never started |
 | `prosa runs machines` | the machines that take runs |
 
-Every command takes `--json`.
+Every command takes `--json`. The first letters of a run's ID are enough.
 
 ## When something is off
 
