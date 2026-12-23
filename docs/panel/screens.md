@@ -294,7 +294,8 @@ the left picks it, when there are two or more.
 ## People `/people`
 
 For an organization with more than one person. Alone, **Settings** leads here to
-invite the first other one or start another organization, and the page has only that.
+invite the first other one or start another organization. The page has only that, and
+a way to share what was marked as Only you, when there is any.
 
 - **People**: who is here, with role and teams, and who was invited. Owners and
   admins invite, change and remove. An invitation has the address of the panel to
@@ -307,8 +308,7 @@ invite the first other one or start another organization, and the page has only 
 - **Who sees you** `/people/you`: the people who read the viewer's sessions, those
   who see figures, and why. **Keep everything until now to yourself** marks all
   as Only you, and **Share them all again** undoes that, also for those marked one
-  by one, unless what started them is Only you in another organization: it says
-  how many. The way to leave is here too.
+  by one, unless what started them stays Only you: it says how many. The way to leave is here too.
 - **Activity** `/people/activity`: every change of people, teams and rules, with
   who made it. Everyone reads it.
 

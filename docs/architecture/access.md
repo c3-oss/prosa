@@ -18,7 +18,8 @@ nobody else reads it until a rule of the organization says so.
   people see of each other. No sentence means nothing.
 - **Only you** is a mark on a session, and on all its subagents, also those that
   went to another organization of the person. Nobody else sees it, and no total
-  counts it. Sharing one again is for the organization it is done in.
+  counts it. Sharing one again is for the organization it is done in, and nothing
+  is shared while what started it is Only you.
 
 There are three levels between two people.
 
@@ -84,19 +85,21 @@ people who were invited.
 
 Each organization knows a person by the address they came with. It never shows
 another one of theirs. Two people with one name go by that address too, wherever
-they are named. Nobody can give two of their own organizations one name. When an
+they are named, and so does anyone with an address in their name. Nobody can give two of their own organizations one name. When an
 invitation brings a second one, the panel adds the address of its owner.
 
 Several people can manage at once, and a page can stay open for days. So whatever
 changes, removes, deletes or shares goes with what the page was drawn from, and
 the server compares it under the lock of the organization. All of a page is read in
-one snapshot, so what it shows and what it is compared with are of the same moment:
+one snapshot, so what it shows and what it is compared with are of the same moment.
+A team is its name, its people and the rules about it:
 
 | Asked | Refused when this has changed |
 |---|---|
 | Change or remove a person, delete the sessions of one who left | their role, their teams, or when they came and left |
-| Change or delete a team | its name, its people, or a rule about it |
-| Change a rule, or add one | what the rule says, or that there was none |
+| Change or delete a team | that team |
+| Change a rule, or add one | what the rule says, or that there was none, or either team |
+| Put a person in a team, or invite to one | that team |
 | Share sessions that are Only you | who sees the person, and how much |
 | Accept an invitation | its role, its teams, or who would see the person |
 
