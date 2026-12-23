@@ -267,6 +267,9 @@ Releases are tag-driven. Pushing a `v*` tag runs GoReleaser and publishes:
 - the npm metapackage and four platform sub-packages;
 - three multi-arch Docker images at `ghcr.io/c3-oss/{prosa,prosa-server,prosa-panel}:<tag>` and `:latest`.
 
+A pre-release tag, such as `v1.0.0-rc.1`, goes to the GitHub Release, npm under
+`next`, and Docker under its own tag.
+
 Maintainer runbook: [`docs/distribution/release.md`][docs-release].
 
 [brew-tap]: https://github.com/c3-oss/homebrew-prosa

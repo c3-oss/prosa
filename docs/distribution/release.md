@@ -62,15 +62,26 @@ Run from a clean checkout of `master`:
 
 ## Tagging
 
-prosa follows semver. Pre-releases use `-rc`, `-beta`, etc.; GoReleaser is
-configured with `prerelease: auto`.
+prosa follows semver.
 
 ```sh
-git tag v0.15.2                      # or v0.15.2-rc1, v0.15.2-beta1, etc.
+git tag v0.15.2                      # or v0.15.2-rc.1, v0.15.2-beta.1, etc.
 git push --tags
 ```
 
 That's the only manual step.
+
+### Pre-releases
+
+A tag with a hyphen, such as `v1.0.0-rc.1`, is a pre-release. It reaches only
+those who ask for it:
+
+| Channel | Pre-release | Install |
+| --- | --- | --- |
+| GitHub Release | marked as a pre-release, and `install.sh` picks it only by name | `PROSA_VERSION=v1.0.0-rc.1` |
+| npm | dist-tag `next` | `npm install -g @c3-oss/prosa@next` |
+| Docker | the release tag only | `docker pull ghcr.io/c3-oss/prosa:v1.0.0-rc.1` |
+| Homebrew | the casks stay on the last stable release | none |
 
 ## What happens after the push
 
@@ -90,8 +101,8 @@ GitHub Actions runs `.github/workflows/release.yml`. One job, multi-step:
 - Computes `checksums.txt` covering every asset.
 - Renders the GitHub Release (title = `prosa v0.15.2`, body = grouped
   changelog).
-- Pushes `Casks/prosa.rb`, `Casks/prosa-server.rb` and `Casks/prosa-panel.rb`
-  to `c3-oss/homebrew-prosa` using `HOMEBREW_TAP_TOKEN`.
+- On a stable release, pushes `Casks/prosa.rb`, `Casks/prosa-server.rb` and
+  `Casks/prosa-panel.rb` to `c3-oss/homebrew-prosa` using `HOMEBREW_TAP_TOKEN`.
   Each cask is pinned to its own binary archive (`ids: [prosa]`,
   `ids: [prosa-server]`, `ids: [prosa-panel]`), so users install separately:
   `brew install c3-oss/prosa/prosa`, `brew install c3-oss/prosa/prosa-server`,
@@ -112,7 +123,8 @@ npm copies the signed CLI from the build directory.
 - Copies binaries from `dist/prosa_<os>_<arch>/prosa` into
   `npm/prosa-<platform>/bin/prosa`.
 - Verifies all five versions match (aborts otherwise).
-- Publishes the four sub-packages first, then `@c3-oss/prosa`.
+- Publishes the four sub-packages first, then `@c3-oss/prosa`, under the
+  dist-tag `latest`, or `next` for a pre-release.
 
 Auth: npm OIDC trusted publishing — the job's `id-token: write` is exchanged
 for npm credentials (no stored token).
@@ -121,7 +133,8 @@ for npm credentials (no stored token).
 
 QEMU + Buildx multi-arch build and push. Three images, one per binary,
 share the QEMU/Buildx setup and GHCR login. Each image is published with
-the release tag and `latest`, for `linux/amd64` and `linux/arm64`:
+the release tag, for `linux/amd64` and `linux/arm64`. A stable release also
+moves `latest`:
 
 - `ghcr.io/c3-oss/prosa` (CLI)
 - `ghcr.io/c3-oss/prosa-server`

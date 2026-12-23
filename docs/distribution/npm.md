@@ -109,9 +109,14 @@ after GoReleaser finishes producing artifacts in `dist/`.
      chmod +x
 5. verify all five package.json versions match and each declares
    repository.url = git+https://github.com/c3-oss/prosa.git (abort if not)
-6. cd into each sub-package and `npm publish --access public --provenance`
-7. cd into the main package and `npm publish --access public --provenance`
+6. cd into each sub-package and
+   `npm publish --access public --provenance --tag <dist-tag>`
+7. cd into the main package and run the same command
 ```
+
+The dist-tag is `latest`, or `next` for a pre-release such as `1.0.0-rc.1`.
+`npm install -g @c3-oss/prosa` installs the last stable release, and
+`npm install -g @c3-oss/prosa@next` the last pre-release.
 
 The script uses Node.js for JSON editing (no `jq` dependency). It exits
 non-zero on any sub-step, including version drift.

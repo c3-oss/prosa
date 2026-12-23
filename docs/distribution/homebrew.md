@@ -30,8 +30,9 @@ To finish setup, run:
 
 ## How publishing happens
 
-GoReleaser writes the cask files on every `v*` release. Configured in
-`.goreleaser.yaml`:
+GoReleaser writes the cask files on every stable `v*` release. With
+`skip_upload: auto`, a pre-release such as `v1.0.0-rc.1` leaves the tap as it is.
+Configured in `.goreleaser.yaml`:
 
 ```yaml
 homebrew_casks:
@@ -41,6 +42,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do
@@ -51,6 +53,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do
@@ -61,6 +64,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do

@@ -10,8 +10,8 @@ runs:
 | `ghcr.io/c3-oss/prosa-server` | `prosa-server` |
 | `ghcr.io/c3-oss/prosa-panel` | `prosa-panel` |
 
-Each image is published with the release tag (e.g. `:v0.15.2`) and
-`:latest`, for `linux/amd64` and `linux/arm64`.
+Each image is published with the release tag (e.g. `:v0.15.2`), for
+`linux/amd64` and `linux/arm64`. `:latest` is the last stable release.
 
 ## What's in each image
 
@@ -94,9 +94,8 @@ sets up QEMU, Buildx, and the GHCR login once, then runs three
   uses: docker/metadata-action@v6
   with:
     images: ghcr.io/${{ github.repository_owner }}/prosa
-    tags: |
-      type=ref,event=tag
-      type=raw,value=latest
+    tags: type=ref,event=tag
+    flavor: latest=${{ !contains(github.ref_name, '-') }}
 
 - uses: docker/build-push-action@v6
   with:
@@ -111,8 +110,9 @@ sets up QEMU, Buildx, and the GHCR login once, then runs three
 # (meta-panel), changing only `images:` and `target:`.
 ```
 
-Each pair publishes two tags: the release tag (e.g.
-`ghcr.io/c3-oss/prosa:v0.15.2`) and `latest`.
+Each pair publishes the release tag (e.g. `ghcr.io/c3-oss/prosa:v0.15.2`), and
+`latest` on a stable release. A tag with a hyphen, such as `v1.0.0-rc.1`, is a
+pre-release.
 
 ## Running
 
