@@ -657,7 +657,7 @@
 }
 
 .line-person {
-  flex: 0 0 104px;
+  flex: 0 0 124px;
   overflow: hidden;
   font-weight: var(--w-medium);
   text-overflow: ellipsis;

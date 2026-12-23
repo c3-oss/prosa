@@ -543,13 +543,13 @@ func activityText(a *prosav1.Activity) string {
 	case "organization.renamed":
 		return "named the organization " + d["organization"]
 	case "person.invited":
-		text := "invited " + d["email"] + " as " + article(d["role"])
+		text := "invited " + cmp.Or(d["email"], "someone") + " as " + article(d["role"])
 		if d["teams"] != "" {
 			text += ", in " + d["teams"]
 		}
 		return text
 	case "invitation.withdrawn":
-		return "withdrew the invitation of " + d["email"]
+		return "withdrew the invitation of " + cmp.Or(d["email"], "someone")
 	case "invitation.declined":
 		return "declined the invitation"
 	case "person.joined":
