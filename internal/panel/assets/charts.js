@@ -51,11 +51,12 @@
   document.addEventListener('pointerdown', track);
   document.addEventListener('focusout', ev => { if (ev.target.matches?.('.chart-plot')) hide(); });
   document.addEventListener('keydown', ev => {
-    if (!ev.target.matches?.('.chart-plot')) return;
+    const inside = ev.target.matches?.('.chart-plot');
     if (ev.key === 'Escape' && active) {
-      ev.preventDefault();
+      if (inside) ev.preventDefault(); // the next one closes what is behind
       return hide();
     }
+    if (!inside) return;
     const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
     if (!step) return;
     ev.preventDefault();

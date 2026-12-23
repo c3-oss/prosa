@@ -174,7 +174,7 @@
   document.addEventListener('mouseover', ev => {
     const block = blockAt(ev.target);
     if (!block) release();
-    else if (block !== held?.block) hold(block, { x: ev.clientX, y: ev.clientY });
+    else if (block !== held?.block || !held.at) hold(block, { x: ev.clientX, y: ev.clientY });
   });
   document.addEventListener('mousemove', ev => {
     if (!held?.at) return;
