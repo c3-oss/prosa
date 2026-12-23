@@ -30,6 +30,11 @@
   background: var(--bg-elev-1);
 }
 
+.setting-body > .notice + *,
+.setting-body > * + .notice {
+  margin-top: var(--space-4);
+}
+
 .setting-row small {
   display: block;
 }
