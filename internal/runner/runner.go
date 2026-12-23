@@ -66,7 +66,8 @@ type Runner struct {
 	money sync.Mutex
 	wait  sync.WaitGroup
 
-	folders   []*prosav1.MachineFolder
+	folders   []*prosav1.MachineFolder // the projects in these, at that time
+	foldersOf []string
 	foldersAt time.Time
 }
 
@@ -235,25 +236,14 @@ func (r *Runner) status(ctx context.Context, problem string) {
 }
 
 func (r *Runner) offer(ctx context.Context, conf Config) *prosav1.Machine {
-	if time.Since(r.foldersAt) > time.Minute || !slices.Equal(conf.Folders, r.offered()) {
-		r.folders, r.foldersAt = findFolders(ctx, conf.Folders), time.Now()
+	if time.Since(r.foldersAt) > time.Minute || !slices.Equal(conf.Folders, r.foldersOf) {
+		r.folders, r.foldersOf, r.foldersAt = findFolders(ctx, conf.Folders), conf.Folders, time.Now()
 	}
 	return &prosav1.Machine{
 		Version: buildinfo.Version, Os: runtime.GOOS, Agents: r.finder.agents(ctx, conf), Folders: r.folders,
 		MaxFreedom: conf.Freedom, MaxRunning: int32(conf.MaxRunning), //nolint:gosec // a small number of the owner
 		MaxCostRun: conf.MaxCostRun, MaxCostDay: conf.MaxCostDay, AcceptDevices: conf.FromDevices,
 	}
-}
-
-// offered are the allowed folders that the last list was made from.
-func (r *Runner) offered() []string {
-	var out []string
-	for _, f := range r.config().Folders {
-		if slices.ContainsFunc(r.folders, func(m *prosav1.MachineFolder) bool { return m.Path == f }) {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 var runID = regexp.MustCompile(`^[a-z0-9]{6,40}$`)

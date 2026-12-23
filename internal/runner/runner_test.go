@@ -612,6 +612,25 @@ func TestARunStaysWhereItBegan(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(l.repo, "c.txt"))
 }
 
+func TestAClosedFolderIsNotOfferedAnyMore(t *testing.T) {
+	l := newLab(t, func(c *Config) { c.Folders = append(c.Folders, filepath.Join(filepath.Dir(c.Folders[0]), "outside")) })
+	offered := func() (out []string) {
+		l.s.mu.Lock()
+		defer l.s.mu.Unlock()
+		for _, f := range l.s.machine.GetFolders() {
+			out = append(out, f.Name)
+		}
+		return out
+	}
+	all := []string{"code", "shop", "outside"}
+	require.Eventually(t, func() bool { return slices.Equal(offered(), all) }, 10*time.Second, 20*time.Millisecond)
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.Folders = conf.Folders[1:]
+	require.NoError(t, conf.Save())
+	require.Eventually(t, func() bool { return slices.Equal(offered(), all[2:]) }, 10*time.Second, 20*time.Millisecond, "its projects go with it")
+}
+
 func TestSessionsOfOthers(t *testing.T) {
 	l := newLab(t, nil)
 	folder := filepath.Join(l.home, "claude", "projects", "x")
