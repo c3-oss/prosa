@@ -540,7 +540,7 @@ var ptBR = &Locale{
 		"Sessions by number of subagents":                             "Sessões por número de subagentes",
 		"By parent agent":                                             "Por agente da sessão principal",
 		"Subagents":                                                   "Subagentes",
-		"Most":                                                        "Máx. por sessão",
+		"Most":                                                        "Máximo",
 		"Top delegating sessions":                                     "Sessões que mais delegaram",
 		"Most subagents started":                                      "As que mais iniciaram subagentes",
 		"A guess from the text: sessions in which the agent wrote error, exception, panic and similar words.": "Uma estimativa pelo texto: sessões em que o agente escreveu error, exception, panic ou algo parecido.",

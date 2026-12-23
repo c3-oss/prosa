@@ -12,7 +12,7 @@
       <span class="chart-cross" hidden></span>
     </div>
   </div>
-  <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span style="left: {{.At}}%">{{.Label}}</span>{{end}}</div>
+  <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span {{if .Last}}class="is-last"{{else}}style="left: {{.At}}%"{{end}}>{{.Label}}</span>{{end}}</div>
   <script type="application/json">{{$plot.Data}}</script>
   <details class="chart-table">
     <summary class="link-btn">{{t "Show as table"}}</summary>

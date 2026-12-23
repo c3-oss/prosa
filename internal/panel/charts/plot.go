@@ -40,6 +40,7 @@ type edge struct{ at, slope []float64 }
 type Tick struct {
 	Label string
 	At    float64 // percent
+	Last  bool    // at the end of the axis
 }
 
 type PlotRow struct {
@@ -86,7 +87,7 @@ func (s Spec) Plot() Plot {
 		top, step = 100, 25
 	}
 	for v := 0.0; v <= top+step/2; v += step {
-		p.YTicks = append(p.YTicks, Tick{s.tick(v, step), round(v / top * 100)})
+		p.YTicks = append(p.YTicks, Tick{Label: s.tick(v, step), At: round(v / top * 100)})
 	}
 
 	layers := make([][]float64, len(s.Datasets))
@@ -121,7 +122,8 @@ func (s Spec) Plot() Plot {
 
 	every := max(1, int(math.Ceil(float64(n)/7)))
 	for i := 0; i < n; i += every {
-		p.XTicks = append(p.XTicks, Tick{s.Labels[i], p.at(i, n)})
+		at := p.at(i, n)
+		p.XTicks = append(p.XTicks, Tick{s.Labels[i], at, at > 95})
 	}
 
 	type series struct {

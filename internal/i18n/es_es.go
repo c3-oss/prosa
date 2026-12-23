@@ -548,7 +548,7 @@ var esES = &Locale{
 		"Sessions by number of subagents":                             "Sesiones por número de subagentes",
 		"By parent agent":                                             "Por agente de la sesión principal",
 		"Subagents":                                                   "Subagentes",
-		"Most":                                                        "Máx. por sesión",
+		"Most":                                                        "Máximo",
 		"Top delegating sessions":                                     "Sesiones que más delegaron",
 		"Most subagents started":                                      "Las que más subagentes iniciaron",
 		"A guess from the text: sessions in which the agent wrote error, exception, panic and similar words.": "Una estimación a partir del texto: sesiones en las que el agente escribió error, exception, panic o palabras parecidas.",
