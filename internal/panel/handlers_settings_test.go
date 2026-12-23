@@ -290,12 +290,17 @@ func TestSettingsDoNotShowDefaultsAsChoices(t *testing.T) {
 	t.Parallel()
 	p, prefs := newPanelWithPreferences(t)
 	prefs.getErr = errors.New("away")
-	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
-	req.AddCookie(issueTestSessionCookie(t, p))
-	rr := httptest.NewRecorder()
-	p.mux.ServeHTTP(rr, req)
-	require.Equal(t, http.StatusBadGateway, rr.Code)
-	require.NotContains(t, rr.Body.String(), `name="window"`)
+	token := httptest.NewRequest(http.MethodPost, "/settings/app-tokens", strings.NewReader("name="))
+	token.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, req := range []*http.Request{httptest.NewRequest(http.MethodGet, "/settings", nil), token} {
+		req.AddCookie(issueTestSessionCookie(t, p))
+		rr := httptest.NewRecorder()
+		http.HandlerFunc(map[string]http.HandlerFunc{"/settings": p.handleSettings, "/settings/app-tokens": p.handleCreateAppToken}[req.URL.Path]).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		require.Contains(t, rr.Body.String(), "Your preferences did not load.")
+		require.NotRegexp(t, `name="(window|shape|theme|language)"`, rr.Body.String())
+		require.Contains(t, rr.Body.String(), `name="name"`, "the tokens still work")
+	}
 }
 
 func TestThemeAndFinishSaveTogether(t *testing.T) {

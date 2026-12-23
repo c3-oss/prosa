@@ -4,6 +4,7 @@
 <div class="page page-settings">
   <header class="head"><h1>{{t "Settings"}}</h1></header>
 
+  {{if .Unread}}<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="/settings">{{t "Try again"}}</a></p>{{else}}
   <section class="setting" id="language" x-data="setting('language', '{{.Language}}')" data-csrf="{{.CSRF}}">
     <div class="setting-about">
       <header class="setting-title"><h2>{{t "Language"}}</h2><p role="status" x-text="status"></p></header>
@@ -49,6 +50,7 @@
     </div>
   </section>
 
+  {{end}}
   <section class="setting">
     <div class="setting-about">
       <h2>{{t "App tokens"}}</h2>
