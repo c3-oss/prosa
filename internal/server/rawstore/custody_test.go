@@ -207,7 +207,24 @@ func TestAKnownDiskWithTheMarkOfAnotherProsa(t *testing.T) {
 	require.Equal(t, mark, after)
 	require.NoDirExists(t, filepath.Join(h.old, partDir))
 
-	h.forget() // the same on an upgrade
+	// With the files there it is refused too, and used again once the mark is gone.
+	h = newHouseHere(t, 2)
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
+	require.Equal(t, Stranger, h.place(h.open(), "main").Health().Problem.Kind)
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	files := h.open()
+	require.Nil(t, h.place(files, "main").Health().Problem)
+	h.requireWhole(files)
+
+	// And without any session.
+	h = newHouseHere(t, 0)
+	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
+	require.Equal(t, Stranger, h.place(h.open(), "main").Health().Problem.Kind)
+
+	h = newHouseHere(t, 2) // on an upgrade, without the files
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, partDir)))
+	h.forget()
 	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), mark, 0o600))
 	require.Equal(t, Emptied, h.place(h.open(), "main").Health().Problem.Kind)
 	require.NoDirExists(t, filepath.Join(h.old, partDir))

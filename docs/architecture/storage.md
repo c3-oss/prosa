@@ -53,7 +53,7 @@ taken for an empty place. When the file is missing:
 | Files that sessions name | It gets its ID back |
 | None of the files that sessions name | Refused |
 | Nothing, and no session names it | A bucket gets its ID back, a disk is refused |
-| The file of another prosa, and none of the files | Refused, and that file stays |
+| The file of another prosa | Refused, and that file stays |
 | A key that may write but not read | Refused |
 
 Refused means that nothing is written until the files are back, or until the owner

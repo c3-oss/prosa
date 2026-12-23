@@ -189,6 +189,14 @@ func (p *Place) identify(whole context.Context) (id, base string, isNew bool, er
 			return fail(fmt.Errorf("read storage_places: %w", e))
 		}
 	}
+	// Its files may be here all the same, but under another mark they would get
+	// another base, and the sessions that name them would lose them.
+	if known && err == nil && !registered {
+		return fail(&Problem{
+			Kind: Stranger, Say: p.subject() + " has the mark of another prosa.",
+			Fix: "Put the right one back. If this one should be used from now on, delete " + markName + " in it.",
+		})
+	}
 	if all > 0 && (err != nil || !registered) {
 		there, e := p.find(whole, base, all)
 		if e != nil {
@@ -198,12 +206,6 @@ func (p *Place) identify(whole context.Context) (id, base string, isNew bool, er
 			gone := &Problem{
 				Kind: Emptied, Say: fmt.Sprintf("%s answers, but none of the %s that sessions have there is in it.", p.subject(), count(all, "file")),
 				Fix: "Check that the address leads to the right one, or put the files back. Nothing is written until then, or until you say that it is meant to be empty.",
-			}
-			if known && err == nil {
-				return fail(&Problem{
-					Kind: Stranger, Say: p.subject() + " has the mark of another prosa, and none of the files that this one keeps in it.",
-					Fix: "Put the right one back. If this one should be used from now on, delete " + markName + " in it.",
-				})
 			}
 			if known {
 				gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
