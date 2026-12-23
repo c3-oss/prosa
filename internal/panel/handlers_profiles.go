@@ -244,7 +244,7 @@ func profileDevices(facts []*fact, devices deviceNames, query url.Values) []prof
 				Mark: agentMark(g.Key.Agent), Device: devices.of(d.Key), Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
 				DeviceURL: link("device", d.Key), AgentURL: link("device", d.Key, "agent", g.Key.Agent),
 				ProfileURL: link("device", d.Key, "agent", g.Key.Agent, "profile", g.Key.Profile),
-				Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
+				Sessions:   formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
 				Last: relativeTime(g.Sum.Last), LastFull: stamp(g.Sum.Last), Repeated: i > 0,
 			})
 		}

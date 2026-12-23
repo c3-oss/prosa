@@ -67,8 +67,8 @@
     <span class="line-agent">{{.Agent}}</span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>
-    <span class="line-tokens" title="{{.TokensFull}} tokens">{{.Tokens}}</span>
-    <span class="line-spend" title="{{.SpendTitle}}">{{.Spend}}</span>
+    <span class="line-tokens" title="{{.TokensFull}} tokens{{.With}}">{{.Tokens}}</span>
+    <span class="line-spend" title="{{.SpendTitle}}{{.With}}">{{.Spend}}</span>
   </span>{{end}}
 
 {{/* project-rows lists projects under project-head. Dot is []projectRow. */}}

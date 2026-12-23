@@ -159,8 +159,6 @@ func (d *calDrawing) rows(items []*calItem, withPlace bool) []sessionLine {
 	out := make([]sessionLine, 0, len(items))
 	for _, it := range items {
 		line := newSessionLine(it.fact, d.sessionURL(it.fact))
-		line.Length, line.Subagents = formatLength(it.length()), int64(it.Subagents)
-		line.use(it.Tokens, it.Cost)
 		if withPlace {
 			at := line.When
 			line = line.inPlace(it.Place.Name, d.fam.land(*it.Place))

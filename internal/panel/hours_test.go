@@ -200,17 +200,24 @@ func TestProjectPartsAddUpToTheDay(t *testing.T) {
 	require.InDelta(t, d.work.hoursIn(d.period.Start, d.period.End), shares[0].Grow+shares[1].Grow, 1e-3)
 }
 
-func TestCalendarListsCountFoldedSubagents(t *testing.T) {
+func TestEveryListCountsFoldedSubagents(t *testing.T) {
 	const rocket = "git@github.com:acme/rocket.git"
 	nine := calTime("2026-05-20", "09:00")
 	child := testFact("child", rocket, nine.Add(10*time.Minute), 10*time.Minute, 7)
 	child.Parent = "parent"
 	facts := []*fact{testFact("next", rocket, nine.Add(30*time.Minute), 10*time.Minute, 3), child, testFact("parent", rocket, nine, 30*time.Minute, 100)}
+	foldSubagents(facts)
 	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
-	rows := d.rows(d.work.Items, false)
-	require.Equal(t, "parent", rows[0].ID)
-	require.Equal(t, "107", rows[0].TokensFull)
-	require.Equal(t, int64(1), rows[0].Subagents)
+	segs := d.work.segments(d.period.Start, d.period.End)["2026-05-20"]
+	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), testDayOptions(measureSessions))
+	for name, rows := range map[string][]sessionLine{
+		"popover": d.rows(d.work.Items, false), "agenda": d.entries(nine, segs, nil, nil)[0].Titles,
+		"day log": days[0].Places[0].Works, "latest": latestSessions(facts[2:], newFamilies(), 5, nil),
+	} {
+		require.Equal(t, "parent", rows[0].ID, name)
+		require.Equal(t, "107", rows[0].TokensFull, name)
+		require.Equal(t, int64(1), rows[0].Subagents, name)
+	}
 }
 
 // runningPanel has one session, which started before the last 12 hours and

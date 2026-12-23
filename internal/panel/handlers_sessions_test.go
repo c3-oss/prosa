@@ -33,16 +33,24 @@ func TestProjectRowsCountTheirSubagents(t *testing.T) {
 	body = getPage(t, p, "/sessions?place=acme%2Frocket&group_subagents=off")
 	require.Contains(t, body, "prompt one-child")
 	require.Contains(t, body, "Only sessions you started")
+}
 
-	parent := pricedPanelSession("parent", "", 1_000_000)
-	child := pricedPanelSession("child", "", 2_000_000)
-	child.ParentSessionId = "parent"
-	x := &sessionIndex{facts: []*fact{newFact(parent, map[string]*place{}), newFact(child, map[string]*place{})}}
-	got := x.group([]*prosav1.Session{parent, child})
-	require.Equal(t, int64(1), got[0].ChildCount)
-	require.InDelta(t, *sessionCostSummary(parent).USD+*sessionCostSummary(child).USD, got[0].GroupedCost.GetUsd(), 1e-9)
-	require.Same(t, child, got[1])
-	require.Zero(t, parent.ChildCount, "the index keeps its own copy")
+func TestSubagentsAddUpAtAnyDepth(t *testing.T) {
+	made := func(id, parent string, tokens int64) *fact {
+		s := pricedPanelSession(id, "", tokens)
+		s.ParentSessionId = parent
+		return newFact(s, map[string]*place{})
+	}
+	top, middle, leaf := made("top", "", 100), made("middle", "top", 20), made("leaf", "middle", 3)
+	facts := []*fact{leaf, middle, top}
+	foldSubagents(facts)
+	require.Equal(t, []int64{0, 1, 2}, []int64{facts[0].Subs.Count, facts[1].Subs.Count, facts[2].Subs.Count})
+	tokens, cost := facts[2].whole()
+	require.Equal(t, int64(123), tokens)
+	require.InDelta(t, *top.Cost.USD+*middle.Cost.USD+*leaf.Cost.USD, *cost.USD, 1e-12)
+	require.Zero(t, top.Subs.Count, "pages may still read the earlier facts")
+	foldSubagents(facts)
+	require.Equal(t, int64(2), facts[2].Subs.Count, "a refresh counts again from zero")
 }
 
 func TestEmptyListOffersTheSubagents(t *testing.T) {
@@ -73,18 +81,6 @@ func TestSearchInAProjectReadsEveryMatch(t *testing.T) {
 		return out
 	}})
 	require.Contains(t, getPage(t, p, "/sessions?q=prompt&place=acme%2Frocket"), "prompt one")
-}
-
-func TestProjectListsSortByWhatTheyShow(t *testing.T) {
-	list := []*prosav1.Session{
-		{Id: "1", DeviceId: "a", ProjectPath: "/z", ProjectMarker: "alpha"},
-		{Id: "2", DeviceId: "b", ProjectPath: "/a", ProjectMarker: "beta"},
-	}
-	p := &Panel{}
-	p.sortSessions(list, "device", "asc", deviceNames{"a": "Workstation", "b": "Laptop"})
-	require.Equal(t, "2", list[0].Id)
-	p.sortSessions(list, "project", "asc", nil)
-	require.Equal(t, "1", list[0].Id)
 }
 
 func TestTypedSessionAddressOpensItsPage(t *testing.T) {

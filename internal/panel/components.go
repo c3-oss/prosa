@@ -88,21 +88,33 @@ type sessionLine struct {
 	Length             string
 	Tokens, TokensFull string
 	Spend, SpendTitle  string
+	With               string // says that both include the subagents
 	Open               bool
 	at                 time.Time
 }
 
+// newSessionLine is a session with its subagents: their number, and what they
+// used.
 func newSessionLine(f *fact, url string) sessionLine {
 	title, plain := promptTitle(f.Prompt)
 	l := sessionLine{
 		ID: f.ID, URL: url, When: clock(f.Start), WhenFull: stampSeconds(f.Start), Title: title, Full: f.Prompt, Plain: plain,
-		Kinds: f.Kinds, Subagents: f.Children, Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)), at: f.Start,
+		Kinds: f.Kinds, Subagents: max(f.Subs.Count, f.S.GetChildCount()), Agent: displayAgent(f.Agent), Length: formatLength(f.End.Sub(f.Start)), at: f.Start,
 	}
+	l.use(f.whole())
+	if f.Subs.Count > 0 {
+		l.With = ", with its subagents"
+	}
+	return l
+}
+
+// alone leaves out what the subagents used, for lists where they are rows too.
+func (l sessionLine) alone(f *fact) sessionLine {
+	l.With = ""
 	l.use(f.Tokens, f.Cost)
 	return l
 }
 
-// use sets what the session spent.
 func (l *sessionLine) use(tokens int64, cost session.CostSummary) {
 	l.Tokens, l.TokensFull = formatTokensCompact(tokens), formatPanelInt(tokens)
 	l.Spend, l.SpendTitle = spendLabel(cost), costSummaryLabel(cost)

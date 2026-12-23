@@ -26,7 +26,9 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) []ses
 		if ra, rb := rank(a), rank(b); ra != rb {
 			return ra < rb
 		}
-		return a.Tokens > b.Tokens
+		x, _ := a.whole()
+		y, _ := b.whole()
+		return x > y
 	})
 	var out []sessionLine
 	seen := map[string]bool{}

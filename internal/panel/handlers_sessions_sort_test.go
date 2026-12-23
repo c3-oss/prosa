@@ -94,8 +94,8 @@ func TestSessionsPageMarksTheActiveSort(t *testing.T) {
 	}
 }
 
-// A search starts with its best matches. Any other order is one the reader
-// chose, and reaches the server.
+// A search starts with its best matches. The panel puts them in any other
+// order.
 func TestSearchKeepsTheChosenOrder(t *testing.T) {
 	var asked []*prosav1.ListRequest
 	older, newer := pricedPanelSession("older", "best match", 20), pricedPanelSession("newer", "weaker match", 5000)
@@ -107,38 +107,40 @@ func TestSearchKeepsTheChosenOrder(t *testing.T) {
 		listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{older, newer}, TotalCount: 2},
 		onList:       func(req *prosav1.ListRequest) { asked = append(asked, req) },
 	})
-	order := func(query string) (first, sort, dir, body string) {
+	order := func(query string) (first, body string) {
 		asked = nil
 		body = getPage(t, p, "/sessions?q=match"+query)
 		first = "older"
 		if strings.Index(body, "weaker match") < strings.Index(body, "best match") {
 			first = "newer"
 		}
-		return first, asked[0].SortBy, asked[0].SortDir, body
-	}
-	for _, place := range []string{"", "&place=acme%2Frocket"} {
-		first, sort, _, body := order(place)
 		searches := 0
 		for _, req := range asked {
 			if req.Query != "" {
 				searches++
+				require.Empty(t, req.SortBy)
 			}
 		}
 		require.Equal(t, 1, searches, "the feed and the projects beside it share a search")
-		require.Equal(t, []string{"older", ""}, []string{first, sort})
+		return first, body
+	}
+	for _, place := range []string{"", "&place=acme%2Frocket"} {
+		first, body := order(place)
+		require.Equal(t, "older", first)
 		require.Contains(t, body, `aria-current="true" title="Best matches first">Relevance`)
 		require.NotContains(t, body, `class="feed-day"`, "days would split a list that is not in order of time")
 		require.Contains(t, body, `sort=started_at`)
 
-		first, _, _, body = order(place + "&sort=cost")
+		first, body = order(place + "&sort=cost")
 		require.Equal(t, "newer", first)
 		require.Contains(t, body, `aria-current="true" title="Sorted high to low">Spend`)
+
+		first, body = order(place + "&sort=started_at")
+		require.Equal(t, "newer", first)
+		require.Contains(t, body, `class="feed-day"`)
+		first, _ = order(place + "&sort=agent")
+		require.Equal(t, "newer", first, "equal rows go from the newest to the oldest")
+		first, _ = order(place + "&sort=nonsense")
+		require.Equal(t, "older", first)
 	}
-	_, sort, dir, body := order("&sort=started_at")
-	require.Equal(t, []string{"started_at", "desc"}, []string{sort, dir})
-	require.Contains(t, body, `class="feed-day"`)
-	_, sort, dir, _ = order("&sort=device&dir=desc")
-	require.Equal(t, []string{"device", "desc"}, []string{sort, dir})
-	_, sort, _, _ = order("&sort=nonsense")
-	require.Empty(t, sort)
 }

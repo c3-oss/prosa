@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -106,67 +105,52 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: devices,
 	}
 
-	var (
-		sessions  []*prosav1.Session
-		total     int64
-		pageCount int
-		scoped    []*fact // every session that matches, on any page
-	)
-	switch {
-	case placeSel != "" || queryStr != "":
-		// The projects beside the feed need every match, so one search
-		// serves both.
-		req := cloneListRequest(baseReq)
-		if activeSort != sortRelevance && activeSort != "cost" {
-			req.SortBy, req.SortDir = activeSort, activeDir
-		}
-		scoped, err = p.matching(r.Context(), req, ff)
-		if err == nil {
-			matches := sessionsIn(scoped, placeSel)
-			if groupSubagents {
-				matches = p.index.group(matches)
-			}
-			if queryStr == "" || activeSort == "cost" {
-				p.sortSessions(matches, activeSort, activeDir, devices)
-			}
-			total = int64(len(matches))
-			sessions, page, pageCount = pageOf(matches, page, pageLimit)
-		}
-	case activeSort == "cost":
-		sessions, total, pageCount, err = p.listSessionsSortedByCost(r.Context(), baseReq, page, pageLimit, activeDir)
-	default:
-		req := cloneListRequest(baseReq)
-		req.Limit = int32(pageLimit)
-		req.Offset = int32((page - 1) * pageLimit)
-		req.IncludeChildCosts = groupSubagents
-		req.SortBy, req.SortDir = activeSort, activeDir
-		resp, listErr := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
-		if listErr != nil {
-			err = listErr
-		} else {
-			sessions = resp.Msg.Sessions
-			total = resp.Msg.TotalCount
-			pageCount = max(1, int((total+int64(pageLimit)-1)/int64(pageLimit)))
-		}
-	}
-	if err != nil {
-		slog.Error("sessions.list failed", "err", err)
-		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
-		return
-	}
-	page = min(page, pageCount)
-
-	// The project index and the option lists degrade to empty on failure.
+	// The newest sessions come from the server, ahead of the index. Without the
+	// index they are still listed, with no projects beside them.
+	newest := placeSel == "" && queryStr == "" && activeSort == "started_at"
 	all, err := p.index.Facts(r.Context(), since)
 	if err != nil {
-		slog.Warn("sessions index failed", "err", err)
+		slog.Error("sessions index failed", "err", err)
+		if !newest {
+			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+			return
+		}
 	}
 	window := factFilter{Since: since, Until: until}.apply(all)
-	if placeSel == "" && queryStr == "" {
-		scoped, err = p.matching(r.Context(), baseReq, ff)
-		if err != nil {
-			slog.Warn("sessions index failed", "err", err)
+	scoped := ff.apply(all) // every session that matches, on any page
+	if queryStr != "" {
+		if scoped, err = p.searchFacts(r.Context(), baseReq); err != nil {
+			slog.Error("sessions search failed", "err", err)
+			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+			return
 		}
+	}
+
+	var (
+		listed    []*fact // the rows of this page
+		total     int64
+		pageCount int
+	)
+	if newest {
+		req := cloneListRequest(baseReq)
+		req.Limit, req.Offset = int32(pageLimit), int32((page-1)*pageLimit)
+		req.SortBy, req.SortDir = activeSort, activeDir
+		resp, err := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
+		if err != nil {
+			slog.Error("sessions.list failed", "err", err)
+			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		listed, total = p.index.read(resp.Msg.Sessions), resp.Msg.TotalCount
+		pageCount = max(1, int((total+int64(pageLimit)-1)/int64(pageLimit)))
+		page = min(page, pageCount)
+	} else {
+		matches := factsIn(scoped, placeSel)
+		if activeSort != sortRelevance {
+			sortFacts(matches, activeSort, activeDir, devices, groupSubagents)
+		}
+		total = int64(len(matches))
+		listed, page, pageCount = pageOf(matches, page, pageLimit)
 	}
 	places, regions := sumPlaces(scoped, measureSessions)
 	names := make([]string, 0, len(regions))
@@ -199,12 +183,12 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		groupURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "")
 	}
 
-	rows := make([]feedRow, 0, len(sessions))
+	rows := make([]feedRow, 0, len(listed))
 	lastDay := ""
-	for _, s := range sessions {
-		row := buildFeedRow(s, r.URL, devices)
-		row.Land = fam.land(placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)))
-		row.Open = s.Id == q.Get("session")
+	for _, f := range listed {
+		row := buildFeedRow(f, r.URL, devices, groupSubagents)
+		row.Land = fam.land(*f.Place)
+		row.Open = f.ID == q.Get("session")
 		if dayCounts == nil {
 			row.When, row.Day = dayTime(row.at), ""
 		} else if row.Day != lastDay {
@@ -345,24 +329,14 @@ func pageSizeChoices(q url.Values, current int) []choice {
 	return out
 }
 
-// matching returns every session the filters let through, from the search when
-// there is one and from the index otherwise.
-func (p *Panel) matching(ctx context.Context, base *prosav1.ListRequest, ff factFilter) ([]*fact, error) {
-	if base.Query != "" {
-		return p.searchFacts(ctx, base)
-	}
-	facts, err := p.index.Facts(ctx, ff.Since)
-	return ff.apply(facts), err
-}
-
-// sessionsIn returns the sessions of one repository, or of one folder and the
+// factsIn copies the sessions of one repository, or of one folder and the
 // folders below it. The server matches projects by substring only. No slug is
 // every place.
-func sessionsIn(facts []*fact, slug string) []*prosav1.Session {
-	var out []*prosav1.Session
+func factsIn(facts []*fact, slug string) []*fact {
+	out := make([]*fact, 0, len(facts))
 	for _, f := range facts {
 		if slug == "" || f.Place.Holds(slug) {
-			out = append(out, f.S)
+			out = append(out, f)
 		}
 	}
 	return out
@@ -399,36 +373,57 @@ func placeQuery(q url.Values) url.Values {
 	return out
 }
 
-// sortSessions orders a list the way the server orders one it pages.
-func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, devices deviceNames) {
-	if by == "cost" {
-		sortByCost(in, dir, true)
-		return
+// sortFacts orders sessions by a column of the feed. Those without a value come
+// last either way, and equal ones go from the newest to the oldest.
+func sortFacts(in []*fact, by, dir string, devices deviceNames, grouped bool) {
+	type key struct {
+		known  bool
+		number float64
+		text   string
 	}
-	device := func(s *prosav1.Session) string { return firstNonEmpty(devices[s.DeviceId], s.DeviceId) }
-	project := func(s *prosav1.Session) string {
-		return firstNonEmpty(s.ProjectMarker, s.ProjectRemote, s.ProjectPath)
-	}
-	sort.SliceStable(in, func(i, j int) bool {
-		a, b := in[i], in[j]
-		if dir == "asc" {
-			a, b = b, a
+	keys := make(map[*fact]key, len(in))
+	for _, f := range in {
+		tokens, cost := f.Tokens, f.Cost
+		if grouped {
+			tokens, cost = f.whole()
 		}
+		k := key{known: true}
 		switch by {
 		case "total_tokens":
-			return a.GetUsage().GetTotalTokens() > b.GetUsage().GetTotalTokens()
+			k.known, k.number = f.S.GetUsage() != nil || tokens > 0, float64(tokens)
+		case "cost":
+			if k.known = cost.USD != nil; k.known {
+				k.number = *cost.USD
+			}
 		case "agent":
-			return a.Agent > b.Agent
+			k.text = strings.ToLower(displayAgent(f.Agent))
 		case "project":
-			return project(a) > project(b)
+			k.known, k.text = f.Place.Region != regionUnscoped, strings.ToLower(f.Place.Name)+" "+f.Place.Slug
 		case "device":
-			return device(a) > device(b)
+			k.text = strings.ToLower(devices.of(f.DeviceID))
 		}
-		return sessionStartedAt(a).After(sessionStartedAt(b))
+		keys[f] = k
+	}
+	slices.SortFunc(in, func(a, b *fact) int {
+		x, y := keys[a], keys[b]
+		if x.known != y.known {
+			if x.known {
+				return -1
+			}
+			return 1
+		}
+		order := cmp.Or(cmp.Compare(x.number, y.number), strings.Compare(x.text, y.text))
+		if by == "started_at" {
+			order = a.Start.Compare(b.Start)
+		}
+		if dir != "asc" {
+			order = -order
+		}
+		return cmp.Or(order, b.Start.Compare(a.Start), strings.Compare(a.ID, b.ID))
 	})
 }
 
-func pageOf(in []*prosav1.Session, page, limit int) (out []*prosav1.Session, current, count int) {
+func pageOf[T any](in []T, page, limit int) (out []T, current, count int) {
 	count = max(1, (len(in)+limit-1)/limit)
 	current = min(page, count)
 	start := (current - 1) * limit
@@ -553,73 +548,6 @@ func selectionSet(in []string) map[string]bool {
 
 const sessionsListBatch = 1000
 
-// listSessionsSortedByCost loads every session matching the filter set
-// (already narrowed server-side by base's filters), sorts by estimated
-// cost in the given direction, then returns one page slice.
-func (p *Panel) listSessionsSortedByCost(
-	ctx context.Context,
-	base *prosav1.ListRequest,
-	page, pageLimit int,
-	costDir string,
-) ([]*prosav1.Session, int64, int, error) {
-	var all []*prosav1.Session
-	offset := int32(0)
-	for {
-		req := cloneListRequest(base)
-		req.IncludeChildCosts = req.TopLevelOnly
-		req.Limit = sessionsListBatch
-		req.Offset = offset
-		req.SortBy = ""
-		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		batch := resp.Msg.Sessions
-		all = append(all, batch...)
-		if len(batch) < sessionsListBatch {
-			break
-		}
-		offset += sessionsListBatch
-		if int64(offset) >= resp.Msg.TotalCount {
-			break
-		}
-	}
-	sortByCost(all, costDir, base.GetTopLevelOnly())
-	out, _, pageCount := pageOf(all, page, pageLimit)
-	return out, int64(len(all)), pageCount, nil
-}
-
-// sortByCost orders sessions by estimated cost, with those of unknown cost at
-// the end either way.
-func sortByCost(in []*prosav1.Session, dir string, grouped bool) {
-	cost := func(s *prosav1.Session) *float64 {
-		if grouped && s.GetGroupedCost() != nil {
-			return s.GroupedCost.Usd
-		}
-		return sessionCostSummary(s).USD
-	}
-	usd := make(map[*prosav1.Session]*float64, len(in))
-	for _, s := range in {
-		usd[s] = cost(s)
-	}
-	slices.SortStableFunc(in, func(a, b *prosav1.Session) int {
-		x, y := usd[a], usd[b]
-		order := sessionStartedAt(b).Compare(sessionStartedAt(a))
-		switch {
-		case x != nil && y != nil:
-			order = cmp.Or(cmp.Compare(*y, *x), order)
-		case x != nil:
-			return -1
-		case y != nil:
-			return 1
-		}
-		if dir == "asc" {
-			order = -order
-		}
-		return cmp.Or(order, strings.Compare(a.Id, b.Id))
-	})
-}
-
 func sessionStartedAt(s *prosav1.Session) time.Time {
 	if s == nil || s.StartedAt == nil {
 		return time.Time{}
@@ -628,35 +556,15 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 }
 
 // buildFeedRow shapes one session for the list. Its URL keeps the current
-// query and adds ?session=<id>. Devices show their friendly name when known.
-func buildFeedRow(s *prosav1.Session, current *url.URL, devices deviceNames) feedRow {
-	if s == nil {
-		return feedRow{}
+// query and adds ?session=<id>.
+func buildFeedRow(f *fact, current *url.URL, devices deviceNames, grouped bool) feedRow {
+	line := newSessionLine(f, withQuery(current.Path, current.Query(), "session", f.ID))
+	if !grouped {
+		line = line.alone(f)
 	}
-	usage := tokenUsageFromProto(s.Usage)
-	cost := sessionCostSummary(s)
-	of := "this session"
-	if s.GetGroupedCost() != nil {
-		cost = session.CostSummary{USD: s.GroupedCost.Usd, Status: s.GroupedCost.Status}
-		of = "with its subagents"
-	}
-	title, plain := promptTitle(s.FirstPrompt)
-	row := feedRow{sessionLine: sessionLine{
-		ID: s.Id, URL: withQuery(current.Path, current.Query(), "session", s.Id),
-		Place: placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)).Name,
-		Title: title, Full: s.FirstPrompt, Plain: plain, Kinds: s.Kinds, Subagents: s.ChildCount,
-		Agent: displayAgent(s.Agent), Device: devices.of(s.DeviceId),
-		Tokens: formatTokensCompact(usage.TotalTokens), TokensFull: formatPanelInt(usage.TotalTokens),
-		Spend: spendLabel(cost), SpendTitle: costSummaryLabel(cost) + ", " + of,
-	}}
-	if s.StartedAt != nil {
-		row.at = s.StartedAt.AsTime()
-		row.When, row.WhenFull, row.Day = clock(row.at), stampSeconds(row.at)+", "+relativeTime(row.at), dayBucket(row.at)
-		if s.LastActivityAt != nil {
-			row.Length = formatLength(s.LastActivityAt.AsTime().Sub(row.at))
-		}
-	}
-	return row
+	line.Place, line.Device = f.Place.Name, devices.of(f.DeviceID)
+	line.WhenFull += ", " + relativeTime(f.Start)
+	return feedRow{sessionLine: line, Day: dayBucket(f.Start)}
 }
 
 // tokenUsageFromProto reshapes the proto-side TokenUsage into the

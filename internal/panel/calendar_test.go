@@ -82,18 +82,18 @@ func TestCalWorkMergesAProjectsSessions(t *testing.T) {
 	const rocket, anvil = "git@github.com:acme/rocket.git", "git@github.com:acme/anvil.git"
 	child := testFact("child", rocket, calTime(day, "09:10"), time.Hour, 7)
 	child.Parent = "a"
-	w := newCalWork(newestFirst(
+	facts := newestFirst(
 		testFact("a", rocket, calTime(day, "09:00"), time.Hour, 100),
 		child,
 		testFact("other", anvil, calTime(day, "09:30"), 2*time.Hour, 1),
 		testFact("b", rocket, calTime(day, "10:20"), 40*time.Minute, 50),
 		testFact("later", rocket, calTime(day, "12:00"), time.Hour, 5),
 		testFact("forgotten", rocket, calTime(day, "13:00"), 40*time.Hour, 9),
-	), time.Time{})
+	)
+	w := newCalWork(facts, time.Time{})
 
 	require.Len(t, w.Items, 5, "the subagent is folded into its session")
 	require.Equal(t, 1, w.Items[0].Subagents)
-	require.Equal(t, int64(107), w.Items[0].Tokens)
 	require.Len(t, w.Blocks, 3, "a pause of 20 minutes joins, one of an hour splits")
 	require.Len(t, w.Blocks[0].Items, 2)
 	require.True(t, w.Blocks[0].End.Equal(calTime(day, "11:00")))

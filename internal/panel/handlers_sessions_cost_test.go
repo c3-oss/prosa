@@ -1,10 +1,10 @@
 package panel
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +14,8 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
@@ -46,8 +48,7 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotEmpty(t, listReqs)
-	require.True(t, listReqs[0].TopLevelOnly)
-	require.True(t, listReqs[0].IncludeChildCosts, "a row shows the cost with its subagents in every order")
+	require.True(t, listReqs[1].TopLevelOnly, "after the index")
 	require.Empty(t, childReqs)
 
 	body := rec.Body.String()
@@ -90,98 +91,88 @@ func TestSessionsUngroupedFeedShowsFlatRows(t *testing.T) {
 	require.Contains(t, body, "child prompt")
 }
 
-func TestSessionsGroupedCostFeedUsesListOnly(t *testing.T) {
+func TestFeedRowsCountTheirSubagents(t *testing.T) {
+	now := time.Now()
+	parent, child, other := pricedPanelSession("parent", "parent prompt", 1000), pricedPanelSession("child", "child prompt", 9000), pricedPanelSession("other", "other prompt", 5000)
+	child.ParentSessionId = "parent"
+	for i, s := range []*prosav1.Session{parent, child, other} {
+		s.ProjectRemote = "git@github.com:acme/rocket.git"
+		s.StartedAt = timestamppb.New(now.Add(time.Duration(i-10) * time.Minute))
+	}
 	var childCalls int
-	var requests []*prosav1.ListRequest
-	parent := pricedPanelSession("parent", "parent prompt", 1000)
-	parent.ChildCount = 1
-	usd := 2.0
-	parent.GroupedCost = &prosav1.CostSummary{Usd: &usd}
 	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{parent}, TotalCount: 1},
-		onList:         func(req *prosav1.ListRequest) { requests = append(requests, req) },
+		listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
+			out := &prosav1.ListResponse{Sessions: []*prosav1.Session{other, child, parent}, TotalCount: 3}
+			if req.TopLevelOnly {
+				out = &prosav1.ListResponse{Sessions: []*prosav1.Session{other, parent}, TotalCount: 2}
+			}
+			return out
+		},
 		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
 	})
-	req := httptest.NewRequest(http.MethodGet, "/sessions?sort=cost", nil)
-	req.AddCookie(cookieFor(t, p, "owner@example.com"))
-	rec := httptest.NewRecorder()
-	p.mux.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Body.String(), `class="subs" title="1 subagent"`)
-	// One list for the feed, one for the project index beside it.
-	require.Len(t, requests, 2)
-	require.True(t, requests[0].IncludeChildCosts)
-	require.False(t, requests[1].IncludeChildCosts)
+	with := spendLabel(pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child)))
+	for _, query := range []string{"", "&sort=cost", "&sort=total_tokens", "&sort=agent", "&place=acme%2Frocket"} {
+		body := getPage(t, p, "/sessions?last=7d"+query)
+		require.Contains(t, body, `class="subs" title="1 subagent"`, query)
+		require.Contains(t, body, `title="10,000 tokens, with its subagents"`, query)
+		require.Contains(t, body, with+", with its subagents", query)
+		require.NotContains(t, body, "child prompt", query)
+		if query == "&sort=cost" || query == "&sort=total_tokens" {
+			require.Less(t, strings.Index(body, "parent prompt"), strings.Index(body, "other prompt"), query)
+		}
+	}
+	body := getPage(t, p, "/sessions?last=7d&group_subagents=off&sort=total_tokens")
+	require.Contains(t, body, `title="1,000 tokens"`, "each session is a row of its own")
+	require.NotContains(t, body, `title="10,000 tokens`)
+	require.Less(t, strings.Index(body, "child prompt"), strings.Index(body, "other prompt"))
 	require.Zero(t, childCalls)
 }
 
-func TestListSessionsSortedByCostUsesGroupedCost(t *testing.T) {
-	lowParent := pricedPanelSession("low-parent", "low parent", 1000)
-	midParent := pricedPanelSession("mid-parent", "mid parent", 5000)
-	lowParent.ChildCount = 1
-	usd := 100.0
-	lowParent.GroupedCost = &prosav1.CostSummary{Usd: &usd}
-	unknown := unpricedPanelSession("unknown", "unpriced")
-	var childCalls int
-	var requests []*prosav1.ListRequest
-	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{unknown, midParent, lowParent}, TotalCount: 3},
-		onList:         func(req *prosav1.ListRequest) { requests = append(requests, req) },
-		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
-	})
-
+func TestSortFacts(t *testing.T) {
+	at := calTime("2026-05-20", "09:00")
+	usd := func(v float64) session.CostSummary { return session.CostSummary{USD: &v} }
+	row := func(id, agent, device, project string, minute int, tokens int64, cost session.CostSummary) *fact {
+		f := testFact(id, project, at.Add(time.Duration(minute)*time.Minute), time.Minute, tokens)
+		f.Agent, f.DeviceID, f.Cost = agent, device, cost
+		if tokens == 0 {
+			f.S.Usage = nil
+		}
+		return f
+	}
+	rows := []*fact{
+		row("b", "codex", "2", "github.com/zeta/anvil", 1, 10, usd(3)),
+		row("a", "codex", "2", "github.com/zeta/anvil", 1, 10, usd(3)),
+		row("new", "codex", "1", "github.com/acme/rocket", 5, 0, session.CostSummary{}),
+		row("old", "claude-code", "1", "", 0, 99, usd(1)),
+	}
+	rows[3].Subs = subagentSum{Count: 1, Tokens: 1, Cost: usd(9)}
+	devices := deviceNames{"1": "Workstation", "2": "Laptop"}
 	for _, tc := range []struct {
-		dir  string
-		want []string
+		by, dir string
+		grouped bool
+		want    string
 	}{
-		{"desc", []string{"low-parent", "mid-parent", "unknown"}},
-		{"asc", []string{"mid-parent", "low-parent", "unknown"}},
+		{"started_at", "desc", true, "new a b old"},
+		{"started_at", "asc", true, "old a b new"},
+		{"total_tokens", "desc", true, "old a b new"},
+		{"total_tokens", "asc", true, "a b old new"},
+		{"cost", "desc", true, "old a b new"},
+		{"cost", "desc", false, "a b old new"},
+		{"cost", "asc", false, "old a b new"},
+		{"agent", "asc", true, "old new a b"},
+		{"agent", "desc", true, "new a b old"},
+		{"device", "asc", true, "a b new old"},
+		{"project", "asc", true, "a b new old"},
+		{"project", "desc", true, "new a b old"},
 	} {
-		got, total, pages, err := p.listSessionsSortedByCost(t.Context(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 10, tc.dir)
-		require.NoError(t, err)
-		require.Equal(t, int64(3), total)
-		require.Equal(t, 1, pages)
-		require.Equal(t, tc.want, panelSessionIDs(got))
+		in := slices.Clone(rows)
+		sortFacts(in, tc.by, tc.dir, devices, tc.grouped)
+		var got []string
+		for _, f := range in {
+			got = append(got, f.ID)
+		}
+		require.Equal(t, tc.want, strings.Join(got, " "), "%s %s", tc.by, tc.dir)
 	}
-	require.Len(t, requests, 2)
-	for _, req := range requests {
-		require.True(t, req.IncludeChildCosts)
-	}
-	require.Zero(t, childCalls)
-}
-
-func TestListSessionsSortedByCostUngroupedUsesOwnCost(t *testing.T) {
-	lowParent := pricedPanelSession("low-parent", "low parent", 1000)
-	highChild := pricedPanelSession("high-child", "high child", 10000)
-	midParent := pricedPanelSession("mid-parent", "mid parent", 5000)
-
-	var childCalls int
-	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse: &prosav1.ListResponse{
-			Sessions:   []*prosav1.Session{lowParent, midParent},
-			TotalCount: 2,
-		},
-		children: map[string][]*prosav1.Session{
-			"low-parent": {highChild},
-		},
-		onListChildren: func(*prosav1.ListChildrenRequest) {
-			childCalls++
-		},
-	})
-
-	got, total, pageCount, err := p.listSessionsSortedByCost(
-		context.Background(),
-		&prosav1.ListRequest{},
-		1,
-		10,
-		"desc",
-	)
-
-	require.NoError(t, err)
-	require.Equal(t, int64(2), total)
-	require.Equal(t, 1, pageCount)
-	require.Equal(t, []string{"mid-parent", "low-parent"}, panelSessionIDs(got))
-	require.Equal(t, 0, childCalls)
 }
 
 func TestSessionCostPricesSonnet5ByStartedAt(t *testing.T) {
@@ -260,12 +251,4 @@ func sonnet5PanelSession(started time.Time) *prosav1.Session {
 			InputTokens: 1000000,
 		},
 	}
-}
-
-func panelSessionIDs(in []*prosav1.Session) []string {
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		out = append(out, s.Id)
-	}
-	return out
 }

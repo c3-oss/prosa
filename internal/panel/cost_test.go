@@ -2,8 +2,6 @@ package panel
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,55 +36,6 @@ func TestRollupSessionCostPreservesQuality(t *testing.T) {
 	child.Cost = &prosav1.CostSummary{Usd: &usd, Status: session.CostEstimated, PricedTokens: 1000}
 	cost = pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child))
 	require.Equal(t, "~$2.00", costSummaryLabel(cost))
-}
-
-func TestCostSortPricesEveryBatchBeforePaging(t *testing.T) {
-	var all []*prosav1.Session
-	for i := range 1205 {
-		usd := float64(i)
-		all = append(all, &prosav1.Session{Id: fmt.Sprintf("session-%04d", i), Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}})
-	}
-	high := 10000.0
-	all[0].GroupedCost = &prosav1.CostSummary{Usd: &high}
-	all[0].ChildCount = 1
-	var grouped []bool
-	var childCalls int
-	var offsets []int32
-	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
-		listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
-			grouped = append(grouped, req.IncludeChildCosts)
-			offsets = append(offsets, req.Offset)
-			end := min(int(req.Offset+req.Limit), len(all))
-			return &prosav1.ListResponse{Sessions: all[int(req.Offset):end], TotalCount: int64(len(all))}
-		},
-	})
-	got, total, pages, err := p.listSessionsSortedByCost(context.Background(), &prosav1.ListRequest{}, 2, 10, "desc")
-	require.NoError(t, err)
-	require.Equal(t, []int32{0, 1000}, offsets)
-	require.Equal(t, int64(1205), total)
-	require.Equal(t, 121, pages)
-	require.Len(t, got, 10)
-	require.Equal(t, "session-1194", got[0].Id)
-	require.Equal(t, "session-1185", got[9].Id)
-	got, _, _, err = p.listSessionsSortedByCost(t.Context(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 1, "desc")
-	require.NoError(t, err)
-	require.Equal(t, []string{"session-0000"}, panelSessionIDs(got))
-	require.Equal(t, []int32{0, 1000, 0, 1000}, offsets)
-	require.Equal(t, []bool{false, false, true, true}, grouped)
-	require.Zero(t, childCalls)
-}
-
-func TestCostSortWithoutGroupedCostUsesParentCostAndTiesUseID(t *testing.T) {
-	usd := 1.0
-	rows := []*prosav1.Session{{Id: "b", Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}}, {Id: "a", Cost: &prosav1.CostSummary{Usd: &usd, Status: session.CostCalculated}}}
-	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: rows, TotalCount: 2}})
-	got, _, _, err := p.listSessionsSortedByCost(context.Background(), &prosav1.ListRequest{TopLevelOnly: true}, 1, 10, "desc")
-	require.NoError(t, err)
-	require.Equal(t, []string{"a", "b"}, panelSessionIDs(got))
-	got, _, _, err = p.listSessionsSortedByCost(context.Background(), &prosav1.ListRequest{}, 1, 10, "desc")
-	require.NoError(t, err)
-	require.Equal(t, []string{"a", "b"}, panelSessionIDs(got))
 }
 
 func TestReportsUseServerCostAndCoverage(t *testing.T) {

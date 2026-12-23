@@ -21,7 +21,7 @@ func TestSessionPagerDropsSelection(t *testing.T) {
 			TotalCount: 150,
 		},
 	})
-	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=total_tokens&dir=asc&limit=50"
+	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=started_at&dir=asc&limit=50"
 	req := httptest.NewRequest(http.MethodGet, "/sessions?"+query+"&page=2&session=child-a", nil)
 	req.AddCookie(cookieFor(t, p, "owner@example.com"))
 	rec := httptest.NewRecorder()

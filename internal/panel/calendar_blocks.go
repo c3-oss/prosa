@@ -4,9 +4,6 @@ import (
 	"slices"
 	"sort"
 	"time"
-
-	"github.com/c3-oss/prosa/internal/pricing"
-	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // calBlockGap is the longest pause that still counts as one stretch.
@@ -17,9 +14,7 @@ const calBlockGap = 30 * time.Minute
 type calItem struct {
 	*fact
 	Apart     bool // a subagent
-	Subagents int
-	Tokens    int64
-	Cost      session.CostSummary
+	Subagents int  // those that the page's filters let through
 }
 
 func (it *calItem) length() time.Duration { return it.End.Sub(it.Start) }
@@ -59,7 +54,7 @@ func newCalWork(facts []*fact, until time.Time) *calWork {
 	owner := map[string]*calItem{}
 	for _, f := range slices.Backward(facts) {
 		if f.Parent == "" {
-			it := &calItem{fact: f, Tokens: f.Tokens, Cost: f.Cost}
+			it := &calItem{fact: f}
 			owner[f.ID] = it
 			w.Items = append(w.Items, it)
 		}
@@ -82,8 +77,6 @@ func newCalWork(facts []*fact, until time.Time) *calWork {
 		started[f.ID] = it
 		if it != nil && top != f {
 			it.Subagents++
-			it.Tokens += f.Tokens
-			it.Cost = pricing.CombineCosts(it.Cost, f.Cost)
 		}
 	}
 	w.shared = sharedHours(w.byPlace, time.DateOnly)
@@ -121,7 +114,7 @@ func newCalWork(facts []*fact, until time.Time) *calWork {
 		case f.Parent == "":
 			b.Items = append(b.Items, it)
 		case it == nil || in[it.ID] != b:
-			b.Items = append(b.Items, &calItem{fact: f, Apart: true, Tokens: f.Tokens, Cost: f.Cost})
+			b.Items = append(b.Items, &calItem{fact: f, Apart: true})
 		}
 	}
 	return w

@@ -11,7 +11,6 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -38,7 +37,21 @@ type fact struct {
 	Start, End                                          time.Time
 	Tokens                                              int64
 	Cost                                                session.CostSummary
-	Children                                            int64
+	Subs                                                subagentSum
+}
+
+// subagentSum is what the subagents of a session add, at any depth.
+type subagentSum struct {
+	Count, Tokens int64
+	Cost          session.CostSummary
+}
+
+// whole is what a session and its subagents used.
+func (f *fact) whole() (tokens int64, cost session.CostSummary) {
+	if f.Subs.Count == 0 {
+		return f.Tokens, f.Cost
+	}
+	return f.Tokens + f.Subs.Tokens, pricing.CombineCosts(f.Cost, f.Subs.Cost)
 }
 
 // sessionIndex keeps the session list in memory so pages can group it by
@@ -206,6 +219,7 @@ func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
 	if err != nil {
 		return err
 	}
+	foldSubagents(facts)
 	now := time.Now()
 	x.mu.Lock()
 	x.facts, x.since, x.freshAt, x.fullAt = facts, since, now, now
@@ -248,6 +262,7 @@ func (x *sessionIndex) refreshTail(ctx context.Context) error {
 			merged = append(merged, f)
 		}
 	}
+	foldSubagents(merged)
 	x.mu.Lock()
 	x.facts, x.freshAt = merged, time.Now()
 	x.mu.Unlock()
@@ -310,7 +325,7 @@ func newFact(s *prosav1.Session, places map[string]*place) *fact {
 		DeviceID: s.DeviceId, Profile: s.Profile, Prompt: s.FirstPrompt,
 		Remote: s.ProjectRemote, Marker: s.ProjectMarker, Path: s.ProjectPath,
 		Raw: raw, Place: pl, Kinds: s.Kinds, Start: sessionStartedAt(s),
-		Tokens: s.GetUsage().GetTotalTokens(), Cost: sessionCostSummary(s), Children: s.ChildCount,
+		Tokens: s.GetUsage().GetTotalTokens(), Cost: sessionCostSummary(s),
 	}
 	f.End = f.Start
 	// Some transcripts carry a clock that is decades ahead.
@@ -577,36 +592,57 @@ func sharedHours(groups map[string]spans, key string) map[string]map[string]floa
 	return out
 }
 
-// group returns copies of sessions with what their subagents add: how many
-// there are, and their cost.
-func (x *sessionIndex) group(in []*prosav1.Session) []*prosav1.Session {
-	children := make(map[string][]*fact, len(in))
-	for _, s := range in {
-		children[s.Id] = nil
+// foldSubagents adds every subagent to the sessions above it. Pages may still
+// read the facts of an earlier load, so the changed ones are copies.
+func foldSubagents(facts []*fact) {
+	at := make(map[string]int, len(facts))
+	for i, f := range facts {
+		at[f.ID] = i
+	}
+	subs := map[string]*subagentSum{}
+	for _, f := range facts {
+		id := f.Parent
+		for range 16 {
+			i, ok := at[id]
+			if !ok || id == f.ID {
+				break
+			}
+			sum := subs[id]
+			if sum == nil {
+				sum = &subagentSum{Cost: f.Cost}
+				subs[id] = sum
+			} else {
+				sum.Cost = pricing.CombineCosts(sum.Cost, f.Cost)
+			}
+			sum.Count++
+			sum.Tokens += f.Tokens
+			id = facts[i].Parent
+		}
+	}
+	for id, sum := range subs {
+		one := *facts[at[id]]
+		one.Subs = *sum
+		facts[at[id]] = &one
+	}
+}
+
+// read turns a page of the server's list into facts, with the subagents in
+// memory.
+func (x *sessionIndex) read(page []*prosav1.Session) []*fact {
+	places := map[string]*place{}
+	at := make(map[string]*fact, len(page))
+	out := make([]*fact, 0, len(page))
+	for _, s := range page {
+		f := newFact(s, places)
+		at[f.ID] = f
+		out = append(out, f)
 	}
 	x.mu.RLock()
+	defer x.mu.RUnlock()
 	for _, f := range x.facts {
-		if _, ok := children[f.Parent]; ok {
-			children[f.Parent] = append(children[f.Parent], f)
+		if one := at[f.ID]; one != nil {
+			one.Subs = f.Subs
 		}
-	}
-	x.mu.RUnlock()
-	out := make([]*prosav1.Session, len(in))
-	for i, s := range in {
-		out[i] = s
-		if len(children[s.Id]) == 0 {
-			continue
-		}
-		total := sessionCostSummary(s)
-		for _, f := range children[s.Id] {
-			total = pricing.CombineCosts(total, f.Cost)
-		}
-		one := proto.Clone(s).(*prosav1.Session)
-		one.ChildCount = int64(len(children[s.Id]))
-		one.GroupedCost = &prosav1.CostSummary{
-			Usd: total.USD, Status: total.Status, PricedTokens: total.PricedTokens, UnpricedTokens: total.UnpricedTokens,
-		}
-		out[i] = one
 	}
 	return out
 }

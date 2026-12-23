@@ -22,11 +22,15 @@ func reportLine(id, agent, project, started string) sessionLine {
 	return l
 }
 
-func (s *insightsScope) fill(lines []sessionLine) {
+func (s *insightsScope) fill(lines []sessionLine, grouped bool) {
 	for i, l := range lines {
 		if f := s.index.byID(l.ID); f != nil {
-			lines[i] = newSessionLine(f, l.URL).inPlace(f.Place.Name, s.fam.land(*f.Place))
-			lines[i].Subagents = max(l.Subagents, lines[i].Subagents)
+			line := newSessionLine(f, l.URL).inPlace(f.Place.Name, s.fam.land(*f.Place))
+			line.Subagents = max(l.Subagents, line.Subagents)
+			if !grouped {
+				line = line.alone(f)
+			}
+			lines[i] = line
 		}
 	}
 }
@@ -189,7 +193,7 @@ func (s *insightsScope) delegationTopic() delegationView {
 		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(s.reports.subagents.GetRows()),
 		Fanout: buildFanoutHistogram(parents), Top: buildTopDelegators(parents, 8),
 	}
-	s.fill(v.Top)
+	s.fill(v.Top, true)
 	return v
 }
 
@@ -233,7 +237,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
-	s.fill(v.Recent)
+	s.fill(v.Recent, false)
 	return v
 }
 
