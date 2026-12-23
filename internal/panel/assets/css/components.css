@@ -732,6 +732,13 @@ div.line:not(.line-heads):hover {
   color: var(--text-2);
 }
 
+/* The name of a person takes the place of the device. */
+@container lines (max-width: 1060px) {
+  .line:has(.line-person) .line-device {
+    display: none;
+  }
+}
+
 @container lines (max-width: 860px) {
   .line-device {
     display: none;
@@ -790,7 +797,8 @@ div.line:not(.line-heads):hover {
     flex: none;
   }
 
-  .line-agent {
+  .line-agent,
+  .line-person {
     flex: 0 1 auto;
     min-width: 0;
   }
@@ -820,6 +828,28 @@ div.line:not(.line-heads):hover {
 
 /* The figures stay on one line, so the icon alone says which agent it was. The
    name is still there for a screen reader. */
+@container lines (max-width: 620px) {
+  .line:has(.line-person) .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .line:has(.line-person) .line-agent {
+    flex: none;
+  }
+}
+
+@container lines (max-width: 400px) {
+  .line:has(.line-person) .line-meta {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .line-person {
+    flex: 1 0 100%;
+  }
+}
+
 @container lines (max-width: 350px) {
   .line:not(:has(.line-place)) .line-agent > span:last-child {
     position: absolute;
