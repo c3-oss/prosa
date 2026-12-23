@@ -51,6 +51,15 @@ func TestLargeNumbersAskForTheirOwnForm(t *testing.T) {
 	require.Equal(t, "1,2\u00a0mil tokens", l.N(l.CompactNum(1200), msg))
 	require.Equal(t, "3,4\u00a0mi de tokens", l.N(l.CompactNum(3_400_000), msg))
 	require.Equal(t, "3.400.000 tokens", l.N(3_400_000, msg))
+
+	// The words follow the number that is shown.
+	require.Equal(t, "1\u00a0mi de tokens", l.N(l.CompactNum(999_990), msg))
+	for n, want := range map[int64]string{1_010_000: "1 milhão", 1_940_000: "1,9 milhão", 1_990_000: "2 milhões"} {
+		require.Equal(t, want, ptBR.InWords(n).Text)
+	}
+	for n, want := range map[int64]string{1_010_000: "1 millón", 1_100_000: "1,1 millones", 1_990_000: "2 millones"} {
+		require.Equal(t, want, esES.InWords(n).Text)
+	}
 }
 
 func TestLengthsAndAges(t *testing.T) {
@@ -61,8 +70,8 @@ func TestLengthsAndAges(t *testing.T) {
 	require.Equal(t, "<1min", esES.Length(time.Second))
 	require.Equal(t, "1.240h", ptBR.Hours(1240))
 	require.Equal(t, "9h 30m", English.Hours(9.5))
-	require.Equal(t, "há 1 dia", ptBR.Ago(30*time.Hour))
-	require.Equal(t, "hace 3 meses", esES.Ago(100*24*time.Hour))
+	require.Equal(t, "há 1\u00a0dia", ptBR.Ago(30*time.Hour))
+	require.Equal(t, "hace 3\u00a0meses", esES.Ago(100*24*time.Hour))
 	require.Equal(t, "<0,1\u00a0%", esES.Share(1, 1e6))
 	require.Equal(t, "+12%", English.Change(12))
 }

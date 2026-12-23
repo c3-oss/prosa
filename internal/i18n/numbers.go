@@ -80,7 +80,8 @@ func (l *Locale) CompactNum(n int64) Num {
 	if u == nil {
 		return l.Count(n)
 	}
-	return Num{l.Decimal(scaled, decimals(scaled)) + u.Name, l.Plural(v, true)}
+	shown := rounded(scaled)
+	return Num{l.Decimal(shown, 1) + u.Name, l.Plural(shown*u.Div, true)}
 }
 
 // Scaled shortens v by the unit that v itself has, with a fixed number of
@@ -108,11 +109,18 @@ func (l *Locale) InWords(n int64) Num {
 	if u == nil {
 		return l.Count(n)
 	}
+	shown := rounded(scaled)
 	one, many, _ := strings.Cut(u.Name, "|")
-	if l.Plural(scaled, true) != 0 {
+	if l.Plural(shown, true) != 0 {
 		one = many
 	}
-	return Num{l.Decimal(scaled, decimals(scaled)) + one, l.Plural(v, true)}
+	return Num{l.Decimal(shown, 1) + one, l.Plural(shown*u.Div, true)}
+}
+
+// rounded is a shortened number as it is shown. The words around it follow it.
+func rounded(scaled float64) float64 {
+	exact := math.Pow10(decimals(scaled))
+	return math.Round(scaled*exact) / exact
 }
 
 func decimals(scaled float64) int {
@@ -130,9 +138,7 @@ func (l *Locale) unit(units []Unit, v float64) (*Unit, float64) {
 		return nil, v
 	}
 	if at > 0 {
-		scaled := abs / units[at].Div
-		exact := math.Pow10(decimals(scaled))
-		if math.Round(scaled*exact)/exact*units[at].Div >= units[at-1].From {
+		if rounded(abs/units[at].Div)*units[at].Div >= units[at-1].From {
 			at--
 		}
 	}
