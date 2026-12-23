@@ -3,6 +3,7 @@ package i18n
 import (
 	"cmp"
 	"strings"
+	"unicode"
 )
 
 // bare has the letter below each accented one, and its mark.
@@ -25,14 +26,18 @@ func (l *Locale) Compare(a, b string) int {
 	return cmp.Or(strings.Compare(l.key(a), l.key(b)), strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 }
 
+// whole joins the letters that a language sorts on their own with a mark that
+// follows them. Some systems write it apart in the names of files.
+var whole = strings.NewReplacer("n\u0303", "ñ")
+
 func (l *Locale) key(s string) string {
 	var out strings.Builder
-	for _, r := range strings.ToLower(s) {
+	for _, r := range whole.Replace(strings.ToLower(s)) {
 		if own, ok := l.Letters[string(r)]; ok {
 			out.WriteString(own)
 		} else if letter, ok := bare[r]; ok {
 			out.WriteString(letter)
-		} else {
+		} else if !unicode.Is(unicode.Mn, r) {
 			out.WriteRune(r)
 		}
 	}

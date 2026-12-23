@@ -175,6 +175,11 @@ func TestNamesSortByTheLanguage(t *testing.T) {
 	require.Negative(t, en.Compare("ágil", "beta"))
 	require.Negative(t, es.Compare("nube", "ñandú"))
 	require.Negative(t, es.Compare("ñandú", "oro"))
+
+	// The same names with the marks written apart.
+	require.Negative(t, en.Compare("a\u0301gil", "azul"))
+	require.Negative(t, es.Compare("nube", "n\u0303andu\u0301"))
+	require.Negative(t, es.Compare("n\u0303andu\u0301", "oro"))
 }
 
 // What a language costs in a page full of words.
