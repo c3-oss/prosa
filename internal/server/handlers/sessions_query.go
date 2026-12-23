@@ -143,7 +143,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		idx++
 	}
 	limit := req.Msg.Limit
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 200
 	}
 	offset := req.Msg.Offset

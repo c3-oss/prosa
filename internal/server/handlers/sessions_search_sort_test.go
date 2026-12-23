@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,26 @@ func TestListPagesThroughTies(t *testing.T) {
 				require.Equal(t, want, got, "query %q, sort %q %s", query, sort, dir)
 			}
 		}
+	}
+}
+
+// A page takes all matches of a search in one answer.
+func TestListGivesAsManyAsAskedFor(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	at := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
+	_, err := pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
+		SELECT 's' || n, 'codex', 'device-a', $1, $1, '', '', 0 FROM generate_series(1, 1200) n`, at)
+	require.NoError(t, err)
+	client := newPushClient(t, pool, nil, "admin-token")
+	for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
+		req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit})
+		req.Header().Set("Authorization", "Admin admin-token")
+		resp, err := client.List(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Sessions, want)
+		require.EqualValues(t, 1200, resp.Msg.TotalCount)
 	}
 }
 

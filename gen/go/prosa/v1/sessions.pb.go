@@ -970,7 +970,7 @@ type ListRequest struct {
 	ProjectMarker string                 `protobuf:"bytes,6,opt,name=project_marker,json=projectMarker,proto3" json:"project_marker,omitempty"`
 	Agent         string                 `protobuf:"bytes,7,opt,name=agent,proto3" json:"agent,omitempty"`
 	DeviceName    string                 `protobuf:"bytes,8,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"` // matches sessions.device_id or devices.friendly_name
-	Limit         int32                  `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                            // default 200
+	Limit         int32                  `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                            // default 200, no maximum
 	// device_names is the panel-side multi-select equivalent of
 	// device_name. When non-empty, the server matches any device whose
 	// id or friendly_name is in the list (device_name is ignored).
