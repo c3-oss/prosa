@@ -17,19 +17,20 @@ import (
 	"github.com/c3-oss/prosa/internal/httpserver"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/handlers"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/server/storage"
 )
 
 // maxRequestBytes bounds the decoded size of any Connect request. 64 MiB
 // is generous for the largest realistic transcript while preventing a
-// multi-GB PushRequest from exhausting server memory and S3.
+// multi-GB PushRequest from exhausting the memory and disk of the server.
 const maxRequestBytes = 64 * 1024 * 1024
 
-// Server bundles Connect handlers with their Postgres and S3 dependencies.
+// Server bundles Connect handlers with Postgres and the places of the raw files.
 type Server struct {
 	cfg  Config
 	pool *pgxpool.Pool
-	obj  *storage.ObjectStore
+	raw  *rawstore.Files
 	mux  *http.ServeMux
 
 	events *handlers.SSEHandler
@@ -41,17 +42,13 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	obj, err := storage.OpenS3(
-		ctx,
-		cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey,
-		cfg.S3Bucket, cfg.S3Region, cfg.S3UseSSL,
-	)
+	raw, err := rawstore.Open(ctx, pool, cfg.Storage)
 	if err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("open s3: %w", err)
+		return nil, err
 	}
 
-	s := &Server{cfg: cfg, pool: pool, obj: obj, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, pool: pool, raw: raw, mux: http.NewServeMux()}
 	authSvc := auth.New(pool, cfg.AdminToken, cfg.PanelBaseURL)
 
 	// recover converts a panic in any handler into a connect.CodeInternal
@@ -80,6 +77,9 @@ func (s *Server) Close() {
 	if s.events != nil {
 		s.events.Close()
 	}
+	if s.raw != nil {
+		s.raw.Close()
+	}
 	if s.pool != nil {
 		s.pool.Close()
 	}
@@ -107,6 +107,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
+	go s.raw.Watch(ctx)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
@@ -127,7 +128,7 @@ func (s *Server) registerAppTokens(svc *auth.Service, opts ...connect.HandlerOpt
 }
 
 func (s *Server) registerSessions(opts ...connect.HandlerOption) {
-	h := handlers.NewSessionsHandler(s.pool, s.obj)
+	h := handlers.NewSessionsHandler(s.pool, s.raw)
 	path, handler := prosav1connect.NewSessionsServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }

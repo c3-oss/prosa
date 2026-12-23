@@ -1,0 +1,217 @@
+package rawstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
+)
+
+// Files is every place that the settings name. New files go to one of them, and
+// each file is read from where its raw_uri says it is.
+type Files struct {
+	pool   *pgxpool.Pool
+	places []*Place
+	log    *slog.Logger
+}
+
+// Open connects to every place. Settings that cannot be read are an error, and
+// so is a main place that has never worked. One that worked before may be away
+// for now: the server starts without it.
+func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, error) {
+	f := &Files{pool: pool, log: slog.Default()}
+	for _, s := range settings {
+		a, err := s.parse(pool)
+		if err != nil {
+			return nil, err
+		}
+		b, err := a.open()
+		if err != nil {
+			f.Close()
+			return nil, fmt.Errorf("%s: %w", s.Var, err)
+		}
+		f.places = append(f.places, &Place{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, base0: a.Base, backend: b, files: f, health: Health{Free: -1}})
+	}
+	// One after the other, so that two settings of one place always end the same way.
+	for i, p := range f.places {
+		err := p.join(ctx)
+		if err != nil && i == 0 && p.ID() == "" {
+			f.Close()
+			return nil, fmt.Errorf("%s: %w", p.Var, err)
+		}
+	}
+	return f, nil
+}
+
+// Fixed is a single place with nothing about it in Postgres, for tests.
+func Fixed(s Setting) (*Files, error) {
+	a, err := s.parse(nil)
+	if err != nil {
+		return nil, err
+	}
+	b, err := a.open()
+	if err != nil {
+		return nil, err
+	}
+	f := &Files{log: slog.Default()}
+	f.places = []*Place{{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, backend: b, files: f, id: "fixed", base: a.Base, joined: true}}
+	return f, nil
+}
+
+// Watch looks at every place now and then until ctx ends.
+func (f *Files) Watch(ctx context.Context) {
+	for {
+		var g errgroup.Group
+		wait := lookEvery
+		for _, p := range f.places {
+			if p.Health().Problem != nil {
+				wait = lookSick
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		for _, p := range f.places {
+			g.Go(func() error { p.look(ctx); return nil })
+		}
+		_ = g.Wait()
+	}
+}
+
+func (f *Files) Close() {
+	for _, p := range f.places {
+		_ = p.backend.Close()
+	}
+}
+
+// Places are in the order of the settings, the main one first.
+func (f *Files) Places() []*Place { return f.places }
+
+func (f *Files) byID(id string) *Place {
+	for _, p := range f.places {
+		if id != "" && p.ID() == id {
+			return p
+		}
+	}
+	return nil
+}
+
+// Named finds a place by its name.
+func (f *Files) Named(name string) (*Place, error) {
+	names := make([]string, 0, len(f.places))
+	for _, p := range f.places {
+		if p.Name == name {
+			return p, nil
+		}
+		names = append(names, p.Name)
+	}
+	return nil, fmt.Errorf("there is no place called %q. There is: %s", name, strings.Join(names, ", "))
+}
+
+// Current is the place for new files: the one that the owner chose, or the main
+// one when there is no choice or the main one changed since.
+func (f *Files) Current(ctx context.Context) (*Place, error) {
+	main := f.places[0]
+	if f.pool == nil {
+		return main, nil
+	}
+	var chosen, over string
+	err := f.pool.QueryRow(ctx, `SELECT place_id, main_id FROM storage_choice`).Scan(&chosen, &over)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return main, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read storage_choice: %w", err)
+	}
+	if id := main.ID(); id != "" && id != over {
+		return main, nil
+	}
+	if p := f.byID(chosen); p != nil {
+		return p, nil
+	}
+	return main, nil
+}
+
+// Choose sends new files to p from now on.
+func (f *Files) Choose(ctx context.Context, p *Place) error {
+	if err := p.ready(ctx); err != nil {
+		return err
+	}
+	main := f.places[0].ID()
+	if main == "" {
+		return errors.New("the main place has never answered")
+	}
+	_, err := f.pool.Exec(ctx, `INSERT INTO storage_choice(place_id, main_id) VALUES ($1, $2)
+		ON CONFLICT (one) DO UPDATE SET place_id = EXCLUDED.place_id, main_id = EXCLUDED.main_id`, p.ID(), main)
+	if err != nil {
+		return fmt.Errorf("save the choice: %w", err)
+	}
+	return nil
+}
+
+// Put stores a new file in the current place.
+func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) (uri string, stored int64, err error) {
+	p, err := f.Current(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	return p.put(ctx, key, body, size)
+}
+
+// find returns the place that uri is in and its key there.
+func (f *Files) find(ctx context.Context, uri string) (*Place, string, error) {
+	var in *Place
+	base := ""
+	for _, p := range f.places {
+		if b := p.Base(); b != "" && len(b) > len(base) && strings.HasPrefix(uri, b) {
+			in, base = p, b
+		}
+	}
+	if f.pool == nil && in != nil {
+		return in, strings.TrimPrefix(uri, base), nil
+	}
+	// Another place may own a longer prefix and not be set up.
+	var id, address string
+	err := f.pool.QueryRow(ctx, `SELECT id, address FROM storage_places WHERE starts_with($1, base) ORDER BY length(base) DESC LIMIT 1`, uri).Scan(&id, &address)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", fmt.Errorf("read storage_places: %w", err)
+	}
+	if in != nil && (err != nil || id == in.ID()) {
+		return in, strings.TrimPrefix(uri, base), nil
+	}
+	if address == "" {
+		address, _, _ = strings.Cut(uri, "?")
+	}
+	return nil, "", &Problem{
+		Kind: Unset, Say: "The file is in " + address + ", which is not set up anymore.",
+		Fix: "Add that place to the settings of the server again, as PROSA_STORAGE_OLD.",
+	}
+}
+
+// OpenURI reads a range of a file, and says how long all of it is. A length
+// below zero is the rest.
+func (f *Files) OpenURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
+	p, key, err := f.find(ctx, uri)
+	if err != nil {
+		return nil, 0, err
+	}
+	return p.open(ctx, key, offset, length)
+}
+
+// Remove deletes a file. It is no error when there is none.
+func (f *Files) Remove(ctx context.Context, uri string) error {
+	p, key, err := f.find(ctx, uri)
+	if err != nil {
+		return err
+	}
+	return p.remove(ctx, key)
+}

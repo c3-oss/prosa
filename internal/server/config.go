@@ -1,5 +1,5 @@
 // Package server hosts the prosa server runtime: config, HTTP wiring,
-// Connect handlers, and storage adapters (Postgres + S3-compatible).
+// Connect handlers, and storage (Postgres and the raw files).
 // The CLI talks to it via the generated Connect clients in
 // gen/go/prosa/v1/prosav1connect.
 package server
@@ -7,7 +7,9 @@ package server
 import (
 	"fmt"
 	"os"
-	"strconv"
+	"strings"
+
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 // Config is the env-driven runtime configuration for prosa-server.
@@ -18,24 +20,9 @@ type Config struct {
 	// Postgres connection string. PROSA_DB_URL. Required.
 	DBURL string
 
-	// S3-compatible endpoint. PROSA_S3_ENDPOINT (e.g. "localhost:9000"
-	// for MinIO; "s3.amazonaws.com" or "<account>.r2.cloudflarestorage.com"
-	// for prod). Required.
-	S3Endpoint string
-
-	// PROSA_S3_BUCKET (default "prosa-raw").
-	S3Bucket string
-
-	// PROSA_S3_ACCESS_KEY / PROSA_S3_SECRET_KEY. Required.
-	S3AccessKey string
-	S3SecretKey string
-
-	// PROSA_S3_USE_SSL (default false; flip to true for production).
-	S3UseSSL bool
-
-	// PROSA_S3_REGION (default "us-east-1"; MinIO ignores it, R2/B2
-	// accept any string).
-	S3Region string
+	// Where the raw files are kept: PROSA_STORAGE, PROSA_STORAGE_<NAME> and
+	// the older PROSA_S3_* variables. The first one is the main place.
+	Storage []rawstore.Setting
 
 	// PROSA_ADMIN_TOKEN — shared with prosa-panel; panel presents it as
 	// Authorization: Admin <token> on Connect calls.
@@ -53,29 +40,12 @@ func Load() (Config, error) {
 	cfg := Config{
 		ListenAddr:   envDefault("PROSA_LISTEN_ADDR", ":7070"),
 		DBURL:        os.Getenv("PROSA_DB_URL"),
-		S3Endpoint:   os.Getenv("PROSA_S3_ENDPOINT"),
-		S3Bucket:     envDefault("PROSA_S3_BUCKET", "prosa-raw"),
-		S3AccessKey:  os.Getenv("PROSA_S3_ACCESS_KEY"),
-		S3SecretKey:  os.Getenv("PROSA_S3_SECRET_KEY"),
-		S3Region:     envDefault("PROSA_S3_REGION", "us-east-1"),
 		AdminToken:   os.Getenv("PROSA_ADMIN_TOKEN"),
 		PanelBaseURL: os.Getenv("PROSA_PANEL_BASE_URL"),
 	}
-	useSSL, _ := strconv.ParseBool(os.Getenv("PROSA_S3_USE_SSL"))
-	cfg.S3UseSSL = useSSL
-
 	var missing []string
 	if cfg.DBURL == "" {
 		missing = append(missing, "PROSA_DB_URL")
-	}
-	if cfg.S3Endpoint == "" {
-		missing = append(missing, "PROSA_S3_ENDPOINT")
-	}
-	if cfg.S3AccessKey == "" {
-		missing = append(missing, "PROSA_S3_ACCESS_KEY")
-	}
-	if cfg.S3SecretKey == "" {
-		missing = append(missing, "PROSA_S3_SECRET_KEY")
 	}
 	if cfg.AdminToken == "" {
 		missing = append(missing, "PROSA_ADMIN_TOKEN")
@@ -84,7 +54,11 @@ func Load() (Config, error) {
 		missing = append(missing, "PROSA_PANEL_BASE_URL")
 	}
 	if len(missing) > 0 {
-		return Config{}, fmt.Errorf("missing required env vars: %v", missing)
+		return Config{}, fmt.Errorf("these variables are not set: %s", strings.Join(missing, ", "))
+	}
+	var err error
+	if cfg.Storage, err = rawstore.SettingsFromEnv(os.Environ()); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }

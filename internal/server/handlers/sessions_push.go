@@ -336,20 +336,19 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 	return nil
 }
 
-// commitPush stores the transcript as an object of its own, and the metadata that
+// commitPush stores the transcript as a file of its own, and the metadata that
 // names it takes the place of the earlier one in one transaction.
-func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	key := rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC())
-	unnamed := key // the object that no row names
+func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	uri, stored, err := h.Raw.Put(ctx, rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize)
+	if err != nil {
+		return nil, storageError("store the raw file", err)
+	}
+	unnamed := uri // the file that no row names
 	defer func() {
 		if unnamed != "" {
 			h.removeRaw(ctx, unnamed)
 		}
 	}()
-	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
-	}
 	sess.RawUri = uri
 
 	// Each query has to see what was committed while this push waited for a lock.
@@ -384,7 +383,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if err := upsertSession(ctx, tx, sess); err != nil {
+	if err := upsertSession(ctx, tx, sess, stored); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := replaceSessionUsage(ctx, tx, sess.Id, sess.Usage); err != nil {
@@ -405,6 +404,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err := replaceTurns(ctx, tx, sess.Id, turns); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM storage_problems WHERE session_id = $1`, sess.Id); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if err := recordSync(ctx, tx, sess.Id, sess.RawHash, sess.ProjectionVersion); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -419,8 +421,8 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
-		unnamed = old
+	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
+		unnamed = oldURI
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
@@ -436,12 +438,16 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 	return err == nil && named == uri
 }
 
-// removeRaw deletes an object that no row names, also when the client is gone.
-func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
+// removeRaw deletes a file that no row names, also when the client is gone.
+func (h *SessionsHandler) removeRaw(ctx context.Context, uri string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := h.Obj.Remove(ctx, key); err != nil {
-		slog.WarnContext(ctx, "push: raw object stays behind", "key", key, "err", err)
+	if err := h.Raw.Remove(ctx, uri); err != nil {
+		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
+		// So that removing old copies gets it once its place answers.
+		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, '', '', 0) ON CONFLICT DO NOTHING`, uri); err != nil {
+			slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
+		}
 	}
 }
 
@@ -485,7 +491,7 @@ func validatePushedAgent(agent string) error {
 	}
 }
 
-// rawKey makes a new S3 key for a session's raw transcript, one that no other
+// rawKey makes a new key for a session's raw transcript, one that no other
 // push has.
 //
 //	<device-id>/<agent>/<YYYY>/<MM>/<id>/<random>.<ext>
@@ -514,14 +520,14 @@ func extForAgent(agent string) string {
 	return ".bin"
 }
 
-func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
+func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored int64) error {
 	_, err := tx.Exec(
 		ctx, `
 		INSERT INTO sessions (
 			id, agent, device_id, project_path, project_remote, project_marker,
 			started_at, last_activity_at, first_prompt, model,
-			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version, raw_stored
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
 			device_id         = EXCLUDED.device_id,
@@ -538,13 +544,14 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
 			parent_session_id = EXCLUDED.parent_session_id,
 			profile           = EXCLUDED.profile,
 			request_coverage  = EXCLUDED.request_coverage,
-			projection_version = EXCLUDED.projection_version
+			projection_version = EXCLUDED.projection_version,
+			raw_stored        = EXCLUDED.raw_stored
 	`,
 		s.Id, s.Agent, s.DeviceId,
 		nullIfEmpty(s.ProjectPath), nullIfEmpty(s.ProjectRemote), nullIfEmpty(s.ProjectMarker),
 		tsToTime(s.StartedAt), tsToTime(s.LastActivityAt),
 		nullIfEmpty(s.FirstPrompt), nullIfEmpty(s.Model),
-		s.RawUri, s.RawHash, s.RawSize, nullIfEmpty(s.ParentSessionId), session.ProfileOrDefault(s.Profile), s.RequestCoverage, s.ProjectionVersion,
+		s.RawUri, s.RawHash, s.RawSize, nullIfEmpty(s.ParentSessionId), session.ProfileOrDefault(s.Profile), s.RequestCoverage, s.ProjectionVersion, stored,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert session %s: %w", s.Id, err)

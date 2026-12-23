@@ -1,0 +1,500 @@
+package rawstore
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// markName is the file that tells a place apart from any other. Without it a
+// folder whose disk is not mounted looks like an empty place.
+const markName = "prosa-place.json"
+
+type mark struct {
+	About string    `json:"about"`
+	ID    string    `json:"id"`
+	Made  time.Time `json:"made"`
+}
+
+// Place is one setting with its backend.
+type Place struct {
+	Setting
+	Kind, Where, Address string
+	Pack                 bool
+
+	backend Backend
+	base0   string // the base that the address asks for
+	files   *Files
+
+	mu     sync.Mutex
+	id     string // empty until the place was found once
+	base   string
+	joined bool
+	tried  time.Time
+	health Health
+	stuck  bool // the last write failed, so looking at it means writing
+}
+
+const (
+	lookEvery   = 30 * time.Second
+	lookSick    = 5 * time.Second
+	joinTimeout = 20 * time.Second
+	rejoinAfter = 2 * time.Second
+	testSize    = 1 << 20
+)
+
+// ID and Base are empty for a place that has never answered.
+func (p *Place) ID() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.id
+}
+
+func (p *Place) Base() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.base
+}
+
+func (p *Place) Health() Health {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.health
+}
+
+// Title names the place in a sentence: "Folder /var/lib/prosa/raw".
+func (p *Place) Title() string { return p.Kind + ", " + p.Where }
+
+func (p *Place) readMark(ctx context.Context) (mark, error) {
+	var m mark
+	rc, err := p.backend.Open(ctx, markName, 0, -1)
+	if err != nil {
+		return m, err
+	}
+	defer func() { _ = rc.Close() }()
+	body, err := io.ReadAll(io.LimitReader(rc, 64<<10))
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(body, &m); err != nil || m.ID == "" {
+		return m, &Problem{Kind: Stranger, Say: "The file " + markName + " at " + p.Where + " cannot be read.", Fix: "If the raw files are there, delete it and prosa writes a new one.", Err: err}
+	}
+	return m, nil
+}
+
+func (p *Place) writeMark(ctx context.Context, id string) error {
+	body, _ := json.MarshalIndent(mark{About: "prosa keeps the raw files of sessions here and knows the place by this file. Leave it.", ID: id, Made: time.Now().UTC()}, "", "  ")
+	return p.backend.Put(ctx, markName, bytes.NewReader(append(body, '\n')), int64(len(body)+1))
+}
+
+// ready joins the place when that has not happened yet.
+func (p *Place) ready(ctx context.Context) error {
+	p.mu.Lock()
+	joined, recent, known := p.joined, time.Since(p.tried) < rejoinAfter, p.health.Problem
+	p.mu.Unlock()
+	if joined {
+		return nil
+	}
+	if recent && known != nil {
+		return known
+	}
+	return p.join(ctx)
+}
+
+// join finds out which place is at the address, and gives a new one its mark.
+func (p *Place) join(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
+	started := time.Now()
+	id, base, err := p.identify(ctx)
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	p.mu.Lock()
+	p.tried = time.Now()
+	if err == nil {
+		p.id, p.base, p.joined = id, base, true
+	}
+	p.mu.Unlock()
+	p.saw(err, time.Since(started))
+	if err != nil {
+		return AsProblem(err)
+	}
+	return nil
+}
+
+func (p *Place) identify(ctx context.Context) (id, base string, err error) {
+	var known bool
+	err = p.files.pool.QueryRow(ctx, `SELECT id, base FROM storage_places WHERE address = $1 ORDER BY seen_at DESC LIMIT 1`, p.Address).Scan(&id, &base)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", fmt.Errorf("read storage_places: %w", err)
+	}
+	if known = err == nil; known {
+		p.mu.Lock()
+		p.id, p.base = id, base // so that its files are not taken for lost
+		p.mu.Unlock()
+	}
+	if err := p.backend.Prepare(ctx, !known); err != nil {
+		return "", "", err
+	}
+	m, err := p.readMark(ctx)
+	missing := errors.Is(err, ErrNotFound) || (err != nil && !known && AsProblem(err).Kind == Denied)
+	switch {
+	case err != nil && !missing:
+		return "", "", err
+	case missing && known:
+		if there, all, err := p.sample(ctx, base); err != nil {
+			return "", "", err
+		} else if all > 0 && !there {
+			return "", "", &Problem{
+				Kind: Stranger, Say: fmt.Sprintf("%s answers, but the %s that prosa keeps there %s missing.", p.Title(), count(all, "file"), are(all)),
+				Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back.",
+			}
+		}
+		return id, base, p.writeMark(ctx, id)
+	case missing:
+		id = strings.ToLower(rand.Text())
+		if err := p.writeMark(ctx, id); err != nil {
+			return "", "", err
+		}
+	default:
+		id = m.ID
+	}
+	if twin := p.files.byID(id); twin != nil && twin != p {
+		return "", "", &Problem{
+			Kind: Stranger, Say: fmt.Sprintf("%s and %s are the same place.", twin.Var, p.Var),
+			Fix: "Remove one of the two. If this is a copy that should be a place of its own, delete " + markName + " in it.",
+		}
+	}
+	base, err = p.register(ctx, id)
+	return id, base, err
+}
+
+// register writes the place down and settles how the raw_uri of its files begins.
+func (p *Place) register(ctx context.Context, id string) (base string, err error) {
+	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('storage_places'))`); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `UPDATE storage_places SET address = $2, name = $3, seen_at = NOW() WHERE id = $1 RETURNING base`, id, p.Address, p.Name).Scan(&base)
+		if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		base = p.base0
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE base = $1)`, base).Scan(&taken); err != nil {
+			return err
+		}
+		if !taken { // files from before there were places, unless they are elsewhere
+			there, all, err := p.sample(ctx, base)
+			if err != nil {
+				return err
+			}
+			taken = all > 0 && !there
+		}
+		if taken {
+			base += "~" + id[:min(6, len(id))] + "/"
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO storage_places(id, base, address, name) VALUES ($1, $2, $3, $4)`, id, base, p.Address, p.Name)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("register the place: %w", err)
+	}
+	return base, nil
+}
+
+// sample looks for a few of the files that sessions have under base.
+func (p *Place) sample(ctx context.Context, base string) (there bool, all int64, err error) {
+	if err := p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE starts_with(raw_uri, $1)`, base).Scan(&all); err != nil || all == 0 {
+		return false, 0, err
+	}
+	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1) ORDER BY md5(id) LIMIT 8`, base)
+	if err != nil {
+		return false, 0, err
+	}
+	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, 0, err
+	}
+	for _, uri := range uris {
+		_, err := p.backend.Size(ctx, strings.TrimPrefix(uri, base))
+		if err == nil {
+			return true, all, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return false, 0, err
+		}
+	}
+	return false, all, nil
+}
+
+// onDisk is a place where an unmounted disk leaves an empty folder behind.
+func (p *Place) onDisk() bool {
+	_, disk := p.backend.(roomer)
+	return disk
+}
+
+// confirm checks that it is still the same place. Its error is the problem.
+func (p *Place) confirm(ctx context.Context) error {
+	if p.files.pool == nil {
+		return nil
+	}
+	m, err := p.readMark(ctx)
+	if err == nil && m.ID == p.ID() {
+		return nil
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	p.mu.Lock()
+	p.joined = false
+	p.mu.Unlock()
+	return p.join(ctx)
+}
+
+// put stores a file, packed when the place wants that.
+func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size int64) (uri string, stored int64, err error) {
+	if err := p.ready(ctx); err != nil {
+		return "", 0, err
+	}
+	defer func() {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			err = p.failed(err)
+		}
+	}()
+	if p.onDisk() {
+		if err := p.confirm(ctx); err != nil {
+			return "", 0, err
+		}
+	}
+	if p.Pack {
+		var s spool
+		defer s.Close()
+		if err := pack(&s, body); err != nil {
+			return "", 0, err
+		}
+		key, body, size = key+packExt, s.Reader(), s.size
+	}
+	if err := p.backend.Put(ctx, key, body, size); err != nil {
+		p.undo(ctx, key, err)
+		return "", 0, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.base + key, size, nil
+}
+
+// undo removes a file that may have been stored before its write failed.
+func (p *Place) undo(ctx context.Context, key string, err error) {
+	switch AsProblem(err).Kind {
+	case Unreachable, Other:
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := p.backend.Remove(ctx, key); err != nil {
+			p.files.log.Warn("storage: a file may stay behind", "place", p.Name, "key", key, "err", err)
+		}
+	}
+}
+
+// failed keeps the reason of a write that did not work.
+func (p *Place) failed(err error) error {
+	problem := AsProblem(err)
+	p.mu.Lock()
+	p.stuck = true
+	p.mu.Unlock()
+	p.saw(problem, 0)
+	return problem
+}
+
+// open reads a range of the original file under key.
+func (p *Place) open(ctx context.Context, key string, offset, length int64) (rc io.ReadCloser, total int64, err error) {
+	if err := p.ready(ctx); err != nil {
+		return nil, 0, err
+	}
+	if strings.HasSuffix(key, packExt) {
+		rc, total, err = openPacked(ctx, p.backend, key, offset, length)
+	} else if total, err = p.backend.Size(ctx, key); err == nil {
+		if offset >= total {
+			return io.NopCloser(bytes.NewReader(nil)), total, nil
+		}
+		if length >= 0 {
+			length = min(length, total-offset)
+		}
+		rc, err = p.backend.Open(ctx, key, offset, length)
+	}
+	if errors.Is(err, ErrNotFound) {
+		if err := p.confirm(ctx); err != nil {
+			return nil, 0, err
+		}
+	}
+	return rc, total, err
+}
+
+func (p *Place) remove(ctx context.Context, key string) error {
+	if err := p.ready(ctx); err != nil {
+		return err
+	}
+	return p.backend.Remove(ctx, key)
+}
+
+// look asks the place how it is.
+func (p *Place) look(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
+	p.mu.Lock()
+	joined, stuck := p.joined, p.stuck
+	p.mu.Unlock()
+	if !joined {
+		_ = p.join(ctx)
+		return
+	}
+	started := time.Now()
+	err := p.confirm(ctx)
+	took := time.Since(started)
+	if err == nil && stuck {
+		err = p.try(ctx, nil)
+	}
+	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if err == nil {
+			p.mu.Lock()
+			p.stuck = false
+			p.mu.Unlock()
+		}
+		p.saw(err, took)
+	}
+}
+
+// saw records how the place is and logs when that changes.
+func (p *Place) saw(err error, took time.Duration) {
+	free := int64(-1)
+	if r, ok := p.backend.(roomer); ok && err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if n, e := r.Room(ctx); e == nil {
+			free = n
+		}
+		cancel()
+	}
+	problem := AsProblem(err)
+	p.mu.Lock()
+	before := p.health
+	p.health = Health{Problem: problem, Latency: took, Checked: time.Now(), Free: free}
+	p.mu.Unlock()
+	switch {
+	case problem != nil && (before.Problem == nil || before.Problem.Say != problem.Say):
+		p.files.log.Error("storage: "+problem.Error(), "place", p.Name, "at", p.Address, "cause", problem.Err)
+	case problem == nil && before.Problem != nil:
+		p.files.log.Info("storage: the place answers again", "place", p.Name, "at", p.Address)
+	}
+}
+
+// Step is one thing that a test did.
+type Step struct {
+	Name string
+	Took time.Duration
+	Err  *Problem
+}
+
+// Test writes a file, reads it whole and in part, and removes it.
+func (p *Place) Test(ctx context.Context) []Step {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var steps []Step
+	started := time.Now()
+	p.mu.Lock()
+	joined := p.joined
+	p.mu.Unlock()
+	var err error
+	if joined {
+		err = p.confirm(ctx)
+	} else {
+		err = p.join(ctx)
+	}
+	steps = append(steps, Step{Name: "Find it", Took: time.Since(started), Err: AsProblem(err)})
+	if err == nil {
+		err = p.try(ctx, &steps)
+	}
+	if err == nil {
+		p.mu.Lock()
+		p.stuck = false
+		p.mu.Unlock()
+	}
+	p.saw(err, steps[0].Took)
+	return steps
+}
+
+func (p *Place) try(ctx context.Context, steps *[]Step) error {
+	key, body := "prosa-test-"+strings.ToLower(rand.Text()[:10]), make([]byte, testSize)
+	_, _ = rand.Read(body)
+	read := func(offset, length int64) error {
+		rc, err := p.backend.Open(ctx, key, offset, length)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rc.Close() }()
+		got, err := io.ReadAll(rc)
+		if err != nil {
+			return err
+		}
+		want := body[offset:]
+		if length >= 0 {
+			want = want[:length]
+		}
+		if !bytes.Equal(got, want) {
+			return &Problem{Kind: Other, Say: "The file came back different from what was written.", Fix: "Do not use this place."}
+		}
+		return nil
+	}
+	defer func() { _ = p.backend.Remove(context.WithoutCancel(ctx), key) }()
+	for _, step := range []struct {
+		name string
+		do   func() error
+	}{
+		{"Write 1 MB", func() error { return p.backend.Put(ctx, key, bytes.NewReader(body), testSize) }},
+		{"Read it back", func() error { return read(0, -1) }},
+		{"Read a part", func() error { return read(testSize/2, 64<<10) }},
+		{"Remove it", func() error { return p.backend.Remove(ctx, key) }},
+	} {
+		started := time.Now()
+		err := step.do()
+		if steps != nil {
+			*steps = append(*steps, Step{Name: step.name, Took: time.Since(started), Err: AsProblem(err)})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func count(n int64, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return grouped(n) + " " + one + "s"
+}
+
+func are(n int64) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}
+
+// grouped writes 12345 as 12,345.
+func grouped(n int64) string {
+	s := itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

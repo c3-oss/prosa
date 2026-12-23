@@ -4,7 +4,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"connectrpc.com/connect"
+
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
+
+// storageError answers for the place of the raw files. A client stops and tries
+// again at its next sync when the code is Unavailable.
+func storageError(doing string, err error) error {
+	var p *rawstore.Problem
+	switch {
+	case errors.As(err, &p) && p.Kind != rawstore.Other:
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the server cannot %s. %w", doing, p))
+	case errors.Is(err, rawstore.ErrNotFound):
+		return connect.NewError(connect.CodeDataLoss, errors.New("the raw file is missing from the storage of the server"))
+	}
+	return connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", doing, err))
+}
 
 // missingFields returns an error listing required fields the caller omitted.
 func missingFields(fields ...string) error {

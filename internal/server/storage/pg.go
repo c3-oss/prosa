@@ -1,7 +1,5 @@
-// Package storage wraps the Postgres pool and the S3-compatible
-// object store. Both Open helpers run the necessary setup (migrations
-// for Postgres; bucket creation for S3) so the caller only sees
-// "ready" handles.
+// Package storage opens the Postgres pool and applies pending migrations, so
+// the caller only sees a ready handle.
 package storage
 
 import (
