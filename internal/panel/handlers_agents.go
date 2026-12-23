@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/runs"
@@ -525,7 +527,16 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		if run.OwnCopy {
 			where = inCopy
 		}
-		page.Reply = freedoms(l, run.Agent, where, machines[i], chosen)
+		m := machines[i]
+		if board, number, ok := boards.ParseRef(run.Card); ok {
+			ref := &prosav1.CardRef{BoardId: board, Number: number}
+			if card, err := p.clients.Boards.GetCard(ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: ref})); err == nil {
+				m = proto.CloneOf(m) // nobody does more on a card than it allows
+				m.MaxFreedom = boards.Least(m.MaxFreedom, card.Msg.Card.Limits.GetFreedom())
+				chosen = boards.Least(chosen, m.MaxFreedom)
+			}
+		}
+		page.Reply = freedoms(l, run.Agent, where, m, chosen)
 	}
 	return page, nil
 }

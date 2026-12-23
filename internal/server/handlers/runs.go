@@ -756,7 +756,7 @@ func (h *RunsHandler) ReplyToRun(ctx context.Context, req *connect.Request[prosa
 					return err
 				}
 			}
-			if err := h.replyOnCard(ctx, tx, card, run, body, who); err != nil {
+			if err := h.replyOnCard(ctx, tx, card, run, body, req.Msg.Freedom, who); err != nil {
 				return err
 			}
 			return tx.QueryRow(ctx, `

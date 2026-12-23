@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -283,4 +284,38 @@ func TestABoardWithoutCardsSaysHowToBegin(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/boards/dungeon"), "Nothing is done yet.")
 	f.boards = nil
 	require.Contains(t, getPage(t, p, "/boards"), "Writing and moving cards costs nothing.")
+}
+
+func TestTheCardSaysWhereItsAgentsChangeFiles(t *testing.T) {
+	t.Parallel()
+	for folder, want := range map[string]string{
+		"/work/dungeon": "Changes files in a copy that all agents of this card share.",
+		"/work/notes":   "Changes files right in the project.",
+		"/work/notes/a": "Changes files in a copy, or in the folder itself when it has no git.",
+	} {
+		f, m := testBoard(), testMachine()
+		f.boards[0].Folder = folder
+		m.Folders = []*prosav1.MachineFolder{{Path: "/work/dungeon", Name: "dungeon", Git: true}, {Path: "/work/notes", Name: "notes"}}
+		require.Contains(t, getPage(t, newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}}), "/boards/dungeon/1"), want, folder)
+	}
+}
+
+func TestOneChoiceOfWhoToAskIsMade(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	f.cards[0].Agents = f.cards[1].Agents
+	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+	for card, want := range map[string]string{"1": `name="ask" value="" checked`, "2": `name="ask" value="a1" checked`} {
+		body := getPage(t, p, "/boards/dungeon/"+card)
+		require.Contains(t, body, want)
+		require.Len(t, regexp.MustCompile(`name="ask" value="[^"]*" checked`).FindAllString(body, -1), 1, "or the page takes the form for a draft")
+	}
+}
+
+func TestACardInFullShowsIt(t *testing.T) {
+	t.Parallel()
+	f, m := testBoard(), testMachine()
+	f.cards[1].Limits.Freedom, m.MaxFreedom = runs.Full, runs.Full
+	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}})
+	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), `name="freedom" value="full" checked`)
 }

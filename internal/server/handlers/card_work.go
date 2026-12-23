@@ -53,7 +53,8 @@ type turn struct {
 	who       actor
 	byRun     string // the run that asks, when an agent does
 	comesBack bool
-	fresh     bool // by a person who starts the card: a changed agent begins anew
+	freedom   string // what a person chose for this turn, or empty for what the card allows
+	fresh     bool   // by a person who starts the card: a changed agent begins anew
 }
 
 // left is what the card, or the one whose limits it uses, still allows.
@@ -123,6 +124,13 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 		}
 	}
 	freedom := boards.Least(a.freedom, c.Limits.Freedom, m.MaxFreedom)
+	switch {
+	case t.freedom == "":
+	case !runs.Within(t.freedom, freedom):
+		return refused("%s may only do %s on this card. Choose that, or change it on the card", a.name, freedom)
+	default:
+		freedom = t.freedom
+	}
 	body := t.body
 	if run == "" {
 		body = strings.TrimSpace(c.Title + "\n\n" + strings.TrimSpace(c.Body+"\n\n"+t.body))
@@ -218,6 +226,11 @@ func (h *BoardsHandler) GiveCard(ctx context.Context, req *connect.Request[prosa
 			return err
 		}
 		if msg.Limits != nil {
+			if !msg.Start {
+				if err := h.fullNeedsWork(c, msg.Limits); err != nil {
+					return err
+				}
+			}
 			if err := h.setLimits(ctx, tx, c, msg.Limits, who); err != nil {
 				return err
 			}
@@ -264,7 +277,7 @@ func (h *BoardsHandler) seat(ctx context.Context, tx pgx.Tx, c *card, seats []*p
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO card_agents(card_id, agent_id, position, starts, waits) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (card_id, agent_id) DO UPDATE SET position = EXCLUDED.position, starts = EXCLUDED.starts, waits = EXCLUDED.waits OR card_agents.waits AND NOT $6
+			ON CONFLICT (card_id, agent_id) DO UPDATE SET position = EXCLUDED.position, starts = EXCLUDED.starts, waits = EXCLUDED.waits OR card_agents.waits AND NOT $6 AND EXCLUDED.starts <> 'asked'
 		`, c.id, a.id, i, starts, start && starts == boards.StartsAfter, start); err != nil {
 			return nil, err
 		}
@@ -580,12 +593,17 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	case c.Review != runs.ReviewOpen:
 		return refused("there are no changes to settle")
 	}
-	// The copy is on the machine of the last agent that worked here.
+	// The copy is on the machine of the last agent that could change something.
 	var device, run string
 	if err := tx.QueryRow(ctx, `
-		SELECT r.device_id, r.id FROM runs r JOIN run_messages m ON m.run_id = r.id WHERE r.card_id = $1 AND m.started_at IS NOT NULL ORDER BY m.id DESC LIMIT 1
+		SELECT r.device_id, r.id FROM runs r JOIN run_messages m ON m.run_id = r.id WHERE r.card_id = $1 AND m.started_at IS NOT NULL ORDER BY m.freedom = 'look', m.id DESC LIMIT 1
 	`, c.id).Scan(&device, &run); err != nil {
 		return err
+	}
+	if there, err := stays(ctx, tx, device); err != nil {
+		return err
+	} else if !there {
+		return takesNoRuns()
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, asked_by) VALUES ($1, $2, $3, $4)`, c.id, device, action, who.by); err != nil {
 		return err
@@ -607,7 +625,7 @@ func lower(s string) string {
 }
 
 // replyOnCard is a person who writes in the conversation of an agent on a card.
-func (h *RunsHandler) replyOnCard(ctx context.Context, tx pgx.Tx, id int64, run *prosav1.Run, body string, who asker) error {
+func (h *RunsHandler) replyOnCard(ctx context.Context, tx pgx.Tx, id int64, run *prosav1.Run, body, freedom string, who asker) error {
 	c, err := h.card(ctx, tx, id)
 	if err != nil {
 		return err
@@ -618,7 +636,7 @@ func (h *RunsHandler) replyOnCard(ctx context.Context, tx pgx.Tx, id int64, run 
 	if err := h.goes(ctx, tx, id); err != nil {
 		return err
 	}
-	return h.startTurn(ctx, tx, id, turn{agent: run.AgentId, body: body, who: actor{asker: who}})
+	return h.startTurn(ctx, tx, id, turn{agent: run.AgentId, body: body, freedom: freedom, who: actor{asker: who}})
 }
 
 // --- what agents do ----------------------------------------------------------------
@@ -900,8 +918,14 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 			return err
 		}
 	}
-	var placed bool
-	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil {
+	// An agent that is done may say so before its turn ends. An older Done does
+	// not count when somebody works again.
+	var placed, said bool
+	if err := tx.QueryRow(ctx, `
+		SELECT placed_by_you, EXISTS (SELECT 1 FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'moved' AND n.run_id IS NOT NULL
+			AND n.created_at >= (SELECT MIN(m.created_at) FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = c.id AND m.outcome = ''))
+		FROM cards c WHERE id = $1
+	`, id).Scan(&placed, &said); err != nil {
 		return err
 	}
 	col := c.Column
@@ -911,7 +935,7 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 	case c.WaitsFor == boards.WaitsQuestion:
 		col = boards.Blocked
 	case c.active:
-		if at && c.halt == "" && col != boards.Done {
+		if at && c.halt == "" && (col != boards.Done || !said) {
 			col = boards.Doing
 		}
 	case c.WaitsFor != "":
@@ -948,7 +972,9 @@ func (h *RunsHandler) allowance(ctx context.Context, tx pgx.Tx, id int64) (float
 		return 0, err
 	}
 	_, usd := c.left()
-	return (usd - held) / float64(max(1, waits)), nil
+	usd -= held
+	// A share that is too small for anybody would leave all of them waiting.
+	return max(usd/float64(max(1, waits)), min(usd, leastUSD)), nil
 }
 
 // mayStart gives a turn its share of the money, and keeps two agents of a card

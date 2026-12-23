@@ -102,7 +102,8 @@ newest one and a new conversation. A skill that changed alone reaches an agent w
 next conversation.
 
 What a run may do is the least of three: the agent's own most, the card's, and the
-machine's. **Full** is chosen on the card each time: it lasts until everybody is done or
+machine's. A reply in a conversation can ask for less for that turn. **Full** is chosen on
+the card with each start: it lasts until everybody is done or
 stopped, and then the server sets the card back to Edit.
 
 A version has room for connections to MCP servers (`mcp`). It stays empty and is not in

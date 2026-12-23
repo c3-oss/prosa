@@ -80,6 +80,8 @@ func (s said) in(l *i18n.Locale, text string) (string, bool) {
 				value = l.USD(v)
 			case "doing":
 				value = activities.within(l, found[i+1])
+			case "refusal":
+				value = problems.within(l, found[i+1])
 			case "what":
 				value = fields.within(l, found[i+1])
 			case "freedom":
@@ -237,6 +239,19 @@ var problems = sayings(
 	i18n.Msg("Agents are at work on this card. Stop them first."),
 	i18n.Msg("The changes of this card wait for a decision. Keep them or throw them away first."),
 	i18n.Msg("Nobody is at work on this card."),
+	// what a machine says about a card and its agents
+	i18n.Msg("Stopped at its limit of {usd}."),
+	i18n.Msg("The changes of this card are of another folder, {folder}. Decide about them first."),
+	i18n.Msg("What this machine wrote down about the card {card} cannot be read: {why}"),
+	i18n.Msg("This machine cannot tell which card this is for."),
+	i18n.Msg("The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}"),
+	i18n.Msg("The skill {skill} is not what the server says it is, so it was refused."),
+	i18n.Msg("A skill of this agent was refused: {refusal}"),
+	i18n.Msg("The prompt of this agent is longer than prosa takes."),
+	i18n.Msg("The files of this agent could not be written: {why}"),
+	i18n.Msg("{agent} may only do {freedom} on this card. Choose that, or change it on the card."),
+	i18n.Msg("Full lasts for the work that you start with it. Choose it when you start the card."),
+	i18n.Msg("{card} has agents at work, or changes to decide about. Finish that before the board works somewhere else."),
 	i18n.Msg("Wait until the agents are done, or stop them first."),
 	i18n.Msg("{agent} has a newer conversation on {card}. Go on there."),
 	i18n.Msg("This project has a board already: {board}."),

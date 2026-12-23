@@ -246,6 +246,7 @@ type cardPage struct {
 	Trouble  string // why the last decision did not work
 	Talk     []noteLine
 	Askable  []option
+	AsksNow  bool // one of them is chosen already
 	MadeWhen string
 	MadeFull string
 }
@@ -424,6 +425,11 @@ type giveRow struct {
 // The order in which agents start, as a form says it.
 var giveSteps = []string{i18n.Msg("First // the order in which agents start"), i18n.Msg("Second // the order in which agents start"), i18n.Msg("Third // the order in which agents start"), i18n.Msg("Fourth // the order in which agents start"), i18n.Msg("Fifth // the order in which agents start")}
 
+var (
+	inSharedCopy  = i18n.Msg("Changes files in a copy that all agents of this card share.")
+	inCopyPerhaps = i18n.Msg("Changes files in a copy, or in the folder itself when it has no git.")
+)
+
 func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.Machine, crew []*prosav1.Agent) *giveForm {
 	f := &giveForm{
 		MaxUSD: strconv.FormatFloat(c.Limits.GetMaxUsd(), 'f', -1, 64), MaxTurns: c.Limits.GetMaxTurns(),
@@ -462,13 +468,20 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 		row.Choices = append(row.Choices, option{Value: boards.StartsAsked, Label: l.T("When asked // an agent starts"), Selected: step[a.Id] == boards.StartsAsked})
 		f.Rows = append(f.Rows, row)
 	}
-	want := c.Limits.GetFreedom()
-	if want == runs.Full { // chosen each time
-		want = runs.Edit
+	want := c.Limits.GetFreedom() // Full is only there while the work that it was chosen for goes on
+	edit := inSharedCopy
+	if m != nil {
+		switch in := folderWith(m, b.Folder); {
+		case in == nil || in.Git:
+		case in.Path == b.Folder:
+			edit = inProject
+		default:
+			edit = inCopyPerhaps
+		}
 	}
 	f.Freedoms = []option{
 		{Value: runs.Look, Label: freedomName(l, runs.Look), Note: l.T("Reads and answers. Changes nothing.")},
-		{Value: runs.Edit, Label: freedomName(l, runs.Edit), Note: l.T("Changes files in a copy that all agents of this card share.")},
+		{Value: runs.Edit, Label: freedomName(l, runs.Edit), Note: l.T(edit)},
 		{Value: runs.Full, Label: freedomName(l, runs.Full), Note: l.T("Does anything there without asking.")},
 	}
 	for i := range f.Freedoms {
@@ -548,6 +561,7 @@ func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, cre
 		if !a.Removed {
 			// An answer to the one that is stuck is meant for it.
 			goesOn := c.WaitsAgent == a.Name && (c.WaitsFor == boards.WaitsStuck || c.WaitsFor == boards.WaitsFailed)
+			out.AsksNow = out.AsksNow || goesOn
 			out.Askable = append(out.Askable, option{Value: a.Id, Label: a.Name, Selected: goesOn})
 		}
 	}

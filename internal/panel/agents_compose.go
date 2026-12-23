@@ -249,14 +249,20 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 		c.Projects = append([]optionGroup{{Options: []option{{Label: c.l.T("Choose one // project"), Selected: true}}}}, c.Projects...)
 	}
 	c.Machine, c.Away = name(c.at), !c.at.Online
+	in := folderWith(c.at, c.folder)
+	c.Perhaps = in != nil && !in.Git && in.Path != c.folder
+	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
+}
+
+// folderWith is the folder of a machine that dir is in, or nil.
+func folderWith(m *prosav1.Machine, dir string) *prosav1.MachineFolder {
 	var in *prosav1.MachineFolder
-	for _, f := range c.at.Folders {
-		if runs.Below(c.folder, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
+	for _, f := range m.Folders {
+		if runs.Below(dir, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
 			in = f
 		}
 	}
-	c.Perhaps = in != nil && !in.Git && in.Path != c.folder
-	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
+	return in
 }
 
 // apart is as much of the path to a folder as it takes to tell it from the
@@ -359,7 +365,7 @@ func (c *composer) chooseFreedom(want string) {
 	switch {
 	case c.InPlace || !c.Git:
 	case c.Perhaps:
-		where = i18n.Msg("Changes files in a copy, or in the folder itself when it has no git.")
+		where = inCopyPerhaps
 	default:
 		where = inCopy
 	}

@@ -1380,5 +1380,21 @@ var esES = &Locale{
 		// limits of a card
 		"It stopped at the money that it had for this turn. Some is left on the card.": "Paró en el dinero que tenía para este turno. Todavía queda algo en la tarjeta.",
 		"This card is in Full, so nobody asks you before a command.":                   "Esta tarjeta está en Todo, así que nadie te pregunta antes de un comando.",
+
+		// limits of a card
+		"{agent} may only do {freedom} on this card. Choose that, or change it on the card.":                        "En esta tarjeta, lo máximo para {agent} es “{freedom}”. Elige eso o cámbialo en la tarjeta.",
+		"Full lasts for the work that you start with it. Choose it when you start the card.":                        "“Todo” vale solo para el trabajo que inicias así. Elígelo al iniciar la tarjeta.",
+		"{card} has agents at work, or changes to decide about. Finish that before the board works somewhere else.": "{card} tiene agentes trabajando o cambios por decidir. Termina eso antes de que el tablero trabaje en otro lugar.",
+
+		// what a machine says about cards
+		"Stopped at its limit of {usd}.": "Se detuvo en su límite de {usd}.",
+		"The changes of this card are of another folder, {folder}. Decide about them first.":                                                     "Los cambios de esta tarjeta son de otra carpeta, {folder}. Decide sobre ellos primero.",
+		"What this machine wrote down about the card {card} cannot be read: {why}":                                                            "No se puede leer lo que esta máquina anotó sobre la tarjeta {card}: {why}",
+		"This machine cannot tell which card this is for.":                                                                                       "Esta máquina no sabe de qué tarjeta se trata.",
+		"The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}": "La skill {skill} trae archivos que se pueden ejecutar, y nadie los permitió en esta máquina todavía. Revísalos y permítelos allí: {command}",
+		"The skill {skill} is not what the server says it is, so it was refused.":                                                                "La skill {skill} no es lo que dice el servidor, por eso se rechazó.",
+		"A skill of this agent was refused: {refusal}":                                                                                           "Una skill de este agente se rechazó: {refusal}",
+		"The prompt of this agent is longer than prosa takes.":                                                                                   "El prompt de este agente es más largo de lo que prosa acepta.",
+		"The files of this agent could not be written: {why}":                                                                                 "No se pudieron escribir los archivos de este agente: {why}",
 	},
 }

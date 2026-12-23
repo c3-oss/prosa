@@ -1372,5 +1372,21 @@ var ptBR = &Locale{
 		// limits of a card
 		"It stopped at the money that it had for this turn. Some is left on the card.": "Parou no dinheiro que tinha para este turno. Ainda sobra um pouco no cartão.",
 		"This card is in Full, so nobody asks you before a command.":                   "Este cartão está em Tudo, então ninguém pergunta antes de um comando.",
+
+		// limits of a card
+		"{agent} may only do {freedom} on this card. Choose that, or change it on the card.":                        "Neste cartão, o máximo para {agent} é “{freedom}”. Escolha isso ou mude no cartão.",
+		"Full lasts for the work that you start with it. Choose it when you start the card.":                        "“Tudo” vale só para o trabalho que você inicia assim. Escolha ao iniciar o cartão.",
+		"{card} has agents at work, or changes to decide about. Finish that before the board works somewhere else.": "{card} tem agentes trabalhando ou mudanças para decidir. Termine isso antes de o quadro trabalhar em outro lugar.",
+
+		// what a machine says about cards
+		"Stopped at its limit of {usd}.": "Parou no seu limite de {usd}.",
+		"The changes of this card are of another folder, {folder}. Decide about them first.":                                                     "As mudanças deste cartão são de outra pasta, {folder}. Decida sobre elas primeiro.",
+		"What this machine wrote down about the card {card} cannot be read: {why}":                                                            "Não dá para ler o que esta máquina anotou sobre o cartão {card}: {why}",
+		"This machine cannot tell which card this is for.":                                                                                       "Esta máquina não sabe de que cartão se trata.",
+		"The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}": "A skill {skill} traz arquivos que podem ser executados, e ninguém os permitiu nesta máquina ainda. Confira-os e permita lá: {command}",
+		"The skill {skill} is not what the server says it is, so it was refused.":                                                                "A skill {skill} não é o que o servidor diz, por isso foi recusada.",
+		"A skill of this agent was refused: {refusal}":                                                                                           "Uma skill deste agente foi recusada: {refusal}",
+		"The prompt of this agent is longer than prosa takes.":                                                                                   "O prompt deste agente é maior do que o prosa aceita.",
+		"The files of this agent could not be written: {why}":                                                                                 "Não foi possível gravar os arquivos deste agente: {why}",
 	},
 }

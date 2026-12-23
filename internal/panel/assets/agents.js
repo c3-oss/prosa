@@ -110,8 +110,9 @@
 
   const older = new WeakSet(); // parts with a draft in them that the server draws differently by now
 
-  // A default never gives an agent more than the one that somebody saw.
-  const may = ['look', 'edit', 'full'], chosen = el => el.querySelector('[name="freedom"]:checked')?.value;
+  // A default never gives an agent more than the one that somebody saw. On a card
+  // it is no default, but what the card allows by now.
+  const may = ['look', 'edit', 'full'], chosen = el => el.querySelector('.run-reply [name="freedom"]:checked')?.value;
   function settleFreedom(el, value) {
     el.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.defaultChecked = field.value === value; });
   }
@@ -433,8 +434,8 @@
         if (field?.isConnected && 'stay' in form.dataset && document.activeElement === document.body) field.focus({ preventScroll: true });
       }
       // The next reply starts with what this one had, but never with Full.
-      if (now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
-      else if (had) settleFreedom(form, had === 'full' ? 'edit' : had);
+      if (now && now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
+      else if (now) settleFreedom(form, had === 'full' ? 'edit' : had);
       if ('folds' in form.dataset) form.closest('details').open = false;
       form.dispatchEvent(new CustomEvent('prosa:sent', { bubbles: true, detail: body }));
       refresh();

@@ -170,7 +170,7 @@ a cardLine. */}}
   <label for="card-body">{{t "Write a comment"}}</label>
   <textarea class="input" id="card-body" name="body" rows="3" required></textarea>
   <div class="run-buttons">
-    {{if .Askable}}<div class="named card-ask" role="radiogroup" aria-label="{{t "Ask // an agent, in a comment"}}"><span aria-hidden="true">{{t "Ask // an agent, in a comment"}}</span><div class="seg"><label><input class="sr-only" type="radio" name="ask" value="" checked>{{t "nobody // ask an agent"}}</label>{{range .Askable}}<label><input class="sr-only" type="radio" name="ask" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}</div></div>{{end}}
+    {{if .Askable}}<div class="named card-ask" role="radiogroup" aria-label="{{t "Ask // an agent, in a comment"}}"><span aria-hidden="true">{{t "Ask // an agent, in a comment"}}</span><div class="seg"><label><input class="sr-only" type="radio" name="ask" value=""{{if not .AsksNow}} checked{{end}}>{{t "nobody // ask an agent"}}</label>{{range .Askable}}<label><input class="sr-only" type="radio" name="ask" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}</div></div>{{end}}
     <button class="btn btn-primary" type="submit" title="{{t "Ctrl+Enter"}}">{{t "Send"}}</button>
   </div>
   {{if .Askable}}<p class="note">{{t "Who you ask starts right away, within the limits of this card. A comment alone starts nobody."}}{{if .Full}} {{t "This card is in Full, so nobody asks you before a command."}}{{end}}</p>{{end}}

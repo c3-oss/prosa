@@ -163,7 +163,16 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 	}
 	id := strings.ToLower(strings.TrimSpace(msg.Id))
 	err = h.begin(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prosa boards'))`); err != nil {
+			return err
+		}
 		if id != "" {
+			if err := h.mayMoveBoard(ctx, tx, id, msg.DeviceId, folder); err != nil {
+				return err
+			}
+			if err := onlyBoard(ctx, tx, id, remote, msg.DeviceId, folder); err != nil {
+				return err
+			}
 			tag, err := tx.Exec(ctx, `UPDATE boards SET name = $2, device_id = NULLIF($3, ''), folder = $4, remote = $5, updated_at = NOW() WHERE id = $1 AND removed_at IS NULL`,
 				id, name, msg.DeviceId, folder, remote)
 			if err == nil && tag.RowsAffected() == 0 {
@@ -177,18 +186,8 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 				return err
 			}
 		}
-		// Two boards for one place would be two projects that look like one.
-		if folder != "" || remote != "" {
-			var other string
-			if err := tx.QueryRow(ctx, `
-				SELECT COALESCE((SELECT id FROM boards WHERE removed_at IS NULL
-					AND (($1 <> '' AND remote = $1) OR ($1 = '' AND device_id = $2 AND folder = $3)) LIMIT 1), '')
-			`, remote, msg.DeviceId, folder).Scan(&other); err != nil {
-				return err
-			}
-			if other != "" {
-				return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("this project has a board already: %s", other))
-			}
+		if err := onlyBoard(ctx, tx, "", remote, msg.DeviceId, folder); err != nil {
+			return err
 		}
 		base := cmp.Or(boards.Slug(name, 40), "board")
 		for n := 1; ; n++ {
@@ -210,6 +209,52 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.SaveBoardResponse{Board: b}), nil
+}
+
+// onlyBoard refuses a second board for one place. It would be two projects that
+// look like one.
+func onlyBoard(ctx context.Context, tx pgx.Tx, id, remote, device, folder string) error {
+	if folder == "" && remote == "" {
+		return nil
+	}
+	var other string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT id FROM boards WHERE removed_at IS NULL AND id <> $4
+			AND (($1 <> '' AND remote = $1) OR ($1 = '' AND device_id = $2 AND folder = $3)) LIMIT 1), '')
+	`, remote, device, folder, id).Scan(&other); err != nil {
+		return err
+	}
+	if other != "" {
+		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("this project has a board already: %s", other))
+	}
+	return nil
+}
+
+// mayMoveBoard keeps a board where it is while something of it is there: agents
+// at work, or changes that wait for a decision. A machine that is off the list
+// holds nothing back.
+func (h *BoardsHandler) mayMoveBoard(ctx context.Context, tx pgx.Tx, id, device, folder string) error {
+	var hasDevice, hasFolder string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(device_id, ''), folder FROM boards WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, id).Scan(&hasDevice, &hasFolder)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && hasDevice == device && hasFolder == folder {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if there, err := stays(ctx, tx, hasDevice); err != nil || !there {
+		return err
+	}
+	var number int32
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT number FROM cards c WHERE board_id = $1 AND removed_at IS NULL AND (review = 'open' OR settling <> '' OR `+openWork+`) ORDER BY number LIMIT 1), 0)
+	`, id).Scan(&number); err != nil {
+		return err
+	}
+	if number != 0 {
+		return refused("%s has agents at work, or changes to decide about. Finish that before the board works somewhere else", boards.Ref(id, number))
+	}
+	return nil
 }
 
 func offeredFolder(m *prosav1.Machine, dir string) *prosav1.MachineFolder {
@@ -705,6 +750,9 @@ func (h *BoardsHandler) EditCard(ctx context.Context, req *connect.Request[prosa
 			}
 		}
 		if msg.Limits != nil {
+			if err := h.fullNeedsWork(c, msg.Limits); err != nil {
+				return err
+			}
 			if err := h.setLimits(ctx, tx, c, msg.Limits, who); err != nil {
 				return err
 			}
@@ -719,6 +767,15 @@ func (h *BoardsHandler) EditCard(ctx context.Context, req *connect.Request[prosa
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.EditCardResponse{Card: c.Card}), nil
+}
+
+// fullNeedsWork refuses Full on a card that nobody works on. It lasts for the
+// work that it was chosen for, and there is none.
+func (h *BoardsHandler) fullNeedsWork(c *card, l *prosav1.CardLimits) error {
+	if l.Freedom == runs.Full && c.Limits.Freedom != runs.Full && !c.active {
+		return refused("full lasts for the work that you start with it. Choose it when you start the card")
+	}
+	return nil
 }
 
 func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *prosav1.CardLimits, who actor) error {

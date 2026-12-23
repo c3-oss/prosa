@@ -710,3 +710,117 @@ func TestAnAgentOnGrokStarts(t *testing.T) {
 	require.NoError(t, l.give(l.newCard("Look around"), limits(), "Heron now"))
 	require.Equal(t, "grok-build", l.start().Run.Agent)
 }
+
+func TestAReplyMayAskForLess(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.ends(o, runs.Done, "Done.", 0.1)
+	reply := func(freedom string) error {
+		_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: o.Run.Id, Body: "Look again.", Freedom: freedom}))
+		return err
+	}
+	require.ErrorContains(t, reply(runs.Full), "Builder may only do edit on this card")
+	require.NoError(t, reply(runs.Look))
+	again := l.start()
+	require.Equal(t, runs.Look, again.Message.Freedom)
+	l.ends(again, runs.Done, "Yes.", 0.1)
+	require.NoError(t, reply(""))
+	require.Equal(t, runs.Edit, l.start().Message.Freedom, "without a choice the card decides")
+}
+
+func TestALittleMoneyStartsOneAfterTheOther(t *testing.T) {
+	l := newBoardLab(t)
+	ref, lim := l.newCard("Cheap"), limits()
+	lim.MaxUsd = 0.01
+	require.NoError(t, l.give(ref, lim, "Builder now", "Reviewer now"))
+	o := l.start()
+	require.InDelta(t, 0.01, o.Run.LimitUsd, 1e-9)
+	require.Empty(t, l.poll(t), "the second one waits for what the first leaves")
+	l.ends(o, runs.Done, "Done.", 0.01)
+	require.Empty(t, l.poll(t))
+	c := l.read(ref).Card
+	require.Equal(t, boards.WaitsLimit, c.WaitsFor, "and the card says that nothing is left")
+	require.Equal(t, boards.Blocked, c.Column)
+}
+
+func TestNewWorkTakesACardOutOfDone(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Again")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	o := l.start()
+	_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Done}))
+	require.NoError(t, err)
+	l.says(o, &prosav1.ReportRequest{Run: &prosav1.Run{State: runs.Running}})
+	l.ends(o, runs.Done, "Done.", 0.1)
+	next := l.start()
+	require.Equal(t, boards.Doing, l.read(ref).Card.Column, "somebody works on it again")
+	l.ends(next, runs.Done, "Fine.", 0.1)
+	require.Equal(t, boards.Done, l.read(ref).Card.Column)
+	_, err = l.boards.CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Card: ref, Body: "One more thing.", Ask: "Builder"}))
+	require.NoError(t, err)
+	l.start()
+	require.Equal(t, boards.Doing, l.read(ref).Card.Column)
+}
+
+func TestABoardStaysWhereItsWorkIs(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.Folders = append(l.offer.Folders, &prosav1.MachineFolder{Path: "/w/other", Name: "other"})
+	l.poll(t)
+	move := func(id, folder string) error {
+		_, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: id, Name: "Shop", DeviceId: "studio", Folder: folder}))
+		return err
+	}
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.changed(ref, runs.ReviewOpen, "")
+	require.ErrorContains(t, move("shop", "/w/other"), "shop/1 has agents at work, or changes to decide about")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.ErrorContains(t, move("shop", "/w/other"), "shop/1")
+	require.NoError(t, move("shop", "/w/shop"), "a new name is no move")
+	_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: runs.OrderDiscard}))
+	require.NoError(t, err)
+	l.poll(t, l.poll(t)[0].Key)
+	l.changed(ref, runs.ReviewDiscarded, "")
+	require.NoError(t, move("shop", "/w/other"))
+
+	res, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Name: "Second", DeviceId: "studio", Folder: "/w/shop"}))
+	require.NoError(t, err)
+	require.ErrorContains(t, move(res.Msg.Board.Id, "/w/other"), "this project has a board already: shop")
+}
+
+func TestAWaitingAgentCanStayBehind(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	o := l.start()
+	_, err := l.boards.GiveCard(l.ctx, connect.NewRequest(&prosav1.GiveCardRequest{Card: ref, Agents: []*prosav1.CardSeat{{Agent: "Builder", Starts: boards.StartsNow}, {Agent: "Reviewer", Starts: boards.StartsAsked}}}))
+	require.NoError(t, err)
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.Empty(t, l.poll(t), "it only starts when somebody asks it")
+	require.Equal(t, boards.Done, l.read(ref).Card.Column)
+}
+
+func TestFullNeedsAStart(t *testing.T) {
+	l := newBoardLab(t)
+	ref, lim := l.newCard("Rooms"), limits()
+	lim.Freedom = runs.Full
+	_, err := l.boards.GiveCard(l.ctx, connect.NewRequest(&prosav1.GiveCardRequest{Card: ref, Limits: lim, Agents: []*prosav1.CardSeat{{Agent: "Builder", Starts: boards.StartsNow}}}))
+	require.ErrorContains(t, err, "Choose it when you start the card")
+	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom)
+}
+
+func TestAMachineOffTheListLeavesNothingWaiting(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	require.Len(t, l.poll(t), 1, "on its way, and never taken")
+	_, err := l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
+	require.NoError(t, err)
+	c := l.read(ref).Card
+	require.Equal(t, boards.Blocked, c.Column)
+	require.Contains(t, c.WaitsText, "taken off the list")
+	require.Empty(t, l.poll(t), "and nothing starts when it comes back")
+}

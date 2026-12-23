@@ -17,7 +17,8 @@ In the panel, choose **Make a board** on the page of a project, or go to **Proje
 and then **All boards**. A board can also begin with only a name, for something that
 has no folder yet. Its agents can start once you choose where they work.
 
-A project has one board. It cannot be deleted yet.
+A project has one board. It cannot be deleted yet. To have its agents work somewhere
+else, finish first what they are at, and decide about their changes.
 
 ## Cards
 
@@ -92,8 +93,8 @@ These limits are for all agents of the card together:
 | Cards that they make may start by themselves | no | see [cards that agents make](#cards-that-agents-make) |
 
 What Look, Edit and Full mean is in [running agents](running-agents.md#how-much-it-may-do).
-Full lasts for the work that you started with it, also while a card waits for your
-answer. When everybody is done, or you stop them, the card is back at Edit.
+Choose Full when you start the card. It lasts for that work, also while the card waits for
+your answer. When everybody is done, or you stop them, the card is back at Edit.
 
 The spending is counted a few seconds behind the agent, so a card can end slightly
 above its limit.
@@ -112,7 +113,8 @@ Agents can ask each other when you allowed it, but only the ones on the same car
 question and the answer are comments, so you can follow along. Two that ask each other
 in a circle end when the turns do.
 
-**Conversation** beside an agent opens all that it did, step by step.
+**Conversation** beside an agent opens all that it did, step by step. A reply there may ask
+for less than the card allows, such as only looking, and never for more.
 
 An agent on Grok Build cannot use the board. It gets the card as text, and its last words
 become its comment. So it cannot ask others, make cards or move them.
