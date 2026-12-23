@@ -6,8 +6,9 @@
   <title>{{.Title}} · prosa</title>
   <link rel="preload" href="{{if eq .Shape "round"}}{{assetPath "fonts/nunito-latin.woff2"}}{{else}}{{assetPath "fonts/overpass-latin.woff2"}}{{end}}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{assetPath "style.css"}}">
+  <meta name="htmx-config" content='{"historyCacheSize": 0}'>
   <script src="{{assetPath "htmx.min.js"}}"></script>
-  {{/* HTMX replaces the body when it restores a page from history, so scripts stay out of it. */}}
+  {{/* Pages hold transcripts, so HTMX keeps no copies of them in the browser and asks the server when it goes back. It replaces the body, so scripts stay out of it. */}}
   <script defer src="{{assetPath "alpine-collapse.min.js"}}"></script>
   <script defer src="{{assetPath "keyboard.js"}}"></script>
   <script defer src="{{assetPath "sse.js"}}"></script>

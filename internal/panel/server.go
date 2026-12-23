@@ -209,6 +209,7 @@ func (p *Panel) routes() {
 // /login; logged-in browsers proceed.
 func (p *Panel) requireSession(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		s, ok := p.cookie.FromRequest(r)
 		if !ok {
 			nextURL := r.URL.Path

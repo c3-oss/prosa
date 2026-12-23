@@ -140,13 +140,15 @@ func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	redirectAfterLogin(w, r)
 }
 
-// handleLogout drops the cookie and bounces back to /login.
+// handleLogout drops the cookie and what the browser kept, and bounces back to
+// /login.
 func (p *Panel) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	p.cookie.Clear(w)
+	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
