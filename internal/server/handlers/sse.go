@@ -26,7 +26,7 @@ type SSEHandler struct {
 }
 
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	return &SSEHandler{AdminToken: adminToken, feed: &sessionFeed{pool: pool}, writeLimit: 10 * time.Second}
+	return &SSEHandler{AdminToken: adminToken, feed: newSessionFeed(pool), writeLimit: 10 * time.Second}
 }
 
 // Close ends every stream and the connection behind them.

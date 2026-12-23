@@ -75,10 +75,34 @@ func TestStreamWaitsForTheOldConnectionToClose(t *testing.T) {
 
 func TestClosedFeedTakesNoStreams(t *testing.T) {
 	t.Parallel()
-	f := &sessionFeed{}
+	f := newSessionFeed(nil)
 	f.close()
 	_, _, err := f.join(t.Context())
 	require.ErrorIs(t, err, errFeedClosed)
+}
+
+// Neither a stream that waits for a connection to open nor one that waits for
+// the last to close may hold up a shutdown.
+func TestShutdownReleasesWaitingStreams(t *testing.T) {
+	t.Parallel()
+	for _, ending := range []bool{false, true} {
+		f := newSessionFeed(nil)
+		f.run = &feedRun{cancel: func() {}, ready: make(chan struct{}), done: make(chan struct{}), ending: ending, subs: map[chan string]struct{}{}}
+		left := make(chan error, 1)
+		go func() {
+			_, _, err := f.join(t.Context())
+			left <- err
+		}()
+		time.Sleep(20 * time.Millisecond)
+		go f.close()
+		select {
+		case err := <-left:
+			require.ErrorIs(t, err, errFeedClosed)
+		case <-time.After(2 * time.Second):
+			t.Fatal("the stream is still waiting")
+		}
+		close(f.run.done)
+	}
 }
 
 // pipeListener serves one connection without buffers: a write waits until the

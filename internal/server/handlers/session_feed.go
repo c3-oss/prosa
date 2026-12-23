@@ -26,10 +26,15 @@ var errFeedClosed = errors.New("server is shutting down")
 // the pool. It opens with the first stream and closes after the last.
 type sessionFeed struct {
 	pool *pgxpool.Pool
+	quit chan struct{} // closed by a shutdown
 
-	mu     sync.Mutex
-	run    *feedRun // kept until its connection is gone
-	closed bool
+	mu      sync.Mutex
+	run     *feedRun  // kept until its connection is gone
+	closeBy time.Time // set by a shutdown
+}
+
+func newSessionFeed(pool *pgxpool.Pool) *sessionFeed {
+	return &sessionFeed{pool: pool, quit: make(chan struct{})}
 }
 
 // feedRun is one life of the connection.
@@ -60,6 +65,9 @@ func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave fu
 		return sub, leave, nil
 	case <-run.done:
 		return nil, nil, run.err
+	case <-f.quit:
+		leave()
+		return nil, nil, errFeedClosed
 	case <-ctx.Done():
 		leave()
 		return nil, nil, ctx.Err()
@@ -71,7 +79,7 @@ func (f *sessionFeed) join(ctx context.Context) (changes <-chan string, leave fu
 func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, error) {
 	for {
 		f.mu.Lock()
-		if f.closed {
+		if !f.closeBy.IsZero() {
 			f.mu.Unlock()
 			return nil, errFeedClosed
 		}
@@ -89,28 +97,33 @@ func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, err
 		f.mu.Unlock()
 		select {
 		case <-run.done:
+		case <-f.quit:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
 }
 
-// close ends every stream and waits for the connection to be gone, but not
-// forever.
+// close ends every stream and waits for the connection to be gone, up to a
+// limit that calls share.
 func (f *sessionFeed) close() {
 	f.mu.Lock()
-	f.closed = true
 	run := f.run
-	if run != nil {
-		run.end()
+	if f.closeBy.IsZero() {
+		f.closeBy = time.Now().Add(feedTimeout)
+		close(f.quit)
+		if run != nil {
+			run.end()
+		}
 	}
+	left := time.Until(f.closeBy)
 	f.mu.Unlock()
 	if run == nil {
 		return
 	}
 	select {
 	case <-run.done:
-	case <-time.After(feedTimeout):
+	case <-time.After(left):
 		slog.Warn("sse: listener is still closing")
 	}
 }
@@ -139,9 +152,7 @@ func (f *sessionFeed) serve(ctx context.Context, run *feedRun) {
 		close(run.ready)
 		err = f.forward(ctx, run, conn)
 	}
-	if ctx.Err() == nil {
-		slog.Warn("sse: listener stopped", "err", err)
-	}
+	lost := ctx.Err() == nil
 	f.mu.Lock()
 	run.err = err
 	run.end()
@@ -157,6 +168,9 @@ func (f *sessionFeed) serve(ctx context.Context, run *feedRun) {
 	f.run = nil
 	f.mu.Unlock()
 	close(run.done)
+	if lost {
+		slog.Warn("sse: listener stopped", "err", err)
+	}
 }
 
 // open returns a connection that is listening. It may return one with an error

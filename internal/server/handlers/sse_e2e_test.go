@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -74,21 +75,59 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	}
 	wg.Wait()
 
-	gone, leave := context.WithCancel(ctx)
-	leave()
-	_, _, err := events.feed.join(gone)
-	require.ErrorIs(t, err, context.Canceled, "this one leaves while the connection opens")
-
-	idle := func() bool {
-		events.feed.mu.Lock()
-		defer events.feed.mu.Unlock()
-		return events.feed.run == nil
-	}
-	require.Eventually(t, idle, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return currentRun(events.feed) == nil }, 10*time.Second, 10*time.Millisecond)
 	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 10*time.Millisecond)
 	require.Zero(t, pool.Stat().AcquiredConns())
 	var one int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT 1`).Scan(&one))
+}
+
+func TestSSEDropsAConnectionNobodyWaitsFor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	admin := newHandlersPostgresPool(t, ctx)
+	cfg := admin.Config()
+	name := "sse-" + randomHandlersHex(t, 8)
+	cfg.ConnConfig.RuntimeParams["application_name"] = name
+	dialing, proceed := make(chan struct{}), make(chan struct{})
+	dial := cfg.ConnConfig.DialFunc
+	cfg.ConnConfig.DialFunc = func(_ context.Context, network, addr string) (net.Conn, error) {
+		close(dialing)
+		<-proceed
+		return dial(ctx, network, addr)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	feed := newSessionFeed(pool)
+	page, leave := context.WithCancel(ctx)
+	left := make(chan error, 1)
+	go func() {
+		_, _, err := feed.join(page)
+		left <- err
+	}()
+	<-dialing
+	run := currentRun(feed)
+	leave()
+	require.ErrorIs(t, <-left, context.Canceled)
+	close(proceed)
+	select {
+	case <-run.done:
+	case <-ctx.Done():
+		t.Fatal("the connection is still open")
+	}
+	require.Eventually(t, func() bool {
+		var n int
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, name).Scan(&n))
+		return n == 0
+	}, 5*time.Second, 20*time.Millisecond)
+}
+
+func currentRun(f *sessionFeed) *feedRun {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.run
 }
 
 // Every open page holds a stream, so streams must not use up the connections
@@ -130,8 +169,13 @@ func TestSSEStreamsShareOneConnection(t *testing.T) {
 	last := openSSE(t, ctx, server)
 	defer last.Body.Close()
 	require.True(t, bufio.NewScanner(last.Body).Scan())
+	run := currentRun(events.feed)
 	events.Close()
-	require.Nil(t, events.feed.run, "a shutdown waits for the connection to close")
+	select {
+	case <-run.done:
+	case <-ctx.Done():
+		t.Fatal("a shutdown leaves the connection open")
+	}
 	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 20*time.Millisecond)
 	_, err = io.ReadAll(last.Body)
 	require.NoError(t, err)
