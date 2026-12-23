@@ -115,10 +115,12 @@ what is missing.
 3. When existing screens should look the same, run
    `node scripts/pixels.mjs <panel before> <panel after>`. It compares every page in two
    themes, both shapes and two sizes.
-4. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
+4. When a script of the panel changes, run `node scripts/parts.mjs <address of the panel>`.
+   It presses the calendar, the questions, the fields and the lists.
+5. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
    affected pages in a browser, and look at screenshots. Passing tests do not
    prove layout.
-5. Exercise the side panel, including `Esc`, when session views change.
+6. Exercise the side panel, including `Esc`, when session views change.
 
 ## References
 

@@ -6,10 +6,10 @@
 //   node scripts/pixels.mjs http://localhost:7070 http://localhost:7071 [folder] [page filter]
 //
 // Pages that differ are written to the folder: before, after, and what changed.
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { enter, newTab, quit } from './browser.mjs';
 
 const [before, after, folder = join(tmpdir(), 'prosa-pixels'), filter = ''] = process.argv.slice(2);
 if (!after) throw new Error('usage: node scripts/pixels.mjs <panel before> <panel after> [folder] [page filter]');
@@ -18,20 +18,6 @@ const sizes = [[1440, 900], [390, 844]], themes = ['atlas', 'gruvbox'], shapes =
 const still = '*, ::before, ::after { animation: none !important; transition: none !important; caret-color: transparent !important; } a[href="/design"] { display: none !important; }';
 
 // --- the panels ----------------------------------------------------------------------
-async function enter(base) {
-  const jar = new Map();
-  const get = async (path, options = {}) => {
-    const res = await fetch(base + path, { redirect: 'manual', ...options, headers: { cookie: [...jar].map(one => one.join('=')).join('; '), ...options.headers } });
-    for (const line of res.headers.getSetCookie()) jar.set(...line.split(';')[0].split(/=(.*)/s, 2));
-    return res;
-  };
-  const post = async (path, fields) => {
-    const csrf = (await (await get(path.startsWith('/dev') ? '/login' : '/settings')).text()).match(/name="csrf" value="([^"]*)"/)[1];
-    return get(path, { method: 'POST', body: new URLSearchParams({ csrf, ...fields }), headers: { origin: base } });
-  };
-  await post('/dev-login', {});
-  return { base, jar, post, read: async path => (await get(path)).text() };
-}
 const sides = await Promise.all([before, after].map(enter));
 const link = async (path, pattern) => (await sides[0].read(path)).match(pattern)?.[1]?.replaceAll('&amp;', '&');
 const pages = [
@@ -43,51 +29,12 @@ const pages = [
   await link('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), await link('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
 ].filter(page => page?.includes(filter));
 
-// --- the browser ------------------------------------------------------------------------
-const profile = mkdtempSync(join(tmpdir(), 'prosa-pixels-'));
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--hide-scrollbars', '--no-first-run', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-const closed = new Promise(resolve => chrome.on('close', resolve));
-const address = await new Promise((resolve, reject) => {
-  let out = '';
-  chrome.stderr.on('data', data => { out += data; const m = out.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
-  chrome.on('error', reject);
-  chrome.on('exit', () => reject(new Error('Chrome did not start:\n' + out)));
-});
-const socket = new WebSocket(address);
-await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-let id = 0;
-const answers = new Map(), waiting = new Map();
-socket.onmessage = ({ data }) => {
-  const msg = JSON.parse(data);
-  if (msg.id) answers.get(msg.id)(msg); else waiting.get(msg.sessionId + msg.method)?.();
-};
-const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-  answers.set(++id, msg => { answers.delete(msg.id); msg.error ? reject(new Error(method + ': ' + msg.error.message)) : resolve(msg.result); });
-  socket.send(JSON.stringify({ id, method, params, sessionId }));
-});
-
-async function openTab({ base, jar }) {
-  // A window for each tab, because one behind another draws nothing.
-  const { browserContextId } = await send('Target.createBrowserContext');
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const say = (method, params) => send(method, params, sessionId);
-  await say('Page.enable');
-  await say('Emulation.setFocusEmulationEnabled', { enabled: true });
-  for (const [name, value] of jar) await say('Network.setCookie', { name, value, url: base });
-  const run = async expression => {
-    const { result, exceptionDetails } = await say('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-  };
+async function openTab(side) {
+  const { say, run, open } = await newTab(side);
   return {
     run,
     async open(page) {
-      for (const url of ['about:blank', base + page]) { // an open page may load itself again
-        const loaded = new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
-        await say('Page.navigate', { url });
-        await loaded;
-      }
+      await open(page);
       // Home asks for the year once it is in view.
       await run(`(async () => {
         document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(still)} }));
@@ -176,9 +123,7 @@ try {
 } finally {
   work = [];
   await choose(chosen).catch(err => console.error('Not put back: ' + err.message));
-  chrome.kill();
-  await closed;
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  await quit();
 }
 if (found.length) mkdirSync(folder, { recursive: true });
 found.sort((x, y) => x.page.localeCompare(y.page));

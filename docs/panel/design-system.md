@@ -108,6 +108,9 @@ A part is made when a second screen needs it. Until then it stays with its scree
    with the states it can be in, very long text and very many entries.
 4. Run `just parts`, and look at it in Sharp and Round, in a light and a dark theme,
    and at 390 px.
+5. For something that is pressed or written in, add a flow to `scripts/parts.mjs`.
+   `node scripts/parts.mjs <address of the panel>` uses the parts with the mouse and
+   with keys at three sizes, and opens every page of the gallery at 320 px.
 
 `Proposal` marks a part that no screen has yet.
 
