@@ -100,7 +100,7 @@ read that file before proposing anything substantial.
 ## Install
 
 ```sh
-# macOS — Homebrew tap (auto-published on every release)
+# macOS — Homebrew tap (auto-published on every stable release)
 brew install c3-oss/prosa/prosa
 prosa setup
 
