@@ -170,7 +170,10 @@ the request).
 
 The server sorts the pages of the Sessions feed. Three orders are made in the
 panel from every match: spend, one project's sessions, and both together. A
-search without a chosen order keeps the server's, best matches first.
+search without a chosen order keeps the server's, best matches first. It runs
+once per page and gives both the feed and the counts of the projects beside it.
+Every order ends with the session ID, so pages neither repeat nor skip a
+session.
 
 ## Templates
 
