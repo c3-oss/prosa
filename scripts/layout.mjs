@@ -34,6 +34,7 @@ async function read(path) {
 const login = await read('/login');
 const csrf = login.match(/name="csrf" value="([^"]*)"/)?.[1] ?? '';
 await get('/dev-login', { method: 'POST', body: new URLSearchParams({ csrf }), headers: { origin: base } });
+await get('/'); // the first page names the organization in the cookie
 
 // A page keeps the window it was last opened with, so every address says one.
 let pages = [];
@@ -43,6 +44,9 @@ async function findPages() {
     if (!link) console.error(`${path} has no link to follow, so the page behind it is not measured.`);
     return link?.replaceAll('&amp;', '&');
   };
+  // Someone alone has no pages about others.
+  const shared = (await read('/')).includes('href="/people"');
+  const people = shared ? ['/people', '/people/access', '/people/you', '/people/activity', '/?view=log&last=30d&who=everyone', '/sessions?last=30d&who=everyone', '/projects?last=30d&who=everyone', '/insights?last=30d&who=everyone', '/insights/issues?last=30d&who=everyone'] : [];
   pages = [
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
@@ -51,6 +55,7 @@ async function findPages() {
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
+    ...people,
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
 }
@@ -90,8 +95,9 @@ function measure(wide) {
     return out;
   };
   const margin = Math.min(...[...document.querySelectorAll('.top .brand, h1')].map(el => el.getBoundingClientRect().left)); // of the page
+  // Whose session it is has a line of its own on a phone.
   for (const row of document.querySelectorAll('.line-meta, .cal-date-head > span')) {
-    const parts = [...row.children].map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
+    const parts = [...row.children].filter(el => !el.matches('.line-person')).map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
     const middles = parts.flat().map(r => r.top + r.height / 2);
     if (shown(row) && Math.max(...middles) - Math.min(...middles) > 8) say('breaks its row', row);
   }
