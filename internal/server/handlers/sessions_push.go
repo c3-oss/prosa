@@ -214,21 +214,28 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 }
 
 func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, sess *prosav1.Session) (bool, error) {
-	var (
-		lastHash          string
-		projectionVersion int
-	)
-	err := h.Pool.QueryRow(
-		ctx,
-		`SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id,
-	).Scan(&lastHash, &projectionVersion)
-	if err == nil {
-		return lastHash == sess.RawHash && projectionVersion >= int(sess.ProjectionVersion), nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	return h.has(ctx, h.Pool, sess)
+}
+
+type queries interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// has reports whether the server has all that a push of sess would bring.
+func (h *SessionsHandler) has(ctx context.Context, q queries, sess *prosav1.Session) (bool, error) {
+	var hash, uri string
+	var version int32
+	err := q.QueryRow(ctx, `SELECT y.last_hash, y.projection_version, s.raw_uri FROM sync_state y JOIN sessions s ON s.id = y.session_id WHERE y.session_id = $1`, sess.Id).
+		Scan(&hash, &version, &uri)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (hash != sess.RawHash || version < sess.ProjectionVersion)) {
 		return false, nil
 	}
-	return false, fmt.Errorf("read sync_state: %w", err)
+	if err != nil {
+		return false, fmt.Errorf("read sync_state: %w", err)
+	}
+	held, err := h.Raw.Held(ctx, q)
+	return err == nil && held(uri), err
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -382,13 +389,9 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	var previousHash string
-	var previousVersion int32
-	err = tx.QueryRow(ctx, `SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id).Scan(&previousHash, &previousVersion)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if has, err := h.has(ctx, tx, sess); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
+	} else if has {
 		_ = tx.Rollback(ctx) // the next query may need its connection
 		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
@@ -439,7 +442,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	}
 
 	if still, err := h.Raw.StillCurrent(ctx, tx, uri); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, storageError("store the raw file", err)
 	} else if !still {
 		return nil, connect.NewError(connect.CodeAborted, errMoved)
 	}

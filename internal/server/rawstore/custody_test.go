@@ -1,6 +1,7 @@
 package rawstore
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,67 @@ func (h *house) do(job *Job, err error) *Job {
 	return h.run(h.files, job)
 }
 
+// held is what a device is told about the file of a session.
+func (h *house) held(f *Files, id string) bool {
+	h.Helper()
+	held, err := f.Held(h.Context(), h.pool)
+	require.NoError(h, err)
+	return held(h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id)) && h.text(`SELECT last_hash FROM sync_state WHERE session_id = $1`, id) != ""
+}
+
+func TestConfirmReadsTheFile(t *testing.T) {
+	h := newHouse(t, 2)
+	hash := h.text(`SELECT raw_hash FROM sessions WHERE id = 's001'`)
+	confirm := func(hash string) bool {
+		held, err := h.files.Confirm(t.Context(), "s001", hash)
+		require.NoError(t, err)
+		return held
+	}
+	require.True(t, confirm(hash))
+	require.False(t, confirm("another"))
+	h.spoil(h.path("s001"))
+	require.True(t, h.held(h.files, "s001"), "nobody has looked yet")
+	require.False(t, confirm(hash))
+	require.False(t, h.held(h.files, "s001"), "the next sync sends it again")
+	held, err := h.files.Confirm(t.Context(), "nobody", hash)
+	require.NoError(t, err)
+	require.False(t, held)
+}
+
+// Another disk of prosa is mounted where the files go.
+func TestAMoveStaysWithItsPlace(t *testing.T) {
+	h := newHouse(t, 3)
+	other, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
+	require.NoError(t, err)
+	other.Close()
+	job, err := h.files.Move(t.Context(), h.place(h.files, "new"), true)
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(h.new, h.new+"-right"))
+	require.NoError(t, os.Rename(h.new+"-other", h.new))
+	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	h.files.Work(ctx)
+	stop()
+	require.Equal(t, 3, inside(t, h.old))
+	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM sessions WHERE starts_with(raw_uri, $1)`, "file://"+h.old))
+
+	require.NoError(t, os.RemoveAll(h.new))
+	require.NoError(t, os.Rename(h.new+"-right", h.new))
+	h.files = h.open()
+	require.Equal(t, Done, h.run(h.files, job).State)
+	require.Zero(t, inside(t, h.old))
+	h.requireWhole(h.files)
+}
+
+func TestAnotherOptionIsTheSamePlace(t *testing.T) {
+	h := newHouse(t, 1)
+	require.NoError(t, os.RemoveAll(h.old))
+	require.NoError(t, os.MkdirAll(h.old, 0o700))
+	f, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.old}})
+	require.NoError(t, err)
+	t.Cleanup(f.Close)
+	require.Equal(t, Emptied, f.places[0].Health().Problem.Kind)
+}
+
 func TestCleanKeepsTheLastGoodCopy(t *testing.T) {
 	h := newHouse(t, 3)
 	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
@@ -52,6 +114,7 @@ func TestAPlaceThatIsNotSetUpAnymore(t *testing.T) {
 	t.Cleanup(away.Close)
 	job, err := away.Check(t.Context(), true)
 	require.NoError(t, err)
+	require.False(t, h.held(away, "s000"), "also before the check")
 	require.EqualValues(t, 2, h.run(away, job).Failed)
 	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`))
 	// The place is back.
@@ -103,7 +166,9 @@ func TestADiskThatWasReplaced(t *testing.T) {
 	main := h.place(files, "main")
 	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.Equal(t, Emptied, AsProblem(err).Kind)
+	require.False(t, h.held(files, "s000"))
 	require.NoError(t, main.AcceptEmpty(t.Context()))
+	require.False(t, h.held(files, "s000"), "also when the check never comes")
 	job, err := files.Check(t.Context(), false)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, h.run(files, job).Failed)

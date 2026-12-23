@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -300,6 +301,31 @@ func TestPruneJSONExitsNonZeroWhenDeleteFails(t *testing.T) {
 	require.Nil(t, got.PrunedAt)
 }
 
+// The manifest is from before the loop. What counts is what the server finds when it
+// reads its copy right before this one goes.
+func TestPruneKeepsWhatTheServerCannotConfirm(t *testing.T) {
+	s := openPruneCommandStore(t)
+	rawPath, hash := seedCommandSession(t, s, "spoiled", 60*24*time.Hour, []byte("raw"))
+	restorePruneHooks(t)
+	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+		return confirmedManifest("spoiled", hash), nil
+	}
+	var asked string
+	confirmHeld = func(_ context.Context, _, _ string, c store.PruneCandidate) error {
+		asked = c.RawHash
+		return errors.New("the copy on the server is damaged")
+	}
+	_, stderr := captureStdoutStderr(t, func() {
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"prune"})
+		require.NoError(t, cmd.Execute())
+	})
+	require.Equal(t, hash, asked)
+	require.Contains(t, stderr, "the copy on the server is damaged")
+	require.Contains(t, stderr, "pruned 0 sessions")
+	require.FileExists(t, rawPath)
+}
+
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
 	s := openPruneCommandStore(t)
 	skipPath, _ := seedCommandSession(t, s, "skip-old", 90*24*time.Hour, []byte("old"))
@@ -471,13 +497,14 @@ func TestPruneDryRunErrorsWhenServerUnreachable(t *testing.T) {
 func restorePruneHooks(t *testing.T) {
 	t.Helper()
 	origG := g
-	origManifest := loadPruneManifest
+	origManifest, origConfirm := loadPruneManifest, confirmHeld
+	confirmHeld = func(context.Context, string, string, store.PruneCandidate) error { return nil }
 	origOlder := pruneOlderThanFlag
 	origDry := pruneDryRunFlag
 	origLimit := pruneLimitFlag
 	t.Cleanup(func() {
 		g = origG
-		loadPruneManifest = origManifest
+		loadPruneManifest, confirmHeld = origManifest, origConfirm
 		pruneOlderThanFlag = origOlder
 		pruneDryRunFlag = origDry
 		pruneLimitFlag = origLimit

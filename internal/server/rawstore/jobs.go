@@ -283,6 +283,7 @@ type run struct {
 	me   string
 	job  *Job
 	to   *Place
+	base string // of the place that the move was started for
 	stop context.CancelCauseFunc
 
 	doneFiles, doneBytes, failed, fixed atomic.Int64
@@ -296,6 +297,9 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 	working, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	r := &run{f: f, me: me, job: job, to: f.byID(job.PlaceID), stop: stop, last: time.Now()}
+	if r.to != nil {
+		r.base = r.to.Base()
+	}
 	r.doneFiles.Store(job.DoneFiles)
 	r.doneBytes.Store(job.DoneBytes)
 	r.failed.Store(job.Failed)
@@ -481,9 +485,8 @@ func asFault(err error) error {
 // report writes a fault down. A file that is lost or out of reach here is no reason
 // for a device to delete its own, so the server stops saying that it has it: "prosa prune"
 // keeps the file of the device, and the next "prosa sync" sends it again.
-func (r *run) report(ctx context.Context, o one, bad *fault) error {
-	r.failed.Add(1)
-	return pgx.BeginFunc(ctx, r.f.pool, func(tx pgx.Tx) error {
+func (f *Files) report(ctx context.Context, o one, bad *fault) error {
+	return pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO storage_problems(session_id, kind, uri, detail)
 			SELECT id, $3, raw_uri, $4 FROM sessions WHERE id = $1 AND raw_uri = $2 FOR UPDATE
 			ON CONFLICT (session_id) DO UPDATE SET kind = EXCLUDED.kind, uri = EXCLUDED.uri, detail = EXCLUDED.detail
@@ -494,6 +497,39 @@ func (r *run) report(ctx context.Context, o one, bad *fault) error {
 		_, err = tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id = $1`, o.id)
 		return err
 	})
+}
+
+func (r *run) report(ctx context.Context, o one, bad *fault) error {
+	r.failed.Add(1)
+	return r.f.report(ctx, o, bad)
+}
+
+// Confirm reads the file of a session whole, now, and says whether it is what the
+// hash says. A device asks this before it deletes its own copy.
+func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
+	for tries := 0; ; tries++ {
+		var o one
+		var synced string
+		err := f.pool.QueryRow(ctx, `SELECT s.id, s.raw_uri, s.raw_hash, s.raw_size, y.last_hash FROM sessions s JOIN sync_state y ON y.session_id = s.id WHERE s.id = $1`, id).
+			Scan(&o.id, &o.uri, &o.hash, &o.size, &synced)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (o.uri == "" || o.hash != hash || synced != hash)) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("read the session: %w", err)
+		}
+		err = f.copyOut(ctx, o, io.Discard)
+		var bad *fault
+		if !errors.As(err, &bad) {
+			return err == nil, err
+		}
+		if changed, err := f.changed(ctx, o); err != nil {
+			return false, err
+		} else if changed && tries < 3 {
+			continue // a push or a move replaced it meanwhile
+		}
+		return false, f.report(ctx, o, bad)
+	}
 }
 
 // settle forgets an earlier fault of a file that was read whole and is well. Only
@@ -657,7 +693,7 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 	if err != nil {
 		return err
 	}
-	replaced, err := r.f.shift(ctx, o, r.to, &s)
+	replaced, err := r.f.shift(ctx, o, r.to, r.base, &s)
 	if err != nil || replaced {
 		return err
 	}
@@ -674,8 +710,9 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 // shift stores what s holds in a place, reads it back, and makes it the file of
 // the session. The one before becomes an old copy. A push may have replaced that
 // one meanwhile, and then nothing changes.
-func (f *Files) shift(ctx context.Context, o one, to *Place, s *spool) (replaced bool, err error) {
-	uri, stored, err := to.put(ctx, NewKey(o.device, o.agent, o.id, o.started), s.Reader(), s.size, o.hash)
+func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spool) (replaced bool, err error) {
+	key := NewKey(o.device, o.agent, o.id, o.started)
+	uri, stored, err := to.put(ctx, key, s.Reader(), s.size, o.hash)
 	if err != nil {
 		return false, err
 	}
@@ -686,6 +723,9 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, s *spool) (replaced
 			_, _ = f.discard(context.WithoutCancel(ctx), o.id, uri)
 		}
 	}()
+	if strings.TrimSuffix(uri, packExt) != base+key {
+		return false, &Problem{Kind: Stranger, Say: to.Title() + " is another place of prosa now, not the one that the files go to.", Fix: "Put the right disk back, or stop the move."}
+	}
 	moved := o
 	moved.uri = uri
 	if err := f.copyOut(ctx, moved, io.Discard); err != nil {
@@ -869,13 +909,17 @@ func (f *Files) bring(ctx context.Context, o one, damaged string) error {
 		f.log.Warn("storage: a damaged file stays behind", "uri", damaged, "err", err)
 	}
 	to, err := f.Current(ctx)
-	if err != nil || strings.HasPrefix(o.uri, to.Base()) {
-		return err
+	if err != nil {
+		return ctx.Err() // the copy is in use, and that is what counts
+	}
+	base := to.Base()
+	if strings.HasPrefix(o.uri, base) {
+		return nil
 	}
 	var s spool
 	defer s.Close()
 	if err = f.copyOut(ctx, o, &s); err == nil {
-		_, err = f.shift(ctx, o, to, &s)
+		_, err = f.shift(ctx, o, to, base, &s)
 	}
 	if err != nil && ctx.Err() == nil {
 		f.log.Warn("storage: a repaired file stays where its old copy was", "uri", o.uri, "err", err)

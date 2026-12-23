@@ -334,6 +334,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	require.Equal(t, Emptied, AsProblem(put(h.files)).Kind)
 	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
 	require.Equal(t, Emptied, AsProblem(err).Kind, "the file is not lost")
+	require.False(t, h.held(h.files, "s000"), "a device keeps its file meanwhile")
 
 	job, err := h.files.Check(t.Context(), true)
 	require.NoError(t, err)
@@ -355,6 +356,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 		return err == nil && job.State == Done
 	}, 25*time.Second, 50*time.Millisecond, "it goes on by itself")
 	require.Zero(t, job.Failed)
+	require.True(t, h.held(next, "s000"))
 	require.Eventually(t, func() bool { return put(next) == nil }, 5*time.Second, 100*time.Millisecond)
 	h.requireWhole(next)
 }
@@ -416,9 +418,9 @@ func TestWhereNewFilesGo(t *testing.T) {
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
 	require.Equal(t, "new", current(h.files))
 	require.Equal(t, "new", current(h.open()))
-	// Another main place in the settings is a newer decision.
+	// Servers may differ in their main place while the settings change.
 	h.old += "-third"
-	require.Equal(t, "main", current(h.open()))
+	require.Equal(t, "new", current(h.open()))
 }
 
 func TestAMainPlaceThatNeverWorked(t *testing.T) {

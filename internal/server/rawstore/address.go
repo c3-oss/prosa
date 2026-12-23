@@ -27,7 +27,7 @@ type Setting struct {
 
 // address is a parsed setting. Nothing in it is secret.
 type address struct {
-	Clean string // the address again, in one form
+	Clean string // the address without the options that do not change which place it is
 	Base  string // how the raw_uri of its files begins
 	Kind  string // "Folder", "Cloudflare R2"
 	Where string // the folder or bucket, and the host when it matters
@@ -206,9 +206,6 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 	if end.User != nil || end.RawQuery != "" || end.Fragment != "" {
 		return fail("the endpoint has more than a host in it. Keys go into %[1]s_KEY and %[1]s_SECRET, so that the address can be shown", s.Var)
 	}
-	if endpoint != "" {
-		q.Set("endpoint", endpoint)
-	}
 	needs := func(what, example string) error {
 		if u.Host == "" {
 			return fmt.Errorf("%s: the address has no %s. Write it as %s", s.Var, what, example)
@@ -303,13 +300,8 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		return fail("prosa cannot keep files in %q. It knows file, s3, gs, azblob, sftp and postgres. %s", u.Scheme, examples)
 	}
 	a.Clean = strings.TrimSuffix(a.Base, "/")
-	if len(q) > 0 {
-		pairs := []string{}
-		for name, v := range q {
-			pairs = append(pairs, name+"="+v[0])
-		}
-		slices.Sort(pairs)
-		a.Clean += "?" + strings.Join(pairs, "&")
+	if endpoint != "" {
+		a.Clean += "?endpoint=" + endpoint
 	}
 	return a, nil
 }

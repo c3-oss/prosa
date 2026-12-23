@@ -141,7 +141,7 @@ func outcome(j *prosav1.StorageJob, old int64) string {
 	case j.Kind == "move" && j.FailedFiles > 0:
 		return files + " moved. " + pluralize(j.FailedFiles, "file", "files") + " could not be read, see below."
 	case j.Kind == "move" && j.RemoveOld && old > 0:
-		return files + " moved. " + pluralize(old, "old copy is", "old copies are") + " still there, because the place they are in did not let them go. See below."
+		return files + " moved. " + pluralize(old, "old copy is", "old copies are") + " still there, see below."
 	case j.Kind == "move" && j.RemoveOld:
 		return files + " moved, and the old copies are removed."
 	case j.Kind == "move":

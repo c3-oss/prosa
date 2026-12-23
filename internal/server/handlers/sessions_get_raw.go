@@ -65,6 +65,17 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 	}
 }
 
+func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	if _, isDevice := auth.DeviceFromContext(ctx); !isDevice && !auth.IsOwner(ctx) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
+	}
+	held, err := h.Raw.Confirm(ctx, req.Msg.Id, req.Msg.RawHash)
+	if err != nil {
+		return nil, storageError("read the raw file", err)
+	}
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: held}), nil
+}
+
 func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit int64) (*prosav1.GetRawResponse, error) {
 	raw, total, err := h.Raw.OpenURI(ctx, uri, offset, limit)
 	if err != nil {

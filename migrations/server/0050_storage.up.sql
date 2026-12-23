@@ -11,11 +11,10 @@ CREATE TABLE storage_places (
   seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- The place that the owner chose for new files, and the main one at that time.
+-- The place that the owner chose for new files.
 CREATE TABLE storage_choice (
   one      BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one),
-  place_id TEXT NOT NULL REFERENCES storage_places(id) ON DELETE CASCADE,
-  main_id  TEXT NOT NULL
+  place_id TEXT NOT NULL REFERENCES storage_places(id)
 );
 
 CREATE TABLE storage_jobs (

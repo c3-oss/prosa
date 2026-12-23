@@ -114,9 +114,8 @@ func (f *Files) Named(name string) (*Place, error) {
 	return nil, fmt.Errorf("there is no place called %q. There is: %s", name, strings.Join(names, ", "))
 }
 
-// Current is the place for new files: the one that the owner chose, or the main
-// one when there is no choice or the main one changed since. It is a Problem when
-// this server does not know the place.
+// Current is the place for new files: the one that the owner chose, or the main one
+// when there is no choice. It is a Problem when this server does not know the place.
 func (f *Files) Current(ctx context.Context) (*Place, error) {
 	if f.pool == nil {
 		return f.places[0], nil
@@ -126,33 +125,64 @@ func (f *Files) Current(ctx context.Context) (*Place, error) {
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 func (f *Files) current(ctx context.Context, q querier) (*Place, error) {
-	main := f.places[0]
-	var chosen, over string
-	err := q.QueryRow(ctx, `SELECT place_id, main_id FROM storage_choice`).Scan(&chosen, &over)
+	var id, address string
+	err := q.QueryRow(ctx, `SELECT place_id, address FROM storage_choice JOIN storage_places ON id = place_id`).Scan(&id, &address)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return main, nil
+		return f.places[0], nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read storage_choice: %w", err)
 	}
-	if id := main.ID(); id != "" && id != over {
-		return main, nil
-	}
-	if p := f.byID(chosen); p != nil {
+	if p := f.byID(id); p != nil {
 		return p, nil
 	}
 	// Another server may know that place, and may have moved everything there.
-	where := "a place"
-	if err := q.QueryRow(ctx, `SELECT address FROM storage_places WHERE id = $1`, chosen).Scan(&where); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("read storage_places: %w", err)
-	}
 	return nil, &Problem{
-		Kind: Unset, Say: "New files go to " + where + ", and the settings of this server do not name it.",
+		Kind: Unset, Say: "New files go to " + address + ", and the settings of this server do not name it.",
 		Fix: "Add it to the settings again, or send new files to another place.",
 	}
+}
+
+// Held answers whether the file under a raw_uri can be counted on. It cannot when its
+// place is not set up, or is there without what prosa kept in it.
+func (f *Files) Held(ctx context.Context, q querier) (func(uri string) bool, error) {
+	if f.pool == nil {
+		return func(string) bool { return true }, nil
+	}
+	rows, err := q.Query(ctx, `SELECT id, base FROM storage_places ORDER BY length(base) DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("read storage_places: %w", err)
+	}
+	type known struct {
+		base string
+		well bool
+	}
+	places, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (k known, err error) {
+		var id string
+		if err := r.Scan(&id, &k.base); err != nil {
+			return k, err
+		}
+		if p := f.byID(id); p != nil {
+			problem := p.Health().Problem
+			k.well = problem == nil || (problem.Kind != Emptied && problem.Kind != Gone && problem.Kind != Stranger)
+		}
+		return k, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read storage_places: %w", err)
+	}
+	return func(uri string) bool {
+		for _, k := range places {
+			if strings.HasPrefix(uri, k.base) {
+				return k.well
+			}
+		}
+		return uri == ""
+	}, nil
 }
 
 // Choose sends new files to p from now on.
@@ -165,15 +195,10 @@ func (f *Files) Choose(ctx context.Context, p *Place) error {
 
 // choose waits for the pushes that are committing, and those after it see p.
 func (f *Files) choose(ctx context.Context, tx pgx.Tx, p *Place) error {
-	main := f.places[0].ID()
-	if main == "" {
-		return errors.New("the main place has never answered")
-	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, 0)`); err != nil {
 		return fmt.Errorf("lock the choice: %w", err)
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO storage_choice(place_id, main_id) VALUES ($1, $2)
-		ON CONFLICT (one) DO UPDATE SET place_id = EXCLUDED.place_id, main_id = EXCLUDED.main_id`, p.ID(), main)
+	_, err := tx.Exec(ctx, `INSERT INTO storage_choice(place_id) VALUES ($1) ON CONFLICT (one) DO UPDATE SET place_id = EXCLUDED.place_id`, p.ID())
 	if err != nil {
 		return fmt.Errorf("save the choice: %w", err)
 	}

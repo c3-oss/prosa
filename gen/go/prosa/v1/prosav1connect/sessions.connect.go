@@ -49,6 +49,9 @@ const (
 	SessionsServiceManifestProcedure = "/prosa.v1.SessionsService/Manifest"
 	// SessionsServiceGetRawProcedure is the fully-qualified name of the SessionsService's GetRaw RPC.
 	SessionsServiceGetRawProcedure = "/prosa.v1.SessionsService/GetRaw"
+	// SessionsServiceConfirmRawProcedure is the fully-qualified name of the SessionsService's
+	// ConfirmRaw RPC.
+	SessionsServiceConfirmRawProcedure = "/prosa.v1.SessionsService/ConfirmRaw"
 	// SessionsServiceListChildrenProcedure is the fully-qualified name of the SessionsService's
 	// ListChildren RPC.
 	SessionsServiceListChildrenProcedure = "/prosa.v1.SessionsService/ListChildren"
@@ -82,6 +85,9 @@ type SessionsServiceClient interface {
 	// window. The panel's side panel uses it to render the JSONL body
 	// incrementally without loading the whole object into memory.
 	GetRaw(context.Context, *connect.Request[v1.GetRawRequest]) (*connect.Response[v1.GetRawResponse], error)
+	// ConfirmRaw reads the raw file of a session whole and compares it with a hash.
+	// Clients call it right before they delete their own copy.
+	ConfirmRaw(context.Context, *connect.Request[v1.ConfirmRawRequest]) (*connect.Response[v1.ConfirmRawResponse], error)
 	// ListChildren returns every session whose parent_session_id matches
 	// the requested id. Used by the panel to surface "Ran N agents"
 	// expansion on Claude Code Agent tool results and on Codex sessions
@@ -142,6 +148,12 @@ func NewSessionsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(sessionsServiceMethods.ByName("GetRaw")),
 			connect.WithClientOptions(opts...),
 		),
+		confirmRaw: connect.NewClient[v1.ConfirmRawRequest, v1.ConfirmRawResponse](
+			httpClient,
+			baseURL+SessionsServiceConfirmRawProcedure,
+			connect.WithSchema(sessionsServiceMethods.ByName("ConfirmRaw")),
+			connect.WithClientOptions(opts...),
+		),
 		listChildren: connect.NewClient[v1.ListChildrenRequest, v1.ListChildrenResponse](
 			httpClient,
 			baseURL+SessionsServiceListChildrenProcedure,
@@ -160,6 +172,7 @@ type sessionsServiceClient struct {
 	search       *connect.Client[v1.SearchRequest, v1.SearchResponse]
 	manifest     *connect.Client[v1.ManifestRequest, v1.ManifestResponse]
 	getRaw       *connect.Client[v1.GetRawRequest, v1.GetRawResponse]
+	confirmRaw   *connect.Client[v1.ConfirmRawRequest, v1.ConfirmRawResponse]
 	listChildren *connect.Client[v1.ListChildrenRequest, v1.ListChildrenResponse]
 }
 
@@ -198,6 +211,11 @@ func (c *sessionsServiceClient) GetRaw(ctx context.Context, req *connect.Request
 	return c.getRaw.CallUnary(ctx, req)
 }
 
+// ConfirmRaw calls prosa.v1.SessionsService.ConfirmRaw.
+func (c *sessionsServiceClient) ConfirmRaw(ctx context.Context, req *connect.Request[v1.ConfirmRawRequest]) (*connect.Response[v1.ConfirmRawResponse], error) {
+	return c.confirmRaw.CallUnary(ctx, req)
+}
+
 // ListChildren calls prosa.v1.SessionsService.ListChildren.
 func (c *sessionsServiceClient) ListChildren(ctx context.Context, req *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error) {
 	return c.listChildren.CallUnary(ctx, req)
@@ -231,6 +249,9 @@ type SessionsServiceHandler interface {
 	// window. The panel's side panel uses it to render the JSONL body
 	// incrementally without loading the whole object into memory.
 	GetRaw(context.Context, *connect.Request[v1.GetRawRequest]) (*connect.Response[v1.GetRawResponse], error)
+	// ConfirmRaw reads the raw file of a session whole and compares it with a hash.
+	// Clients call it right before they delete their own copy.
+	ConfirmRaw(context.Context, *connect.Request[v1.ConfirmRawRequest]) (*connect.Response[v1.ConfirmRawResponse], error)
 	// ListChildren returns every session whose parent_session_id matches
 	// the requested id. Used by the panel to surface "Ran N agents"
 	// expansion on Claude Code Agent tool results and on Codex sessions
@@ -287,6 +308,12 @@ func NewSessionsServiceHandler(svc SessionsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(sessionsServiceMethods.ByName("GetRaw")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionsServiceConfirmRawHandler := connect.NewUnaryHandler(
+		SessionsServiceConfirmRawProcedure,
+		svc.ConfirmRaw,
+		connect.WithSchema(sessionsServiceMethods.ByName("ConfirmRaw")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionsServiceListChildrenHandler := connect.NewUnaryHandler(
 		SessionsServiceListChildrenProcedure,
 		svc.ListChildren,
@@ -309,6 +336,8 @@ func NewSessionsServiceHandler(svc SessionsServiceHandler, opts ...connect.Handl
 			sessionsServiceManifestHandler.ServeHTTP(w, r)
 		case SessionsServiceGetRawProcedure:
 			sessionsServiceGetRawHandler.ServeHTTP(w, r)
+		case SessionsServiceConfirmRawProcedure:
+			sessionsServiceConfirmRawHandler.ServeHTTP(w, r)
 		case SessionsServiceListChildrenProcedure:
 			sessionsServiceListChildrenHandler.ServeHTTP(w, r)
 		default:
@@ -346,6 +375,10 @@ func (UnimplementedSessionsServiceHandler) Manifest(context.Context, *connect.Re
 
 func (UnimplementedSessionsServiceHandler) GetRaw(context.Context, *connect.Request[v1.GetRawRequest]) (*connect.Response[v1.GetRawResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.SessionsService.GetRaw is not implemented"))
+}
+
+func (UnimplementedSessionsServiceHandler) ConfirmRaw(context.Context, *connect.Request[v1.ConfirmRawRequest]) (*connect.Response[v1.ConfirmRawResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.SessionsService.ConfirmRaw is not implemented"))
 }
 
 func (UnimplementedSessionsServiceHandler) ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error) {

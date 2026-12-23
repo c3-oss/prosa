@@ -11,8 +11,10 @@ import (
 	"sort"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
@@ -161,6 +163,10 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		var perr error
 		if pruneDryRunFlag {
 			status, perr = classifyPruneCandidate(serverHas, c)
+		} else if perr = pruneServerReject(serverHas, c); perr != nil {
+			status = "skipped"
+		} else if perr = confirmHeld(ctx, server, a.Token, c); perr != nil {
+			status = "skipped"
 		} else {
 			status, perr = pruneOne(ctx, s, serverHas, c)
 		}
@@ -218,6 +224,21 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 var loadPruneManifest = func(ctx context.Context, server, token string) (map[string]serverManifestRow, error) {
 	push := &pusher{client: rpc.Sessions(server, token), server: server}
 	return fetchServerManifest(ctx, push)
+}
+
+// confirmHeld asks the server to read the file whole right before this copy goes. The
+// manifest may be old by then. Tests replace it.
+var confirmHeld = func(ctx context.Context, server, token string, c store.PruneCandidate) error {
+	resp, err := rpc.Sessions(server, token).ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
+	switch {
+	case connect.CodeOf(err) == connect.CodeUnimplemented:
+		return nil // an older server has only its manifest
+	case err != nil:
+		return fmt.Errorf("the server could not read its copy, so this one stays: %s", rpc.ConnectError(err))
+	case !resp.Msg.Held:
+		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
+	}
+	return nil
 }
 
 func pruneFinished(errCount int) error {

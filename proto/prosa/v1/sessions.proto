@@ -43,6 +43,10 @@ service SessionsService {
   // incrementally without loading the whole object into memory.
   rpc GetRaw(GetRawRequest) returns (GetRawResponse);
 
+  // ConfirmRaw reads the raw file of a session whole and compares it with a hash.
+  // Clients call it right before they delete their own copy.
+  rpc ConfirmRaw(ConfirmRawRequest) returns (ConfirmRawResponse);
+
   // ListChildren returns every session whose parent_session_id matches
   // the requested id. Used by the panel to surface "Ran N agents"
   // expansion on Claude Code Agent tool results and on Codex sessions
@@ -366,6 +370,16 @@ message ManifestResponse {
   repeated ManifestEntry entries = 1;
   // Empty when the caller has paged through every row.
   string next_after_id = 2;
+}
+
+message ConfirmRawRequest {
+  string id = 1;
+  string raw_hash = 2;
+}
+
+message ConfirmRawResponse {
+  // The server has this file and it is whole.
+  bool held = 1;
 }
 
 message GetRawRequest {

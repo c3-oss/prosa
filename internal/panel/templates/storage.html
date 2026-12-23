@@ -45,7 +45,7 @@
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">Test it</button>
           </form>
-          {{if and $.Choices (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">Move the files here</a>{{end}}
+          {{if and (or $.Choices $.Trouble) (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">Move the files here</a>{{end}}
         </div>
         <div class="storage-test" id="test-{{.Name}}" role="status"></div>{{end}}
       </li>
@@ -53,12 +53,16 @@
     </ul>
     <details class="storage-add"{{if not .Choices}} open{{end}}>
       <summary class="link-btn">Add another place</summary>
-      <p>Add a line like one of these to the settings of the server and restart it. With Docker Compose they go under <code>environment</code> of the server, followed by <code>docker compose up -d</code>. The place then shows up here, and you can test it before you use it. The name after <code>PROSA_STORAGE_</code> is yours to choose.</p>
+      <p>Add a line like one of these to the settings of the server and restart it. The place then shows up here, and you can test it before you use it. The name after <code>PROSA_STORAGE_</code> is yours to choose.</p>
       <pre>PROSA_STORAGE_DISK=file:///mnt/disk/prosa
 PROSA_STORAGE_CLOUD=s3://my-bucket?endpoint=https://s3.example.com
 PROSA_STORAGE_GOOGLE=gs://my-bucket
 PROSA_STORAGE_AZURE=azblob://my-account/my-container
 PROSA_STORAGE_NAS=sftp://prosa@nas.local/backup/prosa</pre>
+      <p>In <code>docker-compose.yml</code> they go under <code>environment</code> of the server, written like this, and <code>docker compose up -d</code> restarts it. A folder also needs a line under <code>volumes</code>.</p>
+      <pre>PROSA_STORAGE_CLOUD: s3://my-bucket?endpoint=https://s3.example.com
+PROSA_STORAGE_CLOUD_KEY: ${PROSA_STORAGE_CLOUD_KEY}
+PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}</pre>
       <p class="note">Keys and passwords go in lines of their own, such as <code>PROSA_STORAGE_CLOUD_KEY</code> and <code>PROSA_STORAGE_CLOUD_SECRET</code>. The panel never shows or asks for them.</p>
     </details>
   </section>

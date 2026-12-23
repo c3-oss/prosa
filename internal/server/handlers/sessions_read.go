@@ -78,9 +78,13 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		limit = 5000
 	}
 
+	held, err := h.Raw.Held(ctx, h.Pool)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	rows, err := h.Pool.Query(
 		ctx, `
-		SELECT s.id,
+		SELECT s.id, s.raw_uri,
 		       COALESCE(ss.last_hash, ''),
 		       COALESCE(ss.last_synced_at, to_timestamp(0)),
 		       COALESCE(ss.projection_version, 0)
@@ -99,12 +103,15 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	out := &prosav1.ManifestResponse{}
 	for rows.Next() {
 		var (
-			id, hash string
-			synced   time.Time
-			version  int32
+			id, uri, hash string
+			synced        time.Time
+			version       int32
 		)
-		if err := rows.Scan(&id, &hash, &synced, &version); err != nil {
+		if err := rows.Scan(&id, &uri, &hash, &synced, &version); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if !held(uri) {
+			hash = "" // the device keeps its copy, and sends it again
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
 			Id:                id,

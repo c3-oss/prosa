@@ -212,6 +212,19 @@ func (p *Place) AcceptEmpty(ctx context.Context) error {
 	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Emptied {
 		return cmpErr(err, errors.New(p.Title()+" is not empty, so there is nothing to accept"))
 	}
+	// Devices have to keep what was here before the place counts again.
+	err := pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO storage_problems(session_id, kind, uri, detail)
+			SELECT s.id, 'missing', s.raw_uri, 'Its place was emptied.' FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1
+			ON CONFLICT (session_id) DO UPDATE SET kind = EXCLUDED.kind, uri = EXCLUDED.uri, detail = EXCLUDED.detail`, p.ID()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, p.ID())
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("note the files that are gone: %w", err)
+	}
 	if err := p.writeMark(ctx, p.ID()); err != nil {
 		return AsProblem(err)
 	}
