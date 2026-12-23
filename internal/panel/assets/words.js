@@ -44,8 +44,8 @@
   remember();
   window.addEventListener('pageshow', ev => {
     if (!ev.persisted) return;
-    try {
-      if (localStorage.getItem(key) !== root.lang) loadAgain();
-    } catch { /* storage may be off */ }
+    let now; // stays unknown when storage is off
+    try { now = localStorage.getItem(key); } catch { /* so the page loads again */ }
+    if (now !== root.lang) loadAgain();
   });
 })();
