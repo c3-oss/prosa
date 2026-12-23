@@ -80,7 +80,7 @@ func newRootCmd() *cobra.Command {
 	)
 	addGrouped(cmd, groupStart, newSetupCmd())
 	addGrouped(cmd, groupExplore, newSearchCmd(), newShowCmd(), newAnalyticsCmd())
-	addGrouped(cmd, groupAgents, newRunnerCmd())
+	addGrouped(cmd, groupAgents, newRunCmd(), newRunsCmd(), newRunnerCmd())
 	addGrouped(cmd, groupSync, newSyncCmd(), newScheduleCmd(), newProfilesCmd(), newPruneCmd())
 	addGrouped(cmd, groupServer, newLoginCmd(), newLogoutCmd(), newDevicesCmd())
 	configureCompletionCmd(cmd)
