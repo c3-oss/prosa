@@ -35,9 +35,10 @@ type composer struct {
 	Git      bool // the project can be copied
 	Perhaps  bool // only the machine knows whether it can
 	InPlace  bool
-	Gone     string // the project that was chosen, which is not open anymore
-	Change   string // the saved run that this form changes
-	Terms    string // where the agent changes files and how it runs commands, as the notes of Freedoms say
+	Gone     string       // the project that was chosen, which is not open anymore
+	Change   string       // the saved run that this form changes
+	Behind   []behindLine // the replies that wait behind what this form changes
+	Terms    string       // where the agent changes files and how it runs commands, as the notes of Freedoms say
 
 	l       *i18n.Locale
 	at      *prosav1.Machine
@@ -45,6 +46,9 @@ type composer struct {
 	agent   string
 	freedom string
 }
+
+// behindLine is a reply that goes to the agent later, as it was written.
+type behindLine struct{ Text, May string }
 
 type optionGroup struct {
 	Label   string

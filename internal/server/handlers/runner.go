@@ -217,13 +217,13 @@ func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, 
 	return nil
 }
 
-// tooOld saves what waited too long, for its owner to start again.
+// tooOld saves what waited too long, for its owner to start again. The replies
+// to it wait with it.
 func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) error {
 	rows, err := tx.Query(ctx, `
-		UPDATE run_messages m SET held = TRUE FROM runs r
-		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NULL
+		SELECT DISTINCT m.run_id FROM run_messages m JOIN runs r ON r.id = m.run_id
+		WHERE r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NULL
 		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
-		RETURNING m.run_id
 	`, device, runs.StartWaits.Seconds())
 	if err != nil {
 		return err
@@ -233,6 +233,9 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 		return err
 	}
 	for _, id := range old {
+		if _, err := tx.Exec(ctx, `UPDATE run_messages SET held = TRUE WHERE run_id = $1 AND sent_at IS NULL AND outcome = ''`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE runs SET state = 'saved', error = 'This waited for its machine for more than 12 hours, so it did not start by itself.', updated_at = NOW() WHERE id = $1
 		`, id); err != nil {

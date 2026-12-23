@@ -252,6 +252,22 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
 }
 
+func TestChangingASavedRunShowsTheRepliesBehindIt(t *testing.T) {
+	saved := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "look", State: "saved", Title: "Look",
+		CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now(),
+	}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{saved}, messages: []*prosav1.RunMessage{
+		{Body: "Find the trap", Freedom: "look"}, {Body: "Then <b>disarm</b> it", Freedom: "edit"},
+	}}
+	page := getPage(t, newAgentsPanel(t, f), "/agents?change=r1")
+	require.Contains(t, page, ">Find the trap</textarea>")
+	require.Contains(t, page, "These replies wait behind it and stay as they are:")
+	require.Contains(t, page, "Then &lt;b&gt;disarm&lt;/b&gt; it<br><small>may edit</small>")
+	f.messages = f.messages[:1]
+	require.NotContains(t, getPage(t, newAgentsPanel(t, f), "/agents?change=r1"), "wait behind it")
+}
+
 // The session of a run is its own, so another run gets it as text.
 func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	old := &prosav1.Run{

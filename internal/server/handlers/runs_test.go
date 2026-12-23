@@ -552,6 +552,46 @@ func TestChangingASavedRunKeepsItsSession(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it started, so it is on the record")
 }
 
+// A run that waited too long for its machine may have replies behind it.
+func TestChangingASavedRunLeavesItsRepliesAlone(t *testing.T) {
+	l := newRunsLab(t)
+	l.offer.MaxFreedom = runs.Full
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", runs.Look, "find the bug"))
+	for _, reply := range []*prosav1.ReplyToRunRequest{{Body: "then fix it", Freedom: runs.Edit}, {Body: "then tidy up", Freedom: runs.Look}} {
+		reply.Id = run.Id
+		_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(reply))
+		require.NoError(t, err)
+	}
+	// The last reply came later than the rest, and still waits with them.
+	_, err := l.pool.Exec(l.ctx, `UPDATE run_messages SET created_at = NOW() - INTERVAL '13 hours' WHERE body <> 'then tidy up'`)
+	require.NoError(t, err)
+	require.Empty(t, l.poll(t))
+	require.Equal(t, runs.Saved, l.get(t, run.Id).Run.State)
+
+	asked := func() (out [][2]string) {
+		for _, m := range l.get(t, run.Id).Messages {
+			out = append(out, [2]string{m.Body, m.Freedom})
+		}
+		return out
+	}
+	for _, save := range []bool{true, false} {
+		req := l.ask("/w/shop", runs.Full, "find the other bug")
+		req.SaveOnly = save
+		_, err = l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: req}))
+		require.NoError(t, err)
+		require.Equal(t, [][2]string{{"find the other bug", runs.Full}, {"then fix it", runs.Edit}, {"then tidy up", runs.Look}}, asked())
+	}
+	for i, want := range asked() {
+		orders := l.poll(t)
+		require.Len(t, orders, 1, "one after the other")
+		require.Equal(t, want, [2]string{orders[0].Message.Body, orders[0].Message.Freedom})
+		l.poll(t, orders[0].Key)
+		l.report(t, int64(i+1), orders[0].Message.Id, &prosav1.Run{Id: run.Id, State: runs.Done, SessionId: "s1"})
+	}
+	require.Empty(t, l.poll(t))
+}
+
 func TestHandoverIsTheEndOfTheConversation(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)

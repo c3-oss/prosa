@@ -758,6 +758,7 @@ var ptBR = &Locale{
 		"What should be done?": "O que precisa ser feito?",
 		"What next?":           "E agora?",
 		"This changes the run that you saved. [Leave it as it was]({url})":                                   "Isto altera a execução que você salvou. [Deixar como estava]({url})",
+		"These replies wait behind it and stay as they are:":                                                 "Estas respostas esperam depois dela e ficam como estão:",
 		"Find out why the test for saving a game fails, and fix it":                                          "Descubra por que o teste de salvar o jogo falha e corrija",
 		"Goes on in the same session: [{title}]({url})":                                                      "Continua na mesma sessão: [{title}]({url})",
 		"Starts a new session that knows what was said in [{title}]({url})":                                  "Começa uma sessão nova que sabe o que foi dito em [{title}]({url})",

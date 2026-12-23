@@ -385,10 +385,17 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 			run.LimitUsd, run.State, run.SessionId, run.ResumeSessionId, run.ContextSessionId, who.by, who.from); err != nil {
 			return err
 		}
+		// The form is about what was asked first. Replies behind it stay as they are.
 		if _, err := tx.Exec(ctx, `
-			UPDATE run_messages SET body = $2, freedom = $3, asked_by = $4, asked_via = $5, held = $6, created_at = NOW() WHERE run_id = $1 AND held
-		`, old.Id, prompt, run.Freedom, who.by, who.from, msg.SaveOnly); err != nil {
+			UPDATE run_messages SET body = $2, freedom = $3, asked_by = $4, asked_via = $5, created_at = NOW()
+			WHERE id = (SELECT MIN(id) FROM run_messages WHERE run_id = $1 AND held)
+		`, old.Id, prompt, run.Freedom, who.by, who.from); err != nil {
 			return err
+		}
+		if !msg.SaveOnly {
+			if err := letGo(ctx, tx, old.Id, who); err != nil {
+				return err
+			}
 		}
 		return tellMachine(ctx, tx, run.DeviceId, old.Id) // it may be another one now
 	})
@@ -396,6 +403,12 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 		return nil, err
 	}
 	return connect.NewResponse(&prosav1.ChangeRunResponse{Run: run}), nil
+}
+
+// letGo puts all that a saved run has to say in the queue.
+func letGo(ctx context.Context, tx pgx.Tx, run string, who asker) error {
+	_, err := tx.Exec(ctx, `UPDATE run_messages SET held = FALSE, created_at = NOW(), asked_by = $2, asked_via = $3 WHERE run_id = $1 AND held`, run, who.by, who.from)
+	return err
 }
 
 // askedBefore is the run a request made, or nothing.
@@ -770,7 +783,7 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			if run.State != runs.Saved {
 				return refused("this run has started already")
 			}
-			if _, err := tx.Exec(ctx, `UPDATE run_messages SET held = FALSE, created_at = NOW(), asked_by = $2, asked_via = $3 WHERE run_id = $1 AND held`, run.Id, who.by, who.from); err != nil {
+			if err := letGo(ctx, tx, run.Id, who); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `UPDATE runs SET state = 'queued', error = '', updated_at = NOW() WHERE id = $1`, run.Id)
