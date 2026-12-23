@@ -470,13 +470,20 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	var tokens int64
 	started, linked := 0, 0
 	found, counted := map[string]bool{}, map[string]bool{} // several calls may name one session
+	copied, live := 0, 0
 	for _, t := range calls {
 		found[t.Tool.Agent.ID] = found[t.Tool.Agent.ID] || t.Tool.Agent.URL != ""
+		switch {
+		case t.Tool.Agent.Inherited:
+			copied++
+		case t.Tool.Failed == "":
+			live++
+		}
 	}
+	f.Inherited = copied > 0 && live == 0
 	for _, t := range calls {
 		a := t.Tool.Agent
 		f.Notices = f.Notices || a.Notice
-		f.Inherited = f.Inherited || a.Inherited
 		elsewhere := a.URL == "" && a.ID != "" && found[a.ID]
 		if t.Tool.Failed != "" || elsewhere || counted[a.ID] {
 			continue

@@ -71,7 +71,7 @@ type Fleet struct {
 	Known               string // "2 of 3 found", when the totals miss some
 	Axis                bool   // more than one, so the times can be compared
 	Notices             bool   // some results say more than their row
-	Inherited           bool
+	Inherited           bool   // all of it
 }
 
 // callCounts writes "5 commands, 2 edits" from the calls of a group. Calls of

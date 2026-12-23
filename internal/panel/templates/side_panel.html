@@ -262,7 +262,7 @@
           <div class="spawn-agent">
             <span class="mark"></span>
             <span class="spawn-name{{if $failed}} spawn-reason{{end}}"{{if and $failed (not .Notice)}} data-whole{{end}}>{{if $failed}}{{$failed}}{{else}}<b>{{or .Name "Subagent"}}</b>{{end}}</span>
-            {{if $failed}}<span class="tag is-bad">not started</span>{{end}}
+            {{if $failed}}<span class="tag is-bad">not started</span>{{else if and .Inherited (not $fleet.Inherited)}}<span class="tag">copied from the parent session</span>{{end}}
           </div>
         {{end}}
         {{if .Report}}<details class="tool-entry"><summary class="tool-entry-summary"><span class="tool-entry-name">Its report</span></summary><div class="tool-entry-body spawn-report">{{$turn.Body}}</div></details>{{end}}

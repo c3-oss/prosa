@@ -3,6 +3,7 @@ package panel
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,7 +129,7 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 // Claude Code leaves out the start of the ID, and other agents do not.
 func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
-	links := func(copied bool, children ...string) (out []string, title string) {
+	links := func(copied bool, children ...string) (out []string, title, html string) {
 		self := pricedPanelSession("self", "Do it", 1)
 		self.StartedAt = timestamppb.New(noon.Add(-time.Hour))
 		if copied {
@@ -148,7 +149,12 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)
 		}
-		return out, groupTurns(turns)[0].Fleet.Title
+		groups := groupTurns(turns)
+		views, err := loadViews()
+		require.NoError(t, err)
+		var page bytes.Buffer
+		require.NoError(t, views["transcript_page"].ExecuteTemplate(&page, "agent-group", groups[0]))
+		return out, groups[0].Fleet.Title, page.String()
 	}
 	for _, one := range []struct {
 		copied   bool
@@ -161,9 +167,11 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 		{true, []string{"a", "agent-a"}, []string{"", "agent-a"}, "2 subagents"},
 		{true, []string{"agent-a"}, []string{"", "agent-a"}, "1 subagent"},
 	} {
-		got, title := links(one.copied, one.children...)
+		got, title, html := links(one.copied, one.children...)
 		require.Equal(t, one.links, got)
 		require.Equal(t, one.title, title)
+		require.NotContains(t, html, "In the history copied from the parent session")
+		require.Equal(t, one.copied, strings.Contains(html, `<span class="tag">copied from the parent session</span>`))
 	}
 }
 
