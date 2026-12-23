@@ -13,10 +13,10 @@
   {{with .Year}}
   <section class="year" id="year" aria-label="The last year, day by day">
     <div class="year-scroll">
-      <div class="year-grid" style="--weeks: {{.Weeks}}">
+      <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
         <span class="year-weekday" style="grid-row: 2">Mon</span><span class="year-weekday" style="grid-row: 4">Wed</span><span class="year-weekday" style="grid-row: 6">Fri</span>
         {{range .Months}}<span class="year-month" style="grid-column: {{.Column}} / span 3">{{.Label}}</span>{{end}}
-        {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" title="{{.Title}}" tabindex="-1" style="grid-area: {{.Row}} / {{.Column}}"></a>{{end}}
+        {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" title="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="grid-area: {{.Row}} / {{.Column}}"></a>{{end}}
         {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="grid-column: {{.WinFrom}} / -1"></span>{{end}}
       </div>
     </div>

@@ -70,10 +70,10 @@
 
   // One cell takes the Tab key and the arrows move from there.
   document.addEventListener('keydown', ev => {
-    const cell = ev.target.closest?.('.heatmap-cell[tabindex]');
+    const cell = ev.target.closest?.('[data-right] .relief');
     if (!cell || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const grid = cell.closest('[data-right]');
-    const cells = [...grid.querySelectorAll('.heatmap-cell')];
+    const cells = [...grid.querySelectorAll('.relief')];
     const right = Number(grid.dataset.right), down = Number(grid.dataset.down);
     const step = {
       ArrowRight: right, ArrowLeft: -right, ArrowDown: down, ArrowUp: -down, Home: -cells.length, End: cells.length,

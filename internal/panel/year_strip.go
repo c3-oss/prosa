@@ -32,6 +32,7 @@ type yearDay struct {
 	Level            int
 	Row, Column      int
 	Marked           bool
+	First            bool // the Tab key lands here
 }
 
 // yearStart is the Monday the strip begins on.
@@ -94,6 +95,9 @@ func buildYearStrip(facts []*fact, from, windowSince time.Time, measure, marked 
 			s.Peak = yd
 		}
 		s.Days = append(s.Days, yd)
+	}
+	if n := len(s.Days); n > 0 {
+		s.Days[n-1].First = true
 	}
 	for i := len(s.Days) - 1; i >= 0; i-- {
 		if amounts[s.Days[i].Date] == 0 {
