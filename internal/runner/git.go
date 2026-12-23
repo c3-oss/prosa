@@ -295,6 +295,11 @@ func snapshot(ctx context.Context, dir string) (string, error) {
 	if own := gitLine(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"); own != "" {
 		if body, err := os.ReadFile(own); err == nil {
 			_ = os.WriteFile(index, body, 0o600)
+			// Git reads a file again when it is as new as the index. Without this, a
+			// change right after the checkout that keeps the size would go unseen.
+			if is, err := os.Stat(own); err == nil {
+				_ = os.Chtimes(index, is.ModTime(), is.ModTime())
+			}
 		}
 	}
 	env := []string{"GIT_INDEX_FILE=" + index}
