@@ -55,14 +55,14 @@
             {{$day := .}}
             {{range .Places}}
               <section class="day-place">
-                <h3><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a><span>{{.Value}}</span></h3>
+                <h3><a class="plate {{.Land}}" href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}">{{.Name}}</a><span>{{.Value}}</span></h3>
                 <div>
                   {{template "sessions-list" .Works}}
                   {{if .More}}<p class="day-rest"><a href="{{$day.URL}}">{{.More}}</a></p>{{end}}
                 </div>
               </section>
             {{end}}
-            {{if .Also}}<p class="note day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
+            {{if .Also}}<p class="note day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}" data-tip="{{.Name}}" title="{{.Part}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}" data-tip title="{{.Rest}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
           </li>
         {{end}}
         {{if .EarlierURL}}<li class="days-more"><a class="btn" href="{{.EarlierURL}}#days" hx-get="{{.EarlierURL}}" hx-select="#day-list > li" hx-target="closest li" hx-swap="outerHTML">Show earlier days</a></li>{{end}}

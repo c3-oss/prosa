@@ -505,9 +505,10 @@ func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate 
 		}
 	}
 	var names []string
+	named := max(limit, 3)
 	for i, ph := range ranked {
-		if i < 3 {
-			names = append(names, ph.Place.Name)
+		if i < named || len(ranked) == named+1 {
+			names = append(names, ph.Place.Name+" "+ph.label())
 		}
 		if i < limit || len(ranked) == limit+1 {
 			c.Rows = append(c.Rows, calLine{d.fam.land(*ph.Place), ph.Place.Name, ph.label()})
@@ -519,6 +520,9 @@ func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate 
 		c.Title += ", " + c.Hours
 	}
 	c.Title += ". " + strings.Join(names, ", ")
+	if more := len(ranked) - len(names); more > 0 {
+		c.Title += fmt.Sprintf(" and %d more", more)
+	}
 	return c
 }
 

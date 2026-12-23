@@ -199,10 +199,29 @@ func TestProjectPartsAddUpToTheDay(t *testing.T) {
 	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), testDayOptions(measureHours))
 	require.Equal(t, []dayBar{{days[0].Bars[0].Land, "a: 1h 30m of 2h", 75}, {days[0].Bars[1].Land, "b: 30m of 2h", 25}}, days[0].Bars)
 	require.Equal(t, "2h", days[0].Places[0].Value, "the project itself ran for two hours")
+	require.Equal(t, "a: 1h 30m of 2h", days[0].Places[0].Part, "and has less of the bar")
+	short, _ := buildDays([]*fact{testFact("c", "github.com/acme/c", nine, 0, 1)}, nine, nine.Add(8*time.Hour), testDayOptions(measureHours))
+	require.Empty(t, short[0].Places[0].Part, "no time, no parts")
 
 	shares := selection{Facts: facts, Until: nine.Add(8 * time.Hour)}.shares()
 	require.InDelta(t, 1.5, shares["acme/a"], 1e-9)
 	require.InDelta(t, 0.5, shares["acme/b"], 1e-9)
+}
+
+func TestADateReadsOutItsProjects(t *testing.T) {
+	nine := calTime("2026-05-20", "09:00")
+	var facts []*fact
+	for i, name := range []string{"a", "b", "c", "d", "e"} {
+		facts = append([]*fact{testFact(name, "github.com/acme/"+name, nine.Add(time.Duration(i)*time.Hour), time.Duration(50-i)*time.Minute, 1)}, facts...)
+	}
+	title := func(n int) string {
+		some := facts[len(facts)-n:]
+		d := &calDrawing{period: newCalPeriod(calMonth, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(some, nil, time.Time{}), fam: newFamilies()}
+		day := localDay(nine)
+		return d.date(day, d.work.segments(day, nextDay(day))[day.Format(time.DateOnly)], 3).Title
+	}
+	require.Equal(t, "Wed, 20 May: 4 sessions, 3h 14m. a 50m, b 49m, c 48m, d 47m", title(4))
+	require.Equal(t, "Wed, 20 May: 5 sessions, 4h. a 50m, b 49m, c 48m and 2 more", title(5))
 }
 
 func TestEveryListCountsFoldedSubagents(t *testing.T) {

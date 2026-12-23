@@ -1,9 +1,11 @@
 package panel
 
 import (
+	"fmt"
 	"math"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -25,6 +27,7 @@ type dayEntry struct {
 	Places  []dayPlace
 	Also    []dayPlace // the smaller projects, by name only
 	AlsoN   int        // and how many more
+	Rest    string     // the parts of those in the bar
 }
 
 type dayFigure struct {
@@ -41,6 +44,7 @@ type dayBar struct {
 type dayPlace struct {
 	Name, Land, URL string
 	Value           string
+	Part            string // of the bar
 	Works           []sessionLine
 	More            string
 }
@@ -132,16 +136,20 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 	for _, ps := range places {
 		whole += part(ps)
 	}
+	var rest []string
 	for i, ps := range places {
-		v := ps.amount(o.Measure)
-		if cut := part(ps); whole > 0 && cut/whole >= 0.006 {
-			title := tileTitle(ps.Name, "", formatAmount(o.Measure, cut), "", o.Measure)
-			if o.Measure == measureHours {
-				title += " of " + formatHours(whole)
-			}
+		v, cut := ps.amount(o.Measure), part(ps)
+		title := tileTitle(ps.Name, "", formatAmount(o.Measure, cut), "", o.Measure)
+		if o.Measure == measureHours {
+			title += " of " + formatHours(whole)
+		}
+		if whole > 0 && cut/whole >= 0.006 {
 			e.Bars = append(e.Bars, dayBar{o.Families.land(ps.place), title, math.Round(cut/whole*1e4) / 100})
 		}
 		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
+		if whole > 0 {
+			dp.Part = title
+		}
 		switch {
 		case i < dayPlaces || len(places) == dayPlaces+1:
 			works, rest := largestWorks(standing(foldSubagents(byPlace[ps.Slug], o.Up), o.Up), dayWorks, o.SessionURL)
@@ -164,7 +172,11 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 			e.Also = append(e.Also, dp)
 		default:
 			e.AlsoN++
+			rest = append(rest, ps.Name+" "+withUnit(formatAmount(o.Measure, cut), o.Measure))
 		}
+	}
+	if len(rest) > 0 {
+		e.Rest = fmt.Sprintf("%d more: %s", len(rest), strings.Join(rest, ", "))
 	}
 	return e
 }
