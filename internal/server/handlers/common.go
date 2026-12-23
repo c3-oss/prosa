@@ -4,11 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"connectrpc.com/connect"
 )
 
 // missingFields returns an error listing required fields the caller omitted.
 func missingFields(fields ...string) error {
 	return errors.New("missing required fields: " + strings.Join(fields, ", "))
+}
+
+// noSession is the answer for a session that is not there and for one that the
+// caller may not read, which must look the same.
+func noSession(id string) error {
+	return connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", id))
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

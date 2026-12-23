@@ -9,37 +9,40 @@ package handlers
 import (
 	"cmp"
 	"context"
-	"crypto/subtle"
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
-// SSEHandler streams session-changed events to authorized callers
-// (panel). Callers prove authority with `Authorization: Admin <token>`
-// — same scheme used by Connect's owner-mode interceptor.
+// SSEHandler streams session-changed events to the panel, each time only for the
+// sessions that the person it speaks for may read.
 type SSEHandler struct {
-	AdminToken string
+	caller     func(ctx context.Context, h http.Header) (auth.Caller, error)
 	feed       *sessionFeed
 	changed    func(ctx context.Context, since, until, after string) (sessions []string, now string, err error)
+	readable   func(ctx context.Context, scope auth.Scope, sessions []string) ([]string, error)
 	writeLimit time.Duration
 	pause      time.Duration // between two reads of a stream
 }
 
-func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	feed := newSessionFeed(pool)
-	return &SSEHandler{AdminToken: adminToken, feed: feed, changed: feed.changed, writeLimit: 10 * time.Second, pause: time.Second}
+func NewSSEHandler(svc *auth.Service) *SSEHandler {
+	feed := newSessionFeed(svc.Pool)
+	return &SSEHandler{
+		caller: func(ctx context.Context, h http.Header) (auth.Caller, error) {
+			return svc.Caller(ctx, "/sse/events", h)
+		},
+		feed: feed, changed: feed.changed, readable: feed.readable, writeLimit: 10 * time.Second, pause: time.Second,
+	}
 }
 
 // Close ends every stream and the connection behind them.
 func (h *SSEHandler) Close() { h.feed.close() }
 
 func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.authorized(r) {
+	if _, err := h.caller(r.Context(), r.Header); err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -86,6 +89,12 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	seen := r.Header.Get("Last-Event-ID")
 	pass := func(text string) bool {
 		moment, last := "", ""
+		// Someone may lose their access while the stream is open.
+		caller, err := h.caller(r.Context(), r.Header)
+		if err != nil {
+			return false
+		}
+		quiet := text == "" // so as not to tell when others are at work
 		for {
 			sessions, now, err := h.changed(r.Context(), seen, moment, last)
 			if err != nil {
@@ -93,14 +102,23 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return false
 			}
 			moment = cmp.Or(moment, now) // of the first batch
-			for _, id := range sessions {
+			mine, err := h.readable(r.Context(), caller.Scope, sessions)
+			if err != nil {
+				slog.Warn("sse: changes not read", "err", err)
+				return false
+			}
+			for _, id := range mine {
+				quiet = false
 				text += "event: session.changed\ndata: " + id + "\n\n"
 			}
 			if len(sessions) < feedBatch {
 				seen = moment
+				if quiet {
+					return true
+				}
 				return send(text + "id: " + seen + "\n\n")
 			}
-			if !send(text) {
+			if text != "" && !send(text) {
 				return false
 			}
 			text, last = "", sessions[len(sessions)-1]
@@ -133,28 +151,4 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-// authorized accepts callers with `Authorization: Admin <token>`
-// matching the configured admin token.
-func (h *SSEHandler) authorized(r *http.Request) bool {
-	const prefix = "admin "
-	auth := r.Header.Get("Authorization")
-	if len(auth) <= len(prefix) {
-		return false
-	}
-	// The scheme prefix isn't secret, so a plain case-insensitive compare
-	// is fine; only the token comparison below needs to be constant-time.
-	if !strings.EqualFold(auth[:len(prefix)], prefix) {
-		return false
-	}
-	tok := auth[len(prefix):]
-	if h.AdminToken == "" {
-		// Mirrors auth.Service.IsAdminToken: a request presented an Admin
-		// token but the server has none configured. Log loudly so the
-		// misconfiguration is diagnosable instead of a silent 401.
-		slog.Error("sse: admin auth attempted but PROSA_ADMIN_TOKEN is not configured")
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(tok), []byte(h.AdminToken)) == 1
 }

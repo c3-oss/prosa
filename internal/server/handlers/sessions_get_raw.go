@@ -12,7 +12,6 @@ import (
 	"github.com/minio/minio-go/v7"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
 const (
@@ -23,10 +22,6 @@ const (
 // GetRaw streams a byte-range window of the session's raw transcript
 // from S3.
 func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
@@ -44,12 +39,12 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 	var gone string
 	for {
 		var rawURI string
-		err := h.Pool.QueryRow(
+		err := scopeOf(ctx, nil).Reader(h.Pool).QueryRow(
 			ctx,
-			`SELECT raw_uri FROM sessions WHERE id = $1`, req.Msg.Id,
+			`SELECT raw_uri FROM sessions WHERE id = $1 AND readable`, req.Msg.Id,
 		).Scan(&rawURI)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
+			return nil, noSession(req.Msg.Id)
 		}
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,8 +12,8 @@ import (
 )
 
 // PreferencesHandler implements the PreferencesService Connect interface.
-// Only owner callers (the panel, authenticated via the admin token) may
-// read or write; the owner_email in the request scopes the rows.
+// The rows belong to the address that the panel speaks for, whatever the request
+// says in owner_email.
 type PreferencesHandler struct {
 	prosav1connect.UnimplementedPreferencesServiceHandler
 	Pool *pgxpool.Pool
@@ -25,17 +24,11 @@ func NewPreferencesHandler(pool *pgxpool.Pool) *PreferencesHandler {
 }
 
 // Get returns every stored preference for the owner as a key/value map.
-func (h *PreferencesHandler) Get(ctx context.Context, req *connect.Request[prosav1.PreferencesServiceGetRequest]) (*connect.Response[prosav1.PreferencesServiceGetResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
-	if req.Msg.OwnerEmail == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("owner_email"))
-	}
+func (h *PreferencesHandler) Get(ctx context.Context, _ *connect.Request[prosav1.PreferencesServiceGetRequest]) (*connect.Response[prosav1.PreferencesServiceGetResponse], error) {
 	rows, err := h.Pool.Query(
 		ctx,
 		`SELECT pref_key, pref_value FROM panel_preferences WHERE owner_email = $1`,
-		req.Msg.OwnerEmail,
+		auth.CallerFrom(ctx).Email,
 	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -59,13 +52,7 @@ func (h *PreferencesHandler) Get(ctx context.Context, req *connect.Request[prosa
 // Set upserts one preference for the owner. The panel validates the value
 // against its own catalog before calling; the server stores it verbatim.
 func (h *PreferencesHandler) Set(ctx context.Context, req *connect.Request[prosav1.PreferencesServiceSetRequest]) (*connect.Response[prosav1.PreferencesServiceSetResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
 	var missing []string
-	if req.Msg.OwnerEmail == "" {
-		missing = append(missing, "owner_email")
-	}
 	if req.Msg.Key == "" {
 		missing = append(missing, "key")
 	}
@@ -82,7 +69,7 @@ func (h *PreferencesHandler) Set(ctx context.Context, req *connect.Request[prosa
 		 ON CONFLICT (owner_email, pref_key) DO UPDATE SET
 		   pref_value = EXCLUDED.pref_value,
 		   updated_at = NOW()`,
-		req.Msg.OwnerEmail, req.Msg.Key, req.Msg.Value,
+		auth.CallerFrom(ctx).Email, req.Msg.Key, req.Msg.Value,
 	); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -90,13 +77,7 @@ func (h *PreferencesHandler) Set(ctx context.Context, req *connect.Request[prosa
 }
 
 func (h *PreferencesHandler) Delete(ctx context.Context, req *connect.Request[prosav1.PreferencesServiceDeleteRequest]) (*connect.Response[prosav1.PreferencesServiceDeleteResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
 	var missing []string
-	if req.Msg.OwnerEmail == "" {
-		missing = append(missing, "owner_email")
-	}
 	if req.Msg.Key == "" {
 		missing = append(missing, "key")
 	}
@@ -106,7 +87,7 @@ func (h *PreferencesHandler) Delete(ctx context.Context, req *connect.Request[pr
 	if _, err := h.Pool.Exec(
 		ctx,
 		`DELETE FROM panel_preferences WHERE owner_email = $1 AND pref_key = $2`,
-		req.Msg.OwnerEmail, req.Msg.Key,
+		auth.CallerFrom(ctx).Email, req.Msg.Key,
 	); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

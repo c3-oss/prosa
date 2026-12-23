@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/server/auth"
+
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -143,6 +145,7 @@ func TestListGivesAsManyAsAskedFor(t *testing.T) {
 		for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
 			req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit, Query: query})
 			req.Header().Set("Authorization", "Admin admin-token")
+			req.Header().Set(auth.EmailHeader, testOwner)
 			resp, err := client.List(ctx, req)
 			require.NoError(t, err)
 			var got []string
@@ -240,7 +243,7 @@ func TestListSyncedSinceReturnsAPushThatWasStillOpen(t *testing.T) {
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
-	require.NoError(t, upsertSession(ctx, tx, &prosav1.Session{
+	require.NoError(t, upsertSession(ctx, tx, testCaller, &prosav1.Session{
 		Id: "open", Agent: "codex", DeviceId: "device-a", StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
 	}))
 	require.NoError(t, recordSync(ctx, tx, "open", "hash", 1))

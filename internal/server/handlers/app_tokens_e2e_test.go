@@ -24,7 +24,7 @@ func TestAppTokenCanReadAnalyticsOnly(t *testing.T) {
 
 	const adminToken = "admin-token"
 	authSvc := auth.New(pool, adminToken, "http://panel.test")
-	_, secret, err := authSvc.CreateAppToken(ctx, "prosa-webp-widgets")
+	_, secret, err := authSvc.CreateAppToken(ctx, testCaller, "prosa-webp-widgets")
 	require.NoError(t, err)
 
 	insertDeviceToken(t, ctx, pool, "device-a", "device-bearer")

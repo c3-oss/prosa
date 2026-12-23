@@ -42,6 +42,7 @@ func TestListContinuesAfterASession(t *testing.T) {
 	list := func(msg *prosav1.ListRequest) (*prosav1.ListResponse, error) {
 		req := connect.NewRequest(msg)
 		req.Header().Set("Authorization", "Admin admin-token")
+		req.Header().Set(auth.EmailHeader, testOwner)
 		resp, err := client.List(ctx, req)
 		if err != nil {
 			return nil, err

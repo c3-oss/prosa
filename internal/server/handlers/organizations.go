@@ -1,0 +1,456 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/storage"
+)
+
+// OrganizationsHandler implements OrganizationsService.
+type OrganizationsHandler struct {
+	prosav1connect.UnimplementedOrganizationsServiceHandler
+	Pool *pgxpool.Pool
+	Obj  *storage.ObjectStore
+}
+
+func NewOrganizationsHandler(pool *pgxpool.Pool, obj *storage.ObjectStore) *OrganizationsHandler {
+	return &OrganizationsHandler{Pool: pool, Obj: obj}
+}
+
+// personColumns name a person p: their ID, name and first address.
+const personColumns = `p.id, p.name, COALESCE((SELECT email FROM person_emails WHERE person_id = p.id ORDER BY added_at, email LIMIT 1), '')`
+
+func scanPerson(row pgx.CollectableRow, more ...any) (*prosav1.Person, error) {
+	var p prosav1.Person
+	err := row.Scan(append([]any{&p.Id, &p.Name, &p.Email}, more...)...)
+	p.Name = auth.NameOf(p.Name, p.Email)
+	return &p, err
+}
+
+func collect[T any](ctx context.Context, db querier, scan pgx.RowToFunc[T], query string, args ...any) ([]T, error) {
+	rows, err := db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scan)
+}
+
+func optionalTime(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
+}
+
+// SignIn finds or makes the person behind verified addresses. Someone needs an
+// organization, an invitation or a place in PROSA_OWNER_EMAILS.
+func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSignInRequest]) (*connect.Response[prosav1.OrganizationsServiceSignInResponse], error) {
+	out := &prosav1.OrganizationsServiceSignInResponse{}
+	emails, owned := normalEmails(req.Msg.Emails), normalEmails(req.Msg.OwnerEmails)
+	name := cleanName(req.Msg.Name)
+	err := pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
+		// Two sign-ins at a time must not make two people of one.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(3, 0)`); err != nil {
+			return err
+		}
+		if len(owned) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO person_emails(email, person_id)
+				SELECT email, p.id FROM unnest($1::text[]) AS email, people p WHERE p.founder ON CONFLICT DO NOTHING`, owned); err != nil {
+				return err
+			}
+			emails = owned
+		}
+		err := tx.QueryRow(ctx, `
+			SELECT e.email, p.id FROM person_emails e JOIN people p ON p.id = e.person_id
+			WHERE e.email = ANY($1) AND (
+				p.founder
+				OR EXISTS (SELECT 1 FROM organization_people op WHERE op.person_id = p.id AND op.left_at IS NULL)
+				OR EXISTS (SELECT 1 FROM invitations i WHERE i.email = ANY($1))
+			)
+			ORDER BY array_position($1, e.email) LIMIT 1`, emails).Scan(&out.Email, &out.PersonId)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = tx.QueryRow(ctx, `SELECT email FROM invitations WHERE email = ANY($1) ORDER BY array_position($1, email) LIMIT 1`, emails).Scan(&out.Email)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			err = tx.QueryRow(ctx, `INSERT INTO people(id, name) VALUES ($1, $2) RETURNING id`, newID("person"), name).Scan(&out.PersonId)
+		}
+		if err != nil {
+			return err
+		}
+		// An invitation to another address of theirs is for them too.
+		if _, err := tx.Exec(ctx, `INSERT INTO person_emails(email, person_id)
+			SELECT DISTINCT email, $2 FROM invitations WHERE email = ANY($1) ON CONFLICT DO NOTHING`, emails, out.PersonId); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE people SET name = $2 WHERE id = $1 AND name = '' AND $2 <> ''`, out.PersonId, name)
+		return err
+	})
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// ListAccounts is for the development login.
+func (h *OrganizationsHandler) ListAccounts(ctx context.Context, _ *connect.Request[prosav1.OrganizationsServiceListAccountsRequest]) (*connect.Response[prosav1.OrganizationsServiceListAccountsResponse], error) {
+	people := map[string]*prosav1.Account{}
+	out := &prosav1.OrganizationsServiceListAccountsResponse{}
+	_, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (struct{}, error) {
+		var id, name, email string
+		var place prosav1.AccountPlace
+		if err := row.Scan(&id, &name, &email, &place.OrganizationId, &place.Organization, &place.Role, &place.Teams, &place.People, &place.Invited); err != nil {
+			return struct{}{}, err
+		}
+		if people[id] == nil {
+			people[id] = &prosav1.Account{Email: email, Name: auth.NameOf(name, email)}
+			out.Accounts = append(out.Accounts, people[id])
+		}
+		people[id].Places = append(people[id].Places, &place)
+		return struct{}{}, nil
+	}, `
+		SELECT * FROM (
+			SELECT `+personColumns+` AS email, o.id AS organization_id, o.name AS organization, op.role,
+			       ARRAY(SELECT t.name FROM team_people tp JOIN teams t ON t.id = tp.team_id WHERE tp.organization_id = o.id AND tp.person_id = p.id ORDER BY lower(t.name)) AS teams,
+			       (SELECT COUNT(*) FROM organization_people c WHERE c.organization_id = o.id AND c.left_at IS NULL) AS people, FALSE AS invited
+			FROM organization_people op JOIN people p ON p.id = op.person_id JOIN organizations o ON o.id = op.organization_id
+			WHERE op.left_at IS NULL
+			UNION ALL
+			SELECT i.email, '', i.email, o.id, o.name, i.role,
+			       ARRAY(SELECT name FROM teams WHERE id = ANY(i.team_ids) ORDER BY lower(name)), 0, TRUE
+			FROM invitations i JOIN organizations o ON o.id = i.organization_id
+			WHERE i.email NOT IN (SELECT email FROM person_emails)
+		) accounts
+		WHERE email <> ''
+		ORDER BY lower(organization), array_position(ARRAY['owner', 'admin', 'member'], role), lower(name), email`)
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// Me is who the caller is, where they are and whom they see there.
+func (h *OrganizationsHandler) Me(ctx context.Context, _ *connect.Request[prosav1.OrganizationsServiceMeRequest]) (*connect.Response[prosav1.OrganizationsServiceMeResponse], error) {
+	caller := auth.CallerFrom(ctx)
+	out := &prosav1.OrganizationsServiceMeResponse{Person: &prosav1.Person{Id: caller.Person, Role: caller.Role}}
+	err := h.Pool.QueryRow(ctx, `SELECT name, founder FROM people WHERE id = $1`, caller.Person).Scan(&out.Person.Name, &out.Founder)
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	out.Person.Email = caller.Email
+	out.Person.Name = auth.NameOf(out.Person.Name, caller.Email)
+	var version int64
+	if out.Organizations, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Organization, error) {
+		var o prosav1.Organization
+		var seen int64
+		if err := row.Scan(&o.Id, &o.Name, &o.Role, &o.People, &o.Shared, &seen); err != nil {
+			return nil, err
+		}
+		if o.Id == caller.Organization {
+			out.Organization, version = &o, seen
+		}
+		return &o, nil
+	}, organizationsQuery+` WHERE op.person_id = $1 AND op.left_at IS NULL ORDER BY op.joined_at, o.id`, caller.Person); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Invitations, err = invitations(ctx, h.Pool, `i.email IN (SELECT email FROM person_emails WHERE person_id = $1)`, caller.Person); err != nil {
+		return nil, asConnect(err)
+	}
+	if err := h.describeInvitations(ctx, out.Invitations); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Organization == nil {
+		return connect.NewResponse(out), nil
+	}
+	out.Stamp = fmt.Sprintf("%s-%d", caller.Scope.Stamp(), version)
+	if len(caller.Scope.Read)+len(caller.Scope.Figures) == 0 {
+		return connect.NewResponse(out), nil
+	}
+	if out.People, err = people(ctx, h.Pool, caller, `p.id = ANY($2)`, slices.Concat(caller.Scope.Read, caller.Scope.Figures)); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Teams, err = teams(ctx, h.Pool, caller.Organization); err != nil {
+		return nil, asConnect(err)
+	}
+	for _, t := range out.Teams {
+		t.PersonIds = slices.DeleteFunc(t.PersonIds, func(id string) bool { return id != caller.Person && levelOf(caller.Scope, id) == "" })
+	}
+	out.Teams = slices.DeleteFunc(out.Teams, func(t *prosav1.Team) bool {
+		return !slices.ContainsFunc(t.PersonIds, func(id string) bool { return id != caller.Person })
+	})
+	return connect.NewResponse(out), nil
+}
+
+// organizationsQuery lists the organizations o of a membership op.
+const organizationsQuery = `
+	SELECT o.id, o.name, op.role,
+	       (SELECT COUNT(*) FROM organization_people c WHERE c.organization_id = o.id AND c.left_at IS NULL),
+	       EXISTS (SELECT 1 FROM organization_people c WHERE c.organization_id = o.id AND c.person_id <> op.person_id)
+	       OR EXISTS (SELECT 1 FROM invitations i WHERE i.organization_id = o.id),
+	       o.seen_version
+	FROM organization_people op JOIN organizations o ON o.id = op.organization_id`
+
+func levelOf(scope auth.Scope, person string) string {
+	switch {
+	case slices.Contains(scope.Read, person):
+		return auth.SeeSessions
+	case slices.Contains(scope.Figures, person):
+		return auth.SeeFigures
+	}
+	return ""
+}
+
+// people lists those of the caller's organization that a condition on p.id picks,
+// with $2 for its value.
+func people(ctx context.Context, db querier, caller auth.Caller, cond string, value any) ([]*prosav1.Person, error) {
+	return collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Person, error) {
+		var role string
+		var teams []string
+		var joined time.Time
+		var left *time.Time
+		p, err := scanPerson(row, &role, &teams, &joined, &left)
+		if err != nil {
+			return nil, err
+		}
+		p.Role, p.TeamIds, p.JoinedAt, p.LeftAt = role, teams, timestamppb.New(joined), optionalTime(left)
+		p.Level = levelOf(caller.Scope, p.Id)
+		return p, nil
+	}, `
+		SELECT `+personColumns+` AS email, op.role,
+		       ARRAY(SELECT team_id FROM team_people tp WHERE tp.organization_id = op.organization_id AND tp.person_id = p.id ORDER BY team_id),
+		       op.joined_at, op.left_at
+		FROM organization_people op JOIN people p ON p.id = op.person_id
+		WHERE op.organization_id = $1 AND `+cond+`
+		ORDER BY op.left_at IS NOT NULL, lower(COALESCE(NULLIF(p.name, ''), (SELECT MIN(email) FROM person_emails WHERE person_id = p.id))), p.id`,
+		caller.Organization, value)
+}
+
+func teams(ctx context.Context, db querier, organization string) ([]*prosav1.Team, error) {
+	return collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Team, error) {
+		var t prosav1.Team
+		return &t, row.Scan(&t.Id, &t.Name, &t.PersonIds)
+	}, `
+		SELECT t.id, t.name, ARRAY(SELECT person_id FROM team_people WHERE team_id = t.id ORDER BY person_id)
+		FROM teams t WHERE t.organization_id = $1 ORDER BY lower(t.name)`, organization)
+}
+
+func invitations(ctx context.Context, db querier, cond string, value string) ([]*prosav1.Invitation, error) {
+	return collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Invitation, error) {
+		var i prosav1.Invitation
+		var at time.Time
+		var name, email string
+		err := row.Scan(&i.Id, &i.Email, &i.Role, &i.TeamIds, &i.TeamNames, &at, &i.OrganizationId, &i.OrganizationName, &name, &email)
+		i.InvitedBy, i.CreatedAt = auth.NameOf(name, email), timestamppb.New(at)
+		return &i, err
+	}, `
+		SELECT i.id, i.email, i.role, i.team_ids,
+		       ARRAY(SELECT name FROM teams WHERE organization_id = i.organization_id AND id = ANY(i.team_ids) ORDER BY lower(name)),
+		       i.created_at, o.id, o.name, p.name,
+		       COALESCE((SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '')
+		FROM invitations i JOIN organizations o ON o.id = i.organization_id JOIN people p ON p.id = i.invited_by
+		WHERE `+cond+` ORDER BY i.created_at, i.id`, value)
+}
+
+// describeInvitations says who will see the sessions of someone who accepts.
+func (h *OrganizationsHandler) describeInvitations(ctx context.Context, list []*prosav1.Invitation) error {
+	for _, i := range list {
+		if _, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (struct{}, error) {
+			var sessions bool
+			p, err := scanPerson(row, &sessions)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if sessions {
+				i.Readers = append(i.Readers, p.Name)
+			} else {
+				i.Counters = append(i.Counters, p.Name)
+			}
+			return struct{}{}, nil
+		}, `
+			SELECT `+personColumns+`, bool_or(seen.sessions)
+			FROM (
+				SELECT tp.person_id, a.level = 'sessions' AS sessions
+				FROM team_access a JOIN team_people tp ON tp.team_id = a.viewer_team
+				WHERE a.organization_id = $1 AND a.seen_team = ANY($2)
+				UNION ALL
+				SELECT person_id, FALSE FROM organization_people WHERE organization_id = $1 AND role IN ('owner', 'admin')
+			) seen
+			JOIN organization_people op ON op.organization_id = $1 AND op.person_id = seen.person_id AND op.left_at IS NULL
+			JOIN people p ON p.id = seen.person_id
+			GROUP BY p.id, p.name ORDER BY lower(p.name), p.id`, i.OrganizationId, i.TeamIds); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *OrganizationsHandler) SetName(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSetNameRequest]) (*connect.Response[prosav1.OrganizationsServiceSetNameResponse], error) {
+	name, err := givenName(req.Msg.Name, "your name")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.Pool.Exec(ctx, `UPDATE people SET name = $2 WHERE id = $1`, auth.CallerFrom(ctx).Person, name); err != nil {
+		return nil, asConnect(err)
+	}
+	return connect.NewResponse(&prosav1.OrganizationsServiceSetNameResponse{}), nil
+}
+
+// Get has the people, teams and rules of the organization, which everyone in it
+// may know.
+func (h *OrganizationsHandler) Get(ctx context.Context, _ *connect.Request[prosav1.OrganizationsServiceGetRequest]) (*connect.Response[prosav1.OrganizationsServiceGetResponse], error) {
+	caller := auth.CallerFrom(ctx)
+	manages := caller.Role != auth.RoleMember
+	out := &prosav1.OrganizationsServiceGetResponse{}
+	o, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Organization, error) {
+		var o prosav1.Organization
+		var version int64
+		return &o, row.Scan(&o.Id, &o.Name, &o.Role, &o.People, &o.Shared, &version)
+	}, organizationsQuery+` WHERE o.id = $1 AND op.person_id = $2`, caller.Organization, caller.Person)
+	if err != nil || len(o) != 1 {
+		return nil, asConnect(errors.Join(err, auth.ErrNoOrganization))
+	}
+	out.Organization = o[0]
+	if out.People, err = people(ctx, h.Pool, caller, `$2`, true); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Teams, err = teams(ctx, h.Pool, caller.Organization); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Access, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Access, error) {
+		var a prosav1.Access
+		return &a, row.Scan(&a.ViewerTeam, &a.SeenTeam, &a.Level)
+	}, `SELECT viewer_team, seen_team, level FROM team_access WHERE organization_id = $1 ORDER BY viewer_team, seen_team`, caller.Organization); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Viewers, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Person, error) {
+		var sessions bool
+		p, err := scanPerson(row, &sessions)
+		if err != nil {
+			return nil, err
+		}
+		p.Level = auth.SeeFigures
+		if sessions {
+			p.Level = auth.SeeSessions
+		}
+		return p, nil
+	}, `SELECT `+personColumns+`, sight.sessions FROM `+auth.Sight+` sight JOIN people p ON p.id = sight.viewer
+		WHERE sight.organization_id = $1 AND sight.seen = $2 ORDER BY lower(p.name), p.id`, caller.Organization, caller.Person); err != nil {
+		return nil, asConnect(err)
+	}
+	if manages {
+		if out.Invitations, err = invitations(ctx, h.Pool, `i.organization_id = $1`, caller.Organization); err != nil {
+			return nil, asConnect(err)
+		}
+	}
+	if err := h.count(ctx, caller, out, manages); err != nil {
+		return nil, asConnect(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// count fills in how much the caller has, and for those who manage how much
+// everyone has. What others keep to themselves is not in the scope.
+func (h *OrganizationsHandler) count(ctx context.Context, caller auth.Caller, out *prosav1.OrganizationsServiceGetResponse, manages bool) error {
+	sessions := map[string]int32{}
+	add := func(into map[string]int32) pgx.RowToFunc[struct{}] {
+		return func(row pgx.CollectableRow) (struct{}, error) {
+			var id string
+			var n, private int32
+			err := row.Scan(&id, &n, &private)
+			into[id] = n
+			if id == caller.Person && private >= 0 {
+				out.PrivateSessions, out.OwnSessions = private, n
+			}
+			return struct{}{}, err
+		}
+	}
+	if _, err := collect(ctx, caller.Scope.Reader(h.Pool), add(sessions),
+		`SELECT person_id, COUNT(*), COUNT(*) FILTER (WHERE private) FROM sessions GROUP BY person_id`); err != nil {
+		return err
+	}
+	if !manages {
+		return nil
+	}
+	devices := map[string]int32{}
+	if _, err := collect(ctx, h.Pool, add(devices),
+		`SELECT person_id, COUNT(*), -1 FROM devices WHERE organization_id = $1 AND revoked_at IS NULL GROUP BY person_id`, caller.Organization); err != nil {
+		return err
+	}
+	for _, p := range out.People {
+		p.Sessions, p.Devices = sessions[p.Id], devices[p.Id]
+	}
+	return nil
+}
+
+func (h *OrganizationsHandler) ListActivity(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceListActivityRequest]) (*connect.Response[prosav1.OrganizationsServiceListActivityResponse], error) {
+	limit := req.Msg.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	out := &prosav1.OrganizationsServiceListActivityResponse{}
+	var err error
+	out.Activity, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Activity, error) {
+		var a prosav1.Activity
+		var at time.Time
+		var name, email string
+		err := row.Scan(&a.Id, &at, &a.Action, &a.Detail, &name, &email)
+		a.At, a.Person = timestamppb.New(at), auth.NameOf(name, email)
+		return &a, err
+	}, `
+		SELECT a.id, a.at, a.action, a.detail, COALESCE(p.name, ''),
+		       COALESCE((SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '')
+		FROM organization_activity a LEFT JOIN people p ON p.id = a.person_id
+		WHERE a.organization_id = $1 AND ($2 = 0 OR a.id < $2)
+		ORDER BY a.id DESC LIMIT $3`, auth.CallerFrom(ctx).Organization, req.Msg.Before, limit+1)
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	if len(out.Activity) > int(limit) {
+		out.Activity, out.More = out.Activity[:limit], true
+	}
+	return connect.NewResponse(out), nil
+}
+
+func normalEmails(in []string) []string {
+	out := []string{}
+	for _, e := range in {
+		if e = auth.NormalEmail(e); e != "" && !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+const maxName = 80
+
+func cleanName(name string) string {
+	name = strings.Join(strings.Fields(pgText(strings.ToValidUTF8(name, ""))), " ")
+	if r := []rune(name); len(r) > maxName {
+		name = strings.TrimSpace(string(r[:maxName]))
+	}
+	return name
+}
+
+// givenName is a name that somebody has to type.
+func givenName(name, what string) (string, error) {
+	if name = cleanName(name); name == "" {
+		return "", refuse(connect.CodeInvalidArgument, "Type %s.", what)
+	}
+	return name, nil
+}

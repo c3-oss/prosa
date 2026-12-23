@@ -21,7 +21,8 @@ func runPricedUsage(ctx context.Context, pool *pgxpool.Pool, msg *prosav1.GetRep
 		return nil, errNoComparison
 	}
 	whereSQL, args := buildWhere(msg)
-	rows, err := pool.Query(ctx, `SELECT s.id, s.agent, s.device_id, s.profile, s.model,
+	db := scopeOf(ctx, msg.People).Reader(pool)
+	rows, err := db.Query(ctx, `SELECT s.id, s.agent, s.device_id, s.profile, s.model,
 		s.started_at, s.last_activity_at, s.parent_session_id,
 		COALESCE(NULLIF(d.friendly_name, ''), s.device_id), su.session_id,
 		COALESCE(su.total_tokens, 0), COALESCE(su.input_tokens, 0), COALESCE(su.output_tokens, 0),
@@ -53,7 +54,7 @@ func runPricedUsage(ctx context.Context, pool *pgxpool.Pool, msg *prosav1.GetRep
 	if err := rows.Err(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if err := loadRequestFacts(ctx, pool, sessions); err != nil {
+	if err := loadRequestFacts(ctx, db, sessions); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(foldPricedUsage(msg.Report, sessions, deviceNames)), nil

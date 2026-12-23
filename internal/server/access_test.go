@@ -1,0 +1,473 @@
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+
+	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/storage"
+)
+
+// world is a server with two organizations. In Acme, bia and caio are in
+// Payments, davi and eva in Platform, and hugo and rui in Support. ana owns it and
+// rui is an admin. gil has no team there, and is in Other too, which fay owns. eva
+// has left. Everyone has a session, one with a subagent, and one Only for them.
+type world struct {
+	*httptest.Server
+	t    *testing.T
+	pool *pgxpool.Pool
+}
+
+const adminToken = "admin-token"
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	dbURL := os.Getenv("PROSA_TEST_PG_URL")
+	if dbURL == "" {
+		t.Skip("set PROSA_TEST_PG_URL to run the access tests")
+	}
+	ctx := t.Context()
+	admin, err := pgxpool.New(ctx, dbURL)
+	require.NoError(t, err)
+	schema := "access_test_" + strings.ToLower(rand.Text())
+	_, err = admin.Exec(ctx, "CREATE SCHEMA "+schema)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		admin.Close()
+	})
+	pool, err := storage.OpenPG(ctx, dbURL+"&search_path="+schema)
+	require.NoError(t, err)
+
+	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"etag"`)
+		http.ServeContent(w, r, "", time.Unix(1, 0), strings.NewReader("raw text of "+r.URL.Path))
+	}))
+	t.Cleanup(raw.Close)
+	client, err := minio.New(strings.TrimPrefix(raw.URL, "http://"), &minio.Options{Creds: credentials.NewStaticV4("a", "b", ""), Region: "us-east-1"})
+	require.NoError(t, err)
+
+	s := build(Config{AdminToken: adminToken}, pool, &storage.ObjectStore{Client: client, Bucket: "raw"})
+	w := &world{Server: httptest.NewServer(s.mux), t: t, pool: pool}
+	t.Cleanup(func() {
+		s.events.Close()
+		w.Close()
+		pool.Close()
+	})
+
+	w.exec(`INSERT INTO organizations(id, name) VALUES ('acme', 'Acme'), ('other', 'Other')`)
+	for _, name := range []string{"ana", "rui", "bia", "caio", "davi", "eva", "gil", "hugo", "fay"} {
+		w.exec(`INSERT INTO people(id, name) VALUES ($1, $1)`, name)
+		w.exec(`INSERT INTO person_emails(email, person_id) VALUES ($1 || '@example.com', $1)`, name)
+		org := "acme"
+		if name == "fay" {
+			org = "other"
+		}
+		role := map[string]string{"ana": "owner", "fay": "owner", "rui": "admin"}[name]
+		if role == "" {
+			role = "member"
+		}
+		w.exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, $3)`, org, name, role)
+		w.person(org, name, name)
+	}
+	w.exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('other', 'gil', 'member')`)
+	w.person("other", "gil", "gil-other")
+	for team, people := range map[string][]string{"payments": {"bia", "caio"}, "platform": {"davi", "eva"}, "support": {"hugo", "rui"}} {
+		w.exec(`INSERT INTO teams(id, organization_id, name) VALUES ($1, 'acme', $1)`, team)
+		w.exec(`INSERT INTO team_people(organization_id, team_id, person_id) SELECT 'acme', $1, unnest($2::text[])`, team, people)
+	}
+	for _, rule := range [][3]string{
+		{"payments", "payments", "figures"},
+		{"platform", "payments", "sessions"},
+		{"platform", "support", "figures"},
+		{"platform", "platform", "sessions"},
+		{"support", "platform", "sessions"},
+	} {
+		w.exec(`INSERT INTO team_access(organization_id, viewer_team, seen_team, level) VALUES ('acme', $1, $2, $3)`, rule[0], rule[1], rule[2])
+	}
+	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'eva'`)
+	return w
+}
+
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	_, err := w.pool.Exec(w.t.Context(), sql, args...)
+	require.NoError(w.t, err)
+}
+
+// person gives somebody a device, an app token and three sessions, whose every
+// field has the tag in it.
+func (w *world) person(org, name, tag string) {
+	w.t.Helper()
+	w.exec(`INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at, organization_id, person_id)
+		VALUES ('device-' || $1, 'host-' || $1, 'machine-' || $1, 'laptop-' || $1, NOW(), $2, $3)`, tag, org, name)
+	w.exec(`INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, 'device-' || $2)`, auth.HashBearer("bearer-"+tag), tag)
+	w.exec(`INSERT INTO app_tokens(id, name, token_hash, organization_id, person_id) VALUES ('app-' || $1, 'app-' || $1, $2, $3, $4)`,
+		tag, auth.HashBearer("app-"+tag), org, name)
+	for _, s := range []struct{ tag, parent string }{{tag, ""}, {"child-" + tag, tag}, {"hidden-" + tag, ""}} {
+		w.exec(`INSERT INTO sessions(id, agent, device_id, project_path, project_remote, started_at, last_activity_at, first_prompt, model,
+				raw_uri, raw_hash, raw_size, profile, organization_id, person_id, parent_session_id, private, request_coverage)
+			VALUES ('id-' || $1, 'codex', 'device-' || $2, '/folder-' || $1, 'https://example.com/repo-' || $1, NOW() - interval '1 hour', NOW(), 'prompt-' || $1, 'model-' || $1,
+				's3://raw/file-' || $1, 'hash-' || $1, 9, 'profile-' || $1, $3, $4, NULLIF('id-' || $5, 'id-'), $1 LIKE 'hidden-%', 'none')`, s.tag, tag, org, name, s.parent)
+		w.exec(`INSERT INTO turns(session_id, role, content, ts, kind) VALUES ('id-' || $1, 'assistant', 'needle error word-' || $1, NOW(), 'message')`, s.tag)
+		w.exec(`INSERT INTO session_tools(session_id, name, count) VALUES ('id-' || $1, 'tool-' || $1, 1)`, s.tag)
+		w.exec(`INSERT INTO session_kinds(session_id, kind) VALUES ('id-' || $1, 'kind-' || $1)`, s.tag)
+		w.exec(`INSERT INTO session_usage(session_id, total_tokens, input_tokens) VALUES ('id-' || $1, 10, 10)`, s.tag)
+		w.exec(`INSERT INTO sync_state(session_id, last_hash, last_synced_at) VALUES ('id-' || $1, 'hash-' || $1, NOW())`, s.tag)
+	}
+}
+
+// who are the credentials of a call.
+type who map[string]string
+
+func panel(name, org string) who {
+	return who{"Authorization": "Admin " + adminToken, auth.EmailHeader: name + "@example.com", auth.OrganizationHeader: org}
+}
+func device(tag string) who { return who{"Authorization": "Bearer bearer-" + tag} }
+func app(tag string) who    { return who{"Authorization": "App app-" + tag} }
+
+func (w *world) call(as who, procedure, body string) (int, string) {
+	w.t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, w.URL+procedure, strings.NewReader(body))
+	require.NoError(w.t, err)
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range as {
+		req.Header.Set(k, v)
+	}
+	resp, err := w.Client().Do(req)
+	require.NoError(w.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(w.t, err)
+	return resp.StatusCode, string(out)
+}
+
+const window = `"since":"2000-01-01T00:00:00Z","until":"2100-01-01T00:00:00Z"`
+
+// reads are the calls that answer with something of sessions, asking as directly
+// as possible for those of one person. The tag is theirs.
+func (w *world) reads(tag string) map[string][]string {
+	person := strings.TrimSuffix(tag, "-other")
+	hidden := strings.TrimPrefix(tag, "hidden-")
+	person = strings.TrimPrefix(person, "hidden-")
+	people := fmt.Sprintf(`,"people":[%q]`, person)
+	lists := []string{
+		`{` + window + `}`, `{` + window + people + `}`, `{` + window + `,"topLevelOnly":true,"includeChildCosts":true}`,
+		`{` + window + `,"projectPath":"/folder-` + tag + `"}`, `{` + window + `,"projectMatch":"-` + tag + `"}`,
+		`{` + window + `,"profile":"profile-` + tag + `"}`, `{` + window + `,"deviceName":"laptop-` + hidden + `"}`,
+		`{` + window + `,"deviceNames":["device-` + hidden + `"]}`, `{` + window + `,"projectRemote":"https://example.com/repo-` + tag + `"}`,
+	}
+	reports := []string{}
+	_, unknown := w.call(panel("bia", "acme"), "/prosa.v1.AnalyticsService/GetReport", `{`+window+`,"report":"?"}`)
+	names := strings.Split(regexp.MustCompile(`want ([a-z_|]+)`).FindStringSubmatch(unknown)[1], "|")
+	require.Greater(w.t, len(names), 20)
+	for _, report := range names {
+		reports = append(reports, `{`+window+`,"report":"`+report+`"}`, `{`+window+people+`,"report":"`+report+`"}`,
+			`{`+window+`,"report":"`+report+`","profile":"profile-`+tag+`"}`, `{`+window+`,"report":"`+report+`","deviceName":"laptop-`+hidden+`"}`,
+			`{`+window+`,"report":"`+report+`","projectMatches":["folder-`+tag+`"]}`)
+	}
+	id := `{"id":"id-` + tag + `"}`
+	return map[string][]string{
+		"/prosa.v1.SessionsService/List": append(lists,
+			`{`+window+`,"query":"needle"}`, `{`+window+`,"query":"needle","sortBy":"device"}`, `{`+window+`,"kinds":["kind-`+tag+`"]}`,
+			`{`+window+`,"syncedSince":"2000-01-01T00:00:00Z"}`, `{`+window+`,"sortBy":"project"}`),
+		"/prosa.v1.SessionsService/Search": {
+			`{` + window + `,"query":"needle","limit":200}`, `{` + window + `,"query":"word-` + tag + `"` + people + `}`,
+			`{` + window + `,"query":"needle","profile":"profile-` + tag + `"}`,
+		},
+		"/prosa.v1.SessionsService/Get":          {id},
+		"/prosa.v1.SessionsService/GetRaw":       {id},
+		"/prosa.v1.SessionsService/ListChildren": {`{"parentId":"id-` + tag + `"}`},
+		"/prosa.v1.AnalyticsService/GetReport":   reports,
+		"/prosa.v1.DevicesService/List":          {`{}`},
+	}
+}
+
+// told is what the answers say of one tag: nothing, figures or sessions.
+func (w *world) told(as who, tag string) string {
+	w.t.Helper()
+	level := "nothing"
+	for procedure, bodies := range w.reads(tag) {
+		for _, body := range bodies {
+			status, answer := w.call(as, procedure, body)
+			if status != http.StatusOK {
+				continue
+			}
+			if strings.HasSuffix(procedure, "GetRaw") {
+				var raw struct{ Chunk []byte }
+				require.NoError(w.t, json.Unmarshal([]byte(answer), &raw))
+				answer = string(raw.Chunk)
+			}
+			for _, field := range []string{"prompt-", "folder-", "tool-", "kind-", "word-", "profile-", "device-", "laptop-", "hash-", "file-"} {
+				if says(answer, field+tag) {
+					return "sessions"
+				}
+			}
+			for _, field := range []string{"id-", "model-", "repo-", "child-"} {
+				if says(answer, field+tag) {
+					level = "figures"
+				}
+			}
+		}
+	}
+	return level
+}
+
+func says(answer, word string) bool {
+	return regexp.MustCompile(regexp.QuoteMeta(word) + `([^a-z-]|$)`).MatchString(answer)
+}
+
+type look struct {
+	as  who
+	tag string
+}
+
+// The table in the documentation is what the server does.
+func TestWhoSeesWhat(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	acme := func(name string) who { return panel(name, "acme") }
+	looks := map[string][]look{
+		"Anyone | their own": {{acme("bia"), "bia"}, {acme("bia"), "hidden-bia"}, {acme("ana"), "ana"}, {panel("gil", "other"), "gil-other"}},
+		"Someone in a team | a person of that team, with a rule for figures":  {{acme("bia"), "caio"}, {acme("bia"), "child-caio"}},
+		"Someone in a team | a person of that team, with no rule":             {{acme("hugo"), "rui"}, {acme("hugo"), "child-rui"}},
+		"Someone in a team | a person of that team, with a rule for sessions": {{acme("davi"), "eva"}},
+		"Someone in a team | a person of a team they can see the figures of":  {{acme("davi"), "hugo"}, {acme("davi"), "rui"}},
+		"Someone in a team | a person of a team they can see the sessions of": {{acme("davi"), "bia"}, {acme("davi"), "child-bia"}, {acme("hugo"), "davi"}},
+		"Someone in a team | a person of a team that can see theirs":          {{acme("bia"), "davi"}, {acme("caio"), "davi"}},
+		"A member | an owner":                                                    {{acme("davi"), "ana"}},
+		"Someone in no team | anyone else":                                       {{acme("gil"), "bia"}, {acme("gil"), "ana"}},
+		"An owner | anyone else in the organization":                             {{acme("ana"), "bia"}, {acme("ana"), "child-bia"}, {acme("ana"), "gil"}, {acme("ana"), "eva"}},
+		"An admin | anyone else in the organization":                             {{acme("rui"), "bia"}, {acme("rui"), "ana"}, {acme("rui"), "hugo"}},
+		"An admin in a team | a person of a team they can see the sessions of":   {{acme("rui"), "davi"}},
+		"Anyone who may see sessions | one marked Only you":                      {{acme("davi"), "hidden-bia"}, {acme("davi"), "hidden-eva"}},
+		"An owner | one marked Only you":                                         {{acme("ana"), "hidden-bia"}},
+		"Someone who left | anyone, themselves included":                         {{acme("eva"), "davi"}, {acme("eva"), "eva"}, {device("eva"), "eva"}, {app("eva"), "eva"}},
+		"Anyone who saw their sessions | a person who left":                      {{acme("davi"), "eva"}},
+		"An owner | anyone in another organization":                              {{acme("ana"), "fay"}, {acme("ana"), "gil-other"}, {panel("fay", "other"), "bia"}, {panel("fay", "acme"), "bia"}},
+		"A person in two organizations | their own, from the other organization": {{acme("gil"), "gil-other"}, {panel("gil", "other"), "gil"}, {device("gil"), "gil-other"}},
+		"A device | another person, whatever the rules":                          {{device("davi"), "bia"}, {device("ana"), "bia"}},
+		"A device | its own person":                                              {{device("davi"), "davi"}, {device("davi"), "hidden-davi"}},
+		"An app token | another person, whatever the rules":                      {{app("davi"), "bia"}, {app("ana"), "bia"}},
+	}
+	// An address of no one, and the panel without a person.
+	for _, as := range []who{panel("nobody", "acme"), {"Authorization": "Admin " + adminToken}, {}, {"Authorization": "Bearer nope"}, {"Authorization": "Admin nope", auth.EmailHeader: "ana@example.com"}} {
+		require.Equal(t, "nothing", w.told(as, "bia"), "%v", as)
+	}
+
+	doc, err := os.ReadFile("../../docs/architecture/access.md")
+	require.NoError(t, err)
+	_, table, found := strings.Cut(string(doc), "| Who looks | At whose session | They see |\n|---|---|---|\n")
+	require.True(t, found)
+	rows := 0
+	for line := range strings.Lines(table) {
+		cells := strings.Split(strings.Trim(line, "| \n"), " | ")
+		if len(cells) != 3 {
+			break
+		}
+		rows++
+		row := cells[0] + " | " + cells[1]
+		require.NotEmpty(t, looks[row], "no example of: %s", row)
+		for _, l := range looks[row] {
+			t.Run(row, func(t *testing.T) {
+				t.Parallel()
+				require.Equal(t, cells[2], w.told(l.as, l.tag), "%v at %s", l.as, l.tag)
+			})
+		}
+	}
+	require.Len(t, looks, rows, "an example has no row in the table")
+}
+
+// A number says something too.
+func TestTotalsLeaveOutWhatIsNotSeen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	count := func(as who, people string) int {
+		_, answer := w.call(as, "/prosa.v1.SessionsService/List", `{`+window+`,"limit":1,"people":[`+people+`]}`)
+		var list struct{ TotalCount string }
+		require.NoError(t, json.Unmarshal([]byte(answer), &list))
+		n := 0
+		_, _ = fmt.Sscan(list.TotalCount, &n)
+		_, answer = w.call(as, "/prosa.v1.AnalyticsService/GetReport", `{`+window+`,"report":"models","people":[`+people+`]}`)
+		require.Equal(t, n, strings.Count(answer, "model-"), answer)
+		return n
+	}
+	require.Equal(t, 3, count(panel("bia", "acme"), `"bia"`))
+	require.Equal(t, 2, count(panel("bia", "acme"), `"caio"`), "without the private one")
+	require.Equal(t, 5, count(panel("bia", "acme"), ``))
+	require.Zero(t, count(panel("bia", "acme"), `"davi"`))
+	require.Zero(t, count(panel("bia", "acme"), `"nobody"`), "an unknown person is not everyone")
+	require.Equal(t, 2, count(panel("ana", "acme"), `"bia"`))
+	require.Equal(t, 3, count(device("davi"), ``))
+}
+
+// What is not there and what may not be seen look the same.
+func TestRefusalTellsNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for _, procedure := range []string{"Get", "GetRaw", "SetPrivate"} {
+		for _, id := range []string{"id-davi", "id-hidden-davi", "id-fay"} {
+			status, answer := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"`+id+`"}`)
+			missing, other := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"id-none"}`)
+			require.Equal(t, missing, status)
+			require.Equal(t, other, strings.ReplaceAll(answer, id, "id-none"))
+		}
+	}
+	// Figures do not open a session either.
+	status, _ := w.call(panel("ana", "acme"), "/prosa.v1.SessionsService/Get", `{"id":"id-bia"}`)
+	require.Equal(t, http.StatusNotFound, status)
+	for _, procedure := range []string{"Rename", "Revoke"} {
+		status, answer := w.call(panel("davi", "acme"), "/prosa.v1.DevicesService/"+procedure, `{"id":"device-bia","friendlyName":"mine"}`)
+		missing, other := w.call(panel("davi", "acme"), "/prosa.v1.DevicesService/"+procedure, `{"id":"device-none","friendlyName":"mine"}`)
+		require.Equal(t, http.StatusNotFound, status)
+		require.Equal(t, missing, status)
+		require.Equal(t, other, strings.ReplaceAll(answer, "device-bia", "device-none"))
+	}
+	var name string
+	require.NoError(t, w.pool.QueryRow(t.Context(), `SELECT friendly_name FROM devices WHERE id = 'device-bia' AND revoked_at IS NULL`).Scan(&name))
+	require.Equal(t, "laptop-bia", name)
+}
+
+// callers are one of each kind, in the order of the levels of the panel.
+func callers() []who {
+	return []who{
+		{},
+		{"Authorization": "Admin " + adminToken},
+		panel("alone", ""),
+		panel("bia", "acme"),
+		panel("rui", "acme"),
+		panel("ana", "acme"),
+		device("bia"),
+		app("bia"),
+	}
+}
+
+// Every procedure has a rule, and the rule holds for every kind of caller.
+func TestEveryProcedureHasARule(t *testing.T) {
+	t.Parallel()
+	var procedures []string
+	protoregistry.GlobalFiles.RangeFilesByPackage("prosa.v1", func(f protoreflect.FileDescriptor) bool {
+		for i := range f.Services().Len() {
+			service := f.Services().Get(i)
+			for j := range service.Methods().Len() {
+				procedures = append(procedures, fmt.Sprintf("/%s/%s", service.FullName(), service.Methods().Get(j).Name()))
+			}
+		}
+		return true
+	})
+	require.Greater(t, len(procedures), 40)
+	source, err := os.ReadFile("server.go")
+	require.NoError(t, err)
+	for _, route := range regexp.MustCompile(`mux\.Handle(?:Func)?\("([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
+		procedures = append(procedures, route[1])
+	}
+	for _, p := range procedures {
+		require.Contains(t, auth.Rules, p, "give it a rule")
+	}
+	require.Len(t, auth.Rules, len(procedures), "a rule has no procedure")
+
+	w := newWorld(t)
+	w.exec(`INSERT INTO people(id, name) VALUES ('alone', 'alone')`)
+	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('alone@example.com', 'alone')`)
+	for _, p := range procedures {
+		if p == "/sse/events" {
+			continue // TestLiveEventsAreOnlyOfWhatIsRead
+		}
+		rule := auth.Rules[p]
+		for i, as := range callers() {
+			allowed := rule.Public
+			switch {
+			case i == 6:
+				allowed = allowed || rule.Device
+			case i == 7:
+				allowed = allowed || rule.App
+			case i > 0 && rule.Panel != auth.NoPanel:
+				allowed = i >= int(rule.Panel)
+			}
+			if allowed && slices.Contains([]string{"Leave", "Revoke", "Delete"}, p[strings.LastIndex(p, "/")+1:]) {
+				continue // it would change who is there
+			}
+			status, answer := w.call(as, p, `{}`)
+			refused := status == http.StatusUnauthorized || status == http.StatusForbidden || strings.Contains(answer, "not in this organization")
+			if p == "/prosa.v1.OrganizationsService/Create" && strings.Contains(answer, "Only the owner") {
+				refused = false
+			}
+			require.Equal(t, allowed, !refused, "%s as %v: %d %s", p, as, status, answer)
+		}
+	}
+}
+
+// Someone is woken only by sessions they may read, and stops being so with the
+// rule that let them.
+func TestLiveEventsAreOnlyOfWhatIsRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.URL+"/sse/events", nil)
+	require.NoError(t, err)
+	for _, as := range []who{{}, device("bia"), app("bia"), panel("nobody", "acme"), panel("bia", "other"), panel("eva", "acme")} {
+		req.Header = http.Header{}
+		for k, v := range as {
+			req.Header.Set(k, v)
+		}
+		resp, err := w.Client().Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode, "%v", as)
+	}
+	for k, v := range panel("davi", "acme") {
+		req.Header.Set(k, v)
+	}
+	resp, err := w.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	lines := bufio.NewScanner(resp.Body)
+	var text bytes.Buffer
+	until := func(id string) string {
+		for lines.Scan() {
+			text.WriteString(lines.Text() + "\n")
+			if lines.Text() == id {
+				break
+			}
+		}
+		require.NoError(t, lines.Err())
+		defer text.Reset()
+		return text.String()
+	}
+	until("")
+	touch := func(ids ...string) {
+		w.exec(`WITH touched AS (UPDATE sync_state SET last_synced_at = NOW() WHERE session_id = ANY($1))
+			UPDATE sessions SET raw_hash = raw_hash || '+' WHERE id = ANY($1)`, ids)
+	}
+	touch("id-hugo", "id-ana", "id-fay", "id-hidden-bia") // figures, nothing, elsewhere, private
+	touch("id-bia")
+	got := until("data: id-bia")
+	require.Equal(t, 1, strings.Count(got, "data: "), got)
+	w.exec(`DELETE FROM team_access WHERE viewer_team = 'platform'`)
+	touch("id-bia")
+	touch("id-davi")
+	got = until("data: id-davi")
+	require.Equal(t, 1, strings.Count(got, "data: "), got)
+}

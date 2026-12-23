@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/server/auth"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,7 +26,7 @@ func TestSSEForwardsSessionChanges(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
-	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
+	server := httptest.NewServer(NewSSEHandler(auth.New(pool, "admin-token", "")))
 	t.Cleanup(server.Close)
 
 	resp := openSSE(t, ctx, server)
@@ -69,6 +71,7 @@ func readSSE(t *testing.T, ctx context.Context, server *httptest.Server, last st
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Admin admin-token")
+	req.Header.Set(auth.EmailHeader, testOwner)
 	if last != "" {
 		req.Header.Set("Last-Event-ID", last)
 	}
@@ -99,7 +102,7 @@ func TestSSEResumesWhereTheStreamEnded(t *testing.T) {
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
+	server := httptest.NewServer(NewSSEHandler(auth.New(pool, "admin-token", "")))
 	t.Cleanup(server.Close)
 	begin := func(id string) pgx.Tx {
 		tx, err := pool.Begin(ctx)
@@ -138,7 +141,7 @@ func TestSSESendsAPushBetweenBatchesOnce(t *testing.T) {
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	events := NewSSEHandler(pool, "admin-token")
+	events := NewSSEHandler(auth.New(pool, "admin-token", ""))
 	read, meanwhile := events.changed, sync.Once{}
 	events.changed = func(ctx context.Context, since, until, after string) ([]string, string, error) {
 		sessions, now, err := read(ctx, since, until, after)
@@ -173,7 +176,7 @@ func TestSSECountsTheSameLiveAndAfterABreak(t *testing.T) {
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
 	push := newPusher(t, ctx, pool)
-	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
+	server := httptest.NewServer(NewSSEHandler(auth.New(pool, "admin-token", "")))
 	t.Cleanup(server.Close)
 	push("from", "", "1")
 	push("to", "", "1")
@@ -193,7 +196,7 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	defer cancel()
 	admin := newHandlersPostgresPool(t, ctx)
 	pool, listeners := namedPool(t, ctx, admin, 4)
-	events := NewSSEHandler(pool, "admin-token")
+	events := NewSSEHandler(auth.New(pool, "admin-token", ""))
 	server := httptest.NewServer(events)
 	t.Cleanup(server.Close)
 
@@ -209,6 +212,7 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 					continue
 				}
 				req.Header.Set("Authorization", "Admin admin-token")
+				req.Header.Set(auth.EmailHeader, testOwner)
 				if resp, err := server.Client().Do(req); err == nil {
 					_, _ = bufio.NewReader(resp.Body).ReadString('\n')
 					leave()
@@ -296,7 +300,7 @@ func TestSSEStreamsShareOneConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	small, listeners := namedPool(t, ctx, newHandlersPostgresPool(t, ctx), 1)
-	events := NewSSEHandler(small, "admin-token")
+	events := NewSSEHandler(auth.New(small, "admin-token", ""))
 	server := httptest.NewServer(events)
 	t.Cleanup(server.Close)
 
@@ -345,7 +349,7 @@ func TestSSEStreamsEndWithTheirConnection(t *testing.T) {
 	defer cancel()
 	pool := newHandlersPostgresPool(t, ctx)
 	named, _ := namedPool(t, ctx, pool, 4)
-	server := httptest.NewServer(NewSSEHandler(named, "admin-token"))
+	server := httptest.NewServer(NewSSEHandler(auth.New(named, "admin-token", "")))
 	t.Cleanup(server.Close)
 
 	first, second := openSSE(t, ctx, server), openSSE(t, ctx, server)
@@ -392,6 +396,7 @@ func openSSE(t *testing.T, ctx context.Context, server *httptest.Server) *http.R
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Admin admin-token")
+	req.Header.Set(auth.EmailHeader, testOwner)
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)

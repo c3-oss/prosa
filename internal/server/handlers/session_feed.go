@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
 const (
@@ -250,4 +252,18 @@ func (f *sessionFeed) changed(ctx context.Context, since, until, after string) (
 	}
 	err = f.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&now)
 	return nil, now, err
+}
+
+// readable keeps the sessions that the scope lets the caller read.
+func (f *sessionFeed) readable(ctx context.Context, scope auth.Scope, sessions []string) ([]string, error) {
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
+	defer cancel()
+	rows, err := scope.Reader(f.pool).Query(ctx, `SELECT id FROM sessions WHERE id = ANY($1) AND readable ORDER BY id`, sessions)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

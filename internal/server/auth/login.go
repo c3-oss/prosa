@@ -132,8 +132,10 @@ type ApproveResult struct {
 	ClientState string
 }
 
-// Approve flips PENDING → APPROVED and mints a one-time auth code.
-func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult, error) {
+// Approve flips PENDING → APPROVED and mints a one-time auth code. The device
+// will belong to the caller, in the organization they are in. keepEarlier makes
+// private what it sends from before now.
+func (s *Service) Approve(ctx context.Context, caller Caller, requestID string, keepEarlier bool) (ApproveResult, error) {
 	var (
 		state, redirectURI, clientState string
 		expiresAt                       time.Time
@@ -163,9 +165,10 @@ func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult,
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE auth_codes
-		SET state = $1, code = $2, approved_at = $3
+		SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
+		    private_before = CASE WHEN $8 THEN $3::timestamptz END
 		WHERE request_id = $4 AND state = $5
-	`, StateApproved, code, now, requestID, StatePending)
+	`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, keepEarlier)
 	if err != nil {
 		return ApproveResult{}, fmt.Errorf("approve request: %w", err)
 	}
@@ -195,13 +198,16 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 
 	var (
 		state, challenge, storedRedirect, hostname, fingerprint string
+		organization, person                                    string
 		expiresAt                                               time.Time
+		privateBefore                                           *time.Time
 	)
 	err = tx.QueryRow(ctx, `
-		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at
+		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at,
+		       COALESCE(organization_id, ''), COALESCE(person_id, ''), private_before
 		FROM auth_codes WHERE code = $1
 		FOR UPDATE
-	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt)
+	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt, &organization, &person, &privateBefore)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExchangeResult{}, fmt.Errorf("unknown code")
 	}
@@ -234,20 +240,9 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 	if err != nil {
 		return ExchangeResult{}, err
 	}
-	deviceID := fingerprint
-
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET
-			hostname         = EXCLUDED.hostname,
-			friendly_name    = CASE WHEN EXCLUDED.friendly_name = ''
-			                        THEN devices.friendly_name
-			                        ELSE EXCLUDED.friendly_name END,
-			fingerprinted_at = EXCLUDED.fingerprinted_at,
-			revoked_at       = NULL
-	`, deviceID, hostname, fingerprint, hostname, now); err != nil {
-		return ExchangeResult{}, fmt.Errorf("upsert device: %w", err)
+	deviceID, err := saveDevice(ctx, tx, organization, person, hostname, fingerprint, now, privateBefore)
+	if err != nil {
+		return ExchangeResult{}, err
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, $2)
@@ -267,6 +262,52 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		return ExchangeResult{}, err
 	}
 	return ExchangeResult{Token: raw, DeviceID: deviceID}, nil
+}
+
+// saveDevice gives the machine a row of its own for each person and organization
+// on it, so that nobody takes over the device of someone else by naming it. The
+// first one has the fingerprint for an ID.
+func saveDevice(ctx context.Context, tx pgx.Tx, organization, person, hostname, fingerprint string, now time.Time, privateBefore *time.Time) (string, error) {
+	var in bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM organization_people WHERE organization_id = $1 AND person_id = $2 AND left_at IS NULL
+		)`, organization, person).Scan(&in); err != nil {
+		return "", fmt.Errorf("check person: %w", err)
+	}
+	if !in {
+		return "", errors.New("the person who approved this is no longer in the organization")
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, hashtext($1))`, fingerprint); err != nil {
+		return "", fmt.Errorf("lock device: %w", err)
+	}
+	var id string
+	err := tx.QueryRow(ctx, `
+		UPDATE devices SET
+			hostname         = $4,
+			friendly_name    = CASE WHEN $4 = '' THEN friendly_name ELSE $4 END,
+			fingerprinted_at = $5,
+			private_before   = $6,
+			revoked_at       = NULL
+		WHERE id = (
+			SELECT id FROM devices WHERE organization_id = $1 AND person_id = $2 AND machine_id = $3
+			ORDER BY id = $3 DESC, id LIMIT 1
+		)
+		RETURNING id`, organization, person, fingerprint, hostname, now, privateBefore).Scan(&id)
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return id, err
+	}
+	other, err := newRequestID()
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at, organization_id, person_id, private_before)
+		SELECT CASE WHEN EXISTS (SELECT 1 FROM devices WHERE id = $1) THEN $2 ELSE $1 END, $3, $1, $3, $4, $5, $6, $7
+		RETURNING id`, fingerprint, other, hostname, now, organization, person, privateBefore).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("save device: %w", err)
+	}
+	return id, nil
 }
 
 func validateLoopbackRedirect(raw string) error {
@@ -317,30 +358,6 @@ func newBearer() (raw, hash string, err error) {
 	raw = hex.EncodeToString(b)
 	hash = HashBearer(raw)
 	return raw, hash, nil
-}
-
-// DeviceFromBearer looks up the device_id bound to a bearer presented
-// in an Authorization header. Returns ErrUnknownToken when no row
-// matches OR when the row was revoked.
-func (s *Service) DeviceFromBearer(ctx context.Context, bearer string) (string, error) {
-	hash := HashBearer(bearer)
-	var (
-		deviceID  string
-		revokedAt *time.Time
-	)
-	err := s.Pool.QueryRow(ctx, `
-		SELECT device_id, revoked_at FROM device_tokens WHERE token_hash = $1
-	`, hash).Scan(&deviceID, &revokedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrUnknownToken
-	}
-	if err != nil {
-		return "", err
-	}
-	if revokedAt != nil {
-		return "", ErrUnknownToken
-	}
-	return deviceID, nil
 }
 
 // HashBearer returns the canonical sha256 hash we store.

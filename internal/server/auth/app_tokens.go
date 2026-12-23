@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 const appTokenPrefix = "prosa_app_"
@@ -23,8 +21,9 @@ type AppTokenRecord struct {
 	RevokedAt  *time.Time
 }
 
-// CreateAppToken inserts a new app token and returns its plaintext secret once.
-func (s *Service) CreateAppToken(ctx context.Context, name string) (AppTokenRecord, string, error) {
+// CreateAppToken makes a token that reads the caller's own sessions, and returns
+// its plaintext secret once.
+func (s *Service) CreateAppToken(ctx context.Context, caller Caller, name string) (AppTokenRecord, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return AppTokenRecord{}, "", errors.New("name required")
@@ -39,9 +38,9 @@ func (s *Service) CreateAppToken(ctx context.Context, name string) (AppTokenReco
 	}
 	createdAt := time.Now().UTC()
 	if _, err := s.Pool.Exec(ctx, `
-		INSERT INTO app_tokens(id, name, token_hash, created_at)
-		VALUES ($1, $2, $3, $4)
-	`, id, name, hash, createdAt); err != nil {
+		INSERT INTO app_tokens(id, name, token_hash, created_at, organization_id, person_id)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, id, name, hash, createdAt, caller.Organization, caller.Person); err != nil {
 		return AppTokenRecord{}, "", fmt.Errorf("insert app token: %w", err)
 	}
 	return AppTokenRecord{
@@ -51,13 +50,14 @@ func (s *Service) CreateAppToken(ctx context.Context, name string) (AppTokenReco
 	}, secret, nil
 }
 
-// ListAppTokens returns app tokens newest first, including revoked rows.
-func (s *Service) ListAppTokens(ctx context.Context) ([]AppTokenRecord, error) {
+// ListAppTokens returns the caller's app tokens newest first, including revoked rows.
+func (s *Service) ListAppTokens(ctx context.Context, caller Caller) ([]AppTokenRecord, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, name, created_at, last_used_at, revoked_at
 		FROM app_tokens
+		WHERE organization_id = $1 AND person_id = $2
 		ORDER BY created_at DESC
-	`)
+	`, caller.Organization, caller.Person)
 	if err != nil {
 		return nil, err
 	}
@@ -77,8 +77,8 @@ func (s *Service) ListAppTokens(ctx context.Context) ([]AppTokenRecord, error) {
 	return out, nil
 }
 
-// RevokeAppToken marks a token revoked. Unknown ids are treated as no-ops.
-func (s *Service) RevokeAppToken(ctx context.Context, id string) error {
+// RevokeAppToken marks a token of the caller revoked. Others are treated as no-ops.
+func (s *Service) RevokeAppToken(ctx context.Context, caller Caller, id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return errors.New("id required")
@@ -86,35 +86,9 @@ func (s *Service) RevokeAppToken(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE app_tokens
 		SET revoked_at = COALESCE(revoked_at, NOW())
-		WHERE id = $1
-	`, id)
+		WHERE id = $1 AND organization_id = $2 AND person_id = $3
+	`, id, caller.Organization, caller.Person)
 	return err
-}
-
-// AppTokenFromBearer resolves a live app token from an Authorization secret.
-func (s *Service) AppTokenFromBearer(ctx context.Context, bearer string) (AppToken, error) {
-	hash := HashBearer(bearer)
-	var (
-		id        string
-		name      string
-		revokedAt *time.Time
-	)
-	err := s.Pool.QueryRow(ctx, `
-		SELECT id, name, revoked_at FROM app_tokens WHERE token_hash = $1
-	`, hash).Scan(&id, &name, &revokedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return AppToken{}, ErrUnknownToken
-	}
-	if err != nil {
-		return AppToken{}, err
-	}
-	if revokedAt != nil {
-		return AppToken{}, ErrUnknownToken
-	}
-	if _, err := s.Pool.Exec(ctx, `UPDATE app_tokens SET last_used_at = NOW() WHERE id = $1`, id); err != nil {
-		return AppToken{}, err
-	}
-	return AppToken{ID: id, Name: name}, nil
 }
 
 func newAppTokenID() (string, error) {

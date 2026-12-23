@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/server/auth"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -134,8 +136,17 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			run := liveRun(func() {})
-			none := func(context.Context, string, string, string) ([]string, string, error) { return nil, "1:1:", nil }
-			h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, changed: none, writeLimit: 50 * time.Millisecond}
+			h := &SSEHandler{
+				caller: func(context.Context, http.Header) (auth.Caller, error) { return testCaller, nil },
+				feed:   &sessionFeed{run: run},
+				changed: func(context.Context, string, string, string) ([]string, string, error) {
+					return []string{"one"}, "1:1:", nil
+				},
+				readable: func(_ context.Context, _ auth.Scope, sessions []string) ([]string, error) {
+					return sessions, nil
+				},
+				writeLimit: 50 * time.Millisecond,
+			}
 			ended := make(chan struct{})
 			client, server := net.Pipe()
 			conns := make(chan net.Conn, 1)
@@ -151,7 +162,7 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 				_ = srv.Close()
 			})
 
-			_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: prosa\r\nAuthorization: Admin admin-token\r\n\r\n")
+			_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: prosa\r\nAuthorization: Admin admin-token\r\nProsa-Email: "+testOwner+"\r\n\r\n")
 			require.NoError(t, err)
 			if tc.readUntil != "" {
 				in := bufio.NewReader(client)
