@@ -42,7 +42,7 @@ const pages = [
 if (!pages.length) throw new Error('no page has ' + filter);
 
 // --- what is measured, in the page --------------------------------------------------
-function measure() {
+function measure(wide) {
   const found = [];
   const root = document.documentElement;
   const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only');
@@ -54,9 +54,9 @@ function measure() {
   // What people wrote may be cut, with the whole of it a click away.
   const written = '.cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name';
 
-  if (root.scrollWidth > innerWidth) {
-    const wide = [...document.body.querySelectorAll('*')].filter(el => shown(el) && el.getBoundingClientRect().right > innerWidth + 1);
-    say('scrolls sideways', wide.at(-1) ?? root);
+  if (root.scrollWidth > wide) {
+    const past = [...document.body.querySelectorAll('*')].filter(el => shown(el) && el.getBoundingClientRect().right > wide + 1);
+    say('scrolls sideways', past.at(-1) ?? root);
   }
   // The nearest element that cuts what leaves it or scrolls it, and the layer
   // that lies over the page.
@@ -93,7 +93,7 @@ function measure() {
       const edge = clip.getBoundingClientRect();
       if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
       if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
-    } else if (!scrolls && box.right > innerWidth + 1) say('outside', el);
+    } else if (!scrolls && box.right > wide + 1) say('outside', el);
     const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
@@ -185,7 +185,7 @@ async function openTab() {
     const ready = Date.now();
     for (const width of widths) {
       await say('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
-      const found = await run(`new Promise(done => requestAnimationFrame(() => done((${measure})())))`);
+      const found = await run(`new Promise(done => requestAnimationFrame(() => done((${measure})(${width}))))`);
       for (const { kind, where, text } of found) {
         const key = [kind, where, text].join('\t');
         const at = report.get(key) ?? { pages: new Set(), langs: new Set(), widths: new Set(), shapes: new Set() };
