@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 
 	"github.com/c3-oss/prosa/internal/cli/render"
@@ -163,7 +164,6 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// runSetupAuth fast-paths when auth.json already names the same server.
 func printSetupOwner(owner string, interactive bool) {
 	if interactive {
 		fmt.Fprintf(os.Stdout, "%s person       %s\n", render.StyleSuccess.Render("✓"), owner)
@@ -172,22 +172,36 @@ func printSetupOwner(owner string, interactive bool) {
 	}
 }
 
+// keepLogin says whether the login that auth.json has for this server still holds.
+// One that the server refuses has ended, and a new one follows.
+func keepLogin(ctx context.Context, server string, interactive bool) bool {
+	existing, err := rpc.LoadAuth()
+	if err != nil || rpc.NormalizeServerURL(existing.Server) != rpc.NormalizeServerURL(server) {
+		return false
+	}
+	owner, err := deviceOwner(ctx, existing.Server, existing.Token)
+	mark, text, status := render.StyleSuccess.Render("✓"), "already approved", "cached"
+	switch {
+	case connect.CodeOf(err) == connect.CodeUnauthenticated:
+		mark, text, status = render.StyleWarning.Render("·"), "the saved login has ended", "ended"
+	case err != nil:
+		mark, text, status = render.StyleWarning.Render("·"), "approved before, and the server did not answer to check it", "unchecked"
+	}
+	if interactive {
+		fmt.Fprintf(os.Stdout, "%s auth         %s\n", mark, render.StyleMuted.Render(text))
+	} else {
+		fmt.Fprintf(os.Stdout, "step=auth\tstatus=%s\n", status)
+	}
+	// Whoever shares the server has to see whose the sessions will be, and where.
+	if owner != "" {
+		printSetupOwner(owner, interactive)
+	}
+	return status != "ended"
+}
+
 func runSetupAuth(ctx context.Context, server string, interactive bool) error {
-	if existing, err := rpc.LoadAuth(); err == nil {
-		if rpc.NormalizeServerURL(existing.Server) == rpc.NormalizeServerURL(server) {
-			if interactive {
-				fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-					render.StyleSuccess.Render("✓"),
-					render.StyleMuted.Render("already approved"))
-			} else {
-				fmt.Fprintln(os.Stdout, "step=auth\tstatus=cached")
-			}
-			// Someone in two organizations has to see where the sessions go.
-			if owner := deviceOwner(ctx, existing.Server, existing.Token); owner != "" {
-				printSetupOwner(owner, interactive)
-			}
-			return nil
-		}
+	if keepLogin(ctx, server, interactive) {
+		return nil
 	}
 	if interactive {
 		fmt.Fprintf(os.Stdout, "%s auth         %s\n",

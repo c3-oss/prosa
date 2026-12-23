@@ -132,25 +132,29 @@ func pkceLogin(ctx context.Context, server string, onPending func(url string), o
 		return err
 	}
 	if onApproved != nil {
-		onApproved(deviceOwner(ctx, server, exchange.Msg.Token))
+		owner, _ := deviceOwner(ctx, server, exchange.Msg.Token)
+		onApproved(owner)
 	}
 	return nil
 }
 
 // deviceOwner says whose the device is and in which organization. It is empty
-// for someone alone, and when the server does not say.
-func deviceOwner(ctx context.Context, server, token string) string {
+// for someone alone. The error is of a login that ended, or that could not be
+// checked.
+func deviceOwner(ctx context.Context, server, token string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	who, err := rpc.AuthAs(server, token).Whoami(ctx, connect.NewRequest(&prosav1.WhoamiRequest{}))
 	switch {
+	case connect.CodeOf(err) == connect.CodeUnimplemented: // an older server
+		return "", nil
 	case err != nil:
 		slog.Debug("owner of the device not read", "err", err)
-		return ""
+		return "", err
 	case who.Msg.Organization == "":
-		return who.Msg.Person
+		return who.Msg.Person, nil
 	}
-	return who.Msg.Person + ", " + who.Msg.Organization
+	return who.Msg.Person + ", " + who.Msg.Organization, nil
 }
 
 func newPKCEPair() (verifier, challenge, clientState string, err error) {
