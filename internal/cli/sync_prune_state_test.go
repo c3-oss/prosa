@@ -188,6 +188,14 @@ func TestReconcileLeavesWhatAnotherPersonSent(t *testing.T) {
 	require.Zero(t, counts.errs)
 	require.Equal(t, 1, counts.sent)
 
+	// From another computer the server tells it only when it is sent.
+	fx.addSession(t, ctx, "dev", "copied")
+	fx.fake.pushErr = connect.NewError(connect.CodeAlreadyExists, errors.New("under another person"))
+	counts, err = reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Zero(t, counts.skipped)
+	require.Greater(t, counts.elsewhere, 1)
+
 	outcome, err := fx.pusher.pushChunkError(connect.NewError(connect.CodeAlreadyExists, errors.New("under another person")))
 	require.NoError(t, err)
 	require.Equal(t, pushSkippedElsewhere, outcome)

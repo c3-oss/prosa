@@ -129,8 +129,10 @@ func reconcileWithServer(
 		switch outcome {
 		case pushImported:
 			counts.sent++
-		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedElsewhere:
+		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
 			counts.skipped++
+		case pushSkippedElsewhere:
+			counts.elsewhere++
 		case pushFailed:
 			counts.errs++
 			push.log().WarnContext(ctx, "reconcile push failed", "session", sid, "err", perr)

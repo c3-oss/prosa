@@ -34,7 +34,7 @@ type syncJSONSummary struct {
 	CatchupSent    int    `json:"catchup_sent"`
 	CatchupSkipped int    `json:"catchup_skipped"`
 	CatchupErrors  int    `json:"catchup_errors"`
-	// Elsewhere counts the sessions that stay under another login of this computer.
+	// Elsewhere counts the sessions that stay under another login.
 	Elsewhere int `json:"elsewhere"`
 	// PrunableSessions/PrunableBytes advertise what `prosa prune` would
 	// reclaim; emitted even when zero to keep the shape stable.

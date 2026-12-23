@@ -74,7 +74,7 @@ const (
 	pushSkippedRemoteUnavailable
 	pushSkippedNoUsage
 	pushSkippedPruned
-	pushSkippedElsewhere // it is on the server under another login of this computer
+	pushSkippedElsewhere // it is on the server under another login
 )
 
 const (
