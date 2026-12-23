@@ -452,7 +452,7 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	}
 	turns := p.readTurns(ctx, run, from, &page)
 	waits := run.State != runs.Saved && !runs.Ended(run.State)
-	page.TurnGroups = append(page.TurnGroups, pendingGroups(resp.Msg.Messages, turns, waits || page.SessionURL == "")...)
+	page.TurnGroups = append(page.TurnGroups, pendingGroups(resp.Msg.Messages, turns, page.From, waits || page.SessionURL == "")...)
 	if waits && run.LiveText != "" {
 		page.Live = render.Markdown(run.LiveText)
 	}
