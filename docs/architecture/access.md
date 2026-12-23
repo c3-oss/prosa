@@ -87,7 +87,8 @@ another one of theirs.
 
 Several people can manage at once, and a page can stay open for days. So whatever
 changes, removes, deletes or shares goes with what the page was drawn from, and
-the server compares it under the lock of the organization:
+the server compares it under the lock of the organization. All of a page is read in
+one snapshot, so what it shows and what it is compared with are of the same moment:
 
 | Asked | Refused when this has changed |
 |---|---|
@@ -159,8 +160,9 @@ and a new one has to be on one of two lists there.
 - Two **people on one computer** each send what is not on the server yet. For what
   is, a device can ask which of the sessions it holds the other person sent from
   there. It gets a yes for those, and nothing about sessions of other computers.
-  `prosa setup` keeps the login that a computer has, so the panel gives everyone
-  but a person who is alone the command to log in first.
+  `prosa setup` keeps the login that a computer has, so the panel gives the command
+  to log in first. Only the first person of a server, while nobody else is there and
+  they have one organization, gets `prosa setup` by itself.
 - **Renaming** changes only the name. **Deleting a team** deletes its rules, so it
   never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration

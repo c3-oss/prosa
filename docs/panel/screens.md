@@ -294,7 +294,7 @@ the left picks it, when there are two or more.
 ## People `/people`
 
 For an organization with more than one person. Alone, **Settings** leads here to
-invite the first other one, and the page has only that.
+invite the first other one or start another organization, and the page has only that.
 
 - **People**: who is here, with role and teams, and who was invited. Owners and
   admins invite, change and remove. An invitation has the address of the panel to
@@ -331,7 +331,7 @@ things are now. For any other reason it keeps what was chosen.
 - **Account**: the signed-in email and **Log out**.
 - **Other people**, or **Organization** when there are some: the way to People. An
   owner also starts another organization here, or deletes one that has nobody
-  else, by typing its name.
+  else, by typing its name. One without a name gets it in People first.
 - **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
   calendar period and time windows.
 
@@ -350,8 +350,9 @@ Login offers GitHub, and a development form when `PROSA_PANEL_DEV_LOGIN` is
 set. That form has a button for each person when there are several, by
 organization, and **Become someone else** in the bar comes back to it.
 
-CLI approval names the device that asks for access and has one button to approve
-it. Someone in two organizations chooses where its sessions go. In a shared one
+CLI approval names the device that asks for access and the account it would belong
+to, and has one button to approve it. **Use another account** logs out and comes back
+to the same request. In a shared organization it says where the sessions go. Someone in two organizations chooses where its sessions go. In a shared one
 they also choose if what is on the device already is only for them, which is
 marked at first. It says why it cannot approve: the request expired, was already
 answered, or the server did not answer. A request that is still open can be tried
