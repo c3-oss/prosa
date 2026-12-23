@@ -78,7 +78,8 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		here.RepoURL, here.Provider = "", ""
 	}
 
-	measure, total := measureSessions, window.sum()
+	total := window.sum()
+	measure := now.measure(measureSessions)
 	if total.Sessions == 0 {
 		measure = measureHours
 	}
@@ -157,7 +158,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"RegionURL":   opts.RegionURL(here.Region),
 		"RepoIcon":    providerIcon(here.Provider),
 		"Figures":     placeFigures(sum, prev.sum(), total, compare),
-		"Standing":    placeStanding(sum, rank, len(ranked), here.Slug == slug),
+		"Standing":    placeStanding(rank, len(ranked), here.Slug == slug),
 		"LastSeen":    lastSeen,
 		"LastSeenRel": relativeTime(lastSeen),
 		"Known":       known,
@@ -238,8 +239,8 @@ func placeFigures(sum, prev, total *tally, compare bool) []figure {
 	}
 }
 
-func placeStanding(sum *tally, rank, places int, whole bool) string {
-	if sum.Sessions == 0 || rank == 0 || !whole {
+func placeStanding(rank, places int, whole bool) string {
+	if rank == 0 || !whole {
 		return ""
 	}
 	if rank == 1 {

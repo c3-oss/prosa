@@ -267,6 +267,21 @@ func TestPagesShowHoursWhenNothingStarted(t *testing.T) {
 	}
 }
 
+// The locator is drawn by what the project has, whatever the others did.
+func TestAProjectIsOnItsOwnMap(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-2 * time.Hour)
+	p := runningPanel(t, &prosav1.Session{
+		Id: "new", Agent: "codex", ProjectRemote: "git@github.com:acme/anvil.git", FirstPrompt: "new one",
+		StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at.Add(time.Hour)), Usage: &prosav1.TokenUsage{TotalTokens: 7},
+	})
+	rocket := getPage(t, p, "/projects/acme/rocket?last=12h")
+	require.Regexp(t, `class="mini [^"]*is-here"[^>]*title="rocket[^"]*30m`, rocket)
+	require.Contains(t, rocket, "2nd busiest of 2 projects")
+	require.Contains(t, getPage(t, p, "/projects/acme/anvil?last=12h"), "Your busiest project of 1", "by sessions")
+	require.Contains(t, getPage(t, runningPanel(t), "/projects/acme/rocket?last=12h"), "Your busiest project of 1", "by hours")
+}
+
 func TestOverviewsShowHoursWhenNothingStarted(t *testing.T) {
 	setNow(t, calTime("2026-05-20", "18:00"))
 	p := runningPanel(t)
