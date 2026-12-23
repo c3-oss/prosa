@@ -26,8 +26,17 @@ type Plot struct {
 type PlotSeries struct {
 	Name  string
 	Class string
-	D     string
+
+	lower, upper edge
+	columns      bool
+	top          float64
+	height       int
+	ends         []float64 // where each column ends, with every layer
 }
+
+// edge is one side of an area: its height at each bucket, and how fast it
+// changes there when drawn as a curve.
+type edge struct{ at, slope []float64 }
 
 type Tick struct {
 	Label string
@@ -81,19 +90,13 @@ func (s Spec) Plot() Plot {
 		p.YTicks = append(p.YTicks, Tick{s.tick(v, step), round(v / top * 100)})
 	}
 
-	base := make([]float64, n)
+	base := edge{make([]float64, n), make([]float64, n)}
 	for di, d := range s.Datasets {
-		upper := make([]float64, n)
-		for i := range n {
-			v := 0.0
-			if i < len(d.Values) {
-				v = d.Values[i]
-			}
-			if s.Stacked {
-				upper[i] = base[i] + v
-			} else {
-				upper[i] = v
-			}
+		values := make([]float64, n)
+		copy(values, d.Values)
+		upper := edge{values, slopes(values)}
+		if s.Stacked {
+			upper = base.plus(upper)
 		}
 		class := d.Class
 		switch {
@@ -103,11 +106,12 @@ func (s Spec) Plot() Plot {
 		default:
 			class = "s" + strconv.Itoa(di%8+1)
 		}
-		out := PlotSeries{Name: d.Name, Class: class}
+		out := PlotSeries{Name: d.Name, Class: class, lower: base, upper: upper, columns: p.Columns, top: top, height: p.Height}
 		if p.Columns {
-			out.D = columns(base, upper, top)
-		} else {
-			out.D = area(base, upper, top)
+			out.ends = upper.at
+			if s.Stacked {
+				out.ends = stack
+			}
 		}
 		p.Series = append(p.Series, out)
 		if s.Stacked {
@@ -139,7 +143,7 @@ func (s Spec) Plot() Plot {
 	if strings.HasPrefix(s.ValueSuffix, " ") {
 		data.Unit = strings.TrimSpace(s.ValueSuffix)
 		if s.Stacked && len(s.Datasets) > 1 {
-			for _, v := range base {
+			for _, v := range base.at {
 				data.Totals = append(data.Totals, s.format(v, true))
 			}
 		}
@@ -173,36 +177,94 @@ func (p Plot) at(i, n int) float64 {
 	return round(float64(i) / float64(n-1) * 100)
 }
 
-func area(lower, upper []float64, top float64) string {
-	n := len(upper)
+// Path draws the series: with straight lines, or soft, with curves and round
+// column tops. Both go through every value.
+func (s PlotSeries) Path(soft bool) string {
+	if s.columns {
+		return s.columnPath(soft)
+	}
+	n := len(s.upper.at)
 	var b strings.Builder
-	for i, v := range upper {
-		op := "L"
-		if i == 0 {
-			op = "M"
+	line := func(e edge, from, to, step int) {
+		for i := from; i != to; i += step {
+			if soft && i != from && (e.slope[i] != 0 || e.slope[i-step] != 0 || e.at[i] != e.at[i-step]) {
+				turn := float64(step) / 3
+				fmt.Fprintf(&b, "C%s %s %s %s ", x(float64(i-step)+turn, n), s.y(e.at[i-step]+e.slope[i-step]*turn),
+					x(float64(i)-turn, n), s.y(e.at[i]-e.slope[i]*turn))
+			} else {
+				b.WriteByte('L')
+			}
+			b.WriteString(x(float64(i), n) + " " + s.y(e.at[i]))
 		}
-		fmt.Fprintf(&b, "%s%s %s", op, num(float64(i)/float64(n-1)*plotW), num(plotH-v/top*plotH))
 	}
-	for i := n - 1; i >= 0; i-- {
-		fmt.Fprintf(&b, "L%s %s", num(float64(i)/float64(n-1)*plotW), num(plotH-lower[i]/top*plotH))
+	line(s.upper, 0, n, 1)
+	line(s.lower, n-1, -1, -1)
+	return "M" + b.String()[1:] + "Z"
+}
+
+// softCorner is the radius of a column's top, in px of a chart 1000 px wide.
+const softCorner = 6.0
+
+func (s PlotSeries) columnPath(soft bool) string {
+	slot := plotW / float64(len(s.upper.at))
+	width := slot * 0.76
+	var b strings.Builder
+	for i, v := range s.upper.at {
+		low := s.lower.at[i]
+		if v-low <= 0 {
+			continue
+		}
+		left := float64(i)*slot + (slot-width)/2
+		right := left + width
+		rx, ry := min(softCorner, width/2), min(softCorner/float64(s.height)*s.top, s.ends[i])
+		bend := s.ends[i] - ry
+		if !soft || v <= bend {
+			fmt.Fprintf(&b, "M%s %sH%sV%sH%sZ", num(left), s.y(low), num(right), s.y(v), num(left))
+			continue
+		}
+		// The corner belongs to the whole column, so a layer takes the part of
+		// the arc that runs through it.
+		inset := func(at float64) float64 {
+			up := min(max(at-bend, 0)/ry, 1)
+			return rx * (1 - math.Sqrt(1-up*up))
+		}
+		from, in, out := max(low, bend), inset(low), inset(v)
+		arc := fmt.Sprintf("A%s %s 0 0 0 ", num(rx), num(ry/s.top*plotH))
+		fmt.Fprintf(&b, "M%s %sH%sV%s%s%s %sH%s%s%s %sZ", num(left+in), s.y(low), num(right-in), s.y(from),
+			arc, num(right-out), s.y(v), num(left+out), arc, num(left+in), s.y(from))
 	}
-	b.WriteString("Z")
 	return b.String()
 }
 
-func columns(lower, upper []float64, top float64) string {
-	slot := plotW / float64(len(upper))
-	width := slot * 0.76
-	var b strings.Builder
-	for i, v := range upper {
-		if v-lower[i] <= 0 {
-			continue
-		}
-		x := float64(i)*slot + (slot-width)/2
-		fmt.Fprintf(&b, "M%s %sH%sV%sH%sZ", num(x), num(plotH-lower[i]/top*plotH),
-			num(x+width), num(plotH-v/top*plotH), num(x))
+func (s PlotSeries) y(v float64) string { return num(plotH - v/s.top*plotH) }
+
+func x(i float64, n int) string { return num(i / float64(n-1) * plotW) }
+
+// slopes are the tangents of a curve that goes through every value and never
+// beyond two neighbours: level at a peak, a dip and along a flat stretch.
+func slopes(v []float64) []float64 {
+	n := len(v)
+	out := make([]float64, n)
+	if n < 2 {
+		return out
 	}
-	return b.String()
+	out[0], out[n-1] = v[1]-v[0], v[n-1]-v[n-2]
+	for i := 1; i < n-1; i++ {
+		if before, after := v[i]-v[i-1], v[i+1]-v[i]; before*after > 0 {
+			out[i] = 2 * before * after / (before + after)
+		}
+	}
+	return out
+}
+
+// plus stacks o on e. Adding the slopes too keeps every layer as thick as its
+// own curve, so layers never cross.
+func (e edge) plus(o edge) edge {
+	sum := edge{make([]float64, len(e.at)), make([]float64, len(e.at))}
+	for i := range e.at {
+		sum.at[i], sum.slope[i] = e.at[i]+o.at[i], e.slope[i]+o.slope[i]
+	}
+	return sum
 }
 
 // niceTop picks the lowest axis top that three to five round steps reach.

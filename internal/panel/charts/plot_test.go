@@ -2,6 +2,7 @@ package charts
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,61 @@ func TestPlotStacksAndTotals(t *testing.T) {
 	for _, want := range []string{`"unit":"sessions"`, `"totals":["4","5"]`, `"values":["3","5"]`} {
 		if !strings.Contains(data, want) {
 			t.Fatalf("data island misses %s: %s", want, data)
+		}
+	}
+}
+
+// The layer in the middle is empty where the one below it moves the most.
+func TestSoftPathsStayWithTheValues(t *testing.T) {
+	s := Spec{Stacked: true, Labels: make([]string, 6), Datasets: []Dataset{
+		{Name: "a", Values: []float64{0, 9, 1, 0, 0, 4}}, {Name: "b", Values: []float64{5, 0, 0, 0, 3, 3}},
+	}}
+	p := s.Plot()
+	for _, one := range p.Series {
+		if hard := one.Path(false); strings.Contains(hard, "C") {
+			t.Fatalf("a straight path bends: %s", hard)
+		}
+		if !strings.Contains(one.Path(true), "C") {
+			t.Fatal("a soft path has no curve")
+		}
+	}
+	at := func(e edge, i int, u float64) float64 {
+		h := u * u
+		c := h * u
+		return e.at[i]*(2*c-3*h+1) + e.slope[i]*(c-2*h+u) + e.at[i+1]*(3*h-2*c) + e.slope[i+1]*(c-h)
+	}
+	for k, one := range p.Series {
+		v := s.Datasets[k].Values
+		for i := range len(v) - 1 {
+			for u := 0.0; u <= 1; u += 0.05 {
+				got := at(one.upper, i, u) - at(one.lower, i, u)
+				if got < min(v[i], v[i+1])-1e-9 || got > max(v[i], v[i+1])+1e-9 {
+					t.Fatalf("%s is %.3f between %v and %v", one.Name, got, v[i], v[i+1])
+				}
+			}
+		}
+	}
+}
+
+func TestSoftColumnsRoundOnlyTheTop(t *testing.T) {
+	// The first column ends in a thick layer, the second in one thinner than
+	// the corner, the third in the lower layer.
+	p := Spec{Type: "bar", Stacked: true, Labels: []string{"x", "y", "z"}, Datasets: []Dataset{
+		{Name: "a", Values: []float64{50, 99.9, 80}}, {Name: "b", Values: []float64{50, 0.1, 0}},
+	}}.Plot()
+	for i, want := range []string{"0 2 2", "2 2 0"} {
+		var arcs []string
+		for _, col := range strings.SplitAfter(strings.TrimSuffix(p.Series[i].Path(true), "Z"), "Z") {
+			arcs = append(arcs, strconv.Itoa(strings.Count(col, "A")))
+		}
+		if i == 1 {
+			arcs = append(arcs, "0")
+		}
+		if got := strings.Join(arcs, " "); got != want {
+			t.Fatalf("series %d has %s round corners, want %s: %s", i, got, want, p.Series[i].Path(true))
+		}
+		if strings.Contains(p.Series[i].Path(false), "A") {
+			t.Fatal("a straight column bends")
 		}
 	}
 }

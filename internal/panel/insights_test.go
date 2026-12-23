@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,21 @@ func TestInsightsTopics(t *testing.T) {
 		}
 		slices.Sort(names)
 		require.Equal(t, tc.reports, names, "%s asks only for what it shows", tc.path)
+	}
+}
+
+func TestChartsFollowTheShape(t *testing.T) {
+	p, _ := newInsightsPanel(t)
+	for shape, soft := range map[string]bool{shapeSharp: false, shapeRound: true} {
+		p.cacheLook("owner@example.com", look{defaultLook.Theme, shape})
+		for _, page := range []string{"/insights", "/insights/spend"} {
+			var paths strings.Builder
+			for _, m := range regexp.MustCompile(`class="series [^"]*" d="([^"]*)"`).FindAllStringSubmatch(getPage(t, p, page), -1) {
+				paths.WriteString(m[1])
+			}
+			require.NotEmpty(t, paths.String(), page)
+			require.Equal(t, soft, strings.ContainsAny(paths.String(), "CA"), "%s in %s", page, shape)
+		}
 	}
 }
 

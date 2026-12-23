@@ -261,6 +261,9 @@ charts.Spec{
 
 - Two forms: stacked areas and stacked columns. Fewer than three points are
   always columns.
+- In Sharp, areas join their values with straight lines and columns are
+  square. In Round, areas curve and columns have round tops. A curve goes
+  through every value and stays between each two neighbours.
 - `Class` colors a series: `s1` to `s8` for chart colors, or region classes.
 - Text is HTML over the SVG, so it keeps its size at any width.
 - An agent has the same color on every page (`agentColors`). A model has the

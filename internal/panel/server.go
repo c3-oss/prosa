@@ -23,6 +23,7 @@ type Panel struct {
 	cfg     Config
 	mux     *http.ServeMux
 	views   map[string]*template.Template
+	round   map[string]*template.Template // views for the Round shape
 	cookie  *session.Manager
 	clients *rpc.Clients
 
@@ -48,10 +49,15 @@ func New(cfg Config) (*Panel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
+	round, err := roundViews(views)
+	if err != nil {
+		return nil, fmt.Errorf("clone templates: %w", err)
+	}
 	p := &Panel{
 		cfg:     cfg,
 		mux:     http.NewServeMux(),
 		views:   views,
+		round:   round,
 		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
@@ -112,6 +118,19 @@ func loadViews() (map[string]*template.Template, error) {
 			}
 		}
 		out[sp.name] = parsed
+	}
+	return out, nil
+}
+
+// roundViews are the views with charts drawn soft.
+func roundViews(views map[string]*template.Template) (map[string]*template.Template, error) {
+	out := make(map[string]*template.Template, len(views))
+	for name, view := range views {
+		c, err := view.Clone()
+		if err != nil {
+			return nil, err
+		}
+		out[name] = c.Funcs(template.FuncMap{"soft": func() bool { return true }})
 	}
 	return out, nil
 }
@@ -272,6 +291,9 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 		if m, ok := data.(map[string]any); ok {
 			l := p.currentLook(r)
 			m["Theme"], m["Shape"] = l.Theme, l.Shape
+			if l.Shape == shapeRound {
+				t = p.round[name]
+			}
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {
@@ -298,6 +320,7 @@ func templateFuncs() template.FuncMap {
 		"commas":       commas,
 		"stamp":        stamp,
 		"stampSeconds": stampSeconds,
+		"soft":         func() bool { return false },
 		"list":         func(v ...any) []any { return v },
 	}
 }

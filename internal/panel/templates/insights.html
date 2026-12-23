@@ -39,7 +39,7 @@
       {{with .Plot}}
         <span class="topic-picture mini-plot" aria-hidden="true">
           <span class="mini-top">{{.Top}}</span>
-          <svg viewBox="0 0 1000 100" preserveAspectRatio="none"{{if .Columns}} class="is-columns"{{end}}>{{range .Series}}<path class="series {{.Class}}" d="{{.D}}"/>{{end}}</svg>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none"{{if .Columns}} class="is-columns"{{end}}>{{range .Series}}<path class="series {{.Class}}" d="{{.Path soft}}"/>{{end}}</svg>
           <span class="mini-ends"><span>{{.First}}</span>{{if .Note}}<span>{{.Note}}</span>{{end}}<span>{{.Last}}</span></span>
         </span>
       {{end}}
