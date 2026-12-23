@@ -278,10 +278,26 @@ func TestAReplyDoesNotShowTheAnswerBeforeIt(t *testing.T) {
 	s = &scriptedRuns{states: []*prosav1.Run{run("done")}, messages: [][]*prosav1.RunMessage{{first, {Id: 2, Outcome: "stopped", Error: "It was not sent."}}}, turns: s.turns}
 	out.Reset()
 	w = s.watcher(t, &out, io.Discard)
-	w.message = newest
+	w.message = 2
 	_, err = w.follow(t.Context())
 	require.ErrorContains(t, err, "It was not sent.")
 	require.Empty(t, out.String())
+}
+
+// Somebody else may write to a run before its own terminal looks at it.
+func TestANewRunFollowsItsOwnPrompt(t *testing.T) {
+	at := timestamppb.Now()
+	s := &scriptedRuns{
+		states:   []*prosav1.Run{{Id: "r", State: "done", SessionId: "s"}},
+		messages: [][]*prosav1.RunMessage{{{Id: 1, Body: "draw a map", StartedAt: at, Outcome: "done", TurnsBefore: new(int64(0))}, {Id: 2, Body: "and a key", Outcome: "stopped", Error: "It was not sent."}}},
+		turns:    []*prosav1.Turn{{Role: "user", Content: "draw a map", Ts: at}, {Role: "assistant", Content: "here is the map", Ts: at}},
+	}
+	var out bytes.Buffer
+	w := s.watcher(t, &out, io.Discard)
+	w.message = opening
+	_, err := w.follow(t.Context())
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "here is the map")
 }
 
 // Two messages with the same words, seconds apart, and an answer that comes later
@@ -347,7 +363,7 @@ func TestALongAnswerIsPrintedFromItsBeginning(t *testing.T) {
 		}
 		var out bytes.Buffer
 		w := s.watcher(t, &out, io.Discard)
-		w.message = newest
+		w.message = opening
 		_, err := w.follow(t.Context())
 		return out.String(), err
 	}

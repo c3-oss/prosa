@@ -1396,5 +1396,8 @@ var esES = &Locale{
 		"A skill of this agent was refused: {refusal}":                                                                                           "Una skill de este agente se rechazó: {refusal}",
 		"The prompt of this agent is longer than prosa takes.":                                                                                   "El prompt de este agente es más largo de lo que prosa acepta.",
 		"The files of this agent could not be written: {why}":                                                                                    "No se pudieron escribir los archivos de este agente: {why}",
+
+		// a page that is behind
+		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Tus máquinas cambiaron desde que se abrió esta página. Copia lo que escribiste antes de volver a cargarla.",
 	},
 }

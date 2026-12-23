@@ -1388,5 +1388,8 @@ var ptBR = &Locale{
 		"A skill of this agent was refused: {refusal}":                                                                                           "Uma skill deste agente foi recusada: {refusal}",
 		"The prompt of this agent is longer than prosa takes.":                                                                                   "O prompt deste agente é maior do que o prosa aceita.",
 		"The files of this agent could not be written: {why}":                                                                                    "Não foi possível gravar os arquivos deste agente: {why}",
+
+		// a page that is behind
+		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Suas máquinas mudaram desde que esta página foi aberta. Copie o que você escreveu antes de carregá-la de novo.",
 	},
 }

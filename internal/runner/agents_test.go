@@ -58,7 +58,7 @@ func TestFreedomReachesEveryAgent(t *testing.T) {
 // import would put it in place of the conversation.
 func TestOnlyHelpersComeAlongWithASession(t *testing.T) {
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
-	home := t.TempDir()
+	home := filepath.Join(t.TempDir(), "[work] *")
 	dir := filepath.Join(home, "projects", "x")
 	own, helper := filepath.Join(dir, id+".jsonl"), filepath.Join(dir, id, "subagents", "agent-a1b2c3d4e5f60718.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(helper), 0o700))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -114,19 +115,26 @@ func (k kind) files(home, id string) []string {
 	var own, below string
 	switch k.name {
 	case claude:
-		own, below = filepath.Join(home, "projects", "*", id+".jsonl"), filepath.Join(home, "projects", "*", id, "subagents")
+		own, below = "projects/*/"+id+".jsonl", "projects/*/"+id+"/subagents"
 	case codex:
-		own = filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+id+".jsonl")
+		own = "sessions/*/*/*/rollout-*-"+id+".jsonl"
 	case grok:
-		own = filepath.Join(home, "sessions", "*", id, "summary.json")
+		own = "sessions/*/"+id+"/summary.json"
 	}
-	out, _ := filepath.Glob(own)
+	// The folder of a profile may have a [ in its name, which is no pattern.
+	find := func(pattern string) []string {
+		found, _ := fs.Glob(os.DirFS(home), pattern)
+		for i, name := range found {
+			found[i] = filepath.Join(home, filepath.FromSlash(name))
+		}
+		return found
+	}
+	out := find(own)
 	if len(out) == 0 {
 		return nil
 	}
 	if below != "" {
-		dirs, _ := filepath.Glob(below)
-		for _, dir := range dirs {
+		for _, dir := range find(below) {
 			_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 				if err == nil && !d.IsDir() && claudecode.IsSubagentFile(d.Name()) {
 					out = append(out, path)
