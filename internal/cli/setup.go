@@ -197,7 +197,7 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 			fmt.Fprintf(os.Stdout, "step=auth\tauth_url=%s\n", url)
 		}
 	}
-	onApproved := func() {
+	onApproved := func(owner string) {
 		if interactive {
 			// Jump back over the URL block and the "→ auth waiting" line; same
 			// redraw trick as runLogin but with the line count computed dynamically.
@@ -205,8 +205,14 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
 				render.StyleSuccess.Render("✓"),
 				render.StyleSuccess.Render("approved"))
+			if owner != "" {
+				fmt.Fprintf(os.Stdout, "%s person       %s\n", render.StyleSuccess.Render("✓"), owner)
+			}
 		} else {
 			fmt.Fprintln(os.Stdout, "step=auth\tstatus=approved")
+			if owner != "" {
+				fmt.Fprintf(os.Stdout, "step=auth\tperson=%s\n", owner)
+			}
 		}
 	}
 	return pkceLogin(ctx, server, onPending, onApproved)

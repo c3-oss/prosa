@@ -367,4 +367,4 @@ func HashBearer(bearer string) string {
 }
 
 // ErrUnknownToken is returned when a bearer doesn't map to a live row.
-var ErrUnknownToken = errors.New("unknown or revoked token")
+var ErrUnknownToken = errors.New("this device or app no longer has access")

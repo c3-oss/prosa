@@ -67,6 +67,10 @@ func (f *fakeSessionsClient) GetRaw(_ context.Context, _ *connect.Request[prosav
 	return nil, errors.New("not implemented")
 }
 
+func (f *fakeSessionsClient) SetPrivate(_ context.Context, _ *connect.Request[prosav1.SetPrivateRequest]) (*connect.Response[prosav1.SetPrivateResponse], error) {
+	return nil, errors.New("not implemented")
+}
+
 func (f *fakeSessionsClient) ListChildren(_ context.Context, _ *connect.Request[prosav1.ListChildrenRequest]) (*connect.Response[prosav1.ListChildrenResponse], error) {
 	return nil, errors.New("not implemented")
 }

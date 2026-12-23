@@ -27,7 +27,7 @@ import (
 
 // pkceLogin runs the PKCE + localhost-callback flow against server.
 // onPending is called with the authorize URL; onApproved after exchange and save.
-func pkceLogin(ctx context.Context, server string, onPending func(url string), onApproved func()) error {
+func pkceLogin(ctx context.Context, server string, onPending func(url string), onApproved func(owner string)) error {
 	verifier, challenge, clientState, err := newPKCEPair()
 	if err != nil {
 		return err
@@ -132,9 +132,25 @@ func pkceLogin(ctx context.Context, server string, onPending func(url string), o
 		return err
 	}
 	if onApproved != nil {
-		onApproved()
+		onApproved(deviceOwner(ctx, server, exchange.Msg.Token))
 	}
 	return nil
+}
+
+// deviceOwner says whose the device is and in which organization. It is empty
+// for someone alone, and when the server does not say.
+func deviceOwner(ctx context.Context, server, token string) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	who, err := rpc.AuthAs(server, token).Whoami(ctx, connect.NewRequest(&prosav1.WhoamiRequest{}))
+	switch {
+	case err != nil:
+		slog.Debug("owner of the device not read", "err", err)
+		return ""
+	case who.Msg.Organization == "":
+		return who.Msg.Person
+	}
+	return who.Msg.Person + ", " + who.Msg.Organization
 }
 
 func newPKCEPair() (verifier, challenge, clientState string, err error) {
@@ -218,12 +234,15 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintln(os.Stdout, "status\twaiting_for_approval")
 		}
 	}
-	onApproved := func() {
+	onApproved := func(owner string) {
 		if interactive {
 			fmt.Fprint(os.Stdout, "\033[4F\033[J")
 			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
 				render.StyleSuccess.Render("✓"),
 				render.StyleSuccess.Render("approved"))
+			if owner != "" {
+				fmt.Fprintf(os.Stdout, "%s person       %s\n", render.StyleSuccess.Render("✓"), owner)
+			}
 			fmt.Fprintf(os.Stdout, "%s token        %s\n",
 				render.StyleSuccess.Render("✓"),
 				styleSubtle.Render(authPathLabel()))
@@ -231,6 +250,9 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintln(os.Stdout, styleSubtle.Render("ready"))
 		} else {
 			fmt.Fprintln(os.Stdout, "status\tapproved")
+			if owner != "" {
+				fmt.Fprintf(os.Stdout, "person\t%s\n", owner)
+			}
 		}
 	}
 	return pkceLogin(ctx, server, onPending, onApproved)
