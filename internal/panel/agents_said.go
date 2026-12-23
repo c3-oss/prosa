@@ -89,10 +89,10 @@ func (s said) in(l *i18n.Locale, text string) (string, bool) {
 
 // within says a sentence of the list that stands inside another one.
 func (s said) within(l *i18n.Locale, text string) string {
-	first, size := utf8.DecodeRuneInString(text)
+	first, _ := utf8.DecodeRuneInString(text)
 	if words, ok := s.in(l, i18n.Upper(text)); ok {
 		if unicode.IsLower(first) {
-			first, size = utf8.DecodeRuneInString(words)
+			first, size := utf8.DecodeRuneInString(words)
 			words = string(unicode.ToLower(first)) + words[size:]
 		}
 		return words
