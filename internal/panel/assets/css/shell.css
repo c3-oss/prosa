@@ -100,16 +100,15 @@ html.is-waiting::before {
   text-decoration: underline;
 }
 
-.news .zero {
-  background: none;
-  color: inherit;
+.news:has(.zero) {
+  display: none;
 }
 
 .top-search .input {
   width: 210px;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 960px) {
   .top-search {
     display: none;
   }
@@ -136,7 +135,6 @@ html.is-waiting::before {
     padding: 0 16px;
   }
 
-  .top-logout,
   .top-link {
     display: none;
   }
