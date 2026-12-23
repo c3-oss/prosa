@@ -41,6 +41,7 @@ is remembered per page, and `?last=` sets it from the URL.
 | `Enter` | open the focused session |
 | `Esc` | close a menu, then the open session |
 | `←` / `→` | move along a focused chart |
+| arrows | move between the squares of the year or the punch card |
 
 ---
 
@@ -107,13 +108,13 @@ Three columns that scroll on their own: where, what, and the open session.
   drop the device first and then stack.
 - **Search** is full text over prompts and transcripts. Results are not
   grouped by parent, so a match inside a subagent shows up.
+- **Subagents** are left out. The page says how many the filters match and
+  links to the list with them (`?group_subagents=off`).
 - **Filters**: agent, project, device, profile and session kind
   (goal, workflow, ralph-loop, orchestrator).
 - **Sort** by time, project, agent, device, tokens or cost. Choosing the
   current one reverses it.
 - **Pages** of 25, 50, 100 or 200.
-
-Subagents fold into their parent. `?group_subagents=off` lists them.
 
 ## Open session
 
@@ -158,8 +159,10 @@ Answers "where did it go".
 
 ### Project page `/projects/<slug>`
 
-The slug is `owner/repo`, with the host in front outside GitHub, or a folder
-path. A page for a folder includes the folders below it.
+The slug of a repository is `owner/repo`, with the host in front outside
+GitHub. A folder in your home is its path, and any other folder has a dash in
+front: `/projects/-/tmp/build`. A page for a folder includes the folders below
+it. A page for a repository has only its own sessions.
 
 The header has the repository link, the project's rank and where it sits on
 the map. Below are the figures against the window before, activity over time,
@@ -188,6 +191,8 @@ next.
 - Issues are a guess from the text, and the page says so: a session is
   flagged when its transcript mentions error, exception, panic and similar
   words.
+- A session counts once, for its main model. Tokens and spend count every model
+  that ran in it.
 - Series are drawn per day, and per week in windows longer than 120 days.
   **all** draws the last 365 days.
 - Tokens from models with no known price are counted and left out of the

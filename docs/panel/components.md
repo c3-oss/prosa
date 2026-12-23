@@ -1,8 +1,16 @@
 # Components and tokens: prosa-panel
 
-The shared pieces of the panel. Each lives in a template under
-`internal/panel/templates/` and a stylesheet under
-`internal/panel/assets/css/`.
+The shared pieces of the panel. A screen is built from them and adds only
+what no other screen has.
+
+| Piece | Markup | Style | View type |
+| --- | --- | --- | --- |
+| [Controls](#controls) | plain HTML with a shared class | `css/controls.css` | `choice`, `pageFilters` |
+| [Page and content](#page-and-content) | `templates/components.html` | `css/components.css` | `components.go` |
+| [Charts](#charts) | `templates/charts.html` | `css/charts.css` | `charts.Plot` |
+
+`cohesion_test.go` fails when a control has none of the shared looks or when
+a style has no user.
 
 ---
 
@@ -65,9 +73,101 @@ theme. Every theme works with both.
   two typefaces need different values for the same emphasis.
 - Space: 4, 8, 12, 16, 24, 32, 48 and 72 px, as `--space-1` to `--space-8`.
 - Motion: 90 ms and 160 ms. `prefers-reduced-motion` turns it off.
+- Controls are `--control` tall: 34 px, and 40 px on phones.
+
+### Surfaces
+
+A control takes its color from the surface under it. A container that paints a
+surface sets `--btn`, `--btn-hover` and `--hover`, and controls only read
+them. The same button is light on the page and a step darker on a sheet.
+
+### Contrast
+
+Text, links and state colors reach 4.5:1 on every surface of every theme.
+`--link`, `--good` and `--bad` are the accent, `--ok` and `--danger` mixed with
+the text color until they do. `tokens_test.go` measures all of them.
 
 Fonts are self-hosted `woff2` files with their licenses beside them in
 `assets/fonts/`.
+
+---
+
+## Controls
+
+Every control has the same height, type size and corner. Pick one by what it
+does:
+
+| To | Use | Class or template |
+| --- | --- | --- |
+| do something | button | `.btn` |
+| do the one main thing of a page | primary button | `.btn .btn-primary` |
+| do something that cannot be undone | danger button | `.btn .btn-danger` |
+| do something small beside a title | quiet button | `.btn .btn-quiet` |
+| step back and forward | icon buttons side by side | `.steps` with `.btn .btn-icon` |
+| act or unfold inside running text | link button | `.link-btn` |
+| pick one of a few values | segments | `choices`, or `named-choices` with its name in front |
+| move between views of a page | tabs | `tabs` |
+| pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
+| type | input | `.input`, inside `.field` when it has a label |
+| narrow a list by name | find box | `find-project`, or `.input .input-find` |
+| remove a filter | chip | `.chip` |
+
+Three states look the same everywhere: the pointer darkens the surface, the
+current segment is filled with the text color, and focus is a 2 px ring in the
+accent. A button that cannot be used now is faded with no surface.
+
+`.tag` marks a kind, a count or a state, and is not a control. `.notice` says
+how an action ended.
+
+### Controls with a look of their own
+
+| Control | Why |
+| --- | --- |
+| Message header, tool call and "Processed" line in a [transcript](#transcript) | they belong to the bubbles, whose look is settled |
+| [Calendar blocks](#calendar-blocks) and dates | their size and color are the data |
+| Map tiles and bands | the same |
+| Tab bar at the bottom on phones | it is reached by thumb, so it is taller and always in view |
+
+---
+
+## Page and content
+
+A page is a title, its controls and then blocks. The title starts at the same
+height on every page. Blocks are 16 px apart, and sections 32 px.
+
+| Class | Lays out |
+| --- | --- |
+| `.page` | the column of content and its margins |
+| `.head` | the title with the filter row below |
+| `.stack` | sheets one under the other |
+| `.pair` | two sheets side by side |
+| `.with-aside` | content with short lists on the right |
+| `.sheet` | the surface under every chart and table |
+| `.day` | a day and what was done on it |
+
+These templates fill it:
+
+| Template | Draws |
+| --- | --- |
+| `sheet-head` | the title of a sheet and what it counts |
+| `figures` | numbers to read, each with its change and a note |
+| `figure-choices` | the same numbers when choosing one redraws the page |
+| `delta` | the change from the window before |
+| `bars` | a ranked list with a bar and a value per row |
+| `legend` | the names and totals of a chart's series |
+| `side-item` | an entry of a list beside the content |
+| `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
+| `project-head`, `project-row` | projects, one per line |
+| `repo` | the link to a repository |
+| `nothing` | why a page is empty and how to widen it |
+
+Two headers stand apart. A project's page and an open session are about one
+place, so their header is filled with the project's color.
+
+A session has the same columns in every list: time, title, agent, length,
+tokens and spend. Narrow lists fold them under the title. In the feed the
+project's color fills the cell that names it, because the feed is read by
+project.
 
 ---
 
@@ -97,20 +197,29 @@ Insights. There are six tints above zero. Each one starts at a round number
 about the same factor above the last, so one huge day leaves the others
 readable. `relief-key` prints where each tint starts.
 
+A relief takes one tab stop. The arrow keys move between its cells, `Home` and
+`End` go to its ends, and each cell reads out its date and count.
+
 ---
 
 ## Measures
 
-The row of figures on top of Home and Projects: sessions, hours, tokens and
-spend. Each has its value, the change from the window before and a short
-note. Choosing one redraws the page by it (`?by=`).
+Sessions, hours, tokens and spend, in this order on every page that has them.
+Home and Projects draw them with `figure-choices` (`?by=`), and the other pages
+with `figures`.
 
-**Hours** are the time covered by sessions. Two sessions that run at once
-count once. A session that lasts 12 hours or more was left open and adds
-none.
+**Sessions**, **tokens** and **spend** belong to the moment a session started.
 
-**Change** reads "about the same" below half a percent. Tone follows
-meaning: more flagged sessions is bad, more spend is neutral.
+**Hours** are the time covered by sessions, cut at the edges of the window, the
+day or the hour they are shown for. A session that was already running counts
+from the edge. Two sessions that run at once count once. When hours are split
+by project or region, time that several share is divided between them, so the
+parts add up to the whole. A session that lasts 12 hours or more was left open
+and adds none.
+
+**Change** reads "about the same" below half a percent. Above ten times it is
+left out, because the history starts there. Tone follows meaning: more flagged
+sessions is bad, more spend is neutral.
 
 ---
 
@@ -149,20 +258,15 @@ charts.Spec{
   always columns.
 - `Class` colors a series: `s1` to `s8` for chart colors, or region classes.
 - Text is HTML over the SVG, so it keeps its size at any width.
+- An agent has the same color on every page (`agentColors`). A model has the
+  same one across the Models page.
+- Steps of the scale have as many digits as it takes to tell them apart.
 - `charts.js` adds a line that follows the pointer or the arrow keys, and a
   tooltip with every series at that point.
 - **Show as table** opens the same data as a table.
 
-Smaller pieces in `charts.html`:
-
-| Template | Draws |
-| --- | --- |
-| `bars` | a ranked list with a bar and a value per row |
-| `counts` | the same, with names that link |
-| `legend` | the names and totals of a chart's series |
-| `relief-key` | the scale of a relief |
-| `minimap` | the map with no text, for orientation |
-| `delta` | the change from the window before |
+`charts.html` also has `relief-key`, the scale of a relief, and `minimap`, the
+map with no text, for orientation.
 
 ---
 
@@ -203,9 +307,9 @@ opens its list as a native popover.
 
 ## Fleet
 
-The layout of Profiles and Devices: a list on the left that stays in view and
-the detail beside it. `fleet.html` holds what they share, including the marks
-of each agent.
+The layout of Profiles and Devices: a list of `side-item` on the left that
+stays in view and the detail beside it. Each agent has a mark, drawn in
+`icons.html`.
 
 ---
 

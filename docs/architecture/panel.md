@@ -79,7 +79,8 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /` — Home: measures, the last year and the work of each day
 - `GET /calendar` — blocks of work by day, week, month or year
 - `GET /sessions` — the session list with search, filters, sort and pages
-- `GET /sessions/<id>` — the open session (HTMX partial);
+- `GET /sessions/<id>` — the open session (HTMX partial). A browser that
+  navigates to it is sent to `/sessions?session=<id>`;
   `/sessions/<id>/turns?before=N` returns earlier turns
 - `GET /projects` — the map of projects and the list by region
 - `GET /projects/<slug>` — one project or folder
@@ -131,18 +132,24 @@ from the index. Every page uses the same sums, so their figures agree.
   to old sessions.
 - `warm` fills it when the panel starts, recent sessions first.
 
-`fact` is one session. `tally` adds up sessions, tokens, spend and hours.
-Hours are the union of the time covered. A session that lasts 12 hours or
-more adds none.
+`fact` is one session. A window is a `selection`: the sessions that started in
+it, and the part inside it of those already running. `tally` adds up sessions,
+tokens, spend and hours. Sessions, tokens and spend come from the first group,
+and hours from both. Hours are the union of the time covered. A session that
+lasts 12 hours or more adds none, so a page loads 12 hours before its window.
 
 `places.go` maps a session to its **place**: the repository of its remote,
 or the folder it ran in. A place belongs to a **region**: the repository
-owner or a home folder.
+owner or a home folder. Its slug is its address and never names two places:
+`owner/repo`, `host/owner/repo` outside GitHub, a path below home, or a path
+after `-/` for any other folder.
 
 ### Report cache
 
 `report_cache.go` keeps the analytics reports that Insights and the project
-pages read. Equal requests in flight share one call. A report is fresh for
+pages read. Equal requests in flight share one call. A cached report keeps the
+span it was asked for, so a rate divides by the sessions of that span. A report
+is fresh for
 one minute. After that it is shown once more while a new one loads, for up
 to 15 minutes in short windows and 12 hours in the longest.
 
@@ -165,12 +172,13 @@ never collide. Handlers execute a view by name.
 Shared by every page:
 
 - `base.html` — the bar, the main area and the slot of the open session.
+- `components.html` — the parts every screen is built from. Their view types
+  are in `components.go`.
 - `filters.html` — the filter row and its chips.
-- `charts.html` — charts, ranked lists, legends, measures and the small map.
-- `fleet.html` — what Profiles and Devices have in common.
+- `charts.html` — charts, the scale of a relief and the small map.
 - `side_panel.html`, `raw_chunk.html` — the open session and its raw
   transcript.
-- `icons.html` — icons and kind badges.
+- `icons.html` — icons and the marks of the agents.
 
 One per page: `home.html`, `calendar.html`, `sessions.html`,
 `projects.html`, `place.html` (one project), `insights.html` (the summary
@@ -188,14 +196,15 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `keyboard.js` — `/` focuses the search, `j`/`k` move through the session
   feed, `Esc` closes the open session and returns the focus to its row. On
   phones the open session covers the page, which becomes inert.
-- `widgets.js` — menus, find as you type, long lists, tooltips of reliefs
-  and the rename form.
+- `widgets.js` — menus, find as you type, long lists, tooltips and arrow keys
+  of reliefs, and the rename form.
 - `charts.js` — the line and tooltip of a chart, by pointer or arrow keys.
 - `calendar.js` — places the calendar's session lists. Loaded there only.
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and updates the count of new sessions.
-- `style.css` — imports the files of `css/` in order: fonts, tokens, base
-  and controls first, then shared pieces, then one file per screen.
+- `style.css` — imports the files of `css/` in order: fonts, tokens and base,
+  then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
+  file per screen.
 - `css/tokens.css` — every color, size and duration, by theme and shape.
 - `fonts/` — Overpass, Overpass Mono and Nunito as `woff2` in latin and
   latin-ext subsets, each with its license. No page requests a font or a
@@ -322,6 +331,8 @@ applies that posture to the panel's visual direction.
 - New static asset → drop into `internal/panel/assets/`. `embed.FS` picks
   it up on rebuild. New font files also need a corresponding `@font-face`
   in `css/fonts.css`.
-- New shared piece → describe it in [`../panel/components.md`](../panel/components.md).
+- New control or block → use one from
+  [`../panel/components.md`](../panel/components.md). When none fits, add it to
+  `components.html` with its style in `components.css` and describe it there.
 - New chart → build a `charts.Spec` and call the `chart` template.
 - New panel-level decision → consider invoking `prosa-panel-ui-reviewer`.

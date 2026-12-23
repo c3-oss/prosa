@@ -49,6 +49,10 @@ accepted literals. A theme sets colors only. Corners, gaps and typeface come
 from the shape (`data-shape`), and every theme works with both shapes.
 Region and project colors (`--fam-*`, `--land`) say where work happened, so
 use them for nothing else.
+Controls and blocks come from `templates/components.html`,
+`css/controls.css` and `css/components.css`. `docs/panel/components.md` says
+which one to use for what, and `cohesion_test.go` fails on a control with a
+look of its own.
 The transcript bubbles have a settled look: preserve it unless the task asks
 for a visual change there.
 
