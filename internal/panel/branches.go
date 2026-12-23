@@ -63,7 +63,7 @@ func buildBranchMap(parent *prosav1.Session, children []*prosav1.Session, curren
 		return branch{
 			ID: s.Id, Title: title, Full: s.FirstPrompt, URL: link(s.Id), Agent: displayAgent(s.Agent),
 			Left: min(pct(a.Sub(from)), 100-width), Width: width,
-			Start: a.In(time.Local).Format("15:04"), Duration: render.HumanDuration(b.Sub(a)), Current: s.Id == current,
+			Start: clock(a), Duration: render.HumanDuration(b.Sub(a)), Current: s.Id == current,
 		}
 	}
 	out := branchMap{Span: render.HumanDuration(span)}

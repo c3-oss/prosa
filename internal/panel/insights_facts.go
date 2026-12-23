@@ -19,7 +19,7 @@ func count(n int64) string { return strconv.FormatInt(n, 10) }
 
 // heatmapStart is the Monday 52 weeks before the current week, local time.
 func heatmapStart(now time.Time) time.Time {
-	return addDays(now, -sinceMonday(now.In(time.Local))-52*7)
+	return addDays(now, -sinceMonday(localDay(now))-52*7)
 }
 
 // dayRows counts sessions per local day and agent. Every day from since to
@@ -54,8 +54,7 @@ func dayRows(facts []*fact, since, until time.Time) []*prosav1.AnalyticsRow {
 func slotRows(facts []*fact) []*prosav1.AnalyticsRow {
 	var grid punchcardGrid
 	for _, f := range facts {
-		at := f.Start.In(time.Local)
-		grid[at.Weekday()][at.Hour()]++
+		grid[localDay(f.Start).Weekday()][f.Start.In(time.Local).Hour()]++
 	}
 	var out []*prosav1.AnalyticsRow
 	for d := range grid {

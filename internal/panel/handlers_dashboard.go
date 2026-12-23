@@ -176,20 +176,14 @@ func buildHeatmap(rows []*prosav1.AnalyticsRow) heatmapView {
 		Scale:    newRelief(max),
 	}
 
-	var leadingBlanks int
-	if len(order) > 0 {
-		if t, err := time.Parse("2006-01-02", order[0]); err == nil {
-			leadingBlanks = sinceMonday(t)
-			for i := 0; i < leadingBlanks; i++ {
-				view.Cells = append(view.Cells, heatmapCell{Blank: true})
-			}
-		}
-	}
 	for i, date := range order {
 		b := buckets[date]
 		day := date
 		if t, err := time.Parse(time.DateOnly, date); err == nil {
 			day = t.Format("Mon, 2 Jan 2006")
+			for len(view.Cells)%7 != sinceMonday(t) {
+				view.Cells = append(view.Cells, heatmapCell{Blank: true})
+			}
 		}
 		view.Cells = append(view.Cells, heatmapCell{
 			Date:   date,

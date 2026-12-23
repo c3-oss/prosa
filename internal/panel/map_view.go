@@ -455,7 +455,7 @@ func newTimeline(facts []*fact, since, until time.Time) timeline {
 		tl := timeline{index: map[string]int{}, key: hourKey, until: until, step: "hour"}
 		for t := since.In(time.Local); !t.After(until); t = nextHour(t) {
 			tl.index[t.Format(hourKey)] = len(tl.labels)
-			tl.labels = append(tl.labels, t.Format("15h"))
+			tl.labels = append(tl.labels, wall(t, "15h"))
 		}
 		return tl
 	}

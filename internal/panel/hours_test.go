@@ -365,8 +365,51 @@ func TestCalendarTellsTheRepeatedHourApart(t *testing.T) {
 	w := newCalWork(facts, nil, time.Time{})
 	s := w.segments(localDay(at), nextDay(at))["2026-11-01"][0]
 	require.InDelta(t, 1.0/3, s.To-s.From, 1e-9, "as long as it ran")
+	for _, tc := range []struct{ start, length, want time.Duration }{
+		{-40 * time.Minute, 90 * time.Minute, 90 * time.Minute}, // 01:10 to 01:40
+		{-20 * time.Minute, time.Hour, time.Hour},               // 01:30 to 01:30
+		{-110 * time.Minute, 5 * time.Hour, 4 * time.Hour},      // 00:00 to 04:00, which the axis has
+	} {
+		from := at.Add(tc.start)
+		s := newCalWork([]*fact{testFact("night", "github.com/a/x", from, tc.length, 1)}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2026-11-01"][0]
+		require.InDelta(t, tc.want.Hours(), s.To-s.From, 1e-9, from)
+	}
 	require.Equal(t, "01:50 EDT to 01:10 EST", calRange(s.Start, s.End))
 	require.Equal(t, "00:50 to 02:10", calRange(at.Add(-time.Hour), at.Add(80*time.Minute)))
+}
+
+// The two hours that read 01 are told apart in lists and charts too.
+func TestRepeatedTimesNameTheirZone(t *testing.T) {
+	zone(t, "America/New_York")
+	first := time.Date(2026, 11, 1, 5, 15, 0, 0, time.UTC)
+	second := first.Add(time.Hour)
+	setNow(t, first.Add(6*time.Hour))
+	facts := []*fact{testFact("two", "github.com/a/x", second, time.Minute, 1), testFact("one", "github.com/a/y", first, time.Minute, 1)}
+	d := &calDrawing{period: newCalPeriod(calDay, "", nowFn()), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
+	column := d.grid().Columns[0]
+	require.Equal(t, []string{"01:15 EDT", "01:15 EST"}, []string{column.Entries[0].Clock, column.Entries[1].Clock})
+	require.Equal(t, []string{"01:15 EDT", "01:15 EST"}, []string{column.Tiles[0].Note, column.Tiles[1].Note})
+	require.Equal(t, "01:15 EST", newSessionLine(facts[0], "").When)
+	require.Equal(t, "Today 01:15 EDT", dayTime(first))
+	require.Equal(t, "1 Nov 2026, 01:15 EST", stamp(second))
+	require.Equal(t, []string{"00h", "01h EDT", "01h EST", "02h"}, newTimeline(facts, first.Add(-time.Hour), first.Add(2*time.Hour)).labels)
+}
+
+func TestAgendaListsADayInOrder(t *testing.T) {
+	at := func(day, clock string) time.Time { return calTime("2026-05-"+day, clock) }
+	facts := []*fact{
+		testFact("again", "github.com/acme/rocket", at("20", "00:15"), 5*time.Minute, 1),
+		testFact("between", "github.com/acme/anvil", at("20", "00:02"), time.Minute, 1),
+		testFact("open", "github.com/acme/forgotten", at("20", "00:01"), 20*time.Hour, 1),
+		testFact("late", "github.com/acme/rocket", at("19", "23:40"), 15*time.Minute, 1),
+		testFact("over", "github.com/acme/night", at("19", "23:30"), 31*time.Minute, 1),
+	}
+	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", at("23", "12:00")), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
+	var got []string
+	for _, e := range d.grid().Columns[0].Entries {
+		got = append(got, e.Clock+" "+e.Name)
+	}
+	require.Equal(t, []string{"00:00 night", "00:01 forgotten", "00:02 anvil", "00:15 rocket"}, got)
 }
 
 func TestDaysGoBackOverASkippedDate(t *testing.T) {
@@ -377,6 +420,43 @@ func TestDaysGoBackOverASkippedDate(t *testing.T) {
 	period := newCalPeriod(calDay, "2011-12-31", time.Date(2012, 2, 1, 0, 0, 0, 0, loc))
 	require.Equal(t, dayOf(2011, 12, 29), period.PrevStart)
 	require.Contains(t, calLinks{today: period.Today}.nav(period).Prev, "date=2011-12-29")
+
+	now := time.Date(2012, 2, 1, 0, 0, 0, 0, loc)
+	week := newCalPeriod(calWeek, "2011-12-31", now)
+	require.Len(t, week.Days(), 7)
+	require.Equal(t, dayOf(2011, 12, 24), week.Start)
+	before := newCalPeriod(calWeek, "2011-12-29", now)
+	require.Contains(t, calLinks{today: before.Today}.nav(before).Next, "date=2012-01-06", "seven days on, without the skipped one")
+
+	d := &calDrawing{period: newCalPeriod(calMonth, "2011-12-31", now), work: newCalWork(nil, nil, time.Time{}), fam: newFamilies()}
+	weeks := d.month(d.period.Start, nil, 3).Weeks
+	require.Equal(t, []string{"26", "27", "28", "29", "", "31", "1"}, dateNumbers(weeks[len(weeks)-1]))
+	d.period = newCalPeriod(calMonth, "2012-01-31", now)
+	require.Equal(t, []string{"26", "27", "28", "29", "", "31", "1"}, dateNumbers(d.month(d.period.Start, nil, 3).Weeks[0]))
+
+	setNow(t, now)
+	year := buildYearStrip(nil, yearStart(now), now, now, measureSessions, "", func(string) string { return "" })
+	heat := buildHeatmap(dayRows(nil, heatmapStart(now), now))
+	for _, day := range year.Days {
+		at, err := time.Parse(time.DateOnly, day.Date)
+		require.NoError(t, err)
+		require.Equal(t, sinceMonday(at)+2, day.Row, day.Date)
+	}
+	for i, cell := range heat.Cells {
+		if !cell.Blank {
+			at, err := time.Parse(time.DateOnly, cell.Date)
+			require.NoError(t, err)
+			require.Equal(t, sinceMonday(at), i%7, cell.Date)
+		}
+	}
+}
+
+func dateNumbers(week []calDate) []string {
+	out := make([]string, 0, len(week))
+	for _, day := range week {
+		out = append(out, day.Num)
+	}
+	return out
 }
 
 // St. John's went from 00:01 on 7 November 2010 back to 23:01.
@@ -392,4 +472,10 @@ func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
 	}
 	require.Equal(t, "Today", dayBucket(at))
 	require.Equal(t, []string{"2010-11-07", "codex", "1"}, dayRows([]*fact{f}, at, at)[0].Values)
+	require.Equal(t, [][]string{{"0", "23", "1"}}, [][]string{slotRows([]*fact{f})[0].Values}, "Sunday, at the hour that the clock shows")
+	require.Equal(t, "Today 23:30 NST", dayTime(at))
+	setNow(t, at.AddDate(0, 0, 5))
+	require.Equal(t, "7 Nov 23:30 NST", dayTime(at))
+	setNow(t, at.AddDate(2, 0, 0))
+	require.Equal(t, "7 Nov 2010", dayTime(at))
 }

@@ -107,7 +107,7 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 	if b := dayBucket(day); b == "Today" || b == "Yesterday" {
 		e.Label, e.Full = b, day.Format("Monday, 2 January")
 	}
-	if day.Year() != nowFn().In(time.Local).Year() {
+	if day.Year() != localDay(nowFn()).Year() {
 		e.Full += day.Format(" 2006")
 	}
 

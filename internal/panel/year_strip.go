@@ -37,7 +37,7 @@ type yearDay struct {
 
 // yearStart is the Monday the strip begins on.
 func yearStart(now time.Time) time.Time {
-	return addDays(now, -sinceMonday(now.In(time.Local))-7*(yearWeeks-1))
+	return addDays(now, -sinceMonday(localDay(now))-7*(yearWeeks-1))
 }
 
 func buildYearStrip(facts []*fact, from, windowSince, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
@@ -60,6 +60,9 @@ func buildYearStrip(facts []*fact, from, windowSince, until time.Time, measure, 
 	s := &yearStrip{Weeks: yearWeeks, Marked: marked, Today: today}
 	for i := range yearWeeks * 7 {
 		day := addDays(from, i)
+		if sinceMonday(day) != i%7 { // that date was skipped
+			continue
+		}
 		date := day.Format(time.DateOnly)
 		if date > today {
 			break

@@ -51,6 +51,7 @@ type calEntry struct {
 	Length, Count, Pop     string
 	Titles                 []sessionLine
 	More                   int
+	at                     time.Time
 }
 
 type calColumn struct {
@@ -126,7 +127,7 @@ type calDrawing struct {
 }
 
 func calRange(a, b time.Time) string {
-	from, to := exactClock(a), exactClock(b)
+	from, to := clock(a), clock(b)
 	if from == to && b.Sub(a) < time.Hour {
 		return from
 	}
@@ -413,13 +414,12 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 	}
 	for _, s := range segs {
 		e := calEntry{
-			Clock: clock(s.Start), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
+			at: s.from(), Clock: clock(s.from()), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
 			Length: formatLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s],
 		}
 		e.Titles, e.More = largestWorks(calFacts(s.Items), limit, d.sessionURL)
 		if s.Before {
-			e.Clock = clock(s.Day)
-			e.Length += " from " + s.Start.In(time.Local).Format("Mon 15:04")
+			e.Length += " from " + localDay(s.Start).Format("Mon ") + clock(s.Start)
 		}
 		if e.More == 0 {
 			e.Pop = ""
@@ -430,16 +430,12 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 		if !it.leftOpen() {
 			continue
 		}
-		e := calEntry{
-			Clock: clock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
+		out = append(out, calEntry{
+			at: it.Start, Clock: clock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
 			Length: "left open for " + formatLength(it.length()), Titles: []sessionLine{newSessionLine(it.fact, d.sessionURL(it.fact))},
-		}
-		at := 0
-		for at < len(out) && out[at].Clock <= e.Clock {
-			at++
-		}
-		out = append(out[:at], append([]calEntry{e}, out[at:]...)...)
+		})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	return out
 }
 
@@ -560,7 +556,11 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 	day := addDays(first, -sinceMonday(first))
 	for day.Before(end) {
 		week := make([]calDate, 0, 7)
-		for range 7 {
+		for column := range 7 {
+			if sinceMonday(day) != column { // the date that comes here was skipped
+				week = append(week, calDate{Outside: true})
+				continue
+			}
 			if day.Before(first) || !day.Before(end) {
 				week = append(week, calDate{Num: day.Format("2"), Outside: true})
 			} else {

@@ -49,6 +49,17 @@ func addDays(t time.Time, n int) time.Time {
 	return to
 }
 
+// stepDays moves by days that exist.
+func stepDays(day time.Time, n int) time.Time {
+	for ; n > 0; n-- {
+		day = nextDay(day)
+	}
+	for ; n < 0; n++ {
+		day = localDay(day.Add(-1))
+	}
+	return day
+}
+
 func parseDay(s string) (time.Time, bool) {
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil {

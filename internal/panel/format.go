@@ -299,25 +299,21 @@ func commas(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), ", ")
 }
 
-func clock(t time.Time) string { return t.In(time.Local).Format("15:04") }
-
-// exactClock names the zone of a time that the clock shows twice.
-func exactClock(t time.Time) string {
+// wall writes a time as the clock shows it, with the zone when it shows it
+// twice.
+func wall(t time.Time, layout string) string {
 	if repeated(t) {
-		return t.In(time.Local).Format("15:04 MST")
+		layout += " MST"
 	}
-	return clock(t)
+	return t.In(time.Local).Format(layout)
 }
+
+func clock(t time.Time) string { return wall(t, "15:04") }
 
 // stamp is a date and time in full.
-func stamp(t time.Time) string { return t.In(time.Local).Format("2 Jan 2006, 15:04") }
+func stamp(t time.Time) string { return wall(t, "2 Jan 2006, 15:04") }
 
-func stampSeconds(t time.Time) string {
-	if repeated(t) {
-		return t.In(time.Local).Format("2 Jan 2006, 15:04:05 MST")
-	}
-	return t.In(time.Local).Format("2 Jan 2006, 15:04:05")
-}
+func stampSeconds(t time.Time) string { return wall(t, "2 Jan 2006, 15:04:05") }
 
 // dayBucket names a local day: "Today", "Yesterday", or a dated weekday, with
 // the year when it is not the current one.
@@ -336,12 +332,12 @@ func dayBucket(t time.Time) string {
 
 // dayTime dates a session in a list that is not split by day.
 func dayTime(t time.Time) string {
-	now, t := nowFn().In(time.Local), t.In(time.Local)
+	day := localDay(t)
 	switch b := dayBucket(t); {
 	case b == "Today" || b == "Yesterday":
-		return b + " " + t.Format("15:04")
-	case t.Year() == now.Year():
-		return t.Format("2 Jan 15:04")
+		return b + " " + clock(t)
+	case day.Year() == localDay(nowFn()).Year():
+		return day.Format("2 Jan ") + clock(t)
 	}
-	return t.Format("2 Jan 2006")
+	return day.Format("2 Jan 2006")
 }

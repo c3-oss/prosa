@@ -47,8 +47,8 @@ func newCalPeriod(view, date string, now time.Time) calPeriod {
 	case calYear:
 		p.Start, p.End, p.PrevStart = dayOf(y, 1, 1), dayOf(y+1, 1, 1), dayOf(y-1, 1, 1)
 	default:
-		p.Start, p.End = addDays(p.Anchor, -6), addDays(p.Anchor, 1)
-		p.PrevStart = addDays(p.Start, -7)
+		p.Start, p.End = stepDays(p.Anchor, -6), nextDay(p.Anchor)
+		p.PrevStart = stepDays(p.Start, -7)
 	}
 	p.PrevTo = p.Start
 	if p.Current() {
@@ -123,7 +123,7 @@ func (l calLinks) nav(p calPeriod) calNav {
 	next := p.End
 	switch p.View {
 	case calWeek:
-		next = addDays(p.Anchor, 7)
+		next = stepDays(p.Anchor, 7)
 	case calMonth:
 		next = addDays(dayOf(p.End.Year(), p.End.Month()+1, 1), -1)
 	case calYear:

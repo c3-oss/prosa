@@ -152,6 +152,14 @@ func (w *calWork) segments(from, to time.Time) map[string][]*calSegment {
 	return out
 }
 
+// from is when the work of the day starts.
+func (s *calSegment) from() time.Time {
+	if s.Before {
+		return s.Day
+	}
+	return s.Start
+}
+
 func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 	s, next := &calSegment{Place: b.Place, Day: day}, nextDay(day)
 	var here []*fact
@@ -179,18 +187,15 @@ func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 		return nil
 	}
 	s.Before, s.Next = s.Start.Before(day), s.End.After(next)
-	from, to := s.Start, s.End
-	if s.Before {
-		from = day
-	}
+	from, to := s.from(), s.End
 	s.From, s.To = clockHours(from), 24
 	if to.Before(next) {
 		s.To = clockHours(to)
 	} else {
 		to = next
 	}
-	if s.To < s.From { // the clock went back in between
-		s.To = min(24, s.From+to.Sub(from).Hours())
+	if long := to.Sub(from).Hours(); repeated(to) && s.To < s.From+long { // the clock went back in between
+		s.To = min(24, s.From+long)
 	}
 	return s
 }

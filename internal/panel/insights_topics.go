@@ -78,7 +78,7 @@ func (s *insightsScope) timeTopic() timeView {
 		Hours: hours.Chart, PeakHour: hours.Chart.Labels[peak],
 		PeakSessions: pluralize(int64(hours.Chart.Datasets[0].Values[peak]), "session", "sessions"),
 		Heatmap:      buildHeatmap(year),
-		Streaks:      buildStreaks(year, dayRows(s.facts, since, s.until), s.now.In(time.Local)),
+		Streaks:      buildStreaks(year, dayRows(s.facts, since, s.until), localDay(s.now)),
 		Durations:    buildDurations(s.reports.durations.GetRows(), s.reports.durationStats.GetRows()),
 	}
 }
