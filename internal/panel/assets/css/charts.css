@@ -1,60 +1,3 @@
-/* A white sheet laid on the water holds every chart and table. */
-.sheet {
-  min-width: 0;
-  padding: 16px 20px 18px;
-  border-radius: var(--radius-box);
-  background: var(--bg-elev-1);
-}
-
-.sheet-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  align-items: baseline;
-  margin-bottom: 14px;
-}
-
-.sheet-head h2 {
-  font-size: var(--text-md);
-}
-
-.sheet-head p {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  margin-bottom: 14px;
-  font-size: var(--text-sm);
-}
-
-.legend li {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-}
-
-.legend a {
-  color: var(--text-1);
-}
-
-.legend b {
-  color: var(--text-2);
-  font-weight: var(--w-regular);
-}
-
-.key {
-  flex: none;
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-small);
-  background: var(--land);
-}
-
 .chart-frame {
   position: relative;
   margin: 8px 0 0 46px;
@@ -92,7 +35,7 @@
 }
 
 .series {
-  fill: var(--land);
+  fill: var(--mark, var(--land));
   stroke: var(--bg-elev-1);
   stroke-width: 1.5px;
   stroke-linejoin: round;
@@ -138,21 +81,6 @@
 
 .chart-table {
   margin-top: 10px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.chart-table summary {
-  width: fit-content;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-  list-style: none;
-  cursor: pointer;
-}
-
-.chart-table summary::-webkit-details-marker {
-  display: none;
 }
 
 .chart-table .table-scroll {
@@ -160,125 +88,10 @@
   margin-top: 8px;
 }
 
-.chart-table th,
-.chart-table td {
-  padding: 4px 14px 4px 0;
-  font-weight: var(--w-regular);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.chart-table th:first-child {
-  text-align: left;
-}
-
 .chart-table thead th {
   position: sticky;
   top: 0;
   background: var(--bg-elev-1);
-  color: var(--text-1);
-  font-weight: var(--w-medium);
-}
-
-.table-scroll {
-  overflow: auto;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-.table th,
-.table td {
-  padding: 7px 14px 7px 0;
-  font-weight: var(--w-regular);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.table thead th {
-  color: var(--text-2);
-}
-
-.table tbody th {
-  font-weight: var(--w-medium);
-}
-
-.table tbody tr:hover {
-  background: var(--bg-elev-2);
-}
-
-.table .n,
-.n {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.table .n:last-child {
-  padding-right: 4px;
-}
-
-.table .key {
-  margin-right: 8px;
-  vertical-align: -1px;
-}
-
-.bar-cell {
-  width: 34%;
-  min-width: 90px;
-}
-
-.bars {
-  display: grid;
-  grid-template-columns: fit-content(46%) minmax(40px, 1fr) auto;
-  column-gap: 14px;
-}
-
-.bars li {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  min-height: 27px;
-  font-size: var(--text-sm);
-}
-
-.bars-name {
-  overflow: hidden;
-  color: var(--text-1);
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-a.bars-name:hover {
-  text-decoration: underline;
-}
-
-.bars-track {
-  display: block;
-  height: 9px;
-}
-
-.bars-track span {
-  display: block;
-  min-width: 2px;
-  height: 100%;
-  border-radius: 0 var(--radius-small) var(--radius-small) 0;
-  background: color-mix(in oklab, var(--accent) 62%, var(--bg));
-}
-
-.is-danger .bars-track span {
-  background: var(--danger);
-}
-
-.bars-value {
-  min-width: 40px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Relief: counts as stepped tints. */
@@ -287,10 +100,15 @@ a.bars-name:hover {
 }
 
 .relief.level-1 { background: var(--relief-1); }
+
 .relief.level-2 { background: var(--relief-2); }
+
 .relief.level-3 { background: var(--relief-3); }
+
 .relief.level-4 { background: var(--relief-4); }
+
 .relief.level-5 { background: var(--relief-5); }
+
 .relief.level-6 { background: var(--relief-6); }
 
 .relief-key {
@@ -405,62 +223,18 @@ a.bars-name:hover {
 
 .tip div {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 12px 1fr auto;
   gap: 8px;
   align-items: center;
 }
 
-.tip .key {
-  width: 10px;
-  height: 10px;
-}
-
-.figures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 44px;
-}
-
-.figures dt {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.figures dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 9px;
-  align-items: baseline;
-}
-
-.figure-value {
-  font-size: 27px;
-  font-weight: var(--w-bold);
-  line-height: 1.25;
-}
-
-.figure-note {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
 @media (max-width: 760px) {
-  .chart-table summary {
-    padding-block: 12px;
-  }
-
   .series {
     stroke-width: 0.5px;
   }
 
   .chart-frame {
     max-height: 250px;
-  }
-
-  .sheet {
-    margin-inline: -16px;
-    padding: 14px 16px 16px;
-    border-radius: 0;
   }
 
   .chart-frame,
@@ -496,15 +270,5 @@ a.bars-name:hover {
 
   .heatmap-months {
     grid-template-columns: repeat(var(--columns), 17px);
-  }
-
-  .figures {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px 16px;
-  }
-
-  .figure-value {
-    font-size: 23px;
   }
 }

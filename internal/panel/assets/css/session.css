@@ -5,8 +5,21 @@
   overflow-y: auto;
   border-top-left-radius: var(--radius-panel);
   background: var(--bg-elev-1);
-  outline: none;
   scrollbar-width: thin;
+}
+
+/* Focus moves here when a session opens, and the line says so. */
+#side-panel:focus-visible,
+.transcript:focus-visible {
+  outline: none;
+}
+
+.sp-header {
+  box-shadow: inset 0 -4px transparent;
+}
+
+#side-panel:is(:focus-visible, :has(.transcript:focus-visible)) .sp-header {
+  box-shadow: inset 0 -4px var(--accent);
 }
 
 .sp-header {
@@ -38,64 +51,21 @@
   margin-left: 8px;
 }
 
-.sp-close,
-.sp-about-toggle {
-  flex: none;
-  display: grid;
-  place-items: center;
-  min-width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
 .sp-close {
   margin-right: -10px;
 }
 
 .sp-about-toggle {
   display: none;
-  padding: 0 10px;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  color: var(--text-1);
 }
 
-.sp-close:hover,
-.sp-about-toggle:hover {
-  background: color-mix(in oklab, var(--land) 82%, var(--text-1));
-}
-
-.sp-sibling-nav {
+.sp-siblings {
   display: flex;
   gap: 14px;
   align-items: center;
   margin-bottom: 8px;
   font-size: var(--text-sm);
-}
-
-.sp-sib-pager {
-  display: flex;
-  gap: 2px;
-}
-
-.sp-sib-pager > * {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius);
-}
-
-.sp-sib-pager a:hover {
-  background: color-mix(in oklab, var(--land) 82%, var(--text-1));
-}
-
-.sp-sib-pager .is-disabled {
-  opacity: 0.35;
 }
 
 .sp-prompt {
@@ -110,7 +80,7 @@
 }
 
 .sp-prompt.is-tool {
-  color: var(--text-1) !important;
+  color: var(--text-1);
   font-weight: var(--w-medium);
 }
 
@@ -158,27 +128,6 @@
   max-width: 460px;
 }
 
-.ts-btn {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  cursor: pointer;
-}
-
-.ts-btn:hover:not(:disabled) {
-  background: var(--bg-elev-2);
-}
-
-.ts-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
 .ts-count {
   color: var(--text-2);
   font-size: var(--text-xs);
@@ -213,6 +162,10 @@
   color: var(--text-2);
   font-size: var(--text-sm);
   font-weight: var(--w-regular);
+}
+
+.sp-tools .btn-icon {
+  margin-right: -4px;
 }
 
 /* Each subagent is a branch off the parent's line, placed by its start. */
@@ -316,23 +269,9 @@ a.trunk[href]:hover,
   font-variant-numeric: tabular-nums;
 }
 
-.sp-meta dt {
-  margin-top: 9px;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
-.sp-meta dt:first-child {
-  margin-top: 0;
-}
-
-.sp-meta dd {
-  overflow-wrap: anywhere;
-}
-
 @container session (max-width: 860px) {
   .sp-about-toggle {
-    display: grid;
+    display: block;
   }
 
   .sp-body {
@@ -375,15 +314,6 @@ a.trunk[href]:hover,
     height: 50px;
   }
 
-  .sp-close {
-    width: 44px;
-    height: 44px;
-  }
-
-  .sp-about-toggle {
-    height: 44px;
-  }
-
   .sp-prompt {
     font-size: 20px;
   }
@@ -397,16 +327,7 @@ a.trunk[href]:hover,
     padding: 8px 12px;
   }
 
-  .sp-tools .btn {
-    padding: 0 6px;
-  }
-
   .sp-aside {
     padding-inline: 16px;
-  }
-
-  .ts-btn {
-    width: 36px;
-    height: 40px;
   }
 }

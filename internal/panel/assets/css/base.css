@@ -68,14 +68,30 @@ b {
   font-weight: var(--w-medium);
 }
 
+small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--w-regular);
+}
+
 a {
   color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
 }
 
-a:hover {
-  text-decoration-thickness: 2px;
+/* In a heading or a list everything is a link, so only the pointer shows it. */
+:is(h1, h2, h3, .legend, .bars, .table, .project-row, .note) a:not(.plate) {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.note a:not(.plate) {
+  color: var(--link);
+}
+
+:is(h1, h2, h3, .legend, .bars, .table, .project-row, .note) a:not(.plate):hover {
+  text-decoration: underline;
 }
 
 button,
@@ -136,13 +152,23 @@ pre,
 .s7 { --land: var(--chart-7); }
 .s8 { --land: var(--chart-8); }
 
+/* A land color is pale as a map. Drawn as data it needs more contrast. */
+:is(.t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7) {
+  --mark: color-mix(in oklab, var(--land) 72%, var(--text-1));
+}
+
 .swatch {
   flex: none;
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: var(--radius-small);
   background: var(--land);
+}
+
+.swatch.is-small {
+  width: 9px;
+  height: 9px;
 }
 
 /* A place's name set on its own color. */
@@ -163,6 +189,19 @@ pre,
 
 a.plate:hover {
   background: color-mix(in oklab, var(--land) 88%, var(--text-1));
+}
+
+/* Lettering a tool wrote, quieter than what a person typed. */
+.is-tool {
+  color: var(--text-2);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .i {

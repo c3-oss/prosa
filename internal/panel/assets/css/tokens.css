@@ -20,11 +20,19 @@
   --space-7: 48px;
   --space-8: 72px;
 
+  --control: 34px;
   --bubble-radius: 12px;
 
   --duration-fast: 90ms;
   --duration-base: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --control: 40px;
+    --text-xl: 23px;
+  }
 }
 
 /* Shape sets corners, gaps and the typeface, apart from the theme's colors. */
@@ -497,4 +505,30 @@
     --land-warm: var(--chart-4);
     --land-cool: var(--chart-1);
   }
+}
+
+/* What a control or a pointed row looks like depends on the surface under it.
+   Containers that paint a surface set these; controls only read them. */
+:root,
+[data-theme] {
+  --btn: var(--bg-elev-1);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+  --hover: color-mix(in oklab, var(--bg-elev-1) 60%, transparent);
+  --half: color-mix(in oklab, var(--bg-elev-1) 48%, var(--bg));
+}
+
+:is(.sheet, .day, .pop, .setting-body, .gate-box, .cal, #side-panel) {
+  --btn: var(--bg-elev-2);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+  --hover: var(--bg-elev-2);
+}
+
+:is(.sp-header, .place-head) {
+  --hover: color-mix(in oklab, var(--land) 82%, var(--text-1));
+}
+
+.sp-aside {
+  --btn: var(--bg-elev-1);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+  --hover: color-mix(in oklab, var(--bg-elev-1) 70%, transparent);
 }

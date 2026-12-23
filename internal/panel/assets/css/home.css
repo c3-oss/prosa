@@ -4,7 +4,7 @@
   grid-template-columns: minmax(0, 1fr) 290px;
   gap: 40px;
   align-items: center;
-  margin-bottom: 30px;
+  margin-block: var(--space-4) var(--space-6);
 }
 
 .year.is-loading {
@@ -77,102 +77,37 @@
   color-scheme: inherit;
 }
 
-/* Days */
-.days-and-means {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
-  gap: 40px;
-  scroll-margin-top: 64px;
-}
-
 .days-from {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  align-items: baseline;
-  margin-bottom: 14px;
-  padding: 9px 14px;
-  border-radius: var(--radius);
-  background: var(--bg-elev-1);
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: var(--space-3);
 }
 
-.day {
-  padding: 16px 20px 18px;
-  border-radius: var(--radius-box);
-  background: var(--bg-elev-1);
-}
-
-.day + .day {
-  margin-top: 12px;
-}
-
-.day-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 24px;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.day-head h2 a {
-  color: var(--text-1);
-  text-decoration: none;
-}
-
-.day-head h2 a:hover {
-  text-decoration: underline;
-}
-
-.day-head h2 span {
-  margin-left: 6px;
-  color: var(--text-2);
-  font-size: var(--text-base);
-  font-weight: var(--w-regular);
-}
-
-.day-figures {
-  display: flex;
-  gap: 18px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.day-figures b {
-  color: var(--text-1);
+.day .strip {
+  margin-bottom: var(--space-2);
 }
 
 .day-figures .is-current b {
   font-weight: var(--w-bold);
 }
 
-.day-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  margin: 10px 0 8px;
-}
-
-.day-bar span {
-  flex: 1 1 0;
-  min-width: 3px;
-  border-radius: min(var(--radius-small), 4px);
-  background: var(--land);
-}
-
 .day-place {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
   gap: 18px;
-  padding: 5px 0;
+  padding: 4px 0;
 }
 
 .day-place h3 {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
+  align-self: start;
   justify-content: space-between;
   min-width: 0;
+  min-height: 32px;
   font-size: var(--text-base);
 }
 
@@ -183,95 +118,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.works a {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) 88px 52px;
-  gap: 12px;
-  align-items: baseline;
-  margin-inline: -8px;
-  padding: 3px 8px;
-  border-radius: var(--radius-small);
+.day-also a:not(.plate) {
   color: var(--text-1);
-  text-decoration: none;
-}
-
-.works a:hover {
-  background: var(--bg-elev-2);
-}
-
-.works time,
-.work-agent,
-.work-length {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.work-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.work-length {
-  text-align: right;
-}
-
-.works .works-more a {
-  display: inline-block;
-  margin-left: 46px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.works .works-more a:hover {
-  color: var(--text-1);
-}
-
-.is-tool {
-  color: var(--text-2) !important;
-}
-
-.day-also {
-  margin-top: 6px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.day-also a {
-  color: var(--text-1);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.day-also a:hover {
-  text-decoration: underline;
 }
 
 .day-also .swatch {
-  width: 10px;
-  height: 10px;
   margin: 0 5px 0 4px;
 }
 
-.days-more {
-  margin-top: 16px;
-}
-
-.page-home .index-list {
-  margin-left: -4px;
-}
-
 @media (max-width: 1180px) {
-  .year,
-  .days-and-means {
+  .year {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-
-  .days-and-means {
-    gap: 34px;
+    gap: 10px;
   }
 
   .year-facts {
@@ -280,18 +139,9 @@
     gap: 6px 24px;
     align-items: center;
   }
-
-  .days-and-means .means {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 760px) {
-  .year {
-    margin-bottom: 18px;
-  }
-
   /* Laid out right to left, the strip opens on the latest weeks. */
   .year-scroll {
     direction: rtl;
@@ -308,43 +158,9 @@
     width: max-content;
   }
 
-  .day {
-    margin-inline: -16px;
-    padding: 14px 16px;
-    border-radius: 0;
-  }
-
-  .day + .day {
-    margin-top: 8px;
-  }
-
-  .day-figures {
-    flex-wrap: wrap;
-    gap: 0 14px;
-  }
-
   .day-place {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     padding: 8px 0;
-  }
-
-  .works a {
-    grid-template-columns: 42px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding-block: 7px;
-  }
-
-  .work-agent {
-    display: none;
-  }
-
-  .days-and-means .means {
-    display: flex;
-  }
-
-  .days-more .btn {
-    width: 100%;
-    min-height: 44px;
   }
 }

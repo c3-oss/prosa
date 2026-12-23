@@ -2,7 +2,7 @@
   min-height: 100dvh;
 }
 
-.bar {
+.top {
   position: sticky;
   z-index: 30;
   top: 0;
@@ -26,33 +26,20 @@
   gap: 2px;
 }
 
-.nav a,
 .nav summary {
-  display: grid;
-  place-items: center;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius);
-  color: var(--text-2);
-  font-weight: var(--w-medium);
-  text-decoration: none;
+  list-style: none;
+  cursor: pointer;
 }
 
-.nav a:hover {
-  background: color-mix(in oklab, var(--bg-elev-1) 55%, transparent);
-  color: var(--text-1);
-}
-
-.nav a[aria-current] {
-  background: var(--bg-elev-1);
-  color: var(--text-1);
+.nav summary::-webkit-details-marker {
+  display: none;
 }
 
 .nav-more {
   display: none;
 }
 
-.bar-end {
+.top-end {
   display: flex;
   align-items: center;
   gap: 18px;
@@ -60,81 +47,37 @@
   font-size: var(--text-sm);
 }
 
-.bar-search .input {
-  width: 210px;
-}
-
-.bar-link {
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.bar-link:hover,
-.bar-link[aria-current] {
-  color: var(--text-1);
-  text-decoration: underline;
-}
-
-.news {
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.news:hover {
-  color: var(--text-1);
-  text-decoration: underline;
-}
-
-.badge {
-  display: inline-block;
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: var(--radius-small);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: var(--w-bold);
-  text-align: center;
-}
-
-.badge.zero {
-  background: transparent;
-  color: inherit;
-}
-
-.bar-logout button {
-  padding: 6px 0;
+.top-link {
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text-2);
+  text-decoration: none;
   cursor: pointer;
 }
 
-.bar-logout button:hover {
+.top-link:is(:hover, [aria-current]) {
   color: var(--text-1);
   text-decoration: underline;
 }
 
-.page {
-  max-width: 1560px;
-  margin: 0 auto;
-  padding: 14px 28px var(--space-8);
+.news .zero {
+  background: none;
+  color: inherit;
 }
 
-.head {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-bottom: 18px;
+.top-search .input {
+  width: 210px;
 }
 
 @media (max-width: 1280px) {
-  .bar-search {
+  .top-search {
     display: none;
   }
 }
 
 @media (max-width: 1020px) {
-  .bar {
+  .top {
     padding-inline: 16px;
   }
 
@@ -142,20 +85,20 @@
     margin-right: 14px;
   }
 
-  .nav a {
+  .nav .tab {
     padding-inline: 8px;
   }
 }
 
 @media (max-width: 760px) {
-  .bar {
+  .top {
     position: static;
     height: 50px;
     padding: 0 16px;
   }
 
-  .bar-logout,
-  .bar-link {
+  .top-logout,
+  .top-link {
     display: none;
   }
 
@@ -164,34 +107,28 @@
     z-index: 30;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--divider);
     background: var(--bg-elev-1);
   }
 
-  .nav a,
-  .nav summary {
-    height: 44px;
+  .nav .tab {
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
     padding: 0 4px;
     font-size: var(--text-sm);
-    list-style: none;
-    cursor: pointer;
   }
 
-  .nav summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .nav a[aria-current],
-  .nav summary.is-current {
+  .nav .tab:is([aria-current], .is-current) {
     background: var(--text-1);
     color: var(--bg-elev-1);
   }
 
-  .nav-second {
-    display: none !important;
+  .nav .nav-second {
+    display: none;
   }
 
   .nav-more {
@@ -205,32 +142,19 @@
     bottom: calc(100% + 10px);
     width: 180px;
     padding: 6px;
-    border: 1px solid var(--divider);
-    border-radius: var(--radius-box);
-    background: var(--bg-elev-1);
-    box-shadow: 0 6px 22px rgb(0 0 0 / 0.16);
   }
 
-  .nav-more-pop a,
-  .nav-more-pop button {
+  .nav-more-pop :is(a, button) {
     display: flex;
     align-items: center;
     width: 100%;
-    height: 44px;
+    min-height: 44px;
     padding: 0 12px;
     border: 0;
     background: none;
     color: var(--text-1);
-    font-size: var(--text-base);
     font-weight: var(--w-medium);
+    text-decoration: none;
     cursor: pointer;
-  }
-
-  .page {
-    padding: 6px 16px 110px;
-  }
-
-  h1 {
-    font-size: 23px;
   }
 }

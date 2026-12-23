@@ -3,11 +3,12 @@
 @import url("css/tokens.css");
 @import url("css/base.css");
 @import url("css/controls.css");
-@import url("css/shell.css");
+@import url("css/components.css");
 @import url("css/charts.css");
 @import url("css/map.css");
+@import url("css/shell.css");
 @import url("css/home.css");
-@import url("css/pages.css");
+@import url("css/projects.css");
 @import url("css/fleet.css");
 @import url("css/insights.css");
 @import url("css/calendar.css");

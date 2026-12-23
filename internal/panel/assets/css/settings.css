@@ -1,28 +1,63 @@
 .setting {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);
-  gap: 32px;
-  padding: 22px 0;
+  gap: var(--space-6);
+  padding-block: var(--space-4);
 }
 
-.setting-about p,
-.settings-hint,
-.settings-token-meta {
+.setting-about p {
   margin-top: 4px;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
 
-.settings-status {
-  min-height: 1.45em;
+.setting-title {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.setting-title p {
+  margin: 0;
 }
 
 .setting-body {
   align-self: start;
   max-width: 940px;
-  padding: 18px 20px;
+  width: 100%;
+  padding: 16px 20px 18px;
   border-radius: var(--radius-box);
   background: var(--bg-elev-1);
+}
+
+.setting-row small {
+  display: block;
+}
+
+.setting-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.secret {
+  display: grid;
+  gap: 6px;
+  margin-bottom: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.secret code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.tokens {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .setting-row {
@@ -49,17 +84,15 @@
   cursor: pointer;
 }
 
-.theme-option input {
-  position: absolute;
-  opacity: 0;
-}
-
 .theme-option:hover {
   outline: 2px solid var(--text-3);
 }
 
-.theme-option:has(:checked),
-.theme-option.is-active {
+.theme-option small {
+  display: block;
+}
+
+.theme-option:has(:checked) {
   outline: 3px solid var(--text-1);
   outline-offset: 2px;
 }
@@ -90,65 +123,6 @@
 
 .shape-options .theme-option {
   font-family: var(--font-sans);
-}
-
-.theme-option-label {
-  display: block;
-  font-weight: var(--w-bold);
-}
-
-.theme-option-hint {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
-.settings-field {
-  display: grid;
-  flex: 1;
-  gap: 5px;
-  max-width: 300px;
-  font-size: var(--text-sm);
-}
-
-.settings-inline-form {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-.settings-secret {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 18px;
-  padding: 14px;
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-}
-
-.settings-secret code {
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.settings-error {
-  margin-bottom: 12px;
-  color: var(--bad);
-}
-
-.settings-token-list {
-  margin-top: 16px;
-}
-
-.settings-token {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 0;
-}
-
-.settings-token-name {
-  font-weight: var(--w-medium);
 }
 
 /* Sign-in pages */
@@ -195,27 +169,8 @@
   font-weight: 800;
 }
 
-.gate-box form {
+.gate-box :is(form, .note) {
   margin: 0;
-}
-
-.gate-note {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
-.gate-box .notice {
-  background: color-mix(in oklab, var(--danger) 14%, var(--bg-elev-1));
-}
-
-.gate-facts dt {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
-.gate-facts dd {
-  margin-bottom: 8px;
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
@@ -232,14 +187,5 @@
 
   .theme-options {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .settings-inline-form {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .settings-field {
-    max-width: none;
   }
 }

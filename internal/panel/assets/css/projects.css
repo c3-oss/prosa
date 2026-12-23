@@ -1,0 +1,158 @@
+/* Projects */
+
+.page-projects .stats {
+  margin-bottom: var(--space-4);
+}
+
+.page-projects .tabs {
+  margin-bottom: var(--space-2);
+}
+
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px var(--space-5);
+  align-items: center;
+  margin-top: var(--space-6);
+  scroll-margin-top: 64px;
+}
+
+.page-projects .project-head {
+  position: sticky;
+  z-index: 5;
+  top: 54px;
+  background: var(--bg);
+}
+
+.project-group {
+  margin-top: var(--space-5);
+}
+
+.project-group:first-of-type {
+  margin-top: var(--space-1);
+}
+
+.project-group > header {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  margin-bottom: var(--space-1);
+}
+
+.project-group h2 .swatch {
+  margin-right: 9px;
+}
+
+.project-group header p {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.project-trend {
+  margin-top: var(--space-6);
+}
+
+/* Place */
+.place-head {
+  display: flex;
+  gap: var(--space-6);
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 18px 22px;
+  border-radius: var(--radius-panel);
+  background: var(--land);
+}
+
+.place-title {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.place-head h1 {
+  margin-top: auto;
+  font-size: clamp(34px, 4.6vw, 66px);
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+}
+
+.place-head a,
+.place-path {
+  color: var(--text-1);
+}
+
+.place-path {
+  font-weight: var(--w-medium);
+}
+
+.place-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 10px;
+  color: var(--text-1);
+  font-size: var(--text-sm);
+}
+
+.place-links a:first-child {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.place-locator {
+  flex: none;
+  width: 236px;
+  border: 3px solid var(--bg);
+  border-radius: calc(var(--radius-tile) * 0.7);
+  background: var(--bg);
+}
+
+.page-place > .stats {
+  margin-block: var(--space-4);
+}
+
+.page-place > .with-aside,
+.neighbours {
+  margin-top: var(--space-6);
+}
+
+.page-place h2 {
+  margin-bottom: var(--space-3);
+}
+
+.neighbours ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.neighbours .plate span {
+  margin-left: 4px;
+  font-weight: var(--w-regular);
+}
+
+@media (max-width: 760px) {
+  .page-projects .project-head {
+    display: none;
+  }
+
+  .place-head {
+    flex-direction: column;
+    gap: var(--space-4);
+    align-items: stretch;
+    margin: -6px -16px 14px;
+    padding: 14px 16px 16px;
+  }
+
+  .place-head h1 {
+    margin-top: 18px;
+    font-size: 38px;
+  }
+
+  .place-locator {
+    display: none;
+  }
+}
