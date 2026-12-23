@@ -195,6 +195,9 @@ func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
 	s.From, s.To = clockHours(from), 24
 	if to.Before(next) {
 		s.To = clockHours(to)
+		if from.In(time.Local).Day() != to.In(time.Local).Day() { // the clock went back over midnight
+			s.To -= 24
+		}
 	} else {
 		to = next
 	}

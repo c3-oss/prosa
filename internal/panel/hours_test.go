@@ -510,6 +510,14 @@ func TestChartsAndHoursAgreeOnTheDay(t *testing.T) {
 	require.Equal(t, "Today 23:30 NST", dayTime(at))
 	drawn := newCalWork([]*fact{f}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
 	require.Equal(t, []float64{23.5, 24}, []float64{drawn.From, drawn.To}, "up to the end of the axis")
+	midnight := at.Add(-30 * time.Minute) // the first one
+	for start, length := range map[time.Time]time.Duration{midnight: 30 * time.Minute, midnight.Add(-20 * time.Minute): 50 * time.Minute} {
+		f := testFact("over", "github.com/a/x", start, length, 1)
+		drawn := newCalWork([]*fact{f}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
+		require.Equal(t, []float64{0, 0.5}, []float64{drawn.From, drawn.To}, "from midnight to 23:30, as long as it ran")
+	}
+	morning := newCalWork([]*fact{testFact("long", "github.com/a/x", midnight, 6*time.Hour, 1)}, nil, time.Time{}).segments(localDay(at), nextDay(at))["2010-11-07"][0]
+	require.Equal(t, []float64{0, 5}, []float64{morning.From, morning.To}, "to 05:00, which the axis has")
 	setNow(t, at.AddDate(0, 0, 5))
 	require.Equal(t, "7 Nov 23:30 NST", dayTime(at))
 	setNow(t, at.AddDate(2, 0, 0))
