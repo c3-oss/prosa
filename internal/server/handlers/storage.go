@@ -172,9 +172,6 @@ func (h *StorageHandler) AcceptStoragePlace(ctx context.Context, req *connect.Re
 	if err := p.Accept(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	if _, err := h.Raw.Check(ctx, true); err != nil && !errors.Is(err, rawstore.ErrBusy) {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
 	return connect.NewResponse(&prosav1.AcceptStoragePlaceResponse{}), nil
 }
 

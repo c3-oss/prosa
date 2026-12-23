@@ -20,6 +20,9 @@ type Backend interface {
 	// Put stores size bytes under key. The file is seen whole or not at all, and
 	// replaces the one before.
 	Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error
+	// Create is Put for a small file that must not be there yet. It fails when it is,
+	// also when two callers come at once.
+	Create(ctx context.Context, key string, body []byte) error
 	// Open reads length bytes from offset, or up to the end when length is
 	// negative. A missing file is ErrNotFound.
 	Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)

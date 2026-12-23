@@ -1,6 +1,7 @@
 package rawstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,12 +22,22 @@ func newTable(pool *pgxpool.Pool) *table { return &table{pool: pool} }
 func (t *table) Prepare(context.Context, bool) error { return nil }
 
 func (t *table) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	return t.put(ctx, key, body, size, `DELETE FROM storage_blobs WHERE key = $1`)
+}
+
+func (t *table) Create(ctx context.Context, key string, body []byte) error {
+	return t.put(ctx, key, bytes.NewReader(body), int64(len(body)), ``)
+}
+
+func (t *table) put(ctx context.Context, key string, body io.ReadSeeker, size int64, first string) error {
 	return explainPG(pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('storage_blobs'), hashtext($1))`, key); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM storage_blobs WHERE key = $1`, key); err != nil {
-			return err
+		if first != "" {
+			if _, err := tx.Exec(ctx, first, key); err != nil {
+				return err
+			}
 		}
 		buf, total := make([]byte, min(blobPart, size)), int64(0)
 		for part := 0; part == 0 || total < size; part++ {

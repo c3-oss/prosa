@@ -1,6 +1,7 @@
 package rawstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -89,7 +90,7 @@ func (c *container) sign(r *http.Request) {
 		length = itoa(r.ContentLength)
 	}
 	h := r.Header.Get
-	lines := []string{r.Method, "", "", length, "", h("Content-Type"), "", "", "", "", "", h("Range")}
+	lines := []string{r.Method, "", "", length, "", h("Content-Type"), "", "", "", h("If-None-Match"), "", h("Range")}
 	var own []string
 	for name := range r.Header {
 		if name = strings.ToLower(name); strings.HasPrefix(name, "x-ms-") {
@@ -139,6 +140,14 @@ func (c *container) gone(err error) error {
 }
 
 func (c *container) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+	return c.put(ctx, key, body, size, "")
+}
+
+func (c *container) Create(ctx context.Context, key string, body []byte) error {
+	return c.put(ctx, key, bytes.NewReader(body), int64(len(body)), "*")
+}
+
+func (c *container) put(ctx context.Context, key string, body io.ReadSeeker, size int64, except string) error {
 	resp, err := c.ask(ctx, http.MethodPut, key, "", whole{body, size}, func(r *http.Request) {
 		r.ContentLength = size
 		if size == 0 {
@@ -146,6 +155,9 @@ func (c *container) Put(ctx context.Context, key string, body io.ReadSeeker, siz
 		}
 		r.Header.Set("Content-Type", "application/octet-stream")
 		r.Header.Set("x-ms-blob-type", "BlockBlob")
+		if except != "" {
+			r.Header.Set("If-None-Match", except)
+		}
 	})
 	if err != nil {
 		return err

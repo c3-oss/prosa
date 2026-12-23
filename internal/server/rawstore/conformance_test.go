@@ -158,6 +158,25 @@ func conform(t *testing.T, s subject) {
 		put(t, "again", []byte("second"))
 		require.Equal(t, "second", string(read(t, "again", 0, -1)))
 	})
+	t.Run("create", func(t *testing.T) {
+		fails := make(chan error, 6)
+		for i := range cap(fails) {
+			go func() { fails <- b.Create(ctx, "only-one.json", []byte{byte('0' + i)}) }()
+		}
+		wins := 0
+		for range cap(fails) {
+			if <-fails == nil {
+				wins++
+			}
+		}
+		require.Equal(t, 1, wins)
+		before := read(t, "only-one.json", 0, -1)
+		require.Len(t, before, 1)
+		require.Error(t, b.Create(ctx, "only-one.json", []byte("late")))
+		require.Equal(t, before, read(t, "only-one.json", 0, -1))
+		require.NoError(t, b.Remove(ctx, "only-one.json"))
+		require.NoError(t, b.Create(ctx, "only-one.json", []byte("again")))
+	})
 	t.Run("missing and removed", func(t *testing.T) {
 		absent(t, "no/such/file")
 		require.NoError(t, b.Remove(ctx, "no/such/file"))

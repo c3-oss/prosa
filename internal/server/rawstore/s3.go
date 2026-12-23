@@ -1,13 +1,16 @@
 package rawstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -68,6 +71,31 @@ func (b *bucket) Put(ctx context.Context, key string, body io.ReadSeeker, size i
 	_, err := b.client.PutObject(ctx, b.name, b.prefix+key, exactly(body, size), size, minio.PutObjectOptions{ContentType: "application/octet-stream"})
 	return b.explain(err)
 }
+
+func (b *bucket) Create(ctx context.Context, key string, body []byte) error {
+	opts := minio.PutObjectOptions{ContentType: "application/octet-stream"}
+	opts.SetMatchETagExcept("*")
+	_, err := b.client.PutObject(ctx, b.name, b.prefix+key, bytes.NewReader(body), int64(len(body)), opts)
+	if status := minio.ToErrorResponse(err).StatusCode; status != http.StatusBadRequest && status != http.StatusNotImplemented {
+		return b.explain(err)
+	}
+	// Some services, such as B2, do not take that condition. Of two callers that both
+	// see no file, the last one wins, and the wait lets the other one find out.
+	if _, err := b.Size(ctx, key); !errors.Is(err, ErrNotFound) {
+		return cmpErr(err, fs.ErrExist)
+	}
+	if err := b.Put(ctx, key, bytes.NewReader(body), int64(len(body))); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(createWait):
+		return nil
+	}
+}
+
+const createWait = 3 * time.Second
 
 func (b *bucket) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
 	if length == 0 {

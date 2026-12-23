@@ -117,10 +117,22 @@ func (b *cloudBucket) gone(err error) error {
 }
 
 func (b *cloudBucket) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
-	address := b.end + "/upload/storage/v1/b/" + url.PathEscape(b.name) + "/o?uploadType=media&name=" + url.QueryEscape(b.prefix+key)
+	return b.upload(ctx, "uploadType=media&name="+url.QueryEscape(b.prefix+key), "application/octet-stream", body, size)
+}
+
+func (b *cloudBucket) Create(ctx context.Context, key string, body []byte) error {
+	name, _ := json.Marshal(map[string]string{"name": b.prefix + key})
+	const edge = "prosa-part"
+	all := "--" + edge + "\r\nContent-Type: application/json\r\n\r\n" + string(name) +
+		"\r\n--" + edge + "\r\nContent-Type: application/octet-stream\r\n\r\n" + string(body) + "\r\n--" + edge + "--\r\n"
+	return b.upload(ctx, "uploadType=multipart&ifGenerationMatch=0", "multipart/related; boundary="+edge, strings.NewReader(all), int64(len(all)))
+}
+
+func (b *cloudBucket) upload(ctx context.Context, query, kind string, body io.ReadSeeker, size int64) error {
+	address := b.end + "/upload/storage/v1/b/" + url.PathEscape(b.name) + "/o?" + query
 	resp, err := b.ask(ctx, http.MethodPost, address, whole{body, size}, func(r *http.Request) {
 		r.ContentLength = size
-		r.Header.Set("Content-Type", "application/octet-stream")
+		r.Header.Set("Content-Type", kind)
 	})
 	if err != nil {
 		return err

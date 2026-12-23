@@ -145,6 +145,22 @@ func (f *folder) Put(ctx context.Context, key string, body io.ReadSeeker, size i
 	return syncDirs(root, path.Dir(key))
 }
 
+func (f *folder) Create(_ context.Context, key string, body []byte) (err error) {
+	root, err := f.open()
+	if err != nil {
+		return err
+	}
+	file, err := root.OpenFile(key, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return f.explain(err)
+	}
+	_, err = file.Write(body)
+	if err = cmpErr(err, syncFile(file), file.Close(), syncDirs(root, path.Dir(key))); err != nil {
+		_ = root.Remove(key)
+	}
+	return f.explain(err)
+}
+
 // syncDirs makes the new name last, and the folders that were made for it.
 func syncDirs(root *os.Root, dir string) error {
 	for {

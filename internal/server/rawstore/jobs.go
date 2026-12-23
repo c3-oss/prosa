@@ -231,11 +231,15 @@ func (f *Files) Move(ctx context.Context, to *Place, removeOld bool) (*Job, erro
 // Check looks for files that are missing or damaged. Unless whole, it only
 // compares their sizes.
 func (f *Files) Check(ctx context.Context, whole bool) (*Job, error) {
+	return f.check(ctx, f.pool, whole)
+}
+
+func (f *Files) check(ctx context.Context, q querier, whole bool) (*Job, error) {
 	j := Job{Kind: JobCheck, Whole: whole}
-	if err := f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(raw_size), 0)::bigint FROM sessions WHERE raw_uri <> ''`).Scan(&j.TotalFiles, &j.TotalBytes); err != nil {
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(raw_size), 0)::bigint FROM sessions WHERE raw_uri <> ''`).Scan(&j.TotalFiles, &j.TotalBytes); err != nil {
 		return nil, fmt.Errorf("count the files: %w", err)
 	}
-	return f.start(ctx, f.pool, j)
+	return f.start(ctx, q, j)
 }
 
 // Copies says how many old copies moves have left, and their size.
@@ -460,13 +464,24 @@ func (f *Files) copyOut(ctx context.Context, o one, w io.Writer) error {
 		_, err = io.Copy(io.MultiWriter(w, sum), reading(ctx, rc))
 		_ = rc.Close()
 		if err == nil && sum.n != o.size {
-			return &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(sum.n), grouped(o.size))}
+			err = &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(sum.n), grouped(o.size))}
 		}
 		if err == nil && sum.Hex() != o.hash {
-			return &fault{"damaged", "Its content is not what the agent wrote."}
+			err = &fault{"damaged", "Its content is not what the agent wrote."}
 		}
 	}
-	return asFault(err)
+	return f.sure(ctx, o.uri, err)
+}
+
+// sure takes what was found out about a file only when its place has kept its mark
+// meanwhile. Other jobs go by the answer, and remove a copy because of it.
+func (f *Files) sure(ctx context.Context, uri string, found error) error {
+	found = asFault(found)
+	var bad *fault
+	if found != nil && (!errors.As(found, &bad) || bad.kind == "unset") {
+		return found
+	}
+	return cmpErr(asFault(f.still(ctx, uri)), found)
 }
 
 func asFault(err error) error {
@@ -526,11 +541,6 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 		if err == nil { // it can go while it is read
 			if err = f.verify(ctx, o, false); err != nil && !errors.As(err, &bad) {
 				return false, err
-			}
-			if err == nil {
-				if err := f.still(ctx, o.uri); err != nil {
-					return false, err
-				}
 			}
 		}
 		if changed, err := f.changed(ctx, o); err != nil {
@@ -868,14 +878,13 @@ func (f *Files) verify(ctx context.Context, o one, whole bool) error {
 		return f.copyOut(ctx, o, io.Discard)
 	}
 	rc, total, err := f.OpenURI(ctx, o.uri, 0, 0)
-	if err != nil {
-		return asFault(err)
+	if err == nil {
+		_ = rc.Close()
+		if total != o.size {
+			err = &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(total), grouped(o.size))}
+		}
 	}
-	_ = rc.Close()
-	if total != o.size {
-		return &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(total), grouped(o.size))}
-	}
-	return nil
+	return f.sure(ctx, o.uri, err)
 }
 
 // putBack uses the newest copy that a move has left and that is whole.

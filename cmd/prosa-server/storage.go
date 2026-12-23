@@ -127,7 +127,10 @@ func runStorage(args []string) error {
 			return err
 		}
 		c.say("%s is in use again. Now reading every file.", place.Title())
-		job, err := files.Check(ctx, true)
+		job, err := files.Active(ctx)
+		if job == nil {
+			return err
+		}
 		return c.follow(ctx, job, err)
 	case "move":
 		return c.move(ctx, place, *dry, *removeOld)

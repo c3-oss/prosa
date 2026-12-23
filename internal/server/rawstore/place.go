@@ -90,14 +90,17 @@ func (p *Place) readMark(ctx context.Context) (mark, error) {
 		return m, err
 	}
 	if err := json.Unmarshal(body, &m); err != nil || m.ID == "" {
-		return m, &Problem{Kind: Stranger, Say: "The file " + markName + " at " + p.Where + " cannot be read.", Fix: useThisOne, Err: err}
+		return m, &Problem{Kind: Stranger, Say: "The file " + markName + " at " + p.Where + " cannot be read.", Fix: useThisOne, Err: errHalf}
 	}
 	return m, nil
 }
 
+// errHalf is a mark that says nothing. It may be one that is being written.
+var errHalf = errors.New("it has no ID")
+
 func (p *Place) writeMark(ctx context.Context, id string) error {
 	body, _ := json.MarshalIndent(mark{About: "prosa keeps the raw files of sessions here and knows the place by this file. Leave it.", ID: id, Made: time.Now().UTC()}, "", "  ")
-	return p.backend.Put(ctx, markName, bytes.NewReader(append(body, '\n')), int64(len(body)+1))
+	return p.backend.Create(ctx, markName, append(body, '\n'))
 }
 
 // ready joins the place when that has not happened yet.
@@ -123,7 +126,7 @@ func (p *Place) arrive(ctx context.Context, accept bool) error {
 	if t, ok := p.backend.(tidier); ok && err == nil {
 		err = t.Tidy(ctx)
 	}
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, ErrBusy) {
 		return err
 	}
 	p.mu.Lock()
@@ -153,7 +156,8 @@ func (p *Place) identify(ctx context.Context, accept bool) (id, base string, err
 			return "", "", err
 		}
 		if err = p.backend.Prepare(ctx, false); err == nil {
-			if id, base, err = p.byMark(ctx); !errors.Is(err, ErrNotFound) {
+			id, base, err = p.byMark(ctx)
+			if wait := errors.Is(err, errHalf) && !alone; !wait && !errors.Is(err, ErrNotFound) {
 				return id, base, err
 			}
 		} else if known || all > 0 || AsProblem(err).Kind != Gone { // a new one is made below
@@ -301,9 +305,15 @@ func (p *Place) begin(ctx context.Context, known, accepted bool) (id, base strin
 			ON CONFLICT (session_id) DO UPDATE SET kind = EXCLUDED.kind, uri = EXCLUDED.uri, detail = EXCLUDED.detail`, id); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id)
+		if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id); err != nil {
+			return err
+		}
+		_, err := p.files.check(ctx, tx, true) // it waits until the mark is there
 		return err
 	})
+	if errors.Is(err, ErrBusy) {
+		return "", "", ErrBusy
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("register the place: %w", err)
 	}
@@ -312,20 +322,24 @@ func (p *Place) begin(ctx context.Context, known, accepted bool) (id, base strin
 	switch {
 	case err == nil && m.ID == id:
 		return id, base, nil
-	case errors.Is(err, ErrNotFound) && !known && !accepted:
+	case (err == nil || errors.Is(err, ErrNotFound)) && !known && !accepted:
 		// It is still a place that prosa never used, and the next start begins anew.
 		if _, e := p.files.pool.Exec(ctx, `DELETE FROM storage_places WHERE id = $1`, id); e != nil {
 			p.files.log.Warn("storage: a place without its mark stays registered", "place", p.Name, "err", e)
 		}
 	}
-	return "", "", cmpErr(wrote, cmpErr(err, &Problem{Kind: Stranger, Say: p.subject() + " has the mark of another prosa.", Fix: useThisOne}))
+	if err == nil {
+		wrote = &Problem{Kind: Stranger, Say: p.subject() + " has the mark of another prosa.", Fix: useThisOne}
+	}
+	return "", "", cmpErr(wrote, err)
 }
 
 // underBase leaves out the files of a place with a longer base under the same address.
 const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM storage_places q WHERE length(q.base) > length($1) AND starts_with(s.raw_uri, q.base))`
 
 // Accept takes a place without its mark for the right one, because the owner says so.
-// Nothing in it counts before a check has read it whole.
+// Nothing in it counts before a check has read it whole, and that check begins with
+// it. While another job is active, both are refused.
 func (p *Place) Accept(ctx context.Context) error {
 	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Unmarked {
 		return cmpErr(err, errors.New(p.subject()+" is in use, so there is nothing to accept"))
@@ -483,6 +497,9 @@ func (p *Place) failed(err error) error {
 // With doubt, it also reads from one that has lost its mark.
 func (p *Place) open(ctx context.Context, base, key string, offset, length int64, doubt bool) (rc io.ReadCloser, total int64, err error) {
 	unsure := p.ready(ctx)
+	if unsure == nil {
+		unsure = p.still(ctx, base)
+	}
 	if unsure != nil && (!doubt || AsProblem(unsure).Kind != Unmarked) {
 		return nil, 0, unsure
 	}

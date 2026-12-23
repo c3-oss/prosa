@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -257,7 +259,7 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	require.False(t, h.held(files, "s000"))
 	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.NoError(t, err)
-	job, err := files.Check(t.Context(), true)
+	job, err := files.Active(t.Context())
 	require.NoError(t, err)
 	require.EqualValues(t, 3, h.run(files, job).Failed)
 }
@@ -313,7 +315,7 @@ func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
 	require.NoError(t, main.Accept(t.Context()))
 	require.Equal(t, id, main.ID())
 	require.False(t, h.held(files, "s000"), "no check has read it yet")
-	job, err := files.Check(t.Context(), true)
+	job, err := files.Active(t.Context())
 	require.NoError(t, err)
 	require.EqualValues(t, 1, h.run(files, job).Failed)
 	require.True(t, h.held(files, "s000"))
@@ -366,11 +368,131 @@ type failing struct {
 	after bool
 }
 
-func (f failing) Put(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
+func (f failing) Create(ctx context.Context, key string, body []byte) error {
 	if f.after {
-		_ = f.Backend.Put(ctx, key, body, size)
+		_ = f.Backend.Create(ctx, key, body)
 	}
 	return errNo
+}
+
+// crowded is a place where another prosa writes its mark at the same moment.
+type crowded struct {
+	Backend
+	theirs string
+}
+
+func (c crowded) Create(ctx context.Context, key string, body []byte) error {
+	if err := c.Backend.Create(ctx, key, []byte(c.theirs)); err != nil {
+		return err
+	}
+	return c.Backend.Create(ctx, key, body)
+}
+
+func TestTwoProsasThatStartTogether(t *testing.T) {
+	h := newHouse(t, 0)
+	h.forget()
+	p := h.files.places[0]
+	p.backend, p.joined = crowded{p.backend, `{"id":"somebodyelse"}`}, false
+	require.Equal(t, Stranger, AsProblem(p.join(t.Context())).Kind)
+	after, err := os.ReadFile(filepath.Join(h.old, markName))
+	require.NoError(t, err)
+	require.Equal(t, `{"id":"somebodyelse"}`, string(after))
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places`))
+}
+
+// Some services speak S3 and refuse a write with a condition.
+func TestCreateWithoutConditions(t *testing.T) {
+	t.Parallel()
+	var stored atomic.Pointer[[]byte]
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.Header.Get("If-None-Match") != "":
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte("<Error><Code>NotImplemented</Code></Error>"))
+		case r.Method == http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			stored.Store(&body)
+			w.Header().Set("ETag", `"x"`)
+		case stored.Load() == nil:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.Header().Set("ETag", `"x"`)
+			w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		}
+	}))
+	t.Cleanup(service.Close)
+	b := mustOpen(t, subject{setting: Setting{Var: "PROSA_STORAGE", Address: "s3://bucket?region=us-east-1&endpoint=" + service.URL, Key: "k", Secret: "s"}})
+	require.NoError(t, b.Create(t.Context(), "mark", []byte("first")))
+	first := stored.Load()
+	require.NotNil(t, first)
+	require.ErrorIs(t, b.Create(t.Context(), "mark", []byte("second")), fs.ErrExist)
+	require.Same(t, first, stored.Load())
+}
+
+// losing is a place that loses its mark while a file is read.
+type losing struct {
+	Backend
+	mark string
+}
+
+func (l losing) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if key != markName {
+		_ = os.Remove(l.mark)
+	}
+	return l.Backend.Open(ctx, key, offset, length)
+}
+
+// The same files without the mark can be a backup that will be unmounted again.
+func TestAJobGoesByFilesOnlyWithTheMark(t *testing.T) {
+	h := newHouse(t, 2)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	h.exec(`INSERT INTO storage_problems(session_id, kind, uri, detail) SELECT id, 'damaged', raw_uri, '' FROM sessions`)
+	at := filepath.Join(h.new, markName)
+	mark, err := os.ReadFile(at)
+	require.NoError(t, err)
+	p := h.place(h.files, "new")
+	right := p.backend
+	for _, backend := range []Backend{right, losing{right, at}} { // it is gone before, or goes meanwhile
+		for _, start := range []func(context.Context) (*Job, error){h.files.Clean, func(ctx context.Context) (*Job, error) { return h.files.Check(ctx, true) }} {
+			require.NoError(t, os.WriteFile(at, mark, 0o600))
+			require.NoError(t, p.join(t.Context()))
+			p.backend = backend
+			if backend == right {
+				require.NoError(t, os.Remove(at))
+			}
+			job, err := start(t.Context())
+			require.NoError(t, err)
+			ctx, stop := context.WithTimeout(t.Context(), 1200*time.Millisecond)
+			h.files.Work(ctx)
+			stop()
+			require.Equal(t, 2, inside(t, h.old), "the old copies are the last ones with a mark")
+			require.Equal(t, "2", h.text(`SELECT count(*)::text FROM storage_problems`))
+			require.NoError(t, h.files.SetState(t.Context(), job.ID, Stopped))
+			p.backend = right
+		}
+	}
+}
+
+// The check is a part of accepting, so it cannot be left out without a word.
+func TestAcceptWaitsForItsTurn(t *testing.T) {
+	h := newHouse(t, 2)
+	job, err := h.files.Check(t.Context(), true)
+	require.NoError(t, err)
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Paused))
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	files := h.open()
+	main := h.place(files, "main")
+	require.ErrorIs(t, main.Accept(t.Context()), ErrBusy)
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
+	require.NoFileExists(t, filepath.Join(h.old, markName))
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_problems`))
+	require.NoError(t, files.SetState(t.Context(), job.ID, Stopped))
+	require.NoError(t, main.Accept(t.Context()))
+	job, err = files.Active(t.Context())
+	require.NoError(t, err)
+	require.True(t, job.Whole)
+	require.Equal(t, Done, h.run(files, job).State)
+	require.True(t, h.held(files, "s000"))
 }
 
 func TestSFTPFilesArePrivate(t *testing.T) {
@@ -533,7 +655,10 @@ func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
 	id := fresh.ID()
 	require.NoError(t, fresh.Accept(t.Context()))
 	require.Equal(t, id, fresh.ID())
-	job, err := files.Move(t.Context(), fresh, true)
+	job, err := files.Active(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, Done, h.run(files, job).State)
+	job, err = files.Move(t.Context(), fresh, true)
 	require.NoError(t, err)
 	require.Equal(t, Done, h.run(files, job).State)
 	h.requireWhole(files)
@@ -551,7 +676,7 @@ func TestADiskThatWasReplaced(t *testing.T) {
 	require.False(t, h.held(files, "s000"))
 	require.NoError(t, main.Accept(t.Context()))
 	require.False(t, h.held(files, "s000"), "also when the check never comes")
-	job, err := files.Check(t.Context(), false)
+	job, err := files.Active(t.Context())
 	require.NoError(t, err)
 	require.EqualValues(t, 2, h.run(files, job).Failed)
 	h.files = files

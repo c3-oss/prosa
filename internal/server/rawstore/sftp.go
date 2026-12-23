@@ -221,6 +221,23 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 	})
 }
 
+func (f *remoteFolder) Create(ctx context.Context, key string, body []byte) error {
+	return f.with(ctx, func(c *sftp.Client) error {
+		name := path.Join(f.dir, key)
+		file, err := c.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
+		if err != nil {
+			return err
+		}
+		if err = f.private(c, file); err == nil {
+			_, err = file.Write(body)
+		}
+		if err = cmpErr(err, file.Close()); err != nil {
+			_ = c.Remove(name)
+		}
+		return err
+	})
+}
+
 // private keeps a file from the other users of the host. Without chmod there, the
 // file or the folder has to be closed to them already.
 func (f *remoteFolder) private(c *sftp.Client, file *sftp.File) error {
