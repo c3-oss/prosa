@@ -810,6 +810,7 @@ var esES = &Locale{
 		"The limit is an amount of dollars, such as {example}.":                                "El límite es una cantidad en dólares, como {example}.",
 		"The other settings did not load, so they may not fit what you chose.":                 "Las demás opciones no se han cargado, así que quizá no encajen con lo que has elegido.",
 		"The settings changed with what you chose. Look at them, then press the button again.": "Las opciones han cambiado con tu elección. Revísalas y pulsa el botón otra vez.",
+		"You went on writing, so nothing was sent. Press the button again when you are done.":  "Seguiste escribiendo, así que no se envió nada. Pulsa el botón otra vez cuando termines.",
 
 		// A run
 		"Continue // a session":         "Continuar",

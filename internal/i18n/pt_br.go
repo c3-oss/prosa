@@ -802,6 +802,7 @@ var ptBR = &Locale{
 		"The limit is an amount of dollars, such as {example}.":                                "O limite é um valor em dólares, como {example}.",
 		"The other settings did not load, so they may not fit what you chose.":                 "As outras opções não carregaram, então podem não combinar com o que você escolheu.",
 		"The settings changed with what you chose. Look at them, then press the button again.": "As opções mudaram com a sua escolha. Confira e aperte o botão de novo.",
+		"You went on writing, so nothing was sent. Press the button again when you are done.":  "Você continuou escrevendo, então nada foi enviado. Aperte o botão de novo quando terminar.",
 
 		// A run
 		"Continue // a session":         "Continuar",
