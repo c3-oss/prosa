@@ -41,9 +41,15 @@
     });
   }
 
+  // In a window lower than its words, a balloon is as wide as the window.
+  function fill(...words) {
+    tip.replaceChildren(...words);
+    if (tip.offsetHeight > window.innerHeight - 12) tip.classList.add('is-wide');
+  }
+
   window.showTip = function (title, rows, x, y) {
     open('', true);
-    tip.replaceChildren(el('strong', '', title), ...table(rows));
+    fill(el('strong', '', title), ...table(rows));
     const box = tip.getBoundingClientRect();
     const width = document.documentElement.clientWidth;
     let left = x + 14;
@@ -51,7 +57,7 @@
     let top = y - box.height - 12;
     if (top < 6) top = y + 18;
     tip.style.left = Math.max(6, left) + 'px';
-    tip.style.top = Math.min(top, window.innerHeight - box.height - 6) + 'px';
+    tip.style.top = Math.max(6, Math.min(top, window.innerHeight - box.height - 6)) + 'px';
   };
 
   window.hideTip = function () {
@@ -127,8 +133,7 @@
     held.opened = true;
     const land = landOf(block);
     open('is-balloon ' + (land && 'is-land ' + land), !held.at);
-    tip.replaceChildren(...(block.dataset.date ? cellWords(block) : wordsOf(block, text)));
-    if (tip.offsetHeight > window.innerHeight - 12) tip.classList.add('is-wide');
+    fill(...(block.dataset.date ? cellWords(block) : wordsOf(block, text)));
     place();
   }
 
@@ -228,6 +233,9 @@
     if (held?.opened) held.at ? hush() : place();
   }, { capture: true, passive: true });
   for (const type of ['htmx:afterSwap', 'htmx:historyRestore']) {
-    document.addEventListener(type, () => { if (held && !held.block.isConnected) release(); });
+    document.addEventListener(type, () => {
+      if (held && !held.block.isConnected) release();
+      if (under && !under.block.isConnected) uncover();
+    });
   }
 })();

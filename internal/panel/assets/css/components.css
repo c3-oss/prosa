@@ -296,9 +296,11 @@
   background: var(--land);
 }
 
-/* In a window lower than its text. */
+/* In a window lower than its words. */
 .tip.is-wide {
-  max-width: calc(100vw - 12px);
+  width: calc(100vw - 12px);
+  max-width: none;
+  columns: 240px;
 }
 
 .tip strong {
@@ -316,6 +318,7 @@
 /* A list below a heading has its end nowhere else. */
 .tip p + p {
   display: block;
+  overflow: visible;
 }
 
 .tip div {
