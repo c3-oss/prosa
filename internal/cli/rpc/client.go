@@ -97,19 +97,22 @@ func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(req)
 }
 
-func httpClient(token string) *http.Client {
-	return &http.Client{Transport: &bearerTransport{base: baseTransport(), token: token}}
+func httpClient(token string) *http.Client { return waitingClient(token, 60*time.Second) }
+
+func waitingClient(token string, answer time.Duration) *http.Client {
+	t := baseTransport()
+	t.ResponseHeaderTimeout = answer
+	return &http.Client{Transport: &bearerTransport{base: t, token: token}}
 }
 
 // baseTransport bounds the connection phases so an unreachable server
 // fails in seconds instead of hanging a sync for the kernel's full TCP
 // retry cycle. Body transfer time stays unbounded on purpose — large
 // raw pushes on slow links must not be cut off mid-stream.
-func baseTransport() http.RoundTripper {
+func baseTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 5 * time.Second
-	t.ResponseHeaderTimeout = 60 * time.Second
 	return t
 }
 
@@ -134,6 +137,12 @@ func Auth(server string) prosav1connect.AuthServiceClient {
 // suggest `prosa login`.
 func Sessions(server, token string) prosav1connect.SessionsServiceClient {
 	return prosav1connect.NewSessionsServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
+// PatientSessions is for a call that the server only answers after it has read a whole
+// raw file, which can be large and far away.
+func PatientSessions(server, token string) prosav1connect.SessionsServiceClient {
+	return prosav1connect.NewSessionsServiceClient(waitingClient(token, 30*time.Minute), NormalizeServerURL(server))
 }
 
 func Analytics(server, token string) prosav1connect.AnalyticsServiceClient {

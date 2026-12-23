@@ -231,7 +231,7 @@ var loadPruneManifest = func(ctx context.Context, server, token string) (map[str
 // confirmHeld asks the server to read the file whole right before this copy goes. The
 // manifest may be old by then. Tests replace it.
 var confirmHeld = func(ctx context.Context, server, token string, c store.PruneCandidate) error {
-	client := rpc.Sessions(server, token)
+	client := rpc.PatientSessions(server, token)
 	resp, err := client.ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
 	switch {
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
