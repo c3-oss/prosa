@@ -124,7 +124,8 @@ func messages(t *testing.T) []message {
 	t.Helper()
 	var out []message
 	add := func(call, text, where string) {
-		out = append(out, message{text, where, strings.EqualFold(call, "n") || strings.EqualFold(call, "richn"), strings.HasPrefix(strings.ToLower(call), "rich")})
+		marks := strings.HasPrefix(strings.ToLower(call), "rich") || link.MatchString(text) // Msg does not tell how a text is used
+		out = append(out, message{text, where, strings.EqualFold(call, "n") || strings.EqualFold(call, "richn"), marks})
 	}
 	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
 		ast.Inspect(file, func(node ast.Node) bool {
@@ -174,6 +175,19 @@ func placeholders(text string) []string {
 	found := placeholder.FindAllString(text, -1)
 	slices.Sort(found)
 	return slices.Compact(found)
+}
+
+// A text kept with Msg can have links too, and nothing there says so.
+func TestLinksAreCheckedWhereverTheTextIs(t *testing.T) {
+	t.Parallel()
+	for _, m := range messages(t) {
+		if m.text == "[Go to the day before]({url})." {
+			require.True(t, m.marks)
+			require.Equal(t, "other links", wrong(m, "Ir al día anterior: {url}.", 2))
+			return
+		}
+	}
+	t.Fatal("the empty calendar has no link to the day before")
 }
 
 // Every language says everything, with the same values and the same markup.
@@ -335,9 +349,9 @@ func reads(text string) bool {
 var sameEverywhere = []string{"prosa", "SHA-256", "ID", "default"}
 
 var (
-	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|aria-description|aria-valuetext|aria-roledescription|placeholder|alt|label|data-confirm|data-tip|data-short|data-unit|data-label)=("[^"]*"|'[^']*'|[^\s"'>]+)`)
-	buttonValues = regexp.MustCompile(`<input[^>]*type=["']?(?:submit|button|reset)\b[^>]*>`)
-	valueAttr    = regexp.MustCompile(`\svalue=("[^"]*"|'[^']*')`)
+	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|aria-description|aria-valuetext|aria-roledescription|placeholder|alt|label|data-confirm|data-tip|data-short|data-unit|data-label)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)`)
+	buttonValues = regexp.MustCompile(`<input[^>]*type\s*=\s*["']?(?:submit|button|reset)\b[^>]*>`)
+	valueAttr    = regexp.MustCompile(`\svalue\s*=\s*("[^"]*"|'[^']*')`)
 	hiddenParts  = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<!--.*?-->`)
 	tags         = regexp.MustCompile(`(?s)<(?:"[^"]*"|'[^']*'|[^>"'])*>`)
 	entities     = regexp.MustCompile(`&\w+;`)
@@ -397,6 +411,9 @@ func TestLooseTextIsFound(t *testing.T) {
 		`<input class="btn" type="submit" value="Save it">`: "Save it",
 		`<svg viewBox="0 0 1 1"><title>Spend</title></svg>`: "Spend",
 		`<optgroup label="Agents"></optgroup>`:              "Agents",
+		`<button aria-label = "Close"></button>`:            "Close",
+		"<input placeholder\n=\n'Find'>":                    "Find",
+		`<input type = "reset" value = "Clear">`:            "Clear",
 	} {
 		require.Equal(t, []string{want}, looseInMarkup(markup))
 	}
@@ -407,11 +424,16 @@ func TestLooseTextIsFound(t *testing.T) {
 		"button.textContent = 'retry';":                     "retry",
 		"box.setAttribute('aria-label', open ? 'a' : 'b');": "a",
 		"const label = 'Try again';":                        "Try again",
+		"button.textContent='retry';":                       "retry",
+		`button.setAttribute( "aria-label" , "retry");`:     "retry",
+		`button.title  +=  "more";`:                         "more",
+		"alert (`gone`);":                                   "gone",
 	} {
 		require.Contains(t, looseInScript(script), want)
 	}
 	require.Contains(t, looseInScript("button.textContent = tn(n, `one|{n} more`)"), "one|{n} more", "no page would get this message")
 	require.Empty(t, looseInScript("button.textContent = tn(n,'one|{n} more')"))
+	require.Empty(t, looseInScript("if (tip.title === null) block.removeAttribute('title')"))
 	require.Empty(t, looseInScript("button.textContent = tn(n, 'one|{n} more'); el.className = `row ${kind}`; // Not this"))
 }
 
@@ -545,10 +567,11 @@ var sameInCode = []string{
 var (
 	jsComments = regexp.MustCompile(`(?m)//.*$|/\*(?s:.*?)\*/`)
 	jsStrings  = regexp.MustCompile("'([^'\n]*)'|\"([^\"\n]*)\"|`([^`]*)`")
+	jsCompares = regexp.MustCompile(`[=!]==?`)
 	jsValues   = regexp.MustCompile(`\$\{[^{}]*\}`)
 
 	// What a reader sees or hears, so not even one small word is loose here.
-	jsShown = regexp.MustCompile(`(?:\.(?:textContent|innerText|innerHTML|title|placeholder|ariaLabel|status) = |setAttribute\('(?:title|aria-label|aria-description|placeholder|alt)', |\b(?:confirm|alert)\()([^;]*)`)
+	jsShown = regexp.MustCompile(`(?:\.(?:textContent|innerText|innerHTML|title|placeholder|ariaLabel|status)\s*\+?=\s*|setAttribute\(\s*['"\x60](?:title|aria-label|aria-description|placeholder|alt)['"\x60]\s*,|\b(?:confirm|alert)\s*\()([^;]*)`)
 )
 
 func looseInScript(script string) []string {
@@ -565,7 +588,7 @@ func looseInScript(script string) []string {
 			loose = append(loose, text)
 		}
 	}
-	for _, m := range jsShown.FindAllStringSubmatch(script, -1) {
+	for _, m := range jsShown.FindAllStringSubmatch(jsCompares.ReplaceAllString(script, " is "), -1) {
 		for _, text := range texts(m[1]) {
 			if reads(text) {
 				loose = append(loose, text)
