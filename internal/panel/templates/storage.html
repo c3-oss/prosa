@@ -32,7 +32,7 @@
           <p>{{.Where}}</p>
           {{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{end}}
           <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} Set by <code>{{.Variable}}</code>.{{end}}</p>
-          {{if and .Set .Trouble (eq .Trouble.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="Did you check that this is the right disk, folder or bucket? prosa then uses it again and reads every file. Devices that still have what is missing send it again.">
+          {{if and .Set .Trouble (eq .Trouble.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="Is this the right disk, folder or bucket, and does no other prosa use it or start in it now? prosa then uses it again and reads every file. Devices that still have what is missing send it again.">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">This is the right place</button>
@@ -95,9 +95,9 @@ PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}</pre>
   <section class="sheet setting-row">
     <div>
       {{template "sheet-head" (list "Old copies")}}
-      <p>{{pluralize .OldCopies "old copy is" "old copies are"}} still in the place the files were moved from, {{fileSize .OldBytes}} in all. If a file in the new place goes bad, a check repairs it from there.</p>
+      <p>{{pluralize .OldCopies "old copy is" "old copies are"}} left, {{fileSize .OldBytes}} in all. No session uses them. A check can repair a damaged file from its old copy, when that is whole and of the same version.</p>
     </div>
-    <form method="post" action="/settings/storage/clean" data-confirm="Remove {{pluralize .OldCopies "old copy" "old copies"}}? The files in the new place stay.">
+    <form method="post" action="/settings/storage/clean" data-confirm="Remove {{pluralize .OldCopies "old copy" "old copies"}}? The files that sessions use stay.">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="btn btn-danger" type="submit">Remove them</button>
     </form>
