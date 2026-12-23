@@ -62,15 +62,23 @@ so. S3 gives it only to a key that may list the bucket.
 Refused means that prosa neither reads nor writes there. It never replaces or removes a
 mark. Whoever wants to use such a place deletes the file by hand.
 
-The mark is read again before every write, read and removal, and after a write to a
-disk, which may have been swapped meanwhile. A job reads it once more before it believes
-what it found out about a file, because it may remove another copy for that reason.
+The mark is read again before every write, read and removal. A job reads it once more
+before it believes what it found out about a file, because it may remove another copy
+for that reason.
+
+A disk can be swapped at any moment. A write or removal in a folder uses the same open
+handle that the mark was read with, and after a write the address has to lead there
+still. SFTP has no such handle. There a file gets a new, random name before it is
+removed, and the mark is read in between, so on another disk nothing is under that name.
+When the server ends in between, a file named `*.removing-*` stays behind. No session uses
+it, and it can be deleted by hand.
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
 such a write, as B2, get no mark until the owner accepts the place. Accepting it writes
-the mark without that promise, so the owner has to make sure that no other installation
-starts there meanwhile. The panel says so before it asks.
+the mark without that promise, also when a known place has lost its mark, so the owner has
+to make sure that no other installation starts there meanwhile. The panel and the command
+line say so.
 
 Read only means that sessions can still be opened. Nothing is written or removed, jobs
 wait, and the server vouches for no file there. `Accept` ends that. In one transaction it
@@ -178,7 +186,8 @@ answer was lost may still arrive, so a repair does not use such a copy.
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
 Going back to the version before these tables is refused while any file is where that
-version cannot read it: in Postgres, packed, or outside one S3 bucket. Move the files to
+version cannot read it: in Postgres, packed, outside one S3 bucket, or in a place that
+got another address. Move the files to
 the bucket of `PROSA_S3_*` first.
 
 ## Not here
