@@ -39,12 +39,13 @@ const pages = [
   await first('/profiles', /href="(\/profiles\?agent[^"]+)"/), await first('/devices', /href="(\/devices[/?][^"]+)"/),
   await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
 ].filter(page => page && page.includes(filter));
+if (!pages.length) throw new Error('no page has ' + filter);
 
 // --- what is measured, in the page --------------------------------------------------
 function measure() {
   const found = [];
   const root = document.documentElement;
-  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only, [aria-hidden=true]:not(svg)');
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only');
   const name = el => {
     const own = el.classList?.length ? '.' + [...el.classList].slice(0, 2).join('.') : '';
     return (el.parentElement?.className?.split?.(' ')[0] ?? '') + ' > ' + el.tagName.toLowerCase() + own;
@@ -147,7 +148,10 @@ const settings = await (await get('/settings')).text();
 const chosen = settings.match(/data-shape="([^"]+)"/)[1];
 const token = settings.match(/name="csrf" value="([^"]*)"/)[1];
 const spoken = settings.match(/name="language" value="([^"]+)" checked/)?.[1] ?? 'auto';
-const choose = (field, value) => get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
+async function choose(field, value) {
+  const res = await get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
+  if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
+}
 
 let work = [], shape = '';
 const report = new Map();
@@ -176,6 +180,7 @@ async function openTab() {
     await say('Page.navigate', { url: base + job.page });
     await loaded;
     if (await run('document.documentElement.lang') !== job.lang) throw new Error(`${job.page} is not in ${job.lang}`);
+    if (![undefined, shape].includes(await run('document.documentElement.dataset.shape'))) throw new Error(`${job.page} is not in the shape ${shape}`);
     await run('document.fonts.ready.then(() => 1)');
     const ready = Date.now();
     for (const width of widths) {
