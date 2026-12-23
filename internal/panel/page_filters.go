@@ -160,6 +160,9 @@ func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices de
 	machines, projects := devices.ids(c.Devices), busiestProjects(facts)
 	agents := distinct(facts, func(f *fact) string { return f.Agent })
 	profiles := distinct(facts, func(f *fact) string { return f.Profile })
+	slices.SortFunc(profiles, l.Compare)
+	owned := devices.all()
+	slices.SortStableFunc(owned, func(a, b string) int { return l.Compare(devices.of(a), devices.of(b)) })
 	ran := slices.DeleteFunc(slices.Clone(panelAgents), func(a string) bool {
 		return !slices.Contains(agents, a) && !slices.Contains(c.Agents, a)
 	})
@@ -180,7 +183,7 @@ func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices de
 		}, dashboardOptions(profiles, c.Profiles), c.Profiles, nil),
 		newFilterMenu(l, filterMenu{
 			Param: "device", Label: l.T("Device"), Short: l.T("Devices"), Summary: l.T("All devices"), Empty: l.T("No devices yet."),
-		}, dashboardOptions(devices.all(), machines), machines, func(id string) filterOption {
+		}, dashboardOptions(owned, machines), machines, func(id string) filterOption {
 			return filterOption{Label: devices.of(id), Hint: id}
 		}),
 	}

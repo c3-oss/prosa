@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/i18n"
 )
 
@@ -197,6 +198,21 @@ func TestNamesSortByTheLanguage(t *testing.T) {
 	require.Negative(t, en.Compare("a\u0301gil", "azul"))
 	require.Negative(t, es.Compare("nube", "n\u0303andu\u0301"))
 	require.Negative(t, es.Compare("n\u0303andu\u0301", "oro"))
+}
+
+func TestFilterMenusSortByTheLanguage(t *testing.T) {
+	a, b, c := atlasSessions()[0], atlasSessions()[0], atlasSessions()[0]
+	a.Id, a.Profile, b.Id, b.Profile, c.Id, c.Profile = "a", "Beta", "b", "\u00c1gil", "c", "casa"
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{a, b, c}, TotalCount: 3}})
+	body := getPage(t, p, "/sessions")
+	at := func(name string) int { return strings.Index(body, `name="profile" value="`+name+`"`) }
+	require.Positive(t, at("\u00c1gil"))
+	require.Less(t, at("\u00c1gil"), at("Beta"))
+	require.Less(t, at("Beta"), at("casa"))
+
+	devices := deviceNames{"1": "Beta", "2": "\u00c1gil"}
+	menus := p.menus(httptest.NewRequest(http.MethodGet, "/sessions", nil), filterChoice{}, nil, devices)
+	require.Equal(t, "\u00c1gil", menus[3].Options[0].Label)
 }
 
 func TestTheWindowInAHeadline(t *testing.T) {
