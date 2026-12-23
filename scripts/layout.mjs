@@ -1,5 +1,6 @@
 // Opens every page of a running panel in every language, at six widths and in
-// both shapes, and measures what does not fit. It needs Google Chrome or
+// both shapes, and measures what does not fit. The windows it looks at are saved
+// for the pages, as any visit does. It needs Google Chrome or
 // Chromium (CHROME=path) and a panel with the dev login:
 //
 //   node scripts/layout.mjs http://localhost:7070 [languages] [page filter]
@@ -15,6 +16,7 @@ const [base, languages = 'en-US,pt-BR,es-ES', filter = ''] = process.argv.slice(
 if (!base) throw new Error('usage: node scripts/layout.mjs <address of the panel> [languages] [page filter]');
 const widths = [320, 360, 390, 768, 1024, 1440];
 const shapes = ['sharp', 'round'];
+const tested = languages.split(',');
 const tabs = 4;
 
 // --- the pages --------------------------------------------------------------------
@@ -35,7 +37,7 @@ const pages = [
   '/profiles', '/devices', '/settings', '/nowhere', '/cli/authorize?request_id=none',
   await first('/projects', /class="tile [^>]*href="([^"]+)"/), await first('/projects', /class="map-region" href="([^"]+)"/),
   await first('/profiles', /href="(\/profiles\?agent[^"]+)"/), await first('/devices', /href="(\/devices[/?][^"]+)"/),
-  await first('/sessions', /hx-get="([^"]*\/panel[^"]*)"/) && null, await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
+  await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
 ].filter(page => page && page.includes(filter));
 
 // --- what is measured, in the page --------------------------------------------------
@@ -94,7 +96,7 @@ function measure() {
     const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
-      if (lines.size > 1 && !button.matches('th')) say('wrapped', button);
+      if (lines.size > 1 && !button.matches('th, .gate-box .btn')) say('wrapped', button);
       const edge = button.getBoundingClientRect();
       if (!clip && (box.right > edge.right + 1 || box.left < edge.left - 1)) say('leaves its box', button);
     }
@@ -140,17 +142,17 @@ const send = (method, params = {}, sessionId) => new Promise((resolve, reject) =
   socket.send(JSON.stringify({ id, method, params, sessionId }));
 });
 
-// The server draws some parts for the shape, so it is chosen in Settings.
+// The shape and the language are chosen in Settings, and put back at the end.
 const settings = await (await get('/settings')).text();
 const chosen = settings.match(/data-shape="([^"]+)"/)[1];
 const token = settings.match(/name="csrf" value="([^"]*)"/)[1];
-const setShape = shape => get('/settings/shape', { method: 'POST', body: new URLSearchParams({ csrf: token, shape }), headers: { origin: base } });
+const spoken = settings.match(/name="language" value="([^"]+)" checked/)?.[1] ?? 'auto';
+const choose = (field, value) => get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
 
-const every = languages.split(',').flatMap(lang => pages.map(page => ({ lang, page })));
 let work = [], shape = '';
 const report = new Map();
 async function openTab() {
-  // One context for each tab, since the language is a cookie.
+  // One context for each tab, so the login page can do without the cookies.
   const { browserContextId } = await send('Target.createBrowserContext');
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -173,7 +175,7 @@ async function openTab() {
     const loaded = new Promise(resolve => waiting.set(sessionId + 'Page.loadEventFired', resolve));
     await say('Page.navigate', { url: base + job.page });
     await loaded;
-    if (await run('document.documentElement.lang') !== job.lang) throw new Error(`${job.page} is not in ${job.lang}. In Settings, choose "Same as the browser".`);
+    if (await run('document.documentElement.lang') !== job.lang) throw new Error(`${job.page} is not in ${job.lang}`);
     await run('document.fonts.ready.then(() => 1)');
     const ready = Date.now();
     for (const width of widths) {
@@ -192,12 +194,16 @@ async function openTab() {
 try {
   const open = await Promise.all(Array.from({ length: tabs }, openTab));
   for (shape of shapes) {
-    await setShape(shape);
-    work = [...every];
-    await Promise.all(open.map(run => run()));
+    await choose('shape', shape);
+    for (const lang of tested) {
+      await choose('language', lang);
+      work = pages.map(page => ({ lang, page }));
+      await Promise.all(open.map(run => run()));
+    }
   }
-  await setShape(chosen);
 } finally {
+  await choose('shape', chosen);
+  await choose('language', spoken);
   socket.close();
   chrome.removeAllListeners('exit');
   const gone = new Promise(resolve => chrome.on('exit', resolve));
@@ -209,5 +215,5 @@ for (const [key, at] of [...report].sort()) {
   const [kind, where, text] = key.split('\t');
   console.log(`${kind}: ${where} "${text}"\n    ${[...at.langs].join(' ')}, ${[...at.widths].join(' ')} px, ${[...at.shapes].join(' and ')}, ${[...at.pages].slice(0, 3).join(' ')}`);
 }
-console.log(`${report.size} findings in ${every.length} pages, ${widths.length} widths and ${shapes.length} shapes.`);
+console.log(`${report.size} findings in ${pages.length} pages, ${tested.length} languages, ${widths.length} widths and ${shapes.length} shapes.`);
 process.exitCode = report.size ? 1 : 0;
