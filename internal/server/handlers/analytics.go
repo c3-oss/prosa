@@ -163,7 +163,7 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	if len(projects) > 0 {
 		patterns := make([]string, len(projects))
 		for i, project := range projects {
-			patterns[i] = "%" + project + "%"
+			patterns[i] = containsPattern(project)
 		}
 		conds = append(conds, fmt.Sprintf(
 			"(s.project_path LIKE ANY($%[1]d) OR s.project_remote LIKE ANY($%[1]d) OR s.project_marker LIKE ANY($%[1]d))", idx,

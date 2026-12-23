@@ -50,7 +50,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		// use project_path / project_remote / project_marker so indexes apply.
 		patterns := make([]string, len(req.Msg.ProjectMatches))
 		for i, pm := range req.Msg.ProjectMatches {
-			patterns[i] = "%" + pm + "%"
+			patterns[i] = containsPattern(pm)
 		}
 		conds = append(conds, fmt.Sprintf(
 			"(s.project_path LIKE ANY($%d) OR s.project_remote LIKE ANY($%d) OR s.project_marker LIKE ANY($%d))",
@@ -65,7 +65,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 			"(s.project_path LIKE $%d OR s.project_remote LIKE $%d OR s.project_marker LIKE $%d)",
 			idx, idx+1, idx+2,
 		))
-		pattern := "%" + req.Msg.ProjectMatch + "%"
+		pattern := containsPattern(req.Msg.ProjectMatch)
 		args = append(args, pattern, pattern, pattern)
 		idx += 3
 	}
@@ -381,7 +381,7 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 			"(s.project_path LIKE $%d OR s.project_remote LIKE $%d OR s.project_marker LIKE $%d)",
 			idx, idx+1, idx+2,
 		))
-		pattern := "%" + req.Msg.ProjectMatch + "%"
+		pattern := containsPattern(req.Msg.ProjectMatch)
 		args = append(args, pattern, pattern, pattern)
 		idx += 3
 	}
