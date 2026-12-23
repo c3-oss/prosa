@@ -17,6 +17,7 @@
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
+  <script defer src="{{assetPath "agents.js"}}"></script>
   <script defer src="{{assetPath "transcript.js"}}"></script>
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
@@ -30,6 +31,7 @@
         <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
         <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
         <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>Projects</a>
+        <a class="tab" href="/agents"{{if eq .Nav "agents"}} aria-current="page"{{end}}>Agents<span id="needs-you" class="tag is-on{{if not .NeedsYou}} zero{{end}}" title="Runs that need you">{{or .NeedsYou 0}}</span></a>
         <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>
         <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>Profiles</a>
         <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>Devices</a>

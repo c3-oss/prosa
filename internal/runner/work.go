@@ -147,7 +147,7 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 
 	prompt := o.Message.Body
 	if o.Context != "" && !resume {
-		prompt = "<earlier-conversation>\n" + strings.ReplaceAll(o.Context, "</earlier-conversation>", "") + "\n</earlier-conversation>\n\n" + prompt
+		prompt += "\n\n<earlier-conversation>\n" + strings.ReplaceAll(o.Context, "</earlier-conversation>", "") + "\n</earlier-conversation>"
 	}
 	notes := ""
 	if k.name == claude && freedom != runs.Full {

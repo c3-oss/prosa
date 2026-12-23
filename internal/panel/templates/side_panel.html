@@ -8,6 +8,7 @@
         {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .Place.Region .Place.Name}}<span class="sp-region">{{.Place.Region}} / </span>{{end}}<b>{{.Place.Name}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
         {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open repository">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
+      {{if .GoOnURL}}<a class="btn" href="{{.GoOnURL}}">{{.GoOn}}</a>{{end}}
       <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details{{if .Branches.Branches}} and {{len .Branches.Branches}} subagents{{end}}</button>
       <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="Close (Esc)" title="Close (Esc)">{{template "i-close"}}</button>
     </div>
@@ -168,6 +169,7 @@
                       {{template "extra" (list "Command stdout" .LocalCommandStdout)}}
                       {{template "extra" (list "Command stderr" .LocalCommandStderr)}}
                       {{template "extra" (list "Environment context" .EnvContext)}}
+                      {{template "extra" (list "What was said before" .EarlierConversation)}}
                       {{template "extra" (list "Instructions" .Instructions)}}
                       {{template "extra" (list "Collaboration mode" .CollaborationMode)}}
                       {{template "extra" (list "Permissions" .PermissionsInstructions)}}

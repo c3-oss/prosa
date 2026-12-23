@@ -36,6 +36,7 @@ type UserExtras struct {
 	CommandMessage          string
 	Reminders               []string
 	EnvContext              string
+	EarlierConversation     string
 	Instructions            string
 	CollaborationMode       string
 	PermissionsInstructions string
@@ -55,7 +56,7 @@ func (e *UserExtras) HasDetails() bool {
 	if e == nil {
 		return false
 	}
-	return len(e.Reminders) > 0 || e.EnvContext != "" || e.Instructions != "" ||
+	return len(e.Reminders) > 0 || e.EnvContext != "" || e.EarlierConversation != "" || e.Instructions != "" ||
 		e.CollaborationMode != "" || e.PermissionsInstructions != "" ||
 		e.LocalCommandCaveat != "" || e.LocalCommandStdout != "" ||
 		e.LocalCommandStderr != "" || e.GoalBudget != "" || e.GoalScaffold != ""

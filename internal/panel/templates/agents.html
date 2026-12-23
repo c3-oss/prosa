@@ -1,0 +1,101 @@
+{{define "agents"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-agents" data-live="{{.LiveURL}}">
+  <header class="head" data-part="headline"><h1>{{.Headline}}</h1></header>
+  {{if .Machines}}
+  <div class="with-aside">
+    <div class="stack">
+      <div data-part="needs">{{template "agents-needs" .}}</div>
+      {{with .Composer}}
+      <form class="sheet run-new" method="post" action="/agents/start" id="new">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="request" value="{{.RequestID}}">
+        {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+        <label for="run-prompt">{{if .Source}}What next?{{else}}What should be done?{{end}}</label>
+        <textarea class="input" id="run-prompt" name="prompt" rows="3" required placeholder="Find out why the test for saving a game fails, and fix it">{{.Prompt}}</textarea>
+        {{template "run-settings" .}}
+        <div class="run-buttons">
+          <button class="btn btn-primary" type="submit" name="then" value="start" title="Ctrl+Enter">Start</button>
+          <button class="btn" type="submit" name="then" value="save">Save for later</button>
+        </div>
+      </form>
+      {{end}}
+      <div data-part="work">{{template "agents-work" .}}</div>
+    </div>
+    <aside class="aside" data-part="machines" aria-label="Machines">{{template "agents-machines" .}}</aside>
+  </div>
+  {{else}}<div data-part="needs">{{template "agents-first" .}}</div>{{end}}
+</div>
+{{end}}
+
+{{define "agents-needs"}}{{if .Needs}}
+<section class="sheet" aria-label="Needs you">
+  {{template "sheet-head" (list "Needs you")}}
+  <ol class="run-list">{{range .Needs}}<li class="run-card">
+    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}">{{.Title}}</a></p>
+    {{with .Ask}}{{template "run-ask" .}}{{else}}
+      <p class="run-now">{{if .Settling}}<span class="run-pulse"></span>{{.Activity}}{{if .Away}}. Waits for {{.Machine}}, which is away{{end}}{{else}}{{.Mark}}{{.AgentName}} is done and changed {{.Changes}}. <a href="{{.URL}}#changes">Look at the changes</a>{{end}}</p>
+    {{end}}
+  </li>{{end}}</ol>
+</section>
+{{end}}{{end}}
+
+{{define "agents-work"}}
+<div class="stack">
+{{if .Working}}<section class="sheet" aria-label="Working">
+  {{template "sheet-head" (list "Working")}}
+  <ol class="run-list">{{range .Working}}<li class="run-card">
+    <p class="run-top"><a class="plate {{.Land}}" href="{{.URL}}">{{.Place}}</a><a class="run-name" href="{{.URL}}">{{.Title}}</a></p>
+    <p class="run-now"><span class="run-pulse"></span>{{.Mark}}{{if .Away}}{{.Machine}} is away, so this may be old{{else}}{{or .Activity "Working"}}{{end}}{{with .Spend}} <small>{{.}}</small>{{end}}</p>
+  </li>{{end}}</ol>
+</section>{{end}}
+{{if .Next}}<section class="sheet" aria-label="Up next">
+  {{template "sheet-head" (list "Up next")}}
+  <ol class="lines is-dated">{{range .Next}}{{template "run-line" .}}{{end}}</ol>
+</section>{{end}}
+{{if .Later}}<section class="sheet" id="later" aria-label="Later">
+  {{template "sheet-head" (list "Later" "Starts when you say so.")}}
+  <ol class="lines is-dated">{{range .Later}}{{template "run-line" .}}{{end}}</ol>
+</section>{{end}}
+{{if .Finished}}<section class="sheet" aria-label="Finished">
+  {{template "sheet-head" (list "Finished")}}
+  <ol class="lines is-dated">{{range .Finished}}{{template "run-line" .}}{{end}}</ol>
+  {{if .AllURL}}<a class="btn show-more" href="{{.AllURL}}">Show all {{.FinishedCount}}</a>{{end}}
+</section>{{end}}
+</div>
+{{end}}
+
+{{define "agents-machines"}}
+{{range .Machines}}<section>
+  <h2>{{.Name}}</h2>
+  <p class="run-now">{{if .Online}}<span class="run-dot"></span>On{{if .Running}}, {{.Running}} working{{end}}{{else}}Away. <time title="{{.SeenFull}}">Last seen {{.Seen}}</time>{{end}}</p>
+  <dl class="facts">
+    <dt>Agents</dt><dd>{{range .Agents}}<span class="machine-agent"{{if .Version}} title="Version {{.Version}}"{{end}}>{{.Mark}}{{.Name}}</span>{{if .Problem}}<small>{{.Problem}}</small>{{end}}{{else}}None that prosa can start{{end}}</dd>
+    <dt>May do at most</dt><dd>{{.Freedom}}</dd>
+    {{if .Limits}}<dt>Limits</dt><dd>{{.Limits}}</dd>{{end}}
+    <dt>Open to agents</dt><dd title="{{.FolderList}}">{{.Folders}}</dd>
+  </dl>
+  {{if not .Online}}<form method="post" action="/agents/machines/{{.DeviceId}}/forget" data-send data-confirm="Take {{.Name}} off this list? It comes back when its runner is on again.">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link-btn" type="submit">Take off this list</button>
+  </form>{{end}}
+</section>{{end}}
+<details>
+  <summary class="link-btn">Add a machine</summary>
+  <p class="note">Install prosa there, log in with <code>prosa login</code>, then name the folders that agents may work in:</p>
+  <p class="note"><code>prosa runner on ~/code</code></p>
+</details>
+{{end}}
+
+{{define "agents-first"}}
+<section class="sheet run-first">
+  <p>Write what you want here, or on your phone, and an agent does it on your machine. You see the conversation while it happens, answer its questions, and decide what becomes of its changes.</p>
+  <ol>
+    <li><b>Choose a machine.</b> It needs prosa and an agent, such as Claude Code or Codex.</li>
+    <li><b>Say where agents may work.</b> On that machine, run <code>prosa runner on ~/code</code> with a folder of your own.</li>
+    <li><b>Come back here.</b> The machine shows up by itself in a few seconds.</li>
+  </ol>
+  <p class="note">Nothing starts by itself, and an agent only looks until you allow it more. Your machine connects to prosa, so it opens no port.</p>
+</section>
+{{end}}

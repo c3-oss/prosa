@@ -119,6 +119,7 @@ func (p *Panel) locate(r *http.Request, sp *sidePanelData) {
 	s := sp.Session
 	here := placeOf(firstNonEmpty(s.GetProjectRemote(), s.GetProjectMarker(), s.GetProjectPath()))
 	fam := p.familiesFor(r, []string{here.Region})
+	sp.GoOnURL, sp.GoOn = p.goOn(r.Context(), s)
 	sp.Place, sp.Land, sp.RegionLand = here, fam.land(here), fam.region(here.Region)
 	last := lastValueOrDefault(sp.listQuery["last"], "")
 	if last == "" {

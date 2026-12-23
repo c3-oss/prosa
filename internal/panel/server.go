@@ -87,6 +87,9 @@ func loadViews() (map[string]*template.Template, error) {
 		{"profiles", "profiles.html"},
 		{"settings", "settings.html"},
 		{"devices", "devices.html"},
+		{"agents", "agents.html"},
+		{"run", "run.html"},
+		{"run_settings", "run_settings.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
@@ -104,6 +107,7 @@ func loadViews() (map[string]*template.Template, error) {
 		"charts.html",
 		"components.html",
 		"calendar.html",
+		"runs.html",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
@@ -222,6 +226,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/raw/", p.requireSession(p.handleRawChunk))
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
 	p.mux.HandleFunc("/devices/", p.requireSession(p.csrfProtected(p.handleDevicesAction)))
+	p.agentRoutes()
 	p.mux.HandleFunc("/events", p.requireSession(p.handleSSE))
 }
 
@@ -281,7 +286,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so
@@ -291,6 +296,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 		if m, ok := data.(map[string]any); ok {
 			l := p.currentLook(r)
 			m["Theme"], m["Shape"] = l.Theme, l.Shape
+			m["NeedsYou"] = p.needsYou(r.Context())
 			if l.Shape == shapeRound {
 				t = p.round[name]
 			}
