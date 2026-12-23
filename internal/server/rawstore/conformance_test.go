@@ -674,9 +674,13 @@ func TestSFTPSaysWhatItCannotRemove(t *testing.T) {
 		_, err = b.Size(t.Context(), "dev/k")
 		require.NoError(t, err, "it keeps its name")
 	}
-	lets.Store(true)
 	part := path.Join(b.dir, partDir, id, goneName("dev/k"))
 	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.PosixRename(path.Join(b.dir, "dev/k"), part) }))
+	require.Error(t, held.Remove(t.Context(), "dev/k"))
+	_, err = b.Size(t.Context(), "dev/k")
+	require.NoError(t, err, "it gets it back from an earlier try")
+	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.PosixRename(path.Join(b.dir, "dev/k"), part) }))
+	lets.Store(true)
 	require.NoError(t, held.Remove(t.Context(), "dev/k"), "it goes on with a removal that was interrupted")
 	require.ErrorIs(t, b.with(t.Context(), func(c *sftp.Client) error { _, err := c.Stat(part); return err }), ErrNotFound)
 	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
@@ -706,6 +710,7 @@ func TestSFTPPutsBackWhatAnotherPlaceTook(t *testing.T) {
 	held, err := b.Hold(theirs)
 	require.NoError(t, err)
 	require.ErrorIs(t, held.Remove(t.Context(), "dev/codex/2026/a b%2F"), errOtherDisk, "its first try did not end")
+	require.NoDirExists(t, path.Dir(path.Join(b.dir, partDir, theirs, goneName("dev/codex/2026/a b%2F"))))
 	_, err = b.Size(t.Context(), "dev/codex/2026/a b%2F")
 	require.NoError(t, err)
 

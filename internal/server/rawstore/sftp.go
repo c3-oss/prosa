@@ -406,10 +406,11 @@ func (h heldFar) Remove(ctx context.Context, key string) error {
 			if err == nil {
 				err = c.Remove(part)
 			}
-			// It keeps its name as long as it is there. On another disk that also goes for one
-			// that an earlier try has renamed.
-			if err != nil && !errors.Is(err, ErrNotFound) && (missing == nil || errors.Is(err, errOtherDisk)) {
-				_ = c.Rename(part, name)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				_ = c.Rename(part, name) // it keeps its name as long as it is there
+			}
+			if at := path.Dir(part); errors.Is(err, errOtherDisk) && at != h.work {
+				_ = c.RemoveDirectory(at)
 			}
 			if err == nil {
 				h.clear(c, key)
