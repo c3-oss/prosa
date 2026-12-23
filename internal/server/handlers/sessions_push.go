@@ -3,7 +3,6 @@ package handlers
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -22,6 +21,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -339,7 +339,7 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 // commitPush stores the transcript as a file of its own, and the metadata that
 // names it takes the place of the earlier one in one transaction.
 func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	uri, stored, err := h.Raw.Put(ctx, rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize)
+	uri, stored, err := h.Raw.Put(ctx, rawstore.NewKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize)
 	if err != nil {
 		return nil, storageError("store the raw file", err)
 	}
@@ -489,35 +489,6 @@ func validatePushedAgent(agent string) error {
 	default:
 		return fmt.Errorf("invalid session.agent: %q is not supported", agent)
 	}
-}
-
-// rawKey makes a new key for a session's raw transcript, one that no other
-// push has.
-//
-//	<device-id>/<agent>/<YYYY>/<MM>/<id>/<random>.<ext>
-//
-// The extension is derived from the agent name; falls back to .bin for
-// unknown agents.
-func rawKey(deviceID, agent, sessionID string, started time.Time) string {
-	if started.IsZero() {
-		started = time.Now().UTC()
-	}
-	year := fmt.Sprintf("%04d", started.UTC().Year())
-	month := fmt.Sprintf("%02d", started.UTC().Month())
-	ext := extForAgent(agent)
-	return path.Join(deviceID, agent, year, month, sessionID, rand.Text()+ext)
-}
-
-func extForAgent(agent string) string {
-	switch agent {
-	case "claude-code", "codex", "hermes", "grok-build", "opencode":
-		return ".jsonl"
-	case "gemini":
-		return ".json"
-	case "cursor", "antigravity":
-		return ".db"
-	}
-	return ".bin"
 }
 
 func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored int64) error {

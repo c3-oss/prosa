@@ -1,0 +1,804 @@
+package rawstore
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/sync/errgroup"
+)
+
+// A job works through many files: it moves them, checks them, or removes old
+// copies. Its state is in Postgres, so it goes on after a restart, one runs at a
+// time, and the panel and the command line see the same one. Whoever holds the
+// lease runs it.
+type Job struct {
+	ID                    int64
+	Kind, State           string
+	PlaceID               string // where a move goes
+	RemoveOld, Whole      bool
+	TotalFiles, DoneFiles int64
+	TotalBytes, DoneBytes int64
+	Failed, Fixed         int64
+	Note                  string
+	Created               time.Time
+	Finished              *time.Time
+	Busy                  time.Duration // time it has worked, without pauses
+
+	cursor string
+}
+
+const (
+	JobMove  = "move"
+	JobCheck = "check"
+	JobClean = "clean"
+
+	Running = "running"
+	Paused  = "paused"
+	Done    = "done"
+	Stopped = "stopped"
+)
+
+const (
+	leaseTime  = 15 * time.Second
+	jobTick    = 500 * time.Millisecond
+	jobPoll    = time.Second
+	jobWorkers = 4
+	jobBatch   = 64
+	jobTries   = 3
+)
+
+const jobColumns = `id, kind, state, COALESCE(place_id, ''), remove_old, whole, cursor, total_files, total_bytes, done_files, done_bytes,
+	failed_files, fixed_files, note, created_at, finished_at, busy_seconds`
+
+func scanJob(row pgx.Row) (*Job, error) {
+	var j Job
+	var busy float64
+	err := row.Scan(&j.ID, &j.Kind, &j.State, &j.PlaceID, &j.RemoveOld, &j.Whole, &j.cursor, &j.TotalFiles, &j.TotalBytes, &j.DoneFiles, &j.DoneBytes,
+		&j.Failed, &j.Fixed, &j.Note, &j.Created, &j.Finished, &busy)
+	j.Busy = time.Duration(busy * float64(time.Second))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &j, err
+}
+
+// Active is the job that runs or is paused, or nil.
+func (f *Files) Active(ctx context.Context) (*Job, error) {
+	return scanJob(f.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM storage_jobs WHERE state IN ('running', 'paused')`))
+}
+
+// Last is the newest job of a kind that has ended, or nil.
+func (f *Files) Last(ctx context.Context, kind string) (*Job, error) {
+	return scanJob(f.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM storage_jobs WHERE kind = $1 AND state IN ('done', 'stopped') ORDER BY finished_at DESC LIMIT 1`, kind))
+}
+
+// Job reads one job, or nil.
+func (f *Files) Job(ctx context.Context, id int64) (*Job, error) {
+	return scanJob(f.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM storage_jobs WHERE id = $1`, id))
+}
+
+// ErrBusy says that another job runs or is paused.
+var ErrBusy = errors.New("another storage job is running or paused. Finish or stop it first")
+
+func (f *Files) start(ctx context.Context, j Job) (*Job, error) {
+	job, err := scanJob(f.pool.QueryRow(ctx, `INSERT INTO storage_jobs(kind, place_id, remove_old, whole, total_files, total_bytes) VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6)
+		RETURNING `+jobColumns, j.Kind, j.PlaceID, j.RemoveOld, j.Whole, j.TotalFiles, j.TotalBytes))
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.ConstraintName == "storage_jobs_one_at_a_time" {
+		return nil, ErrBusy
+	}
+	return job, err
+}
+
+// SetState pauses, continues or stops the active job.
+func (f *Files) SetState(ctx context.Context, id int64, state string) error {
+	tag, err := f.pool.Exec(ctx, `UPDATE storage_jobs SET state = $2, note = '', lease_until = CASE WHEN $2 = 'running' THEN NOW() ELSE lease_until END,
+		finished_at = CASE WHEN $2 = 'stopped' THEN NOW() END WHERE id = $1 AND state IN ('running', 'paused')`, id, state)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errors.New("this job has already ended")
+	}
+	return err
+}
+
+// inPlace finds the place of a session s: the one with the longest base that its
+// raw_uri begins with.
+const inPlace = `(SELECT p.id FROM storage_places p WHERE starts_with(s.raw_uri, p.base) ORDER BY length(p.base) DESC LIMIT 1)`
+
+// Holding is how much is in one place.
+type Holding struct {
+	PlaceID, Address string // empty when the place was never registered
+	Files, Bytes     int64
+	Stored           int64 // what the files take there
+}
+
+// Holdings counts the files of sessions by place, the fullest first.
+func (f *Files) Holdings(ctx context.Context) ([]Holding, error) {
+	rows, err := f.pool.Query(ctx, `
+		WITH held AS (
+			SELECT `+inPlace+` AS place, count(*) AS files, sum(raw_size)::bigint AS bytes, sum(COALESCE(raw_stored, raw_size))::bigint AS stored
+			FROM sessions s WHERE raw_uri <> '' GROUP BY 1)
+		SELECT COALESCE(place, ''), COALESCE(address, ''), files, bytes, stored FROM held LEFT JOIN storage_places ON id = place ORDER BY files DESC, place`)
+	if err != nil {
+		return nil, fmt.Errorf("count the files: %w", err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (h Holding, err error) {
+		return h, r.Scan(&h.PlaceID, &h.Address, &h.Files, &h.Bytes, &h.Stored)
+	})
+}
+
+// Plan is what a move would do.
+type Plan struct {
+	To            *Place
+	From          []Holding // what is elsewhere now
+	Files, Bytes  int64
+	Need          int64 // what the files will take, about
+	Free          int64 // -1 when unknown
+	AlreadyThere  int64
+	OutOfReach    int64    // files in places that are not set up
+	Why           *Problem // why it cannot start
+	NewFilesThere bool     // new files go there already
+}
+
+// packedShare is what packed files take of their size, before there are any to
+// measure.
+const packedShare = 0.22
+
+// PlanMove looks at what moving everything to a place means, and changes nothing.
+func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
+	held, err := f.Holdings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = to.ready(ctx)
+	plan := &Plan{To: to, Free: to.Health().Free, Why: AsProblem(err)}
+	id := to.ID()
+	share := packedShare
+	for _, h := range held {
+		if id != "" && h.PlaceID == id {
+			plan.AlreadyThere = h.Files
+			if h.Stored < h.Bytes {
+				share = float64(h.Stored) / float64(h.Bytes)
+			}
+			continue
+		}
+		plan.From = append(plan.From, h)
+		plan.Files, plan.Bytes = plan.Files+h.Files, plan.Bytes+h.Bytes
+		if f.byID(h.PlaceID) == nil {
+			plan.OutOfReach += h.Files
+		}
+	}
+	plan.Need = plan.Bytes
+	if to.Pack {
+		plan.Need = int64(float64(plan.Bytes) * share)
+	}
+	if plan.Why == nil && plan.Free >= 0 && plan.Need > plan.Free {
+		plan.Why = &Problem{Kind: Full, Say: "There is not enough room in " + to.Where + ".", Fix: "Free some space there first."}
+	}
+	now, err := f.Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan.NewFilesThere = now == to
+	return plan, nil
+}
+
+// Move sends new files to a place and moves all the others there.
+func (f *Files) Move(ctx context.Context, to *Place, removeOld bool) (*Job, error) {
+	if active, err := f.Active(ctx); err != nil || active != nil {
+		return nil, cmpErr(err, ErrBusy)
+	}
+	for _, step := range to.Test(ctx) {
+		if step.Err != nil {
+			return nil, step.Err
+		}
+	}
+	plan, err := f.PlanMove(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+	if plan.Why != nil {
+		return nil, plan.Why
+	}
+	job, err := f.start(ctx, Job{Kind: JobMove, PlaceID: to.ID(), RemoveOld: removeOld, Whole: true, TotalFiles: plan.Files, TotalBytes: plan.Bytes})
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Choose(ctx, to); err != nil {
+		return nil, errors.Join(err, f.SetState(ctx, job.ID, Stopped))
+	}
+	return job, nil
+}
+
+// Check looks for files that are missing or damaged. Unless whole, it only
+// compares their sizes.
+func (f *Files) Check(ctx context.Context, whole bool) (*Job, error) {
+	j := Job{Kind: JobCheck, Whole: whole}
+	if err := f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(raw_size), 0)::bigint FROM sessions WHERE raw_uri <> ''`).Scan(&j.TotalFiles, &j.TotalBytes); err != nil {
+		return nil, fmt.Errorf("count the files: %w", err)
+	}
+	return f.start(ctx, j)
+}
+
+// Copies says how many old copies moves have left, and their size.
+func (f *Files) Copies(ctx context.Context) (files, bytes int64, err error) {
+	err = f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies`).Scan(&files, &bytes)
+	return files, bytes, err
+}
+
+// Clean removes the old copies that moves have left.
+func (f *Files) Clean(ctx context.Context) (*Job, error) {
+	files, bytes, err := f.Copies(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("count the old copies: %w", err)
+	}
+	return f.start(ctx, Job{Kind: JobClean, TotalFiles: files, TotalBytes: bytes})
+}
+
+// Work runs jobs until ctx ends. Every server does this, and so does the command
+// line while it follows a job.
+func (f *Files) Work(ctx context.Context) {
+	me := strings.ToLower(rand.Text())
+	for {
+		job, err := scanJob(f.pool.QueryRow(ctx, `UPDATE storage_jobs SET runner = $1, lease_until = NOW() + $2::interval
+			WHERE state = 'running' AND lease_until <= NOW() RETURNING `+jobColumns, me, leaseTime))
+		if err == nil && job != nil {
+			err = f.run(ctx, me, job)
+		}
+		if err != nil && ctx.Err() == nil {
+			f.log.Error("storage: job", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(jobPoll):
+		}
+	}
+}
+
+// errStop ends a run whose job was paused or stopped, or is no longer ours.
+var errStop = errors.New("the job was paused or stopped")
+
+// run is one stretch of work on a job.
+type run struct {
+	f    *Files
+	me   string
+	job  *Job
+	to   *Place
+	stop context.CancelCauseFunc
+
+	doneFiles, doneBytes, failed, fixed atomic.Int64
+
+	mu   sync.Mutex
+	note string
+	last time.Time
+}
+
+func (f *Files) run(ctx context.Context, me string, job *Job) error {
+	working, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	r := &run{f: f, me: me, job: job, to: f.byID(job.PlaceID), stop: stop, last: time.Now()}
+	r.doneFiles.Store(job.DoneFiles)
+	r.doneBytes.Store(job.DoneBytes)
+	r.failed.Store(job.Failed)
+	r.fixed.Store(job.Fixed)
+
+	var beat sync.WaitGroup
+	beat.Go(func() {
+		for {
+			select {
+			case <-working.Done():
+				return
+			case <-time.After(jobTick):
+			}
+			if err := r.save(working); err != nil {
+				stop(err)
+				return
+			}
+		}
+	})
+	var err error
+	switch job.Kind {
+	case JobMove:
+		err = r.move(working)
+	case JobCheck:
+		err = r.check(working)
+	case JobClean:
+		err = r.clean(working)
+	}
+	cause := context.Cause(working)
+	stop(nil)
+	beat.Wait()
+
+	// What follows is said also when the server is going down.
+	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	switch {
+	case errors.Is(cause, errStop):
+		_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET lease_until = NOW() WHERE id = $1 AND runner = $2`, job.ID, me)
+		return err
+	case ctx.Err() != nil: // the next server goes on
+		_ = r.save(ending)
+		_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET lease_until = NOW() WHERE id = $1 AND runner = $2`, job.ID, me)
+		return err
+	case err != nil:
+		f.log.Error("storage: the "+job.Kind+" is paused", "err", err)
+		r.say(AsProblem(err).Error())
+		if e := r.save(ending); e != nil {
+			return e
+		}
+		_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET state = 'paused' WHERE id = $1 AND runner = $2`, job.ID, me)
+		return err
+	}
+	r.say("")
+	if err := r.save(ending); err != nil {
+		return err
+	}
+	f.log.Info("storage: the "+job.Kind+" is done", "files", r.doneFiles.Load(), "failed", r.failed.Load())
+	_, err = f.pool.Exec(ending, `UPDATE storage_jobs SET state = 'done', finished_at = NOW() WHERE id = $1 AND runner = $2 AND state = 'running'`, job.ID, me)
+	return err
+}
+
+func (r *run) say(note string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.note = note
+}
+
+// save writes the progress, renews the lease, and finds out whether the job goes on.
+func (r *run) save(ctx context.Context) error {
+	r.mu.Lock()
+	note, worked := r.note, time.Since(r.last)
+	if note != "" {
+		worked = 0 // waiting is not working
+	}
+	r.last = time.Now()
+	cursor := r.job.cursor
+	r.mu.Unlock()
+	tag, err := r.f.pool.Exec(ctx, `UPDATE storage_jobs SET done_files = $3, done_bytes = $4, failed_files = $5, fixed_files = $6, note = $7, cursor = $8,
+		busy_seconds = busy_seconds + $9, lease_until = NOW() + $10::interval WHERE id = $1 AND runner = $2 AND state = 'running'`,
+		r.job.ID, r.me, r.doneFiles.Load(), r.doneBytes.Load(), r.failed.Load(), r.fixed.Load(), note, cursor, worked.Seconds(), leaseTime)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.f.log.Warn("storage: progress was not saved", "err", err)
+		return nil // the lease lasts longer than one failure
+	}
+	if tag.RowsAffected() == 0 {
+		return errStop
+	}
+	return nil
+}
+
+func (r *run) reached(cursor string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.job.cursor = cursor
+}
+
+// one is the file of a session, as its row names it.
+type one struct {
+	id, uri, hash, device, agent string
+	size                         int64
+	started                      time.Time
+}
+
+func scanOne(row pgx.CollectableRow) (o one, err error) {
+	return o, row.Scan(&o.id, &o.uri, &o.hash, &o.size, &o.device, &o.agent, &o.started)
+}
+
+const oneColumns = `s.id, s.raw_uri, s.raw_hash, s.raw_size, s.device_id, s.agent, s.started_at`
+
+// each runs do on several files at a time. Trouble with a place is waited out,
+// because it says nothing about the file. What fails for another reason ends the
+// job after a few tries.
+func each[T any](ctx context.Context, r *run, items []T, do func(context.Context, T) error) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(jobWorkers)
+	for _, item := range items {
+		g.Go(func() error {
+			wait := time.Second
+			for try := 1; ; try++ {
+				err := do(ctx, item)
+				if err == nil {
+					r.say("")
+					return nil
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if p := AsProblem(err); p.Kind == Other && try >= jobTries {
+					return err
+				} else if p.Kind != Other {
+					r.say(p.Error())
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(wait):
+				}
+				wait = min(2*wait, 15*time.Second)
+			}
+		})
+	}
+	return g.Wait()
+}
+
+// fault is what is wrong with one file, whatever the state of its place.
+type fault struct{ kind, detail string }
+
+func (e *fault) Error() string { return e.detail }
+
+// copyOut reads a file whole and compares it with its hash.
+func (f *Files) copyOut(ctx context.Context, o one, w io.Writer) error {
+	rc, _, err := f.OpenURI(ctx, o.uri, 0, -1)
+	if err == nil {
+		sum := newHashing()
+		_, err = io.Copy(io.MultiWriter(w, sum), reading(ctx, rc))
+		_ = rc.Close()
+		if err == nil && sum.n != o.size {
+			return &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(sum.n), grouped(o.size))}
+		}
+		if err == nil && sum.Hex() != o.hash {
+			return &fault{"damaged", "Its content is not what the agent wrote."}
+		}
+	}
+	return asFault(err)
+}
+
+func asFault(err error) error {
+	var p *Problem
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return &fault{"missing", "It is not where it was stored."}
+	case errors.Is(err, errPack):
+		return &fault{"damaged", "Its content is not what the agent wrote."}
+	case errors.As(err, &p) && p.Kind == Unset:
+		return &fault{"unset", p.Error()}
+	}
+	return err
+}
+
+// report writes a fault down. A file that is lost here is no reason for a device
+// to delete its own, so the server stops saying that it has it: "prosa prune"
+// keeps the file of the device, and the next "prosa sync" sends it again.
+func (r *run) report(ctx context.Context, o one, bad *fault) error {
+	r.failed.Add(1)
+	return pgx.BeginFunc(ctx, r.f.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO storage_problems(session_id, kind, uri, detail)
+			SELECT id, $3, raw_uri, $4 FROM sessions WHERE id = $1 AND raw_uri = $2 FOR UPDATE
+			ON CONFLICT (session_id) DO UPDATE SET kind = EXCLUDED.kind, uri = EXCLUDED.uri, detail = EXCLUDED.detail`, o.id, o.uri, bad.kind, bad.detail)
+		if err != nil || tag.RowsAffected() == 0 || bad.kind == "unset" {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id = $1`, o.id)
+		return err
+	})
+}
+
+// settle forgets an earlier fault of a file that is well now.
+func (f *Files) settle(ctx context.Context, o one, whole bool) error {
+	tag, err := f.pool.Exec(ctx, `DELETE FROM storage_problems WHERE session_id = $1 AND ($2 OR kind <> 'damaged' OR uri <> $3)`, o.id, whole, o.uri)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = f.pool.Exec(ctx, `UPDATE sync_state SET last_hash = $2 WHERE session_id = $1 AND last_hash = ''`, o.id, o.hash)
+	return err
+}
+
+func (f *Files) isNamed(ctx context.Context, uri string) (named bool, err error) {
+	return named, f.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE raw_uri = $1)`, uri).Scan(&named)
+}
+
+// leave notes a file that no session names, for Clean.
+func (f *Files) leave(ctx context.Context, uri string) {
+	if _, err := f.pool.Exec(context.WithoutCancel(ctx), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, '', '', 0) ON CONFLICT DO NOTHING`, uri); err != nil {
+		f.log.Warn("storage: a file stays behind", "uri", uri, "err", err)
+	}
+}
+
+func (r *run) move(ctx context.Context) error {
+	if r.to == nil {
+		return &Problem{Kind: Unset, Say: "The place to move to is not set up anymore.", Fix: "Add it to the settings of the server again, or stop the move."}
+	}
+	const left = ` FROM sessions s WHERE raw_uri <> '' AND ` + inPlace + ` IS DISTINCT FROM $1`
+	// Files that come from a push that began before the move are found by going
+	// over the sessions again until nothing is left to move.
+	for {
+		var files, bytes int64
+		if err := r.f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(raw_size), 0)::bigint`+left, r.job.PlaceID).Scan(&files, &bytes); err != nil {
+			return err
+		}
+		r.doneFiles.Store(max(0, r.job.TotalFiles-files))
+		r.doneBytes.Store(max(0, r.job.TotalBytes-bytes))
+		r.failed.Store(0)
+		before := files
+		for after := ""; ; {
+			rows, err := r.f.pool.Query(ctx, `SELECT `+oneColumns+left+` AND s.id > $2 ORDER BY s.id LIMIT $3`, r.job.PlaceID, after, jobBatch)
+			if err != nil {
+				return err
+			}
+			batch, err := pgx.CollectRows(rows, scanOne)
+			if err != nil {
+				return err
+			}
+			if len(batch) == 0 {
+				break
+			}
+			if err := each(ctx, r, batch, r.moveOne); err != nil {
+				return err
+			}
+			after = batch[len(batch)-1].id
+		}
+		if files -= r.failed.Load(); before == 0 || files <= 0 {
+			return nil
+		}
+		if err := r.f.pool.QueryRow(ctx, `SELECT count(*)`+left, r.job.PlaceID).Scan(&files); err != nil {
+			return err
+		}
+		if files <= r.failed.Load() {
+			return nil
+		}
+	}
+}
+
+func (r *run) moveOne(ctx context.Context, o one) error {
+	var s spool
+	defer s.Close()
+	err := r.f.copyOut(ctx, o, &s)
+	var bad *fault
+	if errors.As(err, &bad) {
+		if changed, e := r.f.changed(ctx, o); e != nil || changed {
+			return e // a push replaced it, and that one is in the new place
+		}
+		return r.report(ctx, o, bad)
+	}
+	if err != nil {
+		return err
+	}
+	uri, stored, err := r.to.put(ctx, NewKey(o.device, o.agent, o.id, o.started), s.Reader(), s.size)
+	if err != nil {
+		return err
+	}
+	named := false
+	defer func() {
+		if !named {
+			r.f.leave(ctx, uri)
+			if err := r.f.Remove(context.WithoutCancel(ctx), uri); err == nil {
+				_, _ = r.f.pool.Exec(context.WithoutCancel(ctx), `DELETE FROM storage_copies WHERE uri = $1`, uri)
+			}
+		}
+	}()
+	moved := o
+	moved.uri = uri
+	if err := r.f.copyOut(ctx, moved, io.Discard); err != nil {
+		if errors.As(err, &bad) {
+			return &Problem{Kind: Other, Say: "A file came back from " + r.to.Where + " different from what was written.", Fix: "Do not use that place before you know why.", Err: err}
+		}
+		return err
+	}
+	replaced := false
+	err = pgx.BeginFunc(ctx, r.f.pool, func(tx pgx.Tx) error {
+		// The lock that a push takes too.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, o.id); err != nil {
+			return err
+		}
+		var was int64
+		err := tx.QueryRow(ctx, `UPDATE sessions s SET raw_uri = $3, raw_stored = $4
+			FROM (SELECT id, COALESCE(raw_stored, raw_size) AS was FROM sessions WHERE id = $1 AND raw_uri = $2 FOR UPDATE) old
+			WHERE s.id = old.id RETURNING old.was`, o.id, o.uri, uri, stored).Scan(&was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			replaced = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT (uri) DO NOTHING`, o.uri, o.id, o.hash, was)
+		return err
+	})
+	if replaced {
+		return nil
+	}
+	if err != nil { // the commit may have gone through without its answer
+		is, e := r.f.isNamed(context.WithoutCancel(ctx), uri)
+		named = is || e != nil
+		if !is {
+			return err
+		}
+	}
+	named = true
+	if err := r.f.settle(ctx, moved, true); err != nil {
+		return err
+	}
+	if r.job.RemoveOld {
+		if err := r.f.Remove(ctx, o.uri); err == nil {
+			_, _ = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, o.uri)
+		} else if ctx.Err() == nil {
+			r.f.log.Warn("storage: an old copy stays behind", "uri", o.uri, "err", err)
+		}
+	}
+	r.doneFiles.Add(1)
+	r.doneBytes.Add(o.size)
+	return nil
+}
+
+// changed reports whether the row of a session names another file by now.
+func (f *Files) changed(ctx context.Context, o one) (bool, error) {
+	var uri string
+	err := f.pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, o.id).Scan(&uri)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	return uri != o.uri, err
+}
+
+func (r *run) check(ctx context.Context) error {
+	if err := r.f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(raw_size), 0)::bigint FROM sessions WHERE raw_uri <> '' AND id <= $1`, r.job.cursor).Scan(&r.job.DoneFiles, &r.job.DoneBytes); err != nil {
+		return err
+	}
+	r.doneFiles.Store(r.job.DoneFiles)
+	r.doneBytes.Store(r.job.DoneBytes)
+	for after := r.job.cursor; ; {
+		rows, err := r.f.pool.Query(ctx, `SELECT `+oneColumns+` FROM sessions s WHERE raw_uri <> '' AND s.id > $1 ORDER BY s.id LIMIT $2`, after, jobBatch)
+		if err != nil {
+			return err
+		}
+		batch, err := pgx.CollectRows(rows, scanOne)
+		if err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := each(ctx, r, batch, r.checkOne); err != nil {
+			return err
+		}
+		after = batch[len(batch)-1].id
+		r.reached(after)
+	}
+}
+
+func (r *run) checkOne(ctx context.Context, o one) error {
+	err := r.f.verify(ctx, o, r.job.Whole)
+	var bad *fault
+	switch {
+	case errors.As(err, &bad):
+		if changed, e := r.f.changed(ctx, o); e != nil {
+			return e
+		} else if !changed {
+			fixed, err := r.f.putBack(ctx, o)
+			if err != nil {
+				return err
+			}
+			if fixed {
+				r.fixed.Add(1)
+			} else if err := r.report(ctx, o, bad); err != nil {
+				return err
+			}
+		}
+	case err != nil:
+		return err
+	default:
+		if err := r.f.settle(ctx, o, r.job.Whole); err != nil {
+			return err
+		}
+	}
+	r.doneFiles.Add(1)
+	r.doneBytes.Add(o.size)
+	return nil
+}
+
+func (f *Files) verify(ctx context.Context, o one, whole bool) error {
+	if whole {
+		return f.copyOut(ctx, o, io.Discard)
+	}
+	rc, total, err := f.OpenURI(ctx, o.uri, 0, 0)
+	if err != nil {
+		return asFault(err)
+	}
+	_ = rc.Close()
+	if total != o.size {
+		return &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(total), grouped(o.size))}
+	}
+	return nil
+}
+
+// putBack uses the copy that a move has left, when it is whole.
+func (f *Files) putBack(ctx context.Context, o one) (bool, error) {
+	old := o
+	err := f.pool.QueryRow(ctx, `SELECT uri FROM storage_copies WHERE session_id = $1 AND raw_hash = $2 AND uri <> $3 ORDER BY copied_at DESC LIMIT 1`, o.id, o.hash, o.uri).Scan(&old.uri)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := f.copyOut(ctx, old, io.Discard); err != nil {
+		return false, ctx.Err() // the copy is no help
+	}
+	done := false
+	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, o.id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE sessions SET raw_uri = $3, raw_stored = (SELECT size FROM storage_copies WHERE uri = $3) WHERE id = $1 AND raw_uri = $2`, o.id, o.uri, old.uri)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		done = true
+		_, err = tx.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, old.uri)
+		return err
+	})
+	if err != nil || !done {
+		return false, err
+	}
+	return true, f.settle(ctx, old, true)
+}
+
+func (r *run) clean(ctx context.Context) error {
+	for after := r.job.cursor; ; {
+		rows, err := r.f.pool.Query(ctx, `SELECT uri, session_id, size FROM storage_copies WHERE uri > $1 ORDER BY uri LIMIT $2`, after, jobBatch)
+		if err != nil {
+			return err
+		}
+		batch, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (o one, err error) { return o, row.Scan(&o.uri, &o.id, &o.size) })
+		if err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := each(ctx, r, batch, r.cleanOne); err != nil {
+			return err
+		}
+		after = batch[len(batch)-1].uri
+		r.reached(after)
+	}
+}
+
+// cleanOne removes a copy once the file that took its place is there.
+func (r *run) cleanOne(ctx context.Context, old one) error {
+	named, err := r.f.isNamed(ctx, old.uri)
+	if err != nil {
+		return err
+	}
+	if !named {
+		rows, err := r.f.pool.Query(ctx, `SELECT `+oneColumns+` FROM sessions s WHERE id = $1 AND raw_uri <> ''`, old.id)
+		if err != nil {
+			return err
+		}
+		now, err := pgx.CollectOneRow(rows, scanOne)
+		if err == nil {
+			err = r.f.verify(ctx, now, false)
+		} else if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		if err == nil {
+			err = asFault(r.f.Remove(ctx, old.uri))
+		}
+		var bad *fault
+		if errors.As(err, &bad) {
+			r.failed.Add(1)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, old.uri); err != nil {
+		return err
+	}
+	r.doneFiles.Add(1)
+	r.doneBytes.Add(old.size)
+	return nil
+}

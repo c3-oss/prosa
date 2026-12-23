@@ -409,6 +409,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	}
 	cfg, err := pgxpool.ParseConfig(at)
 	require.NoError(t, err)
+	cfg.MaxConns = 6
 	schema := "rawstore_" + strings.ToLower(rand.Text()[:12])
 	admin, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	require.NoError(t, err)

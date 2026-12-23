@@ -31,6 +31,7 @@ CREATE TABLE storage_jobs (
   done_files   BIGINT NOT NULL DEFAULT 0,
   done_bytes   BIGINT NOT NULL DEFAULT 0,
   failed_files BIGINT NOT NULL DEFAULT 0,
+  fixed_files  BIGINT NOT NULL DEFAULT 0,
   note         TEXT NOT NULL DEFAULT '',
   runner       TEXT NOT NULL DEFAULT '',
   lease_until  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
