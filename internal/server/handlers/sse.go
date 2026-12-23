@@ -6,10 +6,8 @@
 package handlers
 
 import (
-	"context"
 	"crypto/subtle"
-	"errors"
-	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -22,21 +20,24 @@ import (
 // (panel). Callers prove authority with `Authorization: Admin <token>`
 // — same scheme used by Connect's owner-mode interceptor.
 type SSEHandler struct {
-	Pool       *pgxpool.Pool
 	AdminToken string
+	feed       *sessionFeed
+	writeLimit time.Duration
 }
 
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	return &SSEHandler{Pool: pool, AdminToken: adminToken}
+	return &SSEHandler{AdminToken: adminToken, feed: newSessionFeed(pool), writeLimit: 10 * time.Second}
 }
+
+// Close ends every stream and the connection behind them.
+func (h *SSEHandler) Close() { h.feed.close() }
 
 func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
@@ -50,71 +51,48 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
+	// A client that stopped reading must not hold the stream. The limit is
+	// lifted after each write, because it also ends an idle HTTP/2 stream.
+	out := http.NewResponseController(w)
+	send := func(text string) bool {
+		_ = out.SetWriteDeadline(time.Now().Add(h.writeLimit))
+		_, err := io.WriteString(w, text)
+		if err == nil {
+			err = out.Flush()
+		}
+		_ = out.SetWriteDeadline(time.Time{})
+		return err == nil
+	}
 
-	conn, err := h.Pool.Acquire(ctx)
+	// The headers go first. If the join fails the response just ends, which
+	// makes the browser connect again. An error status would make it give up.
+	if !send("") {
+		return
+	}
+	changes, leave, err := h.feed.join(r.Context())
 	if err != nil {
-		slog.Warn("sse: acquire conn failed", "err", err)
 		return
 	}
-	defer conn.Release()
-	if _, err := conn.Exec(ctx, `LISTEN "prosa.session.changed"`); err != nil {
-		slog.Warn("sse: LISTEN failed", "err", err)
+	defer leave()
+	if !send(": connected\n") {
 		return
 	}
-
-	_, _ = fmt.Fprintln(w, ": connected")
-	flusher.Flush()
 
 	// Tick periodically so flaky proxies don't drop the connection.
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
 
-	events := make(chan string, 1)
-	errs := make(chan error, 1)
-	waiting := make(chan struct{})
-	go func() {
-		defer close(waiting)
-		for {
-			n, err := conn.Conn().WaitForNotification(ctx)
-			if err != nil {
-				select {
-				case errs <- err:
-				case <-ctx.Done():
-				}
-				return
-			}
-			if n == nil {
-				continue
-			}
-			select {
-			case events <- n.Payload:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	// The goroutine reads from conn, so it must end before the deferred Release.
-	defer func() {
-		cancel()
-		<-waiting
-	}()
-
 	for {
 		select {
-		case payload := <-events:
-			_, _ = fmt.Fprintf(w, "event: session.changed\ndata: %s\n\n", payload)
-			flusher.Flush()
-		case err := <-errs:
-			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-				slog.Warn("sse: wait notification failed", "err", err)
+		case payload, ok := <-changes:
+			if !ok || !send("event: session.changed\ndata: "+payload+"\n\n") {
+				return
 			}
-			return
 		case <-heartbeat.C:
-			_, _ = fmt.Fprintln(w, ": heartbeat")
-			flusher.Flush()
-		case <-ctx.Done():
+			if !send(": heartbeat\n") {
+				return
+			}
+		case <-r.Context().Done():
 			return
 		}
 	}
