@@ -31,6 +31,8 @@ type Server struct {
 	pool *pgxpool.Pool
 	obj  *storage.ObjectStore
 	mux  *http.ServeMux
+
+	events *handlers.SSEHandler
 }
 
 // New opens all backing stores and registers every Connect handler.
@@ -68,12 +70,16 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerDevices(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
-	s.mux.Handle("/sse/events", handlers.NewSSEHandler(s.pool, cfg.AdminToken))
+	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken)
+	s.mux.Handle("/sse/events", s.events)
 	return s, nil
 }
 
 // Close releases backing resources. Idempotent.
 func (s *Server) Close() {
+	if s.events != nil {
+		s.events.Close()
+	}
 	if s.pool != nil {
 		s.pool.Close()
 	}
@@ -99,6 +105,8 @@ func (s *Server) Serve(ctx context.Context) error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
+	// Open streams never go idle, so a shutdown would wait for them.
+	srv.RegisterOnShutdown(s.events.Close)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }

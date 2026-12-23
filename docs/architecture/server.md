@@ -246,10 +246,17 @@ fetches raw bytes through `GetRaw`, not through S3 directly.
 ## SSE
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
-proxies the stream to browsers) receive `session.upserted` events when a
-new session lands. The events are driven by the Postgres `NOTIFY` trigger
-from migration `0004`. No polling; no per-listener Postgres connection
-beyond a single LISTEN session per server process.
+proxies the stream to browsers) receive a `session.changed` event with the
+session ID each time the server accepts a session, new or updated. An update
+counts even when the transcript is the same and only what was read from it
+changed. The Postgres `NOTIFY` trigger from migration `0004` drives them.
+
+All streams of a server process share one `LISTEN` connection, held by
+`handlers/session_feed.go` outside the pool. It opens with the first stream,
+within five seconds, and closes after the last. The next one opens only when
+it is gone, and a shutdown waits for it. When it is lost, or a stream falls
+256 events behind, the stream ends and the browser connects again. A stream
+also ends when writing an event to it takes more than ten seconds.
 
 ## Concurrency
 
