@@ -135,20 +135,20 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 		}
 		resp, err = p.clients.Organizations.Me(ctx, connect.NewRequest(&prosav1.OrganizationsServiceMeRequest{}))
 	}
-	switch connect.CodeOf(err) {
-	case connect.CodeUnimplemented:
+	if connect.CodeOf(err) == connect.CodeUnimplemented {
 		return &viewer{Email: email, Founder: true, Person: &prosav1.Person{Email: email}, Organization: &prosav1.Organization{}, key: email}, nil
-	case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeInternal:
-		p.viewerMu.Lock()
-		defer p.viewerMu.Unlock()
-		if last := p.viewers[key]; last.v != nil && len(last.v.People) == 0 && time.Since(last.at) < indexServeStale {
-			return last.v, nil
-		}
 	}
 	if err != nil {
 		p.viewerMu.Lock()
+		defer p.viewerMu.Unlock()
+		last := p.viewers[key]
+		switch connect.CodeOf(err) {
+		case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeInternal:
+			if last.v != nil && len(last.v.People) == 0 && time.Since(last.at) < indexServeStale {
+				return last.v, nil
+			}
+		}
 		delete(p.viewers, key)
-		p.viewerMu.Unlock()
 		return nil, err
 	}
 	me := resp.Msg
@@ -256,31 +256,32 @@ func (p *Panel) memory(ctx context.Context) *memory {
 // warm loads what the first pages of the founder need, recent sessions first.
 // Before their first sign-in there is nobody to load it for.
 func (p *Panel) warm(ctx context.Context) {
-	for _, email := range p.cfg.OwnerEmails {
-		var v *viewer
-		for {
-			var err error
-			if v, err = p.identify(ctx, email, ""); err == nil {
-				break
-			}
-			if connect.CodeOf(err) == connect.CodeUnauthenticated {
-				return
-			}
-			slog.Warn("session index warm-up failed", "err", err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(indexWarmRetry):
-			}
+	if len(p.cfg.OwnerEmails) == 0 {
+		return
+	}
+	var v *viewer
+	for {
+		var err error
+		// All the addresses there are one person.
+		if v, err = p.identify(ctx, p.cfg.OwnerEmails[0], ""); err == nil {
+			break
 		}
-		ctx := v.enter(ctx, "")
-		if err := p.memory(ctx).index.warm(ctx, nowFn().UTC().AddDate(0, 0, -65)); err != nil {
+		if connect.CodeOf(err) == connect.CodeUnauthenticated {
 			return
 		}
-		for _, last := range []string{defaultWindowValue, "7d", "365d", "all"} {
-			p.warmInsights(ctx, filterChoice{}, last)
+		slog.Warn("session index warm-up failed", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(indexWarmRetry):
 		}
-		return // all these addresses are one person
+	}
+	ctx = v.enter(ctx, "")
+	if err := p.memory(ctx).index.warm(ctx, nowFn().UTC().AddDate(0, 0, -65)); err != nil {
+		return
+	}
+	for _, last := range []string{defaultWindowValue, "7d", "365d", "all"} {
+		p.warmInsights(ctx, filterChoice{}, last)
 	}
 }
 
