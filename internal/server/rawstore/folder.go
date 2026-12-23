@@ -20,6 +20,7 @@ type folder struct {
 	dir  string
 	mu   sync.Mutex
 	root *os.Root
+	dirs sync.Mutex // held while the folders of a file are made or cleared
 }
 
 const (
@@ -136,10 +137,14 @@ func (f *folder) Put(ctx context.Context, key string, body io.ReadSeeker, size i
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := root.MkdirAll(path.Dir(key), 0o700); err != nil {
-		return err
-	}
-	if err := root.Rename(part, key); err != nil {
+	if err := again(func() error {
+		f.dirs.Lock()
+		defer f.dirs.Unlock()
+		if err := root.MkdirAll(path.Dir(key), 0o700); err != nil {
+			return err
+		}
+		return root.Rename(part, key)
+	}); err != nil {
 		return err
 	}
 	return syncDirs(root, path.Dir(key))
@@ -159,6 +164,16 @@ func (f *folder) Create(_ context.Context, key string, body []byte) (err error) 
 		_ = root.Remove(key)
 	}
 	return f.explain(err)
+}
+
+// again repeats what fails because another process clears empty folders at the same
+// moment.
+func again(do func() error) error {
+	for try := 1; ; try++ {
+		if err := do(); !errors.Is(err, fs.ErrNotExist) || try == 5 {
+			return err
+		}
+	}
 }
 
 // syncDirs makes the new name last, and the folders that were made for it.
@@ -223,6 +238,8 @@ func (f *folder) Remove(_ context.Context, key string) error {
 		return f.explain(err)
 	}
 	// Folders that are empty now go too. Removing one with files in it fails.
+	f.dirs.Lock()
+	defer f.dirs.Unlock()
 	for dir := path.Dir(key); dir != "." && root.Remove(dir) == nil; dir = path.Dir(dir) {
 	}
 	return nil

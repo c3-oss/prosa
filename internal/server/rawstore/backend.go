@@ -60,7 +60,7 @@ const (
 	Gone        Kind = "gone"        // the folder or bucket is not there
 	Stranger    Kind = "stranger"    // something else is at the address
 	Unmarked    Kind = "unmarked"    // the mark that should be there is not
-	Unclaimed   Kind = "unclaimed"   // it is new, and a mark cannot be written safely
+	Unclaimed   Kind = "unclaimed"   // it has no mark yet, and one cannot be written safely
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
 	Unset       Kind = "unset"   // files are there and the settings do not name it

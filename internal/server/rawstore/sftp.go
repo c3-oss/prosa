@@ -29,7 +29,10 @@ type remoteFolder struct {
 	client *sftp.Client
 }
 
-const sshTimeout = 10 * time.Second
+const (
+	sshTimeout  = 10 * time.Second
+	sshPatience = 5 * time.Second // for an answer that nobody waits for anymore
+)
 
 func newSFTP(host, user, secret, hostKey, dir, variable string) (Backend, error) {
 	f := &remoteFolder{host: host, user: user, dir: dir}
@@ -115,8 +118,17 @@ func (f *remoteFolder) with(ctx context.Context, do func(*sftp.Client) error) er
 		if err != nil {
 			return err
 		}
-		stop := context.AfterFunc(ctx, func() { f.drop(client) })
+		// Others use the same connection, so it only goes when it hangs.
+		ended := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			select {
+			case <-ended:
+			case <-time.After(sshPatience):
+				f.drop(client)
+			}
+		})
 		err = do(client)
+		close(ended)
 		if !stop() && ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -193,7 +205,7 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 		if err := f.private(c, file); err != nil {
 			return err
 		}
-		n, err := file.ReadFrom(io.LimitReader(body, size+1))
+		n, err := file.ReadFrom(io.LimitReader(reading(ctx, body), size+1))
 		if err != nil {
 			return err
 		}
@@ -206,10 +218,13 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 		if err := file.Close(); err != nil {
 			return err
 		}
-		if err := c.MkdirAll(path.Dir(name)); err != nil {
-			return err
-		}
-		if err := c.PosixRename(part, name); !unsupported(err) {
+		err = again(func() error {
+			if err := c.MkdirAll(path.Dir(name)); err != nil {
+				return err
+			}
+			return c.PosixRename(part, name)
+		})
+		if !unsupported(err) {
 			return err
 		}
 		// Plain SFTP does not rename over a file. Keys are new for each push, so

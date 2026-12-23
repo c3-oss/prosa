@@ -454,3 +454,48 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	}
 	return pool
 }
+
+// Whoever stops waiting for a file leaves the others on the same connection alone.
+func TestSFTPGivesUpOneFileAlone(t *testing.T) {
+	t.Parallel()
+	b := mustOpen(t, subject{setting: startSFTP(t, nil)})
+	require.NoError(t, b.Prepare(t.Context(), true))
+	large := noise(8 << 20)
+	require.NoError(t, b.Put(t.Context(), "large", bytes.NewReader(large), int64(len(large))))
+	rc, err := b.Open(t.Context(), "large", 0, -1)
+	require.NoError(t, err)
+	begun := make([]byte, 100)
+	_, err = io.ReadFull(rc, begun)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	body := &swapping{Reader: strings.NewReader(string(large)), swap: cancel}
+	require.ErrorIs(t, b.Put(ctx, "other", body, int64(len(large))), context.Canceled)
+	_, err = b.Size(t.Context(), "other")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	rest, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.NoError(t, rc.Close())
+	require.True(t, bytes.Equal(large, append(begun, rest...)))
+}
+
+// A removal clears empty folders, also right when a write needs them.
+func TestAFolderThatGoesDuringAWrite(t *testing.T) {
+	t.Parallel()
+	b := &folder{dir: t.TempDir()}
+	require.NoError(t, b.Prepare(t.Context(), true))
+	ctx, stop := context.WithCancel(t.Context())
+	var g sync.WaitGroup
+	defer g.Wait()
+	defer stop()
+	g.Go(func() {
+		for ctx.Err() == nil {
+			_ = b.Remove(t.Context(), "a/b/c/none")
+		}
+	})
+	for range 300 {
+		require.NoError(t, b.Put(t.Context(), "a/b/c/x", strings.NewReader("x"), 1))
+		require.NoError(t, b.Remove(t.Context(), "a/b/c/x"))
+	}
+}

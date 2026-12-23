@@ -179,7 +179,7 @@ func (c storageCommand) status(ctx context.Context) error {
 	for _, p := range c.files.Places() {
 		var mine rawstore.Holding
 		for _, h := range held {
-			if h.PlaceID != "" && h.PlaceID == p.ID() {
+			if h.Place == p {
 				mine = h
 			}
 		}
@@ -197,7 +197,7 @@ func (c storageCommand) status(ctx context.Context) error {
 		row(p.Name, p.Title(), mine, free, state)
 	}
 	for _, h := range held {
-		if c.files.ByID(h.PlaceID) == nil {
+		if h.Place == nil {
 			row("-", h.Address, h, "-", "not set up")
 		}
 	}
@@ -252,7 +252,7 @@ func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, remov
 	c.say("To:     %s (%s)", to.Title(), to.Name)
 	for _, h := range plan.From {
 		from := h.Address
-		if p := c.files.ByID(h.PlaceID); p != nil {
+		if p := h.Place; p != nil {
 			from = p.Title() + " (" + p.Name + ")"
 		}
 		c.say("From:   %s, %d files, %s", from, h.Files, size(h.Bytes))
@@ -338,17 +338,33 @@ func (c storageCommand) follow(ctx context.Context, job *rawstore.Job, err error
 
 // ending is what a script gets to know: only a job that did everything is no error.
 func ending(j *rawstore.Job) error {
-	switch {
-	case j.State == rawstore.Running:
+	switch j.State {
+	case rawstore.Running:
 		return fmt.Errorf("the %s is not finished. A server that runs goes on with it, and so does prosa-server storage continue", j.Kind)
-	case j.State == rawstore.Paused:
+	case rawstore.Paused:
 		return fmt.Errorf("the %s is paused and not finished. prosa-server storage continue goes on with it", j.Kind)
-	case j.State == rawstore.Stopped:
+	case rawstore.Stopped:
 		return fmt.Errorf("the %s was stopped before its end", j.Kind)
+	}
+	var kept, next string
+	if j.Kept > 0 {
+		kept, next = files(j.Kept, "old copy", "old copies")+" could not be removed", ". prosa-server storage clean tries again"
+		if j.Kind == rawstore.JobClean {
+			next = ", because prosa did not write it or its place is not set up. Delete it by hand"
+			if j.Kept > 1 {
+				next = ", because prosa did not write them or their place is not set up. Delete them by hand"
+			}
+		}
+	}
+	switch {
+	case j.Failed > 0 && j.Kept > 0:
+		return fmt.Errorf("%w, and %s%s", errFound, kept, next)
+	case j.Failed > 0 && j.Kind == rawstore.JobClean:
+		return fmt.Errorf("%w, so their old copies stay", errFound)
 	case j.Failed > 0:
 		return errFound
 	case j.Kept > 0:
-		return fmt.Errorf("the files are moved, but %s could not be removed. prosa-server storage clean tries again", files(j.Kept, "old copy", "old copies"))
+		return errors.New(kept + next)
 	}
 	return nil
 }
@@ -360,6 +376,9 @@ func progress(j *rawstore.Job) string {
 	}
 	if j.Failed > 0 {
 		s += fmt.Sprintf(", %d missing or damaged", j.Failed)
+	}
+	if j.Kept > 0 {
+		s += ", " + files(j.Kept, "old copy stays", "old copies stay")
 	}
 	if j.Note != "" {
 		s += ". " + j.Note

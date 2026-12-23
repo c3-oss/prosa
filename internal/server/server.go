@@ -109,8 +109,17 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
+	ctx, stop := context.WithCancel(ctx)
 	go s.raw.Watch(ctx)
-	go s.raw.Work(ctx)
+	worked := make(chan struct{})
+	go func() { s.raw.Work(ctx); close(worked) }()
+	defer func() { // a job that leaves writes down how far it got
+		stop()
+		select {
+		case <-worked:
+		case <-time.After(5 * time.Second):
+		}
+	}()
 	if p, err := s.raw.Current(ctx); err != nil {
 		slog.Error("storage: new raw files have nowhere to go", "err", err)
 	} else {

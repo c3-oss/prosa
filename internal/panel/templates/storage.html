@@ -133,6 +133,7 @@
 {{with .Waits}}<p class="storage-bad">{{if eq $.State "running"}}<b>{{t "Waiting. // for a place to answer"}}</b> {{end}}{{.Say}} {{.Fix}}{{if eq $.State "running"}} {{t "It goes on by itself when the place answers again."}}{{end}}</p>
 {{if .Said}}<p class="note" lang="en">{{.Said}}</p>{{end}}{{end}}
 {{if .FailedFiles}}<p class="note">{{n .FailedFiles "{n} file could not be read so far.|{n} files could not be read so far."}}</p>{{end}}
+{{if .KeptFiles}}<p class="note">{{n .KeptFiles "{n} old copy stays.|{n} old copies stay."}}</p>{{end}}
 {{end}}
 
 {{define "storage_test"}}

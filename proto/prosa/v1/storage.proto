@@ -74,6 +74,7 @@ message StorageJob {
   google.protobuf.Timestamp finished_at = 15;
   google.protobuf.Duration busy = 16;
   string note_kind = 17; // the kind of trouble that note tells about
+  int64 kept_files = 18; // old copies that could not be removed
 }
 
 message StorageProblem {

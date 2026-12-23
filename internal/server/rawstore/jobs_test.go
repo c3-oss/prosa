@@ -237,6 +237,7 @@ func TestPushesDuringAMove(t *testing.T) {
 		job, err = h.files.Job(t.Context(), job.ID)
 		return err == nil && job.State == Done
 	}, 20*time.Second, 20*time.Millisecond)
+	require.EqualValues(t, 200, job.DoneFiles, "a file that a push replaced is not left out")
 	h.requireWhole(h.files)
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM sessions WHERE starts_with(raw_uri, $1)`, "file://"+h.old))
 }

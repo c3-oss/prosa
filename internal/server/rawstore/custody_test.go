@@ -10,8 +10,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -171,11 +174,12 @@ func TestAFileThatCameWithoutProsaStays(t *testing.T) {
 	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, 'gone', '', 6)`, "file://"+theirs)
 	job := h.do(h.files.Clean(t.Context()))
 	require.Equal(t, Done, job.State)
-	require.EqualValues(t, 1, job.Failed)
+	require.EqualValues(t, 1, job.Kept)
+	require.Zero(t, job.Failed, "no file of a session is damaged")
 	require.FileExists(t, theirs)
 	require.NoError(t, os.Remove(theirs))
 	job = h.do(h.files.Clean(t.Context()))
-	require.Zero(t, job.Failed)
+	require.Zero(t, job.Kept)
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_copies`))
 }
 
@@ -208,7 +212,7 @@ func TestADiskSwappedBeforeARemoval(t *testing.T) {
 	uri, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.NoError(t, err)
 	h.swap()
-	theirs := filepath.Join(h.new, "k"+packExt)
+	theirs := strings.TrimPrefix(uri, "file://")
 	require.NoError(t, os.WriteFile(theirs, []byte("y"), 0o600))
 	require.Error(t, h.files.Remove(t.Context(), uri))
 	require.FileExists(t, theirs)
@@ -440,7 +444,7 @@ func TestAMarkThatChangesStopsTheNextWrite(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), []byte(`{"id":"somebodyelse"}`), 0o600))
 	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.Equal(t, Stranger, AsProblem(err).Kind)
-	require.NoFileExists(t, filepath.Join(h.old, "k"))
+	require.Zero(t, inside(t, h.old))
 }
 
 // The first start of a place that may not be written leaves nothing behind.
@@ -638,7 +642,7 @@ func TestAJobGoesByFilesOnlyWithTheMark(t *testing.T) {
 // The check is a part of accepting, so it cannot be left out without a word.
 func TestAcceptWaitsForItsTurn(t *testing.T) {
 	h := newHouse(t, 2)
-	job, err := h.files.Check(t.Context(), true)
+	job, err := h.files.Clean(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, h.files.SetState(t.Context(), job.ID, Paused))
 	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
@@ -1066,4 +1070,135 @@ func TestGoingBackAndForthKeepsThePlaces(t *testing.T) {
 	p := h.place(h.open(), "main")
 	require.Equal(t, id, p.ID())
 	require.Nil(t, p.Health().Problem)
+}
+
+// A copy that prosa may not delete is still there, so it can stand in for a damaged file.
+func TestACopyThatStaysCanRepair(t *testing.T) {
+	h := newHouse(t, 1)
+	theirs := filepath.Join(filepath.Dir(h.path("s000")), "copied.jsonl")
+	require.NoError(t, os.Rename(h.path("s000"), theirs))
+	h.exec(`UPDATE sessions SET raw_uri = $1`, "file://"+theirs)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	require.EqualValues(t, 1, h.do(h.files.Clean(t.Context())).Kept)
+	h.spoil(h.path("s000"))
+	job := h.do(h.files.Check(t.Context(), true))
+	require.EqualValues(t, 1, job.Fixed)
+	h.requireWhole(h.files)
+}
+
+func TestAnUpgradeWithoutConditionsCanBeRead(t *testing.T) {
+	h := newHouse(t, 2)
+	h.forget()
+	p := h.files.places[0]
+	p.backend, p.joined = plain{p.backend}, false
+	require.Equal(t, Unclaimed, AsProblem(p.join(t.Context())).Kind)
+	rc, _, err := h.files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), 0, -1)
+	require.NoError(t, err)
+	got, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.NoError(t, rc.Close())
+	require.Equal(t, h.bodies["s001"], string(got))
+	held, err := h.files.Holdings(t.Context())
+	require.NoError(t, err)
+	require.Len(t, held, 1)
+	require.Same(t, p, held[0].Place)
+	require.EqualValues(t, 2, held[0].Files)
+
+	job, err := p.Accept(t.Context())
+	require.Equal(t, Done, h.do(job, err).State)
+	require.True(t, h.held(h.files, "s000"))
+}
+
+// The check that belongs to an accepted place does not stand in the way of the next try.
+func TestAcceptCanBeTriedAgain(t *testing.T) {
+	h := newHouse(t, 2)
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	p := h.files.places[0]
+	p.look(t.Context())
+	right := p.backend
+	p.backend = failing{Backend: right}
+	_, err := p.Accept(t.Context())
+	require.ErrorIs(t, err, errNo)
+	p.backend = right
+	job, err := p.Accept(t.Context())
+	require.Equal(t, Done, h.do(job, err).State)
+	require.True(t, h.held(h.files, "s001"))
+}
+
+// flaky answers the first questions about a file with the errors that it has, and
+// breaks off in the middle of it for the last one.
+type flaky struct {
+	Backend
+	errs *[]error
+}
+
+func (f flaky) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := f.Backend.Open(ctx, key, offset, length)
+	if key == markName || err != nil || len(*f.errs) == 0 {
+		return rc, err
+	}
+	next := (*f.errs)[0]
+	*f.errs = (*f.errs)[1:]
+	return limited{io.MultiReader(io.LimitReader(rc, 3), iotest.ErrReader(next)), rc}, nil
+}
+
+func TestAConnectionThatBreaksOffIsWaitedOut(t *testing.T) {
+	h := newHouse(t, 1)
+	p := h.files.places[0]
+	p.backend = flaky{p.backend, &[]error{syscall.ECONNRESET, sftp.ErrSSHFxConnectionLost, io.ErrUnexpectedEOF}}
+	job := h.do(h.files.Check(t.Context(), true))
+	require.Equal(t, Done, job.State, job.Note)
+	require.Zero(t, job.Failed)
+}
+
+// keeping is a bucket that lets nobody delete.
+type keeping struct{ Backend }
+
+func (keeping) Remove(context.Context, string) error { return &Problem{Kind: Denied, Say: "No."} }
+
+func TestAPlaceThatKeepsEverythingTakesNewFiles(t *testing.T) {
+	h := newHouse(t, 0)
+	p := h.files.places[0]
+	p.backend = keeping{p.backend}
+	for range 3 {
+		_ = p.failed(errNo)
+		p.look(t.Context())
+		require.Nil(t, p.Health().Problem)
+		require.False(t, p.stuck)
+	}
+	require.Equal(t, 1, inside(t, h.old), "the next test uses the same name")
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies WHERE starts_with(uri, $1)`, p.Base()+p.ID()+"-"), "clean knows it")
+	steps := p.Test(t.Context())
+	require.Equal(t, Denied, steps[len(steps)-1].Err.Kind)
+}
+
+// lazy takes its time to remove a file.
+type lazy struct{ *folder }
+
+func (l lazy) Remove(ctx context.Context, key string) error {
+	time.Sleep(10 * time.Millisecond)
+	return l.folder.Remove(ctx, key)
+}
+
+func TestAPauseKeepsTheNumbers(t *testing.T) {
+	h := newHouse(t, 60)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	p := h.files.places[0]
+	p.backend = lazy{p.backend.(*folder)}
+	job, err := h.files.Clean(t.Context())
+	require.NoError(t, err)
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { h.files.Work(ctx); close(ended) }()
+	require.Eventually(t, func() bool { return h.text(`SELECT (count(*) < 40)::text FROM storage_copies`) == "true" }, 10*time.Second, time.Millisecond)
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Paused))
+	time.Sleep(2 * jobTick)
+	stop()
+	<-ended
+	job, err = h.files.Job(t.Context(), job.ID)
+	require.NoError(t, err)
+	require.Equal(t, Paused, job.State)
+	require.Equal(t, h.text(`SELECT (60 - count(*))::text FROM storage_copies`), strconv.FormatInt(job.DoneFiles, 10))
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Running))
+	require.EqualValues(t, 60, h.run(h.files, job).DoneFiles)
 }

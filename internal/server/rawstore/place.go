@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"path"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,6 +46,9 @@ type Place struct {
 	tried  time.Time
 	health Health
 	stuck  bool // the last write failed, so looking at it means writing
+
+	trying sync.Mutex // one test at a time, because they use the same name
+	trial  string
 }
 
 const (
@@ -329,6 +334,9 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 		if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE storage_jobs SET state = 'stopped', finished_at = NOW() WHERE kind = 'check' AND state IN ('running', 'paused')`); err != nil {
+			return err // it may be one that waits for this place, or past some of its files
+		}
 		accept.check, err = p.files.check(ctx, tx, true) // it waits until the mark is there
 		return err
 	})
@@ -350,8 +358,12 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 		}
 	}
 	if errors.Is(wrote, errNoCreate) {
+		say := p.subject() + " is new, and its service"
+		if all > 0 {
+			say = p.subject() + " has files of sessions but no mark of prosa yet, and its service"
+		}
 		wrote = &Problem{
-			Kind: Unclaimed, Say: p.subject() + " is new, and its service cannot keep two installations of prosa from starting in it at once.",
+			Kind: Unclaimed, Say: say + " cannot keep two installations of prosa from starting in it at once.",
 			Fix: "Make sure that no other prosa uses it or starts in it now, and then accept it. Until then prosa writes nothing there.",
 		}
 	}
@@ -366,8 +378,8 @@ const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM stor
 
 // Accept takes a place without its mark for the right one, because the owner says so.
 // Nothing in it counts before a check has read it whole, and that check begins with
-// it. While another job is active, both are refused. There is no check when no
-// session has a file there.
+// it. It takes the place of another check. While a move or a clean is active, both are
+// refused. There is no check when no session has a file there.
 func (p *Place) Accept(ctx context.Context) (check *Job, err error) {
 	if err := p.join(ctx); err == nil || !AsProblem(err).Kind.unsure() {
 		return nil, cmpErr(err, &Problem{Kind: InUse, Say: p.subject() + " is in use, so there is nothing to accept."})
@@ -494,7 +506,7 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		return "", 0, err
 	}
 	if err := p.backend.Put(ctx, key, body, size); err != nil {
-		if kind := AsProblem(err).Kind; kind == Unreachable || kind == Other {
+		if unclear(err) {
 			p.undo(ctx, base, key)
 		}
 		return "", 0, err
@@ -518,6 +530,12 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 // errOther says that a file changed after its hash was taken.
 var errOther = errors.New("the raw file changed while it was being stored")
 
+// unclear is a write that may have worked all the same.
+func unclear(err error) bool {
+	kind := AsProblem(err).Kind
+	return kind == Unreachable || kind == Other
+}
+
 // undo removes a file that may have been stored although its write failed. When it is
 // not certain that it is gone, Clean gets it.
 func (p *Place) undo(ctx context.Context, base, key string) {
@@ -539,13 +557,13 @@ func (p *Place) failed(err error) error {
 }
 
 // open reads a range of the original file under key, in the place with this base.
-// With doubt, it also reads from one that has lost its mark.
+// With doubt, it also reads from one that has no mark.
 func (p *Place) open(ctx context.Context, base, key string, offset, length int64, doubt bool) (rc io.ReadCloser, total int64, err error) {
 	unsure := p.ready(ctx)
 	if unsure == nil {
 		unsure = p.still(ctx, base)
 	}
-	if unsure != nil && (!doubt || AsProblem(unsure).Kind != Unmarked) {
+	if unsure != nil && (!doubt || !AsProblem(unsure).Kind.unsure()) {
 		return nil, 0, unsure
 	}
 	if unsure != nil { // that may be some seconds old, and another place there by now
@@ -575,37 +593,78 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 			return nil, 0, err
 		}
 	}
+	if _, local := p.backend.(*folder); !local && broken(err) {
+		return nil, 0, p.brokeOff(err)
+	} else if !local && err == nil {
+		rc = limited{p.reading(rc), rc}
+	}
 	return rc, total, err
 }
 
-// remove deletes a file of the place with this base. Another disk can come to the
-// address at any moment, and may be a copy of this one from before it had a mark. A
-// name with the id of this place leads to nothing that another one uses.
-func (p *Place) remove(ctx context.Context, base, key string) error {
+// reading tells a connection that ends in the middle of a file from trouble with the
+// file itself.
+func (p *Place) reading(r io.Reader) readerFunc {
+	return func(b []byte) (int, error) {
+		n, err := r.Read(b)
+		var known *Problem
+		if err != nil && err != io.EOF && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, context.Canceled) {
+			err = p.brokeOff(err)
+		}
+		return n, err
+	}
+}
+
+func (p *Place) brokeOff(err error) *Problem {
+	return &Problem{Kind: Unreachable, Say: p.subject() + " stopped answering in the middle of a file.", Fix: "Check the connection to it.", Err: err}
+}
+
+// broken is an error of the connection.
+func broken(err error) bool {
+	var known *Problem
+	var wire net.Error
+	return !errors.As(err, &known) && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrNotFound) &&
+		(errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || lost(err) || errors.As(err, &wire))
+}
+
+// removable says why a file may not be removed now, if anything speaks against it.
+func (p *Place) removable(ctx context.Context, base, key string) error {
 	if err := p.ready(ctx); err != nil {
 		return err
 	}
 	if err := p.still(ctx, base); err != nil {
 		return err
 	}
-	if !p.onDisk() {
-		return p.backend.Remove(ctx, key)
-	}
 	id, now := p.who()
 	if now != base {
 		return p.swapped()
 	}
-	if strings.HasPrefix(path.Base(key), id) {
-		if err := p.backend.Remove(ctx, key); err != nil {
-			return err
-		}
-	} else if _, err := p.backend.Size(ctx, key); err == nil {
+	if !p.onDisk() || strings.HasPrefix(path.Base(key), id) {
+		return nil
+	}
+	_, err := p.backend.Size(ctx, key)
+	if err == nil {
 		return &Problem{
 			Kind: Foreign, Say: "The file " + key + " came to " + p.Where + " without prosa, so prosa does not delete it.",
 			Fix: "Delete it by hand.",
 		}
-	} else if !errors.Is(err, ErrNotFound) {
+	}
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// remove deletes a file of the place with this base. Another disk can come to the
+// address at any moment, and may be a copy of this one from before it had a mark. A
+// name with the id of this place leads to nothing that another one uses.
+func (p *Place) remove(ctx context.Context, base, key string) error {
+	if err := p.removable(ctx, base, key); err != nil {
 		return err
+	}
+	if id, _ := p.who(); !p.onDisk() || strings.HasPrefix(path.Base(key), id) {
+		if err := p.backend.Remove(ctx, key); err != nil || !p.onDisk() {
+			return err
+		}
 	}
 	return p.still(ctx, base) // on another disk it was not there to delete
 }
@@ -695,8 +754,16 @@ func (p *Place) Test(ctx context.Context) []Step {
 	return steps
 }
 
+// try writes and reads a file. With steps it is a test, and has to remove it too. A
+// place that keeps it still takes new files.
 func (p *Place) try(ctx context.Context, steps *[]Step) error {
-	key, body := "prosa-test-"+strings.ToLower(rand.Text()[:10]), make([]byte, testSize)
+	p.trying.Lock()
+	defer p.trying.Unlock()
+	id, base := p.who()
+	if !strings.HasPrefix(p.trial, id+"-") {
+		p.trial = id + "-" + strings.ToLower(rand.Text()) + ".test"
+	}
+	key, body := p.trial, make([]byte, testSize)
 	_, _ = rand.Read(body)
 	read := func(offset, length int64) error {
 		rc, err := p.backend.Open(ctx, key, offset, length)
@@ -717,15 +784,31 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 		}
 		return nil
 	}
-	defer func() { _ = p.backend.Remove(context.WithoutCancel(ctx), key) }()
+	wrote, removed := false, false
+	defer func() {
+		if wrote && !removed {
+			p.undo(ctx, base, key)
+		}
+	}()
 	for _, step := range []struct {
 		name string
 		do   func() error
 	}{
-		{"Write 1 MB", func() error { return p.backend.Put(ctx, key, bytes.NewReader(body), testSize) }},
+		{"Write 1 MB", func() error {
+			err := p.backend.Put(ctx, key, bytes.NewReader(body), testSize)
+			wrote = err == nil || unclear(err)
+			return err
+		}},
 		{"Read it back", func() error { return read(0, -1) }},
 		{"Read a part", func() error { return read(testSize/2, 64<<10) }},
-		{"Remove it", func() error { return p.backend.Remove(ctx, key) }},
+		{"Remove it", func() error {
+			err := p.backend.Remove(ctx, key)
+			removed = err == nil
+			if steps == nil {
+				return nil
+			}
+			return err
+		}},
 	} {
 		started := time.Now()
 		err := step.do()

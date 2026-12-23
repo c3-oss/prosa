@@ -12,10 +12,10 @@ Two rules come before everything else:
 
 ## Backend
 
-A backend stores bytes under a key. `Backend` has six methods: `Prepare`, `Put`,
-`Open` (whole or a range), `Size`, `Remove` and `Close`. A file shows up whole or
-not at all, and what is wrong comes back as a `Problem`: a sentence that says what
-happened and one that says what to do.
+A backend stores bytes under a key. `Backend` has seven methods: `Prepare`, `Put`,
+`Create` (only if there is none), `Open` (whole or a range), `Size`, `Remove` and
+`Close`. A file shows up whole or not at all, and what is wrong comes back as a
+`Problem`: a sentence that says what happened and one that says what to do.
 
 | Kind | How |
 | --- | --- |
@@ -74,7 +74,8 @@ with a bucket that was copied to a folder, is left for the owner to delete.
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
-such a write, as B2, get no mark until the owner accepts the place. Accepting it writes
+such a write, as B2, get no mark until the owner accepts the place. Sessions that have files there can be read
+meanwhile. Accepting it writes
 the mark without that promise, also when a known place has lost its mark, so the owner has
 to make sure that no other installation starts there meanwhile. The panel and the command
 line say so.
@@ -82,8 +83,8 @@ line say so.
 Read only means that sessions can still be opened. Nothing is written or removed, jobs
 wait, and the server vouches for no file there. `Accept` ends that. In one transaction it
 notes every session in the place as missing and starts a check of every file, which takes
-those notes back one by one. Then it writes the mark. While another job is active, it
-refuses. When no session has a file there, it only writes the mark.
+those notes back one by one. Then it writes the mark. This check takes the place of one
+that is active. While a move or a clean is active, `Accept` refuses. When no session has a file there, it only writes the mark.
 
 This also refuses places that would have worked, such as a bucket whose mark was
 deleted by mistake. A copy of the database knows the same marks, so it needs settings
@@ -154,10 +155,12 @@ on the manifest no longer confirms the file: `prosa prune` keeps the device's co
 and the next `prosa sync` sends it again. Only a whole read clears a problem.
 
 **Clean** removes old copies. It reads the file that took the place of each one
-first, because this may be the last good copy.
+first, because this may be the last good copy. A copy that prosa did not write, or whose
+place is not set up, is counted in `kept_files`, stays, and can still repair a file.
 
 Trouble with a place says nothing about its files, so a job waits until the place is
-back.
+back, also when a connection ends in the middle of a file. An error that is not about the
+place is tried three times and then pauses the job.
 
 ## Locks
 

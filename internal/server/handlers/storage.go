@@ -50,14 +50,14 @@ func (h *StorageHandler) GetStorage(ctx context.Context, _ *connect.Request[pros
 		place := placeProto(p)
 		place.Current = p == current
 		for _, holding := range held {
-			if holding.PlaceID != "" && holding.PlaceID == p.ID() {
+			if holding.Place == p {
 				hold(place, holding)
 			}
 		}
 		out.Places = append(out.Places, place)
 	}
 	for _, holding := range held {
-		if h.Raw.ByID(holding.PlaceID) == nil {
+		if holding.Place == nil {
 			out.Places = append(out.Places, unsetPlace(holding))
 		}
 	}
@@ -139,7 +139,7 @@ func (h *StorageHandler) PlanStorageMove(ctx context.Context, req *connect.Reque
 	}
 	for _, holding := range plan.From {
 		from := unsetPlace(holding)
-		if p := h.Raw.ByID(holding.PlaceID); p != nil {
+		if p := holding.Place; p != nil {
 			from = placeProto(p)
 			hold(from, holding)
 		}
@@ -263,7 +263,7 @@ func (h *StorageHandler) jobProto(j *rawstore.Job) *prosav1.StorageJob {
 	}
 	out := &prosav1.StorageJob{
 		Id: j.ID, Kind: j.Kind, State: j.State, RemoveOld: j.RemoveOld, Whole: j.Whole, TotalFiles: j.TotalFiles, DoneFiles: j.DoneFiles,
-		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, Note: j.Note, NoteKind: j.NoteKind,
+		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, KeptFiles: j.Kept, Note: j.Note, NoteKind: j.NoteKind,
 		CreatedAt: timestamppb.New(j.Created), Busy: durationpb.New(j.Busy),
 	}
 	if p := h.Raw.ByID(j.PlaceID); p != nil {

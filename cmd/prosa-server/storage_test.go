@@ -14,5 +14,9 @@ func TestAScriptSeesWhatDidNotFinish(t *testing.T) {
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Paused, Note: "It answered with an error."}), "not finished")
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Stopped}), "before its end")
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Done, RemoveOld: true, Kept: 2}), "2 old copies could not be removed")
+	require.EqualError(t, ending(&rawstore.Job{Kind: "clean", State: rawstore.Done, Kept: 1}), "1 old copy could not be removed, because prosa did not write it or its place is not set up. Delete it by hand")
+	require.EqualError(t, ending(&rawstore.Job{Kind: "clean", State: rawstore.Done, Failed: 1}), "some files are missing or damaged, so their old copies stay")
+	require.EqualError(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Done, Failed: 1, Kept: 1}), "some files are missing or damaged, and 1 old copy could not be removed. prosa-server storage clean tries again")
+	require.NotContains(t, progress(&rawstore.Job{Kind: "clean", State: rawstore.Done, Kept: 3}), "damaged")
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Running}), "is not finished", "the command was interrupted")
 }

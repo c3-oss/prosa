@@ -284,7 +284,7 @@ func (f *Files) OpenURI(ctx context.Context, uri string, offset, length int64) (
 }
 
 // ReadURI is OpenURI for showing a file to a person. It also reads from a place that
-// has lost its mark. What it finds there is no reason to change or delete anything.
+// has no mark. What it finds there is no reason to change or delete anything.
 func (f *Files) ReadURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
 	return f.open(ctx, uri, offset, length, true)
 }
@@ -295,6 +295,15 @@ func (f *Files) open(ctx context.Context, uri string, offset, length int64, doub
 		return nil, 0, err
 	}
 	return p.open(ctx, base, strings.TrimPrefix(uri, base), offset, length, doubt)
+}
+
+// removable says why a file may not be removed now, if anything speaks against it.
+func (f *Files) removable(ctx context.Context, uri string) error {
+	p, base, err := f.find(ctx, uri)
+	if err != nil {
+		return err
+	}
+	return p.removable(ctx, base, strings.TrimPrefix(uri, base))
 }
 
 // Remove deletes a file. It is no error when there is none.

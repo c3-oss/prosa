@@ -58,7 +58,7 @@ var troubleWords = map[string][2]string{
 	"gone":        {i18n.Msg("The folder or bucket is not there."), i18n.Msg("Check the address, and that the disk is mounted.")},
 	"stranger":    {i18n.Msg("Something else is at this address."), i18n.Msg("Check that the address leads to the right place, and see what it answered.")},
 	"unmarked":    {i18n.Msg("The place answers, but it does not look like the one that prosa used."), i18n.Msg("If it is on another disk, check that the disk is mounted. prosa writes nothing there until you say that this is the right place and that no other prosa uses it.")},
-	"unclaimed":   {i18n.Msg("The place is new, and two installations of prosa could start in it at once."), i18n.Msg("Make sure that no other prosa uses it or starts in it now, and then accept it. Until then prosa writes nothing there.")},
+	"unclaimed":   {i18n.Msg("Two installations of prosa could start in this place at once."), i18n.Msg("Make sure that no other prosa uses it or starts in it now, and then accept it. Until then prosa writes nothing there.")},
 	"full":        {i18n.Msg("There is not enough room."), i18n.Msg("Free some space, or move the files to a bigger place.")},
 	"read-only":   {i18n.Msg("The place takes no changes now."), i18n.Msg("Check that prosa may write there. Disks also turn read-only when they fail.")},
 	"unset":       {i18n.Msg("The place is not set up anymore."), i18n.Msg("Add it to the settings of the server again, as PROSA_STORAGE_OLD.")},
@@ -250,24 +250,25 @@ func outcome(l *i18n.Locale, j *prosav1.StorageJob, old int64) string {
 			return l.N(j.DoneFiles, "The move was stopped after {n} file.|The move was stopped after {n} files.")
 		}
 		out = append(out, l.N(j.DoneFiles, "{n} file moved.|{n} files moved."))
-		switch {
-		case j.FailedFiles > 0:
+		if j.FailedFiles > 0 {
 			out = append(out, l.N(j.FailedFiles, "{n} file could not be read, see below.|{n} files could not be read, see below."))
+		}
+		switch {
 		case j.RemoveOld && old > 0:
 			out = append(out, l.N(old, "{n} old copy is still there, see below.|{n} old copies are still there, see below."))
 		case j.RemoveOld:
 			out = append(out, l.T("The old copies are removed."))
-		default:
+		case j.FailedFiles == 0:
 			out = append(out, l.T("Each one was read back and compared with its hash."))
 		}
 	case "clean":
 		switch {
 		case stopped:
 			return l.N(j.DoneFiles, "Stopped after {n} file.|Stopped after {n} files.")
-		case j.FailedFiles == 0:
+		case j.FailedFiles+j.KeptFiles == 0:
 			return l.T("The old copies are removed.")
 		}
-		out = append(out, l.N(j.FailedFiles, "{n} old copy stays.|{n} old copies stay."),
+		out = append(out, l.N(j.FailedFiles+j.KeptFiles, "{n} old copy stays.|{n} old copies stay."),
 			l.T("Its place is not set up, the file came there without prosa, or the one that replaced it is not well. A check of the files repairs that last kind."))
 	default:
 		if stopped {
@@ -317,7 +318,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 	for _, j := range []*prosav1.StorageJob{msg.LastMove, msg.LastCheck, msg.LastClean} {
 		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == nil {
 			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
-				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j, msg.OldCopies), j.FailedFiles > 0
+				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j, msg.OldCopies), j.FailedFiles+j.KeptFiles > 0
 			}
 		}
 	}
