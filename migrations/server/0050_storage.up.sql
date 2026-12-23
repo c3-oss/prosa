@@ -43,10 +43,10 @@ CREATE TABLE storage_jobs (
 );
 CREATE UNIQUE INDEX storage_jobs_one_at_a_time ON storage_jobs ((TRUE)) WHERE state IN ('running', 'paused');
 
--- Sessions whose file is missing or is not what the agent wrote.
+-- Sessions whose file is missing, cannot be read or is not what the agent wrote.
 CREATE TABLE storage_problems (
   session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-  kind       TEXT NOT NULL CHECK (kind IN ('missing', 'damaged', 'unset')),
+  kind       TEXT NOT NULL CHECK (kind IN ('missing', 'damaged', 'unreadable', 'unset')),
   uri        TEXT NOT NULL,
   detail     TEXT NOT NULL DEFAULT '',
   found_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()

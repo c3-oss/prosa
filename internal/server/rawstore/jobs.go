@@ -133,7 +133,7 @@ func (f *Files) Holdings(ctx context.Context) ([]Holding, error) {
 	}
 	rows, err := f.pool.Query(ctx, `
 		WITH held AS (
-			SELECT COALESCE(`+inPlace+`, (SELECT 'base ' || b FROM unnest($1::text[]) b WHERE b <> '' AND starts_with(s.raw_uri, b) ORDER BY length(b) DESC LIMIT 1)) AS place, count(*) AS files, sum(raw_size)::bigint AS bytes, sum(COALESCE(raw_stored, raw_size))::bigint AS stored
+			SELECT COALESCE(`+inPlace+`, (SELECT 'base ' || b FROM unnest($1::text[]) b WHERE b <> '' AND starts_with(s.raw_uri, b) ORDER BY length(b) DESC LIMIT 1), 'at ' || substring(s.raw_uri from '^[a-z0-9]+://[^/]*')) AS place, count(*) AS files, sum(raw_size)::bigint AS bytes, sum(COALESCE(raw_stored, raw_size))::bigint AS stored
 			FROM sessions s WHERE raw_uri <> '' GROUP BY 1)
 		SELECT COALESCE(place, ''), COALESCE(address, ''), files, bytes, stored FROM held LEFT JOIN storage_places ON id = place ORDER BY files DESC, place`, bases)
 	if err != nil {
@@ -144,6 +144,8 @@ func (f *Files) Holdings(ctx context.Context) ([]Holding, error) {
 		err = r.Scan(&id, &h.Address, &h.Files, &h.Bytes, &h.Stored)
 		if base, ok := strings.CutPrefix(id, "base "); ok {
 			h.Place = f.places[slices.Index(bases, base)]
+		} else if at, ok := strings.CutPrefix(id, "at "); ok { // no place was ever registered there
+			h.Address = at
 		} else {
 			h.Place = f.byID(id)
 		}
@@ -497,6 +499,28 @@ type fault struct{ kind, detail string }
 
 func (e *fault) Error() string { return e.detail }
 
+// patiently repeats look until it says something about the file under uri. A file that
+// alone cannot be read, while its place answers, does not hold up the others: after a few
+// tries that is a fault too.
+func (f *Files) patiently(ctx context.Context, uri string, look func() error) error {
+	for wait := f.retry; ; wait *= 2 {
+		err := look()
+		var no unread
+		if !errors.As(err, &no) || ctx.Err() != nil || f.still(ctx, uri) != nil {
+			return err
+		}
+		problem := AsProblem(err)
+		if wait > 8*f.retry || (problem.Kind == Denied && wait > f.retry) { // waiting does not change rights
+			return &fault{"unreadable", "It could not be read. " + problem.Error()}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
 // copyOut reads a file whole and compares it with its hash.
 func (f *Files) copyOut(ctx context.Context, o one, w io.Writer) error {
 	rc, _, err := f.OpenURI(ctx, o.uri, 0, -1)
@@ -561,12 +585,15 @@ func (f *Files) report(ctx context.Context, o one, bad *fault) (noted bool, err 
 	return noted && err == nil, err
 }
 
-func (r *run) report(ctx context.Context, o one, bad *fault) error {
-	noted, err := r.f.report(ctx, o, bad)
-	if noted {
+func (r *run) report(ctx context.Context, o one, bad *fault) (noted bool, err error) {
+	if noted, err = r.f.report(ctx, o, bad); noted {
 		r.failed.Add(1)
 	}
-	return err
+	return noted, err
+}
+
+func (r *run) verify(ctx context.Context, o one, whole bool) error {
+	return r.f.patiently(ctx, o.uri, func() error { return r.f.verify(ctx, o, whole) })
 }
 
 // Confirm reads the file of a session whole, now, and says whether it is what the
@@ -710,7 +737,7 @@ func (r *run) sweep(ctx context.Context) error {
 		err := r.f.verify(ctx, l.now, true)
 		var bad *fault
 		if errors.As(err, &bad) {
-			if err := r.report(ctx, l.now, bad); err != nil {
+			if _, err := r.report(ctx, l.now, bad); err != nil {
 				return err
 			}
 		}
@@ -743,7 +770,11 @@ func (r *run) moveAll(ctx context.Context) error {
 		}
 		r.doneFiles.Store(max(0, r.job.TotalFiles-files))
 		r.doneBytes.Store(max(0, r.job.TotalBytes-bytes))
-		if files == 0 || again && files <= r.failed.Load() {
+		if files == 0 { // what a run before this one counted has come over since
+			r.failed.Store(0)
+			return nil
+		}
+		if again && files <= r.failed.Load() {
 			return nil
 		}
 		r.failed.Store(0)
@@ -769,8 +800,12 @@ func (r *run) moveAll(ctx context.Context) error {
 
 func (r *run) moveOne(ctx context.Context, o one) error {
 	var s spool
-	defer s.Close()
-	err := r.f.copyOut(ctx, o, &s)
+	defer func() { s.Close() }()
+	err := r.f.patiently(ctx, o.uri, func() error {
+		s.Close()
+		s = spool{}
+		return r.f.copyOut(ctx, o, &s)
+	})
 	var bad *fault
 	if errors.As(err, &bad) {
 		changed, e := r.f.changed(ctx, o)
@@ -781,7 +816,8 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 			r.did(o)
 			return nil
 		}
-		return r.report(ctx, o, bad)
+		_, err = r.report(ctx, o, bad)
+		return err
 	}
 	if err != nil {
 		return err
@@ -817,7 +853,9 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 	defer func() {
 		if !named {
 			f.leave(ctx, o.id, uri)
-			_, _ = f.discard(context.WithoutCancel(ctx), o.id, uri)
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			_, _ = f.discard(last, o.id, uri) // or Clean does it
 		}
 	}()
 	moved := o
@@ -907,7 +945,7 @@ func (r *run) checkOne(ctx context.Context, o one) error {
 			return err
 		}
 	}
-	err := r.f.verify(ctx, o, whole)
+	err := r.verify(ctx, o, whole)
 	var bad *fault
 	switch {
 	case errors.As(err, &bad):
@@ -919,7 +957,7 @@ func (r *run) checkOne(ctx context.Context, o one) error {
 				return err
 			}
 			if !fixed {
-				if err := r.report(ctx, o, bad); err != nil {
+				if _, err := r.report(ctx, o, bad); err != nil {
 					return err
 				}
 			}
@@ -1073,8 +1111,11 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 	}
 	var bad *fault
 	if !gone && now.uri != old.uri {
-		if err := r.f.verify(ctx, now, true); errors.As(err, &bad) {
-			return r.report(ctx, now, bad)
+		if err := r.verify(ctx, now, true); errors.As(err, &bad) {
+			if noted, err := r.report(ctx, now, bad); err != nil || noted {
+				return err
+			}
+			return r.cleanOne(ctx, old) // the session has another file by now
 		} else if err != nil {
 			return err
 		}

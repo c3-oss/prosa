@@ -20,13 +20,20 @@ type Files struct {
 	pool   *pgxpool.Pool
 	places []*Place
 	log    *slog.Logger
+
+	stall time.Duration // how long a place may send nothing in the middle of a file
+	retry time.Duration // the first wait before a file that cannot be read is tried again
+}
+
+func newFiles(pool *pgxpool.Pool) *Files {
+	return &Files{pool: pool, log: slog.Default(), stall: time.Minute, retry: time.Second}
 }
 
 // Open connects to every place. Settings that cannot be read are an error, and
 // so is a main place that has never worked. One that worked before may be away
 // for now: the server starts without it.
 func Open(ctx context.Context, pool *pgxpool.Pool, settings []Setting) (*Files, error) {
-	f := &Files{pool: pool, log: slog.Default()}
+	f := newFiles(pool)
 	for _, s := range settings {
 		a, err := s.parse(pool)
 		if err != nil {
@@ -65,7 +72,7 @@ func Fixed(s Setting) (*Files, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &Files{log: slog.Default()}
+	f := newFiles(nil)
 	f.places = []*Place{{Setting: s, Kind: a.Kind, Where: a.Where, Address: a.Clean, Pack: a.Pack, backend: b, files: f, id: "fixed", base: a.Base, joined: true}}
 	return f, nil
 }

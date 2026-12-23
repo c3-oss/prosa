@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -96,6 +97,8 @@ func (p *Place) readMark(ctx context.Context) (mark, error) { return p.markIn(ct
 
 func (p *Place) markIn(ctx context.Context, b Backend) (mark, error) {
 	var m mark
+	ctx, cancel := context.WithTimeout(ctx, p.files.stall)
+	defer cancel()
 	rc, err := b.Open(ctx, markName, 0, -1)
 	if err != nil {
 		return m, err
@@ -149,25 +152,52 @@ type acceptance struct {
 }
 
 func (p *Place) arrive(ctx context.Context, accept *acceptance) error {
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
 	started := time.Now()
 	id, base, err := p.identify(ctx, accept)
-	if t, ok := p.backend.(tidier); ok && err == nil {
-		err = t.Tidy(ctx, id)
+	found := err == nil
+	if found {
+		err = p.tidy(ctx, id)
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrBusy) {
 		return err
 	}
 	p.mu.Lock()
 	p.tried = time.Now()
-	if err == nil {
-		p.id, p.base, p.joined = id, base, true
+	if found { // without a corner to write in it can still be read
+		p.id, p.base, p.joined, p.stuck = id, base, true, err != nil
 	}
 	p.mu.Unlock()
 	p.saw(err, time.Since(started))
-	if err != nil {
+	if !found {
 		return AsProblem(err)
 	}
 	return nil
+}
+
+// tidy gets the place with this id ready to write.
+func (p *Place) tidy(ctx context.Context, id string) error {
+	b := p.backend
+	if h, ok := b.(holder); ok {
+		held, err := h.Hold(id)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = held.Close() }()
+		b = held
+	}
+	t, ok := b.(tidier)
+	if !ok {
+		return nil
+	}
+	return t.Tidy(ctx, id, func(ctx context.Context) error {
+		m, err := p.markIn(ctx, b)
+		if errors.Is(err, ErrNotFound) || (err == nil && m.ID != id) {
+			return p.swapped()
+		}
+		return err
+	})
 }
 
 // identify says which place is at the address. Its mark decides. One that this
@@ -175,8 +205,6 @@ func (p *Place) arrive(ctx context.Context, accept *acceptance) error {
 // read, closes it, and stays as it is. Without a mark, only a new place gets one by
 // itself. Where files are expected, the owner has to accept it once.
 func (p *Place) identify(ctx context.Context, accept *acceptance) (id, base string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
-	defer cancel()
 	var known bool
 	var all int64
 	for alone := false; ; alone = true {
@@ -547,7 +575,9 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		return "", 0, err
 	}
 	defer g.release()
-	if err := g.Put(ctx, key, body, size); err != nil {
+	sending, w := p.watch(ctx)
+	defer w.end()
+	if err := w.why(g.Put(sending, key, w.body(body), size)); err != nil {
 		if unclear(err) {
 			p.undo(ctx, g, base, key)
 		}
@@ -626,10 +656,20 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 			return nil, 0, cmpErr(err, unsure)
 		}
 	}
+	// The connection of a file that is read goes on after this returns.
+	asked := ctx
+	ctx, w := p.watch(ctx)
+	defer func() {
+		if err != nil || rc == nil {
+			w.end()
+		}
+	}()
+	g.Backend = timed{g.Backend, w}
 	if strings.HasSuffix(key, packExt) {
 		rc, total, err = openPacked(ctx, g.Backend, key, offset, length)
 	} else if total, err = g.Size(ctx, key); err == nil {
 		if offset >= total {
+			w.end()
 			return io.NopCloser(bytes.NewReader(nil)), total, nil
 		}
 		if length >= 0 {
@@ -644,28 +684,117 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 		if g.sure {
 			return nil, 0, err
 		}
-		if err := p.still(ctx, base); err != nil {
+		if err := p.still(asked, base); err != nil {
 			return nil, 0, err
 		}
 	}
-	if _, local := p.backend.(holder); !local && broken(err) {
-		return nil, 0, p.brokeOff(err)
-	} else if !local && err == nil {
-		rc = limited{p.reading(rc), rc}
+	if err = w.why(err); err != nil {
+		if !p.local() && broken(err) {
+			err = p.brokeOff(err)
+		}
+		return nil, 0, unread{err}
 	}
-	return rc, total, err
+	body := rc
+	rc = limited{p.reading(body, w), closerFunc(func() error {
+		defer w.end()
+		return body.Close()
+	})}
+	return rc, total, nil
+}
+
+// unread is an error of a file in a place that is there. It is neither one of the place nor
+// one of storing what was read.
+type unread struct{ error }
+
+func (u unread) Unwrap() error { return u.error }
+
+// local is a folder of this machine. There is no connection to lose.
+func (p *Place) local() bool {
+	_, ok := p.backend.(interface{ openRoot() (*os.Root, error) })
+	return ok
+}
+
+// watched ends the work with a place that neither takes nor sends anything for too long.
+type watched struct {
+	p     *Place
+	ctx   context.Context
+	stop  context.CancelCauseFunc
+	timer *time.Timer
+}
+
+var errStalled = errors.New("nothing came for too long")
+
+// startStalls is how many times longer a request may take to begin or to end, because
+// some are sent again by themselves.
+const startStalls = 5
+
+func (p *Place) watch(ctx context.Context) (context.Context, *watched) {
+	ctx, stop := context.WithCancelCause(ctx)
+	return ctx, &watched{p, ctx, stop, time.AfterFunc(startStalls*p.files.stall, func() { stop(errStalled) })}
+}
+
+func (w *watched) end() {
+	w.timer.Stop()
+	w.stop(nil)
+}
+
+// why names the real reason of an error that comes from giving up.
+func (w *watched) why(err error) error {
+	if err != nil && context.Cause(w.ctx) == errStalled {
+		return w.p.brokeOff(errStalled)
+	}
+	return err
+}
+
+// body is what is sent. Each part of it that is taken is a sign of life.
+func (w *watched) body(r io.ReadSeeker) io.ReadSeeker { return &sent{r, w} }
+
+type sent struct {
+	io.ReadSeeker
+	w *watched
+}
+
+func (s *sent) Read(b []byte) (int, error) {
+	s.w.timer.Reset(startStalls * s.w.p.files.stall)
+	return s.ReadSeeker.Read(b)
+}
+
+// timed runs the clock while a file is opened and while a part of it is awaited, and not
+// while whoever reads it takes their time.
+type timed struct {
+	Backend
+	w *watched
+}
+
+func (t timed) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	stall := t.w.p.files.stall
+	t.w.timer.Reset(startStalls * stall)
+	rc, err := t.Backend.Open(ctx, key, offset, length)
+	t.w.timer.Stop()
+	if err != nil {
+		return nil, err
+	}
+	return limited{readerFunc(func(b []byte) (int, error) {
+		t.w.timer.Reset(stall)
+		defer t.w.timer.Stop()
+		return rc.Read(b)
+	}), rc}, nil
 }
 
 // reading tells a connection that ends in the middle of a file from trouble with the
 // file itself.
-func (p *Place) reading(r io.Reader) readerFunc {
+func (p *Place) reading(r io.Reader, w *watched) readerFunc {
 	return func(b []byte) (int, error) {
 		n, err := r.Read(b)
+		if err == nil || err == io.EOF {
+			return n, err
+		}
+		err = w.why(err)
 		var known *Problem
-		if err != nil && err != io.EOF && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
+		if !p.local() && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
 			err = p.brokeOff(err)
 		}
-		return n, err
+		return n, unread{err}
 	}
 }
 
@@ -683,6 +812,8 @@ func broken(err error) bool {
 
 // removable says why a file may not be removed now, if anything speaks against it.
 func (p *Place) removable(ctx context.Context, base, key string) error {
+	ctx, cancel := context.WithTimeout(ctx, startStalls*p.files.stall)
+	defer cancel()
 	if err := p.ready(ctx); err != nil {
 		return err
 	}
@@ -720,6 +851,8 @@ func (p *Place) remove(ctx context.Context, base, key string) error {
 		return err
 	}
 	defer g.release()
+	ctx, cancel := context.WithTimeout(ctx, startStalls*p.files.stall)
+	defer cancel()
 	return g.Remove(ctx, key)
 }
 
@@ -738,10 +871,7 @@ func (p *Place) look(ctx context.Context) {
 	err := p.confirm(ctx)
 	took := time.Since(started)
 	if err == nil && stuck {
-		if t, ok := p.backend.(tidier); ok { // what it needs may be gone
-			err = t.Tidy(ctx, p.ID())
-		}
-		if err == nil {
+		if err = p.tidy(ctx, p.ID()); err == nil { // what it needs may be gone
 			err = p.try(ctx, nil)
 		}
 	}

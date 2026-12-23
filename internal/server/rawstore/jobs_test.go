@@ -73,6 +73,7 @@ func (h *house) open() *Files {
 	h.Helper()
 	f, err := Open(h.Context(), h.pool, h.settings())
 	require.NoError(h, err)
+	f.retry = 10 * time.Millisecond
 	h.Cleanup(f.Close)
 	return f
 }
@@ -102,7 +103,7 @@ func (h *house) run(f *Files, job *Job) *Job {
 		job, err = f.Job(h.Context(), job.ID)
 		require.NoError(h, err)
 		return job.State != Running
-	}, 20*time.Second, 20*time.Millisecond)
+	}, time.Minute, 20*time.Millisecond)
 	return job
 }
 

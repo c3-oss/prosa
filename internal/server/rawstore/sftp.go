@@ -79,6 +79,9 @@ func (f *remoteFolder) connect(ctx context.Context) (*sftp.Client, error) {
 	dialer := net.Dialer{Timeout: sshTimeout, KeepAlive: 15 * time.Second}
 	wire, err := dialer.DialContext(ctx, "tcp", f.host)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, ctx.Err()
+		}
 		return nil, explainNet(f.host, err)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = wire.Close() })
@@ -88,6 +91,9 @@ func (f *remoteFolder) connect(ctx context.Context) (*sftp.Client, error) {
 	conn, channels, requests, err := ssh.NewClientConn(wire, f.host, f.config)
 	if err != nil {
 		_ = wire.Close()
+		if ctx.Err() != nil { // that closed it
+			return nil, ctx.Err()
+		}
 		return nil, f.explain(err)
 	}
 	f.conn = ssh.NewClient(conn, channels, requests)
@@ -205,12 +211,28 @@ func (f *remoteFolder) Hold(id string) (Backend, error) {
 
 func (heldFar) Close() error { return nil }
 
-func (f *remoteFolder) Tidy(ctx context.Context, id string) error {
-	return f.with(ctx, func(c *sftp.Client) error {
-		parts := path.Join(f.dir, partDir)
-		if err := c.MkdirAll(path.Join(parts, id)); err != nil {
+func (f *remoteFolder) Tidy(ctx context.Context, id string, same func(context.Context) error) error {
+	parts := path.Join(f.dir, partDir)
+	work, made := path.Join(parts, id), false
+	err := f.with(ctx, func(c *sftp.Client) error {
+		if _, err := c.Stat(work); !errors.Is(err, ErrNotFound) {
 			return err
 		}
+		made = true
+		return c.MkdirAll(work)
+	})
+	if err != nil {
+		return err
+	}
+	if err := same(ctx); err != nil {
+		if made { // with it, another disk would take files of this place
+			undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), sshPatience)
+			defer cancel()
+			_ = f.with(undo, func(c *sftp.Client) error { return c.RemoveDirectory(work) })
+		}
+		return err
+	}
+	return f.with(ctx, func(c *sftp.Client) error {
 		works, _ := c.ReadDir(parts)
 		for _, work := range works {
 			if !work.IsDir() || !workName.MatchString(work.Name()) {
@@ -242,7 +264,7 @@ func (h heldFar) gone(ctx context.Context, err error) error {
 	return cmpErr(h.with(ctx, func(c *sftp.Client) error {
 		_, err := c.Stat(h.work)
 		if errors.Is(err, ErrNotFound) {
-			return &Problem{Kind: Other, Say: "The folder " + h.work + " is not on " + h.host + ". Another disk may be there.", Fix: "Put the right one back, or restart the server."}
+			return &Problem{Kind: Other, Say: "The folder " + h.work + " is not on " + h.host + ". Another disk may be there.", Fix: "Put the right one back. In the right one, prosa makes that folder again by itself."}
 		}
 		return err
 	}), err)
@@ -316,6 +338,9 @@ func (f *remoteFolder) put(ctx context.Context, work, key string, body io.ReadSe
 			return err
 		}
 		err = again(func() error {
+			if _, err := c.Stat(part); err != nil {
+				return err // on another disk no folder is made
+			}
 			if err := c.MkdirAll(path.Dir(name)); err != nil {
 				return err
 			}
@@ -402,6 +427,10 @@ func (f *remoteFolder) Open(ctx context.Context, key string, offset, length int6
 		})}
 		return nil
 	})
+	if err != nil && rc != nil { // ctx ended right after it was opened
+		_ = rc.Close()
+		rc = nil
+	}
 	return rc, err
 }
 
@@ -440,7 +469,7 @@ func (f *remoteFolder) Room(ctx context.Context) (free int64, err error) {
 	err = f.with(ctx, func(c *sftp.Client) error {
 		vfs, err := c.StatVFS(f.dir)
 		if err == nil {
-			free = int64(vfs.FreeSpace())
+			free = usable(vfs)
 		}
 		return err
 	})
@@ -466,7 +495,7 @@ func (f *remoteFolder) explain(err error) error {
 	case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "unexpected message type 51"):
 		return &Problem{Kind: Denied, Say: f.host + " does not let " + f.user + " in.", Fix: "Check the user and the password or key.", Err: err}
 	case errors.Is(err, sftp.ErrSSHFxPermissionDenied), errors.Is(err, fs.ErrPermission):
-		return &Problem{Kind: Denied, Say: f.user + " may not write to " + f.dir + " on " + f.host + ".", Fix: "Give the folder to that user.", Err: err}
+		return &Problem{Kind: Denied, Say: f.user + " may not read or write in " + f.dir + " on " + f.host + ".", Fix: "Give the folder to that user.", Err: err}
 	case strings.Contains(strings.ToLower(err.Error()), "no space") || strings.Contains(strings.ToLower(err.Error()), "quota"):
 		return &Problem{Kind: Full, Say: "The disk of " + f.host + " is full.", Fix: "Free some space there, or move the files to another place.", Err: err}
 	case errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxFailure:
@@ -492,5 +521,8 @@ func (f *remoteFolder) roomNow() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int64(vfs.FreeSpace()), nil
+	return usable(vfs), nil
 }
+
+// usable leaves out the blocks that are kept for root.
+func usable(vfs *sftp.StatVFS) int64 { return int64(vfs.Frsize * vfs.Bavail) }

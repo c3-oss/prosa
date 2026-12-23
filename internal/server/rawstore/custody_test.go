@@ -1425,3 +1425,269 @@ func TestTheInnerPlaceMakesRoomForTheOuterOne(t *testing.T) {
 	require.Contains(t, h.place(files, "inner").Base(), "/dev/~")
 	require.Equal(t, "file://"+h.old+"-shared/", h.place(files, "outer").Base())
 }
+
+// One file that the server may not read, or on a bad part of a disk.
+func TestAFileThatCannotBeReadIsReported(t *testing.T) {
+	bad := map[string]func(h *house){
+		"rights": func(h *house) { require.NoError(h, os.Chmod(h.path("s001"), 0)) },
+		"disk": func(h *house) {
+			p := h.files.places[0]
+			p.backend = scratched{p.backend, "/s001/"}
+		},
+	}
+	for name, spoil := range bad {
+		t.Run(name, func(t *testing.T) {
+			if name == "rights" && os.Getuid() == 0 {
+				t.Skip("root may read everything")
+			}
+			h := newHouse(t, 4)
+			spoil(h)
+			for _, whole := range []bool{true, false} {
+				job := h.do(h.files.Check(t.Context(), whole))
+				require.Equal(t, Done, job.State, job.Note)
+				require.EqualValues(t, 1, job.Failed)
+				require.EqualValues(t, 4, job.DoneFiles)
+			}
+			list, _, err := h.files.Troubles(t.Context())
+			require.NoError(t, err)
+			require.Len(t, list, 1)
+			require.Equal(t, "unreadable", list[0].Kind)
+			require.Contains(t, list[0].Detail, "It could not be read. ")
+			require.False(t, h.held(h.files, "s001"), "its device keeps its own and sends it again")
+
+			job := h.do(h.files.Move(t.Context(), h.place(h.files, "new"), true))
+			require.Equal(t, Done, job.State, job.Note)
+			require.EqualValues(t, 1, job.Failed)
+			require.EqualValues(t, 3, job.DoneFiles)
+			require.Equal(t, 3, inside(t, h.new))
+			h.push("s001", h.bodies["s001"])
+			require.Equal(t, 4, inside(t, h.new))
+		})
+	}
+}
+
+// scratched is a disk that cannot read the files with a part in their key.
+type scratched struct {
+	Backend
+	part string
+}
+
+func (s scratched) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if strings.Contains(key, s.part) {
+		return nil, &os.PathError{Op: "read", Path: key, Err: syscall.EIO}
+	}
+	return s.Backend.Open(ctx, key, offset, length)
+}
+
+// The disk for temporary files says nothing about the file that is read.
+func TestTroubleWithStoringIsNotBlamedOnTheFile(t *testing.T) {
+	h := newHouse(t, 1)
+	var o one
+	require.NoError(t, h.pool.QueryRow(t.Context(), `SELECT id, raw_uri, raw_hash, raw_size FROM sessions`).Scan(&o.id, &o.uri, &o.hash, &o.size))
+	tries := 0
+	err := h.files.patiently(t.Context(), o.uri, func() error {
+		tries++
+		return h.files.copyOut(t.Context(), o, fullUp{})
+	})
+	require.ErrorIs(t, err, errNo)
+	require.Equal(t, 1, tries)
+}
+
+type fullUp struct{}
+
+func (fullUp) Write([]byte) (int, error) { return 0, errNo }
+
+// halting is a place that stops in the middle of a file, or takes nothing.
+type halting struct{ Backend }
+
+func (s halting) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := s.Backend.Open(ctx, key, offset, length)
+	if err != nil || key == markName {
+		return rc, err
+	}
+	return limited{io.MultiReader(io.LimitReader(rc, 3), readerFunc(func([]byte) (int, error) {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	})), rc}, nil
+}
+
+func (halting) Put(ctx context.Context, _ string, _ io.ReadSeeker, _ int64) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// obedient reads no further once it is given up.
+type obedient struct{ Backend }
+
+func (o obedient) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := o.Backend.Open(ctx, key, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	return limited{reading(ctx, rc), rc}, nil
+}
+
+func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
+	h := newHouse(t, 1)
+	h.files.stall = 200 * time.Millisecond
+	p := h.files.places[0]
+	right := p.backend
+	uri := h.text(`SELECT raw_uri FROM sessions`)
+	p.backend = obedient{right}
+	rc, _, err := h.files.OpenURI(t.Context(), uri, 0, -1)
+	require.NoError(t, err)
+	time.Sleep(8 * h.files.stall) // whoever reads takes their time
+	begun := make([]byte, 1)
+	_, err = io.ReadFull(rc, begun)
+	require.NoError(t, err)
+	time.Sleep(2 * h.files.stall)
+	got, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, h.bodies["s000"], string(begun)+string(got))
+	require.NoError(t, rc.Close())
+
+	p.backend = halting{right}
+	rc, _, err = h.files.OpenURI(t.Context(), uri, 0, -1)
+	require.NoError(t, err)
+	got, err = io.ReadAll(rc)
+	require.Len(t, got, 3)
+	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
+	require.NoError(t, rc.Close())
+	_, _, err = h.files.Put(t.Context(), "dev/codex/2026/01/x/y.jsonl", strings.NewReader("x"), 1, "")
+	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
+}
+
+// breakingOff sends the first bytes of a file and then fails.
+type breakingOff struct{}
+
+func (breakingOff) Fileread(*sftp.Request) (io.ReaderAt, error) { return breakingOff{}, nil }
+
+func (breakingOff) ReadAt(b []byte, offset int64) (int, error) {
+	if offset > 0 {
+		return 0, sftp.ErrSSHFxFailure
+	}
+	return copy(b, "abc"), nil
+}
+
+func (breakingOff) Filelist(*sftp.Request) (sftp.ListerAt, error) {
+	return sized{}, nil
+}
+
+// sized says that a file has a megabyte.
+type sized struct{ os.FileInfo }
+
+func (sized) ListAt(to []os.FileInfo, _ int64) (int, error) {
+	to[0] = sized{}
+	return 1, nil
+}
+func (sized) Name() string       { return "k" }
+func (sized) Size() int64        { return 1 << 20 }
+func (sized) Mode() os.FileMode  { return 0o600 }
+func (sized) ModTime() time.Time { return time.Time{} }
+func (sized) IsDir() bool        { return false }
+func (sized) Sys() any           { return nil }
+
+func TestSFTPThatBreaksOffIsTheTroubleOfItsPlace(t *testing.T) {
+	t.Parallel()
+	setting := startSFTP(t, &sftp.Handlers{FileGet: breakingOff{}, FileList: breakingOff{}})
+	setting.Address += "&compress=off"
+	files, err := Fixed(setting)
+	require.NoError(t, err)
+	defer files.Close()
+	rc, _, err := files.OpenURI(t.Context(), files.places[0].Base()+"k", 0, -1)
+	require.NoError(t, err)
+	_, err = io.ReadAll(rc)
+	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
+	require.NoError(t, rc.Close())
+}
+
+// A disk that turned read-only and has no work folder yet.
+func TestADiskWithoutAWorkFolderCanBeRead(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root may write everywhere")
+	}
+	d := newDisks(t, true)
+	require.NoError(t, d.files.Choose(t.Context(), d.place))
+	d.push("s000", "abc")
+	parts := filepath.Join(d.dir, partDir)
+	require.NoError(t, os.RemoveAll(filepath.Join(parts, d.place.ID())))
+	require.NoError(t, os.Chmod(parts, 0o500))
+	d.place.joined = false
+	require.NoError(t, d.place.join(t.Context()))
+	require.Equal(t, Denied, d.place.Health().Problem.Kind)
+	d.requireWhole(d.files)
+	require.NoError(t, os.Chmod(parts, 0o700))
+	d.place.look(t.Context())
+	require.Nil(t, d.place.Health().Problem)
+	d.push("s001", "def")
+	d.requireWhole(d.files)
+}
+
+// endless is a backend whose corner is never ready.
+type endless struct{ Backend }
+
+func (endless) Tidy(ctx context.Context, _ string, _ func(context.Context) error) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestAPlaceThatNeverGetsReadyIsLeft(t *testing.T) {
+	h := newHouse(t, 0)
+	p := h.files.places[0]
+	p.backend, p.joined = endless{p.backend}, false
+	started := time.Now()
+	require.NoError(t, p.join(t.Context()))
+	require.Equal(t, Unreachable, p.Health().Problem.Kind)
+	require.Less(t, time.Since(started), 2*joinTimeout)
+}
+
+func TestFilesOfAPlaceThatWasNeverRegistered(t *testing.T) {
+	h := newHouse(t, 3)
+	h.exec(`UPDATE sessions SET raw_uri = 's3://bucket/' || id WHERE id > 's000'`)
+	held, err := h.files.Holdings(t.Context())
+	require.NoError(t, err)
+	require.Len(t, held, 2)
+	require.Nil(t, held[0].Place)
+	require.Equal(t, "s3://bucket", held[0].Address)
+	require.EqualValues(t, 2, held[0].Files)
+}
+
+// A move that a restart interrupts after its last file has nothing left that failed.
+func TestAMoveThatGoesOnForgetsWhatCameOver(t *testing.T) {
+	h := newHouse(t, 2)
+	to := h.place(h.files, "new")
+	h.do(h.files.Move(t.Context(), to, false))
+	job, err := h.files.Move(t.Context(), to, false)
+	require.NoError(t, err)
+	h.exec(`UPDATE storage_jobs SET failed_files = 1 WHERE id = $1`, job.ID)
+	require.Zero(t, h.run(h.files, job).Failed)
+}
+
+// replacing is a place where a push replaces a file while it is read.
+type replacing struct {
+	Backend
+	push *func()
+}
+
+func (r replacing) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if push := *r.push; push != nil && key != markName {
+		*r.push = nil
+		push()
+		return nil, ErrNotFound
+	}
+	return r.Backend.Open(ctx, key, offset, length)
+}
+
+func TestACleanLooksAtTheFileThatCameMeanwhile(t *testing.T) {
+	h := newHouse(t, 1)
+	to := h.place(h.files, "new")
+	h.do(h.files.Move(t.Context(), to, false))
+	push := func() { h.push("s000", "another version") }
+	to.backend = replacing{to.backend, &push}
+	job := h.do(h.files.Clean(t.Context()))
+	require.Zero(t, job.Failed)
+	require.EqualValues(t, 1, job.DoneFiles)
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_copies`))
+	h.requireWhole(h.files)
+}

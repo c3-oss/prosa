@@ -168,7 +168,7 @@ With Compose, put `docker compose exec server /usr/local/bin/` in front.
   without it, and the panel, the log and `prosa sync` say what is wrong.
   Sessions stay on their machine, and the next `prosa sync` after the place is
   back sends them.
-- **A file is missing or damaged.** A check finds it and repairs it from an old
+- **A file is missing, damaged or cannot be read.** A check finds it and repairs it from an old
   copy when there is one. Otherwise the next `prosa sync` of the device that has
   the session sends it again, and `prosa prune` keeps that device's copy until
   then.

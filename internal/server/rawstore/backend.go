@@ -34,10 +34,10 @@ type Backend interface {
 }
 
 // tidier is a backend that needs a corner of its own to write. Tidy makes it when it
-// is missing and removes what interrupted writes left there. It is only for a place
-// that is known to be the right one.
+// is missing and removes what interrupted writes left there. It asks same whether the
+// place is still the right one, and undoes what it made when it is not.
 type tidier interface {
-	Tidy(ctx context.Context, id string) error
+	Tidy(ctx context.Context, id string, same func(context.Context) error) error
 }
 
 // holder is a backend on a disk, where another disk can come to the same address at any

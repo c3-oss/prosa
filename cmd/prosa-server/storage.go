@@ -41,7 +41,7 @@ A move, a check and a clean go on when this command is interrupted, as long as a
 `
 
 // errFound ends a check that found something, so that a script can tell.
-var errFound = errors.New("some files are missing or damaged")
+var errFound = errors.New("some files are missing, damaged or out of reach")
 
 func runStorage(args []string) error {
 	flags := flag.NewFlagSet("storage", flag.ContinueOnError)
@@ -209,7 +209,7 @@ func (c storageCommand) status(ctx context.Context) error {
 		c.say("\n%s left from a move, %s. prosa-server storage clean removes them.", files(copies, "old copy is", "old copies are"), size(bytes))
 	}
 	if list, total, err := c.files.Troubles(ctx); err == nil && total > 0 {
-		c.say("\n%s missing or damaged:", files(total, "file is", "files are"))
+		c.say("\n%s missing, damaged or out of reach:", files(total, "file is", "files are"))
 		for _, t := range list {
 			c.say("  %s  %s  %s", t.SessionID, t.Kind, t.URI)
 		}
@@ -375,7 +375,7 @@ func progress(j *rawstore.Job) string {
 		s += fmt.Sprintf(", %d repaired", j.Fixed)
 	}
 	if j.Failed > 0 {
-		s += fmt.Sprintf(", %d missing or damaged", j.Failed)
+		s += fmt.Sprintf(", %d missing, damaged or out of reach", j.Failed)
 	}
 	if j.Kept > 0 {
 		s += ", " + files(j.Kept, "old copy stays", "old copies stay")

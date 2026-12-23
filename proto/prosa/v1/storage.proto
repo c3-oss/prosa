@@ -79,7 +79,7 @@ message StorageJob {
 
 message StorageProblem {
   string session_id = 1;
-  string kind = 2; // missing, damaged or unset
+  string kind = 2; // missing, damaged, unreadable or unset
   string detail = 3;
   string uri = 4;
   google.protobuf.Timestamp found_at = 5;

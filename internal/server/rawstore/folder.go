@@ -81,8 +81,12 @@ func (f *folder) Prepare(_ context.Context, create bool) error {
 	return err
 }
 
-func (f *folder) Tidy(context.Context, string) error {
+// Tidy is for a folder that is held. No other one can come in its place.
+func (f *folder) Tidy(ctx context.Context, _ string, same func(context.Context) error) error {
 	root, err := f.open()
+	if err == nil {
+		err = same(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -300,7 +304,7 @@ func (f *folder) explain(err error) error {
 	case errors.Is(err, syscall.EROFS):
 		return &Problem{Kind: ReadOnly, Say: "The disk of " + f.dir + " is read-only.", Fix: "Mount it with write access. Disks also turn read-only when they fail.", Err: err}
 	case errors.Is(err, fs.ErrPermission):
-		return &Problem{Kind: Denied, Say: "The server may not write to " + f.dir + ".", Fix: fmt.Sprintf("Give the folder to user %d, which runs the server.", os.Getuid()), Err: err}
+		return &Problem{Kind: Denied, Say: "The server may not read or write in " + f.dir + ".", Fix: fmt.Sprintf("Give the folder to user %d, which runs the server.", os.Getuid()), Err: err}
 	case errors.Is(err, syscall.EIO), errors.Is(err, syscall.ESTALE), errors.Is(err, syscall.ETIMEDOUT), errors.Is(err, syscall.EHOSTDOWN):
 		return &Problem{Kind: Unreachable, Say: "The disk of " + f.dir + " does not answer.", Fix: "Check the disk, or the machine that shares it.", Err: err}
 	}

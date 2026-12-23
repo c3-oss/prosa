@@ -503,6 +503,9 @@ func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 	}
 }
 
+// stays says that no other disk came.
+func stays(context.Context) error { return nil }
+
 // The folder may be one that somebody else keeps files in.
 func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 	t.Parallel()
@@ -521,14 +524,14 @@ func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 		}
 		require.NoError(t, os.MkdirAll(work, 0o700))
 		long := time.Now().Add(-48 * time.Hour)
-		for name, stays := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
+		for name, there := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
 			file := filepath.Join(work, name)
 			require.NoError(t, os.WriteFile(file, nil, 0o600))
 			require.NoError(t, os.Chtimes(file, long, long))
 			require.NoError(t, b.Prepare(t.Context(), true))
-			require.NoError(t, b.Tidy(t.Context(), id))
+			require.NoError(t, b.Tidy(t.Context(), id, stays))
 			_, err := os.Stat(file)
-			require.Equal(t, stays, err == nil, name)
+			require.Equal(t, there, err == nil, name)
 		}
 	}
 }
@@ -580,7 +583,7 @@ func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
 	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
 	mine, theirs := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
 	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Tidy(t.Context(), theirs))
+	require.NoError(t, b.Tidy(t.Context(), theirs, stays))
 	held, err := b.Hold(mine)
 	require.NoError(t, err)
 	require.NoError(t, b.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
@@ -591,7 +594,12 @@ func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
 	_, err = b.Size(t.Context(), "dev/new")
 	require.ErrorIs(t, err, ErrNotFound)
 
-	require.NoError(t, b.Tidy(t.Context(), mine), "it is the disk of this place now")
+	require.ErrorIs(t, b.Tidy(t.Context(), mine, func(context.Context) error { return errNo }), errNo)
+	require.ErrorContains(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1), "Another disk", "its folder does not stay")
+	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
+	require.NoError(t, err)
+
+	require.NoError(t, b.Tidy(t.Context(), mine, stays), "it is the disk of this place now")
 	_, err = b.Size(t.Context(), path.Join(partDir, theirs))
 	require.ErrorIs(t, err, ErrNotFound)
 	require.NoError(t, held.Put(t.Context(), "dev/new", strings.NewReader("x"), 1))
@@ -599,4 +607,57 @@ func TestSFTPChangesOnlyItsOwnDisk(t *testing.T) {
 	require.NoError(t, held.Remove(t.Context(), "dev/k"), "there is none")
 	_, err = b.Size(t.Context(), "dev/k")
 	require.ErrorIs(t, err, ErrNotFound)
+}
+
+// The disk changes after the bytes were sent.
+func TestSFTPMakesNoFoldersOnAnotherDisk(t *testing.T) {
+	t.Parallel()
+	b := mustOpen(t, subject{setting: startSFTP(t, nil)}).(*remoteFolder)
+	id := strings.ToLower(rand.Text())
+	require.NoError(t, b.Prepare(t.Context(), true))
+	require.NoError(t, b.Tidy(t.Context(), id, stays))
+	held, err := b.Hold(id)
+	require.NoError(t, err)
+	body := &swapping{Reader: strings.NewReader("x"), swap: func() { _ = os.RemoveAll(path.Join(b.dir, partDir, id)) }}
+	require.ErrorContains(t, held.Put(t.Context(), "dev/new", body, 1), "Another disk")
+	_, err = b.Size(t.Context(), "dev")
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+// opening does something while a file is opened.
+type opening func()
+
+func (o opening) Fileread(*sftp.Request) (io.ReaderAt, error) {
+	o()
+	return strings.NewReader("x"), nil
+}
+
+func TestSFTPClosesWhatNobodyWaitsFor(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: opening(cancel)})}).(*remoteFolder)
+	rc, err := b.Open(ctx, "k", 0, -1)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, rc)
+	client, err := b.connect(t.Context())
+	require.NoError(t, err)
+	time.Sleep(sshPatience + time.Second)
+	again, err := b.connect(t.Context())
+	require.NoError(t, err)
+	require.Same(t, client, again, "others use the connection")
+}
+
+func TestSFTPGivenUpDuringTheHandshake(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "127.0.0.1:0") // it never says anything
+	require.NoError(t, err)
+	defer func() { _ = l.Close() }()
+	b := mustOpen(t, subject{setting: Setting{Address: "sftp://prosa@" + l.Addr().String() + "/raw?hostkey=SHA256:x", Secret: "x"}})
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	require.ErrorIs(t, b.Prepare(ctx, false), context.Canceled)
+}
+
+func TestSFTPLeavesOutTheBlocksOfRoot(t *testing.T) {
+	require.EqualValues(t, 50*4096, usable(&sftp.StatVFS{Bsize: 1 << 20, Frsize: 4096, Bfree: 100, Bavail: 50}))
 }

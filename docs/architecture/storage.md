@@ -74,7 +74,8 @@ changes there is tied to the disk that has the mark (`Hold`):
 - SFTP has no such handle. There each place has a work folder that is called like its ID,
   `.parts/<place-id>`. A new file is written there and renamed, and a file is renamed into
   it before it is removed. On the disk of another place that folder is missing, so the
-  renaming fails and nothing changes.
+  renaming fails and no file changes. After prosa makes the folder it reads the mark once
+  more, and takes the folder away again when that is another one.
 
 The name of each file begins with the ID of its place too, and on a disk prosa deletes only
 files named like that. A file that came there in another way, such as with a bucket that was
@@ -114,7 +115,11 @@ have moved everything there.
 
 **Health.** The server looks at each place every 30 seconds, and every 5 while one
 has a problem. A main place that never worked stops the start. One that worked
-before does not: the server runs without it and recovers by itself.
+before does not: the server runs without it and recovers by itself. One that can be read
+and not written, such as a disk that turned read-only, stays open for reading.
+
+A place that sends nothing for a minute in the middle of a file, or takes nothing for five
+while a file is sent to it, is given up and counts as one that does not answer.
 
 ## Compression
 
@@ -160,9 +165,9 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
 4. removes the old copy, if that was asked. One that could not be removed is counted in
    `kept_files` and stays for Clean.
 
-**Check** reads every file, or only looks at sizes. One that is missing or damaged is
-repaired from an old copy when a good one is left. Otherwise it goes into
-`storage_problems`, and `sync_state.last_hash` of its session is emptied. From then
+**Check** reads every file, or only looks at sizes. One that is missing or damaged, or
+that cannot be read, is repaired from an old copy when a good one is left. Otherwise it
+goes into `storage_problems`, and `sync_state.last_hash` of its session is emptied. From then
 on the manifest no longer confirms the file: `prosa prune` keeps the device's copy,
 and the next `prosa sync` sends it again. Only a whole read clears a problem.
 
@@ -175,8 +180,10 @@ first, because this may be the last good copy. A copy that prosa did not write, 
 place is not set up, is counted in `kept_files`, stays, and can still repair a file.
 
 Trouble with a place says nothing about its files, so a job waits until the place is
-back, also when a connection ends in the middle of a file. An error that is not about the
-place is tried three times and then pauses the job.
+back, also when a connection ends in the middle of a file. When the place answers and one
+file still cannot be read, such as on a bad part of a disk, the job tries it again for about
+15 seconds, or once when a right is missing. Then it notes the file and goes on. Any other
+error is tried three times and then pauses the job.
 
 ## Locks
 
@@ -200,7 +207,7 @@ answer was lost may still arrive, so a repair does not use such a copy.
 | `storage_places` | ID, `base`, address and name of each place |
 | `storage_choice` | The place for new files, when the owner chose one |
 | `storage_jobs` | Kind, state, progress and lease of each job |
-| `storage_problems` | Sessions whose file is missing, damaged or out of reach |
+| `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach |
 | `storage_copies` | Files that no session names anymore |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
