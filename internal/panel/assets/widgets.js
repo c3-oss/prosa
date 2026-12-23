@@ -329,8 +329,7 @@
           this.status = '';
         },
         init() {
-          if (field !== 'language' || !sessionStorage.getItem(changed)) return;
-          sessionStorage.removeItem(changed);
+          if (field !== 'language' || !takeNote(changed)) return;
           this.status = t('Saved');
           this.$root.querySelector('input:checked').focus({ preventScroll: true });
         },
@@ -344,7 +343,7 @@
           show(value);
           this.status = t('Saving…');
           // One at a time, so the server keeps the last choice.
-          queue = queue.then(async () => {
+          queue = queue.catch(() => {}).then(async () => {
             const problem = await send(value, root.dataset.csrf);
             if (!problem) saved = value;
             if (turn !== last) return;
@@ -354,7 +353,7 @@
                 this.status = t('Saved. This page waits, because it shows your new token. The next one changes.');
                 return;
               }
-              sessionStorage.setItem(changed, value);
+              leaveNote(changed);
               loadAgain();
             }
             if (!problem) return;

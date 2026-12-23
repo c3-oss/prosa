@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -84,6 +85,14 @@ func (p *Panel) savedLanguage(r *http.Request) string {
 		return l.Tag
 	}
 	return followBrowser
+}
+
+// offeredLanguages has the pseudo-language only while it is the choice.
+func (p *Panel) offeredLanguages(r *http.Request) []*i18n.Locale {
+	if p.savedLanguage(r) == i18n.Pseudo.Tag {
+		return append(slices.Clone(i18n.All), i18n.Pseudo)
+	}
+	return i18n.All
 }
 
 // staleLanguage reloads a page that asks for a part of itself after the

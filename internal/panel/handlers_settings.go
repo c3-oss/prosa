@@ -43,7 +43,7 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 		"NewAppToken":     newAppTokenSecret,
 		"AppTokenTrouble": appTokenTrouble,
 		"Language":        p.savedLanguage(r),
-		"Languages":       i18n.All,
+		"Languages":       p.offeredLanguages(r),
 		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),
 	}
 }

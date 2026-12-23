@@ -65,6 +65,7 @@ func TestLoginFollowsTheBrowserAndKeepsAChoice(t *testing.T) {
 	rec := ask(t, p, http.MethodGet, "/login", nil, speaks("es-MX,es;q=0.9"))
 	require.Contains(t, rec.Body.String(), "El mapa de tu trabajo con agentes de IA.")
 	require.Contains(t, rec.Header().Get("Vary"), "Accept-Language")
+	require.Equal(t, "es-ES", rec.Result().Header.Get("Content-Language")) //nolint:bodyclose // the recorder keeps it in memory
 
 	rec = ask(t, p, http.MethodGet, "/login?lang=pt-BR", nil, speaks("es"))
 	require.Equal(t, http.StatusFound, rec.Code)
@@ -116,6 +117,11 @@ func TestSettingsChooseTheLanguage(t *testing.T) {
 	require.Contains(t, settings(), `value="pt-BR" checked`)
 
 	require.Equal(t, http.StatusBadRequest, choose("xx").Code)
+	require.NotContains(t, settings(), `value="en-XA"`)
+	require.Equal(t, http.StatusBadRequest, choose("en-XA").Code)
+	p.cfg.DevLoginEmail = "dev@localhost"
+	require.Equal(t, http.StatusSeeOther, choose("en-XA").Code)
+	require.Contains(t, settings(), `value="en-XA" checked`)
 	require.Equal(t, http.StatusSeeOther, choose("auto").Code)
 	require.NotContains(t, fake.snapshotPrefs(), languagePrefKey)
 	require.Contains(t, settings(), "<h1>Ajustes</h1>")

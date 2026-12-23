@@ -21,6 +21,16 @@
   // The server reloads a page whose parts would come in another language.
   document.addEventListener('htmx:configRequest', ev => { ev.detail.headers['X-Prosa-Language'] = root.lang; });
 
+  // A note for the next page. The browser may refuse to keep it.
+  window.leaveNote = name => { try { sessionStorage.setItem(name, 'yes'); } catch { /* storage may be off */ } };
+  window.takeNote = name => {
+    try {
+      const found = sessionStorage.getItem(name) !== null;
+      sessionStorage.removeItem(name);
+      return found;
+    } catch { return false; }
+  };
+
   // An address below Settings answers a form, and must not get the form again.
   window.loadAgain = () => (location.pathname.startsWith('/settings/') ? location.replace('/settings') : location.reload());
 
