@@ -121,6 +121,24 @@ func TestSettingsChooseTheLanguage(t *testing.T) {
 	require.Contains(t, settings(), "<h1>Ajustes</h1>")
 }
 
+// Another browser may have cleared the choice that this one has a cookie of.
+func TestAnOldCookieDoesNotOutliveTheChoice(t *testing.T) {
+	t.Parallel()
+	p, _ := newPanelWithPreferences(t)
+	owner := issueTestSessionCookie(t, p)
+	old := func(r *http.Request) {
+		r.AddCookie(owner)
+		r.AddCookie(&http.Cookie{Name: languageCookie, Value: "pt-BR"})
+		speaks("es")(r)
+	}
+	require.Contains(t, ask(t, p, http.MethodGet, "/settings", nil, old).Body.String(), "<h1>Ajustes</h1>")
+
+	csrf := csrfForTestSessionCookie(t, p, owner)
+	rec := ask(t, p, http.MethodPost, "/settings/reset", url.Values{"csrf": {csrf}}, old)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Negative(t, findCookie(rec.Result().Cookies(), languageCookie).MaxAge)
+}
+
 // A page left open does not get parts in another language.
 func TestAPageInTheOldLanguageLoadsAgain(t *testing.T) {
 	t.Parallel()

@@ -324,8 +324,14 @@
             if (turn !== last) return;
             this.status = problem || t('Saved');
             if (!problem && field === 'language') {
+              if (document.querySelector('.secret')) {
+                this.status = t('Saved. This page waits, because it shows your new token. The next one changes.');
+                return;
+              }
               sessionStorage.setItem(changed, value);
-              location.reload();
+              // Loading an answer to a form again would send the form again.
+              if (location.pathname === '/settings') location.reload();
+              else location.assign('/settings');
             }
             if (!problem) return;
             show(saved);

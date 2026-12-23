@@ -21,6 +21,10 @@
   // The server reloads a page whose parts would come in another language.
   document.addEventListener('htmx:configRequest', ev => { ev.detail.headers['X-Prosa-Language'] = root.lang; });
 
+  document.addEventListener('htmx:historyCacheMissLoad', ev => {
+    if (ev.detail.xhr.getResponseHeader('Content-Language') !== root.lang) location.reload();
+  });
+
   // So does a page that the browser kept from before the change.
   const key = 'prosa.language';
   const remember = () => { try { localStorage.setItem(key, root.lang); } catch { /* storage may be off */ } };

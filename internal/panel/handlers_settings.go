@@ -257,6 +257,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.cacheLook(s.Email, defaultLook)
+	p.rememberLanguage(w, "")
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 

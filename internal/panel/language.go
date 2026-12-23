@@ -51,14 +51,24 @@ func (p *Panel) findLanguage(tag string) *i18n.Locale {
 	return l
 }
 
-// language is what the owner chose, or what their browser asks for.
+// language is what the owner chose, or what their browser asks for. The cookie
+// only counts while the choice cannot be read.
 func (p *Panel) language(r *http.Request) *i18n.Locale {
-	if l := p.findLanguage(p.currentLook(r).Lang); l != nil {
+	s, ok := p.cookie.FromRequest(r)
+	if !ok {
+		return p.browserLanguage(r)
+	}
+	seen, err := p.loadLook(r.Context(), s.Email)
+	if err != nil {
+		return p.browserLanguage(r)
+	}
+	if l := p.findLanguage(seen.Lang); l != nil {
 		return l
 	}
-	return p.browserLanguage(r)
+	return i18n.Match(r.Header.Get("Accept-Language"))
 }
 
+// browserLanguage is the language before the login.
 func (p *Panel) browserLanguage(r *http.Request) *i18n.Locale {
 	if c, err := r.Cookie(languageCookie); err == nil {
 		if l := p.findLanguage(strings.TrimPrefix(c.Value, newChoice)); l != nil {

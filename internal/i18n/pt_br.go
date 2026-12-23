@@ -157,8 +157,9 @@ var ptBR = &Locale{
 		"Not saved. Reload the page to log in.": "Não foi salvo. Recarregue a página para entrar.",
 		"Not saved. Try again.":                 "Não foi salvo. Tente de novo.",
 		"Saved":                                 "Salvo",
-		"Saving…":                               "Salvando…",
-		"…":                                     "…",
+		"Saved. This page waits, because it shows your new token. The next one changes.": "Salvo. Esta página fica como está, porque mostra seu novo token. A próxima já muda.",
+		"Saving…": "Salvando…",
+		"…":       "…",
 
 		// Signing in
 		"Login":                                "Entrar",
