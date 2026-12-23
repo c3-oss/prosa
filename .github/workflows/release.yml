@@ -93,7 +93,8 @@ jobs:
 
       # Three images, one per binary, sharing the Dockerfile's `build`
       # stage via buildx cache. Each image is published at
-      # ghcr.io/<owner>/<binary> with the release tag and `latest`.
+      # ghcr.io/<owner>/<binary> with the release tag. Stable releases also
+      # move `latest`.
 
       # Mirrors GoReleaser's {{.Version}} / {{.Commit}} / {{.Date}} so
       # binaries inside the images report the same buildinfo as the
@@ -111,9 +112,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/prosa
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
+          tags: type=ref,event=tag
+          flavor: latest=${{ !contains(github.ref_name, '-') }}
 
       - name: Build and push prosa (CLI) image
         uses: docker/build-push-action@v7
@@ -134,9 +134,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/prosa-server
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
+          tags: type=ref,event=tag
+          flavor: latest=${{ !contains(github.ref_name, '-') }}
 
       - name: Build and push prosa-server image
         uses: docker/build-push-action@v7
@@ -157,9 +156,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/prosa-panel
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
+          tags: type=ref,event=tag
+          flavor: latest=${{ !contains(github.ref_name, '-') }}
 
       - name: Build and push prosa-panel image
         uses: docker/build-push-action@v7
