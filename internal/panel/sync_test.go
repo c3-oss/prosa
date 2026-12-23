@@ -34,6 +34,7 @@ type fakeServer struct {
 	fail    func(*prosav1.ListRequest) error
 	reading func(*prosav1.ListRequest) // called after a list is read
 	old     bool                       // knows neither after_id nor synced_since
+	aside   bool                       // does not say who has which subagents
 }
 
 func (s *fakeServer) push(id, parent, project string, start time.Time, tokens int64) {
@@ -90,6 +91,9 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 					copied.Kinds = []string{"orchestrator"}
 				}
 			}
+			if len(req.Kinds) > 0 && !slices.ContainsFunc(copied.Kinds, func(k string) bool { return slices.Contains(req.Kinds, k) }) {
+				continue
+			}
 			out.Sessions = append(out.Sessions, copied)
 		}
 	}
@@ -128,6 +132,9 @@ func (s *fakeServer) GetRaw(context.Context, *connect.Request[prosav1.GetRawRequ
 
 func (s *fakeServer) ListChildren(_ context.Context, req *connect.Request[prosav1.ListChildrenRequest]) (*connect.Response[prosav1.ListChildrenResponse], error) {
 	resp, err := s.list(&prosav1.ListRequest{Since: timestamppb.New(indexFrom), Until: timestamppb.New(indexUntil)})
+	if s.aside {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("later"))
+	}
 	out := slices.DeleteFunc(resp.Sessions, func(one *prosav1.Session) bool { return one.ParentSessionId != req.Msg.ParentId })
 	return connect.NewResponse(&prosav1.ListChildrenResponse{Sessions: out}), err
 }
@@ -462,6 +469,65 @@ func TestSessionsInALoopStandAlone(t *testing.T) {
 	server.age(p.index, 2*time.Minute)
 	server.push("one", "", testRocket, noon, 100)
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>1 session</h1>", "the loop is gone")
+}
+
+const orchestratorBadge = `data-kind="orchestrator"`
+
+// A search may find a session before the index does, and its answer is the newer
+// one. What the index alone knows are the loops.
+func TestSearchGivesTheKindsOfNow(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("lead", "", testRocket, noon, 1)
+	server.push("one", "two", testRocket, noon, 1)
+	server.push("two", "one", testRocket, noon, 1)
+	getPage(t, p, "/sessions?last=7d")
+	server.push("child", "lead", testRocket, noon.Add(time.Minute), 1)
+
+	found := getPage(t, p, "/sessions?last=7d&q=prompt&kind=orchestrator")
+	require.Contains(t, found, "<h1>1 match for “prompt”</h1>")
+	require.Contains(t, found, "lead prompt")
+	require.Contains(t, found, orchestratorBadge)
+}
+
+// A panel that has just started has no index yet.
+func TestTwoThatNameEachOtherBeforeTheIndexIsIn(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("one", "two", testRocket, noon, 1)
+	server.push("two", "one", testRocket, noon, 1)
+	panel := getPage(t, p, "/sessions/one")
+	require.NotContains(t, panel, "Back to parent session")
+	require.NotContains(t, panel, "two prompt")
+	require.NotContains(t, panel, orchestratorBadge)
+}
+
+func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{aside: true}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("lead", "", testRocket, noon, 1)
+	server.push("child", "lead", testRocket, noon.Add(time.Minute), 1)
+	require.Contains(t, getPage(t, p, "/sessions/lead"), orchestratorBadge)
+}
+
+// The server dates a session that came without a time to the year 1.
+func TestSubagentWithoutADateIsInTheFamily(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("lead", "", testRocket, noon, 1)
+	server.push("child", "lead", testRocket, time.Time{}, 1)
+	p.reports = &reportCache{}
+	p.warm(t.Context())
+	require.Contains(t, getPage(t, p, "/sessions?last=7d"), orchestratorBadge)
+	require.Contains(t, getPage(t, p, "/sessions?last=all"), "<h1>1 session</h1>")
 }
 
 // The clock of a device may be ahead. Its session comes up when that time has

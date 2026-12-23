@@ -355,22 +355,31 @@ type relatives struct {
 // kinds there as on the other pages.
 func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
 	held := p.index.loaded()
-	childrenOf := func(id string) []*prosav1.Session {
+	childrenOf := func(id string) (found []*prosav1.Session, ok bool) {
 		resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
 		if err != nil {
 			slog.Warn("side panel list children failed", "id", id, "err", err)
-			return nil
+			return nil, false
 		}
 		return slices.DeleteFunc(slices.Clone(resp.Msg.Sessions), func(s *prosav1.Session) bool {
 			parent, _ := held.relation(s)
 			return parent != id
-		})
+		}), true
 	}
-	rel := relatives{self: proto.Clone(s).(*prosav1.Session), children: childrenOf(s.Id)}
-	rel.self.ParentSessionId, _ = held.relation(s)
-	rel.self.Kinds = kindsOf(s.Kinds, len(rel.children) > 0)
+	rel := relatives{self: proto.Clone(s).(*prosav1.Session)}
+	rel.self.ParentSessionId, rel.self.Kinds = held.relation(s)
+	if children, ok := childrenOf(s.Id); ok {
+		// The index may not know yet that the two name each other.
+		loops := func(s *prosav1.Session) bool { return s.Id == rel.self.ParentSessionId }
+		if slices.ContainsFunc(children, loops) {
+			children = slices.DeleteFunc(children, loops)
+			rel.self.ParentSessionId = ""
+		}
+		rel.children = children
+		rel.self.Kinds = kindsOf(s.Kinds, len(children) > 0)
+	}
 	if rel.self.ParentSessionId != "" {
-		rel.siblings = childrenOf(rel.self.ParentSessionId)
+		rel.siblings, _ = childrenOf(rel.self.ParentSessionId)
 	}
 	return rel
 }

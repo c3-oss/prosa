@@ -146,12 +146,18 @@ from the index. Every page uses the same sums, so their figures agree.
 - A session dated ahead of the clock is in memory and shows when its time comes.
 - When the server fails, memory stands in for up to 5 minutes.
 - Every 6 hours it loads the full list again in the background.
-- `warm` fills it when the panel starts, recent sessions first.
+- `warm` fills it when the panel starts: the last 65 days first, then all there
+  is. The server dates a session that came without a time to the year 1, and that
+  one is in memory for its family.
 
 What is in memory is a `sessionList`: the sessions and which one started which.
 The parent that a session names decides its family. Whether a session is an
 orchestrator follows from that and not from what the server says of it, so a
-family fits together also when its members were read at different moments.
+family fits together also when its members were read at different moments. A
+search and an open session are read when they are asked for, so they show the
+parent and the kinds of that moment. The list only tells them which sessions name
+each other in a loop: those have no parent there. Until it is loaded, a search
+shows such a parent as the server has it.
 A change makes a new list, and an old one stays as it is. A page takes one list
 and adds everything up from it, so its rows, figures and totals fit together
 also while sessions are pushed. Home asks for its window and the year, or an

@@ -107,14 +107,14 @@ func kindsOf(kinds []string, leads bool) []string {
 	return slices.DeleteFunc(slices.Clone(kinds), is)
 }
 
-// relation gives the parent and the kinds of a session from elsewhere as the list
-// has them.
+// relation gives the parent and the kinds of a session that was just read. The
+// list may be older, so it only says what a loop makes of them.
 func (l *sessionList) relation(s *prosav1.Session) (parent string, kinds []string) {
 	f := l.ids[s.Id]
-	if f == nil || f.namedParent() != s.ParentSessionId {
+	if f == nil || f.Loop == "" || f.Loop != s.ParentSessionId {
 		return s.ParentSessionId, s.Kinds
 	}
-	return f.Parent, kindsOf(s.Kinds, slices.Contains(f.Kinds, sessionkind.KindOrchestrator))
+	return "", kindsOf(s.Kinds, slices.Contains(f.Kinds, sessionkind.KindOrchestrator))
 }
 
 // started returns the sessions that have started. The clock of a device may be

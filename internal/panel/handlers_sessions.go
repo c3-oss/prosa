@@ -113,6 +113,11 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	window := factFilter{Since: since, Until: until}.apply(held.since(since))
 	var scoped, matches []*fact // the rows of every project, and those of the chosen one
 	var hidden int              // subagents that a grouped list leaves out
+	// The kind says which sessions are listed, not which of their subagents
+	// count.
+	wanted := func(f *fact) bool {
+		return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
+	}
 	if queryStr != "" {
 		scoped, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
 			Since: timestamppb.New(since), Until: timestamppb.New(until),
@@ -124,13 +129,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
+		scoped = slices.DeleteFunc(scoped, func(f *fact) bool { return !wanted(f) })
 		matches = factsIn(scoped, placeSel)
 	} else {
-		// The kind says which sessions are listed, not which of their subagents
-		// count.
-		wanted := func(f *fact) bool {
-			return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
-		}
 		filtered := factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until,
 		}.apply(window)

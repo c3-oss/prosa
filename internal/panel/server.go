@@ -158,8 +158,8 @@ func (p *Panel) Serve(ctx context.Context) error {
 // warm loads what the first pages need, recent sessions first.
 func (p *Panel) warm(ctx context.Context) {
 	now := nowFn().UTC()
-	for _, days := range []int{65, 100 * 366} {
-		if _, err := p.index.Read(ctx, now.AddDate(0, 0, -days)); err != nil {
+	for _, since := range []time.Time{now.AddDate(0, 0, -65), indexFrom} {
+		if _, err := p.index.Read(ctx, since); err != nil {
 			slog.Warn("session index warm-up failed", "err", err)
 			return
 		}
