@@ -173,6 +173,6 @@ a cardLine. */}}
     {{if .Askable}}<label class="card-ask"><span>{{t "Ask // an agent, in a comment"}}</span><select class="input" name="ask"><option value="">{{t "nobody // ask an agent"}}</option>{{range .Askable}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
     <button class="btn btn-primary" type="submit" title="{{t "Ctrl+Enter"}}">{{t "Send"}}</button>
   </div>
-  {{if .Askable}}<p class="note">{{t "Who you ask starts right away, within the limits of this card. A comment alone starts nobody."}}</p>{{end}}
+  {{if .Askable}}<p class="note">{{t "Who you ask starts right away, within the limits of this card. A comment alone starts nobody."}}{{if .Full}} {{t "This card is in Full, so nobody asks you before a command."}}{{end}}</p>{{end}}
 </form>
 {{end}}

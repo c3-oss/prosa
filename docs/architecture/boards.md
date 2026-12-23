@@ -41,8 +41,8 @@ at work. What waits for you is one of these, and the card says which:
 | limit | the money or the turns of the card are used up |
 | changes | the agents are done, and there is something to look at |
 
-Two moves are the other way round: a card that you stop, or whose changes you throw
-away, goes back to To do.
+Two moves are the other way round: a card that you stop before it changed anything, or
+whose changes you throw away, goes back to To do.
 
 An agent may move its card too. It has to say why when it moves it to Blocked. It
 cannot move a card to Done while changes wait for you. A person's move wins: after
@@ -98,10 +98,12 @@ money count on the first card, however deep it goes.
 An agent has versions. A change makes a new one, and a run names the version that it
 used, with the version of every skill. So history shows what an agent was told at
 that time. A conversation keeps its version. A new start by a person takes the
-newest one and a new conversation.
+newest one and a new conversation. A skill that changed alone reaches an agent with its
+next conversation.
 
 What a run may do is the least of three: the agent's own most, the card's, and the
-machine's. **Full** is chosen on the card each time.
+machine's. **Full** is chosen on the card each time: it lasts until everybody is done or
+stopped, and then the server sets the card back to Edit.
 
 A version has room for connections to MCP servers (`mcp`). It stays empty and is not in
 the interface. Before it is, somebody has to decide who may see their credentials,

@@ -1349,5 +1349,9 @@ var esES = &Locale{
 
 		// a run of a card
 		"an agent, on the card": "un agente, en la tarjeta",
+
+		// limits of a card
+		"It stopped at the money that it had for this turn. Some is left on the card.": "Paró en el dinero que tenía para este turno. Todavía queda algo en la tarjeta.",
+		"This card is in Full, so nobody asks you before a command.":                   "Esta tarjeta está en Todo, así que nadie te pregunta antes de un comando.",
 	},
 }

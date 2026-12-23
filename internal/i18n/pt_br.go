@@ -1341,5 +1341,9 @@ var ptBR = &Locale{
 
 		// a run of a card
 		"an agent, on the card": "um agente, no cartão",
+
+		// limits of a card
+		"It stopped at the money that it had for this turn. Some is left on the card.": "Parou no dinheiro que tinha para este turno. Ainda sobra um pouco no cartão.",
+		"This card is in Full, so nobody asks you before a command.":                   "Este cartão está em Tudo, então ninguém pergunta antes de um comando.",
 	},
 }

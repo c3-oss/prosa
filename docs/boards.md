@@ -92,8 +92,8 @@ These limits are for all agents of the card together:
 | Cards that they make may start by themselves | no | see [cards that agents make](#cards-that-agents-make) |
 
 What Look, Edit and Full mean is in [running agents](running-agents.md#how-much-it-may-do).
-The form never begins at Full. But a card that you started in Full keeps it for
-everybody you ask there later, until you choose less.
+Full lasts for the work that you started with it, also while a card waits for your
+answer. When everybody is done, or you stop them, the card is back at Edit.
 
 The spending is counted a few seconds behind the agent, so a card can end slightly
 above its limit.
@@ -199,7 +199,7 @@ prosa cards keep 12
 ```
 
 `give` takes the limits as `--limit`, `--turns`, `--freedom`, `--asking`, `--no-asking`,
-`--new-cards` and `--no-new-cards`. What you leave out stays as it was, also Full.
+`--new-cards` and `--no-new-cards`. What you leave out stays as it was.
 Everybody whom you do not name leaves the card. Without names, the same agents stay.
 
 A question of an agent is answered with `prosa runs answer`. `prosa cards show` has the

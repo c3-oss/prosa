@@ -412,6 +412,34 @@ func TestTheMoneyOfACard(t *testing.T) {
 	require.False(t, c.Live)
 }
 
+func TestFullEndsWithTheWork(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.MaxFreedom = runs.Full
+	l.poll(t)
+	_, err := l.crew.SaveAgent(l.ctx, connect.NewRequest(&prosav1.SaveAgentRequest{Agent: &prosav1.Agent{Name: "Heron", Face: "owl/1", RunsOn: "claude-code", Freedom: runs.Full}}))
+	require.NoError(t, err)
+	ref, lim := l.newCard("Big change"), limits()
+	lim.Freedom = runs.Full
+	require.NoError(t, l.give(ref, lim, "Heron now"))
+	o := l.start()
+	require.Equal(t, runs.Full, o.Message.Freedom)
+	_, err = l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Which one?"}))
+	require.NoError(t, err)
+	l.ends(o, runs.Done, "", 0.1)
+	require.Equal(t, runs.Full, l.read(ref).Card.Limits.Freedom, "an answer goes on with the same work")
+
+	ask := func() *prosav1.RunOrder {
+		_, err := l.boards.CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Card: ref, Body: "Go on.", Ask: "Heron"}))
+		require.NoError(t, err)
+		return l.start()
+	}
+	o = ask()
+	require.Equal(t, runs.Full, o.Message.Freedom)
+	l.ends(o, runs.Done, "", 0.1)
+	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom)
+	require.Equal(t, runs.Edit, ask().Message.Freedom, "the next work is not in Full by itself")
+}
+
 func TestWhatStopsACard(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("Trouble")

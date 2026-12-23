@@ -893,6 +893,12 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 	if err != nil {
 		return err
 	}
+	// Full is chosen each time, so it ends with the work that it was chosen for.
+	if c.Limits.Freedom == runs.Full && !c.active && c.halt == "" && c.Turns > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = 'edit' WHERE id = $1`, id); err != nil {
+			return err
+		}
+	}
 	var placed bool
 	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil {
 		return err

@@ -169,9 +169,13 @@ func cardWait(l *i18n.Locale, c *prosav1.Card) (word, why string) {
 	case boards.WaitsFailed:
 		return l.T("Failed // a card"), problems.or(l, c.WaitsText)
 	case boards.WaitsLimit:
-		why = l.T("The turns of this card are used up.")
-		if c.Limits.GetMaxUsd() > 0 && c.SpentUsd >= c.Limits.MaxUsd*0.95 || c.Turns < c.Limits.GetMaxTurns() {
+		switch {
+		case c.Limits.GetMaxUsd() > 0 && c.SpentUsd >= c.Limits.MaxUsd*0.95:
 			why = l.T("The money of this card is used up.")
+		case c.Turns >= c.Limits.GetMaxTurns():
+			why = l.T("The turns of this card are used up.")
+		default: // several agents share what is left, and a machine has a limit too
+			why = l.T("It stopped at the money that it had for this turn. Some is left on the card.")
 		}
 		return l.T("At its limit // a card"), why
 	case boards.WaitsChanges:
@@ -221,6 +225,7 @@ func firstColumn(cols []boardColumn) string {
 // --- a card ----------------------------------------------------------------------
 
 type cardPage struct {
+	Full bool // whoever is asked works without asking
 	cardLine
 	CSRF     string
 	Board    boardLine
@@ -481,8 +486,8 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 	return f
 }
 
-// seatsOf reads who is on a card from the form: agents with the same step start
-// together, and each later one waits for those before it.
+// seatsOf reads who is on a card from the form: those of the first step start
+// together, and the others one after another, in the order of their steps.
 func seatsOf(form url.Values) []*prosav1.CardSeat {
 	type seat struct {
 		id   string
@@ -517,7 +522,7 @@ func seatsOf(form url.Values) []*prosav1.CardSeat {
 
 func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, crew []*prosav1.Agent, m *prosav1.Machine) *cardPage {
 	c := resp.Card
-	out := &cardPage{cardLine: newCardLine(l, csrf, c), CSRF: csrf, Text: render.Markdown(c.Body), Talk: newNoteLines(l, resp.Notes)}
+	out := &cardPage{cardLine: newCardLine(l, csrf, c), Full: c.Limits.GetFreedom() == runs.Full, CSRF: csrf, Text: render.Markdown(c.Body), Talk: newNoteLines(l, resp.Notes)}
 	made := c.CreatedAt.AsTime()
 	out.MadeWhen, out.MadeFull = relativeTime(l, made), stampSeconds(l, made)
 	if c.Root > 0 {
