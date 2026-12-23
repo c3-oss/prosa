@@ -373,7 +373,8 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		}
 	}()
 
-	tx, err := h.Pool.Begin(ctx)
+	// Each query has to see what was committed while this push waited for a lock.
+	tx, err := h.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

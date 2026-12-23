@@ -120,8 +120,10 @@ and projection-version fields. Request facts are stored as JSONB and replaced
 transactionally. The server validates complete collections against aggregate
 usage and serializes concurrent metadata commits for each session. The kind
 `orchestrator` depends on whether a session has subagents, so a push also locks
-the session, its parent and the parent it leaves, in one order. A payload
-without `projection_version` carries legacy version 13.
+the session, its parent and the parent it leaves, in one order. The transaction
+runs at `READ COMMITTED` whatever the database defaults to, so that it sees what
+was committed while it waited. A payload without `projection_version` carries
+legacy version 13.
 
 ### List / Get / Search
 
