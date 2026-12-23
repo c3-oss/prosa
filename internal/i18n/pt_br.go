@@ -861,7 +861,7 @@ var ptBR = &Locale{
 		"See Storage":       "Ver Armazenamento",
 		"{n} raw file is missing, damaged or out of reach.|{n} raw files are missing, damaged or out of reach.": "{n} arquivo bruto falta, está danificado ou fora de alcance.|{n} arquivos brutos faltam, estão danificados ou fora de alcance.",
 		"Move the files": "Mover os arquivos",
-		"Nothing has changed yet. This is what a move does.":      "Nada mudou ainda. É isto que a mudança faz.",
+		"Nothing has changed yet. This is what a move does.":      "Nada mudou ainda. Veja o que a mudança faz.",
 		"To // the place that the files move to":                  "Para",
 		"Testing the place":                                       "Testando o lugar",
 		"{n} file is there already.|{n} files are there already.": "{n} arquivo já está lá.|{n} arquivos já estão lá.",

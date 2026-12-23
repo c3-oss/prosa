@@ -6,6 +6,11 @@
   align-items: start;
 }
 
+.btn-row .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .page-storage .sheet > * + .btn-row {
   margin-top: var(--space-4);
 }
