@@ -68,12 +68,12 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		notice = "Device updated."
 	}
 	filters := newPageFilters(r, "/devices", last, nil, defaultLast)
-	for i := range filters.Windows {
-		filters.Windows[i].URL = withQuery("/devices", url.Values{"last": {filters.Windows[i].Value}, "device": r.URL.Query()["device"]})
-	}
 	var one *deviceDetail
 	if len(devices) > 0 {
 		one = &devices[at]
+		for i := range filters.Windows {
+			filters.Windows[i].URL = withQuery("/devices", url.Values{"last": {filters.Windows[i].Value}, "device": {one.ID}})
+		}
 	}
 	p.render(w, r, "devices", map[string]any{
 		"Title": "Devices", "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
