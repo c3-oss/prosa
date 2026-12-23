@@ -36,6 +36,7 @@ type fakeServer struct {
 	reading func(*prosav1.ListRequest) // called after a list is read
 	old     bool                       // knows neither after_id nor synced_since
 	aside   bool                       // does not say who has which subagents
+	most    int32                      // sessions in one answer, when it has a limit
 }
 
 func (s *fakeServer) push(id, parent, project string, start time.Time, tokens int64) {
@@ -105,7 +106,7 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 	out.TotalCount = int64(len(out.Sessions))
 	out.Sessions = out.Sessions[min(int(req.Offset), len(out.Sessions)):]
 	if req.Limit > 0 {
-		out.Sessions = out.Sessions[:min(int(req.Limit), len(out.Sessions))]
+		out.Sessions = out.Sessions[:min(int(req.Limit), len(out.Sessions), cmp.Or(int(s.most), len(out.Sessions)))]
 	}
 	if reading != nil {
 		reading(req)
@@ -484,63 +485,29 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 	}
 }
 
-// A push between two pages of a search moves its matches.
-func TestSearchListsEveryMatchOnce(t *testing.T) {
+// One answer has them all, so that a push does not come between two.
+func TestSearchReadsEveryMatchAtOnce(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
-	name := func(i int) string { return fmt.Sprintf("s%04d", i) }
-	search := func(times int, between func(*fakeServer)) ([]string, string) {
-		server := &fakeServer{}
-		p := newPanelWithFakes(t, server, fakeAnalyticsService{})
-		for i := range sessionsListBatch + 1 {
-			server.push(name(i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
-		}
-		server.reading = func(req *prosav1.ListRequest) {
-			if req.Query != "" && req.Offset == 0 && times > 0 {
-				times--
-				between(server)
-			}
-		}
-		found, whole, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
-		require.NoError(t, err)
-		page := ""
-		if !whole {
-			times = indexLooks
-			page = getPage(t, p, "/sessions?last=7d&q=prompt&session=s0005")
-		}
-		return ids(found), page
-	}
-	var all []string
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 	for i := range sessionsListBatch + 1 {
-		all = append(all, name(i))
+		server.push(fmt.Sprintf("s%04d", i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
 	}
-	last := name(sessionsListBatch)
-	got, page := search(1, func(s *fakeServer) { s.push(last, "", testRocket, noon.Add(time.Minute), 1) })
-	require.Equal(t, append([]string{last}, all[:sessionsListBatch]...), got, "the last one comes first")
-	require.Empty(t, page)
-	got, _ = search(1, func(s *fakeServer) { s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1) })
-	require.Equal(t, all[1:], got, "the first one is no match any more")
-	got, _ = search(1, func(s *fakeServer) {
-		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
-		s.push("new", "", testRocket, noon.Add(-20*time.Hour), 1)
-	})
-	require.Equal(t, append(slices.Clone(all[1:]), "new"), got, "and there is another, so the number stays")
+	asked := 0
+	server.reading = func(req *prosav1.ListRequest) {
+		if req.Query != "" {
+			asked++
+		}
+	}
+	require.Contains(t, getPage(t, p, "/sessions?last=7d&q=prompt"), "<h1>1,001 matches for “prompt”</h1>")
+	require.Equal(t, 1, asked)
 
-	got, _ = search(1, func(s *fakeServer) {
-		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
-		s.push(last, "", testRocket, noon.Add(time.Minute), 1)
-	})
-	require.Equal(t, append([]string{last}, all[1:sessionsListBatch]...), got, "one leaves and another takes its place")
-
-	moved := 0
-	got, page = search(indexLooks, func(s *fakeServer) {
-		moved++
-		s.push(name(sessionsListBatch+1-moved), "", testRocket, noon.Add(time.Duration(moved)*time.Second), 1)
-	})
-	require.Len(t, got, sessionsListBatch)
-	require.NotContains(t, got, name(sessionsListBatch+1-indexLooks))
-	require.Contains(t, page, "a match may be missing")
-	require.Contains(t, page, `<a href="/sessions?last=7d&amp;q=prompt">Search again</a>`)
+	server.most = 200
+	rec := httptest.NewRecorder()
+	p.handleSessions(rec, httptest.NewRequest(http.MethodGet, "/sessions?last=7d&q=prompt", nil))
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Contains(t, rec.Body.String(), "the server sent 200 of 1001 matches")
 }
 
 // The list may be older than the family.

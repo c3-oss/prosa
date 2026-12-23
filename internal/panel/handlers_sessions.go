@@ -3,7 +3,9 @@ package panel
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,7 +14,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -108,9 +109,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	wanted := func(f *fact) bool {
 		return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
 	}
-	whole := true // unless a push came between the pages of a search
 	if queryStr != "" {
-		scoped, whole, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
+		scoped, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
 			Since: timestamppb.New(since), Until: timestamppb.New(until),
 			Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
 			Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr,
@@ -213,11 +213,6 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
-	againURL := ""
-	if !whole {
-		againURL = withQuery("/sessions", q, "session", "")
-	}
-
 	placeLink := func(slug string) string {
 		if slug == placeSel {
 			slug = ""
@@ -249,7 +244,6 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"Page":         page,
 		"PageCount":    pageCount,
 		"TotalCount":   total,
-		"AgainURL":     againURL,
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
 		"Sorts":        sortChoices(base, activeSort, activeDir),
@@ -344,56 +338,23 @@ func factsIn(facts []*fact, slug string) []*fact {
 	return out
 }
 
-// searchFacts returns every match of a full-text search, best first. A push can
-// move a match between two pages, so it reads them again until they fit
-// together. whole is false when the last try did not get there.
-func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out []*fact, whole bool, err error) {
-	for range indexLooks {
-		if out, whole, err = p.searchOnce(ctx, base); err != nil || whole {
-			break
-		}
+// searchFacts returns every match of a full-text search, best first. They come in
+// one answer, so that no push can move one while they are read.
+func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*fact, error) {
+	req.Limit = math.MaxInt32
+	resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, err
 	}
-	return out, whole, err
-}
-
-// searchOnce starts each page with the last match of the one before. Another in
-// its place, one that comes twice or another total means that the matches moved.
-func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, whole bool, err error) {
-	places, seen := map[string]*place{}, map[string]bool{}
-	last, total := "", int64(0)
-	whole = true
-	for offset := 0; ; {
-		req := proto.Clone(base).(*prosav1.ListRequest)
-		req.Limit, req.Offset = sessionsListBatch, int32(offset)
-		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
-		if err != nil {
-			return nil, false, err
-		}
-		found := resp.Msg.Sessions
-		if last != "" {
-			whole = whole && resp.Msg.TotalCount == total
-			if len(found) == 0 || found[0].Id != last {
-				whole = false
-			} else {
-				found = found[1:]
-			}
-		}
-		total = resp.Msg.TotalCount
-		for _, s := range found {
-			if seen[s.Id] {
-				whole = false
-				continue
-			}
-			seen[s.Id] = true
-			out = append(out, newFact(s, places))
-		}
-		read := len(resp.Msg.Sessions)
-		if read < sessionsListBatch || int64(offset+read) >= total {
-			return out, whole, nil
-		}
-		last = resp.Msg.Sessions[read-1].Id
-		offset += read - 1
+	if got := len(resp.Msg.Sessions); int64(got) < resp.Msg.TotalCount {
+		return nil, fmt.Errorf("the server sent %d of %d matches, so it is older than the panel", got, resp.Msg.TotalCount)
 	}
+	places := map[string]*place{}
+	out := make([]*fact, len(resp.Msg.Sessions))
+	for i, s := range resp.Msg.Sessions {
+		out[i] = newFact(s, places)
+	}
+	return out, nil
 }
 
 // placeQuery is the part of a feed's query that a project page understands.

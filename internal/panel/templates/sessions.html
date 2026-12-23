@@ -32,7 +32,6 @@
       <div class="feed-tools">
         {{template "named-choices" (list "Sort by" .Sorts)}}
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">Open project page</a>{{end}}
-        {{if .AgainURL}}<p class="note" role="status">Sessions arrived during this search, so a match may be missing. <a href="{{.AgainURL}}">Search again</a></p>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{.Subagents}} not listed. <a href="{{.SubagentsURL}}">List them too</a></p>{{end}}
         {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">Only sessions you started</a></p>{{end}}
         <button class="btn feed-toggle" type="button" aria-expanded="false">Filter and sort</button>

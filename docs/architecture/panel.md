@@ -233,10 +233,9 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page and gives both the feed and the counts of the projects beside it. When a
-push moves a match between two reads, the search starts again, twice at most.
-After that the page shows what it has and says that a match may be missing. The
-filter menus wait up to two seconds for the index and then list what is in memory.
+page and gives both the feed and the counts of the projects beside it. All matches
+come in one answer, so a push cannot move one while they are read. The filter menus
+wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 
