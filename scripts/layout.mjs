@@ -1,7 +1,7 @@
 // Opens every page of a running panel in every language, at six widths and in
-// both shapes, and measures what does not fit. The windows it looks at are saved
-// for the pages, as any visit does. It needs Google Chrome or
-// Chromium (CHROME=path) and a panel with the dev login:
+// both shapes, and measures what does not fit. It uses the settings of the dev
+// login meanwhile, and puts them back. It needs Google Chrome or Chromium
+// (CHROME=path):
 //
 //   node scripts/layout.mjs http://localhost:7070 [languages] [page filter]
 //
@@ -29,20 +29,25 @@ async function get(path, options = {}) {
 const login = await (await get('/login')).text();
 const csrf = login.match(/name="csrf" value="([^"]*)"/)?.[1] ?? '';
 await get('/dev-login', { method: 'POST', body: new URLSearchParams({ csrf }), headers: { origin: base } });
-const first = async (path, pattern) => (await (await get(path)).text()).match(pattern)?.[1].replaceAll('&amp;', '&');
-const pages = [
-  '/login', '/?view=log', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&agent=nobody',
-  '/sessions', '/sessions?q=payment', '/sessions?q=nothing-has-this', '/projects', '/projects?by=tokens', '/projects?last=12h',
-  '/insights', '/insights/time', '/insights/spend', '/insights/models', '/insights/tools', '/insights/delegation', '/insights/issues', '/insights/spend?last=12h',
-  '/profiles', '/devices', '/settings', '/nowhere', '/cli/authorize?request_id=none',
-  await first('/projects', /class="tile [^>]*href="([^"]+)"/), await first('/projects', /class="map-region" href="([^"]+)"/),
-  await first('/profiles', /href="(\/profiles\?agent[^"]+)"/), await first('/devices', /href="(\/devices[/?][^"]+)"/),
-  await first('/sessions', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
-].filter(page => page && page.includes(filter));
+
+// A page keeps the window it was last opened with, so every address says one.
+let pages = [];
+async function findPages() {
+  const first = async (path, pattern) => (await (await get(path)).text()).match(pattern)?.[1].replaceAll('&amp;', '&');
+  pages = [
+    '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
+    '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
+    ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
+    '/profiles?last=30d', '/devices?last=30d', '/settings', '/nowhere', '/cli/authorize?request_id=none',
+    await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
+    await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
+  ].filter(page => page && page.includes(filter));
+  if (!pages.length) throw new Error('no page has ' + filter);
+}
 // The pages that answer with an error, and those without the shape of the panel.
 const statuses = { '/nowhere': 404 };
 const plain = /^\/(login|cli\/authorize)/;
-if (!pages.length) throw new Error('no page has ' + filter);
 
 // --- what is measured, in the page --------------------------------------------------
 function measure(wide) {
@@ -80,6 +85,9 @@ function measure(wide) {
     const parts = [...row.children].map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
     const middles = parts.flat().map(r => r.top + r.height / 2);
     if (shown(row) && Math.max(...middles) - Math.min(...middles) > 8) say('breaks its row', row);
+  }
+  for (const title of document.querySelectorAll('.line-title, .feed-title, .project-name .plate')) {
+    if (shown(title) && title.scrollWidth > title.clientWidth + 1 && title.clientWidth < 90) say('no room', title);
   }
   const pen = document.createElement('canvas').getContext('2d');
   for (const field of document.querySelectorAll('input[placeholder]')) {
@@ -164,8 +172,12 @@ async function openBrowser() {
 }
 
 // The shape and the language are chosen in Settings.
-let token = '';
-async function choose(field, value) {
+let token = '', saving = Promise.resolve(), over = false;
+function choose(field, value) {
+  saving = save(field, value);
+  return saving;
+}
+async function save(field, value) {
   const res = await get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
   if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
 }
@@ -175,7 +187,14 @@ async function readSettings() {
   token = page.match(/name="csrf" value="([^"]*)"/)?.[1];
   const shape = chosen('shape'), language = chosen('language');
   if (!token || !shape || !language) throw new Error('Settings does not say which shape and language are chosen.');
-  undo.push(() => choose('shape', shape), () => choose('language', language));
+  undo.push(() => save('shape', shape), () => save('language', language));
+
+  const project = (await (await get('/projects')).text()).match(/class="tile [^>]*href="([^"?]+)/)?.[1];
+  for (const path of ['/?view=log', '/sessions', '/projects', '/insights', '/profiles', '/devices', project]) {
+    const address = path && new URL((path === '/?view=log' ? path + '&' : path + '?') + 'last=', base);
+    const last = path && (await (await get(path)).text()).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
+    if (last) undo.push(() => get(address.pathname + address.search + last));
+  }
 }
 
 let work = [], shape = '';
@@ -228,8 +247,10 @@ async function openTab() {
 async function look() {
   const open = await Promise.all(Array.from({ length: tabs }, openTab));
   for (shape of shapes) {
+    if (over) return;
     await choose('shape', shape);
     for (const lang of tested) {
+      if (over) return;
       await choose('language', lang);
       work = pages.map(page => ({ lang, page }));
       await Promise.all(open.map(run => run()));
@@ -242,10 +263,13 @@ const stopped = new Promise((_, reject) => {
 stopped.catch(() => {});
 try {
   await readSettings();
+  await findPages();
   await Promise.race([openBrowser(), stopped]);
   await Promise.race([look(), gone, stopped]);
 } finally {
+  over = true;
   work = [];
+  await saving.catch(() => {}); // a choice on its way would land after the last one
   for (const step of undo.reverse()) {
     try { await step(); } catch (err) { console.error('Not put back: ' + err.message); process.exitCode = 1; }
   }

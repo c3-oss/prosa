@@ -186,12 +186,14 @@ Spanish says "1 millón".
 Portuguese and Spanish need about a third more room than English. Columns of
 times, lengths, amounts and money take their width from
 [tokens](components.md#type-and-space), which start generous for a new language.
+The scale of a chart is as wide as its longest label.
 
 `node scripts/layout.mjs <address of the panel>` opens every page in every
 language, at 320, 360, 390, 768, 1024 and 1440 px and in both shapes, and lists
-what is clipped, wrapped, on top of something else, out of its row or wider than
-the screen. It needs Chrome and a panel with the [dev
+what is clipped, squeezed, wrapped, on top of something else, out of its row or
+wider than the screen. It needs Chrome and a panel with the [dev
 login](../architecture/panel.md#dev-login-development), and takes about a minute.
+It changes the settings of that login while it runs and puts them back.
 
 With the dev login there is one more language, `en-XA`: English with accents, a
 third longer and between brackets. It shows at a glance what was not translated.
