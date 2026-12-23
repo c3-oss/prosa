@@ -803,7 +803,7 @@
 
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(4, 74px) 92px minmax(0, 220px);
+  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(4, 74px) 92px 84px;
   gap: 14px;
   align-items: center;
   min-height: 34px;
@@ -833,10 +833,28 @@
 }
 
 .project-agents {
-  overflow: hidden;
-  color: var(--text-2);
-  text-overflow: ellipsis;
+  display: flex;
+  gap: 7px;
+}
+
+.project-agents .mark {
+  width: 15px;
+  height: 15px;
+}
+
+.project-head a {
   white-space: nowrap;
+  text-decoration: none;
+}
+
+.project-head > .n:has(a) {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.project-head [aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-medium);
 }
 
 [data-by="sessions"] .by-sessions,

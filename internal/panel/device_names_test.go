@@ -119,3 +119,9 @@ func follow(t *testing.T, p *Panel, page string) string {
 	t.Helper()
 	return getPage(t, p, firstNonEmpty(redirectOf(t, p, page), page))
 }
+
+func TestProjectPageSaysWhatNeverChanges(t *testing.T) {
+	row, other := []barRow{{Name: "Codex"}}, []barRow{{Name: "a"}, {Name: "b"}}
+	require.Equal(t, "Every session here ran in Codex, on Laptop.", allWith(row, []barRow{{Name: displayModel(noModel)}}, other, []barRow{{Name: "Laptop"}}))
+	require.Empty(t, allWith(other, other, other, other))
+}

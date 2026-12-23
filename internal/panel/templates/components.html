@@ -81,6 +81,8 @@
 
 {{/* project-rows lists projects under project-head. Dot is []projectRow. */}}
 {{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">Project</span><span></span><span class="n by-sessions" role="columnheader">Sessions</span><span class="n by-hours" role="columnheader">Hours</span><span class="n by-tokens" role="columnheader">Tokens</span><span class="n by-spend" role="columnheader">Spend</span><span class="n project-last" role="columnheader">Last active</span><span class="project-agents" role="columnheader">Agents</span></div>{{end}}
+{{/* project-sorts is a project-head whose names sort the list. Dot is []sessionHead. */}}
+{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Label "Project"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="Sort by this">{{.Label}}{{if .Current}}{{template "i-down"}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
 {{define "project-row"}}
 <div class="project-row" role="row"{{if .Find}} data-find="{{.Find}}"{{end}}>
   <span class="project-name" role="rowheader"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a>{{if .RepoURL}}{{template "repo" .}}{{end}}</span>
@@ -90,7 +92,7 @@
   <span class="n by-tokens" role="cell">{{.Tokens}}</span>
   <span class="n by-spend" role="cell" title="{{.SpendFull}}">{{.Spend}}</span>
   <span class="n project-last" role="cell"><time title="{{.LastFull}}">{{.Last}}</time></span>
-  <span class="project-agents" role="cell" title="{{.Agents}}">{{.Agents}}</span>
+  <span class="project-agents" role="cell" title="{{.Agents}}">{{range .Marks}}{{.}}{{end}}<span class="sr-only">{{.Agents}}</span></span>
 </div>
 {{end}}
 

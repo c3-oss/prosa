@@ -48,27 +48,28 @@
       </p>{{end}}
   </section>
 
+  <section class="sheet project-trend">
+    {{template "sheet-head" (list "Regions over time" (commas .Window .Trend.Bucket .Trend.Note))}}
+    {{template "legend" .Trend.Legend}}
+    {{template "chart" (list .Trend.Chart.Plot "Work over time by region" "regions")}}
+  </section>
+
   <div class="list-tools" id="list">
     {{template "find-project" "#project-groups"}}
     {{template "named-choices" (list "Sort by" .Sorts)}}
   </div>
 
   <div class="project-list" id="project-groups" data-by="{{.Measure}}" role="table" aria-label="Projects">
-    {{template "project-head"}}
+    {{template "project-sorts" .Heads}}
     {{range .Groups}}
       <section class="project-group" data-find-group>
         <header><h2><a href="{{.URL}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a></h2><p>{{.Count}}, {{.Sessions}}</p></header>
-        <div role="rowgroup" data-more="{{if $.Zoom}}60{{else}}8{{end}}">{{range .Rows}}{{template "project-row" .}}{{end}}</div>
+        <div role="rowgroup" data-more="{{if $.Zoom}}60{{else}}5{{end}}">{{range .Rows}}{{template "project-row" .}}{{end}}</div>
       </section>
     {{end}}
   </div>
   <p class="find-empty empty" hidden>No project has that name in this window.</p>
 
-  <section class="sheet project-trend">
-    {{template "sheet-head" (list "Regions over time" (commas .Window .Trend.Bucket .Trend.Note))}}
-    {{template "legend" .Trend.Legend}}
-    {{template "chart" (list .Trend.Chart.Plot "Work over time by region" "regions")}}
-  </section>
   {{end}}
 </div>
 {{end}}
