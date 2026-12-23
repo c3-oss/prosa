@@ -74,15 +74,16 @@ func newRootCmd() *cobra.Command {
 	cmd.AddGroup(
 		&cobra.Group{ID: groupStart, Title: "Getting started:"},
 		&cobra.Group{ID: groupExplore, Title: "Explore your history:"},
-		&cobra.Group{ID: groupAgents, Title: "Start agents:"},
+		&cobra.Group{ID: groupAgents, Title: "Work with agents:"},
 		&cobra.Group{ID: groupSync, Title: "Import & sync:"},
 		&cobra.Group{ID: groupServer, Title: "Remote server:"},
 	)
 	addGrouped(cmd, groupStart, newSetupCmd())
 	addGrouped(cmd, groupExplore, newSearchCmd(), newShowCmd(), newAnalyticsCmd())
-	addGrouped(cmd, groupAgents, newRunCmd(), newRunsCmd(), newRunnerCmd())
+	addGrouped(cmd, groupAgents, newRunCmd(), newRunsCmd(), newBoardsCmd(), newCardsCmd(), newCrewCmd(), newSkillsCmd(), newRunnerCmd())
 	addGrouped(cmd, groupSync, newSyncCmd(), newScheduleCmd(), newProfilesCmd(), newPruneCmd())
 	addGrouped(cmd, groupServer, newLoginCmd(), newLogoutCmd(), newDevicesCmd())
+	cmd.AddCommand(newBoardMCPCmd())
 	configureCompletionCmd(cmd)
 	return cmd
 }
