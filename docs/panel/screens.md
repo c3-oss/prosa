@@ -298,7 +298,10 @@ app token, the language changes on the next page.
 
 Login offers GitHub, and a development form when `PROSA_PANEL_DEV_LOGIN` is
 set. CLI approval names the device that asks for access and has one button to
-approve it.
+approve it. It says why it cannot: the request expired, was already answered, or
+the server did not answer. A request that is still open can be tried again.
+After the approval the browser points back to the terminal, which says how the
+login ended.
 
 Both follow the language of the browser. The login page has a link for each
 language, and the one picked there is saved with the login.

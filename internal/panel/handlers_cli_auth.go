@@ -12,7 +12,7 @@ import (
 	"github.com/c3-oss/prosa/internal/i18n"
 )
 
-// cliErrors say why a device was not let in, by the code in the address.
+// cliErrors say why a device was not let in.
 var cliErrors = map[string]string{
 	"link":    i18n.Msg("This login link is incomplete."),
 	"expired": i18n.Msg("This login request expired or does not exist."),
@@ -26,15 +26,15 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 		p.renderCliAuthorizeError(w, r, "link")
 		return
 	}
-	if errMsg := r.URL.Query().Get("approve_error"); errMsg != "" {
-		p.renderCliAuthorizeError(w, r, errMsg)
-		return
-	}
 	resp, err := p.clients.Auth.GetLoginRequest(r.Context(),
 		connect.NewRequest(&prosav1.GetLoginRequestRequest{RequestId: requestID}))
+	if err != nil && connect.CodeOf(err) == connect.CodeNotFound {
+		p.renderCliAuthorizeError(w, r, "expired")
+		return
+	}
 	if err != nil {
 		slog.Warn("get login request failed", "request_id", requestID, "err", err)
-		p.renderCliAuthorizeError(w, r, "expired")
+		p.unavailable(w, r, err)
 		return
 	}
 	msg := resp.Msg
@@ -54,7 +54,12 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 	if len(fp) > 16 {
 		fp = fp[:8] + "…" + fp[len(fp)-8:]
 	}
+	problem := ""
+	if r.URL.Query().Get("approve_error") != "" {
+		problem = langOf(r).T(cliErrors["failed"])
+	}
 	p.render(w, r, "cli_authorize", map[string]any{
+		"Problem":     problem,
 		"RequestID":   requestID,
 		"Hostname":    msg.Hostname,
 		"Fingerprint": fp,
@@ -74,16 +79,15 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 	}
 	requestID := strings.TrimSpace(r.FormValue("request_id"))
 	if requestID == "" {
-		http.Redirect(w, r, "/cli/authorize?approve_error=link", http.StatusSeeOther)
+		http.Redirect(w, r, "/cli/authorize", http.StatusSeeOther)
 		return
 	}
 	resp, err := p.clients.Auth.ApproveLogin(r.Context(),
 		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID}))
 	if err != nil {
 		slog.Warn("approve login failed", "request_id", requestID, "err", err)
-		http.Redirect(w, r,
-			"/cli/authorize?request_id="+url.QueryEscape(requestID)+"&approve_error="+approveError(err),
-			http.StatusSeeOther)
+		// The page looks the request up again, and so knows the reason.
+		http.Redirect(w, r, "/cli/authorize?approve_error=1&request_id="+url.QueryEscape(requestID), http.StatusSeeOther)
 		return
 	}
 	msg := resp.Msg
@@ -124,16 +128,8 @@ func isLoopbackCallback(u *url.URL) bool {
 	return u.Path == "/callback"
 }
 
-func approveError(err error) string {
-	switch connect.CodeOf(err) {
-	case connect.CodeNotFound, connect.CodeFailedPrecondition, connect.CodeDeadlineExceeded:
-		return "expired"
-	}
-	return "failed"
-}
-
 func (p *Panel) renderCliAuthorizeError(w http.ResponseWriter, r *http.Request, code string) {
 	p.render(w, r, "cli_authorize", map[string]any{
-		"Error": langOf(r).T(firstNonEmpty(cliErrors[code], cliErrors["failed"])),
+		"Error": langOf(r).T(cliErrors[code]),
 	})
 }
