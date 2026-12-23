@@ -11,8 +11,8 @@ The panel is functional and lean:
 - Go + `html/template` + `embed.FS` (single binary, no build step);
 - HTMX for partial swaps;
 - SSE for the count of new and changed sessions;
-- 8 screens: Home, Calendar, Sessions, Projects, Insights, Profiles, Devices
-  and Settings;
+- 7 screens: Home, Sessions, Projects, Insights, Profiles, Devices and
+  Settings;
 - Auth via GitHub OAuth with a `PROSA_PANEL_DEV_LOGIN` bypass for dev.
 
 ## Central direction
@@ -21,7 +21,7 @@ The panel is an **atlas of your work**. Every session happened somewhere, in
 a repository or a folder, and the whole panel is organized by that place.
 
 - **One question per screen, answered in the headline.** Home: what did I
-  work on. Calendar: when. Projects: where it went. Insights: what stands
+  work on, and when. Projects: where it went. Insights: what stands
   out. The evidence comes right below the answer.
 - **Color says where.** A project has the same color on the map, in the
   calendar, in a list and in its session. Color is not decoration.

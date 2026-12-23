@@ -76,8 +76,9 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /assets/*` — embedded static assets
 
 **Gated by session cookie:**
-- `GET /` — Home: measures, the last year and the work of each day
-- `GET /calendar` — blocks of work by day, week, month or year
+- `GET /` — Home: measures, the last year and the work, as a log or on a
+  calendar (`?view=`)
+- `GET /calendar` — redirects to the calendar on Home
 - `GET /sessions` — the session list with search, filters, sort and pages
 - `GET /sessions/<id>` — the open session (HTMX partial). A browser that
   navigates to it is sent to `/sessions?session=<id>`;
@@ -253,12 +254,13 @@ Shared by every page:
   are in `components.go`.
 - `filters.html` — the filter row and its chips.
 - `charts.html` — charts, the scale of a relief and the small map.
+- `calendar.html` — the calendar on Home.
 - `side_panel.html`, `raw_chunk.html` — the open session and its raw
   transcript.
 - `icons.html` — icons and the marks of the agents.
 
-One per page: `home.html`, `calendar.html`, `sessions.html`,
-`projects.html`, `place.html` (one project), `insights.html` (the summary
+One per page: `home.html`, `sessions.html`, `projects.html`,
+ `place.html` (one project), `insights.html` (the summary
 and every topic), `profiles.html`, `devices.html`, `settings.html`,
 `login.html` and `cli_authorize.html`. `transcript_page.html` is the
 fragment with earlier turns.
@@ -276,7 +278,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `widgets.js` — menus, find as you type, long lists, tooltips and arrow keys
   of reliefs, and the rename form.
 - `charts.js` — the line and tooltip of a chart, by pointer or arrow keys.
-- `calendar.js` — places the calendar's session lists. Loaded there only.
+- `calendar.js` — places the calendar's session lists and marks the blocks of a
+  project. Loaded on Home only.
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
   change, each one once.
@@ -352,9 +355,9 @@ POST forms (`/logout`, `/cli/authorize/approve`, and device actions).
 
 `PreferencesService` stores panel UI preferences in the
 `panel_preferences` Postgres table, keyed by owner email. Stored keys
-cover the theme, the shape, the calendar view, the default time window, each
-page's saved time window, and the colors given to regions and projects. The
-panel resolves the owner's theme and shape on every full-page render — cached
+cover the theme, the shape, the view of Home, the calendar period, the default
+time window, each page's saved time window, and the colors given to regions and
+projects. The panel resolves the owner's theme and shape on every full-page render — cached
 in-process, updated on write — and stamps them onto
 `<html data-theme data-shape>` server-side, so the first paint is correct
 with no flash. Window filters resolve from `?last=`, then the page preference,

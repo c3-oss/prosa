@@ -62,7 +62,7 @@ theme. Every theme works with both.
 | Control radius | 3 px | 17 px |
 | Map tile radius | 0 | 13 px |
 | Gap between tiles | 2 px | 5 px |
-| Bubble radius | 12 px | 20 px |
+| Bubble radius | 3 px | 20 px |
 
 ### Type and space
 
@@ -126,7 +126,8 @@ how an action ended.
 
 | Control | Why |
 | --- | --- |
-| Message header, tool call and "Processed" line in a [transcript](#transcript) | they belong to the bubbles, whose look is settled |
+| Message header and "Processed" line in a [transcript](#transcript) | they belong to the bubbles, whose look is settled |
+| Tool call in a [transcript](#tool-calls) | a line of the conversation, one of hundreds |
 | [Calendar blocks](#calendar-blocks) and dates | their size and color are the data |
 | Map tiles and bands | the same |
 | Tab bar at the bottom on phones | it is reached by thumb, so it is taller and always in view |
@@ -328,8 +329,8 @@ The open session's conversation. Turns are grouped on the server by
   560 px opens short, with **Show the whole message**.
 - **The agent's turns** sit on the left, rendered as Markdown. Raw HTML in a
   model's answer never reaches the page as markup.
-- **Tool calls** in a row fold into one line, such as
-  `Read ×3 · Bash ×1`. Each opens on its own.
+- **[Tool calls](#tool-calls)** in a row form a group, and
+  [subagents](#subagents-in-the-transcript) a card.
 - **Thinking** folds into a quiet "Processed" line.
 - Between turns more than 30 seconds apart, a divider says how long the work
   took.
@@ -337,6 +338,37 @@ The open session's conversation. Turns are grouped on the server by
 
 All of it runs on a fixed number of delegated listeners in `transcript.js`,
 so a transcript with thousands of turns stays responsive.
+
+### Tool calls
+
+`tool_calls.go` reads each call from the name of the tool and what it returned,
+which is what a transcript keeps of it. A tool belongs to one of eleven kinds
+(command, read, edit, search, web and so on), whatever the agent calls it. The
+kind gives the icon and its color.
+
+- A call is one line: icon, tool, what it was about, length and time. That is
+  the file and its folder for an edit, the query for a web search, and the first
+  line of the output for the rest, in the mono face. It opens to all of the
+  output that is kept.
+- A call that failed carries a tag with the reason, such as `exit 1`.
+- Up to three calls in a row stand open. A longer run folds into its counts,
+  such as "11 edits, 5 commands, 1 read", with a tick per call in the color of
+  its kind. A failed call has a taller red tick.
+
+### Subagents in the transcript
+
+Subagents started one after the other share a card in the project's color. Its
+head has how many started, the model when all share one, the time from the first
+start to the last end, and the tokens. Each row has the subagent's agent, name,
+task, duration, tokens and cost, and a bar on the shared time axis. A row opens
+that session in place.
+
+- **Its report** opens to what the subagent answered, as formatted text.
+- A subagent that the agent could not start says why, tagged "not started".
+- Claude Code and Grok Build name the session of a subagent. Codex names only
+  the task, so its session is the one that began within two seconds of the call.
+- A Codex subagent starts with a copy of its parent's history. The card says so
+  there, and its rows are plain names.
 
 ---
 

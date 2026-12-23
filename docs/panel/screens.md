@@ -12,7 +12,7 @@ Every signed-in page has a bar on top and one column of content below it.
 
 ```
 +--------------------------------------------------------------------+
-| prosa  Home Calendar Sessions Projects Insights Profiles Devices   |
+| prosa  Home Sessions Projects Insights Profiles Devices            |
 |                       [Search sessions]  0 new  Settings  Log out  |
 +--------------------------------------------------------------------+
 | Headline                                                           |
@@ -52,13 +52,19 @@ Answers "what did I work on". The headline says it in one sentence.
 
 ![Home: the last year and each day's work](screenshots/home-overview.png)
 
+**Log** and **Calendar**, at the top right, show the same work in two ways: by
+day and project, or at the time it happened. The choice is remembered, and the
+headline, measures, year, filters and side lists are the same in both.
+
 - **Measures**: sessions, hours, tokens and spend for the window, each with
   its change from the window before. Choosing one (`?by=`) redraws the whole
   page by it.
-- **The year**: 53 weeks, one square per day, tinted by the chosen measure.
-  A line marks the window in view. A square, or the date field, moves the
-  log to that day (`?day=`). The strip loads after the page when the year is
-  not in memory yet.
+- **The year**: 53 weeks over the full width, one square per day, tinted by the
+  chosen measure. A line marks the window or period in view. A square moves the
+  log or the calendar to that day, and so does **Go to a day** below, which
+  opens the browser's date picker. The busiest day and the days in a row with
+  sessions stand beside it. The strip loads after the page when the year is not
+  in memory yet.
 - **The log**: the latest seven days with work. A day has its figures, a bar
   split by project, and up to four projects with the sessions that used the
   most tokens. The tokens and cost of a session include the subagents of that
@@ -67,18 +73,15 @@ Answers "what did I work on". The headline says it in one sentence.
 - **Side lists**: top projects, agents and models. Projects link to the map
   and models to Insights.
 
----
+### Calendar
 
-## Calendar `/calendar`
-
-Answers "when did I work on it". `?view=` is `day`, `week`, `month` or
-`year`, and `?date=` picks the period. The last view is remembered.
+Answers "when did I work on it". `?view=` is `day`, `week`, `month` or `year`,
+and `?date=` picks the period. The last one is remembered. The period takes the
+place of the window: every figure on the page is of that period, against the one
+before, cut at the same point while it is still running. `/calendar` leads here
+with its query.
 
 ![Calendar: a week of work](screenshots/calendar-week.png)
-
-All views show sessions, hours, tokens and spend against the period before,
-cut at the same point when the period is still running, and a bar of hours
-by project.
 
 - **Day and week**: a grid of hours. A block is a stretch of work on one
   project, with its length and what was asked. Small neighbours merge into
@@ -89,8 +92,9 @@ by project.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
   the grid and add no hours.
 - **Month**: each date lists its projects by hours and opens the day.
-- **Year**: twelve small months. A day takes the color of the project with
-  the most hours, and fills in as the hours grow.
+- **Year**: twelve small months in place of the strip. A day takes the color of
+  the project with the most hours, and fills in as the hours grow.
+- Pointing at a project in the side list marks its blocks.
 
 On phones the grid becomes a list in time order.
 
@@ -134,7 +138,8 @@ A feed row opens the session on the right without leaving the list, and
   back to its parent and arrows to its siblings.
 - **Transcript**: a chat with your turns on the right and the agent's on the
   left. The last 200 turns load first, and a button on top brings the 200
-  before them. See [the transcript pieces](components.md#transcript).
+  before them. A run of tool calls is a line of counts, and subagents are a card
+  that opens each of them. See [the transcript pieces](components.md#transcript).
 - **Search in transcript** steps through matches with `Enter` and
   `Shift+Enter`, and says when earlier turns are still to load.
 - **Subagents**: each one on a shared time axis, so it is clear which ran at
@@ -252,7 +257,7 @@ One block per device, and a list on the left that jumps to it.
 - **Time window**: the default for pages without one of their own.
 - **App tokens**: create and revoke tokens that let another program read the
   analytics.
-- **Reset** clears the saved shape, theme, calendar view and time windows.
+- **Reset** clears the saved shape, theme, view of Home, calendar period and time windows.
 
 Shape and theme apply at once and are saved for the owner, so every browser
 gets them.
