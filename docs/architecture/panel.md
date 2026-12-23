@@ -315,10 +315,12 @@ files draw.
 Assistant content is markdown on the wire (both Claude Code and Codex
 emit it). `internal/panel/render/markdown.go` wraps
 `github.com/yuin/goldmark` (GFM extension, hardwraps on, `WithUnsafe`
-off) and exposes two helpers:
+off) and exposes three helpers:
 
 - `Markdown(s)` for assistant bodies — full markdown surface.
-- `PlainText(s)` for user and tool bodies — HTML-escaped with
+- `Report(s)` for the answer of a subagent, which a tool returns as markdown.
+  Images are links, so opening a transcript asks nothing of other hosts.
+- `PlainText(s)` for user bodies and all other tool output — HTML-escaped with
   `\n → <br>` so prompts and tool output keep their layout without
   enabling any markdown directives.
 

@@ -211,7 +211,7 @@ A relief takes one tab stop. The arrow keys move between its cells, `Home` and
 `tips.js` says in a balloon what a block, a figure or an icon stands for. It
 reads the `title` of any element, or the `aria-label` of one with `data-tip`,
 so markup needs nothing else. While the pointer is on an element its `title`
-is set aside, and the browser shows no tooltip of its own.
+is empty, so the browser shows neither that one nor the one of a parent.
 
 - On a block of color (the maps, reliefs, the strip of a day, the calendar)
   and on an icon it opens at once. On text it waits for 120 ms, and on a row
@@ -221,7 +221,11 @@ is set aside, and the browser shows no tooltip of its own.
   or follows the pointer over a block larger than 130 px.
 - `data-tip` holds the part of the text to set in bold. What comes after goes
   to a second line.
-- Blocks and icons open it on keyboard focus too, and `Esc` closes it.
+- Blocks, icons and everything with `data-tip` open it when the focus arrives
+  by key. The first `Esc` closes that balloon, or the one of a chart, and the
+  next one what is behind it.
+- It follows its element: new words replace the old ones, and it goes when the
+  element does.
 
 ---
 
@@ -282,7 +286,8 @@ charts.Spec{
   always columns.
 - In Sharp, areas join their values with straight lines and columns are
   square. In Round, areas curve and columns have round tops. A curve goes
-  through every value and stays between each two neighbours.
+  through every value and stays between each two neighbours, and so do the
+  thickness of a layer and the total of a stack.
 - `Class` colors a series: `s1` to `s8` for chart colors, or region classes.
 - Text is HTML over the SVG, so it keeps its size at any width.
 - An agent has the same color on every page (`agentColors`). A model has the
@@ -388,9 +393,13 @@ task, duration, tokens and cost, and a bar on the shared time axis. A row opens
 that session in place.
 
 - **Its report** opens to what the subagent answered, as formatted text.
-- A subagent that the agent could not start says why, tagged "not started".
+- A subagent that the agent could not start says why, tagged "not started". A
+  longer answer of the tool opens below the rows.
 - Claude Code and Grok Build name the session of a subagent. Codex names only
-  the task, so its session is the one that began within two seconds of the call.
+  the task, so its session is the child that began within two seconds of the
+  call. A row with no session, or with two that are equally near, has no link.
+- When some sessions are missing, the head says how many the time and the
+  tokens are from, such as "2 of 3 found", and names no model.
 - A Codex subagent starts with a copy of its parent's history. The card says so
   there, and its rows are plain names.
 
