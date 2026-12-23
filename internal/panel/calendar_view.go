@@ -543,7 +543,7 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 	l, end := d.l, dayOf(first.Year(), first.Month()+1, 1)
 	v := calMonthView{
 		Name: i18n.Upper(l.Dates.Months[first.Month()-1]), URL: d.links.at(calMonth, addDays(end, -1)),
-		Future: first.After(d.period.Today), Hours: calHours(l, d.work.hoursIn(first, end)),
+		Future: first.After(d.period.Today),
 	}
 	for _, day := range l.Week() {
 		v.Weekdays = append(v.Weekdays, l.Dates.ShortDays[day])
@@ -560,7 +560,11 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 			if day.Before(first) || !day.Before(end) {
 				week = append(week, calDate{Num: strconv.Itoa(day.Day()), Outside: true})
 			} else {
-				week = append(week, d.date(day, segs[day.Format(time.DateOnly)], limit))
+				date := d.date(day, segs[day.Format(time.DateOnly)], limit)
+				if date.Hours != "" && v.Hours == "" {
+					v.Hours = calHours(l, d.work.hoursIn(first, end))
+				}
+				week = append(week, date)
 			}
 			day = nextDay(day)
 		}

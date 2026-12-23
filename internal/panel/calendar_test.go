@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -266,6 +267,14 @@ func TestCalendarPages(t *testing.T) {
 
 	require.Contains(t, getPage(t, p, "/?view=month&date="+date), "/?date="+date+"&amp;view=day")
 	require.Contains(t, getPage(t, p, "/?view=year&date="+date), "/?date="+date+"&amp;view=day")
+
+	year := getPage(t, p, "/?view=year&date="+date)
+	months := strings.Split(year, `<section class="cal-mini`)[1:]
+	require.Len(t, months, 12)
+	for _, month := range months {
+		head, dates, _ := strings.Cut(month, "</h2>")
+		require.Equal(t, strings.Contains(dates, "is-level-"), regexp.MustCompile(`<span>[^<]+</span>`).MatchString(head), "only a month with work has hours: %s", head)
+	}
 
 	filtered := getPage(t, p, "/?view=week&agent=claude-code")
 	require.Contains(t, filtered, "prompt two")
