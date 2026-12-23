@@ -49,9 +49,9 @@
               {{range .Rows}}
                 <tr>
                   <th><a href="{{.URL}}">{{.Mark}}<b>{{.Name}}</b> <small>{{.Agent}}</small></a></th>
-                  <td class="bar-cell"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i><span>{{.Tokens}}</span></td>
+                  <td class="bar-cell" data-worth="{{.TokensN}}"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i><span>{{.Tokens}}</span></td>
                   <td class="n fleet-wide">{{.Sessions}}</td>
-                  <td class="n" title="{{.SpendFull}}">{{.Spend}}</td>
+                  <td class="n" data-worth="{{.SpendN}}" title="{{.SpendFull}}">{{.Spend}}</td>
                 </tr>
               {{end}}
             </tbody>

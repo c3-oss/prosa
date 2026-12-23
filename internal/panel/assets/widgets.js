@@ -152,12 +152,10 @@
   document.addEventListener('htmx:afterSwap', ev => foldLists(ev.target));
 
   // --- tables in the order of a column -----------------------------------------
-  const units = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
-
-  // What a cell is worth: 35.2b is more than 803m, and n/a comes last.
+  // What a cell is worth. data-worth has the amount where the text rounds it, and
+  // is empty for n/a, which comes last.
   function worth(cell) {
-    const [, number, unit] = cell.textContent.replace(/[,~$<\s]/g, '').match(/^([\d.]+)([kmbt]?)/) || [];
-    return number ? number * (units[unit] || 1) : NaN;
+    return parseFloat(cell.dataset.worth ?? cell.textContent.replace(/,/g, ''));
   }
 
   // Bars that stand beside the numbers show the column that gives the order.
@@ -165,7 +163,9 @@
     const values = rows.map(row => worth(row.cells[at]) || 0), most = Math.max(...values);
     rows.forEach((row, i) => {
       const bar = row.querySelector('.bar:only-child');
-      if (bar && most) bar.style.width = 100 * values[i] / most + '%';
+      if (!bar) return;
+      bar.hidden = !most;
+      if (most) bar.style.width = 100 * values[i] / most + '%';
     });
   }
 

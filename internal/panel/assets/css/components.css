@@ -477,6 +477,10 @@
   max-width: 100%;
 }
 
+.bar-cell .bar[hidden] {
+  display: none;
+}
+
 .facts dt {
   margin-top: 9px;
   color: var(--text-2);

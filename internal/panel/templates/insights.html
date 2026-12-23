@@ -126,7 +126,7 @@
     {{if .Agents}}
       <div class="table-scroll"><table class="table" data-sort>
         <thead><tr><th>Agent</th><th class="n">Sessions</th><th class="n">Measured</th><th class="n">Input</th><th class="n">Output</th><th class="n">Cached</th><th class="n">Total</th><th class="n">Spend</th></tr></thead>
-        <tbody>{{range .Agents}}<tr><th>{{displayAgent .Agent}}</th><td class="n">{{.Sessions}}</td><td class="n">{{.Measured}}</td><td class="n">{{.Input}}</td><td class="n">{{.Output}}</td><td class="n">{{.Cached}}</td><td class="n" title="{{.TotalFull}}">{{.Total}}</td><td class="n" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
+        <tbody>{{range .Agents}}<tr><th>{{displayAgent .Agent}}</th><td class="n">{{.Sessions}}</td><td class="n">{{.Measured}}</td><td class="n" data-worth="{{.InputN}}">{{.Input}}</td><td class="n" data-worth="{{.OutputN}}">{{.Output}}</td><td class="n" data-worth="{{.CachedN}}">{{.Cached}}</td><td class="n" data-worth="{{.TotalN}}" title="{{.TotalFull}}">{{.Total}}</td><td class="n" data-worth="{{.CostN}}" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
       </table></div>
     {{else}}<p class="empty">No usage measured in this window.</p>{{end}}
   </section>
@@ -149,7 +149,7 @@
       {{if .Board}}
         <div class="table-scroll"><table class="table models-board" data-sort>
           <thead><tr><th>Model</th><th></th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th></tr></thead>
-          <tbody data-more="12">{{range .Board}}<tr class="models-row"><th title="{{.ModelRaw}}">{{.Model}}</th><td class="bar-cell"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i></td><td class="n">{{.Sessions}}</td><td class="n" title="{{.TokensFull}}">{{.Tokens}}</td><td class="n" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
+          <tbody data-more="12">{{range .Board}}<tr class="models-row"><th title="{{.ModelRaw}}">{{.Model}}</th><td class="bar-cell"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i></td><td class="n">{{.Sessions}}</td><td class="n" data-worth="{{.TokensN}}" title="{{.TokensFull}}">{{.Tokens}}</td><td class="n" data-worth="{{.CostN}}" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
         </table></div>
       {{else}}<p class="empty">No model usage in this window.</p>{{end}}
     </section>

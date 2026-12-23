@@ -72,6 +72,10 @@ type usagePanelRow struct {
 	Cost      string
 	CostFull  string
 	Percent   int
+
+	// The exact amounts, to sort by.
+	TotalN, InputN, OutputN, CachedN int64
+	CostN                            string
 }
 
 func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, bool) {
@@ -120,6 +124,11 @@ func buildUsage(rows []*prosav1.AnalyticsRow) ([]usagePanelRow, int64, float64, 
 				Cached:    formatTokensCompact(parsePanelInt(row.Values[6])),
 				Cost:      spendLabel(summary),
 				CostFull:  costSummaryLabel(summary),
+				TotalN:    total,
+				InputN:    parsePanelInt(row.Values[4]),
+				OutputN:   parsePanelInt(row.Values[5]),
+				CachedN:   parsePanelInt(row.Values[6]),
+				CostN:     exactCost(summary),
 			},
 		})
 	}
@@ -160,6 +169,8 @@ type modelBoardRow struct {
 	Cost       string
 	CostFull   string
 	Percent    float64
+	TokensN    int64  // to sort by
+	CostN      string // to sort by
 }
 
 // buildModelBoard lists every model, most sessions first. A session counts
@@ -201,6 +212,7 @@ func buildModelBoard(facts []*fact, usage []*prosav1.AnalyticsRow) []modelBoardR
 			Sessions: formatPanelInt(n), Percent: percentOf(n, int64(len(groups[names[0]]))),
 			Tokens: formatTokensCompact(u.tokens), TokensFull: formatPanelInt(u.tokens),
 			Cost: spendLabel(u.cost), CostFull: costSummaryLabel(u.cost),
+			TokensN: u.tokens, CostN: exactCost(u.cost),
 		})
 	}
 	return board

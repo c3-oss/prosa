@@ -30,7 +30,8 @@ type profileRow struct {
 	Sessions, Tokens        string
 	Spend, SpendFull        string
 	Percent                 float64
-	tokens                  int64
+	TokensN                 int64  // to sort by
+	SpendN                  string // to sort by
 }
 
 // profileDeviceRow is one device, agent and profile. Repeated is set when the
@@ -229,14 +230,15 @@ func newProfilesOverview(now, prev selection, win factWindow, devices deviceName
 		v.Rows = append(v.Rows, profileRow{
 			Mark: agentMark(g.Key.Agent), Name: g.Key.Profile, Agent: displayAgent(g.Key.Agent), Class: s.Class, URL: s.URL,
 			Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens),
-			Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost), tokens: g.Sum.Tokens,
+			Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
+			TokensN: g.Sum.Tokens, SpendN: exactCost(g.Sum.Cost),
 		})
 	}
 	v.Trend = fleetTrend(facts, win.Since, win.Until, series)
 	for i := range v.Rows {
-		v.Rows[i].Percent = percentOf(v.Rows[i].tokens, most)
+		v.Rows[i].Percent = percentOf(v.Rows[i].TokensN, most)
 	}
-	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.tokens, a.tokens) })
+	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.TokensN, a.TokensN) })
 	v.Devices = profileDevices(facts, devices, query)
 	v.ManyDevices = len(distinct(facts, func(f *fact) string { return f.DeviceID })) > 1
 	return v

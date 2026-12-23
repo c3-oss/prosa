@@ -48,6 +48,14 @@ func spendLabel(cost session.CostSummary) string {
 	return label
 }
 
+// exactCost is the amount that tables sort by, or nothing when it is not known.
+func exactCost(cost session.CostSummary) string {
+	if cost.USD == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*cost.USD, 'f', -1, 64)
+}
+
 func reportCost(values []string, index int, totalTokens int64) session.CostSummary {
 	out := session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: totalTokens}
 	if index >= len(values) {
