@@ -152,9 +152,11 @@ pre,
 .s7 { --land: var(--chart-7); }
 .s8 { --land: var(--chart-8); }
 
-/* A land color is pale as a map. Drawn as data it needs more contrast. */
+/* A land color is pale as a map. Drawn as data it needs more contrast. Pointed
+   at, it turns paler, because names are set on it. */
 :is(.t0, .t1, .t2, .t3, .t4, .t5, .t6, .t7) {
   --mark: color-mix(in oklab, var(--land) 72%, var(--text-1));
+  --land-hover: color-mix(in oklab, var(--land) 76%, var(--bg-elev-1));
 }
 
 .swatch {
@@ -188,7 +190,7 @@ pre,
 }
 
 a.plate:hover {
-  background: color-mix(in oklab, var(--land) 88%, var(--text-1));
+  background: var(--land-hover);
 }
 
 /* Lettering a tool wrote, quieter than what a person typed. */

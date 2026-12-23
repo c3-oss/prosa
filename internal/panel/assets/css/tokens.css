@@ -492,9 +492,12 @@
 }
 
 [data-theme="nord"],
-[data-theme="dracula"],
-[data-theme="gruvbox"] {
+[data-theme="dracula"] {
   --land-mix: 30%;
+}
+
+[data-theme="gruvbox"] {
+  --land-mix: 29%;
 }
 
 [data-theme="light"],
@@ -529,7 +532,7 @@
 }
 
 :is(.sp-header, .place-head) {
-  --hover: color-mix(in oklab, var(--land) 82%, var(--text-1));
+  --hover: var(--land-hover);
 }
 
 .sp-aside {

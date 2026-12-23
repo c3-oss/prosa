@@ -288,7 +288,7 @@ a.cal-day:hover strong {
 }
 
 .blk:hover {
-  background: color-mix(in oklab, var(--land) 86%, var(--text-1));
+  background: var(--land-hover);
 }
 
 .blk:focus-visible {
@@ -370,7 +370,7 @@ a.cal-day:hover strong {
 }
 
 .blk .is-tool {
-  color: color-mix(in oklab, var(--text-1) 78%, var(--land));
+  color: var(--text-1);
 }
 
 .blk-note + .blk-line {
