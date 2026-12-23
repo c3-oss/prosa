@@ -27,10 +27,11 @@
 {{end}}
 {{end}}
 
+{{/* relief-key is the scale of a map of days or hours. Dot is (list words []reliefKey). */}}
 {{define "relief-key"}}
-<div class="relief-key" aria-label="Scale: sessions, each tint starts at the number shown">
-  <span>Sessions from</span>
-  {{range .Legend}}<span class="relief-step"><i class="relief level-{{.Level}}"></i>{{.From}}</span>{{end}}
+<div class="relief-key" role="group" aria-label="Scale: each tint starts at the number shown">
+  <span>{{index . 0}}</span>
+  {{range index . 1}}<span class="relief-step"><i class="relief level-{{.Level}}"></i>{{.From}}</span>{{end}}
 </div>
 {{end}}
 

@@ -138,7 +138,7 @@ func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request, prefs map[string
 		"Title": "Home", "Nav": "home", "CSRF": p.csrfFromRequest(r),
 		"Headline": homeHeadline(windowPhrase(wf.Last), measure, places, total),
 		"View":     homeLog, "Views": homeViews(q, homeLog, chosen), "Filters": wf.Filters,
-		"Measures": buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure), "Measure": measure,
+		"Measures": buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure), "Measure": measure, "Scale": strings.ToUpper(measure[:1]) + measure[1:] + " from",
 		"TotalsFolded": prefs[homeTotalsKey] == partFolded, "YearFolded": folded,
 		"YearURL": withQuery("/", q, "year", "1"),
 	}

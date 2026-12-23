@@ -36,6 +36,7 @@
           </div>
         </div>
         <div class="year-facts">
+          {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
           {{if .Peak.Date}}<p>Busiest day: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
           {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
         </div>

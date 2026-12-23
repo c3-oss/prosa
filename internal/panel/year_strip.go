@@ -17,6 +17,7 @@ type yearStrip struct {
 	WinFrom, WinTo int // the weeks of the page's window; 0 when it covers all
 	Streak         int
 	Peak           yearDay
+	Scale          []reliefKey
 }
 
 // yearMonth has the first and the last week that belong to the month. Weeks
@@ -58,7 +59,10 @@ func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time,
 	}
 	scale := newRelief(int64(math.Ceil(peak * step)))
 
-	s := &yearStrip{Weeks: yearWeeks}
+	s := &yearStrip{Weeks: yearWeeks, Scale: scale.Legend()}
+	for i, from := range scale {
+		s.Scale[i].From = formatAmount(measure, float64(from)/step)
+	}
 	week := map[string]int{}
 	for i := range yearWeeks * 7 {
 		day := addDays(from, i)
