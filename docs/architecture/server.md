@@ -188,7 +188,9 @@ There's no Redis, no in-memory cache. Postgres is fast enough.
 last_synced_at)` for a device. The CLI uses it during `prosa sync` to
 detect what's missing or stale on the server. A session of the same person and
 computer that is in another organization comes with `elsewhere` and without a
-hash: sync does not send it again, and `prosa prune` keeps its file.
+hash: sync does not send it again, and `prosa prune` keeps its file. With
+`ask_ids` the device names sessions that no page had, and those that another
+person sent from the same computer come back the same way.
 
 ### GetRaw
 

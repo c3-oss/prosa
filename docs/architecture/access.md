@@ -16,8 +16,9 @@ nobody else reads it until a rule of the organization says so.
 - A **rule** is one sentence: the people of one team can see the figures, or the
   sessions, of another. The same sentence about a team and itself says what its
   people see of each other. No sentence means nothing.
-- **Only you** is a mark on a session, and on all its subagents. Nobody else sees
-  it, and no total counts it.
+- **Only you** is a mark on a session, and on all its subagents, also those that
+  went to another organization of the person. Nobody else sees it, and no total
+  counts it. Sharing one again is for the organization it is done in.
 
 There are three levels between two people.
 
@@ -81,6 +82,13 @@ somebody has to manage the rules, and it is why every change is in the
 edited, and it keeps the names of its time. Members do not see the addresses of
 people who were invited.
 
+Each organization knows a person by the address they came with. It never shows
+another one of theirs.
+
+Several people can manage at once. A form about a person, a team or a rule says
+what it was drawn with, and the server refuses it when that has changed since. So
+an old page never gives back what someone else took away.
+
 ## Where it is applied
 
 The rules are in one SQL expression, `auth.Sight`: a row for each person who sees
@@ -125,8 +133,9 @@ and a new one has to be on one of two lists there.
 - Someone who **leaves** or is removed loses the panel, their devices and their
   app tokens at once, and any invitation or login that is not finished. Their
   sessions stay, for whoever could see them. An owner can delete those for good.
-  The computer still has them, so one that is sent again is Only you. Coming back
-  takes a new invitation and a new login on each device.
+  The person's computer has its own copy until `prosa prune` deletes it there. One
+  that is sent again is Only you. Coming back takes a new invitation and a new
+  login on each device.
 - A **device** belongs to one person in one organization. The same computer can
   log in for another one, and gets a second entry. On approval in a shared
   organization, the person chooses if what the computer has from before, and
@@ -135,6 +144,9 @@ and a new one has to be on one of two lists there.
   computer logs in to another one, sync says how many it leaves where they are.
   For that, a device gets the IDs of its person's sessions from the same computer
   in every organization, also in one they left. It gets nothing else about them.
+- Two **people on one computer** each send what is not on the server yet. For what
+  is, a device can ask which of the sessions it holds the other person sent from
+  there. It gets a yes for those, and nothing about sessions of other computers.
 - **Renaming** changes only the name. **Deleting a team** deletes its rules, so it
   never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration

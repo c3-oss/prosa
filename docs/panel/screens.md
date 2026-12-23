@@ -44,7 +44,9 @@ is remembered per page, and `?last=` sets it from the URL.
 In an organization the first menu of the filter row says whose sessions the page
 is about: **You**, **Everyone you see**, a team or a person. A page starts with
 You. `?who=` sets it, and the texts name the person or the team. When some of them
-show only figures, a note says of how many.
+show only figures, a note says of how many, and if a filter or a search leaves
+them out. What is read from the text, like errors and tools, is then said to be of
+the sessions that can be read, or not shown at all.
 
 While the server works, a line runs along the top and the control that was used
 pulses. A part of a page that does not load leaves a notice with **Try again**.
@@ -300,8 +302,9 @@ invite the first other one, and the page has only that.
   this page, and owners and admins change it. The teams and their people are
   below.
 - **Who sees you** `/people/you`: the people who read the viewer's sessions, those
-  who see figures, and why. **Keep earlier sessions to yourself** marks all until
-  now as Only you. The way to leave is here too.
+  who see figures, and why. **Keep everything until now to yourself** marks all
+  as Only you, and **Share them all again** undoes that, also for those marked one
+  by one. The way to leave is here too.
 - **Activity** `/people/activity`: every change of people, teams and rules, with
   who made it. Everyone reads it.
 
@@ -344,7 +347,7 @@ marked at first.
 ## Join `/join` and no access
 
 An invitation says who invited, with which role and teams, and who would read the
-sessions of the person and who would see figures. They accept, decline, or log
+sessions of the person and who would see figures, and what those are. They accept, decline, or log
 out.
 
 Someone without an organization or an invitation gets a page that says that this
@@ -367,6 +370,7 @@ address has no access, and names nothing.
   says so, offers **Try again** and has the error folded. The parts that load on a
   click leave the page as it is and show the notice: a session opened from the
   list, its earlier turns and its raw transcript. A link to an open session shows
-  the list without it and says that the session did not load or was not found, a
+  the list without it and says that the session did not load or was not found. When
+  the viewer can read it in their other organization, it offers to go there. A
   project says that its tool report did not load, and Settings says why the
   app tokens are missing.

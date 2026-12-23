@@ -225,6 +225,15 @@ The local store is per-device (no central source of truth for it). If you
 lose the SQLite store on a device, the next `prosa sync` rebuilds it from
 the server's manifest.
 
+## Coming from a version without organizations
+
+Update the server and the panel together. A panel from before does not say whom
+it speaks for, so this server answers it with 401 and it shows nothing. The CLI on
+each computer goes on as it is and can be updated later.
+
+Migration `0030` runs when the server starts. It needs `PROSA_OWNER_EMAILS` on the
+panel, as before.
+
 ## Going back to a version without organizations
 
 Migration `0030` gives everything there is to the owner and changes nothing else.

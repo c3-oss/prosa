@@ -366,8 +366,8 @@ set; `Catch-up: sent 0` on a re-run is the new idempotency criterion.
 ago, inactive beyond 30 days); it is advisory-only, muted in TTY, and
 never prompts. The `--json` summary always carries the matching
 `prunable_sessions` / `prunable_bytes` fields, zero included.
-`Kept` appears only when sessions of this computer are in another
-organization, where sync leaves them. In `--json` that is `elsewhere`.
+`Kept` appears only when sessions of this computer are on the server under
+another login, of another organization or person, where sync leaves them. In `--json` that is `elsewhere`.
 `Remote` appears only when that auth file exists but the server cannot
 be reached; it replaces raw transport warnings and does not make the
 local import fail. The first unreachable-server error trips a
