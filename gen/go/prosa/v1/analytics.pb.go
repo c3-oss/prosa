@@ -59,8 +59,9 @@ type GetReportRequest struct {
 	// matches the sessions without a project.
 	Projects []string `protobuf:"bytes,15,rep,name=projects,proto3" json:"projects,omitempty"`
 	// compare_since asks for previous_rows too: the same report for the time
-	// from there up to since, read at the same moment. The heatmap and the
-	// reports of usage have no such rows.
+	// from there up to since, read at the same moment. heatmap, usage,
+	// usage_by_model, usage_by_day, subagent_usage_by_day and profile_usage
+	// refuse it.
 	CompareSince  *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=compare_since,json=compareSince,proto3" json:"compare_since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

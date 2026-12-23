@@ -72,8 +72,10 @@ when another one is named so. Lists and searches read it the same way. Reports
 combine the active filters with AND. With `compare_since` a report also has
 `previous_rows`, about the time from there to `since`. Both come from one
 transaction, so a session that moves between the windows counts in one of them.
-The heatmap and the reports of usage do without. The reports below have **no
-SQLite/CLI mirror**. The panel reads `error_rates`, and app tokens open all of them:
+The heatmap and the reports that price usage (`usage`, `usage_by_model`,
+`usage_by_day`, `subagent_usage_by_day` and `profile_usage`) refuse it. The
+reports below have **no SQLite/CLI mirror**. The panel reads `error_rates`, and
+app tokens open all of them:
 
 | Report | Shape | Good for |
 | --- | --- | --- |
@@ -88,10 +90,10 @@ SQLite/CLI mirror**. The panel reads `error_rates`, and app tokens open all of t
 | `profile_usage` | per (UTC day, device, agent, profile, model) session counts + token splits + last activity | profiles dashboard KPIs, charts, table |
 | `profiles_by_day` | per (UTC day, agent, profile) session counts | profiles dashboard trend |
 
-`subagents` (per parent-agent: parents, children, max fan-out) backs
-both the CLI report and the panel's by-parent-agent table; like the
-other subagent reports, filters apply to the children (the spawned
-sessions in the window).
+`subagents` (per parent-agent: parents, children, max fan-out) backs the CLI
+report. Like the other subagent reports, its filters apply to the children (the
+spawned sessions in the window). The figures of Delegation in the panel, by
+parent agent too, come from its session index.
 
 `usage`, `usage_by_model`, `usage_by_day`, `subagent_usage_by_day`, and
 `profile_usage` price measured inferences before grouping. Their existing

@@ -56,8 +56,9 @@ message GetReportRequest {
   // matches the sessions without a project.
   repeated string projects = 15;
   // compare_since asks for previous_rows too: the same report for the time
-  // from there up to since, read at the same moment. The heatmap and the
-  // reports of usage have no such rows.
+  // from there up to since, read at the same moment. heatmap, usage,
+  // usage_by_model, usage_by_day, subagent_usage_by_day and profile_usage
+  // refuse it.
   google.protobuf.Timestamp compare_since = 16;
 }
 

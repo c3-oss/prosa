@@ -154,7 +154,10 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 	require.Equal(t, rates.Rows[0].Values, both.Msg.Rows[0].Values, "a session at the start is in this window")
 	require.Len(t, both.Msg.PreviousRows, 1, "and not in the one before")
 	require.Equal(t, []string{"gpt-5-codex", "1", "1", "1"}, both.Msg.PreviousRows[0].Values[:4])
-	for _, name := range []string{"heatmap", "usage"} {
+	hourly, err := compared("usage_by_hour")
+	require.NoError(t, err)
+	require.Len(t, hourly.Msg.PreviousRows, 1)
+	for _, name := range []string{"heatmap", "usage", "usage_by_model", "usage_by_day", "subagent_usage_by_day", "profile_usage"} {
 		_, err := compared(name)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
