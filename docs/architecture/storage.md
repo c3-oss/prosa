@@ -68,7 +68,9 @@ what it found out about a file, because it may remove another copy for that reas
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
-such a write, as B2, get no mark until the owner accepts the place.
+such a write, as B2, get no mark until the owner accepts the place. Accepting it writes
+the mark without that promise, so the owner has to make sure that no other installation
+starts there meanwhile. The panel says so before it asks.
 
 Read only means that sessions can still be opened. Nothing is written or removed, jobs
 wait, and the server vouches for no file there. `Accept` ends that. In one transaction it
@@ -159,6 +161,7 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `(2, 0)` shared | a push while it commits | the current place stays while it does. If it changed during the upload, the push stores its file again |
 | `(2, 0)` | choosing a place, starting a move | waits for those pushes, so a move sees their files |
 | `(3, 0)` | giving a place its ID | two servers that start together agree on one |
+| `(4, 0)` | applying a migration | of two servers that start together, one applies it and the other goes on |
 
 A file is marked `going` in `storage_copies` before it is removed. A removal whose
 answer was lost may still arrive, so a repair does not use such a copy.
@@ -173,6 +176,10 @@ answer was lost may still arrive, so a repair does not use such a copy.
 | `storage_problems` | Sessions whose file is missing, damaged or out of reach |
 | `storage_copies` | Files that no session names anymore |
 | `storage_blobs` | The files themselves, for the `postgres` place |
+
+Going back to the version before these tables is refused while any file is where that
+version cannot read it: in Postgres, packed, or outside one S3 bucket. Move the files to
+the bucket of `PROSA_S3_*` first.
 
 ## Not here
 
