@@ -109,13 +109,17 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		sessions  []*prosav1.Session
 		total     int64
 		pageCount int
-		matches   []*prosav1.Session // every search match, when a search runs
+		scoped    []*fact // every session that matches, on any page
 	)
 	switch {
 	case placeSel != "":
-		matches, err = p.placeSessions(r.Context(), baseReq, ff, placeSel)
+		scoped, err = p.matching(r.Context(), baseReq, ff)
 		if err == nil {
-			p.sortSessions(matches, activeSort, activeDir, groupSubagents)
+			matches := sessionsIn(scoped, placeSel)
+			if groupSubagents {
+				matches = p.index.group(matches)
+			}
+			p.sortSessions(matches, activeSort, activeDir, deviceLookup)
 			total = int64(len(matches))
 			sessions, page, pageCount = pageOf(matches, page, pageLimit)
 		}
@@ -152,11 +156,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("sessions index failed", "err", err)
 	}
 	window := factFilter{Since: since, Until: until}.apply(all)
-	scoped := ff.apply(all)
-	if queryStr != "" {
-		scoped, err = p.searchFacts(r.Context(), baseReq)
+	if placeSel == "" {
+		scoped, err = p.matching(r.Context(), baseReq, ff)
 		if err != nil {
-			slog.Warn("sessions search index failed", "err", err)
+			slog.Warn("sessions index failed", "err", err)
 		}
 	}
 	places, regions := sumPlaces(scoped, measureSessions)
@@ -175,6 +178,21 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// A grouped list says how many subagents it leaves out, and lists them on
+	// request.
+	var subagents, subagentsURL, groupURL string
+	if groupSubagents {
+		each := ff
+		each.TopLevel = false
+		n := subagentCount(each.pick(all).where(func(f *fact) bool { return placeSel == "" || f.Place.Holds(placeSel) }).Facts)
+		if n > 0 {
+			subagents = pluralizeInt(n, "subagent", "subagents")
+			subagentsURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "off")
+		}
+	} else if queryStr == "" {
+		groupURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "")
+	}
+
 	rows := make([]feedRow, 0, len(sessions))
 	lastDay := ""
 	for _, s := range sessions {
@@ -230,28 +248,30 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]any{
-		"Title":          "Sessions",
-		"Nav":            "sessions",
-		"CSRF":           p.csrfFromRequest(r),
-		"Filters":        newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
-		"SearchFields":   searchFields(q, lastRaw),
-		"Q":              queryStr,
-		"Sessions":       rows,
-		"Page":           page,
-		"PageCount":      pageCount,
-		"TotalCount":     total,
-		"PrevURL":        prevURL,
-		"NextURL":        nextURL,
-		"Sorts":          sortChoices(buildSessionsSortURLs(base, activeSort, activeDir), activeSort, activeDir),
-		"GroupSubagents": groupSubagents,
-		"PageSizes":      pageSizeChoices(q, pageLimit),
-		"ByDay":          dayCounts != nil,
-		"Index":          index,
-		"Map":            buildMap(regions, opts),
-		"Place":          placeSel,
-		"PlaceURL":       withQuery(placeURL(placeSel), url.Values{"last": {lastRaw}}),
-		"AllPlacesURL":   withQuery("/sessions", stripQuery(q, "page", "session"), "place", ""),
-		"Window":         windowTitle(lastRaw),
+		"Title":        "Sessions",
+		"Nav":          "sessions",
+		"CSRF":         p.csrfFromRequest(r),
+		"Filters":      newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
+		"SearchFields": searchFields(q, lastRaw),
+		"Q":            queryStr,
+		"Sessions":     rows,
+		"Page":         page,
+		"PageCount":    pageCount,
+		"TotalCount":   total,
+		"PrevURL":      prevURL,
+		"NextURL":      nextURL,
+		"Sorts":        sortChoices(buildSessionsSortURLs(base, activeSort, activeDir), activeSort, activeDir),
+		"Subagents":    subagents,
+		"SubagentsURL": subagentsURL,
+		"GroupURL":     groupURL,
+		"PageSizes":    pageSizeChoices(q, pageLimit),
+		"ByDay":        dayCounts != nil,
+		"Index":        index,
+		"Map":          buildMap(regions, opts),
+		"Place":        placeSel,
+		"PlaceURL":     withQuery(placeURL(placeSel), placeQuery(q), "last", lastRaw),
+		"AllPlacesURL": withQuery("/sessions", stripQuery(q, "page", "session"), "place", ""),
+		"Window":       windowTitle(lastRaw),
 	}
 
 	// ?session=<id> renders the opened session in the same response the HTMX
@@ -298,7 +318,7 @@ func sortChoices(urls map[string]string, active, dir string) []choice {
 // searchFields repeats the current filters in the search form.
 func searchFields(q url.Values, last string) []hiddenField {
 	out := []hiddenField{{"last", last}}
-	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit"} {
+	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
 		for _, v := range pickMulti(q, key) {
 			out = append(out, hiddenField{key, v})
 		}
@@ -314,49 +334,70 @@ func pageSizeChoices(q url.Values, current int) []choice {
 	return out
 }
 
-// placeSessions lists what matches the filters inside one place. The server
-// matches projects by substring only, so the exact cut happens here.
-func (p *Panel) placeSessions(ctx context.Context, base *prosav1.ListRequest, ff factFilter, slug string) ([]*prosav1.Session, error) {
-	var facts []*fact
-	var err error
+// matching returns every session the filters let through, from the search when
+// there is one and from the index otherwise.
+func (p *Panel) matching(ctx context.Context, base *prosav1.ListRequest, ff factFilter) ([]*fact, error) {
 	if base.Query != "" {
-		facts, err = p.searchFacts(ctx, base)
-	} else {
-		facts, err = p.index.Facts(ctx, ff.Since)
-		facts = ff.apply(facts)
+		return p.searchFacts(ctx, base)
 	}
-	if err != nil {
-		return nil, err
-	}
+	facts, err := p.index.Facts(ctx, ff.Since)
+	return ff.apply(facts), err
+}
+
+// sessionsIn returns the sessions of one repository, or of one folder and the
+// folders below it. The server matches projects by substring only.
+func sessionsIn(facts []*fact, slug string) []*prosav1.Session {
 	var out []*prosav1.Session
 	for _, f := range facts {
 		if f.Place.Holds(slug) {
 			out = append(out, f.S)
 		}
 	}
-	return out, nil
+	return out
 }
 
-// searchFacts returns the matches of a full-text search, up to one batch.
+// searchFacts returns every match of a full-text search, best first.
 func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*fact, error) {
-	req := cloneListRequest(base)
-	req.Limit = sessionsListBatch
-	resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
-	if err != nil {
-		return nil, err
-	}
 	places := map[string]*place{}
-	out := make([]*fact, 0, len(resp.Msg.Sessions))
-	for _, s := range resp.Msg.Sessions {
-		out = append(out, newFact(s, places))
+	var out []*fact
+	for {
+		req := cloneListRequest(base)
+		req.Limit, req.Offset = sessionsListBatch, int32(len(out))
+		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range resp.Msg.Sessions {
+			out = append(out, newFact(s, places))
+		}
+		if len(resp.Msg.Sessions) < sessionsListBatch || int64(len(out)) >= resp.Msg.TotalCount {
+			return out, nil
+		}
 	}
-	return out, nil
 }
 
-func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, grouped bool) {
-	var totals map[string]float64
-	if by == "cost" {
-		totals = p.index.groupedCosts(in, grouped)
+// placeQuery is the part of a feed's query that a project page understands.
+func placeQuery(q url.Values) url.Values {
+	out := url.Values{}
+	for _, key := range []string{"last", "agent", "profile", "device"} {
+		if v := q[key]; len(v) > 0 {
+			out[key] = v
+		}
+	}
+	return out
+}
+
+// sortSessions orders a list the way the server orders one it pages.
+func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, devices map[string]string) {
+	cost := func(s *prosav1.Session) float64 {
+		if s.GroupedCost != nil {
+			return s.GroupedCost.GetUsd()
+		}
+		return s.GetCost().GetUsd()
+	}
+	device := func(s *prosav1.Session) string { return firstNonEmpty(devices[s.DeviceId], s.DeviceId) }
+	project := func(s *prosav1.Session) string {
+		return firstNonEmpty(s.ProjectMarker, s.ProjectRemote, s.ProjectPath)
 	}
 	sort.SliceStable(in, func(i, j int) bool {
 		a, b := in[i], in[j]
@@ -369,11 +410,11 @@ func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, grouped bool
 		case "agent":
 			return a.Agent > b.Agent
 		case "project":
-			return a.ProjectPath > b.ProjectPath
+			return project(a) > project(b)
 		case "device":
-			return a.DeviceId > b.DeviceId
+			return device(a) > device(b)
 		case "cost":
-			return totals[a.Id] > totals[b.Id]
+			return cost(a) > cost(b)
 		}
 		return sessionStartedAt(a).After(sessionStartedAt(b))
 	})

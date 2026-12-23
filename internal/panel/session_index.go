@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -582,27 +583,36 @@ func sharedHours(groups map[string][]*fact, key string) map[string]map[string]fl
 	return out
 }
 
-// groupedCosts prices each session, adding its subagents when grouped.
-func (x *sessionIndex) groupedCosts(in []*prosav1.Session, grouped bool) map[string]float64 {
-	usd := func(c session.CostSummary) float64 {
-		if c.USD == nil {
-			return 0
-		}
-		return *c.USD
-	}
-	out := make(map[string]float64, len(in))
+// group returns copies of sessions with what their subagents add: how many
+// there are, and their cost.
+func (x *sessionIndex) group(in []*prosav1.Session) []*prosav1.Session {
+	children := make(map[string][]*fact, len(in))
 	for _, s := range in {
-		out[s.Id] = usd(sessionCostSummary(s))
-	}
-	if !grouped {
-		return out
+		children[s.Id] = nil
 	}
 	x.mu.RLock()
-	defer x.mu.RUnlock()
 	for _, f := range x.facts {
-		if _, ok := out[f.Parent]; ok {
-			out[f.Parent] += usd(f.Cost)
+		if _, ok := children[f.Parent]; ok {
+			children[f.Parent] = append(children[f.Parent], f)
 		}
+	}
+	x.mu.RUnlock()
+	out := make([]*prosav1.Session, len(in))
+	for i, s := range in {
+		out[i] = s
+		if len(children[s.Id]) == 0 {
+			continue
+		}
+		total := sessionCostSummary(s)
+		for _, f := range children[s.Id] {
+			total = pricing.CombineCosts(total, f.Cost)
+		}
+		one := proto.Clone(s).(*prosav1.Session)
+		one.ChildCount = int64(len(children[s.Id]))
+		one.GroupedCost = &prosav1.CostSummary{
+			Usd: total.USD, Status: total.Status, PricedTokens: total.PricedTokens, UnpricedTokens: total.UnpricedTokens,
+		}
+		out[i] = one
 	}
 	return out
 }

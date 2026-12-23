@@ -37,7 +37,7 @@ func TestProfileDetailCoversOnePair(t *testing.T) {
 	body := getPage(t, p, "/profiles?agent=codex&profile=default")
 	for _, want := range []string{
 		"<title>Codex / default · prosa</title>", "Codex on Laptop.", "Busiest of 3 profiles.", "67% of all sessions",
-		`data-chart="profile-projects"`, "prompt three", "prompt four", `href="/projects/acme/anvil?last=30d"`,
+		`data-chart="profile-projects"`, "prompt three", "prompt four", `href="/projects/acme/anvil?agent=codex&amp;last=30d&amp;profile=default"`,
 		"/sessions?agent=codex&amp;last=30d&amp;profile=default&amp;session=three",
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=default" aria-current="true"`,
 		`<input type="hidden" name="agent" value="codex">`, `<input type="hidden" name="profile" value="default">`,
@@ -163,7 +163,7 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	body := getPage(t, p, "/devices")
 	for _, want := range []string{
 		`href="#device-dev-1"`, `id="device-dev-1"`, "synced 2h ago", "laptop.local", "never synced",
-		"/sessions?device=Laptop&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?last=30d"`,
+		"/sessions?device=Laptop&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?device=Laptop&amp;last=30d"`,
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=default"`,
 		`action="/devices/dev-1/rename"`, `action="/devices/dev-1/revoke"`, `action="/devices/dev-9/rename"`,
 		"No sessions from this device in this window.",

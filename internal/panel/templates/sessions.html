@@ -32,6 +32,8 @@
       <div class="feed-tools">
         {{template "named-choices" (list "Sort by" .Sorts)}}
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">Open project page</a>{{end}}
+        {{if and .Subagents .Sessions}}<p class="note">{{.Subagents}} not listed. <a href="{{.SubagentsURL}}">List them too</a></p>{{end}}
+        {{if .GroupURL}}<p class="note">Subagents are listed too. <a href="{{.GroupURL}}">Only sessions you started</a></p>{{end}}
         <button class="btn feed-toggle" type="button" aria-expanded="false">Filter and sort</button>
       </div>
     </header>
@@ -48,7 +50,7 @@
            title="{{.Full}}">{{template "session-cells" .}}</a>
       {{else}}
         <div class="empty empty-page">
-          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else}}No sessions match these filters.{{end}}
+          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else if .Subagents}}You started no sessions with these filters. <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
           {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">Clear all filters</a>{{end}}{{end}}
         </div>
       {{end}}

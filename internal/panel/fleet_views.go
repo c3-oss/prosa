@@ -106,11 +106,10 @@ func spendFigure(t *tally) (value, note string) {
 // fleetProjects lists the busiest projects of facts. query filters the
 // sessions each count opens.
 func fleetProjects(places []*placeSum, fam *families, limit int, query url.Values) []projectRow {
-	last := query.Get("last")
 	out := make([]projectRow, 0, limit)
 	for _, ps := range places[:min(limit, len(places))] {
 		out = append(out, projectRow{
-			Name: ps.Name, Land: fam.land(ps.place), URL: withQuery(ps.URL(), url.Values{"last": {last}}),
+			Name: ps.Name, Land: fam.land(ps.place), URL: withQuery(ps.URL(), placeQuery(query)),
 			SessionsURL: withQuery("/sessions", query, "place", ps.Slug),
 			Sessions:    formatPanelInt(ps.Sessions), Hours: formatHours(ps.Busy().Hours()),
 			Tokens: formatTokensCompact(ps.Tokens), Spend: spendLabel(ps.Cost), SpendFull: costSummaryLabel(ps.Cost),
