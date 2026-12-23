@@ -422,7 +422,7 @@ func TestHoursStopAtTheWindow(t *testing.T) {
 		testFact("across", "github.com/b/y", since.Add(-30*time.Minute), time.Hour, 3),
 		testFact("left open", "github.com/a/x", since.Add(-2*time.Hour), 30*time.Hour, 1),
 	}
-	win := factWindow{Since: since, Until: since.Add(12 * time.Hour), From: since.Add(-12 * time.Hour), Compare: true, Facts: facts}
+	win := factWindow{Since: since, Until: since.Add(12 * time.Hour), From: since.Add(-12 * time.Hour), To: since.Add(-1), Compare: true, Facts: facts}
 
 	now, before := win.now(factFilter{}), win.before(factFilter{})
 	require.Equal(t, int64(1), now.sum().Sessions, "a session belongs to the window it started in")

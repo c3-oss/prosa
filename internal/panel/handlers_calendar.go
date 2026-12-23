@@ -12,52 +12,76 @@ import (
 // one left open for weeks still shows.
 const calLookBack = 31
 
-// handleCalendar renders the work of a day, week, month or year at the time it
-// happened, from the session index.
+// handleCalendar sends links to the calendar to its place on Home.
 func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
-	r, devices := p.withDevices(r)
 	q := r.URL.Query()
+	if !validCalView(q.Get("view")) {
+		q.Set("view", homeCalendar)
+	}
+	http.Redirect(w, r, withQuery("/", q), http.StatusFound)
+}
+
+// homeCalendar draws the work of a day, week, month or year at the time it
+// happened. The period takes the place of the window.
+func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request) {
+	r, devices := p.withDevices(r)
+	q := stripQuery(r.URL.Query(), "session", "page", "year", "region", "last", "day")
 	per := newCalPeriod(p.calendarView(r), q.Get("date"), nowFn())
-	loadFrom := addDays(per.PrevStart, -calLookBack).UTC()
+	q.Set("view", per.View)
+	if !per.Anchor.Before(per.Today) {
+		q.Del("date")
+	}
+
+	calFrom, yearFrom := addDays(per.PrevStart, -calLookBack), yearStart(nowFn())
+	loadFrom, strip := calFrom, per.View != calYear
+	ready := strip && (p.index.covers(yearFrom.Add(-openCutoff)) || r.URL.Query().Get("year") != "")
+	if from := yearFrom.Add(-openCutoff); ready && from.Before(loadFrom) {
+		loadFrom = from
+	}
 	all, err := p.index.Facts(r.Context(), loadFrom)
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		slog.Error("calendar session index failed", "err", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	sel := pickFilters(q)
-	up := p.index.lineage()
-	facts := foldSubagents(factFilter{
-		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-		Since: loadFrom, Until: per.Now,
-	}.apply(all), up)
-	window := factsBetween(all, per.Start, per.End)
-	own := factsBetween(facts, per.Start, per.End)
-
-	_, regions := sumPlaces(own, measureSessions)
-	names := make([]string, 0, len(regions))
-	for _, rs := range regions {
-		names = append(names, rs.Name)
+	until := per.End.Add(-1)
+	if per.Now.Before(until) {
+		until = per.Now
 	}
-	links := calLinks{q: stripQuery(q, "session", "page", "last"), today: per.Today}
+	wf := p.pageOf(q, factWindow{
+		Since: per.Start, Until: until, From: per.PrevStart, To: per.PrevTo.Add(-1), Compare: true, Facts: all, up: p.index.lineage(),
+	}, windowSince(per.Start, per.Now))
+	measure := wf.Now.measure(validMeasure(q.Get("by")))
+	places, regions := wf.Now.places(measure)
+	pool := wf.between(all, loadFrom, per.Now)
+	fam := p.familiesFor(r, regionsOf(pool, regions))
+
+	links := calLinks{q: stripQuery(q, "view", "date"), today: per.Today}
 	d := &calDrawing{
-		period: per, work: newCalWork(facts, up, per.Now), fam: p.familiesFor(r, names), links: links,
-		carry: stripQuery(links.q, "view", "date", "project"),
+		period: per, work: newCalWork(foldSubagents(wf.between(all, calFrom, per.Now), wf.up), wf.up, per.Now), fam: fam, links: links,
+		carry: stripQuery(links.q, "project", "by"),
 	}
 	segs := d.work.segments(per.Start, per.End)
 
-	data := map[string]any{
-		"Title":   "Calendar",
-		"Nav":     "calendar",
-		"CSRF":    p.csrfFromRequest(r),
-		"Heading": per.Title(),
-		"View":    per.View,
-		"Steps":   links.nav(per),
-		"Filters": p.calendarFilters(r, per, links, sel, devices, window),
-		"Figures": d.figures(own, factsBetween(facts, per.PrevStart, per.PrevTo)),
-		"Before":  per.Before(),
-		"Shares":  d.shares(segs),
-		"Empty":   len(own) == 0 && len(segs) == 0 && len(d.work.openIn(per.Start, per.End)) == 0,
+	data := p.homeData(r, wf, q, per.Phrase(), measure, places, fam)
+	data["View"], data["Views"] = per.View, homeViews(q, homeCalendar, q.Get("date"))
+	data["Filters"] = p.calendarFilters(r, per, links, wf.choice, devices, factsBetween(all, per.Start, per.End))
+	data["Calendar"], data["Heading"], data["Steps"] = true, per.Title(), links.nav(per)
+	data["DayField"], data["Hidden"] = "date", dayFormFields(q)
+	data["Empty"] = len(wf.Now.Facts) == 0 && len(segs) == 0 && len(d.work.openIn(per.Start, per.End)) == 0
+	data["NoStrip"] = !strip
+	if ready {
+		marked := ""
+		if per.View == calDay {
+			marked = per.Start.Format(time.DateOnly)
+		}
+		data["Year"] = buildYearStrip(pool, yearFrom, span{per.Start, per.End.Add(-1)}, per.Now, measure, marked, func(date string) string {
+			day, _ := parseDay(date)
+			return links.at(per.View, day) + "#days"
+		})
 	}
 	switch per.View {
 	case calMonth:
@@ -71,7 +95,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	default:
 		data["Grid"] = d.grid()
 	}
-	p.render(w, r, "calendar", data)
+	p.render(w, r, "home", data)
 }
 
 // calendarView resolves ?view=, then the saved view. A link to a given date
@@ -99,25 +123,28 @@ func (p *Panel) calendarView(r *http.Request) string {
 }
 
 func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, c filterChoice, devices deviceNames, window []*fact) pageFilters {
-	active := buildDashboardActiveFilters(links.q, "/calendar", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
+	own := cloneValues(links.q)
+	own.Set("view", per.View)
+	if per.Anchor.Before(per.Today) {
+		own.Set("date", per.Anchor.Format(time.DateOnly))
+	}
+	active := buildDashboardActiveFilters(own, "/", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
 	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
-	pf := newPageFilters(r, "/calendar", "", active, "", menus...)
-	hidden := pf.Hidden[:0]
+	pf := newPageFilters(r, "/", "", active, "", menus...)
+	hidden := []hiddenField{{"view", per.View}}
 	for _, h := range pf.Hidden {
 		if h.Name != "last" && h.Name != "view" {
 			hidden = append(hidden, h)
 		}
 	}
-	pf.Hidden = append(hidden, hiddenField{"view", per.View})
-	pf.Windows = nil
+	pf.Hidden, pf.Window, pf.Windows = hidden, per.Title(), nil
 	for _, v := range calViews {
-		date := addDays(per.End, -1)
 		pf.Windows = append(pf.Windows, choice{
-			Value: v.Value, Label: v.Label, Title: "Show one " + strings.ToLower(v.Label), URL: links.at(v.Value, date), Current: v.Value == per.View,
+			Value: v.Value, Label: v.Label, Title: "Show one " + strings.ToLower(v.Label), URL: links.at(v.Value, addDays(per.End, -1)), Current: v.Value == per.View,
 		})
 	}
 	if len(active) > 0 {
-		pf.Clear = withQuery("/calendar", stripQuery(links.q, "agent", "project", "profile", "device", "device_name", "device_id"))
+		pf.Clear = withQuery("/", stripQuery(own, filterParams...))
 	}
 	return pf
 }
@@ -127,34 +154,4 @@ func factsBetween(facts []*fact, from, to time.Time) []*fact {
 	lo := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(to) })
 	hi := sort.Search(len(facts), func(i int) bool { return facts[i].Start.Before(from) })
 	return facts[lo:max(lo, hi)]
-}
-
-func (d *calDrawing) figures(own, prev []*fact) []figure {
-	p := d.period
-	now, before := sumFacts(own), sumFacts(prev)
-	items, prevItems := d.work.startedIn(p.Start, p.End), d.work.startedIn(p.PrevStart, p.PrevTo)
-	hours, prevHours := d.work.hoursIn(p.Start, p.End), d.work.hoursIn(p.PrevStart, p.PrevTo)
-	note := "with a session running"
-	if len(d.work.openIn(p.Start, p.End)) > 0 {
-		note = "not counting sessions open for 12 hours or more"
-	}
-	started := "no subagents"
-	if n := subagentCount(own); n > 0 {
-		started = "with " + pluralizeInt(n, "subagent", "subagents")
-	}
-	spend, spendNote := spendFigure(now)
-	// A percentage says nothing against a span with next to no work.
-	compare := len(prevItems)*10 >= len(items)
-	delta := func(measure string, now, before float64) *kpiDelta {
-		if !compare {
-			return nil
-		}
-		return measureDelta(measure, now, before)
-	}
-	return []figure{
-		{Label: "Sessions you started", Value: formatPanelInt(int64(len(items))), Note: started, Delta: delta(measureSessions, float64(len(items)), float64(len(prevItems)))},
-		{Label: "Hours", Value: formatHours(hours), Note: note, Delta: delta(measureHours, hours, prevHours)},
-		{Label: "Tokens", Value: formatTokensCompact(now.Tokens), Title: formatPanelInt(now.Tokens), Note: "subagents included", Delta: delta(measureTokens, float64(now.Tokens), float64(before.Tokens))},
-		{Label: "Spend", Value: spend, Title: costSummaryLabel(now.Cost), Note: spendNote, Delta: delta(measureSpend, now.usd(), before.usd())},
-	}
 }

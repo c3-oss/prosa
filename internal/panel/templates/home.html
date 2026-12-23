@@ -4,26 +4,29 @@
 {{define "content"}}
 <div class="page page-home">
   <header class="head">
-    <h1>{{.Headline}}</h1>
+    <div class="head-line home-head">
+      <h1>{{.Headline}}</h1>
+      {{template "choices" (list "Show the work as" .Views)}}
+    </div>
     {{template "filters" .Filters}}
   </header>
 
   {{template "figure-choices" .Measures}}
 
-  {{with .Year}}
+  {{if .NoStrip}}{{else}}{{with .Year}}
   <section class="year" id="year" aria-label="The last year, day by day">
     <div class="year-scroll">
       <div class="year-grid" role="group" aria-label="Each day of the last year. Arrow keys move between days." data-right="7" data-down="1" style="--weeks: {{.Weeks}}">
         <span class="year-weekday" style="grid-row: 2">Mon</span><span class="year-weekday" style="grid-row: 4">Wed</span><span class="year-weekday" style="grid-row: 6">Fri</span>
         {{range .Months}}<span class="year-month" style="grid-column: {{.Column}} / span 3">{{.Label}}</span>{{end}}
         {{range .Days}}<a class="year-day relief level-{{.Level}}{{if .Marked}} is-marked{{end}}" href="{{.URL}}" title="{{.Title}}" tabindex="{{if .First}}0{{else}}-1{{end}}" style="grid-area: {{.Row}} / {{.Column}}"></a>{{end}}
-        {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="grid-column: {{.WinFrom}} / -1"></span>{{end}}
+        {{if .WinFrom}}<span class="year-window" title="{{$.Filters.Window}}" style="grid-column: {{.WinFrom}} / {{.WinTo}}"></span>{{end}}
       </div>
     </div>
     <div class="year-facts">
       <form class="day-pick" action="/#days" method="get">
         {{range $.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-        <label>Go to a day <input class="input" type="date" name="day" value="{{.Marked}}" max="{{.Today}}"></label>
+        <label>Go to a day <input class="input" type="date" name="{{$.DayField}}" value="{{.Marked}}" max="{{.Today}}"></label>
       </form>
       {{if .Peak.Date}}<p>Busiest day of the year: <a href="{{.Peak.URL}}">{{.Peak.Title}}</a></p>{{end}}
       {{if gt .Streak 1}}<p>{{.Streak}} days in a row with sessions</p>{{end}}
@@ -31,9 +34,10 @@
   </section>
   {{else}}
   <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="load" hx-select="#year" hx-swap="outerHTML">Loading the year</div>
-  {{end}}
+  {{end}}{{end}}
 
   <div class="with-aside" id="days">
+    {{if .Calendar}}<section aria-label="{{.Heading}}">{{template "calendar" .}}</section>{{else}}
     <section aria-label="Day by day">
       {{if .From}}<p class="days-from"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
       {{if .Empty}}
@@ -64,6 +68,7 @@
       </ol>
       {{end}}
     </section>
+    {{end}}
 
     <aside class="aside">
       {{if .Projects}}

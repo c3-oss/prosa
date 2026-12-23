@@ -1,58 +1,5 @@
-/* Hours by project */
-.cal-shares {
-  display: flex;
-  gap: var(--tile-gap);
-  margin-block: var(--space-4);
-}
-
-.cal-shares li {
-  flex-basis: 0;
-  min-width: 5px;
-  container: share / inline-size;
-}
-
-.cal-shares a,
-.cal-share-rest {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  height: 36px;
-  overflow: hidden;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-  text-decoration: none;
-}
-
-.cal-shares i {
-  flex: 0 0 100%;
-  height: 10px;
-  margin-bottom: 4px;
-  border-radius: var(--radius-small);
-  background: var(--land);
-}
-
-.cal-shares a:hover .cal-share-name {
-  text-decoration: underline;
-}
-
-.cal-share-name {
-  max-width: 100%;
-  overflow: hidden;
-  font-weight: var(--w-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cal-share-value {
-  color: var(--text-2);
-  white-space: nowrap;
-}
-
-@container share (max-width: 78px) {
-  .cal-share-name,
-  .cal-share-value {
-    display: none;
-  }
+.cal-head {
+  margin-bottom: var(--space-3);
 }
 
 /* Day and week */
@@ -531,6 +478,7 @@ a.cal-day:hover strong {
   gap: 5px;
   min-height: 128px;
   padding: 7px 7px 8px;
+  container: date / inline-size;
   border-radius: var(--radius-tile);
   background: var(--bg-elev-1);
   color: var(--text-1);
@@ -566,6 +514,17 @@ a.cal-date:hover {
   align-items: baseline;
   justify-content: space-between;
   padding: 0 3px;
+}
+
+.cal-date-head > span {
+  white-space: nowrap;
+}
+
+/* The full count stays in the title of the date. */
+@container date (max-width: 165px) {
+  .cal-date small {
+    display: none;
+  }
 }
 
 .cal-date-head strong {

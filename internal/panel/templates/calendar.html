@@ -1,36 +1,18 @@
-{{define "calendar"}}{{template "base" .}}{{end}}
-{{define "side"}}{{end}}
-
-{{define "content"}}
-<div class="page page-calendar is-{{.View}}">
-  <header class="head">
-    <div class="head-line">
-      <h1>{{.Heading}}</h1>
-      <nav class="steps" aria-label="Move through time">
-        <a class="btn btn-icon" href="{{.Steps.Prev}}" aria-label="{{.Steps.PrevLabel}}" title="{{.Steps.PrevLabel}}" rel="prev">{{template "i-left"}}</a>
-        {{if .Steps.Next}}<a class="btn btn-icon" href="{{.Steps.Next}}" aria-label="{{.Steps.NextLabel}}" title="{{.Steps.NextLabel}}" rel="next">{{template "i-right"}}</a>
-        {{else}}<span class="btn btn-icon is-off" aria-hidden="true">{{template "i-right"}}</span>{{end}}
-        {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}">Today</a>{{end}}
-      </nav>
-    </div>
-    {{template "filters" .Filters}}
+{{/* The calendar on Home: a grid of hours for a day or a week, a month of dates,
+     and a year of small months. Dot is the data of the page. */}}
+{{define "calendar"}}
+<div class="calendar is-{{.View}}">
+  <header class="head-line cal-head">
+    <h2>{{.Heading}}</h2>
+    <nav class="steps" aria-label="Move through time">
+      <a class="btn btn-icon" href="{{.Steps.Prev}}#days" aria-label="{{.Steps.PrevLabel}}" title="{{.Steps.PrevLabel}}" rel="prev">{{template "i-left"}}</a>
+      {{if .Steps.Next}}<a class="btn btn-icon" href="{{.Steps.Next}}#days" aria-label="{{.Steps.NextLabel}}" title="{{.Steps.NextLabel}}" rel="next">{{template "i-right"}}</a>
+      {{else}}<span class="btn btn-icon is-off" aria-hidden="true">{{template "i-right"}}</span>{{end}}
+      {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}#days">Today</a>{{end}}
+    </nav>
   </header>
-
-  {{template "figures" .Figures}}
-
-  {{if .Shares}}
-  <ul class="cal-shares" aria-label="Hours by project">
-    {{range .Shares}}
-      <li style="flex-grow: {{.Grow}}"{{if .Slug}} data-place="{{.Slug}}"{{end}} title="{{.Title}}">
-        {{if .URL}}<a href="{{.URL}}"><i class="{{.Land}}"></i><span class="cal-share-name">{{.Name}}</span> <span class="cal-share-value">{{.Value}}</span></a>
-        {{else}}<span class="cal-share-rest"><i class="{{.Land}}"></i><span class="cal-share-name">{{.Name}}</span> <span class="cal-share-value">{{.Value}}</span></span>{{end}}
-      </li>
-    {{end}}
-  </ul>
-  {{end}}
-
   {{if .Empty}}
-    <p class="empty empty-page">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}">Go to the {{.View}} before</a>.{{end}}</p>
+    <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or move to another {{.View}}.{{else}}<a href="{{.Steps.Prev}}#days">Go to the {{.View}} before</a>.{{end}}</p>
   {{else if .Grid}}{{template "cal-grid" .}}
   {{else if .Month}}{{template "cal-month" .Month}}
   {{else}}{{template "cal-year" .}}{{end}}

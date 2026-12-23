@@ -94,11 +94,12 @@ func (s selection) shares() map[string]float64 {
 // factWindow is every session of a page's window and of the one before it,
 // and of the hours before both, for those still running when they begin.
 type factWindow struct {
-	Since, Until, From time.Time
-	Compare            bool
-	Facts              []*fact
-	up                 lineage
-	badWindow          bool
+	Since, Until time.Time
+	From, To     time.Time // the window compared with
+	Compare      bool
+	Facts        []*fact
+	up           lineage
+	badWindow    bool
 }
 
 func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
@@ -106,7 +107,7 @@ func (p *Panel) loadWindow(r *http.Request, last string) (factWindow, error) {
 	if err != nil {
 		return factWindow{badWindow: true}, err
 	}
-	win := factWindow{Since: since, Until: until, From: since, Compare: last != "all"}
+	win := factWindow{Since: since, Until: until, From: since, To: since.Add(-1), Compare: last != "all"}
 	if win.Compare {
 		win.From = since.Add(-until.Sub(since))
 	}
@@ -135,7 +136,7 @@ func (win factWindow) before(ff factFilter) selection {
 	if !win.Compare {
 		return selection{}
 	}
-	ff.Since, ff.Until = win.From, win.Since.Add(-1)
+	ff.Since, ff.Until = win.From, win.To
 	return ff.pick(win.Facts)
 }
 
@@ -164,6 +165,17 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 		return nil
 	}
 
+	wf := p.pageOf(q, win, last)
+	choice := wf.choice
+	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
+	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
+	menus := p.menus(r, choice, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
+	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
+	return wf
+}
+
+// pageOf picks the sessions of a window that the filters of q leave.
+func (p *Panel) pageOf(q url.Values, win factWindow, last string) *pageFacts {
 	choice := pickFilters(q)
 	wf := &pageFacts{
 		factWindow: win, Last: last, Params: q, choice: choice,
@@ -172,11 +184,6 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 		},
 	}
 	wf.Now, wf.Prev = win.now(wf.Scope), win.before(wf.Scope)
-	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
-	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
-	menus := p.menus(r, choice, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
-	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
-
 	wf.Query = url.Values{"last": {last}}
 	for _, key := range []string{"agent", "project", "profile", "device"} {
 		if v := q[key]; len(v) > 0 {

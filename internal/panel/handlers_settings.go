@@ -195,6 +195,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 	for _, key := range []string{
 		themePrefKey,
 		shapePrefKey,
+		homeViewKey,
 		calendarViewKey,
 		windowDefaultKey,
 		windowPageKey(windowPageHome),

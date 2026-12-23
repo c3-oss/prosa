@@ -141,7 +141,7 @@ func TestHeadlinesFollowTheMeasure(t *testing.T) {
 	}
 	line := func(measure string, facts []*fact) string {
 		places, _ := sumPlaces(facts, measure)
-		return homeHeadline("30d", measure, places, sumFacts(facts))
+		return homeHeadline(windowPhrase("30d"), measure, places, sumFacts(facts))
 	}
 	require.Equal(t, "In the last 30 days, 60% of your sessions were in big, then heavy", line(measureSessions, facts))
 	require.Contains(t, line(measureTokens, facts), "of your tokens were in heavy, then big")

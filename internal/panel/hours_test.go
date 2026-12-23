@@ -114,7 +114,7 @@ func TestCalendarDrawsASessionThatStartsAtMidnight(t *testing.T) {
 		Sessions: []*prosav1.Session{session("moment", midnight, 0), session("evening", midnight.Add(-15*time.Minute), 10*time.Minute)}, TotalCount: 2,
 	}})
 	for _, view := range []string{"day", "week", "month", "year"} {
-		body := getPage(t, p, "/calendar?view="+view+"&date=2026-05-20")
+		body := getPage(t, p, "/?view="+view+"&date=2026-05-20")
 		require.Contains(t, body, "rocket", view)
 		if view == "day" {
 			require.Contains(t, body, ">moment<")
@@ -158,7 +158,7 @@ func TestHoursStopAtTheEndOfTheWindow(t *testing.T) {
 	trend := buildRegionTrend(sel, regions, now.Add(-12*time.Hour), now, regionOptions(measureHours))
 	require.InDelta(t, 1.0/6, sum(trend.Chart.Datasets[0].Values), 1e-9)
 
-	year := buildYearStrip([]*fact{f}, yearStart(now), now, now, measureHours, "", func(string) string { return "" })
+	year := buildYearStrip([]*fact{f}, yearStart(now), span{now, now}, now, measureHours, "", func(string) string { return "" })
 	require.Contains(t, year.Days[len(year.Days)-1].Title, "10m")
 	work := newCalWork([]*fact{f}, nil, now)
 	require.Equal(t, now, work.Blocks[0].End)
@@ -200,10 +200,9 @@ func TestProjectPartsAddUpToTheDay(t *testing.T) {
 	require.Equal(t, []dayBar{{days[0].Bars[0].Land, "a: 1h 30m of 2h", 75}, {days[0].Bars[1].Land, "b: 30m of 2h", 25}}, days[0].Bars)
 	require.Equal(t, "2h", days[0].Places[0].Value, "the project itself ran for two hours")
 
-	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, nil, time.Time{}), fam: newFamilies()}
-	shares := d.shares(d.work.segments(d.period.Start, d.period.End))
-	require.Equal(t, []string{"1h 30m", "30m"}, []string{shares[0].Value, shares[1].Value})
-	require.InDelta(t, d.work.hoursIn(d.period.Start, d.period.End), shares[0].Grow+shares[1].Grow, 1e-3)
+	shares := selection{Facts: facts, Until: nine.Add(8 * time.Hour)}.shares()
+	require.InDelta(t, 1.5, shares["acme/a"], 1e-9)
+	require.InDelta(t, 0.5, shares["acme/b"], 1e-9)
 }
 
 func TestEveryListCountsFoldedSubagents(t *testing.T) {
@@ -450,7 +449,7 @@ func TestDaysGoBackOverASkippedDate(t *testing.T) {
 	require.Equal(t, []string{"26", "27", "28", "29", "", "31", "1"}, dateNumbers(d.month(d.period.Start, nil, 3).Weeks[0]))
 
 	setNow(t, now)
-	year := buildYearStrip(nil, yearStart(now), now, now, measureSessions, "", func(string) string { return "" })
+	year := buildYearStrip(nil, yearStart(now), span{now, now}, now, measureSessions, "", func(string) string { return "" })
 	heat := buildHeatmap(dayRows(nil, heatmapStart(now), now))
 	for _, day := range year.Days {
 		at, err := time.Parse(time.DateOnly, day.Date)

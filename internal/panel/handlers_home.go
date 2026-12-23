@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -14,26 +15,117 @@ const (
 )
 
 // handleHome answers "what did I work on": the window in figures, the year as
-// a strip of days, and each day with its projects and prompts.
+// a strip of days, and the work itself, as a log or on a calendar.
 func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	wf := p.loadPage(w, r, windowPageHome, "/")
-	if wf == nil {
+	view, saved := p.homeView(r)
+	if view == homeCalendar {
+		p.homeCalendar(w, r)
 		return
 	}
-	q := stripQuery(wf.Params, "session", "page", "year", "region")
-	measure := wf.Now.measure(validMeasure(q.Get("by")))
-	carry := wf.Query
+	if saved == homeCalendar && !r.URL.Query().Has("view") {
+		// The links of this page stay on the log.
+		r = r.Clone(r.Context())
+		r.URL.RawQuery = strings.TrimPrefix(withQuery("", r.URL.Query(), "view", homeLog), "?")
+	}
+	p.homeLog(w, r)
+}
 
-	places, regions := wf.Now.places(measure)
+// homeView resolves ?view=, then what else the address asks for, then the saved
+// choice, which it returns too when it had to look.
+func (p *Panel) homeView(r *http.Request) (view, saved string) {
+	q := r.URL.Query()
+	s, ok := p.cookie.FromRequest(r)
+	if !ok {
+		return homeLog, ""
+	}
+	switch view := q.Get("view"); {
+	case view == homeLog || view == homeCalendar:
+		p.setPreference(r.Context(), s.Email, homeViewKey, view)
+		return view, ""
+	case validCalView(view):
+		if q.Get("date") == "" {
+			p.setPreference(r.Context(), s.Email, homeViewKey, homeCalendar)
+		}
+		return homeCalendar, ""
+	}
+	prefs, err := p.preferencesFor(r.Context(), s.Email)
+	if err != nil {
+		slog.Warn("preferences.get failed", "email", s.Email, "err", err)
+	}
+	saved = prefs[homeViewKey]
+	if saved == homeCalendar && !q.Has("last") && !q.Has("day") {
+		return homeCalendar, saved
+	}
+	return homeLog, saved
+}
+
+// homeViews switches between the two and keeps the filters and the day.
+func homeViews(q url.Values, current, date string) []choice {
+	q = stripQuery(q, "last", "day", "date", "view")
+	return []choice{
+		{Value: homeLog, Label: "Log", Title: "Each day with its projects and prompts", URL: withQuery("/", q, "view", homeLog, "day", date), Current: current == homeLog},
+		{Value: homeCalendar, Label: "Calendar", Title: "The work at the time it happened", URL: withQuery("/", q, "view", homeCalendar, "date", date), Current: current == homeCalendar},
+	}
+}
+
+// homeData is what both views share: the headline, the figures and the lists
+// beside the work. q is the page's own address.
+func (p *Panel) homeData(r *http.Request, wf *pageFacts, q url.Values, lead, measure string, places []*placeSum, fam *families) map[string]any {
+	total, carry := wf.Now.sum(), wf.Query
+	shown := places[:min(homePlaces, len(places))]
+	agents, _ := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
+		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
+	})
+	models, modelCount := countBy(wf.Now.Facts, homeCounts, factModel, func(k string) barRow {
+		return barRow{Name: displayModel(k), Title: k}
+	})
+	projects := buildIndex(shown, mapOptions{
+		Measure: measure, Families: fam, Total: total.amount(measure),
+		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), carry) },
+	})
+	for i, ps := range shown {
+		projects[i].Slug = ps.Slug
+	}
+	return map[string]any{
+		"Title":    "Home",
+		"Nav":      "home",
+		"CSRF":     p.csrfFromRequest(r),
+		"Headline": homeHeadline(lead, measure, places, total),
+		"Measures": buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure),
+		"Measure":  measure,
+		"YearURL":  withQuery("/", q, "year", "1"),
+		"Projects": projects, "ProjectCount": len(projectsOnly(places)),
+		"ProjectsURL": withQuery("/projects", carry, "by", measureParam(measure)),
+		"Agents":      agents,
+		"Models":      models, "ModelCount": modelCount,
+		"ModelsURL": withQuery("/insights/models", carry),
+	}
+}
+
+func regionsOf(facts []*fact, regions []*regionSum) []string {
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
 		names = append(names, rs.Name)
 	}
-	total := wf.Now.sum()
+	for _, f := range facts {
+		names = append(names, f.Place.Region)
+	}
+	return dedupe(names)
+}
+
+// homeLog lists the days of the window, each with its projects and prompts.
+func (p *Panel) homeLog(w http.ResponseWriter, r *http.Request) {
+	wf := p.loadPage(w, r, windowPageHome, "/")
+	if wf == nil {
+		return
+	}
+	q := stripQuery(wf.Params, "session", "page", "year", "region", "date")
+	measure := wf.Now.measure(validMeasure(q.Get("by")))
+	places, regions := wf.Now.places(measure)
 
 	// The year needs far more sessions than the window. A cold index answers
 	// without it and the page asks again.
@@ -60,21 +152,18 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pool = wf.between(all, loadFrom, wf.Until)
-		for _, f := range pool {
-			names = append(names, f.Place.Region)
-		}
 	}
-	fam := p.familiesFor(r, dedupe(names))
+	fam := p.familiesFor(r, regionsOf(pool, regions))
 
 	dayURL := func(date string) string { return withQuery("/", q, "day", date) + "#days" }
 	o := dayOptions{
 		Measure: measure, Up: wf.up, Families: fam,
-		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), carry) },
+		PlaceURL: func(slug string) string { return withQuery(placeURL(slug), wf.Query) },
 		SessionURL: func(f *fact) string {
 			return "/sessions?" + url.Values{"last": {coveringWindow(f.Start)}, "place": {f.Place.Slug}, "session": {f.ID}}.Encode()
 		},
 		CalendarURL: func(date string) string {
-			return withQuery("/calendar", stripQuery(carry, "last"), "view", "day", "date", date)
+			return withQuery("/", stripQuery(q, "last", "day"), "view", calDay, "date", date) + "#days"
 		},
 	}
 	until, since := wf.Until, wf.Since
@@ -86,45 +175,22 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	days, earlier := buildDays(pool, since, until, o)
 
-	var year *yearStrip
+	chosen := ""
+	if dayGiven {
+		chosen = day.Format(time.DateOnly)
+	}
+	data := p.homeData(r, wf, q, windowPhrase(wf.Last), measure, places, fam)
+	data["View"], data["Views"] = homeLog, homeViews(q, homeLog, chosen)
+	if wf.Filters.Clear != "" {
+		wf.Filters.Clear = withQuery("/", stripQuery(q, filterParams...))
+	}
+	data["Filters"] = wf.Filters
 	if ready {
-		mark := ""
-		if dayGiven {
-			mark = day.Format(time.DateOnly)
-		}
-		year = buildYearStrip(pool, yearFrom, wf.Since, wf.Until, measure, mark, dayURL)
+		data["Year"] = buildYearStrip(pool, yearFrom, span{wf.Since, wf.Until}, wf.Until, measure, chosen, dayURL)
 	}
-
-	shown := places[:min(homePlaces, len(places))]
-	mo := mapOptions{Measure: measure, Families: fam, Total: total.amount(measure), PlaceURL: o.PlaceURL}
-	agents, _ := countBy(wf.Now.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
-		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
-	})
-	models, modelCount := countBy(wf.Now.Facts, homeCounts, factModel, func(k string) barRow {
-		return barRow{Name: displayModel(k), Title: k}
-	})
-
-	data := map[string]any{
-		"Title":     "Home",
-		"Nav":       "home",
-		"CSRF":      p.csrfFromRequest(r),
-		"Filters":   wf.Filters,
-		"Headline":  homeHeadline(wf.Last, measure, places, total),
-		"Measures":  buildMeasures("/", q, wf, wf.Now, wf.Prev, total, measure),
-		"Measure":   measure,
-		"Year":      year,
-		"YearURL":   withQuery("/", q, "year", "1"),
-		"Days":      days,
-		"From":      dayHeading(day, dayGiven),
-		"LatestURL": withQuery("/", q, "day", ""),
-		"Projects":  buildIndex(shown, mo), "ProjectCount": len(projectsOnly(places)),
-		"ProjectsURL": withQuery("/projects", carry, "by", measureParam(measure)),
-		"Agents":      agents,
-		"Models":      models, "ModelCount": modelCount,
-		"ModelsURL": withQuery("/insights/models", carry),
-		"Hidden":    dayFormFields(q),
-		"Empty":     len(days) == 0,
-	}
+	data["DayField"], data["Hidden"] = "day", dayFormFields(q)
+	data["Days"], data["Empty"] = days, len(days) == 0
+	data["From"], data["LatestURL"] = dayHeading(day, dayGiven), withQuery("/", q, "day", "")
 	if earlier != "" {
 		data["EarlierURL"] = withQuery("/", q, "day", earlier)
 	}

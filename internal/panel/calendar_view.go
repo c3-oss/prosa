@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"cmp"
 	"fmt"
 	"html/template"
 	"math"
@@ -108,12 +107,6 @@ type calMonthView struct {
 	Hours    string
 	URL      string
 	Future   bool
-}
-
-type calShare struct {
-	Name, Land, Slug, URL, Title string
-	Value                        string
-	Grow                         float64
 }
 
 // calDrawing holds what every view needs to draw the work of a period.
@@ -311,7 +304,7 @@ func (d *calDrawing) grid() *calGrid {
 func isWeekend(t time.Time) bool { return t.Weekday() == time.Saturday || t.Weekday() == time.Sunday }
 
 func (l calLinks) day(date time.Time) string {
-	return withQuery("/calendar", l.q, "view", calDay, "date", date.Format(time.DateOnly))
+	return withQuery("/", l.q, "view", calDay, "date", date.Format(time.DateOnly))
 }
 
 func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*calSegment]string) calTile {
@@ -571,43 +564,4 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 		v.Weeks = append(v.Weeks, week)
 	}
 	return v
-}
-
-const calShares = 7
-
-// shares splits the hours of the period by project. Time that several share is
-// divided between them.
-func (d *calDrawing) shares(segs map[string][]*calSegment) []calShare {
-	var all []*calSegment
-	for _, s := range segs {
-		all = append(all, s...)
-	}
-	from, to := d.period.Start, d.period.End
-	hours := map[string]float64{}
-	ranked := slices.DeleteFunc(d.work.rankPlaces(all, nil, from, to), func(ph *placeHours) bool {
-		hours[ph.Place.Slug] = d.work.shareIn(ph.Place.Slug, from, to)
-		return hours[ph.Place.Slug] <= 0
-	})
-	slices.SortStableFunc(ranked, func(a, b *placeHours) int { return cmp.Compare(hours[b.Place.Slug], hours[a.Place.Slug]) })
-	whole := calHours(d.work.hoursIn(from, to))
-	var out []calShare
-	var rest float64
-	for i, ph := range ranked {
-		part := hours[ph.Place.Slug]
-		if i >= calShares {
-			rest += part
-			continue
-		}
-		out = append(out, calShare{
-			Name: ph.Place.Name, Land: d.fam.land(*ph.Place), Slug: ph.Place.Slug, URL: d.projectURL(ph.Place), Value: calHours(part),
-			Title: ph.Place.Name + ": " + calHours(part) + " of " + whole + ", " + pluralizeInt(ph.Sessions, "session", "sessions"), Grow: math.Round(part*1000) / 1000,
-		})
-	}
-	if n := len(ranked) - calShares; n > 0 {
-		out = append(out, calShare{
-			Name: pluralizeInt(n, "other", "others"), Land: "f0 t0", Value: calHours(rest), Grow: math.Round(rest*1000) / 1000,
-			Title: pluralizeInt(n, "other project", "other projects") + ": " + calHours(rest) + " of " + whole,
-		})
-	}
-	return out
 }

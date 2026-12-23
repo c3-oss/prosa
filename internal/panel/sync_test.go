@@ -301,7 +301,7 @@ func TestRowsCountTheSubagentsThatThePageCounts(t *testing.T) {
 	server.push("near", "parent", testRocket, noon.Add(time.Minute), 7)
 	server.push("away", "parent", testAnvil, noon.Add(2*time.Minute), 9)
 
-	for _, page := range []string{"/calendar?view=day", "/sessions?last=7d", "/?last=7d", "/profiles?last=7d&agent=claude-code&profile=work"} {
+	for _, page := range []string{"/?view=day", "/sessions?last=7d", "/?last=7d", "/profiles?last=7d&agent=claude-code&profile=work"} {
 		want := `title="116 tokens, with its subagents"`
 		if page == "/?last=7d" { // a project's day has its own share
 			want = `title="107 tokens, with its subagents in this project that day"`
@@ -332,7 +332,7 @@ func TestRowsCountASubagentPastTheFilter(t *testing.T) {
 	server.push("between", "top", testAnvil, noon.Add(time.Minute), 7)
 	server.push("last", "between", testRocket, noon.Add(2*time.Minute), 9)
 	for _, page := range []string{
-		"/calendar?view=day&project=rocket", "/sessions?last=7d&project=rocket", "/?last=7d&project=rocket", "/projects/acme/rocket?last=7d", "/insights/delegation?last=7d&project=rocket",
+		"/?view=day&project=rocket", "/sessions?last=7d&project=rocket", "/?last=7d&project=rocket", "/projects/acme/rocket?last=7d", "/insights/delegation?last=7d&project=rocket",
 	} {
 		require.Contains(t, getPage(t, p, page), `title="109 tokens, with its subagents`, page)
 	}
@@ -441,8 +441,8 @@ func TestDeviceNamesBecomeIDs(t *testing.T) {
 	for _, asked := range reported {
 		require.Equal(t, want, asked)
 	}
-	for _, page := range []string{"/", "/projects", "/calendar", "/sessions", "/insights", "/profiles", "/projects/acme/rocket"} {
-		body := getPage(t, p, page+"?device=Laptop")
+	for _, page := range []string{"/?", "/projects?", "/?view=calendar&", "/sessions?", "/insights?", "/profiles?", "/projects/acme/rocket?"} {
+		body := getPage(t, p, page+"device=Laptop")
 		require.NotContains(t, body, "device=Laptop", page)
 		require.Contains(t, body, "device=aaaa1111&amp;device=dev-1", page)
 		require.NotContains(t, body, "device=bbbb2222", page)

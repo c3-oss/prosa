@@ -14,6 +14,14 @@ const (
 	calendarViewKey = "calendar.view"
 )
 
+// The two ways Home lays out the work. The choice is saved.
+const (
+	homeLog      = "log"
+	homeCalendar = "calendar"
+
+	homeViewKey = "home.view"
+)
+
 var calViews = []windowOption{{calDay, "Day"}, {calWeek, "Week"}, {calMonth, "Month"}, {calYear, "Year"}}
 
 func validCalView(v string) bool {
@@ -89,13 +97,30 @@ func (p calPeriod) Title() string {
 	return p.Start.Format("2") + " to " + last.Format("2 January 2006")
 }
 
-// Before names what the figures are compared with.
-func (p calPeriod) Before() string {
-	name := map[string]string{calDay: "day", calWeek: "week", calMonth: "month", calYear: "year"}[p.View]
-	if p.PrevTo.Before(p.Start) {
-		return "the " + name + " before, up to the same point"
+// Phrase opens a sentence about the period.
+func (p calPeriod) Phrase() string {
+	last := addDays(p.End, -1)
+	switch {
+	case p.View == calDay && p.Current():
+		return "Today"
+	case p.View == calDay && p.End.Equal(p.Today):
+		return "Yesterday"
+	case p.View == calDay:
+		return "On " + dayBucket(p.Start)
+	case p.View == calMonth && p.Current():
+		return "This month"
+	case p.View == calMonth && p.Start.Year() == p.Today.Year():
+		return "In " + p.Start.Format("January")
+	case p.View == calMonth:
+		return "In " + p.Start.Format("January 2006")
+	case p.View == calYear && p.Current():
+		return "This year"
+	case p.View == calYear:
+		return "In " + p.Start.Format("2006")
+	case p.Current():
+		return "In the last 7 days"
 	}
-	return "the " + name + " before"
+	return "From " + p.Start.Format("2 Jan") + " to " + last.Format("2 Jan")
 }
 
 // calLinks builds the calendar's own URLs. The filters of q carry over.
@@ -109,7 +134,7 @@ func (l calLinks) at(view string, date time.Time) string {
 	if date.Before(l.today) {
 		d = date.Format(time.DateOnly)
 	}
-	return withQuery("/calendar", l.q, "view", view, "date", d)
+	return withQuery("/", l.q, "view", view, "date", d)
 }
 
 type calNav struct {

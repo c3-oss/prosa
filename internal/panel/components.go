@@ -71,6 +71,7 @@ type sideItem struct {
 	Value, Share string
 	Note         string // a second line
 	Find         string
+	Slug         string // points at the project on the calendar
 	Current      bool
 }
 

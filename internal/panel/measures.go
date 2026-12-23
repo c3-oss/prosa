@@ -24,7 +24,7 @@ func windowPhrase(last string) string {
 
 // homeHeadline answers "what did I work on" in one sentence, by the
 // chosen measure.
-func homeHeadline(last, measure string, places []*placeSum, total *tally) string {
+func homeHeadline(lead, measure string, places []*placeSum, total *tally) string {
 	noun, verb := measure, "were"
 	if measure == measureSpend {
 		verb = "was"
@@ -32,7 +32,7 @@ func homeHeadline(last, measure string, places []*placeSum, total *tally) string
 	if len(places) == 0 {
 		return "No work recorded in this window"
 	}
-	real, lead := projectsOnly(places), windowPhrase(last)
+	real := projectsOnly(places)
 	if len(real) == 0 {
 		return lead + " you worked outside of any project"
 	}

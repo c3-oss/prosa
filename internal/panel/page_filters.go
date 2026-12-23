@@ -51,6 +51,9 @@ func windowTitle(last string) string {
 	return "Last " + last
 }
 
+// filterParams are the parts of an address that the filter menus set.
+var filterParams = []string{"agent", "project", "profile", "device", "device_name", "device_id"}
+
 func newPageFilters(r *http.Request, action, last string, active []activeFilter, defaultLast string, menus ...filterMenu) pageFilters {
 	q := stripQuery(r.URL.Query(), "page", "session", "day", "year")
 	pf := pageFilters{Action: action, Window: windowTitle(last), Menus: menus}

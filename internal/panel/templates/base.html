@@ -14,7 +14,7 @@
   <script defer src="{{assetPath "sse.js"}}"></script>
   <script defer src="{{assetPath "widgets.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
-  {{if eq .Nav "calendar"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
+  {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
   <script defer src="{{assetPath "transcript.js"}}"></script>
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
@@ -24,7 +24,6 @@
       <a class="brand" href="/">prosa</a>
       <nav class="nav" aria-label="Main">
         <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>Home</a>
-        <a class="tab" href="/calendar"{{if eq .Nav "calendar"}} aria-current="page"{{end}}>Calendar</a>
         <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
         <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>Projects</a>
         <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>Insights</a>

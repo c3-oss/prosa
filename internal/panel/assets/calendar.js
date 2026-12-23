@@ -25,7 +25,7 @@
     list.style.top = Math.max(60, Math.min(from.top, height - box.height - 12)) + 'px';
   }, true);
 
-  const shares = document.querySelector('.cal-shares');
+  const shares = document.querySelector('#days .aside');
   const cal = document.querySelector('.cal');
   if (!shares || !cal) return;
 

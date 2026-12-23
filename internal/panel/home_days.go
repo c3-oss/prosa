@@ -192,7 +192,7 @@ func dayHeading(day time.Time, given bool) string {
 // dayFormFields carries the page's state through the form that picks a day.
 func dayFormFields(q url.Values) []hiddenField {
 	var out []hiddenField
-	for _, key := range []string{"last", "by", "agent", "project", "profile", "device"} {
+	for _, key := range []string{"view", "last", "by", "agent", "project", "profile", "device"} {
 		for _, v := range q[key] {
 			out = append(out, hiddenField{key, v})
 		}

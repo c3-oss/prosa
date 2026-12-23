@@ -53,6 +53,23 @@ func TestCalPeriod(t *testing.T) {
 	require.Equal(t, calTime("2026-05-19", "15:00"), newCalPeriod(calDay, "", now).PrevTo, "today is compared with yesterday until the same time")
 }
 
+func TestCalPhrase(t *testing.T) {
+	now := calTime("2026-05-20", "15:00")
+	for _, tc := range []struct{ view, date, want string }{
+		{calDay, "", "Today"},
+		{calDay, "2026-05-19", "Yesterday"},
+		{calWeek, "", "In the last 7 days"},
+		{calWeek, "2026-05-10", "From 4 May to 10 May"},
+		{calMonth, "", "This month"},
+		{calMonth, "2026-03-02", "In March"},
+		{calMonth, "2025-03-02", "In March 2025"},
+		{calYear, "", "This year"},
+		{calYear, "2025-03-02", "In 2025"},
+	} {
+		require.Equal(t, tc.want, newCalPeriod(tc.view, tc.date, now).Phrase(), tc.view+" "+tc.date)
+	}
+}
+
 func TestCalLinksRoundTrip(t *testing.T) {
 	now := calTime("2026-05-20", "15:00")
 	l := calLinks{q: url.Values{"agent": {"codex"}}, today: localDay(now)}
@@ -232,26 +249,26 @@ func TestCalendarPages(t *testing.T) {
 	started := yesterdayNoon()
 	date := started.Format(time.DateOnly)
 
-	week := getPage(t, p, "/calendar?view=week")
+	week := getPage(t, p, "/?view=week")
 	require.Contains(t, week, "Codex")
 	require.Contains(t, week, `data-place="acme/rocket"`)
 	require.Contains(t, week, "popovertarget=", "two sessions of one project open a list")
 	require.Contains(t, week, "session=two")
 	require.NotContains(t, week, "session=one-child", "subagents stay behind their session")
 
-	day := getPage(t, p, "/calendar?view=day&date="+date)
+	day := getPage(t, p, "/?view=day&date="+date)
 	require.Contains(t, day, started.Format("Monday, 2 January 2006"))
 	require.Contains(t, day, "prompt three")
 
-	require.Contains(t, getPage(t, p, "/calendar?view=month&date="+date), "/calendar?date="+date+"&amp;view=day")
-	require.Contains(t, getPage(t, p, "/calendar?view=year&date="+date), "/calendar?date="+date+"&amp;view=day")
+	require.Contains(t, getPage(t, p, "/?view=month&date="+date), "/?date="+date+"&amp;view=day")
+	require.Contains(t, getPage(t, p, "/?view=year&date="+date), "/?date="+date+"&amp;view=day")
 
-	filtered := getPage(t, p, "/calendar?view=week&agent=claude-code")
+	filtered := getPage(t, p, "/?view=week&agent=claude-code")
 	require.Contains(t, filtered, "prompt two")
 	require.NotContains(t, filtered, "prompt three")
 	require.Contains(t, filtered, "agent=claude-code&amp;view=month", "filters survive a change of view")
 
-	empty := getPage(t, p, "/calendar?view=day&date=2020-01-01")
+	empty := getPage(t, p, "/?view=day&date=2020-01-01")
 	require.Contains(t, empty, "No sessions here")
 }
 
@@ -260,7 +277,7 @@ func TestCalendarShowsSessionsLeftOpen(t *testing.T) {
 	old := atlasSessions()[3]
 	old.StartedAt, old.LastActivityAt = timestamppb.New(at), timestamppb.New(at.AddDate(0, 0, 15))
 	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{old}, TotalCount: 1}})
-	page := getPage(t, p, "/calendar?view=day&date="+at.AddDate(0, 0, 10).Format(time.DateOnly))
+	page := getPage(t, p, "/?view=day&date="+at.AddDate(0, 0, 10).Format(time.DateOnly))
 	require.Contains(t, page, "1 open")
 	require.Contains(t, page, "No other work this day")
 	require.NotContains(t, page, "No sessions here")
@@ -269,16 +286,16 @@ func TestCalendarShowsSessionsLeftOpen(t *testing.T) {
 func TestCalendarRemembersTheView(t *testing.T) {
 	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
 	current := func(page string) string {
-		_, rest, ok := strings.Cut(page, `<div class="page page-calendar is-`)
+		_, rest, ok := strings.Cut(page, `<div class="calendar is-`)
 		require.True(t, ok)
 		name, _, _ := strings.Cut(rest, `"`)
 		return name
 	}
-	require.Equal(t, calWeek, current(getPage(t, p, "/calendar")))
-	getPage(t, p, "/calendar?view=month")
-	require.Equal(t, calMonth, current(getPage(t, p, "/calendar")))
-	getPage(t, p, "/calendar?view=day&date=2026-01-05")
-	require.Equal(t, calMonth, current(getPage(t, p, "/calendar")), "opening one day keeps the chosen view")
+	require.Equal(t, calWeek, current(getPage(t, p, "/?view=calendar")))
+	getPage(t, p, "/?view=month")
+	require.Equal(t, calMonth, current(getPage(t, p, "/?view=calendar")))
+	getPage(t, p, "/?view=day&date=2026-01-05")
+	require.Equal(t, calMonth, current(getPage(t, p, "/?view=calendar")), "opening one day keeps the chosen view")
 	require.Equal(t, calMonth, fake.snapshotPrefs()[calendarViewKey])
 }
 

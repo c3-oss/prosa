@@ -72,7 +72,6 @@ func loadViews() (map[string]*template.Template, error) {
 	}
 	specs := []viewSpec{
 		{"home", "home.html"},
-		{"calendar", "calendar.html"},
 		{"insights", "insights.html"},
 		{"sessions", "sessions.html"},
 		{"projects", "projects.html"},
@@ -95,6 +94,7 @@ func loadViews() (map[string]*template.Template, error) {
 		"filters.html",
 		"charts.html",
 		"components.html",
+		"calendar.html",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)

@@ -1,3 +1,18 @@
+.home-head {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.home-head h1 {
+  min-height: var(--control);
+  align-content: center;
+}
+
+.home-head .seg {
+  flex: none;
+}
+
 /* The year: a column per week, a row per weekday */
 .year {
   display: grid;
@@ -5,6 +20,10 @@
   gap: 40px;
   align-items: center;
   margin-block: var(--space-4) var(--space-6);
+}
+
+.stat-now + .with-aside {
+  margin-top: var(--space-6);
 }
 
 .year.is-loading {
@@ -142,6 +161,10 @@
 }
 
 @media (max-width: 760px) {
+  .home-head {
+    flex-wrap: wrap;
+  }
+
   /* Laid out right to left, the strip opens on the latest weeks. */
   .year-scroll {
     direction: rtl;

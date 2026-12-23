@@ -14,6 +14,7 @@ type yearStrip struct {
 	Days    []yearDay
 	Weeks   int
 	WinFrom int // grid column where the page's window starts; 0 when it covers all
+	WinTo   int // and the grid line where it ends; -1 is the last
 	Streak  int
 	Peak    yearDay
 	Marked  string
@@ -40,7 +41,7 @@ func yearStart(now time.Time) time.Time {
 	return addDays(now, -sinceMonday(localDay(now))-7*(yearWeeks-1))
 }
 
-func buildYearStrip(facts []*fact, from, windowSince, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
+func buildYearStrip(facts []*fact, from time.Time, window span, until time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {
 	amounts := timeline{key: time.DateOnly, until: until}.split(map[string][]*fact{"": facts}, measure)[""]
 	// The scale counts whole steps, so cents and minutes keep small days apart.
 	step := map[string]float64{measureHours: 60, measureSpend: 100}[measure]
@@ -102,8 +103,12 @@ func buildYearStrip(facts []*fact, from, windowSince, until time.Time, measure, 
 		}
 		s.Streak++
 	}
-	if windowSince.After(from) {
-		s.WinFrom = int(windowSince.Sub(from).Hours()/24)/7 + 2
+	column := func(t time.Time) int { return int(t.Sub(from).Hours()/24)/7 + 2 }
+	if window.from.After(from) {
+		s.WinFrom, s.WinTo = column(window.from), -1
+		if window.to.Before(until) {
+			s.WinTo = column(window.to) + 1
+		}
 	}
 	return s
 }

@@ -3,7 +3,9 @@ package panel
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +22,7 @@ func TestHomeListsDays(t *testing.T) {
 	require.Contains(t, body, `hx-get="/?year=1"`, "a cold index leaves the year for a second request")
 	for _, want := range []string{
 		"50% of your sessions were in rocket", "Yesterday", "prompt one", "prompt three", `place=acme%2Frocket`,
-		`href="/projects/acme/rocket?last=30d"`, `href="/projects?last=30d"`, `href="/calendar?date=`,
+		`href="/projects/acme/rocket?last=30d"`, `href="/projects?last=30d"`, `href="/?date=`,
 	} {
 		require.Contains(t, body, want)
 	}
@@ -53,6 +55,57 @@ func TestHomeFilters(t *testing.T) {
 
 	require.Contains(t, getPage(t, p, "/?device=Laptop"), "were in rocket")
 	require.Contains(t, getPage(t, p, "/?device=Elsewhere"), "No work recorded in this window")
+}
+
+func TestHomeRemembersHowItShowsTheWork(t *testing.T) {
+	p, fake := newPanelWithWindowPreferences(t, map[string]string{})
+	onCalendar := func(page string) bool { return strings.Contains(getPage(t, p, page), `<div class="calendar is-`) }
+	require.False(t, onCalendar("/"))
+	require.True(t, onCalendar("/?view=calendar"))
+	require.True(t, onCalendar("/"))
+	require.False(t, onCalendar("/?last=7d"), "a window is a question for the log")
+	require.False(t, onCalendar("/?day=2026-01-05"))
+	require.Equal(t, homeCalendar, fake.snapshotPrefs()[homeViewKey], "neither changes the choice")
+
+	require.False(t, onCalendar("/?view=log"))
+	require.True(t, onCalendar("/?view=day&date=2026-01-05"))
+	require.False(t, onCalendar("/"), "nor does one day opened from the log")
+	require.True(t, onCalendar("/?view=month"))
+	require.True(t, onCalendar("/"))
+}
+
+func TestLogLinksStayOnTheLog(t *testing.T) {
+	p, _ := newPanelWithWindowPreferences(t, map[string]string{homeViewKey: homeCalendar})
+	_, page, ok := strings.Cut(getPage(t, p, "/?day=2026-01-05&agent=codex&by=tokens"), "<main")
+	require.True(t, ok)
+	links := regexp.MustCompile(`href="(/(?:\?[^"]*)?)"`).FindAllStringSubmatch(page, -1)
+	require.Greater(t, len(links), 8)
+	for _, link := range links {
+		require.Contains(t, link[1], "view=")
+	}
+	require.Contains(t, page, `href="/?by=tokens&amp;day=2026-01-05&amp;view=log"`, "clearing the filters keeps the day and the measure")
+}
+
+func TestHomeSwitchKeepsTheDayAndTheFilters(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	date := yesterdayNoon().Format(time.DateOnly)
+	require.Contains(t, getPage(t, p, "/?day="+date+"&agent=codex"), `href="/?agent=codex&amp;date=`+date+`&amp;view=calendar"`)
+	require.Contains(t, getPage(t, p, "/?view=day&date="+date+"&agent=codex"), `href="/?agent=codex&amp;day=`+date+`&amp;view=log"`)
+}
+
+func TestCalendarLinksLeadHome(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	for from, to := range map[string]string{
+		"/calendar": "/?view=calendar",
+		"/calendar?view=week&date=2026-05-20&agent=codex": "/?agent=codex&date=2026-05-20&view=week",
+	} {
+		req := httptest.NewRequest(http.MethodGet, from, nil)
+		req.AddCookie(cookieFor(t, p, "owner@example.com"))
+		rec := httptest.NewRecorder()
+		p.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.Equal(t, to, rec.Header().Get("Location"))
+	}
 }
 
 func TestBuildDays(t *testing.T) {
@@ -126,7 +179,7 @@ func TestYearStrip(t *testing.T) {
 		testFact("a", "", now, 0, 0), testFact("b", "", now.AddDate(0, 0, -1), 0, 0),
 		testFact("c", "", now.AddDate(0, 0, -1), 0, 0), testFact("d", "", now.AddDate(0, 0, -4), 0, 0),
 	}
-	s := buildYearStrip(facts, from, now.AddDate(0, 0, -30), now, measureSessions, "", func(date string) string { return date })
+	s := buildYearStrip(facts, from, span{now.AddDate(0, 0, -30), now}, now, measureSessions, "", func(date string) string { return date })
 	last := s.Days[len(s.Days)-1]
 	require.Equal(t, localDate(now), last.Date)
 	require.Equal(t, yearWeeks+1, last.Column)

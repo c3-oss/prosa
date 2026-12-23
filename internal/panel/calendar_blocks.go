@@ -109,17 +109,6 @@ func (w *calWork) placeIn(slug string, from, to time.Time) float64 {
 	return w.byPlace[slug].within(from, to).Hours()
 }
 
-// shareIn is the project's part of hoursIn, over whole days.
-func (w *calWork) shareIn(slug string, from, to time.Time) (hours float64) {
-	first, end := from.Format(time.DateOnly), to.Format(time.DateOnly)
-	for date, h := range w.shared[slug] {
-		if date >= first && date < end {
-			hours += h
-		}
-	}
-	return hours
-}
-
 // calSegment is the work of a block that falls on one day.
 type calSegment struct {
 	Place        *place
