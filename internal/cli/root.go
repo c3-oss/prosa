@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/c3-oss/prosa/internal/buildinfo"
+	"github.com/c3-oss/prosa/internal/runner"
 )
 
 // globalFlags is the persistent flag set inherited by every sub-command.
@@ -73,11 +74,13 @@ func newRootCmd() *cobra.Command {
 	cmd.AddGroup(
 		&cobra.Group{ID: groupStart, Title: "Getting started:"},
 		&cobra.Group{ID: groupExplore, Title: "Explore your history:"},
+		&cobra.Group{ID: groupAgents, Title: "Start agents:"},
 		&cobra.Group{ID: groupSync, Title: "Import & sync:"},
 		&cobra.Group{ID: groupServer, Title: "Remote server:"},
 	)
 	addGrouped(cmd, groupStart, newSetupCmd())
 	addGrouped(cmd, groupExplore, newSearchCmd(), newShowCmd(), newAnalyticsCmd())
+	addGrouped(cmd, groupAgents, newRunnerCmd())
 	addGrouped(cmd, groupSync, newSyncCmd(), newScheduleCmd(), newProfilesCmd(), newPruneCmd())
 	addGrouped(cmd, groupServer, newLoginCmd(), newLogoutCmd(), newDevicesCmd())
 	configureCompletionCmd(cmd)
@@ -87,6 +90,7 @@ func newRootCmd() *cobra.Command {
 const (
 	groupStart   = "start"
 	groupExplore = "explore"
+	groupAgents  = "agents"
 	groupSync    = "sync"
 	groupServer  = "server"
 )
@@ -113,6 +117,7 @@ func configureCompletionCmd(cmd *cobra.Command) {
 
 // validateGlobals rejects flag combinations that are contradictory (INTENT §5).
 func validateGlobals(cmd *cobra.Command) error {
+	g.Agent = agentFromAlias(g.Agent)
 	if cmd.Flags().Changed("all") && cmd.Flags().Changed("project") {
 		return errors.New("--all and --project are mutually exclusive")
 	}
@@ -131,6 +136,7 @@ func applyGlobalFlags() {
 // Execute is the entry point invoked by cmd/prosa/main.go. It returns the
 // process exit code (0 on success, 1 on error).
 func Execute() int {
+	runner.BecomeAgent()
 	cmd := newRootCmd()
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
