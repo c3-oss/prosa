@@ -3,7 +3,6 @@
 {{define "side"}}{{- if .SidePanel}}{{template "side_panel_body" .SidePanel}}{{end -}}{{end}}
 
 {{define "content"}}
-{{template "agent-marks"}}
 <div class="gazetteer{{if not .Index}} is-plain{{end}}">
   {{if .Index}}<aside class="gaz-index" aria-label="Projects in this list">
     {{if .Map}}{{if .Map.Regions}}{{template "minimap" .Map}}{{end}}{{end}}

@@ -16,7 +16,7 @@ func reportLine(id, agent, project, started string) sessionLine {
 	id = strings.TrimSpace(id)
 	l := sessionLine{
 		ID: id, URL: "/sessions?session=" + url.QueryEscape(id),
-		When: started, Place: projectDisplayFromLabel(project).Label, Agent: displayAgent(agent),
+		When: started, Place: projectDisplayFromLabel(project).Label, Agent: displayAgent(agent), Mark: agentMark(agent),
 	}
 	if at, err := time.Parse(time.RFC3339, started); err == nil {
 		l.at, l.When, l.WhenFull = at, dayTime(at), stamp(at)

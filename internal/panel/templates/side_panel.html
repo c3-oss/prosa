@@ -24,7 +24,7 @@
     {{end}}
     <h2 class="sp-prompt{{if not .Plain}} is-tool{{end}}" title="{{.Session.FirstPrompt}}">{{or .Title .Session.FirstPrompt "(no prompt)"}}</h2>
     <p class="sp-facts">
-      <span>{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
+      <span>{{agentMark .Session.Agent}}{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
       <time title="{{stampSeconds .Session.StartedAt.AsTime}}">{{stamp .Session.StartedAt.AsTime}}</time>
       <span><b>{{.DurationLabel}}</b></span>
       <span><b>{{.TurnsCount}}</b> {{if eq (print .TurnsCount) "1"}}turn{{else}}turns{{end}}</span>

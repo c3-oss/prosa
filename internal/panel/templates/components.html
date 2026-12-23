@@ -64,7 +64,7 @@
   <span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full "(no prompt)"}}</span>
   <span class="line-meta">
     {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{pluralize .Subagents "subagent" "subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}
-    <span class="line-agent">{{.Agent}}</span>
+    <span class="line-agent">{{.Mark}}{{.Agent}}</span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>
     <span class="line-tokens" title="{{.TokensFull}} tokens{{.With}}">{{.Tokens}}</span>

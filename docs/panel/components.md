@@ -304,6 +304,8 @@ opens its list as a native popover.
   rest.
 - **Find as you type** (`data-find-in`) filters a list by name and says when
   nothing matches.
+- **Session row**: time, title, kinds, subagents, agent with its mark, length,
+  tokens and cost, in the same columns wherever sessions are listed.
 - **Session title**: the first prompt with commands, tags and boilerplate
   removed. A title with nothing written by a person is set quieter
   (`is-tool`).
@@ -314,7 +316,7 @@ opens its list as a native popover.
 
 The layout of Profiles and Devices: a list of `side-item` on the left that
 stays in view and the detail beside it. Each agent has a mark, drawn in
-`icons.html`.
+`icons.html` and used wherever a session names its agent.
 
 ---
 

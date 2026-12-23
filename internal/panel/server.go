@@ -290,6 +290,7 @@ func templateFuncs() template.FuncMap {
 		"projectLink":  projectLink,
 		"displayModel": displayModel,
 		"displayAgent": displayAgent,
+		"agentMark":    agentMark,
 		"windowTitle":  windowTitle,
 		"grouped":      grouped,
 		"fileSize":     fileSize,
