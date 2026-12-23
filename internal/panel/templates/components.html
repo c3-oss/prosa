@@ -48,13 +48,13 @@
      []legendRow. */}}
 {{define "legend"}}
 <ul class="legend">
-  {{range .}}<li data-series="{{.Class}}"><button class="legend-pick" type="button" aria-pressed="false" aria-label="Pick out {{.Name}}"><span class="swatch {{.Class}}"></span></button>{{template "legend-name" .}}</li>{{end}}
+  {{range $i, $_ := .}}<li data-series="{{$i}}"><button class="legend-pick" type="button" aria-pressed="false" aria-label="Pick out {{.Name}}"><span class="swatch {{.Class}}"></span></button>{{template "legend-name" .}}</li>{{end}}
 </ul>
 {{end}}
 {{/* legend-names is for a card that is a link as a whole. */}}
 {{define "legend-names"}}
 <ul class="legend">
-  {{range .}}<li data-series="{{.Class}}"><span class="swatch {{.Class}}"></span>{{template "legend-name" .}}</li>{{end}}
+  {{range $i, $_ := .}}<li data-series="{{$i}}"><span class="swatch {{.Class}}"></span>{{template "legend-name" .}}</li>{{end}}
 </ul>
 {{end}}
 {{define "legend-name"}}{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Name}}</span>{{end}}{{if .Value}} <b>{{.Value}}</b>{{end}}{{end}}

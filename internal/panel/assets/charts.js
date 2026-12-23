@@ -55,7 +55,7 @@
 
   function pickOut(item, svg) {
     svg?.querySelectorAll('.series').forEach(path => {
-      path.classList.toggle('is-dim', !!item && path.getAttribute('class').replace(' is-dim', '') !== 'series ' + item.dataset.series);
+      path.classList.toggle('is-dim', !!item && path.dataset.series !== item.dataset.series);
     });
   }
 
