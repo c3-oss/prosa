@@ -351,30 +351,43 @@ func (h *OrganizationsHandler) SetName(ctx context.Context, req *connect.Request
 // may know.
 func (h *OrganizationsHandler) Get(ctx context.Context, _ *connect.Request[prosav1.OrganizationsServiceGetRequest]) (*connect.Response[prosav1.OrganizationsServiceGetResponse], error) {
 	caller := auth.CallerFrom(ctx)
+	var out *prosav1.OrganizationsServiceGetResponse
+	// What the page shows and the versions it sends back are of one moment.
+	err := pgx.BeginTxFunc(ctx, h.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
+		out, err = organization(ctx, tx, caller)
+		return err
+	})
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+func organization(ctx context.Context, db querier, caller auth.Caller) (*prosav1.OrganizationsServiceGetResponse, error) {
 	manages := caller.Role != auth.RoleMember
 	out := &prosav1.OrganizationsServiceGetResponse{}
-	o, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Organization, error) {
+	o, err := collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Organization, error) {
 		var o prosav1.Organization
 		var version int64
 		return &o, row.Scan(&o.Id, &o.Name, &o.Role, &o.People, &o.Shared, &version)
 	}, organizationsQuery+` WHERE o.id = $1 AND op.person_id = $2`, caller.Organization, caller.Person)
 	if err != nil || len(o) != 1 {
-		return nil, asConnect(errors.Join(err, auth.ErrNoOrganization))
+		return nil, errors.Join(err, auth.ErrNoOrganization)
 	}
 	out.Organization = o[0]
-	if out.People, err = people(ctx, h.Pool, caller, `$2`, true); err != nil {
-		return nil, asConnect(err)
+	if out.People, err = people(ctx, db, caller, `$2`, true); err != nil {
+		return nil, err
 	}
-	if out.Teams, err = teams(ctx, h.Pool, caller.Organization); err != nil {
-		return nil, asConnect(err)
+	if out.Teams, err = teams(ctx, db, caller.Organization); err != nil {
+		return nil, err
 	}
-	if out.Access, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Access, error) {
+	if out.Access, err = collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Access, error) {
 		var a prosav1.Access
 		return &a, row.Scan(&a.ViewerTeam, &a.SeenTeam, &a.Level)
 	}, `SELECT viewer_team, seen_team, level FROM team_access WHERE organization_id = $1 ORDER BY viewer_team, seen_team`, caller.Organization); err != nil {
-		return nil, asConnect(err)
+		return nil, err
 	}
-	if out.Viewers, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Person, error) {
+	if out.Viewers, err = collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Person, error) {
 		var sessions bool
 		p, err := scanPerson(row, &sessions)
 		if err != nil {
@@ -387,25 +400,22 @@ func (h *OrganizationsHandler) Get(ctx context.Context, _ *connect.Request[prosa
 		return p, nil
 	}, `SELECT `+personIn("$1")+`, sight.sessions FROM `+auth.Sight+` sight JOIN people p ON p.id = sight.viewer
 		WHERE sight.organization_id = $1 AND sight.seen = $2 ORDER BY lower(p.name), p.id`, caller.Organization, caller.Person); err != nil {
-		return nil, asConnect(err)
+		return nil, err
 	}
-	if out.Audience, err = audience(ctx, h.Pool, caller.Organization, caller.Person); err != nil {
-		return nil, asConnect(err)
+	if out.Audience, err = audience(ctx, db, caller.Organization, caller.Person); err != nil {
+		return nil, err
 	}
 	if manages {
-		if out.Invitations, err = invitations(ctx, h.Pool, `i.organization_id = $1`, caller.Organization); err != nil {
-			return nil, asConnect(err)
+		if out.Invitations, err = invitations(ctx, db, `i.organization_id = $1`, caller.Organization); err != nil {
+			return nil, err
 		}
 	}
-	if err := h.count(ctx, caller, out, manages); err != nil {
-		return nil, asConnect(err)
-	}
-	return connect.NewResponse(out), nil
+	return out, count(ctx, db, caller, out, manages)
 }
 
 // count fills in how much the caller has, and for those who manage how much
 // everyone has. What others keep to themselves is not in the scope.
-func (h *OrganizationsHandler) count(ctx context.Context, caller auth.Caller, out *prosav1.OrganizationsServiceGetResponse, manages bool) error {
+func count(ctx context.Context, db querier, caller auth.Caller, out *prosav1.OrganizationsServiceGetResponse, manages bool) error {
 	sessions := map[string]int32{}
 	add := func(into map[string]int32) pgx.RowToFunc[struct{}] {
 		return func(row pgx.CollectableRow) (struct{}, error) {
@@ -419,7 +429,7 @@ func (h *OrganizationsHandler) count(ctx context.Context, caller auth.Caller, ou
 			return struct{}{}, err
 		}
 	}
-	if _, err := collect(ctx, caller.Scope.Reader(h.Pool), add(sessions),
+	if _, err := collect(ctx, caller.Scope.Reader(db), add(sessions),
 		`SELECT person_id, COUNT(*), COUNT(*) FILTER (WHERE private) FROM sessions GROUP BY person_id`); err != nil {
 		return err
 	}
@@ -427,7 +437,7 @@ func (h *OrganizationsHandler) count(ctx context.Context, caller auth.Caller, ou
 		return nil
 	}
 	devices := map[string]int32{}
-	if _, err := collect(ctx, h.Pool, add(devices),
+	if _, err := collect(ctx, db, add(devices),
 		`SELECT person_id, COUNT(*), -1 FROM devices WHERE organization_id = $1 AND revoked_at IS NULL GROUP BY person_id`, caller.Organization); err != nil {
 		return err
 	}

@@ -310,14 +310,20 @@ func (w *world) during(change string, call func() int) int {
 
 	out := make(chan int, 1)
 	go func() { out <- call() }()
-	require.Eventually(w.t, func() bool {
-		// Other tests have an acme too, and its lock is the same.
-		return w.one(`SELECT COUNT(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND application_name = current_schema()`, pid) != "0"
-	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
+	w.waits(pid)
 	_, err = tx.Exec(w.t.Context(), change)
 	require.NoError(w.t, err)
 	require.NoError(w.t, tx.Commit(w.t.Context()))
 	return <-out
+}
+
+// waits is until a call of this test waits for a transaction. Other tests have an
+// acme too, and its lock is the same.
+func (w *world) waits(pid int) {
+	w.t.Helper()
+	require.Eventually(w.t, func() bool {
+		return w.one(`SELECT COUNT(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND application_name = current_schema()`, pid) != "0"
+	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
 }
 
 // What a person began before they were removed ends in nothing.
@@ -680,6 +686,33 @@ func TestAnOldFormMissesWhoCameBack(t *testing.T) {
 	w.cannot(ana, organizations+"DeleteSessions", gone, "about davi")
 	require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'davi'`))
 	w.can(ana, organizations+"DeleteSessions", w.about(ana, "davi"))
+}
+
+// The page of an organization is of one moment, also when somebody joins while it
+// is read. Otherwise its form for a team would take them out again.
+func TestOrganizationIsReadAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	tx, err := w.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var pid int
+	_, err = tx.Exec(t.Context(), `LOCK TABLE teams IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	require.NoError(t, tx.QueryRow(t.Context(), `SELECT pg_backend_pid()`).Scan(&pid))
+	page := make(chan string, 1)
+	go func() {
+		_, answer := w.call(panel("ana", "acme"), organizations+"Get", `{}`)
+		page <- answer
+	}()
+	w.waits(pid)
+	_, err = tx.Exec(t.Context(), `INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ('acme', 'fay', 'fay@example.com', 'member')`)
+	require.NoError(t, err)
+	_, err = tx.Exec(t.Context(), `INSERT INTO team_people(organization_id, team_id, person_id) VALUES ('acme', 'payments', 'fay')`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
+	require.NotContains(t, <-page, `"fay"`)
+	require.Contains(t, w.can(panel("ana", "acme"), organizations+"Get", `{}`), `"fay"`)
 }
 
 // Who shares was told with whom.

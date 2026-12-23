@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +39,9 @@ type world struct {
 	*httptest.Server
 	t    *testing.T
 	pool *pgxpool.Pool
+
+	asked sync.Once
+	names []string // of the reports
 }
 
 const adminToken = "admin-token"
@@ -56,7 +62,15 @@ func newWorld(t *testing.T) *world {
 		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
 		admin.Close()
 	})
-	pool, err := storage.OpenPG(ctx, dbURL+"&search_path="+schema+"&application_name="+schema)
+	pool, err := storage.OpenPG(ctx, func() string {
+		u, err := url.Parse(dbURL)
+		require.NoError(t, err)
+		q := u.Query()
+		q.Set("search_path", schema)
+		q.Set("application_name", schema)
+		u.RawQuery = q.Encode()
+		return u.String()
+	}())
 	require.NoError(t, err)
 
 	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +178,16 @@ func (w *world) call(as who, procedure, body string) (int, string) {
 
 const window = `"since":"2000-01-01T00:00:00Z","until":"2100-01-01T00:00:00Z"`
 
+// reports are the names that the server knows.
+func (w *world) reports() []string {
+	w.asked.Do(func() {
+		_, unknown := w.call(panel("bia", "acme"), "/prosa.v1.AnalyticsService/GetReport", `{`+window+`,"report":"?"}`)
+		w.names = strings.Split(regexp.MustCompile(`want ([a-z_|]+)`).FindStringSubmatch(unknown)[1], "|")
+	})
+	require.Greater(w.t, len(w.names), 20)
+	return w.names
+}
+
 // reads are the calls that answer with something of sessions, asking as directly
 // as possible for those of one person. The tag is theirs.
 func (w *world) reads(tag string) map[string][]string {
@@ -178,10 +202,7 @@ func (w *world) reads(tag string) map[string][]string {
 		`{` + window + `,"deviceNames":["device-` + hidden + `"]}`, `{` + window + `,"projectRemote":"https://example.com/repo-` + tag + `"}`,
 	}
 	reports := []string{}
-	_, unknown := w.call(panel("bia", "acme"), "/prosa.v1.AnalyticsService/GetReport", `{`+window+`,"report":"?"}`)
-	names := strings.Split(regexp.MustCompile(`want ([a-z_|]+)`).FindStringSubmatch(unknown)[1], "|")
-	require.Greater(w.t, len(names), 20)
-	for _, report := range names {
+	for _, report := range w.reports() {
 		reports = append(reports, `{`+window+`,"report":"`+report+`"}`, `{`+window+people+`,"report":"`+report+`"}`,
 			`{`+window+`,"report":"`+report+`","profile":"profile-`+tag+`"}`, `{`+window+`,"report":"`+report+`","deviceName":"laptop-`+hidden+`"}`,
 			`{`+window+`,"report":"`+report+`","projectMatches":["folder-`+tag+`"]}`)
@@ -207,30 +228,72 @@ func (w *world) reads(tag string) map[string][]string {
 func (w *world) told(as who, tag string) string {
 	w.t.Helper()
 	level := "nothing"
-	for procedure, bodies := range w.reads(tag) {
-		for _, body := range bodies {
-			status, answer := w.call(as, procedure, body)
-			if status != http.StatusOK {
-				continue
-			}
-			if strings.HasSuffix(procedure, "GetRaw") {
-				var raw struct{ Chunk []byte }
-				require.NoError(w.t, json.Unmarshal([]byte(answer), &raw))
-				answer = string(raw.Chunk)
-			}
-			for _, field := range []string{"prompt-", "folder-", "tool-", "kind-", "word-", "profile-", "device-", "laptop-", "hash-", "file-"} {
-				if says(answer, field+tag) {
-					return "sessions"
-				}
-			}
-			for _, field := range []string{"id-", "model-", "repo-", "child-"} {
-				if says(answer, field+tag) {
-					level = "figures"
-				}
-			}
+	for procedure := range w.reads(tag) {
+		switch one, _ := w.toldBy(as, tag, procedure); one {
+		case "sessions":
+			return one
+		case "figures":
+			level = one
 		}
 	}
 	return level
+}
+
+// toldBy is what one procedure says of a tag, and every status it answered with.
+func (w *world) toldBy(as who, tag, procedure string) (level string, statuses []int) {
+	w.t.Helper()
+	level = "nothing"
+	for _, body := range w.reads(tag)[procedure] {
+		status, answer := w.call(as, procedure, body)
+		if !slices.Contains(statuses, status) {
+			statuses = append(statuses, status)
+		}
+		if status != http.StatusOK {
+			continue
+		}
+		if strings.HasSuffix(procedure, "GetRaw") {
+			var raw struct{ Chunk []byte }
+			require.NoError(w.t, json.Unmarshal([]byte(answer), &raw))
+			answer = string(raw.Chunk)
+		}
+		for _, field := range []string{"prompt-", "folder-", "tool-", "kind-", "word-", "profile-", "device-", "laptop-", "hash-", "file-"} {
+			if says(answer, field+tag) {
+				level = "sessions"
+			}
+		}
+		for _, field := range []string{"id-", "model-", "repo-", "child-"} {
+			if level == "nothing" && says(answer, field+tag) {
+				level = "figures"
+			}
+		}
+	}
+	return level, statuses
+}
+
+// expected is what one way in has to say of a session that somebody sees at a
+// level, and the status it answers with. So one that fails does not pass for one
+// that hides.
+func (l look) expected(procedure, level string) (string, int) {
+	_, isApp := strings.CutPrefix(l.as["Authorization"], "App ")
+	service, name, _ := strings.Cut(strings.TrimPrefix(procedure, "/prosa.v1."), "/")
+	switch {
+	case isApp && service != "AnalyticsService":
+		return "nothing", http.StatusForbidden
+	case strings.Contains(fmt.Sprint(l.as), "eva"): // has left
+		if l.as[auth.EmailHeader] == "" {
+			return "nothing", http.StatusUnauthorized
+		}
+		return "nothing", http.StatusBadRequest
+	case maps.Equal(l.as, panel("fay", "acme")): // was never there
+		return "nothing", http.StatusBadRequest
+	case name == "Get" || name == "GetRaw":
+		if level != "sessions" {
+			return "nothing", http.StatusNotFound
+		}
+	case name == "Search" && level == "figures":
+		return "nothing", http.StatusOK
+	}
+	return level, http.StatusOK
 }
 
 func says(answer, word string) bool {
@@ -291,7 +354,20 @@ func TestWhoSeesWhat(t *testing.T) {
 		for _, l := range looks[row] {
 			t.Run(row, func(t *testing.T) {
 				t.Parallel()
-				require.Equal(t, cells[2], w.told(l.as, l.tag), "%v at %s", l.as, l.tag)
+				seen := "nothing"
+				for procedure := range w.reads(l.tag) {
+					told, statuses := w.toldBy(l.as, l.tag, procedure)
+					if told != "nothing" && seen != "sessions" {
+						seen = told
+					}
+					if strings.HasSuffix(procedure, "/ListChildren") || strings.HasSuffix(procedure, "DevicesService/List") {
+						continue // not every session has one it started, or is named by its device
+					}
+					want, status := l.expected(procedure, cells[2])
+					require.Equal(t, want, told, "%s: %v at %s", procedure, l.as, l.tag)
+					require.Equal(t, []int{status}, statuses, "%s: %v at %s", procedure, l.as, l.tag)
+				}
+				require.Equal(t, cells[2], seen, "%v at %s", l.as, l.tag)
 			})
 		}
 	}
@@ -327,8 +403,9 @@ func TestRefusalTellsNothing(t *testing.T) {
 	w := newWorld(t)
 	for _, procedure := range []string{"Get", "GetRaw", "SetPrivate"} {
 		for _, id := range []string{"id-davi", "id-hidden-davi", "id-fay"} {
-			status, answer := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"`+id+`"}`)
-			missing, other := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"id-none"}`)
+			status, answer := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"`+id+`","private":true}`)
+			missing, other := w.call(panel("bia", "acme"), "/prosa.v1.SessionsService/"+procedure, `{"id":"id-none","private":true}`)
+			require.Equal(t, http.StatusNotFound, missing)
 			require.Equal(t, missing, status)
 			require.Equal(t, other, strings.ReplaceAll(answer, id, "id-none"))
 		}
