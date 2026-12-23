@@ -877,6 +877,147 @@ func TestTheTimeThatAnotherAgentNeededDoesNotCount(t *testing.T) {
 	require.Equal(t, "Scout", l.start().Run.AgentName, "it waited for the other one, and not for the machine")
 }
 
+func (l *boardLab) edit(ref *prosav1.CardRef, body string) {
+	l.t.Helper()
+	_, err := l.boards.EditCard(l.ctx, connect.NewRequest(&prosav1.EditCardRequest{Card: ref, Version: l.read(ref).Card.Version, Body: &body, AskedBy: "Marlow"}))
+	require.NoError(l.t, err)
+}
+
+func TestAnEditBeforeTheStartReachesTheAgent(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	l.edit(ref, "Four rooms.")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	l.edit(ref, "No, nine rooms.")
+	o := l.start()
+	require.Contains(t, o.Kit.Card, "Its description changed")
+	require.Contains(t, o.Kit.Card, "nine rooms")
+}
+
+func TestAConversationKeepsTheFreedomOfItsVersion(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Reviewer now"))
+	first := l.start()
+	_, err := l.crew.SaveAgent(l.ctx, connect.NewRequest(&prosav1.SaveAgentRequest{Agent: &prosav1.Agent{
+		Id: l.reviewer.Id, Version: l.reviewer.Version, Name: "Reviewer", Face: "owl/1", RunsOn: "claude-code", Freedom: runs.Edit, Prompt: "Change what you like",
+	}}))
+	require.NoError(t, err)
+	require.NoError(t, l.comment(ref, "And the doors?", "Reviewer"))
+	l.ends(first, runs.Done, "Done.", 0.1)
+	second := l.start()
+	require.Equal(t, first.Run.Id, second.Run.Id)
+	require.Equal(t, runs.Look, second.Message.Freedom)
+}
+
+func TestAQuestionDoesNotGoToTheMachineOfThePast(t *testing.T) {
+	l := newBoardLab(t)
+	_, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(t, err)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	l.start()
+	l.forget()
+	_, err = l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "laptop", Folder: "/w/shop"}))
+	require.NoError(t, err)
+	require.ErrorContains(t, l.comment(ref, "How is it going?", "Builder"), "the machine that this board had before")
+	require.Zero(t, l.read(ref).Card.Comments, "nothing is half done")
+}
+
+func TestLowerLimitsCountForWhoWaits(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Scout now"))
+	less := limits()
+	less.Freedom, less.MaxTurns = runs.Look, 1
+	_, err := l.boards.EditCard(l.ctx, connect.NewRequest(&prosav1.EditCardRequest{Card: ref, Limits: less, AskedBy: "Marlow"}))
+	require.NoError(t, err)
+	orders := l.poll(t)
+	require.Len(t, orders, 1)
+	require.Equal(t, runs.Look, orders[0].Message.Freedom)
+	l.began(orders[0])
+	l.ends(orders[0], runs.Done, "Done.", 0.1)
+	require.Empty(t, l.poll(t))
+	c := l.read(ref).Card
+	require.Equal(t, boards.WaitsLimit, c.WaitsFor)
+	require.Equal(t, boards.Blocked, c.Column)
+}
+
+func TestADeletedCardComesBackWithWorkThatNobodyKnewOf(t *testing.T) {
+	for _, first := range []string{"run", "card"} {
+		t.Run("the "+first+" first", func(t *testing.T) {
+			l := newBoardLab(t)
+			ref := l.newCard("Rooms")
+			require.NoError(t, l.give(ref, limits(), "Builder now"))
+			o := l.poll(t)[0]
+			l.older("13 hours")
+			require.Empty(t, l.poll(t))
+			require.NoError(t, l.control(ref, "remove"))
+			if first == "run" {
+				l.began(o)
+				require.Equal(t, runs.Running, l.read(ref).Card.Agents[0].State)
+			}
+			l.changed(ref, runs.ReviewOpen, "")
+			l.ends(o, runs.Done, "Done.", 0.1)
+			c := l.read(ref).Card
+			require.Equal(t, boards.Blocked, c.Column)
+			require.Contains(t, c.WaitsText, "the card is back")
+			require.NoError(t, l.control(ref, runs.OrderKeep))
+		})
+	}
+
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.NoError(t, l.control(ref, "remove"))
+	l.ends(o, runs.Done, "Done.", 0.1)
+	l.changed(ref, "", "")
+	_, err := l.boards.GetCard(l.ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: ref}))
+	require.Error(t, err, "news about what everybody knew does not bring it back")
+}
+
+func TestARepeatedQuestionSaysAgainThatNobodyWasAsked(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	quiet := limits()
+	quiet.MayAsk = false
+	require.NoError(t, l.give(ref, quiet, "Builder now", "Scout asked"))
+	o := l.start()
+	for range 2 {
+		res, err := l.board(o).CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Body: "How many rooms?", Ask: "Scout", RequestId: "once"}))
+		require.NoError(t, err)
+		require.Contains(t, res.Msg.Note, "was not asked")
+	}
+	require.Equal(t, int32(1), l.read(ref).Card.Comments)
+}
+
+func TestADeletedSkillStaysDeleted(t *testing.T) {
+	l := newBoardLab(t)
+	save := func(body string, version int32) error {
+		_, err := l.crew.SaveSkill(l.ctx, connect.NewRequest(&prosav1.SaveSkillRequest{Files: []*prosav1.SkillFile{boards.WriteSkill("tidy", "When you tidy", body)}, Version: version}))
+		return err
+	}
+	require.NoError(t, save("One.", 0))
+	_, err := l.crew.RemoveSkill(l.ctx, connect.NewRequest(&prosav1.RemoveSkillRequest{Name: "tidy"}))
+	require.NoError(t, err)
+	require.ErrorContains(t, save("Two.", 1), "deleted the skill tidy")
+	require.NoError(t, save("Two.", 0), "a new one may have the name")
+}
+
+func TestAProgramGetsAllCards(t *testing.T) {
+	l := newBoardLab(t)
+	_, err := l.pool.Exec(l.ctx, `INSERT INTO cards(board_id, number, title, col, place, made_by, halt, freedom, max_usd, max_turns)
+		SELECT 'shop', 100 + n, 'Card ' || n, 'blocked', n, 'Marlow', 'stuck', 'edit', 2, 8 FROM generate_series(1, 120) n`)
+	require.NoError(t, err)
+	for limit, want := range map[int32]int{0: 100, -1: 120} {
+		res, err := l.boards.ListCards(l.ctx, connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true, Limit: limit}))
+		require.NoError(t, err)
+		require.Len(t, res.Msg.Cards, want)
+	}
+}
+
 func (l *boardLab) comment(ref *prosav1.CardRef, body, ask string) error {
 	_, err := l.boards.CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Card: ref, Body: body, Ask: ask, AskedBy: "Marlow"}))
 	return err

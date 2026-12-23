@@ -506,7 +506,10 @@ func (h *BoardsHandler) ListCards(ctx context.Context, req *connect.Request[pros
 		return nil, err
 	}
 	most := req.Msg.Limit
-	if most <= 0 || most > 500 {
+	switch {
+	case most < 0:
+		most = math.MaxInt32
+	case most == 0 || most > 500:
 		most = 100
 	}
 	where := ` ORDER BY c.updated_at DESC, c.id LIMIT $1`
@@ -794,6 +797,14 @@ func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *pr
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = $2, max_usd = $3, max_turns = $4, may_ask = $5, may_start = $6, updated_at = NOW() WHERE id = $1`,
 		c.id, l.Freedom, l.MaxUsd, l.MaxTurns, l.MayAsk, l.MayStart); err != nil {
+		return err
+	}
+	// Who waits in the queue may not do more than the card says now.
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_messages m SET freedom = $2 FROM runs r JOIN cards f ON f.id = r.card_id
+		WHERE r.id = m.run_id AND (f.id = $1 OR f.root_id = $1) AND m.outcome = '' AND m.sent_at IS NULL
+		  AND array_position(ARRAY['look', 'edit', 'full'], m.freedom) > array_position(ARRAY['look', 'edit', 'full'], $2)
+	`, c.id, l.Freedom); err != nil {
 		return err
 	}
 	c.Limits = l

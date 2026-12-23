@@ -1409,5 +1409,10 @@ var esES = &Locale{
 		// a run whose machine went away
 		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} perdió la conexión mientras esto iba hacia allí, así que puede haber empezado. Si no hay noticias hasta {time}, termina como interrumpida.",
 		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Esto ya no se puede enviar desde aquí. Copia lo que escribiste si quieres guardarlo.",
+
+		// a card and its machine
+		"{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent.": "{agent} sigue trabajando en la máquina que este tablero tenía antes. Páralo y espera a que termine, o pregunta a otro agente.",
+		"This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.":                     "Esta tarjeta se eliminó cuando nadie sabía si un agente había empezado en ella. Había empezado, así que la tarjeta ha vuelto.",
+		"Somebody deleted the skill {name} in the meantime. If you still want it, make a new one.":                                "Alguien eliminó la skill {name} mientras tanto. Si todavía la quieres, crea una nueva.",
 	},
 }

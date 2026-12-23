@@ -358,6 +358,8 @@ func (h *AgentsHandler) SaveSkill(ctx context.Context, req *connect.Request[pros
 			return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("there is a skill called %s already. Change that one, or use another name", s.Name))
 		case version > 0 && !removed && req.Msg.Version != version:
 			return connect.NewError(connect.CodeAborted, errors.New("somebody changed this skill in the meantime. Look at it again before you save"))
+		case removed && req.Msg.Version > 0:
+			return connect.NewError(connect.CodeAborted, fmt.Errorf("somebody deleted the skill %s in the meantime. If you still want it, make a new one", s.Name))
 		case version == 0 && req.Msg.Version > 0:
 			return invalid("the name of a skill does not change. Make a new one with the name %s", s.Name)
 		}

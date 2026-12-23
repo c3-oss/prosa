@@ -109,6 +109,21 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 		if err := lockCardsOf(ctx, tx, device, messages); err != nil {
 			return err
 		}
+		for _, m := range messages {
+			var card int64
+			err := tx.QueryRow(ctx, `
+				SELECT c.id FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = r.card_id WHERE m.id = $1 AND r.device_id = $2 AND c.removed_at IS NOT NULL
+			`, m, device).Scan(&card)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err == nil {
+				_, err = h.backOnBoard(ctx, tx, card, []int64{m})
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if len(cards) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE card_orders SET done_at = NOW() WHERE device_id = $1 AND id = ANY($2) AND done_at IS NULL`, device, cards); err != nil {
 				return err
@@ -632,6 +647,13 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		card, err := cardOf(ctx, tx, r.Id)
 		if err != nil {
 			return err
+		}
+		if card != 0 {
+			if there, err := h.backOnBoard(ctx, tx, card, []int64{req.Msg.MessageId}); err != nil {
+				return err
+			} else if !there {
+				card = 0
+			}
 		}
 		var state, outcome, problem string
 		var lost bool // a later message may have started, and nobody knows

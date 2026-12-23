@@ -123,8 +123,17 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 		if !atWork(seat.State) && (hasDevice != device || hasFolder != folder || t.fresh && seat.AgentVersion != a.version) {
 			run = "" // the conversation cannot go on, or should not
 		}
+		if run != "" && hasDevice != device {
+			return refused("%s is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent", a.name)
+		}
 	}
-	freedom := boards.Least(a.freedom, c.Limits.Freedom, m.MaxFreedom)
+	own := a.freedom
+	if run != "" { // a conversation goes on as the version that it began with
+		if err := tx.QueryRow(ctx, `SELECT v.freedom FROM runs r JOIN agent_versions v ON v.agent_id = r.agent_id AND v.version = r.agent_version WHERE r.id = $1`, run).Scan(&own); err != nil {
+			return err
+		}
+	}
+	freedom := boards.Least(own, c.Limits.Freedom, m.MaxFreedom)
 	switch {
 	case t.freedom == "":
 	case !runs.Within(t.freedom, freedom):
@@ -358,7 +367,7 @@ func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[pr
 			return err
 		}
 		if msg.RequestId != "" {
-			err := tx.QueryRow(ctx, `SELECT id FROM card_notes WHERE request_id = $1 AND card_id = $2`, msg.RequestId, id).Scan(&written)
+			err := tx.QueryRow(ctx, `SELECT id, COALESCE(data->>'said', '') FROM card_notes WHERE request_id = $1 AND card_id = $2`, msg.RequestId, id).Scan(&written, &said)
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
@@ -391,6 +400,11 @@ func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[pr
 		if asked != nil {
 			if said, err = h.ask(ctx, tx, id, who, asked, body, msg.ComesBack); err != nil {
 				return err
+			}
+			if said != "" { // for when the same request comes again
+				if _, err := tx.Exec(ctx, `UPDATE card_notes SET data = data || jsonb_build_object('said', $2::text) WHERE id = $1`, written, said); err != nil {
+					return err
+				}
 			}
 		}
 		c, err := h.card(ctx, tx, id)
@@ -1012,6 +1026,25 @@ func (h *RunsHandler) mayStart(ctx context.Context, tx pgx.Tx, id int64, run str
 	if err != nil {
 		return false, err
 	}
+	// The limits can be lower than when this came into the queue.
+	var over bool
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) >= (SELECT COALESCE(top.max_turns, c.max_turns) FROM cards c LEFT JOIN cards top ON top.id = c.root_id WHERE c.id = $1)
+		FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = $1
+		WHERE r.card_id IN (`+family+`) AND m.sent_at IS NOT NULL AND (m.outcome <> 'stopped' OR m.started_at IS NOT NULL)
+	`, id).Scan(&over); err != nil {
+		return false, err
+	}
+	if over {
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if err := h.halt(ctx, tx, c, boards.WaitsLimit, "", ""); err != nil {
+			return false, err
+		}
+		return false, h.rule(ctx, tx, id)
+	}
 	writes := fmt.Sprintf("card %d", id)
 	if freedom != runs.Look && taken[writes] {
 		return false, nil
@@ -1089,12 +1122,13 @@ func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *pr
 	}
 	var edited bool
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM card_notes WHERE card_id = $1 AND kind = 'edited' AND created_at > (SELECT MAX(sent_at) FROM run_messages WHERE run_id = $2 AND id < $3))
+		SELECT EXISTS (SELECT 1 FROM card_notes WHERE card_id = $1 AND kind = 'edited' AND created_at > COALESCE(
+			(SELECT MAX(sent_at) FROM run_messages WHERE run_id = $2 AND id < $3), (SELECT MIN(created_at) FROM run_messages WHERE run_id = $2)))
 	`, id, run.Id, message).Scan(&edited); err != nil {
 		return "", err
 	}
 	if edited {
-		fmt.Fprintf(&b, "Its description changed since you last heard of it. This is what it says now:\n%s\n", boards.Quote(cmp.Or(c.Body, "(nothing)")))
+		fmt.Fprintf(&b, "Its description changed in the meantime. This is what it says now:\n%s\n", boards.Quote(cmp.Or(c.Body, "(nothing)")))
 	}
 	var about string
 	for _, a := range c.Agents {
@@ -1217,13 +1251,22 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err := lockCard(ctx, tx, id); err != nil {
 			return err
 		}
+		there := true
+		if w.Review != runs.ReviewOpen {
+			there, err = onBoard(ctx, tx, id)
+		} else {
+			there, err = h.backOnBoard(ctx, tx, id, nil)
+		}
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE cards SET branch = $2, review = $3, files_changed = $4, lines_added = $5, lines_removed = $6, problem = $7,
 			       changes = CASE WHEN $8 THEN $9::jsonb ELSE changes END, seq = $10,
 			       settling = CASE WHEN $7 <> '' OR $3 <> 'open' THEN '' ELSE settling END, updated_at = NOW()
 			WHERE id = $1 AND seq < $10
 		`, id, w.Branch, w.Review, w.FilesChanged, w.LinesAdded, w.LinesRemoved, w.Problem, req.Msg.HasChanges, changes, req.Msg.Seq)
-		if err != nil || tag.RowsAffected() == 0 {
+		if err != nil || tag.RowsAffected() == 0 || !there {
 			return err
 		}
 		return h.rule(ctx, tx, id)
@@ -1268,6 +1311,31 @@ func lockWaitingCards(ctx context.Context, tx pgx.Tx, device string) error {
 		) ORDER BY id FOR UPDATE
 	`, device)
 	return err
+}
+
+func onBoard(ctx context.Context, tx pgx.Tx, id int64) (there bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT removed_at IS NULL FROM cards WHERE id = $1`, id).Scan(&there)
+	return there, err
+}
+
+// backOnBoard brings a deleted card back when its machine turns out to have work
+// that nobody knew about: one of these messages, or any without them. It says
+// whether the card is there.
+func (h *RunsHandler) backOnBoard(ctx context.Context, tx pgx.Tx, id int64, messages []int64) (bool, error) {
+	there, err := onBoard(ctx, tx, id)
+	if err != nil || there {
+		return there, err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE cards SET removed_at = NULL, halt = '', halt_text = '', halt_agent = NULL, placed_by_you = FALSE
+		WHERE (id = $1 OR id = (SELECT root_id FROM cards WHERE id = $1)) AND EXISTS (
+			SELECT 1 FROM run_messages m JOIN runs r ON r.id = m.run_id
+			WHERE r.card_id = $1 AND m.outcome = 'interrupted' AND m.started_at IS NULL AND ($2::bigint[] IS NULL OR m.id = ANY($2)))
+	`, id, messages)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, h.haltFor(ctx, tx, id, "This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.")
 }
 
 // lockCardsOf takes the cards of what a machine says that it has.

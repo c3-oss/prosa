@@ -301,9 +301,14 @@
   // N writes a new card, from anywhere on the board.
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'n' || ev.ctrlKey || ev.metaKey || ev.altKey || !board() || ev.target.closest('input, textarea, select')) return;
-    const field = [...board().querySelectorAll('.board-new [name="title"]')].find(one => one.checkVisibility());
-    if (!field) return;
+    const fields = [...board().querySelectorAll('.board-new [name="title"]')];
+    if (!fields.length) return;
     ev.preventDefault();
+    let field = fields.find(one => one.checkVisibility());
+    if (!field) { // the column that a phone shows takes no new cards
+      field = fields[0];
+      show(field.closest('.board-col').dataset.col);
+    }
     field.focus();
   });
 })();

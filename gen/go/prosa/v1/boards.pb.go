@@ -1168,9 +1168,10 @@ func (x *GetBoardResponse) GetCards() []*Card {
 }
 
 type ListCardsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NeedsYou      bool                   `protobuf:"varint,1,opt,name=needs_you,json=needsYou,proto3" json:"needs_you,omitempty"`
-	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	NeedsYou bool                   `protobuf:"varint,1,opt,name=needs_you,json=needsYou,proto3" json:"needs_you,omitempty"`
+	// 0 means 100, and less than 0 means all of them.
+	Limit         int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

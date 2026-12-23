@@ -1401,5 +1401,10 @@ var ptBR = &Locale{
 		// a run whose machine went away
 		"{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.": "{machine} saiu do ar enquanto isto ia para lá, então pode ter começado. Se não houver notícia até {time}, termina como interrompida.",
 		"This cannot be sent from here any more. Copy what you wrote if you want to keep it.":                                                "Isto não pode mais ser enviado daqui. Copie o que você escreveu se quiser guardar.",
+
+		// a card and its machine
+		"{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent.": "{agent} ainda está trabalhando na máquina que este quadro tinha antes. Pare-o e espere terminar, ou pergunte a outro agente.",
+		"This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.":                     "Este cartão foi apagado quando ninguém sabia se um agente tinha começado nele. Tinha, então o cartão voltou.",
+		"Somebody deleted the skill {name} in the meantime. If you still want it, make a new one.":                                "Alguém apagou a skill {name} enquanto isso. Se você ainda a quiser, crie uma nova.",
 	},
 }

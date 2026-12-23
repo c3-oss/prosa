@@ -420,9 +420,10 @@
   }
 
   const named = new WeakMap(); // by form: what was sent, and its name
-  const written = data => {
+  // Of a reply, what it may do is for the next one too, and says nothing about a draft.
+  const written = (form, data) => {
     const all = new URLSearchParams(data);
-    all.delete('freedom');
+    if (form.matches('.run-reply')) all.delete('freedom');
     return all.toString();
   };
 
@@ -461,15 +462,16 @@
       if (to) return location.assign(to);
       named.delete(form);
       // What was written or chosen since then stays.
-      const had = body.get('freedom'), now = chosen(form);
-      if (written(new FormData(form, button)) === written(text)) {
+      const had = body.get('freedom'), now = form.matches('.run-reply') && chosen(form);
+      const same = written(form, new FormData(form, button)) === written(form, text);
+      if (same) {
         form.reset();
         if (field?.isConnected && 'stay' in form.dataset && document.activeElement === document.body) field.focus({ preventScroll: true });
       }
       // The next reply starts with what this one had, but never with Full.
       if (now && now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
       else if (now) settleFreedom(form, had === 'full' ? 'edit' : had);
-      if ('folds' in form.dataset) form.closest('details').open = false;
+      if (same && 'folds' in form.dataset) form.closest('details').open = false;
       form.dispatchEvent(new CustomEvent('prosa:sent', { bubbles: true, detail: body }));
       refresh();
       return;

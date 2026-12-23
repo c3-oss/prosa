@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -44,7 +45,7 @@ func newCardsCmd() *cobra.Command {
 			}
 			ctx := rpc.ContextOrBackground(cmd.Context())
 			if needs {
-				res, err := r.boards.ListCards(ctx, connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true}))
+				res, err := r.boards.ListCards(ctx, connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true, Limit: -1}))
 				if err != nil {
 					return said(err)
 				}
@@ -54,7 +55,11 @@ func newCardsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res, err := r.boards.GetBoard(ctx, connect.NewRequest(&prosav1.GetBoardRequest{Id: b.Id}))
+			get := &prosav1.GetBoardRequest{Id: b.Id}
+			if g.JSON || !IsInteractive() { // a program cannot see that some are left out
+				get.DoneLimit = math.MaxInt32
+			}
+			res, err := r.boards.GetBoard(ctx, connect.NewRequest(get))
 			if err != nil {
 				return said(err)
 			}

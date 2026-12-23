@@ -71,17 +71,30 @@ func (d disk) prepare() error {
 
 func (d disk) save(r *record) error { return writeJSON(d.path("runs", r.Run.Id+".json"), r) }
 
+// files are the records of a kind. Any character may be in the path to them, so
+// it is no pattern.
+func (d disk) files(kind string) ([]string, error) {
+	list, err := os.ReadDir(d.path(kind))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range list {
+		if name := f.Name(); strings.HasSuffix(name, ".json") && !strings.Contains(name, ".shim.") {
+			out = append(out, d.path(kind, name))
+		}
+	}
+	return out, nil
+}
+
 func (d disk) load() ([]*record, error) {
-	files, err := os.ReadDir(d.path("runs"))
+	files, err := d.files("runs")
 	if err != nil {
 		return nil, err
 	}
 	var out []*record
 	for _, f := range files {
-		if name := f.Name(); !strings.HasSuffix(name, ".json") || strings.Contains(name, ".shim.") {
-			continue
-		}
-		body, err := os.ReadFile(d.path("runs", f.Name()))
+		body, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}

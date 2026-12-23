@@ -212,6 +212,7 @@ message GetBoardResponse {
 
 message ListCardsRequest {
   bool needs_you = 1;
+  // 0 means 100, and less than 0 means all of them.
   int32 limit = 2;
 }
 

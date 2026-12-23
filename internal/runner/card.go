@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
@@ -422,7 +421,7 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 // recoverCards goes on with the cards that an earlier runner left in the
 // middle. mine are the runs that will leave theirs by themselves.
 func (r *Runner) recoverCards(ctx context.Context, mine func(run string) bool) {
-	files, _ := filepath.Glob(r.disk.path("cards", "*.json"))
+	files, _ := r.disk.files("cards")
 	for _, f := range files {
 		body, err := os.ReadFile(f)
 		var rec cardRecord
