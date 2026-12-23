@@ -96,7 +96,9 @@ branch** goes on from that branch, on a new one.
 An agent can write a repository's settings, and some of them start programs. So
 git runs here without hooks, file monitors and external diffs, and the runner
 notes the settings that name a program before the agent starts. When they are
-different afterwards, it does not touch the repository and says so.
+different afterwards, it does not touch the repository and says so. An agent
+that left its branch for a commit further on is brought back to it. When the two
+have nothing in common, prosa keeps the copy and says so.
 
 ## Threat model
 
@@ -117,8 +119,10 @@ starts, replies, and also bringing changes into a project. An empty or broken
 file allows nothing. Only `prosa runner` on that machine changes it. No order
 can.
 
-A run stays in the folder and with the agent it began with. A session that this
-machine did not start is only continued when its own folder is allowed.
+What is refused stays on the machine: a session is sent only after its folder
+turned out to be allowed. A run stays in the folder and with the agent it began with. A session that this
+machine did not start is only continued when its own folder is allowed. Nobody's
+session is continued within 20 seconds after somebody else wrote to it.
 
 ### Who could attack, and what stops them
 
@@ -138,7 +142,9 @@ machine did not start is only continued when its own folder is allowed.
 - **Look** in Claude Code is a list of tools that read, inside the project. A
   shell command goes through when `gate.go` knows the command and each of its
   options as ones that only read. Everything else is refused, also what would
-  have been harmless. Git is refused when the project's settings name a program.
+  have been harmless. That includes names that the shell would fill in at the
+  start of a word, because a file can be called like an option. Git is refused
+  when the project's settings name a program, and runs without hooks.
 - **Edit** in Claude Code lets it change files in its folder. Every command that
   does more than read, and everything outside of the folder, asks.
   **Always allow** covers what its button says, until the run ends.
