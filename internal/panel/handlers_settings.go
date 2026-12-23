@@ -64,6 +64,7 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 type organizationView struct {
 	Name, Role                  string
 	Shared, CanStart, CanDelete bool
+	Named                       bool
 }
 
 // organizationSetting is nil on a server without organizations, and for someone
@@ -76,7 +77,8 @@ func organizationSetting(l *i18n.Locale, v *viewer) *organizationView {
 	return &organizationView{
 		Name: organizationName(l, v.Organization), Role: v.Person.Role, Shared: !v.alone(),
 		CanStart:  !v.alone() && owner,
-		CanDelete: v.alone() && owner && len(v.All) > 1,
+		CanDelete: owner && len(v.All) > 1 && v.Organization.People < 2, // the last one here
+		Named:     v.Organization.Name != "",
 	}
 }
 

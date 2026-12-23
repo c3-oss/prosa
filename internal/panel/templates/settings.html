@@ -130,7 +130,8 @@
         <label class="field"><span>{{t "Start another organization"}}</span><input class="input" name="name" placeholder="{{t "Its name // of an organization"}}" required maxlength="80" autocomplete="off"></label>
         <button class="btn" type="submit">{{t "Start"}}</button>
       </form>{{end}}
-      {{if .CanDelete}}<form class="setting-form" method="post" action="/organization/delete" data-confirm="{{t "Delete {organization} and every session in it for good?" "organization" .Name}}">
+      {{if and .CanDelete (not .Named)}}<p class="note">{{rich "To delete this organization, [give it a name]({url}) first." "url" "/people"}}</p>
+      {{else if .CanDelete}}<form class="setting-form" method="post" action="/organization/delete" data-confirm="{{t "Delete {organization} and every session in it for good?" "organization" .Name}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <label class="field"><span>{{t "To delete {organization} and all its sessions, type its name" "organization" .Name}}</span><input class="input" name="name" required autocomplete="off"></label>
         <button class="btn btn-danger" type="submit">{{t "Delete"}}</button>

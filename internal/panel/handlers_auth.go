@@ -293,7 +293,7 @@ func (p *Panel) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	p.cookie.Clear(w)
 	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
-	http.Redirect(w, r, "/login", http.StatusFound)
+	http.Redirect(w, r, withQuery("/login", nil, "next", safeNextPath(r.FormValue("next"))), http.StatusFound)
 }
 
 func redirectLoginError(w http.ResponseWriter, r *http.Request, code string) {

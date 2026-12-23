@@ -20,6 +20,8 @@
       {{with .Problem}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
       <p>{{t "A device is asking for access to your prosa server. Approve it only if you started this login."}}</p>
       <dl class="facts">
+        <dt>{{t "Your account"}}</dt><dd>{{with .Person}}{{.}}, {{end}}{{.Email}}</dd>
+        {{if and .Shared (not .Places)}}<dt>{{t "Its sessions go to"}}</dt><dd>{{.Name}}</dd>{{end}}
         <dt>{{t "Hostname"}}</dt><dd>{{.Hostname}}</dd>
         <dt>{{t "Device ID"}}</dt><dd class="mono">{{.Fingerprint}}</dd>
         <dt>{{t "Expires"}}</dt><dd>{{.ExpiresAt}}</dd>
@@ -40,6 +42,9 @@
           </fieldset>
         {{end}}
         <button class="btn btn-primary btn-large" type="submit">{{t "Authorize this device"}}</button>
+      </form>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Again}}">
+        <button class="btn btn-quiet btn-large" type="submit">{{t "Use another account"}}</button>
       </form>
       <a class="btn btn-quiet btn-large" href="/">{{t "Cancel"}}</a>
     {{end}}

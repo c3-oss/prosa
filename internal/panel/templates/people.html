@@ -7,9 +7,9 @@
     <div class="head-line rename-cell">
       <span class="rename-view">
         <h1>{{.Name}}</h1>
-        {{if and .Manages (not .Alone)}}<button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} {{t "Rename"}}</button>{{end}}
+        {{if .CanRename}}<button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} {{t "Rename"}}</button>{{end}}
       </span>
-      {{if and .Manages (not .Alone)}}<form method="post" action="/people/rename" class="rename-form" hidden>
+      {{if .CanRename}}<form method="post" action="/people/rename" class="rename-form" hidden>
         {{template "form-of" .}}
         <input class="input" name="name" value="{{if .Named}}{{.Name}}{{end}}" aria-label="{{t "Name of the organization"}}" autocomplete="off" required maxlength="80">
         <button class="btn btn-primary" type="submit">{{t "Save"}}</button>
@@ -124,6 +124,17 @@
         {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="{{t "Delete every session of {name} for good? This cannot be undone." "name" .Name}}">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button class="btn btn-danger" type="submit" aria-label="{{t "Delete the sessions of {name}" "name" .Name}}">{{t "Delete their sessions"}}</button></form>{{end}}
       </li>{{end}}
     </ul>
+  </section>
+  {{end}}
+
+  {{if and .Alone .Owner}}
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Start another organization") (t "To keep some work apart, with people and sessions of its own."))}}
+    <form class="people-form" method="post" action="/organization/start">
+      {{template "form-of" .}}
+      <label class="field"><span>{{t "Its name // of an organization"}}</span><input class="input" name="name" required maxlength="80" autocomplete="off"></label>
+      <button class="btn" type="submit">{{t "Start"}}</button>
+    </form>
   </section>
   {{end}}
 

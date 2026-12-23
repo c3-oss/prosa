@@ -74,7 +74,8 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 		problem = l.T(firstNonEmpty(cliErrors[reason], cliErrors["failed"]))
 	}
 	p.render(w, r, "cli_authorize", map[string]any{
-		"Places": places, "Organization": v.Organization.Id, "Shared": shared, "Email": v.Email,
+		"Places": places, "Organization": v.Organization.Id, "Shared": shared, "Email": v.Email, "Person": v.Person.Name, "Name": organizationName(l, v.Organization),
+		"Again":       "/cli/authorize?request_id=" + url.QueryEscape(requestID),
 		"Problem":     problem,
 		"RequestID":   requestID,
 		"Hostname":    msg.Hostname,

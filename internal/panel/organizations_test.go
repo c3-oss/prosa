@@ -20,6 +20,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/session"
 )
 
@@ -139,6 +140,10 @@ func (s *people) SaveTeam(_ context.Context, req *connect.Request[prosav1.Organi
 
 func (s *people) SetAccess(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceSetAccessRequest]) (*connect.Response[prosav1.OrganizationsServiceSetAccessResponse], error) {
 	return connect.NewResponse(&prosav1.OrganizationsServiceSetAccessResponse{}), s.changed(req.Msg)
+}
+
+func (s *people) GetLoginRequest(context.Context, *connect.Request[prosav1.GetLoginRequestRequest]) (*connect.Response[prosav1.GetLoginRequestResponse], error) {
+	return connect.NewResponse(&prosav1.GetLoginRequestResponse{Hostname: "laptop", State: "PENDING"}), nil
 }
 
 func (s *people) ApproveLogin(_ context.Context, req *connect.Request[prosav1.ApproveLoginRequest]) (*connect.Response[prosav1.ApproveLoginResponse], error) {
@@ -309,11 +314,15 @@ func TestNobodySeesTheMemoryOfAnother(t *testing.T) {
 	require.Equal(t, "bia caio", secrets(bia, "/sessions?who=everyone"))
 
 	// While the server does not say who may see what, memory is not an answer.
+	alone := cookieIn(t, p, "ana", "other")
+	require.Equal(t, "ana", secrets(alone, "/sessions"))
 	s.set(func() { s.down = true })
-	rec := visit(p, bia, "/sessions?who=everyone")
-	require.GreaterOrEqual(t, rec.Code, 500)
-	require.NotContains(t, rec.Body.String(), "secret of")
-	require.Equal(t, "caio", secrets(caio, "/sessions"), "who sees only their own goes on")
+	for _, c := range []*http.Cookie{bia, caio} { // even their own: someone may have removed them
+		rec := visit(p, c, "/sessions")
+		require.GreaterOrEqual(t, rec.Code, 500)
+		require.NotContains(t, rec.Body.String(), "secret of")
+	}
+	require.Equal(t, "ana", secrets(alone, "/sessions"), "nobody can remove who is alone")
 }
 
 // An invitation is said in the bar, for someone who already has a place here.
@@ -388,6 +397,21 @@ func TestDeviceGoesToTheChosenOrganization(t *testing.T) {
 			require.Contains(t, rec.Header().Get("Location"), "approve_error")
 		}
 	}
+}
+
+// The browser may be signed in as someone else who uses the computer.
+func TestApprovalSaysWhoIsSignedIn(t *testing.T) {
+	t.Parallel()
+	_, p := newPeople(t)
+	bia := cookieIn(t, p, "bia", "acme")
+	page := visit(p, bia, "/cli/authorize?request_id=r").Body.String()
+	require.Contains(t, page, "bia, bia@example.com")
+	require.Contains(t, page, "<dt>Its sessions go to</dt><dd>Acme</dd>")
+	require.Contains(t, page, `name="next" value="/cli/authorize?request_id=r"`)
+	rec := submit(p, bia, "/logout", url.Values{"csrf": {p.tokenOf(bia)}, "next": {"/cli/authorize?request_id=r"}})
+	require.Equal(t, "/login?next=%2Fcli%2Fauthorize%3Frequest_id%3Dr", rec.Header().Get("Location"))
+	rec = submit(p, bia, "/logout", url.Values{"csrf": {p.tokenOf(bia)}, "next": {"//evil.example"}})
+	require.Equal(t, "/login", rec.Header().Get("Location"))
 }
 
 // A session of theirs in the other organization is one press away, and nobody else
@@ -551,6 +575,22 @@ func TestConnectingLogsIn(t *testing.T) {
 	require.NotContains(t, (&viewer{Founder: true, Organization: alone}).setup("x"), "prosa login")
 	require.Contains(t, (&viewer{Founder: true, Organization: shared}).setup("x"), "prosa login --server x")
 	require.Contains(t, (&viewer{Organization: alone}).setup("x"), "prosa login --server x")
+	require.Contains(t, (&viewer{Founder: true, Organization: alone, All: []*prosav1.Organization{alone, shared}}).setup("x"), "prosa login --server x")
+}
+
+// Settings has what the server would let someone do, also when others have left.
+func TestWhatSettingsOffers(t *testing.T) {
+	t.Parallel()
+	l := i18n.English
+	one := func(role string, all int, o *prosav1.Organization) *organizationView {
+		o.Id = "a"
+		return organizationSetting(l, &viewer{Person: &prosav1.Person{Role: role}, Organization: o, All: make([]*prosav1.Organization, all)})
+	}
+	require.True(t, one("owner", 2, &prosav1.Organization{Name: "A", People: 1, Shared: true}).CanDelete, "others were here")
+	require.False(t, one("owner", 2, &prosav1.Organization{Name: "A", People: 2, Shared: true}).CanDelete)
+	require.False(t, one("owner", 1, &prosav1.Organization{Name: "A", People: 1}).CanDelete)
+	require.False(t, one("admin", 2, &prosav1.Organization{Name: "A", People: 1}).CanDelete)
+	require.False(t, one("owner", 2, &prosav1.Organization{People: 1}).Named, "it has to be typed")
 }
 
 // The server refuses in English. The panel says it in the language of the reader,

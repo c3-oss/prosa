@@ -60,10 +60,10 @@ func (p *Panel) connect(r *http.Request) *connecting {
 }
 
 // setup is what connects a computer. It may be logged in for someone else, and
-// prosa setup keeps that, so whoever is not alone here logs in first.
+// prosa setup keeps that, so only a person who is alone here goes without.
 func (v *viewer) setup(server string) string {
 	command := "prosa setup --server " + server
-	if v.Founder && v.alone() {
+	if v.Founder && v.alone() && len(v.All) < 2 {
 		return command
 	}
 	return "prosa login --server " + server + " &&\n" + command

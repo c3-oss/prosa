@@ -116,8 +116,8 @@ func (v *viewer) enter(ctx context.Context, who string) context.Context {
 }
 
 // lastViewer stands in for a server that fails, for as long as the sessions in
-// memory do. That is only for someone who sees no other people: they may have
-// lost that since.
+// memory do. That is only for someone alone in their organization, whom nobody
+// can have removed since.
 type lastViewer struct {
 	v  *viewer
 	at time.Time
@@ -145,7 +145,7 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 		last := p.viewers[key]
 		switch connect.CodeOf(err) {
 		case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeInternal:
-			if last.v != nil && len(last.v.People) == 0 && time.Since(last.at) < indexServeStale {
+			if last.v != nil && last.v.alone() && time.Since(last.at) < indexServeStale {
 				return last.v, nil
 			}
 		}

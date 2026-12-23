@@ -435,6 +435,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error
 		"Title": l.T("People"), "Nav": "people", "CSRF": p.csrfFromRequest(r), "Notice": doneText(l, r.URL.Query()), "Error": text,
 		"Name": o.Name, "Named": o.Organization.Name != "", "Manages": o.manages(), "Owner": v.Person.Role == roleOwner, "Tab": tab, "From": tab,
 		"PublicURL": p.cfg.PublicBaseURL, "Alone": v.alone(),
+		"CanRename": o.manages() && (!v.alone() || len(v.All) > 1), // someone with one prosa of their own needs no name for it
 	}
 	for _, t := range []choice{{Label: l.T("People"), URL: peoplePath}, {Label: l.T("Teams and access"), URL: accessPath}, {Label: l.T("Who sees you"), URL: aboutMePath}, {Label: l.T("Activity"), URL: activityPath}} {
 		t.Current = t.URL == tab
