@@ -152,27 +152,29 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 		ORDER BY s.started_at ASC
 	`, joinAnd(conds))
 
-	rows, err := h.Pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	defer rows.Close()
-
 	out := &prosav1.ListChildrenResponse{}
-	for rows.Next() {
-		s, err := scanSessionRow(rows)
+	err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, q, args...)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return err
 		}
-		out.Sessions = append(out.Sessions, s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := attachSessionKinds(ctx, h.Pool, out.Sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := attachSessionCosts(ctx, h.Pool, out.Sessions); err != nil {
+		defer rows.Close()
+		for rows.Next() {
+			s, err := scanSessionRow(rows)
+			if err != nil {
+				return err
+			}
+			out.Sessions = append(out.Sessions, s)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		return attachSessionCosts(ctx, tx, out.Sessions)
+	})
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(out), nil

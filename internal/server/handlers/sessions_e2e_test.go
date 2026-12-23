@@ -36,6 +36,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/sessionkind"
 	serverMigrations "github.com/c3-oss/prosa/migrations/server"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -599,4 +600,34 @@ func TestGetReadsASessionAtOnce(t *testing.T) {
 	require.Equal(t, []int64{3, 3, 2}, []int64{before.TotalTurns, before.MessageTurns, int64(len(before.Turns))})
 	require.Equal(t, sha256Hex([]byte("three")), before.Session.RawHash)
 	require.Equal(t, []int64{1, 1, 1}, []int64{after.TotalTurns, after.MessageTurns, int64(len(after.Turns))})
+}
+
+func TestListChildrenReadsThemAtOnce(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	obj := newTestObjectStore(t)
+	pushing := newPushClient(t, pool, obj, "admin-token")
+	_, err := pushing.Push(ctx, kindSessionPush("bearer-a", "child", "lead", "raw"))
+	require.NoError(t, err)
+
+	var once sync.Once
+	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
+		if strings.Contains(sql, "FROM session_kinds") { // the sessions are read
+			once.Do(func() {
+				_, err := pushing.Push(ctx, kindSessionPush("bearer-a", "grandchild", "child", "raw"))
+				assert.NoError(t, err)
+			})
+		}
+	}, nil), obj, "admin-token")
+	kinds := func() []string {
+		req := connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: "lead"})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := reading.ListChildren(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Sessions, 1)
+		return resp.Msg.Sessions[0].Kinds
+	}
+	require.Empty(t, kinds())
+	require.Equal(t, []string{sessionkind.KindOrchestrator}, kinds())
 }
