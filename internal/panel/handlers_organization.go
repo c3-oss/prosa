@@ -2,6 +2,9 @@ package panel
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -70,6 +73,13 @@ func (p *Panel) handleSwitch(w http.ResponseWriter, r *http.Request) {
 type joinRow struct {
 	ID, Name, By, Role, Teams string
 	Readers, Counters         string
+	Read                      string // tells if this is still what they read
+}
+
+// readOf changes with whatever an invitation says.
+func readOf(i *prosav1.Invitation) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q", i.Role, i.TeamNames, i.Readers, i.Counters))
+	return hex.EncodeToString(sum[:8])
 }
 
 // handleJoin shows the invitations that wait for the viewer, and who would see
@@ -84,7 +94,7 @@ func (p *Panel) drawJoin(w http.ResponseWriter, r *http.Request, refused string)
 	}
 	rows := make([]joinRow, 0, len(v.Invitations))
 	for _, i := range v.Invitations {
-		row := joinRow{ID: i.Id, Name: invitedTo(i), By: i.InvitedBy, Role: article(i.Role), Teams: naming(i.TeamNames, 6), Readers: naming(i.Readers, 8), Counters: naming(i.Counters, 8)}
+		row := joinRow{ID: i.Id, Name: invitedTo(i), By: i.InvitedBy, Role: article(i.Role), Teams: naming(i.TeamNames, 6), Readers: naming(i.Readers, 8), Counters: naming(i.Counters, 8), Read: readOf(i)}
 		rows = append(rows, row)
 	}
 	if refused != "" {
@@ -102,6 +112,12 @@ func (p *Panel) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accept := r.FormValue("answer") == "yes"
+	for _, i := range viewerFrom(r.Context()).Invitations {
+		if accept && i.Id == r.FormValue("id") && readOf(i) != r.FormValue("read") {
+			p.drawJoin(w, r, "Who will see your sessions has just changed. Read it again before you join.")
+			return
+		}
+	}
 	resp, err := p.clients.Organizations.AnswerInvitation(r.Context(), connect.NewRequest(&prosav1.OrganizationsServiceAnswerInvitationRequest{
 		Id: r.FormValue("id"), Accept: accept,
 	}))

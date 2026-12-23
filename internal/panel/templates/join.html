@@ -20,7 +20,7 @@
         </dl>
         <p class="note">You can mark any session as Only you. If the rules change, People shows who sees you and everyone can read what was changed.</p>
         <form method="post" action="/join/answer">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="read" value="{{.Read}}">
           <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">Join {{.Name}}</button>
           <button class="btn btn-large" type="submit" name="answer" value="no">Decline</button>
         </form>

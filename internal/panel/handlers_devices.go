@@ -34,6 +34,7 @@ type deviceDetail struct {
 // connecting says how to send sessions from a computer.
 type connecting struct {
 	Server string // empty when the panel does not know it
+	Here   string // the organization, for someone who has a choice of them
 }
 
 // connect is for the empty page of someone who has no device yet. For anyone else
@@ -45,7 +46,11 @@ func (p *Panel) connect(r *http.Request) *connecting {
 	if devices, err := p.listDevices(r.Context()); err != nil || len(devices) > 0 {
 		return nil
 	}
-	return &connecting{Server: p.cfg.SyncURL}
+	c := &connecting{Server: p.cfg.SyncURL}
+	if v := viewerFrom(r.Context()); len(v.All) > 1 {
+		c.Here = organizationName(v.Organization)
+	}
+	return c
 }
 
 // handleDevices renders one device beside the list of all: the one that

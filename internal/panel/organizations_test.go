@@ -30,6 +30,8 @@ type people struct {
 	prosav1connect.UnimplementedAuthServiceHandler
 
 	mu       sync.Mutex
+	readers  []string // of caio, in the organization that invites him
+	answered bool
 	down     bool
 	apart    bool // bia no longer reads caio
 	approved []string
@@ -64,7 +66,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 			me.People = []*prosav1.Person{{Id: "caio", Name: "caio", Level: "sessions"}}
 		}
 	case "caio":
-		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Role: "member"}}
+		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Role: "member", Readers: s.readers}}
 	default:
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("no access"))
 	}
@@ -114,6 +116,11 @@ func (s *people) list(name string, asked []string) []*prosav1.Session {
 		}
 	}
 	return out
+}
+
+func (s *people) AnswerInvitation(context.Context, *connect.Request[prosav1.OrganizationsServiceAnswerInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceAnswerInvitationResponse], error) {
+	s.set(func() { s.answered = true })
+	return connect.NewResponse(&prosav1.OrganizationsServiceAnswerInvitationResponse{OrganizationId: "other"}), nil
 }
 
 // newPeople is a panel in front of people, and a browser for each of them.
@@ -227,6 +234,28 @@ func TestInvitationShowsInTheBar(t *testing.T) {
 	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Organization: Acme, 1 invitation")
 	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Invitation to Other")
 	require.NotContains(t, visit(p, cookieIn(t, p, "ana", "acme"), "/sessions").Body.String(), "nvitation")
+}
+
+// Nobody joins on what the page said before the rules changed.
+func TestJoiningIsWithWhatWasRead(t *testing.T) {
+	t.Parallel()
+	s, p := newPeople(t)
+	caio := cookieIn(t, p, "caio", "acme")
+	answer := func() *httptest.ResponseRecorder {
+		read := regexp.MustCompile(`name="read" value="(\w+)"`).FindStringSubmatch(visit(p, caio, "/join").Body.String())
+		require.Len(t, read, 2)
+		if !s.answered && len(s.readers) == 0 {
+			s.set(func() { s.readers = []string{"dora"} })
+		}
+		return submit(p, caio, "/join/answer", url.Values{"csrf": {p.tokenOf(caio)}, "id": {"i"}, "answer": {"yes"}, "read": {read[1]}})
+	}
+	rec := answer()
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), "has just changed")
+	require.Contains(t, rec.Body.String(), "dora")
+	require.False(t, s.answered)
+	require.Equal(t, http.StatusSeeOther, answer().Code)
+	require.True(t, s.answered)
 }
 
 // A form belongs to the organization of the page it was on.

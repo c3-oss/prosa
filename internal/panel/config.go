@@ -25,7 +25,8 @@ type Config struct {
 
 	// SyncURL is the address of the same server for the computers that sync,
 	// which the panel shows to people who connect one.
-	// Env: PROSA_PANEL_SYNC_URL (default PROSA_PANEL_SERVER_URL on this machine).
+	// Env: PROSA_PANEL_SYNC_URL (default PROSA_PANEL_SERVER_URL when all of it is
+	// on one machine).
 	SyncURL string
 
 	// AdminToken is shared with prosa-server; the panel attaches it as
@@ -113,14 +114,23 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)
 		}
 	}
-	// Elsewhere the panel may know the server by a name that only it can reach.
-	if u, err := url.Parse(cfg.ServerURL); cfg.SyncURL == "" && err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") {
-		cfg.SyncURL = cfg.ServerURL
-	}
 	if cfg.PublicBaseURL == "" {
 		cfg.PublicBaseURL = "http://localhost" + cfg.ListenAddr
 	}
+	// Elsewhere the panel may know the server by a name that only it can reach.
+	if cfg.SyncURL == "" && isLocal(cfg.ServerURL) && isLocal(cfg.PublicBaseURL) {
+		cfg.SyncURL = cfg.ServerURL
+	}
 	return cfg, nil
+}
+
+func isLocal(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return host == "localhost" || host == "127.0.0.1" || strings.HasSuffix(host, ".localhost")
 }
 
 // IsOwnerEmail returns true when email (case-insensitive) is in the

@@ -110,9 +110,10 @@
   <ol>
     <li><a href="https://github.com/c3-oss/prosa/blob/master/docs/install.md" target="_blank" rel="noopener">Install prosa</a> on the computer.</li>
     <li>Run this there:
-      <pre class="extra-block">prosa setup --server {{or .Server "<address>"}}</pre>
+      <pre class="extra-block">{{if .Here}}prosa login --server {{or .Server "<address>"}}
+{{end}}prosa setup --server {{or .Server "<address>"}}</pre>
       {{if not .Server}}Whoever runs prosa for you knows the address.{{end}}</li>
-    <li>It opens this panel. Choose <b>Authorize this device</b>, and the sessions appear here.</li>
+    <li>It opens this panel. Choose {{with .Here}}<b>{{.}}</b> and {{end}}<b>Authorize this device</b>, and the sessions appear here.</li>
   </ol>
 </section>
 {{end}}
