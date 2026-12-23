@@ -70,6 +70,7 @@ var troubleWords = map[string][2]string{
 	"unknown":     {i18n.Msg("There is no place with this name."), ""},
 	"missing":     {i18n.Msg("No check has found it where it was stored."), ""},
 	"damaged":     {i18n.Msg("Its content is not what the agent wrote."), ""},
+	"unreadable":  {i18n.Msg("It could not be read, although its place answers."), ""},
 }
 
 func tellTrouble(l *i18n.Locale, t *prosav1.StorageTrouble) *storageTrouble {
@@ -276,7 +277,7 @@ func outcome(l *i18n.Locale, j *prosav1.StorageJob) string {
 		out = append(out, l.N(j.DoneFiles, "Checked {n} file.|Checked {n} files."))
 		switch {
 		case j.FailedFiles > 0:
-			out = append(out, l.N(j.FailedFiles, "{n} file is missing or damaged.|{n} files are missing or damaged."))
+			out = append(out, l.N(j.FailedFiles, "{n} file is missing, damaged or out of reach.|{n} files are missing, damaged or out of reach."))
 		case j.Whole:
 			out = append(out, l.T("Each one is there and whole."))
 		default:
@@ -505,7 +506,7 @@ type storageProblem struct {
 }
 
 func storageProblems(l *i18n.Locale, list []*prosav1.StorageProblem, held *sessionList, names deviceNames) []storageProblem {
-	kinds := map[string]string{"missing": l.T("Missing // a raw file"), "damaged": l.T("Damaged // a raw file"), "unset": l.T("Out of reach // a raw file")}
+	kinds := map[string]string{"missing": l.T("Missing // a raw file"), "damaged": l.T("Damaged // a raw file"), "unreadable": l.T("Unreadable // a raw file"), "unset": l.T("Out of reach // a raw file")}
 	var out []storageProblem
 	for _, one := range list {
 		v := storageProblem{
