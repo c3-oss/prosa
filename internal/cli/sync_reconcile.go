@@ -150,7 +150,7 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 		}))
 		if err != nil {
 			if isRemoteUnavailable(err) {
-				push.markRemoteUnavailable()
+				push.markRemoteUnavailable(err)
 				return nil, fmt.Errorf("manifest rpc: %w", err)
 			}
 			return nil, fmt.Errorf("manifest rpc: %w", err)
