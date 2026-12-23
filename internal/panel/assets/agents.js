@@ -55,6 +55,30 @@
     const before = [...old.querySelectorAll('details')];
     now.querySelectorAll('details').forEach((details, i) => { if (before[i]?.open) details.open = true; });
     if (isOpen(old) && !isOpen(now)) now.querySelector('.tool-group-summary, .thinking-summary')?.click();
+    if (old.matches('.is-collapsed')) now.querySelector('.bubble-meta')?.click();
+    const folds = 'summary, [aria-expanded]', at = [...old.querySelectorAll(folds)].indexOf(document.activeElement);
+    if (at >= 0) now.querySelectorAll(folds)[at]?.focus({ preventScroll: true });
+  }
+
+  // What a control does, and for which question. Only the same one gets the
+  // keyboard back, because Enter presses it.
+  const purpose = el => [el.tagName, el.id, el.name, el.value, el.getAttribute('href'), el.getAttribute('formaction'),
+    el.getAttribute('aria-controls'), el.form?.action, el.closest('[data-draft]')?.dataset.draft, el.textContent].join('\n');
+
+  // Notes where the keyboard is and what its controls opened, before a part is
+  // drawn again. The answer puts both back.
+  function hold(part) {
+    const active = part.contains(document.activeElement) && document.activeElement, was = active && purpose(active);
+    const like = () => [...part.querySelectorAll(active.tagName)].filter(el => purpose(el) === was);
+    const at = active ? like().indexOf(active) : -1;
+    const opened = [...part.querySelectorAll('[aria-controls][aria-expanded="true"]')].map(el => el.getAttribute('aria-controls'));
+    return () => {
+      opened.forEach(id => part.querySelector('[aria-controls="' + CSS.escape(id) + '"]')?.setAttribute('aria-expanded', 'true'));
+      if (!active || active.isConnected || part.contains(document.activeElement)) return;
+      const same = like()[at];
+      if (!same) part.tabIndex = -1;
+      (same || part).focus({ preventScroll: true });
+    };
   }
 
   function grow(part, next) {
@@ -62,13 +86,14 @@
     const known = [...part.children].filter(child => sent.has(child));
     let same = 0;
     while (same < known.length && same < now.length && sent.get(known[same]) === now[same][1]) same += 1;
-    const old = known.slice(same);
+    const old = known.slice(same), giveBack = hold(part);
     now.slice(same).forEach(([child, html], i) => {
       sent.set(child, html);
       part.append(child);
       if (old[i]) keepOpen(old[i], child);
     });
     old.forEach(child => child.remove());
+    giveBack();
     return old.length || now.length > same;
   }
 
@@ -89,16 +114,13 @@
     if (sent.get(part) === html && (kept.size || !older.has(part))) return false;
     if (kept.size) older.add(part);
     else older.delete(part);
-    const active = part.contains(document.activeElement) && document.activeElement, had = chosen(part);
+    const giveBack = hold(part), had = chosen(part);
     const open = [...part.querySelectorAll('details')].map(details => details.open);
     renew(part, next, kept);
     part.querySelectorAll('details').forEach((details, i) => { if (open[i]) details.open = true; });
     if (had && may.indexOf(chosen(part)) > may.indexOf(had)) settleFreedom(part, had);
     sent.set(part, html);
-    if (active && !active.isConnected) {
-      part.tabIndex = -1;
-      part.focus({ preventScroll: true });
-    }
+    giveBack();
     return true;
   }
 
@@ -334,7 +356,12 @@
     return !!open && wrong(open.querySelector('[type="text"]'), t('Choose an answer, or write your own.'));
   }
 
-  const written = new WeakMap(); // by form: what was sent, and its name
+  const named = new WeakMap(); // by form: what was sent, and its name
+  const written = data => {
+    const all = new URLSearchParams(data);
+    all.delete('freedom');
+    return all.toString();
+  };
 
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
@@ -352,8 +379,8 @@
     button?.classList.add('is-used');
     const body = new URLSearchParams(new FormData(form, button)), text = body.toString();
     if (form.dataset.send === 'clear') {
-      if (written.get(form)?.text !== text) written.set(form, { text, name: newName() });
-      body.set('request', written.get(form).name);
+      if (named.get(form)?.text !== text) named.set(form, { text, name: newName() });
+      body.set('request', named.get(form).name);
     }
     const answer = await fetch(button?.getAttribute('formaction') || form.action, {
       method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body,
@@ -364,14 +391,16 @@
       failures.settle('send');
       const to = answer.headers.get('HX-Redirect');
       if (to) return location.assign(to);
-      written.delete(form);
-      // The next reply starts with what this one had, but never with Full.
-      if (body.has('freedom')) settleFreedom(form, body.get('freedom') === 'full' ? 'edit' : body.get('freedom'));
-      // What was written since then stays.
-      if (new URLSearchParams(new FormData(form, button)).toString() === text) {
+      named.delete(form);
+      // What was written or chosen since then stays.
+      const had = body.get('freedom'), now = chosen(form);
+      if (written(new FormData(form, button)) === written(text)) {
         form.reset();
         document.activeElement?.blur?.();
       }
+      // The next reply starts with what this one had, but never with Full.
+      if (now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
+      else if (had) settleFreedom(form, had === 'full' ? 'edit' : had);
       refresh();
       return;
     }
