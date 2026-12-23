@@ -29,7 +29,7 @@ var sseProxyClient = &http.Client{
 // browser only ever sees a normal SSE stream from the same origin
 // (no CORS / cross-site cookie issues).
 func (p *Panel) handleSSE(w http.ResponseWriter, r *http.Request) {
-	upstream := strings.TrimRight(p.cfg.ServerURL, "/") + "/sse/events"
+	upstream := strings.TrimRight(p.cfg.ServerURL, "/") + "/sse/events?mine=1"
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstream, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
