@@ -228,7 +228,9 @@ func (t *task) recover(ctx context.Context) {
 	t.sync(ctx)
 	_ = t.look(ctx) // it is in the log
 	if cut {
-		t.touch()
+		if left.Pid != 0 {
+			t.touch()
+		}
 		t.tidy(ctx)
 	}
 	end()

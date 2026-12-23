@@ -534,6 +534,9 @@ func TestAConversationThatSomebodyIsIn(t *testing.T) {
 	require.NoError(t, os.Chtimes(file, now, now))
 	l.ask("shared001", runs.Look, "say more", nil)
 	require.Contains(t, l.wait("shared001", in(runs.Failed)).Run.Error, "omebody is using this session")
+	l.ask("shared001", runs.Look, "say more", nil)
+	again := l.wait("shared001", func(r *prosav1.ReportRequest) bool { return r.MessageId == 3 && runs.Ended(r.Run.State) })
+	require.Contains(t, again.Run.Error, "omebody is using this session", "asking again changes nothing")
 }
 
 func TestAnAgentThatLeavesItsBranch(t *testing.T) {
@@ -564,6 +567,13 @@ func TestLookingAtABranchThatWasLeft(t *testing.T) {
 	said := l.conversation(got)
 	require.Contains(t, said[len(said)-1], "a.txt b.txt, hooks /dev/null")
 	require.Equal(t, "two", l.git("show", branch+":b.txt"))
+
+	ran := filepath.Join(l.home, "ran")
+	l.write(".git/info/attributes", "* filter=x\n")
+	l.git("config", "filter.x.smudge", "touch "+ran)
+	l.ask("viewed001", runs.Look, "say more", nil)
+	require.Contains(t, l.wait("viewed001", in(runs.Failed)).Run.Error, "Reply with Edit instead")
+	require.NoFileExists(t, ran)
 	copies, _ := os.ReadDir(filepath.Join(l.home, "prosa", "worktrees"))
 	require.Empty(t, copies)
 }

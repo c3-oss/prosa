@@ -38,7 +38,7 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 		"cat <(ls)", `echo "$HOME"`, "FOO=1 ls", "env ls", "xargs rm", "sudo ls", "tee a.txt", "cat a.txt |", "| cat", "ls !!", "ls \\\nrm", "awk 1", "sed -i s/a/b/ a.txt",
 		"cd /etc && cat passwd", "cd out && cat passwd", "cd", "ls;; ls", "sed -n '1p;w x' a.txt", "sed -n 1p a.txt -i", "sed -n 1p out/passwd", "sed -n '1e rm x' a.txt",
 		"echo \"a`rm x`\"", `echo "a\\$(rm x)"`, `echo "a`, "echo \"a\nrm\"",
-		"sort *", "wc -l *.go", "cat ?a", "ls -- *", "cat .*/x", "cat ./.*/x", "sort a.txt ''*",
+		"sort *", "wc -l *.go", "cat ?a", "ls -- *", "cat .*/x", "cat ./[[:alpha:]]ut", "cat ./**/x", "cat ./.*/x", "sort a.txt ''*",
 		"sort --compress-prog=./x a.txt", "sort --files0-from=x", "sort --random-source=/etc/passwd", "git grep --open-files-in-pag=./x a", "git log --outp=x",
 		"diff a.txt b.txt", "date -s 0", "rg --hostname-bin=./x a", "rg -z a", "grep --dereference-recursive x .", "tree -R", "tree -o x", "ls --hyperlink", "file -m x a.txt",
 	} {

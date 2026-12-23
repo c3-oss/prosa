@@ -41,7 +41,6 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	last := context.WithoutCancel(ctx)
 	last, cancel := context.WithTimeout(last, 2*time.Minute)
 	defer cancel()
-	t.touch()
 	t.sync(last)
 	if err := t.look(last); err != nil && how.state == runs.Done {
 		how = failed(err)
@@ -277,6 +276,7 @@ func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom
 	for range agent.Events() { //nolint:revive // Wait needs them read
 	}
 	res, err := agent.Wait()
+	t.touch()
 	switch {
 	case how.state != "":
 		return how
@@ -516,6 +516,7 @@ func (l *live) hear(e codexcw.Event) {
 			t.save()
 			t.tell()
 		}
+		l.began()
 	}
 	switch e.Type {
 	case codexcw.EventTurnStarted:
@@ -536,7 +537,6 @@ func (l *live) hear(e codexcw.Event) {
 		}
 	case codexcw.EventItemCompleted:
 		if e.ItemCompleted != nil {
-			l.wrote()
 			l.completed(e, e.ItemCompleted.Item)
 		}
 	case "control_request":
@@ -559,9 +559,9 @@ func (l *live) hear(e codexcw.Event) {
 	}
 }
 
-// wrote notes that there is a conversation, before its file is seen. Without
+// began notes that there is a conversation, before its file is seen. Without
 // that, a file that cannot be found would look like one that never was.
-func (l *live) wrote() {
+func (l *live) began() {
 	l.t.mu.Lock()
 	news := !l.t.rec.Found
 	l.t.rec.Found = true

@@ -285,11 +285,12 @@ func simpleCommands(line string) ([][]string, bool) {
 			if double {
 				i++
 			}
-		case '<', '>', '$', '`', '(', ')', '{', '}', '\n', '\r', '\\', '!', '#', 0:
+		case '<', '>', '$', '`', '(', ')', '{', '}', '[', '\n', '\r', '\\', '!', '#', 0:
 			return nil, false
-		case '*', '?', '[':
-			// The names that a shell puts here could be options, or "..".
-			if said := word.String(); said == "" || strings.HasSuffix(said, "/.") || strings.HasSuffix(said, "/..") || said == "." || said == ".." {
+		case '*', '?':
+			// The names that a shell puts here could be options, or "..", and two
+			// stars reach further than what leaves can see.
+			if said := word.String(); said == "" || i > 0 && line[i-1] == '*' || strings.HasSuffix(said, "/.") || strings.HasSuffix(said, "/..") || said == "." || said == ".." {
 				return nil, false
 			}
 			fallthrough

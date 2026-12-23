@@ -199,9 +199,13 @@ func openView(ctx context.Context, folder, own, id, branch string) (workspace, e
 	if err := os.MkdirAll(own, 0o700); err != nil {
 		return w, err
 	}
-	w.Copy = filepath.Join(own, slug(filepath.Base(w.Repo), 30)+"-"+id)
+	if len(programs(ctx, w.Repo)) > 0 { // git would start them to write the files
+		return w, fmt.Errorf("the git settings of %s start programs, so a run that only looks cannot open the branch %s. Reply with Edit instead", filepath.Base(w.Repo), branch)
+	}
+	if w.Copy, err = os.MkdirTemp(own, slug(filepath.Base(w.Repo), 30)+"-"+id+"-"); err != nil {
+		return w, err
+	}
 	w.Dir = filepath.Join(w.Copy, rel)
-	_ = w.remove(ctx, false) // of an earlier try
 	if _, err := git(ctx, w.Repo, nil, "worktree", "add", "--quiet", "--detach", w.Copy, "refs/heads/"+branch); err != nil {
 		return w, fmt.Errorf("git could not show the branch %s: %w", branch, err)
 	}
