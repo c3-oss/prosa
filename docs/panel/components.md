@@ -393,15 +393,17 @@ task, duration, tokens and cost, and a bar on the shared time axis. A row opens
 that session in place.
 
 - **Its report** opens to what the subagent answered, as formatted text.
-- A subagent that the agent could not start says why, tagged "not started". A
-  longer answer of the tool opens below the rows.
+- A subagent that the agent could not start says why, whole, tagged "not
+  started". An answer of more than one line opens below the rows.
 - Claude Code and Grok Build name the session of a subagent. Codex names only
   the task, so its session is the child that began within two seconds of the
-  call. A row with no session, or with two that are equally near, has no link.
-- When some sessions are missing, the head says how many the time and the
-  tokens are from, such as "2 of 3 found", and names no model.
-- A Codex subagent starts with a copy of its parent's history. The card says so
-  there, and its rows are plain names.
+  call. Each must be clearly the nearest to the other. A row without a sure
+  session has no link, and every page of a transcript gives the same answer.
+- When some sessions are missing, the head says how many there are, such as
+  "2 of 3 found", and names no model. Its totals are from those. With none there
+  are no totals, and the rows are plain names.
+- A Codex subagent, and a fork in Claude Code, starts with a copy of its parent's
+  history. The card says so there, and its rows are plain names.
 
 ---
 

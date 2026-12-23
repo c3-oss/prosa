@@ -68,8 +68,8 @@ headline, measures, year, filters and side lists are the same in both.
 - **The log**: the latest seven days with work. A day has its figures, a bar
   split by project, and up to four projects with the sessions that used the
   most tokens. The tokens and cost of a session include the subagents of that
-  project and day. Smaller projects are named below. **Show earlier days**
-  appends seven more.
+  project and day. Smaller projects are named below. A project's name tells its
+  part of the bar in a balloon. **Show earlier days** appends seven more.
 - **Side lists**: top projects, agents and models. Projects link to the map
   and models to Insights.
 
