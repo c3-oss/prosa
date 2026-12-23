@@ -450,11 +450,19 @@ func TestSessionDetailsNameTheFolderThatThePlaceLeavesOut(t *testing.T) {
 		return getPage(t, newPanelWithFakeSessions(t, folderService{folder: folder}), "/sessions?last=all&session=one")
 	}
 	require.Contains(t, open("/Users/someone/Projects/alpha/web"), `<dt>Folder</dt><dd class="mono">~/Projects/alpha/web</dd>`)
-	require.NotContains(t, open("/Users/someone/Projects/alpha"), "<dt>Folder</dt>", "the header says it")
+	require.Contains(t, open("/Users/someone/Projects/alpha"), `<dt class="sp-folder">Folder</dt>`, "only phones need it: their header has no region")
+	require.NotContains(t, open("/Users/someone"), "<dt>Folder</dt>")
 }
 
 func TestSessionsOfOnePlaceDoNotSortByProject(t *testing.T) {
 	p := newAtlasPanel(t, nil)
 	require.Contains(t, getPage(t, p, "/sessions?last=all"), `<a class="line-place" href=`)
 	require.Contains(t, getPage(t, p, "/sessions?last=all&place=acme/rocket"), `<span class="line-place"></span>`)
+
+	sessions := atlasSessions()
+	sessions[3].ProjectRemote, sessions[3].ProjectPath = "", "/Users/someone/Projects/beta"
+	p = newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: sessions, TotalCount: int64(len(sessions))}})
+	folder := getPage(t, p, "/sessions?last=all&place=~/Projects")
+	require.Contains(t, folder, `<a class="line-place" href=`, "a folder can hold several")
+	require.NotContains(t, folder, "is-one-place")
 }

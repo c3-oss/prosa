@@ -211,13 +211,15 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
+	sel.AnyAgent = err != nil && len(window) == 0
 	menus := p.menus(r, sel, window, devices)
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
 	sorts := sortChoices(base, activeSort, activeDir)
-	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, placeSel != "")
+	onePlace := placeSel != "" && !slices.ContainsFunc(matches, func(f *fact) bool { return f.Place.Slug != matches[0].Place.Slug })
+	heads := sessionHeads(sorts, dayCounts != nil, len(devices.all()) > 1, onePlace)
 	var deviceHead *sessionHead // for the width that has no room for the column
 	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
 		deviceHead = &heads[i]
@@ -238,6 +240,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"Sorts":        sorts,
 		"Heads":        heads,
 		"DeviceHead":   deviceHead,
+		"OnePlace":     onePlace,
 		"Paged":        total > sessionsAllowedLimits[0],
 		"Subagents":    subagents,
 		"SubagentsURL": subagentsURL,
