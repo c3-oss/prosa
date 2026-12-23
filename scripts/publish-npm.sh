@@ -14,6 +14,10 @@ if [ -z "${GITHUB_REF_NAME:-}" ]; then
     exit 1
 fi
 VERSION="${GITHUB_REF_NAME#v}"
+case "$VERSION" in
+    *-*) DIST_TAG=next ;;
+    *) DIST_TAG=latest ;;
+esac
 
 SCRIPT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 NPM_ROOT=$SCRIPT_DIR/npm
@@ -93,8 +97,8 @@ done
 #    install @c3-oss/prosa with unresolved optionalDependencies and
 #    the shim would fail at runtime.
 for p in $PLATFORMS; do
-    (cd "$NPM_ROOT/prosa-$p" && npm publish --access public --provenance)
+    (cd "$NPM_ROOT/prosa-$p" && npm publish --access public --provenance --tag "$DIST_TAG")
 done
-(cd "$NPM_ROOT/prosa" && npm publish --access public --provenance)
+(cd "$NPM_ROOT/prosa" && npm publish --access public --provenance --tag "$DIST_TAG")
 
-echo "published @c3-oss/prosa@$VERSION + 4 platform sub-packages"
+echo "published @c3-oss/prosa@$VERSION + 4 platform sub-packages as $DIST_TAG"

@@ -96,6 +96,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do
@@ -118,6 +119,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do
@@ -132,6 +134,7 @@ homebrew_casks:
       owner: c3-oss
       name: homebrew-prosa
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    skip_upload: auto
     commit_author:
       name: c3-oss-bot
       email: bot@c3.do
