@@ -6,9 +6,7 @@
 package handlers
 
 import (
-	"context"
 	"crypto/subtle"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -22,12 +20,12 @@ import (
 // (panel). Callers prove authority with `Authorization: Admin <token>`
 // — same scheme used by Connect's owner-mode interceptor.
 type SSEHandler struct {
-	Pool       *pgxpool.Pool
 	AdminToken string
+	feed       *sessionFeed
 }
 
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
-	return &SSEHandler{Pool: pool, AdminToken: adminToken}
+	return &SSEHandler{AdminToken: adminToken, feed: &sessionFeed{pool: pool}}
 }
 
 func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,19 +48,13 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-
-	conn, err := h.Pool.Acquire(ctx)
+	// Ending the response makes the browser connect again. An error status
+	// would make it give up.
+	changes, leave, err := h.feed.join(r.Context())
 	if err != nil {
-		slog.Warn("sse: acquire conn failed", "err", err)
 		return
 	}
-	defer conn.Release()
-	if _, err := conn.Exec(ctx, `LISTEN "prosa.session.changed"`); err != nil {
-		slog.Warn("sse: LISTEN failed", "err", err)
-		return
-	}
+	defer leave()
 
 	_, _ = fmt.Fprintln(w, ": connected")
 	flusher.Flush()
@@ -71,50 +63,18 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
 
-	events := make(chan string, 1)
-	errs := make(chan error, 1)
-	waiting := make(chan struct{})
-	go func() {
-		defer close(waiting)
-		for {
-			n, err := conn.Conn().WaitForNotification(ctx)
-			if err != nil {
-				select {
-				case errs <- err:
-				case <-ctx.Done():
-				}
-				return
-			}
-			if n == nil {
-				continue
-			}
-			select {
-			case events <- n.Payload:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	// The goroutine reads from conn, so it must end before the deferred Release.
-	defer func() {
-		cancel()
-		<-waiting
-	}()
-
 	for {
 		select {
-		case payload := <-events:
+		case payload, ok := <-changes:
+			if !ok {
+				return
+			}
 			_, _ = fmt.Fprintf(w, "event: session.changed\ndata: %s\n\n", payload)
 			flusher.Flush()
-		case err := <-errs:
-			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-				slog.Warn("sse: wait notification failed", "err", err)
-			}
-			return
 		case <-heartbeat.C:
 			_, _ = fmt.Fprintln(w, ": heartbeat")
 			flusher.Flush()
-		case <-ctx.Done():
+		case <-r.Context().Done():
 			return
 		}
 	}
