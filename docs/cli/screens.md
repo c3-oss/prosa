@@ -223,12 +223,15 @@ When the local import succeeds but the configured server is unavailable,
 `sync` stays local-first and ends with a single friendly remote status:
 
 ```text
-prosa sync · complete
+prosa sync · saved here, not sent
 
 Live:     imported 27 · skipped 1800 · errors 0
 Push:     sent 0 · skipped 0 · errors 0
 Remote:   server unavailable at http://localhost:7070; local import is saved. Run `prosa sync` again when it is back.
 ```
+
+When the server answers and cannot store raw files, the line says why, for example
+that its disk is full.
 
 ## 6. `prosa sync` Plain/Script Mode
 

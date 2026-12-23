@@ -354,6 +354,7 @@ Warnings: N diagnostic logs suppressed in TTY; use `--verbose` to see them
 Remote:   server unavailable at <server>; local import is saved. Run `prosa sync` again when it is back.
 ```
 
+The title is `prosa sync · saved here, not sent` when `Remote` appears.
 `Warnings` appears in the TTY summary when the run raised warn-level
 diagnostics — from the importers or from the catch-up phase — that the
 in-place frame could not display. `Legacy` only appears when

@@ -62,6 +62,9 @@ day and project, or at the time it happened. Both have the headline and the
 filters. The choice is remembered when it is made there, and an address with
 `?view=` leaves it as it is.
 
+- **Raw files**: when some are missing, damaged or out of reach, a line above
+  the measures says so and leads to [Storage](#storage-settingsstorage). It
+  loads after the page.
 - **Measures**: sessions, hours, tokens and spend for the window, each with
   its change from the window before. Choosing one (`?by=`) redraws the whole
   page by it. **Totals** folds them to one line each.
@@ -273,6 +276,8 @@ the left picks it, when there are two or more.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
+Two tabs: **General** and **Storage**.
+
 - **Theme**: twelve, each previewed in its own colors.
 - **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
@@ -286,6 +291,26 @@ Shape and theme apply at once and are saved for the owner, so every browser
 gets them.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
+
+### Storage `/settings/storage`
+
+![Storage: places, figures and the check](screenshots/storage.png)
+
+- **Where the raw files are**: every place with its size, how fast it answers, the
+  room left, and in plain words what is wrong with it. **Test it** writes, reads and
+  removes a small file. **Add another place** shows the lines for the settings of the
+  server. Addresses are shown, secrets never.
+- **Move the files here** opens a page that says what would move, how much room it
+  needs, and what happens. Nothing changes before its button.
+- While a move or a check runs: progress, time left, **Pause** and **Stop**. The page
+  can be closed.
+- **Check the files**: the last result, and the sessions whose file is missing or
+  damaged with what happens next.
+- **Old copies** of a move stay until **Remove them**.
+- **How it grows**, by agent, project or device, and the **largest sessions**.
+
+When a raw file cannot be read, the Raw tab of its session says why. The transcript
+stays readable.
 
 ---
 
