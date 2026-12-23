@@ -211,6 +211,7 @@
         this.activeIndex = (index + this.matches.length) % this.matches.length;
         const current = this.matches[this.activeIndex];
         unclamp(current.closest('.bubble-body'));
+        revealInList(current);
         current.classList.add('is-active');
         current.scrollIntoView({ block: 'center' });
       }

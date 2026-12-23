@@ -106,7 +106,7 @@
 
 /* Plain text arrives with both a newline and a <br> at each line end. */
 :is(.bubble-user, .bubble-tool) .bubble-body br,
-.tool-entry-body br,
+.tool-entry-body:not(.spawn-report) br,
 .thinking-body br {
   display: none;
 }
@@ -460,6 +460,7 @@
 
 /* Subagents: a card in the project's color, on the agent's side. */
 .spawn {
+  container: spawn / inline-size;
   align-self: flex-start;
   width: min(86%, 780px);
   padding: 10px;
@@ -538,11 +539,34 @@ a.spawn-agent:hover {
 }
 
 .spawn-facts:has(.spawn-model) {
-  grid-template-columns: auto 52px 92px 58px;
+  grid-template-columns: minmax(0, 130px) 52px 92px 58px;
+}
+
+.spawn-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spawn-agent .branch-axis {
   grid-column: 2 / -1;
+}
+
+@container spawn (max-width: 540px) {
+  .spawn-agent {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .spawn-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+
+  .spawn-facts,
+  .spawn-agent .tag {
+    grid-column: 2;
+    justify-self: start;
+  }
 }
 
 .spawn .tool-entry {
@@ -641,22 +665,6 @@ pre.raw {
   .is-short,
   .spawn {
     width: 94%;
-  }
-
-  .spawn-agent {
-    grid-template-columns: 18px minmax(0, 1fr);
-  }
-
-  .spawn-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 12px;
-  }
-
-  .spawn-facts,
-  .spawn-agent .tag {
-    grid-column: 2;
-    justify-self: start;
   }
 
   .tool-entry-summary {

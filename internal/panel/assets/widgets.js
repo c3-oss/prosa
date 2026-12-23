@@ -127,15 +127,24 @@
     });
   }
 
-  document.addEventListener('click', ev => {
-    const button = ev.target.closest('.show-more');
-    if (!button) return;
+  function unfold(button) {
     const list = button.previousElementSibling;
     const items = Array.from((list.tBodies?.[0] || list).children);
     const first = items.find(item => item.hidden);
     items.forEach(item => { item.hidden = false; });
     button.remove();
-    first?.querySelector('a')?.focus({ preventScroll: true });
+    return first;
+  }
+
+  // Shows the rest of the list that el is folded away in.
+  window.revealInList = el => {
+    const button = el.closest('[hidden]')?.closest('ol, ul, table')?.nextElementSibling;
+    if (button?.matches('.show-more')) unfold(button);
+  };
+
+  document.addEventListener('click', ev => {
+    const button = ev.target.closest('.show-more');
+    if (button) unfold(button)?.querySelector('a')?.focus({ preventScroll: true });
   });
 
   foldLists(document);
