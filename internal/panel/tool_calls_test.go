@@ -301,6 +301,10 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 		sumFleet(mixed, in)
 		require.Equal(t, render.Fleet{Title: "1 subagent", Tokens: "1k", Span: "1m"}, *mixed, "a copied call, then one that has its session")
 	}
+	other := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a", URL: "/b", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}}
+	two := &render.Fleet{}
+	sumFleet(two, []render.Turn{found, other})
+	require.Equal(t, []string{"2 subagents", "2k"}, []string{two.Title, two.Tokens}, "two sessions with names alike")
 
 	views, err := loadViews()
 	require.NoError(t, err)
