@@ -73,7 +73,9 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	events := make(chan string, 1)
 	errs := make(chan error, 1)
+	waiting := make(chan struct{})
 	go func() {
+		defer close(waiting)
 		for {
 			n, err := conn.Conn().WaitForNotification(ctx)
 			if err != nil {
@@ -92,6 +94,11 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}()
+	// The goroutine reads from conn, so it must end before the deferred Release.
+	defer func() {
+		cancel()
+		<-waiting
 	}()
 
 	for {
