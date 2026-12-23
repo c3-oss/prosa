@@ -284,20 +284,23 @@ func TestIndexMissesNothingWhileSessionsMove(t *testing.T) {
 	}
 }
 
-// A server that does not know after_id gives the same page again once more
-// sessions than that started at one moment.
+// A server that does not know after_id gives the same page again when all of it
+// started at one moment and more sessions follow.
 func TestIndexEndsWithAServerThatRepeatsAPage(t *testing.T) {
 	t.Parallel()
 	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for _, tc := range []struct {
 		name          string
 		apart, atOnce int
+		before        int
 		repeats       bool
 	}{
-		{"one after another", 2*sessionsListBatch + 5, 0, false},
-		{"a page at once", 0, sessionsListBatch, false},
-		{"more than a page at once", 0, sessionsListBatch + 1, true},
-		{"more than a page at once further on", 3 * sessionsListBatch, sessionsListBatch + 1, true},
+		{"one after another", 2*sessionsListBatch + 5, 0, 0, false},
+		{"a page at once", 0, sessionsListBatch, 0, false},
+		{"a page at once and one before", 0, sessionsListBatch, 1, true},
+		{"less than a page at once and one before", 0, sessionsListBatch - 1, 1, false},
+		{"more than a page at once", 0, sessionsListBatch + 1, 0, true},
+		{"more than a page at once further on", 3 * sessionsListBatch, sessionsListBatch + 1, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -315,13 +318,16 @@ func TestIndexEndsWithAServerThatRepeatsAPage(t *testing.T) {
 			for i := range tc.atOnce {
 				server.push(fmt.Sprintf("b%05d", i), "", testRocket, at, 1)
 			}
+			for i := range tc.before {
+				server.push(fmt.Sprintf("c%05d", i), "", testRocket, at.Add(-time.Minute), 1)
+			}
 			held, err := newSessionIndex(server.client(t)).Read(t.Context(), at.AddDate(0, 0, -1))
 			if tc.repeats {
 				require.ErrorContains(t, err, "older than the panel")
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, held.facts, tc.apart+tc.atOnce)
+			require.Len(t, held.facts, tc.apart+tc.atOnce+tc.before)
 		})
 	}
 }
@@ -405,6 +411,22 @@ func TestFamiliesFitTogetherWhilePagesDoNot(t *testing.T) {
 	for _, f := range held.facts {
 		require.Equal(t, leads[f.ID], slices.Contains(f.Kinds, "orchestrator"), f.ID)
 	}
+}
+
+// A push of any date takes the place of the earlier version.
+func TestIndexFollowsASessionToTheLastYear(t *testing.T) {
+	t.Parallel()
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := time.Now().AddDate(0, 0, -1)
+	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
+	_, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+	server.age(x, 2*time.Minute)
+	server.push("one", "", testRocket, time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), 1)
+	held, err := x.Read(t.Context(), since)
+	require.NoError(t, err)
+	require.Empty(t, held.started())
 }
 
 // Sessions that name each other as parent are the owner's on every page.

@@ -379,7 +379,7 @@ func merge(old, changed []*fact, since time.Time) []*fact {
 // Every session starts between these two, also one from a clock that is wrong.
 var (
 	indexFrom  = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
-	indexUntil = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	indexUntil = time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
 )
 
 // goesOn reports whether a list has more than this page of it.

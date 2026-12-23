@@ -140,8 +140,9 @@ from the index. Every page uses the same sums, so their figures agree.
   goes back a minute and brings the parents too, so it takes several pages when
   more than a thousand of both come together in a minute. A session may then show
   as it was until the next look.
-- A server that does not know `after_id` repeats a page once more than a
-  thousand sessions started at the same moment. The load then fails and says so.
+- A server that does not know `after_id` repeats a page when all thousand
+  sessions of it started at the same moment and more follow. The load then fails
+  and says so.
 - A session dated ahead of the clock is in memory and shows when its time comes.
 - When the server fails, memory stands in for up to 5 minutes.
 - Every 6 hours it loads the full list again in the background.
