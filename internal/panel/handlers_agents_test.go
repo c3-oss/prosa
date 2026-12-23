@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -213,6 +214,32 @@ func TestGoingOnWithASession(t *testing.T) {
 	postForm(t, p, "/agents/start", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
+}
+
+func TestTwoFoldersNeverReadTheSame(t *testing.T) {
+	t.Parallel()
+	labels := func(paths ...string) []string {
+		m := &prosav1.Machine{DeviceId: "dev-1", Name: "Workshop", Online: true}
+		for _, p := range paths {
+			m.Folders = append(m.Folders, &prosav1.MachineFolder{Path: p, Name: path.Base(p), Git: true})
+		}
+		var out []string
+		for _, o := range newComposer(i18n.English, url.Values{}, []*prosav1.Machine{m}, nil, nil).Projects[0].Options {
+			out = append(out, o.Label)
+		}
+		return out
+	}
+	require.Equal(t, []string{"map", "shop, in a", "shop, in b"}, labels("/work/a/shop", "/work/b/shop", "/work/map"))
+	require.Equal(t, []string{"shop, in client-a/src", "shop, in client-b/src", "shop, in tools"},
+		labels("/work/client-a/src/shop", "/work/client-b/src/shop", "/work/tools/shop"))
+	require.Equal(t, []string{"shop, in old/work", "shop, in /work"}, labels("/old/work/shop", "/work/shop"))
+	require.Equal(t, []string{"shop, in ana/code", "shop, in bea/code"}, labels("/home/ana/code/shop", "/home/bea/code/shop"))
+	require.Equal(t, []string{"shop, in /", "shop, in work"}, labels("/work/shop", "/shop"))
+
+	one, two := testMachine(), testMachine()
+	one.DeviceId, two.DeviceId = "aaaaaaaa11", "bbbbbbbb22"
+	projects := newComposer(i18n.English, url.Values{}, []*prosav1.Machine{one, two}, nil, nil).Projects
+	require.Equal(t, []string{"Workshop (aaaaaaaa)", "Workshop (bbbbbbbb)"}, []string{projects[0].Label, projects[1].Label})
 }
 
 // A form does what it said, or nothing.

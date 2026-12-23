@@ -202,14 +202,20 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 			c.folder = c.at.Folders[i].Path
 		}
 	}
+	called := map[string]int{}
 	for _, m := range machines {
-		g := optionGroup{Label: m.Name}
-		if !m.Online {
-			g.Label = c.l.T("{machine}, away", "machine", m.Name)
+		called[m.Name]++
+	}
+	name := func(m *prosav1.Machine) string {
+		if called[m.Name] > 1 {
+			return m.Name + " (" + m.DeviceId[:min(8, len(m.DeviceId))] + ")"
 		}
-		same := map[string]int{}
-		for _, f := range m.Folders {
-			same[f.Name]++
+		return m.Name
+	}
+	for _, m := range machines {
+		g := optionGroup{Label: name(m)}
+		if !m.Online {
+			g.Label = c.l.T("{machine}, away", "machine", g.Label)
 		}
 		// The projects come first, by name, and the plain folders after them.
 		folders := slices.Clone(m.Folders)
@@ -225,8 +231,8 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 		found := false
 		for _, f := range folders {
 			o := option{Value: m.DeviceId + "|" + f.Path, Label: f.Name, Selected: m == c.at && f.Path == c.folder}
-			if same[f.Name] > 1 {
-				o.Label = c.l.T("{project}, in {folder}", "project", f.Name, "folder", path.Base(path.Dir(f.Path)))
+			if in := apart(f, m.Folders); in != "" {
+				o.Label = c.l.T("{project}, in {folder}", "project", f.Name, "folder", in)
 			}
 			if !f.Git {
 				o.Label = c.l.T("{name} (folder) // not a git project", "name", o.Label)
@@ -242,7 +248,7 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	if c.folder == "" {
 		c.Projects = append([]optionGroup{{Options: []option{{Label: c.l.T("Choose one // project"), Selected: true}}}}, c.Projects...)
 	}
-	c.Machine, c.Away = c.at.Name, !c.at.Online
+	c.Machine, c.Away = name(c.at), !c.at.Online
 	var in *prosav1.MachineFolder
 	for _, f := range c.at.Folders {
 		if runs.Below(c.folder, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
@@ -251,6 +257,29 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	}
 	c.Perhaps = in != nil && !in.Git && in.Path != c.folder
 	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
+}
+
+// apart is as much of the path to a folder as it takes to tell it from the
+// others with its name. It is empty when the name is enough.
+func apart(f *prosav1.MachineFolder, all []*prosav1.MachineFolder) string {
+	parts := func(p string) []string { return strings.Split(strings.Trim(path.Dir(p), "/"), "/") }
+	var others [][]string
+	for _, o := range all {
+		if o.Name == f.Name && o.Path != f.Path {
+			others = append(others, parts(o.Path))
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	own := parts(f.Path)
+	for n := 1; n <= len(own) && own[0] != ""; n++ {
+		end := own[len(own)-n:]
+		if !slices.ContainsFunc(others, func(o []string) bool { return len(o) >= n && slices.Equal(o[len(o)-n:], end) }) {
+			return strings.Join(end, "/")
+		}
+	}
+	return path.Dir(f.Path)
 }
 
 func (c *composer) chooseAgent(agent string) {
