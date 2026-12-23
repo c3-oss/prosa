@@ -1389,12 +1389,12 @@ var esES = &Locale{
 		// what a machine says about cards
 		"Stopped at its limit of {usd}.": "Se detuvo en su límite de {usd}.",
 		"The changes of this card are of another folder, {folder}. Decide about them first.":                                                     "Los cambios de esta tarjeta son de otra carpeta, {folder}. Decide sobre ellos primero.",
-		"What this machine wrote down about the card {card} cannot be read: {why}":                                                            "No se puede leer lo que esta máquina anotó sobre la tarjeta {card}: {why}",
+		"What this machine wrote down about the card {card} cannot be read: {why}":                                                               "No se puede leer lo que esta máquina anotó sobre la tarjeta {card}: {why}",
 		"This machine cannot tell which card this is for.":                                                                                       "Esta máquina no sabe de qué tarjeta se trata.",
 		"The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}": "La skill {skill} trae archivos que se pueden ejecutar, y nadie los permitió en esta máquina todavía. Revísalos y permítelos allí: {command}",
 		"The skill {skill} is not what the server says it is, so it was refused.":                                                                "La skill {skill} no es lo que dice el servidor, por eso se rechazó.",
 		"A skill of this agent was refused: {refusal}":                                                                                           "Una skill de este agente se rechazó: {refusal}",
 		"The prompt of this agent is longer than prosa takes.":                                                                                   "El prompt de este agente es más largo de lo que prosa acepta.",
-		"The files of this agent could not be written: {why}":                                                                                 "No se pudieron escribir los archivos de este agente: {why}",
+		"The files of this agent could not be written: {why}":                                                                                    "No se pudieron escribir los archivos de este agente: {why}",
 	},
 }

@@ -1381,12 +1381,12 @@ var ptBR = &Locale{
 		// what a machine says about cards
 		"Stopped at its limit of {usd}.": "Parou no seu limite de {usd}.",
 		"The changes of this card are of another folder, {folder}. Decide about them first.":                                                     "As mudanças deste cartão são de outra pasta, {folder}. Decida sobre elas primeiro.",
-		"What this machine wrote down about the card {card} cannot be read: {why}":                                                            "Não dá para ler o que esta máquina anotou sobre o cartão {card}: {why}",
+		"What this machine wrote down about the card {card} cannot be read: {why}":                                                               "Não dá para ler o que esta máquina anotou sobre o cartão {card}: {why}",
 		"This machine cannot tell which card this is for.":                                                                                       "Esta máquina não sabe de que cartão se trata.",
 		"The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}": "A skill {skill} traz arquivos que podem ser executados, e ninguém os permitiu nesta máquina ainda. Confira-os e permita lá: {command}",
 		"The skill {skill} is not what the server says it is, so it was refused.":                                                                "A skill {skill} não é o que o servidor diz, por isso foi recusada.",
 		"A skill of this agent was refused: {refusal}":                                                                                           "Uma skill deste agente foi recusada: {refusal}",
 		"The prompt of this agent is longer than prosa takes.":                                                                                   "O prompt deste agente é maior do que o prosa aceita.",
-		"The files of this agent could not be written: {why}":                                                                                 "Não foi possível gravar os arquivos deste agente: {why}",
+		"The files of this agent could not be written: {why}":                                                                                    "Não foi possível gravar os arquivos deste agente: {why}",
 	},
 }
