@@ -707,11 +707,16 @@ func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, er
 	if err != nil || !free {
 		return false, err
 	}
-	if err := f.Remove(ctx, uri); err != nil {
-		return true, err
-	}
+	err = f.Remove(ctx, uri)
 	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // so that it is counted
 	defer cancel()
+	if err != nil {
+		if kind := AsProblem(err).Kind; kind == Denied || kind == ReadOnly { // it stays for certain
+			_, e := f.pool.Exec(last, `UPDATE storage_copies SET going = FALSE WHERE uri = $1`, uri)
+			err = cmpErr(err, e)
+		}
+		return true, err
+	}
 	_, err = f.pool.Exec(last, `DELETE FROM storage_copies WHERE uri = $1`, uri)
 	return true, err
 }

@@ -1798,6 +1798,9 @@ func TestACleanGoesOnWhenACopyCannotBeDeleted(t *testing.T) {
 	require.Zero(t, job.DoneFiles)
 	require.Equal(t, 3, inside(t, h.old))
 	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM storage_copies`), "the next one tries again")
+	h.spoil(h.path("s001"))
+	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), true)).Fixed, "a copy that stays can repair")
+	h.requireWhole(h.files)
 }
 
 func TestAMoveLooksAgainWhenAPushCameMeanwhile(t *testing.T) {

@@ -182,8 +182,7 @@ saved together with the point that the job has reached.
 first, because this may be the last good copy, and looks again when the session gets another
 file meanwhile. It goes over the copies that were there when it began. A copy that prosa did not write, or whose
 place is not set up, is counted in `kept_files`, stays, and can still repair a file. One that
-its place refuses to delete is counted there too, after a few tries, but repairs nothing: a
-removal may still be on its way.
+its place refuses to delete is counted there too, after a few tries.
 
 Trouble with a place says nothing about its files, so a job waits until the place is
 back, also when a connection ends in the middle of a file. When the place answers and one

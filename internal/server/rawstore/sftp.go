@@ -3,8 +3,6 @@ package rawstore
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -242,23 +240,35 @@ func (f *remoteFolder) Tidy(ctx context.Context, id string, same func(context.Co
 			if !work.IsDir() || !workName.MatchString(work.Name()) {
 				continue
 			}
-			files, _ := c.ReadDir(path.Join(parts, work.Name()))
-			for _, file := range files {
-				at := path.Join(parts, work.Name(), file.Name())
-				key, going := strings.CutPrefix(file.Name(), goneStart)
-				switch {
-				case going && work.Name() != id: // another place took this disk for its own
-					f.putBack(c, at, key)
-				case going && time.Since(file.ModTime()) > partStale, partName.MatchString(file.Name()) && (work.Name() != id || left(file)):
-					_ = c.Remove(at)
-				}
-			}
+			f.sort(c, path.Join(parts, work.Name()), "", work.Name() == id)
 			if work.Name() != id {
 				_ = c.RemoveDirectory(path.Join(parts, work.Name()))
 			}
 		}
 		return nil
 	})
+}
+
+// sort clears what is left in a work folder. In the one of another place, which took this
+// disk for its own, that also goes for what is new, and removals are taken back.
+func (f *remoteFolder) sort(c *sftp.Client, work, inside string, mine bool) {
+	files, _ := c.ReadDir(path.Join(work, inside))
+	for _, file := range files {
+		name := path.Join(inside, file.Name())
+		at := path.Join(work, name)
+		key, going := strings.CutPrefix(name, goneStart)
+		switch {
+		case going && file.IsDir():
+			f.sort(c, work, name, mine)
+			if !mine {
+				_ = c.RemoveDirectory(at)
+			}
+		case going && !mine:
+			f.putBack(c, at, key)
+		case going && time.Since(file.ModTime()) > partStale, partName.MatchString(name) && (!mine || left(file)):
+			_ = c.Remove(at)
+		}
+	}
 }
 
 // putBack gives a file its name again, unless there is one.
@@ -335,22 +345,44 @@ func (h heldFar) gone(ctx context.Context, err error) error {
 
 const (
 	goneStart = "gone-"
-	longName  = 255 // what file systems take
+	goneLong  = 140 // some encrypted disks take little more in one name
 )
 
-// goneName is what a file is called in the work folder while it is removed. It is the same
-// each time, so that a removal that was interrupted can be finished, and it says where the
-// file was, so that it can be put back.
+// goneName is where a file goes in the work folder while it is removed. It is the same each
+// time, so that a removal that was interrupted can be finished, and it says where the file
+// was, so that it can be put back. The first folder is one for each device and agent.
 func goneName(key string) string {
-	if name := goneStart + url.PathEscape(key); len(name) <= longName {
-		return name
+	parts := strings.Split(key, "/")
+	names := []string{url.PathEscape(parts[0])}
+	for i, part := range parts[1:] {
+		last, part := &names[len(names)-1], url.PathEscape(part)
+		if (i == 1 && len(parts) > 2) || len(*last)+len("%2F")+len(part) > goneLong {
+			names = append(names, part)
+		} else {
+			*last += "%2F" + part
+		}
 	}
-	sum := sha256.Sum256([]byte(key))
-	return "long-" + hex.EncodeToString(sum[:])
+	return goneStart + strings.Join(names, "/")
 }
 
 // moveOut renames a file into the work folder.
 func (h heldFar) moveOut(c *sftp.Client, name, part string) error {
+	err := h.rename(c, name, part)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	levels := strings.Split(strings.TrimPrefix(part, h.work+"/"), "/")
+	dir := h.work // which is never made here
+	for _, level := range levels[:len(levels)-1] {
+		dir = path.Join(dir, level)
+		if made := c.Mkdir(dir); errors.Is(made, ErrNotFound) {
+			return err // it is not the disk of this place
+		}
+	}
+	return h.rename(c, name, part)
+}
+
+func (h heldFar) rename(c *sftp.Client, name, part string) error {
 	err := c.PosixRename(name, part)
 	if !unsupported(err) {
 		return err

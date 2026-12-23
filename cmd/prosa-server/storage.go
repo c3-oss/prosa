@@ -358,9 +358,9 @@ func ending(j *rawstore.Job) error {
 	if j.Kept > 0 {
 		kept, next = files(j.Kept, "old copy", "old copies")+" could not be removed", ". prosa-server storage clean tries again"
 		if j.Kind == rawstore.JobClean {
-			next = ", because prosa did not write it or its place is not set up. Delete it by hand"
+			next = ", because prosa did not write it, or its place is not set up or does not let prosa delete it. Delete it by hand"
 			if j.Kept > 1 {
-				next = ", because prosa did not write them or their place is not set up. Delete them by hand"
+				next = ", because prosa did not write them, or their place is not set up or does not let prosa delete them. Delete them by hand"
 			}
 		}
 	}
