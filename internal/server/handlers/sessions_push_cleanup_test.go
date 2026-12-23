@@ -231,22 +231,26 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 
 // A server of an earlier version stores every transcript of a session under one
 // key.
-func TestPushLeavesAKeyThatIsShared(t *testing.T) {
-	p := newPushed(t)
-	require.NoError(t, p.push("old"))
-	uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/one.jsonl", strings.NewReader("old"), 3)
-	require.NoError(t, err)
-	_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
-	require.NoError(t, err)
-	for _, key := range p.fake.keys() {
-		if !strings.HasSuffix(uri, key) {
-			require.NoError(t, p.obj.Remove(t.Context(), key))
-		}
+func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
+	for _, id := range []string{"one", "06", ".", "a.b"} {
+		t.Run(id, func(t *testing.T) {
+			p := newPushed(t)
+			push := func(body string) {
+				t.Helper()
+				_, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", id, "", body))
+				require.NoError(t, err)
+			}
+			push("first")
+			push("second")
+			require.Equal(t, []string{"second"}, p.fake.bodies())
+			uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6)
+			require.NoError(t, err)
+			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+			require.NoError(t, err)
+			push("third")
+			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
+		})
 	}
-	p.requireStored("old")
-	require.NoError(t, p.push("new"))
-	require.Equal(t, "new", p.raw())
-	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
 }
 
 // A server with one connection notes the device of a push that comes second.

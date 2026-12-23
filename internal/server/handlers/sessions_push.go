@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -417,8 +418,8 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	// A server of an earlier version may be writing to a key without a random part.
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && path.Base(path.Dir(old)) == sess.Id {
+	// A server of an earlier version may be writing to the key it has for the session.
+	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
 		unnamed = old
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
@@ -428,7 +429,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 // isNamed reports whether the row of a session is known to name an object, also
 // when the client is gone.
 func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	var named string
 	err := h.Pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, id).Scan(&named)

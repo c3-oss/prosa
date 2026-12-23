@@ -67,7 +67,8 @@ in `migrations/server/`.
 Raw transcript files are written as objects under one bucket, keyed by
 `<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`. Each push of a
 session writes a new object, and the server deletes the one before once Postgres
-has the new URI. The server returns the S3 URI in `PushResponse.raw_uri` for
+has the new URI. [`architecture/server.md`](architecture/server.md) says which
+objects can stay behind and when to remove them. The server returns the S3 URI in `PushResponse.raw_uri` for
 audit.
 
 There is no S3 lifecycle policy by default. Set retention rules at the
