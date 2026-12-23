@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -104,12 +106,14 @@ func TestPushReplacesARowAndItsObjectTogether(t *testing.T) {
 func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
-	var both sync.WaitGroup
-	both.Add(2)
-	p.fake.stored = func() {
-		both.Done()
-		both.Wait()
+	together := func() {
+		arrived := make(chan struct{}, 2)
+		p.fake.stored = func() {
+			arrived <- struct{}{}
+			assert.Eventually(t, func() bool { return len(arrived) == 2 }, 5*time.Second, time.Millisecond)
+		}
 	}
+	together()
 	failed, done := make(chan error, 1), make(chan error, 1)
 	go func() { failed <- p.fail("bad") }()
 	go func() { done <- p.push("new") }()
@@ -117,7 +121,7 @@ func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 	require.NoError(t, <-done)
 	p.requireStored("new")
 
-	both.Add(2)
+	together()
 	for range 2 {
 		go func() { done <- p.push("newer") }()
 	}
@@ -145,10 +149,10 @@ func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
 }
 
 // beforeQuery runs on the way to the database.
-type beforeQuery func(sql string)
+type beforeQuery func(conn *pgx.Conn, sql string)
 
-func (f beforeQuery) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	f(q.SQL)
+func (f beforeQuery) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	f(conn, q.SQL)
 	return ctx
 }
 
@@ -158,7 +162,9 @@ func (beforeQuery) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndDa
 func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, before beforeQuery, change func(*pgxpool.Config)) *pgxpool.Pool {
 	t.Helper()
 	cfg := pool.Config()
-	cfg.ConnConfig.Tracer = before
+	if before != nil {
+		cfg.ConnConfig.Tracer = before
+	}
 	if change != nil {
 		change(cfg)
 	}
@@ -171,10 +177,10 @@ func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, before be
 // deafConn loses what the database answers.
 type deafConn struct {
 	net.Conn
-	deaf *atomic.Bool
+	deaf atomic.Bool
 }
 
-func (c deafConn) Read(b []byte) (int, error) {
+func (c *deafConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if err == nil && c.deaf.Load() {
 		return 0, io.ErrUnexpectedEOF
@@ -182,24 +188,85 @@ func (c deafConn) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// The transcript of a push stays when Postgres committed it and only the
-// answer was lost.
-func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
-	p := newPushed(t)
-	var deaf atomic.Bool
-	losing := tracedPool(t, t.Context(), p.pool, func(sql string) { deaf.Store(sql == "commit") }, func(cfg *pgxpool.Config) {
+// losing is a pool whose connections lose the answer to a commit, and also the
+// one to the question after it when asked is false.
+func (p *pushed) losing(asked bool) *pgxpool.Pool {
+	p.Helper()
+	return tracedPool(p.T, p.Context(), p.pool, func(conn *pgx.Conn, sql string) {
+		if sql != "commit" && (asked || !strings.HasPrefix(sql, "SELECT raw_uri")) {
+			return
+		}
+		wire := conn.PgConn().Conn()
+		if secure, ok := wire.(*tls.Conn); ok {
+			wire = secure.NetConn()
+		}
+		wire.(*deafConn).deaf.Store(true)
+	}, func(cfg *pgxpool.Config) {
 		dial := cfg.ConnConfig.DialFunc
 		cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			conn, err := dial(ctx, network, addr)
-			return deafConn{conn, &deaf}, err
+			return &deafConn{Conn: conn}, err
 		}
 	})
-	_, err := newPushClient(t, losing, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
+}
+
+// Postgres committed, and only the answer was lost.
+func TestPushAsksWhetherItWasCommitted(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	_, err := newPushClient(t, p.losing(true), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.NoError(t, err)
+	p.requireStored("new")
+}
+
+func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
+	p := newPushed(t)
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	p.requireStored("raw")
 	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.NoError(t, err)
 	require.True(t, again.Msg.Skipped)
+}
+
+// A server of an earlier version stores every transcript of a session under one
+// key.
+func TestPushLeavesAKeyThatIsShared(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/one.jsonl", strings.NewReader("old"), 3)
+	require.NoError(t, err)
+	_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+	require.NoError(t, err)
+	for _, key := range p.fake.keys() {
+		if !strings.HasSuffix(uri, key) {
+			require.NoError(t, p.obj.Remove(t.Context(), key))
+		}
+	}
+	p.requireStored("old")
+	require.NoError(t, p.push("new"))
+	require.Equal(t, "new", p.raw())
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+}
+
+// A server with one connection notes the device of a push that comes second.
+func TestPushThatComesSecondNotesItsDevice(t *testing.T) {
+	p := newPushed(t)
+	insertDeviceToken(t, t.Context(), p.pool, "device-b", "bearer-b")
+	client := newPushClient(t, tracedPool(t, t.Context(), p.pool, nil, func(cfg *pgxpool.Config) { cfg.MaxConns = 1 }), p.obj, "admin-token")
+	var puts atomic.Int32
+	p.fake.stored = func() {
+		if puts.Add(1) == 1 {
+			assert.NoError(t, p.push("raw"))
+		}
+	}
+	second, err := client.Push(t.Context(), kindSessionPush("bearer-b", "one", "", "raw"))
+	require.NoError(t, err)
+	require.True(t, second.Msg.Skipped)
+	var noted bool
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT last_sync IS NOT NULL FROM devices WHERE id = 'device-b'`).Scan(&noted))
+	require.True(t, noted)
+	p.requireStored("raw")
 }
 
 // A push between the row and its object does not fail who reads them.

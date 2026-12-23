@@ -580,7 +580,7 @@ func TestGetReadsASessionAtOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	var once sync.Once
-	reading := newPushClient(t, tracedPool(t, ctx, pool, func(sql string) {
+	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
 		if strings.HasPrefix(sql, "SELECT COUNT(*), COUNT(*) FILTER") { // the session is read
 			once.Do(func() {
 				_, err := pushing.Push(ctx, withTurns("one", 1))

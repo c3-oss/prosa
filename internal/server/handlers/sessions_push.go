@@ -367,6 +367,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
+		_ = tx.Rollback(ctx) // the next query may need its connection
 		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
 	}
@@ -413,14 +414,25 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	}
 
 	unnamed = "" // Postgres may commit without the answer coming through
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket {
+	// A server of an earlier version may be writing to a key without a random part.
+	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && path.Base(path.Dir(old)) == sess.Id {
 		unnamed = old
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
+}
+
+// isNamed reports whether the row of a session is known to name an object, also
+// when the client is gone.
+func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var named string
+	err := h.Pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, id).Scan(&named)
+	return err == nil && named == uri
 }
 
 // removeRaw deletes an object that no row names, also when the client is gone.

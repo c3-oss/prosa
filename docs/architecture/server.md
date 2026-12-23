@@ -117,9 +117,11 @@ Every push stores its transcript as an object of its own. The transaction that
 writes the metadata makes the row name it, and the object that the row named
 before goes after the commit. So the row, its hash and its transcript always
 belong together, also when a push fails, its client hangs up or two servers take
-pushes of one session. A push that fails removes its object. When the commit
-itself fails the object stays, because Postgres may have committed and only the
-answer been lost. An object that no row names is a leftover and can be deleted.
+pushes of one session. A push that fails removes its object. When the answer to
+the commit is lost, the push asks Postgres which object the row names, and leaves
+both where it cannot tell. While no push runs, an object that no row names is a
+leftover. A key without a random part is from an earlier version, which may still
+write to it, so a push leaves that object where it is.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -265,8 +267,9 @@ For the session-level field mapping (importer → canonical), see
 ## S3 layout
 
 Objects are written as
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.jsonl`. The random part is
-new for each push. `sessions.raw_uri` says which object a session has, so one
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`, with `.json` for
+Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others. The random
+part is new for each push. `sessions.raw_uri` says which object a session has, so one
 under any other key is found too. One bucket. No per-tenant prefix; there is no
 tenancy.
 
