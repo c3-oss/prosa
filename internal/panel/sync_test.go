@@ -488,33 +488,52 @@ func TestSearchListsEveryMatchOnce(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
 	name := func(i int) string { return fmt.Sprintf("s%04d", i) }
-	search := func(between func(*fakeServer)) []string {
+	search := func(times int, between func(*fakeServer)) ([]string, string) {
 		server := &fakeServer{}
 		p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 		for i := range sessionsListBatch + 1 {
 			server.push(name(i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
 		}
-		var once sync.Once
 		server.reading = func(req *prosav1.ListRequest) {
-			if req.Query != "" {
-				once.Do(func() { between(server) })
+			if req.Query != "" && req.Offset == 0 && times > 0 {
+				times--
+				between(server)
 			}
 		}
-		found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
+		found, whole, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
 		require.NoError(t, err)
-		return ids(found)
+		page := ""
+		if !whole {
+			times = indexLooks
+			page = getPage(t, p, "/sessions?last=7d&q=prompt")
+		}
+		return ids(found), page
 	}
 	var all []string
 	for i := range sessionsListBatch + 1 {
 		all = append(all, name(i))
 	}
 	last := name(sessionsListBatch)
-	require.Equal(t, append([]string{last}, all[:sessionsListBatch]...), search(func(s *fakeServer) {
-		s.push(last, "", testRocket, noon.Add(time.Minute), 1)
-	}), "the last one comes first")
-	require.Equal(t, all[1:], search(func(s *fakeServer) {
+	got, page := search(1, func(s *fakeServer) { s.push(last, "", testRocket, noon.Add(time.Minute), 1) })
+	require.Equal(t, append([]string{last}, all[:sessionsListBatch]...), got, "the last one comes first")
+	require.Empty(t, page)
+	got, _ = search(1, func(s *fakeServer) { s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1) })
+	require.Equal(t, all[1:], got, "the first one is no match any more")
+	got, _ = search(1, func(s *fakeServer) {
 		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
-	}), "the first one is no match any more")
+		s.push("new", "", testRocket, noon.Add(-20*time.Hour), 1)
+	})
+	require.Equal(t, append(slices.Clone(all[1:]), "new"), got, "and there is another, so the number stays")
+
+	moved := 0
+	got, page = search(indexLooks, func(s *fakeServer) {
+		moved++
+		s.push(name(sessionsListBatch+1-moved), "", testRocket, noon.Add(time.Duration(moved)*time.Second), 1)
+	})
+	require.Len(t, got, sessionsListBatch)
+	require.NotContains(t, got, name(sessionsListBatch+1-indexLooks))
+	require.Contains(t, page, "a match may be missing")
+	require.Contains(t, page, `<a href="/sessions?last=7d&amp;q=prompt">Search again</a>`)
 }
 
 // The list may be older than the family.

@@ -235,9 +235,8 @@ then by ID, so pages neither repeat nor skip a session.
 A search runs on the server, which puts the best matches first. It runs once per
 page and gives both the feed and the counts of the projects beside it. When a
 push moves a match between two reads, the search starts again, twice at most.
-After that the page shows what it has, and a match that moved can be missing until
-a reload. The filter menus wait up to two seconds for the index and then list what
-is in memory.
+After that the page shows what it has and says that a match may be missing. The
+filter menus wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 

@@ -108,8 +108,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	wanted := func(f *fact) bool {
 		return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
 	}
+	whole := true // unless a push came between the pages of a search
 	if queryStr != "" {
-		scoped, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
+		scoped, whole, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
 			Since: timestamppb.New(since), Until: timestamppb.New(until),
 			Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
 			Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr,
@@ -212,6 +213,11 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
 
+	againURL := ""
+	if !whole {
+		againURL = withQuery("/sessions", q)
+	}
+
 	placeLink := func(slug string) string {
 		if slug == placeSel {
 			slug = ""
@@ -243,6 +249,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"Page":         page,
 		"PageCount":    pageCount,
 		"TotalCount":   total,
+		"AgainURL":     againURL,
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
 		"Sorts":        sortChoices(base, activeSort, activeDir),
@@ -338,22 +345,23 @@ func factsIn(facts []*fact, slug string) []*fact {
 }
 
 // searchFacts returns every match of a full-text search, best first. A push can
-// move a match between two pages, so it reads them again when one comes twice or
-// their number changes. What the last try finds will do.
-func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out []*fact, err error) {
+// move a match between two pages, so it reads them again until they fit
+// together. whole is false when the last try did not get there.
+func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) (out []*fact, whole bool, err error) {
 	for range indexLooks {
-		var again bool
-		if out, again, err = p.searchOnce(ctx, base); err != nil || !again {
-			return out, err
+		if out, whole, err = p.searchOnce(ctx, base); err != nil || whole {
+			break
 		}
 	}
-	slog.Warn("search changed while it was read", "matches", len(out))
-	return out, nil
+	return out, whole, err
 }
 
-func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, again bool, err error) {
+// searchOnce starts each page with the last match of the one before. Another in
+// its place, or one that comes twice, means that the matches moved.
+func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out []*fact, whole bool, err error) {
 	places, seen := map[string]*place{}, map[string]bool{}
-	var total int64
+	last := ""
+	whole = true
 	for offset := 0; ; {
 		req := proto.Clone(base).(*prosav1.ListRequest)
 		req.Limit, req.Offset = sessionsListBatch, int32(offset)
@@ -361,20 +369,28 @@ func (p *Panel) searchOnce(ctx context.Context, base *prosav1.ListRequest) (out 
 		if err != nil {
 			return nil, false, err
 		}
-		again = again || offset > 0 && resp.Msg.TotalCount != total
-		total = resp.Msg.TotalCount
-		for _, s := range resp.Msg.Sessions {
+		found := resp.Msg.Sessions
+		if last != "" {
+			if len(found) == 0 || found[0].Id != last {
+				whole = false
+			} else {
+				found = found[1:]
+			}
+		}
+		for _, s := range found {
 			if seen[s.Id] {
-				again = true
+				whole = false
 				continue
 			}
 			seen[s.Id] = true
 			out = append(out, newFact(s, places))
 		}
-		offset += len(resp.Msg.Sessions)
-		if len(resp.Msg.Sessions) < sessionsListBatch || int64(offset) >= total {
-			return out, again, nil
+		read := len(resp.Msg.Sessions)
+		if read < sessionsListBatch || int64(offset+read) >= resp.Msg.TotalCount {
+			return out, whole, nil
 		}
+		last = resp.Msg.Sessions[read-1].Id
+		offset += read - 1
 	}
 }
 
