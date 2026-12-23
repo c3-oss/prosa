@@ -83,7 +83,7 @@ func TestInsightsTopics(t *testing.T) {
 		{"/insights/tools", []string{"session_kinds", "tools"}, []string{
 			">Activity by agent<", `data-chart="activity-trend"`, ">Tools<", ">Session kinds<",
 		}},
-		{"/insights/delegation", []string{"subagent_parents", "subagents"}, []string{
+		{"/insights/delegation", nil, []string{
 			">Share of tokens delegated<", `data-chart="delegation-trend"`, ">Tokens delegated<", ">Subagent spend<",
 			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
 			">Top delegating sessions<", "/sessions?session=one\"", ">By parent agent<", "subagents-table",
@@ -158,7 +158,7 @@ func TestWarmInsightsCoversEveryTopic(t *testing.T) {
 	slices.Sort(names)
 	require.Equal(t, []string{
 		"duration_stats", "durations", "error_rates", "error_rates", "errors", "session_kinds",
-		"subagent_parents", "subagents", "tools", "usage_by_model",
+		"tools", "usage_by_model",
 	}, names)
 }
 

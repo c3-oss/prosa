@@ -29,11 +29,13 @@ func homeHeadline(last, measure string, places []*placeSum, total *tally) string
 	if measure == measureSpend {
 		verb = "was"
 	}
-	real := projectsOnly(places)
-	if len(real) == 0 {
+	if len(places) == 0 {
 		return "No work recorded in this window"
 	}
-	lead := windowPhrase(last)
+	real, lead := projectsOnly(places), windowPhrase(last)
+	if len(real) == 0 {
+		return lead + " you worked outside of any project"
+	}
 	first := real[0].Name
 	switch {
 	case len(real) == 1:

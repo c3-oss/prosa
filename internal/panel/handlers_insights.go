@@ -72,7 +72,6 @@ type insightsReports struct {
 	tools, kinds, usageByModel        *prosav1.GetReportResponse
 	errors, errorsByModel, prevErrors *prosav1.GetReportResponse
 	durations, durationStats          *prosav1.GetReportResponse
-	subagents, subagentParents        *prosav1.GetReportResponse
 }
 
 // specs lists the reports the topics need, each one once.
@@ -97,8 +96,6 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	window("usage_by_model", &out.usageByModel, topicModels)
 	window("tools", &out.tools, topicSummary, topicTools)
 	window("session_kinds", &out.kinds, topicTools)
-	window("subagents", &out.subagents, topicDelegation)
-	window("subagent_parents", &out.subagentParents, topicDelegation)
 	if need(topicSummary, topicIssues) { // the list stands beside the counts
 		add("errors", []**prosav1.GetReportResponse{&out.errorsByModel, &out.errors}, ask("error_rates", w.since, w.until), ask("errors", w.since, w.until))
 	}

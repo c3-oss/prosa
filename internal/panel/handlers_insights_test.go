@@ -129,28 +129,31 @@ func TestBuildDurationsEmpty(t *testing.T) {
 	require.Equal(t, "—", d.Longest)
 }
 
+func delegator(id, agent string, subagents int) *fact {
+	f := testFact(id, "", time.Now(), 0, 1)
+	f.Agent, f.Subs.IDs = agent, make([]string, subagents)
+	return f
+}
+
 func TestBuildSubagentsTotals(t *testing.T) {
 	t.Parallel()
-	v := buildSubagents([]*prosav1.AnalyticsRow{
-		aRow("claude-code", "2", "5", "3"),
-		aRow("codex", "1", "2", "2"),
-	})
+	v := buildSubagents([]*fact{delegator("a", "codex", 2), delegator("b", "claude-code", 3), delegator("c", "claude-code", 2)})
 	require.True(t, v.HasData)
 	require.Equal(t, "3", v.Parents)
 	require.Equal(t, "7", v.Children)
 	require.Equal(t, "3", v.MaxFan)
-	require.Len(t, v.Rows, 2)
-	require.Equal(t, "Claude Code", v.Rows[0].Agent)
+	require.Equal(t, []subagentPanelRow{
+		{Agent: "Claude Code", Parents: "2", Children: "5", MaxFan: "3"}, {Agent: "Codex", Parents: "1", Children: "2", MaxFan: "2"},
+	}, v.Rows)
 }
 
 func TestBuildFanoutBuckets(t *testing.T) {
 	t.Parallel()
-	mk := func(id string, children string) *prosav1.AnalyticsRow {
-		return aRow("2026-05-30 09:00", "claude-code", "(unscoped)", id, children)
+	var delegators []*fact
+	for _, n := range []int{1, 1, 2, 4, 8, 30} {
+		delegators = append(delegators, delegator(strconv.Itoa(n), "codex", n))
 	}
-	v := buildFanoutHistogram([]*prosav1.AnalyticsRow{
-		mk("a", "1"), mk("b", "1"), mk("c", "2"), mk("d", "4"), mk("e", "8"), mk("f", "30"),
-	})
+	v := buildFanoutHistogram(delegators)
 	require.True(t, v.HasData)
 	labels := make([]string, 0, len(v.Bars))
 	counts := map[string]string{}

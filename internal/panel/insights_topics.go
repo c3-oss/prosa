@@ -28,10 +28,15 @@ func (s *insightsScope) line(f *fact, url string) sessionLine {
 	return newSessionLine(f, url).inPlace(f.Place.Name, s.fam.land(*f.Place))
 }
 
-// topDelegators lists the sessions with the most subagents.
+// delegators are the sessions that used subagents, those with the most first.
+func (s *insightsScope) delegators() []*fact {
+	out := slices.DeleteFunc(standing(s.facts), func(f *fact) bool { return len(f.Subs.IDs) == 0 })
+	slices.SortStableFunc(out, func(a, b *fact) int { return cmp.Compare(len(b.Subs.IDs), len(a.Subs.IDs)) })
+	return out
+}
+
 func (s *insightsScope) topDelegators(limit int) []sessionLine {
-	top := slices.DeleteFunc(standing(s.facts), func(f *fact) bool { return len(f.Subs.IDs) == 0 })
-	slices.SortStableFunc(top, func(a, b *fact) int { return cmp.Compare(len(b.Subs.IDs), len(a.Subs.IDs)) })
+	top := s.delegators()
 	out := make([]sessionLine, 0, limit)
 	for _, f := range top[:min(limit, len(top))] {
 		out = append(out, s.line(f, "/sessions?session="+url.QueryEscape(f.ID)))
@@ -163,10 +168,10 @@ type toolsView struct {
 
 func (s *insightsScope) toolsTopic() toolsView {
 	tl := s.timeline()
-	trend, legend, counts := agentTrend(s.facts, tl)
+	trend, legend, total := agentTrend(s.facts, tl, len(s.facts))
 	tools := buildBarRows(s.reports.tools.GetRows(), 12)
 	return toolsView{
-		Text: toolSentence(legend, counts, tools), Step: "per " + tl.step, Note: tl.note, Total: s.total.Sessions,
+		Text: toolSentence(s.facts, tools), Step: "per " + tl.step, Note: tl.note, Total: total,
 		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(s.reports.kinds.GetRows()),
 	}
 }
@@ -175,6 +180,7 @@ type delegationView struct {
 	Text       []textPart
 	Step, Note string
 	Children   int64
+	Outside    string // subagents of sessions that are not here
 	Trend      charts.Spec
 	Share      string
 	Spend      string
@@ -188,14 +194,21 @@ type delegationView struct {
 func (s *insightsScope) delegationTopic() delegationView {
 	tl := s.timeline()
 	sub := subagentFacts(s.facts)
-	parents := s.reports.subagentParents.GetRows()
+	delegators := s.delegators()
 	total := sumFacts(sub)
 	spend, note := spendFigure(total)
 	v := delegationView{
 		Text: s.delegationText(), Step: "per " + tl.step, Note: tl.note, Children: int64(len(sub)),
 		Trend: delegationTrend(s.facts, tl), Share: formatShare(delegatedShare(s.facts), 1),
-		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(s.reports.subagents.GetRows()),
-		Fanout: buildFanoutHistogram(parents), Top: s.topDelegators(8),
+		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(delegators),
+		Fanout: buildFanoutHistogram(delegators), Top: s.topDelegators(8),
+	}
+	outside := len(sub)
+	for _, f := range delegators {
+		outside -= len(f.Subs.IDs)
+	}
+	if outside > 0 {
+		v.Outside = pluralizeInt(outside, "more subagent was started by a session", "more subagents were started by sessions") + " outside this selection."
 	}
 	return v
 }
@@ -273,17 +286,35 @@ func delegationTrend(facts []*fact, tl timeline) charts.Spec {
 	}
 }
 
-// agentTrend stacks sessions over time by agent. Counts are of the whole
-// window, in the order of the legend.
-func agentTrend(facts []*fact, tl timeline) (spec charts.Spec, legend []legendRow, counts []int64) {
+const otherName = "Other"
+
+// agentTrend stacks sessions over time by agent, the most drawn first. Those
+// past limit share a series. total is how many sessions are drawn.
+func agentTrend(facts []*fact, tl timeline, limit int) (spec charts.Spec, legend []legendRow, total int64) {
 	names, groups := splitFacts(facts, factAgent)
+	drawn := make(map[string][]float64, len(names))
+	for _, name := range names {
+		drawn[name] = tl.values(groups[name], measureSessions)
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return sum(drawn[name]) == 0 })
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(sum(drawn[b]), sum(drawn[a])) })
+	if len(names) > limit+1 {
+		rest := make([]float64, len(tl.labels))
+		for _, name := range names[limit:] {
+			for i, v := range drawn[name] {
+				rest[i] += v
+			}
+		}
+		names = append(names[:limit:limit], otherName)
+		drawn[otherName] = rest
+	}
 	spec = charts.Spec{Type: "bar", Labels: tl.labels, Stacked: true, ValueSuffix: " sessions", Height: 280}
 	for _, name := range names {
-		values := tl.values(groups[name], measureSessions)
-		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: values})
-		legend = append(legend, legendRow{Name: name, Value: formatAmount(measureSessions, sum(values))})
-		counts = append(counts, int64(len(groups[name])))
+		n := sum(drawn[name])
+		total += int64(n)
+		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: drawn[name]})
+		legend = append(legend, legendRow{Name: name, Value: formatAmount(measureSessions, n)})
 	}
 	paintAgents(&spec, legend)
-	return spec, legend, counts
+	return spec, legend, total
 }

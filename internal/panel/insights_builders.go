@@ -1,7 +1,10 @@
 package panel
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -485,30 +488,31 @@ func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
 	return view
 }
 
-func buildSubagents(rows []*prosav1.AnalyticsRow) subagentsView {
-	view := subagentsView{}
-	var parents, children, maxFan int64
-	for _, row := range rows {
-		if len(row.Values) < 4 {
-			continue
+// buildSubagents adds up the sessions that used subagents, by their agent.
+func buildSubagents(delegators []*fact) subagentsView {
+	type sum struct{ parents, children, most int64 }
+	var all sum
+	by := map[string]*sum{}
+	for _, f := range delegators {
+		if by[f.Agent] == nil {
+			by[f.Agent] = &sum{}
 		}
-		p := parsePanelInt(row.Values[1])
-		c := parsePanelInt(row.Values[2])
-		f := parsePanelInt(row.Values[3])
-		parents += p
-		children += c
-		maxFan = max(maxFan, f)
+		n := int64(len(f.Subs.IDs))
+		for _, one := range []*sum{&all, by[f.Agent]} {
+			one.parents, one.children, one.most = one.parents+1, one.children+n, max(one.most, n)
+		}
+	}
+	view := subagentsView{
+		Parents: formatPanelInt(all.parents), Children: formatPanelInt(all.children), MaxFan: formatPanelInt(all.most), HasData: len(by) > 0,
+	}
+	agents := slices.Collect(maps.Keys(by))
+	slices.SortFunc(agents, func(a, b string) int { return cmp.Or(cmp.Compare(by[b].children, by[a].children), cmp.Compare(a, b)) })
+	for _, agent := range agents {
+		one := by[agent]
 		view.Rows = append(view.Rows, subagentPanelRow{
-			Agent:    displayAgent(row.Values[0]),
-			Parents:  formatPanelInt(p),
-			Children: formatPanelInt(c),
-			MaxFan:   formatPanelInt(f),
+			Agent: displayAgent(agent), Parents: formatPanelInt(one.parents), Children: formatPanelInt(one.children), MaxFan: formatPanelInt(one.most),
 		})
 	}
-	view.Parents = formatPanelInt(parents)
-	view.Children = formatPanelInt(children)
-	view.MaxFan = formatPanelInt(maxFan)
-	view.HasData = len(view.Rows) > 0
 	return view
 }
 
@@ -530,20 +534,14 @@ type fanoutView struct {
 // fanoutBuckets is the canonical bucket order for the fan-out histogram.
 var fanoutBuckets = []string{"1", "2", "3-4", "5-8", "9+"}
 
-// buildFanoutHistogram buckets subagent_parents rows by their child count,
-// keeping the canonical bucket order (the buildDurations pattern).
-func buildFanoutHistogram(parentRows []*prosav1.AnalyticsRow) fanoutView {
+// buildFanoutHistogram buckets sessions by how many subagents they have.
+func buildFanoutHistogram(delegators []*fact) fanoutView {
 	counts := map[string]int64{}
 	var max, total int64
-	for _, row := range parentRows {
-		if len(row.Values) < 5 {
-			continue
-		}
-		c := parsePanelInt(row.Values[4])
+	for _, f := range delegators {
+		c := len(f.Subs.IDs)
 		var bucket string
 		switch {
-		case c <= 0:
-			continue
 		case c == 1:
 			bucket = "1"
 		case c == 2:

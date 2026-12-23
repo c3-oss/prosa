@@ -66,9 +66,9 @@ func (s *insightsScope) summary() []topicPanel {
 	models.Text, models.Bars = summaryModels(s.facts)
 
 	tools := panel(topicTools)
-	trend, legend, counts := agentTrend(s.facts, tl)
-	tools.Text = toolSentence(legend, counts, buildBarRows(s.reports.tools.GetRows(), 1))
-	tools.Plot, tools.Legend = newMiniPlot(trend, tl), legend[:min(summaryAgents, len(legend))]
+	trend, legend, _ := agentTrend(s.facts, tl, summaryAgents)
+	tools.Text = toolSentence(s.facts, buildBarRows(s.reports.tools.GetRows(), 1))
+	tools.Plot, tools.Legend = newMiniPlot(trend, tl), legend
 
 	delegation := panel(topicDelegation)
 	delegation.Text, delegation.Plot = s.delegationText(), newMiniPlot(delegationTrend(s.facts, tl), tl)

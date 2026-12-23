@@ -239,21 +239,19 @@ func modelSentence(models []modelUse) []textPart {
 
 // toolSentence names the busiest agents and the most used tool. Agents come
 // busiest first.
-func toolSentence(agents []legendRow, counts []int64, tools []barRow) []textPart {
-	var all int64
-	for _, n := range counts {
-		all += n
-	}
-	if all == 0 {
+func toolSentence(facts []*fact, tools []barRow) []textPart {
+	agents, groups := splitFacts(facts, factAgent)
+	if len(agents) == 0 {
 		return sentence("No agent ran in this window.")
 	}
-	share := func(i int) string { return formatShare(float64(counts[i]), float64(all)) }
-	out := sentence("*%s* ran every session.", agents[0].Name)
+	share := func(i int) string { return formatShare(float64(len(groups[agents[i]])), float64(len(facts))) }
+	name := func(i int) string { return displayAgent(agents[i]) }
+	out := sentence("*%s* ran every session.", name(0))
 	switch {
 	case len(agents) > 1 && share(0) == share(1):
-		out = sentence("*%s* and *%s* each ran *%s* of your sessions.", agents[0].Name, agents[1].Name, share(0))
+		out = sentence("*%s* and *%s* each ran *%s* of your sessions.", name(0), name(1), share(0))
 	case len(agents) > 1:
-		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", agents[0].Name, share(0), agents[1].Name, share(1))
+		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", name(0), share(0), name(1), share(1))
 	}
 	if len(tools) == 0 {
 		return out

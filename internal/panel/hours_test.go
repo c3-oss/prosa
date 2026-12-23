@@ -289,9 +289,16 @@ func TestLegendsAddUpWhatIsDrawn(t *testing.T) {
 	require.Equal(t, "1", buildRegionTrend(sel, regions, since, now, regionOptions(measureSessions)).Legend[0].Value)
 	require.Equal(t, "1", fleetTrend(facts, since, now, []fleetSeries{{Name: "all", Facts: facts}}).Legend[0].Value)
 	require.Equal(t, "1", buildModelShare(facts, newTimeline(facts, since, now)).Legend[0].Value)
-	_, legend, counts := agentTrend(facts, newTimeline(facts, since, now))
-	require.Equal(t, "1", legend[0].Value)
-	require.Equal(t, []int64{2}, counts)
+	for i, agent := range []string{"claude-code", "gemini", "hermes", "opencode"} {
+		for range 2 + i {
+			f := testFact(agent, "github.com/a/x", now.AddDate(0, 0, -500), time.Hour, 1)
+			f.Agent = agent
+			facts = append(facts, f)
+		}
+	}
+	_, legend, total := agentTrend(facts, newTimeline(facts, since, now), summaryAgents)
+	require.Equal(t, int64(1), total)
+	require.Equal(t, []legendRow{{Name: "Codex", Class: "s2", Value: "1"}}, legend, "agents that are not drawn have no entry")
 }
 
 // Work that went on into the window is drawn although nothing started then.

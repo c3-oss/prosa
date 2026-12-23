@@ -328,3 +328,21 @@ func TestDeviceNamesBecomeIDs(t *testing.T) {
 		require.Equal(t, want, asked)
 	}
 }
+
+func TestNoProjectIsWorkToo(t *testing.T) {
+	server := &fakeServer{}
+	var mu sync.Mutex
+	var asked [][]string
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, req.Projects)
+	}})
+	server.push("loose", "", "", time.Now().Add(-time.Hour), 1)
+	server.push("marked", "", "(unscoped)", time.Now().Add(-time.Hour), 1)
+	home := getPage(t, p, "/?last=7d")
+	require.Contains(t, home, "In the last 7 days you worked outside of any project")
+	require.NotContains(t, home, "No work recorded")
+	getPage(t, p, "/projects/no-project?last=7d")
+	require.Equal(t, []string{"", "(unscoped)"}, slices.Sorted(slices.Values(asked[len(asked)-1])))
+}

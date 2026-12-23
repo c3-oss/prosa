@@ -237,19 +237,22 @@
           <tbody>{{range .Parents.Rows}}<tr><th>{{.Agent}}</th><td class="n">{{.Parents}}</td><td class="n">{{.Children}}</td><td class="n">{{.MaxFan}}</td></tr>{{end}}</tbody>
         </table>
       {{else}}<p class="empty">None in this window.</p>{{end}}
+      {{with .Outside}}<p class="note">{{.}}</p>{{end}}
     </section>
   </div>
+  {{if .Top}}
   <section class="sheet">
     {{template "sheet-head" (list "Top delegating sessions" "Most subagents started")}}
     {{template "dated-sessions" .Top}}
   </section>
+  {{end}}
 </div>
 {{end}}
 {{end}}
 
 {{define "insights-issues"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<p class="note finding-note">A guess from the text: transcripts that mention error, exception, panic and similar words.</p>
+<p class="note finding-note">A guess from the text: sessions in which the agent wrote error, exception, panic and similar words.</p>
 <div class="stack">
   <section class="sheet lead">
     <div class="lead-main">

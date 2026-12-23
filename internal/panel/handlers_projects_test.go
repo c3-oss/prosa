@@ -146,7 +146,8 @@ func TestHeadlinesFollowTheMeasure(t *testing.T) {
 	require.Equal(t, "In the last 30 days, 60% of your sessions were in big, then heavy", line(measureSessions, facts))
 	require.Contains(t, line(measureTokens, facts), "of your tokens were in heavy, then big")
 	require.Equal(t, "In the last 30 days you worked on big", line(measureSessions, facts[:3]))
-	require.Equal(t, "No work recorded in this window", line(measureSessions, facts[4:]))
+	require.Equal(t, "In the last 30 days you worked outside of any project", line(measureSessions, facts[4:]))
+	require.Equal(t, "No work recorded in this window", line(measureSessions, nil))
 
 	places, regions := sumPlaces(facts, measureSessions)
 	require.Equal(t, "a holds 60% of your sessions, in 1 project",
