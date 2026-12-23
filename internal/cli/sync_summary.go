@@ -87,8 +87,15 @@ func (sc *syncCounts) remoteUnavailableText() string {
 	return fmt.Sprintf("server unavailable at %s; local import is saved. Run `prosa sync` again when it is back.", server)
 }
 
+func (sc *syncCounts) title() string {
+	if sc.remoteUnavailable {
+		return "prosa sync · saved here, not sent"
+	}
+	return "prosa sync · complete"
+}
+
 func (sc *syncCounts) printSummary() {
-	fmt.Fprintln(os.Stderr, "prosa sync · complete")
+	fmt.Fprintln(os.Stderr, sc.title())
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintf(os.Stderr, "Live:     imported %d · skipped %d · errors %d\n",
 		sc.liveImp, sc.liveSkip, sc.liveErr)
@@ -122,7 +129,7 @@ func (sc *syncCounts) printSummary() {
 
 func (sc *syncCounts) printSummaryTTY() {
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, render.StyleHeader.Render("prosa sync · complete"))
+	fmt.Fprintln(os.Stderr, render.StyleHeader.Render(sc.title()))
 	fmt.Fprintln(os.Stderr)
 	printSummaryTTYRow("Live", "imported", sc.liveImp, sc.liveSkip, sc.liveErr, "")
 	if sc.legacyTotal > 0 {

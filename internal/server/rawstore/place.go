@@ -333,8 +333,13 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 		return "", 0, err
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.base + key, size, nil
+	sick, base := p.health.Problem != nil, p.base
+	p.stuck = false
+	p.mu.Unlock()
+	if sick {
+		p.saw(nil, 0)
+	}
+	return base + key, size, nil
 }
 
 // errOther says that a file changed after its hash was taken.

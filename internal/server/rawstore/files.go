@@ -65,23 +65,20 @@ func Fixed(s Setting) (*Files, error) {
 	return f, nil
 }
 
-// Watch looks at every place now and then until ctx ends.
+// Watch looks at every place now and then until ctx ends, and more often at one
+// that has a problem.
 func (f *Files) Watch(ctx context.Context) {
 	for {
-		var g errgroup.Group
-		wait := lookEvery
-		for _, p := range f.places {
-			if p.Health().Problem != nil {
-				wait = lookSick
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(lookSick):
 		}
+		var g errgroup.Group
 		for _, p := range f.places {
-			g.Go(func() error { p.look(ctx); return nil })
+			if h := p.Health(); h.Problem != nil || time.Since(h.Checked) >= lookEvery {
+				g.Go(func() error { p.look(ctx); return nil })
+			}
 		}
 		_ = g.Wait()
 	}

@@ -201,10 +201,10 @@ func (c storageCommand) status(ctx context.Context) error {
 		c.say("\n%s", p)
 	}
 	if copies, bytes, err := c.files.Copies(ctx); err == nil && copies > 0 {
-		c.say("\n%d old copies are left from a move, %s. prosa-server storage clean removes them.", copies, size(bytes))
+		c.say("\n%s left from a move, %s. prosa-server storage clean removes them.", files(copies, "old copy is", "old copies are"), size(bytes))
 	}
 	if list, total, err := c.files.Troubles(ctx); err == nil && total > 0 {
-		c.say("\n%d files are missing or damaged:", total)
+		c.say("\n%s missing or damaged:", files(total, "file is", "files are"))
 		for _, t := range list {
 			c.say("  %s  %s  %s", t.SessionID, t.Kind, t.URI)
 		}
@@ -259,7 +259,7 @@ func (c storageCommand) move(ctx context.Context, to *rawstore.Place, dry, remov
 	c.say("Moves:  %d files, %s", plan.Files, size(plan.Bytes))
 	c.say("Needs:  %s", room)
 	if plan.OutOfReach > 0 {
-		c.say("%d files are in a place that is not set up, so they stay there.", plan.OutOfReach)
+		c.say("%s in a place that is not set up, so what is there stays.", files(plan.OutOfReach, "file is", "files are"))
 	}
 	if plan.Why != nil {
 		return plan.Why
@@ -347,6 +347,13 @@ func progress(j *rawstore.Job) string {
 		s += ". " + j.Note
 	}
 	return s
+}
+
+func files(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 func size(n int64) string {
