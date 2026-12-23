@@ -103,14 +103,11 @@
   }
 
   function cellWords(cell) {
-    const { date, total, breakdown } = cell.dataset;
+    const { date, total } = cell.dataset;
     const count = el('p', 'tip-count');
     count.append(el('i', 'relief ' + [...cell.classList].find(c => c.startsWith('level-'))),
       (total || '0') + (total === '1' ? ' session' : ' sessions'));
-    return [el('strong', '', date), count, ...table((breakdown || '').split(';').filter(Boolean).map(part => {
-      const at = part.lastIndexOf(':');
-      return ['', part.slice(0, at), part.slice(at + 1)];
-    }))];
+    return [el('strong', '', date), count];
   }
 
   // Over a large block the balloon follows the pointer, over a small one it
