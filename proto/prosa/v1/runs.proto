@@ -89,7 +89,8 @@ message Run {
   string effort = 8;
   // "look", "edit" or "full".
   string freedom = 9;
-  // The agent works in a git worktree of its own.
+  // The agent works in a git worktree of its own. The machine decides this when
+  // it looks at the folder.
   bool own_copy = 10;
   double limit_usd = 11;
   // "saved", "queued", "running", "waiting", "done", "failed", "stopped" or
@@ -122,6 +123,10 @@ message Run {
   string context_session_id = 31;
   bool seen = 32;
   string project_remote = 33;
+  // The person asked for the work to happen right in the project.
+  bool in_place = 34;
+  // The run ended, and the server does not have the end of its conversation yet.
+  bool unsent = 35;
 }
 
 message RunMessage {
@@ -252,6 +257,8 @@ message ReplyToRunRequest {
 
 message ReplyToRunResponse {
   Run run = 1;
+  // The message that this reply became.
+  int64 message_id = 2;
 }
 
 message AnswerRunRequest {
