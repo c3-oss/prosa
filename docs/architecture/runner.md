@@ -93,6 +93,9 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   says so. It stays with that machine, does not go out again and cannot be
   deleted, so nothing starts twice unless somebody asks for it again. When the
   machine says later that it has it, that counts, and the run goes on from there.
+- A request that comes again, such as after an answer that got lost, gets the run
+  that it made or changed, and changes nothing. A change does not make the run
+  forget the requests before it.
 - One session has one run. Two requests to continue it at once get the same
   answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as
@@ -102,7 +105,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
 (every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
-about where a run works and where its messages are in the conversation.
+about where a run works, where its messages are in the conversation, and which
+requests changed it.
 
 ## Copies of a project
 

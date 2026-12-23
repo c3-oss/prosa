@@ -99,7 +99,7 @@ func TestDatabasesAtVersion40GetTheRunPlaces(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.NoError(t, migratePG(ctx, pool))
-			_, err := pool.Exec(ctx, `SELECT r.in_place, r.unsent, m.turns_before FROM runs r JOIN run_messages m ON m.run_id = r.id`)
+			_, err := pool.Exec(ctx, `SELECT r.in_place, r.unsent, r.change_requests, m.turns_before FROM runs r JOIN run_messages m ON m.run_id = r.id`)
 			require.NoError(t, err)
 		})
 	}

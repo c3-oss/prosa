@@ -809,6 +809,31 @@ func TestChangingASavedRunKeepsItsSession(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it started, so it is on the record")
 }
 
+func TestARepeatedRequestChangesNothing(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	ask := func(request, prompt string) *prosav1.CreateRunRequest {
+		req := l.ask("/w/shop", "", prompt)
+		req.RequestId, req.SaveOnly = request, true
+		return req
+	}
+	run := l.create(t, ask("a", "one"))
+	change := func(request, prompt string) {
+		res, err := l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: ask(request, prompt)}))
+		require.NoError(t, err)
+		require.Equal(t, run.Id, res.Msg.Run.Id)
+	}
+	change("b", "two")
+	change("c", "three")
+	require.Equal(t, run.Id, l.create(t, ask("a", "one")).Id, "the request that made it still finds it")
+	change("b", "two")
+	change("c", "three")
+	require.Equal(t, "three", l.get(t, run.Id).Messages[0].Body, "an earlier change does not come back")
+	all, err := l.owner.ListRuns(l.ctx, connect.NewRequest(&prosav1.ListRunsRequest{}))
+	require.NoError(t, err)
+	require.Len(t, all.Msg.Runs, 1)
+}
+
 // A run that waited too long for its machine may have replies behind it.
 func TestChangingASavedRunLeavesItsRepliesAlone(t *testing.T) {
 	l := newRunsLab(t)

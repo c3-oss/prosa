@@ -382,12 +382,8 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 		return nil, err
 	}
 	run, err = h.change(ctx, req.Msg.Id, msg.AskedBy, func(tx pgx.Tx, old *prosav1.Run, _ *prosav1.Machine, who asker) error {
-		var last string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(request_id, '') FROM runs WHERE id = $1`, old.Id).Scan(&last); err != nil {
+		if id, err := askedBefore(ctx, tx, msg.RequestId); err != nil || id == old.Id { // the same request again
 			return err
-		}
-		if last != "" && last == msg.RequestId { // the same request again
-			return nil
 		}
 		if old.State != runs.Saved {
 			return refused("this run has started already")
@@ -406,7 +402,7 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE runs SET request_id = COALESCE(NULLIF($2, ''), request_id), device_id = $3, title = $4, agent = $5, profile = $6, folder = $7, project_remote = $8,
+			UPDATE runs SET change_requests = change_requests || array_remove(ARRAY[$2::text], ''), device_id = $3, title = $4, agent = $5, profile = $6, folder = $7, project_remote = $8,
 				model = $9, effort = $10, freedom = $11, own_copy = $12, in_place = $13, limit_usd = $14, state = $15, session_id = $16,
 				resume_session_id = $17, context_session_id = $18, asked_by = $19, asked_via = $20, error = '', seen = TRUE, updated_at = NOW()
 			WHERE id = $1
@@ -440,12 +436,12 @@ func letGo(ctx context.Context, tx pgx.Tx, run string, who asker) error {
 	return err
 }
 
-// askedBefore is the run a request made, or nothing.
+// askedBefore is the run a request made or changed, or nothing.
 func askedBefore(ctx context.Context, q querier, request string) (id string, err error) {
 	if request == "" {
 		return "", nil
 	}
-	err = q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE request_id = $1), '')`, request).Scan(&id)
+	err = q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE request_id = $1 OR $1 = ANY(change_requests) LIMIT 1), '')`, request).Scan(&id)
 	return id, err
 }
 
