@@ -84,13 +84,13 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 		return slices.ContainsFunc(in, func(t string) bool { return slices.Contains(topics, t) })
 	}
 	var specs []reportSpec
-	add := func(wanted bool, name, report string, from, to time.Time, dst **prosav1.GetReportResponse) {
-		if wanted {
-			specs = append(specs, reportSpec{name: name, req: ask(report, from, to), dst: dst})
-		}
+	add := func(name string, dsts []**prosav1.GetReportResponse, reqs ...*prosav1.GetReportRequest) {
+		specs = append(specs, reportSpec{name: name, reqs: reqs, dsts: dsts})
 	}
 	window := func(report string, dst **prosav1.GetReportResponse, in ...string) {
-		add(need(in...), report, report, w.since, w.until, dst)
+		if need(in...) {
+			add(report, []**prosav1.GetReportResponse{dst}, ask(report, w.since, w.until))
+		}
 	}
 	window("durations", &out.durations, topicTime)
 	window("duration_stats", &out.durationStats, topicTime)
@@ -99,11 +99,12 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	window("session_kinds", &out.kinds, topicTools)
 	window("subagents", &out.subagents, topicDelegation)
 	window("subagent_parents", &out.subagentParents, topicDelegation)
-	// Both are asked for together, so that the list and the counts it stands
-	// beside are of the same age.
-	window("errors", &out.errors, topicSummary, topicIssues)
-	window("error_rates", &out.errorsByModel, topicSummary, topicIssues)
-	add(need(topicIssues) && !w.prevSince.IsZero(), "error_rates_prev", "error_rates", w.prevSince, w.since, &out.prevErrors)
+	if need(topicSummary, topicIssues) { // the list stands beside the counts
+		add("errors", []**prosav1.GetReportResponse{&out.errorsByModel, &out.errors}, ask("error_rates", w.since, w.until), ask("errors", w.since, w.until))
+	}
+	if need(topicIssues) && !w.prevSince.IsZero() {
+		add("error_rates_prev", []**prosav1.GetReportResponse{&out.prevErrors}, ask("error_rates", w.prevSince, w.since))
+	}
 	return specs
 }
 

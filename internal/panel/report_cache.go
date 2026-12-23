@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,7 +31,7 @@ type reportCache struct {
 }
 
 type cachedReport struct {
-	resp  *prosav1.GetReportResponse
+	resps []*prosav1.GetReportResponse
 	at    time.Time
 	stale time.Duration
 }
@@ -42,10 +43,11 @@ func staleAfter(req *prosav1.GetReportRequest) time.Duration {
 	return min(reportStaleMax, max(reportStaleMin, window/200))
 }
 
+// reportSpec asks for one report, or for several that a page compares.
 type reportSpec struct {
 	name string
-	req  *prosav1.GetReportRequest
-	dst  **prosav1.GetReportResponse
+	reqs []*prosav1.GetReportRequest
+	dsts []**prosav1.GetReportResponse
 }
 
 // loadReports runs every report at once and stores each in its dst.
@@ -53,27 +55,35 @@ func (p *Panel) loadReports(ctx context.Context, specs []reportSpec) error {
 	g, gctx := errgroup.WithContext(ctx)
 	for _, spec := range specs {
 		g.Go(func() error {
-			resp, err := p.report(gctx, spec.req)
+			resps, err := p.report(gctx, spec.reqs...)
 			if err != nil {
 				return fmt.Errorf("analytics %s: %w", spec.name, err)
 			}
-			*spec.dst = resp
+			for i, dst := range spec.dsts {
+				*dst = resps[i]
+			}
 			return nil
 		})
 	}
 	return g.Wait()
 }
 
-func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
+// report answers from the cache when it can. Reports asked for in one call are
+// loaded and kept together, so they are always of the same age.
+func (p *Panel) report(ctx context.Context, reqs ...*prosav1.GetReportRequest) ([]*prosav1.GetReportResponse, error) {
 	if p.reports == nil {
-		return p.fetchReport(ctx, req)
+		return p.fetchReports(ctx, reqs)
 	}
-	key := reportKey(req)
+	keys := make([]string, len(reqs))
+	for i, req := range reqs {
+		keys[i] = reportKey(req)
+	}
+	key := strings.Join(keys, "\n")
 	p.reports.mu.Lock()
 	hit := p.reports.entries[key]
 	p.reports.mu.Unlock()
 	if hit != nil && time.Since(hit.at) < reportFresh {
-		return hit.resp, nil
+		return hit.resps, nil
 	}
 
 	// Pages that need the same report wait for one request, which goes on if
@@ -81,16 +91,16 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 	done := p.reports.flight.DoChan(key, func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
-		resp, err := p.fetchReport(ctx, req)
+		resps, err := p.fetchReports(ctx, reqs)
 		if err != nil {
-			slog.Warn("report failed", "report", req.Report, "err", err)
+			slog.Warn("report failed", "report", reqs[0].Report, "err", err)
 			return nil, err
 		}
-		p.reports.put(key, &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)})
-		return resp, nil
+		p.reports.put(key, &cachedReport{resps: resps, at: time.Now(), stale: staleAfter(reqs[0])})
+		return resps, nil
 	})
 	if hit != nil && time.Since(hit.at) < hit.stale {
-		return hit.resp, nil
+		return hit.resps, nil
 	}
 	select {
 	case <-ctx.Done():
@@ -99,16 +109,23 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 		if r.Err != nil {
 			return nil, r.Err
 		}
-		return r.Val.(*prosav1.GetReportResponse), nil
+		return r.Val.([]*prosav1.GetReportResponse), nil
 	}
 }
 
-func (p *Panel) fetchReport(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
-	resp, err := p.clients.Analytics.GetReport(ctx, connect.NewRequest(req))
-	if err != nil {
-		return nil, err
+func (p *Panel) fetchReports(ctx context.Context, reqs []*prosav1.GetReportRequest) ([]*prosav1.GetReportResponse, error) {
+	out := make([]*prosav1.GetReportResponse, len(reqs))
+	g, ctx := errgroup.WithContext(ctx)
+	for i, req := range reqs {
+		g.Go(func() error {
+			resp, err := p.clients.Analytics.GetReport(ctx, connect.NewRequest(req))
+			if err == nil {
+				out[i] = resp.Msg
+			}
+			return err
+		})
 	}
-	return resp.Msg, nil
+	return out, g.Wait()
 }
 
 func (c *reportCache) put(key string, report *cachedReport) {

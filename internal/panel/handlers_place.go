@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -338,10 +339,17 @@ func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
 // placeTools is the tools report over the exact remotes and folders of facts.
 func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Time, c filterChoice) ([]barRow, error) {
 	req := dashboardReportRequest("tools", since, until, c.Agents, nil, c.Devices, c.Profiles)
-	req.Projects = distinct(facts, func(f *fact) string { return f.Raw })
-	if len(req.Projects) == 0 {
-		req.Projects = []string{""} // sessions without a project
+	seen := map[string]bool{}
+	for _, f := range facts {
+		if !seen[f.Raw] { // empty for a session without a project
+			seen[f.Raw] = true
+			req.Projects = append(req.Projects, f.Raw)
+		}
 	}
-	resp, err := p.report(r.Context(), req)
-	return buildBarRows(resp.GetRows(), 10), err
+	slices.Sort(req.Projects)
+	resps, err := p.report(r.Context(), req)
+	if err != nil {
+		return nil, err
+	}
+	return buildBarRows(resps[0].GetRows(), 10), nil
 }

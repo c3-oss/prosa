@@ -169,6 +169,8 @@ func TestReportsShareOneRequest(t *testing.T) {
 		asked.Add(1)
 		<-release
 	}})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
 	p.reports = &reportCache{}
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.AddDate(-1, 0, 0), now, nil, nil, nil, nil)
@@ -183,7 +185,7 @@ func TestReportsShareOneRequest(t *testing.T) {
 	closePage()
 	require.ErrorIs(t, <-errs, context.Canceled, "a closed page stops waiting")
 	time.Sleep(50 * time.Millisecond) // the other two are waiting by now
-	close(release)
+	letGo()
 	require.NoError(t, <-errs, "and leaves the request to the others")
 	require.NoError(t, <-errs)
 	_, err := p.report(t.Context(), req)
@@ -204,18 +206,20 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 		asked.Add(1)
 		<-release
 	}})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo) // a failure below must not leave the server waiting
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
-	old := &cachedReport{resp: &prosav1.GetReportResponse{Headers: []string{"old"}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
+	old := &cachedReport{resps: []*prosav1.GetReportResponse{{Headers: []string{"old"}}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
 	p.reports = &reportCache{entries: map[string]*cachedReport{reportKey(req): old}}
 
 	got, err := p.report(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, []string{"old"}, got.Headers)
+	require.Equal(t, []string{"old"}, got[0].Headers)
 	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
 
 	p.reports.mu.Lock()
-	p.reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
+	p.reports.entries[reportKey(req)] = &cachedReport{resps: old.resps, at: now.Add(-16 * time.Minute), stale: old.stale}
 	p.reports.mu.Unlock()
 	// It takes no answer while the refresh is held.
 	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -223,11 +227,59 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	_, err = p.report(short, req)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
-	time.AfterFunc(20*time.Millisecond, func() { close(release) })
+	time.AfterFunc(20*time.Millisecond, letGo)
 	got, err = p.report(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got.Headers)
+	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got[0].Headers)
 	require.Equal(t, int32(1), asked.Load())
+}
+
+// The flagged sessions and their counts are always of the same age.
+func TestFlaggedListAndCountsRefreshTogether(t *testing.T) {
+	var mu sync.Mutex
+	held := map[string]chan struct{}{}
+	p := newPanelWithFakes(t, fakeSessionsService{}, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+		mu.Lock()
+		wait := held[req.Report]
+		mu.Unlock()
+		if wait != nil {
+			<-wait
+		}
+	}})
+	p.reports = &reportCache{}
+	win, err := newInsightsWindow("30d", time.Now())
+	require.NoError(t, err)
+	load := func() (counts, list int) {
+		var out insightsReports
+		require.NoError(t, p.loadReports(t.Context(), out.specs(filterChoice{}, win, topicSummary)))
+		return len(out.errorsByModel.Rows), len(out.errors.Rows)
+	}
+	counts, list := load()
+	require.Positive(t, counts*list)
+
+	p.reports.mu.Lock()
+	for key, e := range p.reports.entries { // stale, and empty as they were then
+		if len(e.resps) == 2 {
+			p.reports.entries[key] = &cachedReport{resps: []*prosav1.GetReportResponse{{}, {}}, at: time.Now().Add(-2 * reportFresh), stale: e.stale}
+		}
+	}
+	p.reports.mu.Unlock()
+	wait := make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(wait) })
+	t.Cleanup(letGo)
+	mu.Lock()
+	held["errors"] = wait
+	mu.Unlock()
+	for range 3 {
+		counts, list = load()
+		require.Equal(t, []int{0, 0}, []int{counts, list})
+		time.Sleep(20 * time.Millisecond)
+	}
+	letGo()
+	require.Eventually(t, func() bool {
+		counts, list = load()
+		return counts > 0 && list > 0
+	}, 5*time.Second, 5*time.Millisecond)
 }
 
 func TestReportKeysTellWindowsApart(t *testing.T) {
