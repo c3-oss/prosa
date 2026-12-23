@@ -79,7 +79,7 @@
       {{if .Models}}<section>
         <h2>Models</h2>
         {{template "bars" .Models}}
-        {{if gt .ModelCount (len .Models)}}<p class="note"><a href="{{.ModelsURL}}">All {{.ModelCount}} models</a></p>{{end}}
+        <p class="note"><a href="{{.ModelsURL}}">{{if gt .ModelCount (len .Models)}}All {{.ModelCount}} models{{else}}See them in Insights{{end}}</a></p>
       </section>{{end}}
       {{end}}
     </aside>

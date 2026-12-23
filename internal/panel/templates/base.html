@@ -48,7 +48,7 @@
         {{if ne .Nav "sessions"}}<form class="top-search" action="/sessions" role="search">
           <input class="input" id="site-search" type="search" name="q" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">
         </form>{{end}}
-        <a class="top-link news" href="/sessions?last=12h" title="Sessions that arrived while this page was open">
+        <a class="top-link news" href="/sessions?last=12h" title="Sessions that arrived or changed while this page was open">
           <span id="new-sessions-count" class="tag is-on zero">0</span> new
         </a>
         <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>

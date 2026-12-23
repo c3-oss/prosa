@@ -136,7 +136,7 @@
 
 @media (max-width: 760px) {
   .page-projects .project-head {
-    display: none;
+    position: static;
   }
 
   .place-head {

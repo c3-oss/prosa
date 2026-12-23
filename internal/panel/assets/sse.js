@@ -1,17 +1,17 @@
-// Counts the sessions that arrive while the page is open.
+// Counts the sessions that arrive or change while the page is open.
 (function () {
   if (typeof EventSource === "undefined") return;
-  let count = 0;
+  const seen = new Set();
 
   function paint() {
     const badge = document.getElementById("new-sessions-count");
     if (!badge) return;
-    badge.textContent = String(count);
-    badge.classList.toggle("zero", count === 0);
+    badge.textContent = String(seen.size);
+    badge.classList.toggle("zero", seen.size === 0);
   }
 
-  new EventSource("/events").addEventListener("session.changed", () => {
-    count += 1;
+  new EventSource("/events").addEventListener("session.changed", event => {
+    seen.add(event.data);
     paint();
   });
   document.addEventListener("htmx:historyRestore", paint);

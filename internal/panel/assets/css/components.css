@@ -715,8 +715,13 @@
     grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(3, 62px);
   }
 
-  .project-row :is(.by-hours, .project-last) {
+  .project-row :is(.by-hours, .project-last),
+  [data-by="hours"] .by-tokens {
     display: none;
+  }
+
+  [data-by="hours"] .project-row .by-hours {
+    display: block;
   }
 }
 
@@ -748,7 +753,7 @@
     grid-column: 1 / -1;
   }
 
-  .project-row > :is(.by-sessions, .by-tokens, .by-spend) {
+  .project-row > :is(.by-sessions, .by-hours, .by-tokens, .by-spend) {
     grid-row: 3;
     color: var(--text-2);
     font-size: var(--text-xs);
