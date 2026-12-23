@@ -24,7 +24,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	if wf == nil {
 		return
 	}
-	q := stripQuery(r.URL.Query(), "session", "page", "year", "region")
+	q := stripQuery(wf.Params, "session", "page", "year", "region")
 	measure := wf.Now.measure(validMeasure(q.Get("by")))
 	carry := wf.Query
 
@@ -48,7 +48,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	loadFrom = loadFrom.Add(-openCutoff)
 	pool := wf.between(wf.Facts, wf.From.Add(-openCutoff), wf.Until)
-	ready := p.index.covers(loadFrom) || dayGiven || r.URL.Query().Get("year") != ""
+	ready := p.index.covers(loadFrom) || dayGiven || wf.Params.Get("year") != ""
 	if ready {
 		all, err := p.index.Facts(r.Context(), loadFrom)
 		if r.Context().Err() != nil {

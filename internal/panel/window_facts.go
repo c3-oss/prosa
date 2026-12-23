@@ -147,6 +147,7 @@ type pageFacts struct {
 	Now, Prev selection
 	Scope     factFilter // the filters without the window
 	Filters   pageFilters
+	Params    url.Values // the page's address, with device IDs for names
 	Query     url.Values // window and filters, for links to other pages
 	choice    filterChoice
 }
@@ -165,7 +166,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 
 	choice := pickFilters(q)
 	wf := &pageFacts{
-		factWindow: win, Last: last, choice: choice,
+		factWindow: win, Last: last, Params: q, choice: choice,
 		Scope: factFilter{
 			Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
 		},

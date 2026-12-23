@@ -71,17 +71,20 @@ func (d deviceNames) compare(a, b string) int {
 	return cmp.Or(strings.Compare(d.of(a), d.of(b)), strings.Compare(a, b))
 }
 
-// ids are the devices a filter means. A link may carry a name.
+// ids are the devices a filter means. A link may carry a name, which counts
+// when no device has it as ID.
 func (d deviceNames) ids(chosen []string) []string {
 	var out []string
 	for _, c := range chosen {
-		found := false
-		for id, name := range d {
-			if id == c || name == c {
-				out, found = append(out, id), true
+		n := len(out)
+		if _, known := d[c]; !known {
+			for id, name := range d {
+				if name == c {
+					out = append(out, id)
+				}
 			}
 		}
-		if !found {
+		if len(out) == n {
 			out = append(out, c)
 		}
 	}

@@ -37,7 +37,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 	if wf == nil {
 		return
 	}
-	q := stripQuery(r.URL.Query(), "session", "page")
+	q := stripQuery(wf.Params, "session", "page")
 	by, sortKey := q.Get("by"), q.Get("sort")
 	if validMeasure(sortKey) == sortKey { // links may sort by a measure
 		by, sortKey = sortKey, ""

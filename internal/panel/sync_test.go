@@ -429,7 +429,7 @@ func TestDeviceNamesBecomeIDs(t *testing.T) {
 		defer mu.Unlock()
 		reported = append(reported, req.DeviceNames)
 	}}
-	p := newPanelWithFakes(t, server, analytics, &prosav1.Device{Id: "aaaa1111", Hostname: "Laptop"})
+	p := newPanelWithFakes(t, server, analytics, &prosav1.Device{Id: "aaaa1111", Hostname: "Laptop"}, &prosav1.Device{Id: "bbbb2222", FriendlyName: "aaaa1111"})
 	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
 
 	want := []string{"aaaa1111", "dev-1"}
@@ -441,6 +441,20 @@ func TestDeviceNamesBecomeIDs(t *testing.T) {
 	for _, asked := range reported {
 		require.Equal(t, want, asked)
 	}
+	for _, page := range []string{"/", "/projects", "/calendar", "/sessions", "/insights", "/profiles", "/projects/acme/rocket"} {
+		body := getPage(t, p, page+"?device=Laptop")
+		require.NotContains(t, body, "device=Laptop", page)
+		require.Contains(t, body, "device=aaaa1111&amp;device=dev-1", page)
+		require.NotContains(t, body, "device=bbbb2222", page)
+	}
+}
+
+func TestADeviceIDGoesBeforeAName(t *testing.T) {
+	t.Parallel()
+	names := deviceNames{"aaaa1111": "Laptop", "bbbb2222": "aaaa1111", "cccc3333": "Laptop"}
+	require.Equal(t, []string{"aaaa1111", "cccc3333"}, names.ids([]string{"Laptop"}))
+	require.Equal(t, []string{"aaaa1111"}, names.ids([]string{"aaaa1111"}))
+	require.Equal(t, []string{"gone"}, names.ids([]string{"gone"}))
 }
 
 func TestNoProjectIsWorkToo(t *testing.T) {
