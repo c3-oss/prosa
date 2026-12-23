@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
@@ -214,19 +215,30 @@ type issuesTopicView struct {
 	Sessions string
 }
 
-// checked is how many sessions the error counts were taken from. The report
-// says so itself, because it may be older than the session index.
+// checked is how many sessions the error counts were taken from. It comes from
+// the report, which may be older than the session index.
 func (s *insightsScope) checked() int64 {
 	for _, row := range s.reports.errorsByModel.GetRows() {
 		if len(row.Values) > 3 {
 			return parsePanelInt(row.Values[3])
 		}
 	}
-	return int64(len(s.facts))
+	return 0
+}
+
+// flagged is the part of that report about models with flagged sessions.
+func (s *insightsScope) flagged() []*prosav1.AnalyticsRow {
+	var out []*prosav1.AnalyticsRow
+	for _, row := range s.reports.errorsByModel.GetRows() {
+		if len(row.Values) > 1 && parsePanelInt(row.Values[1]) > 0 {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 func (s *insightsScope) issuesTopic() issuesTopicView {
-	byModel, ran := s.reports.errorsByModel.GetRows(), s.checked()
+	byModel, ran := s.flagged(), s.checked()
 	v := issuesTopicView{
 		issuesView: buildIssues(byModel, s.reports.errors.GetRows(), ran),
 		Models:     flaggedModels(byModel, 10),

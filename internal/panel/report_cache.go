@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,9 +18,10 @@ const (
 	reportFresh    = time.Minute
 	reportStaleMin = 15 * time.Minute
 	reportStaleMax = 12 * time.Hour
+	reportsKept    = 256
 )
 
-// reportCache keeps recent reports so moving between pages is quick. A stale
+// reportCache keeps the last reports so moving between pages is quick. A stale
 // report is shown once more while a new one loads.
 type reportCache struct {
 	flight  singleflight.Group
@@ -117,12 +117,17 @@ func (c *reportCache) put(key string, report *cachedReport) {
 	if c.entries == nil {
 		c.entries = map[string]*cachedReport{}
 	}
+	c.entries[key] = report
+	if len(c.entries) <= reportsKept {
+		return
+	}
+	oldest := key
 	for k, e := range c.entries {
-		if time.Since(e.at) > e.stale {
-			delete(c.entries, k)
+		if e.at.Before(c.entries[oldest].at) {
+			oldest = k
 		}
 	}
-	c.entries[key] = report
+	delete(c.entries, oldest)
 }
 
 // reportKey names a report by its filters and by its window relative to now,
@@ -134,11 +139,8 @@ func reportKey(req *prosav1.GetReportRequest) string {
 	if until.Sub(since) < 48*time.Hour {
 		step = time.Minute
 	}
-	return strings.Join([]string{
-		req.Report,
-		until.Sub(since).String(),
-		nowFn().Sub(until).Round(step).String(),
-		req.Agent, req.ProjectMatch,
-		fmt.Sprintf("%q %q %q %q %q", req.Agents, req.ProjectMatches, req.Projects, req.DeviceNames, req.Profiles),
-	}, "|")
+	return fmt.Sprintf(
+		"%q %s %s %q %q %q %q %q %q %q", req.Report, until.Sub(since), nowFn().Sub(until).Round(step),
+		req.Agent, req.ProjectMatch, req.Agents, req.ProjectMatches, req.Projects, req.DeviceNames, req.Profiles,
+	)
 }

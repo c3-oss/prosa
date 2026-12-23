@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -56,7 +58,7 @@ func TestInsightsTopics(t *testing.T) {
 		reports []string
 		want    []string
 	}{
-		{"/insights", []string{"error_rates", "tools"}, []string{
+		{"/insights", []string{"error_rates", "errors", "tools"}, []string{
 			`class="topic topic-time" href="/insights/time?last=30d"`, `href="/insights/spend?last=30d"`,
 			`href="/insights/models?last=30d"`, `href="/insights/tools?last=30d"`,
 			`href="/insights/delegation?last=30d"`, `href="/insights/issues?last=30d"`,
@@ -215,14 +217,16 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	p.reports.mu.Lock()
 	p.reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
 	p.reports.mu.Unlock()
-	fresh := make(chan *prosav1.GetReportResponse)
-	go func() {
-		got, _ := p.report(t.Context(), req)
-		fresh <- got
-	}()
-	time.Sleep(30 * time.Millisecond)
-	close(release)
-	require.NotEqual(t, []string{"old"}, (<-fresh).GetHeaders())
+	// It takes no answer while the refresh is held.
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err = p.report(short, req)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	time.AfterFunc(20*time.Millisecond, func() { close(release) })
+	got, err = p.report(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got.Headers)
 	require.Equal(t, int32(1), asked.Load())
 }
 
@@ -241,14 +245,61 @@ func TestReportKeysTellWindowsApart(t *testing.T) {
 	require.Equal(t, key(30*day, 0), key(30*day+time.Minute, time.Minute), "a long window keeps its key as the clock moves")
 }
 
+func TestReportKeysTellFiltersApart(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	key := func(agent, project string) string {
+		return reportKey(dashboardReportRequest("tools", now.Add(-time.Hour), now, []string{agent}, []string{project}, nil, nil))
+	}
+	require.NotEqual(t, key("codex", "team|repo"), key("codex|team", "repo"))
+	require.NotEqual(t, key("codex", `team" "repo`), key(`codex" "team`, "repo"))
+}
+
+func TestReportCacheKeepsTheLatest(t *testing.T) {
+	t.Parallel()
+	c := &reportCache{}
+	now := time.Now()
+	for i := range reportsKept + 10 {
+		c.put(strconv.Itoa(i), &cachedReport{at: now.Add(time.Duration(i) * time.Second)})
+	}
+	require.Len(t, c.entries, reportsKept)
+	require.NotContains(t, c.entries, "9")
+	require.Contains(t, c.entries, "10")
+}
+
+// Sessions without a project have their tools counted too.
+func TestNoProjectPageAsksForItsTools(t *testing.T) {
+	var asked []*prosav1.GetReportRequest
+	var mu sync.Mutex
+	at := timestamppb.New(time.Now().Add(-time.Hour))
+	p := newPanelWithFakes(t, fakeSessionsService{listResponse: &prosav1.ListResponse{
+		Sessions: []*prosav1.Session{{Id: "loose", Agent: "codex", FirstPrompt: "loose", StartedAt: at, LastActivityAt: at}}, TotalCount: 1,
+	}}, fakeAnalyticsService{onReport: func(req *prosav1.GetReportRequest) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, req)
+	}})
+	require.Contains(t, getPage(t, p, "/projects/no-project"), ">Read<")
+	require.Len(t, asked, 1)
+	require.Equal(t, []string{""}, asked[0].Projects)
+}
+
 // The report and the index are read at different moments, so the report brings
 // the counts its rates divide by.
 func TestErrorRateComesFromOneReport(t *testing.T) {
 	facts := []*fact{modelFact("known", "m", time.Now().Add(-time.Hour))}
 	s := &insightsScope{insightsWindow: insightsWindow{last: "12h"}, facts: facts, total: sumFacts(facts), index: newSessionIndex(nil)}
-	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2", "4", "8")}}
+	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "2", "4", "8"), aRow("clean", "0", "4", "8")}}
 	v := s.issuesTopic()
 	require.Equal(t, []string{"25%", "8", "50%"}, []string{v.Rate, v.Sessions, v.Models[0].Rate})
+	require.Len(t, v.Models, 1)
+
+	// A clean report still says how many sessions it read.
+	s.facts = append(facts, modelFact("later", "m", time.Now()))
+	s.reports.errorsByModel = &prosav1.GetReportResponse{Rows: []*prosav1.AnalyticsRow{aRow("m", "0", "1", "1")}}
+	v = s.issuesTopic()
+	require.Equal(t, []string{"0%", "1"}, []string{v.Rate, v.Sessions})
+	require.Empty(t, v.Models)
 }
 
 // A session without a main model is part of every share.

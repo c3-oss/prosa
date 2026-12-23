@@ -134,7 +134,9 @@ func TestAnalyticsReportsEndToEnd(t *testing.T) {
 
 	rates := report("error_rates")
 	require.Equal(t, []string{"MODEL", "FLAGGED", "CHECKED", "ALL_CHECKED"}, rates.Headers)
-	require.Equal(t, map[string][]string{"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3"}}, rowMap(rates))
+	require.Equal(t, map[string][]string{
+		"claude-opus-4-5": {"claude-opus-4-5", "1", "2", "3"}, "gpt-5-codex": {"gpt-5-codex", "0", "1", "3"},
+	}, rowMap(rates))
 }
 
 func TestAnalyticsDeviceFilterMatchesNameOrIDAcrossDevices(t *testing.T) {
@@ -594,4 +596,13 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 	}
 	require.Equal(t, map[string]string{"Read": "11"}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{"/work/demo", "demo"}}))
 	require.Equal(t, map[string]string{"codex": "1"}, report(&prosav1.GetReportRequest{Report: "sessions", Projects: []string{"git@example.com:org/demo.git"}}))
+
+	// An empty name stands for the sessions without a project.
+	_, err = pool.Exec(ctx, `
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
+ VALUES ('loose-null','codex','device-a',NULL,NULL,NULL,$1,$1,'raw','loose-null',1), ('loose-empty','codex','device-a','','','',$1,$1,'raw','loose-empty',1)`, at)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO session_tools(session_id,name,count) VALUES ('loose-null','Read',3), ('loose-empty','Read',4)`)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"Read": "7"}, report(&prosav1.GetReportRequest{Report: "tools", Projects: []string{""}}))
 }

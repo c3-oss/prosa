@@ -340,7 +340,7 @@ func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Tim
 	req := dashboardReportRequest("tools", since, until, c.Agents, nil, c.Devices, c.Profiles)
 	req.Projects = distinct(facts, func(f *fact) string { return f.Raw })
 	if len(req.Projects) == 0 {
-		return nil, nil // sessions without a project
+		req.Projects = []string{""} // sessions without a project
 	}
 	resp, err := p.report(r.Context(), req)
 	return buildBarRows(resp.GetRows(), 10), err

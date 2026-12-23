@@ -160,7 +160,7 @@ func buildWhere(_ context.Context, msg *prosav1.GetReportRequest) (string, []any
 	}
 	if len(msg.Projects) > 0 {
 		conds = append(conds, fmt.Sprintf(
-			"COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), s.project_path) = ANY($%d)", idx,
+			"COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), s.project_path, '') = ANY($%d)", idx,
 		))
 		args = append(args, msg.Projects)
 		idx++
@@ -429,7 +429,6 @@ func queryErrorRates(whereSQL string, args []any) (string, []any) {
 		FROM checked c
 		LEFT JOIN flagged f ON f.id = c.id
 		GROUP BY c.model
-		HAVING COUNT(f.id) > 0
 		ORDER BY COUNT(f.id) DESC, c.model`
 	return q, args
 }

@@ -129,7 +129,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		data["EarlierURL"] = withQuery("/", q, "day", earlier)
 	}
 	p.render(w, r, "home", data)
-	if p.reports != nil {
+	if p.reports != nil && len(wf.Now.Facts) > 0 {
 		go p.warmInsights(context.WithoutCancel(r.Context()), wf.choice, wf.Last)
 	}
 }

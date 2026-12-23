@@ -99,7 +99,9 @@ func (out *insightsReports) specs(c filterChoice, w insightsWindow, topics ...st
 	window("session_kinds", &out.kinds, topicTools)
 	window("subagents", &out.subagents, topicDelegation)
 	window("subagent_parents", &out.subagentParents, topicDelegation)
-	window("errors", &out.errors, topicIssues)
+	// Both are asked for together, so that the list and the counts it stands
+	// beside are of the same age.
+	window("errors", &out.errors, topicSummary, topicIssues)
 	window("error_rates", &out.errorsByModel, topicSummary, topicIssues)
 	add(need(topicIssues) && !w.prevSince.IsZero(), "error_rates_prev", "error_rates", w.prevSince, w.since, &out.prevErrors)
 	return specs
@@ -221,7 +223,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		data["View"] = s.view(slug)
 	}
 	p.render(w, r, "insights", data)
-	if p.reports != nil && slug == topicSummary {
+	if p.reports != nil && slug == topicSummary && len(s.facts) > 0 {
 		go p.warmInsights(context.WithoutCancel(r.Context()), sel, last)
 	}
 }
