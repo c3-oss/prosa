@@ -193,6 +193,17 @@ prosa devices revoke <id|self>
 The local store only knows about this machine; `prosa devices` always
 queries the server.
 
+### Run agents
+
+```sh
+prosa runner on ~/code                      # let this machine start agents there
+prosa run "why does the login test fail?"   # an agent that only looks
+prosa run --freedom edit "fix the login test"
+prosa runs --needs-you                      # what waits for you
+```
+
+The whole story is in [Running agents](running-agents.md).
+
 ### Schedule control
 
 ```sh

@@ -202,6 +202,21 @@ The local store is per-device (no central source of truth for it). If you
 lose the SQLite store on a device, the next `prosa sync` rebuilds it from
 the server's manifest.
 
+## Machines that run agents
+
+The server and the panel need no setting for this. A machine that is logged in
+turns it on for itself with `prosa runner on <folder>`. See
+[running agents](running-agents.md).
+
+From then on, whoever gets into your panel can start agents on that machine,
+inside what it allows. Read the
+[threat model](architecture/runner.md#threat-model), put TLS in front of the
+server and the panel, and never set `PROSA_PANEL_DEV_LOGIN` where others can
+reach it.
+
+A proxy in front of the server must let a request wait for 60 seconds, because
+machines wait for work that way.
+
 ## Observability
 
 - The server logs to stderr in `log/slog` text format.

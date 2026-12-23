@@ -34,6 +34,9 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa profiles …` | `internal/cli/profiles.go` | `list`, `add`, `remove`, `set-path` — manage per-agent import locations (local `profiles.json`) |
 | `prosa schedule …` | `internal/cli/schedule_cmd.go` + `internal/cli/schedule/` | `install`, `status`, `uninstall` |
 | `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`. When none qualify, reports how many older sessions still lack that confirmation. |
+| `prosa run …` | `internal/cli/runs_cmd.go`, `runs_watch.go` | Starts an agent through the server and shows the conversation |
+| `prosa runs …` | the same | list, `watch`, `reply`, `answer`, `diff`, `keep`, `branch`, `discard`, `start`, `stop`, `delete`, `machines` |
+| `prosa runner …` | `internal/cli/runner_cmd.go`, `runner_import.go` | `on`, `off`, `allow`, `deny`, `log`, `run`. See [runner.md](runner.md) |
 | `prosa setup` | `internal/cli/setup.go` | Wizard wrapping login + schedule + first sync |
 
 Each handler:
@@ -114,6 +117,14 @@ it swaps the *scoped* loggers of the pusher and of every importer
 (`opts.Logger`) for one that tallies warn-level records; the count is
 reported in the summary afterwards. The process-global `slog` default is
 never touched.
+
+`prosa run` and `prosa runs watch` print a conversation as it grows, each turn
+once, and move nothing that is printed. A question of the agent is asked in the
+terminal when there is one. Without one, or with `--json`, they print the question
+and go on waiting for an answer from elsewhere. `Ctrl+C` stops the watching.
+
+`cli.Execute` first asks `runner.BecomeAgent`, because the runner starts prosa
+itself to become an agent.
 
 ## Store access
 

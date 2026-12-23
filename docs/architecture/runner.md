@@ -1,0 +1,163 @@
+# Architecture: runner
+
+The runner is `prosa` itself, kept on by the system on a machine with agents.
+It takes work from the server, starts agents, and brings what they write into
+prosa. For how to use it, see [running agents](../running-agents.md).
+
+## Shape
+
+```
+internal/runs/            words and rules that every side shares: states, freedoms
+internal/runner/
+├─ runner.go              asks for orders, checks them, counts the running ones
+├─ config.go              what the owner of the machine allows (runner.json)
+├─ agents.go              finds agents, and turns a freedom into their flags
+├─ work.go                one message from start to end
+├─ task.go                reports, imports, retries, and clean-up after a restart
+├─ ask.go, gate.go        questions of the agent, and what it may do unasked
+├─ git.go                 the copy of a project, its changes, and what becomes of it
+├─ proc.go                turns into the agent, and ends all it started
+├─ record.go              what is on the disk: runs, the log, the spending of a day
+├─ service.go             systemd user unit and LaunchAgent
+└─ fakeagent/             stands in for Claude Code in tests
+internal/cli/runner_import.go   the ordinary importer and push, for a few files
+internal/server/handlers/       runs.go for people, runner.go for machines, run_feed.go
+```
+
+[`codexcw`](https://github.com/c3-oss/codexcw) starts the agents and reads what
+they say. Where it has no option for something, the runner uses
+`WithExecutable`: codexcw starts prosa, which sets the folder, more flags, a
+process group and a clean environment, and then turns into the agent.
+
+## One conversation, one session
+
+A conversation has two streams, and only one of them is kept.
+
+```
+agent ──▶ its session file ──▶ importer ──▶ store ──▶ push ──▶ transcript
+   └────▶ events ──▶ what it does now, its questions, text still being written
+```
+
+- The session file that the agent writes is the only source of the transcript.
+  The runner imports it with the same importer that `prosa sync` uses, each time
+  it grew, and pushes it. A session is imported whole and replaced by its ID, so
+  nothing doubles, whoever imports it and how often.
+- The runner knows the session's ID. Claude Code gets one before it starts, and
+  Codex and Grok Build say theirs first. The run stores it.
+- Codex sessions are persistent. Without that there is no file to import.
+- Events only say how the run stands. When they are lost, the transcript is
+  still complete.
+- Text that is being written shows below the transcript, and goes when the
+  transcript has it.
+
+### When something goes away in the middle
+
+| What goes away | What happens |
+| --- | --- |
+| The server | the agent goes on. Reports and pushes are tried again until they arrive, soon at first and then every minute |
+| The runner, turned off | it stops its agents, imports what they said, and the run is **Cut off** |
+| The runner, killed | on its return it ends what it left behind, imports the files, and reports the run as cut off |
+| The panel or the browser | nothing. The page reads the state again when it is back |
+
+`TestOneConversationIsOneSession` in `internal/cli` runs this through the real
+importer, server and Postgres.
+
+## Orders and reports
+
+`RunnerService.Poll` waits up to half a minute for orders: start, stop, answer,
+keep, branch, discard. `RunnerService.Report` sends the state of a run.
+
+- An order comes again until the machine acknowledges it, which it does after
+  writing it to its disk. A start that is on the disk never happens a second
+  time.
+- A report carries a number that grows. The server ignores an older one.
+- The queue is the rows of `run_messages` that no machine has. A machine gets as
+  many as it has room for, and one per run at a time.
+- Postgres notifications wake machines and open pages. They may get lost, so
+  everybody who waits also looks again by themselves.
+
+Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
+(every start, with who asked) and `run_orders`.
+
+## Copies of a project
+
+A run that may change a git project gets a worktree of its last commit, on a
+branch `prosa/<title>-<id>`, under prosa's data folder. What it changed is the
+difference to that commit, taken through an index of its own, so the project's
+index is not touched. Keeping commits on the branch and merges it. A merge that
+does not fit is undone.
+
+Git runs without hooks, file monitors and external diffs here, because an agent
+may have written the repository's settings.
+
+## Threat model
+
+Starting an agent from a web page means running code on a machine from a web
+page. This section says who could abuse that, what stops them, and what does
+not.
+
+### What there is to protect
+
+The machine: its files, its logins and its network. The project's code. The
+money that agents spend. The conversations.
+
+### Who decides
+
+The owner of the machine, in `runner.json` on that machine. The runner checks
+each order against it, whatever the server says. An empty or broken file allows
+nothing. Only `prosa runner` on that machine changes it. No order can.
+
+### Who could attack, and what stops them
+
+| Who | What they could try | What stops them | What is left |
+| --- | --- | --- | --- |
+| Someone on the internet | reach the runner | it opens no port. It connects out to your server | the server and the panel are as safe as you host them |
+| Another website in your browser | start or allow something in your name | every form carries a token bound to your login, cookies are `SameSite`, and the page cannot be framed | |
+| Someone with your panel login, or an open browser | start agents | allowed folders, agents, the most freedom and the spending limits of the machine. Every start is in the machine's own log | inside those limits they can do what you can |
+| A stolen device token | start agents on your other machines, or answer their questions | a machine takes orders from itself and the panel only, unless it was turned on with `--from-devices` | it can start agents on the machine it was stolen from. `prosa devices revoke` ends it |
+| An app token | anything about runs | it cannot reach the runs at all | |
+| A server that was taken over | send any order | the runner refuses folders, agents, freedoms and limits that the machine does not allow, and logs the refusal | it can start agents inside those limits, answer their questions, and read all that they say. With `full` allowed, that is the machine |
+| Text that an agent reads: a web page, an issue, a file | make the agent do something else | **Look** refuses what does more than read. **Edit** works in a copy and asks before each command. Nothing gets into your branch before you keep it | an agent in **Look** can read what it is allowed to and say it in the conversation. You are the check in **Edit** |
+| The project itself | run its own code as soon as an agent starts | in Look and Edit, Claude Code starts without the project's settings, hooks and connections to other services | tests and builds that you allow run its code. So allow only folders you trust |
+
+### How much each freedom is worth
+
+- **Look** in Claude Code is a list of tools that read, inside the project. A
+  shell command goes through when `gate.go` is sure that it only reads. It is
+  wrong on the safe side: anything unusual is refused.
+- **Edit** in Claude Code lets it change files in its folder. Every command that
+  does more than read, and everything outside of the folder, asks.
+  **Always allow** covers what its button says, until the run ends.
+- **Look** and **Edit** in Codex and Grok Build are the sandboxes of those agents.
+  prosa adds nothing to them, and they do not ask.
+- **Full** has no protection. The machine has to allow it, and it has to be
+  chosen each time. It is not carried over to a reply or to another run.
+
+The gate is not a sandbox. A process that you allow has your rights. For work
+that you do not trust, run the runner as another user or in a virtual machine.
+
+### What is written down
+
+`runner/log.jsonl` in prosa's data folder has every start, refusal, answer and
+end with who asked and from where. Only the machine writes it, so a server that
+was taken over cannot change it. `prosa runner log` shows it. The server keeps
+who asked for each message of a run, and a run that started cannot be deleted.
+
+The settings, the records and the log can only be read by you. The service file
+has paths and no keys. An agent does not get prosa's own settings in its
+environment, but it runs as you, so in **Full**, or in a command that you allow, it
+can read prosa's login like any other file of yours.
+
+### What is not covered
+
+- Someone who already is you on the machine.
+- An agent that spends money faster than its session file shows it. The limit
+  works a few seconds behind.
+- What the company behind the agent does with what the agent sends.
+
+## Tests
+
+`fakeagent` speaks the lines of Claude Code and writes the same kind of file. A
+prompt tells it what to do: say something, slowly, ask, write a file, print
+nonsense, fail, hang, or leave a process behind. The tests of the runner put it
+on the `PATH` as `claude`. No test starts a real agent.

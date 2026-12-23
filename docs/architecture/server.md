@@ -51,6 +51,8 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw` | Session CRUD + reconcile |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
+| `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
+| `RunnerService` | `Poll`, `Report` | The machines that they run on. See [runner.md](runner.md) |
 | `HealthService` | standard gRPC health | Liveness probe |
 
 Proto in `proto/prosa/v1/`. Generated Go in `gen/go/prosa/v1/`, committed.
@@ -250,6 +252,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0002_manifest_index` | composite `(device_id, started_at DESC)` index on `sessions` |
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
+| `0040_runs` | `runners`, `runs`, `run_messages` and `run_orders`, for agents that prosa starts |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:
@@ -279,6 +282,10 @@ fetches raw bytes through `GetRaw`, not through S3 directly. `GetRaw` looks the
 object up again when a push has just replaced it.
 
 ## SSE
+
+The stream also has a `run.changed` event with the ID of a run. It only says that
+the page may look again. `handlers/run_feed.go` listens for it on a connection of
+its own, together with the news that wake waiting machines.
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
 proxies the stream to browsers) receive a `session.changed` event with the ID of

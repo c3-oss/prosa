@@ -142,6 +142,11 @@ current work, errors, and a factual final summary.
 `prosa setup` and `prosa login` may use a short checklist flow. They should
 feel like configuration commands, not onboarding screens.
 
+`prosa run` and `prosa runs watch` show a conversation as it grows. Your words
+stand out, calls of tools are one dim line each, and the agent's answer is plain
+text. A question says what the agent wants, whole, and takes one key. The last lines
+say how it ended, what it cost, and the next command.
+
 `prosa show <session-id>` is an audit command. It must keep raw output easy to
 pipe and preserve.
 

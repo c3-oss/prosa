@@ -19,7 +19,7 @@ A small server-rendered web app:
   a chart spec into SVG paths, and the map and the calendar are positioned
   HTML. `assets/charts.js` adds the tooltip. Everything is colored by CSS
   classes, so a theme change needs no redraw.
-- **SSE** for the count of new and changed sessions.
+- **SSE** for the count of new and changed sessions, and for runs at work.
 - **Connect-Go client** to talk to `prosa-server`. The panel does not touch
   Postgres or S3 directly.
 
@@ -85,6 +85,14 @@ Routes (current MVP cut), all served from the same mux:
   `/sessions/<id>/turns?before=N` returns earlier turns
 - `GET /projects` — the map of projects and the list by region
 - `GET /projects/<slug>` — one project or folder
+- `GET /agents` — what needs you, the form that starts a run, and all runs.
+  `?session=<id>` goes on with a session and `?again=<run>` fills in an earlier run
+- `GET /agents/settings` — the choices of that form again, after one changed
+- `GET /agents/count` — how many runs need you, for the tab
+- `GET /agents/runs/<id>` — one run
+- `POST /agents/start` and `POST /agents/runs/<id>/<action>` — `reply`, `answer`,
+  `start`, `stop`, `keep`, `branch`, `discard` or `delete`
+- `POST /agents/machines/<id>/forget`
 - `GET /insights` — one finding per topic
 - `GET /insights/<topic>` — `time`, `spend`, `models`, `tools`,
   `delegation` or `issues`
@@ -328,7 +336,9 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `calendar.js` — places the calendar's session lists. Loaded on Home only.
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
-  change, each one once.
+  change, each one once. It passes the news on to `agents.js`.
+- `agents.js` — keeps the Agents page and the page of a run up to date, sends
+  their forms, and counts the runs that need you.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.

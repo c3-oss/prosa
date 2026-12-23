@@ -23,6 +23,10 @@ timeline. It is built around a single load-bearing question:
 — and the natural follow-ups around it: where, on which projects, with which
 agents and models, using which tools, taking how long, costing roughly what.
 
+It also starts agents. Write what you want in the panel or in a terminal, watch
+the conversation while it happens, answer from your phone, and decide what
+becomes of the changes. See [Running agents](docs/running-agents.md).
+
 [ci-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/ci.yml?label=ci&logo=github&style=flat-square
 [ci-url]: https://github.com/c3-oss/prosa/actions/workflows/ci.yml
 [rel-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/release.yml?label=release&logo=github&style=flat-square
@@ -149,6 +153,9 @@ it can detect one, and shows the last 7 days. `--all` lifts the scope.
 | `prosa search <query>`               | Full-text search across turns (FTS5 local)         |
 | `prosa show <session-id>`            | Print the preserved raw JSONL                      |
 | `prosa analytics <report>`           | Fixed reports: `sessions`/`tools`/`errors`/`models`/`projects` |
+| `prosa run <what to do>`             | Start an agent and watch it                        |
+| `prosa runs`                         | Runs, what needs you, answers and changes          |
+| `prosa runner on <folder>`           | Let this machine start agents in a folder          |
 | `prosa devices list \| rename \| revoke` | Manage known machines (cross-device)             |
 | `prosa schedule install \| status \| uninstall` | Manage the background sync job              |
 | `prosa prune`                        | Delete local raws of old sessions already on the server |
@@ -222,6 +229,7 @@ docs/
 ├── README.md                        documentation index
 ├── install.md                       end-user install across channels
 ├── usage.md                         CLI tutorial + command reference
+├── running-agents.md                start agents, answer them, keep their work
 ├── self-hosting.md                  server + panel deployment
 ├── concepts.md                      session lifecycle, identity, MVP scope
 ├── contributing.md                  code conventions + adding an importer
