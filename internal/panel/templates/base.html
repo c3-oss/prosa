@@ -54,7 +54,7 @@
           <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}
         <a class="top-link news" href="/sessions?last=12h" title="{{t "Sessions that arrived or changed while this page was open"}}">
-          <span id="new-sessions-count" class="tag is-on zero">0</span> {{t "new // sessions, after their number"}}
+          <span id="new-sessions-count" class="tag is-on zero">0</span> <span id="new-sessions-word">{{n 0 "new|new // sessions, after their number"}}</span>
         </a>
         <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{t "Settings"}}</a>
       </div>

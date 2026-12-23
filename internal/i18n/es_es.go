@@ -137,9 +137,9 @@ var esES = &Locale{
 		"Skip to the content": "Saltar al contenido",
 		"Search sessions":     "Buscar sesiones",
 		"Sessions that arrived or changed while this page was open": "Sesiones que llegaron o cambiaron mientras esta página estaba abierta",
-		"new // sessions, after their number":                       "nuevas",
-		"Session details":                                           "Detalles de la sesión",
-		"{kind} session // kind: workflow, goal":                    "Sesión {kind}",
+		"new|new // sessions, after their number":                   "nueva|nuevas",
+		"Session details":                        "Detalles de la sesión",
+		"{kind} session // kind: workflow, goal": "Sesión {kind}",
 
 		// When something goes wrong
 		"This page is out of date": "Esta página está desactualizada",

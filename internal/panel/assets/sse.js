@@ -6,7 +6,8 @@
   function paint() {
     const badge = document.getElementById("new-sessions-count");
     if (!badge) return;
-    badge.textContent = String(seen.size);
+    badge.textContent = grouped(seen.size);
+    document.getElementById("new-sessions-word").textContent = tn(seen.size, 'new|new // sessions, after their number');
     badge.classList.toggle("zero", seen.size === 0);
   }
 

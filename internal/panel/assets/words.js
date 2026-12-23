@@ -11,11 +11,12 @@
   const inLanguage = message => words[message] ?? message.split(' // ')[0];
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
 
+  window.grouped = number => numbers.format(number); // as in the templates
   window.t = (message, values = {}) => fill(inLanguage(message), values);
   window.tn = (count, message, values = {}) => {
     const [one, many = one] = inLanguage(message).split('|');
     // Portuguese says "0 sessões", as in the package i18n.
-    return fill(count && plural.select(count) === 'one' ? one : many, { n: numbers.format(count), ...values });
+    return fill(count && plural.select(count) === 'one' ? one : many, { n: grouped(count), ...values });
   };
 
   // The server reloads a page whose parts would come in another language.

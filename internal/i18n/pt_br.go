@@ -129,9 +129,9 @@ var ptBR = &Locale{
 		"Skip to the content": "Pular para o conteúdo",
 		"Search sessions":     "Buscar sessões",
 		"Sessions that arrived or changed while this page was open": "Sessões que chegaram ou mudaram enquanto esta página estava aberta",
-		"new // sessions, after their number":                       "novas",
-		"Session details":                                           "Detalhes da sessão",
-		"{kind} session // kind: workflow, goal":                    "Sessão {kind}",
+		"new|new // sessions, after their number":                   "nova|novas",
+		"Session details":                        "Detalhes da sessão",
+		"{kind} session // kind: workflow, goal": "Sessão {kind}",
 
 		// When something goes wrong
 		"This page is out of date": "Esta página está desatualizada",
