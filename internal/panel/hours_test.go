@@ -12,6 +12,14 @@ import (
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
+// setNow stops the clock of the panel.
+func setNow(t *testing.T, now time.Time) {
+	t.Helper()
+	prev := nowFn
+	nowFn = func() time.Time { return now }
+	t.Cleanup(func() { nowFn = prev })
+}
+
 func zone(t *testing.T, name string) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation(name)
@@ -44,15 +52,84 @@ func TestADayCanStartAtOne(t *testing.T) {
 	require.Len(t, month.Days(), 30)
 }
 
-func TestDaysMoveForwardInEveryZone(t *testing.T) {
-	for _, name := range []string{"America/Santiago", "America/Havana", "America/St_Johns", "Asia/Beirut", "Africa/Cairo", "Australia/Lord_Howe", "UTC"} {
+// Around every change of the clock, a day holds the moments from its start to
+// the start of the next one. Amman repeats midnight, St. John's went back
+// from 00:01, and Apia skipped a whole day.
+func TestEveryMomentBelongsToOneDay(t *testing.T) {
+	for _, name := range []string{
+		"America/Santiago", "America/Havana", "America/St_Johns", "Asia/Amman", "Asia/Beirut", "Africa/Cairo", "Australia/Lord_Howe", "Pacific/Apia", "UTC",
+	} {
 		loc := zone(t, name)
-		for at := time.Date(2010, 1, 1, 0, 0, 0, 0, loc); at.Year() < 2028; at = at.Add(37 * time.Hour) {
-			require.True(t, nextDay(at).After(at), "%s %s", name, at)
-			require.True(t, nextHour(at).After(at), "%s %s", name, at)
-			require.False(t, localDay(at).After(at), "%s %s", name, at)
+		changes := []time.Time{time.Date(2026, 6, 1, 0, 0, 0, 0, loc)}
+		for at := time.Date(2005, 1, 1, 0, 0, 0, 0, loc); at.Year() < 2028; {
+			_, end := at.ZoneBounds()
+			if end.IsZero() {
+				break
+			}
+			changes, at = append(changes, end), end
+		}
+		for _, change := range changes {
+			for at := change.Add(-26 * time.Hour); at.Before(change.Add(26 * time.Hour)); at = at.Add(10 * time.Minute) {
+				day, next := localDay(at), nextDay(at)
+				require.False(t, day.After(at), "%s %s", name, at)
+				require.True(t, next.After(at), "%s %s", name, at)
+				require.Equal(t, day, localDay(day), "%s %s", name, at)
+				require.Equal(t, day, localDay(next.Add(-1)), "%s %s", name, at)
+				require.Equal(t, next, localDay(next), "%s %s", name, at)
+				require.True(t, nextHour(at).After(at), "%s %s", name, at)
+			}
 		}
 	}
+}
+
+// On 29 October 2021 Amman went from 01:00 back to midnight.
+func TestDayLogReadsARepeatedMidnight(t *testing.T) {
+	loc := zone(t, "Asia/Amman")
+	first := time.Date(2021, 10, 28, 23, 0, 0, 0, loc).Add(time.Hour)
+	require.Equal(t, first, localDay(first.Add(5*time.Hour)))
+	facts := []*fact{testFact("night", "github.com/a/x", first.Add(15*time.Minute), 30*time.Minute, 1)}
+	days, _ := buildDays(facts, first.AddDate(0, 0, -3), first.Add(20*time.Hour), testDayOptions(measureHours))
+	require.Len(t, days, 1)
+	require.Equal(t, "2021-10-29", days[0].Date)
+	require.Equal(t, "30m", days[0].Places[0].Value)
+}
+
+func testDayOptions(measure string) dayOptions {
+	return dayOptions{
+		Measure: measure, Families: newFamilies(), PlaceURL: placeURL,
+		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
+	}
+}
+
+func TestCalendarDrawsASessionThatStartsAtMidnight(t *testing.T) {
+	midnight := calTime("2026-05-20", "00:00")
+	session := func(id string, at time.Time, length time.Duration) *prosav1.Session {
+		return &prosav1.Session{
+			Id: id, Agent: "codex", ProjectRemote: "git@github.com:acme/rocket.git", FirstPrompt: id,
+			StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at.Add(length)),
+		}
+	}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{
+		Sessions: []*prosav1.Session{session("moment", midnight, 0), session("evening", midnight.Add(-15*time.Minute), 10*time.Minute)}, TotalCount: 2,
+	}})
+	for _, view := range []string{"day", "week", "month", "year"} {
+		body := getPage(t, p, "/calendar?view="+view+"&date=2026-05-20")
+		require.Contains(t, body, "rocket", view)
+		if view == "month" || view == "year" {
+			require.Contains(t, body, "Wed, 20 May: 1 session", view)
+		}
+	}
+}
+
+func TestCalendarStartsADayAtItsFirstHour(t *testing.T) {
+	loc := zone(t, "America/Santiago")
+	sunday := time.Date(2026, 9, 6, 1, 0, 0, 0, loc)
+	facts := []*fact{testFact("night", "github.com/a/x", sunday.Add(-30*time.Minute), 2*time.Hour, 1)}
+	d := &calDrawing{period: newCalPeriod(calDay, "2026-09-06", sunday.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
+	segs := d.work.segments(d.period.Start, d.period.End)["2026-09-06"]
+	require.Len(t, segs, 1)
+	require.Equal(t, []float64{1, 2.5}, []float64{segs[0].From, segs[0].To})
+	require.Equal(t, "01:00", d.entries(sunday, segs, nil, nil)[0].Clock)
 }
 
 // Lord Howe Island moves its clock by half an hour, from 02:00 to 02:30.
@@ -67,7 +144,8 @@ func TestHourlyTimelineKeepsUpWithHalfAnHour(t *testing.T) {
 }
 
 func TestHoursStopAtTheEndOfTheWindow(t *testing.T) {
-	now := time.Now().Truncate(time.Hour).Add(10 * time.Minute)
+	now := calTime("2026-05-20", "18:10")
+	setNow(t, now)
 	f := testFact("ahead", "github.com/a/x", now.Add(-10*time.Minute), 40*time.Minute, 1)
 	sel := factFilter{Since: now.Add(-12 * time.Hour), Until: now}.pick([]*fact{f})
 	_, regions := sel.places(measureHours)
@@ -112,11 +190,7 @@ func TestProjectPartsAddUpToTheDay(t *testing.T) {
 		testFact("b", "github.com/acme/b", nine.Add(time.Hour), time.Hour, 1),
 		testFact("a", "github.com/acme/a", nine, 2*time.Hour, 1),
 	}
-	o := dayOptions{
-		Measure: measureHours, Families: newFamilies(), PlaceURL: placeURL,
-		SessionURL: func(f *fact) string { return f.ID }, CalendarURL: func(date string) string { return date },
-	}
-	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), o)
+	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), testDayOptions(measureHours))
 	require.Equal(t, []dayBar{{days[0].Bars[0].Land, "a: 1h 30m of 2h", 75}, {days[0].Bars[1].Land, "b: 30m of 2h", 25}}, days[0].Bars)
 	require.Equal(t, "2h", days[0].Places[0].Value, "the project itself ran for two hours")
 
@@ -182,5 +256,19 @@ func TestDayLogKeepsTheRealStartWhileTheYearLoads(t *testing.T) {
 	for i, body := range []string{cold, getPage(t, p, "/?last=12h&year=1")} {
 		require.Contains(t, body, "new one", i)
 		require.NotContains(t, body, "earlier one", fmt.Sprint(i, ": it started before the window"))
+	}
+}
+
+func TestAChosenDayStopsNow(t *testing.T) {
+	now := calTime("2026-05-20", "18:10")
+	setNow(t, now)
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{{
+		Id: "ahead", Agent: "codex", ProjectRemote: "git@github.com:acme/rocket.git", FirstPrompt: "ahead",
+		StartedAt: timestamppb.New(now.Add(-10 * time.Minute)), LastActivityAt: timestamppb.New(now.Add(30 * time.Minute)),
+	}}, TotalCount: 1}})
+	for _, page := range []string{"/?last=7d&by=hours", "/?last=7d&by=hours&day=2026-05-20"} {
+		body := getPage(t, p, page)
+		require.Contains(t, body, "rocket: 10m", page)
+		require.NotContains(t, body, "rocket: 40m", page)
 	}
 }

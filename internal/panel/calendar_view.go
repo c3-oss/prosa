@@ -419,7 +419,7 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 			Titles: largestWorks(calFacts(s.Items), limit, d.sessionURL),
 		}
 		if s.Before {
-			e.Clock = "00:00"
+			e.Clock = clock(s.Day)
 			e.Length += " from " + s.Start.In(time.Local).Format("Mon 15:04")
 		}
 		if e.More = len(s.Items) - len(e.Titles); e.More == 0 {
@@ -520,7 +520,9 @@ func (d *calDrawing) date(day time.Time, segs []*calSegment, limit int) calDate 
 		}
 	}
 	ranked := d.work.rankPlaces(segs, open, day, next)
-	c.Land = d.fam.land(*ranked[0].Place)
+	if len(ranked) > 0 {
+		c.Land = d.fam.land(*ranked[0].Place)
+	}
 	c.Level = 1
 	for i, from := range calLevels {
 		if hours >= from {

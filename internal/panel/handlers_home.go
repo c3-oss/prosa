@@ -79,7 +79,10 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	until, since := wf.Until, wf.Since
 	if dayGiven {
-		until, since = nextDay(day).Add(-time.Nanosecond), time.Time{}
+		since = time.Time{}
+		if end := nextDay(day).Add(-time.Nanosecond); end.Before(until) {
+			until = end
+		}
 	}
 	days, earlier := buildDays(pool, since, until, o)
 

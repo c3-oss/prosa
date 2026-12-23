@@ -34,6 +34,11 @@ type calBlock struct {
 	Items      []*calItem
 }
 
+// startsAt reports a session of the block that starts at t.
+func (b *calBlock) startsAt(t time.Time) bool {
+	return slices.ContainsFunc(b.Items, func(it *calItem) bool { return it.Start.Equal(t) })
+}
+
 type calWork struct {
 	Items   []*calItem // sessions the owner started, oldest first
 	Blocks  []*calBlock
@@ -94,6 +99,9 @@ func newCalWork(facts []*fact, until time.Time) *calWork {
 		end := f.End
 		if !until.IsZero() && end.After(until) {
 			end = until
+		}
+		if end.Before(f.Start) {
+			end = f.Start
 		}
 		b := last[f.Place.Slug]
 		if b == nil || f.Start.Sub(b.End) > calBlockGap {
@@ -174,13 +182,13 @@ func (w *calWork) segments(from, to time.Time) map[string][]*calSegment {
 		}
 		for day := localDay(b.Start); day.Before(to); day = nextDay(day) {
 			next := nextDay(day)
-			if day.After(b.Start) && !b.End.After(day) {
+			if day.After(b.Start) && !b.End.After(day) && !b.startsAt(day) {
 				break
 			}
 			if day.Before(from) {
 				continue
 			}
-			s := &calSegment{calBlock: b, Day: day, Before: b.Start.Before(day), Next: b.End.After(next), To: 24}
+			s := &calSegment{calBlock: b, Day: day, From: clockHours(day), To: 24, Before: b.Start.Before(day), Next: b.End.After(next)}
 			if !s.Before {
 				s.From = clockHours(b.Start)
 			}

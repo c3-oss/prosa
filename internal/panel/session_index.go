@@ -530,15 +530,15 @@ func (s spans) split(key string) map[string]float64 {
 func (s span) split(key string, add func(at string, hours float64)) {
 	start, end := s.from.In(time.Local), s.to.In(time.Local)
 	for start.Before(end) {
-		next := nextDay(start)
+		at, next := localDay(start).Format(key), nextDay(start)
 		if key == hourKey {
-			next = nextHour(start)
+			at, next = start.Format(key), nextHour(start)
 		}
 		stop := end
 		if next.Before(stop) {
 			stop = next
 		}
-		add(start.Format(key), stop.Sub(start).Hours())
+		add(at, stop.Sub(start).Hours())
 		start = stop
 	}
 }
