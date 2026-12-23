@@ -130,7 +130,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		}
 		v.Trend = fleetTrend(l, facts, win.Since, win.Until, series)
 		v.Trend.Chart.Height = 170
-		profiles := groupFacts(own, profileOf, profileKey.compare)
+		profiles := groupFacts(own, profileOf, profilesByName(l))
 		for _, g := range profiles[:min(6, len(profiles))] {
 			v.Profiles = append(v.Profiles, barRow{
 				Name: g.Key.label(), Value: l.Int(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),

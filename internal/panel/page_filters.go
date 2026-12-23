@@ -162,7 +162,7 @@ func (p *Panel) menus(r *http.Request, c filterChoice, facts []*fact, devices de
 	profiles := distinct(facts, func(f *fact) string { return f.Profile })
 	slices.SortFunc(profiles, l.Compare)
 	owned := devices.all()
-	slices.SortStableFunc(owned, func(a, b string) int { return l.Compare(devices.of(a), devices.of(b)) })
+	slices.SortFunc(owned, devices.byName(l))
 	ran := slices.DeleteFunc(slices.Clone(panelAgents), func(a string) bool {
 		return !slices.Contains(agents, a) && !slices.Contains(c.Agents, a)
 	})

@@ -221,6 +221,9 @@ func TestFilterMenusSortByTheLanguage(t *testing.T) {
 	devices := deviceNames{"1": "Beta", "2": "\u00c1gil"}
 	menus := p.menus(httptest.NewRequest(http.MethodGet, "/sessions", nil), filterChoice{}, nil, devices)
 	require.Equal(t, "\u00c1gil", menus[3].Options[0].Label)
+
+	require.Positive(t, profilesByName(pt)(profileKey{"codex", "Beta"}, profileKey{"codex", "\u00c1gil"}))
+	require.Negative(t, profilesByName(pt)(profileKey{"codex", "Beta"}, profileKey{"gemini", "\u00c1gil"}))
 }
 
 func TestTheWindowInAHeadline(t *testing.T) {

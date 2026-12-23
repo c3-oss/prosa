@@ -16,8 +16,11 @@ import (
 // profileKey is one account of an agent, such as a second Claude Code login.
 type profileKey struct{ Agent, Profile string }
 
-func (k profileKey) compare(o profileKey) int {
-	return cmp.Or(strings.Compare(k.Agent, o.Agent), strings.Compare(k.Profile, o.Profile))
+// profilesByName orders the profiles of each agent the way readers look them up.
+func profilesByName(l *i18n.Locale) func(a, b profileKey) int {
+	return func(a, b profileKey) int {
+		return cmp.Or(strings.Compare(a.Agent, b.Agent), l.Compare(a.Profile, b.Profile))
+	}
 }
 
 func (k profileKey) label() string { return displayAgent(k.Agent) + " / " + k.Profile }
@@ -106,7 +109,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		listed.Agents, listed.Profiles = nil, nil
 	}
 	everyone, mine := win.now(listed), win.now(ff)
-	groups := groupSelection(everyone, profileOf, profileKey.compare)
+	groups := groupSelection(everyone, profileOf, profilesByName(l))
 	prev := win.before(ff)
 
 	carry := stripQuery(q, "agent", "profile", "session", "page")
@@ -171,7 +174,7 @@ func profileList(l *i18n.Locale, groups []factGroup[profileKey], lastUse map[pro
 			rest = append(rest, k)
 		}
 	}
-	slices.SortFunc(rest, func(a, b profileKey) int { return cmp.Or(lastUse[b].Compare(lastUse[a]), a.compare(b)) })
+	slices.SortFunc(rest, func(a, b profileKey) int { return cmp.Or(lastUse[b].Compare(lastUse[a]), profilesByName(l)(a, b)) })
 	for _, k := range rest {
 		quiet = append(quiet, entry(k, ""))
 	}
@@ -180,8 +183,8 @@ func profileList(l *i18n.Locale, groups []factGroup[profileKey], lastUse map[pro
 
 func newProfilesOverview(l *i18n.Locale, now, prev selection, win factWindow, devices deviceNames, link func(profileKey) string, query url.Values) *profilesOverview {
 	facts := now.Facts
-	groups := groupFacts(facts, profileOf, profileKey.compare)
-	active := func(s selection) int { return len(groupSelection(s, profileOf, profileKey.compare)) }
+	groups := groupFacts(facts, profileOf, profilesByName(l))
+	active := func(s selection) int { return len(groupSelection(s, profileOf, profilesByName(l))) }
 	total, was := now.sum(), prev.sum()
 	outside := func(facts []*fact) (n int64) {
 		for _, f := range facts {
@@ -212,7 +215,7 @@ func newProfilesOverview(l *i18n.Locale, now, prev selection, win factWindow, de
 		v.Figures = []figure{v.Figures[0], {
 			Label: l.T("Hours"), Value: l.Hours(total.Busy().Hours()), Note: l.T("with a session running"), Delta: delta(measureHours, total.Busy().Hours(), was.Busy().Hours()),
 		}}
-		running := groupSelection(now, profileOf, profileKey.compare)
+		running := groupSelection(now, profileOf, profilesByName(l))
 		slices.SortStableFunc(running, func(a, b factGroup[profileKey]) int { return cmp.Compare(b.Sum.Busy(), a.Sum.Busy()) })
 		for _, g := range running {
 			v.Hours = append(v.Hours, barRow{
@@ -257,8 +260,8 @@ func withLast(q url.Values, last string) url.Values {
 func profileDevices(l *i18n.Locale, facts []*fact, devices deviceNames, query url.Values) []profileDeviceRow {
 	link := func(set ...string) string { return withQuery("/sessions", query, set...) }
 	var out []profileDeviceRow
-	for _, d := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, devices.compare) {
-		for i, g := range groupFacts(d.Facts, profileOf, profileKey.compare) {
+	for _, d := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, devices.byName(l)) {
+		for i, g := range groupFacts(d.Facts, profileOf, profilesByName(l)) {
 			out = append(out, profileDeviceRow{
 				Mark: agentMark(g.Key.Agent), Device: devices.of(d.Key), Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
 				DeviceURL: link("device", d.Key), AgentURL: link("device", d.Key, "agent", g.Key.Agent),

@@ -80,7 +80,7 @@ func TestProfileListKeepsQuietProfiles(t *testing.T) {
 	facts := []*fact{testFact("a", "github.com/a/x", time.Now().Add(-time.Hour), 0, 1)}
 	facts[0].Profile = "work"
 	last := map[profileKey]time.Time{busy: time.Now(), idle: time.Now().AddDate(0, -2, 0)}
-	list, quiet := profileList(en, groupFacts(facts, profileOf, profileKey.compare), last, &busy, func(k profileKey) string { return k.Profile })
+	list, quiet := profileList(en, groupFacts(facts, profileOf, profilesByName(en)), last, &busy, func(k profileKey) string { return k.Profile })
 	require.Len(t, list, 1)
 	require.True(t, list[0].Current)
 	require.Len(t, quiet, 1)
