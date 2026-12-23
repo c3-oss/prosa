@@ -342,7 +342,11 @@ func sayHow(w io.Writer, run *prosav1.Run) {
 		if run.Error != "" {
 			fmt.Fprintln(w, "\n"+run.Error)
 		}
-		fmt.Fprintf(w, "\nIt changed %d files, +%d -%d, in a copy.\n", run.FilesChanged, run.LinesAdded, run.LinesRemoved)
+		files := "1 file"
+		if run.FilesChanged != 1 {
+			files = fmt.Sprintf("%d files", run.FilesChanged)
+		}
+		fmt.Fprintf(w, "\nIt changed %s, +%d -%d, in a copy.\n", files, run.LinesAdded, run.LinesRemoved)
 		fmt.Fprintf(w, "  See them:  prosa runs diff %s\n  Keep them: prosa runs keep %s\n  Or not:    prosa runs discard %s\n", run.Id, run.Id, run.Id)
 	case runs.Ended(run.State):
 		fmt.Fprintf(w, "  Ask for more: prosa runs reply %s \"…\"\n", run.Id)
