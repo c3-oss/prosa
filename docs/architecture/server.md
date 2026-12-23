@@ -249,7 +249,7 @@ All streams of a server process share one `LISTEN` connection, held by
 within five seconds, and closes after the last. The next one opens only when
 it is gone, and a shutdown waits for it. When it is lost, or a stream falls
 256 events behind, the stream ends and the browser connects again. A stream
-also ends when its client takes more than ten seconds to read an event.
+also ends when writing an event to it takes more than ten seconds.
 
 ## Concurrency
 

@@ -100,39 +100,49 @@ func (l pipeListener) Addr() net.Addr { return &net.UnixAddr{} }
 
 func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 	t.Parallel()
-	ended := make(chan struct{})
-	run := liveRun(func() { close(ended) })
-	h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, writeLimit: 50 * time.Millisecond}
+	for _, tc := range []struct{ name, readUntil string }{
+		{"before the headers", ""},
+		{"after it connected", ": connected\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := liveRun(func() {})
+			h := &SSEHandler{AdminToken: "admin-token", feed: &sessionFeed{run: run}, writeLimit: 50 * time.Millisecond}
+			ended := make(chan struct{})
+			client, server := net.Pipe()
+			conns := make(chan net.Conn, 1)
+			conns <- server
+			srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(ended)
+				h.ServeHTTP(w, r)
+			})}
+			go func() { _ = srv.Serve(pipeListener{conns: conns}) }()
+			t.Cleanup(func() {
+				close(conns)
+				_ = client.Close()
+				_ = srv.Close()
+			})
 
-	client, server := net.Pipe()
-	conns := make(chan net.Conn, 1)
-	conns <- server
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: time.Second}
-	go func() { _ = srv.Serve(pipeListener{conns: conns}) }()
-	t.Cleanup(func() {
-		close(conns)
-		_ = client.Close()
-		_ = srv.Close()
-	})
-
-	_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: prosa\r\nAuthorization: Admin admin-token\r\n\r\n")
-	require.NoError(t, err)
-	in := bufio.NewReader(client)
-	for line := ""; line != ": connected\n"; {
-		line, err = in.ReadString('\n')
-		require.NoError(t, err)
-	}
-	time.Sleep(2 * h.writeLimit)
-	select {
-	case <-ended:
-		t.Fatal("a quiet stream stays open")
-	default:
-	}
-
-	h.feed.publish(run, "session")
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stream is still waiting for its client")
+			_, err := io.WriteString(client, "GET / HTTP/1.1\r\nHost: prosa\r\nAuthorization: Admin admin-token\r\n\r\n")
+			require.NoError(t, err)
+			if tc.readUntil != "" {
+				in := bufio.NewReader(client)
+				for line := ""; line != tc.readUntil; {
+					line, err = in.ReadString('\n')
+					require.NoError(t, err)
+				}
+				select {
+				case <-ended:
+					t.Fatal("a quiet stream stays open")
+				case <-time.After(2 * h.writeLimit):
+				}
+				h.feed.publish(run, "session")
+			}
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the stream is still waiting for its client")
+			}
+		})
 	}
 }

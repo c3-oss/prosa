@@ -47,7 +47,8 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	defer cancel()
 	admin := newHandlersPostgresPool(t, ctx)
 	pool, listeners := namedPool(t, ctx, admin, 4)
-	server := httptest.NewServer(NewSSEHandler(pool, "admin-token"))
+	events := NewSSEHandler(pool, "admin-token")
+	server := httptest.NewServer(events)
 	t.Cleanup(server.Close)
 
 	var wg sync.WaitGroup
@@ -73,7 +74,19 @@ func TestSSESurvivesClientsThatLeaveEarly(t *testing.T) {
 	}
 	wg.Wait()
 
-	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 && listeners() == 0 }, 5*time.Second, 10*time.Millisecond)
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	_, _, err := events.feed.join(gone)
+	require.ErrorIs(t, err, context.Canceled, "this one leaves while the connection opens")
+
+	idle := func() bool {
+		events.feed.mu.Lock()
+		defer events.feed.mu.Unlock()
+		return events.feed.run == nil
+	}
+	require.Eventually(t, idle, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 10*time.Millisecond)
+	require.Zero(t, pool.Stat().AcquiredConns())
 	var one int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT 1`).Scan(&one))
 }

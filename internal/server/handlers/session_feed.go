@@ -95,7 +95,8 @@ func (f *sessionFeed) enter(ctx context.Context, sub chan string) (*feedRun, err
 	}
 }
 
-// close ends every stream and waits for the connection to be gone.
+// close ends every stream and waits for the connection to be gone, but not
+// forever.
 func (f *sessionFeed) close() {
 	f.mu.Lock()
 	f.closed = true
@@ -104,8 +105,13 @@ func (f *sessionFeed) close() {
 		run.end()
 	}
 	f.mu.Unlock()
-	if run != nil {
-		<-run.done
+	if run == nil {
+		return
+	}
+	select {
+	case <-run.done:
+	case <-time.After(feedTimeout):
+		slog.Warn("sse: listener is still closing")
 	}
 }
 
@@ -128,7 +134,11 @@ func (run *feedRun) drop(sub chan string) {
 }
 
 func (f *sessionFeed) serve(ctx context.Context, run *feedRun) {
-	err := f.listen(ctx, run)
+	conn, err := f.open(ctx)
+	if err == nil {
+		close(run.ready)
+		err = f.forward(ctx, run, conn)
+	}
 	if ctx.Err() == nil {
 		slog.Warn("sse: listener stopped", "err", err)
 	}
@@ -138,23 +148,33 @@ func (f *sessionFeed) serve(ctx context.Context, run *feedRun) {
 	for sub := range run.subs {
 		run.drop(sub)
 	}
+	f.mu.Unlock()
+
+	if conn != nil {
+		closeConn(ctx, conn)
+	}
+	f.mu.Lock()
 	f.run = nil
 	f.mu.Unlock()
 	close(run.done)
 }
 
-func (f *sessionFeed) listen(ctx context.Context, run *feedRun) error {
-	startCtx, cancel := context.WithTimeout(ctx, feedTimeout)
+// open returns a connection that is listening. It may return one with an error
+// too, which then only needs closing.
+func (f *sessionFeed) open(ctx context.Context) (*pgx.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, feedTimeout)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(startCtx, f.pool.Config().ConnConfig)
+	conn, err := pgx.ConnectConfig(ctx, f.pool.Config().ConnConfig)
 	if err != nil {
-		return fmt.Errorf("connect: %w", err)
+		return nil, fmt.Errorf("connect: %w", err)
 	}
-	defer closeConn(ctx, conn)
-	if _, err := conn.Exec(startCtx, `LISTEN "prosa.session.changed"`); err != nil {
-		return fmt.Errorf("listen: %w", err)
+	if _, err := conn.Exec(ctx, `LISTEN "prosa.session.changed"`); err != nil {
+		return conn, fmt.Errorf("listen: %w", err)
 	}
-	close(run.ready)
+	return conn, nil
+}
+
+func (f *sessionFeed) forward(ctx context.Context, run *feedRun, conn *pgx.Conn) error {
 	for {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
@@ -165,15 +185,12 @@ func (f *sessionFeed) listen(ctx context.Context, run *feedRun) error {
 }
 
 // closeConn returns when the connection is gone. After a canceled query pgx
-// closes it in the background.
+// closes it in the background, within a limit of its own.
 func closeConn(ctx context.Context, conn *pgx.Conn) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
 	defer cancel()
 	_ = conn.Close(ctx)
-	select {
-	case <-conn.PgConn().CleanupDone():
-	case <-ctx.Done():
-	}
+	<-conn.PgConn().CleanupDone()
 }
 
 // publish never waits for a slow stream, which would hold back the others.

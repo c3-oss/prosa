@@ -66,7 +66,7 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// The headers go first. If the join fails the response just ends, which
 	// makes the browser connect again. An error status would make it give up.
-	if out.Flush() != nil {
+	if !send("") {
 		return
 	}
 	changes, leave, err := h.feed.join(r.Context())
