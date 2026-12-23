@@ -24,7 +24,7 @@ func TestProfilesListsEveryPairBesideTheOverview(t *testing.T) {
 	for _, want := range []string{
 		`action="/profiles"`, ">Active profiles<", ">Sessions outside default<", "1 of 6", ">17%<",
 		">Sessions per profile<", `data-chart="profile-trend"`, ">Codex / default<", ">Codex / work<", ">Claude Code / default<",
-		">Tokens and spend per profile<", ">By device<", "/sessions?device=Laptop&amp;last=30d", "/sessions?last=30d&amp;profile=work",
+		">Tokens and spend per profile<", ">By device<", "/sessions?device=dev-1&amp;last=30d", "/sessions?last=30d&amp;profile=work",
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=work"`, `name="profile" value="work"`,
 	} {
 		require.Contains(t, body, want)
@@ -155,7 +155,8 @@ func newFleetPanel(t *testing.T, calls *[]string, devices ...*prosav1.Device) *P
 
 func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	seen := timestamppb.New(time.Now().Add(-2 * time.Hour))
-	p := newFleetPanel(t, nil,
+	p := newFleetPanel(
+		t, nil,
 		&prosav1.Device{Id: "dev-9", FriendlyName: "Old box", Hostname: "old.local", Revoked: true, LastSync: timestamppb.Now()},
 		&prosav1.Device{Id: "dev-1", FriendlyName: "Laptop", Hostname: "laptop.local", LastSync: seen, FingerprintedAt: seen, Sessions: 6},
 		&prosav1.Device{Id: "dev-2", Hostname: "new.local"},
@@ -163,7 +164,7 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	body := getPage(t, p, "/devices")
 	for _, want := range []string{
 		`href="#device-dev-1"`, `id="device-dev-1"`, "synced 2h ago", "laptop.local", "never synced",
-		"/sessions?device=Laptop&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?device=Laptop&amp;last=30d"`,
+		"/sessions?device=dev-1&amp;last=all", `data-chart="dev-1"`, "prompt one", `href="/projects/acme/rocket?device=dev-1&amp;last=30d"`,
 		`href="/profiles?agent=codex&amp;last=30d&amp;profile=default"`,
 		`action="/devices/dev-1/rename"`, `action="/devices/dev-1/revoke"`, `action="/devices/dev-9/rename"`,
 		"No sessions from this device in this window.",

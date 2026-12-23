@@ -92,7 +92,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 
 	out := make([]deviceDetail, 0, len(devices))
 	for _, d := range devices {
-		query := url.Values{"device": {firstNonEmpty(d.FriendlyName, d.Id)}, "last": {last}}
+		query := url.Values{"device": {d.Id}, "last": {last}}
 		mine := factFilter{Devices: []string{d.Id}}
 		now := win.now(mine)
 		own := now.Facts

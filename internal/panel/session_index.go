@@ -325,7 +325,7 @@ type factFilter struct {
 	Agents, Projects, Devices, Profiles, Kinds []string
 	Since, Until                               time.Time
 	TopLevel                                   bool
-	DeviceNames                                map[string]string
+	DeviceNames                                deviceNames
 }
 
 func (ff factFilter) match(f *fact) bool {

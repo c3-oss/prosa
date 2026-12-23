@@ -176,11 +176,11 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deviceNames, lookup := p.deviceLookup(r)
+	devices := p.deviceNames(r)
 	s.pick = func(since, until time.Time) []*fact {
 		return factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-			Since: since, Until: until, DeviceNames: lookup,
+			Since: since, Until: until, DeviceNames: devices,
 		}.apply(all)
 	}
 	s.facts = s.pick(win.since, win.until)
@@ -194,7 +194,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 
 	window := factFilter{Since: win.since, Until: win.until}.apply(all)
 	projects := busiestProjects(window)
-	menus := p.menus(r, sel, projects, deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, projects, devices, distinct(window, func(f *fact) string { return f.Profile }))
 	s.fam = p.familiesFor(r, nil)
 	links := stripQuery(q, "page", "session")
 	s.carry = func(path string, set ...string) string { return withQuery(path, links, set...) }

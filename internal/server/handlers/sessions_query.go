@@ -150,6 +150,10 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		selectExtra string
 		groupBy     string
 	)
+	byDevice := sortBy == "device"
+	if byDevice && join == "" {
+		join = " LEFT JOIN devices d ON d.id = s.device_id"
+	}
 	if ftsQuery != "" {
 		// rank by FTS, falling back to started_at for determinism. GROUP BY
 		// all scalar columns we SELECT so MAX(ts_rank) lets us collapse the
@@ -163,7 +167,12 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		         s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
 		         su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
 		         su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
-		orderBy = "_rank DESC, s.started_at DESC"
+		if byDevice {
+			groupBy += ", d.friendly_name"
+		}
+	}
+	if ftsQuery != "" && req.Msg.SortBy == "" {
+		orderBy = "_rank DESC, s.started_at DESC, s.id ASC"
 	} else if sortBy == "total_tokens" {
 		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC", sortDir)
 	} else if sortBy == "agent" {
@@ -173,10 +182,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 			"COALESCE(NULLIF(s.project_marker, ''), NULLIF(s.project_remote, ''), NULLIF(s.project_path, '')) %s NULLS LAST, s.started_at DESC",
 			sortDir,
 		)
-	} else if sortBy == "device" {
-		if join == "" {
-			join = " LEFT JOIN devices d ON d.id = s.device_id"
-		}
+	} else if byDevice {
 		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC", sortDir)
 	} else {
 		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)

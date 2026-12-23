@@ -1,10 +1,12 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,9 +82,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	sel := pickFilters(q)
 	kindsSel := pickMulti(q, "kind")
 	placeSel := strings.Trim(q.Get("place"), "/ ")
-	sortBy, sortDirRaw := q.Get("sort"), q.Get("dir")
-	activeSort, activeDir := resolveSessionsSort(sortBy, sortDirRaw)
 	queryStr := strings.TrimSpace(q.Get("q"))
+	activeSort, activeDir := resolveSessionsSort(q.Get("sort"), q.Get("dir"), queryStr != "")
 	// Grouped lists hold parents and counts. A search may match a child.
 	groupSubagents := lastValueOrDefault(q["group_subagents"], "on") != "off" && queryStr == ""
 
@@ -99,10 +100,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr, TopLevelOnly: groupSubagents,
 	}
 
-	deviceNames, deviceLookup := p.deviceLookup(r)
+	devices := p.deviceNames(r)
 	ff := factFilter{
 		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: deviceLookup,
+		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: devices,
 	}
 
 	var (
@@ -119,21 +120,22 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			if groupSubagents {
 				matches = p.index.group(matches)
 			}
-			p.sortSessions(matches, activeSort, activeDir, deviceLookup)
+			if activeSort != sortRelevance {
+				p.sortSessions(matches, activeSort, activeDir, devices)
+			}
 			total = int64(len(matches))
 			sessions, page, pageCount = pageOf(matches, page, pageLimit)
 		}
-	case sortBy == "cost" && queryStr == "":
+	case activeSort == "cost":
 		sessions, total, pageCount, err = p.listSessionsSortedByCost(r.Context(), baseReq, page, pageLimit, activeDir)
 	default:
 		req := cloneListRequest(baseReq)
 		req.Limit = int32(pageLimit)
 		req.Offset = int32((page - 1) * pageLimit)
-		req.SortBy = sortBy
-		if sortBy == "cost" {
-			req.SortBy = ""
+		req.IncludeChildCosts = groupSubagents
+		if activeSort != sortRelevance {
+			req.SortBy, req.SortDir = activeSort, activeDir
 		}
-		req.SortDir = sortDirRaw
 		resp, listErr := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
 		if listErr != nil {
 			err = listErr
@@ -196,7 +198,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	rows := make([]feedRow, 0, len(sessions))
 	lastDay := ""
 	for _, s := range sessions {
-		row := buildFeedRow(s, r.URL, deviceLookup)
+		row := buildFeedRow(s, r.URL, devices)
 		row.Land = fam.land(placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)))
 		row.Open = s.Id == q.Get("session")
 		if dayCounts == nil {
@@ -222,7 +224,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: slugLabel(placeSel), RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
-	menus := p.menus(r, sel, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
@@ -260,7 +262,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"TotalCount":   total,
 		"PrevURL":      prevURL,
 		"NextURL":      nextURL,
-		"Sorts":        sortChoices(buildSessionsSortURLs(base, activeSort, activeDir), activeSort, activeDir),
+		"Sorts":        sortChoices(base, activeSort, activeDir),
 		"Subagents":    subagents,
 		"SubagentsURL": subagentsURL,
 		"GroupURL":     groupURL,
@@ -299,11 +301,16 @@ var sessionSorts = []struct{ Key, Label string }{
 }
 
 // sortChoices links every sort. The current one names its direction and
-// turns it around.
-func sortChoices(urls map[string]string, active, dir string) []choice {
-	out := make([]choice, 0, len(sessionSorts))
+// turns it around. A search is first sorted by relevance.
+func sortChoices(base url.Values, active, dir string) []choice {
+	var out []choice
+	first := "started_at"
+	if strings.TrimSpace(base.Get("q")) != "" {
+		first = sortRelevance
+		out = append(out, choice{Value: first, Label: "Relevance", Title: "Best matches first", URL: "?" + base.Encode(), Current: active == first})
+	}
 	for _, s := range sessionSorts {
-		c := choice{Value: s.Key, Label: s.Label, URL: urls[s.Key], Current: s.Key == active}
+		c := choice{Value: s.Key, Label: s.Label, URL: "?" + nextSortURL(base, s.Key, active, dir, first), Current: s.Key == active}
 		if c.Current {
 			c.Arrow, c.Title = "down", "Sorted high to low"
 			if dir == "asc" {
@@ -388,12 +395,10 @@ func placeQuery(q url.Values) url.Values {
 }
 
 // sortSessions orders a list the way the server orders one it pages.
-func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, devices map[string]string) {
-	cost := func(s *prosav1.Session) float64 {
-		if s.GroupedCost != nil {
-			return s.GroupedCost.GetUsd()
-		}
-		return s.GetCost().GetUsd()
+func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, devices deviceNames) {
+	if by == "cost" {
+		sortByCost(in, dir, true)
+		return
 	}
 	device := func(s *prosav1.Session) string { return firstNonEmpty(devices[s.DeviceId], s.DeviceId) }
 	project := func(s *prosav1.Session) string {
@@ -413,8 +418,6 @@ func (p *Panel) sortSessions(in []*prosav1.Session, by, dir string, devices map[
 			return project(a) > project(b)
 		case "device":
 			return device(a) > device(b)
-		case "cost":
-			return cost(a) > cost(b)
 		}
 		return sessionStartedAt(a).After(sessionStartedAt(b))
 	})
@@ -545,12 +548,6 @@ func selectionSet(in []string) map[string]bool {
 
 const sessionsListBatch = 1000
 
-type costSortRow struct {
-	session *prosav1.Session
-	cost    float64
-	ok      bool
-}
-
 // listSessionsSortedByCost loads every session matching the filter set
 // (already narrowed server-side by base's filters), sorts by estimated
 // cost in the given direction, then returns one page slice.
@@ -582,60 +579,40 @@ func (p *Panel) listSessionsSortedByCost(
 			break
 		}
 	}
-	rows := make([]costSortRow, len(all))
-	for i, s := range all {
-		cost := sessionCostSummary(s).USD
-		if base.GetTopLevelOnly() && s.GetGroupedCost() != nil {
-			cost = s.GroupedCost.Usd
+	sortByCost(all, costDir, base.GetTopLevelOnly())
+	out, _, pageCount := pageOf(all, page, pageLimit)
+	return out, int64(len(all)), pageCount, nil
+}
+
+// sortByCost orders sessions by estimated cost, with those of unknown cost at
+// the end either way.
+func sortByCost(in []*prosav1.Session, dir string, grouped bool) {
+	cost := func(s *prosav1.Session) *float64 {
+		if grouped && s.GetGroupedCost() != nil {
+			return s.GroupedCost.Usd
 		}
-		rows[i].session = s
-		if cost != nil {
-			rows[i].cost, rows[i].ok = *cost, true
-		}
+		return sessionCostSummary(s).USD
 	}
-	costDesc := costDir != "asc"
-	sort.SliceStable(rows, func(i, j int) bool {
-		ri, rj := rows[i], rows[j]
-		if ri.ok != rj.ok {
-			return ri.ok
+	usd := make(map[*prosav1.Session]*float64, len(in))
+	for _, s := range in {
+		usd[s] = cost(s)
+	}
+	slices.SortStableFunc(in, func(a, b *prosav1.Session) int {
+		x, y := usd[a], usd[b]
+		order := sessionStartedAt(b).Compare(sessionStartedAt(a))
+		switch {
+		case x != nil && y != nil:
+			order = cmp.Or(cmp.Compare(*y, *x), order)
+		case x != nil:
+			return -1
+		case y != nil:
+			return 1
 		}
-		if ri.cost != rj.cost {
-			if costDesc {
-				return ri.cost > rj.cost
-			}
-			return ri.cost < rj.cost
+		if dir == "asc" {
+			order = -order
 		}
-		ti := sessionStartedAt(ri.session)
-		tj := sessionStartedAt(rj.session)
-		if ti.Equal(tj) {
-			return ri.session.Id < rj.session.Id
-		}
-		if costDesc {
-			return ti.After(tj)
-		}
-		return ti.Before(tj)
+		return cmp.Or(order, strings.Compare(a.Id, b.Id))
 	})
-	total := int64(len(rows))
-	pageCount := int((total + int64(pageLimit) - 1) / int64(pageLimit))
-	if pageCount < 1 {
-		pageCount = 1
-	}
-	if page > pageCount {
-		page = pageCount
-	}
-	start := (page - 1) * pageLimit
-	end := start + pageLimit
-	if start > len(rows) {
-		start = len(rows)
-	}
-	if end > len(rows) {
-		end = len(rows)
-	}
-	out := make([]*prosav1.Session, 0, end-start)
-	for _, r := range rows[start:end] {
-		out = append(out, r.session)
-	}
-	return out, total, pageCount, nil
 }
 
 func sessionStartedAt(s *prosav1.Session) time.Time {
@@ -647,7 +624,7 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 
 // buildFeedRow shapes one session for the list. Its URL keeps the current
 // query and adds ?session=<id>. Devices show their friendly name when known.
-func buildFeedRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]string) feedRow {
+func buildFeedRow(s *prosav1.Session, current *url.URL, devices deviceNames) feedRow {
 	if s == nil {
 		return feedRow{}
 	}
@@ -663,7 +640,7 @@ func buildFeedRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]
 		ID: s.Id, URL: withQuery(current.Path, current.Query(), "session", s.Id),
 		Place: placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)).Name,
 		Title: title, Full: s.FirstPrompt, Plain: plain, Kinds: s.Kinds, Subagents: s.ChildCount,
-		Agent: displayAgent(s.Agent), Device: firstNonEmpty(deviceLookup[s.DeviceId], s.DeviceId),
+		Agent: displayAgent(s.Agent), Device: devices.of(s.DeviceId),
 		Tokens: formatTokensCompact(usage.TotalTokens), TokensFull: formatPanelInt(usage.TotalTokens),
 		Spend: spendLabel(cost), SpendTitle: costSummaryLabel(cost) + ", " + of,
 	}}
@@ -675,29 +652,6 @@ func buildFeedRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]
 		}
 	}
 	return row
-}
-
-// loadDeviceLookup returns the dropdown-ready sorted list of device
-// friendly names together with a Map[deviceID]→friendlyName lookup so
-// row rendering can show the human label instead of the raw UUID. A
-// single Devices.List RPC covers both surfaces.
-func (p *Panel) loadDeviceLookup(ctx context.Context) ([]string, map[string]string, error) {
-	resp, err := p.clients.Devices.List(ctx, connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
-	if err != nil {
-		return nil, nil, err
-	}
-	names := make([]string, 0, len(resp.Msg.Devices))
-	lookup := make(map[string]string, len(resp.Msg.Devices))
-	for _, d := range resp.Msg.Devices {
-		name := d.FriendlyName
-		if name == "" {
-			name = d.Id
-		}
-		names = append(names, name)
-		lookup[d.Id] = name
-	}
-	sort.Strings(names)
-	return names, lookup, nil
 }
 
 // tokenUsageFromProto reshapes the proto-side TokenUsage into the

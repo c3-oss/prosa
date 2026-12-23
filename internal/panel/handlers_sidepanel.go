@@ -41,7 +41,7 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	// The fragment has no styles of its own, so an address typed by hand opens
 	// the session on its page.
 	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		http.Redirect(w, r, withQuery("/sessions", url.Values{"last": {"all"}, "session": {sid}}), http.StatusFound)
+		http.Redirect(w, r, withQuery("/sessions", url.Values{"session": {sid}}), http.StatusFound)
 		return
 	}
 	sp, err := p.loadSidePanel(r.Context(), sid, sessionListQuery(r))
@@ -150,6 +150,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 // loadSidePanel so the template stays declarative.
 type sidePanelData struct {
 	listQuery       url.Values
+	PlaceURL        string
 	Session         *prosav1.Session
 	Kinds           []string
 	Project         projectDisplay
@@ -332,10 +333,11 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	}
 	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
-	sp.DeviceName = sess.GetDeviceId()
-	if _, names, err := p.loadDeviceLookup(ctx); err == nil {
-		sp.DeviceName = firstNonEmpty(names[sess.GetDeviceId()], sess.GetDeviceId())
+	names, err := p.loadDeviceNames(ctx)
+	if err != nil {
+		slog.Warn("devices.list failed", "err", err)
 	}
+	sp.DeviceName = names.of(sess.GetDeviceId())
 	if !sp.EOF {
 		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)
 	}

@@ -147,18 +147,18 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 	}
 
 	choice := pickFilters(q)
-	deviceNames, lookup := p.deviceLookup(r)
+	devices := p.deviceNames(r)
 	wf := &pageFacts{
 		factWindow: win, Last: last, choice: choice,
 		Scope: factFilter{
 			Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
-			DeviceNames: lookup,
+			DeviceNames: devices,
 		},
 	}
 	wf.Now, wf.Prev = win.now(wf.Scope), win.before(wf.Scope)
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	active := buildDashboardActiveFilters(q, action, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
-	menus := p.menus(r, choice, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, choice, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
 	wf.Filters = newPageFilters(r, action, last, active, defaultLast, menus...)
 
 	wf.Query = url.Values{"last": {last}}

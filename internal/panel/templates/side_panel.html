@@ -5,7 +5,7 @@
   <header class="sp-header">
     <div class="sp-bar">
       <p class="sp-path">
-        {{if .Place.Slug}}<a href="{{.Place.URL}}">{{if ne .Place.Region .Place.Name}}<span class="sp-region">{{.Place.Region}} / </span>{{end}}<b>{{.Place.Name}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
+        {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .Place.Region .Place.Name}}<span class="sp-region">{{.Place.Region}} / </span>{{end}}<b>{{.Place.Name}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
         {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open repository">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
       <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details{{if .Branches.Branches}} and {{len .Branches.Branches}} subagents{{end}}</button>

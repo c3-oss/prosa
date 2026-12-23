@@ -53,10 +53,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	sel := pickFilters(q)
 	sel.Projects = nil
-	deviceNames, lookup := p.deviceLookup(r)
+	machines := p.deviceNames(r)
 	ff := factFilter{
 		Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles,
-		Since: since, Until: until, DeviceNames: lookup,
+		Since: since, Until: until, DeviceNames: machines,
 	}
 	inside := func(f *fact) bool { return f.Place.Holds(slug) }
 	window := ff.pick(all)
@@ -131,15 +131,15 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	models, modelCount := countBy(facts, 8, factModel, func(k string) barRow {
 		return barRow{Name: displayModel(k), Title: k}
 	})
-	devices, _ := countBy(facts, 6, func(f *fact) string { return firstNonEmpty(lookup[f.DeviceID], f.DeviceID) }, func(k string) barRow {
-		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "device", k)}
+	devices, _ := countBy(facts, 6, func(f *fact) string { return f.DeviceID }, func(id string) barRow {
+		return barRow{Name: machines.of(id), URL: withQuery("/sessions", sessionsQuery, "device", id)}
 	})
 	profiles, _ := countBy(facts, 6, func(f *fact) string { return f.Profile }, func(k string) barRow {
 		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
 	})
 
 	active := buildDashboardActiveFilters(stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
-	menus := p.menus(r, sel, nil, deviceNames, distinct(all, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, nil, machines, distinct(all, func(f *fact) string { return f.Profile }))
 	menus = append(menus[:1], menus[2:]...)
 
 	p.render(w, r, "place", map[string]any{

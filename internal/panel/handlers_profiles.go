@@ -86,10 +86,10 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := pickFilters(q)
-	deviceNames, lookup := p.deviceLookup(r)
+	devices := p.deviceNames(r)
 	ff := factFilter{
 		Agents: c.Agents, Projects: c.Projects, Devices: c.Devices, Profiles: c.Profiles,
-		Since: win.Since, Until: win.Until, DeviceNames: lookup,
+		Since: win.Since, Until: win.Until, DeviceNames: devices,
 	}
 	var one *profileKey
 	if len(c.Agents) == 1 && len(c.Profiles) == 1 {
@@ -121,7 +121,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 
 	all := sideItem{Name: "All profiles", Value: formatPanelInt(int64(len(everyone.Facts))), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
-	menus := p.menus(r, c, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
 	data := map[string]any{
 		"Title": "Profiles", "Nav": "profiles", "CSRF": p.csrfFromRequest(r),
 		"All": all, "List": list, "Quiet": quiet, "Window": windowTitle(last),
@@ -129,7 +129,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	if one == nil {
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, c.Agents, c.Projects, c.Devices, c.Profiles)
 		data["Filters"] = newPageFilters(r, "/profiles", last, active, defaultLast, menus...)
-		data["Overview"] = newProfilesOverview(mine.Facts, prev.Facts, win, lookup, last, profileURL)
+		data["Overview"] = newProfilesOverview(mine.Facts, prev.Facts, win, devices, last, profileURL)
 	} else {
 		// The list picks the agent and profile, so the menus leave them out.
 		active := buildDashboardActiveFilters(q, "/profiles", last, defaultLast, nil, c.Projects, c.Devices, nil)
@@ -139,7 +139,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Filters"] = filters
 		data["Title"] = one.label()
-		data["One"] = p.newProfileDetail(r, *one, mine, prev, everyone.sum(), groups, win, lookup, carry, lastUse[*one])
+		data["One"] = p.newProfileDetail(r, *one, mine, prev, everyone.sum(), groups, win, devices, carry, lastUse[*one])
 	}
 	p.render(w, r, "profiles", data)
 }
@@ -171,7 +171,7 @@ func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Tim
 	return list, quiet
 }
 
-func newProfilesOverview(facts, prev []*fact, win factWindow, deviceNames map[string]string, last string, link func(profileKey) string) *profilesOverview {
+func newProfilesOverview(facts, prev []*fact, win factWindow, devices deviceNames, last string, link func(profileKey) string) *profilesOverview {
 	groups := groupFacts(facts, profileOf, profileKey.compare)
 	before := groupFacts(prev, profileOf, profileKey.compare)
 	total, was := sumFacts(facts), sumFacts(prev)
@@ -220,20 +220,19 @@ func newProfilesOverview(facts, prev []*fact, win factWindow, deviceNames map[st
 		v.Rows[i].Percent = percentOf(v.Rows[i].tokens, most)
 	}
 	slices.SortStableFunc(v.Rows, func(a, b profileRow) int { return cmp.Compare(b.tokens, a.tokens) })
-	v.Devices = profileDevices(facts, deviceNames, last)
+	v.Devices = profileDevices(facts, devices, last)
 	return v
 }
 
-func profileDevices(facts []*fact, names map[string]string, last string) []profileDeviceRow {
-	device := func(f *fact) string { return firstNonEmpty(names[f.DeviceID], f.DeviceID) }
+func profileDevices(facts []*fact, devices deviceNames, last string) []profileDeviceRow {
 	link := func(key, value string) string {
 		return "/sessions?" + url.Values{key: {value}, "last": {last}}.Encode()
 	}
 	var out []profileDeviceRow
-	for _, d := range groupFacts(facts, device, strings.Compare) {
+	for _, d := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, devices.compare) {
 		for i, g := range groupFacts(d.Facts, profileOf, profileKey.compare) {
 			out = append(out, profileDeviceRow{
-				Mark: agentMark(g.Key.Agent), Device: d.Key, Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
+				Mark: agentMark(g.Key.Agent), Device: devices.of(d.Key), Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
 				DeviceURL: link("device", d.Key), AgentURL: link("agent", g.Key.Agent), ProfileURL: link("profile", g.Key.Profile),
 				Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
 				Last: relativeTime(g.Sum.Last), LastFull: stamp(g.Sum.Last), Repeated: i > 0,
@@ -243,7 +242,7 @@ func profileDevices(facts []*fact, names map[string]string, last string) []profi
 	return out
 }
 
-func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev selection, total *tally, groups []factGroup[profileKey], win factWindow, deviceNames map[string]string, carry url.Values, lastUse time.Time) *profileDetail {
+func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev selection, total *tally, groups []factGroup[profileKey], win factWindow, devices deviceNames, carry url.Values, lastUse time.Time) *profileDetail {
 	query := cloneValues(carry)
 	query.Set("agent", k.Agent)
 	query.Set("profile", k.Profile)
@@ -273,8 +272,8 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, now, prev select
 	d.Models, d.ModelCount = countBy(facts, 8, factModel, func(m string) barRow {
 		return barRow{Name: displayModel(m), Title: m}
 	})
-	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return firstNonEmpty(deviceNames[f.DeviceID], f.DeviceID) }, func(name string) barRow {
-		return barRow{Name: name, URL: withQuery("/sessions", query, "device", name)}
+	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return f.DeviceID }, func(id string) barRow {
+		return barRow{Name: devices.of(id), URL: withQuery("/sessions", query, "device", id)}
 	})
 	names := make([]string, 0, len(d.Devices))
 	for _, row := range d.Devices {

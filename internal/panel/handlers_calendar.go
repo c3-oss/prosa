@@ -25,10 +25,10 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sel := pickFilters(q)
-	deviceNames, lookup := p.deviceLookup(r)
+	devices := p.deviceNames(r)
 	facts := factFilter{
 		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-		Since: loadFrom, Until: per.Now, DeviceNames: lookup,
+		Since: loadFrom, Until: per.Now, DeviceNames: devices,
 	}.apply(all)
 	window := factsBetween(all, per.Start, per.End)
 	own := factsBetween(facts, per.Start, per.End)
@@ -52,7 +52,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		"Heading": per.Title(),
 		"View":    per.View,
 		"Steps":   links.nav(per),
-		"Filters": p.calendarFilters(r, per, links, sel, deviceNames, window),
+		"Filters": p.calendarFilters(r, per, links, sel, devices, window),
 		"Figures": d.figures(own, factsBetween(facts, per.PrevStart, per.PrevTo)),
 		"Before":  per.Before(),
 		"Shares":  d.shares(segs),
@@ -97,7 +97,7 @@ func (p *Panel) calendarView(r *http.Request) string {
 	return calWeek
 }
 
-func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, c filterChoice, devices []string, window []*fact) pageFilters {
+func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, c filterChoice, devices deviceNames, window []*fact) pageFilters {
 	active := buildDashboardActiveFilters(links.q, "/calendar", "", "", c.Agents, c.Projects, c.Devices, c.Profiles)
 	menus := p.menus(r, c, busiestProjects(window), devices, distinct(window, func(f *fact) string { return f.Profile }))
 	pf := newPageFilters(r, "/calendar", "", active, "", menus...)

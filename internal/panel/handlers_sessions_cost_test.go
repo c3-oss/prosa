@@ -47,7 +47,7 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotEmpty(t, listReqs)
 	require.True(t, listReqs[0].TopLevelOnly)
-	require.False(t, listReqs[0].IncludeChildCosts)
+	require.True(t, listReqs[0].IncludeChildCosts, "a row shows the cost with its subagents in every order")
 	require.Empty(t, childReqs)
 
 	body := rec.Body.String()

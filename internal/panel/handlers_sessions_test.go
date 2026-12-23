@@ -81,7 +81,7 @@ func TestProjectListsSortByWhatTheyShow(t *testing.T) {
 		{Id: "2", DeviceId: "b", ProjectPath: "/a", ProjectMarker: "beta"},
 	}
 	p := &Panel{}
-	p.sortSessions(list, "device", "asc", map[string]string{"a": "Workstation", "b": "Laptop"})
+	p.sortSessions(list, "device", "asc", deviceNames{"a": "Workstation", "b": "Laptop"})
 	require.Equal(t, "2", list[0].Id)
 	p.sortSessions(list, "project", "asc", nil)
 	require.Equal(t, "1", list[0].Id)
@@ -95,7 +95,7 @@ func TestTypedSessionAddressOpensItsPage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusFound, rec.Code)
-	require.Equal(t, "/sessions?last=all&session=one", rec.Header().Get("Location"))
+	require.Equal(t, "/sessions?session=one", rec.Header().Get("Location"))
 }
 
 func TestTrimSharedKeepsWhatDiffers(t *testing.T) {

@@ -976,22 +976,22 @@ type ListRequest struct {
 	// id or friendly_name is in the list (device_name is ignored).
 	DeviceNames []string `protobuf:"bytes,10,rep,name=device_names,json=deviceNames,proto3" json:"device_names,omitempty"`
 	// query, when non-empty, restricts results to sessions containing a
-	// turn whose content matches the FTS query (plainto_tsquery). Ranks
-	// are then used to order results, overriding sort_by.
+	// turn whose content matches the FTS query (plainto_tsquery). Without
+	// a sort_by, the best matches come first.
 	Query string `protobuf:"bytes,11,opt,name=query,proto3" json:"query,omitempty"`
 	// offset is the 0-based row offset for paged reads. Clamped to >= 0
 	// by the server. Pair with limit for page-N navigation.
 	Offset int32 `protobuf:"varint,12,opt,name=offset,proto3" json:"offset,omitempty"`
 	// sort_by selects the column. Allowed values: "" (default,
 	// started_at), "started_at", "total_tokens", "agent", "project",
-	// "device". Any other value is rejected. Ignored when query is set
-	// (FTS rank wins). Cost sorting is handled in the panel (not stored
+	// "device". Any other value is rejected. With a query, "" orders by
+	// FTS rank. Cost sorting is handled in the panel (not stored
 	// server-side). Direction is controlled by sort_dir.
 	SortBy string `protobuf:"bytes,13,opt,name=sort_by,json=sortBy,proto3" json:"sort_by,omitempty"`
 	// sort_dir selects ascending or descending order for sort_by.
 	// Allowed values: "" (column default: started_at and total_tokens
 	// desc; agent, project, device asc), "asc", "desc". Ignored when
-	// query is set (FTS rank wins).
+	// results are ordered by FTS rank.
 	SortDir string `protobuf:"bytes,14,opt,name=sort_dir,json=sortDir,proto3" json:"sort_dir,omitempty"`
 	// agents is the panel-side multi-select equivalent of agent. When
 	// non-empty, the server matches any session whose agent is in the list

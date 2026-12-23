@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -137,14 +136,17 @@ func pickFilters(q url.Values) filterChoice {
 }
 
 // menus builds the four dropdowns every page shares.
-func (p *Panel) menus(r *http.Request, c filterChoice, projects, devices, profiles []string) []filterMenu {
+func (p *Panel) menus(r *http.Request, c filterChoice, projects []string, devices deviceNames, profiles []string) []filterMenu {
+	machines := devices.ids(c.Devices)
 	return []filterMenu{
 		newFilterMenu("agent", "Agent", "All agents", "", panelAgents, c.Agents, func(v string) filterOption {
 			return filterOption{Label: displayAgent(v)}
 		}),
 		newFilterMenu("project", "Project", "All projects", "No projects in this window.", dashboardOptions(projects, c.Projects), c.Projects, p.projectOption(r, projects)),
 		newFilterMenu("profile", "Profile", "All profiles", "No profiles in this window.", dashboardOptions(profiles, c.Profiles), c.Profiles, nil),
-		newFilterMenu("device", "Device", "All devices", "No devices yet.", dashboardOptions(devices, c.Devices), c.Devices, nil),
+		newFilterMenu("device", "Device", "All devices", "No devices yet.", dashboardOptions(devices.all(), machines), machines, func(id string) filterOption {
+			return filterOption{Label: devices.of(id), Hint: id}
+		}),
 	}
 }
 
@@ -158,15 +160,6 @@ func (p *Panel) projectOption(r *http.Request, projects []string) func(string) f
 		pl := placeOf(raw)
 		return filterOption{Label: projectDisplayFromLabel(raw).Label, Hint: raw, Land: fam.land(pl)}
 	}
-}
-
-// deviceLookup is loadDeviceLookup for pages that can do without the names.
-func (p *Panel) deviceLookup(r *http.Request) ([]string, map[string]string) {
-	names, lookup, err := p.loadDeviceLookup(r.Context())
-	if err != nil {
-		slog.Warn("devices.list failed", "path", r.URL.Path, "err", err)
-	}
-	return names, lookup
 }
 
 // busiestProjects lists the projects of facts, most sessions first.

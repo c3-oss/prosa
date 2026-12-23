@@ -1,0 +1,80 @@
+package panel
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+)
+
+// deviceNames maps the ID of each device to the name it was given.
+type deviceNames map[string]string
+
+func (p *Panel) loadDeviceNames(ctx context.Context) (deviceNames, error) {
+	resp, err := p.clients.Devices.List(ctx, connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	out := make(deviceNames, len(resp.Msg.Devices))
+	for _, d := range resp.Msg.Devices {
+		out[d.Id] = firstNonEmpty(d.FriendlyName, d.Id)
+	}
+	return out, nil
+}
+
+// deviceNames is loadDeviceNames for pages that can do without the names.
+func (p *Panel) deviceNames(r *http.Request) deviceNames {
+	names, err := p.loadDeviceNames(r.Context())
+	if err != nil {
+		slog.Warn("devices.list failed", "path", r.URL.Path, "err", err)
+	}
+	return names
+}
+
+// of names a device. Two devices with one name are told apart by their ID.
+func (d deviceNames) of(id string) string {
+	name := firstNonEmpty(d[id], id)
+	for other, n := range d {
+		if n == name && other != id && name != id {
+			return name + " (" + id[:min(8, len(id))] + ")"
+		}
+	}
+	return name
+}
+
+func (d deviceNames) compare(a, b string) int {
+	return cmp.Or(strings.Compare(d.of(a), d.of(b)), strings.Compare(a, b))
+}
+
+// ids are the devices a filter means. A link may carry a name.
+func (d deviceNames) ids(chosen []string) []string {
+	var out []string
+	for _, c := range chosen {
+		found := false
+		for id, name := range d {
+			if id == c || name == c {
+				out, found = append(out, id), true
+			}
+		}
+		if !found {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, d.compare)
+	return slices.Compact(out)
+}
+
+func (d deviceNames) all() []string {
+	out := make([]string, 0, len(d))
+	for id := range d {
+		out = append(out, id)
+	}
+	slices.SortFunc(out, d.compare)
+	return out
+}

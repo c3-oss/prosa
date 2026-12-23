@@ -1,0 +1,75 @@
+package handlers
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+)
+
+// A search puts its best matches first until the caller asks for an order.
+func TestListOrdersASearch(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	insertDeviceToken(t, ctx, pool, "device-b", "bearer-b")
+	_, err := pool.Exec(ctx, `UPDATE devices SET friendly_name = CASE id WHEN 'device-a' THEN 'Zed' ELSE 'Alpha' END WHERE id IN ('device-a', 'device-b')`)
+	require.NoError(t, err)
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	at := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+
+	push := func(id, bearer, agent, project string, day int, tokens int64, mentions int) {
+		raw, started := []byte("raw-"+id), timestamppb.New(at.AddDate(0, 0, day))
+		req := connect.NewRequest(&prosav1.PushRequest{
+			Session: &prosav1.Session{
+				Id: id, Agent: agent, ProjectPath: project, StartedAt: started, LastActivityAt: started,
+				RawHash: sha256Hex(raw), RawSize: int64(len(raw)), Usage: &prosav1.TokenUsage{TotalTokens: tokens},
+			},
+			Turns: []*prosav1.Turn{
+				{Role: "user", Content: strings.Repeat("needle ", mentions) + "in some text", Ts: started},
+				{Role: "assistant", Content: "a needle", Ts: started},
+			},
+			Raw: raw,
+		})
+		req.Header().Set("Authorization", "Bearer "+bearer)
+		_, err := client.Push(ctx, req)
+		require.NoError(t, err)
+	}
+	push("best", "bearer-a", "codex", "/work/m", 0, 20, 9)
+	push("newest", "bearer-b", "gemini", "/work/a", 2, 10, 1)
+	push("heavy", "bearer-a", "claude-code", "/work/z", 1, 900, 3)
+
+	for name, tc := range map[string]struct {
+		sort, dir string
+		devices   []string
+		want      []string
+	}{
+		"relevance": {want: []string{"best", "heavy", "newest"}},
+		"time":      {sort: "started_at", want: []string{"newest", "heavy", "best"}},
+		"oldest":    {sort: "started_at", dir: "asc", want: []string{"best", "heavy", "newest"}},
+		"tokens":    {sort: "total_tokens", want: []string{"heavy", "best", "newest"}},
+		"agent":     {sort: "agent", want: []string{"heavy", "best", "newest"}},
+		"project":   {sort: "project", want: []string{"newest", "best", "heavy"}},
+		"device":    {sort: "device", want: []string{"newest", "heavy", "best"}},
+		"filtered":  {sort: "device", devices: []string{"Zed"}, want: []string{"heavy", "best"}},
+	} {
+		req := connect.NewRequest(&prosav1.ListRequest{
+			Since: timestamppb.New(at.AddDate(0, 0, -1)), Until: timestamppb.New(at.AddDate(0, 0, 3)),
+			Query: "needle", SortBy: tc.sort, SortDir: tc.dir, DeviceNames: tc.devices,
+		})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := client.List(ctx, req)
+		require.NoError(t, err, name)
+		var got []string
+		for _, s := range resp.Msg.Sessions {
+			got = append(got, s.Id)
+		}
+		require.Equal(t, tc.want, got, name)
+		require.Equal(t, int64(len(tc.want)), resp.Msg.TotalCount, name)
+	}
+}
