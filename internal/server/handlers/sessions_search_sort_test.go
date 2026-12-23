@@ -73,3 +73,47 @@ func TestListOrdersASearch(t *testing.T) {
 		require.Equal(t, int64(len(tc.want)), resp.Msg.TotalCount, name)
 	}
 }
+
+// Pages are cut by offset, so sessions that tie need one order.
+func TestListPagesThroughTies(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	at := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+	want := []string{"s1", "s2", "s3", "s4", "s5"}
+	for _, id := range []string{"s4", "s1", "s5", "s3", "s2"} {
+		raw := []byte("raw-" + id)
+		req := connect.NewRequest(&prosav1.PushRequest{
+			Session: &prosav1.Session{
+				Id: id, Agent: "codex", ProjectPath: "/work/a", StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
+				RawHash: sha256Hex(raw), RawSize: int64(len(raw)), Usage: &prosav1.TokenUsage{TotalTokens: 10},
+			},
+			Turns: []*prosav1.Turn{{Role: "user", Content: "a needle", Ts: timestamppb.New(at)}},
+			Raw:   raw,
+		})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		_, err := client.Push(ctx, req)
+		require.NoError(t, err)
+	}
+	for _, query := range []string{"", "needle"} {
+		for _, sort := range []string{"", "started_at", "total_tokens", "agent", "project", "device"} {
+			for _, dir := range []string{"asc", "desc"} {
+				var got []string
+				for i := range want {
+					req := connect.NewRequest(&prosav1.ListRequest{
+						Since: timestamppb.New(at.AddDate(0, 0, -1)), Until: timestamppb.New(at.AddDate(0, 0, 1)),
+						Query: query, SortBy: sort, SortDir: dir, Limit: 1, Offset: int32(i),
+					})
+					req.Header().Set("Authorization", "Bearer bearer-a")
+					resp, err := client.List(ctx, req)
+					require.NoError(t, err)
+					for _, s := range resp.Msg.Sessions {
+						got = append(got, s.Id)
+					}
+				}
+				require.Equal(t, want, got, "query %q, sort %q %s", query, sort, dir)
+			}
+		}
+	}
+}

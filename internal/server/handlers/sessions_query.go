@@ -174,16 +174,16 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if ftsQuery != "" && req.Msg.SortBy == "" {
 		orderBy = "_rank DESC, s.started_at DESC, s.id ASC"
 	} else if sortBy == "total_tokens" {
-		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC", sortDir)
+		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC, s.id ASC", sortDir)
 	} else if sortBy == "agent" {
-		orderBy = fmt.Sprintf("s.agent %s, s.started_at DESC", sortDir)
+		orderBy = fmt.Sprintf("s.agent %s, s.started_at DESC, s.id ASC", sortDir)
 	} else if sortBy == "project" {
 		orderBy = fmt.Sprintf(
-			"COALESCE(NULLIF(s.project_marker, ''), NULLIF(s.project_remote, ''), NULLIF(s.project_path, '')) %s NULLS LAST, s.started_at DESC",
+			"COALESCE(NULLIF(s.project_marker, ''), NULLIF(s.project_remote, ''), NULLIF(s.project_path, '')) %s NULLS LAST, s.started_at DESC, s.id ASC",
 			sortDir,
 		)
 	} else if byDevice {
-		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC", sortDir)
+		orderBy = fmt.Sprintf("COALESCE(NULLIF(d.friendly_name, ''), s.device_id) %s, s.started_at DESC, s.id ASC", sortDir)
 	} else {
 		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)
 	}
