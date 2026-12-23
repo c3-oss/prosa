@@ -36,18 +36,27 @@ func NewOrganizationsHandler(pool *pgxpool.Pool, obj *storage.ObjectStore) *Orga
 // addressIn is the address that an organization knows a person by. The others
 // they have are not its business.
 func addressIn(organization, person string) string {
-	return `COALESCE((SELECT email FROM organization_people WHERE organization_id = ` + organization + ` AND person_id = ` + person + `),
-		(SELECT email FROM person_emails WHERE person_id = ` + person + ` ORDER BY added_at, email LIMIT 1), '')`
+	return `COALESCE((SELECT email FROM organization_people WHERE organization_id = ` + organization + ` AND person_id = ` + person + `), '')`
 }
 
 // personIn names a person p to an organization: their ID, name and address.
 func personIn(organization string) string { return `p.id, p.name, ` + addressIn(organization, "p.id") }
 
-// These change when what a form about a person or a team says has changed.
+// These change when what a form about a person or a team says has changed. Those
+// put in a team come under its rules, so the rules count too.
 const (
-	personVersion = `md5(jsonb_build_array(op.role, ARRAY(SELECT team_id FROM team_people WHERE organization_id = op.organization_id AND person_id = op.person_id ORDER BY team_id))::text)`
-	teamVersion   = `md5(jsonb_build_array(t.name, ARRAY(SELECT person_id FROM team_people JOIN organization_people op USING (organization_id, person_id) WHERE team_id = t.id AND op.left_at IS NULL ORDER BY person_id))::text)`
+	personVersion = `md5(jsonb_build_array(op.role, extract(epoch FROM op.joined_at), extract(epoch FROM op.left_at), ARRAY(SELECT team_id FROM team_people WHERE organization_id = op.organization_id AND person_id = op.person_id ORDER BY team_id))::text)`
+	teamVersion   = `md5(jsonb_build_array(t.name, ARRAY(SELECT person_id FROM team_people JOIN organization_people op USING (organization_id, person_id) WHERE team_id = t.id AND op.left_at IS NULL ORDER BY person_id),
+		ARRAY(SELECT jsonb_build_array(viewer_team, seen_team, level) FROM team_access WHERE t.id IN (viewer_team, seen_team) ORDER BY viewer_team, seen_team))::text)`
 )
+
+// audience changes with who sees the sessions of a person, and how much.
+func audience(ctx context.Context, db querier, organization, person string) (string, error) {
+	var out string
+	err := db.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(viewer || ' ' || sessions, ',' ORDER BY viewer), ''))
+		FROM `+auth.Sight+` sight WHERE organization_id = $1 AND seen = $2`, organization, person).Scan(&out)
+	return out, err
+}
 
 func scanPerson(row pgx.CollectableRow, more ...any) (*prosav1.Person, error) {
 	var p prosav1.Person
@@ -85,6 +94,12 @@ func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[
 		if len(owned) > 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO person_emails(email, person_id)
 				SELECT email, p.id FROM unnest($1::text[]) AS email, people p WHERE p.founder ON CONFLICT DO NOTHING`, owned); err != nil {
+				return err
+			}
+			// The organization that was there before them learns this address only.
+			if _, err := tx.Exec(ctx, `UPDATE organization_people op
+				SET email = (SELECT email FROM person_emails WHERE person_id = p.id AND email = ANY($1) ORDER BY array_position($1, email) LIMIT 1)
+				FROM people p WHERE p.id = op.person_id AND p.founder AND op.email IS NULL`, owned); err != nil {
 				return err
 			}
 			emails = normalEmails(append(owned, emails...))
@@ -372,6 +387,9 @@ func (h *OrganizationsHandler) Get(ctx context.Context, _ *connect.Request[prosa
 		return p, nil
 	}, `SELECT `+personIn("$1")+`, sight.sessions FROM `+auth.Sight+` sight JOIN people p ON p.id = sight.viewer
 		WHERE sight.organization_id = $1 AND sight.seen = $2 ORDER BY lower(p.name), p.id`, caller.Organization, caller.Person); err != nil {
+		return nil, asConnect(err)
+	}
+	if out.Audience, err = audience(ctx, h.Pool, caller.Organization, caller.Person); err != nil {
 		return nil, asConnect(err)
 	}
 	if manages {

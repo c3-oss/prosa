@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -702,30 +703,23 @@ func lockPerson(ctx context.Context, tx pgx.Tx, person string) error {
 // inheritPrivate makes a pushed session private when the one that started it is,
 // and then those it started.
 func inheritPrivate(ctx context.Context, tx pgx.Tx, id string) error {
-	if _, err := markPrivate(ctx, tx, `UPDATE sessions s SET private = TRUE FROM sessions o
-		WHERE s.id = $1 AND `+startedBy+` AND o.private AND NOT s.private`, id); err != nil {
+	above, err := markPrivate(ctx, tx, `UPDATE sessions s SET private = TRUE FROM sessions o
+		WHERE s.id = $1 AND `+startedBy+` AND o.private AND NOT s.private`, id)
+	if err != nil {
 		return fmt.Errorf("inherit private %s: %w", id, err)
 	}
-	if _, err := markPrivate(ctx, tx, familyOf(`id = $1`, false)+`UPDATE sessions s SET private = TRUE FROM family f
-		WHERE s.id = f.id AND NOT s.private AND (SELECT private FROM sessions WHERE id = $1)`, id); err != nil {
+	below, err := markPrivate(ctx, tx, familyOf(`id = $1`, false)+`UPDATE sessions s SET private = TRUE FROM family f
+		WHERE s.id = f.id AND NOT s.private AND (SELECT private FROM sessions WHERE id = $1)`, id)
+	if err != nil {
 		return fmt.Errorf("pass on private %s: %w", id, err)
 	}
-	return nil
+	return bumpAll(ctx, tx, slices.Concat(above, below))
 }
 
-// markPrivate runs an update of sessions s, and tells the panel in each
-// organization that has one of them.
-func markPrivate(ctx context.Context, tx pgx.Tx, update string, args ...any) (changed int32, err error) {
-	in, err := collect(ctx, tx, pgx.RowTo[string], update+` RETURNING s.organization_id`, args...)
-	if err != nil {
-		return 0, err
-	}
-	for _, organization := range unique(in) {
-		if err := bumpSeen(ctx, tx, organization); err != nil {
-			return 0, err
-		}
-	}
-	return int32(len(in)), nil
+// markPrivate runs an update of sessions s, and returns the organization of each.
+// What the panel remembers of them is old then, see bumpAll.
+func markPrivate(ctx context.Context, tx pgx.Tx, update string, args ...any) ([]string, error) {
+	return collect(ctx, tx, pgx.RowTo[string], update+` RETURNING s.organization_id`, args...)
 }
 
 // lockFamilies keeps other pushes from changing who the children of these

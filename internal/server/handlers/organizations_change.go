@@ -103,6 +103,14 @@ type member struct {
 	left                bool
 }
 
+// is refuses what was asked about the person as they were before.
+func (m member) is(version string) error {
+	if m.version == version {
+		return nil
+	}
+	return refuse(connect.CodeAborted, "Something has just changed about {name}. This is how it is now.", "name", m.name)
+}
+
 func (c change) member(ctx context.Context, person string) (member, error) {
 	var m member
 	var id, email string
@@ -243,7 +251,10 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 			return err
 		}
 		if !req.Msg.Accept {
-			return c.log(ctx, "invitation.declined")
+			// The organization knows the address it invited, and nothing of who has it.
+			_, err := tx.Exec(ctx, `INSERT INTO organization_activity(organization_id, action, detail) VALUES ($1, 'invitation.declined', $2)`,
+				c.caller.Organization, map[string]string{"email": email})
+			return err
 		}
 		// Someone who is here already, under another address, keeps their role: an
 		// invitation must not be a way to make an owner a member.
@@ -310,19 +321,16 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 		if here {
 			return refuse(connect.CodeAlreadyExists, "{email} is already in the organization.", "email", email)
 		}
-		// Inviting again changes what the invitation says, so it gets another ID:
-		// nobody accepts what they did not read. An admin must not do that to the
-		// one an owner gave a new owner.
+		// An invitation never changes: nobody accepts what they did not read, and
+		// nobody replaces what someone else has just decided.
 		id := newID("invitation")
-		err = c.QueryRow(ctx, `INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, role = EXCLUDED.role, team_ids = EXCLUDED.team_ids, invited_by = EXCLUDED.invited_by, created_at = NOW()
-			WHERE invitations.role <> 'owner' OR $7
-			RETURNING id`, id, c.caller.Organization, email, req.Msg.Role, teams, c.caller.Person, c.caller.Role == auth.RoleOwner).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return refuse(connect.CodePermissionDenied, "Only an owner can change this invitation.")
-		}
+		tag, err := c.Exec(ctx, `INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (organization_id, email) DO NOTHING`, id, c.caller.Organization, email, req.Msg.Role, teams, c.caller.Person)
 		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return refuse(connect.CodeAlreadyExists, "{email} is already invited. To invite them to something else, withdraw that invitation first.", "email", email)
 		}
 		list, err := invitations(ctx, c.Tx, `i.id = $1`, id)
 		if err != nil || len(list) != 1 {
@@ -360,8 +368,8 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 		if m.left {
 			return refuse(connect.CodeFailedPrecondition, "{name} has left. Invite them again.", "name", m.name)
 		}
-		if m.version != req.Msg.Version {
-			return refuse(connect.CodeAborted, "Someone else has just changed the role or the teams of {name}. This is how they are now.", "name", m.name)
+		if err := m.is(req.Msg.Version); err != nil {
+			return err
 		}
 		if m.role != req.Msg.Role {
 			if m.role == auth.RoleOwner && c.caller.Role != auth.RoleOwner {
@@ -444,6 +452,9 @@ func (h *OrganizationsHandler) RemovePerson(ctx context.Context, req *connect.Re
 		if m.role == auth.RoleOwner && c.caller.Role != auth.RoleOwner {
 			return refuse(connect.CodePermissionDenied, "Only an owner can remove an owner.")
 		}
+		if err := m.is(req.Msg.Version); err != nil {
+			return err
+		}
 		if err := c.leave(ctx, req.Msg.PersonId); err != nil {
 			return err
 		}
@@ -486,20 +497,13 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 			if err := c.log(ctx, "team.created", "team", name); err != nil {
 				return err
 			}
-			if err := c.setAccess(ctx, out.Id, out.Id, req.Msg.Level, nil); err != nil {
+			if err := c.setAccess(ctx, out.Id, out.Id, req.Msg.Level, ""); err != nil {
 				return err
 			}
 		} else {
-			before, err := c.teamNames(ctx, []string{out.Id})
+			before, err := c.team(ctx, out.Id, req.Msg.Version)
 			if err != nil {
 				return err
-			}
-			var version string
-			if err := c.QueryRow(ctx, `SELECT `+teamVersion+` FROM teams t WHERE t.id = $1`, out.Id).Scan(&version); err != nil {
-				return err
-			}
-			if version != req.Msg.Version {
-				return refuse(connect.CodeAborted, "Someone else has just changed the team {team}. This is how it is now.", "team", before)
 			}
 			if before != name {
 				if err := c.nameTeam(ctx, name, `UPDATE teams SET name = $3 WHERE organization_id = $1 AND id = $2`, c.caller.Organization, out.Id, name); err != nil {
@@ -513,6 +517,20 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 		return c.setPeople(ctx, out.Id, name, unique(req.Msg.PersonIds))
 	})
 	return connect.NewResponse(out), err
+}
+
+// team returns the name of a team, and refuses what was asked about it as it was
+// before.
+func (c change) team(ctx context.Context, id, read string) (string, error) {
+	var name, version string
+	err := c.QueryRow(ctx, `SELECT t.name, `+teamVersion+` FROM teams t WHERE t.organization_id = $1 AND t.id = $2`, c.caller.Organization, id).Scan(&name, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", refuse(connect.CodeNotFound, "This team is gone.")
+	}
+	if err == nil && version != read {
+		err = refuse(connect.CodeAborted, "Someone else has just changed the team {team}, or a rule about it. This is how it is now.", "team", name)
+	}
+	return name, err
 }
 
 func (c change) nameTeam(ctx context.Context, name, query string, args ...any) error {
@@ -549,12 +567,11 @@ func (c change) setPeople(ctx context.Context, team, name string, ids []string) 
 
 func (h *OrganizationsHandler) DeleteTeam(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceDeleteTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceDeleteTeamResponse], error) {
 	err := h.change(ctx, func(c change) error {
-		var name string
-		err := c.QueryRow(ctx, `DELETE FROM teams WHERE organization_id = $1 AND id = $2 RETURNING name`, c.caller.Organization, req.Msg.Id).Scan(&name)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return refuse(connect.CodeNotFound, "This team is gone.")
-		}
+		name, err := c.team(ctx, req.Msg.Id, req.Msg.Version)
 		if err != nil {
+			return err
+		}
+		if _, err := c.Exec(ctx, `DELETE FROM teams WHERE id = $1`, req.Msg.Id); err != nil {
 			return err
 		}
 		if _, err := c.Exec(ctx, `UPDATE invitations SET team_ids = array_remove(team_ids, $2) WHERE organization_id = $1`, c.caller.Organization, req.Msg.Id); err != nil {
@@ -573,8 +590,8 @@ func (h *OrganizationsHandler) SetAccess(ctx context.Context, req *connect.Reque
 }
 
 // setAccess makes, changes or takes away a rule. read is what the rule said to
-// whoever changes it, nil for a new one.
-func (c change) setAccess(ctx context.Context, viewer, seen, level string, read *string) error {
+// whoever changes it, "" for a new one.
+func (c change) setAccess(ctx context.Context, viewer, seen, level, read string) error {
 	if level != "" && level != auth.SeeFigures && level != auth.SeeSessions {
 		return refuse(connect.CodeInvalidArgument, "Choose what they can see.")
 	}
@@ -594,7 +611,10 @@ func (c change) setAccess(ctx context.Context, viewer, seen, level string, read 
 	if before == level {
 		return nil
 	}
-	if read != nil && *read != before {
+	if read == "" && before != "" {
+		return refuse(connect.CodeAlreadyExists, "There is already a line about these teams. Change it there.")
+	}
+	if read != before {
 		return refuse(connect.CodeAborted, "Someone else has just changed this rule. This is how the rules are now.")
 	}
 	if level == "" {
@@ -621,6 +641,9 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 		}
 		if !m.left {
 			return refuse(connect.CodeFailedPrecondition, "{name} is still here. Remove them first.", "name", m.name)
+		}
+		if err := m.is(req.Msg.Version); err != nil {
+			return err
 		}
 		if uris, out.Deleted, err = c.deleteSessions(ctx, req.Msg.PersonId); err != nil {
 			return err

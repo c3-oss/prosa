@@ -79,8 +79,12 @@ func readSSE(t *testing.T, ctx context.Context, server *httptest.Server, last st
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	before := -1
+	event := ""
 	for lines := bufio.NewScanner(resp.Body); lines.Scan(); {
-		if id, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+		if name, ok := strings.CutPrefix(lines.Text(), "event: "); ok {
+			event = name
+		}
+		if id, ok := strings.CutPrefix(lines.Text(), "data: "); ok && event != "moment" {
 			sessions = append(sessions, id)
 		}
 		if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok && len(sessions) > before {

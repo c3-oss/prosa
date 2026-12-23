@@ -26,6 +26,17 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 		if err := lockPerson(ctx, tx, caller.Person); err != nil {
 			return err
 		}
+		// Nobody shares with someone they were not told of. Changes to the rules wait
+		// for the lock.
+		if !req.Msg.Private {
+			now, err := audience(ctx, tx, caller.Organization, caller.Person)
+			if err != nil {
+				return err
+			}
+			if now != req.Msg.Audience {
+				return refuse(connect.CodeAborted, "Who sees your sessions has just changed. Look again before you share.")
+			}
+		}
 		// All until a moment are those that began a family here by then. One whose
 		// family began in another organization follows that when it is private.
 		first := `organization_id = $2 AND person_id = $3 AND started_at < $1
@@ -52,10 +63,19 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 			first, args[0] = `id = $1`, req.Msg.Id
 		}
 		// Only you goes with the family wherever it is. Sharing is for here.
-		var err error
-		out.Changed, err = markPrivate(ctx, tx, familyOf(first, !req.Msg.Private)+`UPDATE sessions s SET private = $4 FROM family f
+		in, err := markPrivate(ctx, tx, familyOf(first, !req.Msg.Private)+`UPDATE sessions s SET private = $4 FROM family f
 			WHERE s.id = f.id AND (s.organization_id = $2 OR $4) AND s.person_id = $3 AND s.private <> $4`, args...)
-		return err
+		if err != nil {
+			return err
+		}
+		out.Changed = int32(len(in))
+		if req.Msg.Id == "" && !req.Msg.Private {
+			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sessions WHERE organization_id = $1 AND person_id = $2 AND private AND started_at < $3`,
+				caller.Organization, caller.Person, tsToTime(req.Msg.StartedBefore)).Scan(&out.Kept); err != nil {
+				return err
+			}
+		}
+		return bumpAll(ctx, tx, in)
 	})
 	if err != nil {
 		return nil, asConnect(err)
@@ -67,6 +87,16 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 func bumpSeen(ctx context.Context, tx pgx.Tx, organization string) error {
 	_, err := tx.Exec(ctx, `UPDATE organizations SET seen_version = seen_version + 1 WHERE id = $1`, organization)
 	return err
+}
+
+// bumpAll takes the organizations in one order, so that no two wait for each other.
+func bumpAll(ctx context.Context, tx pgx.Tx, organizations []string) error {
+	for _, one := range unique(organizations) {
+		if err := bumpSeen(ctx, tx, one); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // asConnect keeps the code of an error that has one.

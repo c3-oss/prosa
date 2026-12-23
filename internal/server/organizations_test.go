@@ -60,18 +60,42 @@ func (w *world) joins(as who, id string) {
 }
 
 // version is what a form about a person or a team of acme was drawn with.
-func (w *world) version(id string) string {
+func (w *world) version(id string) string { return w.versionFor(panel("bia", "acme"), id) }
+
+func (w *world) versionFor(as who, id string) string {
 	w.t.Helper()
 	var got struct {
 		People, Teams []struct{ ID, Version string }
 	}
-	require.NoError(w.t, json.Unmarshal([]byte(w.can(panel("bia", "acme"), organizations+"Get", `{}`)), &got))
+	require.NoError(w.t, json.Unmarshal([]byte(w.can(as, organizations+"Get", `{}`)), &got))
 	for _, one := range append(got.People, got.Teams...) {
 		if one.ID == id {
 			return one.Version
 		}
 	}
 	return ""
+}
+
+// about asks something of a person as the caller sees them now.
+func (w *world) about(as who, person string) string {
+	w.t.Helper()
+	return fmt.Sprintf(`{"personId":%q,"version":%q}`, person, w.versionFor(as, person))
+}
+
+const setPrivate = "/prosa.v1.SessionsService/SetPrivate"
+
+// shared asks to share one session, or all of them, with those who are shown now.
+func (w *world) shared(as who, id string) string {
+	w.t.Helper()
+	which := fmt.Sprintf(`"id":%q`, id)
+	if id == "" {
+		which = `"startedBefore":"2100-01-01T00:00:00Z"`
+	}
+	return fmt.Sprintf(`{%s,"audience":%q}`, which, field(w.t, w.can(as, organizations+"Get", `{}`), "audience"))
+}
+
+func rule(viewer, seen, level, before string) string {
+	return fmt.Sprintf(`{"viewerTeam":%q,"seenTeam":%q,"level":%q,"before":%q}`, viewer, seen, level, before)
 }
 
 func (w *world) updated(person, role string, teams ...string) string {
@@ -98,13 +122,13 @@ func TestRolesCannotRise(t *testing.T) {
 	w.cannot(rui, organizations+"UpdatePerson", update("rui", "owner"), "Only an owner")
 	w.cannot(rui, organizations+"UpdatePerson", update("bia", "owner"), "Only an owner")
 	w.cannot(rui, organizations+"UpdatePerson", update("ana", "member"), "Only an owner")
-	w.cannot(rui, organizations+"RemovePerson", `{"personId":"ana"}`, "Only an owner")
+	w.cannot(rui, organizations+"RemovePerson", w.about(rui, "ana"), "Only an owner")
 	w.cannot(rui, organizations+"Invite", `{"email":"x@example.com","role":"owner"}`, "Only an owner")
 	w.cannot(rui, organizations+"UpdatePerson", update("bia", "king"), "Choose a role")
 	w.can(rui, organizations+"UpdatePerson", update("bia", "admin"))
 
 	w.can(ana, organizations+"Invite", `{"email":"x@example.com","role":"owner"}`)
-	w.cannot(rui, organizations+"Invite", `{"email":"x@example.com","role":"member"}`, "Only an owner")
+	w.cannot(rui, organizations+"Invite", `{"email":"x@example.com","role":"member"}`, "already invited")
 	w.cannot(rui, organizations+"WithdrawInvitation", `{"id":"`+w.one(`SELECT id FROM invitations`)+`"}`, "only an owner")
 
 	// There is always an owner.
@@ -173,9 +197,9 @@ func TestInvitations(t *testing.T) {
 		return strings.Split(strings.Split(w.can(newcomer(""), organizations+"Me", `{}`), `"terms":"`)[1], `"`)[0]
 	}
 	read := terms()
-	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"support","seenTeam":"payments","level":"sessions"}`)
+	w.can(ana, organizations+"SetAccess", rule("support", "payments", "sessions", ""))
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true,"terms":"`+read+`"}`, "has just changed")
-	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"support","seenTeam":"payments","level":""}`)
+	w.can(ana, organizations+"SetAccess", rule("support", "payments", "", "sessions"))
 	require.Equal(t, read, terms())
 	w.joins(newcomer(""), id)
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
@@ -196,7 +220,7 @@ func TestLeaving(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	ana, davi := panel("ana", "acme"), panel("davi", "acme")
-	w.can(ana, organizations+"RemovePerson", `{"personId":"davi"}`)
+	w.can(ana, organizations+"RemovePerson", w.about(ana, "davi"))
 	for _, as := range []who{davi, device("davi"), app("davi")} {
 		require.Equal(t, "nothing", w.told(as, "davi"))
 		require.Equal(t, "nothing", w.told(as, "bia"))
@@ -213,7 +237,7 @@ func TestLeaving(t *testing.T) {
 		require.Equal(t, "nothing", w.told(as, "davi"), "an old token does not come back")
 	}
 
-	require.Equal(t, "2", field(t, w.can(ana, organizations+"DeleteSessions", `{"personId":"eva"}`), "deleted"), "the private one is not told")
+	require.Equal(t, "2", field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "deleted"), "the private one is not told")
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'eva'`))
 	require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'davi'`))
 }
@@ -232,6 +256,8 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 
 	// An invitation that says something else is another one.
 	first := invite("nia@example.com", "member")
+	w.cannot(ana, organizations+"Invite", `{"email":"nia@example.com","role":"owner"}`, "already invited")
+	w.can(ana, organizations+"WithdrawInvitation", `{"id":"`+first+`"}`)
 	second := invite("nia@example.com", "owner")
 	home := invite("nia@home.example", "owner")
 	w.can(itself, organizations+"SignIn", signIn(`"nia@example.com","nia@home.example"`))
@@ -243,7 +269,7 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 	// One that comes in before the removal goes with it.
 	person := w.one(`SELECT person_id FROM person_emails WHERE email = 'nia@example.com'`)
 	w.exec(`INSERT INTO invitations(id, organization_id, email, role, invited_by) VALUES ('late', 'acme', 'nia@home.example', 'owner', 'ana')`)
-	w.can(ana, organizations+"RemovePerson", `{"personId":"`+person+`"}`)
+	w.can(ana, organizations+"RemovePerson", w.about(ana, person))
 	w.cannot(nia, organizations+"AnswerInvitation", accept("late"), "")
 
 	// The same for a login that was approved and not finished.
@@ -252,7 +278,7 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 	begun := w.can(who{}, "/prosa.v1.AuthService/BeginLogin", `{"hostname":"h","deviceFingerprint":"late","codeChallenge":"`+
 		base64.RawURLEncoding.EncodeToString(sum[:])+`","redirectUri":"http://127.0.0.1:9/callback","clientState":"s"}`)
 	approved := w.can(panel("gil", "acme"), "/prosa.v1.AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q}`, field(t, begun, "requestId")))
-	w.can(ana, organizations+"RemovePerson", `{"personId":"gil"}`)
+	w.can(ana, organizations+"RemovePerson", w.about(ana, "gil"))
 	w.joins(gil, invite("gil@example.com", "member"))
 	w.cannot(who{}, "/prosa.v1.AuthService/ExchangeCode", `{"code":"`+field(t, approved, "code")+`","codeVerifier":"`+verifier+`","redirectUri":"http://127.0.0.1:9/callback"}`, "")
 }
@@ -262,12 +288,13 @@ func TestDeletedSessionsComeBackAsOnlyYou(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.exec(`UPDATE devices SET machine_id = 'machine-gil' WHERE id = 'device-gil-other'`)
-	w.can(panel("fay", "other"), organizations+"RemovePerson", `{"personId":"gil"}`)
-	w.can(panel("fay", "other"), organizations+"DeleteSessions", `{"personId":"gil"}`)
+	fay, gil := panel("fay", "other"), panel("gil", "acme")
+	w.can(fay, organizations+"RemovePerson", w.about(fay, "gil"))
+	w.can(fay, organizations+"DeleteSessions", w.about(fay, "gil"))
 	status, answer := w.push("gil", "id-gil-other", "")
 	require.Equal(t, http.StatusOK, status, answer)
 	require.Equal(t, "acme true", w.one(`SELECT organization_id || ' ' || private FROM sessions WHERE id = 'id-gil-other'`))
-	w.can(panel("gil", "acme"), "/prosa.v1.SessionsService/SetPrivate", `{"id":"id-gil-other"}`)
+	w.can(gil, setPrivate, w.shared(gil, "id-gil-other"))
 	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'id-gil-other'`), "sharing it is up to them")
 }
 
@@ -278,13 +305,14 @@ func (w *world) during(change string, call func() int) int {
 	tx, err := w.pool.Begin(w.t.Context())
 	require.NoError(w.t, err)
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	_, err = tx.Exec(w.t.Context(), `SELECT pg_advisory_xact_lock(5, hashtext('acme'))`)
-	require.NoError(w.t, err)
+	var pid int
+	require.NoError(w.t, tx.QueryRow(w.t.Context(), `SELECT pg_backend_pid() FROM (SELECT pg_advisory_xact_lock(5, hashtext('acme'))) AS held`).Scan(&pid))
 
 	out := make(chan int, 1)
 	go func() { out <- call() }()
 	require.Eventually(w.t, func() bool {
-		return len(out) > 0 || w.one(`SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 5 AND NOT granted`) != "0"
+		// Other tests have an acme too, and its lock is the same.
+		return w.one(`SELECT COUNT(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND application_name = current_schema()`, pid) != "0"
 	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
 	_, err = tx.Exec(w.t.Context(), change)
 	require.NoError(w.t, err)
@@ -307,7 +335,7 @@ func TestRemovalStopsWhatIsOnItsWay(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, w.during(gone, push))
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE id = 'on-its-way'`))
 	back()
-	require.NotEqual(t, http.StatusOK, w.during(gone, call("SessionsService/SetPrivate", `{"id":"id-hidden-davi"}`)))
+	require.NotEqual(t, http.StatusOK, w.during(gone, call("SessionsService/SetPrivate", w.shared(davi, "id-hidden-davi"))))
 	require.Equal(t, "true", w.one(`SELECT private FROM sessions WHERE id = 'id-hidden-davi'`))
 	back()
 	require.NotEqual(t, http.StatusOK, w.during(gone, call("AppTokensService/Create", `{"name":"late"}`)))
@@ -348,9 +376,35 @@ func TestTwoThingsAtOnce(t *testing.T) {
 		require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE private AND id = ANY($1)`, []string{id("top"), id("middle"), id("bottom")}))
 	}
 
+	// Two people whose families are in both organizations, the other way around.
+	w.exec(`INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ('other', 'bia', 'bia@example.com', 'member')`)
+	w.exec(`INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at, organization_id, person_id) VALUES ('device-bia-other', 'h', 'machine-bia', 'h', NOW(), 'other', 'bia')`)
+	w.exec(`INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, 'device-bia-other')`, auth.HashBearer("bearer-bia-other"))
+	for i := range 20 {
+		id := func(name string) string { return fmt.Sprintf("%s-across-%d", name, i) }
+		for _, s := range [][3]string{{"bia", "bia-top", ""}, {"bia-other", "bia-bottom", "bia-middle"}, {"gil-other", "gil-top", ""}, {"gil", "gil-bottom", "gil-middle"}} {
+			parent := s[2]
+			if parent != "" {
+				parent = id(parent)
+			}
+			status, answer := w.push(s[0], id(s[1]), parent)
+			require.Equal(t, http.StatusOK, status, answer)
+		}
+		w.exec(`UPDATE sessions SET private = TRUE WHERE id = ANY($1)`, []string{id("bia-top"), id("gil-top")})
+		a, b := atOnce(
+			func() int { status, _ := w.push("bia", id("bia-middle"), id("bia-top")); return status },
+			func() int { status, _ := w.push("gil-other", id("gil-middle"), id("gil-top")); return status },
+		)
+		require.Equal(t, []int{http.StatusOK, http.StatusOK}, []int{a, b})
+		require.Equal(t, "6", w.one(`SELECT COUNT(*) FROM sessions WHERE private AND id LIKE '%-across-' || $1::text`, fmt.Sprint(i)))
+	}
+	w.exec(`DELETE FROM sessions WHERE id LIKE '%-across-%'`)
+	w.exec(`DELETE FROM devices WHERE id = 'device-bia-other'`)
+	w.exec(`DELETE FROM organization_people WHERE organization_id = 'other' AND person_id = 'bia'`)
+
 	// Both of the organizations of someone.
 	fay := panel("fay", "other")
-	w.can(fay, organizations+"RemovePerson", `{"personId":"gil"}`)
+	w.can(fay, organizations+"RemovePerson", w.about(fay, "gil"))
 	for range 5 {
 		w.can(fay, organizations+"Create", `{"name":"Second"}`)
 		one := w.one(`SELECT organization_id FROM organization_people WHERE person_id = 'fay' AND organization_id <> $1`, fay[auth.OrganizationHeader])
@@ -376,8 +430,10 @@ func TestStampNeverReturns(t *testing.T) {
 	ana := panel("ana", "acme")
 	stamp := func() string { return field(t, w.can(panel("bia", "acme"), organizations+"Me", `{}`), "stamp") }
 	seen := map[string]bool{stamp(): true}
+	before := ""
 	for _, level := range []string{"sessions", "", "sessions", ""} {
-		w.can(ana, organizations+"SetAccess", `{"viewerTeam":"payments","seenTeam":"platform","level":"`+level+`"}`)
+		w.can(ana, organizations+"SetAccess", rule("payments", "platform", level, before))
+		before = level
 		require.False(t, seen[stamp()], level)
 		seen[stamp()] = true
 	}
@@ -388,7 +444,7 @@ func TestDeletingAnOrganization(t *testing.T) {
 	w := newWorld(t)
 	fay := panel("fay", "other")
 	w.cannot(fay, organizations+"Delete", `{"name":"Other"}`, "still people")
-	w.can(fay, organizations+"RemovePerson", `{"personId":"gil"}`)
+	w.can(fay, organizations+"RemovePerson", w.about(fay, "gil"))
 	w.cannot(fay, organizations+"Delete", `{"name":"Other"}`, "only organization")
 	w.can(fay, organizations+"Create", `{"name":"Third"}`)
 	w.cannot(fay, organizations+"Delete", `{"name":"Acme"}`, "Type the name")
@@ -403,11 +459,11 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	ana := panel("ana", "acme")
-	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"payments","seenTeam":"platform","level":"sessions"}`)
-	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"payments","seenTeam":"platform","level":"sessions"}`)
+	w.can(ana, organizations+"SetAccess", rule("payments", "platform", "sessions", ""))
+	w.can(ana, organizations+"SetAccess", rule("payments", "platform", "sessions", ""))
 	require.Equal(t, "sessions", w.told(panel("bia", "acme"), "davi"))
 	w.can(ana, organizations+"UpdatePerson", w.updated("gil", "member", "platform"))
-	w.can(ana, organizations+"DeleteTeam", `{"id":"payments"}`)
+	w.can(ana, organizations+"DeleteTeam", fmt.Sprintf(`{"id":"payments","version":%q}`, w.version("payments")))
 	require.Equal(t, "nothing", w.told(panel("bia", "acme"), "davi"))
 	require.Equal(t, "nothing", w.told(panel("bia", "acme"), "caio"))
 	require.Equal(t, "access.changed,teams.changed,team.deleted", w.one(`SELECT string_agg(action, ',' ORDER BY id) FROM organization_activity`))
@@ -468,11 +524,11 @@ func TestPushStaysWithItsPerson(t *testing.T) {
 	status, answer = w.push("bia", "deep", "id-hidden-bia")
 	require.Equal(t, http.StatusOK, status, answer)
 	require.Equal(t, "acme bia device-bia true", owner("deep"))
-	w.can(panel("bia", "acme"), "/prosa.v1.SessionsService/SetPrivate", `{"id":"id-bia","private":true}`)
+	w.can(panel("bia", "acme"), setPrivate, `{"id":"id-bia","private":true}`)
 	require.Equal(t, "true", w.one(`SELECT private FROM sessions WHERE id = 'id-child-bia'`))
 	w.exec(`DELETE FROM sessions WHERE id = 'fresh'`) // it names the same device
 	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
-	w.can(panel("bia", "acme"), "/prosa.v1.SessionsService/SetPrivate", `{"id":"id-bia"}`)
+	w.can(panel("bia", "acme"), setPrivate, w.shared(panel("bia", "acme"), "id-bia"))
 	require.Equal(t, "sessions", w.told(panel("davi", "acme"), "bia"))
 }
 
@@ -516,7 +572,6 @@ func TestOneComputerInTwoOrganizations(t *testing.T) {
 func TestOnlyYouCoversBothOrganizations(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	const setPrivate = "/prosa.v1.SessionsService/SetPrivate"
 	acme, other := panel("gil", "acme"), panel("gil", "other")
 	w.exec(`UPDATE devices SET machine_id = 'machine-gil' WHERE id = 'device-gil-other'`)
 	for _, s := range [][3]string{{"gil", "in-acme", "id-gil-other"}, {"gil-other", "back", "in-acme"}} {
@@ -533,15 +588,15 @@ func TestOnlyYouCoversBothOrganizations(t *testing.T) {
 	w.can(other, setPrivate, `{"id":"id-gil-other","private":true}`)
 	require.Empty(t, shared())
 	require.NotEqual(t, before, stamp(), "the panel forgets what it has of acme")
-	w.cannot(acme, setPrivate, `{"id":"in-acme"}`, "Share that one")
-	w.can(acme, setPrivate, `{"startedBefore":"2100-01-01T00:00:00Z"}`)
+	w.cannot(acme, setPrivate, w.shared(acme, "in-acme"), "Share that one")
+	require.Equal(t, "1", field(t, w.can(acme, setPrivate, w.shared(acme, "")), "kept"), "they are told of in-acme")
 	require.Empty(t, shared(), "nor with all the others")
 
-	w.can(other, setPrivate, `{"id":"id-gil-other"}`)
+	w.can(other, setPrivate, w.shared(other, "id-gil-other"))
 	require.Equal(t, "id-gil-other", shared())
-	w.can(acme, setPrivate, `{"id":"in-acme"}`)
+	w.can(acme, setPrivate, w.shared(acme, "in-acme"))
 	require.Equal(t, "id-gil-other,in-acme", shared())
-	w.can(other, setPrivate, `{"id":"back"}`)
+	w.can(other, setPrivate, w.shared(other, "back"))
 	require.Equal(t, "back,id-gil-other,in-acme", shared())
 
 	// The one above arrives last, as Only you.
@@ -579,7 +634,7 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 	w.can(ana, organizations+"UpdatePerson", w.updated("hugo", "member"))
 	w.cannot(rui, organizations+"SaveTeam", rename(form, `"hugo","rui"`), "changed the team support")
 	w.cannot(rui, organizations+"SaveTeam", rename("", `"hugo","rui"`), "changed the team support")
-	w.cannot(rui, organizations+"UpdatePerson", hugo, "the teams of hugo")
+	w.cannot(rui, organizations+"UpdatePerson", hugo, "about hugo")
 	require.Equal(t, "rui", w.one(`SELECT string_agg(person_id, ',') FROM team_people WHERE team_id = 'support'`))
 	require.Equal(t, "member", w.one(`SELECT role FROM organization_people WHERE person_id = 'hugo'`))
 	w.can(rui, organizations+"SaveTeam", rename(w.version("support"), `"rui"`))
@@ -589,10 +644,57 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 	w.cannot(rui, organizations+"SaveTeam", rename("", `"rui"`), `changed the team {team}`)
 
 	// A rule that was taken away does not come back as a smaller one.
-	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"platform","seenTeam":"payments","level":"","before":"sessions"}`)
-	w.cannot(rui, organizations+"SetAccess", `{"viewerTeam":"platform","seenTeam":"payments","level":"figures","before":"sessions"}`, "changed this rule")
+	w.can(ana, organizations+"SetAccess", rule("platform", "payments", "", "sessions"))
+	w.cannot(rui, organizations+"SetAccess", rule("platform", "payments", "figures", "sessions"), "changed this rule")
 	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
-	w.can(rui, organizations+"SetAccess", `{"viewerTeam":"platform","seenTeam":"payments","level":"figures"}`)
+	w.can(rui, organizations+"SetAccess", rule("platform", "payments", "figures", ""))
+	// Nor does a new one replace what was decided meanwhile.
+	w.cannot(ana, organizations+"SetAccess", rule("platform", "payments", "sessions", ""), "already a line")
+	require.Equal(t, "figures", w.told(panel("davi", "acme"), "bia"))
+
+	// A team that is deleted is the one that was read, with its rules.
+	remove := func(version string) string { return fmt.Sprintf(`{"id":"payments","version":%q}`, version) }
+	form = w.version("payments")
+	w.can(ana, organizations+"SetAccess", rule("support", "payments", "figures", ""))
+	w.cannot(rui, organizations+"DeleteTeam", remove(form), "changed the team payments")
+	w.can(rui, organizations+"DeleteTeam", remove(w.version("payments")))
+}
+
+// What was asked about someone's stay holds for that stay only.
+func TestAnOldFormMissesWhoCameBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, rui := panel("ana", "acme"), panel("rui", "acme")
+	again := func() {
+		w.can(rui, organizations+"Invite", `{"email":"davi@example.com","role":"member","teamIds":["platform"]}`)
+		w.joins(panel("davi", ""), w.one(`SELECT id FROM invitations`))
+	}
+	here := w.about(ana, "davi")
+	w.can(rui, organizations+"RemovePerson", here)
+	gone := w.about(ana, "davi")
+	again()
+	w.cannot(ana, organizations+"RemovePerson", here, "about davi")
+	require.Equal(t, "sessions", w.told(panel("davi", "acme"), "davi"))
+
+	w.can(rui, organizations+"RemovePerson", w.about(rui, "davi"))
+	w.cannot(ana, organizations+"DeleteSessions", gone, "about davi")
+	require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'davi'`))
+	w.can(ana, organizations+"DeleteSessions", w.about(ana, "davi"))
+}
+
+// Who shares was told with whom.
+func TestSharingNamesItsReaders(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, gil := panel("ana", "acme"), panel("gil", "acme")
+	one, all := w.shared(gil, "id-hidden-gil"), w.shared(gil, "")
+	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"payments","name":"payments","personIds":["bia","caio","gil"],"version":%q}`, w.version("payments")))
+	for _, stale := range []string{one, all, `{"id":"id-hidden-gil"}`} {
+		w.cannot(gil, setPrivate, stale, "Who sees your sessions has just changed")
+	}
+	require.Equal(t, "true", w.one(`SELECT private FROM sessions WHERE id = 'id-hidden-gil'`))
+	w.can(gil, setPrivate, w.shared(gil, "id-hidden-gil"))
+	w.can(gil, setPrivate, `{"id":"id-hidden-gil","private":true}`)
 }
 
 // An organization knows a person by the address it invited, and by no other.
@@ -621,6 +723,12 @@ func TestEachOrganizationKnowsOneAddress(t *testing.T) {
 	}
 	require.Contains(t, w.can(panel("ana", "acme"), organizations+"Get", `{}`), "bia@example.com")
 
+	// Who says no is only the address that was invited.
+	w.can(fay, organizations+"Invite", `{"email":"caio@work.example","role":"member"}`)
+	w.can(itself, organizations+"SignIn", signIn(`"caio@example.com","caio@work.example"`))
+	w.can(panel("caio", ""), organizations+"AnswerInvitation", `{"id":"`+w.one(`SELECT id FROM invitations WHERE email = 'caio@work.example'`)+`"}`)
+	require.Equal(t, `{"email": "caio@work.example"} true`, w.one(`SELECT detail::text || ' ' || (person_id IS NULL) FROM organization_activity WHERE action = 'invitation.declined'`))
+
 	// Nor is another address of someone here told to who tries it.
 	w.can(panel("rui", "acme"), organizations+"Invite", `{"email":"work@bia.example","role":"member"}`)
 }
@@ -636,6 +744,7 @@ func TestTheOwnerOfTheServerIsInvited(t *testing.T) {
 	founder := who{"Authorization": "Admin " + adminToken, auth.EmailHeader: "owner@home.example"}
 	w.joins(founder, w.one(`SELECT id FROM invitations`))
 	require.Equal(t, "owner@work.example", w.one(`SELECT email FROM organization_people WHERE organization_id = 'other' AND person_id = 'person-1'`))
+	require.Equal(t, "owner@home.example", w.one(`SELECT email FROM organization_people WHERE organization_id = 'org-1' AND person_id = 'person-1'`))
 }
 
 // The development login offers someone until they answer.
@@ -656,22 +765,22 @@ func TestAccountsHaveWhoIsInvited(t *testing.T) {
 func TestOnlyYouHoldsForTheFamily(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	bia, private := panel("bia", "acme"), "/prosa.v1.SessionsService/SetPrivate"
+	bia := panel("bia", "acme")
 	shared := func() string {
 		return w.one(`SELECT string_agg(id, ',' ORDER BY id) FROM sessions WHERE person_id = 'bia' AND NOT private`)
 	}
-	w.can(bia, private, `{"id":"id-bia","private":true}`)
-	w.cannot(bia, private, `{"id":"id-child-bia"}`, "Share that one")
+	w.can(bia, setPrivate, `{"id":"id-bia","private":true}`)
+	w.cannot(bia, setPrivate, w.shared(bia, "id-child-bia"), "Share that one")
 	require.Equal(t, "", w.one(`SELECT COALESCE(string_agg(id, ','), '') FROM sessions WHERE person_id = 'bia' AND NOT private`))
-	w.can(bia, private, `{"id":"id-bia"}`)
+	w.can(bia, setPrivate, w.shared(bia, "id-bia"))
 	require.Equal(t, "id-bia,id-child-bia", shared())
 
 	// A subagent that began after the moment goes with the session it is of.
 	w.exec(`UPDATE sessions SET started_at = '2026-01-01' WHERE id = 'id-bia'`)
 	w.exec(`UPDATE sessions SET started_at = '2026-03-01' WHERE id = 'id-child-bia'`)
-	w.can(bia, private, `{"startedBefore":"2026-02-01T00:00:00Z","private":true}`)
+	w.can(bia, setPrivate, `{"startedBefore":"2026-02-01T00:00:00Z","private":true}`)
 	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
-	w.can(bia, private, `{"startedBefore":"2026-02-01T00:00:00Z"}`)
+	w.can(bia, setPrivate, strings.Replace(w.shared(bia, ""), "2100-01-01", "2026-02-01", 1))
 	require.Equal(t, "id-bia,id-child-bia", shared())
 }
 

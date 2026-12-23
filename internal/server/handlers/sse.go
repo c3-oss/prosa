@@ -119,7 +119,8 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if quiet {
 					return true
 				}
-				return send(text + "id: " + seen + "\n\n")
+				// The page keeps the moment for when the browser brings it back.
+				return send(text + "id: " + seen + "\nevent: moment\ndata: " + seen + "\n\n")
 			}
 			if text != "" && !send(text) {
 				return false

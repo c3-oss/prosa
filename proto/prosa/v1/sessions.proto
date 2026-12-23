@@ -60,10 +60,16 @@ message SetPrivateRequest {
   string id = 1;
   google.protobuf.Timestamp started_before = 2;
   bool private = 3;
+  // audience is that of the organization when the person read who would see the
+  // sessions. Needed to share them.
+  string audience = 4;
 }
 
 message SetPrivateResponse {
   int32 changed = 1;
+  // kept are those that stay private, because the session that started them is
+  // private in another organization.
+  int32 kept = 2;
 }
 
 // Session mirrors pkg/session.Session. Nullable client-side fields use

@@ -96,4 +96,10 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	applyServerMigration(t, ctx, pool, up)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(DISTINCT organization_id || ' ' || person_id || ' ' || private, ',') FROM sessions`).Scan(&owners))
 	require.Equal(t, "org-1 person-1 false", owners)
+
+	// A computer may still send what was deleted here.
+	exec(`INSERT INTO deleted_sessions(id) VALUES ('gone')`)
+	exec(`RESET prosa.show_everything`)
+	_, err = pool.Exec(ctx, string(body))
+	require.ErrorContains(t, err, "shows the sessions of everyone")
 }

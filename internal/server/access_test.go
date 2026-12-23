@@ -56,7 +56,7 @@ func newWorld(t *testing.T) *world {
 		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
 		admin.Close()
 	})
-	pool, err := storage.OpenPG(ctx, dbURL+"&search_path="+schema)
+	pool, err := storage.OpenPG(ctx, dbURL+"&search_path="+schema+"&application_name="+schema)
 	require.NoError(t, err)
 
 	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -87,10 +87,10 @@ func newWorld(t *testing.T) *world {
 		if role == "" {
 			role = "member"
 		}
-		w.exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ($1, $2, $3)`, org, name, role)
+		w.exec(`INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ($1, $2, $2 || '@example.com', $3)`, org, name, role)
 		w.person(org, name, name)
 	}
-	w.exec(`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('other', 'gil', 'member')`)
+	w.exec(`INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ('other', 'gil', 'gil@example.com', 'member')`)
 	w.person("other", "gil", "gil-other")
 	for team, people := range map[string][]string{"payments": {"bia", "caio"}, "platform": {"davi", "eva"}, "support": {"hugo", "rui"}} {
 		w.exec(`INSERT INTO teams(id, organization_id, name) VALUES ($1, 'acme', $1)`, team)
@@ -486,10 +486,10 @@ func TestLiveEventsAreOnlyOfWhatIsRead(t *testing.T) {
 	touch("id-hugo", "id-ana", "id-fay", "id-hidden-bia") // figures, nothing, elsewhere, private
 	touch("id-bia")
 	got := until("data: id-bia")
-	require.Equal(t, 1, strings.Count(got, "data: "), got)
+	require.Equal(t, 1, strings.Count(got, "data: id-"), got)
 	w.exec(`DELETE FROM team_access WHERE viewer_team = 'platform'`)
 	touch("id-bia")
 	touch("id-davi")
 	got = until("data: id-davi")
-	require.Equal(t, 1, strings.Count(got, "data: "), got)
+	require.Equal(t, 1, strings.Count(got, "data: id-"), got)
 }

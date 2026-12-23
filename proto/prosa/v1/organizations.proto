@@ -66,7 +66,7 @@ message Person {
   int32 devices = 9;
   // sessions in the organization. Set for admins and owners.
   int32 sessions = 10;
-  // version changes with the role and the teams.
+  // version changes with the role and the teams, and when they leave or join.
   string version = 11;
 }
 
@@ -74,7 +74,7 @@ message Team {
   string id = 1;
   string name = 2;
   repeated string person_ids = 3;
-  // version changes with the name and the people.
+  // version changes with the name, the people and the rules of the team.
   string version = 4;
 }
 
@@ -194,6 +194,8 @@ message OrganizationsServiceGetResponse {
   repeated Person viewers = 6;
   int32 private_sessions = 7; // of the caller
   int32 own_sessions = 8;
+  // audience changes with the viewers and their levels. SetPrivate asks for it.
+  string audience = 9;
 }
 
 message OrganizationsServiceListActivityRequest {
@@ -227,8 +229,8 @@ message OrganizationsServiceWithdrawInvitationRequest {
 }
 message OrganizationsServiceWithdrawInvitationResponse {}
 
-// UpdatePerson and SaveTeam say all there is, so they are refused when someone
-// else has changed it since the version that was read.
+// A change to a person, a team or a rule names the version that was read, and is
+// refused when someone else has changed it since.
 message OrganizationsServiceUpdatePersonRequest {
   string person_id = 1;
   string role = 2;
@@ -239,6 +241,7 @@ message OrganizationsServiceUpdatePersonResponse {}
 
 message OrganizationsServiceRemovePersonRequest {
   string person_id = 1;
+  string version = 2;
 }
 message OrganizationsServiceRemovePersonResponse {}
 
@@ -256,6 +259,7 @@ message OrganizationsServiceSaveTeamResponse {
 
 message OrganizationsServiceDeleteTeamRequest {
   string id = 1;
+  string version = 2;
 }
 message OrganizationsServiceDeleteTeamResponse {}
 
@@ -263,14 +267,15 @@ message OrganizationsServiceSetAccessRequest {
   string viewer_team = 1;
   string seen_team = 2;
   string level = 3; // "" takes the rule away
-  // before is what the rule said when it was read. Set for a change to one.
-  optional string before = 4;
+  // before is what the rule said when it was read, "" when there was none.
+  string before = 4;
 }
 message OrganizationsServiceSetAccessResponse {}
 
 // DeleteSessions deletes for good what someone who left had sent.
 message OrganizationsServiceDeleteSessionsRequest {
   string person_id = 1;
+  string version = 2;
 }
 message OrganizationsServiceDeleteSessionsResponse {
   int32 deleted = 1;
