@@ -68,7 +68,7 @@ what it found out about a file, because it may remove another copy for that reas
 
 A mark is written only where there is none (`Create`), so two installations that start
 on one bucket at the same moment cannot replace each other's. Services that do not know
-such a write, as B2, get a normal one, and the mark is read again three seconds later.
+such a write, as B2, get no mark until the owner accepts the place.
 
 Read only means that sessions can still be opened. Nothing is written or removed, jobs
 wait, and the server vouches for no file there. `Accept` ends that. In one transaction it

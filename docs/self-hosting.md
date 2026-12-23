@@ -118,7 +118,8 @@ prosa leaves a file called `prosa-place.json` in each place and knows the place 
 so leave it there. When it is missing, or an upgrade finds none of the files that
 sessions have there, the server starts and writes nothing to that place until you say
 on the Storage page that it is the right one. A place with the file of another prosa
-is not used at all. An S3 key needs the right to list the bucket
+is not used at all. Some S3 services, such as B2, cannot keep two installations from
+starting in one bucket at once. There a new place also waits until you say so. An S3 key needs the right to list the bucket
 (`s3:ListBucket`), and to read, write and delete in it.
 
 ### Move to another place
