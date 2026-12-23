@@ -48,7 +48,9 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 			how = failed(err)
 		}
 	}
-	t.tidy(last)
+	if err := t.tidy(last); err != nil && how.why == "" {
+		how.why = sentence(err)
+	}
 	t.mu.Lock()
 	run := t.rec.Run.Run
 	run.State, run.Error, run.Activity, run.LiveText = how.state, how.why, "", ""
@@ -62,31 +64,34 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 }
 
 // tidy takes away a copy that has nothing in it to decide about.
-func (t *task) tidy(ctx context.Context) {
+func (t *task) tidy(ctx context.Context) error {
 	t.mu.Lock()
 	work, open := t.rec.Work, t.rec.Run.Review == runs.ReviewOpen
 	t.mu.Unlock()
 	if work.view() {
 		if err := work.remove(ctx, false); err != nil {
 			t.r.Log.Warn("a copy that was looked at could not be removed", "copy", work.Copy, "err", err)
-			return
+			return nil
 		}
 		t.mu.Lock()
 		t.rec.Work = workspace{}
 		t.mu.Unlock()
-		return
+		return nil
 	}
 	if work.Copy == "" || open {
-		return
+		return nil
 	}
 	if found, err := work.changes(ctx); err != nil || len(found) > 0 {
-		return
+		return nil
+	}
+	if err := work.nested(ctx); err != nil {
+		return err
 	}
 	// Commits that the agent made and then went away from stay on the branch.
 	left := gitLine(ctx, work.Repo, "rev-list", "--max-count=1", work.Branch, "--not", work.Base, "HEAD") != ""
 	if err := work.remove(ctx, !left); err != nil {
 		t.r.Log.Warn("a copy without changes could not be removed", "copy", work.Copy, "err", err)
-		return
+		return nil
 	}
 	t.mu.Lock()
 	t.rec.Work = workspace{}
@@ -96,6 +101,7 @@ func (t *task) tidy(ctx context.Context) {
 		t.rec.Run.Branch = ""
 	}
 	t.mu.Unlock()
+	return nil
 }
 
 func failed(err error) ending { return ending{state: runs.Failed, why: sentence(err)} }
@@ -466,6 +472,9 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 			}
 		case <-tick.C:
 			l.quiet()
+			if !t.r.config().open(t.folder()) {
+				stop(ending{state: runs.Stopped, why: "This folder is not open to prosa on this machine any more, so the agent was stopped."})
+			}
 			if busy || time.Now().Before(after) || !t.grown() {
 				continue
 			}

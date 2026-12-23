@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/c3-oss/prosa/internal/runs"
 )
@@ -138,6 +139,8 @@ func onlyReads(line, dir string) bool {
 }
 
 func reads(words []string, dir string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	name, args := words[0], words[1:]
 	switch name {
 	case "cd": // to where it is already
@@ -150,7 +153,7 @@ func reads(words []string, dir string) bool {
 			return strings.HasPrefix(w, "-") && !slices.Contains(findWords, w) || !stays(w, dir)
 		})
 	case "git": // the settings of a repository can name programs that git then starts
-		if len(args) == 0 || !slices.Contains(gitReaders, args[0]) || len(programs(context.Background(), dir)) > 0 {
+		if len(args) == 0 || !slices.Contains(gitReaders, args[0]) || len(programs(ctx, dir)) > 0 {
 			return false
 		}
 		args = args[1:]

@@ -412,10 +412,10 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		}
 	}
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
-		var state, outcome string
+		var state, outcome, problem string
 		err := tx.QueryRow(ctx, `
-			SELECT state, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
-		`, r.Id, device, req.Msg.MessageId).Scan(&state, &outcome)
+			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
+		`, r.Id, device, req.Msg.MessageId).Scan(&state, &problem, &outcome)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // a run of another machine
 		}
@@ -425,8 +425,11 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		// The end of a message comes again when changes are settled or an answer
 		// got lost. A reply that waits by then is not touched.
 		again := outcome != "" && runs.Ended(r.State)
-		if again && state == runs.Queued {
+		switch {
+		case again && state == runs.Queued:
 			r.State, r.Error, r.Activity = runs.Queued, "", ""
+		case again && r.State == runs.Stopped && runs.Ended(state): // there was nothing left to stop
+			r.State, r.Error = state, problem
 		}
 		// seen turns off when a run comes to need its owner, or ends.
 		tag, err := tx.Exec(ctx, `

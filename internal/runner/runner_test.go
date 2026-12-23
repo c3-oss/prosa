@@ -592,6 +592,35 @@ func TestARepositoryInsideTheChanges(t *testing.T) {
 	l.keepFails("nested001", "app is a git project of its own")
 	copies, _ := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*", "app", "x.txt"))
 	require.Len(t, copies, 1)
+	require.NoError(t, os.RemoveAll(filepath.Join(filepath.Dir(copies[0]), ".git")))
+	l.order("nested001", runs.OrderKeep, nil)
+	l.wait("nested001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept })
+	require.Equal(t, "two", l.git("show", "main:app/x.txt"))
+}
+
+func TestWorkInASubmodule(t *testing.T) {
+	l := newLab(t, nil)
+	up := filepath.Join(l.home, "up")
+	l.git("init", "-q", up)
+	l.git("-C", up, "-c", "user.name=x", "-c", "user.email=x", "commit", "--allow-empty", "-qm", "x")
+	l.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", up, "up")
+	l.git("commit", "-qm", "up")
+	l.ask("submod001", runs.Edit, "git -c protocol.file.allow=always submodule update --init -q\nwrite up/c.txt two", nil)
+	got := l.wait("submod001", in(runs.Done)).Run
+	require.Contains(t, got.Error, "The folder up is a git project of its own")
+	copies, _ := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*", "up", "c.txt"))
+	require.Len(t, copies, 1)
+}
+
+func TestAClosedFolderStopsItsAgent(t *testing.T) {
+	l := newLab(t, nil)
+	l.ask("closing01", runs.Look, "say hello\nsleep 15000\nsay more", nil)
+	l.wait("closing01", func(r *prosav1.ReportRequest) bool { return r.Run.CostUsd == 1 })
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.Folders = nil
+	require.NoError(t, conf.Save())
+	require.Contains(t, l.wait("closing01", in(runs.Stopped)).Run.Error, "not open to prosa")
 }
 
 func TestSettingsOfARepositoryInside(t *testing.T) {
@@ -602,6 +631,9 @@ func TestSettingsOfARepositoryInside(t *testing.T) {
 	require.Equal(t, allow, judge(runs.Look, l.repo, bash("git status")))
 	l.git("-C", "app", "config", "filter.x.clean", "touch x")
 	require.Equal(t, refuse, judge(runs.Look, l.repo, bash("git status")))
+	require.NoError(t, os.RemoveAll(filepath.Join(l.repo, "app", ".git")))
+	require.NoError(t, os.Mkdir(filepath.Join(l.repo, "app", ".git"), 0o700))
+	require.Equal(t, refuse, judge(runs.Look, l.repo, bash("git status")), "a broken one has no end")
 }
 
 func TestAClosedFolderSaysNothingMore(t *testing.T) {

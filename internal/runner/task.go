@@ -234,7 +234,7 @@ func (t *task) recover(ctx context.Context) {
 		if left.Pid != 0 {
 			t.touch()
 		}
-		t.tidy(ctx)
+		_ = t.tidy(ctx) // the next message or decision says it
 	}
 	end()
 	t.finish(ctx)
@@ -249,9 +249,7 @@ func (t *task) sync(ctx context.Context) {
 	t.syncing.Lock()
 	defer t.syncing.Unlock()
 	t.mu.Lock()
-	// A run that was refused before it began has no session of ours. One in a
-	// folder that was closed since then says nothing more.
-	if !t.rec.Measured || !t.r.config().open(t.rec.Run.Folder) {
+	if !t.rec.Measured { // it was refused before it began, so its session is not ours to send
 		t.rec.Synced = true
 		t.mu.Unlock()
 		return
@@ -270,12 +268,15 @@ func (t *task) sync(ctx context.Context) {
 	run := t.rec.Run.Run
 	agent, profile, live, complete := run.Agent, run.Profile, run.LiveText, t.liveDone
 	t.mu.Unlock()
-	got, err := t.r.Import(ctx, agent, profile, files, true)
+	// In a folder that was closed since then, only the spending is counted.
+	conf, unread := LoadConfig()
+	closed := unread != nil || !conf.open(t.folder())
+	got, err := t.r.Import(ctx, agent, profile, files, !closed)
 	if err != nil {
 		t.r.Log.Warn("a conversation was not saved, trying again", "run", run.Id, "err", err)
 	}
 	t.mu.Lock()
-	t.rec.Synced = err == nil && got.Sent
+	t.rec.Synced = err == nil && (got.Sent || closed && unread == nil)
 	if err == nil {
 		if total := max(0, got.Cost-t.rec.Before); total > run.CostUsd {
 			t.r.money.Lock()
@@ -318,6 +319,12 @@ func (t *task) files() []string {
 		out = append(out, k.files(home, id)...)
 	}
 	return out
+}
+
+func (t *task) folder() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.rec.Run.Folder
 }
 
 // grown says whether the agent wrote something since the last import.

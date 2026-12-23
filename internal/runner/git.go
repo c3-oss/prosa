@@ -80,27 +80,41 @@ func programs(ctx context.Context, dir string) []string {
 		}
 	}
 	for _, inside := range repositories(ctx, dir) { // git also starts itself in these
-		for _, setting := range programs(ctx, filepath.Join(dir, inside)) {
+		sub := filepath.Join(dir, inside)
+		if !isTop(ctx, sub) {
+			found = append(found, inside+": unreadable")
+			continue
+		}
+		for _, setting := range programs(ctx, sub) {
 			found = append(found, inside+": "+setting)
 		}
 	}
 	return found
 }
 
-// repositories are the submodules and the like that git knows in dir, and that
-// are there.
-func repositories(ctx context.Context, dir string) (found []string) {
-	out, _ := git(ctx, dir, nil, "ls-files", "--stage", "-z", ":(top)")
+// links are the submodules and the like in the index of dir.
+func links(ctx context.Context, dir string) (names []string) {
+	out, _ := git(ctx, dir, nil, "ls-files", "--stage", "-z")
 	for entry := range strings.SplitSeq(out, "\x00") {
-		about, name, _ := strings.Cut(entry, "\t")
-		if !strings.HasPrefix(about, "160000 ") {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir, name, ".git")); err == nil {
-			found = append(found, name)
+		if about, name, _ := strings.Cut(entry, "\t"); strings.HasPrefix(about, "160000 ") {
+			names = append(names, name)
 		}
 	}
-	return found
+	return names
+}
+
+// repositories are the ones of links that are there.
+func repositories(ctx context.Context, dir string) []string {
+	return slices.DeleteFunc(links(ctx, dir), func(name string) bool {
+		_, err := os.Lstat(filepath.Join(dir, name, ".git"))
+		return err != nil
+	})
+}
+
+// isTop says whether a folder is a repository itself, and not only inside one.
+func isTop(ctx context.Context, dir string) bool {
+	real, err := filepath.EvalSymlinks(dir)
+	return err == nil && gitLine(ctx, dir, "rev-parse", "--show-toplevel") == real
 }
 
 // gitEnv keeps the git of an agent from starting hooks for commands that prosa
@@ -288,13 +302,8 @@ func (w workspace) changes(ctx context.Context) ([]*prosav1.RunChange, error) {
 	}
 	dir, base := w.Repo, w.Base
 	if w.Copy != "" {
-		dir = w.Copy
-		// An agent that brought its branch up to date did not write those changes.
-		if on := gitLine(ctx, w.Repo, "rev-parse", "HEAD"); on != "" {
-			if common := gitLine(ctx, dir, "merge-base", "HEAD", on); common != "" {
-				base = common
-			}
-		}
+		w.plain(ctx)
+		dir, base = w.Copy, w.since(ctx)
 	}
 	now, err := snapshot(ctx, dir)
 	if err != nil {
@@ -407,11 +416,12 @@ func (w workspace) commit(ctx context.Context, message string) error {
 	if err := w.onBranch(ctx); err != nil {
 		return err
 	}
-	if _, err := git(ctx, w.Copy, nil, "add", "--all", "."); err != nil {
+	w.plain(ctx)
+	if err := w.nested(ctx); err != nil {
 		return err
 	}
-	if name := w.nested(ctx); name != "" {
-		return fmt.Errorf("the folder %s is a git project of its own, so git would keep its name and lose its files. Ask the agent to remove the .git in it, or copy it out of %s yourself", name, w.Copy)
+	if _, err := git(ctx, w.Copy, nil, "add", "--all", "."); err != nil {
+		return err
 	}
 	if _, err := git(ctx, w.Copy, nil, "diff", "--cached", "--quiet"); err == nil {
 		return nil // the agent committed it all by itself
@@ -424,20 +434,59 @@ func (w workspace) commit(ctx context.Context, message string) error {
 	return err
 }
 
-// nested is a repository inside the copy that is new or has new commits. Those
-// are only in the copy.
-func (w workspace) nested(ctx context.Context) string {
-	out, err := git(ctx, w.Copy, nil, "diff", "--cached", "--raw", "--no-renames", "-z", w.Base)
+// since is what the changes of the copy are compared with. An agent that
+// brought its branch up to date did not write those changes.
+func (w workspace) since(ctx context.Context) string {
+	if on := gitLine(ctx, w.Repo, "rev-parse", "HEAD"); on != "" {
+		if common := gitLine(ctx, w.Copy, "merge-base", "HEAD", on); common != "" {
+			return common
+		}
+	}
+	return w.Base
+}
+
+// nested fails when a git project inside the copy has work that is only there,
+// because git keeps no more of it than the name of a commit.
+func (w workspace) nested(ctx context.Context) error {
+	only := func(name string) error {
+		return fmt.Errorf("the folder %s is a git project of its own, and its work is only in this copy. Ask the agent to make plain files of it, or take it out of %s yourself", name, w.Copy)
+	}
+	for _, name := range repositories(ctx, w.Copy) {
+		if said, err := git(ctx, filepath.Join(w.Copy, name), nil, "status", "--porcelain"); err != nil || said != "" {
+			return only(name)
+		}
+	}
+	now, err := snapshot(ctx, w.Copy)
 	if err != nil {
-		return ""
+		return err
+	}
+	out, err := git(ctx, w.Copy, nil, "diff", "--raw", "--no-renames", "--ignore-submodules=none", "-z", w.since(ctx), now)
+	if err != nil {
+		return err
 	}
 	parts := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(parts); i += 2 {
 		if f := strings.Fields(parts[i]); len(f) > 1 && f[1] == "160000" {
-			return parts[i+1]
+			if _, err := os.Lstat(filepath.Join(w.Copy, parts[i+1], ".git")); err == nil {
+				return only(parts[i+1])
+			}
 		}
 	}
-	return ""
+	return nil
+}
+
+// plain lets git see the files of a folder that was a git project and is not
+// any more.
+func (w workspace) plain(ctx context.Context) {
+	for _, name := range links(ctx, w.Copy) {
+		dir := filepath.Join(w.Copy, name)
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			continue
+		}
+		if files, _ := os.ReadDir(dir); len(files) > 0 {
+			_, _ = git(ctx, w.Copy, []string{"GIT_LITERAL_PATHSPECS=1"}, "rm", "--quiet", "--cached", "--", name)
+		}
+	}
 }
 
 // keep brings the changes into the branch that the project is on.
