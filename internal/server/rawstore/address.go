@@ -1,6 +1,7 @@
 package rawstore
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -139,9 +140,7 @@ func olderS3(env map[string]string, endpoint string) (Setting, error) {
 		scheme = "https"
 	}
 	q := url.Values{"endpoint": {scheme + "://" + strings.TrimSuffix(host, "/")}, "compress": {"off"}}
-	if region := env["PROSA_S3_REGION"]; region != "" {
-		q.Set("region", region)
-	}
+	q.Set("region", cmp.Or(env["PROSA_S3_REGION"], "us-east-1"))
 	bucket := env["PROSA_S3_BUCKET"]
 	if bucket == "" {
 		bucket = "prosa-raw"

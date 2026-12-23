@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,68 @@ func TestConfirmReadsTheFile(t *testing.T) {
 	held, err := h.files.Confirm(t.Context(), "nobody", hash)
 	require.NoError(t, err)
 	require.False(t, held)
+}
+
+// swapping does something when its bytes are read for the first time.
+type swapping struct {
+	*strings.Reader
+	swap func()
+}
+
+func (s *swapping) Read(p []byte) (int, error) {
+	if s.swap != nil {
+		s.swap()
+		s.swap = nil
+	}
+	return s.Reader.Read(p)
+}
+
+// Another disk of prosa comes to the same path while a file is being written.
+func TestADiskSwappedDuringAWrite(t *testing.T) {
+	for _, packed := range []bool{true, false} {
+		h := newHouseHere(t, 0)
+		other, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new + "-other"}})
+		require.NoError(t, err)
+		other.Close()
+		p := h.place(h.files, "new")
+		p.Pack = packed
+		base := p.Base()
+		uri, _, err := p.put(t.Context(), "k", &swapping{Reader: strings.NewReader("body"), swap: func() {
+			require.NoError(t, os.Rename(h.new, h.new+"-right"))
+			require.NoError(t, os.Rename(h.new+"-other", h.new))
+		}}, 4, "")
+		if packed { // the swap is noticed before the write, which then goes to the other place by its name
+			require.NoError(t, err)
+			require.NotEqual(t, base+"k"+packExt, uri)
+			continue
+		}
+		require.ErrorContains(t, err, "Another disk")
+	}
+}
+
+func TestAFewLostFilesDoNotHideABucket(t *testing.T) {
+	h := newHouse(t, 12)
+	h.exec(`DELETE FROM storage_choice`)
+	h.exec(`DELETE FROM storage_places`)
+	rows, err := h.pool.Query(t.Context(), `SELECT raw_uri FROM sessions ORDER BY md5(id) LIMIT 8`)
+	require.NoError(t, err)
+	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	for _, uri := range uris {
+		require.NoError(t, os.Remove(strings.TrimPrefix(uri, "file://")))
+	}
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	require.Equal(t, "file://"+h.old+"/", h.place(h.open(), "main").Base())
+}
+
+func TestSFTPFilesArePrivate(t *testing.T) {
+	setting := startSFTP(t)
+	b := mustOpen(t, subject{setting: setting})
+	require.NoError(t, b.Prepare(t.Context(), true))
+	require.NoError(t, b.Put(t.Context(), "a/b", strings.NewReader("x"), 1))
+	info, err := os.Stat(filepath.Join(b.(*remoteFolder).dir, "a/b"))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 // Another disk of prosa is mounted where the files go.

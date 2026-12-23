@@ -182,6 +182,9 @@ func (f *remoteFolder) Put(ctx context.Context, key string, body io.ReadSeeker, 
 				_ = c.Remove(part)
 			}
 		}()
+		if err := file.Chmod(0o600); err != nil && !unsupported(err) {
+			return err
+		}
 		n, err := file.ReadFrom(io.LimitReader(body, size+1))
 		if err != nil {
 			return err

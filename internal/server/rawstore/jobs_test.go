@@ -30,6 +30,11 @@ type house struct {
 func newHouse(t *testing.T, sessions int) *house {
 	t.Helper()
 	t.Parallel()
+	return newHouseHere(t, sessions)
+}
+
+func newHouseHere(t *testing.T, sessions int) *house {
+	t.Helper()
 	pool := testPool(t)
 	if pool == nil {
 		t.Skip("PROSA_TEST_PG_URL is not set")
@@ -445,7 +450,7 @@ func TestSettings(t *testing.T) {
 	older := []string{"PROSA_S3_ENDPOINT=minio:9000", "PROSA_S3_ACCESS_KEY=k", "PROSA_S3_SECRET_KEY=s"}
 	s, err := read(older...)
 	require.NoError(t, err)
-	require.Equal(t, "s3://prosa-raw?compress=off&endpoint=http%3A%2F%2Fminio%3A9000", s[0].Address)
+	require.Equal(t, "s3://prosa-raw?compress=off&endpoint=http%3A%2F%2Fminio%3A9000&region=us-east-1", s[0].Address)
 	require.True(t, s[0].Main)
 	s, err = read(append(older, "PROSA_STORAGE=/srv/raw")...)
 	require.NoError(t, err)

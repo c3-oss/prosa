@@ -520,14 +520,21 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 		}
 		err = f.copyOut(ctx, o, io.Discard)
 		var bad *fault
-		if !errors.As(err, &bad) {
-			return err == nil, err
+		if err != nil && !errors.As(err, &bad) {
+			return false, err
 		}
 		if changed, err := f.changed(ctx, o); err != nil {
 			return false, err
-		} else if changed && tries < 3 {
-			continue // a push or a move replaced it meanwhile
+		} else if changed {
+			if tries < 3 {
+				continue // a push or a move replaced it meanwhile
+			}
+			return false, nil
 		}
+		if bad == nil {
+			return true, nil
+		}
+		f.log.Warn("storage: a raw file is not what the agent wrote", "found", bad.kind, "session", o.id, "uri", o.uri)
 		return false, f.report(ctx, o, bad)
 	}
 }

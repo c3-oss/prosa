@@ -275,7 +275,7 @@ func (p *Place) sample(ctx context.Context, base string) (there bool, all int64,
 	if err := p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE starts_with(raw_uri, $1)`, base).Scan(&all); err != nil || all == 0 {
 		return false, 0, err
 	}
-	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1) ORDER BY md5(id) LIMIT 8`, base)
+	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1) ORDER BY md5(id) LIMIT 64`, base)
 	if err != nil {
 		return false, 0, err
 	}
@@ -330,11 +330,6 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 			err = p.failed(err)
 		}
 	}()
-	if p.onDisk() {
-		if err := p.confirm(ctx); err != nil {
-			return "", 0, err
-		}
-	}
 	if p.Pack {
 		var s spool
 		defer s.Close()
@@ -347,12 +342,26 @@ func (p *Place) put(ctx context.Context, key string, body io.ReadSeeker, size in
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
+	if p.onDisk() {
+		if err := p.confirm(ctx); err != nil {
+			return "", 0, err
+		}
+	}
+	id, base := p.ID(), p.Base()
 	if err := p.backend.Put(ctx, key, body, size); err != nil {
 		p.undo(ctx, key, err)
 		return "", 0, err
 	}
+	if p.onDisk() { // it may have been swapped during the write
+		if err := p.confirm(ctx); err != nil {
+			return "", 0, err
+		}
+		if p.ID() != id {
+			return "", 0, &Problem{Kind: Other, Say: "Another disk came to " + p.Where + " while a file was written.", Fix: "Send it again."}
+		}
+	}
 	p.mu.Lock()
-	sick, base := p.health.Problem != nil, p.base
+	sick := p.health.Problem != nil
 	p.stuck = false
 	p.mu.Unlock()
 	if sick {
