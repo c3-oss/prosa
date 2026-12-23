@@ -1704,7 +1704,7 @@ type ReplyToRunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Body  string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
-	// Empty keeps the freedom of the run.
+	// Empty keeps the freedom of the run, except that "full" becomes "edit".
 	Freedom       string `protobuf:"bytes,3,opt,name=freedom,proto3" json:"freedom,omitempty"`
 	AskedBy       string `protobuf:"bytes,4,opt,name=asked_by,json=askedBy,proto3" json:"asked_by,omitempty"`
 	RequestId     string `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
