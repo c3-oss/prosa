@@ -162,6 +162,11 @@ func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
 	plan := &Plan{To: to, Free: to.Health().Free, Why: AsProblem(err)}
 	id := to.ID()
 	share := packedShare
+	for _, h := range held { // what packed files elsewhere take is a better guess
+		if h.Stored < h.Bytes {
+			share = float64(h.Stored) / float64(h.Bytes)
+		}
+	}
 	for _, h := range held {
 		if id != "" && h.PlaceID == id {
 			plan.AlreadyThere = h.Files
@@ -565,29 +570,49 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 	if err != nil {
 		return err
 	}
-	uri, stored, err := r.to.put(ctx, NewKey(o.device, o.agent, o.id, o.started), s.Reader(), s.size)
-	if err != nil {
+	replaced, err := r.f.shift(ctx, o, r.to, &s)
+	if err != nil || replaced {
 		return err
+	}
+	if r.job.RemoveOld {
+		if err := r.f.Remove(ctx, o.uri); err == nil {
+			_, _ = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, o.uri)
+		} else if ctx.Err() == nil {
+			r.f.log.Warn("storage: an old copy stays behind", "uri", o.uri, "err", err)
+		}
+	}
+	r.doneFiles.Add(1)
+	r.doneBytes.Add(o.size)
+	return nil
+}
+
+// shift stores what s holds in a place, reads it back, and makes it the file of
+// the session. The one before becomes an old copy. A push may have replaced that
+// one meanwhile, and then nothing changes.
+func (f *Files) shift(ctx context.Context, o one, to *Place, s *spool) (replaced bool, err error) {
+	uri, stored, err := to.put(ctx, NewKey(o.device, o.agent, o.id, o.started), s.Reader(), s.size)
+	if err != nil {
+		return false, err
 	}
 	named := false
 	defer func() {
 		if !named {
-			r.f.leave(ctx, uri)
-			if err := r.f.Remove(context.WithoutCancel(ctx), uri); err == nil {
-				_, _ = r.f.pool.Exec(context.WithoutCancel(ctx), `DELETE FROM storage_copies WHERE uri = $1`, uri)
+			f.leave(ctx, uri)
+			if err := f.Remove(context.WithoutCancel(ctx), uri); err == nil {
+				_, _ = f.pool.Exec(context.WithoutCancel(ctx), `DELETE FROM storage_copies WHERE uri = $1`, uri)
 			}
 		}
 	}()
 	moved := o
 	moved.uri = uri
-	if err := r.f.copyOut(ctx, moved, io.Discard); err != nil {
+	if err := f.copyOut(ctx, moved, io.Discard); err != nil {
+		var bad *fault
 		if errors.As(err, &bad) {
-			return &Problem{Kind: Other, Say: "A file came back from " + r.to.Where + " different from what was written.", Fix: "Do not use that place before you know why.", Err: err}
+			return false, &Problem{Kind: Other, Say: "A file came back from " + to.Where + " different from what was written.", Fix: "Do not use that place before you know why.", Err: err}
 		}
-		return err
+		return false, err
 	}
-	replaced := false
-	err = pgx.BeginFunc(ctx, r.f.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		// The lock that a push takes too.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, o.id); err != nil {
 			return err
@@ -607,29 +632,17 @@ func (r *run) moveOne(ctx context.Context, o one) error {
 		return err
 	})
 	if replaced {
-		return nil
+		return true, nil
 	}
 	if err != nil { // the commit may have gone through without its answer
-		is, e := r.f.isNamed(context.WithoutCancel(ctx), uri)
+		is, e := f.isNamed(context.WithoutCancel(ctx), uri)
 		named = is || e != nil
 		if !is {
-			return err
+			return false, err
 		}
 	}
 	named = true
-	if err := r.f.settle(ctx, moved, true); err != nil {
-		return err
-	}
-	if r.job.RemoveOld {
-		if err := r.f.Remove(ctx, o.uri); err == nil {
-			_, _ = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, o.uri)
-		} else if ctx.Err() == nil {
-			r.f.log.Warn("storage: an old copy stays behind", "uri", o.uri, "err", err)
-		}
-	}
-	r.doneFiles.Add(1)
-	r.doneBytes.Add(o.size)
-	return nil
+	return false, f.settle(ctx, moved, true)
 }
 
 // changed reports whether the row of a session names another file by now.
@@ -742,7 +755,31 @@ func (f *Files) putBack(ctx context.Context, o one) (bool, error) {
 	if err != nil || !done {
 		return false, err
 	}
-	return true, f.settle(ctx, old, true)
+	if err := f.settle(ctx, old, true); err != nil {
+		return true, err
+	}
+	return true, f.bring(ctx, old, o.uri)
+}
+
+// bring moves a copy that is in use again to where new files go, and removes the
+// damaged file it stands in for. When it does not work, the copy stays in use.
+func (f *Files) bring(ctx context.Context, o one, damaged string) error {
+	if err := f.Remove(ctx, damaged); err != nil {
+		f.leave(ctx, damaged)
+	}
+	to, err := f.Current(ctx)
+	if err != nil || strings.HasPrefix(o.uri, to.Base()) {
+		return err
+	}
+	var s spool
+	defer s.Close()
+	if err = f.copyOut(ctx, o, &s); err == nil {
+		_, err = f.shift(ctx, o, to, &s)
+	}
+	if err != nil && ctx.Err() == nil {
+		f.log.Warn("storage: a repaired file stays where its old copy was", "uri", o.uri, "err", err)
+	}
+	return ctx.Err()
 }
 
 func (r *run) clean(ctx context.Context) error {

@@ -307,6 +307,8 @@ func TestAnOldCopyRepairs(t *testing.T) {
 	require.EqualValues(t, 2, job.Fixed)
 	require.Zero(t, job.Failed)
 	h.requireWhole(h.files)
+	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM sessions WHERE raw_uri LIKE '%/new/%'`), "they are back in the new place")
+	require.Equal(t, 3, inside(t, h.new))
 }
 
 // The folder of a disk that is not mounted is there, and it is empty.
