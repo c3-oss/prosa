@@ -30,13 +30,20 @@ happens to also ship a CLI on top.
 
 prosa exists to make all of that cheap.
 
+The same place answers the next question too: **what is being worked on right
+now, and what needs me?** The agents run on my machines, and I am often not in
+front of them. Everything needed to steer them is already here: the machines,
+the projects, the conversations and what they cost. So prosa can start an agent,
+show it at work and let me decide about its changes, from any browser or
+terminal.
+
 ---
 
 ## The central question rules everything
 
 Every decision in this project gets weighed against the central question and
 its natural follow-ups — where, how, with which tools, on which models,
-costing roughly what. If a feature, an abstraction, a library, a UI surface, or
+costing roughly what, and what needs me next. If a feature, an abstraction, a library, a UI surface, or
 a documentation page doesn't help me understand my own work with less friction,
 it is a candidate for cutting.
 
@@ -48,6 +55,8 @@ sprawling. When in doubt, return to it.
 ## What prosa is
 
 - A **work log** for AI-agent sessions.
+- A way to **start agents and stay in control of them**, on machines you own,
+  as part of the same log.
 - **Local-first.** The CLI reads the local store offline by default.
 - **Optionally cross-device** through a small personal server you own.
 - **Three independent Go binaries** — `prosa` (CLI), `prosa-server` (API),
@@ -62,8 +71,12 @@ informally. Prosa lets you have a conversation with your own work history.
 
 ## What prosa is not
 
-- **Not a chat manager.** prosa doesn't replay or edit conversations. It reads
-  what already happened.
+- **Not a chat manager.** prosa doesn't replay or edit conversations. An agent
+  writes its own session file, whoever started it, and prosa reads that.
+- **Not an agent, and not a company of agents.** prosa has no model, no roles and
+  no prompts of its own. Nothing starts by itself: no agent wakes up on a
+  schedule or hands work to another through prosa. One person asks, one agent
+  does it, and the person decides.
 - **Not a residential TUI.** The CLI prints and exits. The panel is where
   long-form browsing lives. No `j/k` navigation in the terminal.
 - **Not an analytics warehouse.** Analytics live in SQLite locally and
@@ -74,6 +87,9 @@ informally. Prosa lets you have a conversation with your own work history.
 - **Not multi-tenant yet.** Single-user, single-owner today. Organizations and
   users are a known post-MVP direction; the schema reflects today's reality,
   not tomorrow's.
+- **Not a place that changes your projects behind your back.** An agent that
+  prosa starts works in a copy of a git project. Nothing gets into your branch
+  before you say so.
 - **Not a place that mutates your data.** Raw `.jsonl` from each agent is
   preserved as-is, hash-addressed, never altered. The preserved copy lives
   locally until an explicit `prosa prune` hands custody of old, already
@@ -110,8 +126,12 @@ informally. Prosa lets you have a conversation with your own work history.
    contract (Connect over Protobuf).
 8. **Importer-as-plugin.** Each agent adapter is a small Go package that
    implements one interface and maps onto the same `session.Session` shape.
-9. **Trust the server.** I own it; redaction at upload time is out of scope
-   for the MVP. TLS protects the wire.
+9. **Trust the server with the log, and the machine with itself.** I own the
+   server; redaction at upload time is out of scope for the MVP, and TLS protects
+   the wire. What may run on a machine is different. Its owner says so on that
+   machine, and the machine refuses the rest, also when the server asks.
+10. **The least freedom first.** An agent only looks until it is allowed more, and
+    more is a choice each time.
 
 ---
 
@@ -139,6 +159,10 @@ informally. Prosa lets you have a conversation with your own work history.
   `projects`, plus compact usage views (`heatmap`, `usage`) when they help
   answer how much work happened and roughly what it cost.
 - A small, server-rendered web panel for the cross-device view.
+- A **runner** on machines whose owner turns it on: it starts Claude Code, Codex
+  and Grok Build from the panel or the CLI, inside the folders, freedom and
+  spending limits written on that machine. See
+  [running agents](docs/running-agents.md).
 
 ---
 
@@ -146,6 +170,11 @@ informally. Prosa lets you have a conversation with your own work history.
 
 These are not "missing." They are choices — some forever, some until we earn
 them.
+
+- **Agents that start themselves.** No schedules, triggers, org charts or agents
+  that hire agents.
+- **A terminal in the browser.** The panel shows the conversation, the questions
+  and the changes. The machine has terminals already.
 
 - **MCP server.** High-value, possibly post-MVP.
 - **Residential TUI.** The panel handles long-form browsing.
@@ -157,7 +186,8 @@ them.
 - **Pull-down of remote sessions into the local store.** Push-only stays
   push-only for sync. The one read-back is `prosa show --raw` streaming a
   session's raw from the server on demand (`--remote`, or a pruned
-  session); nothing is ever written back into the local store.
+  session); nothing is ever written back into the local store. A runner asks the
+  server for work, and gets a request and no data to store.
 - **Automatic retention.** Cleanup exists but stays explicit: `prosa prune`
   deletes local raw copies the server already confirmed holding, and only
   when invoked. `prosa sync` may advertise what a prune would reclaim; it
