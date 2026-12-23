@@ -85,6 +85,11 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   goes before new starts.
 - The first decision about the changes counts. Another one is refused until the
   machine says how it went.
+- A start that waited for its machine for 12 hours goes to Later. So does one
+  that was sent and never acknowledged, because a machine can go to sleep while
+  an order is on its way.
+- Stopping, deleting and changing what has not started needs no machine. When a
+  machine leaves the list, forgotten or revoked, its queue goes to Later at once.
 - One session has one run. Two requests to continue it at once get the same
   answer as two that come one after the other.
 - The queue is the rows of `run_messages` that no machine has. A machine gets as
@@ -254,8 +259,13 @@ chose.
   nothing, and Enter in the note to an agent refuses.
 - A choice in the form for a new run is sent to the server to draw the rest. What
   was chosen meanwhile is asked again. Starting waits for the answer, and stops
-  when it changed something that was in sight.
+  when it changed something that was in sight, or when the person went on writing.
+  Of two buttons pressed meanwhile, the last one counts.
+- A form that goes on with a session sends how it said it would: in the same one,
+  or in a new one that knows it. When that does not fit any more, nothing starts.
 - A form that somebody writes in stays while the page around it changes.
+- Sending takes the keyboard of a phone away at once. What the person goes to
+  while it is on its way keeps the focus.
 - A button that came or moved in the last 0.7 seconds takes no click, because it
   is not the one that somebody aimed at.
 - An answer names its question. The server refuses one for another question, one

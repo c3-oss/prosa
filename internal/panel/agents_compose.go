@@ -35,9 +35,10 @@ type composer struct {
 	Git      bool // the project can be copied
 	Perhaps  bool // only the machine knows whether it can
 	InPlace  bool
-	Gone     string // the project that was chosen, which is not open anymore
-	Change   string // the saved run that this form changes
-	Terms    string // where the agent changes files and how it runs commands, as the notes of Freedoms say
+	Gone     string       // the project that was chosen, which is not open anymore
+	Change   string       // the saved run that this form changes
+	Behind   []behindLine // the replies that wait behind what this form changes
+	Terms    string       // where the agent changes files and how it runs commands, as the notes of Freedoms say
 
 	l       *i18n.Locale
 	at      *prosav1.Machine
@@ -45,6 +46,9 @@ type composer struct {
 	agent   string
 	freedom string
 }
+
+// behindLine is a reply that goes to the agent later, as it was written.
+type behindLine struct{ Text, May string }
 
 type optionGroup struct {
 	Label   string
@@ -62,8 +66,9 @@ type runSource struct {
 	Same                  bool // the same agent goes on in the same session
 	Lost                  string
 	Place                 string
-	Elsewhere             bool // its project is not on the chosen machine
-	taken                 bool // it belongs to another run
+	Elsewhere             bool   // its project is not on the chosen machine
+	RunURL                string // the run that it belongs to already
+	fits                  bool   // what is chosen is what the session has
 	device, agent, folder string
 	model, repo           string
 }
@@ -79,6 +84,19 @@ func newRunSource(l *i18n.Locale, s *prosav1.Session) *runSource {
 		Place:  placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectPath)).label(l),
 		device: s.DeviceId, agent: s.Agent, folder: s.ProjectPath, model: s.GetModel(), repo: repo,
 	}
+}
+
+// How a form says that it goes on, so that sending it does that or nothing.
+const (
+	goesSame = "same" // in the same session
+	goesNew  = "new"  // in a new one that knows it
+)
+
+func (s *runSource) Goes() string {
+	if s.Same {
+		return goesSame
+	}
+	return goesNew
 }
 
 func sessionURL(id string) string { return withQuery("/sessions", url.Values{"session": {id}}) }
@@ -115,9 +133,10 @@ func newComposer(l *i18n.Locale, form url.Values, machines []*prosav1.Machine, s
 	c.chooseFreedom(form.Get("freedom"))
 	c.chooseLimit(form.Get("limit"))
 	if source != nil {
-		source.Same = !source.taken && source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
+		source.fits = source.device == c.at.DeviceId && source.agent == c.agent && source.folder == c.folder
+		source.Same = source.fits && source.RunURL == ""
 		worktree := strings.Contains(source.folder, "/worktrees/")
-		if source.device == c.at.DeviceId && !source.Same && !source.taken && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
+		if source.device == c.at.DeviceId && !source.Same && source.RunURL == "" && source.agent == c.agent && !opens(c.at, source.folder) && source.folder != "" && !worktree {
 			source.Lost = "prosa runner allow " + shortenHomePath(source.folder)
 		}
 	}
@@ -183,14 +202,20 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 			c.folder = c.at.Folders[i].Path
 		}
 	}
+	called := map[string]int{}
 	for _, m := range machines {
-		g := optionGroup{Label: m.Name}
-		if !m.Online {
-			g.Label = c.l.T("{machine}, away", "machine", m.Name)
+		called[m.Name]++
+	}
+	name := func(m *prosav1.Machine) string {
+		if called[m.Name] > 1 {
+			return m.Name + " (" + m.DeviceId[:min(8, len(m.DeviceId))] + ")"
 		}
-		same := map[string]int{}
-		for _, f := range m.Folders {
-			same[f.Name]++
+		return m.Name
+	}
+	for _, m := range machines {
+		g := optionGroup{Label: name(m)}
+		if !m.Online {
+			g.Label = c.l.T("{machine}, away", "machine", g.Label)
 		}
 		// The projects come first, by name, and the plain folders after them.
 		folders := slices.Clone(m.Folders)
@@ -206,8 +231,8 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 		found := false
 		for _, f := range folders {
 			o := option{Value: m.DeviceId + "|" + f.Path, Label: f.Name, Selected: m == c.at && f.Path == c.folder}
-			if same[f.Name] > 1 {
-				o.Label = c.l.T("{project}, in {folder}", "project", f.Name, "folder", path.Base(path.Dir(f.Path)))
+			if in := apart(f, m.Folders); in != "" {
+				o.Label = c.l.T("{project}, in {folder}", "project", f.Name, "folder", in)
 			}
 			if !f.Git {
 				o.Label = c.l.T("{name} (folder) // not a git project", "name", o.Label)
@@ -223,7 +248,7 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	if c.folder == "" {
 		c.Projects = append([]optionGroup{{Options: []option{{Label: c.l.T("Choose one // project"), Selected: true}}}}, c.Projects...)
 	}
-	c.Machine, c.Away = c.at.Name, !c.at.Online
+	c.Machine, c.Away = name(c.at), !c.at.Online
 	var in *prosav1.MachineFolder
 	for _, f := range c.at.Folders {
 		if runs.Below(c.folder, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
@@ -232,6 +257,29 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	}
 	c.Perhaps = in != nil && !in.Git && in.Path != c.folder
 	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
+}
+
+// apart is as much of the path to a folder as it takes to tell it from the
+// others with its name. It is empty when the name is enough.
+func apart(f *prosav1.MachineFolder, all []*prosav1.MachineFolder) string {
+	parts := func(p string) []string { return strings.Split(strings.Trim(path.Dir(p), "/"), "/") }
+	var others [][]string
+	for _, o := range all {
+		if o.Name == f.Name && o.Path != f.Path {
+			others = append(others, parts(o.Path))
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	own := parts(f.Path)
+	for n := 1; n <= len(own) && own[0] != ""; n++ {
+		end := own[len(own)-n:]
+		if !slices.ContainsFunc(others, func(o []string) bool { return len(o) >= n && slices.Equal(o[len(o)-n:], end) }) {
+			return strings.Join(end, "/")
+		}
+	}
+	return path.Dir(f.Path)
 }
 
 func (c *composer) chooseAgent(agent string) {
@@ -399,10 +447,13 @@ func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunReques
 		LimitUsd: limit, Prompt: form.Get("prompt"), SaveOnly: form.Get("then") == "save", AskedBy: by, RequestId: form.Get("request"),
 	}
 	if c.Source != nil {
-		if c.Source.Same {
+		switch goes := form.Get("goes"); {
+		case goes == goesSame && c.Source.fits: // the server refuses it when another run has it by now
 			req.ResumeSessionId = c.Source.ID
-		} else {
+		case goes == goesNew:
 			req.ContextSessionId = c.Source.ID
+		default:
+			return nil, errors.New(c.l.T(errOtherTerms))
 		}
 	}
 	return req, nil

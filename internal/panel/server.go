@@ -109,6 +109,7 @@ func loadViews() (views, error) {
 		"filters.html",
 		"charts.html",
 		"components.html",
+		"select.html",
 		"calendar.html",
 		"runs.html",
 		"card.html",

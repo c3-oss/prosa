@@ -132,16 +132,18 @@ message Run {
   bool in_place = 34;
   // The run ended, and the server does not have the end of its conversation yet.
   bool unsent = 35;
+  // Until when a queued run waits for a machine that is away. Only GetRun says it.
+  google.protobuf.Timestamp waits_until = 36;
   // The card that the run works on, such as "bird-radio/12", and its title.
-  string card = 36;
-  string card_title = 37;
+  string card = 37;
+  string card_title = 38;
   // The agent that somebody made, as it was for this run. "agent" is what it
   // runs on.
-  string agent_id = 38;
-  int32 agent_version = 39;
-  string agent_name = 40;
-  string agent_face = 41;
-  repeated string skills = 42;
+  string agent_id = 39;
+  int32 agent_version = 40;
+  string agent_name = 41;
+  string agent_face = 42;
+  repeated string skills = 43;
 }
 
 message RunMessage {

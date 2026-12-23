@@ -20,7 +20,7 @@ var controlClasses = []string{"btn", "link-btn", "tab", "input", "top-link"}
 
 // ownControls have a look of their own on purpose. docs/panel/components.md
 // says why.
-var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|cal-|menu-)`)
+var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|cal-|menu-|pick-)`)
 
 func readAll(t *testing.T, fsys fs.FS, pattern string) map[string]string {
 	t.Helper()
@@ -62,6 +62,16 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 		}
 	}
 	require.Empty(t, odd, "give these controls a shared look")
+}
+
+// The browser draws the list of a datalist, and select.js knows no select that
+// shows several rows.
+func TestTheSiteDrawsItsOwnLists(t *testing.T) {
+	t.Parallel()
+	native := regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b`)
+	for name, html := range readAll(t, templates.FS, "*.html") {
+		require.Empty(t, native.FindString(html), name)
+	}
 }
 
 func TestStylesHaveNoDeadClasses(t *testing.T) {

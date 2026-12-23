@@ -148,8 +148,8 @@ func startRun(ctx context.Context, f runFlags, prompt string) error {
 		InPlace: f.inPlace, SaveOnly: f.later, ResumeSessionId: f.goOn, ContextSessionId: f.with, RequestId: rand.Text(),
 	}
 	if f.goOn != "" {
-		if f.on != "" || f.in != "" || g.Agent != "" {
-			return errors.New("--continue goes on where the session is, with its agent. Use --with to take what was said somewhere else")
+		if f.on != "" || f.in != "" || g.Agent != "" || g.Profile != "" {
+			return errors.New("--continue goes on where the session is, with its agent and profile. Use --with to take what was said somewhere else")
 		}
 		got, err := r.sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: f.goOn, TurnLimit: 1}))
 		if err != nil {
@@ -175,6 +175,9 @@ func startRun(ctx context.Context, f runFlags, prompt string) error {
 		}
 	}
 	made, err := r.runs.CreateRun(ctx, connect.NewRequest(req))
+	if connect.CodeOf(err) == connect.CodeAlreadyExists {
+		return fmt.Errorf("%w. To start a new conversation that knows this one, use --with", said(err))
+	}
 	if err != nil {
 		return said(err)
 	}

@@ -67,7 +67,9 @@ in a field presses the first one, and this one does nothing. */}}
   <input type="hidden" name="terms" value="{{.Terms}}">
   {{with .Source}}
     <input type="hidden" name="session" value="{{.ID}}">
+    <input type="hidden" name="goes" value="{{.Goes}}">
     <p class="run-source">{{if .Same}}{{rich "Goes on in the same session: [{title}]({url})" "title" .Title "url" .URL}}{{else}}{{rich "Starts a new session that knows what was said in [{title}]({url})" "title" .Title "url" .URL}}{{end}}</p>
+    {{with .RunURL}}<p class="note">{{rich "That session belongs to [a run]({url}). Reply there to go on in the same one." "url" .}}</p>{{end}}
     {{if .Elsewhere}}<p class="note">{{t "{project} is not among the projects that agents may work in on {machine}, so choose where to work." "project" .Place "machine" $.Machine}}</p>{{end}}
     {{with .Lost}}<p class="note">{{rich "To go on in the same session, open its folder to agents first. Run on that machine: `{command}`" "command" .}}</p>{{end}}
   {{end}}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -1081,15 +1082,23 @@ func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *pr
 	return strings.TrimSpace(b.String()), nil
 }
 
-// lateCards stops cards whose start waited too long for the machine.
-func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string) error {
+// lateCards stops cards whose start waited this long for the machine. At once
+// means that the machine is gone, and a start that it never took is off too.
+func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string, after time.Duration, why string) error {
+	if after == 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE run_messages m SET sent_at = NULL FROM runs r WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NOT NULL AND m.outcome = '' AND m.started_at IS NULL
+		`, device); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT r.card_id FROM run_messages m JOIN runs r ON r.id = m.run_id
 		WHERE r.device_id = $1 AND r.card_id IS NOT NULL AND r.state = 'queued' AND m.sent_at IS NULL AND m.outcome = ''
-		  AND m.created_at < NOW() - make_interval(secs => $2)
-		  AND NOT EXISTS (SELECT 1 FROM run_messages o JOIN runs x ON x.id = o.run_id WHERE x.card_id = r.card_id AND o.outcome = '' AND o.sent_at IS NOT NULL)
+		  AND m.created_at <= NOW() - make_interval(secs => $2)
+		  AND ($2 = 0 OR NOT EXISTS (SELECT 1 FROM run_messages o JOIN runs x ON x.id = o.run_id WHERE x.card_id = r.card_id AND o.outcome = '' AND o.sent_at IS NOT NULL))
 		ORDER BY 1
-	`, device, runs.StartWaits.Seconds())
+	`, device, after.Seconds())
 	if err != nil {
 		return err
 	}
@@ -1102,7 +1111,7 @@ func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string) e
 		if err != nil {
 			return err
 		}
-		if err := h.halt(ctx, tx, c, boards.WaitsFailed, "This waited for its machine for more than 12 hours, so it did not start by itself.", ""); err != nil {
+		if err := h.halt(ctx, tx, c, boards.WaitsFailed, why, ""); err != nil {
 			return err
 		}
 		if err := h.rule(ctx, tx, id); err != nil {

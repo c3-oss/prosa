@@ -131,28 +131,13 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 		if err != nil {
 			return err
 		}
-		slices.Sort(stopped)
-		for _, id := range stopped {
-			card, err := cardOf(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			if err := h.neverSent(ctx, tx, id); err != nil {
-				return err
-			}
-			if card != 0 {
-				if err := h.rule(ctx, tx, card); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return h.stopOnTheWay(ctx, tx, stopped)
 	})
 }
 
 // neverSent settles a message that was on its way when the run was stopped and
 // that the machine did not take, or else it would go out again.
-func (h *RunnerHandler) neverSent(ctx context.Context, tx pgx.Tx, run string) error {
+func neverSent(ctx context.Context, tx pgx.Tx, run string) error {
 	tag, err := tx.Exec(ctx, `
 		UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run was stopped.', finished_at = NOW()
 		WHERE run_id = $1 AND outcome = '' AND sent_at IS NOT NULL AND started_at IS NULL
@@ -161,6 +146,27 @@ func (h *RunnerHandler) neverSent(ctx context.Context, tx pgx.Tx, run string) er
 		return err
 	}
 	return asBefore(ctx, tx, run, "")
+}
+
+// stopOnTheWay does the same for some runs, and puts their cards where they belong.
+func (h *RunsHandler) stopOnTheWay(ctx context.Context, tx pgx.Tx, ids []string) error {
+	slices.Sort(ids)
+	for _, id := range ids {
+		card, err := cardOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := neverSent(ctx, tx, id); err != nil {
+			return err
+		}
+		if card == 0 {
+			continue
+		}
+		if err := h.rule(ctx, tx, card); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // asBefore gives a queued run without a message to send the state that its last
@@ -184,8 +190,9 @@ func (h *RunnerHandler) orders(ctx context.Context, device string, room int32) (
 		if err := lockWaitingCards(ctx, tx, device); err != nil {
 			return err
 		}
-		// One poll of a machine at a time hands out starts.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR UPDATE`, device); err != nil {
+		// One poll of a machine at a time hands out starts, and none does when the
+		// machine was taken off the list since it asked.
+		if tag, err := tx.Exec(ctx, `SELECT 1 FROM runners WHERE device_id = $1 FOR UPDATE`, device); err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		if err := h.controls(ctx, tx, device, &out); err != nil {
@@ -240,14 +247,62 @@ func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, 
 	return nil
 }
 
-// tooOld saves what waited too long, for its owner to start again.
-func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) error {
+const (
+	// begun is for a run r of which its machine took something.
+	begun = `(r.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM run_messages b WHERE b.run_id = r.id AND b.started_at IS NOT NULL))`
+	// waitsSince is when a message m came to wait for nothing but its machine. The
+	// time that the agent needed for the message before it does not count. One that
+	// was sent and never acknowledged got lost on the way, and waits again.
+	waitsSince = `GREATEST(m.created_at, m.sent_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id))`
+)
+
+// takeOff removes a machine from the list. When it comes back, it starts nothing
+// of what waited for it.
+func (h *RunsHandler) takeOff(ctx context.Context, tx pgx.Tx, device string) error {
+	if err := lockWaitingCards(ctx, tx, device); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM runners WHERE device_id = $1`, device); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `
-		UPDATE run_messages m SET held = TRUE FROM runs r
-		WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NULL AND r.state = 'queued' AND r.started_at IS NULL
-		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
-		RETURNING m.run_id
-	`, device, runs.StartWaits.Seconds())
+		SELECT DISTINCT o.run_id FROM run_orders o JOIN runs r ON r.id = o.run_id WHERE r.device_id = $1 AND o.kind = 'stop' AND o.done_at IS NULL
+	`, device)
+	if err != nil {
+		return err
+	}
+	stopped, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if err := h.stopOnTheWay(ctx, tx, stopped); err != nil {
+		return err
+	}
+	const why = "The machine that this waited for was taken off the list, so it did not start."
+	if err := putAside(ctx, tx, device, 0, why, "Your last message was not sent, because its machine was taken off the list."); err != nil {
+		return err
+	}
+	return h.lateCards(ctx, tx, device, 0, why)
+}
+
+// tooOld puts aside what waited too long.
+func (h *RunsHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) error {
+	const why = "This waited for its machine for more than 12 hours, so it did not start by itself."
+	if err := putAside(ctx, tx, device, runs.StartWaits, why, "Your last message was not sent, because it waited for its machine for more than 12 hours."); err != nil {
+		return err
+	}
+	return h.lateCards(ctx, tx, device, runs.StartWaits, why)
+}
+
+// putAside saves the runs of no card that waited this long, for their owner to start again,
+// with the replies behind them. A reply to a run that began is not sent, and the
+// run is again how it was.
+func putAside(ctx context.Context, tx pgx.Tx, device string, after time.Duration, why, whyReply string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT m.run_id FROM run_messages m JOIN runs r ON r.id = m.run_id
+		WHERE r.device_id = $1 AND r.card_id IS NULL AND r.state = 'queued' AND NOT `+begun+`
+		  AND NOT m.held AND m.outcome = '' AND `+waitsSince+` <= NOW() - make_interval(secs => $2)
+	`, device, after.Seconds())
 	if err != nil {
 		return err
 	}
@@ -256,32 +311,22 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 		return err
 	}
 	for _, id := range old {
-		if _, err := tx.Exec(ctx, `
-			UPDATE runs SET state = 'saved', error = 'This waited for its machine for more than 12 hours, so it did not start by itself.', updated_at = NOW() WHERE id = $1
-		`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE run_messages SET held = TRUE, sent_at = NULL WHERE run_id = $1 AND outcome = ''`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runs SET state = 'saved', error = $2, updated_at = NOW() WHERE id = $1`, id, why); err != nil {
 			return err
 		}
 		if err := tellRun(ctx, tx, id); err != nil {
 			return err
 		}
 	}
-	if err := h.lateReplies(ctx, tx, device); err != nil {
-		return err
-	}
-	return h.lateCards(ctx, tx, device)
-}
-
-// lateReplies are not sent, and their runs are again how they were.
-func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device string) error {
-	const why = "Your last message was not sent, because it waited for its machine for more than 12 hours."
-	rows, err := tx.Query(ctx, `
+	rows, err = tx.Query(ctx, `
 		UPDATE run_messages m SET outcome = 'stopped', error = $3, finished_at = NOW() FROM runs r
-		WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NULL AND r.state = 'queued' AND r.started_at IS NOT NULL
-		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = ''
-		  -- the time that the agent needed for the message before it does not count
-		  AND GREATEST(m.created_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) < NOW() - make_interval(secs => $2)
+		WHERE r.id = m.run_id AND r.device_id = $1 AND r.card_id IS NULL AND (r.state = 'queued' OR $2 = 0) AND `+begun+`
+		  AND NOT m.held AND m.started_at IS NULL AND m.outcome = '' AND `+waitsSince+` <= NOW() - make_interval(secs => $2)
 		RETURNING m.run_id
-	`, device, runs.StartWaits.Seconds(), why)
+	`, device, after.Seconds(), whyReply)
 	if err != nil {
 		return err
 	}
@@ -290,7 +335,7 @@ func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device strin
 		return err
 	}
 	for _, id := range late {
-		if err := asBefore(ctx, tx, id, why); err != nil {
+		if err := asBefore(ctx, tx, id, whyReply); err != nil {
 			return err
 		}
 	}
@@ -464,7 +509,7 @@ func (h *RunnerHandler) Report(ctx context.Context, req *connect.Request[prosav1
 		}
 		var state, outcome, problem string
 		err = tx.QueryRow(ctx, `
-			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
+			SELECT state, error, COALESCE((SELECT outcome FROM run_messages WHERE id = $3 AND run_id = $1 AND started_at IS NOT NULL), '') FROM runs WHERE id = $1 AND device_id = $2 FOR UPDATE
 		`, r.Id, device, req.Msg.MessageId).Scan(&state, &problem, &outcome)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // a run of another machine
@@ -543,12 +588,12 @@ func (h *RunnerHandler) settleMessage(ctx context.Context, tx pgx.Tx, msg *prosa
 	if !ended {
 		return nil
 	}
-	if r.State != runs.Done {
-		// Nothing that waits behind a run that did not go well starts by itself.
-		_, err := tx.Exec(ctx, `
-			UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run ended before it.', finished_at = NOW()
-			WHERE run_id = $1 AND outcome = '' AND (sent_at IS NULL OR started_at IS NULL) AND id <> $2
-		`, r.Id, msg.MessageId)
+	// Nothing that waits behind a run that did not go well starts by itself, and
+	// neither does what was put aside before the machine said that it had begun.
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_messages SET outcome = 'stopped', error = 'Your last message was not sent, because the run ended before it.', finished_at = NOW()
+		WHERE run_id = $1 AND outcome = '' AND (sent_at IS NULL OR started_at IS NULL) AND id <> $2 AND (held OR $3)
+	`, r.Id, msg.MessageId, r.State != runs.Done); err != nil || r.State != runs.Done {
 		return err
 	}
 	_, err := tx.Exec(ctx, `

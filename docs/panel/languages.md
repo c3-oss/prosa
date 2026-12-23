@@ -42,7 +42,8 @@ panel got", where it can be copied into a search or a bug report.
 machine said it. The panel knows the sentences of prosa's own, listed in
 `internal/panel/agents_said.go`, and says them in the owner's language. What an
 agent, git or the system said stays as it is. A test fails when the runner or the
-server no longer says a sentence of the list.
+server no longer says a sentence of the list, and another when they say one that
+the list lacks. A sentence that no page shows is named in that test.
 
 ---
 

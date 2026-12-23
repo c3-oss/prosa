@@ -22,11 +22,14 @@
   });
 
   // --- parts -----------------------------------------------------------------------
+  // select.js puts a button over each select. It has the keyboard, and the list.
+  const isListOpen = select => !!select.closest('.pick')?.querySelector('[aria-expanded="true"]');
+
   // What someone is writing or has chosen.
   const touched = field => {
     if (field.type === 'hidden') return false;
     if (field.type === 'radio' || field.type === 'checkbox') return field.checked !== field.defaultChecked;
-    if (field.tagName === 'SELECT') return [...field.options].some(o => o.selected !== o.defaultSelected);
+    if (field.tagName === 'SELECT') return isListOpen(field) || [...field.options].some(o => o.selected !== o.defaultSelected);
     return field === document.activeElement || field.value !== field.defaultValue;
   };
   const inUse = form => [...form.querySelectorAll('input, textarea, select')].some(touched);
@@ -81,6 +84,8 @@
     return () => {
       opened.forEach(id => part.querySelector('[aria-controls="' + CSS.escape(id) + '"]')?.setAttribute('aria-expanded', 'true'));
       if (!active || active.isConnected || part.contains(document.activeElement)) return;
+      // The button over a select comes in a moment, and select.js gives it the keyboard.
+      if (active.id && active.matches('.pick-open') && part.querySelector('select#' + CSS.escape(active.id.replace(/-pick$/, '')))) return;
       const same = like()[at];
       if (!same) part.tabIndex = -1;
       (same || part).focus({ preventScroll: true });
@@ -133,7 +138,7 @@
   // --- what comes under somebody's finger -------------------------------------------------
   // A button that came or moved a moment ago is not the one that was aimed at.
   const fresh = new WeakMap();
-  const buttons = () => [...document.querySelectorAll('form[data-send] button:not([hidden])')].filter(b => !b.form.action.endsWith('/stop'));
+  const buttons = () => [...document.querySelectorAll(':is(form[data-send], .run-new) button:not([hidden], .pick-open)')].filter(b => !b.form.action.endsWith('/stop'));
   const places = () => new Map(buttons().map(button => [button, button.getBoundingClientRect()]));
   function guard(before) {
     buttons().forEach(button => {
@@ -267,7 +272,7 @@
   // --- the form that starts a run --------------------------------------------------------
   // A choice changes what else can be chosen, and the server knows how. What
   // somebody chose while it answered is asked again, and never overwritten.
-  const drawing = new WeakMap(), held = new WeakSet();
+  const drawing = new WeakMap(), held = new WeakMap(); // held: the press that waits for the settings
   const stale = new WeakSet(); // forms with settings that belong to an earlier choice
 
   function choices(form) {
@@ -291,6 +296,7 @@
 
   // The field that somebody is in stays, with what the server says about it.
   function takeOver(field, news) {
+    field = field.matches('.pick') ? field.querySelector('select') : field;
     if (field.tagName === 'SELECT') {
       const { value } = news;
       field.replaceChildren(...news.childNodes);
@@ -315,13 +321,16 @@
       }
       if (choices(form) !== asked) continue;
       failures.settle('settings');
-      const field = document.activeElement, kept = new Map(), old = form.querySelector('#run-settings');
+      const kept = new Map(), old = form.querySelector('#run-settings');
+      const pick = document.activeElement.closest('.pick'), field = pick?.querySelector('select') || document.activeElement;
       if (field.name && old.contains(field)) {
         const same = field.type === 'radio' ? '[value="' + CSS.escape(field.value) + '"]' : '';
         const news = next.querySelector('[name="' + CSS.escape(field.name) + '"]' + same);
-        if (news) kept.set(field, news);
+        if (news) kept.set(pick || field, news);
       }
+      const before = places();
       renew(old, next, kept, takeOver);
+      guard(before);
       stale.delete(form);
       return true;
     }
@@ -335,23 +344,30 @@
   document.addEventListener('change', ev => {
     const form = ev.target.form;
     if (!form?.querySelector('#run-settings')) return;
-    tell(form);
     if (['project', 'agent', 'in_place'].includes(ev.target.name)) redraw(form);
   });
 
-  // Starting waits for the settings, and only goes on with what was in sight.
-  // Without them it starts nothing.
+  // What was told goes when somebody chooses, and not when they leave a field on
+  // the way to a button, which would move away from under them.
+  document.addEventListener('input', ev => { if (ev.target.name !== 'prompt' && ev.target.form) tell(ev.target.form); });
+
+  // Starting waits for the settings, and only goes on with what was in sight and
+  // written when the button was pressed. Without them it starts nothing. Of two
+  // buttons, the one pressed last counts.
   async function startWhenDrawn(form, button) {
-    if (held.has(form)) return;
-    held.add(form);
+    tell(form);
+    const text = form.elements.prompt, waits = held.get(form);
+    waits?.button?.classList.remove('is-used');
     button?.classList.add('is-used');
-    const before = choices(form);
-    const drawn = await redraw(form);
+    held.set(form, { button, chose: choices(form), wrote: text.value });
+    if (waits) return;
+    const drawn = await redraw(form), press = held.get(form);
     held.delete(form);
-    button?.classList.remove('is-used');
+    press.button?.classList.remove('is-used');
     if (!drawn) return;
-    if (choices(form) === before) form.requestSubmit(button);
-    else tell(form, t('The settings changed with what you chose. Look at them, then press the button again.'));
+    if (choices(form) !== press.chose) tell(form, t('The settings changed with what you chose. Look at them, then press the button again.'));
+    else if (text.value !== press.wrote) tell(form, t('You went on writing, so nothing was sent. Press the button again when you are done.'));
+    else form.requestSubmit(press.button);
   }
 
   // --- an answer says all that it should -------------------------------------------------
@@ -391,6 +407,10 @@
     if (form.ariaBusy) return;
     form.ariaBusy = 'true';
     button?.classList.add('is-used');
+    // The keyboard of a phone goes now. After the answer, the focus is where the
+    // person went meanwhile, and that may be another draft.
+    const field = document.activeElement?.matches('input, textarea') && form.contains(document.activeElement) && document.activeElement;
+    if (field) field.blur();
     const body = new URLSearchParams(new FormData(form, button)), text = body.toString();
     if (form.dataset.send === 'clear') {
       if (named.get(form)?.text !== text) named.set(form, { text, name: newName() });
@@ -410,7 +430,7 @@
       const had = body.get('freedom'), now = chosen(form);
       if (written(new FormData(form, button)) === written(text)) {
         form.reset();
-        if (!('stay' in form.dataset)) document.activeElement?.blur?.();
+        if (field?.isConnected && 'stay' in form.dataset && document.activeElement === document.body) field.focus({ preventScroll: true });
       }
       // The next reply starts with what this one had, but never with Full.
       if (now !== had) form.querySelectorAll('[name="freedom"]').forEach(field => { field.checked = field.value === now; });
@@ -420,6 +440,7 @@
       refresh();
       return;
     }
+    if (field?.isConnected && document.activeElement === document.body) field.focus({ preventScroll: true });
     const version = answer?.status === 409 && form.elements.version;
     if (version) {
       // Somebody else was faster. The page shows theirs above the draft, and

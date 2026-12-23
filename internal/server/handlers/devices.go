@@ -20,10 +20,11 @@ import (
 type DevicesHandler struct {
 	prosav1connect.UnimplementedDevicesServiceHandler
 	Pool *pgxpool.Pool
+	runs *RunsHandler
 }
 
 func NewDevicesHandler(pool *pgxpool.Pool) *DevicesHandler {
-	return &DevicesHandler{Pool: pool}
+	return &DevicesHandler{Pool: pool, runs: &RunsHandler{pool: pool}}
 }
 
 // List returns every device row known to the server. Revoked devices
@@ -150,6 +151,9 @@ func (h *DevicesHandler) Revoke(ctx context.Context, req *connect.Request[prosav
 		`UPDATE devices SET revoked_at = $1 WHERE id = $2`,
 		now, target,
 	); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := h.runs.takeOff(ctx, tx, target); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
