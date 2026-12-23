@@ -21,6 +21,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
 const testRocket, testAnvil = "git@github.com:acme/rocket.git", "git@github.com:acme/anvil.git"
@@ -514,6 +515,20 @@ func TestSearchListsEveryMatchOnce(t *testing.T) {
 	require.Equal(t, all[1:], search(func(s *fakeServer) {
 		s.push(all[0], "", testRocket, noon.AddDate(0, 0, -2), 1)
 	}), "the first one is no match any more")
+}
+
+// The list may be older than the family.
+func TestAnOpenSubagentShowsItsParentOfNow(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("lead", "", testRocket, noon, 1)
+	server.push("one", "lead", testRocket, noon.Add(time.Minute), 1)
+	server.push("two", "lead", testRocket, noon.Add(2*time.Minute), 1)
+	getPage(t, p, "/sessions?last=7d")
+	server.byID["lead"].LastActivityAt = timestamppb.New(noon.Add(3 * time.Hour))
+	require.Contains(t, getPage(t, p, "/sessions/one"), render.HumanDuration(3*time.Hour))
 }
 
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {

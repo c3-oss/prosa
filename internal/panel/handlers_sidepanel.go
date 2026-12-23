@@ -269,8 +269,10 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	if sibs := rel.siblings; len(sibs) > 0 {
 		if len(children) == 0 {
 			family, trunk = sibs, nil
-			if f := p.index.loaded().ids[parentID]; f != nil {
-				trunk = f.S
+			if resp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: parentID, TurnLimit: 1})); err != nil {
+				slog.Warn("side panel parent failed", "id", parentID, "err", err)
+			} else {
+				trunk = resp.Msg.Session
 			}
 		}
 		if i := slices.IndexFunc(sibs, func(s *prosav1.Session) bool { return s.Id == id }); i >= 0 {
