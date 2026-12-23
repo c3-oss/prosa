@@ -24,7 +24,7 @@ func TestHomeListsDays(t *testing.T) {
 	for _, want := range []string{
 		"50% of your sessions were in rocket", "Yesterday", "prompt one", "prompt three", `place=acme%2Frocket`,
 		`href="/projects/acme/rocket?last=30d"`, `href="/?date=`,
-		`<symbol id="mark-codex"`, `<use href="#mark-codex"/></svg>Codex</span>`,
+		`<symbol id="mark-codex"`, `<use href="#mark-codex"/></svg><span>Codex</span></span>`,
 	} {
 		require.Contains(t, body, want)
 	}

@@ -626,6 +626,7 @@
   text-overflow: ellipsis;
 }
 
+.line-what,
 .line-meta {
   display: contents;
 }
@@ -659,9 +660,16 @@
 :is(.line-agent, .sp-facts) .mark {
   width: 14px;
   height: 14px;
-  margin-right: 6px;
   color: var(--text-1);
   vertical-align: -2px;
+}
+
+.sp-facts .mark {
+  margin-right: 6px;
+}
+
+.line-agent > span:last-child {
+  margin-left: 6px;
 }
 
 :is(.line-agent, .sp-facts) .mark-letter {
@@ -712,9 +720,22 @@
     padding-block: 7px;
   }
 
+  .line-what {
+    display: flex;
+    flex: 1 0 calc(100% - var(--when) - 12px);
+    gap: 10px;
+    align-items: baseline;
+  }
+
+  .line-marks {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    justify-content: flex-end;
+    max-width: 45%;
+  }
+
   .line-title {
     display: -webkit-box;
-    flex: 1 0 calc(100% - var(--when) - 12px);
     white-space: normal;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -724,8 +745,7 @@
   .line-meta {
     display: flex;
     flex: 1 0 100%;
-    flex-wrap: wrap;
-    gap: 0 14px;
+    gap: 12px;
     align-items: center;
     padding-left: calc(var(--when) + 12px);
     font-size: var(--text-xs);
@@ -733,6 +753,11 @@
 
   .line-meta > * {
     flex: none;
+  }
+
+  .line-agent {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .line-spend {
@@ -749,12 +774,28 @@
     margin-left: auto;
   }
 
-  .line:has(.line-place) .line-title {
+  .line:has(.line-place) .line-what {
     flex-basis: 100%;
   }
 
   .line:has(.line-place) .line-meta {
     padding-left: 0;
+  }
+}
+
+/* The figures stay on one line, so the icon alone says which agent it was. The
+   name is still there for a screen reader. */
+@container lines (max-width: 350px) {
+  .line:not(:has(.line-place)) .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@container lines (max-width: 300px) {
+  .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 

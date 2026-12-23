@@ -69,10 +69,10 @@
 {{define "session-line"}}<li><a class="line" href="{{.URL}}" title="{{.Full}}">{{template "session-cells" .}}</a></li>{{end}}
 {{define "session-cells"}}<time class="line-when"{{if .WhenFull}} title="{{.WhenFull}}"{{end}}>{{.When}}</time>
   {{if .Place}}<span class="line-place"><span class="plate {{.Land}}" title="{{.Place}}">{{.Place}}</span></span>{{end}}
-  <span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full}}</span>
+  <span class="line-what"><span class="line-title{{if not .Plain}} is-tool{{end}}">{{or .Title .Full}}</span>
+    {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{n .Subagents "{n} subagent|{n} subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}</span>
   <span class="line-meta">
-    {{if or .Kinds .Subagents}}<span class="line-marks">{{range .Kinds}}{{kindBadge .}}{{end}}{{if .Subagents}}<span class="subs" title="{{n .Subagents "{n} subagent|{n} subagents"}}">{{template "i-branch"}}{{grouped .Subagents}}</span>{{end}}</span>{{end}}
-    <span class="line-agent">{{.Mark}}{{.Agent}}</span>
+    <span class="line-agent">{{.Mark}}<span>{{.Agent}}</span></span>
     {{if .Device}}<span class="line-device">{{.Device}}</span>{{end}}
     <span class="line-length">{{.Length}}</span>
     <span class="line-tokens" title="{{.TokensFull}}{{.With}}">{{if ne .Tokens "0"}}{{.Tokens}}{{end}}</span>
