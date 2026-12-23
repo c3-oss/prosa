@@ -66,9 +66,10 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 	if push != nil {
 		push.logger = i.log
 	}
-	out := runner.Conversation{Sent: push != nil}
+	out := runner.Conversation{Sent: push != nil, Turns: -1}
 	var problems []error
-	for _, file := range files {
+	own := ""
+	for n, file := range files {
 		res, err := imp.Import(ctx, file, i.store, importer.ImportOptions{Profile: profile, Logger: i.log})
 		if errors.Is(err, os.ErrNotExist) {
 			continue // the agent moved it
@@ -88,6 +89,9 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 		if out.Folder == "" && sess.ProjectPath != nil {
 			out.Folder = *sess.ProjectPath
 		}
+		if n == 0 { // the others are of its helpers
+			own = sess.ID
+		}
 		if usd := pricing.SessionCost(sess).USD; usd != nil {
 			out.Cost += *usd
 		}
@@ -101,6 +105,12 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 			out.Sent = false
 		default:
 			i.sent[sess.ID] = sess.RawHash
+		}
+	}
+	if own != "" {
+		var err error
+		if out.Turns, err = i.store.CountTurns(ctx, own); err != nil {
+			problems = append(problems, err)
 		}
 	}
 	return out, errors.Join(problems...)

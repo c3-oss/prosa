@@ -28,6 +28,9 @@ type Conversation struct {
 	Sent bool    // the server has it
 	// Folder is where the conversation takes place.
 	Folder string
+	// Turns are the ones of the session itself, without those of its helpers, or
+	// -1 when prosa does not keep the session yet.
+	Turns int64
 }
 
 // Options are the parts that a runner gets from outside.

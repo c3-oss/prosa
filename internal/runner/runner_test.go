@@ -177,7 +177,8 @@ func (l *lab) start() {
 			l.sent = append(l.sent, files...)
 		}
 		// Every message of the agent costs a dollar.
-		return Conversation{Cost: float64(max(0, len(transcript(files))-1)), Sent: !l.offline, Folder: orElse(l.from, l.repo)}, nil
+		said := len(transcript(files))
+		return Conversation{Cost: float64(max(0, said-1)), Sent: !l.offline, Folder: orElse(l.from, l.repo), Turns: int64(said)}, nil
 	}})
 	require.NoError(l.t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -241,6 +242,7 @@ func TestARunFromStartToEndAndOn(t *testing.T) {
 	require.Equal(t, int32(1), got.FilesChanged)
 	require.Equal(t, "+two\n", l.s.last[got.Id].Changes[0].Patch[strings.Index(l.s.last[got.Id].Changes[0].Patch, "+two"):])
 	require.NotEmpty(t, l.s.live, "the text can be read while it is written")
+	require.Equal(t, new(int64(0)), l.s.last[got.Id].TurnsBefore, "a new session has nothing before it")
 	require.Empty(t, got.LiveText)
 	require.NoFileExists(t, filepath.Join(l.repo, "b.txt"), "the project is as it was")
 
@@ -250,6 +252,7 @@ func TestARunFromStartToEndAndOn(t *testing.T) {
 	require.InDelta(t, 4, again.Run.CostUsd, 0)
 	require.InDelta(t, 2, again.MessageCostUsd, 0)
 	require.Len(t, l.conversation(again.Run), 5, "one session has it all")
+	require.Equal(t, new(int64(3)), again.TurnsBefore)
 
 	l.order(got.Id, runs.OrderKeep, nil)
 	kept := l.wait(got.Id, func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept }).Run
@@ -278,6 +281,7 @@ func TestTheMachineRefusesWhatItDoesNotAllow(t *testing.T) {
 		got := l.wait(id, in(runs.Failed)).Run
 		require.NotEmpty(t, got.Error, id)
 		require.Empty(t, got.SessionId, id)
+		require.Equal(t, new(int64(-1)), l.s.last[id].TurnsBefore, "the agent never got it")
 	}
 	require.NoFileExists(t, filepath.Join(l.home, "ran"))
 	entries, err := ReadLog(filepath.Join(l.home, "prosa", "runner"), 100)

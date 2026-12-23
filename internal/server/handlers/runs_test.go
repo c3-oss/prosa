@@ -351,6 +351,22 @@ func TestTheMachineSaysWhereAndWhetherAllArrived(t *testing.T) {
 	require.True(t, l.create(t, req).InPlace)
 }
 
+func TestAMessageKnowsWhereItBegins(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+	l.poll(t, l.poll(t)[0].Key)
+	m := l.get(t, run.Id).Messages[0].Id
+	require.Nil(t, l.get(t, run.Id).Messages[0].TurnsBefore, "the machine has not said it yet")
+	for seq, before := range []*int64{new(int64(-1)), new(int64(0)), new(int64(7)), nil} {
+		_, err := l.studio.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{
+			Run: &prosav1.Run{Id: run.Id, State: runs.Running}, MessageId: m, Seq: int64(seq + 1), TurnsBefore: before,
+		}))
+		require.NoError(t, err)
+		require.Equal(t, before, l.get(t, run.Id).Messages[0].TurnsBefore)
+	}
+}
+
 func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)

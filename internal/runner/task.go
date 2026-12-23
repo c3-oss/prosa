@@ -83,6 +83,7 @@ func (t *task) begin(o *prosav1.RunOrder) bool {
 	t.rec.Run = &runJSON{now}
 	t.rec.Message, t.rec.Started = o.Message.Id, append(t.rec.Started, o.Message.Id)
 	t.rec.Synced, t.rec.Reported, t.rec.Rules, t.rec.Process = false, false, nil, process{}
+	t.rec.TurnsBefore = new(int64(-1))
 	if err := t.r.disk.save(t.rec); err != nil {
 		t.r.Log.Error("cannot write what is about to start, so it does not", "run", now.Id, "err", err)
 		t.rec.Started = t.rec.Started[:len(t.rec.Started)-1]
@@ -128,6 +129,7 @@ func (t *task) report(ctx context.Context) error {
 	req := &prosav1.ReportRequest{
 		Run: proto.Clone(t.rec.Run.Run).(*prosav1.Run), MessageId: t.rec.Message, Seq: t.seq,
 		MessageCostUsd: max(0, t.rec.Run.CostUsd-t.rec.AtStart), HasChanges: t.newChanges, Changes: t.changes,
+		TurnsBefore: t.rec.TurnsBefore,
 	}
 	req.Run.Unsent = runs.Ended(req.Run.State) && !t.rec.Synced
 	if folder := t.rec.Run.Folder; !t.r.config().open(folder) {

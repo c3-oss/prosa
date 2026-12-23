@@ -45,6 +45,12 @@ agent ──▶ its session file ──▶ importer ──▶ store ──▶ pu
 - The runner knows the session's ID. Claude Code gets one before it starts, and
   Codex and Grok Build say theirs first. The run stores it.
 - Codex sessions are persistent. Without that there is no file to import.
+- A message knows its place in the transcript. The runner reads the session
+  before it hands a message over, so it knows how many turns there are, and says
+  so in its reports (`turns_before`). What belongs to the message begins after
+  that many. In a new session that is 0. It is -1 until the agent gets the
+  message. A machine that does not say leaves it out, and only then is the place
+  guessed from the words and the time.
 - Events only say how the run stands. When they are lost, the transcript is
   still complete.
 - Text that is being written shows below the transcript, and goes when the

@@ -27,7 +27,10 @@ type record struct {
 	Before   float64 `json:"before"`
 	AtStart  float64 `json:"at_start"`
 	Measured bool    `json:"measured"`
-	Found    bool    `json:"found"` // the agent has a file for the conversation
+	// TurnsBefore is how many turns the session had before this message: -1 until
+	// the agent gets it, and nil when nobody knows.
+	TurnsBefore *int64 `json:"turns_before,omitempty"`
+	Found       bool   `json:"found"` // the agent has a file for the conversation
 	// Touched is when the agent of this run wrote to the conversation last.
 	Touched  time.Time `json:"touched"`
 	Process  process   `json:"process"`

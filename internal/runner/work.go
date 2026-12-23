@@ -134,7 +134,7 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 	}
 
 	// The conversation to go on with.
-	resume := false
+	resume, before := false, new(int64(0))
 	if run.SessionId != "" {
 		files := k.files(home, run.SessionId)
 		resume = len(files) > 0
@@ -154,6 +154,9 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 				t.r.disk.log(entry)
 				return failed(errors.New("this session took place in a folder that is not open to prosa on this machine"))
 			}
+			if before = &got.Turns; got.Turns < 0 {
+				before = nil
+			}
 			t.mu.Lock()
 			// What was spent in it without this run is not of this run.
 			t.rec.Before = max(t.rec.Before, got.Cost-run.CostUsd)
@@ -172,7 +175,7 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 		return failed(err)
 	}
 	t.mu.Lock()
-	t.rec.Measured, t.rec.AtStart = true, run.CostUsd
+	t.rec.Measured, t.rec.AtStart, t.rec.TurnsBefore = true, run.CostUsd, before
 	run.SessionId = id
 	run.LimitUsd = limit
 	work := t.rec.Work

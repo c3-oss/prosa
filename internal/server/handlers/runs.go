@@ -509,10 +509,7 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 		}
 	}
 	out := &prosav1.GetRunResponse{Run: run}
-	rows, err := h.pool.Query(ctx, `
-		SELECT id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd
-		FROM run_messages WHERE run_id = $1 ORDER BY id
-	`, run.Id)
+	rows, err := h.pool.Query(ctx, `SELECT `+messageColumns+` FROM run_messages WHERE run_id = $1 ORDER BY id`, run.Id)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -534,13 +531,15 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 	return connect.NewResponse(out), nil
 }
 
+const messageColumns = `id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd, turns_before`
+
 func scanRunMessage(row pgx.Row) (*prosav1.RunMessage, error) {
 	var (
 		m                 prosav1.RunMessage
 		created           time.Time
 		started, finished *time.Time
 	)
-	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd); err != nil {
+	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd, &m.TurnsBefore); err != nil {
 		return nil, err
 	}
 	m.CreatedAt, m.StartedAt, m.FinishedAt = timestamppb.New(created), stampOrNil(started), stampOrNil(finished)
