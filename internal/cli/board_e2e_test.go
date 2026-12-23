@@ -187,6 +187,9 @@ func TestAPersonWithATerminal(t *testing.T) {
 	require.Contains(t, l.must("runner", "skills"), "No skill with scripts is allowed")
 
 	require.Contains(t, l.must("crew", "new", "Builder", "--agent", "claude", "--freedom", "edit", "--skill", "tidy", "--about", "Builds things"), "Made Builder. It may edit")
+	l.must("crew", "new", "Heron", "--agent", "grok")
+	require.Contains(t, l.must("crew", "show", "Heron"), "grok-build")
+	l.must("crew", "remove", "Heron")
 	_, err = l.prosa("crew", "new", "Nobody")
 	require.ErrorContains(t, err, "--agent")
 	require.Contains(t, l.must("crew"), "Builder\tclaude-code\tedit\t0\t0.00\tBuilds things")
