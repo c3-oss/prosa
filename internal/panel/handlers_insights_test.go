@@ -63,52 +63,16 @@ func TestBuildScheduleKPIsEmpty(t *testing.T) {
 	require.Equal(t, "—", s.BusiestDay)
 }
 
-func TestBuildStreaks(t *testing.T) {
+func TestActiveDays(t *testing.T) {
 	t.Parallel()
-	trailing := []*prosav1.AnalyticsRow{
-		aRow("2026-06-04", "claude-code", "1"),
+	share, counts := activeDays([]*prosav1.AnalyticsRow{
 		aRow("2026-06-05", "claude-code", "2"),
 		aRow("2026-06-06", "", "0"),
 		aRow("2026-06-07", "claude-code", "1"),
 		aRow("2026-06-08", "codex", "1"),
 		aRow("2026-06-09", "claude-code", "3"),
-	}
-	window := []*prosav1.AnalyticsRow{
-		aRow("2026-06-05", "claude-code", "2"),
-		aRow("2026-06-06", "", "0"),
-		aRow("2026-06-07", "claude-code", "1"),
-		aRow("2026-06-08", "codex", "1"),
-		aRow("2026-06-09", "claude-code", "3"),
-	}
-	s := buildStreaks(trailing, window)
-	require.Equal(t, "3 days", s.Current) // 06-07..06-09
-	require.Equal(t, "3 days", s.Longest)
-	require.Equal(t, "80%", s.ActivePct) // 4 of 5
-	require.Equal(t, "4 / 5 days", s.ActiveDays)
-}
-
-func TestBuildStreaksQuietTodayFallsBackToYesterday(t *testing.T) {
-	t.Parallel()
-	trailing := []*prosav1.AnalyticsRow{
-		aRow("2026-06-07", "claude-code", "1"),
-		aRow("2026-06-08", "claude-code", "1"),
-		aRow("2026-06-09", "", "0"), // nothing yet today
-	}
-	s := buildStreaks(trailing, trailing)
-	require.Equal(t, "2 days", s.Current)
-}
-
-// Samoa went from 29 to 31 December 2011.
-func TestStreaksPassASkippedDate(t *testing.T) {
-	zone(t, "Pacific/Apia")
-	from := time.Date(2011, 12, 28, 12, 0, 0, 0, time.Local)
-	var facts []*fact
-	for i := range 4 { // the 28th, 29th, 31st and 1st
-		facts = append(facts, testFact(strconv.Itoa(i), "", from.Add(time.Duration(i)*24*time.Hour), time.Hour, 1))
-	}
-	rows := dayRows(facts, from, from.Add(3*24*time.Hour))
-	s := buildStreaks(rows, rows)
-	require.Equal(t, []string{"4 days", "4 days", "4 / 4 days"}, []string{s.Current, s.Longest, s.ActiveDays})
+	})
+	require.Equal(t, []string{"80%", "4 / 5 days"}, []string{share, counts})
 }
 
 func TestBuildDurations(t *testing.T) {

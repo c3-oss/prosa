@@ -121,7 +121,6 @@ type insightsScope struct {
 	reports insightsReports
 	facts   []*fact
 	prev    []*fact // the window before, empty on "all"
-	year    []*fact // the trailing 53 weeks, for the time topic only
 	total   *tally
 	before  *tally
 	fam     *families
@@ -152,10 +151,6 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	if !win.prevSince.IsZero() {
 		loadFrom = win.prevSince
 	}
-	yearSince := heatmapStart(win.now)
-	if slug == topicTime && yearSince.Before(loadFrom) {
-		loadFrom = yearSince
-	}
 	sel := pickFilters(q)
 	s := &insightsScope{insightsWindow: win}
 	s.held, err = p.index.Read(r.Context(), loadFrom)
@@ -178,9 +173,6 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	s.facts = foldSubagents(s.pick(win.since, win.until), s.held.up)
 	if !win.prevSince.IsZero() {
 		s.prev = s.pick(win.prevSince, win.since.Add(-1))
-	}
-	if slug == topicTime {
-		s.year = s.pick(yearSince, win.until)
 	}
 	s.total, s.before = sumFacts(s.facts), sumFacts(s.prev)
 
@@ -208,7 +200,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	if slug != topicSummary {
 		data["Title"] = label
 	}
-	if len(s.facts) > 0 || slug == topicTime {
+	if len(s.facts) > 0 {
 		data["View"] = s.view(slug)
 	}
 	p.render(w, r, "insights", data)

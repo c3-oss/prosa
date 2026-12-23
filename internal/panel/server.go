@@ -371,7 +371,7 @@ func templateFuncs() template.FuncMap {
 
 // pluralize returns "<n> <singular>" when n == 1 and "<n> <plural>" otherwise.
 // Used by templates so user-facing strings stay grammatical for both the
-// 1-session day in a 7d heatmap and the 200-session day in a 1y view.
+// 1-session day in a week and the 200-session day in a 1y view.
 func pluralize(n int64, singular, plural string) string {
 	if n == 1 {
 		return "1 " + singular

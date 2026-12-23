@@ -399,42 +399,6 @@ func TestBuildUsage_AllZero_ReturnsEmpty(t *testing.T) {
 	require.Equal(t, "n/a", costSummaryLabel(usageReportCost(rows)))
 }
 
-func TestBuildHeatmap_PerAgentBreakdown(t *testing.T) {
-	// Two adjacent days: one with three agents, one empty.
-	rows := []*prosav1.AnalyticsRow{
-		{Values: []string{"2026-05-22", "claude-code", "4"}},
-		{Values: []string{"2026-05-22", "codex", "5"}},
-		{Values: []string{"2026-05-22", "gemini", "3"}},
-		{Values: []string{"2026-05-23", "", "0"}}, // empty day from server
-	}
-	view := buildHeatmap(rows)
-	require.Equal(t, int64(12), view.Total)
-	require.Equal(t, int64(12), view.Max)
-
-	// Cells include leading blanks (weekday alignment) + the two day cells.
-	var found2022, found2023 *heatmapCell
-	for i := range view.Cells {
-		c := &view.Cells[i]
-		switch c.Date {
-		case "2026-05-22":
-			found2022 = c
-		case "2026-05-23":
-			found2023 = c
-		}
-	}
-	require.NotNil(t, found2022)
-	require.Equal(t, int64(12), found2022.Count)
-	require.Len(t, found2022.Agents, 3)
-	require.Equal(t, "codex", found2022.Agents[0].Name)
-	require.Equal(t, int64(5), found2022.Agents[0].Count)
-	require.Equal(t, "claude-code", found2022.Agents[1].Name)
-	require.Equal(t, "gemini", found2022.Agents[2].Name)
-
-	require.NotNil(t, found2023)
-	require.Equal(t, int64(0), found2023.Count)
-	require.Empty(t, found2023.Agents)
-}
-
 func TestPickDeviceNames(t *testing.T) {
 	q, _ := url.ParseQuery("device=alpha&device=&device=beta&device=%20%20")
 	got := pickDeviceNames(q)

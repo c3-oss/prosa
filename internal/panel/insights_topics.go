@@ -52,8 +52,7 @@ type timeView struct {
 	Schedule               scheduleView
 	Hours                  charts.Spec
 	PeakHour, PeakSessions string
-	Heatmap                heatmapView
-	Streaks                streaksView
+	Active, ActiveNote     string
 	Durations              durationsView
 }
 
@@ -72,14 +71,13 @@ func (s *insightsScope) timeTopic() timeView {
 	if s.last == "all" && len(s.facts) > 0 {
 		since = s.facts[len(s.facts)-1].Start
 	}
-	year := dayRows(s.year, heatmapStart(s.now), s.until)
+	active, note := activeDays(dayRows(s.facts, since, s.until))
 	return timeView{
 		Text: timeSentence(grid), Punchcard: punch, Schedule: buildScheduleKPIs(grid),
 		Hours: hours.Chart, PeakHour: hours.Chart.Labels[peak],
 		PeakSessions: pluralize(int64(hours.Chart.Datasets[0].Values[peak]), "session", "sessions"),
-		Heatmap:      buildHeatmap(year),
-		Streaks:      buildStreaks(year, dayRows(s.facts, since, s.until)),
-		Durations:    buildDurations(s.facts),
+		Active:       active, ActiveNote: note,
+		Durations: buildDurations(s.facts),
 	}
 }
 
@@ -223,12 +221,10 @@ func (s *insightsScope) delegationText() []textPart {
 
 type issuesTopicView struct {
 	issuesView
-	Text     []textPart
-	Models   []barRow
-	Delta    *kpiDelta
-	Before   string
-	Sessions string
-	Recent   []sessionLine
+	Text   []textPart
+	Models []barRow
+	Before string // what the window before had
+	Recent []sessionLine
 }
 
 // checked is how many sessions the error counts were taken from. It comes from
@@ -258,12 +254,11 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	v := issuesTopicView{
 		issuesView: buildIssues(byModel, ran),
 		Models:     flaggedModels(byModel, 10),
-		Before:     windowBefore(s.last), Sessions: formatPanelInt(ran),
 	}
 	v.Text = issueSentence(v.issuesView, ran)
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
-		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
+		v.Before = formatPanelInt(before) + " flagged in " + windowBefore(s.last)
 	}
 	// The report may be older. Which sessions are the latest, and when they
 	// started, is its word, and a session that has left the selection since stays

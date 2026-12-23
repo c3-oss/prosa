@@ -198,7 +198,7 @@
   }
 
   const blockAt = target => {
-    const found = target.closest?.('[title], [data-tip], .heatmap-cell[data-date]');
+    const found = target.closest?.('[title], [data-tip], .punchcard-cell[data-date]');
     return held?.block.contains(target) && !(found && held.block.contains(found)) ? held.block : found;
   };
 
@@ -214,7 +214,7 @@
   });
   document.documentElement.addEventListener('mouseleave', leave);
   document.addEventListener('focusin', ev => {
-    const block = ev.target.closest?.('[title], [data-tip], .heatmap-cell[data-date]');
+    const block = ev.target.closest?.('[title], [data-tip], .punchcard-cell[data-date]');
     if (block !== ev.target || !stepped || !block.matches(':focus-visible')) return;
     if (isColor(block) || block.dataset.tip !== undefined || !block.textContent.trim()) hold(block);
   });
