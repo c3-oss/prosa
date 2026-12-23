@@ -76,6 +76,10 @@
   scrollbar-width: thin;
 }
 
+.feed > .notice {
+  margin-bottom: var(--space-3);
+}
+
 .search {
   display: flex;
   gap: 6px;

@@ -86,7 +86,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	last, defaultLast := p.resolvePageWindow(r, windowPageProfiles)
 	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		win.fail(w, r, err)
+		p.windowFailed(w, r, win, err)
 		return
 	}
 	c := pickFilters(q)

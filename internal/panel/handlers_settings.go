@@ -74,7 +74,7 @@ func (p *Panel) handleKeep(w http.ResponseWriter, r *http.Request) {
 	defer p.lookSave.Unlock()
 	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "key", key, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -104,7 +104,7 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 	l, unread := p.loadLook(r.Context(), s.Email)
 	if err := p.setPreferenceValue(r.Context(), s.Email, key, value); err != nil {
 		slog.Error("preferences.set failed", "email", s.Email, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	if unread != nil {
@@ -147,7 +147,7 @@ func (p *Panel) handleSetDefaultWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("preferences.window failed", "email", s.Email, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	if r.Header.Get("HX-Request") != "" {
@@ -237,7 +237,7 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 		if err := p.deletePreferenceValue(r.Context(), s.Email, key); err != nil {
 			slog.Error("preferences.reset failed", "email", s.Email, "key", key, "err", err)
 			p.forgetLook(s.Email)
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			p.unavailable(w, r, err)
 			return
 		}
 	}

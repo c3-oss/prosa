@@ -136,7 +136,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/insights"), "/")
 	label, ok := topicLabel(slug)
 	if !ok {
-		http.NotFound(w, r)
+		p.missing(w, r)
 		return
 	}
 	r, devices := p.withDevices(r)
@@ -164,7 +164,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("insights failed", "topic", slug, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 

@@ -38,13 +38,13 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
 	if err != nil {
 		slog.Error("devices.list failed", "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	last, defaultLast := p.resolvePageWindow(r, windowPageDevices)
 	win, err := p.loadWindow(r, last, nil)
 	if err != nil {
-		win.fail(w, r, err)
+		p.windowFailed(w, r, win, err)
 		return
 	}
 	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)
@@ -155,14 +155,14 @@ func (p *Panel) handleDevicesAction(w http.ResponseWriter, r *http.Request) {
 		if _, err := p.clients.Devices.Rename(r.Context(),
 			connect.NewRequest(&prosav1.RenameRequest{Id: id, FriendlyName: name})); err != nil {
 			slog.Error("rename rpc failed", "id", id, "err", err)
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			p.unavailable(w, r, err)
 			return
 		}
 	case "revoke":
 		if _, err := p.clients.Devices.Revoke(r.Context(),
 			connect.NewRequest(&prosav1.RevokeRequest{Id: id})); err != nil {
 			slog.Error("revoke rpc failed", "id", id, "err", err)
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			p.unavailable(w, r, err)
 			return
 		}
 	default:

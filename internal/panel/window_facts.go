@@ -127,7 +127,7 @@ func (p *Panel) loadWindow(r *http.Request, last string, reach func(since time.T
 	return win, nil
 }
 
-func (win factWindow) fail(w http.ResponseWriter, r *http.Request, err error) {
+func (p *Panel) windowFailed(w http.ResponseWriter, r *http.Request, win factWindow, err error) {
 	if r.Context().Err() != nil {
 		return // the page was closed
 	}
@@ -136,7 +136,7 @@ func (win factWindow) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	slog.Error("session index failed", "err", err)
-	http.Error(w, err.Error(), http.StatusBadGateway)
+	p.unavailable(w, r, err)
 }
 
 // now applies ff to this window.
@@ -175,7 +175,7 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 	last, defaultLast := p.resolvePageWindow(r, page)
 	win, err := p.loadWindow(r, last, reach)
 	if err != nil {
-		win.fail(w, r, err)
+		p.windowFailed(w, r, win, err)
 		return nil
 	}
 

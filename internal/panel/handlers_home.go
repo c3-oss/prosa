@@ -12,7 +12,7 @@ import (
 // handleHome answers "what did I work on", as a log of days or on a calendar.
 func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		p.missing(w, r)
 		return
 	}
 	prefs := map[string]string{}

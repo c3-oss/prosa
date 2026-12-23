@@ -117,7 +117,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			slog.Error("sessions search failed", "err", err)
-			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+			p.unavailable(w, r, err)
 			return
 		}
 		matches = factsIn(scoped, placeSel)
@@ -126,7 +126,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if held, err = p.index.Read(r.Context(), since); err != nil {
 		slog.Error("sessions index failed", "err", err)
-		http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	window := factFilter{Since: since, Until: until}.apply(held.since(since))
@@ -266,6 +266,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		sp, err := p.loadSidePanel(r.Context(), sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
+			data["Notice"] = "The session in this address did not load."
+			if connect.CodeOf(err) == connect.CodeNotFound {
+				data["Notice"] = "The session in this address was not found."
+			}
 		} else {
 			p.locate(r, &sp)
 			data["SidePanel"] = sp

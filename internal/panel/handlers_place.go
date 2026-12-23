@@ -50,7 +50,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	held, err := p.index.Read(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	all := held.since(loadFrom.Add(-openCutoff))

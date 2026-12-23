@@ -39,7 +39,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	}
 	if err != nil {
 		slog.Error("calendar session index failed", "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		p.unavailable(w, r, err)
 		return
 	}
 	all, until := held.since(from), per.End.Add(-1)

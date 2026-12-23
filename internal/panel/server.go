@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/c3-oss/prosa/internal/httpserver"
 	"github.com/c3-oss/prosa/internal/panel/rpc"
 	"github.com/c3-oss/prosa/internal/panel/session"
@@ -85,6 +87,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"profiles", "profiles.html"},
 		{"settings", "settings.html"},
 		{"devices", "devices.html"},
+		{"trouble", "trouble.html"},
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
 		{"side_panel", ""},
@@ -297,6 +300,47 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 		slog.Error("template render failed", "name", name, "err", err)
 		http.Error(w, "internal panel error", http.StatusInternalServerError)
 	}
+}
+
+// trouble is a page that says why there is no other.
+type trouble struct {
+	Title, Text, Reason string
+	URL, Action         string
+}
+
+// answer sends t as a page, or its status alone when only a part of a page
+// was asked for.
+func (p *Panel) answer(w http.ResponseWriter, r *http.Request, status int, t trouble) {
+	if r.Header.Get("HX-Request") != "" {
+		http.Error(w, t.Title, status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
+}
+
+func (p *Panel) missing(w http.ResponseWriter, r *http.Request) {
+	p.answer(w, r, http.StatusNotFound, trouble{
+		Title: "There is nothing at this address", Text: "The address may be mistyped, or what it named is gone.",
+		URL: "/", Action: "Go to Home",
+	})
+}
+
+// unavailable answers for the prosa server when it failed to.
+func (p *Panel) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		p.missing(w, r)
+		return
+	}
+	t := trouble{
+		Title: "The prosa server did not answer", Text: "Check that it is running and that this panel can reach it.",
+		Reason: err.Error(), URL: "/", Action: "Go to Home",
+	}
+	if r.Method == http.MethodGet {
+		t.URL, t.Action = r.URL.RequestURI(), "Try again"
+	}
+	p.answer(w, r, http.StatusBadGateway, t)
 }
 
 // templateFuncs are the helpers exposed to every template.

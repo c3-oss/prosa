@@ -1,0 +1,18 @@
+{{define "trouble"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+{{with .Trouble}}
+<div class="page stack">
+  <header class="head">
+    <h1>{{.Title}}</h1>
+    <p>{{.Text}}</p>
+  </header>
+  <p><a class="btn btn-primary" href="{{.URL}}">{{.Action}}</a></p>
+  {{if .Reason}}<details>
+    <summary class="link-btn">What the panel got</summary>
+    <pre>{{.Reason}}</pre>
+  </details>{{end}}
+</div>
+{{end}}
+{{end}}
