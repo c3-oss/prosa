@@ -46,14 +46,15 @@ type watcher struct {
 	askedAt     time.Time // when it came there
 	next        int64     // the first turn that was not printed
 	all         bool      // from the last thing that was asked
-	message     int64     // only what comes after this message, or newest for the last one
+	message     int64     // only what comes after this message, or opening for the first one
 	missing     bool      // the server has no such conversation
 	cut         bool      // a part of what was said could not be printed
 	shown       string
 }
 
-// newest stands for the last message that a run has when the watching begins.
-const newest = -1
+// opening stands for the message that a run begins with. Somebody else may have
+// sent another one before the watching starts.
+const opening = -1
 
 func (r *remoteRuns) watch(ctx context.Context, id string, all bool, message int64) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
@@ -174,8 +175,8 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 
 // mine is the message that this watching is about, if it is about one.
 func (w *watcher) mine(messages []*prosav1.RunMessage) *prosav1.RunMessage {
-	if w.message == newest && len(messages) > 0 {
-		w.message = messages[len(messages)-1].Id
+	if w.message == opening && len(messages) > 0 {
+		w.message = messages[0].Id
 	}
 	for _, m := range messages {
 		if w.message > 0 && m.Id == w.message {

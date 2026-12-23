@@ -192,7 +192,7 @@ func startRun(ctx context.Context, f runFlags, prompt string) error {
 		fmt.Fprintf(os.Stdout, "Started %s. Watch it with: prosa runs watch %s\n", run.Id, run.Id)
 		return nil
 	}
-	return r.watch(ctx, run.Id, false, newest)
+	return r.watch(ctx, run.Id, false, opening)
 }
 
 func pickMachine(machines []*prosav1.Machine, want, here string) (*prosav1.Machine, error) {
