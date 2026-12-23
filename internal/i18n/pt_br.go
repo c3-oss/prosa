@@ -1166,7 +1166,7 @@ var ptBR = &Locale{
 		"This skill has scripts":                                                                          "Esta skill tem scripts",
 		"An agent could run what is in it. So a machine refuses it until its owner has looked at it and allowed it there. Run on each machine:": "Um agente poderia executar o que há nela. Por isso, uma máquina a recusa até que o dono olhe o conteúdo e a permita. Rode em cada máquina:",
 		"That holds for exactly this content. After a change, it has to be allowed again.":                                                      "Isso vale só para este conteúdo. Depois de uma mudança, é preciso permitir de novo em cada máquina.",
-		"A change makes a new version. An agent takes it the next time you start it.":                                                           "Uma mudança cria uma versão nova. O agente passa a usá-la na próxima vez que você o iniciar.",
+		"A change makes a new version. What has begun goes on with the version it began with.":                                                  "Uma mudança cria uma versão nova. O que já começou continua com a versão com que começou.",
 		"Files":                               "Arquivos",
 		"more than text // a file":            "não é só texto",
 		"This file is too long to show here.": "Este arquivo é longo demais para aparecer aqui.",

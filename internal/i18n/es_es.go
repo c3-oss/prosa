@@ -1174,7 +1174,7 @@ var esES = &Locale{
 		"This skill has scripts":                                                                          "Esta skill tiene scripts",
 		"An agent could run what is in it. So a machine refuses it until its owner has looked at it and allowed it there. Run on each machine:": "Un agente podría ejecutar lo que hay en ella. Por eso una máquina la rechaza hasta que su dueño la mire y la permita allí. Ejecuta en cada máquina:",
 		"That holds for exactly this content. After a change, it has to be allowed again.":                                                      "Eso vale solo para este contenido. Tras un cambio, hay que permitirla de nuevo en cada máquina.",
-		"A change makes a new version. An agent takes it the next time you start it.":                                                           "Un cambio crea una versión nueva. El agente la usa la próxima vez que lo inicies.",
+		"A change makes a new version. What has begun goes on with the version it began with.":                                                  "Un cambio crea una versión nueva. Lo que ya empezó sigue con la versión con la que empezó.",
 		"Files":                               "Archivos",
 		"more than text // a file":            "no es solo texto",
 		"This file is too long to show here.": "Este archivo es demasiado largo para mostrarlo aquí.",

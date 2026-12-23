@@ -384,7 +384,7 @@ func newSkillForm(l *i18n.Locale, now, shown *prosav1.Skill, crew []*prosav1.Age
 		Name: now.Name, About: shown.Description, Body: skillBody(shown.Files), URL: skillURL(now.Name), Version: shown.Version, Newest: now.Version,
 		Scripts: shown.Scripts, Old: shown.Version != now.Version, Files: skillFileViews(l, shown.Files), Users: skillUsers(now.Agents, crew), UserNames: l.List(now.Agents),
 		SizeText: l.Size(shown.Size), Command: "prosa runner skills allow " + now.Name,
-		Saved: versionLine{N: shown.Version, When: relativeTime(l, at), WhenFull: stampSeconds(l, at), By: shown.MadeBy, Via: viaWords(l, shown.MadeVia)},
+		Saved: versionLine{N: shown.Version, When: relativeTime(l, at), WhenFull: stampSeconds(l, at), By: personName(shown.MadeBy), Via: viaWords(l, shown.MadeVia)},
 	}
 	for n := now.Version; n > max(0, now.Version-12); n-- {
 		v := versionLine{N: n, URL: f.URL, Now: n == now.Version, Shown: n == shown.Version}

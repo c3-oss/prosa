@@ -342,12 +342,16 @@ func newNoteLines(l *i18n.Locale, notes []*prosav1.CardNote) []noteLine {
 
 func byItself(n *prosav1.CardNote) bool { return n.Kind == "moved" && n.By.GetKind() == "prosa" }
 
-// authorName is short for people, whose names are addresses.
 func authorName(by *prosav1.Author) string {
 	if by.GetKind() != "person" {
 		return by.GetName()
 	}
-	name, _, _ := strings.Cut(by.GetName(), "@")
+	return personName(by.GetName())
+}
+
+// personName is short, because people are named by their address.
+func personName(address string) string {
+	name, _, _ := strings.Cut(address, "@")
 	return name
 }
 

@@ -321,7 +321,7 @@ func versionLines(l *i18n.Locale, all []*prosav1.Agent, shown int32) []versionLi
 	for i, a := range all {
 		at := a.CreatedAt.AsTime()
 		v := versionLine{
-			N: a.Version, URL: crewURL(a.Id), When: relativeTime(l, at), WhenFull: stampSeconds(l, at), By: a.MadeBy, Via: viaWords(l, a.MadeVia),
+			N: a.Version, URL: crewURL(a.Id), When: relativeTime(l, at), WhenFull: stampSeconds(l, at), By: personName(a.MadeBy), Via: viaWords(l, a.MadeVia),
 			Prompt: a.Prompt, Now: i == 0, Shown: a.Version == shown,
 		}
 		if i > 0 {
@@ -366,7 +366,7 @@ type theirs struct {
 
 func newTheirs(l *i18n.Locale, version int32, by, via, changed, text string) *theirs {
 	return &theirs{
-		Said:    l.T("Somebody saved version {n} while you were writing: {name}, {from}. What you wrote is still here, and saving it now replaces theirs.", "n", version, "name", by, "from", viaWords(l, via)),
+		Said:    l.T("Somebody saved version {n} while you were writing: {name}, {from}. What you wrote is still here, and saving it now replaces theirs.", "n", version, "name", personName(by), "from", viaWords(l, via)),
 		Changed: changed, Text: text,
 	}
 }
