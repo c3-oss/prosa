@@ -758,7 +758,7 @@ a.cal-date:hover {
   }
 
   .cal-mini-days > * {
-    height: 24px;
-    font-size: 11px;
+    height: 26px;
+    font-size: 12px;
   }
 }

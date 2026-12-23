@@ -409,7 +409,6 @@
 
 @media (max-width: 760px) {
   /* A row that does not fit scrolls sideways, out to the edges. */
-  .menus,
   .tabs,
   .named {
     flex-wrap: nowrap;
@@ -421,22 +420,39 @@
     scrollbar-width: none;
   }
 
-  .menus > *,
   .tabs > *,
   .named > * {
     flex: none;
   }
 
+  /* The four menus share the width. A chosen value takes what it needs. */
   .menus {
-    gap: 6px;
+    gap: 5px;
+    width: 100%;
+  }
+
+  .menus > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .menu > summary {
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 6px 0 8px;
+  }
+
+  .menu-value[data-short] {
+    font-size: 0;
+  }
+
+  .menu-value[data-short]::before {
+    content: attr(data-short);
+    font-size: var(--text-sm);
   }
 
   .tabs .tab[aria-current] {
     scroll-initial-target: nearest;
-  }
-
-  .filters {
-    max-width: calc(100% + 32px);
   }
 
   .filters > .seg {
@@ -448,7 +464,7 @@
   }
 
   .menu > summary {
-    max-width: 56vw;
+    max-width: 100%;
   }
 
   .menu-pop {
@@ -483,5 +499,11 @@
   .link-btn:is(button, summary) {
     min-height: var(--control);
     align-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .menus > * {
+    flex-basis: 40%;
   }
 }

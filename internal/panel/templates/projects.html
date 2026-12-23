@@ -4,7 +4,7 @@
 {{define "content"}}
 <div class="page page-projects">
   <header class="head">
-    <h1>{{.Headline}}</h1>
+    <h1>{{unbroken .Headline}}</h1>
     {{template "filters" .Filters}}
   </header>
 

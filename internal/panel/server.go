@@ -364,6 +364,8 @@ func templateFuncs() template.FuncMap {
 		"stampSeconds": stampSeconds,
 		"soft":         func() bool { return false },
 		"list":         func(v ...any) []any { return v },
+		// A word joiner after a hyphen keeps a name on one line.
+		"unbroken": func(s string) string { return strings.ReplaceAll(s, "-", "-\u2060") },
 	}
 }
 

@@ -152,7 +152,7 @@
                   <span class="bubble-role">{{if eq .Role "user"}}You{{else if eq .Role "assistant"}}Agent{{else}}{{.Role}}{{end}}</span>
                   {{if eq .Kind "tool_result"}}<span class="bubble-tool-name">{{.ToolName}}</span>{{end}}
                   {{if and (eq .Role "user") .UserExtras .UserExtras.Command}}
-                    <span class="cmd-chip">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
+                    <span class="cmd-chip" title="/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}">/{{.UserExtras.Command}}{{if .UserExtras.CommandArgs}} {{.UserExtras.CommandArgs}}{{end}}</span>
                   {{end}}
                   {{if not .Ts.IsZero}}<time class="bubble-time">{{clockSeconds .Ts}}</time>{{end}}
                 </button>

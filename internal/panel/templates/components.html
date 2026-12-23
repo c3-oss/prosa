@@ -60,7 +60,7 @@
 {{define "legend-name"}}{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Name}}</span>{{end}}{{if .Value}} <b>{{.Value}}</b>{{end}}{{end}}
 
 {{/* side-item is an entry of a list beside the content. Dot is a sideItem. */}}
-{{define "side-item"}}<li{{if .Find}} data-find="{{.Find}}"{{end}}{{if .Slug}} data-place="{{.Slug}}"{{end}}><a class="side-item" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Mark}}{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span class="side-name">{{.Name}}{{if .Region}} <small>{{.Region}}</small>{{end}}</span><span class="side-value">{{.Value}}</span>{{if .Share}}<span class="side-share">{{.Share}}</span>{{end}}{{if .Note}}<small class="side-note">{{.Note}}</small>{{end}}</a></li>{{end}}
+{{define "side-item"}}<li{{if .Find}} data-find="{{.Find}}"{{end}}{{if .Slug}} data-place="{{.Slug}}"{{end}}><a class="side-item" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Mark}}{{if .Land}}<span class="swatch {{.Land}}"></span>{{end}}<span class="side-name" title="{{.Name}}{{if .Region}} {{.Region}}{{end}}">{{.Name}}{{if .Region}} <small>{{.Region}}</small>{{end}}</span><span class="side-value">{{.Value}}</span>{{if .Share}}<span class="side-share">{{.Share}}</span>{{end}}{{if .Note}}<small class="side-note">{{.Note}}</small>{{end}}</a></li>{{end}}
 
 {{/* sessions lists sessions, the same columns everywhere. Dot is []sessionLine;
      dated-sessions is for lists that mix days and projects. */}}

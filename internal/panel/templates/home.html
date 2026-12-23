@@ -5,7 +5,7 @@
 <div class="page page-home">
   <header class="head">
     <div class="head-line home-head">
-      <h1>{{.Headline}}</h1>
+      <h1>{{unbroken .Headline}}</h1>
       {{template "choices" (list "Show the work as" .Views)}}
     </div>
     {{template "filters" .Filters}}

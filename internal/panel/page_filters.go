@@ -13,6 +13,7 @@ type filterMenu struct {
 	Param   string
 	Label   string
 	Summary string
+	Short   string // for a narrow page, while nothing is chosen
 	Active  bool
 	Search  bool
 	Empty   string
@@ -102,7 +103,7 @@ func newPageFilters(r *http.Request, action, last string, active []activeFilter,
 }
 
 func newFilterMenu(param, label, all, empty string, options, selected []string, show func(string) filterOption) filterMenu {
-	m := filterMenu{Param: param, Label: label, Summary: all, Empty: empty, Search: len(options) > 12}
+	m := filterMenu{Param: param, Label: label, Summary: all, Short: label + "s", Empty: empty, Search: len(options) > 12}
 	chosen := selectionSet(selected)
 	for _, v := range options {
 		o := filterOption{Label: v}
