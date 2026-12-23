@@ -319,13 +319,17 @@ With the Compose file:
 
 ```sh
 umask 077                          # only you can read the copies
-to=backup-$(date +%Y%m%d-%H%M%S) && mkdir "$to"
-docker compose stop panel server
-docker compose exec -T postgres pg_dump -U prosa prosa > "$to/prosa.sql"
-docker compose cp server:/var/lib/prosa/raw "$to/raw"
-cp .env "$to/env"
+to=$(mktemp -d "backup-$(date +%F)-XXXXXX") &&
+  docker compose stop panel server &&
+  docker compose exec -T postgres pg_dump -U prosa prosa > "$to/prosa.sql" &&
+  docker compose cp server:/var/lib/prosa/raw "$to/raw" &&
+  cp .env "$to/env" &&
+  echo "The backup is whole, in $to"
 docker compose start server panel
 ```
+
+Without that last line the backup failed, and the message above it says why. The
+server and the panel start again either way.
 
 `.env` has the name of the installation and its keys. Each backup gets a new folder
 that others on the machine cannot open.
