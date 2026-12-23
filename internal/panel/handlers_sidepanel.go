@@ -367,6 +367,7 @@ func (p *Panel) relativesOf(ctx context.Context, s *prosav1.Session) relatives {
 		rel.siblings = childrenOf(s.ParentSessionId)
 		if i := slices.IndexFunc(rel.siblings, func(one *prosav1.Session) bool { return one.Id == s.Id }); i >= 0 {
 			rel.siblings[i] = s // the page shows it from one read
+			slices.SortStableFunc(rel.siblings, func(a, b *prosav1.Session) int { return sessionStartedAt(a).Compare(sessionStartedAt(b)) })
 		}
 	}
 	return rel

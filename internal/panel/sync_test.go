@@ -137,6 +137,7 @@ func (s *fakeServer) ListChildren(_ context.Context, req *connect.Request[prosav
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("later"))
 	}
 	out := slices.DeleteFunc(resp.Sessions, func(one *prosav1.Session) bool { return one.ParentSessionId != req.Msg.ParentId })
+	slices.Reverse(out) // the oldest first
 	return connect.NewResponse(&prosav1.ListChildrenResponse{Sessions: out}), err
 }
 
@@ -556,7 +557,7 @@ func TestAnOpenSubagentShowsItsParentOfNow(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/sessions/one"), render.HumanDuration(3*time.Hour))
 }
 
-// The head and the time axis of an open session show the same length.
+// The head, the pager and the time axis of an open session fit together.
 func TestAnOpenSubagentIsFromOneRead(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
@@ -565,11 +566,12 @@ func TestAnOpenSubagentIsFromOneRead(t *testing.T) {
 	server.push("lead", "", testRocket, noon, 1)
 	server.push("one", "lead", testRocket, noon.Add(time.Minute), 1)
 	server.push("two", "lead", testRocket, noon.Add(2*time.Minute), 1)
-	before := server.one("one")
-	server.byID["one"].LastActivityAt = timestamppb.New(noon.Add(3 * time.Hour))
+	before := server.one("two")
+	server.byID["two"].StartedAt = timestamppb.New(noon)
 	rel := p.relativesOf(t.Context(), before)
 	require.Len(t, rel.siblings, 2)
-	require.Same(t, before, rel.siblings[slices.IndexFunc(rel.siblings, func(s *prosav1.Session) bool { return s.Id == "one" })])
+	require.Equal(t, "one", rel.siblings[0].Id)
+	require.Same(t, before, rel.siblings[1])
 }
 
 func TestOrchestratorKeepsItsKindWhenItsSubagentsDoNotLoad(t *testing.T) {
