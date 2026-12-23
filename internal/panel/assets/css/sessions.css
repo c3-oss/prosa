@@ -104,11 +104,11 @@
 /* The list is one block of land: each project's color fills its rows. */
 .session-feed {
   container: lines / inline-size;
-  --when: 42px;
+  --when: var(--w-clock);
 }
 
 .session-feed.is-dated {
-  --when: 104px;
+  --when: var(--w-stamp);
 }
 
 .feed-row {

@@ -576,12 +576,12 @@
 
 /* One session on one line; its own columns line up from list to list. */
 .lines {
-  --when: 42px;
+  --when: var(--w-clock);
   container: lines / inline-size;
 }
 
 .is-dated {
-  --when: 104px;
+  --when: var(--w-stamp);
 }
 
 .line {
@@ -672,8 +672,16 @@
 .line-length,
 .line-tokens,
 .line-spend {
-  flex: 0 0 56px;
+  flex: 0 0 var(--w-length);
   text-align: right;
+}
+
+.line-tokens {
+  flex-basis: var(--w-amount);
+}
+
+.line-spend {
+  flex-basis: var(--w-money);
 }
 
 .line-length,
@@ -810,7 +818,7 @@
 
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(4, 74px) 92px 84px;
+  grid-template-columns: minmax(0, 300px) minmax(40px, 1fr) repeat(3, 74px) var(--w-money) var(--w-ago) 84px;
   gap: 14px;
   align-items: center;
   min-height: 34px;
@@ -882,7 +890,7 @@
 
 @container projects (max-width: 1040px) {
   .project-row {
-    grid-template-columns: minmax(0, 240px) minmax(24px, 1fr) repeat(4, 62px) 80px;
+    grid-template-columns: minmax(0, 240px) minmax(24px, 1fr) repeat(3, 62px) var(--w-money) var(--w-ago);
     gap: 10px;
   }
 
@@ -893,7 +901,7 @@
 
 @container projects (max-width: 700px) {
   .project-row {
-    grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(3, 62px);
+    grid-template-columns: minmax(0, 190px) minmax(24px, 1fr) repeat(2, 62px) var(--w-money);
   }
 
   .project-list:not([data-by="hours"]) .by-hours,
@@ -938,12 +946,8 @@
     font-weight: var(--w-regular);
   }
 
-  .by-sessions::after {
-    content: " sessions";
-  }
-
-  .by-tokens::after {
-    content: " tokens";
+  .project-row > [data-unit]::after {
+    content: " " attr(data-unit);
   }
 }
 

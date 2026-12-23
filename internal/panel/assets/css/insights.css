@@ -50,8 +50,8 @@
   text-wrap: pretty;
 }
 
-.topic-text strong,
-.finding strong {
+.topic-text b,
+.finding b {
   font-weight: var(--w-bold);
 }
 
