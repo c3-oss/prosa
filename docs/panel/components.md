@@ -399,9 +399,10 @@ that session in place.
   started". An answer of more than one line opens below the rows.
 - Claude Code and Grok Build name the session of a subagent. Codex names only
   the task, so its session is the child that began within two seconds of the
-  call. Each must be clearly the nearest to the other, and a session that a call
-  near by names is not up for that. The launch of a subagent and its report both
-  open its session. A row without a sure session has no link, and every page of a
+  call. Each must be clearly the nearest to the other, and a session that another
+  call at that moment names is not up for that. The launch of a subagent, which
+  goes by the start of the session, and its report, which goes by the end, both
+  open it. A row without a sure session has no link, and every page of a
   transcript gives the same answer, because only the calls around one decide it.
 - When some sessions are missing, the head says how many there are, such as
   "2 of 3 found", and names no model. Its totals are from those. With none there

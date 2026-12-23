@@ -263,11 +263,13 @@ func shortFolder(dir, root string) string {
 // spawnSlack is how far apart a spawn and the first moment of its session, or
 // a report and the last, may be recorded. Two sessions, or two calls, whose
 // distances differ by less than spawnTie cannot be told apart. Calls further
-// than spawnReach from each other never want the same session.
+// than spawnReach from each other never want the same session. A call that names
+// a session within spawnNamed of that moment leaves it to no other.
 const (
 	spawnSlack = 2 * time.Second
 	spawnTie   = 250 * time.Millisecond
-	spawnReach = 2*spawnSlack + spawnTie
+	spawnNamed = spawnSlack + spawnTie
+	spawnReach = 2 * spawnNamed
 )
 
 func hasAgents(turns []render.Turn) bool {
@@ -295,7 +297,7 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 	}
 	began := sessionStartedAt(self)
 	var unnamed []*render.Turn
-	named := map[string][]time.Time{} // when the turns name a session
+	taken := map[moment]bool{} // those that a call names
 	for i := range turns {
 		t := &turns[i]
 		c := t.Tool
@@ -322,10 +324,12 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 			unnamed = append(unnamed, t)
 		case s != nil:
 			claim(c.Agent, s)
-			named[s.Id] = append(named[s.Id], t.Ts)
+			if m := (moment{s.Id, c.Agent.Report}); t.Ts.Sub(m.of(s)).Abs() <= spawnNamed {
+				taken[m] = true
+			}
 		}
 	}
-	for t, s := range pairByTime(unnamed, rel.children, named) {
+	for t, s := range pairByTime(unnamed, rel.children, taken) {
 		if !cut.near(turns, t.Ts) {
 			claim(t.Tool.Agent, s)
 		}
@@ -364,22 +368,33 @@ func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *pro
 	return nil
 }
 
+// moment is the start of a session, where its launch is, or its end, where its
+// report is.
+type moment struct {
+	id  string
+	end bool
+}
+
+func (m moment) of(s *prosav1.Session) time.Time {
+	from, to := sessionSpan(s)
+	if m.end {
+		return to
+	}
+	return from
+}
+
 // pairByTime pairs each call with the session that began at that moment, or
 // ended when the call holds its report. Both must be clearly the nearest to
-// each other. named has the calls that name a session, which leave it to no
-// other call around them.
-func pairByTime(calls []*render.Turn, sessions []*prosav1.Session, named map[string][]time.Time) map[*render.Turn]*prosav1.Session {
+// each other, and no other call may have taken that moment by name.
+func pairByTime(calls []*render.Turn, sessions []*prosav1.Session, taken map[moment]bool) map[*render.Turn]*prosav1.Session {
 	const never = time.Duration(math.MaxInt64)
 	calls = slices.DeleteFunc(slices.Clone(calls), func(t *render.Turn) bool { return t.Ts.IsZero() })
 	gap := func(t *render.Turn, s *prosav1.Session) time.Duration {
-		if slices.ContainsFunc(named[s.Id], func(at time.Time) bool { return at.Sub(t.Ts).Abs() <= spawnReach }) {
+		m := moment{s.Id, t.Tool.Agent.Report}
+		if taken[m] {
 			return never
 		}
-		at, end := sessionSpan(s)
-		if t.Tool.Agent.Report {
-			at = end
-		}
-		return t.Ts.Sub(at).Abs()
+		return t.Ts.Sub(m.of(s)).Abs()
 	}
 	out := map[*render.Turn]*prosav1.Session{}
 	for i, t := range calls {
@@ -452,19 +467,19 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	var from, to time.Time
 	var tokens int64
 	started, linked := 0, 0
-	counted := map[string]bool{} // by the session, which several calls may name
+	counted := map[string]bool{} // by the session, which several calls may name before it is here
 	for _, t := range calls {
 		a := t.Tool.Agent
 		f.Notices = f.Notices || a.Notice
 		f.Inherited = f.Inherited || a.Inherited
-		if t.Tool.Failed != "" || a.URL != "" && counted[a.ID] {
+		if t.Tool.Failed != "" || counted[a.ID] {
 			continue
 		}
+		counted[a.ID] = a.ID != ""
 		started++
 		if a.URL == "" {
 			continue
 		}
-		counted[a.ID] = true
 		linked++
 		tokens += a.Tokens
 		if model := firstNonEmpty(a.Model, a.Agent); linked == 1 {

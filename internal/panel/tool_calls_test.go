@@ -180,6 +180,10 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 	alone := []*prosav1.Session{later}
 	require.Equal(t, []string{"later", "later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(300)}, call{"All good.", ms(60300)}), "its launch and its report")
 	require.Equal(t, []string{"later", ""}, links(root, alone, nil, call{`{"agent_id":"later"}`, ms(400)}, call{`{"task_name":"/root/x"}`, ms(300)}), "the name goes first")
+	require.Equal(t, []string{"later", "later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(300)}, call{`{"agent_id":"later"}`, ms(2600)}), "a name 2.3 s from the start")
+	brief, next := session("brief", "root", ms(0), time.Second), session("next", "root", ms(0), 2*time.Second)
+	require.Equal(t, []string{"brief", "brief"}, links(root, []*prosav1.Session{brief, next}, nil,
+		call{`{"agent_id":"brief"}`, ms(0)}, call{"All good.", ms(1000)}), "a launch by name leaves the report free")
 	require.Equal(t, []string{"later"}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2200)}), "1.9 s apart")
 	require.Equal(t, []string{""}, links(root, alone, nil, call{`{"task_name":"/root/x"}`, ms(2400)}), "2.1 s apart")
 }
@@ -285,6 +289,11 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 	again := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a", URL: "/a", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}}
 	sumFleet(twice, []render.Turn{again, again})
 	require.Equal(t, []string{"1 subagent", "1k"}, []string{twice.Title, twice.Tokens}, "a subagent that two calls name counts once")
+
+	unseen := &render.Fleet{}
+	again = render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a"}}}
+	sumFleet(unseen, []render.Turn{again, again, calls[0]})
+	require.Equal(t, []string{"2 subagents", "1 of 2 found"}, []string{unseen.Title, unseen.Known}, "also before its session is here")
 
 	views, err := loadViews()
 	require.NoError(t, err)
