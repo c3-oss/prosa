@@ -4,7 +4,7 @@
 {{/* choices is a row where one option is on. Dot is (list name []choice). */}}
 {{define "choices"}}
 <div class="seg" role="group" aria-label="{{index . 0}}">
-  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}{{if .Keep}} data-keep="{{.Keep}}={{.Value}}"{{end}}>{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{end}}
+  {{range index . 1}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}{{if .Title}} title="{{.Title}}"{{end}}{{if .Keep}} data-keep="{{.Keep}}={{.Value}}"{{end}}>{{.Label}}{{template "sort-arrow" .Arrow}}</a>{{end}}
 </div>
 {{end}}
 
@@ -82,7 +82,7 @@
 {{/* project-rows lists projects under project-head. Dot is []projectRow. */}}
 {{define "project-head"}}<div class="project-row project-head" role="row"><span role="columnheader">{{t "Project"}}</span><span></span><span class="n by-sessions" role="columnheader">{{t "Sessions"}}</span><span class="n by-hours" role="columnheader">{{t "Hours"}}</span><span class="n by-tokens" role="columnheader">{{t "Tokens"}}</span><span class="n by-spend" role="columnheader">{{t "Spend"}}</span><span class="n project-last" role="columnheader">{{t "Last active"}}</span><span class="project-agents" role="columnheader">{{t "Agents"}}</span></div>{{end}}
 {{/* project-sorts is a project-head whose names sort the list. Dot is []sessionHead. */}}
-{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Arrow "up"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{t "Sort by this"}}">{{.Label}}{{if .Current}}{{template "i-down"}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
+{{define "project-sorts"}}<div class="project-row project-head" role="row">{{range .}}<span class="{{.Class}}" role="columnheader"{{if .Current}} aria-sort="{{if eq .Arrow "up"}}ascending{{else}}descending{{end}}"{{end}}>{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{t "Sort by this"}}">{{.Label}}{{if .Current}}{{template "sort-arrow" .Arrow}}{{end}}</a>{{else}}{{.Label}}{{end}}</span>{{end}}</div>{{end}}
 {{define "project-row"}}
 <div class="project-row" role="row"{{if .Find}} data-find="{{.Find}}"{{end}}>
   <span class="project-name" role="rowheader"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a>{{if .RepoURL}}{{template "repo" .}}{{end}}</span>
@@ -108,3 +108,37 @@
 
 {{/* find narrows a list as you type. Dot is the list's selector. */}}
 {{define "find-project"}}<input class="input input-find" type="search" placeholder="{{t "Find a project"}}" aria-label="{{t "Find a project"}}" data-find-in="{{.}}" autocomplete="off">{{end}}
+
+{{/* fold opens and folds a part of the page and saves it. Dot is
+     (list label id preference folded). */}}
+{{define "fold"}}<button class="btn" type="button" data-fold="{{index . 2}}" aria-controls="{{index . 1}}" aria-expanded="{{if index . 3}}false{{else}}true{{end}}">{{index . 0}}{{template "i-chevron"}}</button>{{end}}
+
+{{/* day-pick opens a calendar, which day.js draws. Dot is a dayPick. */}}
+{{define "day-pick"}}
+<form class="day-pick" action="/#days" method="get" data-max="{{.Max}}" data-week="{{weekStart}}">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  <input type="hidden" name="{{.Name}}" value="{{.Value}}" data-day>
+  <button class="btn" type="button" aria-haspopup="dialog" aria-expanded="false">{{template "i-calendar"}}{{t "Go to a day"}}</button>
+  <template data-by="-1">{{template "i-left"}}</template><template data-by="1">{{template "i-right"}}</template>
+</form>
+{{end}}
+
+{{/* pick-one is a row of values in a form. Dot is (list name label []choice). */}}
+{{define "pick-one"}}{{$name := index . 0}}
+<div class="seg" role="radiogroup" aria-label="{{index . 1}}">
+  {{range index . 2}}<label{{if .Title}} title="{{.Title}}"{{end}}><input class="sr-only" type="radio" name="{{$name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{.Label}}</label>{{end}}
+</div>
+{{end}}
+
+{{/* copy is a text to take elsewhere. Dot is the text. */}}
+{{define "copy"}}<div class="copy"><code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button></div>{{end}}
+
+{{/* reason folds what a program answered, for whoever wants to look further. Dot
+     is the text. */}}
+{{define "reason"}}<details>
+        <summary class="link-btn">{{t "What the panel got"}}</summary>
+        <pre>{{.}}</pre>
+      </details>{{end}}
+
+{{/* sort-arrow points where a sorted list goes. Dot is "up", "down" or nothing. */}}
+{{define "sort-arrow"}}{{if eq . "up"}}{{template "i-up"}}{{else if eq . "down"}}{{template "i-down"}}{{end}}{{end}}

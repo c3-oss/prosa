@@ -216,27 +216,6 @@
 
   sortable(document);
 
-  // --- pick a day ----------------------------------------------------------------
-  document.addEventListener('click', ev => {
-    const button = ev.target.closest('.day-pick .btn');
-    if (!button || button.type === 'submit') return;
-    const field = button.form.querySelector('[type=date]');
-    try {
-      field.showPicker();
-    } catch { // no picker here: the date is typed
-      ev.preventDefault();
-      button.form.classList.add('is-plain');
-      button.type = 'submit';
-      field.tabIndex = 0;
-      field.focus();
-    }
-  });
-
-  document.addEventListener('change', ev => {
-    const field = ev.target;
-    if (field.matches('.day-pick:not(.is-plain) [type=date]') && field.value) field.form.requestSubmit();
-  });
-
   // --- how a page is shown -------------------------------------------------------
   // One at a time for each kind, so the last choice wins.
   const wanted = {}, saving = {};
@@ -279,12 +258,6 @@
       ? toggle.closest('.feed-head').classList.toggle('is-filtering')
       : toggle.closest('.sp').classList.toggle('is-about');
     toggle.setAttribute('aria-expanded', String(open));
-  });
-
-  // --- actions that cannot be undone ----------------------------------------------
-  document.addEventListener('submit', ev => {
-    const question = ev.target.dataset.confirm;
-    if (question && !window.confirm(question)) ev.preventDefault();
   });
 
   // --- one saved setting ---------------------------------------------------------

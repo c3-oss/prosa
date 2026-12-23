@@ -394,6 +394,7 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"clockSeconds": func(t time.Time) string { return clockSeconds(l, t) },
 		"stamp":        func(t time.Time) string { return stamp(l, t) },
 		"stampSeconds": func(t time.Time) string { return stampSeconds(l, t) },
+		"weekStart":    func() int { return int(l.FirstDay) },
 		"soft":         func() bool { return soft },
 		"list":         func(v ...any) []any { return v },
 		// A word joiner after a hyphen keeps a name on one line.
