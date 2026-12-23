@@ -24,8 +24,8 @@ Every signed-in page has a bar on top and one column of content below it.
 
 - The search box opens Sessions with the query. It folds away up to
   1280 px wide, and Sessions has its own.
-- **new** counts sessions that arrived while the page was open and links to
-  the last 12 hours.
+- **new** counts the sessions that arrived or changed while the page was open,
+  each one once, and links to the last 12 hours.
 - On narrow screens Insights, Profiles, Devices, Settings and Log out move
   into a **More** menu.
 
@@ -106,14 +106,15 @@ Three columns that scroll on their own: where, what, and the open session.
   session kind, number of subagents, agent, device, tokens and cost. The
   title is the first prompt with its boilerplate removed. Narrow columns
   drop the device first and then stack.
-- **Search** is full text over prompts and transcripts. Results are not
-  grouped by parent, so a match inside a subagent shows up.
+- **Search** is full text over prompts and transcripts, sorted by
+  **Relevance** until another order is chosen. Results are not grouped by
+  parent, so a match inside a subagent shows up.
 - **Subagents** are left out. The page says how many the filters match and
   links to the list with them (`?group_subagents=off`).
 - **Filters**: agent, project, device, profile and session kind
   (goal, workflow, ralph-loop, orchestrator).
 - **Sort** by time, project, agent, device, tokens or cost. Choosing the
-  current one reverses it.
+  current one reverses it. Days divide the feed when it is sorted by time.
 - **Pages** of 25, 50, 100 or 200.
 
 ## Open session
@@ -193,8 +194,10 @@ next.
   words.
 - A session counts once, for its main model. Tokens and spend count every model
   that ran in it.
-- Series are drawn per day, and per week in windows longer than 120 days.
-  **all** draws the last 365 days.
+- Series are drawn per hour in windows of up to 24 hours, then per day, and
+  per week when they show more than 120 days. Windows longer than 90 days
+  start at their first session, at most 365 days back.
+- A session without a model is listed as **Unknown model**.
 - Tokens from models with no known price are counted and left out of the
   spend.
 
@@ -220,6 +223,7 @@ One block per device, and a list on the left that jumps to it.
   all time.
 - For the window: figures, sessions by agent over time, projects, profiles
   and latest sessions.
+- Two devices with one name show the start of their ID after it.
 - **Revoke** asks first. The device loses access and the sessions it sent
   stay.
 

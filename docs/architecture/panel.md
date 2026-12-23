@@ -100,7 +100,7 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX fragment)
 - `GET /cli/authorize` — CLI login confirmation (session required)
 - `POST /cli/authorize/approve` — approve CLI device, redirect to localhost callback
-- `POST /logout` — clear the panel session
+- `POST /logout` — clear the panel session and what the browser stored
 - `GET /events` — SSE stream (proxied from the server)
 
 Note: `/sessions` (exact) and `/sessions/<id>` (subtree prefix) coexist
@@ -142,16 +142,35 @@ lasts 12 hours or more adds none, so a page loads 12 hours before its window.
 or the folder it ran in. A place belongs to a **region**: the repository
 owner or a home folder. Its slug is its address and never names two places:
 `owner/repo`, `host/owner/repo` outside GitHub, a path below home, or a path
-after `-/` for any other folder.
+after `-/` for any other folder. The port of a host is left out, because a
+forge serves one repository over SSH and over HTTPS on different ports.
+
+`local_time.go` has the first moment of a date, the next day and the next hour
+in the local zone. Every page takes them from there, so days and hours stay
+right where the clock changes.
+
+`device_names.go` maps device IDs to names. Links and filters carry the ID. A
+link with a name still works, and means every device of that name.
 
 ### Report cache
 
 `report_cache.go` keeps the analytics reports that Insights and the project
-pages read. Equal requests in flight share one call. A cached report keeps the
-span it was asked for, so a rate divides by the sessions of that span. A report
-is fresh for
-one minute. After that it is shown once more while a new one loads, for up
-to 15 minutes in short windows and 12 hours in the longest.
+pages read. One request for a report runs at a time, and everyone who needs it
+waits for that one. A report is fresh for one minute. After that it is shown
+while a new one loads, for up to 15 minutes in short windows and 12 hours in
+the longest.
+
+A report can be older than the index, so a rate takes both of its numbers from
+the report: `error_rates` has the flagged sessions of a model, how many of
+its sessions were checked, and how many were checked in all. The tools of a
+project come from one report with its exact remotes and folders (`projects` in
+the request).
+
+### Order of a list
+
+The server sorts the pages of the Sessions feed. Three orders are made in the
+panel from every match: spend, one project's sessions, and both together. A
+search without a chosen order keeps the server's, best matches first.
 
 ## Templates
 
@@ -201,7 +220,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `charts.js` — the line and tooltip of a chart, by pointer or arrow keys.
 - `calendar.js` — places the calendar's session lists. Loaded there only.
 - `transcript.js` — folding, search and long messages in the transcript.
-- `sse.js` — listens on `/events` and updates the count of new sessions.
+- `sse.js` — listens on `/events` and counts the sessions that arrive or
+  change, each one once.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.

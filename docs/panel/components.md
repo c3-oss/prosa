@@ -83,9 +83,12 @@ them. The same button is light on the page and a step darker on a sheet.
 
 ### Contrast
 
-Text, links and state colors reach 4.5:1 on every surface of every theme.
-`--link`, `--good` and `--bad` are the accent, `--ok` and `--danger` mixed with
-the text color until they do. `tokens_test.go` measures all of them.
+Text reaches 4.5:1 on everything it is set on, in every theme: surfaces, tags,
+notices, and the plates, tiles and blocks of all region colors, at rest and
+pointed at. `--link`, `--good` and `--bad` are the accent, `--ok` and `--danger`
+mixed with the text color until they do. A region turns paler when pointed at
+(`--land-hover`), because its name is set on it. `tokens_test.go` reads the
+style sheets and measures all of them.
 
 Fonts are self-hosted `woff2` files with their licenses beside them in
 `assets/fonts/`.
@@ -215,7 +218,7 @@ day or the hour they are shown for. A session that was already running counts
 from the edge. Two sessions that run at once count once. When hours are split
 by project or region, time that several share is divided between them, so the
 parts add up to the whole. A session that lasts 12 hours or more was left open
-and adds none.
+and adds none. A page whose window has only hours of earlier sessions says so.
 
 **Change** reads "about the same" below half a percent. Above ten times it is
 left out, because the history starts there. Tone follows meaning: more flagged

@@ -65,13 +65,16 @@ reports (`sessions`, `tools`, `models`, `projects`, `profiles`,
 against SQLite. Reports match any value in each of `agents`,
 `project_matches`, `device_names` and `profiles`. Each nonempty list takes
 precedence over its single-value field. Project substrings match the
-path, remote or marker. Reports combine the active filters with AND. The insights reports feed the panel
+path, remote or marker. `projects` matches exactly: the remote of a session,
+its marker without a remote, or its path without either. Reports combine the
+active filters with AND. The insights reports feed the panel
 only and have **no SQLite/CLI mirror**:
 
 | Report | Shape | Powers |
 | --- | --- | --- |
 | `usage_by_day` | per (UTC day, model) session counts, token splits and calculated cost | spend & tokens trend, model share |
 | `usage_by_hour` | per (UTC hour, model) session counts + token splits | across-the-day card (rotated to local panel-side) |
+| `error_rates` | per model with flagged sessions: flagged, checked, and checked in all | error rate, flagged sessions by model |
 | `punchcard` | per (UTC weekday, UTC hour) session counts | punch card + schedule-profile KPIs (rotated to local panel-side) |
 | `durations` | fixed buckets of `last_activity_at − started_at` | session-duration histogram |
 | `duration_stats` | one row: median/p90/avg/max seconds | duration card subtitle |
