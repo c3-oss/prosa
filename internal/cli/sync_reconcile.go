@@ -154,15 +154,15 @@ type serverManifestRow struct {
 	RawHash           string
 	ProjectionVersion int
 	LastSyncedAt      time.Time
-	Elsewhere         bool // under another login of this computer
+	Elsewhere         bool // under another login
 }
 
 // askLimit is how many sessions the server answers for at a time.
 const askLimit = 5000
 
-// markTaken adds to the manifest the sessions that another person sent from this
-// computer, so that they are not sent again and again to be refused. A server
-// that does not know the question names none.
+// markTaken adds to the manifest the sessions that are on the server from another
+// login, so that they are not sent again and again to be refused. A server that
+// does not know the question names none.
 func markTaken(ctx context.Context, push *pusher, local []store.ManifestRow, serverHas map[string]serverManifestRow) error {
 	var ask []string
 	for _, row := range local {
