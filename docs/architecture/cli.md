@@ -36,7 +36,10 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`. When none qualify, reports how many older sessions still lack that confirmation. |
 | `prosa run …` | `internal/cli/runs_cmd.go`, `runs_watch.go` | Starts an agent through the server and shows the conversation |
 | `prosa runs …` | the same | list, `watch`, `reply`, `answer`, `diff`, `keep`, `branch`, `discard`, `start`, `stop`, `delete`, `machines` |
-| `prosa runner …` | `internal/cli/runner_cmd.go`, `runner_import.go` | `on`, `off`, `allow`, `deny`, `log`, `run`. See [runner.md](runner.md) |
+| `prosa runner …` | `internal/cli/runner_cmd.go`, `runner_import.go` | `on`, `off`, `allow`, `deny`, `skills`, `log`, `run`. See [runner.md](runner.md) |
+| `prosa boards …`, `prosa cards …` | `internal/cli/boards_cmd.go`, `cards_cmd.go` | Boards and their cards. See [boards.md](boards.md) |
+| `prosa crew …`, `prosa skills …` | `internal/cli/crew_cmd.go`, `skills_cmd.go` | The agents that people made, and their skills |
+| `prosa board-mcp` | `internal/boardmcp/` | Hidden. The runner gives it to an agent on a card, which reaches the board through it |
 | `prosa setup` | `internal/cli/setup.go` | Wizard wrapping login + schedule + first sync |
 
 Each handler:

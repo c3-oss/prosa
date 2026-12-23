@@ -1,0 +1,202 @@
+# Architecture: boards
+
+A project has a board, a board has cards, and people give cards to agents. For how
+to use it, see [boards](../boards.md). How an agent is started and kept inside its
+limits is in [runner](runner.md), and everything there holds here too: a card
+starts agents through the same door.
+
+## Words
+
+| Word | Means |
+| --- | --- |
+| **Board** | the cards of one project, in five fixed columns: Backlog, To do, In progress, Blocked, Done |
+| **Card** | one task, with a description, comments, limits and the agents on it |
+| **Agent** | something you made: a name, a face, what it runs on, the most it may do, a prompt and skills |
+| **Skill** | a folder with a `SKILL.md`, in the open format that Claude Code and Codex read |
+| **Run** | one conversation of an agent. On a card, an agent has one, and goes on in it |
+| **Turn** | one time that an agent is started on a card, by you or by another agent |
+
+## Three promises
+
+1. **Nothing is spent that you did not allow.** Only starting spends money. Moving,
+   writing and giving a card to an agent do not. What agents may start by themselves
+   is on the card: which agents, how much in all, how many turns.
+2. **You always know how it stands.** While agents work, a card is in In progress.
+   When they stop, it goes to Blocked if something waits for you, and to Done if
+   nothing does.
+3. **Nothing lands without you.** All agents of a card change one copy of the
+   project. You look at it once and decide once.
+
+## Where a card is
+
+The server applies the rule of the second promise after every report of a machine,
+in the transaction that stores it, so a card cannot stay in In progress with nobody
+at work. What waits for you is one of these, and the card says which:
+
+| Reason | When |
+| --- | --- |
+| a question | an agent asks something, or wants a permission |
+| stuck | an agent moved the card to Blocked and said why |
+| failed | an agent failed or was cut off |
+| limit | the money or the turns of the card are used up |
+| changes | the agents are done, and there is something to look at |
+
+Two moves are the other way round: a card that you stop, or whose changes you throw
+away, goes back to To do.
+
+An agent may move its card too. It has to say why when it moves it to Blocked. It
+cannot move a card to Done while changes wait for you. A person's move wins: after
+it, neither agents nor the rule move the card until somebody starts it again. A
+person who moves a card out of Blocked has dealt with its reason, so that goes. A
+move starts nothing and stops nothing.
+
+## Several agents on one card
+
+Each agent on a card has a place in the order: it starts **now**, **after** the ones
+before it are done, or **when asked**. Later ones wait until everybody is done, and
+do not start while the card waits for you. They keep their place: when you answer the
+one that is stuck, the order goes on after it. Stopping the card ends the order.
+
+**One copy.** The first agent that may change something gets a worktree of the
+project for the whole card, `prosa/<title>-<board>-<number>`. One agent writes in it at
+a time. The next one that wants to write waits for its turn, and what the last one
+did is a commit with its name. Agents that only look may read it at the same time.
+A copy for each agent would let them write at once, and then somebody has to merge
+the results, and you would have to look at each. Work that can go on side by side
+belongs on two cards.
+
+In a folder without git there is no copy, and the same turns hold for the folder.
+
+**They talk through comments.** A comment alone wakes nobody, whatever names are in
+it, because text that looks like an order must not be one. To wake somebody, an agent
+uses a tool, `ask_agent`, with the agent and the question. The question becomes a
+comment. The other agent answers with a comment, and if the first one asked for it,
+the answer wakes it again. It does not wait meanwhile, so it holds no place and no
+turn to write.
+
+**What limits them.** A call is refused unless all of these hold:
+
+- the card was started by a person and has not been stopped or settled since;
+- its owner let agents ask each other on this card;
+- the other agent is on the card, and is not the one that asks;
+- there are turns left, and money.
+
+Every start counts, whoever asked, so two agents that ask each other in a circle
+end when the turns do. The card then goes to Blocked and says so.
+
+**Money.** The limit of a card holds for all its agents together. A start gets what
+is left, less what the agents at work may still spend, divided by the starts that
+wait. The machine ends an agent at that amount, as it does for any run.
+
+**Cards from agents.** An agent may create cards on its board, up to ten for one card.
+They go to Backlog and wait for a person. When the owner allowed it on the first card,
+such a card may name an agent of the same card and starts at once. Its turns and its
+money count on the first card, however deep it goes.
+
+## Agents and skills
+
+An agent has versions. A change makes a new one, and a run names the version that it
+used, with the version of every skill. So history shows what an agent was told at
+that time. A conversation keeps its version. A new start by a person takes the
+newest one and a new conversation.
+
+What a run may do is the least of three: the agent's own most, the card's, and the
+machine's. **Full** is chosen on the card each time.
+
+A version has room for connections to MCP servers (`mcp`). It stays empty and is not in
+the interface. Before it is, somebody has to decide who may see their credentials,
+and a machine has to be able to refuse them, as it does scripts.
+
+### How an agent gets them
+
+| | Claude Code | Codex | Grok Build |
+| --- | --- | --- | --- |
+| Prompt | `--append-system-prompt-file` | `developer_instructions` | `--rules` |
+| Skills | a plugin folder of the run | their names, what they are for and where they are, in the instructions | the same as Codex |
+| Board | `--mcp-config` with only this server | `mcp_servers.board` | not yet: it cannot be told of a server for one run |
+
+An agent without the board works on a card all the same: it gets the card as text, and
+its last words become its comment.
+
+## How an agent reaches the board
+
+`prosa board-mcp` is a small MCP server inside prosa that talks over its input and
+output. It has the operations that people have as `prosa cards`: read the board, read a
+card, comment, move, create a card, and ask another agent.
+
+A command would have been simpler to build. It does not work in Codex when it only
+looks, because its sandbox has no network. In Claude Code every command passes the gate
+or asks a person. And the credential would be in the environment of every program that
+the agent starts.
+
+The server makes the credential when it hands out a start, and keeps only its hash. The
+machine writes it to a file that only its owner can read, and tells the MCP server
+where. It opens one board. It ends with the message that it was made for.
+
+## Threat model
+
+What [runner](runner.md#threat-model) says stays true. A board adds text that agents
+read and other agents wrote, agents that start agents, and scripts inside skills.
+
+### Rules
+
+1. **What an agent may do comes from its settings, the card's and the machine's.** It
+   never comes from what the agent reads. No text changes a setting, wakes an agent
+   or answers a question.
+2. **Who said something comes from the credential.** The server knows the run from it,
+   and the run knows its agent. A name in the request does not count.
+3. **An agent has fewer operations than a person, and not the same ones with a check
+   in front.** Its credential opens a short list of procedures. Everything else is
+   refused before it reaches a handler.
+
+### What an agent cannot do
+
+Create or change an agent or a skill. Raise a freedom. Change a limit, who is on a
+card, or who may be asked. Edit somebody else's words, or any description. Answer a
+question of an agent. Keep, branch or discard changes. See another board, a session or
+a machine. Remove anything.
+
+### Who could attack, and what stops them
+
+| Who | What they could try | What stops them | What is left |
+| --- | --- | --- | --- |
+| Text on a card, in a comment, in a file or on a web page | make an agent do something else | the freedom of the run, and your look at the changes. What others wrote on a card reaches an agent between marks that say who wrote it, and the marks cannot be closed from inside | an agent may believe it, and spend the card's money on it |
+| An agent that was talked into something | flood the board, wake others in a circle | turns and money of the card, 30 comments in a turn, 10 new cards for a card, and the length of each | noise on one board, under its own name |
+| | pass on the bad text to a freer agent | the other one has its own freedom and asks before commands as always | in **Full** nobody asks. So Full is chosen on the card each time |
+| | take the credential and use it later, or elsewhere | it ends with the message, opens one board, and has the rights that the agent has anyway | during the message, a program that the agent starts could write as the agent |
+| | find prosa's own login on the machine | as in runner: the gate and the sandboxes | in **Full**, or in a command that you allow, it can read what you can, and that login can change agents too |
+| A skill | bring a script that runs | a skill with more than text in it runs only after the owner of the machine allowed exactly that content there. A changed one is a new one. In Look and Edit its scripts pass the same gate as any command | text in a skill is a prompt, and has its power |
+| | write outside of its folder | names are checked by the server and again by the machine: no `..`, no absolute path, no link | |
+| A stolen device token | change an agent that later runs on another machine | every version says who saved it and from where, and the page shows it. Scripts need the machine's say. Starting on another machine needs that machine's say | it can change prompts. `prosa devices revoke` ends it |
+| A server that was taken over | send any prompt and any skill | as in runner, and scripts are refused | as in runner |
+
+### When many write at once
+
+- A comment is a new row. Nobody replaces another one's.
+- A new title or description names the version that it changes. If somebody else was
+  faster, it is refused, and the page shows both.
+- A move says after which card, and not at which number. The board is locked for the
+  moment that it takes to find the place.
+- Each new thing carries an ID of the request, so sending it again makes nothing new.
+- Two reports about one card are applied one after the other, so the last agent to end
+  is the one that finds the card without others.
+
+## Data
+
+Migration `0042_boards`:
+
+- `boards`: key, name, and where its agents work (a machine and a folder), which a project
+  may not have yet.
+- `cards`: number on its board, title, description, column, place, limits, what waits for
+  you, and what the agents changed in all.
+- `card_agents`: who is on a card, in which order, when it starts and its run.
+- `card_notes`: comments, moves and everything else that happened, each with who did it.
+- `card_orders`: keep, branch and discard for a card, until its machine has done them.
+- `agents`, `agent_versions`, `skills`, `skill_versions`. Versions do not change.
+- `runs` names its card, its agent, the version, and the skills it used. `run_messages`
+  names the run that asked, and whether the answer wakes it.
+- `run_keys`: the hashes of the credentials.
+
+A board belongs to the project with the same repository or folder. So there is one kind
+of project, and its page has the board. One that has no folder yet is only a board,
+and becomes the project of the folder that it gets.

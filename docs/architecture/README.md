@@ -168,6 +168,7 @@ and Husky hooks are installed. `just build` produces the three binaries into
 | CLI subcommand | `internal/cli/<command>.go` |
 | CLI rendering token / color | `internal/cli/render/` |
 | What an agent may do when prosa starts it | `internal/runner/agents.go`, `internal/runner/gate.go` |
+| What an agent on a card gets, and its tools for the board | `internal/runner/kit.go`, `internal/boardmcp/` |
 | Importer for an agent | `internal/importers/<agent>/` |
 | Domain types | `pkg/session/types.go` |
 | Importer interface | `pkg/importer/importer.go` |

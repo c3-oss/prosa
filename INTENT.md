@@ -37,6 +37,11 @@ the projects, the conversations and what they cost. So prosa can start an agent,
 show it at work and let me decide about its changes, from any browser or
 terminal.
 
+And the one before it: **what should be done?** Tasks that live elsewhere lose
+their thread the moment an agent takes them. So each project has a board. A task
+is a card, I give it to one or more agents that I made, and what they did, said
+and spent stays on it.
+
 ---
 
 ## The central question rules everything
@@ -57,6 +62,7 @@ sprawling. When in doubt, return to it.
 - A **work log** for AI-agent sessions.
 - A way to **start agents and stay in control of them**, on machines you own,
   as part of the same log.
+- A **board for each project**, where people and agents work on the same cards.
 - **Local-first.** The CLI reads the local store offline by default.
 - **Optionally cross-device** through a small personal server you own.
 - **Three independent Go binaries** — `prosa` (CLI), `prosa-server` (API),
@@ -73,10 +79,13 @@ informally. Prosa lets you have a conversation with your own work history.
 
 - **Not a chat manager.** prosa doesn't replay or edit conversations. An agent
   writes its own session file, whoever started it, and prosa reads that.
-- **Not an agent, and not a company of agents.** prosa has no model, no roles and
-  no prompts of its own. Nothing starts by itself: no agent wakes up on a
-  schedule or hands work to another through prosa. One person asks, one agent
-  does it, and the person decides.
+- **Not an agent, and not a company that runs without you.** prosa has no model of
+  its own. The agents, their prompts and their skills are yours. Work begins when a
+  person starts a card, and never on a schedule or because something moved. Agents
+  may ask each other for help there, within the money, the turns and the names that
+  the person set, and the person decides about the result.
+- **Not a tool for managing a team's work.** The columns are fixed. There are no
+  sprints, no estimates, no workflows to configure.
 - **Not a residential TUI.** The CLI prints and exits. The panel is where
   long-form browsing lives. No `j/k` navigation in the terminal.
 - **Not an analytics warehouse.** Analytics live in SQLite locally and
@@ -132,6 +141,8 @@ informally. Prosa lets you have a conversation with your own work history.
    machine, and the machine refuses the rest, also when the server asks.
 10. **The least freedom first.** An agent only looks until it is allowed more, and
     more is a choice each time.
+11. **What an agent reads never changes what it may do.** Cards, comments and skills
+    are text. Settings and limits come from people.
 
 ---
 
@@ -165,6 +176,8 @@ informally. Prosa lets you have a conversation with your own work history.
   and Grok Build from the panel or the CLI, inside the folders, freedom and
   spending limits written on that machine. See
   [running agents](docs/running-agents.md).
+- A **board** for each project, with agents that you made and their skills. They work
+  together on a card, within its limits. See [boards](docs/boards.md).
 
 ---
 
@@ -173,12 +186,14 @@ informally. Prosa lets you have a conversation with your own work history.
 These are not "missing." They are choices — some forever, some until we earn
 them.
 
-- **Agents that start themselves.** No schedules, triggers, org charts or agents
-  that hire agents.
+- **Agents that start themselves.** No schedules, triggers or org charts, and no
+  agents that make agents or give themselves more to spend.
+- **Boards that you configure.** Five columns, the same everywhere.
 - **A terminal in the browser.** The panel shows the conversation, the questions
   and the changes. The machine has terminals already.
 
-- **MCP server.** High-value, possibly post-MVP.
+- **MCP server for the history.** High-value, possibly post-MVP. The one that exists
+  only opens the board of a card to the agent that works on it.
 - **Residential TUI.** The panel handles long-form browsing.
 - **Export (CSV/Parquet/JSON).** The raw is already on disk; rolling your own
   is fine.
