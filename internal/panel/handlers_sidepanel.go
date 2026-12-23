@@ -212,7 +212,7 @@ type sidePanelData struct {
 	Place      place
 	Land       string
 	RegionLand string
-	Folder     string
+	Folder     string // when the place does not say it
 }
 
 // sessionListQuery is the address of the list that a fragment is opened in.
