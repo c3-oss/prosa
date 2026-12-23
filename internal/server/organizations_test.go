@@ -584,6 +584,10 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 	require.Equal(t, "member", w.one(`SELECT role FROM organization_people WHERE person_id = 'hugo'`))
 	w.can(rui, organizations+"SaveTeam", rename(w.version("support"), `"rui"`))
 
+	// What the panel translates comes apart from the values in it.
+	w.cannot(rui, organizations+"SaveTeam", rename("", `"rui"`), `"prosa.v1.Refusal"`)
+	w.cannot(rui, organizations+"SaveTeam", rename("", `"rui"`), `changed the team {team}`)
+
 	// A rule that was taken away does not come back as a smaller one.
 	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"platform","seenTeam":"payments","level":"","before":"sessions"}`)
 	w.cannot(rui, organizations+"SetAccess", `{"viewerTeam":"platform","seenTeam":"payments","level":"figures","before":"sessions"}`, "changed this rule")

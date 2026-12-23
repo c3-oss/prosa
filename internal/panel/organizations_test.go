@@ -37,6 +37,7 @@ type people struct {
 	apart    bool // bia no longer reads caio
 	figures  bool // bia sees only the figures of caio
 	refuse   connect.Code
+	refusal  *prosav1.Refusal // what a refusal says, apart from its values
 	changes  []proto.Message
 	approved []string
 }
@@ -108,7 +109,12 @@ func (s *people) Get(ctx context.Context, req *connect.Request[prosav1.Organizat
 func (s *people) changed(m proto.Message) error {
 	s.set(func() { s.changes = append(s.changes, m) })
 	if s.refuse != 0 {
-		return connect.NewError(s.refuse, errors.New("refused by the server"))
+		err := connect.NewError(s.refuse, errors.New("refused by the server"))
+		if s.refusal != nil {
+			detail, _ := connect.NewErrorDetail(s.refusal)
+			err.AddDetail(detail)
+		}
+		return err
 	}
 	return nil
 }
@@ -467,6 +473,41 @@ func TestRefusedFormKeepsItsChoices(t *testing.T) {
 	require.Contains(t, page, `<b>Docs</b> can see the <b>sessions</b> of <b>Orders</b></span>`)
 	last := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceSetAccessRequest)
 	require.Equal(t, "sessions", last.GetBefore())
+}
+
+// The server refuses in English. The panel says it in the language of the reader,
+// with a name in it as text.
+func TestRefusalInTheLanguageOfTheReader(t *testing.T) {
+	t.Parallel()
+	s, p := newPeople(t)
+	s.refuse = connect.CodeAlreadyExists
+	s.refusal = &prosav1.Refusal{Text: "There is already a team called {team}.", Values: []string{"team", "<b>Pay</b>"}}
+	ana := cookieIn(t, p, "ana", "acme")
+	form := url.Values{"csrf": {p.tokenOf(ana)}, "from": {"/people/access"}, "name": {"Pay"}}
+	for tag, want := range map[string]string{
+		"en-US": "There is already a team called &lt;b&gt;Pay&lt;/b&gt;.",
+		"pt-BR": "Já existe uma equipe chamada &lt;b&gt;Pay&lt;/b&gt;.",
+		"es-ES": "Ya hay un equipo llamado &lt;b&gt;Pay&lt;/b&gt;.",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/people/team", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept-Language", tag)
+		req.AddCookie(ana)
+		rec := httptest.NewRecorder()
+		p.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		require.Contains(t, rec.Body.String(), want, tag)
+		require.NotContains(t, rec.Body.String(), "refused by the server", tag)
+	}
+}
+
+// A language chosen on the way to become someone else stays on that way.
+func TestLanguageKeepsTheSwitchOfPerson(t *testing.T) {
+	t.Parallel()
+	_, p := newPeople(t)
+	ana := cookieIn(t, p, "ana", "acme")
+	require.Contains(t, visit(p, ana, "/login?switch=1").Body.String(), `href="/login?lang=pt-BR&amp;switch=1"`)
+	require.Equal(t, "/login?switch=1", visit(p, ana, "/login?lang=pt-BR&switch=1").Header().Get("Location"))
 }
 
 // Those who cannot change anything see no form for it.
