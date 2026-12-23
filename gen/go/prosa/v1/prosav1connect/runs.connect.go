@@ -59,6 +59,9 @@ const (
 	RunnerServicePollProcedure = "/prosa.v1.RunnerService/Poll"
 	// RunnerServiceReportProcedure is the fully-qualified name of the RunnerService's Report RPC.
 	RunnerServiceReportProcedure = "/prosa.v1.RunnerService/Report"
+	// RunnerServiceReportCardProcedure is the fully-qualified name of the RunnerService's ReportCard
+	// RPC.
+	RunnerServiceReportCardProcedure = "/prosa.v1.RunnerService/ReportCard"
 )
 
 // RunsServiceClient is a client for the prosa.v1.RunsService service.
@@ -366,6 +369,8 @@ type RunnerServiceClient interface {
 	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
 	// Report stores how a run stands. An older report never replaces a newer.
 	Report(context.Context, *connect.Request[v1.ReportRequest]) (*connect.Response[v1.ReportResponse], error)
+	// ReportCard stores what the agents of a card changed together.
+	ReportCard(context.Context, *connect.Request[v1.ReportCardRequest]) (*connect.Response[v1.ReportCardResponse], error)
 }
 
 // NewRunnerServiceClient constructs a client for the prosa.v1.RunnerService service. By default, it
@@ -391,13 +396,20 @@ func NewRunnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(runnerServiceMethods.ByName("Report")),
 			connect.WithClientOptions(opts...),
 		),
+		reportCard: connect.NewClient[v1.ReportCardRequest, v1.ReportCardResponse](
+			httpClient,
+			baseURL+RunnerServiceReportCardProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("ReportCard")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // runnerServiceClient implements RunnerServiceClient.
 type runnerServiceClient struct {
-	poll   *connect.Client[v1.PollRequest, v1.PollResponse]
-	report *connect.Client[v1.ReportRequest, v1.ReportResponse]
+	poll       *connect.Client[v1.PollRequest, v1.PollResponse]
+	report     *connect.Client[v1.ReportRequest, v1.ReportResponse]
+	reportCard *connect.Client[v1.ReportCardRequest, v1.ReportCardResponse]
 }
 
 // Poll calls prosa.v1.RunnerService.Poll.
@@ -410,6 +422,11 @@ func (c *runnerServiceClient) Report(ctx context.Context, req *connect.Request[v
 	return c.report.CallUnary(ctx, req)
 }
 
+// ReportCard calls prosa.v1.RunnerService.ReportCard.
+func (c *runnerServiceClient) ReportCard(ctx context.Context, req *connect.Request[v1.ReportCardRequest]) (*connect.Response[v1.ReportCardResponse], error) {
+	return c.reportCard.CallUnary(ctx, req)
+}
+
 // RunnerServiceHandler is an implementation of the prosa.v1.RunnerService service.
 type RunnerServiceHandler interface {
 	// Poll says what the machine offers, acknowledges orders and waits up to
@@ -417,6 +434,8 @@ type RunnerServiceHandler interface {
 	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
 	// Report stores how a run stands. An older report never replaces a newer.
 	Report(context.Context, *connect.Request[v1.ReportRequest]) (*connect.Response[v1.ReportResponse], error)
+	// ReportCard stores what the agents of a card changed together.
+	ReportCard(context.Context, *connect.Request[v1.ReportCardRequest]) (*connect.Response[v1.ReportCardResponse], error)
 }
 
 // NewRunnerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -438,12 +457,20 @@ func NewRunnerServiceHandler(svc RunnerServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(runnerServiceMethods.ByName("Report")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runnerServiceReportCardHandler := connect.NewUnaryHandler(
+		RunnerServiceReportCardProcedure,
+		svc.ReportCard,
+		connect.WithSchema(runnerServiceMethods.ByName("ReportCard")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/prosa.v1.RunnerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunnerServicePollProcedure:
 			runnerServicePollHandler.ServeHTTP(w, r)
 		case RunnerServiceReportProcedure:
 			runnerServiceReportHandler.ServeHTTP(w, r)
+		case RunnerServiceReportCardProcedure:
+			runnerServiceReportCardHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -459,4 +486,8 @@ func (UnimplementedRunnerServiceHandler) Poll(context.Context, *connect.Request[
 
 func (UnimplementedRunnerServiceHandler) Report(context.Context, *connect.Request[v1.ReportRequest]) (*connect.Response[v1.ReportResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.RunnerService.Report is not implemented"))
+}
+
+func (UnimplementedRunnerServiceHandler) ReportCard(context.Context, *connect.Request[v1.ReportCardRequest]) (*connect.Response[v1.ReportCardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.RunnerService.ReportCard is not implemented"))
 }

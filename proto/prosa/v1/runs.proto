@@ -39,6 +39,8 @@ service RunnerService {
   rpc Poll(PollRequest) returns (PollResponse);
   // Report stores how a run stands. An older report never replaces a newer.
   rpc Report(ReportRequest) returns (ReportResponse);
+  // ReportCard stores what the agents of a card changed together.
+  rpc ReportCard(ReportCardRequest) returns (ReportCardResponse);
 }
 
 // Machine is a device with a runner and what its owner allows there.
@@ -130,6 +132,16 @@ message Run {
   bool in_place = 34;
   // The run ended, and the server does not have the end of its conversation yet.
   bool unsent = 35;
+  // The card that the run works on, such as "bird-radio/12", and its title.
+  string card = 36;
+  string card_title = 37;
+  // The agent that somebody made, as it was for this run. "agent" is what it
+  // runs on.
+  string agent_id = 38;
+  int32 agent_version = 39;
+  string agent_name = 40;
+  string agent_face = 41;
+  repeated string skills = 42;
 }
 
 message RunMessage {
@@ -318,6 +330,50 @@ message RunOrder {
   // An earlier conversation, as text, for the first message.
   string context = 6;
   string asked_by = 7;
+  // For a run on a card.
+  RunKit kit = 8;
+  // Of an order about the changes of a card, which has no run.
+  CardWork card = 9;
+}
+
+// RunKit is what an agent that somebody made brings to a run.
+message RunKit {
+  string prompt = 1;
+  repeated KitSkill skills = 2;
+  // Opens the board of the card to the agent, until the message ends.
+  string key = 3;
+  // Who is on the card, and what was said there since the agent's last turn.
+  // Others wrote it, so it is marked as theirs.
+  string card = 4;
+}
+
+message KitSkill {
+  string name = 1;
+  string description = 2;
+  repeated SkillFile files = 3;
+  string hash = 4;
+}
+
+message SkillFile {
+  string path = 1;
+  bytes content = 2;
+  bool executable = 3;
+}
+
+// CardWork is what the agents of a card did to the project, in one copy of it.
+message CardWork {
+  // Such as "bird-radio/12".
+  string card = 1;
+  string title = 2;
+  string folder = 3;
+  string branch = 4;
+  // "", "open", "kept", "branched" or "discarded".
+  string review = 5;
+  int32 files_changed = 6;
+  int32 lines_added = 7;
+  int32 lines_removed = 8;
+  // Why the last decision did not work.
+  string problem = 9;
 }
 
 message PollRequest {
@@ -341,8 +397,19 @@ message ReportRequest {
   // Replaces the changes when set.
   bool has_changes = 5;
   repeated RunChange changes = 6;
+  // What the agent said last, when it is done.
+  string last_words = 8;
   // Of the message, as in RunMessage.
   optional int64 turns_before = 7;
 }
 
 message ReportResponse {}
+
+message ReportCardRequest {
+  CardWork work = 1;
+  int64 seq = 2;
+  bool has_changes = 3;
+  repeated RunChange changes = 4;
+}
+
+message ReportCardResponse {}
