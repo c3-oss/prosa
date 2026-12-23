@@ -60,7 +60,7 @@ var (
 	agentID      = regexp.MustCompile(`(?:agentId|subagent_id): ([0-9A-Za-z-]+)`)
 	agentAbout   = regexp.MustCompile(`(?m)^description: (.+)$`)
 	agentPreface = regexp.MustCompile(`(?s)\A\s*<tools-used-before-summary>.*?</tools-used-before-summary>`)
-	agentRefused = regexp.MustCompile(`^(?:collab spawn failed: (.+)|(Concurrent subagent limit reached)|<tool_use_error>(.+?)</tool_use_error>)`)
+	agentRefused = regexp.MustCompile(`^(?:collab spawn failed: (.+)|(Concurrent subagent limit reached)|(?s:<tool_use_error>(.+?)</tool_use_error>))`)
 )
 
 // agentNotices open a result that only says the subagent was started.
@@ -79,7 +79,7 @@ func describeTool(name, output, root string) *render.ToolCall {
 		describeSpawn(c, output)
 		if name == "spawn_agent" && c.Failed == "" && !strings.HasPrefix(output, "{") {
 			c.Failed = firstLine(output) // Codex answers a started one with JSON
-			c.Agent.Report = false
+			c.Agent.Report, c.Agent.Notice = false, output != c.Failed
 		}
 		return c
 	}
@@ -131,7 +131,9 @@ func describeSpawn(c *render.ToolCall, output string) {
 	s := &render.Spawned{}
 	c.Agent = s
 	if m := agentRefused.FindStringSubmatch(output); m != nil {
-		c.Failed = firstNonEmpty(m[1], m[2], m[3])
+		reason := strings.TrimSpace(firstNonEmpty(m[1], m[2], m[3]))
+		c.Failed = firstLine(reason)
+		s.Notice = c.Failed != reason || m[0] != output
 		return
 	}
 	if ids := agentID.FindAllStringSubmatch(output, -1); ids != nil {
@@ -161,6 +163,7 @@ func describeSpawn(c *render.ToolCall, output string) {
 			s.Report = false
 		}
 	}
+	s.Notice = !s.Report
 }
 
 // agentReport is what the subagent wrote, without the lines Claude Code puts
@@ -258,80 +261,129 @@ func shortFolder(dir, root string) string {
 }
 
 // spawnSlack is how far apart a spawn and the first moment of its session, or
-// a report and the last, may be recorded.
-const spawnSlack = 2 * time.Second
+// a report and the last, may be recorded. Two sessions closer than spawnTie
+// cannot be told apart.
+const (
+	spawnSlack = 2 * time.Second
+	spawnTie   = 250 * time.Millisecond
+)
 
 func hasAgents(turns []render.Turn) bool {
 	return slices.ContainsFunc(turns, func(t render.Turn) bool { return t.Tool != nil && (t.Tool.Agent != nil || t.Tool.To != "") })
 }
 
 // linkAgents finds the session behind each subagent the turns mention.
-// children are those of self. Claude Code and Grok Build name the session;
-// Codex names a task, and its session starts at the moment of the call.
-func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children []*prosav1.Session, link func(string) string) {
-	byID := map[string]*prosav1.Session{}
-	for _, s := range children {
-		byID[s.Id] = s
+// Claude Code and Grok Build name it: a child of self or, when self is a
+// subagent too, a sibling. Codex names a task, and the session is the child
+// that starts at that moment.
+func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children, siblings []*prosav1.Session, link func(string) string) {
+	family := map[string]*prosav1.Session{}
+	for _, s := range slices.Concat(children, siblings) {
+		family[s.Id] = s
 	}
-	find := func(id string) *prosav1.Session {
-		if id == "" {
-			return nil
+	taken := map[string]bool{self.Id: true}
+	claim := func(a *render.Spawned, s *prosav1.Session) {
+		taken[s.Id] = true
+		fillSpawned(a, s, link)
+		if s.FirstPrompt == self.FirstPrompt {
+			a.Task = "" // a copy of this session, with its prompt
 		}
-		for _, full := range []string{"agent-" + id, id} {
-			if s := byID[full]; s != nil {
-				return s
-			}
-			if f := p.index.loaded().byID(full); f != nil {
-				return f.S
-			}
-		}
-		return nil
-	}
-	used := map[string]bool{}
-	near := func(at time.Time) *prosav1.Session {
-		var best *prosav1.Session
-		least := spawnSlack
-		for _, s := range children {
-			from, to := sessionSpan(s)
-			gap := min(at.Sub(from).Abs(), at.Sub(to).Abs())
-			if !used[s.Id] && gap < least {
-				best, least = s, gap
-			}
-		}
-		return best
 	}
 	began := sessionStartedAt(self)
+	var unnamed []*render.Turn
 	for i := range turns {
-		c := turns[i].Tool
+		t := &turns[i]
+		c := t.Tool
 		if c == nil {
 			continue
 		}
 		if c.To != "" {
-			if s := find(c.To); s != nil {
+			if s := p.sessionNamed(c.To, family); s != nil {
 				title, _ := promptTitle(s.FirstPrompt)
 				c.Detail, c.Title = "to "+title, s.FirstPrompt
 			}
 		}
-		if c.Agent == nil || c.Failed != "" {
-			continue
-		}
-		s := find(c.Agent.ID)
-		if s == nil && self.GetParentSessionId() != "" && turns[i].Ts.Sub(began).Abs() < spawnSlack {
+		switch {
+		case c.Agent == nil || c.Failed != "":
+		case self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack:
 			// Codex copies the parent's history into a subagent.
 			c.Agent.Inherited = true
-			continue
-		}
-		if s == nil && !turns[i].Ts.IsZero() {
-			s = near(turns[i].Ts)
-		}
-		if s != nil {
-			used[s.Id] = true
-			fillSpawned(c.Agent, s, link)
-			if s.FirstPrompt == self.FirstPrompt {
-				c.Agent.Task = "" // a copy of this session, with its prompt
+		case c.Agent.ID == "":
+			unnamed = append(unnamed, t)
+		default:
+			if s := firstOf(family, "agent-"+c.Agent.ID, c.Agent.ID); s != nil && !taken[s.Id] {
+				claim(c.Agent, s)
 			}
 		}
 	}
+	rest := slices.DeleteFunc(slices.Clone(children), func(s *prosav1.Session) bool { return taken[s.Id] })
+	for t, s := range pairByTime(unnamed, rest) {
+		claim(t.Tool.Agent, s)
+	}
+}
+
+func firstOf(by map[string]*prosav1.Session, ids ...string) *prosav1.Session {
+	for _, id := range ids {
+		if s := by[id]; s != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+// sessionNamed looks beyond the family: a message can go to any session.
+func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *prosav1.Session {
+	if s := firstOf(family, "agent-"+id, id); s != nil {
+		return s
+	}
+	held := p.index.loaded()
+	for _, full := range []string{"agent-" + id, id} {
+		if f := held.byID(full); f != nil {
+			return f.S
+		}
+	}
+	return nil
+}
+
+// pairByTime pairs each call with the session that began at that moment, or
+// ended when the call holds its report. A call between two sessions gets none,
+// and a session goes to the nearest call.
+func pairByTime(calls []*render.Turn, sessions []*prosav1.Session) map[*render.Turn]*prosav1.Session {
+	type match struct {
+		call *render.Turn
+		gap  time.Duration
+	}
+	nearest := map[*prosav1.Session]match{}
+	for _, t := range calls {
+		if t.Ts.IsZero() {
+			continue
+		}
+		var best *prosav1.Session
+		least, second := spawnSlack, spawnSlack+spawnTie
+		for _, s := range sessions {
+			at, end := sessionSpan(s)
+			if t.Tool.Agent.Report {
+				at = end
+			}
+			switch gap := t.Ts.Sub(at).Abs(); {
+			case gap < least:
+				best, least, second = s, gap, least
+			case gap < second:
+				second = gap
+			}
+		}
+		if best == nil || second-least < spawnTie {
+			continue
+		}
+		if m, ok := nearest[best]; !ok || least < m.gap {
+			nearest[best] = match{t, least}
+		}
+	}
+	out := make(map[*render.Turn]*prosav1.Session, len(nearest))
+	for s, m := range nearest {
+		out[m.call] = s
+	}
+	return out
 }
 
 func fillSpawned(a *render.Spawned, s *prosav1.Session, link func(string) string) {
@@ -348,9 +400,8 @@ func fillSpawned(a *render.Spawned, s *prosav1.Session, link func(string) string
 	if usage.TotalTokens > 0 {
 		a.TokensLabel = formatTokensCompact(usage.TotalTokens)
 	}
-	if spend := spendLabel(sessionCostSummary(s)); spend != "n/a" {
-		a.Spend = spend
-	}
+	cost := sessionCostSummary(s)
+	a.Spend, a.SpendTitle = spendLabel(cost), costSummaryLabel(cost)
 }
 
 // groupTurns groups the turns for the page and gives each run of subagents its
@@ -373,8 +424,8 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 		a := t.Tool.Agent
 		if t.Tool.Failed == "" {
 			started++
-			f.Notices = f.Notices || !a.Report
 		}
+		f.Notices = f.Notices || a.Notice
 		f.Inherited = f.Inherited || a.Inherited
 		if a.URL == "" {
 			continue
@@ -402,6 +453,9 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 	}
 	span := max(to.Sub(from), time.Second)
 	f.Axis = linked > 1
+	if linked < started {
+		f.Model, f.Known = "", fmt.Sprintf("%d of %d found", linked, started)
+	}
 	f.Span = render.HumanDuration(span)
 	if tokens > 0 {
 		f.Tokens = formatTokensCompact(tokens)

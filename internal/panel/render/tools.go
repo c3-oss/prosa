@@ -49,25 +49,28 @@ type ToolCall struct {
 
 // Spawned is the subagent a call started. Without a URL its session is unknown.
 type Spawned struct {
-	ID, URL            string
-	Name, Task, Full   string
-	Mark               template.HTML
-	Agent, Model       string
-	From, To           time.Time
-	Tokens             int64
-	TokensLabel, Spend string
-	Duration           string
-	Left, Width        float64 // percent of the group's time
-	Report             bool    // the result is the subagent's answer
-	Inherited          bool    // copied from the parent's history
+	ID, URL           string
+	Name, Task, Full  string
+	Mark              template.HTML
+	Agent, Model      string
+	From, To          time.Time
+	Tokens            int64
+	TokensLabel       string
+	Spend, SpendTitle string
+	Duration          string
+	Left, Width       float64 // percent of the group's time
+	Report            bool    // the result is the subagent's answer
+	Notice            bool    // the result says more than the row
+	Inherited         bool    // copied from the parent's history
 }
 
 // Fleet is a run of subagents started one after the other.
 type Fleet struct {
 	Title, Span, Tokens string
 	Model               string // when all have the same
+	Known               string // "2 of 3 found", when the totals miss some
 	Axis                bool   // more than one, so the times can be compared
-	Notices             bool   // some results only say that the agent was started
+	Notices             bool   // some results say more than their row
 	Inherited           bool
 }
 

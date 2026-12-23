@@ -244,7 +244,7 @@
     <b>{{$fleet.Title}}</b>
     {{if $fleet.Inherited}}<span>In the history copied from the parent session</span>{{end}}
     {{if $fleet.Model}}<span>{{$fleet.Model}}</span>{{end}}
-    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{end}}
+    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{with $fleet.Known}}<span>{{.}}</span>{{end}}{{end}}
     {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}{{end}}
   </header>
   <ol data-more="8">
@@ -254,7 +254,7 @@
           <a class="spawn-agent" href="{{.URL}}" hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-push-url="{{.URL}}" hx-swap="innerHTML" title="{{.Full}}">
             {{.Mark}}
             <span class="spawn-name">{{if .Name}}<b>{{.Name}}</b> {{end}}<span>{{if .Task}}{{.Task}}{{else if not .Name}}Copy of this session{{end}}</span></span>
-            <span class="spawn-facts">{{if not $fleet.Model}}<span class="spawn-model">{{or .Model .Agent}}</span>{{end}}<span>{{.Duration}}</span><span>{{if .TokensLabel}}{{.TokensLabel}} tokens{{end}}</span><span>{{.Spend}}</span></span>
+            <span class="spawn-facts">{{if not $fleet.Model}}<span class="spawn-model">{{or .Model .Agent}}</span>{{end}}<span>{{.Duration}}</span><span>{{if .TokensLabel}}{{.TokensLabel}} tokens{{end}}</span><span title="{{.SpendTitle}}">{{.Spend}}</span></span>
             {{if $fleet.Axis}}<span class="branch-axis"><i style="left: {{.Left}}%; width: {{.Width}}%"></i></span>{{end}}
           </a>
         {{else}}
@@ -271,7 +271,7 @@
   {{if $fleet.Notices}}
     <details class="tool-entry spawn-notices">
       <summary class="tool-entry-summary"><span class="tool-entry-name">What the tool returned</span></summary>
-      {{range .Tools}}{{if not .Tool.Agent.Report}}<div class="tool-entry-body">{{.Body}}</div>{{end}}{{end}}
+      {{range .Tools}}{{if .Tool.Agent.Notice}}<div class="tool-entry-body">{{.Body}}</div>{{end}}{{end}}
     </details>
   {{end}}
 </section>

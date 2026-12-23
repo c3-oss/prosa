@@ -94,7 +94,11 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	turns := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
 	if self := getResp.Msg.Session; self != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: p.sessionListQuery(r)}
-		p.linkAgents(turns, self, p.childrenOf(r.Context(), sid), sp.RelatedURL)
+		var siblings []*prosav1.Session
+		if parent := self.GetParentSessionId(); parent != "" {
+			siblings = p.childrenOf(r.Context(), parent)
+		}
+		p.linkAgents(turns, self, p.childrenOf(r.Context(), sid), siblings, sp.RelatedURL)
 	}
 	data := transcriptPageData{
 		TurnGroups: groupTurns(turns),
@@ -254,6 +258,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 	// siblings so the panel can offer a parent link + prev/next pager.
 	parentID := sess.GetParentSessionId()
 	var sibIndex, sibCount int
+	var siblings []*prosav1.Session
 	var prevSib, nextSib string
 	family := children
 	trunk := sess
@@ -264,6 +269,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 			slog.Warn("side panel list siblings failed", "id", id, "parent", parentID, "err", sibErr)
 		} else {
 			sibs := sibResp.Msg.Sessions
+			siblings = sibs
 			if len(children) == 0 {
 				family, trunk = sibs, nil
 				if f := p.index.loaded().byID(parentID); f != nil {
@@ -330,7 +336,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
 	}
-	p.linkAgents(turns, sess, children, sp.RelatedURL)
+	p.linkAgents(turns, sess, children, siblings, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(turns)
 	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
