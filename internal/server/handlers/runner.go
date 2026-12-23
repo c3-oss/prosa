@@ -183,7 +183,6 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 		UPDATE run_messages m SET held = TRUE FROM runs r
 		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NULL
 		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
-		  AND NOT EXISTS (SELECT 1 FROM runs b WHERE b.device_id = $1 AND b.state IN ('running', 'waiting'))
 		RETURNING m.run_id
 	`, device, runs.StartWaits.Seconds())
 	if err != nil {
@@ -195,7 +194,7 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 	}
 	for _, id := range old {
 		if _, err := tx.Exec(ctx, `
-			UPDATE runs SET state = 'saved', error = 'The machine was away for more than 12 hours, so this did not start by itself.', updated_at = NOW() WHERE id = $1
+			UPDATE runs SET state = 'saved', error = 'This waited for its machine for more than 12 hours, so it did not start by itself.', updated_at = NOW() WHERE id = $1
 		`, id); err != nil {
 			return err
 		}
@@ -208,12 +207,13 @@ func (h *RunnerHandler) tooOld(ctx context.Context, tx pgx.Tx, device string) er
 
 // lateReplies are not sent, and their runs are again how they were.
 func (h *RunnerHandler) lateReplies(ctx context.Context, tx pgx.Tx, device string) error {
-	const why = "The machine was away for more than 12 hours, so your last message was not sent."
+	const why = "Your last message was not sent, because it waited for its machine for more than 12 hours."
 	rows, err := tx.Query(ctx, `
 		UPDATE run_messages m SET outcome = 'stopped', error = $3, finished_at = NOW() FROM runs r
 		WHERE r.id = m.run_id AND r.device_id = $1 AND r.state = 'queued' AND r.started_at IS NOT NULL
-		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = '' AND m.created_at < NOW() - make_interval(secs => $2)
-		  AND NOT EXISTS (SELECT 1 FROM runs b WHERE b.device_id = $1 AND b.state IN ('running', 'waiting'))
+		  AND NOT m.held AND m.sent_at IS NULL AND m.outcome = ''
+		  -- the time that the agent needed for the message before it does not count
+		  AND GREATEST(m.created_at, (SELECT MAX(p.finished_at) FROM run_messages p WHERE p.run_id = m.run_id AND p.id < m.id)) < NOW() - make_interval(secs => $2)
 		RETURNING m.run_id
 	`, device, runs.StartWaits.Seconds(), why)
 	if err != nil {
