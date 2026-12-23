@@ -136,9 +136,6 @@ func describeSpawn(c *render.ToolCall, output string) {
 		s.Notice = c.Failed != reason || m[0] != output
 		return
 	}
-	if ids := agentID.FindAllStringSubmatch(output, -1); ids != nil {
-		s.ID = ids[len(ids)-1][1]
-	}
 	if m := agentAbout.FindStringSubmatch(output); m != nil {
 		s.Name = m[1]
 	}
@@ -152,7 +149,9 @@ func describeSpawn(c *render.ToolCall, output string) {
 		if s.Name == "/" {
 			s.Name = started.Nickname
 		}
-		s.ID = firstNonEmpty(s.ID, started.AgentID)
+		s.ID = started.AgentID
+	} else if ids := agentID.FindAllStringSubmatch(output, -1); ids != nil {
+		s.ID = ids[len(ids)-1][1]
 	}
 	if strings.HasPrefix(output, "Fork started") {
 		s.Name = "This session"
@@ -314,6 +313,9 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, link
 			continue
 		}
 		s := firstOf(near, c.Agent.ID, "agent-"+c.Agent.ID)
+		if s != nil {
+			c.Agent.ID = s.Id
+		}
 		// Codex, and a fork in Claude Code, start with a copy of the parent's
 		// history. What it names there began before the copy.
 		first := self.GetParentSessionId() != "" && t.Ts.Sub(began).Abs() < spawnSlack
@@ -356,11 +358,11 @@ func firstOf(by map[string]*prosav1.Session, ids ...string) *prosav1.Session {
 
 // sessionNamed looks beyond the family: a message can go to any session.
 func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *prosav1.Session {
-	if s := firstOf(family, id, "agent-"+id); s != nil {
-		return s
-	}
 	held := p.index.loaded()
 	for _, full := range []string{id, "agent-" + id} {
+		if s := family[full]; s != nil {
+			return s
+		}
 		if f := held.ids[full]; f != nil {
 			return f.S
 		}
@@ -475,7 +477,7 @@ func sumFleet(f *render.Fleet, calls []render.Turn) {
 		a := t.Tool.Agent
 		f.Notices = f.Notices || a.Notice
 		f.Inherited = f.Inherited || a.Inherited
-		elsewhere := a.URL == "" && a.ID != "" && (found[a.ID] || found["agent-"+a.ID])
+		elsewhere := a.URL == "" && a.ID != "" && found[a.ID]
 		if t.Tool.Failed != "" || elsewhere || counted[a.ID] {
 			continue
 		}

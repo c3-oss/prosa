@@ -128,32 +128,52 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 // Claude Code leaves out the start of the ID, and other agents do not.
 func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
-	self := pricedPanelSession("self", "Do it", 1)
-	self.StartedAt = timestamppb.New(noon)
-	links := func(children ...string) (out []string, title string) {
+	links := func(copied bool, children ...string) (out []string, title string) {
+		self := pricedPanelSession("self", "Do it", 1)
+		self.StartedAt = timestamppb.New(noon.Add(-time.Hour))
+		if copied {
+			self.Agent, self.ParentSessionId, self.StartedAt = "codex", "parent", timestamppb.New(noon)
+		}
 		rel := relatives{self: self}
 		for _, id := range children {
 			child := pricedPanelSession(id, "Part of it", 1)
-			child.StartedAt, child.LastActivityAt = timestamppb.New(noon.Add(time.Minute)), timestamppb.New(noon.Add(2*time.Minute))
+			child.StartedAt, child.LastActivityAt = timestamppb.New(noon), timestamppb.New(noon.Add(time.Minute))
 			rel.children = append(rel.children, child)
 		}
-		var in []*prosav1.Turn
-		for _, id := range []string{"a", "agent-a"} {
-			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"` + id + `"}`, Ts: timestamppb.New(noon.Add(time.Minute))})
-		}
-		turns := buildDisplayTurns(in, "")
+		turns := buildDisplayTurns([]*prosav1.Turn{
+			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"a"}`, Ts: timestamppb.New(noon)},
+			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"agent-a","nickname":"agentId: a"}`, Ts: timestamppb.New(noon.Add(3 * time.Second))},
+		}, "")
 		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, rel, func(id string) string { return id })
 		for _, turn := range turns {
 			out = append(out, turn.Tool.Agent.URL)
 		}
 		return out, groupTurns(turns)[0].Fleet.Title
 	}
-	both, title := links("a", "agent-a")
-	require.Equal(t, []string{"a", "agent-a"}, both)
-	require.Equal(t, "2 subagents", title)
-	one, title := links("agent-a")
-	require.Equal(t, []string{"agent-a", "agent-a"}, one)
-	require.Equal(t, "1 subagent", title)
+	for _, one := range []struct {
+		copied   bool
+		children []string
+		links    []string
+		title    string
+	}{
+		{false, []string{"a", "agent-a"}, []string{"a", "agent-a"}, "2 subagents"},
+		{false, []string{"agent-a"}, []string{"agent-a", "agent-a"}, "1 subagent"},
+		{true, []string{"a", "agent-a"}, []string{"", "agent-a"}, "2 subagents"},
+		{true, []string{"agent-a"}, []string{"", "agent-a"}, "1 subagent"},
+	} {
+		got, title := links(one.copied, one.children...)
+		require.Equal(t, one.links, got)
+		require.Equal(t, one.title, title)
+	}
+}
+
+func TestAMessageGoesToTheSessionItNames(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPanel(t, nil)
+	p.index.held = newSessionList([]*fact{newFact(pricedPanelSession("a", "Elsewhere", 1), map[string]*place{})})
+	family := map[string]*prosav1.Session{"agent-a": pricedPanelSession("agent-a", "Here", 1), "agent-b": pricedPanelSession("agent-b", "Here", 1)}
+	require.Equal(t, "a", p.sessionNamed("a", family).Id)
+	require.Equal(t, "agent-b", p.sessionNamed("b", family).Id)
 }
 
 func TestSubagentLinksAreSureOrMissing(t *testing.T) {
@@ -325,18 +345,6 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 	again = render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a"}}}
 	sumFleet(unseen, []render.Turn{again, again, calls[0]})
 	require.Equal(t, []string{"2 subagents", "1 of 2 found"}, []string{unseen.Title, unseen.Known}, "also before its session is here")
-	found := calls[0]
-	found.Tool = &render.ToolCall{Agent: &render.Spawned{ID: "agent-a", URL: "/a", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}
-	for _, in := range [][]render.Turn{{again, found}, {found, again}} {
-		mixed := &render.Fleet{}
-		sumFleet(mixed, in)
-		require.Equal(t, render.Fleet{Title: "1 subagent", Tokens: "1k", Span: "1m"}, *mixed, "a copied call, then one that has its session")
-	}
-	other := render.Turn{Tool: &render.ToolCall{Agent: &render.Spawned{ID: "a", URL: "/b", Tokens: 1000, From: noon, To: noon.Add(time.Minute)}}}
-	two := &render.Fleet{}
-	sumFleet(two, []render.Turn{found, other})
-	require.Equal(t, []string{"2 subagents", "2k"}, []string{two.Title, two.Tokens}, "two sessions with names alike")
-
 	views, err := loadViews()
 	require.NoError(t, err)
 	var out bytes.Buffer
