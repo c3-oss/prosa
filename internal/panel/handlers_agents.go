@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/boards"
@@ -190,7 +191,7 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		}
 		last, form = resp.Msg.Run, againForm(resp.Msg)
 	}
-	change := form.Get("change")
+	change, seen := form.Get("change"), ""
 	if change != "" {
 		resp, err := p.clients.Runs.GetRun(r.Context(), connect.NewRequest(&prosav1.GetRunRequest{Id: change}))
 		switch {
@@ -206,6 +207,7 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 					behind = append(behind, behindLine{runs.Title(m.Body), mayDo(langOf(r), m.Freedom)})
 				}
 			}
+			seen = firstNonEmpty(form.Get("seen"), resp.Msg.Run.UpdatedAt.AsTime().Format(time.RFC3339Nano))
 			if !form.Has("project") { // the page was just opened
 				last, form = resp.Msg.Run, againForm(resp.Msg)
 				if change != "" {
@@ -229,7 +231,7 @@ func (p *Panel) compose(r *http.Request, form url.Values, machines []*prosav1.Ma
 		}
 	}
 	c := newComposer(langOf(r), form, machines, source, last)
-	c.Change, c.Behind = change, behind
+	c.Change, c.Seen, c.Behind = change, seen, behind
 	return c, nil
 }
 
@@ -253,7 +255,7 @@ func againForm(old *prosav1.GetRunResponse) url.Values {
 		form.Set("session", from)
 	}
 	for name, value := range map[string]string{
-		"project": run.DeviceId + "|" + run.Folder, "agent": run.Agent, "model": run.Model, "effort": run.Effort, "profile": run.Profile,
+		"project": run.DeviceId + "|" + run.Folder, "agent": run.Agent, "model": run.Model, "model_of": run.Agent, "effort": run.Effort, "profile": run.Profile,
 	} {
 		form.Set(name, value)
 	}
@@ -291,7 +293,10 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		p.agentsPage(w, r, r.PostForm, err.Error())
 		return
 	}
-	run, err := p.askFor(r.Context(), req, r.PostForm.Get("change"))
+	run, err := p.askFor(r.Context(), req, r.PostForm)
+	if connect.CodeOf(err) == connect.CodeAborted {
+		r.PostForm.Del("seen") // sending it again is meant
+	}
 	if connect.CodeOf(err) == connect.CodeNotFound {
 		p.agentsPage(w, r, r.PostForm, langOf(r).T("This is not here anymore."))
 		return
@@ -313,9 +318,13 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 }
 
 // askFor makes a run, or changes the saved one that the form is about.
-func (p *Panel) askFor(ctx context.Context, req *prosav1.CreateRunRequest, change string) (*prosav1.Run, error) {
-	if change != "" {
-		resp, err := p.clients.Runs.ChangeRun(ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: change, Run: req}))
+func (p *Panel) askFor(ctx context.Context, req *prosav1.CreateRunRequest, form url.Values) (*prosav1.Run, error) {
+	if change := form.Get("change"); change != "" {
+		msg := &prosav1.ChangeRunRequest{Id: change, Run: req}
+		if seen, err := time.Parse(time.RFC3339Nano, form.Get("seen")); err == nil {
+			msg.Seen = timestamppb.New(seen)
+		}
+		resp, err := p.clients.Runs.ChangeRun(ctx, connect.NewRequest(msg))
 		if err != nil {
 			return nil, err
 		}
@@ -605,7 +614,8 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 			if slices.ContainsFunc(messages, func(m *prosav1.RunMessage) bool { return m.OnItsWay }) {
 				return "", &runSay{Text: l.T("{machine} went away while this was on its way there, so it may have started. If there is no news until {time}, it ends as cut off.", "machine", run.Machine, "time", until)}
 			}
-			if run.StartedAt != nil {
+			begun := func(m *prosav1.RunMessage) bool { return m.StartedAt != nil || m.Outcome == runs.Interrupted } // it may have, and then the run does not go to Later
+			if run.StartedAt != nil || slices.ContainsFunc(messages, begun) {
 				return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", until)}
 			}
 			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", until)}

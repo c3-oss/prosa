@@ -413,6 +413,9 @@ func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav
 		if old.State != runs.Saved {
 			return refused("this run has started already")
 		}
+		if seen := req.Msg.Seen; seen != nil && !seen.AsTime().Equal(old.UpdatedAt.AsTime()) {
+			return connect.NewError(connect.CodeAborted, errors.New("somebody changed this run in the meantime. Look at it before you save yours over it"))
+		}
 		if there, err := stays(ctx, tx, run.DeviceId); err != nil {
 			return err
 		} else if !there {
@@ -609,9 +612,10 @@ func (h *RunsHandler) ListRuns(ctx context.Context, req *connect.Request[prosav1
 		return nil, err
 	}
 	limit := req.Msg.Limit
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 200
 	}
+	limit = min(limit, 1000)
 	rows, err := h.pool.Query(ctx, `
 		SELECT `+runColumns+` FROM runs
 		WHERE (cardinality($1::text[]) = 0 OR state = ANY($1)) AND ($2 = '' OR session_id = $2) AND ($3 = '' OR device_id = $3)

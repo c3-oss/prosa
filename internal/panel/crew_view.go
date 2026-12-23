@@ -249,7 +249,7 @@ func newCrewHow(l *i18n.Locale, machines []*prosav1.Machine, a *prosav1.Agent, d
 		if !slices.Contains(on.Models, model) {
 			model = ""
 		}
-		c.chooseHow(model, a.Effort, a.Profile)
+		c.chooseHow(model, c.agent, a.Effort, a.Profile)
 	}
 	edit := l.T("Changes files.") + " " + l.T("Asks you before it runs a command.")
 	if c.agent != "claude-code" {

@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
@@ -871,6 +872,27 @@ func TestChangingASavedRunKeepsItsSession(t *testing.T) {
 	}
 	_, err = change(l.owner, func(r *prosav1.CreateRunRequest) { r.RequestId = "four" })
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it started, so it is on the record")
+}
+
+func TestASavedRunIsNotChangedOverSomebody(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	ask := func(request, prompt string) *prosav1.CreateRunRequest {
+		req := l.ask("/w/shop", "", prompt)
+		req.RequestId, req.SaveOnly = request, true
+		return req
+	}
+	run := l.create(t, ask("a", "one"))
+	seen := l.get(t, run.Id).Run.UpdatedAt
+	change := func(request, prompt string, seen *timestamppb.Timestamp) error {
+		_, err := l.owner.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: ask(request, prompt), Seen: seen}))
+		return err
+	}
+	require.NoError(t, change("b", "two", seen))
+	require.ErrorContains(t, change("c", "one, with another model", seen), "somebody changed this run")
+	require.Equal(t, "two", l.get(t, run.Id).Messages[0].Body)
+	require.NoError(t, change("b", "two", seen), "the same request again is no news")
+	require.NoError(t, change("d", "three", l.get(t, run.Id).Run.UpdatedAt))
 }
 
 func TestARepeatedRequestChangesNothing(t *testing.T) {

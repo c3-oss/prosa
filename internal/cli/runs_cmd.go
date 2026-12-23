@@ -327,6 +327,9 @@ func newRunsCmd() *cobra.Command {
 			if len(args) == 1 {
 				return r.show(ctx, args[0])
 			}
+			if most < 1 || most > 1000 {
+				return errors.New("--limit goes from 1 to 1000")
+			}
 			return r.list(ctx, &prosav1.ListRunsRequest{Limit: most, NeedsYou: needs})
 		},
 	}

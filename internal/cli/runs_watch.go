@@ -167,7 +167,7 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 			}
 			// What was written before the question was there does not answer it.
 			if run != nil && run.Question != nil && run.Question.Id == w.asked && line.text != "" && line.at.After(w.askedAt) {
-				if _, err := w.r.answer(ctx, run, splitAnswers(line.text, len(run.Question.Choices))); err != nil {
+				if _, err := w.r.answer(ctx, run, splitAnswers(line.text, run.Question.Choices)); err != nil {
 					fmt.Fprintln(w.status, render.StyleWarning.Render("!"), err)
 				}
 			}
@@ -367,6 +367,8 @@ func (w *watcher) ask(run *prosav1.Run) {
 		}
 		if w.lines == nil {
 			fmt.Fprintf(s, "  Answer with: prosa runs answer %s <number or your words> --question %s\n", run.Id, q.Id)
+		} else if len(q.Choices) > 1 && between(q.Choices) == ";" {
+			fmt.Fprint(s, "  Your answers, with a semicolon between them, such as \"1,2; 1\": ")
 		} else if len(q.Choices) > 1 {
 			fmt.Fprint(s, "  Your answers, with a comma between them: ")
 		} else {
@@ -389,11 +391,20 @@ func (w *watcher) ask(run *prosav1.Run) {
 	fmt.Fprintf(s, "  yes%s, or no and why: ", always)
 }
 
-func splitAnswers(line string, questions int) []string {
-	if questions < 2 {
+// between is what goes between the answers to several questions. Where one of them
+// takes many options, commas are for those.
+func between(questions []*prosav1.RunChoice) string {
+	if slices.ContainsFunc(questions, func(c *prosav1.RunChoice) bool { return c.Multiple }) {
+		return ";"
+	}
+	return ","
+}
+
+func splitAnswers(line string, questions []*prosav1.RunChoice) []string {
+	if len(questions) < 2 {
 		return []string{line}
 	}
-	out := strings.SplitN(line, ",", questions)
+	out := strings.SplitN(line, between(questions), len(questions))
 	for i := range out {
 		out[i] = strings.TrimSpace(out[i])
 	}

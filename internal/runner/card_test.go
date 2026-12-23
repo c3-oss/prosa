@@ -240,11 +240,15 @@ func TestACardAfterTheRunnerWasKilled(t *testing.T) {
 	rec = cardRecord{}
 	require.NoError(t, json.Unmarshal(body, &rec))
 	require.Empty(t, rec.Writer)
-	rec.Order = runs.OrderKeep
+	require.NoError(t, half(t.Context(), rec.Work, runs.OrderKeep))
+	copied := rec.Work.Copy
+	require.NoError(t, os.Remove(filepath.Join(copied, ".git"))) // it was going away
+	rec.Order, rec.Work.Settled = runs.OrderKeep, true
 	require.NoError(t, writeJSON(filepath.Join(dir, "cards", "shop-1.json"), rec))
 	l.start()
 	l.waitCard("shop/1", review(runs.ReviewKept))
 	require.FileExists(t, filepath.Join(l.repo, "b.txt"))
+	require.NoDirExists(t, copied)
 
 	// The server hears of it later when it is away.
 	l.give("shop/1", "builder002", "Builder", runs.Edit, "sleep 2000\nwrite c.txt three")

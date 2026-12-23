@@ -20,6 +20,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/runner"
+	"github.com/c3-oss/prosa/internal/runs"
 )
 
 func TestPromptTakesAPipeOnlyWhenAsked(t *testing.T) {
@@ -298,6 +299,17 @@ func TestANewRunFollowsItsOwnPrompt(t *testing.T) {
 	_, err := w.follow(t.Context())
 	require.NoError(t, err)
 	require.Contains(t, out.String(), "here is the map")
+}
+
+func TestAnswersToSeveralQuestions(t *testing.T) {
+	options := []*prosav1.RunOption{{Label: "Red"}, {Label: "Blue"}}
+	many, one := &prosav1.RunChoice{Multiple: true, Options: options}, &prosav1.RunChoice{Options: options}
+	for line, q := range map[string][]*prosav1.RunChoice{"1,2; 1": {many, one}, "2, 1": {one, one}, "1, 2": {many}} {
+		run := &prosav1.Run{Question: &prosav1.RunQuestion{Kind: runs.Choice, Choices: q}}
+		req, err := answerFrom(run, splitAnswers(line, q))
+		require.NoError(t, err)
+		require.Equal(t, map[string][]string{"1,2; 1": {"Red, Blue", "Red"}, "2, 1": {"Blue", "Red"}, "1, 2": {"Red, Blue"}}[line], req.Answers)
+	}
 }
 
 func TestARunThatGoesToLaterDidNotGoWell(t *testing.T) {

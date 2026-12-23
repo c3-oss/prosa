@@ -386,7 +386,10 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 		return false
 	}
 	c.mu.Unlock()
-	refused := c.r.mayChange(rec.Folder)
+	var refused error
+	if !rec.Work.Settled { // or else it is done, and only the copy is left
+		refused = c.r.mayChange(rec.Folder)
+	}
 	entry := Entry{Event: order, Card: rec.Card, By: by, Folder: rec.Work.Repo, Text: rec.Title}
 	if refused != nil {
 		entry.Event, entry.Text = "refuse", order+": "+rec.Title
@@ -398,13 +401,18 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 		c.git.Lock()
 		review, err := "", refused
 		if err == nil {
-			review, err = rec.Work.settle(context.WithoutCancel(ctx), order, rec.Title)
+			review, err = rec.Work.settle(context.WithoutCancel(ctx), order, rec.Title, func() {
+				c.mu.Lock()
+				c.rec.Work.Settled = true
+				_ = c.save()
+				c.mu.Unlock()
+			})
 		}
 		c.git.Unlock()
 		c.mu.Lock()
 		c.settling, c.rec.Order, c.rec.Reported = false, "", false
 		if err != nil {
-			c.rec.Problem = sentence(err)
+			c.rec.Problem, c.rec.Work.Settled = sentence(err), false
 		} else {
 			c.rec.Review, c.rec.Work = review, workspace{}
 			if review != runs.ReviewBranched {

@@ -1251,7 +1251,7 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err := lockCard(ctx, tx, id); err != nil {
 			return err
 		}
-		there := true
+		var there bool
 		if w.Review != runs.ReviewOpen {
 			there, err = onBoard(ctx, tx, id)
 		} else {

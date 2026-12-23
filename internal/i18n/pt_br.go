@@ -1406,5 +1406,8 @@ var ptBR = &Locale{
 		"{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent.": "{agent} ainda está trabalhando na máquina que este quadro tinha antes. Pare-o e espere terminar, ou pergunte a outro agente.",
 		"This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.":                     "Este cartão foi apagado quando ninguém sabia se um agente tinha começado nele. Tinha, então o cartão voltou.",
 		"Somebody deleted the skill {name} in the meantime. If you still want it, make a new one.":                                "Alguém apagou a skill {name} enquanto isso. Se você ainda a quiser, crie uma nova.",
+
+		// a saved run that two people change
+		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguém mudou esta execução enquanto isso. Veja como ela está antes de salvar a sua por cima.",
 	},
 }

@@ -65,6 +65,7 @@ in a field presses the first one, and this one does nothing. */}}
 {{define "run-settings"}}
 <div class="run-settings" id="run-settings">
   <input type="hidden" name="terms" value="{{.Terms}}">
+  <input type="hidden" name="model_of" value="{{.Agent}}">
   {{with .Source}}
     <input type="hidden" name="session" value="{{.ID}}">
     <input type="hidden" name="goes" value="{{.Goes}}">

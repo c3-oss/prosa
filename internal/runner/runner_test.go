@@ -543,6 +543,64 @@ func TestChangesThatDoNotFit(t *testing.T) {
 	require.Equal(t, "theirs", l.git("show", got.Branch+":a.txt"))
 }
 
+// The runner can stop between two steps of a decision.
+func TestADecisionThatWasCutOffIsNotDoneTwice(t *testing.T) {
+	for order, want := range map[string]string{runs.OrderKeep: runs.ReviewKept, runs.OrderBranch: runs.ReviewBranched, runs.OrderDiscard: runs.ReviewDiscarded} {
+		for name, at := range map[string]func(l *lab, w *workspace){
+			"before anything":     func(*lab, *workspace) {},
+			"before it was noted": func(l *lab, w *workspace) { require.NoError(l.t, half(l.t.Context(), *w, order)) },
+			"with half of the copy": func(l *lab, w *workspace) {
+				require.NoError(l.t, half(l.t.Context(), *w, order))
+				w.Settled = true
+				require.NoError(l.t, os.Remove(filepath.Join(w.Copy, ".git")))
+			},
+			"after the copy went": func(l *lab, w *workspace) {
+				require.NoError(l.t, half(l.t.Context(), *w, order))
+				w.Settled = true
+				require.NoError(l.t, w.remove(l.t.Context(), order != runs.OrderBranch))
+			},
+		} {
+			t.Run(order+", "+name, func(t *testing.T) {
+				l := newLab(t, nil)
+				l.ask("decide001", runs.Edit, "write b.txt two", nil)
+				l.wait("decide001", in(runs.Done))
+				l.stop()
+				d := disk{dir: filepath.Join(l.home, "prosa", "runner")}
+				recs, err := d.load()
+				require.NoError(t, err)
+				rec := recs[0]
+				branch, copied := rec.Work.Branch, rec.Work.Copy
+				at(l, &rec.Work)
+				rec.Order, rec.Reported = order, false
+				require.NoError(t, d.save(rec))
+				l.start()
+				got := l.wait("decide001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == want })
+				require.Empty(t, got.Run.Error)
+				require.NoDirExists(t, copied)
+				switch order {
+				case runs.OrderKeep:
+					require.Equal(t, "two", l.git("show", "HEAD:b.txt"))
+				case runs.OrderBranch:
+					require.Equal(t, "two", l.git("show", branch+":b.txt"))
+				default:
+					require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+				}
+			})
+		}
+	}
+}
+
+// half is a decision without its end.
+func half(ctx context.Context, w workspace, order string) error {
+	switch order {
+	case runs.OrderKeep:
+		return w.keep(ctx, "two")
+	case runs.OrderBranch:
+		return w.commit(ctx, "two")
+	}
+	return nil
+}
+
 func TestABranchIsNeverLost(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("branch001", runs.Edit, "write b.txt two", nil)

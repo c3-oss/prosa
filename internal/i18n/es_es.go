@@ -1414,5 +1414,8 @@ var esES = &Locale{
 		"{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent.": "{agent} sigue trabajando en la máquina que este tablero tenía antes. Páralo y espera a que termine, o pregunta a otro agente.",
 		"This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.":                     "Esta tarjeta se eliminó cuando nadie sabía si un agente había empezado en ella. Había empezado, así que la tarjeta ha vuelto.",
 		"Somebody deleted the skill {name} in the meantime. If you still want it, make a new one.":                                "Alguien eliminó la skill {name} mientras tanto. Si todavía la quieres, crea una nueva.",
+
+		// a saved run that two people change
+		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguien cambió esta ejecución mientras tanto. Mírala antes de guardar la tuya encima.",
 	},
 }

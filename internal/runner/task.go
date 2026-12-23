@@ -257,7 +257,9 @@ func (t *task) recover(ctx context.Context) {
 	if t.card != nil && cut && t.card.writes(run.Id) {
 		_ = t.card.leave(context.WithoutCancel(ctx), run, true) // it is in the log
 	}
-	if cut || work.Copy != "" { // in the folder itself, somebody else may have changed something since
+	// In the folder itself, somebody else may have changed something since. After a
+	// decision that was cut off, the changes may be where they belong already.
+	if cut || work.Copy != "" && order == "" {
 		_ = t.look(ctx) // it is in the log
 	}
 	if cut {
@@ -462,7 +464,10 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 	title := run.Title
 	t.mu.Unlock()
 	t.save()
-	refused := t.r.mayChange(run.Folder)
+	var refused error
+	if !work.Settled { // or else it is done, and only the copy is left
+		refused = t.r.mayChange(run.Folder)
+	}
 	entry := Entry{Event: order, Run: run.Id, By: by, Folder: work.Repo, Text: title}
 	if refused != nil {
 		entry.Event, entry.Text = "refuse", order+": "+title
@@ -475,12 +480,17 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 		ctx := context.WithoutCancel(ctx)
 		review, err := "", refused
 		if err == nil {
-			review, err = work.settle(ctx, order, title)
+			review, err = work.settle(ctx, order, title, func() {
+				t.mu.Lock()
+				t.rec.Work.Settled = true
+				t.mu.Unlock()
+				t.save()
+			})
 		}
 		t.mu.Lock()
 		t.rec.Order, run.Activity = "", ""
 		if err != nil {
-			run.Error = sentence(err)
+			run.Error, t.rec.Work.Settled = sentence(err), false
 		} else {
 			run.Review = review
 			t.rec.Work = workspace{}
