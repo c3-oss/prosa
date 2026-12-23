@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -217,17 +218,20 @@ func formatUSDShort(v float64) string {
 	return strings.TrimSuffix(s, ".00")
 }
 
-// formatHours prints minutes below one hour and whole hours from ten up.
+// formatHours prints a sum of hours. It never turns into days.
 func formatHours(h float64) string {
+	mins := int(math.Round(h * 60))
 	switch {
 	case h <= 0:
 		return "0h"
-	case h < 1:
-		return strconv.Itoa(max(1, int(math.Round(h*60)))) + "m"
-	case h < 10:
-		return formatCompactDecimal(math.Round(h*10)/10) + "h"
+	case mins < 60:
+		return formatLength(time.Duration(mins) * time.Minute)
+	case mins >= 100*60:
+		return formatPanelInt(int64(math.Round(h))) + "h"
+	case mins%60 == 0:
+		return fmt.Sprintf("%dh", mins/60)
 	}
-	return formatPanelInt(int64(math.Round(h))) + "h"
+	return fmt.Sprintf("%dh %dm", mins/60, mins%60)
 }
 
 // formatShare prints a part of a whole, keeping small parts visible.
@@ -243,19 +247,6 @@ func formatShare(part, whole float64) string {
 		return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
 	}
 	return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
-}
-
-const partialMark = " (partial)"
-
-// costValue and costNote split a cost label so the caveat can be set smaller
-// than the amount.
-func costValue(label string) string { return strings.TrimSuffix(label, partialMark) }
-
-func costNote(label string) string {
-	if strings.HasSuffix(label, partialMark) {
-		return "estimated, some tokens have no price"
-	}
-	return "estimated"
 }
 
 func sortedKeys(m map[string]int) []string {
@@ -284,31 +275,60 @@ func fileSize(n int64) string {
 	return strconv.FormatFloat(v, 'f', 0, 64) + " " + unit
 }
 
-func formatOpen(d time.Duration) string {
-	if d < time.Minute {
-		return "<1m"
-	}
-	return formatHours(d.Hours())
-}
-
-func calLength(d time.Duration) string {
+// formatLength prints how long one session or block took.
+func formatLength(d time.Duration) string {
 	if d < time.Minute {
 		return "<1m"
 	}
 	return humanDuration(d.Round(time.Minute))
 }
 
-// calHours prints the hours of something that has blocks. The sum never turns
-// into days.
+// calHours is formatHours for something that has blocks, so it is never zero.
 func calHours(h float64) string {
-	mins := int(math.Round(h * 60))
-	switch {
-	case mins < 60:
-		return calLength(time.Duration(mins) * time.Minute)
-	case mins >= 100*60:
-		return formatHours(h)
-	case mins%60 == 0:
-		return fmt.Sprintf("%dh", mins/60)
+	if h <= 0 {
+		return formatLength(0)
 	}
-	return fmt.Sprintf("%dh %dm", mins/60, mins%60)
+	return formatHours(h)
+}
+
+// sinceMonday counts the days since the week began.
+func sinceMonday(t time.Time) int { return (int(t.Weekday()) + 6) % 7 }
+
+// commas joins the parts that say something.
+func commas(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), ", ")
+}
+
+func clock(t time.Time) string { return t.In(time.Local).Format("15:04") }
+
+// stamp is a date and time in full.
+func stamp(t time.Time) string { return t.In(time.Local).Format("2 Jan 2006, 15:04") }
+
+func stampSeconds(t time.Time) string { return t.In(time.Local).Format("2 Jan 2006, 15:04:05") }
+
+// dayBucket names a local day: "Today", "Yesterday", or a dated weekday, with
+// the year when it is not the current one.
+func dayBucket(t time.Time) string {
+	now, t := nowFn().In(time.Local), t.In(time.Local)
+	switch midnight := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }; {
+	case midnight(t).Equal(midnight(now)):
+		return "Today"
+	case midnight(t).Equal(midnight(now).AddDate(0, 0, -1)):
+		return "Yesterday"
+	case t.Year() == now.Year():
+		return t.Format("Mon, 2 Jan")
+	}
+	return t.Format("Mon, 2 Jan 2006")
+}
+
+// dayTime dates a session in a list that is not split by day.
+func dayTime(t time.Time) string {
+	now, t := nowFn().In(time.Local), t.In(time.Local)
+	switch b := dayBucket(t); {
+	case b == "Today" || b == "Yesterday":
+		return b + " " + t.Format("15:04")
+	case t.Year() == now.Year():
+		return t.Format("2 Jan 15:04")
+	}
+	return t.Format("2 Jan 2006")
 }

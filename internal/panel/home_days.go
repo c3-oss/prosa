@@ -40,7 +40,7 @@ type dayBar struct {
 type dayPlace struct {
 	Name, Land, URL string
 	Value           string
-	Works           []workLine
+	Works           []sessionLine
 	More            string
 }
 
@@ -120,10 +120,6 @@ func newDayEntry(date string, batch []*fact, hours float64, o dayOptions) dayEnt
 }
 
 func dayFigures(t *tally, hours float64, measure string) []dayFigure {
-	spend := "n/a"
-	if t.Cost.USD != nil {
-		spend = formatUSDShort(t.usd())
-	}
 	unit := "sessions"
 	if t.Sessions == 1 {
 		unit = "session"
@@ -132,7 +128,7 @@ func dayFigures(t *tally, hours float64, measure string) []dayFigure {
 		{formatPanelInt(t.Sessions), unit, "", measure == measureSessions},
 		{calHours(hours), "running", "Time with at least one session running. Sessions left open for 12 hours or more do not count.", measure == measureHours},
 		{formatTokensCompact(t.Tokens), "tokens", formatPanelInt(t.Tokens), measure == measureTokens},
-		{spend, "", costSummaryLabel(t.Cost), measure == measureSpend},
+		{spendLabel(t.Cost), "", costSummaryLabel(t.Cost), measure == measureSpend},
 	}
 }
 

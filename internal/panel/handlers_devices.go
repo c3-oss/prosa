@@ -20,14 +20,15 @@ const (
 // deviceDetail is one machine that sends sessions, with what it sent.
 type deviceDetail struct {
 	ID, Name, Friendly, Hostname string
-	Sessions, SessionsURL        string
+	InWindow, SessionsURL        string
+	Sessions, AllTimeURL         string // since the device was added
 	LastSync, SyncedAt, Added    string
 	Revoked, HasData             bool
-	Figures                      []measureView
+	Figures                      []figure
 	Trend                        regionTrend
-	Projects                     []fleetProject
-	Profiles                     []countRow
-	Latest                       []fleetSession
+	Projects                     []projectRow
+	Profiles                     []barRow
+	Latest                       []sessionLine
 }
 
 // handleDevices renders every device beside a list that jumps to each. The
@@ -48,9 +49,9 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)
-	list := make([]fleetLink, 0, len(devices))
+	list := make([]sideItem, 0, len(devices))
 	for _, d := range devices {
-		link := fleetLink{Name: d.Name, Note: "synced " + d.LastSync, Value: d.Sessions, URL: "#device-" + d.ID}
+		link := sideItem{Name: d.Name, Note: "synced " + d.LastSync, Value: d.InWindow, URL: "#device-" + d.ID}
 		switch {
 		case d.Revoked:
 			link.Note = "revoked"
@@ -103,7 +104,8 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		places, _ := sumPlaces(own, measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: firstNonEmpty(d.FriendlyName, d.Hostname, d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
-			Sessions: formatPanelInt(int64(d.Sessions)), SessionsURL: withQuery("/sessions", query, "last", "all"),
+			InWindow: formatPanelInt(int64(len(own))), SessionsURL: withQuery("/sessions", query),
+			Sessions: formatPanelInt(int64(d.Sessions)), AllTimeURL: withQuery("/sessions", query, "last", "all"),
 			LastSync: "never", Added: tokenTime(d.FingerprintedAt), Revoked: d.Revoked, HasData: len(own) > 0,
 			Figures:  fleetFigures(sumFacts(own), sumFacts(win.before(mine)), total, win.Compare),
 			Projects: fleetProjects(places, fam, deviceProjectLimit, query),
@@ -120,7 +122,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		v.Trend.Chart.Height = 170
 		profiles := groupFacts(own, profileOf, profileKey.compare)
 		for _, g := range profiles[:min(6, len(profiles))] {
-			v.Profiles = append(v.Profiles, countRow{
+			v.Profiles = append(v.Profiles, barRow{
 				Name: g.Key.label(), Value: formatPanelInt(g.Sum.Sessions), Percent: percentOf(g.Sum.Sessions, profiles[0].Sum.Sessions),
 				URL: withQuery("/profiles", url.Values{"last": {last}, "agent": {g.Key.Agent}, "profile": {g.Key.Profile}}),
 			})

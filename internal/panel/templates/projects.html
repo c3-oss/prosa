@@ -9,15 +9,12 @@
   </header>
 
   {{if not .Groups}}
-    <p class="empty empty-page">No projects match. {{if .Zoom}}<a href="{{.AllURL}}">Show every region</a>{{else if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or choose a longer window.{{else}}Choose a longer window.{{end}}</p>
+    {{if .Zoom}}<p class="empty empty-page">No projects match. <a href="{{.AllURL}}">Show every region</a></p>{{else}}{{template "nothing" (list "No projects match." .Filters)}}{{end}}
   {{else}}
-  {{template "measures" .Measures}}
+  {{template "figure-choices" .Measures}}
 
   <section class="atlas" aria-label="Map of projects by {{.Measure}}">
-      <nav class="regions{{if .Zoom}} is-zoomed{{end}}" aria-label="Regions">
-        <a class="regions-all" href="{{.AllURL}}"{{if not .Zoom}} aria-current="true"{{end}}>{{if .Zoom}}Whole map{{else}}All regions{{end}}</a>
-        {{range .Regions}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span class="swatch {{.Land}}"></span>{{.Name}} <span class="regions-share">{{.Share}}</span></a>{{end}}
-      </nav>
+      {{if .Zoom}}{{template "tabs" (list "Regions" .Regions)}}{{end}}
       <div class="map{{if .Single}} is-single{{end}}" style="aspect-ratio: {{.Map.Width}} / {{.Map.Height}}">
         {{range $i, $region := .Map.Regions}}
           {{if .Strip}}<a class="map-region" href="{{.URL}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%">{{.Name}} <span>{{.Value}}</span></a>{{end}}
@@ -45,46 +42,31 @@
           {{end}}
         {{end}}
       </div>
-      {{if not .Single}}<p class="map-note">
+      {{if not .Single}}<p class="note">
         {{if .Map.True}}True areas: a project with 10 times the {{.Measure}} is drawn 10 times larger. <a href="{{.ScaleURL}}">Compress the scale</a>
         {{else}}Compressed scale, so small projects stay visible: 10 times the {{.Measure}} is drawn 4 times larger. <a href="{{.ScaleURL}}">Show true areas</a>{{end}}
       </p>{{end}}
   </section>
 
   <div class="list-tools" id="list">
-    <input class="input input-find" type="search" placeholder="Find a project" aria-label="Find a project" data-find-in="#project-groups" autocomplete="off">
-    <div class="sorts" role="group" aria-label="Sort by"><span>Sort by</span>{{range .Sorts}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+    {{template "find-project" "#project-groups"}}
+    {{template "named-choices" (list "Sort by" .Sorts)}}
   </div>
 
-  <div id="project-groups" data-by="{{.Measure}}">
-    <div class="project-row project-row-head" aria-hidden="true"><span>Project</span><span></span><span class="n by-sessions">Sessions</span><span class="n by-hours">Hours</span><span class="n by-tokens">Tokens</span><span class="n by-spend">Spend</span><span class="n">Last active</span><span>Agents</span></div>
+  <div class="project-list" id="project-groups" data-by="{{.Measure}}" role="table" aria-label="Projects">
+    {{template "project-head"}}
     {{range .Groups}}
       <section class="project-group" data-find-group>
         <header><h2><a href="{{.URL}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a></h2><p>{{.Count}}, {{.Sessions}}</p></header>
-        <div class="project-rows" data-more="{{if $.Zoom}}60{{else}}8{{end}}">
-          {{range .Rows}}
-            <div class="project-row" data-find="{{.Find}}">
-              <span class="project-name"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a>{{if .RepoURL}}<a class="repo" href="{{.RepoURL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open {{.Name}} repository">{{if eq .Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}</span>
-              <span class="project-bar" aria-hidden="true"><i class="{{.Land}}" style="width: {{.Percent}}%"></i></span>
-              <a class="n by-sessions" href="{{.SessionsURL}}" title="See these sessions">{{.Sessions}}</a>
-              <span class="n by-hours">{{.Hours}}</span>
-              <span class="n by-tokens">{{.Tokens}}</span>
-              <span class="n by-spend" title="{{.SpendFull}}">{{.Spend}}</span>
-              <time class="n" title="{{.LastFull}}">{{.Last}}</time>
-              <span class="project-agents" title="{{.Agents}}">{{.Agents}}</span>
-            </div>
-          {{end}}
-        </div>
+        <div role="rowgroup" data-more="{{if $.Zoom}}60{{else}}8{{end}}">{{range .Rows}}{{template "project-row" .}}{{end}}</div>
       </section>
     {{end}}
   </div>
   <p class="find-empty empty" hidden>No project has that name in this window.</p>
 
   <section class="sheet project-trend">
-    <header class="sheet-head"><h2>Regions over time</h2><p>{{.Window}}, {{.Trend.Bucket}}{{if .Trend.Note}}, {{.Trend.Note}}{{end}}</p></header>
-    <ul class="legend">
-      {{range .Trend.Legend}}<li><span class="key {{.Land}}"></span>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}} <b>{{.Value}}</b></li>{{end}}
-    </ul>
+    {{template "sheet-head" (list "Regions over time" (commas .Window .Trend.Bucket .Trend.Note))}}
+    {{template "legend" .Trend.Legend}}
     {{template "chart" (list .Trend.Chart.Plot "Work over time by region" "regions")}}
   </section>
   {{end}}

@@ -349,24 +349,17 @@ func withUnit(value, measure string) string {
 	return value
 }
 
-// indexRow is one place in a list beside the map or the feed.
-type indexRow struct {
-	Name, Region, Land, URL string
-	Value, Share            string
-	Find                    string
-	Current                 bool
-	Last                    string
-	Percent                 float64
-}
-
-func buildIndex(places []*placeSum, o mapOptions) []indexRow {
-	out := make([]indexRow, 0, len(places))
+func buildIndex(places []*placeSum, o mapOptions) []sideItem {
+	out := make([]sideItem, 0, len(places))
 	for _, ps := range places {
 		v := ps.amount(o.Measure)
-		out = append(out, indexRow{
-			Name: ps.Name, Region: ps.Region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
+		region := ps.Region
+		if region == ps.Name {
+			region = ""
+		}
+		out = append(out, sideItem{
+			Name: ps.Name, Region: region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
 			Value: formatAmount(o.Measure, v), Share: o.share(v), Find: strings.ToLower(ps.Region + " " + ps.Name),
-			Last: relativeTime(ps.Last),
 		})
 	}
 	return out
@@ -375,14 +368,10 @@ func buildIndex(places []*placeSum, o mapOptions) []indexRow {
 // regionTrend stacks the measure over time by region.
 type regionTrend struct {
 	Chart  charts.Spec
-	Legend []regionKey
+	Legend []legendRow
 	Bucket string // "per day"
 	Step   string // "day by day"
 	Note   string
-}
-
-type regionKey struct {
-	Name, Land, Value, URL string
 }
 
 const trendRegions = 6
@@ -416,7 +405,7 @@ func buildRegionTrend(facts []*fact, regions []*regionSum, since, until time.Tim
 	}
 	add := func(name, land, value, href string) {
 		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: name, Values: tl.values(byRegion[name], o.Measure), Class: land})
-		out.Legend = append(out.Legend, regionKey{name, land, value, href})
+		out.Legend = append(out.Legend, legendRow{Name: name, Class: land, Value: value, URL: href})
 	}
 	for i, rs := range regions {
 		if i < trendRegions {
@@ -536,14 +525,7 @@ func bucketDays(days []string) (labels []string, index map[string]int) {
 	return labels, index
 }
 
-// countRow is one line of a small ranked list with a bar.
-type countRow struct {
-	Name, Title, URL string
-	Value            string
-	Percent          float64
-}
-
-func countBy(facts []*fact, limit int, key func(*fact) string, row func(key string) countRow) (rows []countRow, distinct int) {
+func countBy(facts []*fact, limit int, key func(*fact) string, row func(key string) barRow) (rows []barRow, distinct int) {
 	counts := map[string]int64{}
 	for _, f := range facts {
 		if k := key(f); k != "" {

@@ -6,9 +6,7 @@
   <header class="head">
     <h1>Insights</h1>
     {{template "filters" .Filters}}
-    <nav class="topic-tabs" aria-label="Topics">
-      {{range .Tabs}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
-    </nav>
+    {{template "tabs" (list "Topics" .Tabs)}}
   </header>
 
   {{if .View}}
@@ -20,7 +18,7 @@
     {{else if eq .Topic "issues"}}{{template "insights-issues" .View}}
     {{else}}{{template "insights-summary" .View}}{{end}}
   {{else}}
-    <p class="empty empty-page">No sessions match. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a> or choose a longer window.{{else}}Choose a longer window.{{end}}</p>
+    {{template "nothing" (list "No sessions match." .Filters)}}
   {{end}}
 </div>
 {{end}}
@@ -45,7 +43,7 @@
           <span class="mini-ends"><span>{{.First}}</span>{{if .Note}}<span>{{.Note}}</span>{{end}}<span>{{.Last}}</span></span>
         </span>
       {{end}}
-      {{if .Legend}}<span class="topic-legend">{{range .Legend}}<span><span class="key {{.Class}}"></span>{{.Model}} <b>{{.Sessions}}</b></span>{{end}}</span>{{end}}
+      {{if .Legend}}<div class="topic-legend">{{template "legend" .Legend}}</div>{{end}}
       {{if .Bars}}<div class="topic-picture{{if eq .Slug "issues"}} is-danger{{end}}" aria-hidden="true">{{template "bars" .Bars}}</div>{{end}}
     </a>
   {{end}}
@@ -54,37 +52,37 @@
 
 {{define "insights-time"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<div class="topic-page">
+<div class="stack">
   {{if .Punchcard.Total}}
   <section class="sheet clock">
     <div class="lead">
       <div class="lead-main">
-        <header class="sheet-head"><h3>Punch card</h3><p>{{pluralize .Punchcard.Total "session" "sessions"}} by weekday and local hour</p></header>
+        {{template "sheet-head" (list "Punch card" (printf "%s by weekday and local hour" (pluralize .Punchcard.Total "session" "sessions")))}}
         <div class="punchcard">
           {{range .Punchcard.Rows}}<span class="punchcard-day">{{.Label}}</span>{{range .Cells}}<span class="heatmap-cell relief level-{{.Level}}" data-date="{{.Slot}}" data-total="{{.Count}}" tabindex="0" aria-label="{{.Label}}"></span>{{end}}{{end}}
         </div>
         {{template "relief-key" .Punchcard.Scale}}
       </div>
-      <dl class="lead-figures">
-        <div><dt>Busiest weekday</dt><dd><span class="figure-value">{{.Schedule.BusiestDay}}</span></dd></div>
-        <div><dt>Outside 09–18h</dt><dd><span class="figure-value">{{.Schedule.OffHoursPct}}</span></dd></div>
-        <div><dt>Weekend sessions</dt><dd><span class="figure-value">{{.Schedule.WeekendPct}}</span></dd></div>
-      </dl>
+      {{template "figures" (list
+        (figure "Busiest weekday" .Schedule.BusiestDay)
+        (figure "Outside 09–18h" .Schedule.OffHoursPct)
+        (figure "Weekend sessions" .Schedule.WeekendPct)
+      )}}
     </div>
     <div class="lead">
       <div class="lead-main">
-        <header class="sheet-head"><h3>Hour of day</h3><p>Sessions started</p></header>
+        {{template "sheet-head" (list "Hour of day" "Sessions started")}}
         {{template "chart" (list .Hours.Plot "Sessions by hour of day" "hour-of-day")}}
       </div>
-      <dl class="lead-figures">
-        <div><dt>Busiest hour</dt><dd><span class="figure-value">{{.PeakHour}}</span><span class="figure-note">{{.PeakSessions}}</span></dd></div>
-      </dl>
+      {{template "figures" (list
+        (figure "Busiest hour" .PeakHour .PeakSessions)
+      )}}
     </div>
   </section>
   {{end}}
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>The last 53 weeks</h3><p>{{pluralize .Heatmap.Total "session" "sessions"}}, busiest day {{grouped .Heatmap.Max}}. This map always covers a year.</p></header>
+      {{template "sheet-head" (list "The last 53 weeks" (printf "%s, busiest day %s. This map always covers a year." (pluralize .Heatmap.Total "session" "sessions") (grouped .Heatmap.Max)))}}
       {{if .Heatmap.Total}}
         <div class="heatmap" style="--columns: {{.Heatmap.Columns}}">
           <div class="heatmap-months" aria-hidden="true">{{range .Heatmap.Months}}<span style="grid-column: span {{.Span}}">{{.Label}}</span>{{end}}</div>
@@ -96,24 +94,24 @@
         {{template "relief-key" .Heatmap.Scale}}
       {{else}}<p class="empty">No activity yet.</p>{{end}}
     </div>
-    <dl class="lead-figures">
-      <div><dt>Current streak</dt><dd><span class="figure-value">{{.Streaks.Current}}</span></dd></div>
-      <div><dt>Longest streak</dt><dd><span class="figure-value">{{.Streaks.Longest}}</span></dd></div>
-      <div><dt>Active days in this window</dt><dd><span class="figure-value">{{.Streaks.ActivePct}}</span><span class="figure-note">{{.Streaks.ActiveDays}}</span></dd></div>
-    </dl>
+    {{template "figures" (list
+      (figure "Current streak" .Streaks.Current)
+      (figure "Longest streak" .Streaks.Longest)
+      (figure "Active days in this window" .Streaks.ActivePct .Streaks.ActiveDays)
+    )}}
   </section>
   {{if .Durations.HasData}}
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>Session duration</h3><p>Sessions by length</p></header>
+      {{template "sheet-head" (list "Session duration" "Sessions by length")}}
       {{template "bars" .Durations.Bars}}
     </div>
-    <dl class="lead-figures is-two">
-      <div><dt>Median</dt><dd><span class="figure-value">{{.Durations.Median}}</span></dd></div>
-      <div><dt>Average</dt><dd><span class="figure-value">{{.Durations.Avg}}</span></dd></div>
-      <div><dt>9 in 10 under</dt><dd><span class="figure-value">{{.Durations.P90}}</span></dd></div>
-      <div><dt>Longest</dt><dd><span class="figure-value">{{.Durations.Longest}}</span></dd></div>
-    </dl>
+    <div class="is-two">{{template "figures" (list
+      (figure "Median" .Durations.Median)
+      (figure "Average" .Durations.Avg)
+      (figure "9 in 10 under" .Durations.P90)
+      (figure "Longest" .Durations.Longest)
+    )}}</div>
   </section>
   {{end}}
 </div>
@@ -121,35 +119,35 @@
 
 {{define "insights-spend"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<div class="topic-page">
+<div class="stack">
   <section class="sheet">
     <div class="lead">
       <div class="lead-main">
-        <header class="sheet-head"><h3>Estimated spend</h3><p>{{.Step}}{{if .Note}}, {{.Note}}{{end}}</p></header>
+        {{template "sheet-head" (list "Estimated spend" (commas .Step .Note))}}
         {{template "chart" (list .Spend.Plot "Estimated spend over time" "spend")}}
       </div>
-      <dl class="lead-figures">
-        <div><dt>Spend</dt><dd><span class="figure-value">{{costValue .SpendTotal}}</span>{{template "delta" .SpendDelta}}</dd></div>
-        {{if .Unpriced}}<div><dt>Tokens with no known price</dt><dd><span class="figure-value">{{.Unpriced}}</span><span class="figure-note">not in the spend</span></dd></div>{{end}}
-      </dl>
+      {{template "figures" (list
+        ((figure "Spend" .SpendTotal .SpendNote .SpendDelta).Titled .SpendFull)
+        (figure "Tokens with no known price" .Unpriced "not in the spend")
+      )}}
     </div>
     <div class="lead">
       <div class="lead-main">
-        <header class="sheet-head"><h3>Tokens</h3><p>{{.Step}}{{if .Note}}, {{.Note}}{{end}}</p></header>
+        {{template "sheet-head" (list "Tokens" (commas .Step .Note))}}
         {{template "chart" (list .Tokens.Plot "Tokens over time" "tokens")}}
       </div>
-      <dl class="lead-figures">
-        <div><dt>Tokens</dt><dd><span class="figure-value" title="{{.TokensFull}}">{{.TokensTotal}}</span>{{template "delta" .TokensDelta}}</dd></div>
-        <div><dt>Read from cache</dt><dd><span class="figure-value">{{.Cached}}</span></dd></div>
-      </dl>
+      {{template "figures" (list
+        ((figure "Tokens" .TokensTotal .TokensDelta).Titled .TokensFull)
+        (figure "Read from cache" .Cached)
+      )}}
     </div>
   </section>
   <section class="sheet">
-    <header class="sheet-head"><h3>Usage by agent</h3><p>Agents that record no tokens are left out.</p></header>
+    {{template "sheet-head" (list "Usage by agent" "Agents that record no tokens are left out.")}}
     {{if .Agents}}
       <div class="table-scroll"><table class="table">
         <thead><tr><th>Agent</th><th class="n">Sessions</th><th class="n">Measured</th><th class="n">Input</th><th class="n">Output</th><th class="n">Cached</th><th class="n">Total</th><th class="n">Spend</th></tr></thead>
-        <tbody>{{range .Agents}}<tr><th>{{displayAgent .Agent}}</th><td class="n">{{.Sessions}}</td><td class="n">{{.Measured}}</td><td class="n">{{.Input}}</td><td class="n">{{.Output}}</td><td class="n">{{.Cached}}</td><td class="n" title="{{.TotalFull}}">{{.Total}}</td><td class="n">{{.Cost}}</td></tr>{{end}}</tbody>
+        <tbody>{{range .Agents}}<tr><th>{{displayAgent .Agent}}</th><td class="n">{{.Sessions}}</td><td class="n">{{.Measured}}</td><td class="n">{{.Input}}</td><td class="n">{{.Output}}</td><td class="n">{{.Cached}}</td><td class="n" title="{{.TotalFull}}">{{.Total}}</td><td class="n" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
       </table></div>
     {{else}}<p class="empty">No usage measured in this window.</p>{{end}}
   </section>
@@ -158,26 +156,26 @@
 
 {{define "insights-models"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<div class="topic-page">
+<div class="stack">
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>Model share</h3><p>Share of sessions each {{or .Share.Step "day"}}{{if .Note}}, {{.Note}}{{end}}</p></header>
+      {{template "sheet-head" (list "Model share" (commas (printf "Share of sessions each %s" (or .Share.Step "day")) .Note))}}
       {{template "chart" (list .Share.Chart.Plot "Share of sessions by model over time" "model-share")}}
     </div>
     {{if .Share.HasData}}<div class="lead-legend"><p>Sessions by model</p>{{template "legend" .Share.Legend}}</div>{{end}}
   </section>
   <div class="pair pair-wide-left">
     <section class="sheet">
-      <header class="sheet-head"><h3>Every model</h3><p>By sessions</p></header>
+      {{template "sheet-head" (list "Every model" "By sessions")}}
       {{if .Board}}
         <div class="table-scroll"><table class="table models-board">
           <thead><tr><th>Model</th><th></th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th></tr></thead>
-          <tbody data-more="12">{{range .Board}}<tr class="models-row"><th title="{{.ModelRaw}}"><span class="key {{.Class}}"></span>{{.Model}}</th><td class="bar-cell"><span class="bars-track"><span style="width: {{.Percent}}%"></span></span></td><td class="n">{{.Sessions}}</td><td class="n" title="{{.TokensFull}}">{{.Tokens}}</td><td class="n">{{.Cost}}</td></tr>{{end}}</tbody>
+          <tbody data-more="12">{{range .Board}}<tr class="models-row"><th title="{{.ModelRaw}}">{{.Model}}</th><td class="bar-cell"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i></td><td class="n">{{.Sessions}}</td><td class="n" title="{{.TokensFull}}">{{.Tokens}}</td><td class="n" title="{{.CostFull}}">{{.Cost}}</td></tr>{{end}}</tbody>
         </table></div>
       {{else}}<p class="empty">No model usage in this window.</p>{{end}}
     </section>
     <section class="sheet">
-      <header class="sheet-head"><h3>Across the day</h3><p>{{if .Day.HasData}}Sessions by local hour, {{.Day.PeakLabel}}, busiest model {{.Day.BusiestModel}}{{else}}Sessions by local hour{{end}}</p></header>
+      {{template "sheet-head" (list "Across the day" (commas "Sessions by local hour" .Day.PeakLabel (and .Day.BusiestModel (printf "busiest model %s" .Day.BusiestModel))))}}
       {{if .Day.HasData}}{{template "legend" .Day.Legend}}{{template "chart" (list .Day.SessionsChart.Plot "Sessions by hour and model" "day-models")}}
       {{else}}<p class="empty">Nothing in this window.</p>{{end}}
     </section>
@@ -187,22 +185,22 @@
 
 {{define "insights-tools"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<div class="topic-page">
+<div class="stack">
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>Activity by agent</h3><p>{{pluralize .Total "session" "sessions"}}, {{.Step}}{{if .Note}}, {{.Note}}{{end}}</p></header>
+      {{template "sheet-head" (list "Activity by agent" (commas (pluralize .Total "session" "sessions") .Step .Note))}}
       {{template "chart" (list .Trend.Plot "Sessions over time by agent" "activity-trend")}}
     </div>
     <div class="lead-legend"><p>Sessions by agent</p>{{template "legend" .Legend}}</div>
   </section>
   <div class="pair pair-wide-left">
     <section class="sheet">
-      <header class="sheet-head"><h3>Tools</h3><p>Most used, by calls</p></header>
+      {{template "sheet-head" (list "Tools" "Most used, by calls")}}
       {{if .Tools}}{{template "bars" .Tools}}{{else}}<p class="empty">No tool calls in this window.</p>{{end}}
     </section>
     <section class="sheet">
-      <header class="sheet-head"><h3>Session kinds</h3><p>Sessions that ran as a goal, workflow, loop or orchestrator</p></header>
-      {{if .Kinds.HasData}}<ul class="bars">{{range .Kinds.Rows}}<li><span class="bars-name">{{.Badge}}</span><span class="bars-track"><span style="width: {{.BarPct}}%"></span></span><span class="bars-value">{{.Count}}</span></li>{{end}}</ul>
+      {{template "sheet-head" (list "Session kinds" "Sessions that ran as a goal, workflow, loop or orchestrator")}}
+      {{if .Kinds.HasData}}{{template "bars" .Kinds.Rows}}
       {{else}}<p class="empty">No special sessions in this window.</p>{{end}}
     </section>
   </div>
@@ -212,27 +210,27 @@
 {{define "insights-delegation"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
 {{if .Children}}
-<div class="topic-page">
+<div class="stack">
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>Share of tokens delegated</h3><p>{{.Step}}{{if .Note}}, {{.Note}}{{end}}</p></header>
+      {{template "sheet-head" (list "Share of tokens delegated" (commas .Step .Note))}}
       {{template "chart" (list .Trend.Plot "Share of tokens used by subagents" "delegation-trend")}}
     </div>
-    <dl class="lead-figures">
-      <div><dt>Tokens delegated</dt><dd><span class="figure-value">{{.Share}}</span></dd></div>
-      <div><dt>Subagent spend</dt><dd><span class="figure-value">{{costValue .Spend}}</span><span class="figure-note">{{costNote .Spend}}</span></dd></div>
-      <div><dt>Subagent sessions</dt><dd><span class="figure-value">{{grouped .Children}}</span></dd></div>
-      <div><dt>Sessions that used subagents</dt><dd><span class="figure-value">{{.Parents.Parents}}</span></dd></div>
-      <div><dt>Most in one session</dt><dd><span class="figure-value">{{.Parents.MaxFan}}</span></dd></div>
-    </dl>
+    {{template "figures" (list
+      (figure "Tokens delegated" .Share)
+      ((figure "Subagent spend" .Spend .SpendNote).Titled .SpendFull)
+      (figure "Subagent sessions" (grouped .Children))
+      (figure "Sessions that used subagents" .Parents.Parents)
+      (figure "Most in one session" .Parents.MaxFan)
+    )}}
   </section>
   <div class="pair">
     <section class="sheet">
-      <header class="sheet-head"><h3>Fan-out</h3><p>Sessions by number of subagents</p></header>
+      {{template "sheet-head" (list "Fan-out" "Sessions by number of subagents")}}
       {{if .Fanout.HasData}}{{template "bars" .Fanout.Bars}}{{else}}<p class="empty">None in this window.</p>{{end}}
     </section>
     <section class="sheet">
-      <header class="sheet-head"><h3>By parent agent</h3></header>
+      {{template "sheet-head" (list "By parent agent")}}
       {{if .Parents.HasData}}
         <table class="table subagents-table">
           <thead><tr><th>Agent</th><th class="n">Sessions</th><th class="n">Subagents</th><th class="n">Most</th></tr></thead>
@@ -242,10 +240,8 @@
     </section>
   </div>
   <section class="sheet">
-    <header class="sheet-head"><h3>Top delegating sessions</h3><p>Most subagents started</p></header>
-    <ul class="refs">{{range .Top}}<li><a href="{{.URL}}">
-      {{if .Ref.Exists}}<span class="plate {{.Ref.Land}}">{{.Ref.Place}}</span><span class="refs-title">{{.Ref.Title}}</span>{{else}}<span class="refs-title">{{.Agent}} {{.Project}}</span>{{end}}
-      <span class="refs-value">{{.Children}} subagents</span><time>{{or .Ref.Ago .When}}</time></a></li>{{end}}</ul>
+    {{template "sheet-head" (list "Top delegating sessions" "Most subagents started")}}
+    {{template "dated-sessions" .Top}}
   </section>
 </div>
 {{end}}
@@ -253,25 +249,23 @@
 
 {{define "insights-issues"}}
 <h2 class="finding">{{template "finding" .Text}}</h2>
-<p class="finding-note">A guess from the text: transcripts that mention error, exception, panic and similar words.</p>
-<div class="topic-page">
+<p class="note finding-note">A guess from the text: transcripts that mention error, exception, panic and similar words.</p>
+<div class="stack">
   <section class="sheet lead">
     <div class="lead-main">
-      <header class="sheet-head"><h3>Flagged by model</h3><p>Flagged sessions, and their share of the model's sessions</p></header>
-      {{if .Models}}<ul class="bars is-danger has-rate">{{range .Models}}<li><span class="bars-name" title="{{.Label}}">{{.Label}}</span><span class="bars-track"><span style="width: {{.Percent}}%"></span></span><span class="bars-value">{{.Count}}</span><span class="bars-rate">{{.Rate}}</span></li>{{end}}</ul>
+      {{template "sheet-head" (list "Flagged by model" "Flagged sessions, and their share of the model's sessions")}}
+      {{if .Models}}<div class="is-danger">{{template "bars" .Models}}</div>
       {{else}}<p class="empty">Nothing flagged in this window.</p>{{end}}
     </div>
-    <dl class="lead-figures">
-      <div><dt>Flagged sessions</dt><dd><span class="figure-value">{{grouped .Flagged}}</span>{{with .Delta}}<span title="Compared with {{$.Before}}">{{template "delta" .}}</span>{{end}}</dd></div>
-      <div><dt>Error rate</dt><dd><span class="figure-value">{{.Rate}}</span><span class="figure-note">of {{.Sessions}} sessions</span></dd></div>
-      <div><dt>Most flagged model</dt><dd><span class="figure-value"{{if .TopModelRaw}} title="{{.TopModelRaw}}"{{end}}>{{.TopModel}}</span></dd></div>
-    </dl>
+    {{template "figures" (list
+      (figure "Flagged sessions" (grouped .Flagged) .Delta)
+      (figure "Error rate" .Rate (printf "of %s sessions" .Sessions))
+      ((figure "Most flagged model" .TopModel).Titled .TopModelRaw)
+    )}}
   </section>
   <section class="sheet">
-    <header class="sheet-head"><h3>Recent flagged sessions</h3></header>
-    {{if .Recent}}<ul class="refs">{{range .Recent}}<li><a href="{{.URL}}">
-      {{if .Ref.Exists}}<span class="plate {{.Ref.Land}}">{{.Ref.Place}}</span><span class="refs-title">{{.Ref.Title}}</span>{{else}}<span class="refs-title">{{.Agent}} {{.Project}}</span>{{end}}
-      <time>{{or .Ref.Ago .When}}</time></a></li>{{end}}</ul>
+    {{template "sheet-head" (list "Recent flagged sessions")}}
+    {{if .Recent}}{{template "dated-sessions" .Recent}}
     {{else}}<p class="empty">Nothing flagged in this window.</p>{{end}}
   </section>
 </div>

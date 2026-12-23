@@ -251,5 +251,5 @@ func tokenTime(ts *timestamppb.Timestamp) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Local().Format("2006-01-02 15:04")
+	return stamp(t)
 }

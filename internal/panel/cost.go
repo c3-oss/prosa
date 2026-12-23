@@ -35,6 +35,19 @@ func costSummaryLabel(cost session.CostSummary) string {
 	return label
 }
 
+// spendLabel is the amount in lists and tables. costSummaryLabel, on hover,
+// has the cents and says when tokens are missing from it.
+func spendLabel(cost session.CostSummary) string {
+	if cost.USD == nil {
+		return "n/a"
+	}
+	label := formatUSDShort(*cost.USD)
+	if cost.Status == session.CostEstimated {
+		return "~" + label
+	}
+	return label
+}
+
 func reportCost(values []string, index int, totalTokens int64) session.CostSummary {
 	out := session.CostSummary{Status: session.CostUnavailable, UnpricedTokens: totalTokens}
 	if index >= len(values) {

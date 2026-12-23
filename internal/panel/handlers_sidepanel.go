@@ -151,7 +151,8 @@ type sidePanelData struct {
 	TokensTotalFull string // exact token count, revealed on hover
 	TokensIn        string
 	TokensOut       string
-	Cost            string
+	Cost            string // in full, with its caveat
+	Spend           string
 	Turns           []render.Turn
 	TurnGroups      []render.TurnGroup
 	Tools           []*prosav1.ToolUsage
@@ -278,7 +279,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		}
 	}
 	usage := tokenUsageFromProto(sess.GetUsage())
-	costLabel := costSummaryLabel(sessionCostSummary(sess))
+	cost := sessionCostSummary(sess)
 	// The "turns" KPI counts the whole session, not just the rendered
 	// window. A server that predates turn windowing reports zero counts
 	// (and returns every turn), so fall back to counting locally.
@@ -302,7 +303,8 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		TokensTotalFull: formatPanelInt(usage.TotalTokens),
 		TokensIn:        formatPanelInt(usage.InputTokens),
 		TokensOut:       formatPanelInt(usage.OutputTokens),
-		Cost:            costLabel,
+		Cost:            costSummaryLabel(cost),
+		Spend:           spendLabel(cost),
 		Turns:           turns,
 		TurnGroups:      render.GroupTurns(turns),
 		Tools:           getResp.Msg.Tools,

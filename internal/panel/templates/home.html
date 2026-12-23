@@ -8,7 +8,7 @@
     {{template "filters" .Filters}}
   </header>
 
-  {{template "measures" .Measures}}
+  {{template "figure-choices" .Measures}}
 
   {{with .Year}}
   <section class="year" id="year" aria-label="The last year, day by day">
@@ -33,9 +33,9 @@
   <div class="year is-loading" id="year" hx-get="{{.YearURL}}" hx-trigger="load" hx-select="#year" hx-swap="outerHTML">Loading the year</div>
   {{end}}
 
-  <div class="days-and-means" id="days">
+  <div class="with-aside" id="days">
     <section aria-label="Day by day">
-      {{if .From}}<p class="days-from"><b>{{.From}}</b> <a href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
+      {{if .From}}<p class="days-from"><b>{{.From}}</b> <a class="btn" href="{{.LatestURL}}">Back to the latest</a></p>{{end}}
       {{if .Empty}}
         <p class="empty">No sessions here. {{if .Filters.Active}}<a href="{{.Filters.Clear}}">Clear the filters</a>{{if .EarlierURL}} or go to <a href="{{.EarlierURL}}#days">the last day with work</a>{{end}}.{{else if .EarlierURL}}<a href="{{.EarlierURL}}#days">Go to the last day with work</a>{{else}}Choose a longer window.{{end}}</p>
       {{else}}
@@ -46,18 +46,18 @@
               <h2><a href="{{.URL}}" title="Open in the calendar">{{.Label}}</a> <span>{{.Full}}</span></h2>
               <p class="day-figures">{{range .Figures}}<span{{if .Current}} class="is-current"{{end}}{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Value}}</b>{{if .Unit}} {{.Unit}}{{end}}</span>{{end}}</p>
             </header>
-            <div class="day-bar" aria-hidden="true">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" title="{{.Title}}"></span>{{end}}</div>
+            <div class="strip" aria-hidden="true">{{range .Bars}}<span class="{{.Land}}" style="flex-grow: {{.Percent}}" title="{{.Title}}"></span>{{end}}</div>
             {{$day := .}}
             {{range .Places}}
               <section class="day-place">
                 <h3><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a><span>{{.Value}}</span></h3>
-                <ul class="works">
-                  {{range .Works}}<li><a href="{{.URL}}" title="{{.Full}}"><time>{{.Clock}}</time><span class="work-title{{if not .Plain}} is-tool{{end}}">{{.Title}}</span><span class="work-agent">{{.Agent}}</span><span class="work-length">{{.Length}}</span></a></li>{{end}}
-                  {{if .More}}<li class="works-more"><a href="{{$day.URL}}">{{.More}}</a></li>{{end}}
-                </ul>
+                <div>
+                  {{template "sessions-list" .Works}}
+                  {{if .More}}<p class="day-rest"><a href="{{$day.URL}}">{{.More}}</a></p>{{end}}
+                </div>
               </section>
             {{end}}
-            {{if .Also}}<p class="day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
+            {{if .Also}}<p class="note day-also">Also {{range $i, $p := .Also}}{{if $i}}, {{end}}<a href="{{.URL}}"><span class="swatch {{.Land}}"></span>{{.Name}}</a>{{end}}{{if .AlsoN}} and <a href="{{.URL}}">{{.AlsoN}} more</a>{{end}}</p>{{end}}
           </li>
         {{end}}
         {{if .EarlierURL}}<li class="days-more"><a class="btn" href="{{.EarlierURL}}#days" hx-get="{{.EarlierURL}}" hx-select="#day-list > li" hx-target="closest li" hx-swap="outerHTML">Show earlier days</a></li>{{end}}
@@ -65,23 +65,21 @@
       {{end}}
     </section>
 
-    <aside class="means">
+    <aside class="aside">
       {{if .Projects}}
       <section>
         <h2>Projects</h2>
-        <ol class="index-list">
-          {{range .Projects}}<li><a href="{{.URL}}"><span class="swatch {{.Land}}"></span><span class="index-name">{{.Name}}</span><span class="index-value">{{.Value}}</span><span class="index-share">{{.Share}}</span></a></li>{{end}}
-        </ol>
-        <p class="aside-note"><a href="{{.ProjectsURL}}">{{if gt .ProjectCount (len .Projects)}}All {{.ProjectCount}} on the map{{else}}See the map{{end}}</a></p>
+        <ol class="side-list">{{range .Projects}}{{template "side-item" .}}{{end}}</ol>
+        <p class="note"><a href="{{.ProjectsURL}}">{{if gt .ProjectCount (len .Projects)}}All {{.ProjectCount}} on the map{{else}}See the map{{end}}</a></p>
       </section>
       <section>
         <h2>Agents</h2>
-        {{template "counts" .Agents}}
+        {{template "bars" .Agents}}
       </section>
       {{if .Models}}<section>
         <h2>Models</h2>
-        {{template "counts" .Models}}
-        {{if gt .ModelCount (len .Models)}}<p class="aside-note"><a href="{{.ModelsURL}}">All {{.ModelCount}} models</a></p>{{end}}
+        {{template "bars" .Models}}
+        {{if gt .ModelCount (len .Models)}}<p class="note"><a href="{{.ModelsURL}}">All {{.ModelCount}} models</a></p>{{end}}
       </section>{{end}}
       {{end}}
     </aside>

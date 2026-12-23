@@ -177,11 +177,11 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	if slug == topicTime && yearSince.Before(loadFrom) {
 		loadFrom = yearSince
 	}
-	choice := pickFilters(q)
+	sel := pickFilters(q)
 	s := &insightsScope{insightsWindow: win, index: p.index}
 	all, err := p.index.Facts(r.Context(), loadFrom)
 	if err == nil {
-		err = p.loadReports(r.Context(), s.reports.specs(choice, win, slug))
+		err = p.loadReports(r.Context(), s.reports.specs(sel, win, slug))
 	}
 	if err != nil {
 		slog.Error("insights failed", "topic", slug, "err", err)
@@ -192,7 +192,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	deviceNames, lookup := p.deviceLookup(r)
 	pick := func(since, until time.Time) []*fact {
 		return factFilter{
-			Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
+			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 			Since: since, Until: until, DeviceNames: lookup,
 		}.apply(all)
 	}
@@ -207,16 +207,16 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 
 	window := factFilter{Since: win.since, Until: win.until}.apply(all)
 	projects := busiestProjects(window)
-	menus := p.menus(r, choice, projects, deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, projects, deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
 	s.fam = p.familiesFor(r, nil)
 	links := stripQuery(q, "page", "session")
 	s.carry = func(path string, set ...string) string { return withQuery(path, links, set...) }
 
 	path := insightsPath(slug)
-	active := buildDashboardActiveFilters(q, path, last, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles)
-	tabs := make([]windowLink, 0, len(insightTopics))
+	active := buildDashboardActiveFilters(q, path, last, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles)
+	tabs := make([]choice, 0, len(insightTopics))
 	for _, t := range insightTopics {
-		tabs = append(tabs, windowLink{Value: t.Slug, Label: t.Label, URL: s.carry(insightsPath(t.Slug)), Current: t.Slug == slug})
+		tabs = append(tabs, choice{Value: t.Slug, Label: t.Label, URL: s.carry(insightsPath(t.Slug)), Current: t.Slug == slug})
 	}
 	data := map[string]any{
 		"Title":   "Insights",
@@ -235,7 +235,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 	}
 	p.render(w, r, "insights", data)
 	if p.reports != nil && slug == topicSummary {
-		go p.warmInsights(context.WithoutCancel(r.Context()), choice, last)
+		go p.warmInsights(context.WithoutCancel(r.Context()), sel, last)
 	}
 }
 

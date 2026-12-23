@@ -2,7 +2,7 @@
 {{define "side"}}{{end}}
 
 {{define "content"}}
-{{template "fleet-marks"}}
+{{template "agent-marks"}}
 <div class="page page-fleet">
   <header class="head">
     <h1>Profiles</h1>
@@ -11,41 +11,41 @@
 
   <div class="fleet">
     <nav class="fleet-list" aria-label="Profiles">
-      <ul>
-        {{template "fleet-link" .All}}
-        {{range .List}}{{template "fleet-link" .}}{{end}}
+      <ul class="side-list">
+        {{template "side-item" .All}}
+        {{range .List}}{{template "side-item" .}}{{end}}
       </ul>
       {{if .Quiet}}
         <h2>Not used in this window</h2>
-        <ul class="is-quiet">{{range .Quiet}}{{template "fleet-link" .}}{{end}}</ul>
+        <ul class="side-list is-quiet">{{range .Quiet}}{{template "side-item" .}}{{end}}</ul>
       {{end}}
     </nav>
 
-    <div class="fleet-detail">
+    <div class="stack">
       {{with .Overview}}
         <header class="fleet-head">
           <div><h2>All profiles</h2><p>A profile is one account of an agent, such as a second Claude Code login.</p></div>
         </header>
         {{if not .Rows}}
-          <p class="empty empty-page">No sessions match. {{if $.Filters.Active}}<a href="{{$.Filters.Clear}}">Clear the filters</a> or choose a longer window.{{else}}Choose a longer window.{{end}}</p>
+          {{template "nothing" (list "No sessions match." $.Filters)}}
         {{else}}
-        {{template "fleet-figures" .Figures}}
+        {{template "figures" .Figures}}
 
         <section class="sheet">
-          <header class="sheet-head"><h3>Sessions per profile</h3><p>{{.Trend.Bucket}}{{if .Trend.Note}}, {{.Trend.Note}}{{end}}</p></header>
-          {{template "fleet-legend" .Trend}}
+          {{template "sheet-head" (list "Sessions per profile" (commas .Trend.Bucket .Trend.Note))}}
+          {{template "legend" .Trend.Legend}}
           {{template "chart" (list .Trend.Chart.Plot "Sessions over time by profile" "profile-trend")}}
         </section>
 
         <section class="sheet">
-          <header class="sheet-head"><h3>Tokens and spend per profile</h3></header>
+          {{template "sheet-head" (list "Tokens and spend per profile")}}
           <table class="table fleet-rank">
             <thead><tr><th>Profile</th><th>Tokens</th><th class="n fleet-wide">Sessions</th><th class="n">Spend</th></tr></thead>
             <tbody>
               {{range .Rows}}
                 <tr>
                   <th><a href="{{.URL}}">{{.Mark}}<b>{{.Name}}</b> <small>{{.Agent}}</small></a></th>
-                  <td class="fleet-bar"><i class="{{.Class}}" style="width: {{.Percent}}%"></i><span>{{.Tokens}}</span></td>
+                  <td class="bar-cell"><i class="bar {{.Class}}" style="width: {{.Percent}}%"></i><span>{{.Tokens}}</span></td>
                   <td class="n fleet-wide">{{.Sessions}}</td>
                   <td class="n" title="{{.SpendFull}}">{{.Spend}}</td>
                 </tr>
@@ -55,7 +55,7 @@
         </section>
 
         <section class="sheet">
-          <header class="sheet-head"><h3>By device</h3><p>Every name opens its sessions.</p></header>
+          {{template "sheet-head" (list "By device" "Every name opens its sessions.")}}
           <div class="table-scroll"><table class="table fleet-devices">
             <thead><tr><th class="fleet-on">Device</th><th class="fleet-agent">Agent</th><th class="fleet-profile">Profile</th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th><th class="n fleet-wide">Last active</th></tr></thead>
             <tbody>
@@ -66,7 +66,7 @@
                   <td class="fleet-profile"><a href="{{.ProfileURL}}">{{.Profile}}</a></td>
                   <td class="n">{{.Sessions}}</td>
                   <td class="n">{{.Tokens}}</td>
-                  <td class="n">{{.Spend}}</td>
+                  <td class="n" title="{{.SpendFull}}">{{.Spend}}</td>
                   <td class="n fleet-wide"><time title="{{.LastFull}}">{{.Last}}</time></td>
                 </tr>
               {{end}}
@@ -88,29 +88,29 @@
         {{if not .HasData}}
           <p class="empty empty-page">Nothing ran with this profile in this window. <a href="{{.AllTimeURL}}">Show all time</a></p>
         {{else}}
-        {{template "fleet-figures" .Figures}}
+        {{template "figures" .Figures}}
 
         <section class="sheet">
-          <header class="sheet-head"><h3>Sessions by project</h3><p>{{.Trend.Bucket}}{{if .Trend.Note}}, {{.Trend.Note}}{{end}}</p></header>
-          {{template "fleet-legend" .Trend}}
+          {{template "sheet-head" (list "Sessions by project" (commas .Trend.Bucket .Trend.Note))}}
+          {{template "legend" .Trend.Legend}}
           {{template "chart" (list .Trend.Chart.Plot "Sessions over time by project" "profile-projects")}}
         </section>
 
-        <div class="fleet-pair">
+        <div class="pair pair-wide-left">
           <section class="sheet">
-            <header class="sheet-head"><h3>Projects</h3></header>
-            {{template "fleet-projects" .Projects}}
-            {{if .MoreProjects}}<p class="aside-note"><a href="{{.ProjectsURL}}">{{pluralize .MoreProjects "more project" "more projects"}}</a></p>{{end}}
+            {{template "sheet-head" (list "Projects")}}
+            <div class="project-list" data-by="sessions" role="table" aria-label="Projects">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
+            {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{pluralize .MoreProjects "more project" "more projects"}}</a></p>{{end}}
           </section>
-          <div class="fleet-column">
-            <section class="sheet"><header class="sheet-head"><h3>Models</h3></header>{{if .Models}}{{template "counts" .Models}}{{else}}<p class="empty">No model recorded.</p>{{end}}</section>
-            <section class="sheet"><header class="sheet-head"><h3>Devices</h3></header>{{template "counts" .Devices}}</section>
+          <div class="stack">
+            <section class="sheet">{{template "sheet-head" (list "Models")}}{{if .Models}}{{template "bars" .Models}}{{else}}<p class="empty">No model recorded.</p>{{end}}</section>
+            <section class="sheet">{{template "sheet-head" (list "Devices")}}{{template "bars" .Devices}}</section>
           </div>
         </div>
 
         <section class="sheet">
-          <header class="sheet-head"><h3>Latest sessions</h3><p>Without subagents.</p></header>
-          {{if .Latest}}{{template "fleet-sessions" .Latest}}{{else}}<p class="empty">Only subagents ran with this profile in this window.</p>{{end}}
+          {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
+          {{if .Latest}}{{template "dated-sessions" .Latest}}{{else}}<p class="empty">Only subagents ran with this profile in this window.</p>{{end}}
         </section>
         {{end}}
       {{end}}

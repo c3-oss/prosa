@@ -30,16 +30,11 @@ type filterOption struct {
 
 type hiddenField struct{ Name, Value string }
 
-type windowLink struct {
-	Value, Label, Title, URL string
-	Current                  bool
-}
-
 // pageFilters is the filter state of one page, ready for the template.
 type pageFilters struct {
 	Action  string
 	Window  string
-	Windows []windowLink
+	Windows []choice
 	Menus   []filterMenu
 	Hidden  []hiddenField
 	Active  []activeFilter
@@ -66,7 +61,7 @@ func newPageFilters(r *http.Request, action, last string, active []activeFilter,
 		}
 	}
 	for _, o := range windowOptions {
-		pf.Windows = append(pf.Windows, windowLink{
+		pf.Windows = append(pf.Windows, choice{
 			Value: o.Value, Label: o.Label, Title: windowTitle(o.Value), Current: o.Value == last,
 			URL: withQuery(action, q, "last", o.Value),
 		})

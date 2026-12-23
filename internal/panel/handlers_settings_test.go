@@ -251,7 +251,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	require.Contains(t, body, `data-theme="atlas"`)
-	require.Contains(t, body, `value="30d" selected`)
+	require.Contains(t, body, `value="30d" checked`)
 }
 
 func TestSettingsPageRendersThemePicker(t *testing.T) {
@@ -273,7 +273,7 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 	require.Contains(t, body, `value="dracula"`)
 	require.Contains(t, body, "Solarized Dark")
 	require.Contains(t, body, `action="/settings/reset"`)
-	require.Contains(t, body, `fetch('/settings/window'`)
+	require.Contains(t, body, `setting('window', '30d')`)
 	require.Contains(t, body, "Default window")
 	require.NotContains(t, body, "ZgotmplZ")
 }

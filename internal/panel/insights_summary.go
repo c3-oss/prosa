@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"math"
 	"strings"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -21,7 +20,7 @@ type topicPanel struct {
 	Text             []textPart
 	Grid             *punchcardView
 	Plot             *miniPlot
-	Legend           []shareLegendRow
+	Legend           []legendRow
 	Bars             []barRow
 }
 
@@ -93,8 +92,7 @@ func summaryModels(facts []*fact) ([]textPart, []barRow) {
 	bars := make([]barRow, 0, summaryModelBars)
 	for _, u := range uses[:min(summaryModelBars, len(uses))] {
 		bars = append(bars, barRow{
-			Label: u.Name, Count: formatShare(float64(u.Sessions), float64(all)),
-			Percent: int(math.Round(float64(u.Sessions) / float64(uses[0].Sessions) * 100)),
+			Name: u.Name, Value: formatShare(float64(u.Sessions), float64(all)), Percent: percentOf(u.Sessions, uses[0].Sessions),
 		})
 	}
 	return modelSentence(uses), bars
@@ -117,7 +115,7 @@ func modelUses(facts []*fact, spend map[string]float64) []modelUse {
 }
 
 // flaggedModels adds to each count the share of the model's sessions it is.
-func flaggedModels(facts []*fact, rows []*prosav1.AnalyticsRow, limit int) []flaggedModel {
+func flaggedModels(facts []*fact, rows []*prosav1.AnalyticsRow, limit int) []barRow {
 	_, ran := splitFacts(facts, factModel)
 	flagged := map[string]int64{}
 	for _, row := range rows {
@@ -126,14 +124,11 @@ func flaggedModels(facts []*fact, rows []*prosav1.AnalyticsRow, limit int) []fla
 		}
 	}
 	bars := buildBarRows(rows, limit)
-	out := make([]flaggedModel, 0, len(bars))
-	for _, b := range bars {
-		m := flaggedModel{barRow: b}
-		if n := len(ran[b.Label]); n > 0 {
-			m.Rate = formatShare(float64(flagged[b.Label]), float64(n))
+	for i, b := range bars {
+		if n := len(ran[b.Name]); n > 0 {
+			bars[i].Rate = formatShare(float64(flagged[b.Name]), float64(n))
 		}
-		m.Label = displayModel(b.Label)
-		out = append(out, m)
+		bars[i].Name, bars[i].Title = displayModel(b.Name), b.Name
 	}
-	return out
+	return bars
 }

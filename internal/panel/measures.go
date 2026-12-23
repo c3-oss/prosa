@@ -6,18 +6,6 @@ import (
 	"strings"
 )
 
-// measureView is one of the four figures at the top of a page. Choosing it
-// redraws the page by that measure.
-type measureView struct {
-	Label   string
-	Value   string
-	Title   string
-	Note    string
-	URL     string
-	Current bool
-	Delta   *kpiDelta
-}
-
 func sumFacts(facts []*fact) *tally {
 	t := &tally{}
 	for _, f := range facts {
@@ -82,14 +70,13 @@ func projectsOnly(places []*placeSum) []*placeSum {
 
 // buildMeasures sums the facts on the map. Figures of a zoomed region also
 // say what part of the total they are.
-func buildMeasures(path string, q url.Values, wf *pageFacts, facts, prev []*fact, total *tally, current string) []measureView {
+func buildMeasures(path string, q url.Values, wf *pageFacts, facts, prev []*fact, total *tally, current string) []figure {
 	now, before := sumFacts(facts), sumFacts(prev)
-	delta := func(m string, tone deltaTone) *kpiDelta {
-		// Ten times the window before says that the history starts there.
-		if !wf.Compare || before.amount(m) > 0 && now.amount(m) > 10*before.amount(m) {
+	delta := func(m string) *kpiDelta {
+		if !wf.Compare {
 			return nil
 		}
-		return buildKPIDelta(now.amount(m), before.amount(m), tone)
+		return measureDelta(m, now.amount(m), before.amount(m))
 	}
 	link := func(m string) string {
 		if m == measureSessions {
@@ -101,36 +88,29 @@ func buildMeasures(path string, q url.Values, wf *pageFacts, facts, prev []*fact
 	if wf.Compare {
 		hours = fmt.Sprintf("of %s, with a session running", formatHours(wf.Until.Sub(wf.Since).Hours()))
 	}
-	spend := "estimated"
-	if now.Cost.UnpricedTokens > 0 {
-		spend = "estimated, " + formatShare(float64(now.Cost.UnpricedTokens), float64(now.Cost.UnpricedTokens+now.Cost.PricedTokens)) + " of tokens have no price"
-	}
-	spendValue := "n/a"
-	if now.Cost.USD != nil {
-		spendValue = formatUSDShort(now.usd())
-	}
+	spendValue, spend := spendFigure(now)
 	of := func(m, note string) string {
 		if now.Sessions == total.Sessions {
 			return note
 		}
 		return formatShare(now.amount(m), total.amount(m)) + " of all, " + note
 	}
-	return []measureView{
+	return []figure{
 		{
 			Label: "Sessions", Value: formatPanelInt(now.Sessions), URL: link(measureSessions), Current: current == measureSessions,
-			Note: of(measureSessions, sessionsNote(facts)), Delta: delta(measureSessions, deltaUpGood),
+			Note: of(measureSessions, sessionsNote(facts)), Delta: delta(measureSessions),
 		},
 		{
 			Label: "Hours", Value: formatHours(now.Busy().Hours()), Title: "Sessions left open for 12 hours or more do not count", URL: link(measureHours), Current: current == measureHours,
-			Note: hours, Delta: delta(measureHours, deltaNeutral),
+			Note: hours, Delta: delta(measureHours),
 		},
 		{
 			Label: "Tokens", Value: formatTokensCompact(now.Tokens), Title: formatPanelInt(now.Tokens), URL: link(measureTokens), Current: current == measureTokens,
-			Note: of(measureTokens, "input, output and cache"), Delta: delta(measureTokens, deltaUpGood),
+			Note: of(measureTokens, "input, output and cache"), Delta: delta(measureTokens),
 		},
 		{
 			Label: "Spend", Value: spendValue, Title: costSummaryLabel(now.Cost), URL: link(measureSpend), Current: current == measureSpend,
-			Note: of(measureSpend, spend), Delta: delta(measureSpend, deltaNeutral),
+			Note: of(measureSpend, spend), Delta: delta(measureSpend),
 		},
 	}
 }

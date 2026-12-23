@@ -2,8 +2,6 @@ package panel
 
 import (
 	"fmt"
-	"html/template"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,12 +42,12 @@ func (c seriesColors) of(name string) string {
 	return otherSeries
 }
 
-func (c seriesColors) paint(chart *charts.Spec, legend []shareLegendRow) {
+func (c seriesColors) paint(chart *charts.Spec, legend []legendRow) {
 	for i := range chart.Datasets {
 		chart.Datasets[i].Class = c.of(chart.Datasets[i].Name)
 	}
 	for i := range legend {
-		legend[i].Class = c.of(legend[i].Model)
+		legend[i].Class = c.of(legend[i].Name)
 	}
 }
 
@@ -59,13 +57,13 @@ var agentColors = seriesColors{
 	"hermes": "s5", "grok-build": "s6", "gemini": "s7", "cursor": otherSeries,
 }
 
-func paintAgents(chart *charts.Spec, legend []shareLegendRow) {
+func paintAgents(chart *charts.Spec, legend []legendRow) {
 	agentColors.paint(chart, legend)
 	for i := range chart.Datasets {
 		chart.Datasets[i].Name = displayAgent(chart.Datasets[i].Name)
 	}
 	for i := range legend {
-		legend[i].Model = displayAgent(legend[i].Model)
+		legend[i].Name = displayAgent(legend[i].Name)
 	}
 }
 
@@ -76,7 +74,7 @@ func weekStart(day string) string {
 	if err != nil {
 		return day
 	}
-	return t.AddDate(0, 0, -((int(t.Weekday()) + 6) % 7)).Format(time.DateOnly)
+	return t.AddDate(0, 0, -sinceMonday(t)).Format(time.DateOnly)
 }
 
 // weekStartLabel is weekStart as MM-DD.
@@ -91,21 +89,11 @@ func dayAndMonth(day string) string {
 	return day
 }
 
-// shareLegendRow is one legend entry under a stacked chart: palette index,
-// series name, and session count.
-type shareLegendRow struct {
-	ColorIdx int
-	Model    string
-	RawModel string // exact model id, revealed on hover
-	Sessions string
-	Class    string // chart color
-}
-
 // modelShareView powers the "Model share" card: each day or week adds up to
 // 100% of its sessions, split by model.
 type modelShareView struct {
 	Chart      charts.Spec
-	Legend     []shareLegendRow
+	Legend     []legendRow
 	StartLabel string
 	EndLabel   string
 	Step       string // "day" or "week"
@@ -186,13 +174,12 @@ func buildModelShare(rows []*prosav1.AnalyticsRow) modelShareView {
 	}
 
 	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]shareLegendRow, 0, len(top)+1)
+	legend := make([]legendRow, 0, len(top)+1)
 	addSeries := func(raw, name string, totals int64, values []float64) {
-		legend = append(legend, shareLegendRow{
-			ColorIdx: len(datasets),
-			Model:    name,
-			RawModel: raw,
-			Sessions: formatPanelInt(totals),
+		legend = append(legend, legendRow{
+			Name:  name,
+			Title: raw,
+			Value: formatPanelInt(totals),
 		})
 		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
 	}
@@ -212,7 +199,7 @@ func buildModelShare(rows []*prosav1.AnalyticsRow) modelShareView {
 				values[i] += float64(counts[key{i, m}])
 			}
 		}
-		addSeries("other", "other", otherTotal, values)
+		addSeries("Other", "Other", otherTotal, values)
 	}
 
 	// Each bucket adds up to 100%; empty ones stay at zero.
@@ -308,21 +295,21 @@ func buildPunchcardTZ(rows []*prosav1.AnalyticsRow, offsetHours int) (punchcardV
 		}
 	}
 
-	weekdays := []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 	scale := newRelief(max)
 	view := punchcardView{Total: total, Rows: make([]punchcardRow, 7), Scale: scale}
-	for d := range grid {
+	for row, day := range calWeekdays {
+		d := (row + 1) % 7 // the grid counts from Sunday
 		cells := make([]punchcardCell, 24)
 		for h := range grid[d] {
 			n := grid[d][h]
 			cells[h] = punchcardCell{
 				Count: n,
 				Level: scale.level(n),
-				Slot:  fmt.Sprintf("%s %02dh", weekdays[d], h),
-				Label: fmt.Sprintf("%s %02dh: %s", weekdays[d], h, pluralize(n, "session", "sessions")),
+				Slot:  fmt.Sprintf("%s %02dh", day, h),
+				Label: fmt.Sprintf("%s %02dh: %s", day, h, pluralize(n, "session", "sessions")),
 			}
 		}
-		view.Rows[d] = punchcardRow{Label: weekdays[d], Cells: cells}
+		view.Rows[row] = punchcardRow{Label: day, Cells: cells}
 	}
 	return view, grid
 }
@@ -509,7 +496,7 @@ func buildDurations(bucketRows, statsRows []*prosav1.AnalyticsRow) durationsView
 				percent = 3
 			}
 		}
-		bars = append(bars, barRow{Label: bucket, Count: formatPanelInt(n), Percent: percent})
+		bars = append(bars, barRow{Name: bucket, Value: formatPanelInt(n), Percent: float64(percent)})
 	}
 
 	stat := func(idx int) string {
@@ -531,7 +518,7 @@ func buildDurations(bucketRows, statsRows []*prosav1.AnalyticsRow) durationsView
 
 // subagentPanelRow is one per-agent line of the subagents card.
 type subagentPanelRow struct {
-	Agent    template.HTML
+	Agent    string
 	Parents  string
 	Children string
 	MaxFan   string
@@ -550,14 +537,8 @@ type subagentsView struct {
 // special-session classification with its count and a bar sized against
 // the largest kind in the window.
 type sessionKindsView struct {
-	Rows    []sessionKindRow
+	Rows    []barRow
 	HasData bool
-}
-
-type sessionKindRow struct {
-	Badge  template.HTML
-	Count  string
-	BarPct int
 }
 
 func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
@@ -581,10 +562,10 @@ func buildSessionKinds(rows []*prosav1.AnalyticsRow) sessionKindsView {
 		if maxCount > 0 {
 			pct = int(it.n * 100 / maxCount)
 		}
-		view.Rows = append(view.Rows, sessionKindRow{
-			Badge:  kindBadge(it.kind),
-			Count:  formatPanelInt(it.n),
-			BarPct: pct,
+		view.Rows = append(view.Rows, barRow{
+			Badge:   kindBadge(it.kind),
+			Value:   formatPanelInt(it.n),
+			Percent: float64(pct),
 		})
 	}
 	view.HasData = len(view.Rows) > 0
@@ -605,7 +586,7 @@ func buildSubagents(rows []*prosav1.AnalyticsRow) subagentsView {
 		children += c
 		maxFan = max(maxFan, f)
 		view.Rows = append(view.Rows, subagentPanelRow{
-			Agent:    agentBadge(row.Values[0]),
+			Agent:    displayAgent(row.Values[0]),
 			Parents:  formatPanelInt(p),
 			Children: formatPanelInt(c),
 			MaxFan:   formatPanelInt(f),
@@ -677,41 +658,23 @@ func buildFanoutHistogram(parentRows []*prosav1.AnalyticsRow) fanoutView {
 				percent = 3
 			}
 		}
-		bars = append(bars, barRow{Label: bucket, Count: formatPanelInt(n), Percent: percent})
+		bars = append(bars, barRow{Name: bucket, Value: formatPanelInt(n), Percent: float64(percent)})
 	}
 	return fanoutView{Bars: bars, HasData: total > 0}
 }
 
-// delegatorRow is one entry of the top-delegating-sessions list: a
-// pre-rendered agent badge and project link, the start time, the child
-// count, and a deep link into the session's transcript.
-type delegatorRow struct {
-	Agent    template.HTML
-	Project  template.HTML
-	When     string
-	Children string
-	URL      string
-	ID       string
-	Ref      sessionRef
-}
-
 // buildTopDelegators shapes the highest-fan-out subagent_parents rows (they
 // arrive ordered by children desc) into the top-delegators list.
-func buildTopDelegators(parentRows []*prosav1.AnalyticsRow, limit int) []delegatorRow {
+func buildTopDelegators(parentRows []*prosav1.AnalyticsRow, limit int) []sessionLine {
 	rows := clampRows(parentRows, limit)
-	out := make([]delegatorRow, 0, len(rows))
+	out := make([]sessionLine, 0, len(rows))
 	for _, row := range rows {
 		if len(row.Values) < 5 {
 			continue
 		}
-		out = append(out, delegatorRow{
-			Agent:    agentBadge(row.Values[1]),
-			Project:  projectLabel(projectDisplayFromLabel(row.Values[2])),
-			When:     row.Values[0],
-			Children: formatPanelInt(parsePanelInt(row.Values[4])),
-			URL:      "/sessions?session=" + url.QueryEscape(row.Values[3]),
-			ID:       row.Values[3],
-		})
+		line := reportLine(row.Values[3], row.Values[1], row.Values[2], row.Values[0])
+		line.Subagents = parsePanelInt(row.Values[4])
+		out = append(out, line)
 	}
 	return out
 }
@@ -722,7 +685,7 @@ func buildTopDelegators(parentRows []*prosav1.AnalyticsRow, limit int) []delegat
 type dayByModelView struct {
 	SessionsChart charts.Spec
 	TokensChart   charts.Spec
-	Legend        []shareLegendRow
+	Legend        []legendRow
 	PeakLabel     string
 	BusiestModel  string
 	TotalTokens   string
@@ -806,13 +769,12 @@ func buildDayByModelTZ(rows []*prosav1.AnalyticsRow, offsetHours int) dayByModel
 	}
 
 	datasets := make([]charts.Dataset, 0, len(top)+1)
-	legend := make([]shareLegendRow, 0, len(top)+1)
+	legend := make([]legendRow, 0, len(top)+1)
 	addSeries := func(raw, name string, totals int64, values []float64) {
-		legend = append(legend, shareLegendRow{
-			ColorIdx: len(datasets),
-			Model:    name,
-			RawModel: raw,
-			Sessions: formatPanelInt(totals),
+		legend = append(legend, legendRow{
+			Name:  name,
+			Title: raw,
+			Value: formatPanelInt(totals),
 		})
 		datasets = append(datasets, charts.Dataset{Name: name, Values: values})
 	}
@@ -832,7 +794,7 @@ func buildDayByModelTZ(rows []*prosav1.AnalyticsRow, offsetHours int) dayByModel
 				values[h] += float64(sessions[key{h, m}])
 			}
 		}
-		addSeries("other", "other", otherTotal, values)
+		addSeries("Other", "Other", otherTotal, values)
 	}
 
 	return dayByModelView{

@@ -92,7 +92,7 @@ func loadViews() (map[string]*template.Template, error) {
 		"raw_chunk.html",
 		"filters.html",
 		"charts.html",
-		"fleet.html",
+		"components.html",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
@@ -280,21 +280,21 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 // templateFuncs are the helpers exposed to every template.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"hasPrefix":           strings.HasPrefix,
-		"pluralize":           func(n any, one, many string) string { return pluralize(reflect.ValueOf(n).Int(), one, many) },
-		"agentBadge":          agentBadge,
-		"kindBadge":           kindBadge,
-		"assetPath":           assetPath,
-		"projectLink":         projectLink,
-		"projectDisplayLabel": projectDisplayFromLabel,
-		"displayModel":        displayModel,
-		"displayAgent":        displayAgent,
-		"windowTitle":         windowTitle,
-		"grouped":             grouped,
-		"fileSize":            fileSize,
-		"costValue":           costValue,
-		"costNote":            costNote,
-		"list":                func(v ...any) []any { return v },
+		"hasPrefix":    strings.HasPrefix,
+		"pluralize":    func(n any, one, many string) string { return pluralize(reflect.ValueOf(n).Int(), one, many) },
+		"kindBadge":    kindBadge,
+		"assetPath":    assetPath,
+		"projectLink":  projectLink,
+		"displayModel": displayModel,
+		"displayAgent": displayAgent,
+		"windowTitle":  windowTitle,
+		"grouped":      grouped,
+		"fileSize":     fileSize,
+		"figure":       newFigure,
+		"commas":       commas,
+		"stamp":        stamp,
+		"stampSeconds": stampSeconds,
+		"list":         func(v ...any) []any { return v },
 	}
 }
 
@@ -308,23 +308,8 @@ func pluralize(n int64, singular, plural string) string {
 	return formatPanelInt(n) + " " + plural
 }
 
-// agentBadge renders an agent's display name with the raw id on hover.
-func agentBadge(agent string) template.HTML {
-	a := template.HTMLEscapeString(strings.TrimSpace(agent))
-	label := template.HTMLEscapeString(displayAgent(agent))
-	if a == "" {
-		return ""
-	}
-	return template.HTML(fmt.Sprintf(
-		`<span class="agent-badge" data-agent="%s" title="%s">%s</span>`,
-		a, a, label,
-	))
-}
-
-// kindBadge renders a special-session classification as the small
-// colored pill the Sessions table and side panel show. The data-kind
-// attribute drives per-kind colors via kind-badge.css; the title carries
-// a human description. Unknown kinds pass through with their raw label.
+// kindBadge renders a special-session classification as a small tag. The
+// title carries the full kind; unknown kinds pass through as they are.
 func kindBadge(kind string) template.HTML {
 	k := template.HTMLEscapeString(strings.TrimSpace(kind))
 	if k == "" {
@@ -332,7 +317,7 @@ func kindBadge(kind string) template.HTML {
 	}
 	short := template.HTMLEscapeString(kindShortLabel(kind))
 	return template.HTML(fmt.Sprintf(
-		`<span class="kind-badge" data-kind="%s" title="%s session">%s</span>`,
+		`<span class="tag" data-kind="%s" title="%s session">%s</span>`,
 		k, k, short,
 	))
 }

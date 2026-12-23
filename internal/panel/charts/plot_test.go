@@ -31,7 +31,7 @@ func TestPlotStacksAndTotals(t *testing.T) {
 		Stacked:     true,
 		ValueSuffix: " sessions",
 	}.Plot()
-	if len(p.Series) != 2 || len(p.Rows) != 2 || p.Rows[0].Label != "May 1" {
+	if len(p.Series) != 2 || len(p.Rows) != 2 || p.Rows[0].Label != "1 May" {
 		t.Fatalf("unexpected plot: %+v", p)
 	}
 	data := string(p.Data)

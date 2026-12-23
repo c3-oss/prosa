@@ -90,11 +90,11 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 
 	shown := places[:min(homePlaces, len(places))]
 	mo := mapOptions{Measure: measure, Families: fam, Total: total.amount(measure), PlaceURL: o.PlaceURL}
-	agents, _ := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) countRow {
-		return countRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
+	agents, _ := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Agent }, func(k string) barRow {
+		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", carry, "agent", k)}
 	})
-	models, modelCount := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Model }, func(k string) countRow {
-		return countRow{Name: displayModel(k), Title: k}
+	models, modelCount := countBy(wf.Facts, homeCounts, func(f *fact) string { return f.Model }, func(k string) barRow {
+		return barRow{Name: displayModel(k), Title: k}
 	})
 
 	data := map[string]any{

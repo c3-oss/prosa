@@ -31,7 +31,7 @@ func TestBuildPunchcardLevelsAndLabels(t *testing.T) {
 		aRow("1", "10", "1"),
 	}, 0)
 	require.Equal(t, int64(9), view.Total)
-	mon := view.Rows[1]
+	mon := view.Rows[0]
 	require.Equal(t, "Mon", mon.Label)
 	require.Equal(t, reliefSteps, mon.Cells[9].Level)
 	require.Equal(t, 1, mon.Cells[10].Level)
@@ -108,12 +108,12 @@ func TestBuildDurationsKeepsCanonicalOrder(t *testing.T) {
 	d := buildDurations(buckets, stats)
 	require.True(t, d.HasData)
 	require.Len(t, d.Bars, 6)
-	require.Equal(t, "<5m", d.Bars[0].Label) // canonical order, not count order
-	require.Equal(t, "4", d.Bars[0].Count)
-	require.Equal(t, 100, d.Bars[0].Percent)
-	require.Equal(t, "5-15m", d.Bars[1].Label)
-	require.Equal(t, 0, d.Bars[1].Percent) // zero bucket still listed
-	require.Equal(t, ">2h", d.Bars[5].Label)
+	require.Equal(t, "<5m", d.Bars[0].Name) // canonical order, not count order
+	require.Equal(t, "4", d.Bars[0].Value)
+	require.InDelta(t, 100, d.Bars[0].Percent, 0.01)
+	require.Equal(t, "5-15m", d.Bars[1].Name)
+	require.Zero(t, d.Bars[1].Percent) // zero bucket still listed
+	require.Equal(t, ">2h", d.Bars[5].Name)
 	require.Equal(t, "10m", d.Median)
 	require.Equal(t, "2h 24m", d.P90)
 	require.Equal(t, "56m", d.Avg)
@@ -145,9 +145,9 @@ func TestBuildModelShareTopNPlusOther(t *testing.T) {
 	v := buildModelShare(rows)
 	require.True(t, v.HasData)
 	require.Len(t, v.Legend, modelShareTopN+1)
-	require.Equal(t, "Model A", v.Legend[0].Model) // raw id prettified for display
-	require.Equal(t, "other", v.Legend[modelShareTopN].Model)
-	require.Equal(t, "5", v.Legend[modelShareTopN].Sessions) // model-h (3) + model-i (2)
+	require.Equal(t, "Model A", v.Legend[0].Name) // raw id prettified for display
+	require.Equal(t, "Other", v.Legend[modelShareTopN].Name)
+	require.Equal(t, "5", v.Legend[modelShareTopN].Value) // model-h (3) + model-i (2)
 	require.Equal(t, "day", v.Step)
 	require.Equal(t, "05-25", v.StartLabel)
 	require.Equal(t, "06-07", v.EndLabel)
@@ -180,7 +180,7 @@ func TestBuildSubagentsTotals(t *testing.T) {
 	require.Equal(t, "7", v.Children)
 	require.Equal(t, "3", v.MaxFan)
 	require.Len(t, v.Rows, 2)
-	require.Contains(t, string(v.Rows[0].Agent), "claude-code")
+	require.Equal(t, "Claude Code", v.Rows[0].Agent)
 }
 
 func TestBuildFanoutBuckets(t *testing.T) {
@@ -195,8 +195,8 @@ func TestBuildFanoutBuckets(t *testing.T) {
 	labels := make([]string, 0, len(v.Bars))
 	counts := map[string]string{}
 	for _, b := range v.Bars {
-		labels = append(labels, b.Label)
-		counts[b.Label] = b.Count
+		labels = append(labels, b.Name)
+		counts[b.Name] = b.Value
 	}
 	require.Equal(t, fanoutBuckets, labels) // canonical order, all buckets present
 	require.Equal(t, "2", counts["1"])
@@ -217,8 +217,8 @@ func TestBuildTopDelegatorsLinksAndCap(t *testing.T) {
 	out := buildTopDelegators(rows, 8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)
-	require.Equal(t, "3", out[0].Children)
-	require.Contains(t, string(out[0].Agent), "claude-code")
+	require.Equal(t, int64(3), out[0].Subagents)
+	require.Equal(t, "Claude Code", out[0].Agent)
 }
 
 func TestBuildDayByModelRotation(t *testing.T) {

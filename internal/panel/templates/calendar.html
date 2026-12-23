@@ -3,29 +3,20 @@
 
 {{define "content"}}
 <div class="page page-calendar is-{{.View}}">
-  <header class="head cal-head">
-    <div class="cal-title">
+  <header class="head">
+    <div class="head-line">
       <h1>{{.Heading}}</h1>
-      <nav class="cal-steps" aria-label="Move through time">
-        <a class="btn cal-step" href="{{.Steps.Prev}}" aria-label="{{.Steps.PrevLabel}}" title="{{.Steps.PrevLabel}}" rel="prev">{{template "cal-arrow"}}</a>
-        {{if .Steps.Next}}<a class="btn cal-step is-next" href="{{.Steps.Next}}" aria-label="{{.Steps.NextLabel}}" title="{{.Steps.NextLabel}}" rel="next">{{template "cal-arrow"}}</a>
-        {{else}}<span class="btn cal-step is-next is-off" aria-hidden="true">{{template "cal-arrow"}}</span>{{end}}
+      <nav class="steps" aria-label="Move through time">
+        <a class="btn btn-icon" href="{{.Steps.Prev}}" aria-label="{{.Steps.PrevLabel}}" title="{{.Steps.PrevLabel}}" rel="prev">{{template "i-left"}}</a>
+        {{if .Steps.Next}}<a class="btn btn-icon" href="{{.Steps.Next}}" aria-label="{{.Steps.NextLabel}}" title="{{.Steps.NextLabel}}" rel="next">{{template "i-right"}}</a>
+        {{else}}<span class="btn btn-icon is-off" aria-hidden="true">{{template "i-right"}}</span>{{end}}
         {{if not .Steps.IsToday}}<a class="btn" href="{{.Steps.Today}}">Today</a>{{end}}
       </nav>
     </div>
     {{template "filters" .Filters}}
   </header>
 
-  <dl class="measures cal-figures" title="Changes are against {{.Before}}">
-    {{range .Figures}}
-      <div class="measure">
-        <dt class="measure-label">{{.Label}}</dt>
-        <dd class="measure-value"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}</dd>
-        {{template "delta" .Delta}}
-        <dd class="measure-note">{{.Note}}</dd>
-      </div>
-    {{end}}
-  </dl>
+  {{template "figures" .Figures}}
 
   {{if .Shares}}
   <ul class="cal-shares" aria-label="Hours by project">
@@ -46,8 +37,6 @@
 </div>
 {{end}}
 
-{{define "cal-arrow"}}<svg class="i" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>{{end}}
-
 {{define "cal-grid"}}
 {{$grid := .Grid}}
 <div class="cal-body">
@@ -63,7 +52,7 @@
     </div>{{end}}
     {{if $grid.Open}}
     <div class="cal-open">
-      <button class="cal-gutter" type="button" popovertarget="{{$grid.OpenList}}" title="Sessions left open for 12 hours or more">{{$grid.Open}} open</button>
+      <button class="link-btn cal-gutter" type="button" popovertarget="{{$grid.OpenList}}" title="Sessions left open for 12 hours or more">{{$grid.Open}} open</button>
       {{range $grid.Bars}}<a class="cal-bar {{.Land}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}" href="{{.URL}}" style="{{.Style}}" aria-label="{{.Aria}}" title="{{.Aria}}"><span>{{.Title}}</span> <b>{{.Length}}</b></a>{{end}}
     </div>
     {{end}}
@@ -80,7 +69,7 @@
     </div>{{end}}
   </section>
 
-  {{if $grid.Open}}<button class="cal-more cal-agenda-open" type="button" popovertarget="{{$grid.OpenList}}">{{pluralize $grid.Open "session" "sessions"}} left open for 12 hours or more</button>{{end}}
+  {{if $grid.Open}}<button class="link-btn cal-agenda-open" type="button" popovertarget="{{$grid.OpenList}}">{{pluralize $grid.Open "session" "sessions"}} left open for 12 hours or more</button>{{end}}
   <ol class="cal-agenda" aria-label="{{if $grid.Day}}The day in order{{else}}The week, day by day{{end}}">
     {{range $grid.Columns}}{{if or $grid.Day .Entries}}
       <li class="cal-agenda-day">
@@ -88,12 +77,9 @@
         <ol>
           {{range .Entries}}
             <li class="cal-entry">
-              <time>{{.Clock}}</time>
-              <div>
-                <p class="cal-entry-head"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a> <span>{{.Length}}{{if .Count}}, {{.Count}}{{end}}</span></p>
-                <ul>{{range .Titles}}<li><a href="{{.URL}}" title="{{.Full}}"{{if not .Plain}} class="is-tool"{{end}}>{{.Title}}</a></li>{{end}}</ul>
-                {{if .Pop}}<button class="cal-more" type="button" popovertarget="{{.Pop}}">{{.More}} more</button>{{end}}
-              </div>
+              <p class="cal-entry-head"><a class="plate {{.Land}}" href="{{.URL}}">{{.Name}}</a> <span>{{.Clock}}, {{.Length}}{{if .Count}}, {{.Count}}{{end}}</span></p>
+              {{template "sessions-list" .Titles}}
+              {{if .Pop}}<p class="day-rest"><button class="link-btn" type="button" popovertarget="{{.Pop}}">{{.More}} more</button></p>{{end}}
             </li>
           {{end}}
         </ol>
@@ -103,21 +89,13 @@
 </div>
 
 {{range $grid.Pops}}
-<div class="cal-pop" id="{{.ID}}" popover aria-label="{{.Name}}">
+<div class="pop cal-pop" id="{{.ID}}" popover aria-label="{{.Name}}">
   <header>
     <h2>{{if .ProjectURL}}<a class="plate {{.Land}}" href="{{.ProjectURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2>
     <p>{{if .Range}}{{.Range}}<br>{{end}}{{.Note}}</p>
-    <button class="btn btn-quiet" type="button" popovertarget="{{.ID}}" popovertargetaction="hide" aria-label="Close">{{template "i-close"}}</button>
+    <button class="btn btn-quiet btn-icon" type="button" popovertarget="{{.ID}}" popovertargetaction="hide" aria-label="Close" title="Close">{{template "i-close"}}</button>
   </header>
-  <ol>
-    {{range .Rows}}
-      <li><a href="{{.URL}}" title="{{.Full}}">
-        <time>{{.Clock}}</time>
-        <span class="cal-pop-title{{if not .Plain}} is-tool{{end}}">{{.Title}}</span>
-        <span class="cal-pop-meta">{{if .Place}}<span class="swatch {{.Land}}"></span>{{.Place}}, {{end}}{{.Length}}{{if .Tokens}}, {{.Tokens}} tokens{{end}}{{if .Subagents}}, {{pluralize .Subagents "subagent" "subagents"}}{{end}}</span>
-      </a></li>
-    {{end}}
-  </ol>
+  {{template "sessions-list" .Rows}}
 </div>
 {{end}}
 {{end}}
@@ -130,11 +108,11 @@
 {{define "cal-tile-class"}}{{if .Short}} is-short{{end}}{{if .Narrow}} is-narrow{{end}}{{if .Wrap}} is-wrap{{end}}{{if .Group}} is-group{{end}}{{if .Before}} is-before{{end}}{{if .Next}} is-next{{end}}{{end}}
 
 {{define "cal-tile-text"}}<span class="blk-text">
-  <span class="blk-name">{{if and .Group .Short}}<span class="blk-swatches">{{range .Lines}}<i class="{{.Land}}"></i>{{end}}</span>{{end}}{{.Name}}</span>
+  <span class="blk-name">{{if and .Group .Short}}<span class="blk-swatches">{{range .Lines}}<i class="swatch is-small {{.Land}}"></i>{{end}}</span>{{end}}{{.Name}}</span>
   {{if .Short}}{{if .Length}}<span class="blk-length">{{.Length}}</span>{{end}}
   {{else}}
     <span class="blk-note">{{if .Length}}<b>{{.Length}}</b> {{end}}{{.Note}}</span>
-    {{if .Group}}{{range .Lines}}<span class="blk-line"><i class="{{.Land}}"></i><span>{{.Name}}</span></span>{{end}}{{end}}
+    {{if .Group}}{{range .Lines}}<span class="blk-line"><i class="swatch is-small {{.Land}}"></i><span>{{.Name}}</span></span>{{end}}{{end}}
     {{$clamp := .Clamp}}{{range .Titles}}<span class="blk-title{{if not .Plain}} is-tool{{end}}" style="-webkit-line-clamp: {{$clamp}}">{{.Title}}</span>{{end}}
   {{end}}
 </span>{{end}}
@@ -173,5 +151,5 @@
     </section>
   {{end}}
 </div>
-<p class="cal-key">Each day takes the color of the project with the most hours. The color fills in from <span><i class="s0 is-level-1"></i>any work</span> <span><i class="s0 is-level-2"></i>1h</span> <span><i class="s0 is-level-3"></i>3h</span> <span><i class="s0 is-level-4"></i>6h</span></p>
+<p class="note cal-key">Each day takes the color of the project with the most hours. The color fills in from <span><i class="swatch s0 is-level-1"></i>any work</span> <span><i class="swatch s0 is-level-2"></i>1h</span> <span><i class="swatch s0 is-level-3"></i>3h</span> <span><i class="swatch s0 is-level-4"></i>6h</span></p>
 {{end}}

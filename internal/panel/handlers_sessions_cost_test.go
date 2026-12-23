@@ -52,9 +52,9 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 
 	body := rec.Body.String()
 	require.Equal(t, 50, strings.Count(body, `class="feed-row`))
-	require.Equal(t, 1, strings.Count(body, `class="feed-subs"`))
+	require.Equal(t, 1, strings.Count(body, `class="subs"`))
 	require.Contains(t, body, "parent prompt")
-	require.Contains(t, body, `class="feed-subs" title="2 subagents"`)
+	require.Contains(t, body, `class="subs" title="2 subagents"`)
 }
 
 func TestSessionsUngroupedFeedShowsFlatRows(t *testing.T) {
@@ -107,7 +107,7 @@ func TestSessionsGroupedCostFeedUsesListOnly(t *testing.T) {
 	rec := httptest.NewRecorder()
 	p.mux.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Body.String(), `class="feed-subs" title="1 subagent"`)
+	require.Contains(t, rec.Body.String(), `class="subs" title="1 subagent"`)
 	// One list for the feed, one for the project index beside it.
 	require.Len(t, requests, 2)
 	require.True(t, requests[0].IncludeChildCosts)

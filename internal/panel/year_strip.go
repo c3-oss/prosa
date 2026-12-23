@@ -38,7 +38,7 @@ type yearDay struct {
 func yearStart(now time.Time) time.Time {
 	y, m, d := now.In(time.Local).Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
-	return today.AddDate(0, 0, -(int(today.Weekday())+6)%7-7*(yearWeeks-1))
+	return today.AddDate(0, 0, -sinceMonday(today)-7*(yearWeeks-1))
 }
 
 func buildYearStrip(facts []*fact, from, windowSince time.Time, measure, marked string, dayURL func(date string) string) *yearStrip {

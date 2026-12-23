@@ -9,7 +9,7 @@
       <h1>{{.Here.Name}}</h1>
       <p class="place-links">
         {{if .Here.RepoURL}}<a href="{{.Here.RepoURL}}" target="_blank" rel="noopener">{{.RepoIcon}} Open repository</a>{{end}}
-        <a href="{{.SessionsURL}}">All sessions here</a>
+        <a href="{{.SessionsURL}}">See its sessions</a>
         {{if .Standing}}<span>{{.Standing}}</span>{{end}}
         {{if .LastSeenRel}}<span>Last active {{.LastSeenRel}}</span>{{end}}
       </p>
@@ -25,55 +25,43 @@
       {{else}}No project has this address. <a href="/projects">Find a project</a>{{end}}
     </p>
   {{else}}
-  <dl class="figures">
-    {{range .Figures}}
-      <div><dt>{{.Label}}</dt><dd><span class="figure-value"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}</span>{{template "delta" .Delta}}<span class="figure-note">{{.Note}}</span></dd></div>
-    {{end}}
-  </dl>
+  {{template "figures" .Figures}}
 
   <section class="sheet">
-    <header class="sheet-head"><h2>Activity</h2><p>Sessions {{.Trend.Bucket}}{{if .Trend.Note}}, {{.Trend.Note}}{{end}}</p></header>
+    {{template "sheet-head" (list "Activity" (commas (printf "Sessions %s" .Trend.Bucket) .Trend.Note))}}
     {{template "chart" (list .Trend.Chart.Plot "Sessions over time" "place-activity")}}
   </section>
 
-  <div class="place-body">
-    <section class="log" aria-label="Sessions by day">
+  <div class="with-aside">
+    <section aria-label="Sessions by day">
       <h2>What was done here</h2>
-      {{range .Days}}
-        <section class="log-day">
-          <header><h3>{{.Label}}</h3><span>{{.Sessions}}</span></header>
-          <ul>
-            {{range .Rows}}
-              <li><a href="{{.URL}}" title="{{.Full}}">
-                <time>{{.Clock}}</time>
-                <span class="log-title{{if not .Plain}} is-tool{{end}}">{{.Title}}</span>
-                <span class="log-meta">{{.Agent}}, {{.Duration}}{{if .Subagents}}, {{pluralize .Subagents "subagent" "subagents"}}{{end}}</span>
-                <span class="log-tokens">{{.Tokens}}</span>
-                <span class="log-cost">{{.Cost}}</span>
-              </a></li>
-            {{end}}
-          </ul>
-          {{if .More}}<p class="log-more"><a href="{{.MoreURL}}">{{.More}} more that day</a></p>{{end}}
-        </section>
-      {{end}}
-      <p class="log-all"><a class="btn" href="{{.SessionsURL}}">See every session here</a></p>
+      <ol class="days">
+        {{range .Days}}
+          <li class="day">
+            <header class="day-head"><h3>{{.Label}}</h3><p class="day-figures">{{.Sessions}}</p></header>
+            {{template "sessions-list" .Rows}}
+            {{if .More}}<p class="day-rest"><a href="{{.MoreURL}}">{{.More}} more that day</a></p>{{end}}
+          </li>
+        {{end}}
+      </ol>
+      <p class="days-more"><a class="btn" href="{{.SessionsURL}}">See every session here</a></p>
     </section>
 
-    <aside class="place-side">
-      <section><h2>Agents</h2>{{template "counts" .Agents}}</section>
-      <section><h2>Models</h2>{{template "counts" .Models}}</section>
+    <aside class="aside">
+      <section><h2>Agents</h2>{{template "bars" .Agents}}</section>
+      <section><h2>Models</h2>{{template "bars" .Models}}</section>
       <section>
         <h2>Tools</h2>
-        {{if .Tools}}{{template "bars" .Tools}}{{else if not .ToolsNote}}<p class="aside-note">No tool calls recorded.</p>{{end}}
-        {{if .ToolsNote}}<p class="aside-note">{{.ToolsNote}}</p>{{end}}
+        {{if .Tools}}{{template "bars" .Tools}}{{else if not .ToolsNote}}<p class="note">No tool calls recorded.</p>{{end}}
+        {{if .ToolsNote}}<p class="note">{{.ToolsNote}}</p>{{end}}
       </section>
       {{if .Sites}}
         <section><h2>Folders</h2>
-          <ul class="bars" data-more="8">{{range .Sites}}<li>{{if .URL}}<a class="bars-name" href="{{.URL}}" title="{{.Label}}">{{.Label}}</a>{{else}}<span class="bars-name">{{.Label}}</span>{{end}}<span class="bars-track"><span style="width: {{.Percent}}%"></span></span><span class="bars-value">{{.Value}}</span></li>{{end}}</ul>
+          <ul class="bars" data-more="8">{{range .Sites}}{{template "bar-row" .}}{{end}}</ul>
         </section>
       {{end}}
-      {{if gt (len .Profiles) 1}}<section><h2>Profiles</h2>{{template "counts" .Profiles}}</section>{{end}}
-      {{if gt (len .Devices) 1}}<section><h2>Devices</h2>{{template "counts" .Devices}}</section>{{end}}
+      {{if gt (len .Profiles) 1}}<section><h2>Profiles</h2>{{template "bars" .Profiles}}</section>{{end}}
+      {{if gt (len .Devices) 1}}<section><h2>Devices</h2>{{template "bars" .Devices}}</section>{{end}}
     </aside>
   </div>
   {{end}}

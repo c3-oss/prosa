@@ -15,41 +15,16 @@
   <div class="chart-x" aria-hidden="true">{{range $plot.XTicks}}<span style="left: {{.At}}%">{{.Label}}</span>{{end}}</div>
   <script type="application/json">{{$plot.Data}}</script>
   <details class="chart-table">
-    <summary>Show as table</summary>
+    <summary class="link-btn">Show as table</summary>
     <div class="table-scroll">
-      <table>
-        <thead><tr><th></th>{{range $plot.Series}}<th>{{.Name}}</th>{{end}}</tr></thead>
-        <tbody>{{range $plot.Rows}}<tr><th>{{.Label}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+      <table class="table">
+        <thead><tr><th></th>{{range $plot.Series}}<th class="n">{{.Name}}</th>{{end}}</tr></thead>
+        <tbody>{{range $plot.Rows}}<tr><th>{{.Label}}</th>{{range .Values}}<td class="n">{{.}}</td>{{end}}</tr>{{end}}</tbody>
       </table>
     </div>
   </details>
 </figure>
 {{end}}
-{{end}}
-
-{{/* legend names the series of a chart. Dot is []shareLegendRow. */}}
-{{define "legend"}}
-<ul class="legend">
-  {{range .}}<li><span class="key {{.Class}}"></span><span title="{{.RawModel}}">{{.Model}}</span> <b>{{.Sessions}}</b></li>{{end}}
-</ul>
-{{end}}
-
-{{/* bars is a ranked list. Dot is []barRow. */}}
-{{define "bars"}}
-<ul class="bars">
-  {{range .}}
-    <li><span class="bars-name" title="{{.Label}}">{{.Label}}</span><span class="bars-track"><span style="width: {{.Percent}}%"></span></span><span class="bars-value">{{.Count}}</span></li>
-  {{end}}
-</ul>
-{{end}}
-
-{{/* counts is a ranked list whose names can link. Dot is []countRow. */}}
-{{define "counts"}}
-<ul class="bars">
-  {{range .}}
-    <li>{{if .URL}}<a class="bars-name" href="{{.URL}}" title="{{or .Title .Name}}">{{.Name}}</a>{{else}}<span class="bars-name" title="{{or .Title .Name}}">{{.Name}}</span>{{end}}<span class="bars-track"><span style="width: {{.Percent}}%"></span></span><span class="bars-value">{{.Value}}</span></li>
-  {{end}}
-</ul>
 {{end}}
 
 {{define "relief-key"}}
@@ -59,8 +34,6 @@
 </div>
 {{end}}
 
-{{define "delta"}}{{with .}}<span class="delta kpi-delta" data-tone="{{.Tone}}" title="Change from the window before">{{if eq .Text "+0%"}}about the same{{else}}{{.Text}}{{end}}</span>{{end}}{{end}}
-
 {{/* minimap is the map without lettering, for orientation. Dot is a mapView. */}}
 {{define "minimap"}}
 <div class="minimap" style="aspect-ratio: {{.Width}} / {{.Height}}">
@@ -69,19 +42,4 @@
     {{else}}<span class="mini {{.Land}}{{if .Here}} is-here{{end}}" title="{{.Title}}" style="left: {{.X}}%; top: {{.Y}}%; width: {{.W}}%; height: {{.H}}%"></span>{{end}}
   {{end}}{{end}}
 </div>
-{{end}}
-
-{{/* measures is the row of figures that also picks what the page shows. Dot is []measureView. */}}
-{{define "measures"}}
-<nav class="measures" aria-label="Show the page by">
-    {{range .}}
-      <a class="measure" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>
-        <span class="measure-label">{{.Label}}</span>
-        <span class="measure-value"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}</span>
-        {{template "delta" .Delta}}
-        <span class="measure-note">{{.Note}}</span>
-      </a>
-    {{end}}
-  </nav>
-  {{range .}}{{if .Current}}<p class="measure-now">{{.Label}}: {{.Note}}</p>{{end}}{{end}}
 {{end}}

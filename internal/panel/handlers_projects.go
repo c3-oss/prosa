@@ -7,10 +7,9 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
 )
 
-// projectRow is one project of the Projects index.
+// projectRow is one project in a list of them.
 type projectRow struct {
 	Name, Region, Land, URL  string
 	RepoURL, Provider        string
@@ -74,7 +73,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		RegionURL: func(name string) string { return withQuery("/projects", q, "region", name) },
 	}
 
-	sorts := []windowLink{
+	sorts := []choice{
 		{Label: "Size on the map", URL: withQuery("/projects", q, "sort", "") + "#list", Current: sortKey == ""},
 		{Label: "Last active", URL: withQuery("/projects", q, "sort", "last") + "#list", Current: sortKey == "last"},
 		{Label: "Name", URL: withQuery("/projects", q, "sort", "name") + "#list", Current: sortKey == "name"},
@@ -87,7 +86,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Headline": projectsHeadline(measure, places, regions, total, zoom, scopedPlaces, sumFacts(scoped)),
 		"Measures": buildMeasures("/projects", q, wf, scoped, scopedPrev, total, measure),
 		"Measure":  measure,
-		"Regions":  regionTabs(regions, opts, zoom),
+		"Regions":  regionTabs(regions, opts, q, zoom),
 		"AllURL":   withQuery("/projects", q, "region", ""),
 		"Zoom":     zoom,
 		"Single":   len(scopedPlaces) == 1,
@@ -130,22 +129,18 @@ func projectGroups(facts []*fact, places []*placeSum, regions []*regionSum, sort
 			Count: pluralizeInt(len(rs.Places), "project", "projects"), Sessions: pluralize(rs.Sessions, "session", "sessions"),
 		}
 		for _, ps := range rs.Places {
-			used, _ := countBy(byPlace[ps.Slug], 3, func(f *fact) string { return f.Agent }, func(k string) countRow { return countRow{Name: displayAgent(k)} })
+			used, _ := countBy(byPlace[ps.Slug], 3, func(f *fact) string { return f.Agent }, func(k string) barRow { return barRow{Name: displayAgent(k)} })
 			var list []string
 			for _, a := range used {
 				list = append(list, a.Name)
-			}
-			spend := "n/a"
-			if ps.Cost.USD != nil {
-				spend = formatUSDShort(ps.usd())
 			}
 			row := projectRow{
 				Name: ps.Name, Region: ps.Region, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug),
 				RepoURL: ps.RepoURL, Provider: ps.Provider,
 				SessionsURL: withQuery("/sessions", carry, "place", ps.Slug),
 				Sessions:    formatPanelInt(ps.Sessions), Hours: formatHours(ps.Busy().Hours()),
-				Tokens: formatTokensCompact(ps.Tokens), Spend: spend, SpendFull: costSummaryLabel(ps.Cost),
-				Agents: strings.Join(list, ", "), Last: relativeTime(ps.Last), LastFull: ps.Last.In(time.Local).Format("2006-01-02 15:04"),
+				Tokens: formatTokensCompact(ps.Tokens), Spend: spendLabel(ps.Cost), SpendFull: costSummaryLabel(ps.Cost),
+				Agents: strings.Join(list, ", "), Last: relativeTime(ps.Last), LastFull: stamp(ps.Last),
 				Find: strings.ToLower(ps.Region + " " + ps.Name), sum: &ps.tally,
 			}
 			if most > 0 {
@@ -181,15 +176,10 @@ func inRegion(facts []*fact, region string) []*fact {
 	return out
 }
 
-type regionTab struct {
-	Name, Land, URL, Share string
-	Current                bool
-}
-
 const regionTabLimit = 9
 
-func regionTabs(regions []*regionSum, o mapOptions, zoom string) []regionTab {
-	var out []regionTab
+func regionTabs(regions []*regionSum, o mapOptions, carry url.Values, zoom string) []choice {
+	out := []choice{{Label: "Whole map", URL: withQuery("/projects", carry, "region", "")}}
 	for i, rs := range regions {
 		if i >= regionTabLimit && rs.Name != zoom {
 			continue
@@ -199,7 +189,7 @@ func regionTabs(regions []*regionSum, o mapOptions, zoom string) []regionTab {
 		if share == "" {
 			share = formatAmount(o.Measure, v)
 		}
-		out = append(out, regionTab{rs.Name, o.Families.region(rs.Name), o.RegionURL(rs.Name), share, rs.Name == zoom})
+		out = append(out, choice{Label: rs.Name, Land: o.Families.region(rs.Name), URL: o.RegionURL(rs.Name), Note: share, Current: rs.Name == zoom})
 	}
 	return out
 }

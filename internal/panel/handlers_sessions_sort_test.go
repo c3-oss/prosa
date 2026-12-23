@@ -83,8 +83,8 @@ func TestSessionsPageMarksTheActiveSort(t *testing.T) {
 		listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{pricedPanelSession("one", "hello", 20)}, TotalCount: 1},
 	})
 	for query, want := range map[string]string{
-		"":                    `aria-current="true" title="Sorted down. Click to change.">Time`,
-		"?sort=agent&dir=asc": `aria-current="true" title="Sorted up. Click to change.">Agent`,
+		"":                    `aria-current="true" title="Sorted high to low">Time`,
+		"?sort=agent&dir=asc": `aria-current="true" title="Sorted low to high">Agent`,
 	} {
 		body := getPage(t, p, "/sessions"+query)
 		require.Contains(t, body, want)

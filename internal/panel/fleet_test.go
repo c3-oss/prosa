@@ -90,7 +90,7 @@ func TestProfilesOverviewKeepsCostCoverage(t *testing.T) {
 	require.Equal(t, "$1.25", v.Figures[3].Value)
 	require.Equal(t, "$1.25 (partial)", v.Figures[3].Title)
 	require.Contains(t, v.Figures[3].Note, "9% of tokens have no price")
-	require.Equal(t, "$1.25 (partial)", v.Devices[0].Spend)
+	require.Equal(t, "$1.25 (partial)", v.Devices[0].SpendFull)
 }
 
 func TestFleetTrendFoldsTheTail(t *testing.T) {

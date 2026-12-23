@@ -36,17 +36,18 @@ type profileRow struct {
 // profileDeviceRow is one device, agent and profile. Repeated is set when the
 // row above is the same device.
 type profileDeviceRow struct {
-	Mark                    template.HTML
-	Device, Agent, Profile  string
-	DeviceURL, AgentURL     string
-	ProfileURL              string
-	Sessions, Tokens, Spend string
-	Last, LastFull          string
-	Repeated                bool
+	Mark                   template.HTML
+	Device, Agent, Profile string
+	DeviceURL, AgentURL    string
+	ProfileURL             string
+	Sessions, Tokens       string
+	Spend, SpendFull       string
+	Last, LastFull         string
+	Repeated               bool
 }
 
 type profilesOverview struct {
-	Figures []measureView
+	Figures []figure
 	Trend   regionTrend
 	Rows    []profileRow
 	Devices []profileDeviceRow
@@ -61,15 +62,15 @@ type profileDetail struct {
 	LastFull     string
 	SessionsURL  string
 	AllTimeURL   string
-	Figures      []measureView
+	Figures      []figure
 	Trend        regionTrend
-	Projects     []fleetProject
+	Projects     []projectRow
 	MoreProjects int
 	ProjectsURL  string
-	Models       []countRow
+	Models       []barRow
 	ModelCount   int
-	Devices      []countRow
-	Latest       []fleetSession
+	Devices      []barRow
+	Latest       []sessionLine
 	HasData      bool
 }
 
@@ -121,7 +122,7 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		quiet = nil
 	}
 
-	all := fleetLink{Name: "All profiles", Value: formatPanelInt(int64(len(everyone))), URL: withQuery("/profiles", carry), Current: one == nil}
+	all := sideItem{Name: "All profiles", Value: formatPanelInt(int64(len(everyone))), URL: withQuery("/profiles", carry), Current: one == nil}
 	window := factFilter{Since: win.Since, Until: win.Until}.apply(win.Facts)
 	menus := p.menus(r, c, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
 	data := map[string]any{
@@ -148,10 +149,10 @@ func (p *Panel) handleProfiles(w http.ResponseWriter, r *http.Request) {
 
 // profileList splits the profiles into those active in the window and those
 // last used before it.
-func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Time, one *profileKey, link func(profileKey) string) (list, quiet []fleetLink) {
-	entry := func(k profileKey, value string) fleetLink {
-		return fleetLink{
-			Mark: fleetMark(k.Agent), Name: k.Profile, Note: displayAgent(k.Agent) + ", " + relativeTime(lastUse[k]),
+func profileList(groups []factGroup[profileKey], lastUse map[profileKey]time.Time, one *profileKey, link func(profileKey) string) (list, quiet []sideItem) {
+	entry := func(k profileKey, value string) sideItem {
+		return sideItem{
+			Mark: agentMark(k.Agent), Name: k.Profile, Note: displayAgent(k.Agent) + ", " + relativeTime(lastUse[k]),
 			Value: value, URL: link(k), Current: one != nil && *one == k,
 		}
 	}
@@ -185,21 +186,21 @@ func newProfilesOverview(facts, prev []*fact, win factWindow, deviceNames map[st
 		}
 		return n
 	}
-	delta := func(now, before float64) *kpiDelta {
+	delta := func(measure string, now, before float64) *kpiDelta {
 		if !win.Compare {
 			return nil
 		}
-		return buildKPIDelta(now, before, deltaNeutral)
+		return measureDelta(measure, now, before)
 	}
 	spend, spendNote := spendFigure(total)
-	v := &profilesOverview{Figures: []measureView{
-		{Label: "Active profiles", Value: formatPanelInt(int64(len(groups))), Delta: delta(float64(len(groups)), float64(len(before)))},
+	v := &profilesOverview{Figures: []figure{
+		{Label: "Active profiles", Value: formatPanelInt(int64(len(groups))), Delta: delta("", float64(len(groups)), float64(len(before)))},
 		{
 			Label: "Sessions outside default", Value: formatShare(float64(outside(facts)), float64(total.Sessions)),
 			Note: formatPanelInt(outside(facts)) + " of " + formatPanelInt(total.Sessions),
 		},
-		{Label: "Tokens", Value: formatTokensCompact(total.Tokens), Title: formatPanelInt(total.Tokens), Delta: delta(float64(total.Tokens), float64(was.Tokens))},
-		{Label: "Spend", Value: spend, Title: costSummaryLabel(total.Cost), Note: spendNote, Delta: delta(total.usd(), was.usd())},
+		{Label: "Tokens", Value: formatTokensCompact(total.Tokens), Title: formatPanelInt(total.Tokens), Delta: delta(measureTokens, float64(total.Tokens), float64(was.Tokens))},
+		{Label: "Spend", Value: spend, Title: costSummaryLabel(total.Cost), Note: spendNote, Delta: delta(measureSpend, total.usd(), was.usd())},
 	}}
 
 	series := make([]fleetSeries, 0, len(groups))
@@ -211,11 +212,10 @@ func newProfilesOverview(facts, prev []*fact, win factWindow, deviceNames map[st
 		}
 		series = append(series, s)
 		most = max(most, g.Sum.Tokens)
-		spend, _ := spendFigure(g.Sum)
 		v.Rows = append(v.Rows, profileRow{
-			Mark: fleetMark(g.Key.Agent), Name: g.Key.Profile, Agent: displayAgent(g.Key.Agent), Class: s.Class, URL: s.URL,
+			Mark: agentMark(g.Key.Agent), Name: g.Key.Profile, Agent: displayAgent(g.Key.Agent), Class: s.Class, URL: s.URL,
 			Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens),
-			Spend: spend, SpendFull: costSummaryLabel(g.Sum.Cost), tokens: g.Sum.Tokens,
+			Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost), tokens: g.Sum.Tokens,
 		})
 	}
 	v.Trend = fleetTrend(facts, win.Since, win.Until, series)
@@ -236,10 +236,10 @@ func profileDevices(facts []*fact, names map[string]string, last string) []profi
 	for _, d := range groupFacts(facts, device, strings.Compare) {
 		for i, g := range groupFacts(d.Facts, profileOf, profileKey.compare) {
 			out = append(out, profileDeviceRow{
-				Mark: fleetMark(g.Key.Agent), Device: d.Key, Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
+				Mark: agentMark(g.Key.Agent), Device: d.Key, Agent: displayAgent(g.Key.Agent), Profile: g.Key.Profile,
 				DeviceURL: link("device", d.Key), AgentURL: link("agent", g.Key.Agent), ProfileURL: link("profile", g.Key.Profile),
-				Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: costSummaryLabel(g.Sum.Cost),
-				Last: relativeTime(g.Sum.Last), LastFull: g.Sum.Last.In(time.Local).Format("2006-01-02 15:04"), Repeated: i > 0,
+				Sessions: formatPanelInt(g.Sum.Sessions), Tokens: formatTokensCompact(g.Sum.Tokens), Spend: spendLabel(g.Sum.Cost), SpendFull: costSummaryLabel(g.Sum.Cost),
+				Last: relativeTime(g.Sum.Last), LastFull: stamp(g.Sum.Last), Repeated: i > 0,
 			})
 		}
 	}
@@ -254,7 +254,7 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, facts, prev []*f
 	fam := p.familiesFor(r, regionNames(regions))
 	sum := sumFacts(facts)
 	d := &profileDetail{
-		Mark: fleetMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: len(facts) > 0,
+		Mark: agentMark(k.Agent), Name: k.Profile, Agent: displayAgent(k.Agent), HasData: len(facts) > 0,
 		Last: relativeTime(lastUse), SessionsURL: withQuery("/sessions", query), AllTimeURL: withQuery("/profiles", query, "last", "all"),
 		Figures:     fleetFigures(sum, sumFacts(prev), total, win.Compare),
 		Projects:    fleetProjects(places, fam, fleetProjectLimit, query),
@@ -262,7 +262,7 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, facts, prev []*f
 		Latest: latestSessions(facts, fam, fleetSessionLimit, query),
 	}
 	if !lastUse.IsZero() {
-		d.LastFull = lastUse.In(time.Local).Format("2006-01-02 15:04")
+		d.LastFull = stamp(lastUse)
 	}
 	for i, g := range groups {
 		if g.Key == k && len(groups) > 1 {
@@ -273,11 +273,11 @@ func (p *Panel) newProfileDetail(r *http.Request, k profileKey, facts, prev []*f
 		}
 	}
 	d.Trend = placeSeries(facts, places, win, fam, query)
-	d.Models, d.ModelCount = countBy(facts, 8, func(f *fact) string { return f.Model }, func(m string) countRow {
-		return countRow{Name: displayModel(m), Title: m}
+	d.Models, d.ModelCount = countBy(facts, 8, func(f *fact) string { return f.Model }, func(m string) barRow {
+		return barRow{Name: displayModel(m), Title: m}
 	})
-	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return firstNonEmpty(deviceNames[f.DeviceID], f.DeviceID) }, func(name string) countRow {
-		return countRow{Name: name, URL: withQuery("/sessions", query, "device", name)}
+	d.Devices, _ = countBy(facts, 6, func(f *fact) string { return firstNonEmpty(deviceNames[f.DeviceID], f.DeviceID) }, func(name string) barRow {
+		return barRow{Name: name, URL: withQuery("/sessions", query, "device", name)}
 	})
 	names := make([]string, 0, len(d.Devices))
 	for _, row := range d.Devices {

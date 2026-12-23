@@ -8,9 +8,9 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 )
 
-func TestBuildSessionRowCarriesKinds(t *testing.T) {
+func TestBuildFeedRowCarriesKinds(t *testing.T) {
 	u, _ := url.Parse("/sessions?last=30d")
-	row := buildSessionRow(&prosav1.Session{
+	row := buildFeedRow(&prosav1.Session{
 		Id:    "s1",
 		Agent: "codex",
 		Kinds: []string{"goal", "orchestrator"},

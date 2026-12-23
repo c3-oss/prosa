@@ -27,13 +27,11 @@ func TestBuildModelBoardJoinsSessionsTokensCost(t *testing.T) {
 	require.Equal(t, "300", board[0].Tokens)
 	require.Equal(t, "n/a", board[0].Cost)
 	require.Equal(t, 100, board[0].Percent)
-	require.Equal(t, 0, board[0].ColorIdx)
 	require.Equal(t, "Opus 4.5", board[1].Model)
 	require.Equal(t, "2", board[1].Sessions)
 	require.Equal(t, "1.5k", board[1].Tokens) // compact token formatting
 	require.Equal(t, "~$0.12", board[1].Cost)
 	require.Equal(t, 40, board[1].Percent) // 2/5
-	require.Equal(t, 1, board[1].ColorIdx)
 }
 
 func TestBuildModelBoardCapsAndSkipsEmpty(t *testing.T) {
@@ -67,9 +65,9 @@ func TestBuildIssuesRateAndRecent(t *testing.T) {
 	require.Len(t, iv.PerModelBars, 2)
 	require.Len(t, iv.Recent, 2)
 	require.Equal(t, "/sessions?session=s1", iv.Recent[0].URL)
-	require.Equal(t, "2026-05-30 09:00", iv.Recent[0].When)
-	require.Contains(t, string(iv.Recent[0].Agent), `data-agent="claude-code"`)
-	require.Contains(t, string(iv.Recent[0].Project), "proj-a")
+	require.Equal(t, stamp(time.Date(2026, 5, 30, 9, 0, 0, 0, time.UTC)), iv.Recent[0].WhenFull)
+	require.Equal(t, "Claude Code", iv.Recent[0].Agent)
+	require.Equal(t, "proj-a", iv.Recent[0].Place)
 }
 
 func TestBuildIssuesZeroSessions(t *testing.T) {
@@ -162,9 +160,8 @@ func TestBuildActivityTrendStacksByAgent(t *testing.T) {
 	require.Equal(t, "05-30", v.StartLabel)
 	require.Equal(t, "06-01", v.EndLabel)
 	require.Len(t, v.Legend, 2)
-	require.Equal(t, "claude-code", v.Legend[0].Model) // highest volume first
-	require.Equal(t, "5", v.Legend[0].Sessions)
-	require.Equal(t, 0, v.Legend[0].ColorIdx)
+	require.Equal(t, "claude-code", v.Legend[0].Name) // highest volume first
+	require.Equal(t, "5", v.Legend[0].Value)
 	require.Equal(t, "line", v.Chart.Type)
 	require.True(t, v.Chart.Stacked)
 	require.Len(t, v.Chart.Datasets, 2) // claude-code + codex

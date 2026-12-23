@@ -14,17 +14,17 @@
   {{else}}
   <div class="fleet">
     <nav class="fleet-list" aria-label="Devices">
-      <ul>{{range .List}}{{template "fleet-link" .}}{{end}}</ul>
-      <p class="fleet-hint">Revoking a device stops its access and keeps the sessions it already sent.</p>
+      <ul class="side-list">{{range .List}}{{template "side-item" .}}{{end}}</ul>
+      <p class="note">Revoking a device stops its access and keeps the sessions it already sent.</p>
     </nav>
 
-    <div class="fleet-detail">
+    <div class="stack">
       {{range .Devices}}
-        <article class="fleet-device{{if .Revoked}} is-revoked{{end}}" id="device-{{.ID}}" aria-label="{{.Name}}">
+        <article class="stack fleet-device{{if .Revoked}} is-revoked{{end}}" id="device-{{.ID}}" aria-label="{{.Name}}">
           <header class="fleet-head rename-cell" data-rename-id="{{.ID}}">
             <div>
               <span class="rename-view">
-                <h2 class="rename-name">{{.Name}}</h2>
+                <h2>{{.Name}}</h2>
                 <button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} Rename</button>
               </span>
               <form method="post" action="/devices/{{.ID}}/rename" class="rename-form" hidden>
@@ -33,46 +33,48 @@
                 <button class="btn btn-primary" type="submit">Save</button>
                 <button type="button" class="btn btn-quiet rename-cancel">Cancel</button>
               </form>
+              <p><a href="{{.AllTimeURL}}">{{.Sessions}} sessions</a> in all.</p>
             </div>
-            {{if .Revoked}}<span class="fleet-state is-bad">Revoked</span>{{else}}
-              <form method="post" action="/devices/{{.ID}}/revoke" onsubmit="return confirm('Revoke {{.Name}}? Its token stops working and it can no longer send sessions.')">
+            {{if .HasData}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
+            {{if .Revoked}}<span class="tag is-bad">Revoked</span>{{else}}
+              <form method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its token stops working and it can no longer send sessions.">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <button class="btn btn-danger" type="submit">Revoke</button>
               </form>
             {{end}}
           </header>
 
-          <dl class="fleet-facts">
+          <dl class="facts fleet-facts">
             <div><dt>Last sync</dt><dd>{{.LastSync}}{{if .SyncedAt}} <small>{{.SyncedAt}}</small>{{end}}</dd></div>
             <div><dt>Added</dt><dd>{{or .Added "unknown"}}</dd></div>
             <div><dt>Hostname</dt><dd>{{.Hostname}}</dd></div>
             <div><dt>Device ID</dt><dd class="mono">{{.ID}}</dd></div>
-            <div><dt>All time</dt><dd><a href="{{.SessionsURL}}">{{.Sessions}} sessions</a></dd></div>
           </dl>
 
           {{if not .HasData}}<p class="sheet empty">No sessions from this device in this window.</p>{{else}}
+          {{template "figures" .Figures}}
+
           <section class="sheet">
-            <header class="sheet-head"><h3>{{$.Window}}</h3><p>Sessions by agent, {{.Trend.Bucket}}{{if .Trend.Note}}, {{.Trend.Note}}{{end}}</p></header>
-            {{template "fleet-figures" .Figures}}
-            {{template "fleet-legend" .Trend}}
+            {{template "sheet-head" (list "Sessions by agent" (commas .Trend.Bucket .Trend.Note))}}
+            {{template "legend" .Trend.Legend}}
             {{template "chart" (list .Trend.Chart.Plot "Sessions over time by agent" .ID)}}
           </section>
 
-          <div class="fleet-pair">
+          <div class="pair pair-wide-left">
             <section class="sheet">
-              <header class="sheet-head"><h3>Projects</h3></header>
-              {{template "fleet-projects" .Projects}}
+              {{template "sheet-head" (list "Projects")}}
+              <div class="project-list" data-by="sessions" role="table" aria-label="Projects">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
             </section>
             <section class="sheet">
-              <header class="sheet-head"><h3>Profiles</h3></header>
-              {{template "counts" .Profiles}}
+              {{template "sheet-head" (list "Profiles")}}
+              {{template "bars" .Profiles}}
             </section>
           </div>
 
           {{if .Latest}}
             <section class="sheet">
-              <header class="sheet-head"><h3>Latest sessions</h3><p>Without subagents.</p></header>
-              {{template "fleet-sessions" .Latest}}
+              {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
+              {{template "dated-sessions" .Latest}}
             </section>
           {{end}}
           {{end}}

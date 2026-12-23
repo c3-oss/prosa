@@ -84,16 +84,16 @@ func windowBefore(last string) string {
 	return "the " + strings.TrimSuffix(last, "d") + " days before"
 }
 
-// longDay formats a YYYY-MM-DD day as "November 24".
+// longDay formats a YYYY-MM-DD day as "24 November".
 func longDay(day string) string {
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return day
 	}
 	if t.Year() != nowFn().Year() {
-		return t.Format("January 2, 2006")
+		return t.Format("2 January 2006")
 	}
-	return t.Format("January 2")
+	return t.Format("2 January")
 }
 
 // dayPeak finds the largest day and the median of the active ones.
@@ -239,7 +239,7 @@ func modelSentence(models []modelUse) []textPart {
 
 // toolSentence names the busiest agents and the most used tool. Agents come
 // busiest first.
-func toolSentence(agents []shareLegendRow, counts []int64, tools []barRow) []textPart {
+func toolSentence(agents []legendRow, counts []int64, tools []barRow) []textPart {
 	var all int64
 	for _, n := range counts {
 		all += n
@@ -248,17 +248,17 @@ func toolSentence(agents []shareLegendRow, counts []int64, tools []barRow) []tex
 		return sentence("No agent ran in this window.")
 	}
 	share := func(i int) string { return formatShare(float64(counts[i]), float64(all)) }
-	out := sentence("*%s* ran every session.", agents[0].Model)
+	out := sentence("*%s* ran every session.", agents[0].Name)
 	switch {
 	case len(agents) > 1 && share(0) == share(1):
-		out = sentence("*%s* and *%s* each ran *%s* of your sessions.", agents[0].Model, agents[1].Model, share(0))
+		out = sentence("*%s* and *%s* each ran *%s* of your sessions.", agents[0].Name, agents[1].Name, share(0))
 	case len(agents) > 1:
-		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", agents[0].Model, share(0), agents[1].Model, share(1))
+		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", agents[0].Name, share(0), agents[1].Name, share(1))
 	}
 	if len(tools) == 0 {
 		return out
 	}
-	return append(out, sentence(" *%s* was the most used tool, with %s calls.", tools[0].Label, tools[0].Count)...)
+	return append(out, sentence(" *%s* was the most used tool, with %s calls.", tools[0].Name, tools[0].Value)...)
 }
 
 // delegationSentence compares the share of tokens that subagents used with
@@ -290,5 +290,5 @@ func issueSentence(v issuesView, sessions int64) []textPart {
 	if v.TopModelRaw == "" {
 		return out
 	}
-	return append(out, sentence(" *%s* has the most, %s.", v.TopModel, v.PerModelBars[0].Count)...)
+	return append(out, sentence(" *%s* has the most, %s.", v.TopModel, v.PerModelBars[0].Value)...)
 }

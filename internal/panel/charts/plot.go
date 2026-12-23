@@ -262,10 +262,10 @@ func trim(v float64, digits int) string {
 	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', digits, 64), ".0")
 }
 
-// dayLabel turns a "12-07" bucket into "Dec 7" and leaves the rest alone.
+// dayLabel turns a "12-07" bucket into "7 Dec" and leaves the rest alone.
 func dayLabel(s string) string {
 	if t, err := time.Parse("01-02", s); err == nil {
-		return t.Format("Jan 2")
+		return t.Format("2 Jan")
 	}
 	return s
 }

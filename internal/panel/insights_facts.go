@@ -17,10 +17,11 @@ func reportRow(values ...string) *prosav1.AnalyticsRow { return &prosav1.Analyti
 
 func count(n int64) string { return strconv.FormatInt(n, 10) }
 
-// heatmapStart is the Sunday 52 weeks before the current week, local time.
+// heatmapStart is the Monday 52 weeks before the current week, local time.
 func heatmapStart(now time.Time) time.Time {
-	y, m, d := now.In(time.Local).Date()
-	return time.Date(y, m, d-int(now.In(time.Local).Weekday())-52*7, 0, 0, 0, 0, time.Local)
+	now = now.In(time.Local)
+	y, m, d := now.Date()
+	return time.Date(y, m, d-sinceMonday(now)-52*7, 0, 0, 0, 0, time.Local)
 }
 
 // dayRows counts sessions per local day and agent. Every day from since to

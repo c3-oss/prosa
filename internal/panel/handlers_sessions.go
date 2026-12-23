@@ -56,33 +56,11 @@ func resolveSessionsLimit(raw string) int {
 	return sessionsPageLimitDefault
 }
 
-// sessionRow is one line of the Sessions list, formatted for the template.
-type sessionRow struct {
-	Id              string
-	Agent           string
-	ProjectLabel    string
-	Place           string
-	Region          string
-	Land            string
-	Title           string
-	Plain           bool
-	FirstPrompt     string
-	FirstPromptFull string
-	TokensTotal     string
-	TokensTotalFull string
-	Cost            string
-	CostTitle       string
-	Device          string
-	Duration        string
-	Clock           string
-	StartedAtFull   string
-	StartedRel      string
-	StartedDay      string
-	DayCount        string // set on the first row of a day
-	OpenURL         string
-	Kinds           []string
-	ChildCount      int64
-	Current         bool
+// feedRow is a session of the Sessions list, which is split by day.
+type feedRow struct {
+	sessionLine
+	Day      string
+	DayCount string // set on the first row of a day
 }
 
 // handleSessions renders the Sessions list with its project index: search,
@@ -99,7 +77,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	choice := pickFilters(q)
+	sel := pickFilters(q)
 	kindsSel := pickMulti(q, "kind")
 	placeSel := strings.Trim(q.Get("place"), "/ ")
 	sortBy, sortDirRaw := q.Get("sort"), q.Get("dir")
@@ -117,13 +95,13 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	// Every filter goes to the server so narrowing happens before paging.
 	baseReq := &prosav1.ListRequest{
 		Since: timestamppb.New(since), Until: timestamppb.New(until),
-		Agents: choice.Agents, ProjectMatches: choice.Projects, DeviceNames: choice.Devices,
-		Profiles: choice.Profiles, Kinds: kindsSel, Query: queryStr, TopLevelOnly: groupSubagents,
+		Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
+		Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr, TopLevelOnly: groupSubagents,
 	}
 
 	deviceNames, deviceLookup := p.deviceLookup(r)
 	ff := factFilter{
-		Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
+		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: deviceLookup,
 	}
 
@@ -197,17 +175,16 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	rows := make([]sessionRow, 0, len(sessions))
+	rows := make([]feedRow, 0, len(sessions))
 	lastDay := ""
 	for _, s := range sessions {
-		row := buildSessionRow(s, r.URL, deviceLookup)
+		row := buildFeedRow(s, r.URL, deviceLookup)
 		row.Land = fam.land(placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)))
-		row.Current = s.Id == q.Get("session")
+		row.Open = s.Id == q.Get("session")
 		if dayCounts == nil {
-			row.Clock = s.GetStartedAt().AsTime().In(time.Local).Format("Jan 2")
-			row.StartedDay = ""
-		} else if row.StartedDay != lastDay {
-			lastDay = row.StartedDay
+			row.When, row.Day = dayTime(row.at), ""
+		} else if row.Day != lastDay {
+			lastDay = row.Day
 			row.DayCount = pluralizeInt(dayCounts[lastDay], "session", "sessions")
 		}
 		rows = append(rows, row)
@@ -223,11 +200,11 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		nextURL = "?" + appendKey(stripQuery(q, "page", "session"), "page", strconv.Itoa(page+1))
 	}
 
-	active := buildSessionsActiveFilters(q, queryStr, lastRaw, defaultLast, choice.Agents, choice.Projects, choice.Devices, choice.Profiles, kindsSel)
+	active := buildSessionsActiveFilters(q, queryStr, lastRaw, defaultLast, sel.Agents, sel.Projects, sel.Devices, sel.Profiles, kindsSel)
 	if placeSel != "" {
 		active = append(active, activeFilter{Label: "In", Value: placeSel, RemoveURL: withQuery("/sessions", q, "place", "", "page", "", "session", "")})
 	}
-	menus := p.menus(r, choice, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
+	menus := p.menus(r, sel, busiestProjects(window), deviceNames, distinct(window, func(f *fact) string { return f.Profile }))
 	menus = append(menus, newFilterMenu("kind", "Kind", "All kinds", "", panelKinds, kindsSel, func(v string) filterOption {
 		return filterOption{Label: kindShortLabel(v), Hint: v}
 	}))
@@ -259,19 +236,16 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"Filters":        newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
 		"SearchFields":   searchFields(q, lastRaw),
 		"Q":              queryStr,
-		"Sort":           activeSort,
-		"Dir":            activeDir,
 		"Sessions":       rows,
 		"Page":           page,
 		"PageCount":      pageCount,
 		"TotalCount":     total,
 		"PrevURL":        prevURL,
 		"NextURL":        nextURL,
-		"SortURLs":       buildSessionsSortURLs(base, activeSort, activeDir),
-		"Sorts":          sessionSorts,
+		"Sorts":          sortChoices(buildSessionsSortURLs(base, activeSort, activeDir), activeSort, activeDir),
 		"GroupSubagents": groupSubagents,
-		"PageLimit":      pageLimit,
-		"PageSizes":      pageSizeLinks(q, pageLimit),
+		"PageSizes":      pageSizeChoices(q, pageLimit),
+		"ByDay":          dayCounts != nil,
 		"Index":          index,
 		"Map":            buildMap(regions, opts),
 		"Place":          placeSel,
@@ -295,15 +269,30 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "sessions", data)
 }
 
-type sortOption struct{ Key, Label string }
-
-var sessionSorts = []sortOption{
+var sessionSorts = []struct{ Key, Label string }{
 	{"started_at", "Time"},
 	{"project", "Project"},
 	{"agent", "Agent"},
 	{"device", "Device"},
 	{"total_tokens", "Tokens"},
-	{"cost", "Cost"},
+	{"cost", "Spend"},
+}
+
+// sortChoices links every sort. The current one names its direction and
+// turns it around.
+func sortChoices(urls map[string]string, active, dir string) []choice {
+	out := make([]choice, 0, len(sessionSorts))
+	for _, s := range sessionSorts {
+		c := choice{Value: s.Key, Label: s.Label, URL: urls[s.Key], Current: s.Key == active}
+		if c.Current {
+			c.Arrow, c.Title = "down", "Sorted high to low"
+			if dir == "asc" {
+				c.Arrow, c.Title = "up", "Sorted low to high"
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // searchFields repeats the current filters in the search form.
@@ -317,16 +306,10 @@ func searchFields(q url.Values, last string) []hiddenField {
 	return out
 }
 
-type pageSizeLink struct {
-	Size    int
-	URL     string
-	Current bool
-}
-
-func pageSizeLinks(q url.Values, current int) []pageSizeLink {
-	out := make([]pageSizeLink, 0, len(sessionsAllowedLimits))
+func pageSizeChoices(q url.Values, current int) []choice {
+	out := make([]choice, 0, len(sessionsAllowedLimits))
 	for _, n := range sessionsAllowedLimits {
-		out = append(out, pageSizeLink{n, withQuery("/sessions", stripQuery(q, "page", "session"), "limit", strconv.Itoa(n)), n == current})
+		out = append(out, choice{Label: strconv.Itoa(n), URL: withQuery("/sessions", stripQuery(q, "page", "session"), "limit", strconv.Itoa(n)), Current: n == current})
 	}
 	return out
 }
@@ -621,64 +604,36 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 	return s.StartedAt.AsTime()
 }
 
-// buildSessionRow shapes one session for the list. OpenURL keeps the current
+// buildFeedRow shapes one session for the list. Its URL keeps the current
 // query and adds ?session=<id>. Devices show their friendly name when known.
-func buildSessionRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]string) sessionRow {
+func buildFeedRow(s *prosav1.Session, current *url.URL, deviceLookup map[string]string) feedRow {
 	if s == nil {
-		return sessionRow{}
+		return feedRow{}
 	}
 	usage := tokenUsageFromProto(s.Usage)
 	cost := sessionCostSummary(s)
-	costTitle := "this session"
+	of := "this session"
 	if s.GetGroupedCost() != nil {
 		cost = session.CostSummary{USD: s.GroupedCost.Usd, Status: s.GroupedCost.Status}
-		costTitle = "with its subagents"
+		of = "with its subagents"
 	}
-	pl := placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath))
 	title, plain := promptTitle(s.FirstPrompt)
-	row := sessionRow{
-		Id: s.Id, Agent: s.Agent, ProjectLabel: projectDisplayFromSession(s).Label,
-		Place: pl.Name, Region: pl.Region, Title: title, Plain: plain,
-		FirstPrompt: s.FirstPrompt, FirstPromptFull: s.FirstPrompt,
-		TokensTotal: formatTokensCompact(usage.TotalTokens), TokensTotalFull: formatPanelInt(usage.TotalTokens),
-		Cost: costSummaryLabel(cost), CostTitle: costTitle, ChildCount: s.ChildCount,
-		Device:  firstNonEmpty(deviceLookup[s.DeviceId], s.DeviceId),
-		Kinds:   append([]string(nil), s.Kinds...),
-		OpenURL: withQuery(current.Path, current.Query(), "session", s.Id),
-	}
+	row := feedRow{sessionLine: sessionLine{
+		ID: s.Id, URL: withQuery(current.Path, current.Query(), "session", s.Id),
+		Place: placeOf(firstNonEmpty(s.ProjectRemote, s.ProjectMarker, s.ProjectPath)).Name,
+		Title: title, Full: s.FirstPrompt, Plain: plain, Kinds: s.Kinds, Subagents: s.ChildCount,
+		Agent: displayAgent(s.Agent), Device: firstNonEmpty(deviceLookup[s.DeviceId], s.DeviceId),
+		Tokens: formatTokensCompact(usage.TotalTokens), TokensFull: formatPanelInt(usage.TotalTokens),
+		Spend: spendLabel(cost), SpendTitle: costSummaryLabel(cost) + ", " + of,
+	}}
 	if s.StartedAt != nil {
-		t := s.StartedAt.AsTime().In(time.Local)
-		row.Clock = t.Format("15:04")
-		row.StartedAtFull = t.Format("2006-01-02 15:04:05")
-		row.StartedRel = relativeTime(t)
-		row.StartedDay = dayBucket(t)
+		row.at = s.StartedAt.AsTime()
+		row.When, row.WhenFull, row.Day = clock(row.at), stampSeconds(row.at)+", "+relativeTime(row.at), dayBucket(row.at)
 		if s.LastActivityAt != nil {
-			row.Duration = humanDuration(s.LastActivityAt.AsTime().Sub(s.StartedAt.AsTime()))
+			row.Length = formatLength(s.LastActivityAt.AsTime().Sub(row.at))
 		}
 	}
 	return row
-}
-
-// dayBucket labels a start time as the feed's day header: "Today",
-// "Yesterday", or a dated weekday (the year is shown only when it differs
-// from the current one). Buckets are computed in local time against nowFn so
-// the grouping matches the relative timestamps in each row.
-func dayBucket(t time.Time) string {
-	now := nowFn().In(time.Local)
-	y, m, d := now.Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
-	ty, tm, td := t.In(time.Local).Date()
-	day := time.Date(ty, tm, td, 0, 0, 0, 0, time.Local)
-	switch days := int(today.Sub(day).Hours()) / 24; {
-	case days == 0:
-		return "Today"
-	case days == 1:
-		return "Yesterday"
-	case ty == y:
-		return t.In(time.Local).Format("Mon, Jan 2")
-	default:
-		return t.In(time.Local).Format("Mon, Jan 2, 2006")
-	}
 }
 
 // loadDeviceLookup returns the dropdown-ready sorted list of device

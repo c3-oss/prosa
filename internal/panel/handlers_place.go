@@ -10,7 +10,6 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/panel/charts"
-	"github.com/c3-oss/prosa/internal/panel/render"
 )
 
 const (
@@ -23,23 +22,9 @@ const (
 type placeDay struct {
 	Label    string
 	Sessions string
-	Rows     []placeSession
+	Rows     []sessionLine
 	More     int
 	MoreURL  string
-}
-
-type placeSession struct {
-	Clock, Title, Full, URL string
-	Plain                   bool
-	Agent, Duration         string
-	Tokens, Cost            string
-	Subagents               int64
-}
-
-type placeSite struct {
-	Label, URL string
-	Value      string
-	Percent    float64
 }
 
 // handlePlace renders one project at /projects/<slug>: what was done there,
@@ -69,11 +54,11 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	choice := pickFilters(q)
-	choice.Projects = nil
+	sel := pickFilters(q)
+	sel.Projects = nil
 	deviceNames, lookup := p.deviceLookup(r)
 	ff := factFilter{
-		Agents: choice.Agents, Devices: choice.Devices, Profiles: choice.Profiles,
+		Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles,
 		Since: since, Until: until, DeviceNames: lookup,
 	}
 	window := ff.apply(all)
@@ -119,7 +104,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		RegionURL: func(name string) string { return withQuery("/projects", carry, "region", name) },
 	}
 	rank := 0
-	var neighbours []indexRow
+	var neighbours []sideItem
 	ranked := projectsOnly(places)
 	for i, ps := range ranked {
 		if ps.Slug == here.Slug {
@@ -138,28 +123,28 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	var tools []barRow
 	toolsNote := ""
 	if len(facts) > 0 {
-		if tools, toolsNote, err = p.placeTools(r, facts, since, until, choice); err != nil {
+		if tools, toolsNote, err = p.placeTools(r, facts, since, until, sel); err != nil {
 			slog.Warn("place tools report failed", "slug", slug, "err", err)
 			toolsNote = "The tool report did not load. Reload the page to try again."
 		}
 	}
 	sessionsQuery := cloneValues(carry)
 	sessionsQuery.Set("place", slug)
-	agents, _ := countBy(facts, 8, func(f *fact) string { return f.Agent }, func(k string) countRow {
-		return countRow{Name: displayAgent(k), URL: withQuery("/sessions", sessionsQuery, "agent", k)}
+	agents, _ := countBy(facts, 8, func(f *fact) string { return f.Agent }, func(k string) barRow {
+		return barRow{Name: displayAgent(k), URL: withQuery("/sessions", sessionsQuery, "agent", k)}
 	})
-	models, modelCount := countBy(facts, 8, func(f *fact) string { return f.Model }, func(k string) countRow {
-		return countRow{Name: displayModel(k), Title: k}
+	models, modelCount := countBy(facts, 8, func(f *fact) string { return f.Model }, func(k string) barRow {
+		return barRow{Name: displayModel(k), Title: k}
 	})
-	devices, _ := countBy(facts, 6, func(f *fact) string { return firstNonEmpty(lookup[f.DeviceID], f.DeviceID) }, func(k string) countRow {
-		return countRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "device", k)}
+	devices, _ := countBy(facts, 6, func(f *fact) string { return firstNonEmpty(lookup[f.DeviceID], f.DeviceID) }, func(k string) barRow {
+		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "device", k)}
 	})
-	profiles, _ := countBy(facts, 6, func(f *fact) string { return f.Profile }, func(k string) countRow {
-		return countRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
+	profiles, _ := countBy(facts, 6, func(f *fact) string { return f.Profile }, func(k string) barRow {
+		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
 	})
 
-	active := buildDashboardActiveFilters(stripQuery(q, "project"), here.URL(), last, defaultLast, choice.Agents, nil, choice.Devices, choice.Profiles)
-	menus := p.menus(r, choice, nil, deviceNames, distinct(all, func(f *fact) string { return f.Profile }))
+	active := buildDashboardActiveFilters(stripQuery(q, "project"), here.URL(), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
+	menus := p.menus(r, sel, nil, deviceNames, distinct(all, func(f *fact) string { return f.Profile }))
 	menus = append(menus[:1], menus[2:]...)
 
 	p.render(w, r, "place", map[string]any{
@@ -228,30 +213,29 @@ func guessPlace(slug string) place {
 	return place{Region: region, Name: name, Slug: slug, Site: slug}
 }
 
-func parentFolder(here place, slug string, o mapOptions) *placeSite {
+func parentFolder(here place, slug string, o mapOptions) *choice {
 	if here.Slug == slug {
 		return nil
 	}
 	up := slug[:strings.LastIndex(slug, "/")]
-	return &placeSite{Label: up, URL: o.PlaceURL(up)}
+	return &choice{Label: up, URL: o.PlaceURL(up)}
 }
 
-func placeFigures(sum, prev, total *tally, compare bool) []measureView {
+func placeFigures(sum, prev, total *tally, compare bool) []figure {
 	delta := func(m string) *kpiDelta {
 		if !compare {
 			return nil
 		}
-		return buildKPIDelta(sum.amount(m), prev.amount(m), deltaNeutral)
+		return measureDelta(m, sum.amount(m), prev.amount(m))
 	}
-	spend, spendNote := "n/a", "no priced tokens"
+	spend, spendNote := spendFigure(sum)
 	if sum.Cost.USD != nil {
-		spend = formatUSDShort(sum.usd())
 		spendNote = formatShare(sum.usd(), total.usd()) + " of all spend"
 		if sum.Cost.UnpricedTokens > 0 {
 			spendNote += ", partly priced"
 		}
 	}
-	return []measureView{
+	return []figure{
 		{Label: "Sessions", Value: formatPanelInt(sum.Sessions), Note: formatShare(float64(sum.Sessions), float64(total.Sessions)) + " of all sessions", Delta: delta(measureSessions)},
 		{Label: "Hours", Value: formatHours(sum.Busy().Hours()), Note: "with a session running here", Delta: delta(measureHours)},
 		{Label: "Tokens", Value: formatTokensCompact(sum.Tokens), Title: formatPanelInt(sum.Tokens), Note: formatShare(float64(sum.Tokens), float64(total.Tokens)) + " of all tokens", Delta: delta(measureTokens)},
@@ -302,7 +286,7 @@ func buildPlaceDays(facts []*fact, sessionsQuery url.Values) []placeDay {
 				d.More = len(tops) - i
 				break
 			}
-			d.Rows = append(d.Rows, newPlaceSession(f, sessionsQuery))
+			d.Rows = append(d.Rows, newSessionLine(f, withQuery("/sessions", sessionsQuery, "session", f.ID)))
 		}
 		out = append(out, d)
 	}
@@ -316,19 +300,9 @@ func dayCount(facts []*fact) string {
 	return sessionsNote(facts)
 }
 
-func newPlaceSession(f *fact, q url.Values) placeSession {
-	title, plain := promptTitle(f.Prompt)
-	return placeSession{
-		Clock: f.Start.In(time.Local).Format("15:04"), Title: title, Plain: plain, Full: f.Prompt,
-		URL: withQuery("/sessions", q, "session", f.ID), Agent: displayAgent(f.Agent),
-		Duration: render.HumanDuration(f.End.Sub(f.Start)), Tokens: formatTokensCompact(f.Tokens),
-		Cost: costSummaryLabel(f.Cost), Subagents: f.Children,
-	}
-}
-
 // placeSites lists the exact folders behind a project, when there are more
 // than one.
-func placeSites(facts []*fact, slug string, o mapOptions) []placeSite {
+func placeSites(facts []*fact, slug string, o mapOptions) []barRow {
 	counts := map[string]int64{}
 	for _, f := range facts {
 		site := f.Place.Site
@@ -352,14 +326,14 @@ func placeSites(facts []*fact, slug string, o mapOptions) []placeSite {
 		}
 		return keys[i] < keys[j]
 	})
-	out := make([]placeSite, 0, len(keys))
+	out := make([]barRow, 0, len(keys))
 	for _, k := range keys {
-		s := placeSite{
-			Label: strings.TrimPrefix(k, slug+"/"), URL: o.PlaceURL(k), Value: formatPanelInt(counts[k]),
+		s := barRow{
+			Name: strings.TrimPrefix(k, slug+"/"), URL: o.PlaceURL(k), Value: formatPanelInt(counts[k]),
 			Percent: float64(counts[k]) / float64(counts[keys[0]]) * 100,
 		}
 		if k == slug {
-			s.Label, s.URL = "directly here", ""
+			s.Name, s.URL = "directly here", ""
 		}
 		out = append(out, s)
 	}
@@ -369,7 +343,7 @@ func placeSites(facts []*fact, slug string, o mapOptions) []placeSite {
 // placeTools adds up the tools report over the project's exact remotes and
 // folders. Only the busiest are asked for when there are many.
 func (p *Panel) placeTools(r *http.Request, facts []*fact, since, until time.Time, c filterChoice) ([]barRow, string, error) {
-	keys, count := countBy(facts, placeToolKeys, func(f *fact) string { return f.Raw }, func(k string) countRow { return countRow{Name: k} })
+	keys, count := countBy(facts, placeToolKeys, func(f *fact) string { return f.Raw }, func(k string) barRow { return barRow{Name: k} })
 	kind := map[string]*fact{}
 	for _, f := range facts {
 		kind[f.Raw] = f

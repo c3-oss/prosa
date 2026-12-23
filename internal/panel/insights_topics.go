@@ -1,28 +1,34 @@
 package panel
 
 import (
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
-// sessionRef is the readable side of a session listed by a report.
-type sessionRef struct {
-	Title  string
-	Place  string
-	Land   string
-	Ago    string
-	Exists bool
+// reportLine is a session as a report names it. fill replaces it with the
+// session itself when the index has it.
+func reportLine(id, agent, project, started string) sessionLine {
+	id = strings.TrimSpace(id)
+	l := sessionLine{
+		ID: id, URL: "/sessions?session=" + url.QueryEscape(id),
+		When: started, Place: projectDisplayFromLabel(project).Label, Agent: displayAgent(agent),
+	}
+	if at, err := time.Parse("2006-01-02 15:04", started); err == nil {
+		l.When, l.WhenFull = dayTime(at), stamp(at)
+	}
+	return l
 }
 
-func (x *sessionIndex) ref(id string, fam *families) sessionRef {
-	f := x.byID(id)
-	if f == nil {
-		return sessionRef{}
+func (s *insightsScope) fill(lines []sessionLine) {
+	for i, l := range lines {
+		if f := s.index.byID(l.ID); f != nil {
+			lines[i] = newSessionLine(f, l.URL).inPlace(f.Place.Name, s.fam.land(*f.Place))
+			lines[i].Subagents = max(l.Subagents, lines[i].Subagents)
+		}
 	}
-	title, _ := promptTitle(f.Prompt)
-	return sessionRef{Title: title, Place: f.Place.Name, Land: fam.land(*f.Place), Ago: relativeTime(f.Start), Exists: true}
 }
 
 func (s *insightsScope) timeline() timeline { return newTimeline(s.facts, s.since, s.until) }
@@ -69,6 +75,8 @@ type spendView struct {
 	Step, Note  string
 	Spend       charts.Spec
 	SpendTotal  string
+	SpendNote   string
+	SpendFull   string
 	SpendDelta  *kpiDelta
 	Unpriced    string // tokens left out of the spend
 	Tokens      charts.Spec
@@ -88,9 +96,10 @@ func (s *insightsScope) spendTopic() spendView {
 		}
 	}
 	usage, _ := sumUsage(s.facts)
+	spend, note := spendFigure(s.total)
 	v := spendView{
 		Text: spendSentence(s.total, spendByDay(s.facts)), Step: "per " + tl.step, Note: tl.note,
-		Spend: line("spend", measureSpend, 260), SpendTotal: costSummaryLabel(s.total.Cost),
+		Spend: line("spend", measureSpend, 260), SpendTotal: spend, SpendNote: note, SpendFull: costSummaryLabel(s.total.Cost),
 		Tokens: line("tokens", measureTokens, 160), TokensTotal: formatTokensCompact(s.total.Tokens),
 		TokensFull: formatPanelInt(s.total.Tokens),
 		Cached:     formatShare(float64(usage.CachedTokens), float64(usage.TotalTokens)),
@@ -100,8 +109,8 @@ func (s *insightsScope) spendTopic() spendView {
 		v.Unpriced = formatTokensCompact(n)
 	}
 	if len(s.prev) > 0 {
-		v.SpendDelta = buildKPIDelta(s.total.usd(), s.before.usd(), deltaNeutral)
-		v.TokensDelta = buildKPIDelta(float64(s.total.Tokens), float64(s.before.Tokens), deltaNeutral)
+		v.SpendDelta = measureDelta(measureSpend, s.total.usd(), s.before.usd())
+		v.TokensDelta = measureDelta(measureTokens, float64(s.total.Tokens), float64(s.before.Tokens))
 	}
 	v.Agents, _, _, _ = buildUsage(usageRowsByAgent(s.facts))
 	return v
@@ -139,7 +148,7 @@ func (s *insightsScope) modelsTopic() modelsView {
 	v.Share.Chart.Height = 300
 	colors.paint(&v.Day.SessionsChart, v.Day.Legend)
 	for i := range v.Day.Legend {
-		v.Day.Legend[i].Sessions = ""
+		v.Day.Legend[i].Value = ""
 	}
 	return v
 }
@@ -149,7 +158,7 @@ type toolsView struct {
 	Step, Note string
 	Total      int64
 	Trend      charts.Spec
-	Legend     []shareLegendRow
+	Legend     []legendRow
 	Tools      []barRow
 	Kinds      sessionKindsView
 }
@@ -171,24 +180,26 @@ type delegationView struct {
 	Trend      charts.Spec
 	Share      string
 	Spend      string
+	SpendNote  string
+	SpendFull  string
 	Parents    subagentsView
 	Fanout     fanoutView
-	Top        []delegatorRow
+	Top        []sessionLine
 }
 
 func (s *insightsScope) delegationTopic() delegationView {
 	tl := s.timeline()
 	sub := subagentFacts(s.facts)
 	parents := s.reports.subagentParents.GetRows()
+	total := sumFacts(sub)
+	spend, note := spendFigure(total)
 	v := delegationView{
-		Text: s.delegationText(), Step: "Per " + tl.step, Note: tl.note, Children: int64(len(sub)),
+		Text: s.delegationText(), Step: "per " + tl.step, Note: tl.note, Children: int64(len(sub)),
 		Trend: delegationTrend(s.facts, tl), Share: formatShare(delegatedShare(s.facts), 1),
-		Spend: costSummaryLabel(sumFacts(sub).Cost), Parents: buildSubagents(s.reports.subagents.GetRows()),
+		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(s.reports.subagents.GetRows()),
 		Fanout: buildFanoutHistogram(parents), Top: buildTopDelegators(parents, 8),
 	}
-	for i := range v.Top {
-		v.Top[i].Ref = s.index.ref(v.Top[i].ID, s.fam)
-	}
+	s.fill(v.Top)
 	return v
 }
 
@@ -203,17 +214,10 @@ func (s *insightsScope) delegationText() []textPart {
 type issuesTopicView struct {
 	issuesView
 	Text     []textPart
-	Models   []flaggedModel
+	Models   []barRow
 	Delta    *kpiDelta
 	Before   string
 	Sessions string
-}
-
-// flaggedModel is one model's flagged sessions, as a count and as a share of
-// the sessions it ran.
-type flaggedModel struct {
-	barRow
-	Rate string
 }
 
 func (s *insightsScope) issuesTopic() issuesTopicView {
@@ -228,9 +232,7 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
 		v.Delta = buildKPIDelta(float64(v.Flagged), float64(before), deltaUpBad)
 	}
-	for i := range v.Recent {
-		v.Recent[i].Ref = s.index.ref(v.Recent[i].ID, s.fam)
-	}
+	s.fill(v.Recent)
 	return v
 }
 
@@ -249,13 +251,13 @@ func delegationTrend(facts []*fact, tl timeline) charts.Spec {
 }
 
 // agentTrend stacks sessions over time by agent. Counts follow the legend.
-func agentTrend(facts []*fact, tl timeline) (spec charts.Spec, legend []shareLegendRow, counts []int64) {
+func agentTrend(facts []*fact, tl timeline) (spec charts.Spec, legend []legendRow, counts []int64) {
 	names, groups := splitFacts(facts, factAgent)
 	spec = charts.Spec{Type: "bar", Labels: tl.labels, Stacked: true, ValueSuffix: " sessions", Height: 280}
 	for _, name := range names {
 		n := int64(len(groups[name]))
 		spec.Datasets = append(spec.Datasets, charts.Dataset{Name: name, Values: tl.values(groups[name], measureSessions)})
-		legend = append(legend, shareLegendRow{Model: name, Sessions: formatPanelInt(n)})
+		legend = append(legend, legendRow{Name: name, Value: formatPanelInt(n)})
 		counts = append(counts, n)
 	}
 	paintAgents(&spec, legend)

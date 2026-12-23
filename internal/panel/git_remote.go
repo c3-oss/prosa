@@ -158,19 +158,6 @@ func projectLink(d projectDisplay) template.HTML {
 	return template.HTML(b.String())
 }
 
-// projectLabel renders the provider icon + label without a hyperlink, for
-// rows that are already an anchor — a nested <a> is invalid HTML and the
-// parser would otherwise close the outer link early and spill the rest.
-func projectLabel(d projectDisplay) template.HTML {
-	if d.Label == "" {
-		d.Label = "(unscoped)"
-	}
-	return template.HTML(fmt.Sprintf(
-		`<span class="project-name">%s<span>%s</span></span>`,
-		providerIcon(d.Provider), template.HTMLEscapeString(d.Label),
-	))
-}
-
 func providerIcon(provider string) template.HTML {
 	switch provider {
 	case "github":

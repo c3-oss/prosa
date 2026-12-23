@@ -12,12 +12,6 @@ import (
 // one left open for weeks still shows.
 const calLookBack = 31
 
-// calFigure is one figure of the period above the calendar.
-type calFigure struct {
-	Label, Value, Title, Note string
-	Delta                     *kpiDelta
-}
-
 // handleCalendar renders the work of a day, week, month or year at the time it
 // happened, from the session index.
 func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
@@ -30,10 +24,10 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	choice := pickFilters(q)
+	sel := pickFilters(q)
 	deviceNames, lookup := p.deviceLookup(r)
 	facts := factFilter{
-		Agents: choice.Agents, Projects: choice.Projects, Devices: choice.Devices, Profiles: choice.Profiles,
+		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 		Since: loadFrom, DeviceNames: lookup,
 	}.apply(all)
 	window := factsBetween(all, per.Start, per.End)
@@ -58,7 +52,7 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		"Heading": per.Title(),
 		"View":    per.View,
 		"Steps":   links.nav(per),
-		"Filters": p.calendarFilters(r, per, links, choice, deviceNames, window),
+		"Filters": p.calendarFilters(r, per, links, sel, deviceNames, window),
 		"Figures": d.figures(own, factsBetween(facts, per.PrevStart, per.PrevTo)),
 		"Before":  per.Before(),
 		"Shares":  d.shares(segs),
@@ -117,7 +111,7 @@ func (p *Panel) calendarFilters(r *http.Request, per calPeriod, links calLinks, 
 	pf.Windows = nil
 	for _, v := range calViews {
 		date := per.End.AddDate(0, 0, -1)
-		pf.Windows = append(pf.Windows, windowLink{
+		pf.Windows = append(pf.Windows, choice{
 			Value: v.Value, Label: v.Label, Title: "Show one " + strings.ToLower(v.Label), URL: links.at(v.Value, date), Current: v.Value == per.View,
 		})
 	}
@@ -134,7 +128,7 @@ func factsBetween(facts []*fact, from, to time.Time) []*fact {
 	return facts[lo:max(lo, hi)]
 }
 
-func (d *calDrawing) figures(own, prev []*fact) []calFigure {
+func (d *calDrawing) figures(own, prev []*fact) []figure {
 	p := d.period
 	now, before := sumFacts(own), sumFacts(prev)
 	items, prevItems := d.work.startedIn(p.Start, p.End), d.work.startedIn(p.PrevStart, p.PrevTo)
@@ -143,35 +137,23 @@ func (d *calDrawing) figures(own, prev []*fact) []calFigure {
 	if len(d.work.openIn(p.Start, p.End)) > 0 {
 		note = "not counting sessions open for 12 hours or more"
 	}
-	hoursLabel := calHours(hours)
-	if hours == 0 {
-		hoursLabel = "0h"
-	}
 	started := "no subagents"
 	if n := subagentCount(own); n > 0 {
 		started = "with " + pluralizeInt(n, "subagent", "subagents")
 	}
-	spend, spendNote := "n/a", "no price is known for these models"
-	if now.Cost.USD != nil {
-		spend, spendNote = formatUSDShort(now.usd()), "estimated"
-		if u := now.Cost.UnpricedTokens; u > 0 {
-			spendNote += ", " + formatShare(float64(u), float64(u+now.Cost.PricedTokens)) + " of tokens have no price"
-		}
-	} else if now.Tokens == 0 {
-		spendNote = "no tokens recorded"
-	}
+	spend, spendNote := spendFigure(now)
 	// A percentage says nothing against a span with next to no work.
 	compare := len(prevItems)*10 >= len(items)
-	delta := func(now, before float64, tone deltaTone) *kpiDelta {
+	delta := func(measure string, now, before float64) *kpiDelta {
 		if !compare {
 			return nil
 		}
-		return buildKPIDelta(now, before, tone)
+		return measureDelta(measure, now, before)
 	}
-	return []calFigure{
-		{Label: "Sessions you started", Value: formatPanelInt(int64(len(items))), Note: started, Delta: delta(float64(len(items)), float64(len(prevItems)), deltaUpGood)},
-		{Label: "Hours", Value: hoursLabel, Note: note, Delta: delta(hours, prevHours, deltaNeutral)},
-		{Label: "Tokens", Value: formatTokensCompact(now.Tokens), Title: formatPanelInt(now.Tokens), Note: "subagents included", Delta: delta(float64(now.Tokens), float64(before.Tokens), deltaUpGood)},
-		{Label: "Spend", Value: spend, Title: costSummaryLabel(now.Cost), Note: spendNote, Delta: delta(now.usd(), before.usd(), deltaNeutral)},
+	return []figure{
+		{Label: "Sessions you started", Value: formatPanelInt(int64(len(items))), Note: started, Delta: delta(measureSessions, float64(len(items)), float64(len(prevItems)))},
+		{Label: "Hours", Value: formatHours(hours), Note: note, Delta: delta(measureHours, hours, prevHours)},
+		{Label: "Tokens", Value: formatTokensCompact(now.Tokens), Title: formatPanelInt(now.Tokens), Note: "subagents included", Delta: delta(measureTokens, float64(now.Tokens), float64(before.Tokens))},
+		{Label: "Spend", Value: spend, Title: costSummaryLabel(now.Cost), Note: spendNote, Delta: delta(measureSpend, now.usd(), before.usd())},
 	}
 }

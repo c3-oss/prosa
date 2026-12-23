@@ -8,30 +8,30 @@
         {{if .Place.Slug}}<a href="{{.Place.URL}}">{{if ne .Place.Region .Place.Name}}<span class="sp-region">{{.Place.Region}} / </span>{{end}}<b>{{.Place.Name}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
         {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open repository">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
-      <button class="sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details{{if .Branches.Branches}} and {{len .Branches.Branches}} subagents{{end}}</button>
-      <button class="sp-close" type="button" aria-label="Close (Esc)" title="Close (Esc)">{{template "i-close"}}</button>
+      <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">Details{{if .Branches.Branches}} and {{len .Branches.Branches}} subagents{{end}}</button>
+      <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="Close (Esc)" title="Close (Esc)">{{template "i-close"}}</button>
     </div>
     {{if .ParentId}}
-      <nav class="sp-sibling-nav" aria-label="Subagent navigation">
-        <a class="sp-sib-back" href="{{$.RelatedURL .ParentId}}"
+      <nav class="sp-siblings" aria-label="Subagent navigation">
+        <a href="{{$.RelatedURL .ParentId}}"
            hx-get="/sessions/{{.ParentId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .ParentId}}" hx-swap="innerHTML">Back to parent session</a>
-        {{if .SiblingCount}}<span class="sp-sib-pos">Subagent {{.SiblingIndex}} of {{.SiblingCount}}</span>{{end}}
-        <span class="sp-sib-pager">
-          {{if .PrevSiblingId}}<a href="{{$.RelatedURL .PrevSiblingId}}" hx-get="/sessions/{{.PrevSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .PrevSiblingId}}" hx-swap="innerHTML" title="Previous subagent" aria-label="Previous subagent">{{template "i-up"}}</a>{{else}}<span class="is-disabled" aria-hidden="true">{{template "i-up"}}</span>{{end}}
-          {{if .NextSiblingId}}<a href="{{$.RelatedURL .NextSiblingId}}" hx-get="/sessions/{{.NextSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .NextSiblingId}}" hx-swap="innerHTML" title="Next subagent" aria-label="Next subagent">{{template "i-down"}}</a>{{else}}<span class="is-disabled" aria-hidden="true">{{template "i-down"}}</span>{{end}}
+        {{if .SiblingCount}}<span>Subagent {{.SiblingIndex}} of {{.SiblingCount}}</span>{{end}}
+        <span class="steps">
+          {{if .PrevSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .PrevSiblingId}}" hx-get="/sessions/{{.PrevSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .PrevSiblingId}}" hx-swap="innerHTML" title="Previous subagent" aria-label="Previous subagent">{{template "i-up"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-up"}}</span>{{end}}
+          {{if .NextSiblingId}}<a class="btn btn-quiet btn-icon" href="{{$.RelatedURL .NextSiblingId}}" hx-get="/sessions/{{.NextSiblingId}}" hx-target="#side-panel" hx-push-url="{{$.RelatedURL .NextSiblingId}}" hx-swap="innerHTML" title="Next subagent" aria-label="Next subagent">{{template "i-down"}}</a>{{else}}<span class="btn btn-quiet btn-icon is-off" aria-hidden="true">{{template "i-down"}}</span>{{end}}
         </span>
       </nav>
     {{end}}
     <h2 class="sp-prompt{{if not .Plain}} is-tool{{end}}" title="{{.Session.FirstPrompt}}">{{or .Title .Session.FirstPrompt "(no prompt)"}}</h2>
     <p class="sp-facts">
       <span>{{displayAgent .Session.Agent}}{{if .Session.Model}}, <span title="{{.Session.Model}}">{{displayModel .Session.Model}}</span>{{end}}</span>
-      <time>{{(.Session.StartedAt.AsTime.Local).Format "Jan 2, 15:04"}}</time>
+      <time title="{{stampSeconds .Session.StartedAt.AsTime}}">{{stamp .Session.StartedAt.AsTime}}</time>
       <span><b>{{.DurationLabel}}</b></span>
       <span><b>{{.TurnsCount}}</b> {{if eq (print .TurnsCount) "1"}}turn{{else}}turns{{end}}</span>
       <span><b>{{.ToolsCount}}</b> tool {{if eq (print .ToolsCount) "1"}}call{{else}}calls{{end}}</span>
       <span title="{{.TokensTotalFull}} tokens"><b>{{.TokensTotal}}</b> tokens</span>
-      {{if ne .Cost "n/a"}}<span title="Estimated cost"><b>{{.Cost}}</b></span>{{end}}
-      {{template "kindBadges" .Kinds}}
+      {{if ne .Spend "n/a"}}<span title="{{.Cost}}"><b>{{.Spend}}</b> spend</span>{{end}}
+      {{range .Kinds}}{{kindBadge .}}{{end}}
     </p>
   </header>
 
@@ -41,14 +41,14 @@
         <div class="sp-tools">
           <div class="transcript-search" x-data="transcriptSearch"
                @htmx:after-request.window="pageLoaded($event)">
-            <input class="input" type="search" placeholder="Search in transcript…"
+            <input class="input" type="search" placeholder="Find in transcript"
                    x-model="query" aria-label="Search in transcript"
                    @keydown.enter.prevent="select(activeIndex + ($event.shiftKey ? -1 : 1))"
                    @keydown.escape.stop="query ? query = '' : $el.blur()">
-            <button type="button" class="ts-btn" @click="select(activeIndex - 1)"
+            <button type="button" class="btn btn-quiet btn-icon" @click="select(activeIndex - 1)"
                     :disabled="pending || !matches.length"
                     aria-label="Previous match" title="Previous (Shift+Enter)">{{template "i-up"}}</button>
-            <button type="button" class="ts-btn" @click="select(activeIndex + 1)"
+            <button type="button" class="btn btn-quiet btn-icon" @click="select(activeIndex + 1)"
                     :disabled="pending || !matches.length"
                     aria-label="Next match" title="Next (Enter)">{{template "i-down"}}</button>
             <span class="ts-count" role="status" aria-atomic="true"
@@ -67,7 +67,7 @@
       {{end}}
 
       <details class="raw-toggle">
-        <summary>View raw transcript</summary>
+        <summary class="link-btn">View raw transcript</summary>
         <div id="raw-stream">{{template "raw_chunk" .}}</div>
       </details>
     </div>
@@ -103,15 +103,15 @@
 
       <section aria-label="Details">
         <h3>Details</h3>
-        <dl class="sp-meta">
-          <dt>Started</dt><dd>{{(.Session.StartedAt.AsTime.Local).Format "2006-01-02 15:04:05"}}</dd>
-          <dt>Last activity</dt><dd>{{(.Session.LastActivityAt.AsTime.Local).Format "2006-01-02 15:04:05"}}</dd>
+        <dl class="facts">
+          <dt>Started</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
+          <dt>Last activity</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
           <dt>Project</dt><dd>{{projectLink .Project}}</dd>
           {{if .Folder}}<dt>Folder</dt><dd class="mono">{{.Folder}}</dd>{{end}}
           <dt>Profile</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
           <dt>Device</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
           <dt>Tokens</dt><dd>{{.TokensIn}} in<br>{{.TokensOut}} out</dd>
-          <dt>Estimated cost</dt><dd>{{if eq .Cost "n/a"}}No price for this model{{else}}{{.Cost}}{{end}}</dd>
+          <dt>Spend, estimated</dt><dd>{{if eq .Cost "n/a"}}No price for this model{{else}}{{.Cost}}{{end}}</dd>
           <dt>ID</dt><dd class="mono">{{.Session.Id}}</dd>
           <dt>Raw</dt><dd class="mono">{{fileSize .Session.RawSize}}<br>{{.Session.RawHash}}</dd>
         </dl>
@@ -123,12 +123,20 @@
 
 {{define "transcript_older"}}
 {{if .OlderURL}}
-  <button class="transcript-older" type="button"
+  <button class="btn transcript-older" type="button"
      hx-get="{{.OlderURL}}" hx-target="this" hx-swap="outerHTML">
     Load earlier turns ({{.OlderCount}} more)
   </button>
 {{end}}
 {{end}}
+
+{{/* extra is text the agent's tool added to a prompt. Dot is (list name text). */}}
+{{define "extra"}}{{if index . 1}}
+<details class="extra-details"{{if gt (len .) 2}} open{{end}}>
+  <summary>{{index . 0}}</summary>
+  <pre class="extra-block">{{index . 1}}</pre>
+</details>
+{{end}}{{end}}
 
 {{/* turn_groups renders a []render.TurnGroup as transcript blocks.
      Collapse/expand state is plain classes + [hidden], driven by the
@@ -151,65 +159,22 @@
                 {{if .Body}}<div class="bubble-body">{{.Body}}</div>{{end}}
                 {{if and (eq .Role "user") .UserExtras .UserExtras.HasDetails}}
                   <div class="user-extras">
-                    {{if .UserExtras.Reminders}}
-                      <details class="extra-details">
-                        <summary>{{len .UserExtras.Reminders}} system reminder{{if ne (len .UserExtras.Reminders) 1}}s{{end}}</summary>
-                        {{range .UserExtras.Reminders}}<pre class="extra-block">{{.}}</pre>{{end}}
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.LocalCommandStdout}}
-                      <details class="extra-details">
-                        <summary>Command stdout</summary>
-                        <pre class="extra-block">{{.UserExtras.LocalCommandStdout}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.LocalCommandStderr}}
-                      <details class="extra-details">
-                        <summary>Command stderr</summary>
-                        <pre class="extra-block">{{.UserExtras.LocalCommandStderr}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.EnvContext}}
-                      <details class="extra-details">
-                        <summary>Environment context</summary>
-                        <pre class="extra-block">{{.UserExtras.EnvContext}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.Instructions}}
-                      <details class="extra-details">
-                        <summary>Instructions</summary>
-                        <pre class="extra-block">{{.UserExtras.Instructions}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.CollaborationMode}}
-                      <details class="extra-details">
-                        <summary>Collaboration mode</summary>
-                        <pre class="extra-block">{{.UserExtras.CollaborationMode}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.PermissionsInstructions}}
-                      <details class="extra-details">
-                        <summary>Permissions</summary>
-                        <pre class="extra-block">{{.UserExtras.PermissionsInstructions}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.LocalCommandCaveat}}
-                      <details class="extra-details">
-                        <summary>Command caveat</summary>
-                        <pre class="extra-block">{{.UserExtras.LocalCommandCaveat}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.GoalBudget}}
-                      <details class="extra-details" open>
-                        <summary>Goal budget</summary>
-                        <pre class="extra-block">{{.UserExtras.GoalBudget}}</pre>
-                      </details>
-                    {{end}}
-                    {{if .UserExtras.GoalScaffold}}
-                      <details class="extra-details">
-                        <summary>Goal scaffolding</summary>
-                        <pre class="extra-block">{{.UserExtras.GoalScaffold}}</pre>
-                      </details>
+                    {{with .UserExtras}}
+                      {{if .Reminders}}
+                        <details class="extra-details">
+                          <summary>{{pluralize (len .Reminders) "system reminder" "system reminders"}}</summary>
+                          {{range .Reminders}}<pre class="extra-block">{{.}}</pre>{{end}}
+                        </details>
+                      {{end}}
+                      {{template "extra" (list "Command stdout" .LocalCommandStdout)}}
+                      {{template "extra" (list "Command stderr" .LocalCommandStderr)}}
+                      {{template "extra" (list "Environment context" .EnvContext)}}
+                      {{template "extra" (list "Instructions" .Instructions)}}
+                      {{template "extra" (list "Collaboration mode" .CollaborationMode)}}
+                      {{template "extra" (list "Permissions" .PermissionsInstructions)}}
+                      {{template "extra" (list "Command caveat" .LocalCommandCaveat)}}
+                      {{template "extra" (list "Goal budget" .GoalBudget "open")}}
+                      {{template "extra" (list "Goal scaffolding" .GoalScaffold)}}
                     {{end}}
                   </div>
                 {{end}}

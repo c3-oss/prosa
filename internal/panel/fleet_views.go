@@ -21,31 +21,6 @@ const (
 	fleetNeutralSeries = "f0 t0"
 )
 
-// fleetLink is one entry of the list beside a profile's or device's detail.
-type fleetLink struct {
-	Mark       template.HTML
-	Name, Note string
-	Value      string
-	URL        string
-	Current    bool
-}
-
-// fleetProject is one project a profile or device worked on.
-type fleetProject struct {
-	Name, Land, URL          string
-	SessionsURL              string
-	Sessions, Hours          string
-	Tokens, Spend, SpendFull string
-	Last, LastFull           string
-	Percent                  float64
-}
-
-// fleetSession is one of the latest sessions, with where it ran.
-type fleetSession struct {
-	placeSession
-	Day, Place, Land, PlaceURL string
-}
-
 // factGroup is the facts that share a key, newest first, with their sum.
 type factGroup[K comparable] struct {
 	Key   K
@@ -95,7 +70,7 @@ func fleetTrend(facts []*fact, since, until time.Time, series []fleetSeries) reg
 	out.Chart.Height, out.Chart.ValueSuffix = fleetTrendHeight, " sessions"
 	for _, s := range series {
 		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: tl.values(s.Facts, measureSessions), Class: s.Class})
-		out.Legend = append(out.Legend, regionKey{s.Name, s.Class, formatPanelInt(int64(len(s.Facts))), s.URL})
+		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: formatPanelInt(int64(len(s.Facts))), URL: s.URL})
 	}
 	return out
 }
@@ -109,15 +84,18 @@ func seriesClass(i int) string {
 
 // fleetFigures sums one profile or device and says what part of the window's
 // total it is.
-func fleetFigures(sum, prev, total *tally, compare bool) []measureView {
+func fleetFigures(sum, prev, total *tally, compare bool) []figure {
 	out := placeFigures(sum, prev, total, compare)
 	out[1].Note = "with a session running"
 	return out
 }
 
 func spendFigure(t *tally) (value, note string) {
-	if t.Cost.USD == nil {
-		return "n/a", "no priced tokens"
+	switch {
+	case t.Cost.USD == nil && t.Tokens == 0:
+		return "n/a", "no tokens recorded"
+	case t.Cost.USD == nil:
+		return "n/a", "no price is known for these models"
 	}
 	if t.Cost.UnpricedTokens > 0 {
 		return formatUSDShort(t.usd()), "estimated, " + formatShare(float64(t.Cost.UnpricedTokens), float64(t.Cost.UnpricedTokens+t.Cost.PricedTokens)) + " of tokens have no price"
@@ -127,17 +105,16 @@ func spendFigure(t *tally) (value, note string) {
 
 // fleetProjects lists the busiest projects of facts. query filters the
 // sessions each count opens.
-func fleetProjects(places []*placeSum, fam *families, limit int, query url.Values) []fleetProject {
+func fleetProjects(places []*placeSum, fam *families, limit int, query url.Values) []projectRow {
 	last := query.Get("last")
-	out := make([]fleetProject, 0, limit)
+	out := make([]projectRow, 0, limit)
 	for _, ps := range places[:min(limit, len(places))] {
-		spend, _ := spendFigure(&ps.tally)
-		out = append(out, fleetProject{
+		out = append(out, projectRow{
 			Name: ps.Name, Land: fam.land(ps.place), URL: withQuery(ps.URL(), url.Values{"last": {last}}),
 			SessionsURL: withQuery("/sessions", query, "place", ps.Slug),
 			Sessions:    formatPanelInt(ps.Sessions), Hours: formatHours(ps.Busy().Hours()),
-			Tokens: formatTokensCompact(ps.Tokens), Spend: spend, SpendFull: costSummaryLabel(ps.Cost),
-			Last: relativeTime(ps.Last), LastFull: ps.Last.In(time.Local).Format("2006-01-02 15:04"),
+			Tokens: formatTokensCompact(ps.Tokens), Spend: spendLabel(ps.Cost), SpendFull: costSummaryLabel(ps.Cost),
+			Last: relativeTime(ps.Last), LastFull: stamp(ps.Last),
 			Percent: percentOf(ps.Sessions, places[0].Sessions),
 		})
 	}
@@ -152,16 +129,14 @@ func percentOf(part, whole int64) float64 {
 }
 
 // latestSessions lists the newest sessions a person started.
-func latestSessions(facts []*fact, fam *families, limit int, query url.Values) []fleetSession {
-	var out []fleetSession
+func latestSessions(facts []*fact, fam *families, limit int, query url.Values) []sessionLine {
+	var out []sessionLine
 	for _, f := range facts {
 		if f.Parent != "" {
 			continue
 		}
-		out = append(out, fleetSession{
-			placeSession: newPlaceSession(f, query), Day: dayBucket(f.Start), Place: f.Place.Name, Land: fam.land(*f.Place),
-			PlaceURL: withQuery(f.Place.URL(), url.Values{"last": query["last"]}),
-		})
+		line := newSessionLine(f, withQuery("/sessions", query, "session", f.ID))
+		out = append(out, line.inPlace(f.Place.Name, fam.land(*f.Place)))
 		if len(out) == limit {
 			break
 		}
@@ -190,8 +165,8 @@ var drawnMarks = map[string]bool{
 	"gemini": true, "cursor": true, "antigravity": true,
 }
 
-// fleetMark draws an agent's logo, or its initial when the sprite has none.
-func fleetMark(agent string) template.HTML {
+// agentMark draws an agent's logo, or its initial when the sprite has none.
+func agentMark(agent string) template.HTML {
 	agent = strings.TrimSpace(agent)
 	if drawnMarks[agent] {
 		return template.HTML(`<svg class="mark" aria-hidden="true"><use href="#mark-` + agent + `"/></svg>`)

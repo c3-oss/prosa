@@ -105,7 +105,7 @@ func TestInsightsTopics(t *testing.T) {
 			">Top delegating sessions<", "/sessions?session=sess-1", ">By parent agent<", "subagents-table",
 		}},
 		{"/insights/issues", []string{"errors", "errors_by_model", "errors_by_model"}, []string{
-			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Compared with the 30 days before",
+			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",
 			">Error rate<", "of 6 sessions", ">Most flagged model<", ">Recent flagged sessions<", "/sessions?session=sess-1",
 		}},
 	} {
@@ -228,7 +228,7 @@ func TestSentencesNameTheFinding(t *testing.T) {
 	days := map[string]float64{"2026-03-01": 50, "2026-03-02": 50, "2026-03-03": 50, "2026-03-04": 500}
 	require.Equal(t, "About $700 for 2.5 billion tokens.", plain(spendSentence(total, days)), "four days are too few")
 	days["2026-03-05"] = 50
-	require.Contains(t, plain(spendSentence(total, days)), "March 4")
+	require.Contains(t, plain(spendSentence(total, days)), "4 March")
 	require.Contains(t, plain(spendSentence(total, days)), "cost the most, $500, 10 times a typical day.")
 
 	days["2026-03-04"] = 5000
@@ -271,16 +271,16 @@ func TestTopicsKeepCostCoverage(t *testing.T) {
 	s := &insightsScope{insightsWindow: w, facts: facts, total: sumFacts(facts), before: &tally{}}
 
 	spend := s.spendTopic()
-	require.Equal(t, "$2.50 (partial)", spend.SpendTotal)
+	require.Equal(t, []string{"$2.50", "$2.50 (partial)"}, []string{spend.SpendTotal, spend.SpendFull})
 	require.Equal(t, "100", spend.Unpriced)
 	require.Equal(t, 1500.0, sum(spend.Tokens.Datasets[0].Values))
 	require.InDelta(t, 2.5, sum(spend.Spend.Datasets[0].Values), 1e-9)
 	require.Len(t, spend.Agents, 1)
-	require.Equal(t, "$2.50 (partial)", spend.Agents[0].Cost)
+	require.Equal(t, "$2.50 (partial)", spend.Agents[0].CostFull)
 	require.Nil(t, spend.SpendDelta)
 
 	delegation := s.delegationTopic()
-	require.Equal(t, "$1.25 (partial)", delegation.Spend)
+	require.Equal(t, []string{"$1.25", "$1.25 (partial)"}, []string{delegation.Spend, delegation.SpendFull})
 	require.Equal(t, "40%", delegation.Share) // 600 of 1500 tokens
 	require.Equal(t, int64(2), delegation.Children)
 	require.Equal(t, []float64{0, 0, 0, 0, 100, 0, 10, 0}, delegation.Trend.Datasets[0].Values)
@@ -309,8 +309,8 @@ func TestIndexRowsMatchTheReports(t *testing.T) {
 	require.Equal(t, int64(2), grid[time.Tuesday][15])
 	require.Equal(t, []string{"15", "3"}, hourRows(grid)[15].Values)
 
-	require.Equal(t, time.Sunday, heatmapStart(now).Weekday())
-	require.Equal(t, "2025-05-18", heatmapStart(now).Format(time.DateOnly))
+	require.Equal(t, time.Monday, heatmapStart(now).Weekday())
+	require.Equal(t, "2025-05-19", heatmapStart(now).Format(time.DateOnly))
 }
 
 func TestFlaggedModelsShowTheirRate(t *testing.T) {
@@ -318,6 +318,6 @@ func TestFlaggedModelsShowTheirRate(t *testing.T) {
 	facts := insightsFacts(time.Now())
 	rows := []*prosav1.AnalyticsRow{aRow("model-b", "1"), aRow("gone", "1200")}
 	got := flaggedModels(facts, rows, 8)
-	require.Equal(t, []string{"1,200", ""}, []string{got[0].Count, got[0].Rate})
-	require.Equal(t, []string{"1", "50%"}, []string{got[1].Count, got[1].Rate})
+	require.Equal(t, []string{"1,200", ""}, []string{got[0].Value, got[0].Rate})
+	require.Equal(t, []string{"1", "50%"}, []string{got[1].Value, got[1].Rate})
 }

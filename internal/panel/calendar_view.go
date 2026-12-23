@@ -20,19 +20,11 @@ const (
 	calOpenMax  = 2
 )
 
-type calRow struct {
-	Clock, Title, Full, URL string
-	Plain                   bool
-	Length, Tokens          string
-	Subagents               int
-	Land, Place             string // set when the list holds several projects
-}
-
 // calPopover lists the sessions behind a block.
 type calPopover struct {
 	ID, Name, Land, Range, Note string
 	ProjectURL                  string
-	Rows                        []calRow
+	Rows                        []sessionLine
 }
 
 type calLine struct{ Land, Name, Value string }
@@ -43,7 +35,7 @@ type calTile struct {
 	Name, Land, Slug     string
 	URL, Pop             string
 	Length, Note, Aria   string
-	Titles               []workLine
+	Titles               []sessionLine
 	Clamp                int
 	Lines                []calLine // a group's projects
 	Style                template.CSS
@@ -56,7 +48,7 @@ type calTile struct {
 type calEntry struct {
 	Clock, Name, Land, URL string
 	Length, Count, Pop     string
-	Titles                 []workLine
+	Titles                 []sessionLine
 	More                   int
 }
 
@@ -132,13 +124,11 @@ type calDrawing struct {
 	pops   []calPopover
 }
 
-func calClock(t time.Time) string { return t.In(time.Local).Format("15:04") }
-
 func calRange(a, b time.Time) string {
-	if calClock(a) == calClock(b) && b.Sub(a) < time.Hour {
-		return calClock(a)
+	if clock(a) == clock(b) && b.Sub(a) < time.Hour {
+		return clock(a)
 	}
-	return calClock(a) + " to " + calClock(b)
+	return clock(a) + " to " + clock(b)
 }
 
 // windowSince is the shortest window that reaches back to t.
@@ -164,21 +154,17 @@ func (d *calDrawing) projectURL(pl *place) string {
 	return withQuery(placeURL(pl.Slug), d.carry, "last", windowSince(d.period.Start, d.period.Now))
 }
 
-func (d *calDrawing) rows(items []*calItem, withPlace bool) []calRow {
-	out := make([]calRow, 0, len(items))
+func (d *calDrawing) rows(items []*calItem, withPlace bool) []sessionLine {
+	out := make([]sessionLine, 0, len(items))
 	for _, it := range items {
-		title, plain := promptTitle(it.Prompt)
-		row := calRow{
-			Clock: calClock(it.Start), Title: title, Full: it.Prompt, Plain: plain, URL: d.sessionURL(it.fact),
-			Length: calLength(it.length()), Subagents: it.Subagents,
-		}
-		if it.Tokens > 0 {
-			row.Tokens = formatTokensCompact(it.Tokens)
-		}
+		line := newSessionLine(it.fact, d.sessionURL(it.fact))
+		line.Length, line.Subagents = formatLength(it.length()), int64(it.Subagents)
 		if withPlace {
-			row.Land, row.Place = d.fam.land(*it.Place), it.Place.Name
+			at := line.When
+			line = line.inPlace(it.Place.Name, d.fam.land(*it.Place))
+			line.When = at
 		}
-		out = append(out, row)
+		out = append(out, line)
 	}
 	return out
 }
@@ -229,7 +215,7 @@ func calCount(items []*calItem) string {
 func (d *calDrawing) blockPopover(b *calBlock) string {
 	return d.popover(calPopover{
 		Name: b.Place.Name, Land: d.fam.land(*b.Place), Range: calRange(b.Start, b.End),
-		Note: calCount(b.Items) + ", " + calLength(b.End.Sub(b.Start)), ProjectURL: d.projectURL(b.Place), Rows: d.rows(b.Items, false),
+		Note: calCount(b.Items) + ", " + formatLength(b.End.Sub(b.Start)), ProjectURL: d.projectURL(b.Place), Rows: d.rows(b.Items, false),
 	})
 }
 
@@ -334,10 +320,10 @@ func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*ca
 	s := spot.Segs[0]
 	t.Name, t.Land, t.Slug = s.Place.Name, d.fam.land(*s.Place), s.Place.Slug
 	t.Before, t.Next = s.Before, s.Next
-	t.Length = calLength(s.End.Sub(s.Start))
+	t.Length = formatLength(s.End.Sub(s.Start))
 	t.Note = calSessions(s.Items)
 	if len(s.Items) == 1 {
-		t.URL, t.Note = d.sessionURL(s.Items[0].fact), calClock(s.Start)
+		t.URL, t.Note = d.sessionURL(s.Items[0].fact), clock(s.Start)
 	} else {
 		t.Pop = pops[s.calBlock]
 	}
@@ -419,8 +405,8 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 	}
 	for _, s := range segs {
 		e := calEntry{
-			Clock: calClock(s.Start), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
-			Length: calLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s.calBlock],
+			Clock: clock(s.Start), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
+			Length: formatLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s.calBlock],
 			Titles: largestWorks(calFacts(s.Items), limit, d.sessionURL),
 		}
 		if s.Before {
@@ -437,8 +423,8 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 			continue
 		}
 		e := calEntry{
-			Clock: calClock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
-			Length: "left open for " + calLength(it.length()), Titles: largestWorks([]*fact{it.fact}, 1, d.sessionURL),
+			Clock: clock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
+			Length: "left open for " + formatLength(it.length()), Titles: largestWorks([]*fact{it.fact}, 1, d.sessionURL),
 		}
 		at := 0
 		for at < len(out) && out[at].Clock <= e.Clock {
@@ -460,7 +446,7 @@ func (d *calDrawing) bars(g *calGrid) {
 	g.Open = len(open)
 	rows := d.rows(open, true)
 	for i, it := range open {
-		rows[i].Clock = it.Start.In(time.Local).Format("2 Jan")
+		rows[i].When = dayTime(it.Start)
 	}
 	g.OpenList = d.popover(calPopover{
 		Name: "Left open for 12 hours or more", Note: "These count as sessions, and their hours are left out.", Rows: rows,
@@ -484,7 +470,7 @@ func (d *calDrawing) bars(g *calGrid) {
 			taken[row][i] = true
 		}
 		title, plain := promptTitle(it.Prompt)
-		length := calLength(it.length())
+		length := formatLength(it.length())
 		g.Bars = append(g.Bars, calBar{
 			Title: title, Plain: plain, Length: length, URL: d.sessionURL(it.fact), Land: d.fam.land(*it.Place),
 			Before: it.Start.Before(p.Start), Next: it.End.After(p.End),
@@ -561,7 +547,7 @@ func (d *calDrawing) month(first time.Time, segs map[string][]*calSegment, limit
 		Weekdays: calWeekdays, Name: first.Format("January"), URL: d.links.at(calMonth, end.AddDate(0, 0, -1)),
 		Future: first.After(d.period.Today), Hours: calHours(d.work.hoursIn(first, end)),
 	}
-	day := first.AddDate(0, 0, -((int(first.Weekday()) + 6) % 7))
+	day := first.AddDate(0, 0, -sinceMonday(first))
 	for day.Before(end) {
 		week := make([]calDate, 0, 7)
 		for range 7 {

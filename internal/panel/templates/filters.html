@@ -3,15 +3,13 @@
 {{define "filters"}}
 <form class="filters" method="get" action="{{.Action}}">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  <div class="windows" role="group" aria-label="Time window">
-    {{range .Windows}}<a href="{{.URL}}" title="{{.Title}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
-  </div>
+  {{template "choices" (list "Time window" .Windows)}}
   <div class="menus">
     {{range .Menus}}
       {{$param := .Param}}
       <details class="menu{{if .Active}} is-active{{end}}" data-popup data-param="{{.Param}}">
         <summary aria-label="{{.Label}}: {{.Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
-        <div class="menu-pop">
+        <div class="pop menu-pop">
           {{if .Search}}<input class="input menu-find" type="search" placeholder="Find" aria-label="Find in {{.Label}}" autocomplete="off">{{end}}
           <div class="menu-list" role="group" aria-label="{{.Label}}">
             {{range .Options}}
@@ -31,7 +29,7 @@
     {{range .Active}}
       <a class="chip" href="{{.RemoveURL}}" title="Remove this filter"><span class="chip-label">{{.Label}}</span> <span class="chip-value">{{.Value}}</span>{{template "i-close"}}</a>
     {{end}}
-    {{if .Clear}}<a class="clear-all" href="{{.Clear}}">Clear all</a>{{end}}
+    {{if .Clear}}<a class="link-btn" href="{{.Clear}}">Clear all</a>{{end}}
   </div>
 {{end}}
 {{end}}

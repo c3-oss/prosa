@@ -101,11 +101,11 @@ func TestSidePanelRendersCostQualityMarkers(t *testing.T) {
 	usd := 1.25
 	views, err := loadViews()
 	require.NoError(t, err)
-	for _, tc := range []struct{ status, label string }{
-		{session.CostCalculated, "$1.25"},
-		{session.CostEstimated, "~$1.25"},
-		{session.CostPartial, "$1.25 (partial)"},
-		{session.CostUnavailable, "n/a"},
+	for _, tc := range []struct{ status, value, label string }{
+		{session.CostCalculated, "$1.25", "$1.25"},
+		{session.CostEstimated, "~$1.25", "~$1.25"},
+		{session.CostPartial, "$1.25", "$1.25 (partial)"},
+		{session.CostUnavailable, "", "n/a"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			source := &prosav1.Session{
@@ -116,17 +116,18 @@ func TestSidePanelRendersCostQualityMarkers(t *testing.T) {
 			if tc.status == session.CostUnavailable {
 				source.Cost.Usd = nil
 			}
-			data := sidePanelData{Session: source, Cost: costSummaryLabel(sessionCostSummary(source))}
+			cost := sessionCostSummary(source)
+			data := sidePanelData{Session: source, Cost: costSummaryLabel(cost), Spend: spendLabel(cost)}
 			var out bytes.Buffer
 			require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
 			body := out.String()
 			if tc.status == session.CostUnavailable {
-				require.Contains(t, body, `<dt>Estimated cost</dt><dd>No price for this model</dd>`)
-				require.NotContains(t, body, `title="Estimated cost"`)
+				require.Contains(t, body, `<dt>Spend, estimated</dt><dd>No price for this model</dd>`)
+				require.NotContains(t, body, "</b> spend</span>")
 				return
 			}
-			require.Contains(t, body, `<span title="Estimated cost"><b>`+tc.label+`</b></span>`)
-			require.Contains(t, body, `<dt>Estimated cost</dt><dd>`+tc.label+`</dd>`)
+			require.Contains(t, body, `<span title="`+tc.label+`"><b>`+tc.value+`</b> spend</span>`)
+			require.Contains(t, body, `<dt>Spend, estimated</dt><dd>`+tc.label+`</dd>`)
 		})
 	}
 }
