@@ -24,6 +24,39 @@ func TestNiceTop(t *testing.T) {
 	}
 }
 
+func TestTicksAreToldApart(t *testing.T) {
+	for _, tc := range []struct {
+		spec Spec
+		peak float64
+		want string
+	}{
+		{Spec{ValuePrefix: "$"}, 0.04, "$0 $0.01 $0.02 $0.03 $0.04"},
+		{Spec{ValuePrefix: "$"}, 0.0038, "$0 $0.001 $0.002 $0.003 $0.004"},
+		{Spec{ValuePrefix: "$"}, 7, "$0 $2.50 $5.00 $7.50"},
+		{Spec{ValuePrefix: "$"}, 1.4, "$0 $0.50 $1.00 $1.50"},
+		{Spec{ValueSuffix: "h"}, 0.75, "0h 1h"},
+		{Spec{ValueSuffix: " tokens"}, 4_600_000, "0 1m 2m 3m 4m 5m"},
+	} {
+		tc.spec.Labels, tc.spec.Datasets = []string{"a"}, []Dataset{{Name: "x", Values: []float64{tc.peak}}}
+		var got []string
+		for _, tick := range tc.spec.Plot().YTicks {
+			got = append(got, tick.Label)
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("ticks up to %v: %q, want %q", tc.peak, got, tc.want)
+		}
+	}
+	for peak := 0.001; peak < 1e10; peak *= 1.37 {
+		seen := map[string]bool{}
+		for _, tick := range (Spec{ValuePrefix: "$", Labels: []string{"a"}, Datasets: []Dataset{{Values: []float64{peak}}}}).Plot().YTicks {
+			if seen[tick.Label] {
+				t.Errorf("two ticks up to %v read %q", peak, tick.Label)
+			}
+			seen[tick.Label] = true
+		}
+	}
+}
+
 func TestPlotStacksAndTotals(t *testing.T) {
 	p := Spec{
 		Labels:      []string{"05-01", "05-02"},

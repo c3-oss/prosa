@@ -78,7 +78,7 @@ func (s Spec) Plot() Plot {
 		top, step = 100, 25
 	}
 	for v := 0.0; v <= top+step/2; v += step {
-		p.YTicks = append(p.YTicks, Tick{s.format(v, true), round(v / top * 100)})
+		p.YTicks = append(p.YTicks, Tick{s.tick(v, step), round(v / top * 100)})
 	}
 
 	base := make([]float64, n)
@@ -224,6 +224,35 @@ func niceTop(peak float64, whole bool) (top, step float64) {
 		}
 	}
 	return top, step
+}
+
+// tick writes a step of the scale with the digits that tell it from the next.
+func (s Spec) tick(v, step float64) string {
+	unit := 1.0
+	switch {
+	case v >= 1e9:
+		unit = 1e9
+	case v >= 1e6:
+		unit = 1e6
+	case v >= 1e4:
+		unit = 1e3
+	}
+	digits, scaled := 0, step/unit
+	for digits < 6 && math.Abs(scaled-math.Round(scaled)) > 1e-6 {
+		digits++
+		scaled *= 10
+	}
+	switch {
+	case v == 0 || digits == 0:
+		return s.format(v, true)
+	case s.ValuePrefix == "$" && unit == 1:
+		digits = max(digits, 2)
+	}
+	suffix := s.ValueSuffix
+	if strings.HasPrefix(suffix, " ") {
+		suffix = ""
+	}
+	return s.ValuePrefix + strconv.FormatFloat(v/unit, 'f', digits, 64) + map[float64]string{1e9: "b", 1e6: "m", 1e3: "k"}[unit] + suffix
 }
 
 func (s Spec) format(v float64, tick bool) string {
