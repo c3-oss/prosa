@@ -161,7 +161,9 @@ func agentsOf(c *prosav1.Card) string {
 	for _, a := range c.Agents {
 		name := a.Name
 		switch a.State {
-		case runs.Queued, runs.Running:
+		case runs.Queued:
+			name += " (starts)"
+		case runs.Running:
 			name += " (working)"
 		case runs.Waiting:
 			name += " (asks)"
@@ -382,7 +384,7 @@ func writeNote(w io.Writer, n *prosav1.CardNote) {
 	case "edited":
 		what = "changed the text"
 	case "limits":
-		what = "changed the limits"
+		what = "changed the limits" + limitsNote(n.Body)
 	case "started":
 		what = "started " + names
 	case "ended":
@@ -405,17 +407,27 @@ func writeNote(w io.Writer, n *prosav1.CardNote) {
 	}
 	fmt.Fprintf(w, "%s %s%s\n", render.StyleMuted.Render(n.CreatedAt.AsTime().Local().Format("Jan 02 15:04")), style.Render(who), what)
 	body := strings.TrimSpace(n.Body)
-	if n.Kind == "limits" && body != "" { // "edit · $2.00 · 8"
-		body += " turns"
-		if strings.HasSuffix(body, " 1 turns") {
-			body = strings.TrimSuffix(body, "s")
-		}
+	if n.Kind == "limits" {
+		body = ""
 	}
 	if body != "" {
 		for text := range strings.Lines(visible(body)) {
 			fmt.Fprintf(w, "%s %s\n", render.StyleRail.Render("│"), strings.TrimRight(text, "\n"))
 		}
 	}
+}
+
+// limitsNote puts "edit · $2.00 · 8" in words.
+func limitsNote(body string) string {
+	parts := strings.Split(visible(inLine(body)), " · ")
+	if len(parts) != 3 {
+		return ""
+	}
+	turns := parts[2] + " turns"
+	if parts[2] == "1" {
+		turns = "1 turn"
+	}
+	return fmt.Sprintf(" to %s, %s and %s", parts[0], parts[1], turns)
 }
 
 // cardHow says what a person can do now.

@@ -75,6 +75,22 @@ func TestAQuestionShowsTheWholeCommand(t *testing.T) {
 	require.Contains(t, out.String(), "│ Which color?\n│   1  red\n│   2  blue\n")
 }
 
+func TestLimitsAndStatesInWords(t *testing.T) {
+	var b bytes.Buffer
+	note := &prosav1.CardNote{Kind: "limits", By: &prosav1.Author{Name: "Marlow"}, CreatedAt: timestamppb.Now(), Body: "look · $0.40 · 8"}
+	writeNote(&b, note)
+	require.Contains(t, b.String(), "Marlow changed the limits to look, $0.40 and 8 turns\n")
+	require.NotContains(t, b.String(), "│")
+	note.Body = "edit · $2.00 · 1"
+	b.Reset()
+	writeNote(&b, note)
+	require.Contains(t, b.String(), "to edit, $2.00 and 1 turn\n")
+
+	require.Equal(t, "Quill (starts), Rook (working), Wren", agentsOf(&prosav1.Card{Agents: []*prosav1.CardAgent{
+		{Name: "Quill", State: runs.Queued}, {Name: "Rook", State: runs.Running}, {Name: "Wren", State: runs.Done},
+	}}))
+}
+
 func TestAFaceStaysTheSame(t *testing.T) {
 	require.Equal(t, faceFor("Rook"), faceFor("rook"))
 	require.NotEqual(t, faceFor("Rook"), faceFor("Wren"))
