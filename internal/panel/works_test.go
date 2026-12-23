@@ -47,23 +47,31 @@ func TestRanksTellWhoStandsForWhom(t *testing.T) {
 	}
 }
 
-// Each session of a long chain may be a block of its own.
+// Each session of a long chain may be a block of its own, and drawing four
+// times as many must not take sixteen times as long. Not parallel: it compares
+// times.
 func TestCalendarFollowsALongChainOnce(t *testing.T) {
-	t.Parallel()
-	const count = 20_000
 	at := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	facts := make([]*fact, count)
-	for i := range facts {
-		f := testFact(strconv.Itoa(i), "github.com/a/x", at.Add(time.Duration(i)*40*time.Minute), time.Minute, 1)
-		if i > 0 {
-			f.Parent = strconv.Itoa(i - 1)
+	draw := func(count int) time.Duration {
+		facts := make([]*fact, count)
+		for i := range facts {
+			f := testFact(strconv.Itoa(i), "github.com/a/x", at.Add(time.Duration(i)*40*time.Minute), time.Minute, 1)
+			if i > 0 {
+				f.Parent = strconv.Itoa(i - 1)
+			}
+			facts[count-1-i] = f
 		}
-		facts[count-1-i] = f
+		up := lineageOf(facts)
+		least := time.Hour
+		for range 3 {
+			began := time.Now()
+			w := newCalWork(facts, up, time.Time{})
+			w.segments(at.AddDate(0, 0, -1), at.AddDate(3, 0, 0))
+			least = min(least, time.Since(began))
+			require.Len(t, w.Blocks, count)
+		}
+		return least
 	}
-	up := lineageOf(facts)
-	began := time.Now()
-	w := newCalWork(facts, up, time.Time{})
-	require.Len(t, w.Blocks, count)
-	w.segments(at.AddDate(0, 0, -1), at.AddDate(3, 0, 0))
-	require.Less(t, time.Since(began), 2*time.Second)
+	few, many := draw(3000), draw(12_000)
+	require.Less(t, many, 10*few, "%s, then %s", few, many)
 }
