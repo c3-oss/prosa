@@ -291,5 +291,9 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "agent-group", render.TurnGroup{Fleet: f, Tools: calls}))
 	require.Contains(t, out.String(), "<span>1 of 2 found</span>")
-	require.Contains(t, out.String(), `<span class="spawn-name spawn-reason">No capacity left in this region</span>`)
+	require.Contains(t, out.String(), `<span class="spawn-name spawn-reason" data-whole>No capacity left in this region</span>`)
+	calls[2].Tool.Agent.Notice = true
+	out.Reset()
+	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "agent-group", render.TurnGroup{Fleet: f, Tools: calls}))
+	require.NotContains(t, out.String(), "data-whole", "the output below has the reason too")
 }
