@@ -102,7 +102,10 @@ func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[pr
 	// concurrent. The temp lives in the process-global TempDir, so the lock
 	// is package-global too.
 	tmpPath := pushChunkTempPath(deviceID, sess)
-	unlock := pushChunkLocks.lock(tmpPath)
+	unlock, err := pushChunkLocks.lock(ctx, tmpPath)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeCanceled, err)
+	}
 	defer unlock()
 
 	// Opportunistically reap staging files from uploads that were abandoned
@@ -273,32 +276,40 @@ type keyedMutex struct {
 }
 
 type keyedMutexEntry struct {
-	mu   sync.Mutex
+	held chan struct{}
 	refs int
 }
 
-func (k *keyedMutex) lock(key string) func() {
+// lock waits for the key as long as ctx lasts.
+func (k *keyedMutex) lock(ctx context.Context, key string) (unlock func(), err error) {
 	k.mu.Lock()
 	if k.m == nil {
 		k.m = make(map[string]*keyedMutexEntry)
 	}
 	e := k.m[key]
 	if e == nil {
-		e = &keyedMutexEntry{}
+		e = &keyedMutexEntry{held: make(chan struct{}, 1)}
 		k.m[key] = e
 	}
 	e.refs++
 	k.mu.Unlock()
 
-	e.mu.Lock()
-	return func() {
-		e.mu.Unlock()
+	leave := func() {
 		k.mu.Lock()
-		e.refs--
-		if e.refs == 0 {
+		defer k.mu.Unlock()
+		if e.refs--; e.refs == 0 {
 			delete(k.m, key)
 		}
-		k.mu.Unlock()
+	}
+	select {
+	case e.held <- struct{}{}:
+		return func() {
+			<-e.held
+			leave()
+		}, nil
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
 	}
 }
 
@@ -344,14 +355,19 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 }
 
 func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	defer pushLocks.lock(sess.Id)()
-	if err := ctx.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeCanceled, err)
-	}
 	// The transcript may replace an older one, so the metadata has to follow.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushFinishLimit)
+	ctx, cancel := h.detached(ctx, pushFinishLimit)
 	defer cancel()
-	defer context.AfterFunc(h.closing, cancel)()
+	unlock, err := pushLocks.lock(ctx, sess.Id)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("wait for another push of the session: %w", err))
+	}
+	defer unlock()
+	if current, err := h.pushAlreadyCurrent(ctx, sess); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	} else if current { // by the push before
+		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
+	}
 
 	started := sess.StartedAt.AsTime().UTC()
 	key := rawKey(deviceID, sess.Agent, sess.Id, started)
@@ -366,6 +382,13 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		objectIsNew = !exists
 	}
 
+	if !objectIsNew {
+		// No hash is sure from here until the row has the new one, so no push is
+		// skipped and no client removes its copy.
+		if _, err := h.Pool.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id = $1`, sess.Id); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("release the stored hash: %w", err))
+		}
+	}
 	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
@@ -463,7 +486,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 // ingestion transaction. The WHERE guard keeps a burst of pushes from the
 // same device from repeatedly updating and locking the same devices row.
 func (h *SessionsHandler) touchDeviceLastSync(ctx context.Context, deviceID string, now time.Time) {
-	touchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	touchCtx, cancel := h.detached(ctx, 2*time.Second)
 	defer cancel()
 	threshold := now.Add(-deviceLastSyncMinInterval)
 	if _, err := h.Pool.Exec(

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,3 +28,14 @@ func NewSessionsHandler(pool *pgxpool.Pool, obj *storage.ObjectStore) *SessionsH
 
 // Close ends the pushes that go on without their client.
 func (h *SessionsHandler) Close() { h.close() }
+
+// detached is a context that outlives the client, but neither limit nor the
+// handler.
+func (h *SessionsHandler) detached(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	stop := context.AfterFunc(h.closing, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}

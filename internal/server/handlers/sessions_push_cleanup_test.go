@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net"
@@ -12,9 +11,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -132,16 +133,7 @@ func TestPushGoesOnWithoutItsClient(t *testing.T) {
 	pool := newHandlersPostgresPool(t, ctx)
 	obj, fake := newTestObjectStoreWithFake(t)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	_, handler := prosav1connect.NewSessionsServiceHandler(
-		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
-	)
-	ended := make(chan struct{}, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		context.AfterFunc(r.Context(), func() { ended <- struct{}{} })
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	client := prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
+	client, ended := newWatchedClient(t, pool, obj)
 	pushKindSession(t, ctx, client, "bearer-a", "one", "parent", "old")
 	<-ended
 
@@ -175,6 +167,21 @@ func TestPushGoesOnWithoutItsClient(t *testing.T) {
 	require.Equal(t, "new", string(raw))
 }
 
+// newWatchedClient also tells when the context of each request ends.
+func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
+	t.Helper()
+	_, handler := prosav1connect.NewSessionsServiceHandler(
+		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
+	)
+	ended := make(chan struct{}, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		context.AfterFunc(r.Context(), func() { ended <- struct{}{} })
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL), ended
+}
+
 func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, adminToken string) prosav1connect.SessionsServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -190,21 +197,37 @@ func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, a
 	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL)
 }
 
-// deafConn loses the answers of the database once a commit is under way.
+// beforeQuery runs on the way to the database.
+type beforeQuery func(sql string)
+
+func (f beforeQuery) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	f(q.SQL)
+	return ctx
+}
+
+func (beforeQuery) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// tracedPool is another pool of the same database.
+func tracedPool(t *testing.T, ctx context.Context, pool *pgxpool.Pool, before beforeQuery, change func(*pgxpool.Config)) *pgxpool.Pool {
+	t.Helper()
+	cfg := pool.Config()
+	cfg.ConnConfig.Tracer = before
+	if change != nil {
+		change(cfg)
+	}
+	traced, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(traced.Close)
+	return traced
+}
+
+// deafConn loses what the database answers.
 type deafConn struct {
 	net.Conn
-	armed *atomic.Bool
-	deaf  atomic.Bool
+	deaf *atomic.Bool
 }
 
-func (c *deafConn) Write(b []byte) (int, error) {
-	if c.armed.Load() && bytes.Contains(b, []byte("commit\x00")) {
-		c.deaf.Store(true)
-	}
-	return c.Conn.Write(b)
-}
-
-func (c *deafConn) Read(b []byte) (int, error) {
+func (c deafConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if err == nil && c.deaf.Load() {
 		return 0, io.ErrUnexpectedEOF
@@ -219,22 +242,19 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	pool := newHandlersPostgresPool(t, ctx)
 	obj, fake := newTestObjectStoreWithFake(t)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	var armed atomic.Bool
-	cfg := pool.Config()
-	dial := cfg.ConnConfig.DialFunc
-	cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := dial(ctx, network, addr)
-		return &deafConn{Conn: conn, armed: &armed}, err
-	}
-	deaf, err := pgxpool.NewWithConfig(ctx, cfg)
-	require.NoError(t, err)
-	t.Cleanup(deaf.Close)
-	client := newPushClient(t, deaf, obj, "admin-token")
+	var deaf atomic.Bool
+	losing := tracedPool(t, ctx, pool, func(sql string) { deaf.Store(sql == "commit") }, func(cfg *pgxpool.Config) {
+		dial := cfg.ConnConfig.DialFunc
+		cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			return deafConn{conn, &deaf}, err
+		}
+	})
+	client := newPushClient(t, losing, obj, "admin-token")
 
-	armed.Store(true)
-	_, err = client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
+	_, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
-	armed.Store(false)
+	deaf.Store(false)
 	var hash string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT last_hash FROM sync_state WHERE session_id = 'one'`).Scan(&hash))
 	require.Equal(t, sha256Hex([]byte("raw")), hash)
@@ -253,20 +273,18 @@ func TestPushStoresWithoutItsClient(t *testing.T) {
 	pool := newHandlersPostgresPool(t, ctx)
 	obj, fake := newTestObjectStoreWithFake(t)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
-	client := newPushClient(t, pool, obj, "admin-token")
+	client, ended := newWatchedClient(t, pool, obj)
 	pushKindSession(t, ctx, client, "bearer-a", "one", "", "old")
+	<-ended
 
 	calling, hangUp := context.WithCancel(ctx)
 	defer hangUp()
-	answer := make(chan struct{})
 	fake.stored = func() {
 		hangUp()
-		<-answer
+		<-ended // the server knows
 	}
 	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
 	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-	time.Sleep(50 * time.Millisecond) // for the server to know
-	close(answer)
 	require.Eventually(t, func() bool {
 		var hash string
 		require.NoError(t, pool.QueryRow(ctx, `SELECT last_hash FROM sync_state WHERE session_id = 'one'`).Scan(&hash))
@@ -285,12 +303,12 @@ func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 	_, err := pool.Exec(ctx, `ALTER TABLE turns ADD CONSTRAINT polite CHECK (content <> 'bad')`)
 	require.NoError(t, err)
 
-	first, second := make(chan struct{}), make(chan struct{})
+	first := make(chan struct{})
 	var puts atomic.Int32
 	fake.stored = func() {
 		if puts.Add(1) == 1 {
 			close(first)
-			<-second
+			waitForPushes(t, "one", 2)
 		}
 	}
 	failed, pushed := make(chan error, 1), make(chan error, 1)
@@ -300,18 +318,115 @@ func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 		_, err := client.Push(ctx, req)
 		failed <- err
 	}()
-	<-first
+	select {
+	case <-first:
+	case err := <-failed:
+		t.Fatal(err)
+	}
 	go func() {
 		_, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "two"))
 		pushed <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // for the other to get as far as it can
-	close(second)
 	require.Error(t, <-failed)
 	require.NoError(t, <-pushed)
 	raw, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
 	require.True(t, found)
 	require.Equal(t, "two", string(raw))
+}
+
+// waitForPushes waits until n pushes of a session store it or wait to.
+func waitForPushes(t *testing.T, id string, n int) {
+	t.Helper()
+	assert.Eventually(t, func() bool {
+		pushLocks.mu.Lock()
+		defer pushLocks.mu.Unlock()
+		return pushLocks.m[id] != nil && pushLocks.m[id].refs == n
+	}, 5*time.Second, time.Millisecond)
+}
+
+// A push that fails after its transcript replaced the one before leaves no hash,
+// so that the one before can come again.
+func TestPushBringsBackWhatAFailedOneReplaced(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, obj, "admin-token")
+	_, err := pool.Exec(ctx, `ALTER TABLE turns ADD CONSTRAINT polite CHECK (content <> 'bad')`)
+	require.NoError(t, err)
+	known := func() string {
+		req := connect.NewRequest(&prosav1.ManifestRequest{})
+		req.Header().Set("Authorization", "Bearer bearer-a")
+		resp, err := client.Manifest(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Entries, 1)
+		return resp.Msg.Entries[0].RawHash
+	}
+	pushKindSession(t, ctx, client, "bearer-a", "one", "", "old")
+	require.Equal(t, sha256Hex([]byte("old")), known())
+
+	bad := kindSessionPush("bearer-a", "one", "", "new")
+	bad.Msg.Turns[0].Content = "bad"
+	_, err = client.Push(ctx, bad)
+	require.Error(t, err)
+	require.Empty(t, known(), "nothing for prune to go by")
+
+	again, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "old"))
+	require.NoError(t, err)
+	require.False(t, again.Msg.Skipped)
+	raw, found := fake.object(rawKey("device-a", "codex", "one", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)))
+	require.True(t, found)
+	require.Equal(t, "old", string(raw))
+	require.Equal(t, sha256Hex([]byte("old")), known())
+}
+
+// The same transcript twice at once is stored once.
+func TestPushLooksAgainAfterItWaited(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	obj, fake := newTestObjectStoreWithFake(t)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	client := newPushClient(t, pool, obj, "admin-token")
+	var puts atomic.Int32
+	fake.stored = func() {
+		puts.Add(1)
+		waitForPushes(t, "one", 2)
+	}
+	pushed := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := client.Push(ctx, kindSessionPush("bearer-a", "one", "", "raw"))
+			pushed <- err
+		}()
+	}
+	require.NoError(t, <-pushed)
+	require.NoError(t, <-pushed)
+	require.EqualValues(t, 1, puts.Load())
+}
+
+func TestDetachedWorkEndsWithTheHandler(t *testing.T) {
+	t.Parallel()
+	h := NewSessionsHandler(nil, nil)
+	gone, hangUp := context.WithCancel(t.Context())
+	ctx, cancel := h.detached(gone, time.Hour)
+	defer cancel()
+	hangUp()
+	require.NoError(t, ctx.Err())
+	h.Close()
+	<-ctx.Done()
+}
+
+func TestKeyedMutexWaitsAsLongAsItsContext(t *testing.T) {
+	t.Parallel()
+	var k keyedMutex
+	unlock, err := k.lock(t.Context(), "one")
+	require.NoError(t, err)
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = k.lock(gone, "one")
+	require.ErrorIs(t, err, context.Canceled)
+	unlock()
+	require.Empty(t, k.m)
 }
 
 // A push that waits for another transaction does not hold up a server that
