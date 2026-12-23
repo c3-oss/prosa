@@ -133,7 +133,7 @@ func (v *viewer) unseen() string {
 	case len(ids) == 1:
 		return "You see " + possessive(v.whose()) + " figures: when, for how long, project, tokens and spend. What was said stays with them."
 	}
-	return "Of " + pluralizeInt(figures, "person", "people") + " here you see the figures only. What was said stays with them."
+	return "You see only the figures of " + pluralizeInt(figures, "person", "people") + " here. What was said stays with them."
 }
 
 func possessive(name string) string {

@@ -22,13 +22,13 @@
         <form method="post" action="/join/answer">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
           <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">Join {{.Name}}</button>
-          <button class="btn btn-quiet btn-large" type="submit" name="answer" value="no">Decline</button>
+          <button class="btn btn-large" type="submit" name="answer" value="no">Decline</button>
         </form>
       </section>
     {{else}}
       <h1>No invitations</h1>
     {{end}}
-    {{if .Home}}<a class="btn btn-large" href="/">Not now</a>{{else}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-large" type="submit">Log out</button></form>{{end}}
+    {{if .Home}}<a class="btn btn-quiet btn-large" href="/">Not now</a>{{else}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-quiet btn-large" type="submit">Log out</button></form>{{end}}
   </main>
 </body>
 </html>{{end}}

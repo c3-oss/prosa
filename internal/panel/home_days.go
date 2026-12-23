@@ -160,6 +160,9 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 			}
 			if dp.Works = works; rest > 0 {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
+				if len(works) == 0 {
+					dp.More = pluralizeInt(rest, "session", "sessions")
+				}
 			}
 			if ps.Sessions == 0 {
 				dp.More = "Started earlier that day"
