@@ -38,9 +38,9 @@ async function findPages() {
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
     ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
-    '/profiles?last=30d', '/devices?last=30d', '/settings', '/nowhere', '/cli/authorize?request_id=none',
+    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
-    await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
@@ -181,6 +181,12 @@ async function save(field, value) {
   const res = await get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
   if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
 }
+async function windowOf(path) {
+  const res = await get(path);
+  if (res.status !== 200) throw new Error(`${path} answers with the status ${res.status}.`);
+  return (await res.text()).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
+}
+let noDevices = false;
 async function readSettings() {
   const page = await (await get('/settings')).text();
   const chosen = name => page.match(new RegExp(`name="${name}" value="([^"]+)" checked`))?.[1];
@@ -189,11 +195,15 @@ async function readSettings() {
   if (!token || !shape || !language) throw new Error('Settings does not say which shape and language are chosen.');
   undo.push(() => save('shape', shape), () => save('language', language));
 
-  const project = (await (await get('/projects')).text()).match(/class="tile [^>]*href="([^"?]+)/)?.[1];
-  for (const path of ['/?view=log', '/sessions', '/projects', '/insights', '/profiles', '/devices', project]) {
-    const address = path && new URL((path === '/?view=log' ? path + '&' : path + '?') + 'last=', base);
-    const last = path && (await (await get(path)).text()).match(/last=(\w+)[^>]*aria-current="true"/)?.[1];
-    if (last) undo.push(() => get(address.pathname + address.search + last));
+  // Each page keeps a window of its own. A project's page has it at any address.
+  for (const path of ['/?view=log', '/sessions', '/projects', '/insights', '/profiles', '/devices', '/projects/no-project']) {
+    const last = await windowOf(path);
+    if (!last && path === '/devices') noDevices = true; // the page is empty then
+    else if (!last) throw new Error(`${path} does not say its window.`);
+    else undo.push(async () => {
+      await get(path + (path.includes('?') ? '&' : '?') + 'last=' + last);
+      if (await windowOf(path) !== last) throw new Error(`The panel did not save the window ${last} of ${path}.`);
+    });
   }
 }
 
