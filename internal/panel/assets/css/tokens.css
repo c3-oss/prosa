@@ -21,7 +21,6 @@
   --space-8: 72px;
 
   --control: 34px;
-  --bubble-radius: 12px;
 
   --duration-fast: 90ms;
   --duration-base: 160ms;
@@ -47,6 +46,7 @@
   --radius-small: 2px;
   --radius-tile: 0px;
   --radius-panel: 0px;
+  --bubble-radius: 3px;
   --plate-inset: 0px;
   --tile-gap: 2px;
   --tile-type: 1;
