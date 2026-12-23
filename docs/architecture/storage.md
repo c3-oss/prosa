@@ -1,0 +1,163 @@
+# Architecture: raw files
+
+`internal/server/rawstore` keeps the raw file of every session as the agent wrote
+it. This page explains the design. How an owner sets it up is in
+[`../self-hosting.md`](../self-hosting.md#where-the-raw-files-go).
+
+Two rules come before everything else:
+
+- The last good copy of a file never goes, whatever fails in between.
+- The server says that it has a file only while it does. `prosa prune` deletes the
+  copy of a device on that word.
+
+## Backend
+
+A backend stores bytes under a key. `Backend` has six methods: `Prepare`, `Put`,
+`Open` (whole or a range), `Size`, `Remove` and `Close`. A file shows up whole or
+not at all, and what is wrong comes back as a `Problem`: a sentence that says what
+happened and one that says what to do.
+
+| Kind | How |
+| --- | --- |
+| `file` | Standard library, inside an `os.Root`. Writes to `.parts`, syncs, renames |
+| `s3` | `minio-go` |
+| `gs` | The JSON API over `net/http`, with `golang.org/x/oauth2/google` |
+| `azblob` | The REST API over `net/http`, signed here |
+| `sftp` | `golang.org/x/crypto/ssh` and `pkg/sftp`. Writes to `.parts`, renames |
+| `postgres` | Rows of 1 MB in `storage_blobs` |
+
+The official client of Google adds 25 MB to the server and the one of Azure 3 MB.
+The few calls that prosa needs are about 200 lines each. WebDAV, SMB and NFS are a
+mounted folder.
+
+`conformance_test.go` holds one set of tests, and every backend passes it against a
+real server or an emulator: whole reads and ranges, large files, overwriting,
+removing, missing files, a write that breaks off, two writers, odd names, wrong
+credentials, a full disk. `just test-storage` starts what it needs.
+
+## Place
+
+A place is a setting (`PROSA_STORAGE`, `PROSA_STORAGE_<NAME>`, or the
+`PROSA_S3_*` variables) with its backend. Settings come from the environment only.
+A panel that took addresses and passwords would need a store for secrets, and a
+stolen browser session could send every file elsewhere.
+
+**Identity.** Each place holds `prosa-place.json` with a random ID, and
+`storage_places` remembers it. So a bucket under another address is still the same
+place, two settings of one place are noticed, and a folder without its disk is not
+taken for an empty place. When the file is missing:
+
+| What is there | What happens |
+| --- | --- |
+| Never seen before | It gets an ID |
+| Files that sessions name | It gets its ID back |
+| None of the files that sessions name | Refused |
+| Nothing, and no session names it | A bucket gets its ID back, a disk is refused |
+
+Refused means that nothing is written until the files are back, or until the owner
+says that the place is meant to be empty (`AcceptEmpty`). That first notes every session
+whose file was there as missing, and only then uses the place again.
+
+**`raw_uri`** in `sessions` is the only record of where a file is. It is the `base`
+of a place followed by the key,
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`. Reads go wherever it
+points. Files under any other key are found too.
+
+**The current place** takes new files. It is the main one until the owner chooses
+another (`storage_choice`). The choice is in Postgres, so it holds for every server.
+One that does not know the chosen place refuses new files, because another server may
+have moved everything there.
+
+**Health.** The server looks at each place every 30 seconds, and every 5 while one
+has a problem. A main place that never worked stops the start. One that worked
+before does not: the server runs without it and recovers by itself.
+
+## Compression
+
+A packed file is a row of zstd frames with 256 KB of the original each, and a table
+of their sizes at the end: the
+[seekable format](https://github.com/facebook/zstd/blob/dev/contrib/seekable_format/zstd_seekable_compression_format.md)
+of the zstd project. `zstd -d` opens it without prosa, and a range opens only the
+frames it touches. `raw_hash` is always the hash of the original, and
+`raw_stored` says what the file takes.
+
+Made-up transcripts shrink three to five times, at 100 to 200 MB/s on one core,
+and the window of 64 KB that the panel asks for opens in under a millisecond.
+Compression is on for `PROSA_STORAGE*` and off for `PROSA_S3_*`, whose buckets may
+have other readers.
+
+There is no encryption by prosa itself. Postgres holds the same words in the clear,
+disks and clouds encrypt already, and a lost key would lose every file.
+
+## What the server vouches for
+
+`Manifest` tells a device which hashes the server has. It leaves out the hash of a
+session whose file has a problem, and of every session in a place that no setting
+names or that was found empty (`Held`). The device then keeps its copy and sends it
+again.
+
+`ConfirmRaw` goes further: the server reads the file whole and compares it, there and
+then. `prosa prune` asks this for each session right before it deletes the local file.
+
+## Jobs
+
+A move, a check and the removal of old copies are rows in `storage_jobs`. One runs
+at a time. Whoever holds its lease works on it: a server, or the command line while
+it follows the job. When that process dies, the next one goes on 15 seconds later.
+
+**Move** sends new files to the target first, then goes over every session whose
+`raw_uri` is elsewhere, so it needs no list of its own. For each file it:
+
+1. reads it and compares it with `raw_hash`,
+2. writes it under a new key, reads it back and compares again,
+3. changes the row if it still names the old file, and notes the old copy in
+   `storage_copies`,
+4. removes the old copy, if that was asked.
+
+**Check** reads every file, or only looks at sizes. One that is missing or damaged is
+repaired from an old copy when a good one is left. Otherwise it goes into
+`storage_problems`, and `sync_state.last_hash` of its session is emptied. From then
+on the manifest no longer confirms the file: `prosa prune` keeps the device's copy,
+and the next `prosa sync` sends it again. Only a whole read clears a problem.
+
+**Clean** removes old copies. It reads the file that took the place of each one
+first, because this may be the last good copy.
+
+Trouble with a place says nothing about its files, so a job waits until the place is
+back.
+
+## Locks
+
+Postgres advisory locks keep pushes, jobs and servers out of each other's way:
+
+| Lock | Held by | For |
+| --- | --- | --- |
+| `hashtext(session)` | push, move, repair, removal | one change of `raw_uri` at a time; also asked when a commit got no answer |
+| `(2, 0)` shared | a push while it commits | the current place stays while it does. If it changed during the upload, the push stores its file again |
+| `(2, 0)` | choosing a place, starting a move | waits for those pushes, so a move sees their files |
+| `(3, 0)` | giving a place its ID | two servers that start together agree on one |
+
+A file is marked `going` in `storage_copies` before it is removed. A removal whose
+answer was lost may still arrive, so a repair does not use such a copy.
+
+## Tables
+
+| Table | What it holds |
+| --- | --- |
+| `storage_places` | ID, `base`, address and name of each place |
+| `storage_choice` | The place for new files, when the owner chose one |
+| `storage_jobs` | Kind, state, progress and lease of each job |
+| `storage_problems` | Sessions whose file is missing, damaged or out of reach |
+| `storage_copies` | Files that no session names anymore |
+| `storage_blobs` | The files themselves, for the `postgres` place |
+
+## Not here
+
+- Files that no session names and no table knows, from a server that died between
+  writing a file and its row. They take room and do no harm.
+- Rules that move files by age, or a place for each project.
+
+## Adding a backend
+
+Implement `Backend`, give it a scheme in `address.go`, and add it to `TestBackends`
+and to `docker-compose.test.yml`.

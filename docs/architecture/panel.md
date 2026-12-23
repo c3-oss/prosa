@@ -21,7 +21,7 @@ A small server-rendered web app:
   classes, so a theme change needs no redraw.
 - **SSE** for the count of new and changed sessions.
 - **Connect-Go client** to talk to `prosa-server`. The panel does not touch
-  Postgres or S3 directly.
+  Postgres or the raw files directly.
 
 The panel is single-binary distributable. `go build ./cmd/prosa-panel`
 produces a runnable artifact with all assets embedded.

@@ -18,7 +18,7 @@ github.com/c3-oss/prosa
 ├── internal/            private to the module
 │   ├── cli/             CLI commands, rendering, spinner
 │   ├── store/           SQLite (local store) — open, migrate, queries
-│   ├── server/          Postgres + S3 + Connect handlers
+│   ├── server/          Postgres, raw files, Connect handlers
 │   ├── panel/           html/template + HTMX views
 │   ├── importers/       per-agent implementations
 │   ├── paths/           XDG-aware filesystem layout
@@ -39,7 +39,8 @@ direct CLI ↔ panel communication. Each binary is independently deployable.
 | Lane | Doc |
 | --- | --- |
 | CLI internals — subcommands, flags, render pipeline | [cli.md](cli.md) |
-| Server internals — HTTP, Connect, schema, S3 | [server.md](server.md) |
+| Server internals — HTTP, Connect, schema | [server.md](server.md) |
+| Raw files on the server: places, moves, checks, compression | [storage.md](storage.md) |
 | Panel internals — templates, HTMX, OAuth, SSE | [panel.md](panel.md) |
 | Importer plugin interface and contract | [importers.md](importers.md) |
 | Local store — SQLite schema, FTS5, raw layout, sync_state | [store.md](store.md) |
@@ -78,8 +79,8 @@ see [`../usage.md`](../usage.md).
                                                 │           │
                                                 ▼           ▼
                                        ┌────────────┐  ┌─────────┐
-                                       │  Postgres  │  │   S3    │
-                                       │   + FTS    │  │  bucket │
+                                       │  Postgres  │  │  raw    │
+                                       │   + FTS    │  │  files  │
                                        └─────┬──────┘  └─────────┘
                                               │
                                               ▼

@@ -49,6 +49,7 @@ The full recipe set is in [`../.justfile`](../.justfile). Highlights:
 | `just run -- <args>` | builds then runs `./bin/prosa <args>` |
 | `just test` | `go test ./...` |
 | `just test-race` | `go test -race -count=1 ./...` |
+| `just test-storage` | raw file tests against S3, Google Cloud, Azure and SFTP servers in Docker, and on a full disk |
 | `just cover` | coverage profile + per-function summary |
 | `just vet` | `go vet ./...` |
 | `just lint` | `golangci-lint run ./...` |
