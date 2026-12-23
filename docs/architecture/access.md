@@ -91,9 +91,11 @@ another one, and whether that includes sessions. For each call:
    `TestEveryProcedureHasARule`.
 2. The interceptor finds the caller and their `Scope`: whose sessions they read,
    and of whom they see figures. Nothing of this is kept between calls, so a
-   change holds from the next one on. Live events look again before each batch,
-   and a push again when it saves.
-3. The handler queries through `Scope.Reader`. It puts a common table expression
+   change holds from the next one on. Live events look again before each batch.
+3. Whatever saves a session, or gives out a token, looks once more under a lock
+   that a change to the organization also takes (`auth.Hold`). So nothing that was
+   on its way lands after someone was removed.
+4. The handler queries through `Scope.Reader`. It puts a common table expression
    named `sessions` before the query, with the allowed rows, and with the columns
    that figures do not have already empty. The tables of turns, tools, kinds,
    usage and devices get the same. A filter, a sort, a search or a count works on
@@ -118,12 +120,13 @@ and a new one has to be on one of two lists there.
 - An **invitation** is for an address, with a role and teams. It opens nothing by
   itself. The person signs in with a verified address, reads who would see their
   sessions, and accepts or declines. Changing an invitation makes it a new one,
-  so nobody accepts what they did not read.
+  and a change of who would see them asks for the answer again, so nobody accepts
+  what they did not read.
 - Someone who **leaves** or is removed loses the panel, their devices and their
   app tokens at once, and any invitation or login that is not finished. Their
   sessions stay, for whoever could see them. An owner can delete those for good.
-  The computer still has them, so one that is sent again is Only you. Coming back takes a new invitation and a new login on
-  each device.
+  The computer still has them, so one that is sent again is Only you. Coming back
+  takes a new invitation and a new login on each device.
 - A **device** belongs to one person in one organization. The same computer can
   log in for another one, and gets a second entry. On approval in a shared
   organization, the person chooses if what the computer has from before, and
@@ -132,8 +135,8 @@ and a new one has to be on one of two lists there.
   computer logs in to another one, sync says how many it leaves where they are.
   For that, a device gets the IDs of its person's sessions from the same computer
   in every organization, also in one they left. It gets nothing else about them.
-- **Renaming** changes only the name.
-  **Deleting a team** deletes its rules, so it never shows anyone more.
+- **Renaming** changes only the name. **Deleting a team** deletes its rules, so it
+  never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration
   `0030` gives them everything there was.
 

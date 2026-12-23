@@ -163,17 +163,22 @@ func (s *Service) Approve(ctx context.Context, caller Caller, requestID string, 
 	if err != nil {
 		return ApproveResult{}, err
 	}
-	tag, err := s.Pool.Exec(ctx, `
-		UPDATE auth_codes
-		SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
-		    private_before = CASE WHEN $8 THEN $3::timestamptz END
-		WHERE request_id = $4 AND state = $5
-	`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, keepEarlier)
-	if err != nil {
+	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE auth_codes
+			SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
+			    private_before = CASE WHEN $8 THEN $3::timestamptz END
+			WHERE request_id = $4 AND state = $5
+		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, keepEarlier)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = errors.New("request no longer pending")
+		}
+		return err
+	}); err != nil {
 		return ApproveResult{}, fmt.Errorf("approve request: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ApproveResult{}, errors.New("request no longer pending")
 	}
 	return ApproveResult{
 		Code:        code,
@@ -202,6 +207,21 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		expiresAt                                               time.Time
 		privateBefore                                           *time.Time
 	)
+	// The organization is locked before the code, as in a removal.
+	var approvedIn, approvedBy *string
+	err = tx.QueryRow(ctx, `SELECT organization_id, person_id FROM auth_codes WHERE code = $1`, code).Scan(&approvedIn, &approvedBy)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ExchangeResult{}, err
+	}
+	if approvedIn != nil && approvedBy != nil {
+		err := Hold(ctx, tx, *approvedIn, *approvedBy)
+		if errors.Is(err, ErrNoOrganization) {
+			return ExchangeResult{}, errors.New("the person who approved this is no longer in the organization")
+		}
+		if err != nil {
+			return ExchangeResult{}, err
+		}
+	}
 	err = tx.QueryRow(ctx, `
 		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at,
 		       COALESCE(organization_id, ''), COALESCE(person_id, ''), private_before
@@ -268,19 +288,6 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 // on it, so that nobody takes over the device of someone else by naming it. The
 // first one has the fingerprint for an ID.
 func saveDevice(ctx context.Context, tx pgx.Tx, organization, person, hostname, fingerprint string, now time.Time, privateBefore *time.Time) (string, error) {
-	// Whoever removes the person waits, and then finds the new token.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, organization); err != nil {
-		return "", fmt.Errorf("lock organization: %w", err)
-	}
-	var in bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM organization_people WHERE organization_id = $1 AND person_id = $2 AND left_at IS NULL
-		)`, organization, person).Scan(&in); err != nil {
-		return "", fmt.Errorf("check person: %w", err)
-	}
-	if !in {
-		return "", errors.New("the person who approved this is no longer in the organization")
-	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, hashtext($1))`, fingerprint); err != nil {
 		return "", fmt.Errorf("lock device: %w", err)
 	}

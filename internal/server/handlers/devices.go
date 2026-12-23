@@ -128,6 +128,9 @@ func (h *DevicesHandler) Revoke(ctx context.Context, req *connect.Request[prosav
 		return nil, err
 	}
 	err = pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
+		if err := auth.Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE devices SET revoked_at = NOW() WHERE id = $1 AND organization_id = $2 AND person_id = $3`,
 			target, caller.Organization, caller.Person)
 		if err != nil {

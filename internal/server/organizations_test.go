@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -221,30 +222,56 @@ func TestDeletedSessionsComeBackAsOnlyYou(t *testing.T) {
 	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'id-gil-other'`), "sharing it is up to them")
 }
 
-// A push that began before the removal ends in nothing.
-func TestRemovalStopsAPushOnItsWay(t *testing.T) {
+// during starts a call that waits for a change to the organization, makes the
+// change, and returns what the call says after it.
+func (w *world) during(change string, call func() int) int {
+	w.t.Helper()
+	tx, err := w.pool.Begin(w.t.Context())
+	require.NoError(w.t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	_, err = tx.Exec(w.t.Context(), `SELECT pg_advisory_xact_lock(5, hashtext('acme'))`)
+	require.NoError(w.t, err)
+
+	out := make(chan int, 1)
+	go func() { out <- call() }()
+	require.Eventually(w.t, func() bool {
+		return len(out) > 0 || w.one(`SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 5 AND NOT granted`) != "0"
+	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
+	_, err = tx.Exec(w.t.Context(), change)
+	require.NoError(w.t, err)
+	require.NoError(w.t, tx.Commit(w.t.Context()))
+	return <-out
+}
+
+// What a person began before they were removed ends in nothing.
+func TestRemovalStopsWhatIsOnItsWay(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	tx, err := w.pool.Begin(t.Context())
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(t.Context()) }()
-	_, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(5, hashtext('acme'))`)
-	require.NoError(t, err)
+	const gone = `UPDATE organization_people SET left_at = NOW() WHERE organization_id = 'acme' AND person_id = 'davi'`
+	back := func() { w.exec(`UPDATE organization_people SET left_at = NULL WHERE person_id = 'davi'`) }
+	davi := panel("davi", "acme")
+	call := func(procedure, body string) func() int {
+		return func() int { status, _ := w.call(davi, "/prosa.v1."+procedure, body); return status }
+	}
+	push := func() int { status, _ := w.push("davi", "on-its-way", ""); return status }
 
-	pushed := make(chan int, 1)
-	go func() {
-		status, _ := w.push("davi", "on-its-way", "")
-		pushed <- status
-	}()
-	require.Eventually(t, func() bool {
-		return w.one(`SELECT COUNT(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
-			WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`) != "0"
-	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
-	_, err = tx.Exec(t.Context(), `UPDATE organization_people SET left_at = NOW() WHERE organization_id = 'acme' AND person_id = 'davi'`)
-	require.NoError(t, err)
-	require.NoError(t, tx.Commit(t.Context()))
-	require.Equal(t, http.StatusUnauthorized, <-pushed)
+	require.Equal(t, http.StatusUnauthorized, w.during(gone, push))
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE id = 'on-its-way'`))
+	back()
+	require.NotEqual(t, http.StatusOK, w.during(gone, call("SessionsService/SetPrivate", `{"id":"id-hidden-davi"}`)))
+	require.Equal(t, "true", w.one(`SELECT private FROM sessions WHERE id = 'id-hidden-davi'`))
+	back()
+	require.NotEqual(t, http.StatusOK, w.during(gone, call("AppTokensService/Create", `{"name":"late"}`)))
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM app_tokens WHERE name = 'late'`))
+	back()
+	begun := w.can(who{}, "/prosa.v1.AuthService/BeginLogin", `{"hostname":"h","deviceFingerprint":"late","codeChallenge":"c","redirectUri":"http://127.0.0.1:9/callback","clientState":"s"}`)
+	require.NotEqual(t, http.StatusOK, w.during(gone, call("AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q}`, field(t, begun, "requestId")))))
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM auth_codes WHERE state = 'APPROVED'`))
+	back()
+
+	// The computer is logged out while it sends, and logs in again.
+	w.exec(`INSERT INTO device_tokens(token_hash, device_id) VALUES ('new', 'device-davi')`)
+	require.Equal(t, http.StatusUnauthorized, w.during(`UPDATE device_tokens SET revoked_at = NOW() WHERE device_id = 'device-davi' AND token_hash <> 'new'`, push))
 }
 
 // What a person does at the same time in two places goes one after the other.

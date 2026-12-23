@@ -462,17 +462,16 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
 }
 
-// stillIn refuses a device that lost its access while it was sending. Someone who
-// removes it, or deletes its sessions, waits for this push or comes before it.
+// stillIn refuses a device that lost its access while it was sending, also when
+// the computer has logged in again since.
 func stillIn(ctx context.Context, tx pgx.Tx, caller auth.Caller) error {
-	if err := beforeChanges(ctx, tx, caller.Organization); err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+	err := auth.Hold(ctx, tx, caller.Organization, caller.Person)
+	in := err == nil
+	if in {
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM device_tokens WHERE token_hash = $1 AND device_id = $2 AND revoked_at IS NULL)`,
+			caller.Token, caller.Device).Scan(&in)
 	}
-	var in bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM devices d JOIN organization_people op USING (organization_id, person_id)
-		WHERE d.id = $1 AND d.organization_id = $2 AND d.person_id = $3 AND d.revoked_at IS NULL AND op.left_at IS NULL)`,
-		caller.Device, caller.Organization, caller.Person).Scan(&in); err != nil {
+	if err != nil && !errors.Is(err, auth.ErrNoOrganization) {
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	if !in {

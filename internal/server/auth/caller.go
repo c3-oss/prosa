@@ -52,6 +52,7 @@ type Caller struct {
 	Role         string
 	Device       string
 	App          string
+	Token        string // the hash of the one a device or app called with
 	Scope        Scope
 }
 
@@ -262,8 +263,29 @@ func (s *Service) fromToken(ctx context.Context, query, bearer string) (Caller, 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, ErrUnknownToken
 	}
+	c.Token = HashBearer(bearer)
 	c.Scope = Scope{Organization: c.Organization, Person: c.Person, Own: true}
 	return c, err
+}
+
+// Hold makes changes to an organization wait for this transaction, and looks again
+// if the person is in it. Whatever lets somebody in or writes sessions does this
+// before any other lock, so that a removal is over for all of them and none wait
+// for each other.
+func Hold(ctx context.Context, tx pgx.Tx, organization, person string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, organization); err != nil {
+		return err
+	}
+	var in bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM organization_people WHERE organization_id = $1 AND person_id = $2 AND left_at IS NULL
+		)`, organization, person).Scan(&in); err != nil {
+		return err
+	}
+	if !in {
+		return ErrNoOrganization
+	}
+	return nil
 }
 
 // IsAdminToken compares in constant time.

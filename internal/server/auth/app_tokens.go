@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const appTokenPrefix = "prosa_app_"
@@ -37,10 +39,16 @@ func (s *Service) CreateAppToken(ctx context.Context, caller Caller, name string
 		return AppTokenRecord{}, "", err
 	}
 	createdAt := time.Now().UTC()
-	if _, err := s.Pool.Exec(ctx, `
-		INSERT INTO app_tokens(id, name, token_hash, created_at, organization_id, person_id)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, id, name, hash, createdAt, caller.Organization, caller.Person); err != nil {
+	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO app_tokens(id, name, token_hash, created_at, organization_id, person_id)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, id, name, hash, createdAt, caller.Organization, caller.Person)
+		return err
+	}); err != nil {
 		return AppTokenRecord{}, "", fmt.Errorf("insert app token: %w", err)
 	}
 	return AppTokenRecord{
