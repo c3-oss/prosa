@@ -32,11 +32,12 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
   prosa-server storage check              read every file and compare it with its hash
       --sizes                             only look whether each is there with its right size
   prosa-server storage clean              remove the old copies that moves have left
-  prosa-server storage accept <name>      say that a place is the right one, and use it again
+  prosa-server storage accept <name>      say that a place is the right one, and that no
+                                          other prosa uses it or starts in it now
   prosa-server storage pause|continue|stop
 
 Every command opens the places first. A new one gets a small file that says whose it is.
-A move, a check and a clean go on when this command ends, as long as the server runs.
+A move, a check and a clean go on when this command is interrupted, as long as a server runs.
 `
 
 // errFound ends a check that found something, so that a script can tell.
@@ -308,8 +309,7 @@ func (c storageCommand) follow(ctx context.Context, job *rawstore.Job, err error
 	for last := ""; ; {
 		now, err := c.files.Job(ctx, job.ID)
 		if ctx.Err() != nil {
-			c.say("\nThe %s goes on in the server. prosa-server storage pause pauses it.", job.Kind)
-			return nil
+			return ending(job)
 		}
 		if err != nil {
 			return err
@@ -339,6 +339,8 @@ func (c storageCommand) follow(ctx context.Context, job *rawstore.Job, err error
 // ending is what a script gets to know: only a job that did everything is no error.
 func ending(j *rawstore.Job) error {
 	switch {
+	case j.State == rawstore.Running:
+		return fmt.Errorf("the %s is not finished. A server that runs goes on with it, and so does prosa-server storage continue", j.Kind)
 	case j.State == rawstore.Paused:
 		return fmt.Errorf("the %s is paused and not finished. prosa-server storage continue goes on with it", j.Kind)
 	case j.State == rawstore.Stopped:

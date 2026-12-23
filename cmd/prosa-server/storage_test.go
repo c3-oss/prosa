@@ -13,4 +13,5 @@ func TestAScriptSeesWhatDidNotFinish(t *testing.T) {
 	require.ErrorIs(t, ending(&rawstore.Job{Kind: "check", State: rawstore.Done, Failed: 1}), errFound)
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Paused, Note: "It answered with an error."}), "not finished")
 	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Stopped}), "before its end")
+	require.ErrorContains(t, ending(&rawstore.Job{Kind: "move", State: rawstore.Running}), "is not finished", "the command was interrupted")
 }
