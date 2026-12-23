@@ -295,6 +295,7 @@ func storageGrowth(facts []*fact, by string, fam *families, names deviceNames) r
 	default:
 		for _, g := range groupFacts(facts, func(f *fact) string { return f.Agent }, strings.Compare) {
 			add(displayAgent(g.Key), agentColors.of(g.Key), withQuery("/sessions", url.Values{"agent": {g.Key}, "last": {"all"}}), g.Facts)
+			series[len(series)-1].Mark = agentMark(g.Key)
 		}
 	}
 	slices.SortStableFunc(series, func(a, b fleetSeries) int { return cmp.Compare(rawBytes(b.Facts), rawBytes(a.Facts)) })
@@ -348,7 +349,7 @@ func storageGrowth(facts []*fact, by string, fam *families, names deviceNames) r
 			values[i] += values[i-1]
 		}
 		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: values, Class: s.Class})
-		out.Legend = append(out.Legend, legendRow{Name: s.Name, Class: s.Class, Value: fileSize(rawBytes(s.Facts)), URL: s.URL})
+		out.Legend = append(out.Legend, legendRow{Name: s.Name, Mark: s.Mark, Class: s.Class, Value: fileSize(rawBytes(s.Facts)), URL: s.URL})
 	}
 	return out
 }

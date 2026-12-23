@@ -48,6 +48,10 @@
   display: none;
 }
 
+.storage-place .note + form {
+  margin-top: var(--space-3);
+}
+
 .storage-bad {
   margin-top: var(--space-2);
   color: var(--bad);
