@@ -147,9 +147,9 @@ viewer sees. Without it a page is about the viewer. One that the viewer does not
 see shows nothing. The choice goes to the server with each call, which narrows
 the scope and never widens it.
 
-When the server does not answer, someone who sees only their own sessions keeps
-the pages in memory for five minutes. Someone who sees others gets an error,
-because a rule may have changed.
+When the server does not answer, someone alone in their organization keeps the
+pages in memory for five minutes. With other people around it is an error, because
+a rule may have changed or the person may have been removed.
 
 ### Session index
 
