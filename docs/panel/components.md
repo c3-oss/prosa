@@ -222,7 +222,7 @@ nor the one of a parent.
   or follows the pointer over a block larger than 130 px.
 - `data-tip` holds the part of the text to set in bold. What comes after goes
   to a second paragraph, which shows whole. A text without one ends after eight
-  lines.
+  lines. In a window lower than its text, a balloon is as wide as it needs.
 - Blocks, icons and everything with `data-tip` open it when the focus arrives
   by key. The first `Esc` closes that balloon, or the one of a chart, and the
   next one what is behind it.

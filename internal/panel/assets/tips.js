@@ -65,6 +65,12 @@
   let stepped = false; // the focus moves by key
 
   const words = new MutationObserver(() => hold(held.block, held.at));
+  const covered = new MutationObserver(() => {
+    const title = under?.block.getAttribute('title');
+    if (!title) return;
+    under.title = title;
+    under.block.setAttribute('title', '');
+  });
 
   const landOf = block => [...block.classList].filter(c => /^[ft]\d+$/.test(c)).join(' ');
   const isColor = block => block.matches('.relief') || landOf(block) !== '';
@@ -122,6 +128,7 @@
     const land = landOf(block);
     open('is-balloon ' + (land && 'is-land ' + land), !held.at);
     tip.replaceChildren(...(block.dataset.date ? cellWords(block) : wordsOf(block, text)));
+    if (tip.offsetHeight > window.innerHeight - 12) tip.classList.add('is-wide');
     place();
   }
 
@@ -133,9 +140,11 @@
     uncover();
     under = { block, title };
     block.setAttribute('title', '');
+    covered.observe(block, { attributeFilter: ['title'] });
   }
 
   function uncover() {
+    covered.disconnect();
     if (under?.block.getAttribute('title') === '') {
       if (under.title === null) under.block.removeAttribute('title');
       else under.block.setAttribute('title', under.title);
@@ -218,10 +227,6 @@
   document.addEventListener('scroll', () => {
     if (held?.opened) held.at ? hush() : place();
   }, { capture: true, passive: true });
-  document.addEventListener('htmx:beforeHistorySave', () => {
-    leave();
-    tip?.remove();
-  });
   for (const type of ['htmx:afterSwap', 'htmx:historyRestore']) {
     document.addEventListener(type, () => { if (held && !held.block.isConnected) release(); });
   }

@@ -296,6 +296,11 @@
   background: var(--land);
 }
 
+/* In a window lower than its text. */
+.tip.is-wide {
+  max-width: calc(100vw - 12px);
+}
+
 .tip strong {
   font-weight: var(--w-bold);
 }
