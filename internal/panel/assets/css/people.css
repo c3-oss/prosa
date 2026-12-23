@@ -178,8 +178,7 @@
 }
 
 .rule-new .input {
-  width: auto;
-  max-width: 100%;
+  max-width: 260px;
 }
 
 .activity li {
@@ -229,8 +228,12 @@
     flex: 1 1 100%;
   }
 
-  .rule-new .input {
+  .rule-new > .pick {
     flex: 1 1 100%;
+  }
+
+  .rule-new .input {
+    max-width: none;
   }
 
   .page-people .setting-row {

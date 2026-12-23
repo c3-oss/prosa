@@ -69,8 +69,7 @@ type teamRow struct {
 
 // ruleForm is a new sentence as someone began it.
 type ruleForm struct {
-	Viewers, Seen []choice
-	Level         string
+	Viewers, Seen, Levels []choice
 }
 
 // viewerRow is someone who sees the person that looks at the page, and why.
@@ -314,7 +313,11 @@ func (o *peoplePage) newTeam() teamRow {
 
 func (o *peoplePage) newRule() ruleForm {
 	sent := o.form.of("/people/rule", "")
-	return ruleForm{Viewers: o.teamChoices(sent["viewer"]), Seen: o.teamChoices(sent["seen"]), Level: sent.Get("level")}
+	sessions := sent.Get("level") == seeSessions
+	return ruleForm{Viewers: o.teamChoices(sent["viewer"]), Seen: o.teamChoices(sent["seen"]), Levels: []choice{
+		{Value: seeFigures, Label: o.lang.T("figures // seen of a team"), Current: !sessions},
+		{Value: seeSessions, Label: o.lang.T("sessions // seen of a team"), Current: sessions},
+	}}
 }
 
 // everyone lists the people to choose for a team, those chosen already current.

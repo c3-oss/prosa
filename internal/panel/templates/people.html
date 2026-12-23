@@ -172,7 +172,7 @@
       {{template "form-of" .}}
       <select class="input" name="viewer" aria-label="{{t "Team that sees"}}" required><option value="">{{t "Choose a team"}}</option>{{range .NewRule.Viewers}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       <span>{{t "can see the // between a team and: figures, or sessions"}}</span>
-      <select class="input" name="level" aria-label="{{t "What they see"}}"><option value="figures">{{t "figures // seen of a team"}}</option><option value="sessions"{{if eq .NewRule.Level "sessions"}} selected{{end}}>{{t "sessions // seen of a team"}}</option></select>
+      {{template "pick-one" (list "level" (t "What they see") .NewRule.Levels)}}
       <span>{{t "of // between: figures, or sessions, and a team"}}</span>
       <select class="input" name="seen" aria-label="{{t "Team that is seen"}}" required><option value="">{{t "Choose a team"}}</option>{{range .NewRule.Seen}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       <button class="btn btn-primary" type="submit">{{t "Add"}}</button>
