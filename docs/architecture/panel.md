@@ -89,7 +89,8 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /projects/<slug>` — one project or folder
 - `GET /agents` — what needs you, the form that starts a run, and all runs.
   `?session=<id>` goes on with a session, `?again=<run>` fills in an earlier run
-  and `?change=<run>` changes a saved one.
+  and `?change=<run>` changes a saved one. The form sends along what the
+  machine allowed when it was drawn, and nothing starts if that changed since
 - `GET /agents/settings` — the choices of that form again, after one changed
 - `GET /agents/count` — how many runs need you, for the tab
 - `GET /agents/runs/<id>` — one run

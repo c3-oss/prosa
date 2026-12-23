@@ -64,6 +64,7 @@ in a field presses the first one, and this one does nothing. */}}
 {{/* run-settings is where, who and how. A choice draws it again. Dot is a composer. */}}
 {{define "run-settings"}}
 <div class="run-settings" id="run-settings">
+  <input type="hidden" name="terms" value="{{.Terms}}">
   {{with .Source}}
     <input type="hidden" name="session" value="{{.ID}}">
     <p class="run-source">{{if .Same}}{{rich "Goes on in the same session: [{title}]({url})" "title" .Title "url" .URL}}{{else}}{{rich "Starts a new session that knows what was said in [{title}]({url})" "title" .Title "url" .URL}}{{end}}</p>

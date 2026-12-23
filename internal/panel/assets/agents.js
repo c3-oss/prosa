@@ -232,10 +232,14 @@
   // A choice changes what else can be chosen, and the server knows how. What
   // somebody chose while it answered is asked again, and never overwritten.
   const drawing = new WeakMap(), held = new WeakSet();
+  const stale = new WeakSet(); // forms with settings that belong to an earlier choice
 
   function choices(form) {
     const all = new FormData(form);
     ['csrf', 'request', 'prompt'].forEach(name => all.delete(name));
+    // The terms are what the page says that an agent may do there. They change
+    // nothing for one that only looks.
+    if (all.get('freedom') === 'look') all.delete('terms');
     return new URLSearchParams(all).toString();
   }
 
@@ -262,14 +266,16 @@
     ['disabled', 'max', 'placeholder'].forEach(name => { if (name in news) field[name] = news[name]; });
   }
 
+  // Draws the settings again, and says whether they fit the choices by now.
   async function draw(form) {
+    stale.add(form);
     for (;;) {
       const asked = choices(form);
       const answer = await fetch('/agents/settings?' + asked, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
       const next = answer?.ok && parse(await answer.text()).getElementById('run-settings');
       if (!next) {
         failures.say('settings', t('The other settings did not load, so they may not fit what you chose.'), () => redraw(form));
-        return;
+        return false;
       }
       if (choices(form) !== asked) continue;
       failures.settle('settings');
@@ -280,12 +286,14 @@
         if (news) kept.set(field, news);
       }
       renew(old, next, kept, takeOver);
-      return;
+      stale.delete(form);
+      return true;
     }
   }
 
   function redraw(form) {
     if (!drawing.has(form)) drawing.set(form, draw(form).finally(() => drawing.delete(form)));
+    return drawing.get(form);
   }
 
   document.addEventListener('change', ev => {
@@ -296,14 +304,16 @@
   });
 
   // Starting waits for the settings, and only goes on with what was in sight.
+  // Without them it starts nothing.
   async function startWhenDrawn(form, button) {
     if (held.has(form)) return;
     held.add(form);
     button?.classList.add('is-used');
     const before = choices(form);
-    await drawing.get(form);
+    const drawn = await redraw(form);
     held.delete(form);
     button?.classList.remove('is-used');
+    if (!drawn) return;
     if (choices(form) === before) form.requestSubmit(button);
     else tell(form, t('The settings changed with what you chose. Look at them, then press the button again.'));
   }
@@ -329,7 +339,7 @@
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
     if (ev.defaultPrevented) return;
-    if (drawing.has(form)) {
+    if (drawing.has(form) || stale.has(form)) {
       ev.preventDefault();
       return startWhenDrawn(form, button);
     }

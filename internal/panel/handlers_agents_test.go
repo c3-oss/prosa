@@ -268,6 +268,23 @@ func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	require.Equal(t, "s-1", f.created.ContextSessionId)
 }
 
+// The page said "in a copy" about another project than the one that is sent.
+func TestNothingStartsOnTermsThatNobodySaw(t *testing.T) {
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
+	p := newAgentsPanel(t, f)
+	require.Contains(t, getPage(t, p, "/agents/settings?project=dev-1|/work/dungeon&agent=claude-code"), `name="terms" value="copy asks"`)
+	form := url.Values{"prompt": {"Tidy up"}, "project": {"dev-1|/work"}, "agent": {"claude-code"}, "freedom": {"edit"}, "terms": {"copy asks"}}
+	rec := postForm(t, p, "/agents/start", form, false)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Nil(t, f.created)
+	require.Contains(t, rec.Body.String(), "The settings changed with what you chose.")
+	require.Contains(t, rec.Body.String(), "Changes files right in the project.")
+	require.Contains(t, rec.Body.String(), `name="terms" value="project asks"`, "so the next press starts it")
+
+	form.Set("freedom", "look")
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code, "looking is the same everywhere")
+}
+
 func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
 	m := testMachine()
 	at := func(remote string) *composer {

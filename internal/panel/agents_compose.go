@@ -316,7 +316,27 @@ func (c *composer) chooseFreedom(want string) {
 		where = inCopy
 	}
 	c.Freedoms = freedoms(c.l, c.agent, where, c.at, want)
+	c.Terms = c.terms()
 }
+
+// terms names what the notes of the freedoms promise. A form that was drawn for
+// other terms has to be looked at again. Working in the project itself is a box
+// that somebody ticks, so it is not part of them.
+func (c *composer) terms() string {
+	place, commands := "project", "sandbox"
+	switch {
+	case c.Perhaps:
+		place = "perhaps"
+	case c.Git:
+		place = "copy"
+	}
+	if c.agent == "claude-code" {
+		commands = "asks"
+	}
+	return place + " " + commands
+}
+
+var errOtherTerms = i18n.Msg("The settings changed with what you chose. Look at them, then press the button again.")
 
 var (
 	inProject = i18n.Msg("Changes files right in the project.")
@@ -361,6 +381,9 @@ func (c *composer) request(form url.Values, by string) (*prosav1.CreateRunReques
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
 	if folder == "" {
 		return nil, errors.New(c.l.T("Choose a project to work in first."))
+	}
+	if form.Has("terms") && form.Get("terms") != c.Terms && form.Get("freedom") != runs.Look {
+		return nil, errors.New(c.l.T(errOtherTerms))
 	}
 	limit := 0.0
 	if s := strings.TrimSpace(strings.ReplaceAll(form.Get("limit"), ",", ".")); s != "" {
