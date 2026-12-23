@@ -318,14 +318,17 @@ prosa's "two layers" are easy to back up:
 With the Compose file:
 
 ```sh
-umask 077                          # the copies hold whole sessions
+umask 077                          # only you can read the copies
+to=backup-$(date +%Y%m%d-%H%M%S) && mkdir "$to"
 docker compose stop panel server
-docker compose exec -T postgres pg_dump -U prosa prosa > prosa.sql
-docker compose cp server:/var/lib/prosa/raw ./raw
+docker compose exec -T postgres pg_dump -U prosa prosa > "$to/prosa.sql"
+docker compose cp server:/var/lib/prosa/raw "$to/raw"
+cp .env "$to/env"
 docker compose start server panel
 ```
 
-Keep a copy of `.env` too: it has the name of the installation and its keys.
+`.env` has the name of the installation and its keys. Each backup gets a new folder
+that others on the machine cannot open.
 
 Take both while no device pushes, as here with the server stopped. The dump
 names the files of its moment, and a push replaces the one of its session. After
