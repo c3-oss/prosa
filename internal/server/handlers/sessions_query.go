@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -34,6 +35,9 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	sortDir, err := normalizeSortDir(req.Msg.SortDir, sortBy)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if req.Msg.AfterId != "" && (sortBy != "started_at" || sortDir != "DESC" || strings.TrimSpace(req.Msg.Query) != "") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("after_id needs the default order and no query"))
 	}
 	asOf := time.Now().Add(-syncOverlap)
 	conds := []string{"s.started_at >= $1", "s.started_at <= $2"}
@@ -108,6 +112,11 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	if devices := chosenDevices(req.Msg); len(devices) > 0 {
 		conds = append(conds, deviceCond(idx))
 		args = append(args, devices)
+		idx++
+	}
+	if req.Msg.AfterId != "" {
+		conds = append(conds, fmt.Sprintf("(s.started_at < $2 OR s.id > $%d)", idx))
+		args = append(args, req.Msg.AfterId)
 		idx++
 	}
 	if req.Msg.TopLevelOnly {
@@ -210,47 +219,43 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	args = append(args, limit, offset)
 
 	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
-
-	rows, err := h.Pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	for rows.Next() {
-		s, err := scanSessionListRow(rows, ftsQuery != "")
+	if err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, totalQ, totalArgs...).Scan(&out.TotalCount); err != nil {
+			return fmt.Errorf("count: %w", err)
+		}
+		rows, err := tx.Query(ctx, q, args...)
 		if err != nil {
-			rows.Close()
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return err
 		}
-		out.Sessions = append(out.Sessions, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		out.Sessions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.Session, error) {
+			return scanSessionListRow(row, ftsQuery != "")
+		})
+		if err != nil {
+			return err
+		}
+		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if err := attachSessionCosts(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if !req.Msg.TopLevelOnly {
+			return nil
+		}
+		if err := attachChildCounts(ctx, tx, out.Sessions); err != nil {
+			return err
+		}
+		if !req.Msg.IncludeChildCosts {
+			return nil
+		}
+		// A failed query ends its transaction, so this one has its own.
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return attachGroupedCosts(ctx, tx, out.Sessions) }); err != nil {
+			slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
+		}
+		return nil
+	}); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if err := attachSessionKinds(ctx, h.Pool, out.Sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := attachSessionCosts(ctx, h.Pool, out.Sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if req.Msg.TopLevelOnly {
-		if err := attachChildCounts(ctx, h.Pool, out.Sessions); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		if req.Msg.IncludeChildCosts {
-			if err := attachGroupedCosts(ctx, h.Pool, out.Sessions); err != nil {
-				slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
-			}
-		}
-	}
-
-	var total int64
-	if err := h.Pool.QueryRow(ctx, totalQ, totalArgs...).Scan(&total); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("count: %w", err))
-	}
-	out.TotalCount = total
-
 	return connect.NewResponse(out), nil
 }
 

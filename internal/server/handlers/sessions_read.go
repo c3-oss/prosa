@@ -185,7 +185,7 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 	return connect.NewResponse(out), nil
 }
 
-func attachChildCounts(ctx context.Context, pool *pgxpool.Pool, parents []*prosav1.Session) error {
+func attachChildCounts(ctx context.Context, db querier, parents []*prosav1.Session) error {
 	if len(parents) == 0 {
 		return nil
 	}
@@ -195,7 +195,7 @@ func attachChildCounts(ctx context.Context, pool *pgxpool.Pool, parents []*prosa
 		ids[i] = parent.Id
 		byID[parent.Id] = parent
 	}
-	rows, err := pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 		SELECT parent_session_id, COUNT(*)
 		FROM sessions
 		WHERE parent_session_id = ANY($1)
@@ -218,7 +218,7 @@ func attachChildCounts(ctx context.Context, pool *pgxpool.Pool, parents []*prosa
 // attachSessionKinds batch-loads session_kinds for every session in the
 // slice and assigns them onto Session.Kinds. One query (no per-row N+1);
 // a no-op for an empty slice.
-func attachSessionKinds(ctx context.Context, pool *pgxpool.Pool, sessions []*prosav1.Session) error {
+func attachSessionKinds(ctx context.Context, db querier, sessions []*prosav1.Session) error {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -226,7 +226,7 @@ func attachSessionKinds(ctx context.Context, pool *pgxpool.Pool, sessions []*pro
 	for i, s := range sessions {
 		ids[i] = s.Id
 	}
-	rows, err := pool.Query(ctx,
+	rows, err := db.Query(ctx,
 		`SELECT session_id, kind FROM session_kinds WHERE session_id = ANY($1) ORDER BY session_id, kind`,
 		ids)
 	if err != nil {

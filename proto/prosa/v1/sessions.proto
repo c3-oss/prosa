@@ -250,6 +250,11 @@ message ListRequest {
   // keeps a copy of the list passes the as_of of its last read to get what
   // changed.
   google.protobuf.Timestamp synced_since = 22;
+  // after_id continues a list ordered by started_at desc, without a query:
+  // until is when the last session of the page before started, and after_id is
+  // its ID. A session that stays as it is while a client reads page after
+  // page this way is on one of them. total_count then counts what follows.
+  string after_id = 23;
 }
 
 message ListResponse {

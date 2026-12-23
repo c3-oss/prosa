@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
@@ -105,7 +104,7 @@ func replaceSessionRequests(ctx context.Context, tx pgx.Tx, id string, requests 
 
 const requestFactsBatchSize = 500
 
-func loadRequestFacts(ctx context.Context, pool *pgxpool.Pool, sessions []session.Session) error {
+func loadRequestFacts(ctx context.Context, db querier, sessions []session.Session) error {
 	for batch := range slices.Chunk(sessions, requestFactsBatchSize) {
 		ids := make([]string, len(batch))
 		byID := make(map[string]int, len(batch))
@@ -113,7 +112,7 @@ func loadRequestFacts(ctx context.Context, pool *pgxpool.Pool, sessions []sessio
 			ids[i] = batch[i].ID
 			byID[batch[i].ID] = i
 		}
-		rows, err := pool.Query(ctx, `SELECT s.id, s.request_coverage, s.projection_version, r.payload
+		rows, err := db.Query(ctx, `SELECT s.id, s.request_coverage, s.projection_version, r.payload
 			FROM sessions s LEFT JOIN session_requests r ON r.session_id = s.id
 			WHERE s.id = ANY($1) ORDER BY s.id, r.ordinal`, ids)
 		if err != nil {
@@ -146,12 +145,12 @@ func loadRequestFacts(ctx context.Context, pool *pgxpool.Pool, sessions []sessio
 	return nil
 }
 
-func attachSessionCosts(ctx context.Context, pool *pgxpool.Pool, list []*prosav1.Session) error {
+func attachSessionCosts(ctx context.Context, db querier, list []*prosav1.Session) error {
 	facts := make([]session.Session, len(list))
 	for i, s := range list {
 		facts[i] = domainSession(s)
 	}
-	if err := loadRequestFacts(ctx, pool, facts); err != nil {
+	if err := loadRequestFacts(ctx, db, facts); err != nil {
 		return err
 	}
 	for i, s := range list {
@@ -167,7 +166,7 @@ func protoCost(cost session.CostSummary) *prosav1.CostSummary {
 	return &prosav1.CostSummary{Usd: cost.USD, Status: cost.Status, PricedTokens: cost.PricedTokens, UnpricedTokens: cost.UnpricedTokens}
 }
 
-func attachGroupedCosts(ctx context.Context, pool *pgxpool.Pool, parents []*prosav1.Session) error {
+func attachGroupedCosts(ctx context.Context, db querier, parents []*prosav1.Session) error {
 	var ids []string
 	costs := make(map[string][]session.CostSummary)
 	for _, parent := range parents {
@@ -181,7 +180,7 @@ func attachGroupedCosts(ctx context.Context, pool *pgxpool.Pool, parents []*pros
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 		SELECT s.id, s.parent_session_id, s.model, s.started_at, su.session_id,
 		       COALESCE(su.total_tokens, 0), COALESCE(su.input_tokens, 0), COALESCE(su.output_tokens, 0),
 		       COALESCE(su.cached_tokens, 0), COALESCE(su.cache_read_tokens, 0), COALESCE(su.cache_creation_tokens, 0)
@@ -211,7 +210,7 @@ func attachGroupedCosts(ctx context.Context, pool *pgxpool.Pool, parents []*pros
 		return err
 	}
 	for batch := range slices.Chunk(children, requestFactsBatchSize) {
-		if err := loadRequestFacts(ctx, pool, batch); err != nil {
+		if err := loadRequestFacts(ctx, db, batch); err != nil {
 			return err
 		}
 		for _, child := range batch {
