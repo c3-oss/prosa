@@ -5,10 +5,22 @@ import (
 	"sort"
 )
 
+// standing leaves out the sessions that another one of the list stands for.
+func standing(facts []*fact) []*fact {
+	covered := map[string]bool{}
+	for _, f := range facts {
+		for _, id := range f.Subs.IDs {
+			covered[id] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(facts), func(f *fact) bool { return covered[f.ID] })
+}
+
 // largestWorks picks the sessions with the most tokens, preferring prompts a
 // person wrote and skipping subagents and repeats, in the order they started.
-func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) []sessionLine {
-	sorted := slices.Clone(facts)
+// rest is how many more there are.
+func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) (out []sessionLine, rest int) {
+	sorted := standing(facts)
 	rank := func(f *fact) int {
 		_, plain := promptTitle(f.Prompt)
 		switch {
@@ -30,7 +42,6 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) []ses
 		y, _ := b.whole()
 		return x > y
 	})
-	var out []sessionLine
 	seen := map[string]bool{}
 	for _, f := range sorted {
 		title, plain := promptTitle(f.Prompt)
@@ -48,5 +59,5 @@ func largestWorks(facts []*fact, limit int, sessionURL func(*fact) string) []ses
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
-	return out
+	return out, len(sorted) - len(out)
 }

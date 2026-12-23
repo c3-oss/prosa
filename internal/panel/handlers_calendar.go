@@ -15,6 +15,7 @@ const calLookBack = 31
 // handleCalendar renders the work of a day, week, month or year at the time it
 // happened, from the session index.
 func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
+	devices := p.deviceNames(r)
 	q := r.URL.Query()
 	per := newCalPeriod(p.calendarView(r), q.Get("date"), nowFn())
 	loadFrom := addDays(per.PrevStart, -calLookBack).UTC()
@@ -25,11 +26,10 @@ func (p *Panel) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sel := pickFilters(q)
-	devices := p.deviceNames(r)
-	facts := factFilter{
+	facts := foldSubagents(factFilter{
 		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
 		Since: loadFrom, Until: per.Now, DeviceNames: devices,
-	}.apply(all)
+	}.apply(all))
 	window := factsBetween(all, per.Start, per.End)
 	own := factsBetween(facts, per.Start, per.End)
 

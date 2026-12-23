@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,12 +16,13 @@ import (
 )
 
 func TestSessionPagerDropsSelection(t *testing.T) {
-	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listResponse: &prosav1.ListResponse{
-			Sessions:   []*prosav1.Session{pricedPanelSession("one", "hello", 20)},
-			TotalCount: 150,
-		},
-	})
+	listed := &prosav1.ListResponse{TotalCount: 150}
+	for i := range 150 {
+		one := pricedPanelSession(strconv.Itoa(i), "hello", 20)
+		one.Agent, one.ProjectRemote = "codex", "A&B"
+		listed.Sessions = append(listed.Sessions, one)
+	}
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: listed})
 	const query = "last=7d&agent=codex&agent=gemini&project=A%26B&sort=started_at&dir=asc&limit=50"
 	req := httptest.NewRequest(http.MethodGet, "/sessions?"+query+"&page=2&session=child-a", nil)
 	req.AddCookie(cookieFor(t, p, "owner@example.com"))

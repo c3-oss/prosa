@@ -1,0 +1,297 @@
+package panel
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+)
+
+const testRocket, testAnvil = "git@github.com:acme/rocket.git", "git@github.com:acme/anvil.git"
+
+// fakeServer lists sessions the way the server does, by when they were pushed.
+type fakeServer struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	mu      sync.Mutex
+	pushed  map[string]time.Time
+	byID    map[string]*prosav1.Session
+	fail    func(*prosav1.ListRequest) error
+	reading func(*prosav1.ListRequest) // called after a list is read
+}
+
+func (s *fakeServer) push(id, parent, project string, start time.Time, tokens int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.byID == nil {
+		s.byID, s.pushed = map[string]*prosav1.Session{}, map[string]time.Time{}
+	}
+	one := pricedPanelSession(id, id+" prompt", tokens)
+	one.ParentSessionId, one.ProjectRemote, one.Profile = parent, project, "work"
+	one.StartedAt, one.LastActivityAt = timestamppb.New(start), timestamppb.New(start.Add(time.Minute))
+	s.byID[id], s.pushed[id] = one, time.Now()
+}
+
+func (s *fakeServer) List(_ context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
+	out, err := s.list(req.Msg)
+	return connect.NewResponse(out), err
+}
+
+func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+	s.mu.Lock()
+	fail, reading := s.fail, s.reading
+	s.mu.Unlock()
+	if fail != nil {
+		if err := fail(req); err != nil {
+			return nil, err
+		}
+	}
+	s.mu.Lock()
+	out := &prosav1.ListResponse{AsOf: timestamppb.Now()}
+	changed := map[string]bool{}
+	for id, at := range s.pushed {
+		if req.SyncedSince == nil || !at.Before(req.SyncedSince.AsTime()) {
+			changed[id] = true
+			changed[s.byID[id].ParentSessionId] = true
+		}
+	}
+	for id, one := range s.byID {
+		at := one.StartedAt.AsTime()
+		if changed[id] && !at.Before(req.Since.AsTime()) && !at.After(req.Until.AsTime()) && (req.Query == "" || strings.Contains(one.FirstPrompt, req.Query)) {
+			copied := &prosav1.Session{
+				Id: one.Id, Agent: one.Agent, DeviceId: one.DeviceId, FirstPrompt: one.FirstPrompt, Model: one.Model, Usage: one.Usage,
+				Profile: one.Profile, ParentSessionId: one.ParentSessionId, ProjectRemote: one.ProjectRemote, StartedAt: one.StartedAt, LastActivityAt: one.LastActivityAt,
+			}
+			for _, child := range s.byID {
+				if child.ParentSessionId == id {
+					copied.Kinds = []string{"orchestrator"}
+				}
+			}
+			out.Sessions = append(out.Sessions, copied)
+		}
+	}
+	s.mu.Unlock()
+	slices.SortFunc(out.Sessions, func(a, b *prosav1.Session) int { return b.StartedAt.AsTime().Compare(a.StartedAt.AsTime()) })
+	out.TotalCount = int64(len(out.Sessions))
+	if reading != nil {
+		reading(req)
+	}
+	return out, nil
+}
+
+// age makes the last look for changes, and the pushes before it, older.
+func (s *fakeServer) age(x *sessionIndex, by time.Duration) {
+	s.mu.Lock()
+	for id, at := range s.pushed {
+		s.pushed[id] = at.Add(-by)
+	}
+	s.mu.Unlock()
+	x.mu.Lock()
+	x.asOf, x.seenAt = x.asOf.Add(-by), x.seenAt.Add(-by)
+	x.mu.Unlock()
+}
+
+func ids(facts []*fact) []string {
+	out := make([]string, 0, len(facts))
+	for _, f := range facts {
+		out = append(out, f.ID)
+	}
+	return out
+}
+
+func TestIndexFollowsTheServer(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := now.AddDate(0, 0, -30)
+	read := func() []*fact {
+		t.Helper()
+		server.age(x, 10*time.Minute)
+		facts, err := x.Facts(t.Context(), since)
+		require.NoError(t, err)
+		require.True(t, slices.IsSortedFunc(facts, newer))
+		return facts
+	}
+	server.push("parent", "", testRocket, now.AddDate(0, 0, -6), 100)
+	server.push("old", "", testRocket, now.AddDate(0, 0, -20), 1)
+	require.Equal(t, []string{"parent", "old"}, ids(read()))
+
+	server.push("child", "parent", testRocket, now.AddDate(0, 0, -5), 7)
+	server.push("late", "", testRocket, now.AddDate(0, 0, -12), 1)
+	before := read()
+	require.Equal(t, []string{"child", "parent", "late", "old"}, ids(before), "whenever they started")
+	require.Equal(t, []string{"orchestrator"}, before[1].Kinds, "a parent changes with its subagents")
+
+	server.push("child", "", testRocket, now.AddDate(0, 0, -5), 9)
+	server.push("old", "", testRocket, now.AddDate(0, 0, -40), 1)
+	after := read()
+	require.Equal(t, []string{"child", "parent", "late"}, ids(after), "one left the window")
+	require.Empty(t, after[1].Kinds, "a parent without subagents orchestrates nothing")
+	require.Equal(t, int64(9), after[0].Tokens)
+	require.Equal(t, []string{"child", "parent", "late", "old"}, ids(before), "a page keeps what it was given")
+}
+
+func (s *fakeServer) client(t *testing.T) prosav1connect.SessionsServiceClient {
+	t.Helper()
+	mux := http.NewServeMux()
+	path, handler := prosav1connect.NewSessionsServiceHandler(s)
+	mux.Handle(path, handler)
+	upstream := httptest.NewServer(mux)
+	t.Cleanup(upstream.Close)
+	return prosav1connect.NewSessionsServiceClient(upstream.Client(), upstream.URL)
+}
+
+func TestIndexKeepsWhatChangedDuringAFullRead(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := now.AddDate(0, 0, -30)
+	server.push("first", "", testRocket, now.Add(-2*time.Hour), 1)
+	_, err := x.Facts(t.Context(), since)
+	require.NoError(t, err)
+
+	x.mu.Lock()
+	x.fullAt = now.Add(-2 * indexFullRefresh)
+	x.mu.Unlock()
+	server.age(x, time.Minute)
+	var once sync.Once
+	server.mu.Lock()
+	server.reading = func(req *prosav1.ListRequest) {
+		if req.SyncedSince == nil { // the full read has its rows by now
+			once.Do(func() {
+				server.push("second", "", testRocket, now.Add(-time.Hour), 1)
+				x.mu.Lock()
+				x.seenAt = x.seenAt.Add(-2 * indexCurrent)
+				x.mu.Unlock()
+				_, _ = x.Facts(context.Background(), since)
+			})
+		}
+	}
+	server.mu.Unlock()
+	require.NoError(t, x.reloadAll(t.Context()))
+	require.False(t, x.fullDue())
+	require.Equal(t, []string{"second", "first"}, ids(x.loaded()))
+}
+
+func TestIndexStandsInForAFailingServer(t *testing.T) {
+	t.Parallel()
+	server := &fakeServer{}
+	x := newSessionIndex(server.client(t))
+	since := time.Now().AddDate(0, 0, -30)
+	server.push("one", "", testRocket, time.Now().Add(-time.Hour), 1)
+	_, err := x.Facts(t.Context(), since)
+	require.NoError(t, err)
+	server.mu.Lock()
+	server.fail = func(*prosav1.ListRequest) error { return errors.New("down") }
+	server.mu.Unlock()
+
+	server.age(x, 2*time.Minute)
+	facts, err := x.Facts(t.Context(), since)
+	require.NoError(t, err)
+	require.Len(t, facts, 1)
+	server.age(x, indexServeStale)
+	_, err = x.Facts(t.Context(), since)
+	require.Error(t, err)
+}
+
+// Every order lists the same sessions, those synced a moment ago included.
+func TestFeedOrdersListTheSameSessions(t *testing.T) {
+	now := time.Now()
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("first", "", testRocket, now.Add(-3*time.Hour), 50)
+	getPage(t, p, "/sessions?last=30d")
+
+	server.push("late", "", testRocket, now.AddDate(0, 0, -9), 100)
+	server.push("helper", "late", testRocket, now.AddDate(0, 0, -9).Add(time.Minute), 7)
+	for _, sort := range []string{"", "total_tokens", "cost", "agent", "project", "device"} {
+		server.age(p.index, 2*indexCurrent)
+		body := getPage(t, p, "/sessions?last=30d&sort="+sort)
+		require.Contains(t, body, "<h1>2 sessions</h1>", sort)
+		require.Contains(t, body, "late prompt", sort)
+		require.Contains(t, body, `title="107 tokens, with its subagents"`, sort)
+	}
+}
+
+func TestRowsCountTheSubagentsThatThePageCounts(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("parent", "", testRocket, noon, 100)
+	server.push("near", "parent", testRocket, noon.Add(time.Minute), 7)
+	server.push("away", "parent", testAnvil, noon.Add(2*time.Minute), 9)
+
+	for _, page := range []string{"/calendar?view=day", "/sessions?last=7d", "/?last=7d", "/profiles?last=7d&agent=claude-code&profile=work"} {
+		require.Contains(t, getPage(t, p, page), `title="116 tokens, with its subagents"`, page)
+		if strings.HasPrefix(page, "/profiles") {
+			continue
+		}
+		body := getPage(t, p, page+"&project=rocket")
+		require.Contains(t, body, `title="107 tokens, with its subagents"`, page)
+		require.Contains(t, body, `class="subs" title="1 subagent"`, page)
+		require.NotContains(t, body, "116", page)
+	}
+	for _, page := range []string{"/projects/acme/rocket?last=7d", "/sessions?last=7d&place=acme%2Frocket"} {
+		require.Contains(t, getPage(t, p, page), `title="107 tokens, with its subagents"`, page)
+	}
+	require.Contains(t, getPage(t, p, "/sessions?last=7d&kind=orchestrator"), `title="116 tokens, with its subagents"`, "a kind picks sessions, not their subagents")
+}
+
+// The day log names each session of a project once, alone or by its parent.
+func TestDayLogShowsASubagentOnce(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	made := func(id, parent, project string, tokens int64) *fact {
+		f := testFact(id, project, noon, time.Minute, tokens)
+		f.Parent = parent
+		return f
+	}
+	facts := foldSubagents([]*fact{
+		made("parent", "", testRocket, 100), made("child", "parent", testRocket, 7), made("nested", "child", testRocket, 2), made("away", "nested", testAnvil, 9),
+	})
+	days, _ := buildDays(facts, noon.Add(-time.Hour), noon.Add(time.Hour), testDayOptions(measureTokens))
+	shown := map[string][]string{}
+	for _, place := range days[0].Places {
+		for _, line := range place.Works {
+			shown[place.Name] = append(shown[place.Name], line.ID+" "+line.TokensFull)
+		}
+		require.Empty(t, place.More)
+	}
+	require.Equal(t, map[string][]string{"rocket": {"parent 118"}, "anvil": {"away 9"}}, shown)
+}
+
+func TestSearchDoesWithoutTheIndex(t *testing.T) {
+	server := &fakeServer{}
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	server.push("retry", "", testRocket, time.Now().Add(-time.Hour), 1)
+	server.fail = func(req *prosav1.ListRequest) error {
+		if req.Query == "" {
+			return connect.NewError(connect.CodeDeadlineExceeded, errors.New("too slow"))
+		}
+		return nil
+	}
+	body := getPage(t, p, "/sessions?q=retry")
+	require.Contains(t, body, "retry prompt")
+	require.Contains(t, body, "1 match for")
+	require.Contains(t, body, "acme", "its project is listed beside it")
+
+	req := httptest.NewRequest(http.MethodGet, "/sessions", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+}

@@ -1,7 +1,9 @@
 package panel
 
 import (
+	"cmp"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -9,8 +11,7 @@ import (
 	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
-// reportLine is a session as a report names it. fill replaces it with the
-// session itself when the index has it.
+// reportLine is a session as a report names it.
 func reportLine(id, agent, project, started string) sessionLine {
 	id = strings.TrimSpace(id)
 	l := sessionLine{
@@ -23,17 +24,19 @@ func reportLine(id, agent, project, started string) sessionLine {
 	return l
 }
 
-func (s *insightsScope) fill(lines []sessionLine, grouped bool) {
-	for i, l := range lines {
-		if f := s.index.byID(l.ID); f != nil {
-			line := newSessionLine(f, l.URL).inPlace(f.Place.Name, s.fam.land(*f.Place))
-			line.Subagents = max(l.Subagents, line.Subagents)
-			if !grouped {
-				line = line.alone(f)
-			}
-			lines[i] = line
-		}
+func (s *insightsScope) line(f *fact, url string) sessionLine {
+	return newSessionLine(f, url).inPlace(f.Place.Name, s.fam.land(*f.Place))
+}
+
+// topDelegators lists the sessions with the most subagents.
+func (s *insightsScope) topDelegators(limit int) []sessionLine {
+	top := slices.DeleteFunc(standing(s.facts), func(f *fact) bool { return len(f.Subs.IDs) == 0 })
+	slices.SortStableFunc(top, func(a, b *fact) int { return cmp.Compare(len(b.Subs.IDs), len(a.Subs.IDs)) })
+	out := make([]sessionLine, 0, limit)
+	for _, f := range top[:min(limit, len(top))] {
+		out = append(out, s.line(f, "/sessions?session="+url.QueryEscape(f.ID)))
 	}
+	return out
 }
 
 func (s *insightsScope) timeline() timeline { return newTimeline(s.facts, s.since, s.until) }
@@ -192,9 +195,8 @@ func (s *insightsScope) delegationTopic() delegationView {
 		Text: s.delegationText(), Step: "per " + tl.step, Note: tl.note, Children: int64(len(sub)),
 		Trend: delegationTrend(s.facts, tl), Share: formatShare(delegatedShare(s.facts), 1),
 		Spend: spend, SpendNote: note, SpendFull: costSummaryLabel(total.Cost), Parents: buildSubagents(s.reports.subagents.GetRows()),
-		Fanout: buildFanoutHistogram(parents), Top: buildTopDelegators(parents, 8),
+		Fanout: buildFanoutHistogram(parents), Top: s.topDelegators(8),
 	}
-	s.fill(v.Top, true)
 	return v
 }
 
@@ -249,7 +251,11 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	if before := flaggedTotal(s.reports.prevErrors.GetRows()); before > 0 {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
-	s.fill(v.Recent, false)
+	for i, l := range v.Recent {
+		if f := s.index.byID(l.ID); f != nil {
+			v.Recent[i] = s.line(f, l.URL)
+		}
+	}
 	return v
 }
 

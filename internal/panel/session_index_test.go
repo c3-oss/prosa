@@ -323,6 +323,9 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 	started, recentGo, allGo := make(chan struct{}, 2), make(chan struct{}), make(chan struct{})
 	x := newSessionIndex(nil)
 	x.list = func(_ context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+		if req.SyncedSince != nil {
+			return &prosav1.ListResponse{}, nil
+		}
 		started <- struct{}{}
 		if req.Since.AsTime().Before(older) {
 			<-allGo
@@ -365,16 +368,16 @@ func TestIndexAnswersWhileOlderSessionsLoad(t *testing.T) {
 	require.NoError(t, <-warm)
 }
 
-// One visit every ten minutes never finds the index fresh.
+// One visit every ten minutes always finds changes to look for.
 func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
-	var asked []time.Time
+	var asked []*prosav1.ListRequest
 	x := newSessionIndex(nil)
 	x.list = func(_ context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		asked = append(asked, req.Since.AsTime())
+		asked = append(asked, req)
 		return &prosav1.ListResponse{Sessions: atlasSessions()}, nil
 	}
 	since := time.Now().AddDate(0, -6, 0)
@@ -382,16 +385,18 @@ func TestIndexReadsEverythingAgainInTime(t *testing.T) {
 	require.NoError(t, err)
 
 	x.mu.Lock()
-	x.freshAt, x.fullAt = time.Now().Add(-10*time.Minute), time.Now().Add(-7*time.Hour)
+	seen := time.Now().Add(-10 * time.Minute)
+	x.asOf, x.seenAt, x.fullAt = seen, time.Now().Add(-10*time.Minute), time.Now().Add(-7*time.Hour)
 	x.mu.Unlock()
 	_, err = x.Facts(t.Context(), since)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return !x.fullDue() }, 5*time.Second, time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	require.Len(t, asked, 3, "the first load, the last days, and everything")
-	require.True(t, asked[1].After(asked[0]))
-	require.WithinDuration(t, asked[0], asked[2], 0)
+	require.Len(t, asked, 3, "the first load, what changed, and everything")
+	require.WithinDuration(t, seen.Add(-indexOverlap), asked[1].SyncedSince.AsTime(), 0)
+	require.Nil(t, asked[2].SyncedSince)
+	require.WithinDuration(t, asked[0].Since.AsTime(), asked[2].Since.AsTime(), 0)
 }
 
 func TestHoursCountOverlapsOnce(t *testing.T) {

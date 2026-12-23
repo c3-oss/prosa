@@ -90,10 +90,10 @@ func TestCalWorkMergesAProjectsSessions(t *testing.T) {
 		testFact("later", rocket, calTime(day, "12:00"), time.Hour, 5),
 		testFact("forgotten", rocket, calTime(day, "13:00"), 40*time.Hour, 9),
 	)
-	w := newCalWork(facts, time.Time{})
+	w := newCalWork(foldSubagents(facts), time.Time{})
 
 	require.Len(t, w.Items, 5, "the subagent is folded into its session")
-	require.Equal(t, 1, w.Items[0].Subagents)
+	require.Equal(t, 1, len(w.Items[0].Subs.IDs))
 	require.Len(t, w.Blocks, 3, "a pause of 20 minutes joins, one of an hour splits")
 	require.Len(t, w.Blocks[0].Items, 2)
 	require.True(t, w.Blocks[0].End.Equal(calTime(day, "11:00")))
@@ -120,7 +120,7 @@ func TestCalWorkKeepsSubagentsOfASessionLeftOpen(t *testing.T) {
 		sub("inside", "short", rocket, "15:00", time.Hour),
 		sub("elsewhere", "short", anvil, "15:10", 20*time.Minute),
 	)
-	w := newCalWork(facts, time.Time{})
+	w := newCalWork(foldSubagents(facts), time.Time{})
 
 	require.Len(t, w.Items, 2, "only sessions the owner started count as sessions")
 	require.Len(t, w.Blocks, 3)
@@ -154,7 +154,7 @@ func TestCalSegmentsCrossMidnight(t *testing.T) {
 func calSegs(spans ...[2]float64) []*calSegment {
 	out := make([]*calSegment, 0, len(spans))
 	for _, s := range spans {
-		out = append(out, &calSegment{calBlock: &calBlock{Items: []*calItem{{}}}, From: s[0], To: s[1]})
+		out = append(out, &calSegment{Items: []*calItem{{}}, From: s[0], To: s[1]})
 	}
 	return out
 }

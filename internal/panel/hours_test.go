@@ -115,6 +115,11 @@ func TestCalendarDrawsASessionThatStartsAtMidnight(t *testing.T) {
 	for _, view := range []string{"day", "week", "month", "year"} {
 		body := getPage(t, p, "/calendar?view="+view+"&date=2026-05-20")
 		require.Contains(t, body, "rocket", view)
+		if view == "day" {
+			require.Contains(t, body, ">moment<")
+			require.NotContains(t, body, "evening", "it ended the day before")
+			require.NotContains(t, body, "from Tue")
+		}
 		if view == "month" || view == "year" {
 			require.Contains(t, body, "Wed, 20 May: 1 session", view)
 		}
@@ -206,7 +211,7 @@ func TestEveryListCountsFoldedSubagents(t *testing.T) {
 	child := testFact("child", rocket, nine.Add(10*time.Minute), 10*time.Minute, 7)
 	child.Parent = "parent"
 	facts := []*fact{testFact("next", rocket, nine.Add(30*time.Minute), 10*time.Minute, 3), child, testFact("parent", rocket, nine, 30*time.Minute, 100)}
-	foldSubagents(facts)
+	facts = foldSubagents(facts)
 	d := &calDrawing{period: newCalPeriod(calDay, "2026-05-20", nine.AddDate(0, 0, 3)), work: newCalWork(facts, time.Time{}), fam: newFamilies()}
 	segs := d.work.segments(d.period.Start, d.period.End)["2026-05-20"]
 	days, _ := buildDays(facts, nine, nine.Add(8*time.Hour), testDayOptions(measureSessions))
@@ -217,6 +222,9 @@ func TestEveryListCountsFoldedSubagents(t *testing.T) {
 		require.Equal(t, "parent", rows[0].ID, name)
 		require.Equal(t, "107", rows[0].TokensFull, name)
 		require.Equal(t, int64(1), rows[0].Subagents, name)
+		for _, row := range rows {
+			require.NotEqual(t, "child", row.ID, "%s: its parent stands for it", name)
+		}
 	}
 }
 
@@ -329,6 +337,18 @@ func TestAChosenDayStopsNow(t *testing.T) {
 		require.Contains(t, body, "rocket: 10m", page)
 		require.NotContains(t, body, "rocket: 40m", page)
 	}
+}
+
+// On 1 November 2026 New York goes from 01:59 back to 01:00.
+func TestCalendarTellsTheRepeatedHourApart(t *testing.T) {
+	zone(t, "America/New_York")
+	at := time.Date(2026, 11, 1, 5, 50, 0, 0, time.UTC)
+	facts := []*fact{testFact("night", "github.com/a/x", at, 20*time.Minute, 1)}
+	w := newCalWork(facts, time.Time{})
+	s := w.segments(localDay(at), nextDay(at))["2026-11-01"][0]
+	require.InDelta(t, 1.0/3, s.To-s.From, 1e-9, "as long as it ran")
+	require.Equal(t, "01:50 EDT to 01:10 EST", calRange(s.Start, s.End))
+	require.Equal(t, "00:50 to 02:10", calRange(at.Add(-time.Hour), at.Add(80*time.Minute)))
 }
 
 func TestDaysGoBackOverASkippedDate(t *testing.T) {

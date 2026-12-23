@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -167,17 +168,24 @@ func TestBuildFanoutBuckets(t *testing.T) {
 	require.False(t, buildFanoutHistogram(nil).HasData)
 }
 
-func TestBuildTopDelegatorsLinksAndCap(t *testing.T) {
+func TestTopDelegatorsLinksAndCap(t *testing.T) {
 	t.Parallel()
-	rows := make([]*prosav1.AnalyticsRow, 0, 10)
+	var facts []*fact
 	for i := range 10 {
-		rows = append(rows, aRow("2026-05-30 09:00", "claude-code", "(unscoped)", string(rune('a'+i)), "3"))
+		id := string(rune('a' + i))
+		facts = append(facts, testFact(id, "github.com/a/x", time.Now(), 0, 1))
+		for n := range 10 - i {
+			sub := testFact(id+strconv.Itoa(n), "github.com/a/x", time.Now(), 0, 1)
+			sub.Parent = id
+			facts = append(facts, sub)
+		}
 	}
-	out := buildTopDelegators(rows, 8)
+	s := &insightsScope{facts: foldSubagents(facts), fam: newFamilies()}
+	out := s.topDelegators(8)
 	require.Len(t, out, 8)
 	require.Equal(t, "/sessions?session=a", out[0].URL)
-	require.Equal(t, int64(3), out[0].Subagents)
-	require.Equal(t, "Claude Code", out[0].Agent)
+	require.Equal(t, int64(10), out[0].Subagents)
+	require.Equal(t, "11", out[0].TokensFull)
 }
 
 func TestModelChartsAgreeOnSessions(t *testing.T) {

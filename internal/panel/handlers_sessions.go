@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -26,8 +28,8 @@ var panelAgents = []string{"codex", "claude-code", "gemini", "antigravity", "her
 
 // panelKinds is the special-session classification list the Sessions
 // Kind filter exposes. Order matches the badge precedence the template
-// renders. Mirrors internal/sessionkind's Kind* constants.
-var panelKinds = []string{"goal", "workflow", "ralph-loop", "orchestrator"}
+// renders.
+var panelKinds = []string{"goal", "workflow", "ralph-loop", sessionkind.KindOrchestrator}
 
 // sessionsPageLimitDefault is the default rows-per-page when no
 // ?limit= is supplied.
@@ -68,8 +70,6 @@ type feedRow struct {
 // filters, sorting and paging. The query string carries all of it, so every
 // view can be bookmarked.
 func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
 	lastRaw, defaultLast := p.resolvePageWindow(r, windowPageSessions)
 	now := nowFn().UTC()
 	since, until, err := parseDashboardWindow(lastRaw, now)
@@ -78,6 +78,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	devices := p.deviceNames(r)
+	q := r.URL.Query()
 	sel := pickFilters(q)
 	kindsSel := pickMulti(q, "kind")
 	placeSel := strings.Trim(q.Get("place"), "/ ")
@@ -92,66 +94,60 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	pageLimit := resolveSessionsLimit(q.Get("limit"))
 
-	// Every filter goes to the server so narrowing happens before paging.
-	baseReq := &prosav1.ListRequest{
-		Since: timestamppb.New(since), Until: timestamppb.New(until),
-		Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
-		Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr, TopLevelOnly: groupSubagents,
-	}
-
-	devices := p.deviceNames(r)
-	ff := factFilter{
-		Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles,
-		Kinds: kindsSel, Since: since, Until: until, TopLevel: groupSubagents, DeviceNames: devices,
-	}
-
-	// The newest sessions come from the server, ahead of the index. Without the
-	// index they are still listed, with no projects beside them.
-	newest := placeSel == "" && queryStr == "" && activeSort == "started_at"
+	// A search goes to the server and does without the index.
 	all, err := p.index.Facts(r.Context(), since)
 	if err != nil {
 		slog.Error("sessions index failed", "err", err)
-		if !newest {
+		if queryStr == "" {
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 	}
 	window := factFilter{Since: since, Until: until}.apply(all)
-	scoped := ff.apply(all) // every session that matches, on any page
+	var scoped, matches []*fact // the rows of every project, and those of the chosen one
+	var hidden int              // subagents that a grouped list leaves out
 	if queryStr != "" {
-		if scoped, err = p.searchFacts(r.Context(), baseReq); err != nil {
+		scoped, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
+			Since: timestamppb.New(since), Until: timestamppb.New(until),
+			Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
+			Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr,
+		})
+		if err != nil {
 			slog.Error("sessions search failed", "err", err)
 			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-	}
-
-	var (
-		listed    []*fact // the rows of this page
-		total     int64
-		pageCount int
-	)
-	if newest {
-		req := cloneListRequest(baseReq)
-		req.Limit, req.Offset = int32(pageLimit), int32((page-1)*pageLimit)
-		req.SortBy, req.SortDir = activeSort, activeDir
-		resp, err := p.clients.Sessions.List(r.Context(), connect.NewRequest(req))
-		if err != nil {
-			slog.Error("sessions.list failed", "err", err)
-			http.Error(w, "list failed: "+err.Error(), http.StatusBadGateway)
-			return
-		}
-		listed, total = p.index.read(resp.Msg.Sessions), resp.Msg.TotalCount
-		pageCount = max(1, int((total+int64(pageLimit)-1)/int64(pageLimit)))
-		page = min(page, pageCount)
+		matches = factsIn(scoped, placeSel)
 	} else {
-		matches := factsIn(scoped, placeSel)
-		if activeSort != sortRelevance {
-			sortFacts(matches, activeSort, activeDir, devices, groupSubagents)
+		// The kind says which sessions are listed, not which of their subagents
+		// count.
+		wanted := func(f *fact) bool {
+			return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
 		}
-		total = int64(len(matches))
-		listed, page, pageCount = pageOf(matches, page, pageLimit)
+		filtered := factFilter{
+			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until,
+			DeviceNames: devices,
+		}.apply(window)
+		rows := func(in []*fact) (out []*fact, subagents int) {
+			for _, f := range in {
+				switch {
+				case !wanted(f):
+				case groupSubagents && f.Parent != "":
+					subagents++
+				default:
+					out = append(out, f)
+				}
+			}
+			return out, subagents
+		}
+		scoped, _ = rows(filtered)
+		matches, hidden = rows(foldSubagents(factsIn(filtered, placeSel)))
 	}
+	if activeSort != sortRelevance {
+		sortFacts(matches, activeSort, activeDir, devices, groupSubagents)
+	}
+	total := len(matches)
+	listed, page, pageCount := pageOf(matches, page, pageLimit)
 	places, regions := sumPlaces(scoped, measureSessions)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
@@ -162,24 +158,18 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	var dayCounts map[string]int
 	if activeSort == "started_at" {
 		dayCounts = map[string]int{}
-		for _, f := range scoped {
-			if placeSel == "" || f.Place.Holds(placeSel) {
-				dayCounts[dayBucket(f.Start)]++
-			}
+		for _, f := range matches {
+			dayCounts[dayBucket(f.Start)]++
 		}
 	}
 	// A grouped list says how many subagents it leaves out, and lists them on
 	// request.
 	var subagents, subagentsURL, groupURL string
-	if groupSubagents {
-		each := ff
-		each.TopLevel = false
-		n := subagentCount(each.pick(all).where(func(f *fact) bool { return placeSel == "" || f.Place.Holds(placeSel) }).Facts)
-		if n > 0 {
-			subagents = pluralizeInt(n, "subagent", "subagents")
-			subagentsURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "off")
-		}
-	} else if queryStr == "" {
+	if hidden > 0 {
+		subagents = pluralizeInt(hidden, "subagent", "subagents")
+		subagentsURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "off")
+	}
+	if !groupSubagents && queryStr == "" {
 		groupURL = withQuery("/sessions", stripQuery(q, "page", "session"), "group_subagents", "")
 	}
 
@@ -347,7 +337,7 @@ func (p *Panel) searchFacts(ctx context.Context, base *prosav1.ListRequest) ([]*
 	places := map[string]*place{}
 	var out []*fact
 	for {
-		req := cloneListRequest(base)
+		req := proto.Clone(base).(*prosav1.ListRequest)
 		req.Limit, req.Offset = sessionsListBatch, int32(len(out))
 		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
 		if err != nil {
@@ -615,46 +605,4 @@ func appendKey(q url.Values, key, val string) string {
 	q.Del(key)
 	q.Set(key, val)
 	return q.Encode()
-}
-
-// cloneListRequest copies a ListRequest without copying the embedded
-// proto mutex (go vet -copylocks).
-func cloneListRequest(in *prosav1.ListRequest) *prosav1.ListRequest {
-	if in == nil {
-		return &prosav1.ListRequest{}
-	}
-	out := &prosav1.ListRequest{
-		Since:             in.Since,
-		Until:             in.Until,
-		ProjectPath:       in.ProjectPath,
-		ProjectMatch:      in.ProjectMatch,
-		ProjectRemote:     in.ProjectRemote,
-		ProjectMarker:     in.ProjectMarker,
-		Agent:             in.Agent,
-		DeviceName:        in.DeviceName,
-		Profile:           in.Profile,
-		Query:             in.Query,
-		SortBy:            in.SortBy,
-		SortDir:           in.SortDir,
-		Limit:             in.Limit,
-		Offset:            in.Offset,
-		TopLevelOnly:      in.TopLevelOnly,
-		IncludeChildCosts: in.IncludeChildCosts,
-	}
-	if len(in.DeviceNames) > 0 {
-		out.DeviceNames = append([]string(nil), in.DeviceNames...)
-	}
-	if len(in.Agents) > 0 {
-		out.Agents = append([]string(nil), in.Agents...)
-	}
-	if len(in.ProjectMatches) > 0 {
-		out.ProjectMatches = append([]string(nil), in.ProjectMatches...)
-	}
-	if len(in.Profiles) > 0 {
-		out.Profiles = append([]string(nil), in.Profiles...)
-	}
-	if len(in.Kinds) > 0 {
-		out.Kinds = append([]string(nil), in.Kinds...)
-	}
-	return out
 }

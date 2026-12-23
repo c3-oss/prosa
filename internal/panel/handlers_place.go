@@ -35,6 +35,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/projects", http.StatusFound)
 		return
 	}
+	machines := p.deviceNames(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, windowPagePlace)
 	since, until, err := parseDashboardWindow(last, nowFn().UTC())
@@ -54,14 +55,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	sel := pickFilters(q)
 	sel.Projects = nil
-	machines := p.deviceNames(r)
-	ff := factFilter{
-		Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles,
-		Since: since, Until: until, DeviceNames: machines,
-	}
+	ff := factFilter{Agents: sel.Agents, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until, DeviceNames: machines}
 	inside := func(f *fact) bool { return f.Place.Holds(slug) }
 	window := ff.pick(all)
-	now, prev := window.where(inside), selection{}
+	now, prev := window.where(inside).folded(), selection{}
 	facts := now.Facts
 	if compare {
 		pf := ff
@@ -275,7 +272,7 @@ func buildPlaceDays(facts []*fact, sessionsQuery url.Values) []placeDay {
 			}
 		}
 		if len(tops) == 0 {
-			tops = batch
+			tops = standing(batch)
 		}
 		for i, f := range tops {
 			if i == placeDaySessions {

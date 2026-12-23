@@ -42,25 +42,31 @@ func TestSubagentsAddUpAtAnyDepth(t *testing.T) {
 		return newFact(s, map[string]*place{})
 	}
 	top, middle, leaf := made("top", "", 100), made("middle", "top", 20), made("leaf", "middle", 3)
-	facts := []*fact{leaf, middle, top}
-	foldSubagents(facts)
-	require.Equal(t, []int64{0, 1, 2}, []int64{facts[0].Subs.Count, facts[1].Subs.Count, facts[2].Subs.Count})
+	facts := foldSubagents([]*fact{leaf, middle, top})
+	require.Equal(t, [][]string{nil, {"leaf"}, {"leaf", "middle"}}, [][]string{facts[0].Subs.IDs, facts[1].Subs.IDs, facts[2].Subs.IDs})
+	require.Equal(t, []*fact{facts[2]}, standing(facts))
 	tokens, cost := facts[2].whole()
 	require.Equal(t, int64(123), tokens)
 	require.InDelta(t, *top.Cost.USD+*middle.Cost.USD+*leaf.Cost.USD, *cost.USD, 1e-12)
-	require.Zero(t, top.Subs.Count, "pages may still read the earlier facts")
-	foldSubagents(facts)
-	require.Equal(t, int64(2), facts[2].Subs.Count, "a refresh counts again from zero")
+	require.Empty(t, top.Subs.IDs, "other pages read the same facts")
+
+	chain := []*fact{top}
+	for i := range 40 {
+		chain = append(chain, made(fmt.Sprint(i), chain[i].ID, 1))
+	}
+	tokens, _ = foldSubagents(chain)[0].whole()
+	require.Equal(t, int64(140), tokens)
+
+	// Sessions that name each other as parent have no first one.
+	one, two, below := made("one", "two", 1), made("two", "one", 10), made("below", "one", 100)
+	loop := foldSubagents([]*fact{below, two, one})
+	require.Equal(t, []*fact{two}, standing(loop)[:1])
+	require.Equal(t, []string{"below"}, loop[2].Subs.IDs)
 }
 
 func TestEmptyListOffersTheSubagents(t *testing.T) {
 	child := atlasSessions()[1]
-	p := newPanelWithFakeSessions(t, fakeSessionsService{listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
-		if req.TopLevelOnly {
-			return &prosav1.ListResponse{}
-		}
-		return &prosav1.ListResponse{Sessions: []*prosav1.Session{child}, TotalCount: 1}
-	}})
+	p := newPanelWithFakeSessions(t, fakeSessionsService{listResponse: &prosav1.ListResponse{Sessions: []*prosav1.Session{child}, TotalCount: 1}})
 	body := getPage(t, p, "/sessions")
 	require.Contains(t, body, "You started no sessions with these filters.")
 	require.Contains(t, body, "See 1 subagent")

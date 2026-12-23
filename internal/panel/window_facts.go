@@ -43,6 +43,12 @@ func (s selection) where(keep func(*fact) bool) selection {
 	return selection{Facts: filter(s.Facts), Running: filter(s.Running), Until: s.Until}
 }
 
+// folded has rows that stand for their subagents, of those selected.
+func (s selection) folded() selection {
+	s.Facts = foldSubagents(s.Facts)
+	return s
+}
+
 func (s selection) sum() *tally {
 	t := &tally{until: s.Until}
 	for _, f := range s.Facts {
@@ -119,7 +125,7 @@ func (win factWindow) fail(w http.ResponseWriter, err error) {
 // now applies ff to this window.
 func (win factWindow) now(ff factFilter) selection {
 	ff.Since, ff.Until = win.Since, win.Until
-	return ff.pick(win.Facts)
+	return ff.pick(win.Facts).folded()
 }
 
 // before applies ff to the window before this one.
@@ -146,6 +152,7 @@ type pageFacts struct {
 // loadPage reads the page's window and filters and picks its sessions. It
 // answers the request itself when it returns nil.
 func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action string) *pageFacts {
+	devices := p.deviceNames(r)
 	q := r.URL.Query()
 	last, defaultLast := p.resolvePageWindow(r, page)
 	win, err := p.loadWindow(r, last)
@@ -155,7 +162,6 @@ func (p *Panel) loadPage(w http.ResponseWriter, r *http.Request, page, action st
 	}
 
 	choice := pickFilters(q)
-	devices := p.deviceNames(r)
 	wf := &pageFacts{
 		factWindow: win, Last: last, choice: choice,
 		Scope: factFilter{

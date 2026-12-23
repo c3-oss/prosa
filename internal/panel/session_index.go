@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -11,17 +12,19 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
 const (
-	indexFresh       = 30 * time.Second
-	indexServeStale  = 5 * time.Minute
-	indexTail        = 72 * time.Hour
+	indexCurrent     = time.Second     // pages this close in time share one look for changes
+	indexServeStale  = 5 * time.Minute // how long memory stands in for a server that fails
+	indexOverlap     = time.Minute     // a push is dated shortly before it can be read
 	indexFullRefresh = 6 * time.Hour
 	indexConcurrency = 4
 )
@@ -42,13 +45,14 @@ type fact struct {
 
 // subagentSum is what the subagents of a session add, at any depth.
 type subagentSum struct {
-	Count, Tokens int64
-	Cost          session.CostSummary
+	IDs    []string
+	Tokens int64
+	Cost   session.CostSummary
 }
 
 // whole is what a session and its subagents used.
 func (f *fact) whole() (tokens int64, cost session.CostSummary) {
-	if f.Subs.Count == 0 {
+	if len(f.Subs.IDs) == 0 {
 		return f.Tokens, f.Cost
 	}
 	return f.Tokens + f.Subs.Tokens, pricing.CombineCosts(f.Cost, f.Subs.Cost)
@@ -59,21 +63,24 @@ func (f *fact) whole() (tokens int64, cost session.CostSummary) {
 type sessionIndex struct {
 	list func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error)
 
-	load    chan struct{} // holds one token: one loader at a time
-	mu      sync.RWMutex
-	filled  chan struct{} // closed when new facts are in, then replaced
-	facts   []*fact       // newest first
-	since   time.Time
-	freshAt time.Time
-	fullAt  time.Time
-	busy    bool
+	load chan struct{} // held by the one full read that runs
+	look chan struct{} // held while facts are read and replaced
+
+	mu     sync.RWMutex
+	filled chan struct{} // closed when a full read is in, then replaced
+	facts  []*fact       // newest first
+	since  time.Time
+	asOf   time.Time // the server's time of the last look for changes
+	seenAt time.Time // the same by this clock
+	fullAt time.Time
+	busy   bool
 }
 
 func newSessionIndex(client interface {
 	List(context.Context, *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error)
 },
 ) *sessionIndex {
-	return &sessionIndex{load: make(chan struct{}, 1), filled: make(chan struct{}), list: func(ctx context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+	return &sessionIndex{load: make(chan struct{}, 1), look: make(chan struct{}, 1), filled: make(chan struct{}), list: func(ctx context.Context, req *prosav1.ListRequest) (*prosav1.ListResponse, error) {
 		resp, err := client.List(ctx, connect.NewRequest(req))
 		if err != nil {
 			return nil, err
@@ -82,27 +89,26 @@ func newSessionIndex(client interface {
 	}}
 }
 
-// Facts returns every session started at or after since, newest first.
+// Facts returns every session started at or after since, newest first, as the
+// server has them now.
 func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, error) {
-	x.mu.RLock()
-	covered := !x.freshAt.IsZero() && !since.Before(x.since)
-	age := time.Since(x.freshAt)
-	x.mu.RUnlock()
-
-	switch {
-	case !covered:
+	asked := time.Now()
+	if !x.covers(since) {
 		if err := x.reload(ctx, since); err != nil {
 			return nil, err
 		}
-	case age > indexServeStale:
-		if err := x.refreshTail(ctx); err != nil {
+	}
+	if err := x.catchUp(ctx, asked); err != nil {
+		x.mu.RLock()
+		old := asked.Sub(x.seenAt) > indexServeStale
+		x.mu.RUnlock()
+		if old || ctx.Err() != nil {
 			return nil, err
 		}
-		if x.fullDue() {
-			x.refreshInBackground(ctx)
-		}
-	case age > indexFresh:
-		x.refreshInBackground(ctx)
+		slog.Warn("session index did not catch up", "err", err)
+	}
+	if x.fullDue() {
+		x.reloadInBackground(ctx)
 	}
 
 	x.mu.RLock()
@@ -120,7 +126,7 @@ func (x *sessionIndex) Facts(ctx context.Context, since time.Time) ([]*fact, err
 func (x *sessionIndex) covers(since time.Time) bool {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	return !x.freshAt.IsZero() && !since.Before(x.since)
+	return !x.fullAt.IsZero() && !since.Before(x.since)
 }
 
 // regionRank sums the regions loaded so far, busiest first.
@@ -132,25 +138,24 @@ func (x *sessionIndex) regionRank() []*regionSum {
 	return regions
 }
 
-func (x *sessionIndex) refreshInBackground(ctx context.Context) {
+func (x *sessionIndex) fullDue() bool {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return time.Since(x.fullAt) > indexFullRefresh
+}
+
+func (x *sessionIndex) reloadInBackground(ctx context.Context) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.busy {
 		return
 	}
 	x.busy = true
-	full := time.Since(x.fullAt) > indexFullRefresh
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
-		var err error
-		if full {
-			err = x.reloadAll(ctx)
-		} else {
-			err = x.refreshTail(ctx)
-		}
-		if err != nil {
-			slog.Warn("session index refresh failed", "err", err)
+		if err := x.reloadAll(ctx); err != nil {
+			slog.Warn("session index reload failed", "err", err)
 		}
 		x.mu.Lock()
 		x.busy = false
@@ -158,30 +163,28 @@ func (x *sessionIndex) refreshInBackground(ctx context.Context) {
 	}()
 }
 
-func (x *sessionIndex) acquire(ctx context.Context) error {
+func hold(ctx context.Context, token chan struct{}) error {
 	select {
-	case x.load <- struct{}{}:
+	case token <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (x *sessionIndex) release() { <-x.load }
-
 // reload fills the index back to since. While another load runs, it returns as
 // soon as what is in memory reaches that far.
 func (x *sessionIndex) reload(ctx context.Context, since time.Time) error {
 	for {
 		x.mu.RLock()
-		covered, filled := !x.freshAt.IsZero() && !since.Before(x.since), x.filled
+		filled := x.filled
 		x.mu.RUnlock()
-		if covered {
+		if x.covers(since) {
 			return nil
 		}
 		select {
 		case x.load <- struct{}{}:
-			defer x.release()
+			defer func() { <-x.load }()
 			if x.covers(since) {
 				return nil
 			}
@@ -195,10 +198,10 @@ func (x *sessionIndex) reload(ctx context.Context, since time.Time) error {
 
 // reloadAll reads everything in memory again, as far back as it goes by then.
 func (x *sessionIndex) reloadAll(ctx context.Context) error {
-	if err := x.acquire(ctx); err != nil {
+	if err := hold(ctx, x.load); err != nil {
 		return err
 	}
-	defer x.release()
+	defer func() { <-x.load }()
 	if !x.fullDue() {
 		return nil
 	}
@@ -208,78 +211,129 @@ func (x *sessionIndex) reloadAll(ctx context.Context) error {
 	return x.fill(ctx, since)
 }
 
-func (x *sessionIndex) fullDue() bool {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	return time.Since(x.fullAt) > indexFullRefresh
-}
-
 func (x *sessionIndex) fill(ctx context.Context, since time.Time) error {
-	facts, err := x.fetch(ctx, since)
+	seenAt := time.Now()
+	facts, asOf, err := x.fetch(ctx, &prosav1.ListRequest{Since: timestamppb.New(since)})
 	if err != nil {
 		return err
 	}
-	foldSubagents(facts)
-	now := time.Now()
+	if err := hold(ctx, x.look); err != nil {
+		return err
+	}
+	defer func() { <-x.look }()
+	x.mu.RLock()
+	behind := x.seenAt.After(seenAt)
+	x.mu.RUnlock()
+	if behind { // changes came in during the read
+		seenAt = time.Now()
+		var changed []*fact
+		if changed, asOf, err = x.changes(ctx, asOf); err != nil {
+			return err
+		}
+		facts = merge(facts, changed, since)
+	}
 	x.mu.Lock()
-	x.facts, x.since, x.freshAt, x.fullAt = facts, since, now, now
+	defer x.mu.Unlock()
+	x.facts, x.since, x.asOf, x.seenAt, x.fullAt = facts, since, asOf, seenAt, time.Now()
 	close(x.filled)
 	x.filled = make(chan struct{})
-	x.mu.Unlock()
 	return nil
 }
 
-// refreshTail re-reads the last days, where sessions still change.
-func (x *sessionIndex) refreshTail(ctx context.Context) error {
-	if err := x.acquire(ctx); err != nil {
+// catchUp reads the sessions pushed since the last look, for a page asked for
+// at that time.
+func (x *sessionIndex) catchUp(ctx context.Context, asked time.Time) error {
+	if err := hold(ctx, x.look); err != nil {
 		return err
 	}
-	defer x.release()
+	defer func() { <-x.look }()
 	x.mu.RLock()
-	if time.Since(x.freshAt) < indexFresh { // done while this one waited
-		x.mu.RUnlock()
+	facts, since, asOf, seenAt := x.facts, x.since, x.asOf, x.seenAt
+	x.mu.RUnlock()
+	if asked.Sub(seenAt) < indexCurrent {
 		return nil
 	}
-	from := x.freshAt.Add(-indexTail)
-	if from.Before(x.since) {
-		from = x.since
-	}
-	old := x.facts
-	x.mu.RUnlock()
-
-	recent, err := x.fetch(ctx, from)
+	seenAt = time.Now()
+	changed, asOf, err := x.changes(ctx, asOf)
 	if err != nil {
 		return err
 	}
-	seen := make(map[string]bool, len(recent))
-	for _, f := range recent {
-		seen[f.ID] = true
-	}
-	merged := make([]*fact, 0, len(old)+16)
-	merged = append(merged, recent...)
-	for _, f := range old {
-		if f.Start.Before(from) && !seen[f.ID] {
-			merged = append(merged, f)
-		}
-	}
-	foldSubagents(merged)
+	facts = merge(facts, changed, since)
 	x.mu.Lock()
-	x.facts, x.freshAt = merged, time.Now()
-	x.mu.Unlock()
+	defer x.mu.Unlock()
+	x.facts, x.asOf, x.seenAt = facts, asOf, seenAt
 	return nil
 }
 
-func (x *sessionIndex) fetch(ctx context.Context, since time.Time) ([]*fact, error) {
-	until := nowFn().UTC().Add(time.Minute)
+func (x *sessionIndex) changes(ctx context.Context, since time.Time) ([]*fact, time.Time, error) {
+	return x.fetch(ctx, &prosav1.ListRequest{
+		Since: timestamppb.New(time.Unix(0, 0)), SyncedSince: timestamppb.New(since.Add(-indexOverlap)),
+	})
+}
+
+// newer orders facts from the latest to the earliest.
+func newer(a, b *fact) int {
+	return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.ID, b.ID))
+}
+
+// merge puts changed sessions in the place of their earlier versions. Pages may
+// still read old, so it stays as it is.
+func merge(old, changed []*fact, since time.Time) []*fact {
+	if len(changed) == 0 {
+		return old
+	}
+	next := make(map[string]*fact, len(changed))
+	for _, f := range changed {
+		next[f.ID] = f
+	}
+	changed = slices.DeleteFunc(slices.Clone(changed), func(f *fact) bool { return f.Start.Before(since) })
+	left := map[string]bool{} // parents that lost a subagent
+	out := make([]*fact, 0, len(old)+len(changed))
+	for _, f := range old {
+		if now := next[f.ID]; now != nil {
+			if now.Parent != f.Parent {
+				left[f.Parent] = true
+			}
+			continue
+		}
+		for len(changed) > 0 && newer(changed[0], f) < 0 {
+			out, changed = append(out, changed[0]), changed[1:]
+		}
+		out = append(out, f)
+	}
+	out = append(out, changed...)
+	if len(left) == 0 {
+		return out
+	}
+	for _, f := range out {
+		delete(left, f.Parent)
+	}
+	for i, f := range out {
+		if left[f.ID] {
+			one := *f
+			one.Kinds = slices.DeleteFunc(slices.Clone(f.Kinds), func(k string) bool { return k == sessionkind.KindOrchestrator })
+			out[i] = &one
+		}
+	}
+	return out
+}
+
+// fetch reads every session that req asks for, newest first, and when the
+// server began to read them.
+func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) ([]*fact, time.Time, error) {
+	asOf := time.Now()
+	req.Until, req.Limit = timestamppb.New(nowFn().Add(time.Minute)), sessionsListBatch
 	page := func(ctx context.Context, offset int) (*prosav1.ListResponse, error) {
-		return x.list(ctx, &prosav1.ListRequest{
-			Since: timestamppb.New(since), Until: timestamppb.New(until),
-			Limit: sessionsListBatch, Offset: int32(offset),
-		})
+		one := proto.Clone(req).(*prosav1.ListRequest)
+		one.Offset = int32(offset)
+		return x.list(ctx, one)
 	}
 	first, err := page(ctx, 0)
 	if err != nil {
-		return nil, err
+		return nil, asOf, err
+	}
+	if first.AsOf != nil {
+		asOf = first.AsOf.AsTime()
 	}
 	pages := make([]*prosav1.ListResponse, 1+max(0, int(first.TotalCount)-1)/sessionsListBatch)
 	pages[0] = first
@@ -293,7 +347,7 @@ func (x *sessionIndex) fetch(ctx context.Context, since time.Time) ([]*fact, err
 		})
 	}
 	if err := g.Wait(); err != nil {
-		return nil, err
+		return nil, asOf, err
 	}
 
 	places := map[string]*place{}
@@ -308,8 +362,8 @@ func (x *sessionIndex) fetch(ctx context.Context, since time.Time) ([]*fact, err
 			out = append(out, newFact(s, places))
 		}
 	}
-	slices.SortStableFunc(out, func(a, b *fact) int { return b.Start.Compare(a.Start) })
-	return out, nil
+	slices.SortStableFunc(out, newer)
+	return out, asOf, nil
 }
 
 func newFact(s *prosav1.Session, places map[string]*place) *fact {
@@ -337,10 +391,9 @@ func newFact(s *prosav1.Session, places map[string]*place) *fact {
 
 // factFilter mirrors the filters the server applies to lists and reports.
 type factFilter struct {
-	Agents, Projects, Devices, Profiles, Kinds []string
-	Since, Until                               time.Time
-	TopLevel                                   bool
-	DeviceNames                                deviceNames
+	Agents, Projects, Devices, Profiles []string
+	Since, Until                        time.Time
+	DeviceNames                         deviceNames
 }
 
 func (ff factFilter) match(f *fact) bool {
@@ -348,16 +401,10 @@ func (ff factFilter) match(f *fact) bool {
 	if f.Start.Before(ff.Since) || (!ff.Until.IsZero() && f.Start.After(ff.Until)) {
 		return false
 	}
-	if ff.TopLevel && f.Parent != "" {
-		return false
-	}
 	if !in(ff.Agents, f.Agent) || !in(ff.Profiles, f.Profile) {
 		return false
 	}
 	if len(ff.Devices) > 0 && !slices.Contains(ff.Devices, f.DeviceID) && !slices.Contains(ff.Devices, ff.DeviceNames[f.DeviceID]) {
-		return false
-	}
-	if len(ff.Kinds) > 0 && !slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(ff.Kinds, k) }) {
 		return false
 	}
 	return len(ff.Projects) == 0 || slices.ContainsFunc(ff.Projects, f.inProject)
@@ -600,56 +647,54 @@ func sharedHours(groups map[string]spans, key string) map[string]map[string]floa
 	return out
 }
 
-// foldSubagents adds every subagent to the sessions above it. Pages may still
-// read the facts of an earlier load, so the changed ones are copies.
-func foldSubagents(facts []*fact) {
-	at := make(map[string]int, len(facts))
-	for i, f := range facts {
-		at[f.ID] = i
+// above lists the sessions that led to f, the nearest first, as far as byID has
+// them.
+func above(f *fact, byID map[string]*fact) []*fact {
+	var out []*fact
+	for up := byID[f.Parent]; up != nil; up = byID[up.Parent] {
+		if up.ID == f.ID {
+			return nil // sessions that lead to each other stand alone
+		}
+		if i := slices.Index(out, up); i >= 0 {
+			return out[:i+1]
+		}
+		out = append(out, up)
 	}
+	return out
+}
+
+func factsByID(facts []*fact) map[string]*fact {
+	out := make(map[string]*fact, len(facts))
+	for _, f := range facts {
+		out[f.ID] = f
+	}
+	return out
+}
+
+// foldSubagents adds the subagents among facts to every session above them.
+// Pages share facts, so the changed ones are copies.
+func foldSubagents(facts []*fact) []*fact {
+	byID := factsByID(facts)
 	subs := map[string]*subagentSum{}
 	for _, f := range facts {
-		id := f.Parent
-		for range 16 {
-			i, ok := at[id]
-			if !ok || id == f.ID {
-				break
-			}
-			sum := subs[id]
+		for _, up := range above(f, byID) {
+			sum := subs[up.ID]
 			if sum == nil {
 				sum = &subagentSum{Cost: f.Cost}
-				subs[id] = sum
+				subs[up.ID] = sum
 			} else {
 				sum.Cost = pricing.CombineCosts(sum.Cost, f.Cost)
 			}
-			sum.Count++
+			sum.IDs = append(sum.IDs, f.ID)
 			sum.Tokens += f.Tokens
-			id = facts[i].Parent
 		}
 	}
-	for id, sum := range subs {
-		one := *facts[at[id]]
-		one.Subs = *sum
-		facts[at[id]] = &one
-	}
-}
-
-// read turns a page of the server's list into facts, with the subagents in
-// memory.
-func (x *sessionIndex) read(page []*prosav1.Session) []*fact {
-	places := map[string]*place{}
-	at := make(map[string]*fact, len(page))
-	out := make([]*fact, 0, len(page))
-	for _, s := range page {
-		f := newFact(s, places)
-		at[f.ID] = f
-		out = append(out, f)
-	}
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	for _, f := range x.facts {
-		if one := at[f.ID]; one != nil {
-			one.Subs = f.Subs
+	out := slices.Clone(facts)
+	for i, f := range out {
+		if sum := subs[f.ID]; sum != nil {
+			one := *f
+			one.Subs = *sum
+			out[i] = &one
 		}
 	}
 	return out

@@ -84,7 +84,7 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 			until = end
 		}
 	}
-	days, earlier := buildDays(pool, since, until, o)
+	days, earlier := buildDays(foldSubagents(pool), since, until, o)
 
 	var year *yearStrip
 	if ready {

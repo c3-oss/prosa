@@ -86,7 +86,7 @@ func TestInsightsTopics(t *testing.T) {
 		{"/insights/delegation", []string{"subagent_parents", "subagents"}, []string{
 			">Share of tokens delegated<", `data-chart="delegation-trend"`, ">Tokens delegated<", ">Subagent spend<",
 			">Subagent sessions<", ">Sessions that used subagents<", ">Most in one session<", ">Fan-out<",
-			">Top delegating sessions<", "/sessions?session=sess-1", ">By parent agent<", "subagents-table",
+			">Top delegating sessions<", "/sessions?session=one\"", ">By parent agent<", "subagents-table",
 		}},
 		{"/insights/issues", []string{"error_rates", "error_rates", "errors"}, []string{
 			"A guess from the text", ">Flagged by model<", ">Flagged sessions<", "Change from the window before",

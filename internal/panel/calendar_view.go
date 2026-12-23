@@ -179,8 +179,8 @@ func (d *calDrawing) popover(p calPopover) string {
 // countItems counts the sessions the owner started and all their subagents.
 func countItems(items []*calItem) (own, subagents int) {
 	for _, it := range items {
-		subagents += it.Subagents
-		if it.Apart {
+		subagents += len(it.Subs.IDs)
+		if it.apart() {
 			subagents++
 		} else {
 			own++
@@ -204,7 +204,7 @@ func startedLabel(items []*calItem, day time.Time, segs []*calSegment) string {
 	}
 	for _, s := range segs {
 		for _, it := range s.Items {
-			if !it.Apart && it.Start.Before(day) && it.End.After(day) {
+			if !it.apart() && it.Start.Before(day) && it.End.After(day) {
 				return "overnight"
 			}
 		}
@@ -220,10 +220,10 @@ func calCount(items []*calItem) string {
 	return calSessions(items) + ", " + pluralizeInt(subagents, "subagent", "subagents")
 }
 
-func (d *calDrawing) blockPopover(b *calBlock) string {
+func (d *calDrawing) segmentPopover(s *calSegment) string {
 	return d.popover(calPopover{
-		Name: b.Place.Name, Land: d.fam.land(*b.Place), Range: calRange(b.Start, b.End),
-		Note: calCount(b.Items) + ", " + formatLength(b.End.Sub(b.Start)), ProjectURL: d.projectURL(b.Place), Rows: d.rows(b.Items, false),
+		Name: s.Place.Name, Land: d.fam.land(*s.Place), Range: calRange(s.Start, s.End),
+		Note: calCount(s.Items) + ", " + formatLength(s.End.Sub(s.Start)), ProjectURL: d.projectURL(s.Place), Rows: d.rows(s.Items, false),
 	})
 }
 
@@ -289,10 +289,10 @@ func (d *calDrawing) grid() *calGrid {
 		if c.Today {
 			c.Now = template.CSS(fmt.Sprintf("--t:%.3f", axis.row(now)))
 		}
-		pops := map[*calBlock]string{}
+		pops := map[*calSegment]string{}
 		for _, s := range list {
 			if len(s.Items) > 1 {
-				pops[s.calBlock] = d.blockPopover(s.calBlock)
+				pops[s] = d.segmentPopover(s)
 			}
 		}
 		c.Entries = d.entries(date, list, started, pops)
@@ -313,7 +313,7 @@ func (l calLinks) day(date time.Time) string {
 	return withQuery("/calendar", l.q, "view", calDay, "date", date.Format(time.DateOnly))
 }
 
-func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*calBlock]string) calTile {
+func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*calSegment]string) calTile {
 	top, bottom := spot.bounds()
 	px := (bottom - top) * hourPx
 	t := calTile{
@@ -333,7 +333,7 @@ func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*ca
 	if len(s.Items) == 1 {
 		t.URL, t.Note = d.sessionURL(s.Items[0].fact), clock(s.Start)
 	} else {
-		t.Pop = pops[s.calBlock]
+		t.Pop = pops[s]
 	}
 	t.Aria = fmt.Sprintf("%s, %s, %s, %s", t.Name, calRange(s.Start, s.End), calCount(s.Items), t.Length)
 
@@ -354,7 +354,7 @@ func (d *calDrawing) tile(spot calSpot, hourPx float64, tight bool, pops map[*ca
 		t.Clamp = 4
 	}
 	fit := int(room / (float64(t.Clamp)*calLinePx + calTitleGap))
-	t.Titles = largestWorks(calFacts(s.Items), min(10, max(1, fit)), d.sessionURL)
+	t.Titles, _ = largestWorks(calFacts(s.Items), min(10, max(1, fit)), d.sessionURL)
 	t.Clamp = min(t.Clamp, lines)
 	if len(t.Titles) == 1 {
 		t.Clamp = min(lines, 8)
@@ -405,7 +405,7 @@ func (d *calDrawing) group(t *calTile, spot calSpot, px float64) {
 	}
 }
 
-func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calItem, pops map[*calBlock]string) []calEntry {
+func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calItem, pops map[*calSegment]string) []calEntry {
 	var out []calEntry
 	limit := 2
 	if d.period.View == calDay {
@@ -414,14 +414,14 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 	for _, s := range segs {
 		e := calEntry{
 			Clock: clock(s.Start), Name: s.Place.Name, Land: d.fam.land(*s.Place), URL: d.projectURL(s.Place),
-			Length: formatLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s.calBlock],
-			Titles: largestWorks(calFacts(s.Items), limit, d.sessionURL),
+			Length: formatLength(s.End.Sub(s.Start)), Count: calCount(s.Items), Pop: pops[s],
 		}
+		e.Titles, e.More = largestWorks(calFacts(s.Items), limit, d.sessionURL)
 		if s.Before {
 			e.Clock = clock(s.Day)
 			e.Length += " from " + s.Start.In(time.Local).Format("Mon 15:04")
 		}
-		if e.More = len(s.Items) - len(e.Titles); e.More == 0 {
+		if e.More == 0 {
 			e.Pop = ""
 		}
 		out = append(out, e)
@@ -432,7 +432,7 @@ func (d *calDrawing) entries(date time.Time, segs []*calSegment, started []*calI
 		}
 		e := calEntry{
 			Clock: clock(it.Start), Name: it.Place.Name, Land: d.fam.land(*it.Place), URL: d.projectURL(it.Place),
-			Length: "left open for " + formatLength(it.length()), Titles: largestWorks([]*fact{it.fact}, 1, d.sessionURL),
+			Length: "left open for " + formatLength(it.length()), Titles: []sessionLine{newSessionLine(it.fact, d.sessionURL(it.fact))},
 		}
 		at := 0
 		for at < len(out) && out[at].Clock <= e.Clock {

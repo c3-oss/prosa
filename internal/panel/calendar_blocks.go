@@ -9,13 +9,15 @@ import (
 // calBlockGap is the longest pause that still counts as one stretch.
 const calBlockGap = 30 * time.Minute
 
-// calItem is a session the owner started, with its subagents folded in, or a
-// subagent that worked away from it.
+// calItem is a row of a block: a session the owner started, or a subagent that
+// worked away from it. It stands for its own subagents too.
 type calItem struct {
 	*fact
-	Apart     bool // a subagent
-	Subagents int  // those that the page's filters let through
+	parts []*fact // it and its subagents, as far as they worked in the block
 }
+
+// apart reports a subagent.
+func (it *calItem) apart() bool { return it.Parent != "" }
 
 func (it *calItem) length() time.Duration { return it.End.Sub(it.Start) }
 
@@ -27,11 +29,7 @@ type calBlock struct {
 	Place      *place
 	Start, End time.Time
 	Items      []*calItem
-}
-
-// startsAt reports a session of the block that starts at t.
-func (b *calBlock) startsAt(t time.Time) bool {
-	return slices.ContainsFunc(b.Items, func(it *calItem) bool { return it.Start.Equal(t) })
+	facts      []*fact // oldest first
 }
 
 type calWork struct {
@@ -41,83 +39,64 @@ type calWork struct {
 	running spans
 	byPlace map[string]spans
 	shared  map[string]map[string]float64 // hours by project and date, split where they overlap
+	until   time.Time
 }
 
 // newCalWork arranges facts, newest first, into stretches per project. Nothing
 // is drawn past until.
 func newCalWork(facts []*fact, until time.Time) *calWork {
-	byID := make(map[string]*fact, len(facts))
-	for _, f := range facts {
-		byID[f.ID] = f
-	}
-	w := &calWork{byPlace: map[string]spans{}}
-	owner := map[string]*calItem{}
-	for _, f := range slices.Backward(facts) {
-		if f.Parent == "" {
-			it := &calItem{fact: f}
-			owner[f.ID] = it
-			w.Items = append(w.Items, it)
-		}
-	}
-	started := make(map[string]*calItem, len(facts)) // by session, the one that led to it
+	w := &calWork{byPlace: map[string]spans{}, until: until}
 	for _, f := range facts {
 		w.running.add(f, until)
 		own := w.byPlace[f.Place.Slug]
 		own.add(f, until)
 		w.byPlace[f.Place.Slug] = own
-		top := f
-		for range 16 {
-			parent := byID[top.Parent]
-			if parent == nil {
-				break
-			}
-			top = parent
-		}
-		it := owner[top.ID]
-		started[f.ID] = it
-		if it != nil && top != f {
-			it.Subagents++
-		}
 	}
 	w.shared = sharedHours(w.byPlace, time.DateOnly)
 	last := map[string]*calBlock{}
-	in := make(map[string]*calBlock, len(facts))
 	for _, f := range slices.Backward(facts) {
-		if f.End.Sub(f.Start) >= openCutoff {
-			if f.Parent == "" {
-				w.Open = append(w.Open, started[f.ID])
+		it := &calItem{fact: f}
+		if !it.apart() {
+			w.Items = append(w.Items, it)
+		}
+		if it.leftOpen() {
+			if !it.apart() {
+				w.Open = append(w.Open, it)
 			}
 			continue
 		}
-		end := f.End
-		if !until.IsZero() && end.After(until) {
-			end = until
-		}
-		if end.Before(f.Start) {
-			end = f.Start
-		}
-		b := last[f.Place.Slug]
+		b, end := last[f.Place.Slug], w.endOf(f)
 		if b == nil || f.Start.Sub(b.End) > calBlockGap {
 			b = &calBlock{Place: f.Place, Start: f.Start, End: end}
 			last[f.Place.Slug] = b
 			w.Blocks = append(w.Blocks, b)
 		}
-		in[f.ID] = b
+		b.facts = append(b.facts, f)
 		if end.After(b.End) {
 			b.End = end
 		}
 	}
-	for _, f := range slices.Backward(facts) {
-		b, it := in[f.ID], started[f.ID]
-		switch {
-		case b == nil:
-		case f.Parent == "":
+	for _, b := range w.Blocks {
+		byID := factsByID(b.facts)
+		for _, f := range standing(b.facts) {
+			it := &calItem{fact: f, parts: []*fact{f}}
+			for _, id := range f.Subs.IDs {
+				if sub := byID[id]; sub != nil {
+					it.parts = append(it.parts, sub)
+				}
+			}
 			b.Items = append(b.Items, it)
-		case it == nil || in[it.ID] != b:
-			b.Items = append(b.Items, &calItem{fact: f, Apart: true})
 		}
 	}
 	return w
+}
+
+// endOf is when a session ends on the calendar.
+func (w *calWork) endOf(f *fact) time.Time {
+	if !w.until.IsZero() && f.End.After(w.until) && w.until.After(f.Start) {
+		return w.until
+	}
+	return f.End
 }
 
 // openIn lists the sessions left open at some point of [from, to).
@@ -156,14 +135,16 @@ func (w *calWork) shareIn(slug string, from, to time.Time) (hours float64) {
 	return hours
 }
 
-// calSegment is the part of a block that falls on one day.
+// calSegment is the work of a block that falls on one day.
 type calSegment struct {
-	*calBlock
+	Place        *place
 	Day          time.Time
-	From, To     float64 // hours since midnight
-	Before, Next bool    // continues from the day before, or into the next
-	Started      []*calItem
-	top, bottom  float64 // where it is drawn, in rows
+	Start, End   time.Time // of the sessions that touch the day, in full
+	Items        []*calItem
+	Started      []*calItem // those that began on the day
+	From, To     float64    // hours since midnight
+	Before, Next bool       // continues from the day before, or into the next
+	top, bottom  float64    // where it is drawn, in rows
 }
 
 // segments cuts the blocks into local days, keyed by date.
@@ -173,31 +154,62 @@ func (w *calWork) segments(from, to time.Time) map[string][]*calSegment {
 		if !b.Start.Before(to) || b.End.Before(from) {
 			continue
 		}
-		for day := localDay(b.Start); day.Before(to); day = nextDay(day) {
-			next := nextDay(day)
-			if day.After(b.Start) && !b.End.After(day) && !b.startsAt(day) {
-				break
-			}
+		for day := localDay(b.Start); day.Before(to) && !day.After(b.End); day = nextDay(day) {
 			if day.Before(from) {
 				continue
 			}
-			s := &calSegment{calBlock: b, Day: day, From: clockHours(day), To: 24, Before: b.Start.Before(day), Next: b.End.After(next)}
-			if !s.Before {
-				s.From = clockHours(b.Start)
+			if s := w.segment(b, day); s != nil {
+				key := day.Format(time.DateOnly)
+				out[key] = append(out[key], s)
 			}
-			if !s.Next && b.End.Before(next) {
-				s.To = clockHours(b.End)
-			}
-			for _, it := range b.Items {
-				if !it.Apart && !it.Start.Before(day) && it.Start.Before(next) {
-					s.Started = append(s.Started, it)
-				}
-			}
-			key := day.Format(time.DateOnly)
-			out[key] = append(out[key], s)
 		}
 	}
 	return out
+}
+
+func (w *calWork) segment(b *calBlock, day time.Time) *calSegment {
+	s, next := &calSegment{Place: b.Place, Day: day}, nextDay(day)
+	for _, it := range b.Items {
+		touches := false
+		for _, f := range it.parts {
+			end := w.endOf(f)
+			if !f.Start.Before(next) || (f.Start.Before(day) && !end.After(day)) {
+				continue
+			}
+			touches = true
+			if s.Start.IsZero() || f.Start.Before(s.Start) {
+				s.Start = f.Start
+			}
+			if end.After(s.End) {
+				s.End = end
+			}
+		}
+		if !touches {
+			continue
+		}
+		s.Items = append(s.Items, it)
+		if !it.apart() && !it.Start.Before(day) && it.Start.Before(next) {
+			s.Started = append(s.Started, it)
+		}
+	}
+	if len(s.Items) == 0 {
+		return nil
+	}
+	s.Before, s.Next = s.Start.Before(day), s.End.After(next)
+	from, to := s.Start, s.End
+	if s.Before {
+		from = day
+	}
+	s.From, s.To = clockHours(from), 24
+	if to.Before(next) {
+		s.To = clockHours(to)
+	} else {
+		to = next
+	}
+	if s.To < s.From { // the clock went back in between
+		s.To = min(24, s.From+to.Sub(from).Hours())
+	}
+	return s
 }
 
 func clockHours(t time.Time) float64 {

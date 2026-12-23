@@ -2,6 +2,7 @@ package panel
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -110,10 +111,10 @@ func TestSearchKeepsTheChosenOrder(t *testing.T) {
 	order := func(query string) (first, body string) {
 		asked = nil
 		body = getPage(t, p, "/sessions?q=match"+query)
-		first = "older"
-		if strings.Index(body, "weaker match") < strings.Index(body, "best match") {
-			first = "newer"
-		}
+		rows := regexp.MustCompile(`<span class="line-title">(best|weaker) match</span>`).FindAllStringSubmatch(body, -1)
+		require.Len(t, rows, 2, query)
+		require.NotEqual(t, rows[0], rows[1], query)
+		first = map[string]string{"best": "older", "weaker": "newer"}[rows[0][1]]
 		searches := 0
 		for _, req := range asked {
 			if req.Query != "" {

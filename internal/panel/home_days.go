@@ -143,8 +143,8 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 		dp := dayPlace{Name: ps.Name, Land: o.Families.land(ps.place), URL: o.PlaceURL(ps.Slug), Value: formatAmount(o.Measure, v)}
 		switch {
 		case i < dayPlaces || len(places) == dayPlaces+1:
-			dp.Works = largestWorks(byPlace[ps.Slug], dayWorks, o.SessionURL)
-			if rest := len(byPlace[ps.Slug]) - len(dp.Works); rest > 0 {
+			works, rest := largestWorks(byPlace[ps.Slug], dayWorks, o.SessionURL)
+			if dp.Works = works; rest > 0 {
 				dp.More = pluralizeInt(rest, "more session", "more sessions")
 			}
 			if ps.Sessions == 0 {

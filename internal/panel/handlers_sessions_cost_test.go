@@ -20,21 +20,21 @@ import (
 
 func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	parent := pricedPanelSession("parent", "parent prompt", 1000)
-	parent.ChildCount = 2
-	parents := []*prosav1.Session{parent}
+	sessions := []*prosav1.Session{parent}
 	for i := 1; i < 50; i++ {
-		parents = append(parents, pricedPanelSession(fmt.Sprintf("other-%d", i), "another prompt", 100))
+		sessions = append(sessions, pricedPanelSession(fmt.Sprintf("other-%d", i), "another prompt", 100))
+	}
+	for _, id := range []string{"child-1", "child-2"} {
+		child := pricedPanelSession(id, "child prompt", 100)
+		child.ParentSessionId = "parent"
+		sessions = append(sessions, child)
 	}
 
-	var listReqs []*prosav1.ListRequest
 	var childReqs []*prosav1.ListChildrenRequest
 	p := newPanelWithFakeSessions(t, fakeSessionsService{
 		listResponse: &prosav1.ListResponse{
-			Sessions:   parents,
-			TotalCount: int64(len(parents)),
-		},
-		onList: func(req *prosav1.ListRequest) {
-			listReqs = append(listReqs, req)
+			Sessions:   sessions,
+			TotalCount: int64(len(sessions)),
 		},
 		onListChildren: func(req *prosav1.ListChildrenRequest) {
 			childReqs = append(childReqs, req)
@@ -47,14 +47,13 @@ func TestSessionsGroupedFeedShowsParentsOnly(t *testing.T) {
 	p.mux.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NotEmpty(t, listReqs)
-	require.True(t, listReqs[1].TopLevelOnly, "after the index")
 	require.Empty(t, childReqs)
 
 	body := rec.Body.String()
 	require.Equal(t, 50, strings.Count(body, `class="feed-row`))
 	require.Equal(t, 1, strings.Count(body, `class="subs"`))
 	require.Contains(t, body, "parent prompt")
+	require.NotContains(t, body, "child prompt")
 	require.Contains(t, body, `class="subs" title="2 subagents"`)
 }
 
@@ -101,13 +100,7 @@ func TestFeedRowsCountTheirSubagents(t *testing.T) {
 	}
 	var childCalls int
 	p := newPanelWithFakeSessions(t, fakeSessionsService{
-		listPage: func(req *prosav1.ListRequest) *prosav1.ListResponse {
-			out := &prosav1.ListResponse{Sessions: []*prosav1.Session{other, child, parent}, TotalCount: 3}
-			if req.TopLevelOnly {
-				out = &prosav1.ListResponse{Sessions: []*prosav1.Session{other, parent}, TotalCount: 2}
-			}
-			return out
-		},
+		listResponse:   &prosav1.ListResponse{Sessions: []*prosav1.Session{other, child, parent}, TotalCount: 3},
 		onListChildren: func(*prosav1.ListChildrenRequest) { childCalls++ },
 	})
 	with := spendLabel(pricing.CombineCosts(sessionCostSummary(parent), sessionCostSummary(child)))
@@ -118,13 +111,13 @@ func TestFeedRowsCountTheirSubagents(t *testing.T) {
 		require.Contains(t, body, with+", with its subagents", query)
 		require.NotContains(t, body, "child prompt", query)
 		if query == "&sort=cost" || query == "&sort=total_tokens" {
-			require.Less(t, strings.Index(body, "parent prompt"), strings.Index(body, "other prompt"), query)
+			requireInOrder(t, body, "parent prompt", "other prompt")
 		}
 	}
 	body := getPage(t, p, "/sessions?last=7d&group_subagents=off&sort=total_tokens")
 	require.Contains(t, body, `title="1,000 tokens"`, "each session is a row of its own")
 	require.NotContains(t, body, `title="10,000 tokens`)
-	require.Less(t, strings.Index(body, "child prompt"), strings.Index(body, "other prompt"))
+	requireInOrder(t, body, "child prompt", "other prompt")
 	require.Zero(t, childCalls)
 }
 
@@ -145,7 +138,7 @@ func TestSortFacts(t *testing.T) {
 		row("new", "codex", "1", "github.com/acme/rocket", 5, 0, session.CostSummary{}),
 		row("old", "claude-code", "1", "", 0, 99, usd(1)),
 	}
-	rows[3].Subs = subagentSum{Count: 1, Tokens: 1, Cost: usd(9)}
+	rows[3].Subs = subagentSum{IDs: []string{"sub"}, Tokens: 1, Cost: usd(9)}
 	devices := deviceNames{"1": "Workstation", "2": "Laptop"}
 	for _, tc := range []struct {
 		by, dir string
@@ -226,6 +219,7 @@ func pricedPanelSession(id, prompt string, inputTokens int64) *prosav1.Session {
 			TotalTokens: inputTokens,
 			InputTokens: inputTokens,
 		},
+		StartedAt: timestamppb.New(time.Now().Add(-time.Hour)),
 	}
 }
 
@@ -250,5 +244,18 @@ func sonnet5PanelSession(started time.Time) *prosav1.Session {
 			TotalTokens: 1000000,
 			InputTokens: 1000000,
 		},
+	}
+}
+
+// requireInOrder finds each row of a list once, one after the other.
+func requireInOrder(t *testing.T, body string, titles ...string) {
+	t.Helper()
+	last := -1
+	for _, title := range titles {
+		row := `<span class="line-title">` + title + `</span>`
+		require.Equal(t, 1, strings.Count(body, row), title)
+		at := strings.Index(body, row)
+		require.Greater(t, at, last, title)
+		last = at
 	}
 }

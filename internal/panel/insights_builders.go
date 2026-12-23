@@ -576,22 +576,6 @@ func buildFanoutHistogram(parentRows []*prosav1.AnalyticsRow) fanoutView {
 	return fanoutView{Bars: bars, HasData: total > 0}
 }
 
-// buildTopDelegators shapes the highest-fan-out subagent_parents rows (they
-// arrive ordered by children desc) into the top-delegators list.
-func buildTopDelegators(parentRows []*prosav1.AnalyticsRow, limit int) []sessionLine {
-	rows := clampRows(parentRows, limit)
-	out := make([]sessionLine, 0, len(rows))
-	for _, row := range rows {
-		if len(row.Values) < 5 {
-			continue
-		}
-		line := reportLine(row.Values[3], row.Values[1], row.Values[2], row.Values[0])
-		line.Subagents = parsePanelInt(row.Values[4])
-		out = append(out, line)
-	}
-	return out
-}
-
 // dayByModelView stacks the sessions started in each local hour by model.
 type dayByModelView struct {
 	Chart        charts.Spec
