@@ -166,10 +166,23 @@ func newRunnerOffCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if dir, err := runner.Dir(); err == nil && !was {
-				if _, on := runner.ReadStatus(dir); on {
-					return errors.New("the runner was started by hand. Stop it where you started it")
+			dir, err := runner.Dir()
+			if err != nil {
+				return err
+			}
+			_, on := runner.ReadStatus(dir)
+			for range 650 { // it ends its agents first
+				if !on || !was {
+					break
 				}
+				time.Sleep(100 * time.Millisecond)
+				_, on = runner.ReadStatus(dir)
+			}
+			if on {
+				return errors.New("a runner is still on, and agents can start. It was started by hand, so stop it where you started it")
+			}
+			if g.JSON {
+				return runRunnerStatus(cmd, nil)
 			}
 			fmt.Fprintln(os.Stdout, "The runner is off. Prosa cannot start agents on this machine.")
 			return nil
@@ -182,7 +195,7 @@ func newRunnerAllowCmd() *cobra.Command {
 		Use:   "allow <folder>...",
 		Short: "Open one more folder",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := runner.LoadConfig()
 			if err != nil {
 				return err
@@ -192,6 +205,9 @@ func newRunnerAllowCmd() *cobra.Command {
 			}
 			if err := c.Save(); err != nil {
 				return err
+			}
+			if g.JSON {
+				return runRunnerStatus(cmd, nil)
 			}
 			fmt.Fprintln(os.Stdout, "Agents may work in:")
 			for _, f := range c.Folders {
@@ -206,29 +222,66 @@ func newRunnerDenyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "deny <folder>...",
 		Short: "Close a folder again",
+		Long:  "Closes a folder that you opened. An agent that works in it stops, and what it said is saved.",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := runner.LoadConfig()
 			if err != nil {
 				return err
 			}
-			for _, a := range args {
-				i := slices.IndexFunc(c.Folders, func(f string) bool {
-					dir, err := runner.Folder(a)
-					return f == a || err == nil && f == dir
-				})
-				if i < 0 {
-					return fmt.Errorf("%s is not open. See what is: prosa runner", a)
-				}
-				c.Folders = slices.Delete(c.Folders, i, i+1)
+			left, err := closeFolders(&c, args)
+			if err != nil {
+				return err
 			}
 			if err := c.Save(); err != nil {
 				return err
 			}
-			fmt.Fprintln(os.Stdout, "Closed. An agent that works there now goes on until it is done. To stop it: prosa runs stop <id>")
+			if g.JSON {
+				if err := runRunnerStatus(cmd, nil); err != nil {
+					return err
+				}
+			} else if left == "" {
+				fmt.Fprintln(os.Stdout, "Closed. An agent that works there is stopped, and what it said is saved.")
+			}
+			if left != "" {
+				return errors.New(left)
+			}
 			return nil
 		},
 	}
+}
+
+// closeFolders takes folders out of what is allowed. left says what is still
+// open of them, because of another folder on the list.
+func closeFolders(c *runner.Config, folders []string) (left string, err error) {
+	var gone []string
+	for _, a := range folders {
+		dir := a
+		if real, err := runner.Folder(a); err == nil {
+			dir = real
+		}
+		at := slices.IndexFunc(c.Folders, func(f string) bool { return f == a || f == dir })
+		if at < 0 {
+			if i := slices.IndexFunc(c.Folders, func(f string) bool { return runs.Below(dir, f) }); i >= 0 {
+				return "", fmt.Errorf("%s is open because %s is. Close that one: prosa runner deny %s", a, render.AbbreviateHome(c.Folders[i]), render.AbbreviateHome(c.Folders[i]))
+			}
+			return "", fmt.Errorf("%s is not open. See what is: prosa runner", a)
+		}
+		gone = append(gone, c.Folders[at])
+		c.Folders = slices.Delete(c.Folders, at, at+1)
+	}
+	for _, dir := range gone {
+		for _, f := range c.Folders {
+			name, other := render.AbbreviateHome(dir), render.AbbreviateHome(f)
+			switch {
+			case runs.Below(dir, f):
+				return fmt.Sprintf("agents may still work in %s, because %s is open. To close that too: prosa runner deny %s", name, other, other), nil
+			case runs.Below(f, dir):
+				return fmt.Sprintf("%s is closed, but agents may still work in %s. To close that too: prosa runner deny %s", name, other, other), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func newRunnerRunCmd() *cobra.Command {

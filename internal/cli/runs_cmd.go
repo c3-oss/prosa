@@ -31,6 +31,7 @@ import (
 type runFlags struct {
 	on, in, model, effort, freedom string
 	limit                          float64
+	limitSet                       bool
 	inPlace, later, detach         bool
 	goOn, with                     string
 }
@@ -57,6 +58,7 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			f.limitSet = cmd.Flags().Changed("limit")
 			return startRun(rpc.ContextOrBackground(cmd.Context()), f, prompt)
 		},
 	}
@@ -127,6 +129,9 @@ func said(err error) error {
 }
 
 func startRun(ctx context.Context, f runFlags, prompt string) error {
+	if f.limit < 0 || f.limitSet && f.limit == 0 {
+		return errors.New("--limit is an amount of dollars, such as 2.50")
+	}
 	r, err := openRuns()
 	if err != nil {
 		return err
@@ -181,7 +186,7 @@ func startRun(ctx context.Context, f runFlags, prompt string) error {
 		fmt.Fprintf(os.Stdout, "Started %s. Watch it with: prosa runs watch %s\n", run.Id, run.Id)
 		return nil
 	}
-	return r.watch(ctx, run.Id, false)
+	return r.watch(ctx, run.Id, false, newest)
 }
 
 func pickMachine(machines []*prosav1.Machine, want, here string) (*prosav1.Machine, error) {
@@ -517,7 +522,7 @@ func newRunsWatchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return r.watch(rpc.ContextOrBackground(cmd.Context()), args[0], true)
+			return r.watch(rpc.ContextOrBackground(cmd.Context()), args[0], true, 0)
 		},
 	}
 }
@@ -551,7 +556,7 @@ func newRunsReplyCmd() *cobra.Command {
 				fmt.Fprintf(os.Stdout, "Sent. Watch it with: prosa runs watch %s\n", resp.Msg.Run.Id)
 				return nil
 			}
-			return r.watch(ctx, resp.Msg.Run.Id, false)
+			return r.watch(ctx, resp.Msg.Run.Id, false, resp.Msg.MessageId)
 		},
 	}
 	cmd.Flags().StringVar(&freedom, "freedom", "", "what it may do: look, edit or full (as before, but full only when you say so)")
@@ -560,13 +565,15 @@ func newRunsReplyCmd() *cobra.Command {
 }
 
 func newRunsAnswerCmd() *cobra.Command {
-	return &cobra.Command{
+	var question string
+	cmd := &cobra.Command{
 		Use:   "answer <id> <yes|always|no|your words>",
 		Short: "Answer what an agent asks",
 		Long: "Answers the question that a run waits on.\n\n" +
 			"For a permission, \"yes\" allows it once, \"always\" allows the same until the run ends, and\n" +
 			"\"no\" refuses it. Anything else refuses it too and tells the agent why. For a choice, give\n" +
-			"the number or the name of an option, or your own words. More questions take more answers.",
+			"the number or the name of an option, or your own words. More questions take more answers.\n\n" +
+			"With --question the answer is only for the question you saw, and not for one that came since.",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := rpc.ContextOrBackground(cmd.Context())
@@ -581,13 +588,22 @@ func newRunsAnswerCmd() *cobra.Command {
 			if got.Run.Question == nil {
 				return errors.New("this run asks nothing right now")
 			}
-			if err := r.answer(ctx, got.Run, args[1:]); err != nil {
+			if q := got.Run.Question; question != "" && question != q.Id {
+				return fmt.Errorf("that question has been answered already. Now it asks: %s", oneLine(q.Title, 80))
+			}
+			run, err := r.answer(ctx, got.Run, args[1:])
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stdout, "Answered. Watch it with: prosa runs watch %s\n", got.Run.Id)
+			if g.JSON {
+				return printRunJSON(run)
+			}
+			fmt.Fprintf(os.Stdout, "Answered: %s\nWatch it with: prosa runs watch %s\n", oneLine(got.Run.Question.Title, 80), got.Run.Id)
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&question, "question", "", "only answer this `question`, by its ID")
+	return cmd
 }
 
 func newRunsDiffCmd() *cobra.Command {
@@ -719,12 +735,20 @@ func newRunsControlCmd(action, short, done string) *cobra.Command {
 					return err
 				}
 			}
+			var failed error
+			if done == "" && run.Activity == "" && run.Review == runs.ReviewOpen {
+				failed = errors.New(orWords(run.Error, "this did not work. Try it again"))
+			}
 			switch {
 			case g.JSON:
-				if run == nil {
-					return nil
+				if run != nil {
+					if err := printRunJSON(run); err != nil {
+						return err
+					}
 				}
-				return printRunJSON(run)
+				return failed
+			case failed != nil:
+				return failed
 			case strings.Contains(done, "%s"):
 				fmt.Fprintf(os.Stdout, done+"\n", run.Id)
 			case done != "":
@@ -735,8 +759,6 @@ func newRunsControlCmd(action, short, done string) *cobra.Command {
 				fmt.Fprintf(os.Stdout, "The changes are on the branch %s.\n", run.Branch)
 			case run.Review == runs.ReviewDiscarded:
 				fmt.Fprintln(os.Stdout, "Thrown away.")
-			case run.Error != "":
-				return errors.New(run.Error)
 			default:
 				fmt.Fprintln(os.Stdout, "The machine is away. It does this when it is back.")
 			}

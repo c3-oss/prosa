@@ -23,24 +23,40 @@ import (
 
 const watchEvery = 600 * time.Millisecond
 
+// arrives is how long the end of a conversation may take to reach the server
+// after the agent is done.
+var arrives = time.Minute
+
+// typed is a line that a person wrote, and when.
+type typed struct {
+	text string
+	at   time.Time
+}
+
 // watcher prints a run while it happens. The conversation goes to out, and
 // what only matters now goes to status.
 type watcher struct {
 	r           *remoteRuns
 	out, status io.Writer
 	live        bool // status is a terminal, so a line can be written again
-	lines       <-chan string
+	lines       <-chan typed
 	id          string
-	asked       string // the question on the screen
-	next        int64  // the first turn that was not printed
-	all         bool   // from the last thing that was asked
+	asked       string    // the question on the screen
+	askedAt     time.Time // when it came there
+	next        int64     // the first turn that was not printed
+	all         bool      // from the last thing that was asked
+	message     int64     // only what comes after this message, or newest for the last one
+	missing     bool      // the server has no such conversation
 	shown       string
 }
 
-func (r *remoteRuns) watch(ctx context.Context, id string, all bool) error {
+// newest stands for the last message that a run has when the watching begins.
+const newest = -1
+
+func (r *remoteRuns) watch(ctx context.Context, id string, all bool, message int64) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	w := &watcher{r: r, out: os.Stdout, status: os.Stderr, live: term.IsTerminal(int(os.Stderr.Fd())), id: id, next: -1, all: all}
+	w := &watcher{r: r, out: os.Stdout, status: os.Stderr, live: term.IsTerminal(int(os.Stderr.Fd())), id: id, next: -1, all: all, message: message}
 	if g.JSON {
 		w.out, w.status, w.live = io.Discard, io.Discard, false
 	}
@@ -53,11 +69,13 @@ func (r *remoteRuns) watch(ctx context.Context, id string, all bool) error {
 		fmt.Fprintf(w.status, "\nThe agent goes on. Watch it again: prosa runs watch %s. Stop it: prosa runs stop %s\n", id, id)
 		return nil
 	}
+	if g.JSON && run != nil {
+		if err := printRunJSON(run); err != nil {
+			return err
+		}
+	}
 	if err != nil {
 		return err
-	}
-	if g.JSON {
-		return printRunJSON(run)
 	}
 	sayEnd(w.status, run)
 	if run.State == runs.Failed || run.State == runs.Interrupted {
@@ -67,13 +85,13 @@ func (r *remoteRuns) watch(ctx context.Context, id string, all bool) error {
 	return nil
 }
 
-func readLines(in io.Reader) <-chan string {
-	lines := make(chan string)
+func readLines(in io.Reader) <-chan typed {
+	lines := make(chan typed, 100) // read at once, so that at is right
 	go func() {
 		defer close(lines)
 		s := bufio.NewScanner(in)
 		for s.Scan() {
-			lines <- strings.TrimSpace(s.Text())
+			lines <- typed{strings.TrimSpace(s.Text()), time.Now()}
 		}
 	}()
 	return lines
@@ -83,6 +101,7 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 	var (
 		run    *prosav1.Run
 		misses int
+		until  time.Time // the rest of the conversation has to be here
 	)
 	for {
 		got, err := w.r.runs.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: w.id, MarkSeen: true}))
@@ -98,13 +117,36 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 			misses = 0
 			run = got.Msg.Run
 			w.id = run.Id
-			if err := w.turns(ctx, run, got.Msg.Messages); err != nil && ctx.Err() == nil {
+			mine := w.mine(got.Msg.Messages)
+			waits := mine != nil && mine.StartedAt == nil
+			if waits && mine.Outcome != "" {
+				return run, errors.New(orWords(mine.Error, "this was not sent"))
+			}
+			var unread error
+			if !waits { // what is there was said before it
+				unread = w.turns(ctx, run, got.Msg.Messages)
+			}
+			switch {
+			case ctx.Err() != nil:
+				return run, ctx.Err()
+			case run.State == runs.Saved:
+				return run, nil
+			case !runs.Ended(run.State) || waits:
+				w.stands(run)
+			case unread == nil && !run.Unsent:
+				if w.missing && run.State == runs.Done {
+					return run, errors.New("the agent is done, but the server does not have the conversation")
+				}
+				return run, nil
+			case until.IsZero():
+				until = time.Now().Add(arrives)
+				w.now("The agent is done. Waiting for the end of the conversation")
+			case time.Now().After(until):
+				return run, fmt.Errorf("the agent is done, but the end of the conversation did not reach the server yet. See it later with: prosa runs watch %s", run.Id)
+			}
+			if unread != nil {
 				w.now("The conversation did not arrive, trying again")
 			}
-			if runs.Ended(run.State) || run.State == runs.Saved {
-				return run, nil
-			}
-			w.stands(run)
 		}
 		select {
 		case <-ctx.Done():
@@ -115,8 +157,9 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 				w.lines = nil
 				continue
 			}
-			if run != nil && run.Question != nil && run.Question.Id == w.asked && line != "" {
-				if err := w.r.answer(ctx, run, splitAnswers(line, len(run.Question.Choices))); err != nil {
+			// What was written before the question was there does not answer it.
+			if run != nil && run.Question != nil && run.Question.Id == w.asked && line.text != "" && line.at.After(w.askedAt) {
+				if _, err := w.r.answer(ctx, run, splitAnswers(line.text, len(run.Question.Choices))); err != nil {
 					fmt.Fprintln(w.status, render.StyleWarning.Render("!"), err)
 				}
 			}
@@ -124,33 +167,77 @@ func (w *watcher) follow(ctx context.Context) (*prosav1.Run, error) {
 	}
 }
 
-// turns prints what was said since the last time.
+// mine is the message that this watching is about, if it is about one.
+func (w *watcher) mine(messages []*prosav1.RunMessage) *prosav1.RunMessage {
+	if w.message == newest && len(messages) > 0 {
+		w.message = messages[len(messages)-1].Id
+	}
+	for _, m := range messages {
+		if w.message > 0 && m.Id == w.message {
+			return m
+		}
+	}
+	return nil
+}
+
+// turns prints all that was said since the last time.
 func (w *watcher) turns(ctx context.Context, run *prosav1.Run, messages []*prosav1.RunMessage) error {
+	const page = 500
 	if run.SessionId == "" {
 		return nil
 	}
-	req := &prosav1.GetRequest{Id: run.SessionId, TurnOffset: max(w.next, 0), TurnLimit: 500}
-	if w.next < 0 {
-		req = &prosav1.GetRequest{Id: run.SessionId, TurnTail: true, TurnLimit: 500}
+	for {
+		req := &prosav1.GetRequest{Id: run.SessionId, TurnOffset: max(w.next, 0), TurnLimit: page}
+		if w.next < 0 {
+			req = &prosav1.GetRequest{Id: run.SessionId, TurnTail: true, TurnLimit: page}
+		}
+		resp, err := w.r.sessions.Get(ctx, connect.NewRequest(req))
+		if w.missing = connect.CodeOf(err) == connect.CodeNotFound; w.missing {
+			return nil // it is new
+		}
+		if err != nil {
+			return err
+		}
+		turns := resp.Msg.Turns
+		if w.next < 0 {
+			skip := 0
+			if mine := w.mine(messages); mine == nil {
+				skip = firstNew(turns, messages)
+			} else if skip = turnOf(turns, mine); skip < 0 {
+				if !runs.Ended(run.State) || run.Unsent {
+					return nil // the message itself is not here yet
+				}
+				skip = firstNew(turns, []*prosav1.RunMessage{mine})
+			}
+			w.next = max(0, resp.Msg.TotalTurns-int64(len(turns))) + int64(skip)
+			turns = turns[skip:]
+		}
+		w.next += int64(len(turns))
+		for _, t := range turns {
+			w.turn(t)
+		}
+		if len(turns) == 0 || w.next >= resp.Msg.TotalTurns {
+			return nil
+		}
 	}
-	resp, err := w.r.sessions.Get(ctx, connect.NewRequest(req))
-	if connect.CodeOf(err) == connect.CodeNotFound {
-		return nil // it is new
+}
+
+// turnOf finds a message in the conversation by its words, or gives -1. The
+// clocks of the machine and the server may differ a little.
+func turnOf(turns []*prosav1.Turn, m *prosav1.RunMessage) int {
+	words := func(s string) string {
+		r := []rune(strings.Join(strings.Fields(s), " "))
+		return string(r[:min(len(r), 300)])
 	}
-	if err != nil {
-		return err
+	since := m.StartedAt.AsTime().Add(-time.Minute)
+	for i := len(turns) - 1; i >= 0; i-- {
+		t := turns[i]
+		if t.Role == "user" && t.Kind != "tool_result" && (t.Ts == nil || t.Ts.AsTime().After(since)) &&
+			strings.Contains(strings.Join(strings.Fields(t.Content), " "), words(m.Body)) {
+			return i
+		}
 	}
-	turns := resp.Msg.Turns
-	if w.next < 0 {
-		w.next = max(0, resp.Msg.TotalTurns-int64(len(turns)))
-		skip := firstNew(turns, messages)
-		turns, w.next = turns[skip:], w.next+int64(skip)
-	}
-	w.next += int64(len(turns))
-	for _, t := range turns {
-		w.turn(t)
-	}
-	return nil
+	return -1
 }
 
 // firstNew finds the last thing that was asked in a conversation that is
@@ -214,7 +301,7 @@ func (w *watcher) stands(run *prosav1.Run) {
 	q := run.Question
 	switch {
 	case q != nil && w.asked != q.Id:
-		w.asked = q.Id
+		w.asked, w.askedAt = q.Id, time.Now()
 		w.now("")
 		w.ask(run)
 	case q != nil:
@@ -239,7 +326,7 @@ func (w *watcher) ask(run *prosav1.Run) {
 			}
 		}
 		if w.lines == nil {
-			fmt.Fprintf(s, "  Answer with: prosa runs answer %s <number or your words>\n", run.Id)
+			fmt.Fprintf(s, "  Answer with: prosa runs answer %s <number or your words> --question %s\n", run.Id, q.Id)
 		} else if len(q.Choices) > 1 {
 			fmt.Fprint(s, "  Your answers, with a comma between them: ")
 		} else {
@@ -252,7 +339,7 @@ func (w *watcher) ask(run *prosav1.Run) {
 		fmt.Fprintln(s, "    "+sessiontext.SanitizeForDisplay(strings.TrimRight(line, "\n")))
 	}
 	if w.lines == nil {
-		fmt.Fprintf(s, "  Answer with: prosa runs answer %s yes|no\n", run.Id)
+		fmt.Fprintf(s, "  Answer with: prosa runs answer %s yes|no --question %s\n", run.Id, q.Id)
 		return
 	}
 	always := ""
@@ -274,15 +361,40 @@ func splitAnswers(line string, questions int) []string {
 }
 
 // answer turns what was typed into an answer.
-func (r *remoteRuns) answer(ctx context.Context, run *prosav1.Run, words []string) error {
-	_, err := r.runs.AnswerRun(ctx, connect.NewRequest(answerFrom(run, words)))
+func (r *remoteRuns) answer(ctx context.Context, run *prosav1.Run, words []string) (*prosav1.Run, error) {
+	req, err := answerFrom(run, words)
 	if err != nil {
-		return said(err)
+		return nil, err
 	}
-	return nil
+	resp, err := r.runs.AnswerRun(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, said(err)
+	}
+	return resp.Msg.Run, nil
 }
 
-func answerFrom(run *prosav1.Run, words []string) *prosav1.AnswerRunRequest {
+// picked turns numbers into the options that they stand for. Anything else is
+// an answer in somebody's own words.
+func picked(c *prosav1.RunChoice, said string) (string, error) {
+	numbers := []string{said}
+	if c.Multiple {
+		numbers = strings.Split(said, ",")
+	}
+	var labels []string
+	for _, s := range numbers {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil {
+			return said, nil //nolint:nilerr // it is not a number, but words
+		}
+		if n < 1 || n > len(c.Options) {
+			return "", fmt.Errorf("there is no option %d. Choose from 1 to %d, or use your own words", n, len(c.Options))
+		}
+		labels = append(labels, c.Options[n-1].Label)
+	}
+	return strings.Join(labels, ", "), nil
+}
+
+func answerFrom(run *prosav1.Run, words []string) (*prosav1.AnswerRunRequest, error) {
 	q := run.Question
 	req := &prosav1.AnswerRunRequest{Id: run.Id, QuestionId: q.Id}
 	if q.Kind == runs.Choice {
@@ -290,13 +402,17 @@ func answerFrom(run *prosav1.Run, words []string) *prosav1.AnswerRunRequest {
 		if len(q.Choices) == 1 {
 			words = []string{strings.Join(words, " ")}
 		}
-		for i, w := range words {
-			if n, err := strconv.Atoi(w); err == nil && i < len(q.Choices) && n >= 1 && n <= len(q.Choices[i].Options) {
-				w = q.Choices[i].Options[n-1].Label
-			}
-			req.Answers = append(req.Answers, w)
+		if len(words) != len(q.Choices) {
+			return nil, fmt.Errorf("the agent asks %d things. Give %d answers, each in quotes", len(q.Choices), len(q.Choices))
 		}
-		return req
+		for i, w := range words {
+			label, err := picked(q.Choices[i], w)
+			if err != nil {
+				return nil, err
+			}
+			req.Answers = append(req.Answers, label)
+		}
+		return req, nil
 	}
 	said := strings.Join(words, " ")
 	switch strings.ToLower(said) {
@@ -308,7 +424,7 @@ func answerFrom(run *prosav1.Run, words []string) *prosav1.AnswerRunRequest {
 	default:
 		req.Note = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(said, "no,"), "no "))
 	}
-	return req
+	return req, nil
 }
 
 func sayEnd(w io.Writer, run *prosav1.Run) {
@@ -337,7 +453,11 @@ func sayHow(w io.Writer, run *prosav1.Run) {
 	case run.State == runs.Saved:
 		fmt.Fprintf(w, "\nStart it: prosa runs start %s\n", run.Id)
 	case run.Question != nil:
-		fmt.Fprintf(w, "\nIt asks: %s\nAnswer: prosa runs answer %s yes|no\n", oneLine(run.Question.Title, 80), run.Id)
+		answers := "yes|no"
+		if run.Question.Kind == runs.Choice {
+			answers = "<number or your words>"
+		}
+		fmt.Fprintf(w, "\nIt asks: %s\nAnswer: prosa runs answer %s %s --question %s\n", oneLine(run.Question.Title, 80), run.Id, answers, run.Question.Id)
 	case runs.NeedsYou(run.State, run.Review):
 		if run.Error != "" {
 			fmt.Fprintln(w, "\n"+run.Error)

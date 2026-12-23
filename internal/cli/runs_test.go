@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
+	"github.com/c3-oss/prosa/internal/runner"
 )
 
 func TestPromptTakesAPipeOnlyWhenAsked(t *testing.T) {
@@ -72,13 +74,35 @@ func TestAnswerFromWords(t *testing.T) {
 		"no, use the other": {Id: "r", QuestionId: "q", Note: "use the other"},
 		"yesterday":         {Id: "r", QuestionId: "q", Note: "yesterday"},
 	} {
-		require.Equal(t, want, answerFrom(run, []string{words}), words)
+		got, err := answerFrom(run, []string{words})
+		require.NoError(t, err)
+		require.Equal(t, want, got, words)
 	}
 	run.Question.Kind = "choice"
 	run.Question.Choices = []*prosav1.RunChoice{{Options: []*prosav1.RunOption{{Label: "Longer"}, {Label: "Higher"}}}}
-	require.Equal(t, []string{"Higher"}, answerFrom(run, []string{"2"}).Answers)
-	require.Equal(t, []string{"a bit of both"}, answerFrom(run, []string{"a", "bit of", "both"}).Answers)
-	require.Equal(t, []string{"3"}, answerFrom(run, []string{"3"}).Answers)
+	two := &prosav1.RunChoice{Multiple: true, Options: []*prosav1.RunOption{{Label: "North"}, {Label: "East"}, {Label: "South"}}}
+	for _, tc := range []struct {
+		words, want []string
+		says        string
+	}{
+		{[]string{"2"}, []string{"Higher"}, ""},
+		{[]string{"a", "bit of", "both"}, []string{"a bit of both"}, ""},
+		{[]string{"3"}, nil, "no option 3"},
+	} {
+		got, err := answerFrom(run, tc.words)
+		if tc.says != "" {
+			require.ErrorContains(t, err, tc.says)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.Answers)
+	}
+	run.Question.Choices = append(run.Question.Choices, two)
+	got, err := answerFrom(run, []string{"1", "1, 3"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Longer", "North, South"}, got.Answers)
+	_, err = answerFrom(run, []string{"1"})
+	require.ErrorContains(t, err, "Give 2 answers", "half an answer is not sent")
 }
 
 func TestRunListFitsTheTerminal(t *testing.T) {
@@ -100,21 +124,30 @@ type scriptedRuns struct {
 	prosav1connect.UnimplementedSessionsServiceHandler
 	mu       sync.Mutex
 	states   []*prosav1.Run
+	messages [][]*prosav1.RunMessage // with each state, the last one stays
 	turns    []*prosav1.Turn
 	answered *prosav1.AnswerRunRequest
+	unread   int // how often the conversation cannot be read
 }
 
 func (s *scriptedRuns) GetRun(context.Context, *connect.Request[prosav1.GetRunRequest]) (*connect.Response[prosav1.GetRunResponse], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	run := s.states[0]
+	var messages []*prosav1.RunMessage
+	if len(s.messages) > 0 {
+		messages = s.messages[0]
+	}
+	if len(s.messages) > 1 {
+		s.messages = s.messages[1:]
+	}
 	if len(s.states) > 1 && (run == nil || run.Question == nil || s.answered != nil) {
 		s.states = s.states[1:]
 	}
 	if run == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("restarting"))
 	}
-	return connect.NewResponse(&prosav1.GetRunResponse{Run: run}), nil
+	return connect.NewResponse(&prosav1.GetRunResponse{Run: run, Messages: messages}), nil
 }
 
 func (s *scriptedRuns) AnswerRun(_ context.Context, req *connect.Request[prosav1.AnswerRunRequest]) (*connect.Response[prosav1.AnswerRunResponse], error) {
@@ -125,9 +158,19 @@ func (s *scriptedRuns) AnswerRun(_ context.Context, req *connect.Request[prosav1
 }
 
 func (s *scriptedRuns) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unread > 0 {
+		s.unread--
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("restarting"))
+	}
 	turns := s.turns
+	if req.Msg.TurnTail {
+		turns = turns[max(0, len(turns)-int(req.Msg.TurnLimit)):]
+	}
 	if !req.Msg.TurnTail {
 		turns = turns[min(int(req.Msg.TurnOffset), len(turns)):]
+		turns = turns[:min(int(req.Msg.TurnLimit), len(turns))]
 	}
 	return connect.NewResponse(&prosav1.GetResponse{Session: &prosav1.Session{Id: "s"}, Turns: turns, TotalTurns: int64(len(s.turns))}), nil
 }
@@ -143,19 +186,15 @@ func TestWatchPrintsEachTurnOnceAndPassesAnswersOn(t *testing.T) {
 		},
 		turns: []*prosav1.Turn{{Role: "user", Content: "hello"}, {Role: "assistant", Content: "one answer"}, {Role: "tool", Kind: "tool_result", ToolName: "Bash", Content: "ok"}},
 	}
-	mux := http.NewServeMux()
-	mux.Handle(prosav1connect.NewRunsServiceHandler(s))
-	mux.Handle(prosav1connect.NewSessionsServiceHandler(s))
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
 	var out, status bytes.Buffer
-	lines := make(chan string, 1)
-	lines <- "early" // typed before there was a question
-	w := &watcher{r: &remoteRuns{runs: rpc.Runs(srv.URL, "t"), sessions: rpc.Sessions(srv.URL, "t")}, out: &out, status: &status, id: "r", next: -1, lines: lines}
+	lines := make(chan typed, 2)
+	w := s.watcher(t, &out, &status)
+	w.lines = lines
+	early := time.Now()
 	go func() {
-		time.Sleep(3 * watchEvery)
-		lines <- "yes"
+		lines <- typed{"always", early} // somebody pressed Enter twice before
+		time.Sleep(6 * watchEvery)
+		lines <- typed{"yes", time.Now()}
 	}()
 	got, err := w.follow(t.Context())
 	require.NoError(t, err)
@@ -165,4 +204,95 @@ func TestWatchPrintsEachTurnOnceAndPassesAnswersOn(t *testing.T) {
 	require.Contains(t, status.String(), "Run the tests")
 	require.NotContains(t, status.String(), "\x1b", "a command cannot draw on the terminal")
 	require.True(t, s.answered.Allow)
+	require.False(t, s.answered.Always, "what was typed before the question does not answer it")
+}
+
+func (s *scriptedRuns) watcher(t *testing.T, out, status io.Writer) *watcher {
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewRunsServiceHandler(s))
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(s))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return &watcher{r: &remoteRuns{runs: rpc.Runs(srv.URL, "t"), sessions: rpc.Sessions(srv.URL, "t")}, out: out, status: status, id: "r", next: -1}
+}
+
+func TestWatchWaitsForTheLastWords(t *testing.T) {
+	had := arrives
+	t.Cleanup(func() { arrives = had })
+	turns := make([]*prosav1.Turn, 0, 700)
+	for range 699 {
+		turns = append(turns, &prosav1.Turn{Role: "tool", Kind: "tool_result", ToolName: "Bash", Content: "ok"})
+	}
+	turns = append(turns, &prosav1.Turn{Role: "assistant", Content: "the last words"})
+	done := func(unsent bool) *prosav1.Run {
+		return &prosav1.Run{Id: "r", State: "done", SessionId: "s", Unsent: unsent}
+	}
+
+	var out bytes.Buffer
+	s := &scriptedRuns{states: []*prosav1.Run{done(true), done(false)}, turns: turns, unread: 3}
+	w := s.watcher(t, &out, io.Discard)
+	w.next = 0
+	_, err := w.follow(t.Context())
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "the last words", "it came late, and after more than a page")
+
+	arrives = watchEvery
+	s = &scriptedRuns{states: []*prosav1.Run{done(true)}, turns: turns}
+	run, err := s.watcher(t, io.Discard, io.Discard).follow(t.Context())
+	require.ErrorContains(t, err, "did not reach the server yet")
+	require.Equal(t, "done", run.State)
+}
+
+func TestAReplyDoesNotShowTheAnswerBeforeIt(t *testing.T) {
+	at := func(s int) *timestamppb.Timestamp { return timestamppb.New(time.Unix(1_700_000_000+int64(s), 0)) }
+	first := &prosav1.RunMessage{Id: 1, Body: "go on", StartedAt: at(0), Outcome: "done"}
+	run := func(state string) *prosav1.Run { return &prosav1.Run{Id: "r", State: state, SessionId: "s"} }
+	s := &scriptedRuns{
+		states: []*prosav1.Run{run("queued"), run("running"), run("done")},
+		messages: [][]*prosav1.RunMessage{
+			{first, {Id: 2, Body: "go on"}},
+			{first, {Id: 2, Body: "go on", StartedAt: at(600)}},
+		},
+		turns: []*prosav1.Turn{
+			{Role: "user", Content: "go on", Ts: at(0)},
+			{Role: "assistant", Content: "old answer", Ts: at(5)},
+			{Role: "user", Content: "go on", Ts: at(599)},
+			{Role: "assistant", Content: "new answer", Ts: at(605)},
+		},
+	}
+	var out bytes.Buffer
+	w := s.watcher(t, &out, io.Discard)
+	w.message = 2
+	_, err := w.follow(t.Context())
+	require.NoError(t, err)
+	require.NotContains(t, out.String(), "old answer")
+	require.Contains(t, out.String(), "new answer")
+
+	require.Equal(t, -1, turnOf(s.turns[:2], &prosav1.RunMessage{Body: "go on", StartedAt: at(600)}), "the new one is not here yet")
+
+	s = &scriptedRuns{states: []*prosav1.Run{run("done")}, messages: [][]*prosav1.RunMessage{{first, {Id: 2, Outcome: "stopped", Error: "It was not sent."}}}, turns: s.turns}
+	out.Reset()
+	w = s.watcher(t, &out, io.Discard)
+	w.message = newest
+	_, err = w.follow(t.Context())
+	require.ErrorContains(t, err, "It was not sent.")
+	require.Empty(t, out.String())
+}
+
+func TestClosingAFolderSaysWhatIsStillOpen(t *testing.T) {
+	c := func(folders ...string) *runner.Config { return &runner.Config{Folders: folders} }
+	left, err := closeFolders(c("/w/code", "/w/notes"), []string{"/w/notes"})
+	require.NoError(t, err)
+	require.Empty(t, left)
+	left, err = closeFolders(c("/w/code", "/w/code/shop"), []string{"/w/code/shop"})
+	require.NoError(t, err)
+	require.Contains(t, left, "may still work in /w/code/shop, because /w/code is open")
+	left, err = closeFolders(c("/w/code", "/w/code/shop"), []string{"/w/code"})
+	require.NoError(t, err)
+	require.Contains(t, left, "may still work in /w/code/shop")
+	left, err = closeFolders(c("/w/code", "/w/code/shop"), []string{"/w/code/shop", "/w/code"})
+	require.NoError(t, err)
+	require.Empty(t, left)
+	_, err = closeFolders(c("/w/code"), []string{"/w/code/shop"})
+	require.ErrorContains(t, err, "is open because /w/code is")
 }
