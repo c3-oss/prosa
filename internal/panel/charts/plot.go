@@ -90,14 +90,15 @@ func (s Spec) Plot() Plot {
 		p.YTicks = append(p.YTicks, Tick{s.tick(v, step), round(v / top * 100)})
 	}
 
+	layers := make([][]float64, len(s.Datasets))
+	for di, d := range s.Datasets {
+		layers[di] = make([]float64, n)
+		copy(layers[di], d.Values)
+	}
+	edges := edgesOf(layers, n, s.Stacked)
 	base := edge{make([]float64, n), make([]float64, n)}
 	for di, d := range s.Datasets {
-		values := make([]float64, n)
-		copy(values, d.Values)
-		upper := edge{values, slopes(values)}
-		if s.Stacked {
-			upper = base.plus(upper)
-		}
+		upper := edges[di]
 		class := d.Class
 		switch {
 		case class != "":
@@ -257,14 +258,63 @@ func slopes(v []float64) []float64 {
 	return out
 }
 
-// plus stacks o on e. Adding the slopes too keeps every layer as thick as its
-// own curve, so layers never cross.
-func (e edge) plus(o edge) edge {
-	sum := edge{make([]float64, len(e.at)), make([]float64, len(e.at))}
-	for i := range e.at {
-		sum.at[i], sum.slope[i] = e.at[i]+o.at[i], e.slope[i]+o.slope[i]
+// room is how steep a curve may be at i and still stay between its values on
+// both sides. It always holds level.
+type room struct{ low, high float64 }
+
+func roomAt(v []float64, i int) room {
+	r := room{math.Inf(-1), math.Inf(1)}
+	for _, j := range []int{i - 1, i} {
+		if j >= 0 && j+1 < len(v) {
+			step := 3 * (v[j+1] - v[j])
+			r = r.and(room{min(step, 0), max(step, 0)})
+		}
 	}
-	return sum
+	return r
+}
+
+func (r room) and(o room) room { return room{max(r.low, o.low), min(r.high, o.high)} }
+
+func (r room) nearest(v float64) float64 { return min(max(v, r.low), r.high) }
+
+// edgesOf draws the upper edge of each layer. Stacked, both the edges and the
+// thickness of every layer stay between their values, so the total has no peak
+// of its own and layers never cross. The outline on top is served first.
+func edgesOf(layers [][]float64, n int, stacked bool) []edge {
+	edges := make([]edge, len(layers))
+	below := make([]float64, n)
+	for k, v := range layers {
+		at := v
+		if stacked {
+			at = make([]float64, n)
+			for i := range at {
+				at[i] = below[i] + v[i]
+			}
+			below = at
+		}
+		edges[k] = edge{at, slopes(at)}
+	}
+	if !stacked {
+		return edges
+	}
+	reach, own := make([]room, len(layers)), make([]room, len(layers))
+	for i := range n {
+		var under room // the ground is level
+		for k, v := range layers {
+			own[k] = roomAt(v, i)
+			reach[k] = roomAt(edges[k].at, i).and(room{under.low + own[k].low, under.high + own[k].high})
+			under = reach[k]
+		}
+		for k := len(layers) - 1; k >= 0; k-- {
+			free := reach[k]
+			if k+1 < len(layers) {
+				above := edges[k+1].slope[i]
+				free = free.and(room{above - own[k+1].high, above - own[k+1].low})
+			}
+			edges[k].slope[i] = free.nearest(edges[k].slope[i])
+		}
+	}
+	return edges
 }
 
 // niceTop picks the lowest axis top that three to five round steps reach.

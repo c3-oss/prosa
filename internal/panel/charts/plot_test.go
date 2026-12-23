@@ -95,15 +95,28 @@ func TestSoftPathsStayWithTheValues(t *testing.T) {
 		c := h * u
 		return e.at[i]*(2*c-3*h+1) + e.slope[i]*(c-2*h+u) + e.at[i+1]*(3*h-2*c) + e.slope[i+1]*(c-h)
 	}
-	for k, one := range p.Series {
-		v := s.Datasets[k].Values
+	between := func(name string, v []float64, got func(i int, u float64) float64) {
 		for i := range len(v) - 1 {
 			for u := 0.0; u <= 1; u += 0.05 {
-				got := at(one.upper, i, u) - at(one.lower, i, u)
-				if got < min(v[i], v[i+1])-1e-9 || got > max(v[i], v[i+1])+1e-9 {
-					t.Fatalf("%s is %.3f between %v and %v", one.Name, got, v[i], v[i+1])
+				if y := got(i, u); y < min(v[i], v[i+1])-1e-9 || y > max(v[i], v[i+1])+1e-9 {
+					t.Fatalf("%s is %.3f between %v and %v", name, y, v[i], v[i+1])
 				}
 			}
+		}
+	}
+	for _, values := range [][][]float64{
+		{{0, 9, 1, 0, 0, 4}, {5, 0, 0, 0, 3, 3}},
+		{{0, 100, 50, 0}, {0, 0, 50, 0}}, // the total is flat while the layers trade places
+		{{1, 1e6, 0, 3}, {0, 0, 0, 0}, {7, 1e-3, 1e6, 2}},
+		{{4}},
+	} {
+		s := Spec{Stacked: true, Labels: make([]string, len(values[0]))}
+		for _, v := range values {
+			s.Datasets = append(s.Datasets, Dataset{Values: v})
+		}
+		for k, one := range s.Plot().Series {
+			between("an edge", one.upper.at, func(i int, u float64) float64 { return at(one.upper, i, u) })
+			between("a layer", values[k], func(i int, u float64) float64 { return at(one.upper, i, u) - at(one.lower, i, u) })
 		}
 	}
 }
