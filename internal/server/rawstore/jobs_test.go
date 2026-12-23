@@ -492,6 +492,6 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 		if err == nil {
 			_, err = io.Copy(io.Discard, rc)
 		}
-		require.ErrorIs(t, err, errPack, name)
+		require.ErrorIs(t, err, ErrDamaged, name)
 	}
 }

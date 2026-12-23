@@ -195,7 +195,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure stri
 	for _, j := range []*prosav1.StorageJob{msg.LastMove, msg.LastCheck, msg.LastClean} {
 		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == "" {
 			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
-				data["ended"], data["Outcome"] = j.FinishedAt.AsTime(), outcome(j, msg.OldCopies)
+				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(j, msg.OldCopies), j.FailedFiles > 0
 			}
 		}
 	}
@@ -396,6 +396,29 @@ func storageProblems(list []*prosav1.StorageProblem, held *sessionList, names de
 	return out
 }
 
+// handleStorageAlert says on Home that the raw files need attention, or nothing.
+func (p *Panel) handleStorageAlert(w http.ResponseWriter, r *http.Request) {
+	resp, err := p.clients.Storage.GetStorage(r.Context(), connect.NewRequest(&prosav1.GetStorageRequest{}))
+	if err != nil {
+		slog.Warn("storage alert", "err", err)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	said := ""
+	if n := resp.Msg.ProblemCount; n > 0 {
+		said = pluralize(n, "raw file is", "raw files are") + " missing, damaged or out of reach."
+	}
+	for _, place := range resp.Msg.Places {
+		if place.Trouble != nil && (place.Current || place.Files > 0) {
+			said = place.Trouble.Say
+		}
+	}
+	if resp.Msg.Trouble != nil {
+		said = resp.Msg.Trouble.Say
+	}
+	p.render(w, r, "storage_alert", said)
+}
+
 // handleStorageJob answers the page that watches a job. A change of state redraws
 // the page, because its controls change too.
 func (p *Panel) handleStorageJob(w http.ResponseWriter, r *http.Request) {
@@ -436,7 +459,7 @@ func (p *Panel) handleStorageMove(w http.ResponseWriter, r *http.Request) {
 	for _, one := range plan.From {
 		from = append(from, newStoragePlace(one))
 	}
-	need := "the same as now"
+	need := "not compressed there"
 	if plan.To.Packed {
 		need = "about, because files are compressed there"
 	}
@@ -518,8 +541,9 @@ func (p *Panel) storageDo(w http.ResponseWriter, r *http.Request, do func(contex
 // or empty when err is about something else.
 func storageTrouble(err error) string {
 	var said *connect.Error
-	if errors.As(err, &said) && connect.IsWireError(err) && (said.Code() == connect.CodeUnavailable || said.Code() == connect.CodeDataLoss) {
-		return said.Message()
+	if errors.As(err, &said) && connect.IsWireError(err) && said.Message() != "" && (said.Code() == connect.CodeUnavailable || said.Code() == connect.CodeDataLoss) {
+		reason := said.Message()
+		return strings.ToUpper(reason[:1]) + strings.TrimSuffix(reason[1:], ".") + "."
 	}
 	return ""
 }

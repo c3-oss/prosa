@@ -31,7 +31,8 @@ const (
 	tailGuess  = 32 << 10 // read at once, and enough for the table of 1 GB
 )
 
-var errPack = errors.New("the packed file is damaged")
+// ErrDamaged says that a packed file cannot be opened anymore.
+var ErrDamaged = errors.New("the packed file is damaged")
 
 var (
 	encoders = sync.Pool{New: func() any {
@@ -143,12 +144,12 @@ func packTable(ctx context.Context, b Backend, key string) (frames []packedFrame
 		return nil, 0, err
 	}
 	if len(tail) < footSize || binary.LittleEndian.Uint32(tail[len(tail)-4:]) != footMagic {
-		return nil, 0, errPack
+		return nil, 0, ErrDamaged
 	}
 	n := int64(binary.LittleEndian.Uint32(tail[len(tail)-footSize:]))
 	length := n*8 + footSize
 	if length+8 > size {
-		return nil, 0, errPack
+		return nil, 0, ErrDamaged
 	}
 	if length > int64(len(tail)) {
 		if tail, err = readRange(ctx, b, key, size-length, length); err != nil {
@@ -161,12 +162,12 @@ func packTable(ctx context.Context, b Backend, key string) (frames []packedFrame
 		f := packedFrame{at: at, rawAt: total, size: int64(binary.LittleEndian.Uint32(table[i*8:])), rawSize: int64(binary.LittleEndian.Uint32(table[i*8+4:]))}
 		at, total = at+f.size, total+f.rawSize
 		if f.rawSize > packFrame {
-			return nil, 0, errPack
+			return nil, 0, ErrDamaged
 		}
 		frames = append(frames, f)
 	}
 	if at != size-length-8 {
-		return nil, 0, errPack
+		return nil, 0, ErrDamaged
 	}
 	return frames, total, nil
 }
@@ -236,7 +237,7 @@ func (u *unpacker) Read(p []byte) (int, error) {
 		out, err := dec.DecodeAll(in, make([]byte, 0, f.rawSize))
 		decoders.Put(dec)
 		if err != nil || int64(len(out)) != f.rawSize {
-			return 0, errPack
+			return 0, ErrDamaged
 		}
 		out = out[u.skip:]
 		u.skip = 0

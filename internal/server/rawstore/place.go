@@ -74,6 +74,9 @@ func (p *Place) Health() Health {
 // Title names the place in a sentence: "Folder /var/lib/prosa/raw".
 func (p *Place) Title() string { return p.Kind + ", " + p.Where }
 
+// subject begins a sentence: "Bucket raw at s3.example.com".
+func (p *Place) subject() string { return strings.ToUpper(p.Where[:1]) + p.Where[1:] }
+
 func (p *Place) readMark(ctx context.Context) (mark, error) {
 	var m mark
 	rc, err := p.backend.Open(ctx, markName, 0, -1)
@@ -179,10 +182,10 @@ func (p *Place) identify(ctx context.Context) (id, base string, err error) {
 		gone := &Problem{Kind: Emptied, Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back, or until you say that it is meant to be empty."}
 		switch {
 		case all > 0 && !there:
-			gone.Say = fmt.Sprintf("%s answers, but the %s that prosa keeps there %s missing.", p.Title(), count(all, "file"), are(all))
+			gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
 			return "", "", gone
 		case all == 0 && p.onDisk():
-			gone.Say = fmt.Sprintf("%s answers, but the file %s that prosa left there is missing.", p.Title(), markName)
+			gone.Say = fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName)
 			return "", "", gone
 		}
 		return id, base, p.writeMark(ctx, id)
@@ -210,7 +213,7 @@ func (p *Place) AcceptEmpty(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
 	if err := p.join(ctx); err == nil || AsProblem(err).Kind != Emptied {
-		return cmpErr(err, errors.New(p.Title()+" is not empty, so there is nothing to accept"))
+		return cmpErr(err, errors.New(p.subject()+" has its files, so there is nothing to accept"))
 	}
 	// Devices have to keep what was here before the place counts again.
 	err := pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {

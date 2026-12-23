@@ -6,7 +6,7 @@
   <header class="head"><h1>Settings</h1>{{template "tabs" (list "Settings" .Tabs)}}</header>
 
   {{if .Failure}}<p class="notice is-bad" role="alert">{{.Failure}}</p>{{end}}
-  {{if .Outcome}}<p class="notice" role="status">{{.Outcome}}</p>{{end}}
+  {{if .Outcome}}<p class="notice{{if .OutcomeBad}} is-bad{{end}}" role="status">{{.Outcome}}</p>{{end}}
 
   {{with .Trouble}}<p class="notice is-bad" role="alert"><b>{{.Say}}</b> {{.Fix}}</p>{{end}}
 
@@ -124,6 +124,9 @@ PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}</pre>
   <button class="btn{{if index . 4}} btn-danger{{end}}" type="submit">{{index . 3}}</button>
 </form>
 {{end}}
+
+{{/* storage_alert is what Home shows when the raw files need attention. */}}
+{{define "storage_alert"}}{{with .}}<p class="notice is-bad" role="status">{{.}} <a href="/settings/storage">See Storage</a></p>{{end}}{{end}}
 
 {{define "storage_progress"}}
 <div class="storage-meter" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{printf "%.0f" .Percent}}"><i class="bar" style="width: {{printf "%.1f" .Percent}}%"></i></div>

@@ -90,6 +90,7 @@ func loadViews() (map[string]*template.Template, error) {
 		{"storage_move", "storage_move.html"},
 		{"storage_progress", "storage.html"},
 		{"storage_test", "storage.html"},
+		{"storage_alert", "storage.html"},
 		{"devices", "devices.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
@@ -224,6 +225,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/settings/app-tokens/revoke", p.requireSession(p.csrfProtected(p.handleRevokeAppToken)))
 	p.mux.HandleFunc("/settings/reset", p.requireSession(p.csrfProtected(p.handleResetPreferences)))
 	p.mux.HandleFunc(storagePath, p.requireSession(p.handleStorage))
+	p.mux.HandleFunc(storagePath+"/alert", p.requireSession(p.handleStorageAlert))
 	p.mux.HandleFunc(storagePath+"/job", p.requireSession(p.handleStorageJob))
 	p.mux.HandleFunc("GET "+storagePath+"/move", p.requireSession(p.handleStorageMove))
 	p.mux.HandleFunc("POST "+storagePath+"/move", p.requireSession(p.csrfProtected(p.handleStorageMove)))
@@ -294,7 +296,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "storage_progress", "storage_test":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "storage_progress", "storage_test", "storage_alert":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so

@@ -150,7 +150,7 @@ type Plan struct {
 
 // packedShare is what packed files take of their size, before there are any to
 // measure.
-const packedShare = 0.22
+const packedShare = 0.3
 
 // PlanMove looks at what moving everything to a place means, and changes nothing.
 func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
@@ -474,7 +474,7 @@ func asFault(err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return &fault{"missing", "It is not where it was stored."}
-	case errors.Is(err, errPack):
+	case errors.Is(err, ErrDamaged):
 		return &fault{"damaged", "Its content is not what the agent wrote."}
 	case errors.As(err, &p) && p.Kind == Unset:
 		return &fault{"unset", p.Error()}
@@ -724,7 +724,7 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 		}
 	}()
 	if strings.TrimSuffix(uri, packExt) != base+key {
-		return false, &Problem{Kind: Stranger, Say: to.Title() + " is another place of prosa now, not the one that the files go to.", Fix: "Put the right disk back, or stop the move."}
+		return false, &Problem{Kind: Stranger, Say: to.subject() + " is another place of prosa now, not the one that the files go to.", Fix: "Put the right disk back, or stop the move."}
 	}
 	moved := o
 	moved.uri = uri

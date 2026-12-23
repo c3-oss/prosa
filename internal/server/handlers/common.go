@@ -19,6 +19,8 @@ func storageError(doing string, err error) error {
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the server cannot %s. %w", doing, p))
 	case errors.Is(err, rawstore.ErrNotFound):
 		return connect.NewError(connect.CodeDataLoss, errors.New("the raw file is missing from the storage of the server"))
+	case errors.Is(err, rawstore.ErrDamaged):
+		return connect.NewError(connect.CodeDataLoss, errors.New("the raw file on the server is damaged"))
 	}
 	return connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", doing, err))
 }

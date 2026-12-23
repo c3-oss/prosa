@@ -13,6 +13,7 @@
       {{if not .Calendar}}{{template "fold" (list "Totals" "totals" "home.totals" .TotalsFolded)}}{{end}}
     </div>
   </header>
+  <div hx-get="/settings/storage/alert" hx-trigger="load delay:200ms"></div>
 
   {{if .Calendar}}{{template "calendar" .}}{{else}}
   <div class="totals{{if .TotalsFolded}} is-folded{{end}}" id="totals">{{template "figure-choices" .Measures}}</div>

@@ -139,3 +139,16 @@ func TestStorageMoveWithoutRoomForAll(t *testing.T) {
 	svc.plan.To.Trouble = svc.plan.Trouble
 	require.NotContains(t, page(), "Only send new files there")
 }
+
+func TestHomeSaysThatStorageNeedsAttention(t *testing.T) {
+	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{{Name: "main", Current: true}, {Name: "spare", Trouble: &prosav1.StorageTrouble{Say: "Nobody uses it."}}}}}
+	p := newStoragePanel(t, svc)
+	alert := func() string {
+		return askStorage(t, p, http.MethodGet, "/settings/storage/alert", nil).Body.String()
+	}
+	require.Empty(t, alert())
+	svc.storage.ProblemCount = 1
+	require.Contains(t, alert(), "1 raw file is missing")
+	svc.storage.Places[0].Trouble = &prosav1.StorageTrouble{Say: "The disk is full."}
+	require.Contains(t, alert(), "The disk is full.")
+}

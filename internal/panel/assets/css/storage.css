@@ -123,6 +123,14 @@
   cursor: pointer;
 }
 
+.page-home [hx-get="/settings/storage/alert"] .notice {
+  margin-bottom: var(--space-4);
+}
+
+.raw-toggle .notice {
+  margin-top: var(--space-3);
+}
+
 #growth .named {
   margin-bottom: 14px;
 }
