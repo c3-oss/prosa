@@ -25,6 +25,7 @@ type Turn struct {
 	Ts         time.Time
 	Body       template.HTML
 	UserExtras *UserExtras
+	Tool       *ToolCall // set on tool turns
 }
 
 // UserExtras mirrors the renderable parts of sessiontext.UserMessage
@@ -64,6 +65,8 @@ func (e *UserExtras) HasDetails() bool {
 //   - Kind == "single"          → Turn is set, single bubble.
 //   - Kind == "tool-group"      → Tools and Summary set, collapsible
 //     run of consecutive tool_result turns.
+//   - Kind == "agent-group"     → Tools and Fleet set, a run of calls that
+//     each started a subagent.
 //   - Kind == "thinking-group"  → Tools and Summary set, collapsible
 //     run of consecutive thinking turns.
 //   - Kind == "divider"         → Summary holds a "Worked for …"
@@ -74,7 +77,16 @@ type TurnGroup struct {
 	Turn    Turn
 	Tools   []Turn
 	Summary string
+	Counts  string // the calls of a tool group in words
+	Failed  int
+	Open    bool // short enough to show at once
+	Fleet   *Fleet
 }
+
+// openCalls is the longest tool group that needs no opening.
+const openCalls = 3
+
+func isSpawn(t Turn) bool { return t.Tool != nil && t.Tool.Kind == ToolAgent }
 
 // DividerThreshold is the minimum gap between two surrounding
 // non-grouped turns before GroupTurns inserts a "Worked for …"
@@ -84,7 +96,8 @@ type TurnGroup struct {
 const DividerThreshold = 30 * time.Second
 
 // GroupTurns walks in in order, coalescing maximal runs of
-// Role=="tool" into one TurnGroup{Kind:"tool-group"} and maximal
+// Role=="tool" into one TurnGroup{Kind:"tool-group"}, or "agent-group" for
+// those that start subagents, and maximal
 // runs of Kind=="thinking" into TurnGroup{Kind:"thinking-group"};
 // everything else stays as TurnGroup{Kind:"single"}. The original
 // order is preserved.
@@ -107,11 +120,17 @@ func GroupTurns(in []Turn) []TurnGroup {
 		if len(pendingTools) == 0 {
 			return
 		}
-		out = append(out, TurnGroup{
+		g := TurnGroup{
 			Kind:    "tool-group",
 			Tools:   pendingTools,
 			Summary: toolGroupSummary(pendingTools),
-		})
+			Open:    len(pendingTools) <= openCalls,
+		}
+		g.Counts, g.Failed = callCounts(pendingTools)
+		if isSpawn(pendingTools[0]) {
+			g.Kind, g.Fleet = "agent-group", &Fleet{}
+		}
+		out = append(out, g)
 		pendingTools = nil
 	}
 	flushThinking := func() {
@@ -146,6 +165,9 @@ func GroupTurns(in []Turn) []TurnGroup {
 			pendingThinking = append(pendingThinking, t)
 		case t.Role == "tool":
 			flushThinking()
+			if len(pendingTools) > 0 && isSpawn(t) != isSpawn(pendingTools[0]) {
+				flushTools()
+			}
 			pendingTools = append(pendingTools, t)
 		default:
 			flushTools()

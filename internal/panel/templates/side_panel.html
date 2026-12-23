@@ -180,23 +180,19 @@
                 {{end}}
               </article>
             {{end}}
+          {{else if eq .Kind "agent-group"}}{{template "agent-group" .}}
           {{else if eq .Kind "tool-group"}}
-            <div class="tool-group">
-              <button type="button" class="tool-group-summary" aria-expanded="false">
-                <span class="tool-group-caret" aria-hidden="true">{{template "i-chevron"}}</span>
-                <span class="tool-group-label">{{.Summary}}</span>
-                <span class="tool-group-count">{{len .Tools}} call{{if ne (len .Tools) 1}}s{{end}}</span>
-              </button>
-              <div class="tool-group-entries" hidden>
-                {{range .Tools}}
-                  <details class="tool-entry">
-                    <summary class="tool-entry-summary">
-                      <span class="tool-entry-name">{{.ToolName}}</span>
-                      {{if not .Ts.IsZero}}<time class="tool-entry-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}
-                    </summary>
-                    <div class="tool-entry-body">{{.Body}}</div>
-                  </details>
-                {{end}}
+            <div class="tool-group{{if .Open}} is-short{{end}}">
+              {{if not .Open}}
+                <button type="button" class="tool-group-summary" aria-expanded="false" title="{{.Summary}}">
+                  <span class="tool-group-caret" aria-hidden="true">{{template "i-chevron"}}</span>
+                  <span class="tool-group-label">{{or .Counts .Summary}}</span>
+                  {{if .Failed}}<span class="tag is-bad">{{.Failed}} failed</span>{{end}}
+                  <span class="tool-ticks" aria-hidden="true">{{range .Tools}}{{with .Tool}}<i class="tool-{{.Kind}}{{if .Failed}} is-bad{{end}}"></i>{{end}}{{end}}</span>
+                </button>
+              {{end}}
+              <div class="tool-group-entries"{{if not .Open}} hidden{{end}}>
+                {{range .Tools}}{{template "tool-entry" .}}{{end}}
               </div>
             </div>
           {{else if eq .Kind "divider"}}
@@ -220,4 +216,63 @@
             </div>
           {{end}}
         {{end}}
+{{end}}
+
+{{/* tool-entry is one call; it opens to what the tool returned. Dot is a render.Turn. */}}
+{{define "tool-entry"}}
+<details class="tool-entry">
+  <summary class="tool-entry-summary">
+    {{with .Tool}}
+      {{template "tool-icon" .Kind}}
+      <span class="tool-entry-name" title="{{$.ToolName}}">{{.Name}}</span>
+      <span class="tool-entry-detail{{if .Output}} is-output{{end}}" title="{{.Title}}">{{.Detail}}{{if .Where}} <small>{{.Where}}</small>{{end}}</span>
+      {{if .Failed}}<span class="tag is-bad">{{.Failed}}</span>{{else if .Note}}<small>{{.Note}}</small>{{end}}
+    {{else}}<span class="tool-entry-name">{{.ToolName}}</span>{{end}}
+    {{if not .Ts.IsZero}}<time class="tool-entry-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}
+  </summary>
+  <div class="tool-entry-body">{{.Body}}</div>
+</details>
+{{end}}
+
+{{/* agent-group is a run of subagents started one after the other: who, for
+     what, when and at what cost. Dot is a render.TurnGroup. */}}
+{{define "agent-group"}}
+{{$fleet := .Fleet}}
+<section class="spawn" aria-label="{{$fleet.Title}}">
+  <header class="spawn-head">
+    {{template "tool-icon" "agent"}}
+    <b>{{$fleet.Title}}</b>
+    {{if $fleet.Inherited}}<span>In the history copied from the parent session</span>{{end}}
+    {{if $fleet.Model}}<span>{{$fleet.Model}}</span>{{end}}
+    {{if $fleet.Axis}}<span>over {{$fleet.Span}}</span>{{if $fleet.Tokens}}<span>{{$fleet.Tokens}} tokens</span>{{end}}{{end}}
+    {{with index .Tools 0}}{{if not .Ts.IsZero}}<time class="tool-entry-time">{{.Ts.Local.Format "15:04:05"}}</time>{{end}}{{end}}
+  </header>
+  <ol data-more="8">
+    {{range .Tools}}{{$turn := .}}{{$failed := .Tool.Failed}}{{with .Tool.Agent}}
+      <li>
+        {{if .URL}}
+          <a class="spawn-agent" href="{{.URL}}" hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-push-url="{{.URL}}" hx-swap="innerHTML" title="{{.Full}}">
+            {{.Mark}}
+            <span class="spawn-name">{{if .Name}}<b>{{.Name}}</b> {{end}}<span>{{if .Task}}{{.Task}}{{else if not .Name}}Copy of this session{{end}}</span></span>
+            <span class="spawn-facts">{{if not $fleet.Model}}<span class="spawn-model">{{or .Model .Agent}}</span>{{end}}<span>{{.Duration}}</span><span>{{if .TokensLabel}}{{.TokensLabel}} tokens{{end}}</span><span>{{.Spend}}</span></span>
+            {{if $fleet.Axis}}<span class="branch-axis"><i style="left: {{.Left}}%; width: {{.Width}}%"></i></span>{{end}}
+          </a>
+        {{else}}
+          <div class="spawn-agent">
+            <span class="mark"></span>
+            <span class="spawn-name">{{if $failed}}{{$failed}}{{else}}<b>{{or .Name "Subagent"}}</b>{{end}}</span>
+            {{if $failed}}<span class="tag is-bad">not started</span>{{end}}
+          </div>
+        {{end}}
+        {{if .Report}}<details class="tool-entry"><summary class="tool-entry-summary"><span class="tool-entry-name">Its report</span></summary><div class="tool-entry-body spawn-report">{{$turn.Body}}</div></details>{{end}}
+      </li>
+    {{end}}{{end}}
+  </ol>
+  {{if $fleet.Notices}}
+    <details class="tool-entry spawn-notices">
+      <summary class="tool-entry-summary"><span class="tool-entry-name">What the tool returned</span></summary>
+      {{range .Tools}}{{if not .Tool.Agent.Report}}<div class="tool-entry-body">{{.Body}}</div>{{end}}{{end}}
+    </details>
+  {{end}}
+</section>
 {{end}}

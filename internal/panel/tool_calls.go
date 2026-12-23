@@ -1,0 +1,430 @@
+package panel
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/panel/render"
+)
+
+var toolKinds = map[string]string{
+	"bash": render.ToolRun, "shell": render.ToolRun, "local_shell": render.ToolRun, "exec_command": render.ToolRun,
+	"run_terminal_command": render.ToolRun, "run_terminal_cmd": render.ToolRun, "run_shell_command": render.ToolRun,
+	"terminal": render.ToolRun, "execute_code": render.ToolRun, "run_command": render.ToolRun,
+
+	"read": render.ToolRead, "read_file": render.ToolRead, "read_many_files": render.ToolRead, "view_file": render.ToolRead,
+	"list_dir": render.ToolRead, "list_directory": render.ToolRead, "ls": render.ToolRead, "notebookread": render.ToolRead,
+
+	"edit": render.ToolEdit, "multiedit": render.ToolEdit, "write": render.ToolEdit, "write_file": render.ToolEdit,
+	"notebookedit": render.ToolEdit, "search_replace": render.ToolEdit, "replace": render.ToolEdit, "apply_patch": render.ToolEdit,
+	"patch": render.ToolEdit, "edit_file": render.ToolEdit, "edit_file_v2": render.ToolEdit, "write_to_file": render.ToolEdit,
+
+	"grep": render.ToolSearch, "glob": render.ToolSearch, "search_files": render.ToolSearch, "codebase_search": render.ToolSearch,
+	"file_search": render.ToolSearch, "glob_file_search": render.ToolSearch, "grep_search": render.ToolSearch,
+	"ripgrep_raw_search": render.ToolSearch, "toolsearch": render.ToolSearch, "session_search": render.ToolSearch,
+
+	"webfetch": render.ToolWeb, "websearch": render.ToolWeb, "web_search": render.ToolWeb, "web_fetch": render.ToolWeb,
+	"web_extract": render.ToolWeb, "google_web_search": render.ToolWeb, "read_url_content": render.ToolWeb,
+
+	"agent": render.ToolAgent, "task": render.ToolAgent, "spawn_agent": render.ToolAgent, "spawn_subagent": render.ToolAgent,
+	"delegate_task": render.ToolAgent,
+
+	"sendmessage": render.ToolMessage, "send_message": render.ToolMessage, "followup_task": render.ToolMessage,
+	"send_message_to_thread": render.ToolMessage, "send_message_to_user_async": render.ToolMessage,
+
+	"wait": render.ToolWait, "wait_agent": render.ToolWait, "sleep": render.ToolWait, "monitor": render.ToolWait,
+	"list_agents": render.ToolWait, "get_command_or_subagent_output": render.ToolWait, "taskoutput": render.ToolWait,
+	"taskstop": render.ToolWait, "interrupt_agent": render.ToolWait, "schedulewakeup": render.ToolWait,
+
+	"askuserquestion": render.ToolAsk, "request_user_input": render.ToolAsk, "request_user_input_async": render.ToolAsk,
+
+	"todowrite": render.ToolPlan, "todo_write": render.ToolPlan, "todo": render.ToolPlan, "update_plan": render.ToolPlan,
+	"taskcreate": render.ToolPlan, "taskupdate": render.ToolPlan, "exitplanmode": render.ToolPlan,
+}
+
+var (
+	toolExit     = regexp.MustCompile(`^(?:Exit code|exit:) (\d+)\s*\n?`)
+	toolPath     = regexp.MustCompile(`^(?:The file (.+?) has been |File created successfully at: (.+?)(?: \(file state|\n|$))`)
+	toolQuery    = regexp.MustCompile(`^Web search results for query: "(.+?)"\s*(?:\n|$)`)
+	toolFetched  = regexp.MustCompile(`^Fetched https?://(\S+) \(`)
+	toolSummary  = regexp.MustCompile(`(?m)^Summary: (.+)$`)
+	toolLineMark = regexp.MustCompile(`^\s*\d+(?:\t|→)`)
+	agentID      = regexp.MustCompile(`(?:agentId|subagent_id): ([0-9A-Za-z-]+)`)
+	agentAbout   = regexp.MustCompile(`(?m)^description: (.+)$`)
+	agentPreface = regexp.MustCompile(`(?s)\A\s*<tools-used-before-summary>.*?</tools-used-before-summary>`)
+	agentRefused = regexp.MustCompile(`^(?:collab spawn failed: (.+)|(Concurrent subagent limit reached)|<tool_use_error>(.+?)</tool_use_error>)`)
+)
+
+// agentNotices open a result that only says the subagent was started.
+var agentNotices = []string{"Async agent launched", "Subagent started in background", "Fork started", `{"task_name"`, `{"agent_id"`}
+
+// describeTool reads a call from the tool's name and what it returned: the
+// arguments of a call are not part of a transcript. root is the folder of the
+// session.
+func describeTool(name, output, root string) *render.ToolCall {
+	c := &render.ToolCall{Kind: toolKinds[strings.ToLower(name)], Name: toolLabel(name)}
+	if c.Kind == "" {
+		c.Kind = render.ToolOther
+	}
+	output = strings.TrimSpace(output)
+	if c.Kind == render.ToolAgent {
+		describeSpawn(c, output)
+		if name == "spawn_agent" && c.Failed == "" && !strings.HasPrefix(output, "{") {
+			c.Failed = firstLine(output) // Codex answers a started one with JSON
+			c.Agent.Report = false
+		}
+		return c
+	}
+	if m := toolExit.FindStringSubmatch(output); m != nil {
+		output = output[len(m[0]):]
+		if m[1] != "0" {
+			c.Failed = "exit " + m[1]
+		}
+	}
+	switch {
+	case strings.HasPrefix(output, "<tool_use_error>"):
+		c.Failed = "failed"
+		output = strings.TrimSuffix(strings.TrimPrefix(output, "<tool_use_error>"), "</tool_use_error>")
+	case strings.HasPrefix(output, "The user doesn't want to"):
+		c.Failed = "declined"
+	case c.Kind != render.ToolRun && strings.HasPrefix(output, "Error: "):
+		c.Failed = "failed"
+		output = strings.TrimPrefix(output, "Error: ")
+	}
+
+	switch {
+	case c.Failed != "":
+		c.Detail = firstLine(output)
+	case toolPath.MatchString(output):
+		m := toolPath.FindStringSubmatch(output)
+		file := firstNonEmpty(m[1], m[2])
+		c.Detail, c.Title = path.Base(file), file
+		c.Where = shortFolder(path.Dir(file), root)
+	case toolQuery.MatchString(output):
+		c.Detail = toolQuery.FindStringSubmatch(output)[1]
+	case toolFetched.MatchString(output):
+		c.Detail = toolFetched.FindStringSubmatch(output)[1]
+	case toolSummary.MatchString(output) && name == "Workflow":
+		c.Detail = toolSummary.FindStringSubmatch(output)[1]
+	case strings.HasPrefix(output, "Launching skill: "):
+		c.Detail = strings.TrimPrefix(firstLine(output), "Launching skill: ")
+	case strings.HasPrefix(output, "{") && describeJSON(c, output):
+	default:
+		c.Detail, c.Output = firstLine(output), true
+		c.Note = outputLength(output)
+	}
+	if c.Title == "" {
+		c.Title = c.Detail
+	}
+	return c
+}
+
+func describeSpawn(c *render.ToolCall, output string) {
+	s := &render.Spawned{}
+	c.Agent = s
+	if m := agentRefused.FindStringSubmatch(output); m != nil {
+		c.Failed = firstNonEmpty(m[1], m[2], m[3])
+		return
+	}
+	if ids := agentID.FindAllStringSubmatch(output, -1); ids != nil {
+		s.ID = ids[len(ids)-1][1]
+	}
+	if m := agentAbout.FindStringSubmatch(output); m != nil {
+		s.Name = m[1]
+	}
+	var started struct {
+		TaskName string `json:"task_name"`
+		Nickname string `json:"nickname"`
+		AgentID  string `json:"agent_id"`
+	}
+	if json.Unmarshal([]byte(output), &started) == nil {
+		s.Name = firstNonEmpty(path.Base("/"+started.TaskName), started.Nickname)
+		if s.Name == "/" {
+			s.Name = started.Nickname
+		}
+		s.ID = firstNonEmpty(s.ID, started.AgentID)
+	}
+	if strings.HasPrefix(output, "Fork started") {
+		s.Name = "This session"
+	}
+	s.Report = agentReport(output) != ""
+	for _, notice := range agentNotices {
+		if strings.HasPrefix(output, notice) {
+			s.Report = false
+		}
+	}
+}
+
+// agentReport is what the subagent wrote, without the lines Claude Code puts
+// around it.
+func agentReport(output string) string {
+	if strings.HasPrefix(output, "agentId: ") {
+		return ""
+	}
+	if i := strings.LastIndex(output, "\nagentId: "); i >= 0 {
+		output = output[:i]
+	}
+	return strings.TrimSpace(agentPreface.ReplaceAllString(output, ""))
+}
+
+// describeJSON reads the few fields that say something to a person.
+func describeJSON(c *render.ToolCall, output string) bool {
+	var v struct {
+		Message string `json:"message"`
+		Resumed string `json:"resumedAgentId"`
+		Pin     struct {
+			ID string `json:"id"`
+		} `json:"pin"`
+		Agents []struct {
+			Status json.RawMessage `json:"agent_status"`
+		} `json:"agents"`
+	}
+	if json.Unmarshal([]byte(output), &v) != nil {
+		return false
+	}
+	if n := len(v.Agents); n > 0 {
+		running := 0
+		for _, a := range v.Agents {
+			if string(a.Status) == `"running"` {
+				running++
+			}
+		}
+		c.Detail = fmt.Sprintf("%s, %d running", pluralizeInt(n, "agent", "agents"), running)
+		return true
+	}
+	c.To = firstNonEmpty(v.Pin.ID, v.Resumed)
+	c.Detail = firstLine(v.Message)
+	return c.Detail != ""
+}
+
+// toolLabel writes mcp__slack__users_search as "slack users search".
+func toolLabel(name string) string {
+	if name == "" {
+		return "tool"
+	}
+	name = strings.TrimPrefix(name, "mcp__")
+	return strings.ReplaceAll(strings.ReplaceAll(name, "__", " "), "_", " ")
+}
+
+// firstLine is the first line of s with a letter or a digit in it.
+func firstLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(toolLineMark.ReplaceAllString(line, ""))
+		if strings.ContainsFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			if r := []rune(line); len(r) > 240 {
+				line = string(r[:240]) + "…"
+			}
+			return line
+		}
+	}
+	return ""
+}
+
+// outputLength counts the lines kept. A longer output ends in an ellipsis.
+func outputLength(s string) string {
+	kept, cut := strings.CutSuffix(s, "\n…")
+	n := strings.Count(kept, "\n") + 1
+	switch {
+	case s == "" || n == 1 && !cut:
+		return ""
+	case cut:
+		return fmt.Sprintf("over %d lines", n)
+	}
+	return fmt.Sprintf("%d lines", n)
+}
+
+// shortFolder is a folder relative to the session's, or its last three names.
+func shortFolder(dir, root string) string {
+	if root != "" && dir == root {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(dir, strings.TrimSuffix(root, "/")+"/"); ok && root != "" {
+		dir = rest
+	} else {
+		dir = shortenHomePath(dir)
+	}
+	if parts := strings.Split(dir, "/"); len(parts) > 4 {
+		return "…/" + strings.Join(parts[len(parts)-3:], "/")
+	}
+	return dir
+}
+
+// spawnSlack is how far apart a spawn and the first moment of its session, or
+// a report and the last, may be recorded.
+const spawnSlack = 2 * time.Second
+
+func hasAgents(turns []render.Turn) bool {
+	return slices.ContainsFunc(turns, func(t render.Turn) bool { return t.Tool != nil && (t.Tool.Agent != nil || t.Tool.To != "") })
+}
+
+// linkAgents finds the session behind each subagent the turns mention.
+// children are those of self. Claude Code and Grok Build name the session;
+// Codex names a task, and its session starts at the moment of the call.
+func (p *Panel) linkAgents(turns []render.Turn, self *prosav1.Session, children []*prosav1.Session, link func(string) string) {
+	byID := map[string]*prosav1.Session{}
+	for _, s := range children {
+		byID[s.Id] = s
+	}
+	find := func(id string) *prosav1.Session {
+		if id == "" {
+			return nil
+		}
+		for _, full := range []string{"agent-" + id, id} {
+			if s := byID[full]; s != nil {
+				return s
+			}
+			if f := p.index.byID(full); f != nil {
+				return f.S
+			}
+		}
+		return nil
+	}
+	used := map[string]bool{}
+	near := func(at time.Time) *prosav1.Session {
+		var best *prosav1.Session
+		least := spawnSlack
+		for _, s := range children {
+			from, to := sessionSpan(s)
+			gap := min(at.Sub(from).Abs(), at.Sub(to).Abs())
+			if !used[s.Id] && gap < least {
+				best, least = s, gap
+			}
+		}
+		return best
+	}
+	began := sessionStartedAt(self)
+	for i := range turns {
+		c := turns[i].Tool
+		if c == nil {
+			continue
+		}
+		if c.To != "" {
+			if s := find(c.To); s != nil {
+				title, _ := promptTitle(s.FirstPrompt)
+				c.Detail, c.Title = "to "+title, s.FirstPrompt
+			}
+		}
+		if c.Agent == nil || c.Failed != "" {
+			continue
+		}
+		s := find(c.Agent.ID)
+		if s == nil && self.GetParentSessionId() != "" && turns[i].Ts.Sub(began).Abs() < spawnSlack {
+			// Codex copies the parent's history into a subagent.
+			c.Agent.Inherited = true
+			continue
+		}
+		if s == nil && !turns[i].Ts.IsZero() {
+			s = near(turns[i].Ts)
+		}
+		if s != nil {
+			used[s.Id] = true
+			fillSpawned(c.Agent, s, link)
+			if s.FirstPrompt == self.FirstPrompt {
+				c.Agent.Task = "" // a copy of this session, with its prompt
+			}
+		}
+	}
+}
+
+func fillSpawned(a *render.Spawned, s *prosav1.Session, link func(string) string) {
+	usage := tokenUsageFromProto(s.GetUsage())
+	a.ID, a.URL = s.Id, link(s.Id)
+	a.Mark, a.Agent = agentMark(s.Agent), displayAgent(s.Agent)
+	a.Task, _ = promptTitle(s.FirstPrompt)
+	a.Full = s.FirstPrompt
+	if s.GetModel() != "" {
+		a.Model = displayModel(s.GetModel())
+	}
+	a.From, a.To = sessionSpan(s)
+	a.Tokens = usage.TotalTokens
+	if usage.TotalTokens > 0 {
+		a.TokensLabel = formatTokensCompact(usage.TotalTokens)
+	}
+	if spend := spendLabel(sessionCostSummary(s)); spend != "n/a" {
+		a.Spend = spend
+	}
+}
+
+// groupTurns groups the turns for the page and gives each run of subagents its
+// totals and a shared time axis.
+func groupTurns(turns []render.Turn) []render.TurnGroup {
+	groups := render.GroupTurns(turns)
+	for _, g := range groups {
+		if g.Fleet != nil {
+			sumFleet(g.Fleet, g.Tools)
+		}
+	}
+	return groups
+}
+
+func sumFleet(f *render.Fleet, calls []render.Turn) {
+	var from, to time.Time
+	var tokens int64
+	started, linked := 0, 0
+	for _, t := range calls {
+		a := t.Tool.Agent
+		if t.Tool.Failed == "" {
+			started++
+			f.Notices = f.Notices || !a.Report
+		}
+		f.Inherited = f.Inherited || a.Inherited
+		if a.URL == "" {
+			continue
+		}
+		linked++
+		tokens += a.Tokens
+		if model := firstNonEmpty(a.Model, a.Agent); linked == 1 {
+			f.Model = model
+		} else if f.Model != model {
+			f.Model = ""
+		}
+		if from.IsZero() || a.From.Before(from) {
+			from = a.From
+		}
+		if a.To.After(to) {
+			to = a.To
+		}
+	}
+	f.Title = pluralizeInt(started, "subagent", "subagents")
+	if started == 0 {
+		f.Title = "No subagent started"
+	}
+	if linked == 0 {
+		return
+	}
+	span := max(to.Sub(from), time.Second)
+	f.Axis = linked > 1
+	f.Span = render.HumanDuration(span)
+	if tokens > 0 {
+		f.Tokens = formatTokensCompact(tokens)
+	}
+	shortenTasks(calls)
+	pct := func(d time.Duration) float64 { return math.Round(float64(d)/float64(span)*1e4) / 100 }
+	for _, t := range calls {
+		if a := t.Tool.Agent; a.URL != "" {
+			a.Duration = render.HumanDuration(a.To.Sub(a.From))
+			a.Width = max(pct(a.To.Sub(a.From)), 1.2)
+			a.Left = min(pct(a.From.Sub(from)), 100-a.Width)
+		}
+	}
+}
+
+// shortenTasks starts each task where it differs from the others.
+func shortenTasks(calls []render.Turn) {
+	tasks := make([]branch, len(calls))
+	for i, t := range calls {
+		tasks[i].Title = t.Tool.Agent.Task
+	}
+	trimShared(tasks)
+	for i, t := range calls {
+		t.Tool.Agent.Task = tasks[i].Title
+	}
+}

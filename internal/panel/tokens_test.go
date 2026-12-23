@@ -18,7 +18,7 @@ import (
 // the style sheets give it.
 func TestThemesKeepTextReadable(t *testing.T) {
 	t.Parallel()
-	css := readRules(t, "tokens", "base", "controls", "components", "map", "calendar", "projects", "session")
+	css := readRules(t, "tokens", "base", "controls", "components", "map", "calendar", "projects", "session", "transcript")
 	var lands []map[string]string
 	for f := range 9 {
 		for tone := range 8 {
@@ -69,6 +69,7 @@ func TestThemesKeepTextReadable(t *testing.T) {
 				{".blk", ".blk.is-group:hover"},
 				{".blk .is-tool", ".blk"},
 				{".blk .is-tool", ".blk:hover"},
+				{".spawn", ".spawn"},
 			} {
 				check(on[0]+" on "+on[1], css.get(on[0], "color"), css.get(on[1], "background"), land)
 			}

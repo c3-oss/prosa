@@ -123,6 +123,34 @@ func TestGroupTurnsThinkingSingleStepCompactLabel(t *testing.T) {
 	require.Equal(t, "Processed", got[0].Summary)
 }
 
+func TestGroupTurnsSetsSubagentsApart(t *testing.T) {
+	call := func(kind, failed string) Turn {
+		return Turn{Role: "tool", ToolName: kind, Tool: &ToolCall{Kind: kind, Name: kind, Failed: failed}}
+	}
+	got := GroupTurns([]Turn{
+		call(ToolRun, ""), call(ToolRun, "exit 1"), call(ToolEdit, ""), call(ToolRead, ""),
+		call(ToolAgent, ""), call(ToolAgent, ""), call(ToolRun, ""),
+	})
+	require.Len(t, got, 3)
+	require.Equal(t, "tool-group", got[0].Kind)
+	require.Equal(t, "2 commands, 1 edit, 1 read", got[0].Counts)
+	require.Equal(t, 1, got[0].Failed)
+	require.False(t, got[0].Open)
+	require.Equal(t, "agent-group", got[1].Kind)
+	require.Len(t, got[1].Tools, 2)
+	require.NotNil(t, got[1].Fleet)
+	require.Equal(t, "1 command", got[2].Counts)
+	require.True(t, got[2].Open, "a short run needs no opening")
+}
+
+func TestCallCountsNameAnUnknownTool(t *testing.T) {
+	other := func(name string) Turn { return Turn{Tool: &ToolCall{Kind: ToolOther, Name: name}} }
+	counts, _ := callCounts([]Turn{other("slack search"), other("slack search")})
+	require.Equal(t, "2 slack search calls", counts)
+	counts, _ = callCounts([]Turn{other("slack search"), other("notion fetch")})
+	require.Equal(t, "2 other calls", counts)
+}
+
 func TestGroupTurnsThinkingDoesNotMergeWithTools(t *testing.T) {
 	in := []Turn{
 		{Role: "assistant", Kind: "thinking"},

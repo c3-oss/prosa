@@ -91,9 +91,13 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns)
+	turns := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	if self := getResp.Msg.Session; self != nil && hasAgents(turns) {
+		sp := sidePanelData{listQuery: sessionListQuery(r)}
+		p.linkAgents(turns, self, p.childrenOf(r.Context(), sid), sp.RelatedURL)
+	}
 	data := transcriptPageData{
-		TurnGroups: render.GroupTurns(turns),
+		TurnGroups: groupTurns(turns),
 		OlderCount: offset,
 	}
 	if offset > 0 {
@@ -238,17 +242,8 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		chunkText = binaryPlaceholder(rawResp.Msg.TotalSize)
 		eof = true
 	}
-	turns := buildDisplayTurns(getResp.Msg.Turns)
-	// Children are looked up best-effort: a failure here shouldn't
-	// block the sidepanel from rendering. Log + treat as empty.
-	var children []*prosav1.Session
-	childResp, childErr := p.clients.Sessions.ListChildren(ctx,
-		connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
-	if childErr != nil {
-		slog.Warn("side panel list children failed", "id", id, "err", childErr)
-	} else {
-		children = childResp.Msg.Sessions
-	}
+	turns := buildDisplayTurns(getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	children := p.childrenOf(ctx, id)
 	sess := getResp.Msg.Session
 	// When this session is a subagent, resolve its position among its
 	// siblings so the panel can offer a parent link + prev/next pager.
@@ -313,7 +308,6 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Cost:            costSummaryLabel(cost),
 		Spend:           spendLabel(cost),
 		Turns:           turns,
-		TurnGroups:      render.GroupTurns(turns),
 		Tools:           getResp.Msg.Tools,
 		Children:        children,
 		TurnsCount:      turnsCount,
@@ -331,6 +325,8 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		Total:           rawResp.Msg.TotalSize,
 		Progress:        int64(len(chunk)),
 	}
+	p.linkAgents(turns, sess, children, sp.RelatedURL)
+	sp.TurnGroups = groupTurns(turns)
 	sp.Title, sp.Plain = promptTitle(sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(trunk, family, id, sp.RelatedURL)
 	names, err := p.loadDeviceNames(ctx)
@@ -342,6 +338,16 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)
 	}
 	return sp, nil
+}
+
+// childrenOf lists the subagents of a session, or none when that fails.
+func (p *Panel) childrenOf(ctx context.Context, id string) []*prosav1.Session {
+	resp, err := p.clients.Sessions.ListChildren(ctx, connect.NewRequest(&prosav1.ListChildrenRequest{ParentId: id}))
+	if err != nil {
+		slog.Warn("side panel list children failed", "id", id, "err", err)
+		return nil
+	}
+	return resp.Msg.Sessions
 }
 
 // countMessageDisplayTurns counts user + assistant message turns,
@@ -391,7 +397,7 @@ func sessionDurationLabel(s *prosav1.Session) string {
 // Returning fresh render.Turn structs means we never share the
 // connect response's protobuf pointers — concurrent requests don't
 // race on Content and the proto's embedded sync state stays untouched.
-func buildDisplayTurns(in []*prosav1.Turn) []render.Turn {
+func buildDisplayTurns(in []*prosav1.Turn, root string) []render.Turn {
 	if len(in) == 0 {
 		return nil
 	}
@@ -422,7 +428,14 @@ func buildDisplayTurns(in []*prosav1.Turn) []render.Turn {
 			dt.Body = render.PlainText(parsed.Body)
 			dt.UserExtras = userExtrasFromParsed(parsed)
 		default:
-			dt.Body = render.PlainText(sessiontext.SanitizeForDisplay(t.Content))
+			text := sessiontext.SanitizeForDisplay(t.Content)
+			dt.Body = render.PlainText(text)
+			if t.Role == "tool" {
+				dt.Tool = describeTool(t.ToolName, text, root)
+				if a := dt.Tool.Agent; a != nil && a.Report {
+					dt.Body = render.Markdown(agentReport(text))
+				}
+			}
 		}
 		out = append(out, dt)
 	}

@@ -276,7 +276,7 @@ func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {
 		{Role: "assistant", Content: "ok\x00 trailing"},
 		nil, // nil turn skipped
 	}
-	got := buildDisplayTurns(original)
+	got := buildDisplayTurns(original, "")
 	require.Len(t, got, 2, "nil turn is dropped, not preserved as zero value")
 	require.Equal(t, "user", got[0].Role)
 	require.Equal(t, "assistant", got[1].Role)
@@ -293,7 +293,7 @@ func TestBuildDisplayTurnsAssistantUsesMarkdown(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "assistant", Content: "**bold** and `code`"},
 	}
-	got := buildDisplayTurns(in)
+	got := buildDisplayTurns(in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.Contains(t, body, "<strong>bold</strong>")
@@ -304,7 +304,7 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "user", Content: "**not bold**\n<script>x</script>"},
 	}
-	got := buildDisplayTurns(in)
+	got := buildDisplayTurns(in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.NotContains(t, body, "<strong>")
@@ -314,8 +314,8 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 }
 
 func TestBuildDisplayTurnsEmpty(t *testing.T) {
-	require.Empty(t, buildDisplayTurns(nil))
-	require.Empty(t, buildDisplayTurns([]*prosav1.Turn{}))
+	require.Empty(t, buildDisplayTurns(nil, ""))
+	require.Empty(t, buildDisplayTurns([]*prosav1.Turn{}, ""))
 }
 
 func TestHumanDuration(t *testing.T) {
