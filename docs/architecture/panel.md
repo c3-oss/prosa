@@ -126,10 +126,11 @@ from the index. Every page uses the same sums, so their figures agree.
 
 - It loads the sessions of a window on the first request that needs them. A
   page waits only until its own window is in.
-- Data older than 30 seconds is served once more while the last 72 hours
-  load again. After 5 minutes the page waits for them.
-- Every 6 hours it loads the full list again, which picks up late changes
-  to old sessions.
+- Then every page asks the server what was pushed since the last look
+  (`synced_since`) and puts it in place, whenever the session started. Pages
+  within one second share a look. The times are the server's (`as_of`).
+- When the server fails, memory stands in for up to 5 minutes.
+- Every 6 hours it loads the full list again in the background.
 - `warm` fills it when the panel starts, recent sessions first.
 
 `fact` is one session. A window is a `selection`: the sessions that started in
@@ -151,9 +152,14 @@ in the local zone. Every moment belongs to one day, which lasts until the next
 one starts. Every page takes days and hours from there, so they stay right where
 the clock changes, also when it repeats or skips midnight.
 
+Lists, charts and the calendar name the day of a moment with `localDay`, so a
+session is on the same day everywhere. A time that the clock shows twice is
+written with its zone.
+
 `device_names.go` maps device IDs to names. Links and filters carry the ID. A
-link with a name still works, and means every device of that name. A device
-without a given name goes by its hostname.
+device without a given name goes by its hostname. A link with a name means every
+device of that name: `withDevices` puts their IDs in the request before a page
+reads it, so the menu, the list and the reports mean the same devices.
 
 ### Report cache
 
@@ -166,31 +172,45 @@ the longest.
 A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
 its sessions were checked, and how many were checked in all, also when none is
-flagged. The list of flagged sessions is loaded with it. The tools of a project
+flagged. Reports that a page compares are one entry of the cache and always of
+one age, such as those counts and the list of flagged sessions. The figures of
+Delegation come from the index alone. The tools of a project
 come from one report with its exact remotes and folders (`projects` in the
 request), where an empty name stands for the sessions without a project.
 
 The panel keeps the last 256 reports. A selection without sessions loads none
 ahead of the click.
 
-`error_rates` and `projects` belong to the server's API, so the server is
-updated before the panel, or together with it.
+`error_rates`, `projects` and `synced_since` belong to the server's API, so the
+server is updated before the panel, or together with it.
 
 ### Order of a list
 
-The server pages the Sessions feed by time, so new sessions show up ahead of the
-index, and puts the best matches of a search first. `sortFacts` makes every
-other order in the panel, from every match. Sessions without a value come last,
-and equal ones go from the newest to the oldest and then by ID, so pages neither
-repeat nor skip a session. A search runs once per page and gives both the feed
-and the counts of the projects beside it.
+The Sessions feed comes from the index in every order, so each order lists the
+same sessions. `sortFacts` orders all of them before the page is cut. Sessions
+without a value come last, and equal ones go from the newest to the oldest and
+then by ID, so pages neither repeat nor skip a session.
+
+A search runs on the server, which puts the best matches first. It runs once per
+page, gives both the feed and the counts of the projects beside it, and works
+while the index does not.
 
 ### Figures of a session
 
-A row in which subagents are folded shows their number, and its tokens and cost
-include them, at any depth (`foldSubagents`). In lists where each subagent is a
-row too, a session shows its own: the feed with subagents, a search, and the
-flagged sessions. An open session shows its own figures as well.
+A row stands for a session and the subagents under it, at any depth
+(`foldSubagents`). It shows their number, and its tokens and cost include them.
+The subagents are those that match the page's filters, so rows add up to the
+figures above them, and one that started on a later day still counts in the row
+of its session. The session kind picks which sessions are listed, not which
+subagents count.
+
+`standing` keeps a list to one row for each piece of work: a subagent is a row
+only where no session in the list stands for it, such as in the day log of
+another project.
+
+In lists where each subagent is a row too, a session shows its own figures: the
+feed with subagents, a search, and the flagged sessions. An open session shows
+its own as well.
 
 ## Templates
 

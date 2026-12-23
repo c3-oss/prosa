@@ -218,7 +218,8 @@ day or the hour they are shown for. A session that was already running counts
 from the edge. Two sessions that run at once count once. When hours are split
 by project or region, time that several share is divided between them, so the
 parts add up to the whole. A session that lasts 12 hours or more was left open
-and adds none. A page whose window has only hours of earlier sessions says so.
+and adds none. A page whose window has only hours of earlier sessions says so,
+and its lists show hours in the place of sessions.
 
 **Change** reads "about the same" below half a percent. Above ten times it is
 left out, because the history starts there. Tone follows meaning: more flagged

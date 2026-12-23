@@ -80,7 +80,8 @@ by project.
 
 - **Day and week**: a grid of hours. A block is a stretch of work on one
   project, with its length and what was asked. Small neighbours merge into
-  one block. A block with several sessions opens a list beside it. Stretches
+  one block. A block with several sessions opens a list beside it, with those
+  that ran on that day. Stretches
   with no work fold into a thin labelled row. A week is the seven days that
   end on the chosen date.
 - **Left open**: sessions that lasted 12 hours or more sit in a row above
@@ -105,8 +106,8 @@ Three columns that scroll on their own: where, what, and the open session.
 - **Feed**: sessions grouped by day. A row has the time, project, title,
   session kind, number of subagents, agent, device, tokens and cost. The
   title is the first prompt with its boilerplate removed. Tokens and cost
-  include the subagents that the row stands for. Narrow columns
-  drop the device first and then stack.
+  include the subagents that match the filters. Narrow columns drop the device
+  first and then stack.
 - **Search** is full text over prompts and transcripts, sorted by
   **Relevance** until another order is chosen. Results are not grouped by
   parent, so a match inside a subagent shows up.
@@ -170,7 +171,7 @@ front: `/projects/-/tmp/build`. A page for a folder includes the folders below
 it. A page for a repository has only its own sessions.
 
 The header has the repository link, the project's rank and where it sits on
-the map. Below are the figures against the window before, activity over time,
+the map, by sessions, or by hours when none started. Below are the figures against the window before, activity over time,
 the sessions by day, and side lists of agents, models, tools, folders,
 profiles and devices. Other projects of the region close the page.
 
@@ -194,8 +195,12 @@ next.
 | Issues | `/insights/issues` | flagged sessions by model, error rate, recent flagged sessions |
 
 - Issues are a guess from the text, and the page says so: a session is
-  flagged when its transcript mentions error, exception, panic and similar
-  words.
+  flagged when an answer of the agent mentions error, exception, panic and
+  similar words.
+- Delegation counts a session with all the subagents under it. Subagents whose
+  session is outside the selection are counted apart.
+- A legend adds up what its chart draws. Agents past the first few share one
+  color, **Other**.
 - A session counts once, for its main model. Tokens and spend count every model
   that ran in it.
 - Series are drawn per hour in windows of up to 24 hours, then per day, and
@@ -216,7 +221,8 @@ with the ones not used in the window apart.
 
 - **All profiles**: figures, sessions per profile over time, tokens and
   spend per profile, and a table by device whose names open the sessions,
-  with the page's filters and those of the row.
+  with the page's filters and those of the row. When only earlier sessions were
+  running, it has the hours per profile.
 - **One profile** (`?agent=` and `?profile=`): figures, sessions by project
   over time, projects, models, devices and latest sessions.
 
