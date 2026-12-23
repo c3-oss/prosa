@@ -358,6 +358,14 @@ func (s Spec) tick(v, step float64) string {
 // format writes a value; bare leaves out the name of what it counts.
 func (s Spec) format(v float64, bare bool) string {
 	l, abs := s.Lang, math.Abs(v)
+	if v > 0 && !bare { // a little is not nothing
+		switch {
+		case s.Unit == Dollars && v < 0.005:
+			return "<" + l.USD(0.01)
+		case (s.Unit == Hours || s.Unit == Percent) && v < 0.05:
+			return "<" + s.sign(l.Decimal(0.1, 1))
+		}
+	}
 	switch digits := 0; s.Unit {
 	case Dollars:
 		if abs >= exact {

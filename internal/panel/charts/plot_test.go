@@ -160,6 +160,18 @@ func TestSoftColumnsRoundOnlyTheTop(t *testing.T) {
 	}
 }
 
+func TestALittleIsNotNothing(t *testing.T) {
+	t.Parallel()
+	for unit, want := range map[Unit][2]string{
+		Dollars: {"<$0.01", "$0.00"}, Hours: {"<0.1h", "0h"}, Percent: {"<0.1%", "0%"},
+	} {
+		s := Spec{Lang: i18n.English, Unit: unit}
+		if got := [2]string{s.format(0.0038, false), s.format(0, false)}; got != want {
+			t.Errorf("unit %v: got %q, want %q", unit, got, want)
+		}
+	}
+}
+
 func TestPlotEscapesNames(t *testing.T) {
 	p := Spec{Lang: i18n.English, Labels: []string{"x"}, Datasets: []Dataset{{Name: "</script><b>", Values: []float64{1}}}}.Plot()
 	if strings.Contains(string(p.Data), "</script>") {
