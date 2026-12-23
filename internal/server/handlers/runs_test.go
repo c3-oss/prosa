@@ -351,6 +351,22 @@ func TestTheMachineSaysWhereAndWhetherAllArrived(t *testing.T) {
 	require.True(t, l.create(t, req).InPlace)
 }
 
+func TestAMessageKnowsWhereItBegins(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	run := l.create(t, l.ask("/w/shop", runs.Edit, "one"))
+	l.poll(t, l.poll(t)[0].Key)
+	m := l.get(t, run.Id).Messages[0].Id
+	require.Nil(t, l.get(t, run.Id).Messages[0].TurnsBefore, "the machine has not said it yet")
+	for seq, before := range []*int64{new(int64(-1)), new(int64(0)), new(int64(7)), nil} {
+		_, err := l.studio.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{
+			Run: &prosav1.Run{Id: run.Id, State: runs.Running}, MessageId: m, Seq: int64(seq + 1), TurnsBefore: before,
+		}))
+		require.NoError(t, err)
+		require.Equal(t, before, l.get(t, run.Id).Messages[0].TurnsBefore)
+	}
+}
+
 func TestAnOldRequestDoesNotStartByItself(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)
@@ -553,4 +569,20 @@ func TestHandoverIsTheEndOfTheConversation(t *testing.T) {
 	text := l.poll(t)[0].Context
 	require.True(t, strings.HasPrefix(text, "(What came before is left out.)"))
 	require.Contains(t, text, "User: the plan\n\nAgent: do it")
+}
+
+func TestASessionGoesOnWithAModelOfItsAgent(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	_, err := l.pool.Exec(l.ctx, `
+		INSERT INTO sessions(id, agent, profile, device_id, project_path, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
+		VALUES ('s', 'claude-code', 'work', 'studio', '/w/shop', NOW(), NOW(), '', '', 0)
+	`)
+	require.NoError(t, err)
+	req := l.ask("", "", "go on")
+	req.ResumeSessionId, req.Model = "s", "gpt-6"
+	_, err = l.owner.CreateRun(l.ctx, connect.NewRequest(req))
+	require.ErrorContains(t, err, "a model of another agent")
+	req.Model = "one-that-nobody-lists"
+	require.Equal(t, "work", l.create(t, req).Profile, "it keeps the profile it has")
 }

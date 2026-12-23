@@ -52,3 +52,18 @@ func TestFreedomReachesEveryAgent(t *testing.T) {
 		}
 	}
 }
+
+// A file with another name in that folder counts as the session above it, so an
+// import would put it in place of the conversation.
+func TestOnlyHelpersComeAlongWithASession(t *testing.T) {
+	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	home := t.TempDir()
+	dir := filepath.Join(home, "projects", "x")
+	own, helper := filepath.Join(dir, id+".jsonl"), filepath.Join(dir, id, "subagents", "agent-a1b2c3d4e5f60718.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(helper), 0o700))
+	for _, file := range []string{own, helper, filepath.Join(filepath.Dir(helper), "agent-acompact-a1b2c3d4e5f60718.jsonl")} {
+		require.NoError(t, os.WriteFile(file, nil, 0o600))
+	}
+	k, _ := kindOf(claude)
+	require.Equal(t, []string{own, helper}, k.files(home, id))
+}

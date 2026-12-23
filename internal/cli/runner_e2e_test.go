@@ -184,6 +184,13 @@ func TestOneConversationIsOneSession(t *testing.T) {
 	require.Equal(t, first.SessionId, ends(runs.Done).SessionId)
 	want = append(want, "user say three\nsleep 60000\nsay never", "assistant three", "user say four", "assistant four")
 	require.Equal(t, want, said())
+	got, err := client.GetRun(ctx, connect.NewRequest(&prosav1.GetRunRequest{Id: id}))
+	require.NoError(t, err)
+	require.Len(t, got.Msg.Messages, 3)
+	for _, m := range got.Msg.Messages {
+		require.NotNil(t, m.TurnsBefore)
+		require.Equal(t, "user "+m.Body, want[*m.TurnsBefore], "the machine and the server count the same")
+	}
 
 	// An ordinary sync finds nothing new.
 	sync := newSyncCmd()

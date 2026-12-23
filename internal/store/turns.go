@@ -97,6 +97,14 @@ func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn,
 	return out, rows.Err()
 }
 
+// CountTurns says how many turns GetTurns returns for a session.
+func (s *Store) CountTurns(ctx context.Context, sessionID string) (n int64, err error) {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns WHERE session_id = ?`, sessionID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count turns %s: %w", sessionID, err)
+	}
+	return n, nil
+}
+
 // GetSessionTools returns the (name, count) tool-usage rows for sessionID.
 func (s *Store) GetSessionTools(ctx context.Context, sessionID string) ([]session.ToolUsage, error) {
 	rows, err := s.db.QueryContext(

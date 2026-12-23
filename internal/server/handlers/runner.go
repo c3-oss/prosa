@@ -316,8 +316,7 @@ func (h *RunnerHandler) starts(ctx context.Context, tx pgx.Tx, device string, ro
 		}
 		m, err := scanRunMessage(tx.QueryRow(ctx, `
 			UPDATE run_messages SET sent_at = COALESCE(sent_at, NOW()) WHERE id = $1
-			RETURNING id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd
-		`, s.message))
+			RETURNING `+messageColumns, s.message))
 		if err != nil {
 			return err
 		}
@@ -480,10 +479,10 @@ func (h *RunnerHandler) settleMessage(ctx context.Context, tx pgx.Tx, msg *prosa
 	}
 	if msg.MessageId > 0 {
 		if _, err := tx.Exec(ctx, `
-			UPDATE run_messages SET started_at = COALESCE(started_at, NOW()), outcome = $3, error = $4, cost_usd = $5,
+			UPDATE run_messages SET started_at = COALESCE(started_at, NOW()), outcome = $3, error = $4, cost_usd = $5, turns_before = $6,
 			       finished_at = CASE WHEN $3 = '' THEN NULL ELSE COALESCE(finished_at, NOW()) END
 			WHERE id = $1 AND run_id = $2
-		`, msg.MessageId, r.Id, outcome, problem, msg.MessageCostUsd); err != nil {
+		`, msg.MessageId, r.Id, outcome, problem, msg.MessageCostUsd, msg.TurnsBefore); err != nil {
 			return err
 		}
 	}

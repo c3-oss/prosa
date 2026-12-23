@@ -27,7 +27,10 @@ type record struct {
 	Before   float64 `json:"before"`
 	AtStart  float64 `json:"at_start"`
 	Measured bool    `json:"measured"`
-	Found    bool    `json:"found"` // the agent has a file for the conversation
+	// TurnsBefore is how many turns the session had before this message: -1 until
+	// the agent gets it, and nil when nobody knows.
+	TurnsBefore *int64 `json:"turns_before,omitempty"`
+	Found       bool   `json:"found"` // the agent has a file for the conversation
 	// Touched is when the agent of this run wrote to the conversation last.
 	Touched  time.Time `json:"touched"`
 	Process  process   `json:"process"`
@@ -163,8 +166,9 @@ type Status struct {
 	At      time.Time `json:"at"`
 	Problem string    `json:"problem,omitempty"`
 	// Agents are what the runner found, allowed or not. A terminal may have
-	// another PATH and find others.
-	Agents []*prosav1.MachineAgent `json:"agents,omitempty"`
+	// another PATH and find others. An empty list says that it found none, and nil
+	// that it has not said yet.
+	Agents []*prosav1.MachineAgent `json:"agents"`
 }
 
 // ReadStatus tells how the runner of this machine is doing. On says whether

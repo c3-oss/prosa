@@ -482,10 +482,8 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run) error {
 	if !runs.ValidModel(run.Model) {
 		return invalid("%q does not look like the name of a model", run.Model)
 	}
-	if run.ResumeSessionId == "" {
-		if err := checkFits(m, at, run); err != nil {
-			return err
-		}
+	if err := checkFits(m, at, run); err != nil {
+		return err
 	}
 	if err := checkFreedom(m, run.Freedom); err != nil {
 		return err
@@ -516,10 +514,11 @@ func checkOffer(m *prosav1.Machine, run *prosav1.Run) error {
 }
 
 // checkFits refuses a model or a profile that belongs to another agent of the
-// machine, which a form may still have after the agent changed.
+// machine, which a form may still have after the agent changed. A session goes on
+// in the profile it has, also when the machine does not list that one.
 func checkFits(m *prosav1.Machine, at int, run *prosav1.Run) error {
 	a := m.Agents[at]
-	if run.Profile != "" && run.Profile != session.DefaultProfile && !slices.Contains(a.Profiles, run.Profile) {
+	if run.ResumeSessionId == "" && run.Profile != "" && run.Profile != session.DefaultProfile && !slices.Contains(a.Profiles, run.Profile) {
 		return invalid("this agent has no profile called %q", run.Profile)
 	}
 	if run.Model == "" || slices.Contains(a.Models, run.Model) {
@@ -586,10 +585,7 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 		}
 	}
 	out := &prosav1.GetRunResponse{Run: run}
-	rows, err := h.pool.Query(ctx, `
-		SELECT id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd
-		FROM run_messages WHERE run_id = $1 ORDER BY id
-	`, run.Id)
+	rows, err := h.pool.Query(ctx, `SELECT `+messageColumns+` FROM run_messages WHERE run_id = $1 ORDER BY id`, run.Id)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -611,13 +607,15 @@ func (h *RunsHandler) GetRun(ctx context.Context, req *connect.Request[prosav1.G
 	return connect.NewResponse(out), nil
 }
 
+const messageColumns = `id, run_id, body, freedom, asked_by, asked_via, created_at, started_at, finished_at, outcome, error, cost_usd, turns_before`
+
 func scanRunMessage(row pgx.Row) (*prosav1.RunMessage, error) {
 	var (
 		m                 prosav1.RunMessage
 		created           time.Time
 		started, finished *time.Time
 	)
-	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd); err != nil {
+	if err := row.Scan(&m.Id, &m.RunId, &m.Body, &m.Freedom, &m.AskedBy, &m.AskedVia, &created, &started, &finished, &m.Outcome, &m.Error, &m.CostUsd, &m.TurnsBefore); err != nil {
 		return nil, err
 	}
 	m.CreatedAt, m.StartedAt, m.FinishedAt = timestamppb.New(created), stampOrNil(started), stampOrNil(finished)

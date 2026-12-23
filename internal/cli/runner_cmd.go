@@ -419,6 +419,9 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 	fmt.Fprintln(w, "\nAgents")
 	if len(agents) == 0 {
 		fmt.Fprintln(w, "  None found. Install Claude Code, Codex or Grok Build.")
+		if on {
+			fmt.Fprintln(w, "  If one works in this terminal, the runner looks somewhere else. Turn it on again from here: prosa runner on")
+		}
 	}
 	for _, a := range agents {
 		if a.Problem != "" {
@@ -432,7 +435,7 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 		fmt.Fprintln(w, "  "+render.AbbreviateHome(f))
 	}
 	fmt.Fprintln(w, "\nLimits")
-	fmt.Fprintf(w, "  freedom   up to %s, %s\n", c.Freedom, freedomWords[c.Freedom])
+	fmt.Fprintf(w, "  freedom   up to %s, %s\n", c.Freedom, freedomOf(c.Freedom, ""))
 	fmt.Fprintf(w, "  at once   %d\n", c.MaxRunning)
 	fmt.Fprintf(w, "  spending  %s a start, %s a day\n", dollarsOrNone(c.MaxCostRun), dollarsOrNone(c.MaxCostDay))
 	from := "the panel and this machine"
@@ -442,10 +445,19 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 	fmt.Fprintf(w, "  from      %s\n", from)
 }
 
-var freedomWords = map[string]string{
-	runs.Look: "reads and answers, changes nothing",
-	runs.Edit: "changes files, asks before commands",
-	runs.Full: "never asks",
+// freedomOf says what a freedom means for an agent, or for all when none is named.
+func freedomOf(freedom, agent string) string {
+	switch {
+	case freedom == runs.Look:
+		return "reads and answers, changes nothing"
+	case freedom == runs.Full:
+		return "never asks"
+	case agent == "":
+		return "changes files. Claude Code asks before commands, others run them in their sandbox"
+	case agent == "claude-code":
+		return "changes files, asks before commands"
+	}
+	return "changes files, runs commands in its sandbox without asking"
 }
 
 func dollarsOrNone(v float64) string {

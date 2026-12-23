@@ -303,8 +303,15 @@ func parsePatch(l *i18n.Locale, patch string) []diffLine {
 }
 
 // pendingGroups are what was asked but is not in the transcript yet, drawn as
-// the bubbles it will have there.
-func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole bool) []render.TurnGroup {
+// the bubbles it will have there. The turns are the ones since from.
+func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, from int64, whole bool) []render.TurnGroup {
+	// What was asked up to a message that is there is not pending.
+	there := 0
+	for i, m := range messages {
+		if m.TurnsBefore != nil && *m.TurnsBefore >= 0 && *m.TurnsBefore < from+int64(len(turns)) {
+			there = i + 1
+		}
+	}
 	said := make([]string, 0, len(turns))
 	for _, t := range turns {
 		if t.Role == "user" {
@@ -313,13 +320,18 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole 
 	}
 	var out []render.TurnGroup
 	for i, m := range messages {
+		if i < there {
+			continue
+		}
 		body := squeeze(m.Body)
 		if r := []rune(body); len(r) > 300 {
 			body = string(r[:300])
 		}
+		// Without its place, the words have to do, once an agent may have them.
+		guess := there == 0 && m.TurnsBefore == nil && (m.StartedAt != nil || m.Outcome != "")
 		found := -1
 		for at, s := range said {
-			if strings.Contains(s, body) {
+			if guess && strings.Contains(s, body) {
 				found = at
 				break
 			}
@@ -328,7 +340,7 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole 
 			said = said[found+1:]
 			continue
 		}
-		if m.Outcome != "" && !whole && !neverSent(messages[i:]) {
+		if m.Outcome != "" && (!whole || guess && from > 0) && !neverSent(messages[i:]) {
 			continue
 		}
 		turn := render.Turn{Role: "user", Body: render.PlainText(m.Body)}

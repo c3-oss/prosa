@@ -127,7 +127,8 @@ type scriptedRuns struct {
 	messages [][]*prosav1.RunMessage // with each state, the last one stays
 	turns    []*prosav1.Turn
 	answered *prosav1.AnswerRunRequest
-	unread   int // how often the conversation cannot be read
+	unread   int   // how often the conversation cannot be read
+	arrived  []int // how many turns are there at each read, and then all
 }
 
 func (s *scriptedRuns) GetRun(context.Context, *connect.Request[prosav1.GetRunRequest]) (*connect.Response[prosav1.GetRunResponse], error) {
@@ -165,6 +166,10 @@ func (s *scriptedRuns) Get(_ context.Context, req *connect.Request[prosav1.GetRe
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("restarting"))
 	}
 	turns := s.turns
+	if len(s.arrived) > 0 {
+		turns, s.arrived = turns[:s.arrived[0]], s.arrived[1:]
+	}
+	total := int64(len(turns))
 	if req.Msg.TurnTail {
 		turns = turns[max(0, len(turns)-int(req.Msg.TurnLimit)):]
 	}
@@ -172,7 +177,7 @@ func (s *scriptedRuns) Get(_ context.Context, req *connect.Request[prosav1.GetRe
 		turns = turns[min(int(req.Msg.TurnOffset), len(turns)):]
 		turns = turns[:min(int(req.Msg.TurnLimit), len(turns))]
 	}
-	return connect.NewResponse(&prosav1.GetResponse{Session: &prosav1.Session{Id: "s"}, Turns: turns, TotalTurns: int64(len(s.turns))}), nil
+	return connect.NewResponse(&prosav1.GetResponse{Session: &prosav1.Session{Id: "s"}, Turns: turns, TotalTurns: total}), nil
 }
 
 func TestWatchPrintsEachTurnOnceAndPassesAnswersOn(t *testing.T) {
@@ -277,6 +282,95 @@ func TestAReplyDoesNotShowTheAnswerBeforeIt(t *testing.T) {
 	_, err = w.follow(t.Context())
 	require.ErrorContains(t, err, "It was not sent.")
 	require.Empty(t, out.String())
+}
+
+// Two messages with the same words, seconds apart, and an answer that comes later
+// than the message.
+func TestAQuickReplyDoesNotShowTheAnswerBeforeIt(t *testing.T) {
+	at := func(s int) *timestamppb.Timestamp { return timestamppb.New(time.Unix(1_700_000_000+int64(s), 0)) }
+	first := &prosav1.RunMessage{Id: 1, Body: "go on", StartedAt: at(0), Outcome: "done", TurnsBefore: new(int64(0))}
+	second := func(before *int64) []*prosav1.RunMessage {
+		return []*prosav1.RunMessage{first, {Id: 2, Body: "go on", StartedAt: at(12), TurnsBefore: before}}
+	}
+	run := func(state string) *prosav1.Run { return &prosav1.Run{Id: "r", State: state, SessionId: "s"} }
+	for name, message := range map[string]int64{"reply": 2, "watch": 0} {
+		t.Run(name, func(t *testing.T) {
+			s := &scriptedRuns{
+				states:   []*prosav1.Run{run("queued"), run("running"), run("running"), run("done")},
+				messages: [][]*prosav1.RunMessage{second(nil), second(new(int64(-1))), second(new(int64(2)))},
+				arrived:  []int{2},
+				turns: []*prosav1.Turn{
+					{Role: "user", Content: "go on", Ts: at(0)},
+					{Role: "assistant", Content: "old answer", Ts: at(10)},
+					{Role: "user", Content: "go on", Ts: at(13)},
+					{Role: "assistant", Content: "new answer", Ts: at(20)},
+				},
+			}
+			var out bytes.Buffer
+			w := s.watcher(t, &out, io.Discard)
+			w.message = message
+			_, err := w.follow(t.Context())
+			require.NoError(t, err)
+			require.NotContains(t, out.String(), "old answer")
+			require.Equal(t, 1, strings.Count(out.String(), "new answer"))
+		})
+	}
+}
+
+func TestARunThatWaitsShowsNothingFromBeforeIt(t *testing.T) {
+	at := timestamppb.Now()
+	run := func(state string) *prosav1.Run { return &prosav1.Run{Id: "r", State: state, SessionId: "s"} }
+	s := &scriptedRuns{
+		states:   []*prosav1.Run{run("queued"), run("done")},
+		messages: [][]*prosav1.RunMessage{{{Id: 1, Body: "go on"}}, {{Id: 1, Body: "go on", StartedAt: at, Outcome: "done", TurnsBefore: new(int64(1))}}},
+		turns:    []*prosav1.Turn{{Role: "assistant", Content: "from before", Ts: at}, {Role: "user", Content: "go on", Ts: at}, {Role: "assistant", Content: "new answer", Ts: at}},
+	}
+	var out bytes.Buffer
+	_, err := s.watcher(t, &out, io.Discard).follow(t.Context())
+	require.NoError(t, err)
+	require.NotContains(t, out.String(), "from before")
+	require.Contains(t, out.String(), "new answer")
+}
+
+func TestALongAnswerIsPrintedFromItsBeginning(t *testing.T) {
+	at := timestamppb.Now()
+	turns := []*prosav1.Turn{{Role: "assistant", Content: "old answer", Ts: at}, {Role: "user", Content: "go on", Ts: at}, {Role: "assistant", Content: "the first words", Ts: at}}
+	for range 1200 {
+		turns = append(turns, &prosav1.Turn{Role: "tool", Kind: "tool_result", ToolName: "Bash", Content: "ok", Ts: at})
+	}
+	turns = append(turns, &prosav1.Turn{Role: "assistant", Content: "the last words", Ts: at})
+	watch := func(before *int64) (string, error) {
+		s := &scriptedRuns{
+			states:   []*prosav1.Run{{Id: "r", State: "done", SessionId: "s"}},
+			messages: [][]*prosav1.RunMessage{{{Id: 1, Body: "go on", StartedAt: at, Outcome: "done", TurnsBefore: before}}},
+			turns:    turns,
+		}
+		var out bytes.Buffer
+		w := s.watcher(t, &out, io.Discard)
+		w.message = newest
+		_, err := w.follow(t.Context())
+		return out.String(), err
+	}
+	out, err := watch(new(int64(1)))
+	require.NoError(t, err)
+	require.NotContains(t, out, "old answer")
+	require.Contains(t, out, "the first words")
+	require.Contains(t, out, "the last words")
+
+	out, err = watch(nil)
+	require.Contains(t, out, "the last words")
+	require.ErrorContains(t, err, "prosa show s --remote", "a machine that does not say where, so the beginning is not found")
+	_, err = watch(new(int64(5000)))
+	require.ErrorContains(t, err, "not all that it said")
+}
+
+func TestOnlyClaudeCodeIsSaidToAsk(t *testing.T) {
+	require.Contains(t, freedomOf("edit", "claude-code"), "asks before commands")
+	require.Contains(t, freedomOf("edit", "codex"), "without asking")
+	for _, all := range []string{freedomOf("edit", ""), newRunCmd().Long} {
+		require.Contains(t, all, "Claude Code asks")
+		require.Contains(t, all, "sandbox")
+	}
 }
 
 func TestClosingAFolderSaysWhatIsStillOpen(t *testing.T) {

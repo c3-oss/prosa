@@ -253,6 +253,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
 | `0040_runs` | `runners`, `runs`, `run_messages` and `run_orders`, for agents that prosa starts |
+| `0041_run_places` | on `runs`, whether it works in the project itself and whether the end of its conversation is missing. On `run_messages`, how many turns the session had before |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:

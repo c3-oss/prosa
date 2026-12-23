@@ -426,10 +426,32 @@ func TestPendingGroupsLeaveOutWhatTheTranscriptHas(t *testing.T) {
 	at := timestamppb.New(time.Now())
 	messages := []*prosav1.RunMessage{{Body: "Go  on", Outcome: "done"}, {Body: "Go on", StartedAt: at}, {Body: "Then stop"}}
 	turns := []*prosav1.Turn{{Role: "user", Content: "Go on\n"}, {Role: "assistant", Content: "Go on"}}
-	out := pendingGroups(messages, turns, true)
+	out := pendingGroups(messages, turns, 0, true)
 	require.Len(t, out, 2)
 	require.Contains(t, string(out[0].Turn.Body), "Go on")
 	require.Contains(t, string(out[1].Turn.Body), "Then stop")
+}
+
+func TestPendingGroupsInALongConversation(t *testing.T) {
+	at := timestamppb.Now()
+	message := func(outcome string, before *int64) *prosav1.RunMessage {
+		return &prosav1.RunMessage{Body: "Go on", Outcome: outcome, StartedAt: at, TurnsBefore: before}
+	}
+	turns := []*prosav1.Turn{{Role: "assistant", Content: "Late words"}, {Role: "user", Content: "Go on"}, {Role: "assistant", Content: "More"}} // 300 to 302
+	for name, tc := range map[string]struct {
+		messages []*prosav1.RunMessage
+		want     int
+	}{
+		"both are there":            {[]*prosav1.RunMessage{message("done", new(int64(0))), message("", new(int64(301)))}, 0},
+		"the last is not there yet": {[]*prosav1.RunMessage{message("done", new(int64(0))), message("", new(int64(303)))}, 1},
+		"the agent has no last yet": {[]*prosav1.RunMessage{message("done", new(int64(0))), message("", new(int64(-1)))}, 1},
+		"the last waits":            {[]*prosav1.RunMessage{message("done", new(int64(0))), {Body: "Go on"}}, 1},
+		"the first waits":           {[]*prosav1.RunMessage{{Body: "Go on"}}, 1},
+		"one never got there":       {[]*prosav1.RunMessage{message("done", new(int64(0))), message("failed", new(int64(-1))), message("", new(int64(301)))}, 0},
+		"no machine says where":     {[]*prosav1.RunMessage{{Body: "Begin", Outcome: "done", StartedAt: at}, message("", nil)}, 0},
+	} {
+		require.Len(t, pendingGroups(tc.messages, turns, 300, true), tc.want, name)
+	}
 }
 
 func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
@@ -442,7 +464,7 @@ func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
 		{Body: "Fix", Outcome: "failed", StartedAt: at, CreatedAt: at},
 		{Body: "And the lamp", Outcome: "stopped", Error: "Your last message was not sent, because the run ended before it.", CreatedAt: at},
 	}
-	out := pendingGroups(messages, nil, false)
+	out := pendingGroups(messages, nil, 0, false)
 	require.Len(t, out, 1)
 	require.Contains(t, string(out[0].Turn.Body), "And the lamp")
 	_, say := runNews(i18n.English, runLine{Run: run, Error: run.Error}, messages)

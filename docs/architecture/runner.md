@@ -45,6 +45,12 @@ agent ──▶ its session file ──▶ importer ──▶ store ──▶ pu
 - The runner knows the session's ID. Claude Code gets one before it starts, and
   Codex and Grok Build say theirs first. The run stores it.
 - Codex sessions are persistent. Without that there is no file to import.
+- A message knows its place in the transcript. The runner reads the session
+  before it hands a message over, so it knows how many turns there are, and says
+  so in its reports (`turns_before`). What belongs to the message begins after
+  that many. In a new session that is 0. It is -1 until the agent gets the
+  message. A machine that does not say leaves it out, and only then is the place
+  guessed from the words and the time.
 - Events only say how the run stands. When they are lost, the transcript is
   still complete.
 - Text that is being written shows below the transcript, and goes when the
@@ -87,7 +93,8 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
   everybody who waits also looks again by themselves.
 
 Migration `0040_runs` has `runners` (the machines), `runs`, `run_messages`
-(every start, with who asked) and `run_orders`.
+(every start, with who asked) and `run_orders`. `0041_run_places` adds the columns
+about where a run works and where its messages are in the conversation.
 
 ## Copies of a project
 
@@ -148,7 +155,7 @@ session is continued within 20 seconds after somebody else wrote to it.
 | A stolen device token | start agents on your other machines, or answer their questions | a machine takes orders from itself and the panel only, unless it was turned on with `--from-devices` | it can start agents on the machine it was stolen from. `prosa devices revoke` ends it |
 | An app token | anything about runs | it cannot reach the runs at all | |
 | A server that was taken over | send any order | the runner refuses folders, agents, freedoms and limits that the machine does not allow, and logs the refusal | it can start agents inside those limits, answer their questions, and read all that they say. With `full` allowed, that is the machine |
-| Text that an agent reads: a web page, an issue, a file | make the agent do something else | **Look** refuses what does more than read. **Edit** works in a copy and asks before each command. Nothing gets into your branch before you keep it | an agent in **Look** can read what it is allowed to and say it in the conversation. You are the check in **Edit** |
+| Text that an agent reads: a web page, an issue, a file | make the agent do something else | **Look** refuses what does more than read. **Edit** works in a copy of a git project. Claude Code asks there before each command that does more than read, and the others stay in their sandbox. Nothing gets from a copy into your branch before you keep it | an agent in **Look** can read what it is allowed to and say it in the conversation. You are the check in **Edit**, and the sandbox is for an agent that does not ask. In a folder without git, or in place, changes are there at once |
 | The project itself | run its own code as soon as an agent starts | in Look and Edit, Claude Code starts without the project's settings, hooks and connections to other services | tests and builds that you allow run its code. So allow only folders you trust |
 
 ### How much each freedom is worth
