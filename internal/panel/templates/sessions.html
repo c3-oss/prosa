@@ -4,7 +4,8 @@
 
 {{define "content"}}
   <section class="feed" aria-label="Sessions">
-    {{with .Notice}}<p class="notice is-bad" id="missing-session" role="alert">{{.}}</p>{{end}}
+    {{with .Notice}}<div class="notice is-bad" id="missing-session" role="alert">{{.}}
+      {{with $.GoTo}}<form method="post" action="/organization"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.URL}}"><button class="btn" type="submit" name="organization" value="{{.Value}}">Go to {{.Label}}</button></form>{{end}}</div>{{end}}
     <header class="head feed-head">
       <div class="head-line">
         <h1>{{grouped .TotalCount}} {{if .Q}}{{if eq .TotalCount 1}}match{{else}}matches{{end}} for “{{.Q}}”{{else}}{{if eq .TotalCount 1}}session{{else}}sessions{{end}}{{end}}{{if .Place}} in {{.Place}}{{end}}</h1>
@@ -37,7 +38,7 @@
            title="{{.Full}}">{{template "session-cells" .}}</a>{{end}}
       {{else}}
         <div class="empty empty-page">
-          {{if .Q}}No session mentions “{{.Q}}” with these filters.{{else if .Subagents}}{{if .Own}}You started no sessions with these filters.{{else}}No person started a session with these filters.{{end}} <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
+          {{if .Q}}{{if .Unread}}No session that you can read mentions “{{.Q}}” with these filters.{{else}}No session mentions “{{.Q}}” with these filters.{{end}}{{else if .Subagents}}{{if .Own}}You started no sessions with these filters.{{else}}No person started a session with these filters.{{end}} <a href="{{.SubagentsURL}}">See {{.Subagents}}</a>{{else}}No sessions match these filters.{{end}}
           {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">Clear all filters</a>{{end}}{{end}}
         </div>
       {{end}}

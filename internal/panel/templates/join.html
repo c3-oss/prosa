@@ -16,7 +16,7 @@
         <p>{{.By}} invited {{$.Email}} as {{.Role}}{{with .Teams}}, in {{.}}{{end}}. prosa keeps your sessions with AI agents from all your devices.</p>
         <dl class="facts">
           <dt>Who will read your sessions</dt><dd>{{or .Readers "Nobody but you."}}</dd>
-          <dt>Who will see your figures, but not the conversations</dt><dd>{{or .Counters "Nobody else."}}</dd>
+          <dt>Who will see your figures: when, how long, agent, model, project, tokens and spend. No words of yours.</dt><dd>{{or .Counters "Nobody else."}}</dd>
         </dl>
         <p class="note">You can mark any session as Only you. If the rules change, People shows who sees you and everyone can read what was changed.</p>
         <form method="post" action="/join/answer">

@@ -162,6 +162,9 @@ type toolsView struct {
 	Legend     []legendRow
 	Tools      []barRow
 	Kinds      sessionKindsView
+	OfRead     string // set when only a part of the sessions can be read
+
+	NoTools, NoKinds string // why there are none
 }
 
 func (s *insightsScope) toolsTopic() toolsView {
@@ -171,6 +174,7 @@ func (s *insightsScope) toolsTopic() toolsView {
 	return toolsView{
 		Text: s.tell(toolSentence(s.facts, tools)), Step: "per " + tl.step, Note: tl.note, Total: total,
 		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(s.reports.kinds.GetRows()),
+		OfRead: ofRead(s.facts), NoTools: notShown(s.facts, "tool calls"), NoKinds: notShown(s.facts, "special kinds"),
 	}
 }
 
@@ -224,6 +228,9 @@ type issuesTopicView struct {
 	Text   []textPart
 	Models []barRow
 	Before string // what the window before had
+	OfRead string // set when only a part of the sessions can be read
+	None   string // why nothing is flagged
+	Hidden bool   // none of the sessions can be read
 	Recent []sessionLine
 }
 
@@ -254,8 +261,9 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	v := issuesTopicView{
 		issuesView: buildIssues(byModel, ran),
 		Models:     flaggedModels(byModel, 10),
+		OfRead:     ofRead(s.facts), None: notShown(s.facts, "mentions of an error"), Hidden: unread(s.facts) == len(s.facts),
 	}
-	v.Text = s.tell(issueSentence(v.issuesView, ran))
+	v.Text = s.tell(issueSentence(v.issuesView, ran, s.facts))
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
 		v.Before = formatPanelInt(before) + " flagged in " + windowBefore(s.last)

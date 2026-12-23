@@ -109,7 +109,73 @@ func newWhoMenu(r *http.Request, action string, q url.Values) *whoMenu {
 		}
 	}
 	m.Note = v.unseen()
+	if left := leftOut(q); left != "" && v.figuresOnly() > 0 {
+		m.Note += " " + left
+	}
 	return m
+}
+
+// leftOut says why figures are missing from what a filter leaves: they do not say
+// what it asks for.
+func leftOut(q url.Values) string {
+	if strings.TrimSpace(q.Get("q")) != "" {
+		return "A search does not look there."
+	}
+	var asked []string
+	for _, f := range []struct{ name, params string }{{"profile", "profile"}, {"device", "device device_name device_id"}, {"kind", "kind"}} {
+		if slices.ContainsFunc(strings.Fields(f.params), q.Has) {
+			asked = append(asked, f.name)
+		}
+	}
+	if len(asked) == 0 {
+		return ""
+	}
+	return "Figures do not say the " + naming(asked, 3) + ", so this filter leaves them out."
+}
+
+// figuresOnly counts those the page is about of whom the viewer sees no more than
+// figures.
+func (v *viewer) figuresOnly() int {
+	ids, _ := v.about(v.Who)
+	n := 0
+	for _, p := range v.People {
+		if (v.Who == whoEveryone || slices.Contains(ids, p.Id)) && p.Level == seeFigures {
+			n++
+		}
+	}
+	return n
+}
+
+// unread is how many of the sessions show only figures. What is read from what
+// was said is not known of them.
+func unread(facts []*fact) int {
+	n := 0
+	for _, f := range facts {
+		if f.S.GetFiguresOnly() {
+			n++
+		}
+	}
+	return n
+}
+
+// notShown stands where a page would say that there is nothing, when that is not
+// known. It is "" when it is. what is in the plural, like "tool calls".
+func notShown(facts []*fact, what string) string {
+	switch hidden := unread(facts); {
+	case hidden == 0:
+		return ""
+	case hidden == len(facts):
+		return "The figures you see here do not say anything about " + what + "."
+	}
+	return "No " + what + " in the sessions you can read."
+}
+
+// ofRead says that a list is not of all sessions here.
+func ofRead(facts []*fact) string {
+	if hidden := unread(facts); hidden == 0 || hidden == len(facts) {
+		return ""
+	}
+	return ", in the sessions you can read"
 }
 
 // unseen says what a page about others leaves out.
@@ -121,12 +187,7 @@ func (v *viewer) unseen() string {
 	if !known {
 		return "You do not see anyone here."
 	}
-	var figures int
-	for _, p := range v.People {
-		if (v.Who == whoEveryone || slices.Contains(ids, p.Id)) && p.Level == seeFigures {
-			figures++
-		}
-	}
+	figures := v.figuresOnly()
 	switch {
 	case figures == 0:
 		return ""

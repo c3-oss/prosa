@@ -76,7 +76,7 @@
         <span class="person-name"><b>{{.Email}}</b><small>Invited by {{.By}} on {{.At}}</small></span>
         <span class="person-role">{{.Role}}</span>
         <span class="person-teams">{{or .Teams "No team"}}</span>
-        <form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit">Withdraw</button></form>
+        <form method="post" action="/people/withdraw">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn" type="submit" aria-label="Withdraw the invitation of {{.Email}}">Withdraw</button></form>
       </li>{{end}}
     </ul>
   </section>
@@ -91,10 +91,10 @@
         <span class="person-role">{{.Role}}</span>
         <span class="person-teams">{{or .Teams "No team"}}</span>
         <span class="person-sees">{{if .You}}{{else if .URL}}<a href="{{.URL}}">You see their {{if eq .Sees "Figures"}}figures{{else}}sessions{{end}}</a>{{else}}You see nothing of theirs{{end}}</span>
-        {{if .CanChange}}<details class="person-change"><summary class="btn">Change</summary>
+        {{if .CanChange}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="Change {{.Name}}">Change</summary>
           <div class="person-forms">
             <form class="people-form" method="post" action="/people/update">
-              {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
+              {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}">
               <div class="field is-fit"><span>Role</span>{{template "pick-one" (list "role" "Role" .Roles)}}</div>
               {{if .TeamChoices}}<div class="field is-fit"><span>Teams</span>{{template "pick-many" (list "team" "Teams" "No team" .TeamChoices)}}</div>{{end}}
               <button class="btn btn-primary" type="submit">Save</button>
@@ -102,7 +102,7 @@
             {{if not .You}}<form class="setting-row" method="post" action="/people/remove" data-confirm="Remove {{.Name}}? They lose access at once and their devices are logged out. Their sessions stay.">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
               <p>{{.Sessions}} here, {{.Devices}} logged in. Removing them ends their access at once. Their sessions stay, for those who see them now.</p>
-              <button class="btn btn-danger" type="submit">Remove</button>
+              <button class="btn btn-danger" type="submit" aria-label="Remove {{.Name}}">Remove</button>
             </form>{{end}}
           </div>
         </details>{{end}}
@@ -119,7 +119,7 @@
         <span class="person-name"><b>{{.Name}}</b><small>{{.Email}}, left {{.Left}}</small></span>
         <span class="person-teams">{{.Teams}}</span>
         <span class="person-sees">{{if .URL}}<a href="{{.URL}}">You see their {{if eq .Sees "Figures"}}figures{{else}}sessions{{end}}</a>{{end}}</span>
-        {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="Delete every session of {{.Name}} for good? This cannot be undone.">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger" type="submit">Delete their sessions</button></form>{{end}}
+        {{if $.Owner}}<form method="post" action="/people/delete-sessions" data-confirm="Delete every session of {{.Name}} for good? This cannot be undone.">{{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger" type="submit" aria-label="Delete their sessions, those of {{.Name}}">Delete their sessions</button></form>{{end}}
       </li>{{end}}
     </ul>
   </section>
@@ -139,21 +139,21 @@
       {{range .Rules}}<li class="rule">
         {{template "rule-line" .}}
         {{if $.Manages}}
-          <form method="post" action="/people/rule">{{template "form-of" $}}<input type="hidden" name="viewer" value="{{.Viewer}}"><input type="hidden" name="seen" value="{{.Seen}}">
-            {{if eq .Level "sessions"}}<button class="btn" type="submit" name="level" value="figures">Only figures</button>{{else}}<button class="btn" type="submit" name="level" value="sessions">Sessions too</button>{{end}}
-            <button class="btn btn-danger" type="submit" name="level" value="">Take away</button>
+          <form method="post" action="/people/rule">{{template "form-of" $}}<input type="hidden" name="viewer" value="{{.Viewer}}"><input type="hidden" name="seen" value="{{.Seen}}"><input type="hidden" name="before" value="{{.Level}}">
+            {{if eq .Level "sessions"}}<button class="btn" type="submit" name="level" value="figures" aria-label="Only figures: {{.Text}}">Only figures</button>{{else}}<button class="btn" type="submit" name="level" value="sessions" aria-label="Sessions too: {{.Text}}">Sessions too</button>{{end}}
+            <button class="btn btn-danger" type="submit" name="level" value="" aria-label="Take away: {{.Text}}">Take away</button>
           </form>
         {{end}}
       </li>{{else}}<li class="empty">No rules yet, so each person sees only their own sessions.</li>{{end}}
     </ul>
-    {{if and .Manages .TeamChoices}}
+    {{if and .Manages .Teams}}
     <form class="rule-new" method="post" action="/people/rule">
       {{template "form-of" .}}
-      <select class="input" name="viewer" aria-label="Team that sees" required><option value="">Choose a team</option>{{range .TeamChoices}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+      <select class="input" name="viewer" aria-label="Team that sees" required><option value="">Choose a team</option>{{range .NewRule.Viewers}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       <span>can see the</span>
-      <select class="input" name="level" aria-label="What they see"><option value="figures">figures</option><option value="sessions">sessions</option></select>
+      <select class="input" name="level" aria-label="What they see"><option value="figures">figures</option><option value="sessions"{{if eq .NewRule.Level "sessions"}} selected{{end}}>sessions</option></select>
       <span>of</span>
-      <select class="input" name="seen" aria-label="Team that is seen" required><option value="">Choose a team</option>{{range .TeamChoices}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+      <select class="input" name="seen" aria-label="Team that is seen" required><option value="">Choose a team</option>{{range .NewRule.Seen}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       <button class="btn btn-primary" type="submit">Add</button>
     </form>
     {{end}}
@@ -174,18 +174,18 @@
     <ul class="people">
       {{range .Teams}}<li class="person is-team">
         <span class="person-name"><b>{{.Name}}</b><small>{{or .People "Nobody yet"}}</small></span>
-        {{if $.Manages}}<details class="person-change"><summary class="btn">Change</summary>
+        {{if $.Manages}}<details class="person-change"{{if .Open}} open{{end}}><summary class="btn" aria-label="Change {{.Name}}">Change</summary>
           <div class="person-forms">
             <form class="people-form" method="post" action="/people/team">
-              {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
-              <label class="field"><span>Name</span><input class="input" name="name" value="{{.Name}}" required maxlength="80" autocomplete="off"></label>
+              {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}">
+              <label class="field"><span>Name</span><input class="input" name="name" value="{{.Typed}}" required maxlength="80" autocomplete="off"></label>
               <div class="field is-fit"><span>People</span>{{template "pick-many" (list "person" "People" "Nobody" .Choices)}}</div>
               <button class="btn btn-primary" type="submit">Save</button>
             </form>
             <form class="setting-row" method="post" action="/people/team/delete" data-confirm="Delete the team {{.Name}}? Its rules go too. Its people and their sessions stay.">
               {{template "form-of" $}}<input type="hidden" name="id" value="{{.ID}}">
               <p>Deleting a team takes its rules away. Its people and their sessions stay.</p>
-              <button class="btn btn-danger" type="submit">Delete team</button>
+              <button class="btn btn-danger" type="submit" aria-label="Delete team {{.Name}}">Delete team</button>
             </form>
           </div>
         </details>{{end}}
@@ -194,9 +194,9 @@
     {{if .Manages}}
     <form class="people-form team-new" method="post" action="/people/team">
       {{template "form-of" .}}
-      <label class="field"><span>New team</span><input class="input" name="name" placeholder="Payments" required maxlength="80" autocomplete="off"></label>
-      <div class="field is-fit"><span>People</span>{{template "pick-many" (list "person" "People" "Nobody" .Everyone)}}</div>
-      <div class="field is-fit"><span>They see of each other</span><div class="seg" role="radiogroup" aria-label="They see of each other"><label><input class="sr-only" type="radio" name="level" value="" checked>Nothing</label><label><input class="sr-only" type="radio" name="level" value="figures">Figures</label><label><input class="sr-only" type="radio" name="level" value="sessions">Sessions</label></div></div>
+      <label class="field"><span>New team</span><input class="input" name="name" value="{{.NewTeam.Typed}}" placeholder="Payments" required maxlength="80" autocomplete="off"></label>
+      <div class="field is-fit"><span>People</span>{{template "pick-many" (list "person" "People" "Nobody" .NewTeam.Choices)}}</div>
+      <div class="field is-fit"><span>They see of each other</span>{{template "pick-one" (list "level" "They see of each other" .NewTeam.Levels)}}</div>
       <button class="btn btn-primary" type="submit">Make team</button>
     </form>
     {{end}}
@@ -219,7 +219,7 @@
     <p>You have {{pluralize .OwnSessions "session" "sessions"}} here, and {{if .PrivateSessions}}{{grouped .PrivateSessions}} only you see{{else}}none is marked Only you{{end}}. Open a session to change that for one.</p>
     <div class="people-actions">
       {{if lt .PrivateSessions .OwnSessions}}<form method="post" action="/people/keep">{{template "form-of" .}}<button class="btn" type="submit" name="private" value="yes">Keep everything until now to yourself</button></form>{{end}}
-      {{if .PrivateSessions}}<form method="post" action="/people/keep" data-confirm="Let the people above see all your earlier sessions again?">{{template "form-of" .}}<button class="btn btn-quiet" type="submit" name="private" value="no">Share them all again</button></form>{{end}}
+      {{if .PrivateSessions}}<form method="post" action="/people/keep" data-confirm="Share every session you have here? Also those that you marked Only you one by one. The people above then see them as the rules say.">{{template "form-of" .}}<button class="btn btn-quiet" type="submit" name="private" value="no">Share them all again</button></form>{{end}}
     </div>
   </section>
   <section class="sheet">

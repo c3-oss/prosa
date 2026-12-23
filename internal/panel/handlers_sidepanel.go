@@ -365,6 +365,12 @@ func (p *Panel) loadSidePanel(ctx context.Context, id string, listQuery url.Valu
 func (p *Panel) sayWhose(ctx context.Context, sp *sidePanelData) {
 	v := viewerFrom(ctx)
 	sp.Person = speaker(ctx, sp.Session)
+	if sp.ParentId != "" { // one whose parent is not here is on its own
+		_, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: sp.ParentId, TurnLimit: 1}))
+		if connect.CodeOf(err) == connect.CodeNotFound {
+			sp.ParentId = ""
+		}
+	}
 	if sp.Person != "" || v.alone() || sp.ParentId != "" {
 		return
 	}

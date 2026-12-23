@@ -101,7 +101,7 @@
 {{define "repo"}}<a class="repo" href="{{.RepoURL}}" target="_blank" rel="noopener" title="Open repository" aria-label="Open {{.Name}} repository">{{if eq .Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
 
 {{/* head is the title of a sheet, with what it shows. Dot is (list title note). */}}
-{{define "sheet-head"}}<header class="sheet-head"><h3>{{index . 0}}</h3>{{if gt (len .) 1}}<p>{{index . 1}}</p>{{end}}</header>{{end}}
+{{define "sheet-head"}}<header class="sheet-head"><h2>{{index . 0}}</h2>{{if gt (len .) 1}}<p>{{index . 1}}</p>{{end}}</header>{{end}}
 
 {{/* connect says how to send sessions from a computer. Dot is a connecting. */}}
 {{define "connect"}}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,8 @@ type personRow struct {
 	You                   bool
 	CanChange             bool // the viewer may change their role or remove them
 	Roles, TeamChoices    []choice
+	Version               string // what the form was drawn with
+	Open                  bool   // the form was just refused
 }
 
 // ruleRow is one sentence about who sees whom.
@@ -48,12 +51,23 @@ type ruleRow struct {
 	Whose                string // SeenName, as an owner
 	Inside               bool   // both are one team
 	Who                  string
+	Text                 string // the sentence, to tell its buttons from others
 }
 
 type teamRow struct {
 	ID, Name, People string
 	Count            int
+	Typed            string   // the name in the form
 	Choices          []choice // everyone, those in it are current
+	Levels           []choice // what they see of each other, for a new one
+	Version          string
+	Open             bool
+}
+
+// ruleForm is a new sentence as someone began it.
+type ruleForm struct {
+	Viewers, Seen []choice
+	Level         string
 }
 
 // viewerRow is someone who sees the person that looks at the page, and why.
@@ -67,7 +81,26 @@ type peoplePage struct {
 	*prosav1.OrganizationsServiceGetResponse
 	viewer *viewer
 	Name   string
+	form   refusedForm
 }
+
+// refusedForm is what someone sent that the server refused, to go on from. When
+// the server had something newer than their page, only its place is kept, so that
+// they look again before they choose.
+type refusedForm struct {
+	path, id string
+	values   url.Values
+}
+
+// of returns the values of a form that is drawn again, nil for any other.
+func (f refusedForm) of(path, id string) url.Values {
+	if f.path == path && f.id == id {
+		return f.values
+	}
+	return nil
+}
+
+func (f refusedForm) isOpen(path, id string) bool { return f.path == path && f.id == id }
 
 func (o *peoplePage) manages() bool { return o.viewer.manages() }
 
@@ -123,7 +156,12 @@ func (o *peoplePage) people() (here, left []personRow) {
 			continue
 		}
 		if row.CanChange {
-			row.Roles, row.TeamChoices = o.roles(person.Role), o.teamChoices(person.TeamIds)
+			role, teams := person.Role, person.TeamIds
+			row.Version, row.Open = person.Version, o.form.isOpen("/people/update", person.Id)
+			if sent := o.form.of("/people/update", person.Id); sent != nil {
+				role, teams, row.Version = sent.Get("role"), sent["team"], sent.Get("version")
+			}
+			row.Roles, row.TeamChoices = o.roles(role), o.teamChoices(teams)
 		}
 		here = append(here, row)
 	}
@@ -161,10 +199,15 @@ func (o *peoplePage) members(team string) []string {
 func (o *peoplePage) rules() []ruleRow {
 	out := make([]ruleRow, 0, len(o.Access))
 	for _, a := range o.Access {
-		out = append(out, ruleRow{
+		row := ruleRow{
 			Viewer: a.ViewerTeam, Seen: a.SeenTeam, ViewerName: o.teamName(a.ViewerTeam), SeenName: o.teamName(a.SeenTeam),
 			Whose: possessive(o.teamName(a.SeenTeam)), Level: a.Level, Inside: a.ViewerTeam == a.SeenTeam, Who: naming(o.members(a.ViewerTeam), 4),
-		})
+		}
+		row.Text = row.ViewerName + " can see " + row.Whose + " " + row.Level
+		if row.Inside {
+			row.Text = "People in " + row.ViewerName + " can see each other’s " + row.Level
+		}
+		out = append(out, row)
 	}
 	slices.SortFunc(out, func(a, b ruleRow) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.ViewerName), strings.ToLower(b.ViewerName)), cmp.Compare(btoi(b.Inside), btoi(a.Inside)), strings.Compare(a.SeenName, b.SeenName))
@@ -182,21 +225,40 @@ func btoi(b bool) int {
 func (o *peoplePage) teams() []teamRow {
 	out := make([]teamRow, 0, len(o.Teams))
 	for _, t := range o.Teams {
-		row := teamRow{ID: t.Id, Name: t.Name}
+		row := teamRow{ID: t.Id, Name: t.Name, Typed: t.Name, Version: t.Version, Open: o.form.isOpen("/people/team", t.Id)}
 		names := o.members(t.Id)
 		row.Count, row.People = len(names), naming(names, 100)
-		row.Choices = o.everyone(t.Id)
+		people := t.PersonIds
+		if sent := o.form.of("/people/team", t.Id); sent != nil {
+			row.Typed, people, row.Version = sent.Get("name"), sent["person"], sent.Get("version")
+		}
+		row.Choices = o.everyone(people)
 		out = append(out, row)
 	}
 	return out
 }
 
-// everyone lists the people to choose for a team, those in it already current.
-func (o *peoplePage) everyone(team string) []choice {
+func (o *peoplePage) newTeam() teamRow {
+	sent := o.form.of("/people/team", "")
+	level := sent.Get("level")
+	return teamRow{Typed: sent.Get("name"), Choices: o.everyone(sent["person"]), Levels: []choice{
+		{Label: "Nothing", Current: level == ""},
+		{Value: seeFigures, Label: "Figures", Current: level == seeFigures},
+		{Value: seeSessions, Label: "Sessions", Current: level == seeSessions},
+	}}
+}
+
+func (o *peoplePage) newRule() ruleForm {
+	sent := o.form.of("/people/rule", "")
+	return ruleForm{Viewers: o.teamChoices(sent["viewer"]), Seen: o.teamChoices(sent["seen"]), Level: sent.Get("level")}
+}
+
+// everyone lists the people to choose for a team, those chosen already current.
+func (o *peoplePage) everyone(chosen []string) []choice {
 	var out []choice
 	for _, person := range o.People {
 		if person.LeftAt == nil {
-			out = append(out, choice{Value: person.Id, Label: person.Name, Current: slices.Contains(person.TeamIds, team)})
+			out = append(out, choice{Value: person.Id, Label: person.Name, Current: slices.Contains(chosen, person.Id)})
 		}
 	}
 	return out
@@ -292,10 +354,10 @@ var said = map[string]string{
 
 // handlePeople draws the tabs of the organization.
 func (p *Panel) handlePeople(w http.ResponseWriter, r *http.Request) {
-	p.drawPeople(w, r, "")
+	p.drawPeople(w, r, nil)
 }
 
-func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused string) {
+func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused error) {
 	tab := r.URL.Path
 	if r.Method == http.MethodPost { // a refused form draws the page it was on
 		tab = r.FormValue("from")
@@ -319,8 +381,15 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused strin
 		p.unavailable(w, r, err)
 		return
 	}
+	text, _ := refusal(refused)
+	if refused != nil {
+		o.form = refusedForm{path: r.URL.Path, id: r.FormValue("id")}
+		if connect.CodeOf(refused) != connect.CodeAborted {
+			o.form.values = r.Form
+		}
+	}
 	data := map[string]any{
-		"Title": "People", "Nav": "people", "CSRF": p.csrfFromRequest(r), "Notice": said[r.URL.Query().Get("done")], "Error": refused,
+		"Title": "People", "Nav": "people", "CSRF": p.csrfFromRequest(r), "Notice": said[r.URL.Query().Get("done")], "Error": text,
 		"Name": o.Name, "Named": o.Organization.Name != "", "Manages": o.manages(), "Owner": v.Person.Role == roleOwner, "Tab": tab, "From": tab,
 		"PublicURL": p.cfg.PublicBaseURL, "Alone": v.alone(),
 	}
@@ -333,11 +402,12 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused strin
 	case peoplePath:
 		here, left := o.people()
 		data["People"], data["Left"], data["Invitations"] = here, left, invitationRows(o.Invitations)
-		data["Roles"], data["TeamChoices"] = o.roles(roleMember), o.teamChoices(nil)
-		data["Email"], data["OrganizationName"] = r.FormValue("email"), r.FormValue("organization")
+		sent := o.form.of("/people/invite", "")
+		data["Roles"], data["TeamChoices"] = o.roles(cmp.Or(sent.Get("role"), roleMember)), o.teamChoices(sent["team"])
+		data["Email"], data["OrganizationName"] = sent.Get("email"), sent.Get("organization")
 	case accessPath:
 		data["Rules"], data["Teams"], data["Managers"] = o.rules(), o.teams(), o.managers()
-		data["TeamChoices"], data["Everyone"] = o.teamChoices(nil), o.everyone("")
+		data["NewTeam"], data["NewRule"] = o.newTeam(), o.newRule()
 	case aboutMePath:
 		data["Readers"], data["Counters"] = o.watchers()
 		data["OwnSessions"], data["PrivateSessions"] = int64(o.OwnSessions), int64(o.PrivateSessions)
@@ -355,7 +425,7 @@ func (p *Panel) drawPeople(w http.ResponseWriter, r *http.Request, refused strin
 			data["EarlierURL"] = withQuery(activityPath, nil, "before", strconv.FormatInt(resp.Msg.Activity[n-1].Id, 10))
 		}
 	}
-	if refused != "" {
+	if refused != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
@@ -397,8 +467,8 @@ func (p *Panel) change(do func(ctx context.Context, r *http.Request) (done strin
 			return
 		}
 		done, err := do(r.Context(), r)
-		if text, refused := refusal(err); refused {
-			p.drawPeople(w, r, text)
+		if _, refused := refusal(err); refused {
+			p.drawPeople(w, r, err)
 			return
 		}
 		if err != nil {
@@ -433,7 +503,7 @@ func (p *Panel) withdraw(ctx context.Context, r *http.Request) (string, error) {
 
 func (p *Panel) updatePerson(ctx context.Context, r *http.Request) (string, error) {
 	_, err := p.clients.Organizations.UpdatePerson(ctx, connect.NewRequest(&prosav1.OrganizationsServiceUpdatePersonRequest{
-		PersonId: r.FormValue("id"), Role: r.FormValue("role"), TeamIds: r.Form["team"],
+		PersonId: r.FormValue("id"), Role: r.FormValue("role"), TeamIds: r.Form["team"], Version: r.FormValue("version"),
 	}))
 	return "changed", err
 }
@@ -455,7 +525,7 @@ func (p *Panel) renameOrganization(ctx context.Context, r *http.Request) (string
 
 func (p *Panel) saveTeam(ctx context.Context, r *http.Request) (string, error) {
 	_, err := p.clients.Organizations.SaveTeam(ctx, connect.NewRequest(&prosav1.OrganizationsServiceSaveTeamRequest{
-		Id: r.FormValue("id"), Name: r.FormValue("name"), Level: r.FormValue("level"), PersonIds: r.Form["person"],
+		Id: r.FormValue("id"), Name: r.FormValue("name"), Level: r.FormValue("level"), PersonIds: r.Form["person"], Version: r.FormValue("version"),
 	}))
 	return "team", err
 }
@@ -467,9 +537,12 @@ func (p *Panel) deleteTeam(ctx context.Context, r *http.Request) (string, error)
 
 func (p *Panel) setAccess(ctx context.Context, r *http.Request) (string, error) {
 	level := r.FormValue("level")
-	_, err := p.clients.Organizations.SetAccess(ctx, connect.NewRequest(&prosav1.OrganizationsServiceSetAccessRequest{
-		ViewerTeam: r.FormValue("viewer"), SeenTeam: r.FormValue("seen"), Level: level,
-	}))
+	change := &prosav1.OrganizationsServiceSetAccessRequest{ViewerTeam: r.FormValue("viewer"), SeenTeam: r.FormValue("seen"), Level: level}
+	if r.Form.Has("before") {
+		before := r.FormValue("before")
+		change.Before = &before
+	}
+	_, err := p.clients.Organizations.SetAccess(ctx, connect.NewRequest(change))
 	if level == "" {
 		return "rule-gone", err
 	}
@@ -491,6 +564,9 @@ func (p *Panel) keepEarlier(ctx context.Context, r *http.Request) (string, error
 	return "shared", err
 }
 
+// notSharedKey marks the page that says why a session could not be shared.
+type notSharedKey struct{}
+
 // handleSetPrivate changes one session, from the page that shows it.
 func (p *Panel) handleSetPrivate(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("id")
@@ -498,14 +574,21 @@ func (p *Panel) handleSetPrivate(w http.ResponseWriter, r *http.Request) {
 		p.missing(w, r)
 		return
 	}
-	if _, err := p.clients.Sessions.SetPrivate(r.Context(), connect.NewRequest(&prosav1.SetPrivateRequest{Id: id, Private: r.FormValue("private") == "yes"})); err != nil {
-		slog.Warn("set private failed", "id", id, "err", err)
-		p.unavailable(w, r, err)
-		return
-	}
 	back := safeNextPath(r.FormValue("back"))
 	if back == "" {
 		back = withQuery("/sessions", nil, "session", id)
+	}
+	_, err := p.clients.Sessions.SetPrivate(r.Context(), connect.NewRequest(&prosav1.SetPrivateRequest{Id: id, Private: r.FormValue("private") == "yes"}))
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition { // the one above it is Only you
+		again := r.Clone(context.WithValue(r.Context(), notSharedKey{}, true))
+		again.Method, again.URL = http.MethodGet, &url.URL{Path: "/sessions", RawQuery: url.Values{"session": {id}}.Encode()}
+		p.handleSessions(w, again)
+		return
+	}
+	if err != nil {
+		slog.Warn("set private failed", "id", id, "err", err)
+		p.unavailable(w, r, err)
+		return
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }

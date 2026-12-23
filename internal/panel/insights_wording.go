@@ -237,8 +237,8 @@ func modelSentence(models []modelUse) []textPart {
 		costliest.Name, formatShare(costliest.Spend, spend))
 }
 
-// toolSentence names the busiest agents and the most used tool. Agents come
-// busiest first.
+// toolSentence names the busiest agents and the most used tool, of the sessions
+// that can be read. Agents come busiest first.
 func toolSentence(facts []*fact, tools []barRow) []textPart {
 	agents, groups := splitFacts(facts, factAgent)
 	if len(agents) == 0 {
@@ -253,10 +253,13 @@ func toolSentence(facts []*fact, tools []barRow) []textPart {
 	case len(agents) > 1:
 		out = sentence("*%s* ran *%s* of your sessions and *%s* %s.", name(0), share(0), name(1), share(1))
 	}
-	if len(tools) == 0 {
+	switch {
+	case unread(facts) == len(facts):
+		return append(out, sentence(" Which tools they used is not part of the figures.")...)
+	case len(tools) == 0:
 		return out
 	}
-	return append(out, sentence(" *%s* was the most used tool, with %s calls.", tools[0].Name, tools[0].Value)...)
+	return append(out, sentence(" *%s* was the most used tool, with %s calls%s.", tools[0].Name, tools[0].Value, ofRead(facts))...)
 }
 
 // delegationSentence compares the share of tokens that subagents used with
@@ -279,11 +282,23 @@ func delegationSentence(children int64, share, before float64, last string) []te
 	return append(out, sentence(", down from %s in %s.", formatShare(before, 1), windowBefore(last))...)
 }
 
-func issueSentence(v issuesView, sessions int64) []textPart {
-	if v.Flagged == 0 {
+// issueSentence is about the sessions that were checked, which are those that can
+// be read. hidden are the others of facts.
+func issueSentence(v issuesView, sessions int64, facts []*fact) []textPart {
+	hidden := unread(facts)
+	whose := "your sessions"
+	if hidden > 0 {
+		whose = "the sessions you can read"
+	}
+	switch {
+	case hidden == len(facts):
+		return sentence("You see only figures here, and those do not say if an agent mentioned an error.")
+	case v.Flagged == 0 && hidden > 0:
+		return sentence("No session that you can read mentions an error in this window.")
+	case v.Flagged == 0:
 		return sentence("No session mentions an error in this window.")
 	}
-	out := sentence("*%s of your sessions* mention an error, %s in all.",
+	out := sentence("*%s of "+whose+"* mention an error, %s in all.",
 		formatShare(float64(v.Flagged), float64(sessions)), formatPanelInt(v.Flagged))
 	if v.TopModelRaw == "" {
 		return out

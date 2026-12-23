@@ -234,6 +234,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		"Filters":      newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
 		"SearchFields": searchFields(q, lastRaw),
 		"Q":            queryStr,
+		"Unread":       viewerFrom(r.Context()).figuresOnly() > 0,
 		"Sessions":     rows,
 		"Page":         page,
 		"PageCount":    pageCount,
@@ -264,11 +265,21 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			data["Notice"] = "The session in this address did not load."
 			if connect.CodeOf(err) == connect.CodeNotFound {
 				data["Notice"] = "The session in this address was not found."
+				if there := p.placeOf(r.Context(), sid); there != nil {
+					data["Notice"] = "The session in this address is in " + organizationName(there) + ", your other organization."
+					data["GoTo"] = choice{Value: there.Id, Label: organizationName(there), URL: withQuery("/sessions", nil, "session", sid)}
+				}
 			}
 		} else {
 			p.locate(r, &sp)
 			data["SidePanel"] = sp
 			data["Title"] = sp.Title
+			if r.Context().Value(notSharedKey{}) != nil {
+				data["Notice"] = "The session that started this one is Only you, so this one is too. Share that one first."
+				if there := p.placeOf(r.Context(), sp.Session.GetParentSessionId()); there != nil {
+					data["Notice"] = "The session that started this one is Only you, so this one is too. It is in " + organizationName(there) + ". Share it there first."
+				}
+			}
 		}
 	}
 	p.render(w, r, "sessions", data)

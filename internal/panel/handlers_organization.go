@@ -2,12 +2,14 @@ package panel
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
 // frame is what the top of every page says about the viewer. Alone in one
@@ -60,11 +62,27 @@ func (p *Panel) handleSwitch(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("organization")
 	for _, o := range viewerFrom(r.Context()).All {
 		if r.Method == http.MethodPost && o.Id == id {
-			p.enterOrganization(w, r, id, "/")
+			p.enterOrganization(w, r, id, cmp.Or(safeNextPath(r.FormValue("next")), "/"))
 			return
 		}
 	}
 	p.missing(w, r)
+}
+
+// placeOf finds a session that is not in this organization in another one of the
+// viewer, nil when they may not read it there either.
+func (p *Panel) placeOf(ctx context.Context, id string) *prosav1.Organization {
+	v := viewerFrom(ctx)
+	for _, o := range v.All {
+		if o.Id == v.Organization.Id {
+			continue
+		}
+		there := rpc.WithViewer(ctx, rpc.Viewer{Email: v.Email, Organization: o.Id})
+		if _, err := p.clients.Sessions.Get(there, connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1})); err == nil {
+			return o
+		}
+	}
+	return nil
 }
 
 type joinRow struct {
@@ -141,7 +159,7 @@ func (p *Panel) leftOrganization(w http.ResponseWriter, r *http.Request, err err
 			p.render(w, r, "settings", data)
 			return
 		}
-		p.drawPeople(w, r, text)
+		p.drawPeople(w, r, err)
 		return
 	}
 	if err != nil {
