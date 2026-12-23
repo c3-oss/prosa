@@ -82,6 +82,25 @@ func TestHandleSSESetsAlignedHeaders(t *testing.T) {
 	<-done
 }
 
+// The browser gives up on an error status, so a server that is away for a
+// moment must not cause one.
+func TestHandleSSEKeepsTheBrowserTrying(t *testing.T) {
+	t.Parallel()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "starting", http.StatusServiceUnavailable)
+	}))
+	p := newPanelWithOwners(t, "owner@example.com")
+	p.cfg.ServerURL = upstream.URL
+	for _, state := range []string{"starting", "gone"} {
+		rec := httptest.NewRecorder()
+		p.handleSSE(rec, httptest.NewRequest(http.MethodGet, "/events", nil))
+		require.Equal(t, http.StatusOK, rec.Code, state)
+		require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"), state)
+		require.Equal(t, "retry: 10000\n\n", rec.Body.String(), state)
+		upstream.Close()
+	}
+}
+
 // The SSE proxy client bounds only the response-header wait, never the
 // stream body: a ResponseHeaderTimeout but no overall client Timeout. See
 // issue #133.
