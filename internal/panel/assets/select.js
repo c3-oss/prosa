@@ -221,9 +221,12 @@
       if (from.isConnected) from.focus({ preventScroll: true });
     } else if (letter) {
       ev.stopPropagation();
-      if (open.find) return;
+      if (ev.target === open.find) return;
       ev.preventDefault();
-      type(letter);
+      if (!open.find) return type(letter);
+      open.find.focus({ preventScroll: true });
+      open.find.value += letter;
+      narrow();
     }
   }, true);
 
