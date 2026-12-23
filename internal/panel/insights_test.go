@@ -365,58 +365,29 @@ func TestFlaggedSessionsStayAsCounted(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/insights/issues?last=7d"), "moved prompt")
 }
 
-// A row shows when the index has its session start, and is listed by that too.
-func TestFlaggedSessionsAreListedAsTheyAreDated(t *testing.T) {
-	setNow(t, calTime("2026-05-20", "18:00"))
-	server := &fakeServer{}
-	var latest []string
-	for i := range 9 {
-		id, at := fmt.Sprintf("s%d", i), calTime("2026-05-20", "12:00").Add(-time.Duration(i)*time.Hour)
-		latest = append(latest, fmt.Sprintf(`[%q, "codex", "acme/rocket", %q]`, at.Format(time.RFC3339), id))
-		if i == 0 {
-			at = at.Add(-150 * time.Minute)
-		}
-		server.push(id, "", testRocket, at, 1)
-	}
-	p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
-		"error_rates": {Rows: []*prosav1.AnalyticsRow{aRow("m", "9", "9", "9", "["+strings.Join(latest, ",")+"]")}},
-	}})
-	listed := func() (out []string) {
-		for _, m := range regexp.MustCompile(`href="/sessions\?session=(s\d)"`).FindAllStringSubmatch(getPage(t, p, "/insights/issues?last=7d"), -1) {
-			out = append(out, m[1])
-		}
-		return out
-	}
-	require.Equal(t, []string{"s1", "s2", "s0", "s3", "s4", "s5", "s6", "s7"}, listed())
-	server.age(p.index, 2*time.Minute)
-	server.push("s0", "", testRocket, calTime("2026-05-20", "01:00"), 1)
-	require.Equal(t, []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"}, listed())
-}
-
-// The report names ten sessions of a model that has eleven. When three of them
-// turn out to be older, the eleventh may be later, so they are not listed.
-func TestFlaggedSessionsLeaveRoomForThoseUnlisted(t *testing.T) {
+// Pushes after the report do not change which sessions are the latest there, nor
+// their order.
+func TestFlaggedSessionsKeepTheOrderOfTheReport(t *testing.T) {
 	setNow(t, calTime("2026-05-20", "18:00"))
 	server := &fakeServer{}
 	var latest []string
 	for i := range 10 {
 		id, at := fmt.Sprintf("s%d", i), calTime("2026-05-20", "12:00").Add(-time.Duration(i)*time.Hour)
 		latest = append(latest, fmt.Sprintf(`[%q, "codex", "acme/rocket", %q]`, at.Format(time.RFC3339), id))
-		if i < 3 {
-			at = at.AddDate(0, 0, -1)
-		}
-		server.push(id, "", testRocket, at, 1)
+		server.push(id, "", testRocket, at.AddDate(0, 0, -1), 1)
 	}
-	for _, one := range []struct {
-		flagged string
-		rows    int
-	}{{"11", 7}, {"10", 8}} {
-		p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
-			"error_rates": {Rows: []*prosav1.AnalyticsRow{aRow("m", one.flagged, "20", "20", "["+strings.Join(latest, ",")+"]")}},
-		}})
-		body := getPage(t, p, "/insights/issues?last=7d")
-		require.Len(t, regexp.MustCompile(`href="/sessions\?session=s\d"`).FindAllString(body, -1), one.rows, one.flagged)
+	p := newPanelWithFakes(t, server, fakeAnalyticsService{reports: map[string]*prosav1.GetReportResponse{
+		"error_rates": {Rows: []*prosav1.AnalyticsRow{aRow("m", "11", "20", "20", "["+strings.Join(latest, ",")+"]")}},
+	}})
+	body := getPage(t, p, "/insights/issues?last=7d")
+	var listed []string
+	for _, m := range regexp.MustCompile(`href="/sessions\?session=(s\d)"`).FindAllStringSubmatch(body, -1) {
+		listed = append(listed, m[1])
 	}
+	require.Equal(t, []string{"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"}, listed)
+	require.Contains(t, body, "s0 prompt")
+	require.Contains(t, body, dayTime(calTime("2026-05-20", "12:00")))
+	require.NotContains(t, body, dayTime(calTime("2026-05-19", "12:00")))
 }
 
 // A session without a main model is part of every share.

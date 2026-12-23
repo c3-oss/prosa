@@ -209,13 +209,10 @@ the longest.
 A report can be older than the index, so a rate takes both of its numbers from
 the report: `error_rates` has the flagged sessions of a model, how many of
 its sessions were checked, how many were checked in all, also when none is
-flagged, and the latest flagged ones for the list. A row of that list takes its
-prompt, time and figures from the index while its session still matches the
-filters, and is as the report has it otherwise. The list is ordered by the times
-it shows. The report names ten sessions of a model at most, so a row whose session
-now starts before the tenth stays out: one that the report does not name may be
-later. The report brings the window before it too (`compare_since`), counted at
-the same moment. The length of sessions and the figures of Delegation come from
+flagged, and the latest flagged ones for the list. Which sessions that list has,
+their order and their times are the report's too. The rest of a row comes from the
+index while its session still matches the filters. The report brings the window
+before it too (`compare_since`), counted at the same moment. The length of sessions and the figures of Delegation come from
 the index alone. The tools of a project come from one report with its exact
 remotes and folders (`projects` in the request), where an empty name stands for
 the sessions without a project.

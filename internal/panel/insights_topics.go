@@ -265,20 +265,22 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
 		v.Delta = changeFrom(float64(before), float64(v.Flagged), deltaUpBad)
 	}
-	// The report may be older. A session that has left the selection since stays
-	// as the report has it, and one that now starts before others that the report
-	// does not list is not among the latest.
-	lines, unlisted := flaggedLines(byModel)
+	// The report may be older. Which sessions are the latest, and when they
+	// started, is its word, and a session that has left the selection since stays
+	// as the report has it.
+	v.Recent = latestLines(flaggedLines(byModel), recentFlagged)
 	at := map[string]int{}
-	for i, l := range lines {
+	for i, l := range v.Recent {
 		at[l.ID] = i
 	}
 	for _, f := range s.pick(s.since, s.until) {
 		if i, ok := at[f.ID]; ok {
-			lines[i] = s.line(f, lines[i].URL)
+			was := v.Recent[i]
+			now := s.line(f, was.URL)
+			now.at, now.When, now.WhenFull = was.at, was.When, was.WhenFull
+			v.Recent[i] = now
 		}
 	}
-	v.Recent = latestLines(slices.DeleteFunc(lines, func(l sessionLine) bool { return l.at.Before(unlisted) }), recentFlagged)
 	return v
 }
 

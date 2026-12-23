@@ -50,9 +50,7 @@ func TestBuildIssuesRateAndLines(t *testing.T) {
 	require.Equal(t, "20%", iv.Rate)
 	require.Equal(t, "Opus 4.5", iv.TopModel) // highest flagged count, prettified
 	require.Len(t, iv.PerModelBars, 2)
-	lines, unlisted := flaggedLines(errModel)
-	require.Equal(t, lines[0].at, unlisted, "the first model has two more")
-	recent := latestLines(lines, recentFlagged)
+	recent := latestLines(flaggedLines(errModel), recentFlagged)
 	require.Len(t, recent, 2)
 	require.Equal(t, "/sessions?session=s1", recent[0].URL)
 	require.Equal(t, stamp(time.Date(2026, 5, 30, 9, 0, 0, 0, time.UTC)), recent[0].WhenFull)
