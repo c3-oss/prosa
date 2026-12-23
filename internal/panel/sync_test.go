@@ -101,13 +101,18 @@ func (s *fakeServer) list(req *prosav1.ListRequest) (*prosav1.ListResponse, erro
 	return out, nil
 }
 
-// age makes the last look for changes, and the pushes before it, older.
-func (s *fakeServer) age(x *sessionIndex, by time.Duration) {
+// agePushes makes the pushes so far older.
+func (s *fakeServer) agePushes(by time.Duration) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for id, at := range s.pushed {
 		s.pushed[id] = at.Add(-by)
 	}
-	s.mu.Unlock()
+}
+
+// age makes the last look for changes, and the pushes before it, older.
+func (s *fakeServer) age(x *sessionIndex, by time.Duration) {
+	s.agePushes(by)
 	x.mu.Lock()
 	x.asOf, x.seenAt = x.asOf.Add(-by), x.seenAt.Add(-by)
 	x.mu.Unlock()
@@ -214,6 +219,7 @@ func TestIndexMissesNothingWhileSessionsMove(t *testing.T) {
 			for i := range count {
 				server.push(id(i), "", testRocket, start(i), 1)
 			}
+			server.agePushes(time.Hour) // so that only the read itself finds them
 			var mu sync.Mutex
 			lists := 0
 			server.reading = func(*prosav1.ListRequest) {
