@@ -2,6 +2,8 @@ package rawstore
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -120,6 +122,45 @@ func TestOneFileThatIsLeftShowsWhoseTheBucketIs(t *testing.T) {
 		require.NoError(t, os.Remove(strings.TrimPrefix(uri, "file://")))
 	}
 	require.Equal(t, "file://"+h.old+"/", h.place(h.open(), "main").Base())
+
+	// The same for a place that is known and lost its mark too.
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	require.Nil(t, h.place(h.open(), "main").Health().Problem)
+}
+
+// refusing is a bucket whose key may not list: a missing file looks forbidden.
+type refusing struct{ Backend }
+
+func (r refusing) Size(ctx context.Context, key string) (int64, error) {
+	n, err := r.Backend.Size(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		err = &Problem{Kind: Denied, Say: "no", Err: errors.New("AccessDenied")}
+	}
+	return n, err
+}
+
+func (r refusing) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if _, err := r.Size(ctx, key); err != nil {
+		return nil, err
+	}
+	return r.Backend.Open(ctx, key, offset, length)
+}
+
+func TestABucketThatDoesNotSayWhatIsMissing(t *testing.T) {
+	h := newHouse(t, 5)
+	first := h.text(`SELECT raw_uri FROM sessions ORDER BY md5(id) LIMIT 1`)
+	require.NoError(t, os.Remove(strings.TrimPrefix(first, "file://")))
+	h.forget()
+	p := h.files.places[0]
+	p.backend, p.id, p.base, p.joined = refusing{p.backend}, "", "", false
+	require.NoError(t, p.join(t.Context()))
+	require.Equal(t, "file://"+h.old+"/", p.Base())
+
+	h.forget()
+	require.NoError(t, os.RemoveAll(filepath.Join(h.old, "dev")))
+	p.id, p.base, p.joined = "", "", false
+	require.Equal(t, Denied, AsProblem(p.join(t.Context())).Kind, "it cannot tell whether they are gone")
+	require.NoFileExists(t, filepath.Join(h.old, markName))
 }
 
 // An upgrade on a folder or bucket without a single one of the recorded files.
@@ -131,8 +172,11 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	files := h.open()
 	main := h.place(files, "main")
 	require.Equal(t, Emptied, main.Health().Problem.Kind)
+	left, err := os.ReadDir(h.old)
+	require.NoError(t, err)
+	require.Empty(t, left, "nothing is written before the owner decides")
 	require.False(t, h.held(files, "s000"))
-	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 	require.Equal(t, Emptied, AsProblem(err).Kind)
 
 	// Put back, they are found again.

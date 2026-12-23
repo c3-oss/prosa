@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -146,77 +147,135 @@ func (p *Place) join(ctx context.Context) error {
 }
 
 // identify returns isNew for a place that is not in Postgres under its address.
-func (p *Place) identify(ctx context.Context) (id, base string, isNew bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+// It writes nothing before it is clear that the place is the right one.
+func (p *Place) identify(whole context.Context) (id, base string, isNew bool, err error) {
+	fail := func(err error) (string, string, bool, error) { return "", "", false, err }
+	ctx, cancel := context.WithTimeout(whole, joinTimeout)
 	defer cancel()
 	var known bool
 	err = p.files.pool.QueryRow(ctx, `SELECT id, base FROM storage_places WHERE address = $1 ORDER BY seen_at DESC LIMIT 1`, p.Address).Scan(&id, &base)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", false, fmt.Errorf("read storage_places: %w", err)
+		return fail(fmt.Errorf("read storage_places: %w", err))
 	}
 	if known = err == nil; known {
 		p.mu.Lock()
 		p.id, p.base = id, base // so that its files are not taken for lost
 		p.mu.Unlock()
+	} else {
+		base = p.base0
 	}
-	if err := p.backend.Prepare(ctx, !known); err != nil {
-		return "", "", false, err
+	all, err := p.named(ctx, base, known)
+	if err != nil {
+		return fail(err)
+	}
+	if err := p.backend.Prepare(ctx, !known && all == 0); err != nil {
+		return fail(err)
 	}
 	m, err := p.readMark(ctx)
 	// Without the right to list a bucket, S3 says "denied" for a file that is not there.
 	missing := func(err error) bool {
-		return errors.Is(err, ErrNotFound) || (err != nil && !known && AsProblem(err).Kind == Denied)
+		return errors.Is(err, ErrNotFound) || (err != nil && AsProblem(err).Kind == Denied)
 	}
-	if missing(err) {
-		// Two servers that start together would each write a mark of their own.
-		conn, e := pgx.ConnectConfig(ctx, p.files.pool.Config().ConnConfig.Copy())
+	if err != nil && !missing(err) {
+		return fail(err)
+	}
+	registered := known
+	if err == nil {
+		if e := p.files.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE id = $1)`, m.ID).Scan(&registered); e != nil {
+			return fail(fmt.Errorf("read storage_places: %w", e))
+		}
+	}
+	if all > 0 && (err != nil || !registered) {
+		there, e := p.find(whole, base, all)
 		if e != nil {
-			return "", "", false, fmt.Errorf("connect to postgres: %w", e)
+			return fail(e)
 		}
-		defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-		if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(3, 0)`); err != nil {
-			return "", "", false, fmt.Errorf("lock the mark of the place: %w", err)
+		if !there {
+			gone := &Problem{
+				Kind: Emptied, Say: fmt.Sprintf("%s answers, but none of the %s that sessions have there is in it.", p.subject(), count(all, "file")),
+				Fix: "Check that the address leads to the right one, or put the files back. Nothing is written until then, or until you say that it is meant to be empty.",
+			}
+			if known {
+				gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
+				gone.Fix = emptiedFix
+			}
+			return fail(gone)
 		}
-		m, err = p.readMark(ctx)
+		var stop context.CancelFunc // the search may have taken long
+		ctx, stop = context.WithTimeout(whole, joinTimeout)
+		defer stop()
 	}
-	if missing(err) && AsProblem(err).Kind == Denied {
-		if e := p.try(ctx, nil); e != nil { // it is not only the mark that cannot be read
-			return "", "", false, err
-		}
-	}
-	switch {
-	case err != nil && !missing(err):
-		return "", "", false, err
-	case missing(err) && known:
-		there, all, err := p.sample(ctx, base)
-		if err != nil {
-			return "", "", false, err
-		}
-		gone := &Problem{Kind: Emptied, Fix: "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back, or until you say that it is meant to be empty."}
-		switch {
-		case all > 0 && !there:
-			gone.Say = fmt.Sprintf("%s is there, but the %s that prosa keeps in it %s missing.", p.subject(), count(all, "file"), are(all))
-			return "", "", false, gone
-		case all == 0 && p.onDisk():
-			gone.Say = fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName)
-			return "", "", false, gone
+	if err != nil && known {
+		if all == 0 && p.onDisk() {
+			if !errors.Is(err, ErrNotFound) {
+				return fail(err)
+			}
+			return fail(&Problem{Kind: Emptied, Say: fmt.Sprintf("%s is there, but the file %s that prosa left in it is missing.", p.subject(), markName), Fix: emptiedFix})
 		}
 		return id, base, false, p.writeMark(ctx, id)
-	case missing(err):
-		id = strings.ToLower(rand.Text())
-		if err := p.writeMark(ctx, id); err != nil {
-			return "", "", false, err
-		}
-	default:
-		id = m.ID
 	}
+	if err != nil {
+		if m, err = p.firstMark(ctx); err != nil {
+			return fail(err)
+		}
+	}
+	id = m.ID
 	if twin := p.files.byID(id); twin != nil && twin != p {
-		return "", "", false, &Problem{
+		return fail(&Problem{
 			Kind: Stranger, Say: fmt.Sprintf("%s and %s are the same place.", twin.Var, p.Var),
 			Fix: "Remove one of the two. If this is a copy that should be a place of its own, delete " + markName + " in it.",
-		}
+		})
 	}
 	return id, "", true, nil
+}
+
+const emptiedFix = "If it is on another disk, check that the disk is mounted. Nothing is written until the files are back, or until you say that it is meant to be empty."
+
+// firstMark gives a new place its mark. Two servers that start together would each
+// write one of their own, so they take turns.
+func (p *Place) firstMark(ctx context.Context) (m mark, err error) {
+	conn, err := pgx.ConnectConfig(ctx, p.files.pool.Config().ConnConfig.Copy())
+	if err != nil {
+		return m, fmt.Errorf("connect to postgres: %w", err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(3, 0)`); err != nil {
+		return m, fmt.Errorf("lock the mark of the place: %w", err)
+	}
+	m, err = p.readMark(ctx)
+	if err == nil {
+		return m, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		if AsProblem(err).Kind != Denied {
+			return m, err
+		}
+		if e := p.try(ctx, nil); e != nil { // it is not only the mark that cannot be read
+			return m, err
+		}
+	}
+	m.ID = strings.ToLower(rand.Text())
+	return m, p.writeMark(ctx, m.ID)
+}
+
+// underBase leaves out the files of a place with a longer base under the same address.
+const underBase = `starts_with(s.raw_uri, $1) AND NOT EXISTS (SELECT 1 FROM storage_places q WHERE length(q.base) > length($1) AND starts_with(s.raw_uri, q.base))`
+
+// named counts the files that sessions have under base. For a new place they only
+// matter when no other place owns that base and the owner has not said that they are
+// not here.
+func (p *Place) named(ctx context.Context, base string, known bool) (all int64, err error) {
+	p.mu.Lock()
+	vacant := p.vacant
+	p.mu.Unlock()
+	if !known && vacant {
+		return 0, nil
+	}
+	err = p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions s WHERE `+underBase+` AND ($2 OR NOT EXISTS (SELECT 1 FROM storage_places WHERE base = $1))`, base, known).Scan(&all)
+	if err != nil {
+		return 0, fmt.Errorf("count the files of the place: %w", err)
+	}
+	return all, nil
 }
 
 // AcceptEmpty takes a place whose files are gone for the same place, when the owner
@@ -255,18 +314,11 @@ func (p *Place) AcceptEmpty(ctx context.Context) error {
 
 // register writes the place down and settles how the raw_uri of its files begins.
 func (p *Place) register(ctx context.Context, id string) (base string, err error) {
-	// Asked before the transaction: the pool may have one connection only.
-	there, all, err := p.sample(ctx, p.base0)
-	if err != nil {
-		return "", fmt.Errorf("register the place: %w", err)
-	}
-	if all > 0 && !there {
-		if there, err = p.owns(ctx, id, all); err != nil {
-			return "", err
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
+	p.mu.Lock()
+	vacant := p.vacant
+	p.mu.Unlock()
 	err = pgx.BeginFunc(ctx, p.files.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('storage_places'))`); err != nil {
 			return err
@@ -281,7 +333,7 @@ func (p *Place) register(ctx context.Context, id string) (base string, err error
 			return err
 		}
 		// Files from before there were places are in this one, unless they are elsewhere.
-		if taken || (all > 0 && !there) {
+		if taken || vacant {
 			base += "~" + id[:min(6, len(id))] + "/"
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO storage_places(id, base, address, name) VALUES ($1, $2, $3, $4)`, id, base, p.Address, p.Name)
@@ -293,45 +345,38 @@ func (p *Place) register(ctx context.Context, id string) (base string, err error
 	return base, nil
 }
 
-// owns settles whether a new place is the one that sessions name, when a sample of
-// their files is not in it. Under another base those files could not be found again,
-// so either one of them turns up or the owner decides.
-func (p *Place) owns(ctx context.Context, id string, all int64) (bool, error) {
-	var settled bool
-	if err := p.files.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_places WHERE id = $1 OR base = $2)`, id, p.base0).Scan(&settled); err != nil {
-		return false, fmt.Errorf("read storage_places: %w", err)
+// find looks for any of the files that sessions have under base: first for a few, and
+// then, now and then, for every one. Its error is that some could not be asked for.
+func (p *Place) find(ctx context.Context, base string, all int64) (bool, error) {
+	there, err := p.ask(ctx, base, `ORDER BY md5(id) LIMIT 64`)
+	if there || all <= 64 || (err != nil && AsProblem(err).Kind != Denied) {
+		return there, err
 	}
 	p.mu.Lock()
-	vacant, before := p.vacant, p.searched
-	search := !settled && !vacant && time.Since(before) > searchAgain
+	search := time.Since(p.searched) > searchAgain
 	if search {
 		p.searched = time.Now() // one search is enough for all who ask meanwhile
 	}
 	p.mu.Unlock()
-	if settled || vacant {
-		return false, nil
+	if !search {
+		return false, err
 	}
-	if search {
-		p.files.log.Info("storage: looking for the files of all sessions", "place", p.Name, "at", p.Address, "files", all)
-		there, err := p.search(ctx, p.base0)
-		if there || err != nil {
-			p.mu.Lock()
-			p.searched = before
-			p.mu.Unlock()
-			return there, err
-		}
+	p.files.log.Info("storage: looking for the files of all sessions", "place", p.Name, "at", p.Address, "files", all)
+	there, err = p.ask(ctx, base, ``)
+	if there || (err != nil && AsProblem(err).Kind != Denied) {
+		p.mu.Lock()
+		p.searched = time.Time{}
+		p.mu.Unlock()
 	}
-	return false, &Problem{
-		Kind: Emptied, Say: fmt.Sprintf("%s answers, but none of the %s that sessions have there is in it.", p.subject(), count(all, "file")),
-		Fix: "Check that the address leads to the right one, or put the files back. Nothing is written until then, or until you say that it is meant to be empty.",
-	}
+	return there, err
 }
 
-// search looks for any of the files that sessions have under base.
-func (p *Place) search(ctx context.Context, base string) (bool, error) {
+// ask asks for the files of some sessions until one is there. A refusal ends nothing:
+// without the right to list, S3 refuses a missing file and shows the others.
+func (p *Place) ask(ctx context.Context, base, some string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchFor)
 	defer cancel()
-	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1)`, base)
+	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions s WHERE `+underBase+` `+some, base)
 	if err != nil {
 		return false, err
 	}
@@ -339,6 +384,7 @@ func (p *Place) search(ctx context.Context, base string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var refused atomic.Pointer[Problem]
 	errFound := errors.New("found")
 	g, each := errgroup.WithContext(ctx)
 	g.SetLimit(16)
@@ -348,45 +394,28 @@ func (p *Place) search(ctx context.Context, base string) (bool, error) {
 		}
 		g.Go(func() error {
 			_, err := p.backend.Size(each, strings.TrimPrefix(uri, base))
-			if err == nil {
+			switch {
+			case err == nil:
 				return errFound
-			}
-			if errors.Is(err, ErrNotFound) {
+			case errors.Is(err, ErrNotFound):
+				return nil
+			case each.Err() == nil && AsProblem(err).Kind == Denied:
+				refused.Store(AsProblem(err))
 				return nil
 			}
 			return err
 		})
 	}
-	err = g.Wait()
-	if errors.Is(err, errFound) {
-		return true, nil
-	}
-	return false, cmpErr(err, ctx.Err())
-}
-
-// sample looks for a few of the files that sessions have under base.
-func (p *Place) sample(ctx context.Context, base string) (there bool, all int64, err error) {
-	if err := p.files.pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE starts_with(raw_uri, $1)`, base).Scan(&all); err != nil || all == 0 {
-		return false, 0, err
-	}
-	rows, err := p.files.pool.Query(ctx, `SELECT raw_uri FROM sessions WHERE starts_with(raw_uri, $1) ORDER BY md5(id) LIMIT 64`, base)
-	if err != nil {
-		return false, 0, err
-	}
-	uris, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return false, 0, err
-	}
-	for _, uri := range uris {
-		_, err := p.backend.Size(ctx, strings.TrimPrefix(uri, base))
-		if err == nil {
-			return true, all, nil
+	if err := cmpErr(g.Wait(), ctx.Err()); err != nil {
+		if errors.Is(err, errFound) {
+			return true, nil
 		}
-		if !errors.Is(err, ErrNotFound) {
-			return false, 0, err
-		}
+		return false, err
 	}
-	return false, all, nil
+	if p := refused.Load(); p != nil {
+		return false, p
+	}
+	return false, nil
 }
 
 // onDisk is a place where an unmounted disk leaves an empty folder behind.
