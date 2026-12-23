@@ -466,16 +466,17 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 // the computer has logged in again since.
 func stillIn(ctx context.Context, tx pgx.Tx, caller auth.Caller) error {
 	err := auth.Hold(ctx, tx, caller.Organization, caller.Person)
-	in := err == nil
-	if in {
-		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM device_tokens WHERE token_hash = $1 AND device_id = $2 AND revoked_at IS NULL)`,
-			caller.Token, caller.Device).Scan(&in)
+	if err == nil {
+		// Whoever revokes the token waits until the session is saved.
+		var device string
+		err = tx.QueryRow(ctx, `SELECT device_id FROM device_tokens WHERE token_hash = $1 AND device_id = $2 AND revoked_at IS NULL FOR SHARE`,
+			caller.Token, caller.Device).Scan(&device)
 	}
-	if err != nil && !errors.Is(err, auth.ErrNoOrganization) {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if !in {
+	switch {
+	case errors.Is(err, auth.ErrNoOrganization), errors.Is(err, pgx.ErrNoRows):
 		return connect.NewError(connect.CodeUnauthenticated, auth.ErrUnknownToken)
+	case err != nil:
+		return connect.NewError(connect.CodeInternal, err)
 	}
 	return nil
 }

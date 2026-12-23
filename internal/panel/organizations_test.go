@@ -66,7 +66,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 			me.People = []*prosav1.Person{{Id: "caio", Name: "caio", Level: "sessions"}}
 		}
 	case "caio":
-		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Role: "member", Readers: s.readers}}
+		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Role: "member", Readers: s.readers, Terms: "terms" + strings.Join(s.readers, "")}}
 	default:
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("no access"))
 	}
@@ -118,7 +118,10 @@ func (s *people) list(name string, asked []string) []*prosav1.Session {
 	return out
 }
 
-func (s *people) AnswerInvitation(context.Context, *connect.Request[prosav1.OrganizationsServiceAnswerInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceAnswerInvitationResponse], error) {
+func (s *people) AnswerInvitation(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceAnswerInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceAnswerInvitationResponse], error) {
+	if req.Msg.Terms != "terms"+strings.Join(s.readers, "") {
+		return nil, connect.NewError(connect.CodeAborted, errors.New("this has just changed"))
+	}
 	s.set(func() { s.answered = true })
 	return connect.NewResponse(&prosav1.OrganizationsServiceAnswerInvitationResponse{OrganizationId: "other"}), nil
 }
@@ -242,12 +245,12 @@ func TestJoiningIsWithWhatWasRead(t *testing.T) {
 	s, p := newPeople(t)
 	caio := cookieIn(t, p, "caio", "acme")
 	answer := func() *httptest.ResponseRecorder {
-		read := regexp.MustCompile(`name="read" value="(\w+)"`).FindStringSubmatch(visit(p, caio, "/join").Body.String())
-		require.Len(t, read, 2)
+		terms := regexp.MustCompile(`name="terms" value="(\w+)"`).FindStringSubmatch(visit(p, caio, "/join").Body.String())
+		require.Len(t, terms, 2)
 		if !s.answered && len(s.readers) == 0 {
 			s.set(func() { s.readers = []string{"dora"} })
 		}
-		return submit(p, caio, "/join/answer", url.Values{"csrf": {p.tokenOf(caio)}, "id": {"i"}, "answer": {"yes"}, "read": {read[1]}})
+		return submit(p, caio, "/join/answer", url.Values{"csrf": {p.tokenOf(caio)}, "id": {"i"}, "answer": {"yes"}, "terms": {terms[1]}})
 	}
 	rec := answer()
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)

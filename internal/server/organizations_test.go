@@ -39,6 +39,26 @@ func (w *world) one(query string, args ...any) string {
 	return out
 }
 
+// accept answers an invitation the way the panel does: with the terms it shows.
+func (w *world) accept(as who, id string) (int, string) {
+	w.t.Helper()
+	var me struct{ Invitations []struct{ ID, Terms string } }
+	require.NoError(w.t, json.Unmarshal([]byte(w.can(as, organizations+"Me", `{}`)), &me))
+	terms := ""
+	for _, i := range me.Invitations {
+		if i.ID == id {
+			terms = i.Terms
+		}
+	}
+	return w.call(as, organizations+"AnswerInvitation", fmt.Sprintf(`{"id":%q,"accept":true,"terms":%q}`, id, terms))
+}
+
+func (w *world) joins(as who, id string) {
+	w.t.Helper()
+	status, answer := w.accept(as, id)
+	require.Equal(w.t, http.StatusOK, status, answer)
+}
+
 func field(t *testing.T, answer, name string) string {
 	t.Helper()
 	var fields map[string]any
@@ -128,7 +148,16 @@ func TestInvitations(t *testing.T) {
 	require.NotContains(t, me, "eva", "who left reads nothing")
 	id := w.one(`SELECT id FROM invitations`)
 	w.cannot(panel("bia", "acme"), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
-	w.can(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`)
+	// The rules change while the page is open.
+	terms := func() string {
+		return strings.Split(strings.Split(w.can(newcomer(""), organizations+"Me", `{}`), `"terms":"`)[1], `"`)[0]
+	}
+	read := terms()
+	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"support","seenTeam":"payments","level":"sessions"}`)
+	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true,"terms":"`+read+`"}`, "has just changed")
+	w.can(ana, organizations+"SetAccess", `{"viewerTeam":"support","seenTeam":"payments","level":""}`)
+	require.Equal(t, read, terms())
+	w.joins(newcomer(""), id)
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
 	require.Equal(t, "figures", w.told(newcomer("acme"), "bia"))
 	require.Equal(t, "member", w.one(`SELECT role FROM organization_people op JOIN person_emails e USING (person_id) WHERE email = 'new@example.com'`))
@@ -137,7 +166,7 @@ func TestInvitations(t *testing.T) {
 	// An owner invited as a member under another address stays the owner.
 	w.can(panel("rui", "acme"), organizations+"Invite", `{"email":"ana@home.example","role":"member"}`)
 	w.can(itself, organizations+"SignIn", signIn(`"ana@example.com","ana@home.example"`))
-	w.can(ana, organizations+"AnswerInvitation", `{"id":"`+w.one(`SELECT id FROM invitations`)+`","accept":true}`)
+	w.joins(ana, w.one(`SELECT id FROM invitations`))
 	require.Equal(t, "owner", w.one(`SELECT role FROM organization_people WHERE person_id = 'ana'`))
 }
 
@@ -157,7 +186,7 @@ func TestLeaving(t *testing.T) {
 	w.cannot(panel("rui", "acme"), organizations+"DeleteSessions", `{"personId":"davi"}`, "")
 
 	w.can(ana, organizations+"Invite", `{"email":"davi@example.com","role":"member"}`)
-	w.can(panel("davi", ""), organizations+"AnswerInvitation", `{"id":"`+w.one(`SELECT id FROM invitations`)+`","accept":true}`)
+	w.joins(panel("davi", ""), w.one(`SELECT id FROM invitations`))
 	require.Equal(t, "sessions", w.told(davi, "davi"))
 	require.Equal(t, "nothing", w.told(davi, "bia"), "in no team any more")
 	for _, as := range []who{device("davi"), app("davi")} {
@@ -188,7 +217,7 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 	w.can(itself, organizations+"SignIn", signIn(`"nia@example.com","nia@home.example"`))
 	nia := who{"Authorization": "Admin " + adminToken, "Prosa-Email": "nia@example.com"}
 	w.cannot(nia, organizations+"AnswerInvitation", accept(first), "has changed")
-	w.can(nia, organizations+"AnswerInvitation", accept(second))
+	w.joins(nia, second)
 	w.cannot(nia, organizations+"AnswerInvitation", accept(home), "gone")
 
 	// One that comes in before the removal goes with it.
@@ -204,7 +233,7 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 		base64.RawURLEncoding.EncodeToString(sum[:])+`","redirectUri":"http://127.0.0.1:9/callback","clientState":"s"}`)
 	approved := w.can(panel("gil", "acme"), "/prosa.v1.AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q}`, field(t, begun, "requestId")))
 	w.can(ana, organizations+"RemovePerson", `{"personId":"gil"}`)
-	w.can(gil, organizations+"AnswerInvitation", accept(invite("gil@example.com", "member")))
+	w.joins(gil, invite("gil@example.com", "member"))
 	w.cannot(who{}, "/prosa.v1.AuthService/ExchangeCode", `{"code":"`+field(t, approved, "code")+`","codeVerifier":"`+verifier+`","redirectUri":"http://127.0.0.1:9/callback"}`, "")
 }
 

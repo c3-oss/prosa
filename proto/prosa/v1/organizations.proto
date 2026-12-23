@@ -96,6 +96,8 @@ message Invitation {
   // figures. Set for the person invited.
   repeated string readers = 10;
   repeated string counters = 11;
+  // terms changes with the role, the teams and those people.
+  string terms = 12;
 }
 
 message Activity {
@@ -171,6 +173,7 @@ message OrganizationsServiceCreateResponse {
 message OrganizationsServiceAnswerInvitationRequest {
   string id = 1;
   bool accept = 2;
+  string terms = 3; // of the invitation that the person read, to accept it
 }
 message OrganizationsServiceAnswerInvitationResponse {
   string organization_id = 1;

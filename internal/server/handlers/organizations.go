@@ -3,6 +3,8 @@ package handlers
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -173,7 +175,7 @@ func (h *OrganizationsHandler) Me(ctx context.Context, _ *connect.Request[prosav
 	if out.Invitations, err = invitations(ctx, h.Pool, `i.email IN (SELECT email FROM person_emails WHERE person_id = $1)`, caller.Person); err != nil {
 		return nil, asConnect(err)
 	}
-	if err := h.describeInvitations(ctx, out.Invitations); err != nil {
+	if err := describeInvitations(ctx, h.Pool, out.Invitations); err != nil {
 		return nil, asConnect(err)
 	}
 	if out.Organization == nil {
@@ -269,14 +271,18 @@ func invitations(ctx context.Context, db querier, cond string, value string) ([]
 }
 
 // describeInvitations says who will see the sessions of someone who accepts.
-func (h *OrganizationsHandler) describeInvitations(ctx context.Context, list []*prosav1.Invitation) error {
+func describeInvitations(ctx context.Context, db querier, list []*prosav1.Invitation) error {
 	for _, i := range list {
-		if _, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (struct{}, error) {
+		slices.Sort(i.TeamIds)
+		terms := sha256.New()
+		fmt.Fprintf(terms, "%q %q\n", i.Role, i.TeamIds)
+		if _, err := collect(ctx, db, func(row pgx.CollectableRow) (struct{}, error) {
 			var sessions bool
 			p, err := scanPerson(row, &sessions)
 			if err != nil {
 				return struct{}{}, err
 			}
+			fmt.Fprintf(terms, "%q %v\n", p.Id, sessions)
 			if sessions {
 				i.Readers = append(i.Readers, p.Name)
 			} else {
@@ -297,6 +303,7 @@ func (h *OrganizationsHandler) describeInvitations(ctx context.Context, list []*
 			GROUP BY p.id, p.name ORDER BY lower(p.name), p.id`, i.OrganizationId, i.TeamIds); err != nil {
 			return err
 		}
+		i.Terms = hex.EncodeToString(terms.Sum(nil)[:16])
 	}
 	return nil
 }

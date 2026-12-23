@@ -212,6 +212,18 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 		if err != nil {
 			return err
 		}
+		if req.Msg.Accept {
+			list, err := invitations(ctx, tx, `i.id = $1`, req.Msg.Id)
+			if err != nil {
+				return err
+			}
+			if err := describeInvitations(ctx, tx, list); err != nil {
+				return err
+			}
+			if len(list) == 1 && list[0].Terms != req.Msg.Terms {
+				return refuse(connect.CodeAborted, "What you would join has just changed. Read it again.")
+			}
+		}
 		var role string
 		var teams []string
 		err = tx.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 RETURNING role, team_ids`, req.Msg.Id).Scan(&role, &teams)
