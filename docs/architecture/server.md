@@ -51,7 +51,7 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw` | Session CRUD + reconcile |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
-| `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
+| `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
 | `RunnerService` | `Poll`, `Report` | The machines that they run on. See [runner.md](runner.md) |
 | `HealthService` | standard gRPC health | Liveness probe |
 

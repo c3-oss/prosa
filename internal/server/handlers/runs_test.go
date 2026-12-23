@@ -484,6 +484,58 @@ func TestOneSessionGetsOneRun(t *testing.T) {
 	}
 }
 
+func TestChangingASavedRunKeepsItsSession(t *testing.T) {
+	l := newRunsLab(t)
+	l.poll(t)
+	_, err := l.pool.Exec(l.ctx, `
+		INSERT INTO sessions(id, agent, device_id, project_path, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
+		VALUES ('s', 'claude-code', 'studio', '/w/shop', NOW(), NOW(), '', '', 0), ('taken', 'claude-code', 'studio', '/w/shop', NOW(), NOW(), '', '', 0)
+	`)
+	require.NoError(t, err)
+	other := l.ask("", "", "somebody else")
+	other.ResumeSessionId = "taken"
+	l.create(t, other)
+	req := l.ask("", "", "go on")
+	req.ResumeSessionId, req.SaveOnly, req.RequestId = "s", true, "one"
+	run := l.create(t, req)
+
+	change := func(by prosav1connect.RunsServiceClient, edit func(*prosav1.CreateRunRequest)) (*prosav1.Run, error) {
+		req := l.ask("", runs.Edit, "go on, and test it")
+		req.ResumeSessionId, req.SaveOnly, req.RequestId = "s", true, "two"
+		edit(req)
+		res, err := by.ChangeRun(l.ctx, connect.NewRequest(&prosav1.ChangeRunRequest{Id: run.Id, Run: req}))
+		if err != nil {
+			return nil, err
+		}
+		return res.Msg.Run, nil
+	}
+	_, err = change(l.laptop, func(*prosav1.CreateRunRequest) {})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	_, err = change(l.owner, func(r *prosav1.CreateRunRequest) { r.Freedom = runs.Full })
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the machine still says how much")
+	_, err = change(l.owner, func(r *prosav1.CreateRunRequest) { r.ResumeSessionId = "taken" })
+	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+
+	got, err := change(l.owner, func(*prosav1.CreateRunRequest) {})
+	require.NoError(t, err)
+	require.Equal(t, run.Id, got.Id)
+	require.Equal(t, runs.Saved, got.State)
+	require.Equal(t, "s", got.SessionId)
+	require.Equal(t, runs.Edit, got.Freedom)
+	saved := l.get(t, run.Id)
+	require.Len(t, saved.Messages, 1)
+	require.Equal(t, "go on, and test it", saved.Messages[0].Body)
+
+	start := func(r *prosav1.CreateRunRequest) { r.SaveOnly, r.RequestId = false, "three" }
+	for range 2 { // the second is the same request again
+		got, err = change(l.owner, start)
+		require.NoError(t, err)
+		require.Equal(t, runs.Queued, got.State)
+	}
+	_, err = change(l.owner, func(r *prosav1.CreateRunRequest) { r.RequestId = "four" })
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "it started, so it is on the record")
+}
+
 func TestHandoverIsTheEndOfTheConversation(t *testing.T) {
 	l := newRunsLab(t)
 	l.poll(t)

@@ -321,6 +321,83 @@ func (h *RunsHandler) CreateRun(ctx context.Context, req *connect.Request[prosav
 	return connect.NewResponse(&prosav1.CreateRunResponse{Run: run}), nil
 }
 
+// ChangeRun gives a saved run all that a new one would have. It stays the same
+// run, so it keeps the session that it goes on with.
+func (h *RunsHandler) ChangeRun(ctx context.Context, req *connect.Request[prosav1.ChangeRunRequest]) (*connect.Response[prosav1.ChangeRunResponse], error) {
+	msg := req.Msg.Run
+	if msg == nil {
+		return nil, invalid("write what the agent should do")
+	}
+	who, err := h.asker(ctx, msg.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	prompt, err := checkPrompt(msg.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	m, err := h.machine(ctx, msg.DeviceId)
+	if err != nil {
+		return nil, err
+	}
+	if err := who.mayUse(m); err != nil {
+		return nil, err
+	}
+	run := &prosav1.Run{
+		DeviceId: m.DeviceId, Title: runs.Title(prompt), Agent: msg.Agent, Profile: msg.Profile,
+		Folder: path.Clean(msg.Folder), Model: strings.TrimSpace(msg.Model), Effort: msg.Effort, Freedom: cmp.Or(msg.Freedom, runs.Look),
+		InPlace: msg.InPlace, LimitUsd: msg.LimitUsd, State: runs.Queued, ResumeSessionId: msg.ResumeSessionId, ContextSessionId: msg.ContextSessionId,
+	}
+	if msg.SaveOnly {
+		run.State = runs.Saved
+	}
+	if err := h.checkSource(ctx, run); err != nil {
+		return nil, err
+	}
+	if err := checkOffer(m, run); err != nil {
+		return nil, err
+	}
+	run, err = h.change(ctx, req.Msg.Id, msg.AskedBy, func(tx pgx.Tx, old *prosav1.Run, _ *prosav1.Machine, who asker) error {
+		var last string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(request_id, '') FROM runs WHERE id = $1`, old.Id).Scan(&last); err != nil {
+			return err
+		}
+		if last != "" && last == msg.RequestId { // the same request again
+			return nil
+		}
+		if old.State != runs.Saved {
+			return refused("this run has started already")
+		}
+		if run.ResumeSessionId != "" && run.ResumeSessionId != old.SessionId {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, run.ResumeSessionId); err != nil {
+				return err
+			}
+			if err := sessionIsFree(ctx, tx, run.ResumeSessionId); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE runs SET request_id = COALESCE(NULLIF($2, ''), request_id), device_id = $3, title = $4, agent = $5, profile = $6, folder = $7, project_remote = $8,
+				model = $9, effort = $10, freedom = $11, own_copy = $12, in_place = $13, limit_usd = $14, state = $15, session_id = $16,
+				resume_session_id = $17, context_session_id = $18, asked_by = $19, asked_via = $20, error = '', seen = TRUE, updated_at = NOW()
+			WHERE id = $1
+		`, old.Id, msg.RequestId, run.DeviceId, run.Title, run.Agent, run.Profile, run.Folder, run.ProjectRemote, run.Model, run.Effort, run.Freedom, run.OwnCopy, run.InPlace,
+			run.LimitUsd, run.State, run.SessionId, run.ResumeSessionId, run.ContextSessionId, who.by, who.from); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE run_messages SET body = $2, freedom = $3, asked_by = $4, asked_via = $5, held = $6, created_at = NOW() WHERE run_id = $1 AND held
+		`, old.Id, prompt, run.Freedom, who.by, who.from, msg.SaveOnly); err != nil {
+			return err
+		}
+		return tellMachine(ctx, tx, run.DeviceId, old.Id) // it may be another one now
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&prosav1.ChangeRunResponse{Run: run}), nil
+}
+
 // askedBefore is the run a request made, or nothing.
 func askedBefore(ctx context.Context, q querier, request string) (id string, err error) {
 	if request == "" {

@@ -16,6 +16,9 @@ service RunsService {
   rpc ForgetMachine(ForgetMachineRequest) returns (ForgetMachineResponse);
   // CreateRun puts a run in the queue of its machine, or saves it for later.
   rpc CreateRun(CreateRunRequest) returns (CreateRunResponse);
+  // ChangeRun replaces what a saved run asks for, and starts it unless it is
+  // saved again.
+  rpc ChangeRun(ChangeRunRequest) returns (ChangeRunResponse);
   // ListRuns returns runs, the last active first.
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
   // GetRun returns a run with what was asked and what changed.
@@ -217,6 +220,16 @@ message CreateRunRequest {
 }
 
 message CreateRunResponse {
+  Run run = 1;
+}
+
+message ChangeRunRequest {
+  // The ID of a run that never started.
+  string id = 1;
+  CreateRunRequest run = 2;
+}
+
+message ChangeRunResponse {
   Run run = 1;
 }
 

@@ -113,8 +113,8 @@ Services:
   `usage_by_model`, `errors_by_model`, `subagents`, plus the insights
   reports such as `error_rates`, `usage_by_day`, `punchcard` and
   `durations` — these have no CLI/SQLite mirror).
-- **RunsService** — `ListMachines`, `ForgetMachine`, `CreateRun`, `ListRuns`,
-  `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun`: runs, for people.
+- **RunsService** — `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`,
+  `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun`: runs, for people.
 - **RunnerService** — `Poll`, `Report`: the side of the machines.
 - **HealthService** — standard gRPC health check.
 

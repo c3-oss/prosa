@@ -43,6 +43,8 @@ const (
 	RunsServiceForgetMachineProcedure = "/prosa.v1.RunsService/ForgetMachine"
 	// RunsServiceCreateRunProcedure is the fully-qualified name of the RunsService's CreateRun RPC.
 	RunsServiceCreateRunProcedure = "/prosa.v1.RunsService/CreateRun"
+	// RunsServiceChangeRunProcedure is the fully-qualified name of the RunsService's ChangeRun RPC.
+	RunsServiceChangeRunProcedure = "/prosa.v1.RunsService/ChangeRun"
 	// RunsServiceListRunsProcedure is the fully-qualified name of the RunsService's ListRuns RPC.
 	RunsServiceListRunsProcedure = "/prosa.v1.RunsService/ListRuns"
 	// RunsServiceGetRunProcedure is the fully-qualified name of the RunsService's GetRun RPC.
@@ -67,6 +69,9 @@ type RunsServiceClient interface {
 	ForgetMachine(context.Context, *connect.Request[v1.ForgetMachineRequest]) (*connect.Response[v1.ForgetMachineResponse], error)
 	// CreateRun puts a run in the queue of its machine, or saves it for later.
 	CreateRun(context.Context, *connect.Request[v1.CreateRunRequest]) (*connect.Response[v1.CreateRunResponse], error)
+	// ChangeRun replaces what a saved run asks for, and starts it unless it is
+	// saved again.
+	ChangeRun(context.Context, *connect.Request[v1.ChangeRunRequest]) (*connect.Response[v1.ChangeRunResponse], error)
 	// ListRuns returns runs, the last active first.
 	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
 	// GetRun returns a run with what was asked and what changed.
@@ -108,6 +113,12 @@ func NewRunsServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(runsServiceMethods.ByName("CreateRun")),
 			connect.WithClientOptions(opts...),
 		),
+		changeRun: connect.NewClient[v1.ChangeRunRequest, v1.ChangeRunResponse](
+			httpClient,
+			baseURL+RunsServiceChangeRunProcedure,
+			connect.WithSchema(runsServiceMethods.ByName("ChangeRun")),
+			connect.WithClientOptions(opts...),
+		),
 		listRuns: connect.NewClient[v1.ListRunsRequest, v1.ListRunsResponse](
 			httpClient,
 			baseURL+RunsServiceListRunsProcedure,
@@ -146,6 +157,7 @@ type runsServiceClient struct {
 	listMachines  *connect.Client[v1.ListMachinesRequest, v1.ListMachinesResponse]
 	forgetMachine *connect.Client[v1.ForgetMachineRequest, v1.ForgetMachineResponse]
 	createRun     *connect.Client[v1.CreateRunRequest, v1.CreateRunResponse]
+	changeRun     *connect.Client[v1.ChangeRunRequest, v1.ChangeRunResponse]
 	listRuns      *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
 	getRun        *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
 	replyToRun    *connect.Client[v1.ReplyToRunRequest, v1.ReplyToRunResponse]
@@ -166,6 +178,11 @@ func (c *runsServiceClient) ForgetMachine(ctx context.Context, req *connect.Requ
 // CreateRun calls prosa.v1.RunsService.CreateRun.
 func (c *runsServiceClient) CreateRun(ctx context.Context, req *connect.Request[v1.CreateRunRequest]) (*connect.Response[v1.CreateRunResponse], error) {
 	return c.createRun.CallUnary(ctx, req)
+}
+
+// ChangeRun calls prosa.v1.RunsService.ChangeRun.
+func (c *runsServiceClient) ChangeRun(ctx context.Context, req *connect.Request[v1.ChangeRunRequest]) (*connect.Response[v1.ChangeRunResponse], error) {
+	return c.changeRun.CallUnary(ctx, req)
 }
 
 // ListRuns calls prosa.v1.RunsService.ListRuns.
@@ -201,6 +218,9 @@ type RunsServiceHandler interface {
 	ForgetMachine(context.Context, *connect.Request[v1.ForgetMachineRequest]) (*connect.Response[v1.ForgetMachineResponse], error)
 	// CreateRun puts a run in the queue of its machine, or saves it for later.
 	CreateRun(context.Context, *connect.Request[v1.CreateRunRequest]) (*connect.Response[v1.CreateRunResponse], error)
+	// ChangeRun replaces what a saved run asks for, and starts it unless it is
+	// saved again.
+	ChangeRun(context.Context, *connect.Request[v1.ChangeRunRequest]) (*connect.Response[v1.ChangeRunResponse], error)
 	// ListRuns returns runs, the last active first.
 	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
 	// GetRun returns a run with what was asked and what changed.
@@ -236,6 +256,12 @@ func NewRunsServiceHandler(svc RunsServiceHandler, opts ...connect.HandlerOption
 		RunsServiceCreateRunProcedure,
 		svc.CreateRun,
 		connect.WithSchema(runsServiceMethods.ByName("CreateRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runsServiceChangeRunHandler := connect.NewUnaryHandler(
+		RunsServiceChangeRunProcedure,
+		svc.ChangeRun,
+		connect.WithSchema(runsServiceMethods.ByName("ChangeRun")),
 		connect.WithHandlerOptions(opts...),
 	)
 	runsServiceListRunsHandler := connect.NewUnaryHandler(
@@ -276,6 +302,8 @@ func NewRunsServiceHandler(svc RunsServiceHandler, opts ...connect.HandlerOption
 			runsServiceForgetMachineHandler.ServeHTTP(w, r)
 		case RunsServiceCreateRunProcedure:
 			runsServiceCreateRunHandler.ServeHTTP(w, r)
+		case RunsServiceChangeRunProcedure:
+			runsServiceChangeRunHandler.ServeHTTP(w, r)
 		case RunsServiceListRunsProcedure:
 			runsServiceListRunsHandler.ServeHTTP(w, r)
 		case RunsServiceGetRunProcedure:
@@ -305,6 +333,10 @@ func (UnimplementedRunsServiceHandler) ForgetMachine(context.Context, *connect.R
 
 func (UnimplementedRunsServiceHandler) CreateRun(context.Context, *connect.Request[v1.CreateRunRequest]) (*connect.Response[v1.CreateRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.RunsService.CreateRun is not implemented"))
+}
+
+func (UnimplementedRunsServiceHandler) ChangeRun(context.Context, *connect.Request[v1.ChangeRunRequest]) (*connect.Response[v1.ChangeRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.RunsService.ChangeRun is not implemented"))
 }
 
 func (UnimplementedRunsServiceHandler) ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error) {
