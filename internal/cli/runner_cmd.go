@@ -342,7 +342,7 @@ func runRunnerStatus(cmd *cobra.Command, _ []string) error {
 		time.Sleep(100 * time.Millisecond)
 		st, on = runner.ReadStatus(dir)
 	}
-	agents := runner.FindAgents(ctx, c)
+	agents := runner.FindAgents(ctx, c, st, on)
 	if g.JSON {
 		return json.NewEncoder(os.Stdout).Encode(runnerStatusJSON{On: on, Stays: installed, Problem: st.Problem, Config: c, Agents: agents})
 	}

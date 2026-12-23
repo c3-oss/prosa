@@ -162,13 +162,13 @@ func (r *Runner) poll(ctx context.Context) {
 				continue
 			}
 			there = false
-			r.status(explain(err))
+			r.status(ctx, explain(err))
 			r.Log.Warn("the server does not answer, trying again", "err", err, "in", pause)
 			sleep(ctx, pause)
 			pause = min(pause*2, 30*time.Second)
 			continue
 		}
-		r.status("")
+		r.status(ctx, "")
 		pause, done, there = time.Second, nil, true
 		for _, o := range res.Msg.Orders {
 			if r.take(ctx, o) {
@@ -219,8 +219,8 @@ func explain(err error) string {
 	return "The server does not answer: " + err.Error()
 }
 
-func (r *Runner) status(problem string) {
-	_ = writeJSON(r.disk.path("status.json"), Status{At: time.Now().UTC(), Problem: problem})
+func (r *Runner) status(ctx context.Context, problem string) {
+	_ = writeJSON(r.disk.path("status.json"), Status{At: time.Now().UTC(), Problem: problem, Agents: r.finder.agents(ctx, Config{})})
 }
 
 func (r *Runner) offer(ctx context.Context, conf Config) *prosav1.Machine {

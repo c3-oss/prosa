@@ -162,6 +162,9 @@ func (d disk) spend(usd float64) {
 type Status struct {
 	At      time.Time `json:"at"`
 	Problem string    `json:"problem,omitempty"`
+	// Agents are what the runner found, allowed or not. A terminal may have
+	// another PATH and find others.
+	Agents []*prosav1.MachineAgent `json:"agents,omitempty"`
 }
 
 // ReadStatus tells how the runner of this machine is doing. On says whether

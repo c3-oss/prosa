@@ -188,9 +188,14 @@ func (f *finder) forget() {
 	f.mu.Unlock()
 }
 
-// FindAgents lists the agents on this machine that conf allows.
-func FindAgents(ctx context.Context, conf Config) []*prosav1.MachineAgent {
-	return (&finder{}).agents(ctx, conf)
+// FindAgents lists the agents on this machine that conf allows: the ones that
+// the runner knows when it is on, or else the ones that are found here.
+func FindAgents(ctx context.Context, conf Config, st Status, on bool) []*prosav1.MachineAgent {
+	f := &finder{}
+	if on && len(st.Agents) > 0 {
+		f.found, f.at = st.Agents, time.Now()
+	}
+	return f.agents(ctx, conf)
 }
 
 var number = regexp.MustCompile(`\d+(\.\d+)+`)

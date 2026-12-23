@@ -287,6 +287,11 @@ func TestTheMachineRefusesWhatItDoesNotAllow(t *testing.T) {
 
 func TestAStartHappensOnce(t *testing.T) {
 	l := newLab(t, nil)
+	require.Eventually(t, func() bool {
+		st, on := ReadStatus(filepath.Join(l.home, "prosa", "runner"))
+		found := FindAgents(t.Context(), DefaultConfig(), st, on)
+		return on && len(found) == 1 && len(FindAgents(t.Context(), Config{Agents: []string{"codex"}}, st, on)) == 0
+	}, 5*time.Second, 20*time.Millisecond, "a terminal shows what the runner found")
 	l.ask("once00001", runs.Look, "say hello", nil)
 	done := l.wait("once00001", in(runs.Done)).Run
 	l.stop()
