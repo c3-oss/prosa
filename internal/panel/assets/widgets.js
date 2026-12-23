@@ -263,20 +263,6 @@
     toggle.setAttribute('aria-expanded', String(open));
   });
 
-  // --- mark the device in view ---------------------------------------------------
-  const devices = [...document.querySelectorAll('.fleet-device')];
-  const inView = new Set();
-  const spy = new IntersectionObserver(entries => {
-    entries.forEach(e => (e.isIntersecting ? inView.add(e.target) : inView.delete(e.target)));
-    const current = devices.find(d => inView.has(d));
-    if (!current) return;
-    document.querySelectorAll('.page-devices .side-item').forEach(a => {
-      if (a.hash === `#${current.id}`) a.setAttribute('aria-current', 'true');
-      else a.removeAttribute('aria-current');
-    });
-  }, { rootMargin: '-20% 0px -60% 0px' });
-  devices.forEach(d => spy.observe(d));
-
   // --- actions that cannot be undone ----------------------------------------------
   document.addEventListener('submit', ev => {
     const question = ev.target.dataset.confirm;

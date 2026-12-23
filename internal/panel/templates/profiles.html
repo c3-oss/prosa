@@ -3,10 +3,7 @@
 
 {{define "content"}}
 <div class="page page-fleet">
-  <header class="head">
-    <h1>Profiles</h1>
-    {{template "filters" .Filters}}
-  </header>
+  <header class="head">{{template "filters" .Filters}}</header>
 
   <div class="fleet">
     <nav class="fleet-list" aria-label="Profiles">
@@ -23,7 +20,7 @@
     <div class="stack">
       {{with .Overview}}
         <header class="fleet-head">
-          <div><h2>All profiles</h2><p>A profile is one account of an agent, such as a second Claude Code login.</p></div>
+          <div><h1>All profiles</h1><p>A profile is one account of an agent, such as a second Claude Code login.</p></div>
         </header>
         {{if not .HasData}}
           {{template "nothing" (list "No sessions match." $.Filters)}}
@@ -61,8 +58,8 @@
           </table>
         </section>
 
-        <section class="sheet">
-          {{template "sheet-head" (list "By device" "Every name opens its sessions.")}}
+        {{if .ManyDevices}}<details class="sheet by-device">
+          <summary class="link-btn">Show by device</summary>
           <div class="table-scroll"><table class="table fleet-devices">
             <thead><tr><th class="fleet-on">Device</th><th class="fleet-agent">Agent</th><th class="fleet-profile">Profile</th><th class="n">Sessions</th><th class="n">Tokens</th><th class="n">Spend</th><th class="n fleet-wide">Last active</th></tr></thead>
             <tbody>
@@ -79,7 +76,7 @@
               {{end}}
             </tbody>
           </table></div>
-        </section>
+        </details>{{end}}
         {{end}}
         {{end}}
       {{end}}
@@ -88,7 +85,7 @@
         <header class="fleet-head">
           {{.Mark}}
           <div>
-            <h2>{{.Name}}</h2>
+            <h1>{{.Name}}</h1>
             <p>{{.Agent}}{{if .On}} on {{.On}}{{end}}.{{if .Last}} Last used <time title="{{.LastFull}}">{{.Last}}</time>.{{end}}{{if .Standing}} {{.Standing}}.{{end}}</p>
           </div>
           {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
@@ -112,8 +109,8 @@
             {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{pluralize .MoreProjects "more project" "more projects"}}</a></p>{{end}}
           </section>
           <div class="stack">
-            <section class="sheet">{{template "sheet-head" (list "Models")}}{{template "bars" .Models}}</section>
-            <section class="sheet">{{template "sheet-head" (list "Devices")}}{{template "bars" .Devices}}</section>
+            {{if gt (len .Models) 1}}<section class="sheet">{{template "sheet-head" (list "Models")}}{{template "bars" .Models}}</section>{{end}}
+            {{if gt (len .Devices) 1}}<section class="sheet">{{template "sheet-head" (list "Devices")}}{{template "bars" .Devices}}</section>{{end}}
           </div>
         </div>
 

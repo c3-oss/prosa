@@ -31,8 +31,8 @@ type deviceDetail struct {
 	Latest                       []sessionLine
 }
 
-// handleDevices renders every device beside a list that jumps to each. The
-// server returns all of them regardless of who asks.
+// handleDevices renders one device beside the list of all: the one that
+// ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.clients.Devices.List(r.Context(),
 		connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
@@ -48,9 +48,13 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)
+	at := max(0, slices.IndexFunc(devices, func(d deviceDetail) bool { return d.ID == r.URL.Query().Get("device") }))
 	list := make([]sideItem, 0, len(devices))
-	for _, d := range devices {
-		link := sideItem{Name: d.Name, Note: "synced " + d.LastSync, Value: d.InWindow, URL: "#device-" + d.ID}
+	for i, d := range devices {
+		link := sideItem{
+			Name: d.Name, Note: "synced " + d.LastSync, Value: d.InWindow, Current: i == at,
+			URL: withQuery("/devices", url.Values{"last": {last}, "device": {d.ID}}),
+		}
 		switch {
 		case d.Revoked:
 			link.Note = "revoked"
@@ -65,11 +69,15 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 	}
 	filters := newPageFilters(r, "/devices", last, nil, defaultLast)
 	for i := range filters.Windows {
-		filters.Windows[i].URL = "/devices?last=" + filters.Windows[i].Value
+		filters.Windows[i].URL = withQuery("/devices", url.Values{"last": {filters.Windows[i].Value}, "device": r.URL.Query()["device"]})
+	}
+	var one *deviceDetail
+	if len(devices) > 0 {
+		one = &devices[at]
 	}
 	p.render(w, r, "devices", map[string]any{
 		"Title": "Devices", "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice,
-		"Filters": filters, "List": list, "Devices": devices, "Window": windowTitle(last),
+		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(last),
 	})
 }
 
@@ -169,5 +177,5 @@ func (p *Panel) handleDevicesAction(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/devices?notice=updated", http.StatusSeeOther)
+	http.Redirect(w, r, "/devices?notice=updated&device="+url.QueryEscape(id), http.StatusSeeOther)
 }

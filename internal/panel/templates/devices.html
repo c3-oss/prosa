@@ -3,86 +3,83 @@
 
 {{define "content"}}
 <div class="page page-fleet page-devices">
-  <header class="head">
-    <h1>Devices</h1>
-    {{if .Devices}}{{template "filters" .Filters}}{{end}}
-  </header>
   {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 
-  {{if not .Devices}}
-    <p class="empty empty-page">No devices yet. Run <code>prosa login</code> on a machine to add it.</p>
+  {{if not .Device}}
+    <header class="head"><h1>No devices yet</h1></header>
+    <p class="empty empty-page">Run <code>prosa login</code> on a machine to add it.</p>
   {{else}}
-  <div class="fleet">
-    <nav class="fleet-list" aria-label="Devices">
+  <header class="head">{{template "filters" .Filters}}</header>
+  <div class="fleet{{if eq (len .List) 1}} is-alone{{end}}">
+    {{if gt (len .List) 1}}<nav class="fleet-list" aria-label="Devices">
       <ul class="side-list">{{range .List}}{{template "side-item" .}}{{end}}</ul>
-      <p class="note">Revoking a device stops its access and keeps the sessions it already sent.</p>
-    </nav>
+    </nav>{{end}}
 
-    <div class="stack">
-      {{range .Devices}}
-        <article class="stack fleet-device{{if .Revoked}} is-revoked{{end}}" id="device-{{.ID}}" aria-label="{{.Name}}">
-          <header class="fleet-head rename-cell" data-rename-id="{{.ID}}">
-            <div>
-              <span class="rename-view">
-                <h2>{{.Name}}</h2>
-                <button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} Rename</button>
-              </span>
-              <form method="post" action="/devices/{{.ID}}/rename" class="rename-form" hidden>
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input class="input" name="friendly_name" value="{{.Friendly}}" aria-label="Device name" autocomplete="off" required>
-                <button class="btn btn-primary" type="submit">Save</button>
-                <button type="button" class="btn btn-quiet rename-cancel">Cancel</button>
-              </form>
-              <p><a href="{{.AllTimeURL}}">{{.Sessions}} sessions</a> in all.</p>
-            </div>
-            {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
-            {{if .Revoked}}<span class="tag is-bad">Revoked</span>{{else}}
-              <form method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its token stops working and it can no longer send sessions.">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="btn btn-danger" type="submit">Revoke</button>
-              </form>
-            {{end}}
-          </header>
+    {{with .Device}}
+      <article class="stack fleet-device{{if .Revoked}} is-revoked{{end}}" aria-label="{{.Name}}">
+        <header class="fleet-head rename-cell" data-rename-id="{{.ID}}">
+          <div>
+            <span class="rename-view">
+              <h1>{{.Name}}</h1>
+              <button type="button" class="btn btn-quiet rename-edit">{{template "i-pencil"}} Rename</button>
+              {{if .Revoked}}<span class="tag is-bad">Revoked</span>{{end}}
+            </span>
+            <form method="post" action="/devices/{{.ID}}/rename" class="rename-form" hidden>
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input class="input" name="friendly_name" value="{{.Friendly}}" aria-label="Device name" autocomplete="off" required>
+              <button class="btn btn-primary" type="submit">Save</button>
+              <button type="button" class="btn btn-quiet rename-cancel">Cancel</button>
+            </form>
+            <p>{{if .SyncedAt}}Last sync <time title="{{.SyncedAt}}">{{.LastSync}}</time>.{{else}}Never synced.{{end}} <a href="{{.AllTimeURL}}">{{.Sessions}} sessions</a> in all.</p>
+          </div>
+          {{if .Started}}<a class="btn" href="{{.SessionsURL}}">See its sessions</a>{{end}}
+        </header>
 
+        {{if not .HasData}}<p class="sheet empty">No sessions from this device in this window.</p>{{else}}
+        {{template "figures" .Figures}}
+
+        {{if not .Started}}{{template "none-started" "on this device"}}{{else}}
+        <section class="sheet">
+          {{template "sheet-head" (list "Sessions by agent" (commas .Trend.Bucket .Trend.Note))}}
+          {{if gt (len .Trend.Legend) 1}}{{template "legend" .Trend.Legend}}{{end}}
+          {{template "chart" (list .Trend.Chart.Plot "Sessions over time by agent" .ID)}}
+        </section>
+
+        <div class="pair{{if gt (len .Profiles) 1}} pair-wide-left{{else}} is-alone{{end}}">
+          <section class="sheet">
+            {{template "sheet-head" (list "Projects")}}
+            <div class="project-list" data-by="sessions" role="table" aria-label="Projects">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
+          </section>
+          {{if gt (len .Profiles) 1}}<section class="sheet">
+            {{template "sheet-head" (list "Profiles")}}
+            {{template "bars" .Profiles}}
+          </section>{{end}}
+        </div>
+
+        {{if .Latest}}
+          <section class="sheet">
+            {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
+            {{template "dated-sessions" .Latest}}
+          </section>
+        {{end}}
+        {{end}}
+        {{end}}
+
+        <section class="sheet device-access">
+          {{template "sheet-head" (list "This device")}}
           <dl class="facts fleet-facts">
-            <div><dt>Last sync</dt><dd>{{.LastSync}}{{if .SyncedAt}} <small>{{.SyncedAt}}</small>{{end}}</dd></div>
-            <div><dt>Added</dt><dd>{{or .Added "unknown"}}</dd></div>
             <div><dt>Hostname</dt><dd>{{or .Hostname "unknown"}}</dd></div>
+            <div><dt>Added</dt><dd>{{or .Added "unknown"}}</dd></div>
             <div><dt>Device ID</dt><dd class="mono">{{.ID}}</dd></div>
           </dl>
-
-          {{if not .HasData}}<p class="sheet empty">No sessions from this device in this window.</p>{{else}}
-          {{template "figures" .Figures}}
-
-          {{if not .Started}}{{template "none-started" "on this device"}}{{else}}
-          <section class="sheet">
-            {{template "sheet-head" (list "Sessions by agent" (commas .Trend.Bucket .Trend.Note))}}
-            {{template "legend" .Trend.Legend}}
-            {{template "chart" (list .Trend.Chart.Plot "Sessions over time by agent" .ID)}}
-          </section>
-
-          <div class="pair pair-wide-left">
-            <section class="sheet">
-              {{template "sheet-head" (list "Projects")}}
-              <div class="project-list" data-by="sessions" role="table" aria-label="Projects">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
-            </section>
-            <section class="sheet">
-              {{template "sheet-head" (list "Profiles")}}
-              {{template "bars" .Profiles}}
-            </section>
-          </div>
-
-          {{if .Latest}}
-            <section class="sheet">
-              {{template "sheet-head" (list "Latest sessions" "Without subagents.")}}
-              {{template "dated-sessions" .Latest}}
-            </section>
-          {{end}}
-          {{end}}
-          {{end}}
-        </article>
-      {{end}}
-    </div>
+          {{if not .Revoked}}<form class="setting-row" method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its token stops working and it can no longer send sessions.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <p>Revoking stops its access and keeps the sessions it already sent.</p>
+            <button class="btn btn-danger" type="submit">Revoke</button>
+          </form>{{end}}
+        </section>
+      </article>
+    {{end}}
   </div>
   {{end}}
 </div>

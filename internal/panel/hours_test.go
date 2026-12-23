@@ -279,7 +279,7 @@ func TestPagesShowHoursWhenNothingStarted(t *testing.T) {
 		require.Contains(t, body, "30m", page)
 		if strings.HasPrefix(page, "/projects") {
 			require.Regexp(t, `class="place-locator">\s*<div[^>]*>\s*<`, body, "the map is drawn by hours")
-		} else {
+		} else if strings.HasPrefix(page, "/profiles") {
 			require.Contains(t, body, `<span class="side-value">30m</span>`, page)
 		}
 	}

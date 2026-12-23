@@ -41,6 +41,10 @@
   align-items: start;
 }
 
+.pair.is-alone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .pair-wide-left {
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
 }

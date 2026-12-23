@@ -31,13 +31,7 @@ func TestDeviceNamesTellTwinsApart(t *testing.T) {
 func TestDeviceLinksMeanOneDevice(t *testing.T) {
 	p := newFleetPanel(t, nil,
 		&prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"}, &prosav1.Device{Id: "dev-2", FriendlyName: "Laptop"})
-	for page, want := range map[string]string{
-		"/profiles":                          `/sessions?device=dev-1&last=30d`,
-		"/profiles?agent=codex&profile=work": `/sessions?agent=codex&device=dev-1&last=30d&profile=work`,
-		"/devices":                           `/sessions?device=dev-1&last=30d`,
-	} {
-		require.Contains(t, html.UnescapeString(getPage(t, p, page)), want, page)
-	}
+	require.Contains(t, html.UnescapeString(getPage(t, p, "/devices?device=dev-1")), `/sessions?device=dev-1&last=30d`)
 }
 
 func TestProjectPageListsTwinDevicesApart(t *testing.T) {
