@@ -442,6 +442,11 @@ func TestSentencesNameTheFinding(t *testing.T) {
 	require.Equal(t, "A and B each ran 50% of your sessions.", plain(modelSentence(en, []modelUse{{"A", 1, 0}, {"B", 1, 0}})))
 	require.Equal(t, "A ran 60% of your sessions, ahead of B with 40%.", plain(modelSentence(en, models)))
 
+	same := []*fact{{Model: "claude-haiku-4-5"}, {Model: "claude-haiku-4-5"}, {Model: "claude-haiku-4-5-20251001"}}
+	require.Equal(t, []modelUse{{"Haiku 4.5", 3, 10}}, modelUses(en, same, map[string]float64{"claude-haiku-4-5": 1, "claude-haiku-4-5-20251001": 9}))
+	require.Equal(t, "Nearly all of your sessions", shareWords(en, .999))
+	require.Equal(t, "All of your sessions", shareWords(en, 1))
+
 	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions, up from 40% in the 30 days before.", plain(delegationSentence(en, 9, .68, .4, "30d")))
 	require.Equal(t, "Subagents used 68% of your tokens in 9 sessions.", plain(delegationSentence(en, 9, .68, .66, "30d")))
 	require.Equal(t, "Subagents used 68% of your tokens in 1 session.", plain(delegationSentence(en, 1, .68, -1, "all")))

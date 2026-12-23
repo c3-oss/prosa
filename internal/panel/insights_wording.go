@@ -24,7 +24,7 @@ func sentences(parts ...template.HTML) template.HTML {
 // shareWords turns a share of the sessions into everyday words.
 func shareWords(l *i18n.Locale, share float64) string {
 	switch {
-	case share >= .995:
+	case share >= 1:
 		return l.T("All of your sessions // before: start between 2 PM and 6 PM")
 	case share >= .85:
 		return l.T("Nearly all of your sessions // before: start between 2 PM and 6 PM")
