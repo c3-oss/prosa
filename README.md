@@ -10,7 +10,9 @@
 > A conversation, a chat, an informal exchange of ideas.
 > Prosa lets you have a conversation with your own work history.
 
-![prosa-panel — Home dashboard](docs/panel/screenshots/home-overview.png)
+[![Home in the web panel: the last year and each day's work](docs/panel/screenshots/home-overview.png)](docs/panel/screenshots/home-overview.png)
+
+<p align="center"><a href="#screenshots">More screenshots</a></p>
 
 `prosa` turns scattered Claude Code, Codex, Cursor, Gemini, Antigravity,
 Hermes, Grok Build, and OpenCode session histories into one local, searchable
@@ -27,6 +29,57 @@ agents and models, using which tools, taking how long, costing roughly what.
 [rel-url]: https://github.com/c3-oss/prosa/actions/workflows/release.yml
 [tag-shield]: https://img.shields.io/github/tag/c3-oss/prosa.svg?logo=git&logoColor=FFF&style=flat-square
 [tag-url]: https://github.com/c3-oss/prosa/releases
+
+
+## Screenshots
+
+The web panel, with made-up data. Select an image to open it at full size.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/calendar-week.png"><img src="docs/panel/screenshots/calendar-week.png" alt="Home as a calendar: a week of work"></a><br>
+      <b>Calendar.</b> Home by day, week, month or year.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/sessions-detail.png"><img src="docs/panel/screenshots/sessions-detail.png" alt="An open session: transcript, tool calls and subagents"></a><br>
+      <b>A session.</b> Its transcript, tool calls and subagents.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/projects-map.png"><img src="docs/panel/screenshots/projects-map.png" alt="Projects as a map by region"></a><br>
+      <b>Projects.</b> A map where size is the work you put in.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/sessions-search.png"><img src="docs/panel/screenshots/sessions-search.png" alt="Search results with filters and a map of where they are"></a><br>
+      <b>Search.</b> Every prompt and answer, with filters.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/insights-summary.png"><img src="docs/panel/screenshots/insights-summary.png" alt="Insights: one finding per topic"></a><br>
+      <b>Insights.</b> When you work, on which models, at what cost.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/profiles.png"><img src="docs/panel/screenshots/profiles.png" alt="Profiles: every account of an agent side by side"></a><br>
+      <b>Profiles.</b> Every account of an agent, side by side.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/insights-round.png"><img src="docs/panel/screenshots/insights-round.png" alt="Insights in the Night map theme with round shapes"></a><br>
+      <b>Night map, Round.</b> The same page in another look.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/panel/screenshots/settings.png"><img src="docs/panel/screenshots/settings.png" alt="Settings: two shapes and twelve themes"></a><br>
+      <b>Settings.</b> Two shapes, and every theme works with both.
+    </td>
+  </tr>
+</table>
+
+[`docs/panel/screens.md`](docs/panel/screens.md) goes through every screen, and
+[Self-hosting](#self-hosting-server--panel) says how to run the panel.
 
 
 ## What prosa is — and isn't

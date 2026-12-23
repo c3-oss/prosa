@@ -251,6 +251,8 @@ One block per device, and a list on the left that jumps to it.
 
 ## Settings `/settings`
 
+![Settings: two shapes and twelve themes](screenshots/settings.png)
+
 - **Account**: the signed-in email and Log out.
 - **Shape**: Sharp or Round.
 - **Theme**: twelve, each previewed in its own colors.
@@ -261,6 +263,8 @@ One block per device, and a list on the left that jumps to it.
 
 Shape and theme apply at once and are saved for the owner, so every browser
 gets them.
+
+![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
 ---
 
