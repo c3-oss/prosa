@@ -207,7 +207,7 @@ var errNotYours = connect.NewError(connect.CodePermissionDenied, errors.New("thi
 
 // errElsewhere refuses one of the same person in another organization, so that
 // work sent from here never reaches the people there. The CLI goes on after it.
-var errElsewhere = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is in another organization of yours, and stays there"))
+var errElsewhere = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is in another organization, and stays there"))
 
 // pushAlreadyCurrent reports whether the server has this content.
 func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, caller auth.Caller, sess *prosav1.Session) (bool, error) {
@@ -389,6 +389,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := stillIn(ctx, tx, caller); err != nil {
+		return nil, err
+	}
 	// SetPrivate waits for this, so that no subagent arrives while it looks.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(4, hashtext($1))`, caller.Person); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -441,7 +444,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if oldParent != sess.ParentSessionId {
-		if err := touchSync(ctx, tx, oldParent); err != nil {
+		if err := touchSync(ctx, tx, caller, oldParent); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
@@ -456,6 +459,25 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
+}
+
+// stillIn refuses a device that lost its access while it was sending. Someone who
+// removes it, or deletes its sessions, waits for this push or comes before it.
+func stillIn(ctx context.Context, tx pgx.Tx, caller auth.Caller) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, caller.Organization); err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	var in bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM devices d JOIN organization_people op USING (organization_id, person_id)
+		WHERE d.id = $1 AND d.organization_id = $2 AND d.person_id = $3 AND d.revoked_at IS NULL AND op.left_at IS NULL)`,
+		caller.Device, caller.Organization, caller.Person).Scan(&in); err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if !in {
+		return connect.NewError(connect.CodeUnauthenticated, auth.ErrUnknownToken)
+	}
+	return nil
 }
 
 // isNamed reports whether the row of a session is known to name an object, also
@@ -557,7 +579,7 @@ func upsertSession(ctx context.Context, tx pgx.Tx, caller auth.Caller, s *prosav
 			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version,
 			organization_id, person_id, private
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-			COALESCE($7 < (SELECT private_before FROM devices WHERE id = $3), FALSE))
+			COALESCE($7 < (SELECT private_before FROM devices WHERE id = $3), FALSE) OR EXISTS (SELECT 1 FROM deleted_sessions WHERE id = $1))
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
 			device_id         = EXCLUDED.device_id,
@@ -585,6 +607,9 @@ func upsertSession(ctx context.Context, tx pgx.Tx, caller auth.Caller, s *prosav
 		caller.Organization, caller.Person,
 	)
 	if err != nil {
+		return fmt.Errorf("upsert session %s: %w", s.Id, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deleted_sessions WHERE id = $1`, s.Id); err != nil {
 		return fmt.Errorf("upsert session %s: %w", s.Id, err)
 	}
 	return nil
@@ -782,8 +807,10 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 }
 
 // touchSync dates a session that changed because of another one's push.
-func touchSync(ctx context.Context, tx pgx.Tx, sessionID string) error {
-	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2 WHERE session_id = $1`, sessionID, time.Now().UTC()); err != nil {
+func touchSync(ctx context.Context, tx pgx.Tx, caller auth.Caller, sessionID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2
+		WHERE session_id = (SELECT id FROM sessions WHERE id = $1 AND person_id = $3 AND organization_id = $4)`,
+		sessionID, time.Now().UTC(), caller.Person, caller.Organization); err != nil {
 		return fmt.Errorf("touch sync_state %s: %w", sessionID, err)
 	}
 	return nil

@@ -78,7 +78,8 @@ something else. It can be deleted when nobody else is in it.
 An admin can add themselves to a team and so read more. That is on purpose, since
 somebody has to manage the rules, and it is why every change is in the
 **activity**, which everyone in the organization reads. Nothing there can be
-edited.
+edited, and it keeps the names of its time. Members do not see the addresses of
+people who were invited.
 
 ## Where it is applied
 
@@ -90,7 +91,8 @@ another one, and whether that includes sessions. For each call:
    `TestEveryProcedureHasARule`.
 2. The interceptor finds the caller and their `Scope`: whose sessions they read,
    and of whom they see figures. Nothing of this is kept between calls, so a
-   change holds from the next one on. Live events look again before each batch.
+   change holds from the next one on. Live events look again before each batch,
+   and a push again when it saves.
 3. The handler queries through `Scope.Reader`. It puts a common table expression
    named `sessions` before the query, with the allowed rows, and with the columns
    that figures do not have already empty. The tables of turns, tools, kinds,
@@ -115,18 +117,22 @@ and a new one has to be on one of two lists there.
 
 - An **invitation** is for an address, with a role and teams. It opens nothing by
   itself. The person signs in with a verified address, reads who would see their
-  sessions, and accepts or declines.
+  sessions, and accepts or declines. Changing an invitation makes it a new one,
+  so nobody accepts what they did not read.
 - Someone who **leaves** or is removed loses the panel, their devices and their
-  app tokens at once. Their sessions stay, for whoever could see them. An owner
-  can delete those for good. Coming back takes a new invitation and a new login on
+  app tokens at once, and any invitation or login that is not finished. Their
+  sessions stay, for whoever could see them. An owner can delete those for good.
+  The computer still has them, so one that is sent again is Only you. Coming back takes a new invitation and a new login on
   each device.
 - A **device** belongs to one person in one organization. The same computer can
   log in for another one, and gets a second entry. On approval in a shared
-  organization, the person chooses if what the computer has from before is only
-  for them, which is what is marked at first.
+  organization, the person chooses if what the computer has from before, and
+  prosa does not, is only for them. That is what is marked at first.
 - A **session** stays in the organization where it was first sent. After the
   computer logs in to another one, sync says how many it leaves where they are.
-- **Renaming** changes only the name. The activity keeps the names of its time.
+  For that, a device gets the IDs of its person's sessions from the same computer
+  in every organization, also in one they left. It gets nothing else about them.
+- **Renaming** changes only the name.
   **Deleting a team** deletes its rules, so it never shows anyone more.
 - The first person on a server is the owner in `PROSA_OWNER_EMAILS`. Migration
   `0030` gives them everything there was.

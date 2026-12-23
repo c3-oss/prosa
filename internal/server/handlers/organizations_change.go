@@ -40,6 +40,10 @@ func (h *OrganizationsHandler) change(ctx context.Context, do func(change) error
 	before := c.caller.Role
 	return asConnectOrNil(pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
 		c.Tx = tx
+		// The pushes that are being saved go first, and later ones see the change.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(5, hashtext($1))`, c.caller.Organization); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			SELECT op.role FROM organizations o JOIN organization_people op ON op.organization_id = o.id
 			WHERE o.id = $1 AND op.person_id = $2 AND op.left_at IS NULL FOR UPDATE`, c.caller.Organization, c.caller.Person).Scan(&c.caller.Role)
@@ -52,7 +56,12 @@ func (h *OrganizationsHandler) change(ctx context.Context, do func(change) error
 		if c.caller.Role != before {
 			return refuse(connect.CodeAborted, "Your role has just changed. Load the page again.")
 		}
-		return do(c)
+		if err := do(c); err != nil {
+			return err
+		}
+		// A page read during a change must not be remembered as from before it,
+		// for when the change is taken back.
+		return bumpSeen(ctx, tx, c.caller.Organization)
 	}))
 }
 
@@ -64,7 +73,7 @@ func asConnectOrNil(err error) error {
 }
 
 // log adds to the activity of the organization. detail are pairs of a key and a
-// value, the names as they are now.
+// value, the names as they are now, also of who does it.
 func (c change) log(ctx context.Context, action string, detail ...string) error {
 	values := map[string]string{}
 	for i := 0; i+1 < len(detail); i += 2 {
@@ -72,7 +81,9 @@ func (c change) log(ctx context.Context, action string, detail ...string) error 
 			values[detail[i]] = detail[i+1]
 		}
 	}
-	_, err := c.Exec(ctx, `INSERT INTO organization_activity(organization_id, person_id, action, detail) VALUES ($1, $2, $3, $4)`,
+	_, err := c.Exec(ctx, `INSERT INTO organization_activity(organization_id, person_id, action, detail)
+		SELECT $1, p.id, $3, $4::jsonb || jsonb_build_object('by', COALESCE(NULLIF(p.name, ''), (SELECT MIN(email) FROM person_emails WHERE person_id = p.id), ''))
+		FROM people p WHERE p.id = $2`,
 		c.caller.Organization, c.caller.Person, action, values)
 	return err
 }
@@ -191,7 +202,7 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 	c := change{caller: auth.CallerFrom(ctx)}
 	err := pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
 		c.Tx = tx
-		gone := refuse(connect.CodeNotFound, "This invitation is gone.")
+		gone := refuse(connect.CodeNotFound, "This invitation is gone, or has changed. Load the page again.")
 		// The lock on the organization comes first, as in every change.
 		err := tx.QueryRow(ctx, `SELECT o.id FROM invitations i JOIN organizations o ON o.id = i.organization_id
 			WHERE i.id = $1 AND i.email IN (SELECT email FROM person_emails WHERE person_id = $2) FOR UPDATE OF o`, req.Msg.Id, c.caller.Person).Scan(&c.caller.Organization)
@@ -222,10 +233,13 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return nil
+		if err := c.dropInvitations(ctx, c.caller.Person); err != nil || tag.RowsAffected() == 0 {
+			return err
 		}
 		if err := c.setTeams(ctx, c.caller.Person, teams); err != nil {
+			return err
+		}
+		if err := bumpSeen(ctx, tx, c.caller.Organization); err != nil {
 			return err
 		}
 		return c.log(ctx, "person.joined", "role", role)
@@ -274,11 +288,12 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 		if here {
 			return refuse(connect.CodeAlreadyExists, "%s is already in the organization.", email)
 		}
-		// Inviting again changes what the invitation says. An admin must not do
-		// that to the one an owner gave a new owner.
+		// Inviting again changes what the invitation says, so it gets another ID:
+		// nobody accepts what they did not read. An admin must not do that to the
+		// one an owner gave a new owner.
 		id := newID("invitation")
 		err = c.QueryRow(ctx, `INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT (organization_id, email) DO UPDATE SET role = EXCLUDED.role, team_ids = EXCLUDED.team_ids, invited_by = EXCLUDED.invited_by, created_at = NOW()
+			ON CONFLICT (organization_id, email) DO UPDATE SET id = EXCLUDED.id, role = EXCLUDED.role, team_ids = EXCLUDED.team_ids, invited_by = EXCLUDED.invited_by, created_at = NOW()
 			WHERE invitations.role <> 'owner' OR $7
 			RETURNING id`, id, c.caller.Organization, email, req.Msg.Role, teams, c.caller.Person, c.caller.Role == auth.RoleOwner).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -367,6 +382,14 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&prosav1.OrganizationsServiceUpdatePersonResponse{}), err
 }
 
+// dropInvitations takes back those to any address of a person, so that none is
+// left to come back with.
+func (c change) dropInvitations(ctx context.Context, person string) error {
+	_, err := c.Exec(ctx, `DELETE FROM invitations WHERE organization_id = $1 AND email IN (SELECT email FROM person_emails WHERE person_id = $2)`,
+		c.caller.Organization, person)
+	return err
+}
+
 // leave ends the access of a person. Their sessions and teams stay, so that the
 // sessions stay visible to those who saw them.
 func (c change) leave(ctx context.Context, person string) error {
@@ -375,12 +398,13 @@ func (c change) leave(ctx context.Context, person string) error {
 		`UPDATE device_tokens SET revoked_at = NOW() WHERE revoked_at IS NULL AND device_id IN (SELECT id FROM devices WHERE organization_id = $1 AND person_id = $2)`,
 		`UPDATE devices SET revoked_at = NOW() WHERE revoked_at IS NULL AND organization_id = $1 AND person_id = $2`,
 		`UPDATE app_tokens SET revoked_at = NOW() WHERE revoked_at IS NULL AND organization_id = $1 AND person_id = $2`,
+		`UPDATE auth_codes SET state = 'EXPIRED' WHERE state = 'APPROVED' AND organization_id = $1 AND person_id = $2`,
 	} {
 		if _, err := c.Exec(ctx, q, c.caller.Organization, person); err != nil {
 			return err
 		}
 	}
-	return nil
+	return c.dropInvitations(ctx, person)
 }
 
 func (h *OrganizationsHandler) RemovePerson(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceRemovePersonRequest]) (*connect.Response[prosav1.OrganizationsServiceRemovePersonResponse], error) {
@@ -564,9 +588,6 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 		if uris, out.Deleted, err = c.deleteSessions(ctx, req.Msg.PersonId); err != nil {
 			return err
 		}
-		if err := bumpSeen(ctx, c.Tx, c.caller.Organization); err != nil {
-			return err
-		}
 		return c.log(ctx, "sessions.deleted", "person", m.name, "sessions", fmt.Sprint(out.Deleted))
 	})
 	if err != nil {
@@ -577,7 +598,8 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 }
 
 // deleteSessions deletes the sessions of a person, or of all of them, and returns
-// the raw files to remove once that is certain.
+// the raw files to remove once that is certain. The computer still has them, and
+// may send them to another organization, so what comes again is Only you.
 func (c change) deleteSessions(ctx context.Context, person string) (uris []string, seen int32, err error) {
 	_, err = collect(ctx, c.Tx, func(row pgx.CollectableRow) (struct{}, error) {
 		var uri string
@@ -588,7 +610,9 @@ func (c change) deleteSessions(ctx context.Context, person string) (uris []strin
 			seen++
 		}
 		return struct{}{}, err
-	}, `DELETE FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2) RETURNING raw_uri, private`, c.caller.Organization, person)
+	}, `WITH gone AS (DELETE FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2) RETURNING id, raw_uri, private),
+		noted AS (INSERT INTO deleted_sessions(id) SELECT id FROM gone ON CONFLICT DO NOTHING)
+		SELECT raw_uri, private FROM gone`, c.caller.Organization, person)
 	return uris, seen, err
 }
 

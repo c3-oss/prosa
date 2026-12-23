@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -403,6 +404,7 @@ func (h *OrganizationsHandler) ListActivity(ctx context.Context, req *connect.Re
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	caller := auth.CallerFrom(ctx)
 	out := &prosav1.OrganizationsServiceListActivityResponse{}
 	var err error
 	out.Activity, err = collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.Activity, error) {
@@ -410,14 +412,19 @@ func (h *OrganizationsHandler) ListActivity(ctx context.Context, req *connect.Re
 		var at time.Time
 		var name, email string
 		err := row.Scan(&a.Id, &at, &a.Action, &a.Detail, &name, &email)
-		a.At, a.Person = timestamppb.New(at), auth.NameOf(name, email)
+		a.At, a.Person = timestamppb.New(at), cmp.Or(a.Detail["by"], auth.NameOf(name, email))
+		delete(a.Detail, "by")
+		// Only those who invite see the addresses of who has not come yet.
+		if caller.Role == auth.RoleMember {
+			delete(a.Detail, "email")
+		}
 		return &a, err
 	}, `
 		SELECT a.id, a.at, a.action, a.detail, COALESCE(p.name, ''),
 		       COALESCE((SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '')
 		FROM organization_activity a LEFT JOIN people p ON p.id = a.person_id
 		WHERE a.organization_id = $1 AND ($2 = 0 OR a.id < $2)
-		ORDER BY a.id DESC LIMIT $3`, auth.CallerFrom(ctx).Organization, req.Msg.Before, limit+1)
+		ORDER BY a.id DESC LIMIT $3`, caller.Organization, req.Msg.Before, limit+1)
 	if err != nil {
 		return nil, asConnect(err)
 	}

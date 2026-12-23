@@ -89,11 +89,6 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	seen := r.Header.Get("Last-Event-ID")
 	pass := func(text string) bool {
 		moment, last := "", ""
-		// Someone may lose their access while the stream is open.
-		caller, err := h.caller(r.Context(), r.Header)
-		if err != nil {
-			return false
-		}
 		quiet := text == "" // so as not to tell when others are at work
 		for {
 			sessions, now, err := h.changed(r.Context(), seen, moment, last)
@@ -102,6 +97,11 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return false
 			}
 			moment = cmp.Or(moment, now) // of the first batch
+			// Someone may lose their access while the stream is open.
+			caller, err := h.caller(r.Context(), r.Header)
+			if err != nil {
+				return false
+			}
 			mine, err := h.readable(r.Context(), caller.Scope, sessions)
 			if err != nil {
 				slog.Warn("sse: changes not read", "err", err)

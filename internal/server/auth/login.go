@@ -268,6 +268,10 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 // on it, so that nobody takes over the device of someone else by naming it. The
 // first one has the fingerprint for an ID.
 func saveDevice(ctx context.Context, tx pgx.Tx, organization, person, hostname, fingerprint string, now time.Time, privateBefore *time.Time) (string, error) {
+	// Whoever removes the person waits, and then finds the new token.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, hashtext($1))`, organization); err != nil {
+		return "", fmt.Errorf("lock organization: %w", err)
+	}
 	var in bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (
 			SELECT 1 FROM organization_people WHERE organization_id = $1 AND person_id = $2 AND left_at IS NULL

@@ -80,6 +80,12 @@ CREATE TABLE invitations (
 );
 CREATE INDEX invitations_email_idx ON invitations(email);
 
+-- What is sent again after somebody deleted it here is only for its person.
+CREATE TABLE deleted_sessions (
+  id         TEXT PRIMARY KEY,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- detail keeps the names as they were.
 CREATE TABLE organization_activity (
   id              BIGSERIAL PRIMARY KEY,

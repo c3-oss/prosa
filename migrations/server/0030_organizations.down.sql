@@ -26,4 +26,4 @@ ALTER TABLE devices DROP COLUMN private_before, DROP COLUMN person_id, DROP COLU
 ALTER TABLE app_tokens DROP COLUMN person_id, DROP COLUMN organization_id;
 ALTER TABLE auth_codes DROP COLUMN private_before, DROP COLUMN person_id, DROP COLUMN organization_id;
 
-DROP TABLE organization_activity, invitations, team_access, team_people, teams, organization_people, organizations, person_emails, people;
+DROP TABLE deleted_sessions, organization_activity, invitations, team_access, team_people, teams, organization_people, organizations, person_emails, people;

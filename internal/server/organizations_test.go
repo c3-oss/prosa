@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -167,6 +168,100 @@ func TestLeaving(t *testing.T) {
 	require.Equal(t, "3", w.one(`SELECT COUNT(*) FROM sessions WHERE person_id = 'davi'`))
 }
 
+// Nothing that was begun before somebody was removed holds after it.
+func TestNothingIsLeftToComeBackWith(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, gil := panel("ana", "acme"), panel("gil", "")
+	itself := who{"Authorization": "Admin " + adminToken}
+	invite := func(email, role string) string {
+		w.can(ana, organizations+"Invite", `{"email":"`+email+`","role":"`+role+`"}`)
+		return w.one(`SELECT id FROM invitations WHERE email = $1`, email)
+	}
+	accept := func(id string) string { return `{"id":"` + id + `","accept":true}` }
+
+	// An invitation that says something else is another one.
+	first := invite("nia@example.com", "member")
+	second := invite("nia@example.com", "owner")
+	home := invite("nia@home.example", "owner")
+	w.can(itself, organizations+"SignIn", signIn(`"nia@example.com","nia@home.example"`))
+	nia := who{"Authorization": "Admin " + adminToken, "Prosa-Email": "nia@example.com"}
+	w.cannot(nia, organizations+"AnswerInvitation", accept(first), "has changed")
+	w.can(nia, organizations+"AnswerInvitation", accept(second))
+	w.cannot(nia, organizations+"AnswerInvitation", accept(home), "gone")
+
+	// One that comes in before the removal goes with it.
+	person := w.one(`SELECT person_id FROM person_emails WHERE email = 'nia@example.com'`)
+	w.exec(`INSERT INTO invitations(id, organization_id, email, role, invited_by) VALUES ('late', 'acme', 'nia@home.example', 'owner', 'ana')`)
+	w.can(ana, organizations+"RemovePerson", `{"personId":"`+person+`"}`)
+	w.cannot(nia, organizations+"AnswerInvitation", accept("late"), "")
+
+	// The same for a login that was approved and not finished.
+	verifier := "verifier-verifier-verifier-verifier-verifier"
+	sum := sha256.Sum256([]byte(verifier))
+	begun := w.can(who{}, "/prosa.v1.AuthService/BeginLogin", `{"hostname":"h","deviceFingerprint":"late","codeChallenge":"`+
+		base64.RawURLEncoding.EncodeToString(sum[:])+`","redirectUri":"http://127.0.0.1:9/callback","clientState":"s"}`)
+	approved := w.can(panel("gil", "acme"), "/prosa.v1.AuthService/ApproveLogin", fmt.Sprintf(`{"requestId":%q}`, field(t, begun, "requestId")))
+	w.can(ana, organizations+"RemovePerson", `{"personId":"gil"}`)
+	w.can(gil, organizations+"AnswerInvitation", accept(invite("gil@example.com", "member")))
+	w.cannot(who{}, "/prosa.v1.AuthService/ExchangeCode", `{"code":"`+field(t, approved, "code")+`","codeVerifier":"`+verifier+`","redirectUri":"http://127.0.0.1:9/callback"}`, "")
+}
+
+// What somebody deletes is not shared by the next sync of a computer that has it.
+func TestDeletedSessionsComeBackAsOnlyYou(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.exec(`UPDATE devices SET machine_id = 'machine-gil' WHERE id = 'device-gil-other'`)
+	w.can(panel("fay", "other"), organizations+"RemovePerson", `{"personId":"gil"}`)
+	w.can(panel("fay", "other"), organizations+"DeleteSessions", `{"personId":"gil"}`)
+	status, answer := w.push("gil", "id-gil-other", "")
+	require.Equal(t, http.StatusOK, status, answer)
+	require.Equal(t, "acme true", w.one(`SELECT organization_id || ' ' || private FROM sessions WHERE id = 'id-gil-other'`))
+	w.can(panel("gil", "acme"), "/prosa.v1.SessionsService/SetPrivate", `{"id":"id-gil-other"}`)
+	require.Equal(t, "false", w.one(`SELECT private FROM sessions WHERE id = 'id-gil-other'`), "sharing it is up to them")
+}
+
+// A push that began before the removal ends in nothing.
+func TestRemovalStopsAPushOnItsWay(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	tx, err := w.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	_, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(5, hashtext('acme'))`)
+	require.NoError(t, err)
+
+	pushed := make(chan int, 1)
+	go func() {
+		status, _ := w.push("davi", "on-its-way", "")
+		pushed <- status
+	}()
+	require.Eventually(t, func() bool {
+		return w.one(`SELECT COUNT(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`) != "0"
+	}, 10*time.Second, 10*time.Millisecond, "it waits for the change")
+	_, err = tx.Exec(t.Context(), `UPDATE organization_people SET left_at = NOW() WHERE organization_id = 'acme' AND person_id = 'davi'`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
+	require.Equal(t, http.StatusUnauthorized, <-pushed)
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE id = 'on-its-way'`))
+}
+
+// What the panel remembers is from one version of the rules. Taking a change back
+// must not bring that version back.
+func TestStampNeverReturns(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana := panel("ana", "acme")
+	stamp := func() string { return field(t, w.can(panel("bia", "acme"), organizations+"Me", `{}`), "stamp") }
+	seen := map[string]bool{stamp(): true}
+	for _, level := range []string{"sessions", "", "sessions", ""} {
+		w.can(ana, organizations+"SetAccess", `{"viewerTeam":"payments","seenTeam":"platform","level":"`+level+`"}`)
+		require.False(t, seen[stamp()], level)
+		seen[stamp()] = true
+	}
+}
+
 func TestDeletingAnOrganization(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -196,6 +291,17 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	require.Equal(t, "nothing", w.told(panel("bia", "acme"), "caio"))
 	require.Equal(t, "access.changed,teams.changed,team.deleted", w.one(`SELECT string_agg(action, ',' ORDER BY id) FROM organization_activity`))
 	require.Contains(t, w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`), `"before":"nothing"`)
+
+	// It keeps the name of who did it, and tells an invited address to few.
+	w.can(ana, organizations+"SetName", `{"name":"Rui"}`)
+	w.can(ana, organizations+"Invite", `{"email":"x@example.com","role":"member"}`)
+	told := w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`)
+	require.Contains(t, told, "person.invited")
+	require.NotContains(t, told, "x@example.com")
+	require.NotContains(t, told, `"by"`)
+	require.Contains(t, w.can(panel("rui", "acme"), organizations+"ListActivity", `{}`), "x@example.com")
+	require.Equal(t, "3,1", w.one(`SELECT COUNT(*) FILTER (WHERE detail->>'by' <> 'Rui') || ',' || COUNT(*) FILTER (WHERE detail->>'by' = 'Rui') FROM organization_activity`))
+	w.exec(`DELETE FROM organization_activity`)
 
 	// Teams are told apart by who they are, not by what they are called.
 	w.exec(`INSERT INTO teams(id, organization_id, name) VALUES ('both', 'acme', 'platform, support')`)
@@ -263,6 +369,11 @@ func TestOneComputerInTwoOrganizations(t *testing.T) {
 		require.Equal(t, strings.HasSuffix(e.ID, "-other"), e.Elsewhere, e.ID)
 		require.Equal(t, e.Elsewhere, e.RawHash == "", e.ID)
 	}
+	before := w.one(`SELECT last_synced_at FROM sync_state WHERE session_id = 'id-bia'`)
+	_, _ = w.push("gil", "moved", "id-bia")
+	w.exec(`UPDATE sync_state SET last_hash = 'old' WHERE session_id = 'moved'`)
+	_, _ = w.push("gil", "moved", "")
+	require.Equal(t, before, w.one(`SELECT last_synced_at FROM sync_state WHERE session_id = 'id-bia'`), "naming the session of someone else as the parent does not touch it")
 	status, answer := w.push("gil", "id-gil-other", "")
 	require.Equal(t, http.StatusConflict, status, answer)
 	require.Equal(t, "/folder-gil-other", w.one(`SELECT project_path FROM sessions WHERE id = 'id-gil-other'`))

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,4 +186,34 @@ func TestStreamEndsWhenItsClientStopsReading(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Someone who comes back after a long time gets many batches, and may lose their
+// access between two of them.
+func TestStreamLooksAgainAtEachBatch(t *testing.T) {
+	t.Parallel()
+	looks := 0
+	batch := make([]string, feedBatch)
+	for i := range batch {
+		batch[i] = "seen"
+	}
+	h := &SSEHandler{
+		caller: func(context.Context, http.Header) (auth.Caller, error) {
+			if looks++; looks > 2 {
+				return auth.Caller{}, auth.ErrNoOrganization
+			}
+			return testCaller, nil
+		},
+		feed: &sessionFeed{run: liveRun(func() {})},
+		changed: func(context.Context, string, string, string) ([]string, string, error) {
+			return batch, "1:1:", nil
+		},
+		readable: func(_ context.Context, _ auth.Scope, sessions []string) ([]string, error) {
+			return sessions, nil
+		},
+		writeLimit: time.Second,
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, feedBatch, strings.Count(w.Body.String(), "data: seen"), "one batch, and nothing after the access ended")
 }
