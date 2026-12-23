@@ -65,9 +65,9 @@ func Find(tag string) *Locale {
 func Match(header string) *Locale {
 	best, weight := English, 0.0
 	for _, part := range strings.Split(header, ",") {
-		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		tag, params, _ := strings.Cut(strings.ToLower(strings.Join(strings.Fields(part), "")), ";")
 		q := 1.0
-		if v, ok := strings.CutPrefix(strings.ReplaceAll(params, " ", ""), "q="); ok {
+		if v, ok := strings.CutPrefix(params, "q="); ok {
 			q, _ = strconv.ParseFloat(v, 64)
 		}
 		if q <= weight {

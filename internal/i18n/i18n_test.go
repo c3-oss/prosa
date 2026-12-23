@@ -21,6 +21,8 @@ func TestMatchPicksTheNearestLanguage(t *testing.T) {
 		"en-XA":                         "en-US",
 		"pt;q=x":                        "en-US",
 		" PT-br ":                       "pt-BR",
+		"pt ;q=0.9, es;q=0.5":           "pt-BR",
+		"en ; Q=0.4,\tes\t;\tQ = 0.7":   "es-ES",
 		"en-GB,en;q=0.9,pt-BR;q=0.8, *": "en-US",
 	} {
 		require.Equal(t, want, Match(header).Tag, header)
