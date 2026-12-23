@@ -824,3 +824,146 @@ func TestAMachineOffTheListLeavesNothingWaiting(t *testing.T) {
 	require.Contains(t, c.WaitsText, "taken off the list")
 	require.Empty(t, l.poll(t), "and nothing starts when it comes back")
 }
+
+func (l *boardLab) comment(ref *prosav1.CardRef, body, ask string) error {
+	_, err := l.boards.CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Card: ref, Body: body, Ask: ask, AskedBy: "Marlow"}))
+	return err
+}
+
+func (l *boardLab) control(ref *prosav1.CardRef, action string) error {
+	_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: action, AskedBy: "Marlow"}))
+	return err
+}
+
+func TestACardWithoutMoneyHoldsBackNobodyElse(t *testing.T) {
+	l := newBoardLab(t)
+	ref, other, lim := l.newCard("Cheap"), l.newCard("Another"), limits()
+	lim.MaxUsd = 0.01
+	require.NoError(t, l.give(ref, lim, "Builder now", "Reviewer now", "Scout now"))
+	o := l.start()
+	l.ends(o, runs.Done, "Done.", 0.01)
+	require.NoError(t, l.give(other, limits(), "Reviewer now"))
+	require.Equal(t, boards.Ref(other.BoardId, other.Number), l.start().Run.Card, "the two that wait for money are off, and this one starts")
+	require.Equal(t, boards.WaitsLimit, l.read(ref).Card.WaitsFor)
+}
+
+func TestStopEndsFullBeforeAnythingBegan(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.MaxFreedom = runs.Full
+	l.poll(t)
+	ref, lim := l.newCard("Big change"), limits()
+	lim.Freedom = runs.Full
+	require.NoError(t, l.give(ref, lim, "Builder now"))
+	require.NoError(t, l.control(ref, "stop"))
+	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom)
+}
+
+func TestAReplyAfterTheBoardMoved(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.Folders = append(l.offer.Folders, &prosav1.MachineFolder{Path: "/w/other", Name: "other"})
+	l.poll(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.ends(o, runs.Done, "Done.", 0.1)
+	_, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "studio", Folder: "/w/other"}))
+	require.NoError(t, err)
+	_, err = l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: o.Run.Id, Body: "Go on."}))
+	require.ErrorContains(t, err, "Ask Builder in a comment on the card")
+	require.NoError(t, l.comment(ref, "Go on.", "Builder"))
+	require.NotEqual(t, o.Run.Id, l.start().Run.Id)
+}
+
+func TestSomebodyAtWorkKeepsTheConversation(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.says(o, &prosav1.ReportRequest{Run: &prosav1.Run{State: runs.Waiting, Question: &prosav1.RunQuestion{Id: "q1", Kind: "permission", Title: "Run a command"}}})
+	l.builder.Prompt = "You are another Builder"
+	_, err := l.crew.SaveAgent(l.ctx, connect.NewRequest(&prosav1.SaveAgentRequest{Agent: l.builder}))
+	require.NoError(t, err)
+	require.NoError(t, l.comment(ref, "One more thing.", "Builder"))
+	c := l.read(ref).Card
+	require.Equal(t, o.Run.Id, c.Agents[0].RunId)
+	require.Equal(t, boards.WaitsQuestion, c.WaitsFor)
+}
+
+func TestTheCardWithTheLimitsOutlivesTheOthers(t *testing.T) {
+	l := newBoardLab(t)
+	ref, lim := l.newCard("First"), limits()
+	lim.MayStart = true
+	require.NoError(t, l.give(ref, lim, "Builder now"))
+	o := l.start()
+	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Second", ForAgent: "Builder"}))
+	require.NoError(t, err)
+	l.ends(o, runs.Done, "Done.", 0.1)
+	second := &prosav1.CardRef{BoardId: "shop", Number: made.Msg.Card.Number}
+	require.NotZero(t, l.read(second).Card.Root)
+	require.ErrorContains(t, l.control(ref, "remove"), "shop/2 uses the limits of this card")
+	require.NoError(t, l.control(second, "stop"))
+	require.NoError(t, l.control(second, "remove"))
+	require.NoError(t, l.control(ref, "remove"))
+}
+
+func TestAMachineOfThePastHoldsBackNoStop(t *testing.T) {
+	l := newBoardLab(t)
+	_, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(t, err)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	l.ends(l.start(), runs.Done, "Done.", 0.1)
+	l.ends(l.start(), runs.Done, "Done.", 0.1)
+	_, err = l.owner.ForgetMachine(l.ctx, connect.NewRequest(&prosav1.ForgetMachineRequest{DeviceId: "studio"}))
+	require.NoError(t, err)
+	_, err = l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "laptop", Folder: "/w/shop"}))
+	require.NoError(t, err)
+	require.NoError(t, l.comment(ref, "Go on.", "Builder"))
+	require.NoError(t, l.control(ref, "stop"))
+}
+
+func TestABoardTakesTheProjectOfItsFolder(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.Folders = append(l.offer.Folders, &prosav1.MachineFolder{Path: "/w/plain", Name: "plain"})
+	l.poll(t)
+	was, err := l.boards.GetBoard(l.ctx, connect.NewRequest(&prosav1.GetBoardRequest{Id: "shop"}))
+	require.NoError(t, err)
+	now, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "studio", Folder: "/w/plain", Remote: "github.com/acme/shop"}))
+	require.NoError(t, err)
+	require.Empty(t, now.Msg.Board.Remote, "it was %q", was.Msg.Board.Remote)
+}
+
+func TestAnAgentHearsThatTheCardChanged(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	require.NotContains(t, o.Kit.Card, "Its description changed")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	body := "Every room needs a door."
+	_, err := l.boards.EditCard(l.ctx, connect.NewRequest(&prosav1.EditCardRequest{Card: ref, Version: l.read(ref).Card.Version, Body: &body, AskedBy: "Marlow"}))
+	require.NoError(t, err)
+	require.NoError(t, l.comment(ref, "Go on.", "Builder"))
+	o = l.start()
+	require.Contains(t, o.Kit.Card, "Its description changed")
+	require.Contains(t, o.Kit.Card, body)
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.NoError(t, l.comment(ref, "And now?", "Builder"))
+	require.NotContains(t, l.start().Kit.Card, "Its description changed", "it knows by now")
+}
+
+func TestAnOldAnswerIsNoAnswer(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Scout asked"))
+	o := l.start()
+	l.asks(o, "Scout", "How many rooms?", true)
+	l.ends(o, runs.Done, "", 0.1)
+	l.ends(l.start(), runs.Done, "There are nine.", 0.1)
+	o = l.start()
+	require.Contains(t, o.Message.Body, "There are nine.")
+	l.asks(o, "Scout", "Which is the darkest?", true)
+	l.ends(o, runs.Done, "", 0.1)
+	l.ends(l.start(), runs.Done, "", 0.1)
+	require.Contains(t, l.start().Message.Body, "It ended without a comment")
+}

@@ -157,9 +157,7 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 		if f == nil {
 			return nil, refused("%s is not open to prosa on %s. Run there: prosa runner allow %s", folder, m.Name, folder)
 		}
-		if f.Remote != "" {
-			remote = f.Remote
-		}
+		remote = f.Remote // the folder says which project it is, and not what was there before
 	}
 	id := strings.ToLower(strings.TrimSpace(msg.Id))
 	err = h.begin(ctx, func(tx pgx.Tx) error {

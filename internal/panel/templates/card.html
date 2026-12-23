@@ -110,6 +110,7 @@ a cardLine. */}}
     {{if .Rows}}<form class="stack" method="post" action="{{$.URL}}/give" data-send="clear" data-folds data-draft="give" autocomplete="off">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       {{template "no-enter"}}
+      <input type="hidden" name="order" value="{{.Order}}">
       <ul class="card-choose">{{range .Rows}}<li>
         {{face .Agent.Face .Agent.RunsOn}}
         <label for="seat-{{.Agent.Id}}"><b>{{.Agent.Name}}</b>{{with .Agent.About}}<small>{{.}}</small>{{end}}</label>

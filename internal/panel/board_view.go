@@ -414,6 +414,7 @@ type giveForm struct {
 	MayStart bool
 	NoFolder bool
 	Shared   string // the card whose limits count
+	Order    string // the agents of the card as they were, for those that share a step
 	Open     bool
 }
 
@@ -440,6 +441,7 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 	}
 	step, at := map[string]string{}, 1
 	for _, a := range c.Agents {
+		f.Order += a.AgentId + " "
 		switch a.Starts {
 		case boards.StartsNow:
 			step[a.AgentId] = "1"
@@ -500,7 +502,8 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 }
 
 // seatsOf reads who is on a card from the form: those of the first step start
-// together, and the others one after another, in the order of their steps.
+// together, and the others one after another, in the order of their steps. Those
+// that share a step stay in the order they had.
 func seatsOf(form url.Values) []*prosav1.CardSeat {
 	type seat struct {
 		id   string
@@ -518,7 +521,14 @@ func seatsOf(form url.Values) []*prosav1.CardSeat {
 		}
 		list = append(list, seat{id, n})
 	}
-	slices.SortFunc(list, func(a, b seat) int { return cmp.Or(a.step-b.step, strings.Compare(a.id, b.id)) })
+	was := strings.Fields(form.Get("order"))
+	place := func(s seat) int {
+		if i := slices.Index(was, s.id); i >= 0 {
+			return i
+		}
+		return len(was)
+	}
+	slices.SortFunc(list, func(a, b seat) int { return cmp.Or(a.step-b.step, place(a)-place(b), strings.Compare(a.id, b.id)) })
 	out := make([]*prosav1.CardSeat, 0, len(list))
 	for _, s := range list {
 		starts := boards.StartsAfter

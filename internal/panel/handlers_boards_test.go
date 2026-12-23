@@ -319,3 +319,13 @@ func TestACardInFullShowsIt(t *testing.T) {
 	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}})
 	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), `name="freedom" value="full" checked`)
 }
+
+func TestAgentsThatShareAStepKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+	form := url.Values{"order": {"a b c d f e "}, "seat-a": {"1"}, "seat-b": {"2"}, "seat-c": {"3"}, "seat-d": {"4"}, "seat-e": {"5"}, "seat-f": {"5"}, "seat-new": {"5"}}
+	var got []string
+	for _, s := range seatsOf(form) {
+		got = append(got, s.Agent)
+	}
+	require.Equal(t, []string{"a", "b", "c", "d", "f", "e", "new"}, got)
+}

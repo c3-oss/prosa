@@ -1391,5 +1391,9 @@ var ptBR = &Locale{
 
 		// a page that is behind
 		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Suas máquinas mudaram desde que esta página foi aberta. Copie o que você escreveu antes de carregá-la de novo.",
+
+		// cards that depend on others
+		"{card} uses the limits of this card. Delete that one first.":                               "{card} usa os limites deste cartão. Exclua aquele primeiro.",
+		"The board of this card works somewhere else by now. Ask {agent} in a comment on the card.": "O quadro deste cartão agora trabalha em outro lugar. Chame {agent} em um comentário no cartão.",
 	},
 }

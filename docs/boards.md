@@ -43,7 +43,8 @@ done, because that is what an agent reads.
 A move starts nothing and stops nothing. In an open card, the button with the name of
 the column moves it too.
 
-You can delete a card when no agent works on it and its changes are decided.
+You can delete a card when no agent works on it and its changes are decided. One that lends
+its limits to cards that agents made goes after them.
 
 ## Where a card is
 

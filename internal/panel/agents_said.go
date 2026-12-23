@@ -239,6 +239,8 @@ var problems = sayings(
 	i18n.Msg("Agents are at work on this card. Stop them first."),
 	i18n.Msg("The changes of this card wait for a decision. Keep them or throw them away first."),
 	i18n.Msg("Nobody is at work on this card."),
+	i18n.Msg("{card} uses the limits of this card. Delete that one first."),
+	i18n.Msg("The board of this card works somewhere else by now. Ask {agent} in a comment on the card."),
 	// what a machine says about a card and its agents
 	i18n.Msg("Stopped at its limit of {usd}."),
 	i18n.Msg("The changes of this card are of another folder, {folder}. Decide about them first."),

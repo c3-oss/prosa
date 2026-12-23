@@ -1399,5 +1399,9 @@ var esES = &Locale{
 
 		// a page that is behind
 		"Your machines changed since this page was opened. Copy what you wrote before you load it again.": "Tus máquinas cambiaron desde que se abrió esta página. Copia lo que escribiste antes de volver a cargarla.",
+
+		// cards that depend on others
+		"{card} uses the limits of this card. Delete that one first.":                               "{card} usa los límites de esta tarjeta. Elimina primero esa.",
+		"The board of this card works somewhere else by now. Ask {agent} in a comment on the card.": "El tablero de esta tarjeta ahora trabaja en otro lugar. Pídeselo a {agent} en un comentario de la tarjeta.",
 	},
 }
