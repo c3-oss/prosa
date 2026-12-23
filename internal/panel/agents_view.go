@@ -306,15 +306,15 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole 
 		}
 	}
 	var out []render.TurnGroup
-	for _, m := range messages {
+	for i, m := range messages {
 		body := squeeze(m.Body)
 		if r := []rune(body); len(r) > 300 {
 			body = string(r[:300])
 		}
 		found := -1
-		for i, s := range said {
+		for at, s := range said {
 			if strings.Contains(s, body) {
-				found = i
+				found = at
 				break
 			}
 		}
@@ -322,7 +322,7 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole 
 			said = said[found+1:]
 			continue
 		}
-		if m.Outcome != "" && !whole {
+		if m.Outcome != "" && !whole && !neverSent(messages[i:]) {
 			continue
 		}
 		turn := render.Turn{Role: "user", Body: render.PlainText(m.Body)}
@@ -334,11 +334,21 @@ func pendingGroups(messages []*prosav1.RunMessage, turns []*prosav1.Turn, whole 
 	return out
 }
 
+// neverSent reports whether the agent got none of these messages, and will not.
+func neverSent(messages []*prosav1.RunMessage) bool {
+	for _, m := range messages {
+		if m.StartedAt != nil || m.Outcome == "" {
+			return false
+		}
+	}
+	return len(messages) > 0
+}
+
 func squeeze(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// startsUntil says until when a queued run waits for a machine that is away.
-func startsUntil(run *prosav1.Run) string {
-	return dayTime(run.CreatedAt.AsTime().Add(runs.StartWaits))
+// startsUntil says until when what was asked last waits for a machine that is away.
+func startsUntil(messages []*prosav1.RunMessage) string {
+	return dayTime(messages[len(messages)-1].CreatedAt.AsTime().Add(runs.StartWaits))
 }
 
 var backticks = regexp.MustCompile("`([^`\n]+)`")

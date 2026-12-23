@@ -264,6 +264,24 @@ func TestPendingGroupsLeaveOutWhatTheTranscriptHas(t *testing.T) {
 	require.Contains(t, string(out[1].Turn.Body), "Then stop")
 }
 
+func TestAMessageThatWasNotSentStaysInSight(t *testing.T) {
+	at := timestamppb.Now()
+	run := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "edit", State: "failed", Title: "Fix", SessionId: "s1", Error: "Overloaded.",
+		UpdatedAt: at, CreatedAt: at,
+	}
+	messages := []*prosav1.RunMessage{
+		{Body: "Fix", Outcome: "failed", StartedAt: at, CreatedAt: at},
+		{Body: "And the lamp", Outcome: "stopped", Error: "Your last message was not sent, because the run ended before it.", CreatedAt: at},
+	}
+	out := pendingGroups(messages, nil, false)
+	require.Len(t, out, 1)
+	require.Contains(t, string(out[0].Turn.Body), "And the lamp")
+	_, say := runNews(runLine{Run: run}, messages)
+	require.Equal(t, "Overloaded. Your last message was not sent, because the run ended before it. Send it again if you still want it.", say.Text)
+	require.Contains(t, askedLines(messages)[1].How, "not sent")
+}
+
 func TestParsePatchNumbersLines(t *testing.T) {
 	lines := parsePatch("@@ -4,3 +4,3 @@ func open()\n a\n-b\n+c\n\n\\ No newline at end of file\n")
 	require.Equal(t, diffLine{Kind: "@", Text: "func open()"}, lines[0])

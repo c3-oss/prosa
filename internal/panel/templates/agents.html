@@ -26,7 +26,7 @@
     </div>
     <aside class="aside" data-part="machines" aria-label="Machines">{{template "agents-machines" .}}</aside>
   </div>
-  {{else}}<div data-part="needs">{{template "agents-first" .}}</div>{{end}}
+  {{else}}<div class="stack" data-part="needs">{{template "agents-first" .}}{{template "agents-needs" .}}{{template "agents-work" .}}</div>{{end}}
 </div>
 {{end}}
 

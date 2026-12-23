@@ -427,7 +427,7 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	if waits && run.LiveText != "" {
 		page.Live = render.Markdown(run.LiveText)
 	}
-	page.Doing, page.Say = runNews(page.Run)
+	page.Doing, page.Say = runNews(page.Run, resp.Msg.Messages)
 	switch run.Review {
 	case runs.ReviewOpen:
 		switch {
@@ -502,13 +502,16 @@ func (p *Panel) readTurns(ctx context.Context, run *prosav1.Run, from int64, pag
 }
 
 // runNews is what the end of the page says about how the run stands.
-func runNews(run runLine) (doing string, say *runSay) {
+func runNews(run runLine, messages []*prosav1.RunMessage) (doing string, say *runSay) {
 	switch run.State {
 	case runs.Saved:
 		return "", &runSay{Text: "Saved for later. It starts when you say so."}
 	case runs.Queued:
-		if run.Away {
-			return "", &runSay{Text: fmt.Sprintf("%s is away. This starts when it is back, until %s. After that it goes to Later.", run.Machine, startsUntil(run.Run))}
+		switch {
+		case run.Away && len(messages) > 1:
+			return "", &runSay{Text: fmt.Sprintf("%s is away. This is sent when it is back, until %s.", run.Machine, startsUntil(messages))}
+		case run.Away && len(messages) > 0:
+			return "", &runSay{Text: fmt.Sprintf("%s is away. This starts when it is back, until %s. After that it goes to Later.", run.Machine, startsUntil(messages))}
 		}
 		return "Waiting for its turn on " + run.Machine, nil
 	case runs.Running:
@@ -518,6 +521,13 @@ func runNews(run runLine) (doing string, say *runSay) {
 		return firstNonEmpty(run.Activity, "Working"), nil
 	case runs.Waiting:
 		return "", nil
+	}
+	if n := len(messages); n > 0 && neverSent(messages[n-1:]) && messages[n-1].Error != "" {
+		text := messages[n-1].Error + " Send it again if you still want it."
+		if run.Error != "" && run.Error != messages[n-1].Error {
+			text = run.Error + " " + text
+		}
+		return "", &runSay{Text: text, Bad: run.State == runs.Failed}
 	}
 	if run.Error != "" && run.Review != runs.ReviewOpen {
 		return "", &runSay{Text: run.Error, Bad: run.State == runs.Failed}
@@ -543,6 +553,12 @@ func askedLines(messages []*prosav1.RunMessage) []askedLine {
 		case "":
 		case runs.Interrupted:
 			how = append(how, "cut off")
+		case runs.Stopped:
+			if m.StartedAt == nil {
+				how = append(how, "not sent")
+				break
+			}
+			how = append(how, m.Outcome)
 		default:
 			how = append(how, m.Outcome)
 		}

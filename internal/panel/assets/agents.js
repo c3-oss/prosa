@@ -146,6 +146,16 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
   // --- forms that stay on the page -------------------------------------------------------
+  // What someone writes has a name, so that sending it twice is asking once.
+  const newName = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
+
+  // Going back to a page the browser kept brings a form that was sent.
+  window.addEventListener('pageshow', ev => {
+    if (ev.persisted) document.querySelectorAll('.run-new [name="request"]').forEach(field => { field.value = newName(); });
+  });
+
+  const written = new WeakMap(); // by form: what was sent, and its name
+
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
     if (ev.defaultPrevented) return;
@@ -155,8 +165,13 @@
     if (form.ariaBusy) return;
     form.ariaBusy = 'true';
     button?.classList.add('is-used');
+    const body = new URLSearchParams(new FormData(form, button)), text = body.toString();
+    if (form.dataset.send === 'clear') {
+      if (written.get(form)?.text !== text) written.set(form, { text, name: newName() });
+      body.set('request', written.get(form).name);
+    }
     const answer = await fetch(button?.getAttribute('formaction') || form.action, {
-      method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body: new URLSearchParams(new FormData(form, button)),
+      method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body,
     }).catch(() => null);
     form.ariaBusy = null;
     button?.classList.remove('is-used');
@@ -164,8 +179,12 @@
       failures.settle('send');
       const to = answer.headers.get('HX-Redirect');
       if (to) return location.assign(to);
-      form.reset();
-      document.activeElement?.blur?.();
+      written.delete(form);
+      // What was written since then stays.
+      if (new URLSearchParams(new FormData(form, button)).toString() === text) {
+        form.reset();
+        document.activeElement?.blur?.();
+      }
       refresh();
       return;
     }
