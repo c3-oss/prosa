@@ -33,7 +33,7 @@ panel to keep up.
 What others learned:
 
 - **[pkg.go.dev removed its style guide][pkgsite]** because the plan to serve it never
-  happened. This one is a link in the top bar.
+  happened. This one is in every panel that runs for development.
 - **Gitea's pages have markup written by hand** beside the real templates, which can
   drift. Here an example runs as it is shown.
 - **GOV.UK feeds its site, its examples and its tests from one file per part**
@@ -86,7 +86,8 @@ messages for the few who write templates out of the memory of everyone else.
 
 Whoever signs in to a panel with `PROSA_PANEL_DEV_LOGIN`. Its data are made up, but it
 is a tool for building the panel and not part of the product, so a panel in use has no
-link and no address for it. There is no setting of its own.
+address for it. No screen links to it: the log of a panel with the dev login says where
+it is. There is no setting of its own.
 
 | | |
 | --- | --- |

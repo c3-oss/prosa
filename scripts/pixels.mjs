@@ -14,8 +14,8 @@ import { enter, newTab, quit, stopped } from './browser.mjs';
 const [before, after, folder = join(tmpdir(), 'prosa-pixels'), filter = ''] = process.argv.slice(2);
 if (!after) throw new Error('usage: node scripts/pixels.mjs <panel before> <panel after> [folder] [page filter]');
 const sizes = [[1440, 900], [390, 844]], themes = ['atlas', 'gruvbox'], shapes = ['sharp', 'round'], workers = 3;
-// The link to the gallery is new on purpose. Nothing moves while it is drawn.
-const still = '*, ::before, ::after { animation: none !important; transition: none !important; caret-color: transparent !important; } a[href="/design"] { display: none !important; }';
+// Nothing moves while it is drawn.
+const still = '*, ::before, ::after { animation: none !important; transition: none !important; caret-color: transparent !important; }';
 
 // --- the panels ----------------------------------------------------------------------
 const sides = await Promise.all([before, after].map(enter));

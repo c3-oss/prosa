@@ -123,7 +123,6 @@ var ptBR = &Locale{
 		"Profiles":            "Perfis",
 		"Devices":             "Dispositivos",
 		"Settings":            "Configurações",
-		"Design":              "Design",
 		"Main":                "Principal",
 		"More":                "Mais",
 		"Log out":             "Sair",

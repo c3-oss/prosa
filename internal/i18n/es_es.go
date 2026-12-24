@@ -131,7 +131,6 @@ var esES = &Locale{
 		"Profiles":            "Perfiles",
 		"Devices":             "Dispositivos",
 		"Settings":            "Ajustes",
-		"Design":              "Diseño",
 		"Main":                "Principal",
 		"More":                "Más",
 		"Log out":             "Cerrar sesión",

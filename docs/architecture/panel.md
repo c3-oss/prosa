@@ -427,7 +427,7 @@ GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 requires the login page CSRF token, issues a session for the given email
 with no OAuth roundtrip, and prints a loud warning at boot. Do not enable
 in production. It also opens the [gallery of parts](../panel/design-system.md) at
-`/design`.
+`/design`, and the log says so at boot. No screen links to it.
 
 ### Session cookie
 

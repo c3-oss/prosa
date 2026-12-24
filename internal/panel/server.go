@@ -202,6 +202,7 @@ func (p *Panel) routes() {
 		p.mux.HandleFunc("/dev-login", p.csrfProtected(p.handleDevLogin))
 		p.mux.HandleFunc("/design", p.requireSession(p.handleGallery))
 		p.mux.HandleFunc("/design/", p.requireSession(p.handleGallery))
+		slog.Info("gallery of parts", "url", strings.TrimSuffix(p.cfg.PublicBaseURL, "/")+"/design")
 	}
 
 	p.mux.HandleFunc("/cli/authorize", p.requireSession(p.handleCliAuthorize))
@@ -307,7 +308,6 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
-			m["HasGallery"] = p.cfg.DevLoginEmail != ""
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {

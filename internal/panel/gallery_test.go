@@ -196,7 +196,7 @@ func galleryPanel(t *testing.T, devLogin string) (*Panel, *http.Cookie) {
 	return p, cookieFor(t, p, "a@example.com")
 }
 
-// The gallery is there for whoever builds the panel.
+// The gallery is there for whoever builds the panel, and no bar links to it.
 func TestTheGalleryIsOnlyForDevelopment(t *testing.T) {
 	t.Parallel()
 	for login, want := range map[string]int{"": http.StatusNotFound, "a@example.com": http.StatusOK} {
@@ -207,6 +207,8 @@ func TestTheGalleryIsOnlyForDevelopment(t *testing.T) {
 			r.AddCookie(ck)
 			p.securityHeaders(p.mux).ServeHTTP(w, r)
 			require.Equal(t, want, w.Code, "%s with the login %q", path, login)
+			bar, _, _ := strings.Cut(w.Body.String(), "<main")
+			require.NotContains(t, bar, `href="/design`, path)
 			framed := w.Code == http.StatusOK && strings.HasPrefix(path, "/design/window/")
 			require.Equal(t, map[bool]string{true: "SAMEORIGIN", false: "DENY"}[framed], w.Header().Get("X-Frame-Options"), path)
 		}
