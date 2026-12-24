@@ -79,6 +79,9 @@ CREATE TABLE cards (
   may_ask       BOOLEAN NOT NULL DEFAULT TRUE,
   may_start     BOOLEAN NOT NULL DEFAULT FALSE,
   live          BOOLEAN NOT NULL DEFAULT FALSE, -- started, and not stopped or settled since
+  -- The start whose work goes on: the newest message before it, and what it found
+  -- here, for when it is taken back before anybody began.
+  start         JSONB,
   placed_by_you BOOLEAN NOT NULL DEFAULT FALSE, -- moved by a person since the last start
   -- What waits for a person: '', 'stuck', 'failed', 'limit'. Questions and changes
   -- are read from where they are.

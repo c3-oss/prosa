@@ -41,14 +41,29 @@ at work. What waits for you is one of these, and the card says which:
 | limit | the money or the turns of the card are used up |
 | changes | the agents are done, and there is something to look at |
 
-Two moves are the other way round: a card that you stop before it changed anything, or
-whose changes you throw away, goes back to To do.
+One rule runs when nobody works on a card any more, whatever ended it: a report, a stop
+of the whole card or of one conversation, a machine that says late that it never began,
+or one that is away. The first row that fits counts:
+
+| What happened since you started it | The card goes to | Who waits for its turn |
+| --- | --- | --- |
+| you moved it | nowhere: your move wins | as in the rows below |
+| an agent asks, failed, was cut off, or used up a limit | Blocked, with the reason | waits for your answer |
+| there are changes to look at, and nobody is next | Blocked | as in the rows below |
+| nobody began | where it was, with the reason that it had | waits only if the card still waits for you |
+| somebody was stopped | To do | does not start |
+| everybody is done | Done, or it stays when somebody is next | starts |
+
+Two things hold in every row. **Stop all** ends the order, also when an agent finished at
+that moment. **Full** ends with the work: when nobody works with it and nobody is
+next, the card is back at Edit. Work that is being stopped does not count, and an answer is a
+new request. A card whose changes you throw away goes to To do.
 
 An agent may move its card too. It has to say why when it moves it to Blocked. It
 cannot move a card to Done while changes wait for you. A person's move wins: after
 it, neither agents nor the rule move the card until somebody starts it again. A
-person who moves a card out of Blocked has dealt with its reason, so that goes. A
-move starts nothing and stops nothing.
+person who moves a card out of Blocked has dealt with its reason, so that goes, and with it
+the order of those who waited. A move starts nothing and stops nobody at work.
 
 ## Several agents on one card
 
@@ -109,8 +124,7 @@ next conversation.
 
 What a run may do is the least of three: the agent's own most, the card's, and the
 machine's. A reply in a conversation can ask for less for that turn. **Full** is chosen on
-the card with each start: it lasts until everybody is done or
-stopped, and then the server sets the card back to Edit.
+the card with each start and ends [with the work](#where-a-card-is).
 
 A version has room for connections to MCP servers (`mcp`). It stays empty and is not in
 the interface. Before it is, somebody has to decide who may see their credentials,

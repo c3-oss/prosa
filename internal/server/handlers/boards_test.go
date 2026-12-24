@@ -427,18 +427,14 @@ func TestFullEndsWithTheWork(t *testing.T) {
 	_, err = l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Which one?"}))
 	require.NoError(t, err)
 	l.ends(o, runs.Done, "", 0.1)
-	require.Equal(t, runs.Full, l.read(ref).Card.Limits.Freedom, "an answer goes on with the same work")
+	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom, "nobody works with it any more")
 
 	ask := func() *prosav1.RunOrder {
 		_, err := l.boards.CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Card: ref, Body: "Go on.", Ask: "Heron"}))
 		require.NoError(t, err)
 		return l.start()
 	}
-	o = ask()
-	require.Equal(t, runs.Full, o.Message.Freedom)
-	l.ends(o, runs.Done, "", 0.1)
-	require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom)
-	require.Equal(t, runs.Edit, ask().Message.Freedom, "the next work is not in Full by itself")
+	require.Equal(t, runs.Edit, ask().Message.Freedom, "an answer is a new request")
 }
 
 func TestWhatStopsACard(t *testing.T) {
@@ -1372,27 +1368,225 @@ func TestFullEndsForNewCardsThatWait(t *testing.T) {
 	}
 }
 
-func TestAStartThatIsTakenBackGoesToToDo(t *testing.T) {
-	l := newBoardLab(t)
-	for _, how := range []string{"card", "run", "moved"} {
-		ref := l.newCard("Rooms by " + how)
-		require.NoError(t, l.give(ref, limits(), "Builder now"))
-		want := boards.Todo
-		switch how {
-		case "run":
-			_, err := l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: l.read(ref).Card.Agents[0].RunId, Action: runs.OrderStop}))
-			require.NoError(t, err)
-		case "moved":
-			want = boards.Backlog
-			for _, col := range []string{boards.Todo, want} {
-				_, err := l.boards.MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: col, AskedBy: "Marlow"}))
-				require.NoError(t, err)
+func (l *boardLab) move(ref *prosav1.CardRef, col string) {
+	l.t.Helper()
+	_, err := l.boards.MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: col, AskedBy: "Marlow"}))
+	require.NoError(l.t, err)
+}
+
+// stop ends the work of the first agent of a card: with the whole card, or only
+// its conversation.
+func (l *boardLab) stop(ref *prosav1.CardRef, how string) {
+	l.t.Helper()
+	if how == "all" {
+		require.NoError(l.t, l.control(ref, "stop"))
+		return
+	}
+	_, err := l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: l.read(ref).Card.Agents[0].RunId, Action: runs.OrderStop, AskedBy: "Marlow"}))
+	require.NoError(l.t, err)
+}
+
+// takes has the machine take every order that waits for it, without a word about
+// what became of them.
+func (l *boardLab) takes() {
+	l.t.Helper()
+	keys := []string{}
+	for _, o := range l.poll(l.t) {
+		keys = append(keys, o.Key)
+	}
+	require.Empty(l.t, l.poll(l.t, keys...))
+}
+
+func newFullLab(t *testing.T) (l *boardLab, full *prosav1.CardLimits) {
+	l = newBoardLab(t)
+	l.offer.MaxFreedom = runs.Full
+	l.poll(t)
+	l.agent("Free", runs.Full)
+	full = limits()
+	full.Freedom, full.MaxTurns = runs.Full, 50
+	return l, full
+}
+
+// The table in docs/architecture/boards.md, for each way of stopping. Every card is
+// in Full, with an agent that waits for its turn.
+func TestWhereACardIsWhenItsWorkIsStopped(t *testing.T) {
+	l, full := newFullLab(t)
+	const stuck = "Wood or metal?"
+	from := []string{boards.Backlog, boards.Todo, boards.Done, boards.Blocked}
+	for _, how := range []string{"all", "one"} {
+		for _, stage := range []string{"queued", "sent", "began", "began, with changes", "began, and moved"} {
+			for _, was := range from {
+				t.Run(how+", "+stage+", from "+was, func(t *testing.T) {
+					l.t = t
+					ref := l.newCard("Rooms")
+					if was == boards.Blocked {
+						require.NoError(t, l.give(ref, limits(), "Free now", "Reviewer after"))
+						o := l.start()
+						_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: stuck}))
+						require.NoError(t, err)
+						l.ends(o, runs.Done, "", 0.01)
+					} else {
+						l.move(ref, was)
+					}
+					require.Equal(t, was, l.read(ref).Card.Column)
+
+					require.NoError(t, l.give(ref, full, "Free now", "Reviewer after"))
+					var o *prosav1.RunOrder
+					switch stage {
+					case "queued":
+					case "sent":
+						orders := l.poll(t)
+						require.Len(t, orders, 1)
+					default:
+						o = l.start()
+						require.Equal(t, runs.Full, o.Message.Freedom)
+					}
+					if stage == "began, and moved" {
+						l.move(ref, boards.Backlog)
+					}
+					require.Equal(t, runs.Full, l.read(ref).Card.Limits.Freedom)
+					l.stop(ref, how)
+					require.Equal(t, runs.Edit, l.read(ref).Card.Limits.Freedom, "a request after the stop does not find Full")
+					if stage == "began, with changes" {
+						l.changed(ref, runs.ReviewOpen, "")
+					}
+					if o != nil {
+						l.ends(o, runs.Stopped, "", 0.01)
+					}
+					l.takes()
+
+					want, waits, order := boards.Todo, "", false
+					switch {
+					case o == nil:
+						if want = was; was == boards.Blocked { // it still waits for the same answer
+							waits, order = boards.WaitsStuck, how == "one" // to stop all ends the order too
+						}
+					case stage == "began, with changes":
+						want, waits = boards.Blocked, boards.WaitsChanges
+					case stage == "began, and moved":
+						want = boards.Backlog
+					}
+					c := l.read(ref).Card
+					require.Equal(t, want, c.Column)
+					require.Equal(t, waits, c.WaitsFor)
+					if waits == boards.WaitsStuck {
+						require.Equal(t, stuck, c.WaitsText)
+					}
+					require.Equal(t, order, c.Agents[1].Waits, "who waits for its turn")
+
+					require.NoError(t, l.comment(ref, "Something else.", "Free"))
+					o = l.start()
+					require.Equal(t, runs.Edit, o.Message.Freedom)
+					if l.ends(o, runs.Done, "", 0.01); order {
+						o = l.start()
+						require.Equal(t, "Reviewer", o.Run.AgentName)
+						l.ends(o, runs.Done, "", 0.01)
+					}
+					require.Empty(t, l.poll(t), "nobody else starts")
+				})
 			}
-			require.NoError(t, l.control(ref, "stop"))
-		default:
-			require.NoError(t, l.control(ref, "stop"))
 		}
-		require.Equal(t, want, l.read(ref).Card.Column, how)
+	}
+}
+
+// What was stopped too late to matter, and what nobody stopped.
+func TestWhereACardIsWhenItsWorkIsDone(t *testing.T) {
+	l, full := newFullLab(t)
+	for _, how := range []string{"", "one", "all"} {
+		ref := l.newCard("Rooms " + how)
+		require.NoError(t, l.give(ref, full, "Free now", "Reviewer after"))
+		o := l.start()
+		if how != "" {
+			l.stop(ref, how)
+		}
+		l.ends(o, runs.Done, "Done.", 0.01)
+		if how == "all" { // the person did not want the rest
+			l.takes()
+			c := l.read(ref).Card
+			require.Equal(t, boards.Todo, c.Column)
+			require.False(t, c.Agents[1].Waits)
+			continue
+		}
+		next := []*prosav1.RunOrder{}
+		for _, x := range l.poll(t) {
+			if l.poll(t, x.Key); x.Message != nil {
+				next = append(next, x)
+			}
+		}
+		require.Len(t, next, 1, "the order goes on")
+		if how == "" {
+			require.Equal(t, runs.Full, l.read(ref).Card.Limits.Freedom, "the work goes on")
+		}
+		l.began(next[0])
+		l.ends(next[0], runs.Done, "Done.", 0.01)
+		c := l.read(ref).Card
+		require.Equal(t, boards.Done, c.Column)
+		require.Equal(t, runs.Edit, c.Limits.Freedom)
+	}
+}
+
+// Nobody finished everything while one of them was stopped, whoever ends last.
+func TestACardIsNotDoneWithAStoppedAgent(t *testing.T) {
+	l, full := newFullLab(t)
+	for _, first := range []string{runs.Stopped, runs.Done} {
+		ref := l.newCard("Rooms " + first)
+		require.NoError(t, l.give(ref, full, "Free now", "Reviewer now", "Scout after"))
+		at := map[string]*prosav1.RunOrder{}
+		for _, o := range l.poll(t) {
+			l.began(o)
+			at[o.Run.AgentName] = o
+		}
+		require.Len(t, at, 2)
+		l.stop(ref, "one")
+		require.Equal(t, runs.Full, l.read(ref).Card.Limits.Freedom, "the other one still works with it")
+		stopped, other := func() { l.ends(at["Free"], runs.Stopped, "", 0.01) }, func() { l.ends(at["Reviewer"], runs.Done, "Good.", 0.01) }
+		if first == runs.Stopped {
+			stopped()
+			require.Equal(t, boards.Doing, l.read(ref).Card.Column)
+			other()
+		} else {
+			other()
+			stopped()
+		}
+		l.takes()
+		c := l.read(ref).Card
+		require.Equal(t, boards.Todo, c.Column, first)
+		require.False(t, c.Agents[2].Waits, first)
+		require.Equal(t, runs.Edit, c.Limits.Freedom, first)
+	}
+}
+
+// Work that ends in trouble waits for a person, with its order and without Full.
+func TestWhereACardIsWhenItsWorkGoesWrong(t *testing.T) {
+	for how, waits := range map[string]string{"fails": boards.WaitsFailed, "asks": boards.WaitsStuck, "never began": boards.WaitsFailed, "lost": boards.WaitsFailed} {
+		l, full := newFullLab(t)
+		ref := l.newCard("Rooms")
+		require.NoError(t, l.give(ref, full, "Free now", "Reviewer after"))
+		if how == "never began" {
+			l.forget()
+		} else {
+			o := l.start()
+			switch how {
+			case "fails":
+				l.ends(o, runs.Failed, "", 0.01)
+			case "lost":
+				l.ends(o, runs.Interrupted, "", 0.01)
+			case "asks":
+				_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Which one?"}))
+				require.NoError(t, err)
+				l.ends(o, runs.Done, "", 0.01)
+			}
+		}
+		c := l.read(ref).Card
+		require.Equal(t, boards.Blocked, c.Column, how)
+		require.Equal(t, waits, c.WaitsFor, how)
+		require.True(t, c.Agents[1].Waits, how)
+		require.Equal(t, runs.Edit, c.Limits.Freedom, how)
+
+		l.move(ref, boards.Todo)
+		c = l.read(ref).Card
+		require.Equal(t, boards.Todo, c.Column, how)
+		require.False(t, c.Agents[1].Waits, "%s: a person decided", how)
 	}
 }
 

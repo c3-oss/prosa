@@ -69,9 +69,12 @@ has it, the agent goes on. Look there before you ask again.
 
 The same cards are on top of the Agents page, and the number on its tab counts them.
 
-A card goes to **To do** when you stop it before anything was changed, or when you
-throw its changes away. If you stop it and there are changes, it goes to Blocked, so
-that you decide about them.
+When you stop the whole card, or one agent on it, before everybody is done:
+
+- Nobody had begun: the card is back where it was.
+- Somebody had begun: it goes to **To do**, and whoever waited for their turn does not start.
+- There are changes: it goes to Blocked, so that you decide about them. If you throw them
+  away, it goes to To do.
 
 Your own move wins. A card that you moved stays there, whatever its agents do, until
 you start it again or ask an agent on it.
@@ -98,8 +101,9 @@ These limits are for all agents of the card together:
 | Cards that they make may start by themselves | no | see [cards that agents make](#cards-that-agents-make) |
 
 What Look, Edit and Full mean is in [running agents](running-agents.md#how-much-it-may-do).
-Choose Full when you start the card. It lasts for that work, also while the card waits for
-your answer. When everybody is done, or you stop them, the card is back at Edit.
+Choose Full when you start the card. It lasts for that work: when nobody works any more, the
+card is back at Edit, also when an agent stopped to ask you something. To go on in Full,
+start the card again with it.
 
 The spending is counted a few seconds behind the agent, so a card can end slightly
 above its limit.

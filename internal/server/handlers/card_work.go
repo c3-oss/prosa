@@ -340,10 +340,32 @@ func (h *BoardsHandler) startCard(ctx context.Context, tx pgx.Tx, id int64, now 
 	return h.rule(ctx, tx, id)
 }
 
+// start is what a card keeps about the last start by a person until its work ends.
+type start struct {
+	After   int64  `json:"after"` // the newest message before it
+	Halt    string `json:"halt"`
+	Text    string `json:"text"`
+	Agent   string `json:"agent"`
+	Problem string `json:"problem"`
+	Live    bool   `json:"live"`
+}
+
 // goes opens a card for work: a person starts it, so what stopped it and where
-// somebody put it do not count any more.
+// somebody put it do not count any more. A start while others work joins them.
 func (h *RunsHandler) goes(ctx context.Context, tx pgx.Tx, id int64) error {
-	_, err := tx.Exec(ctx, `UPDATE cards SET live = TRUE, placed_by_you = FALSE, halt = '', halt_text = '', halt_agent = NULL, problem = '', updated_at = NOW() WHERE id = $1`, id)
+	_, err := tx.Exec(ctx, `
+		UPDATE cards c SET live = TRUE, placed_by_you = FALSE, halt = '', halt_text = '', halt_agent = NULL, problem = '', updated_at = NOW(),
+		       start = CASE WHEN c.start IS NOT NULL AND `+openWork+` THEN c.start ELSE jsonb_build_object(
+		           'after', COALESCE((SELECT MAX(m.id) FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = c.id), 0),
+		           'halt', c.halt, 'text', c.halt_text, 'agent', COALESCE(c.halt_agent, ''), 'problem', c.problem, 'live', c.live) END
+		WHERE c.id = $1
+	`, id)
+	return err
+}
+
+// endOrder lets nobody on a card wait for the ones before them any more.
+func endOrder(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE card_id = $1`, id)
 	return err
 }
 
@@ -581,15 +603,10 @@ func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who ac
 	if !c.active && !slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits }) {
 		return refused("nobody is at work on this card")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE cards SET live = FALSE, freedom = CASE freedom WHEN 'full' THEN 'edit' ELSE freedom END, updated_at = NOW() WHERE id = $1`, c.id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE cards SET live = FALSE, updated_at = NOW() WHERE id = $1`, c.id); err != nil {
 		return err
 	}
-	if c.Limits.Freedom == runs.Full {
-		if err := noMoreThan(ctx, tx, c.id, runs.Edit); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE card_id = $1`, c.id); err != nil {
+	if err := endOrder(ctx, tx, c.id); err != nil {
 		return err
 	}
 	if _, err := note(ctx, tx, c.id, "stopped", who, "", noteData{}, ""); err != nil {
@@ -611,23 +628,7 @@ func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who ac
 			return err
 		}
 	}
-	if err := h.takenBack(ctx, tx, c.id); err != nil {
-		return err
-	}
 	return h.rule(ctx, tx, c.id)
-}
-
-// takenBack puts a card in To do when it was stopped before anybody began.
-func (h *RunsHandler) takenBack(ctx context.Context, tx pgx.Tx, id int64) error {
-	var placed bool
-	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil || placed {
-		return err
-	}
-	c, err := h.card(ctx, tx, id)
-	if err != nil || c.active || c.Column != boards.Backlog {
-		return err
-	}
-	return h.moveTo(ctx, tx, c, boards.Todo, 0, prosaItself, "")
 }
 
 func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, action string, who actor) error {
@@ -805,16 +806,19 @@ func (h *BoardsHandler) startMade(ctx context.Context, tx pgx.Tx, who actor, id 
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE cards n SET root_id = COALESCE(c.root_id, c.id), live = TRUE, freedom = c.freedom FROM cards c WHERE n.id = $1 AND c.id = $2
+		UPDATE cards n SET root_id = COALESCE(c.root_id, c.id), freedom = c.freedom FROM cards c WHERE n.id = $1 AND c.id = $2
 	`, id, c.id); err != nil {
 		return "", err
 	}
 	if why := c.limitReached(); why != "" {
 		return waits + " " + sentenceOf(why), nil
 	}
+	if err := h.goes(ctx, tx, id); err != nil {
+		return "", err
+	}
 	err = h.startTurn(ctx, tx, id, turn{agent: a.id, who: who, byRun: who.run.Run})
 	if errors.As(err, &known) {
-		return waits + " " + sentenceOf(known.Message()), nil
+		return waits + " " + sentenceOf(known.Message()), h.rule(ctx, tx, id)
 	}
 	if err != nil {
 		return "", err
@@ -833,27 +837,8 @@ func (h *RunsHandler) afterReport(ctx context.Context, tx pgx.Tx, id int64, msg 
 		if err := h.turnEnded(ctx, tx, id, msg); err != nil {
 			return err
 		}
-		if msg.Run.State == runs.Done {
-			if err := h.wasAtWork(ctx, tx, id); err != nil {
-				return err
-			}
-		}
 	}
 	return h.rule(ctx, tx, id)
-}
-
-// wasAtWork takes a card through In progress when the end of a turn is the first
-// thing that its machine could tell.
-func (h *RunsHandler) wasAtWork(ctx context.Context, tx pgx.Tx, id int64) error {
-	var placed bool
-	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil || placed {
-		return err
-	}
-	c, err := h.card(ctx, tx, id)
-	if err != nil || c.Column != boards.Backlog && c.Column != boards.Todo {
-		return err
-	}
-	return h.moveTo(ctx, tx, c, boards.Doing, 0, prosaItself, "")
 }
 
 func (h *RunsHandler) turnEnded(ctx context.Context, tx pgx.Tx, id int64, msg *prosav1.ReportRequest) error {
@@ -902,11 +887,9 @@ func (h *RunsHandler) turnEnded(ctx context.Context, tx pgx.Tx, id int64, msg *p
 		return nil
 	}
 	if back && byRun != "" {
-		if err := h.bringBack(ctx, tx, c, who, byRun, msg.MessageId); err != nil {
-			return err
-		}
+		return h.bringBack(ctx, tx, c, who, byRun, msg.MessageId)
 	}
-	return h.next(ctx, tx, id)
+	return nil
 }
 
 // bringBack wakes the agent that asked, with the answer.
@@ -924,19 +907,6 @@ func (h *RunsHandler) bringBack(ctx context.Context, tx pgx.Tx, c *card, who act
 	}
 	body := fmt.Sprintf("%s answered you on this card:\n\n%s", who.by, boards.Quote(cmp.Or(answer, "(It ended without a comment.)")))
 	return h.orHalt(ctx, tx, c, c.Agents[at].AgentId, h.startTurn(ctx, tx, c.id, turn{agent: c.Agents[at].AgentId, body: body, who: who, byRun: who.run.Run}))
-}
-
-// next starts the agent that waits for the ones before it, once they are done.
-func (h *RunsHandler) next(ctx context.Context, tx pgx.Tx, id int64) error {
-	c, err := h.card(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	at := slices.IndexFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits })
-	if at < 0 || c.active || !c.Live || c.halt != "" {
-		return nil
-	}
-	return h.orHalt(ctx, tx, c, c.Agents[at].AgentId, h.startTurn(ctx, tx, id, turn{agent: c.Agents[at].AgentId, who: prosaItself, fresh: true}))
 }
 
 // orHalt turns a start that was refused into a reason on the card, because
@@ -983,22 +953,25 @@ func (h *RunsHandler) halt(ctx context.Context, tx pgx.Tx, c *card, kind, text, 
 	return err
 }
 
-// rule puts a card where it belongs. While agents work it is in In progress.
-// When they stop it goes to Blocked if something waits for a person, and to Done
-// if nothing does.
+// rule is what follows from what the agents of a card do, and the only place that
+// decides it. It runs after every start, stop and report, and also when a machine
+// says late what became of something. docs/architecture/boards.md has it as a table.
 func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 	c, err := h.card(ctx, tx, id)
 	if err != nil {
 		return err
 	}
-	// Full is chosen each time, so it ends with the work that it was chosen for.
-	if c.Limits.Freedom == runs.Full && !c.active && c.halt == "" && c.Turns > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = 'edit' WHERE id = $1`, id); err != nil {
+	ends := ""
+	if c.start != nil && !c.active && c.halt == "" {
+		if ends, err = h.workEnded(ctx, tx, c); err != nil {
 			return err
 		}
-		if err := noMoreThan(ctx, tx, id, runs.Edit); err != nil {
+		if c, err = h.card(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	if err := fullEnds(ctx, tx, c); err != nil {
+		return err
 	}
 	// An agent that is done may say so before its turn ends. An older Done does
 	// not count when somebody works again.
@@ -1023,6 +996,8 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 	case c.WaitsFor != "":
 		col = boards.Blocked
 	case c.Settling != "":
+	case ends != "":
+		col = ends
 	case col == boards.Doing || col == boards.Blocked:
 		if col = boards.Todo; c.Live || c.Review == runs.ReviewKept || c.Review == runs.ReviewBranched {
 			col = boards.Done
@@ -1032,6 +1007,62 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 		return tellCard(ctx, tx, c.BoardId, c.Number)
 	}
 	return h.moveTo(ctx, tx, c, col, 0, prosaItself, "")
+}
+
+// workEnded decides about a card when nobody works on it any more and nothing
+// went wrong. It says where the card goes, or nothing when it stays or goes on.
+func (h *RunsHandler) workEnded(ctx context.Context, tx pgx.Tx, c *card) (col string, err error) {
+	var began, whole, placed bool
+	if err := tx.QueryRow(ctx, `
+		WITH since AS (
+			SELECT m.id, r.agent_id, m.outcome, m.started_at FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = $1 AND m.id > $2 AND m.outcome <> '')
+		SELECT EXISTS (SELECT 1 FROM since WHERE started_at IS NOT NULL OR outcome = 'interrupted'),
+			NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (agent_id) outcome FROM since ORDER BY agent_id, id DESC) last WHERE outcome <> 'done'),
+			(SELECT placed_by_you FROM cards WHERE id = $1)
+	`, c.id, c.start.After).Scan(&began, &whole, &placed); err != nil {
+		return "", err
+	}
+	if !began { // back to how the start found it
+		was := c.start
+		if placed { // a person dealt with that in the meantime
+			was = &start{}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE cards SET start = NULL, live = $2, halt = $3, halt_text = $4, halt_agent = NULLIF($5, ''), problem = $6, updated_at = NOW() WHERE id = $1
+		`, c.id, was.Live, was.Halt, was.Text, was.Agent, was.Problem); err != nil || was.Halt != "" {
+			return "", err // who waited goes on waiting for the person
+		}
+		return "", endOrder(ctx, tx, c.id)
+	}
+	whole = whole && c.Live
+	if at := slices.IndexFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Waits }); whole && at >= 0 {
+		return "", h.orHalt(ctx, tx, c, c.Agents[at].AgentId, h.startTurn(ctx, tx, c.id, turn{agent: c.Agents[at].AgentId, who: prosaItself, fresh: true}))
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cards SET start = NULL, live = $2, updated_at = NOW() WHERE id = $1`, c.id, whole); err != nil {
+		return "", err
+	}
+	if whole {
+		return boards.Done, nil
+	}
+	return boards.Todo, endOrder(ctx, tx, c.id)
+}
+
+// fullEnds takes Full from a card when nothing that was started with it is left.
+// Work that is being stopped does not count, so a request that comes after the
+// stop finds Edit.
+func fullEnds(ctx context.Context, tx pgx.Tx, c *card) error {
+	if c.Limits.Freedom != runs.Full || c.Root != 0 {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE cards SET freedom = 'edit' WHERE id = $1 AND NOT EXISTS (
+			SELECT 1 FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = $1 AND m.outcome = '' AND NOT m.held
+				AND NOT EXISTS (SELECT 1 FROM run_orders o WHERE o.run_id = r.id AND o.kind = 'stop' AND o.done_at IS NULL))
+	`, c.id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return noMoreThan(ctx, tx, c.id, runs.Edit)
 }
 
 // --- for the machine -------------------------------------------------------------------
