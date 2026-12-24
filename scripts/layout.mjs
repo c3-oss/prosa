@@ -43,7 +43,9 @@ async function findPages() {
     if (!link) console.error(`${path} has no link to follow, so the page behind it is not measured.`);
     return link?.replaceAll('&amp;', '&');
   };
-  const board = await first('/boards', /class="board-tile" href="([^"]+)"/);
+  const board = (await get('/boards')).headers.get('location'); // the one that was open last
+  const card = board && await first(board, /class="board-open"[^>]*href="([^"]+)"/);
+  const agent = await first('/agents', /href="(\/agents\/(?!new|skills|runs|machines)[^"/]+)"/), skill = await first('/agents/skills', /href="(\/agents\/skills\/(?!new)[^"/]+)"/);
   pages = [
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
@@ -52,7 +54,9 @@ async function findPages() {
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     '/inbox', '/agents/runs', '/agents/runs/new', '/agents/machines', '/agents/machines/new', await first('/agents/runs', /<a class="line[^"]*" href="(\/agents\/runs\/[^"]+)"/),
-    '/agents', '/agents/new', '/agents/skills', '/agents/skills/new', '/boards', board, board && await first(board, /class="board-open"[^>]*href="([^"]+)"/),
+    '/agents', '/agents/new', ...['', '/instructions', '/skills', '/settings', '/assign'].map(page => agent && agent + page),
+    '/agents/skills', '/agents/skills/new', '/agents/skills/new/files', skill, skill && skill + '/edit',
+    board ? '/boards/new' : '/boards', board, ...['/new', '/settings'].map(page => board && board + page), ...['', '/assign', '/edit', '/limits'].map(page => card && card + page),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
@@ -65,7 +69,7 @@ const plain = /^\/(login|cli\/authorize)/;
 function measure(wide) {
   const found = [];
   const root = document.documentElement;
-  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only');
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only') && el.getBoundingClientRect().width > 1; // or for screen readers only
   const name = el => {
     const own = el.classList?.length ? '.' + [...el.classList].slice(0, 2).join('.') : '';
     return (el.parentElement?.className?.split?.(' ')[0] ?? '') + ' > ' + el.tagName.toLowerCase() + own;
