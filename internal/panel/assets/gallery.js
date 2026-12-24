@@ -1,13 +1,13 @@
 // The gallery holds parts in a state, switches the look, copies markup and
-// lets nothing out.
+// lets nothing out of an example. The bars of the panel work as anywhere.
 (function () {
   'use strict';
 
   // --- nothing is sent ---------------------------------------------------------
   window.fetch = async () => new Response(null, { status: 204 });
-  document.addEventListener('htmx:beforeRequest', ev => ev.preventDefault());
+  document.addEventListener('htmx:beforeRequest', ev => { if (ev.target.closest('.gal-box')) ev.preventDefault(); });
   document.addEventListener('submit', ev => {
-    if (!ev.target.matches('.gal-look')) ev.preventDefault();
+    if (ev.target.closest('.gal-box')) ev.preventDefault();
   });
   document.addEventListener('click', ev => {
     const link = ev.target.closest('.gal-box a');

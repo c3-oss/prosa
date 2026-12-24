@@ -166,7 +166,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "dropdown", Name: "Dropdown", Also: "select, combobox, list, menu", Group: group, Proposal: true,
+			ID: "dropdown", Name: "Dropdown", Also: "select, combobox, list, menu", Group: group, Defines: []string{"pick-parts"}, Proposal: true,
 			To:       "pick one of many values",
 			When:     "For more than five values, or names too long to stand side by side.",
 			Not:      "Two to five short values (segments), several values at once (menu), or anything with a list of the browser (<datalist> fails a test).",
@@ -178,8 +178,11 @@ func galleryControls() []part {
 				{Name: "At rest", Markup: cutField, Data: sampleDevices(4)},
 				{Name: "Pointed at", Markup: cutField, Data: sampleDevices(4), Pose: "hover .pick"},
 				{Name: "Focused", Markup: cutField, Data: sampleDevices(4), Pose: "focus .pick-open"},
-				{Name: "Nothing chosen", Note: "The empty option is the hint. Sending the form opens the list.", Markup: `<label class="field"><span>{{t "Project"}}</span>
-  <select class="input" name="project" required><option value="">{{t "Find a project"}}</option>{{range .}}<option>{{.}}</option>{{end}}</select></label>`, Data: always([]string{"fernlog", "infra", "storefront"})},
+				{Name: "Nothing chosen", Note: "The empty option is the hint. Save opens the list.", Markup: `<form>
+  <label class="field"><span>{{t "Project"}}</span>
+    <select class="input" name="project" required><option value="">{{t "Find a project"}}</option>{{range .}}<option>{{.}}</option>{{end}}</select></label>
+  <button class="btn" type="submit">{{t "Save"}}</button>
+</form>`, Data: always([]string{"fernlog", "infra", "storefront"})},
 				{Name: "In groups", Markup: `<label class="field"><span>{{t "Project"}}</span>
   <select class="input" name="project">{{range .}}<optgroup label="{{.Region}}"><option>{{.Name}}</option></optgroup>{{end}}</select></label>`, Data: month(func(w sampleWork) any { return w.projects() })},
 				{Name: "Very many", Note: "With a find box.", Markup: cutField, Data: sampleDevices(40)},
@@ -261,7 +264,7 @@ func galleryControls() []part {
 			To:       "go to a date",
 			When:     "To jump to a day in a long history.",
 			Not:      "A day everybody knows by heart, such as a birthday (three text fields).",
-			Write:    "Dot is a dayPick. day.js draws the calendar, with the first day of the week and the order of a date from the language. A day can also be written, so nobody depends on the calendar.",
+			Write:    "Dot is a dayPick. day.js draws the calendar, with the first day of the week and the order of a date from the language. A day can also be written, with or without the marks between the numbers, so nobody depends on the calendar.",
 			Keys:     [][2]string{{"Arrow keys", "a day or a week"}, {"Page Up and Page Down", "a month, with Shift a year"}, {"Home and End", "the ends of the week"}, {"Enter", "goes there"}, {"Esc", "closes it"}},
 			Hears:    "“Go to a day, dialog”, then each day whole, such as “Sunday, November 22, 2026”.",
 			Scripted: []string{"day-pop", "day-one"},

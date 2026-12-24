@@ -73,6 +73,9 @@
   // --- find as you type --------------------------------------------------------
   const fold = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
+  // The pictures of the gallery hold lists of their own.
+  const within = (root, what) => [...root.querySelectorAll(what)].filter(el => !el.closest('[inert]'));
+
   function find(input) {
     const query = fold(input.value.trim());
     if (input.matches('.menu-find')) {
@@ -85,12 +88,13 @@
     if (!list) return;
     list.querySelectorAll('.show-more').forEach(button => button.remove());
     let found = 0;
-    list.querySelectorAll('[data-find]').forEach(item => {
+    const items = within(list, '[data-find]');
+    items.forEach(item => {
       item.hidden = !fold(item.dataset.find).includes(query);
       if (!item.hidden) found += 1;
     });
-    list.querySelectorAll('[data-find-group]').forEach(group => {
-      group.hidden = !group.querySelector('[data-find]:not([hidden])');
+    within(list, '[data-find-group]').forEach(group => {
+      group.hidden = !items.some(item => !item.hidden && group.contains(item));
     });
     const none = list.parentElement.querySelector('.find-empty');
     if (none) none.hidden = found > 0;
@@ -108,7 +112,8 @@
       return;
     }
     if (ev.target.value.trim()) {
-      document.querySelector(ev.target.dataset.findIn)?.querySelector('[data-find]:not([hidden]) a')?.click();
+      const list = document.querySelector(ev.target.dataset.findIn);
+      if (list) within(list, '[data-find]:not([hidden]) a')[0]?.click();
     }
   });
 

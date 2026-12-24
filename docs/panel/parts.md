@@ -298,8 +298,11 @@ No screen has it yet.
 <label class="field"><span>{{t "Device"}}</span>
   <select class="input" name="device">{{range .}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 {{/* Nothing chosen */}}
-<label class="field"><span>{{t "Project"}}</span>
-  <select class="input" name="project" required><option value="">{{t "Find a project"}}</option>{{range .}}<option>{{.}}</option>{{end}}</select></label>
+<form>
+  <label class="field"><span>{{t "Project"}}</span>
+    <select class="input" name="project" required><option value="">{{t "Find a project"}}</option>{{range .}}<option>{{.}}</option>{{end}}</select></label>
+  <button class="btn" type="submit">{{t "Save"}}</button>
+</form>
 {{/* In groups */}}
 <label class="field"><span>{{t "Project"}}</span>
   <select class="input" name="project">{{range .}}<optgroup label="{{.Region}}"><option>{{.Name}}</option></optgroup>{{end}}</select></label>
@@ -392,7 +395,7 @@ No screen has it yet.
 - **Use it:** To jump to a day in a long history.
 - **Also called:** calendar, date picker
 - **Not for:** A day everybody knows by heart, such as a birthday (three text fields).
-- **Write it:** Dot is a dayPick. day.js draws the calendar, with the first day of the week and the order of a date from the language. A day can also be written, so nobody depends on the calendar.
+- **Write it:** Dot is a dayPick. day.js draws the calendar, with the first day of the week and the order of a date from the language. A day can also be written, with or without the marks between the numbers, so nobody depends on the calendar.
 - **Keys:** Arrow keys a day or a week; Page Up and Page Down a month, with Shift a year; Home and End the ends of the week; Enter goes there; Esc closes it.
 - **Heard:** “Go to a day, dialog”, then each day whole, such as “Sunday, November 22, 2026”.
 
