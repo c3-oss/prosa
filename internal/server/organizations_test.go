@@ -370,9 +370,12 @@ func TestDeletedFilesAreRemovedLater(t *testing.T) {
 	w.drain("")
 	require.Empty(t, w.files.has(deleted...))
 
+	const old = "device-davi/codex/2026/06/id-davi.jsonl" // the same for every transcript of the session
+	w.exec(`UPDATE sessions SET raw_uri = 's3://raw/' || $1 WHERE id = 'id-davi'`, old)
+	w.files.set(func() { w.files.have["/raw/"+old] = true })
 	w.exec(`UPDATE organization_people SET left_at = NOW() WHERE person_id = 'davi'`)
 	require.NotContains(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "davi")), "filesLeft")
-	require.Empty(t, w.files.has("/raw/file-davi"), "at once, when the storage answers")
+	require.Empty(t, w.files.has("/raw/"+old), "at once, when the storage answers")
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM raw_removals`))
 }
 

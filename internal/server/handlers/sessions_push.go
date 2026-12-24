@@ -14,7 +14,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -373,16 +372,21 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
 	deviceID := caller.Device
 	key := rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC())
-	unnamed := key // the object that no row names
-	defer func() {
-		if unnamed != "" {
-			h.removeRaw(ctx, unnamed)
-		}
-	}()
-	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
-	if err != nil {
+	files := Removals{h.Pool, h.Obj}
+	uri := files.bucket() + key
+	if err := files.expect(ctx, uri); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if _, err := h.Obj.Put(ctx, key, raw, rawSize); err != nil {
+		files.unused(ctx, uri, time.Minute) // the storage may still be saving it
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
+	mayBeSaved := false
+	defer func() {
+		if !mayBeSaved {
+			files.unused(ctx, uri, 0)
+		}
+	}()
 	sess.RawUri = uri
 
 	// Each query has to see what was committed while this push waited for a lock.
@@ -452,20 +456,22 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		}
 	}
 
-	// A server of an earlier version may be writing to the key it has for the session.
+	if err := arrived(ctx, tx, uri); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	var replaced []string
-	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
+	if oldURI != "" {
 		replaced = append(replaced, oldURI)
 	}
 	if err := toRemove(ctx, tx, replaced); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	unnamed = "" // Postgres may commit without the answer coming through
+	mayBeSaved = true // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	Removals{h.Pool, h.Obj}.now(ctx, replaced)
+	files.now(ctx, replaced)
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
 }
@@ -497,20 +503,6 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 	var named string
 	err := h.Pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, id).Scan(&named)
 	return err == nil && named == uri
-}
-
-// removeRaw deletes an object that no row names, also when the client is gone.
-func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if err := h.Obj.Remove(ctx, key); err != nil {
-		slog.WarnContext(ctx, "push: raw file waits to be removed", "key", key, "err", err)
-		note, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer cancel()
-		if err := toRemove(note, h.Pool, []string{"s3://" + h.Obj.Bucket + "/" + key}); err != nil {
-			slog.WarnContext(ctx, "push: raw file stays behind", "key", key, "err", err)
-		}
-	}
 }
 
 // touchDeviceLastSync records recent device activity outside the session

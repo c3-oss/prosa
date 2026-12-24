@@ -42,6 +42,37 @@ func toRemove(ctx context.Context, db interface {
 	return err
 }
 
+// expect lists a file that is about to be uploaded. Its session takes it off the
+// list, and without one it goes after a day.
+func (r Removals) expect(ctx context.Context, uri string) error {
+	_, err := r.Pool.Exec(ctx, `INSERT INTO raw_removals(uri, next_at) VALUES ($1, NOW() + INTERVAL '1 day')`, uri)
+	return err
+}
+
+// arrived takes a file off the list in the transaction that saves its session,
+// unless its time to go has come.
+func arrived(ctx context.Context, tx pgx.Tx, uri string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM raw_removals WHERE uri = $1 AND next_at > NOW() + INTERVAL '1 hour'`, uri)
+	if err == nil && tag.RowsAffected() != 1 {
+		err = errors.New("the upload took too long")
+	}
+	return err
+}
+
+// unused makes a file that got no session due after wait, also when the client
+// is gone.
+func (r Removals) unused(ctx context.Context, uri string, wait time.Duration) {
+	ctx = context.WithoutCancel(ctx)
+	note, cancel := context.WithTimeout(ctx, removeNow)
+	defer cancel()
+	if _, err := r.Pool.Exec(note, `UPDATE raw_removals SET next_at = NOW() + $2 WHERE uri = $1`, uri, wait); err != nil {
+		slog.WarnContext(ctx, "push: raw file goes in a day", "uri", uri, "err", err)
+	}
+	if wait == 0 {
+		r.now(ctx, []string{uri})
+	}
+}
+
 // now removes what it can in a short time, and returns how many files are left to
 // Run.
 func (r Removals) now(ctx context.Context, uris []string) (left int) {
@@ -68,13 +99,8 @@ func (r Removals) Run(ctx context.Context) {
 
 // due tries the files whose time has come, and says whether there may be more.
 func (r Removals) due(ctx context.Context) bool {
-	// A server of an earlier version gives a session that comes back its old key.
-	_, err := r.Pool.Exec(ctx, `DELETE FROM raw_removals r USING sessions s WHERE s.raw_uri = r.uri`)
-	var uris []string
-	if err == nil {
-		uris, err = collect(ctx, r.Pool, pgx.RowTo[string],
-			`SELECT uri FROM raw_removals WHERE next_at <= NOW() AND starts_with(uri, $1) ORDER BY next_at, uri LIMIT $2`, r.bucket(), removeBatch)
-	}
+	uris, err := collect(ctx, r.Pool, pgx.RowTo[string],
+		`SELECT uri FROM raw_removals WHERE next_at <= NOW() AND starts_with(uri, $1) ORDER BY next_at, uri LIMIT $2`, r.bucket(), removeBatch)
 	if err == nil {
 		_, err = r.each(ctx, uris)
 	}

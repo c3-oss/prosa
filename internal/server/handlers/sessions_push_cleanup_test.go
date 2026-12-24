@@ -145,7 +145,12 @@ func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
 	}
 	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
 	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-	require.Eventually(t, func() bool { return len(p.fake.bodies()) == 1 }, 5*time.Second, time.Millisecond)
+	// The storage may answer to nobody and still save the file, so it goes later.
+	require.Eventually(t, func() bool {
+		soon, err := collect(t.Context(), p.pool, pgx.RowTo[bool], `SELECT next_at BETWEEN NOW() AND NOW() + interval '1 minute' FROM raw_removals`)
+		return err == nil && len(soon) == 1 && soon[0]
+	}, 5*time.Second, 10*time.Millisecond)
+	p.removes()
 	p.requireStored("old")
 }
 
@@ -307,38 +312,62 @@ func TestPushKeepsTheFileOfTheSession(t *testing.T) {
 	p.removes()
 	require.Empty(t, p.listed())
 	p.requireStored("same")
-
-	// An earlier version gave a deleted session its file back, under the same key.
-	_, err = p.pool.Exec(t.Context(), `INSERT INTO raw_removals(uri) VALUES ($1)`, kept)
-	require.NoError(t, err)
-	p.removes()
-	require.Empty(t, p.listed())
-	p.requireStored("same")
 }
 
-// A server of an earlier version stores every transcript of a session under one
-// key.
-func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
-	for _, id := range []string{"one", "06", "a.b"} {
-		t.Run(id, func(t *testing.T) {
-			p := newPushed(t)
-			push := func(body string) {
-				t.Helper()
-				_, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", id, "", body))
-				require.NoError(t, err)
-			}
-			push("first")
-			push("second")
-			require.Equal(t, []string{"second"}, p.fake.bodies())
-			uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6)
-			require.NoError(t, err)
-			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
-			require.NoError(t, err)
-			push("third")
-			p.removes()
-			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
-		})
+// The key of a session was once the same for every transcript.
+func TestPushReplacesAFileUnderAnOldKey(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("first"))
+	_, key, err := parseS3URI(p.named())
+	require.NoError(t, err)
+	require.NoError(t, p.obj.Remove(t.Context(), key))
+	uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/one.jsonl", strings.NewReader("shared"), 6)
+	require.NoError(t, err)
+	_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+	require.NoError(t, err)
+	require.NoError(t, p.push("second"))
+	p.requireStored("second")
+	require.Empty(t, p.listed())
+}
+
+// A server that stops reaches neither the database nor the storage any more.
+func TestPushThatStopsAfterTheUploadLeavesItsFileOnTheList(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	kept := p.named()
+	stopping := tracedPool(t, t.Context(), p.pool, nil, nil)
+	p.fake.stored, p.fake.keeps = stopping.Close, true
+	_, err := newPushClient(t, stopping, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Len(t, p.listed(), 1)
+	require.NotContains(t, p.listed(), kept)
+	p.fake.keeps = false
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("old")
+}
+
+func TestPushThatTakesLongKeepsItsFile(t *testing.T) {
+	p := newPushed(t)
+	files := Removals{p.pool, p.obj}
+	p.fake.stored = func() {
+		assert.Len(t, p.listed(), 1)
+		assert.False(t, files.due(t.Context()))
+		assert.Equal(t, []string{"raw"}, p.fake.bodies())
 	}
+	require.NoError(t, p.push("raw"))
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
+
+	// One that takes a day finds its file gone, and is sent again.
+	p.fake.stored = p.removes
+	require.Error(t, p.push("late"))
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
+	p.fake.stored = nil
+	require.NoError(t, p.push("late"))
+	p.requireStored("late")
 }
 
 // A server with one connection notes the device of a push that comes second.
