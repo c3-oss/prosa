@@ -572,7 +572,7 @@ var sameInCode = []string{
 	// regions and series, which addresses name; the page has their labels
 	"No project", "Other folders", "Other",
 	// commands, and the first line of a change
-	"prosa runner allow", "prosa runner on ~/code", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
+	"prosa runner allow", "prosa runner on ~/code", "prosa runner on --freedom edit", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
 }
 
 var (

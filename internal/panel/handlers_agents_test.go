@@ -161,16 +161,33 @@ func TestAgentsPageStartsWithTheLeastFreedom(t *testing.T) {
 	body := getPage(t, newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{last}}), "/agents")
 	require.Contains(t, body, `value="look" checked`)
 	require.Contains(t, body, `value="full" disabled`)
-	require.Contains(t, body, "Not allowed on Workshop.")
+	require.Contains(t, body, "Not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom full</code>")
 	require.Contains(t, body, `value="dev-1|/work/dungeon" selected`, "the last project")
 	require.Contains(t, body, `value="haiku" selected`)
 	require.Contains(t, body, "Fix &lt;b&gt;")
 	require.Contains(t, body, "codex login")
 }
 
+// A new machine lets agents only look. Whoever wants more reads what to run there.
+func TestAMachineThatOnlyLooksSaysHowToAllowMore(t *testing.T) {
+	m := testMachine()
+	m.MaxFreedom = "look"
+	run := &prosav1.Run{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "look", State: "done", Title: "Map", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now()}
+	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{m}, runs: []*prosav1.Run{run}})
+	body := getPage(t, p, "/agents")
+	for _, f := range []string{"edit", "full"} {
+		require.Contains(t, body, `value="`+f+`" disabled`)
+		require.Contains(t, body, "Not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom "+f+"</code>")
+	}
+	body = getPage(t, p, "/agents/runs/r1")
+	require.NotContains(t, body, `name="freedom" value="edit"`)
+	require.Contains(t, body, "<b>Edit</b> is not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom edit</code>")
+}
+
 func TestAgentsPageWithoutMachinesSaysHowToStart(t *testing.T) {
 	body := getPage(t, newAgentsPanel(t, &fakeRuns{}), "/agents")
 	require.Contains(t, body, "prosa runner on ~/code")
+	require.Contains(t, body, "prosa runner on --freedom edit")
 	require.NotContains(t, body, "run-prompt")
 }
 

@@ -403,6 +403,7 @@ type runPage struct {
 	Changes      []changeView
 	Settled      string
 	Reply        []option
+	NotThere     template.HTML // a freedom that its machine does not allow
 	Folder       string
 	Model, Limit string
 	Effort       string
@@ -520,6 +521,7 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 			where = inCopy
 		}
 		page.Reply = freedoms(l, run.Agent, where, machines[i], chosen)
+		page.NotThere = notThere(l, machines[i])
 	}
 	return page, nil
 }

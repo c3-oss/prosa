@@ -25,6 +25,16 @@ Name the folder with your projects:
 prosa runner on ~/code
 ```
 
+At first agents only look there. Most people want them to change files soon. If you
+do too, allow it on that machine:
+
+```sh
+prosa runner on --freedom edit
+```
+
+You still choose for each run whether it may. What the words mean is in
+[how much it may do](#how-much-it-may-do).
+
 The machine shows up on the Agents page a few seconds later, with the agents it
 has. It stays there after a restart. The runner connects out to your server, so
 no port is open and it works behind a router.
@@ -34,7 +44,9 @@ is told to let them linger. On a server that you only visit, turn that on for
 your account, or the runner goes off when you leave.
 
 What a machine allows is written on that machine, in `runner.json` next to
-prosa's other settings. Nobody can change it from the panel.
+prosa's other settings. Nobody can change it from the panel. Where you choose how much
+an agent may do, the panel and `prosa run` say what the machine does not allow, and the
+command that changes it.
 
 | Command | What it does |
 | --- | --- |
@@ -50,7 +62,7 @@ prosa's other settings. Nobody can change it from the panel.
 
 | Flag | Starts as | Meaning |
 | --- | --- | --- |
-| `--freedom look\|edit\|full` | `edit` | the most freedom that a run may have here |
+| `--freedom look\|edit\|full` | `look` | the most freedom that a run may have here |
 | `--agents claude,codex,grok` | all | the agents that may start |
 | `--max-running N` | 3 | how many agents may work at the same time. One that waits for your answer does not count, and goes on when there is room |
 | `--run-limit N` | 5 | the most dollars that one start may spend |
@@ -99,8 +111,8 @@ In a git project, an agent that may change files works in a copy, unless you ask
 for the project itself. In a folder without git there is no copy. See
 [Decide about its changes](#decide-about-its-changes).
 
-Full is only there when the machine allows it with `--freedom full`, and it is
-never chosen for you.
+A new machine only allows Look. `prosa runner on --freedom edit` on that machine
+allows Edit as well, and `--freedom full` allows all three. Full is never chosen for you.
 
 ### Limits
 
@@ -235,7 +247,7 @@ and it only ends without an error when the whole conversation has arrived.
 | The machine is not on the Agents page | run `prosa runner` there. It says whether the runner is on and reaches the server |
 | "… is not signed in on this machine" | sign in there: `claude auth login`, `codex login` or `grok login` |
 | A project is missing in the list | open its folder on that machine: `prosa runner allow <folder>` |
-| Full cannot be chosen | that machine does not allow it: `prosa runner on --freedom full` |
+| Edit or Full cannot be chosen | that machine does not allow it. Run there: `prosa runner on --freedom edit`, or `full` |
 | "takes runs only from the panel and from itself" | allow your other machines there: `prosa runner on --from-devices` |
 
 A runner does not work on Windows.

@@ -197,6 +197,7 @@ queries the server.
 
 ```sh
 prosa runner on ~/code                      # let this machine start agents there
+prosa runner on --freedom edit              # let them change files too
 prosa run "why does the login test fail?"   # an agent that only looks
 prosa run --freedom edit "fix the login test"
 prosa runs --needs-you                      # what waits for you

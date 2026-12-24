@@ -164,7 +164,7 @@ The owner of the machine, in `runner.json` on that machine. The runner reads it
 again for each order and checks the order against it, whatever the server says:
 starts, replies, and also bringing changes into a project. An empty or broken
 file allows nothing. Only `prosa runner` on that machine changes it. No order
-can.
+can. A new machine lets agents only look, until its owner allows more there.
 
 What is refused stays on the machine: a session is sent only after its folder
 turned out to be allowed. Closing a folder stops the agents in it, and nothing
