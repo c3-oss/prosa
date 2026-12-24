@@ -1534,7 +1534,7 @@ a.menu-option {
   }
 
   .form .btn-row .btn {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 44px;
   }
 
