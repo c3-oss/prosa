@@ -192,6 +192,9 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 			if id = base; n > 1 {
 				id = fmt.Sprintf("%s-%d", base, n)
 			}
+			if id == "new" { // the page that makes a board
+				continue
+			}
 			tag, err := tx.Exec(ctx, `INSERT INTO boards(id, request_id, name, device_id, folder, remote) VALUES ($1, NULLIF($2, ''), $3, NULLIF($4, ''), $5, $6) ON CONFLICT (id) DO NOTHING`,
 				id, msg.RequestId, name, msg.DeviceId, folder, remote)
 			if err != nil || tag.RowsAffected() == 1 {
@@ -404,7 +407,9 @@ func (h *RunsHandler) cards(ctx context.Context, q querier, where string, args .
 	// An agent on a card is shown as it was for its run there.
 	rows, err = q.Query(ctx, `
 		SELECT s.card_id, s.agent_id, v.name, v.face, v.runs_on, v.version, s.starts, s.waits, COALESCE(r.id, ''), COALESCE(r.state, ''), COALESCE(r.activity, ''),
-		       COALESCE(r.error, ''), r.question, COALESCE(u.usd, 0), COALESCE(u.turns, 0)
+		       COALESCE(r.error, ''), r.question, COALESCE(u.usd, 0), COALESCE(u.turns, 0),
+		       CASE r.state WHEN 'running' THEN (SELECT MAX(m.started_at) FROM run_messages m WHERE m.run_id = r.id AND m.outcome = '')
+		                    WHEN 'waiting' THEN r.updated_at ELSE r.finished_at END
 		FROM card_agents s JOIN agents a ON a.id = s.agent_id LEFT JOIN runs r ON r.id = s.run_id
 		JOIN agent_versions v ON v.agent_id = a.id AND v.version = CASE WHEN r.id IS NULL THEN a.version ELSE r.agent_version END
 		LEFT JOIN LATERAL (
@@ -421,10 +426,14 @@ func (h *RunsHandler) cards(ctx context.Context, q querier, where string, args .
 		var (
 			id       int64
 			question []byte
+			since    *time.Time
 			a        = &prosav1.CardAgent{}
 		)
-		if err := rows.Scan(&id, &a.AgentId, &a.Name, &a.Face, &a.RunsOn, &a.AgentVersion, &a.Starts, &a.Waits, &a.RunId, &a.State, &a.Activity, &a.Error, &question, &a.CostUsd, &a.Turns); err != nil {
+		if err := rows.Scan(&id, &a.AgentId, &a.Name, &a.Face, &a.RunsOn, &a.AgentVersion, &a.Starts, &a.Waits, &a.RunId, &a.State, &a.Activity, &a.Error, &question, &a.CostUsd, &a.Turns, &since); err != nil {
 			return nil, err
+		}
+		if since != nil {
+			a.Since = timestamppb.New(*since)
 		}
 		if question != nil {
 			a.Question = &prosav1.RunQuestion{}

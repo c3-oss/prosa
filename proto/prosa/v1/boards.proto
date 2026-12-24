@@ -148,6 +148,8 @@ message CardAgent {
   int32 agent_version = 12;
   RunQuestion question = 13;
   string error = 14;
+  // When it began to work or to wait, or when it ended.
+  google.protobuf.Timestamp since = 15;
 }
 
 message Author {

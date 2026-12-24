@@ -138,7 +138,10 @@ func TestACardFromStartToDone(t *testing.T) {
 	require.Equal(t, "shop/1", o.Run.Card)
 	require.Equal(t, "Builder", o.Run.AgentName)
 	require.Equal(t, 2.0, o.Run.LimitUsd)
-	require.Equal(t, boards.Doing, l.read(ref).Card.Column)
+	doing := l.read(ref).Card
+	require.Equal(t, boards.Doing, doing.Column)
+	require.WithinDuration(t, time.Now(), doing.Agents[0].Since.AsTime(), time.Minute)
+	require.Nil(t, doing.Agents[1].Since)
 
 	_, err := l.board(o).CommentCard(l.ctx, connect.NewRequest(&prosav1.CommentCardRequest{Body: "They are in the footer now.", AskedBy: "Marlow"}))
 	require.NoError(t, err)
@@ -1268,6 +1271,13 @@ func TestABoardTakesTheProjectOfItsFolder(t *testing.T) {
 	now, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "studio", Folder: "/w/plain", Remote: "github.com/acme/shop"}))
 	require.NoError(t, err)
 	require.Empty(t, now.Msg.Board.Remote, "it was %q", was.Msg.Board.Remote)
+}
+
+func TestTheAddressOfABoardIsNoPage(t *testing.T) {
+	l := newBoardLab(t)
+	made, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Name: "New"}))
+	require.NoError(t, err)
+	require.Equal(t, "new-2", made.Msg.Board.Id)
 }
 
 func TestAnAgentHearsThatTheCardChanged(t *testing.T) {
