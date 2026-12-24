@@ -162,10 +162,14 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | Backlog, To do, In progress, Blocked, Done | Backlog, A fazer, Em andamento, Bloqueado, Concluído | Backlog, Por hacer, En curso, Bloqueado, Hecho |
 | comment | comentário | comentario |
 | turn (a start of an agent on a card) | turno | turno |
+| assign, assignees | atribuir, responsáveis | asignar, responsables |
 | ask (an agent, in a comment) | pedir a | pedir a |
-| stuck (a card) | parado | atascado |
+| status (of a card) | status | estado |
+| review (changes) | revisar | revisar |
 | face (of an agent) | rosto | cara |
-| what it is for | para que serve | para qué sirve |
+| role (of an agent) | função | función |
+| instructions | instruções | instrucciones |
+| what it is for (a skill) | para que serve | para qué sirve |
 | version, the newest | versão, a mais nova | versión, la más reciente |
 | log out | sair | cerrar sesión |
 | estimated | estimado | estimado |
