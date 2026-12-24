@@ -229,7 +229,8 @@ the server's manifest.
 
 Update the server and the panel together. A panel from before does not say whom
 it speaks for, so this server answers it with 401 and it shows nothing. The CLI on
-each computer goes on as it is and can be updated later.
+each computer goes on as it is and can be updated later. The older server must stop
+before the new one starts, because it knows nothing about who may see what.
 
 Migration `0030` runs when the server starts. It needs `PROSA_OWNER_EMAILS` on the
 panel, as before.
@@ -253,14 +254,15 @@ working. Take a backup first: who had what is not kept.
 
 The file also stops while raw files of deleted or replaced sessions wait to be
 removed, since only the table `raw_removals` knows of them. Let the server run until
-the table is empty. If the storage never lets go of a file, remove it there yourself
+the table is empty. A push that was cut off leaves an entry for a day. To have it
+removed within a minute, run `UPDATE raw_removals SET next_at = NOW()`. If the storage never lets go of a file, remove it there yourself
 and delete its row.
 
 ## Files that wait to be removed
 
 `SELECT * FROM raw_removals` lists raw files that no session has any more and that
 the storage has not removed: since when, after how many tries, and when the next one
-is. Before you change `PROSA_S3_BUCKET` or `PROSA_S3_ENDPOINT`, wait until it is
+is. A file that is being uploaded is there too, until its session is saved. Before you change `PROSA_S3_BUCKET` or `PROSA_S3_ENDPOINT`, wait until it is
 empty. The list has the name of the bucket and not its address, so on another service
 with a bucket of the same name the server would take the files for gone.
 

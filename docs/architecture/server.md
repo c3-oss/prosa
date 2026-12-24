@@ -118,11 +118,12 @@ Every push stores its transcript as an object of its own. The transaction that
 writes the metadata makes the row name it, and the object that the row named
 before goes after the commit. So the row, its hash and its transcript always
 belong together, also when a push fails, its client hangs up or two servers take
-pushes of one session. A push that fails removes its object. When the answer to
-the commit is lost, the push asks Postgres which object the row names, and leaves
-both where it cannot tell. While no push runs, an object that no row names is a
-leftover. A key without a random part is from an earlier version, which may still
-write to it, so a push leaves that object where it is.
+pushes of one session. The new object is on the list of files to remove before its
+upload begins, due in a day, and the transaction that saves the session takes it off.
+A push that fails makes it due at once, or in a minute when the upload itself failed,
+because the storage may still be saving it. When the answer to the commit is lost, the
+push asks Postgres which object the row names. So an object is never in the storage
+without a row or an entry on the list, wherever a server stops.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -287,9 +288,8 @@ not do stays in `raw_removals`:
 - Whatever takes the name of a file away puts it on this list in the same transaction:
   a push that replaces the file of a session, and deleting sessions. The request then
   removes files for two seconds, and the server goes on with the rest.
-- A file that a session names is never removed. If it is on the list, it leaves the
-  list. A push leaves alone a key without the random part, because a server of an
-  earlier version may be writing to it.
+- A new file is on the list before its upload, for a day ahead. A push that takes
+  longer is refused when it saves the session, and the device sends it again.
 - Every file is tried on its own. One that fails waits a minute, then two, then
   four, up to six hours, and is in the way of no other.
 - A file leaves the list only when the storage says that it is gone. One in a bucket
