@@ -1,11 +1,8 @@
 package panel
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,664 +14,471 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/i18n"
-	"github.com/c3-oss/prosa/internal/panel/charts"
 )
 
 const (
-	storagePath     = "/settings/storage"
-	storageLargest  = 10
-	storageRecent   = 30 * 24 * time.Hour
-	storageJustDone = 10 * time.Minute
-
-	storageExamples = `PROSA_STORAGE_DISK=file:///mnt/disk/prosa
-PROSA_STORAGE_CLOUD=s3://my-bucket?endpoint=https://s3.example.com
-PROSA_STORAGE_GOOGLE=gs://my-bucket
-PROSA_STORAGE_AZURE=azblob://my-account/my-container`
-	storageComposeExamples = `PROSA_STORAGE_CLOUD: s3://my-bucket?endpoint=https://s3.example.com
-PROSA_STORAGE_CLOUD_KEY: ${PROSA_STORAGE_CLOUD_KEY}
-PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}`
+	storagePath      = "/settings/storage"
+	storageJustMoved = 24 * time.Hour
 )
 
-// storageTrouble is what is wrong, in the language of the page.
-type storageTrouble struct {
-	Kind, Say, Fix string
-	Said           string // the words of the server and of the place, in English
+func (p *Panel) storageNow(ctx context.Context) (*prosav1.GetStorageResponse, error) {
+	resp, err := p.clients.Storage.GetStorage(ctx, connect.NewRequest(&prosav1.GetStorageRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
 }
 
-// troubleWords are what to say and what to do for each kind of trouble. The server says
-// more in English, so an English page shows that instead.
-var troubleWords = map[string][2]string{
-	"unreachable": {i18n.Msg("The place does not answer."), i18n.Msg("Check that it is running and that the server can reach it.")},
-	"denied":      {i18n.Msg("The place refuses what prosa asks for."), i18n.Msg("Check the user, the key and what they may do there.")},
-	"expired":     {i18n.Msg("The key of this place has expired."), i18n.Msg("Give the server a new one and restart it.")},
-	"gone":        {i18n.Msg("The folder or bucket is not there."), i18n.Msg("Check the address, and that the disk is mounted.")},
-	"stranger":    {i18n.Msg("Something else is at this address."), i18n.Msg("Check that the address leads to the right place, and see what it answered.")},
-	"unmarked":    {i18n.Msg("The place answers, but it does not look like the one that prosa used."), i18n.Msg("If it is on another disk, check that the disk is mounted. prosa writes nothing there until you say that this is the right place and that no other prosa uses it.")},
-	"unclaimed":   {i18n.Msg("Two installations of prosa could start in this place at once."), i18n.Msg("Make sure that no other prosa uses it or starts in it now, and then accept it. Until then prosa writes nothing there.")},
-	"full":        {i18n.Msg("There is not enough room."), i18n.Msg("Free some space, or move the files to a bigger place.")},
-	"read-only":   {i18n.Msg("The place takes no changes now."), i18n.Msg("Check that prosa may write there. Disks also turn read-only when they fail.")},
-	"unset":       {i18n.Msg("The place is not set up anymore."), i18n.Msg("Add it to the settings of the server again, as PROSA_STORAGE_OLD.")},
-	"foreign":     {i18n.Msg("A file came there without prosa, so prosa does not delete it."), i18n.Msg("Delete it by hand.")},
-	"other":       {i18n.Msg("The place answered with an error."), ""},
-	"busy":        {i18n.Msg("Another job is running or paused."), i18n.Msg("Finish or stop it first.")},
-	"ended":       {i18n.Msg("This job has already ended."), ""},
-	"in-use":      {i18n.Msg("This place is in use, so there is nothing to accept."), ""},
-	"unknown":     {i18n.Msg("There is no place with this name."), ""},
-	"missing":     {i18n.Msg("No check has found it where it was stored."), ""},
-	"damaged":     {i18n.Msg("Its content is not what the agent wrote."), ""},
-	"unreadable":  {i18n.Msg("It could not be read, although its place answers."), ""},
-}
-
-func tellTrouble(l *i18n.Locale, t *prosav1.StorageTrouble) *storageTrouble {
-	if t == nil {
-		return nil
-	}
-	if l == i18n.English && t.Say != "" {
-		return &storageTrouble{Kind: t.Kind, Say: t.Say, Fix: t.Fix, Said: t.Cause}
-	}
-	words, ok := troubleWords[t.Kind]
-	if !ok {
-		words = troubleWords["other"]
-	}
-	out := &storageTrouble{Kind: t.Kind, Say: l.T(words[0]), Said: strings.TrimSpace(strings.TrimSpace(t.Say+" "+t.Fix) + "\n" + t.Cause)}
-	if words[1] != "" {
-		out.Fix = l.T(words[1])
-	}
-	return out
-}
-
-// troubleOf is the trouble that an error of the server tells about, or nil.
-func troubleOf(l *i18n.Locale, err error) *storageTrouble {
-	var said *connect.Error
-	if !errors.As(err, &said) || !connect.IsWireError(err) {
-		return nil
-	}
-	for _, detail := range said.Details() {
-		if value, e := detail.Value(); e == nil {
-			if t, ok := value.(*prosav1.StorageTrouble); ok {
-				if message := said.Message(); message != "" { // it also says what did not work
-					t = &prosav1.StorageTrouble{Kind: t.Kind, Say: strings.ToUpper(message[:1]) + strings.TrimSuffix(message[1:], ".") + "."}
-				}
-				return tellTrouble(l, t)
-			}
-		}
-	}
-	return nil
-}
-
-// storagePlace is one place where raw files are.
-type storagePlace struct {
-	*prosav1.StoragePlace
-	Kind, Where string
-	Answer      string // "Answers in 3 ms."
-	Size        string
-	Free        string
-	Wrong       *storageTrouble
-	Set         bool // the settings of the server name it
-}
-
-func newStoragePlace(l *i18n.Locale, p *prosav1.StoragePlace) storagePlace {
-	v := storagePlace{StoragePlace: p, Kind: serverName(l, p.Kind), Where: whereIs(l, p), Set: p.Name != "", Size: sizeOf(l, p), Wrong: tellTrouble(l, p.Trouble)}
-	if p.Trouble == nil {
-		v.Answer = l.T("Answers in {time}.", "time", shortTime(l, p.Latency.AsDuration()))
-	}
-	if p.FreeBytes != nil {
-		v.Free = l.T("{size} free.", "size", l.Size(*p.FreeBytes))
-	}
-	return v
-}
-
-// whereIs names the folder or bucket as the server does, in the language of the page.
-func whereIs(l *i18n.Locale, p *prosav1.StoragePlace) string {
-	at, err := url.Parse(p.Address)
-	if err != nil || p.Kind == "" {
-		return p.Where
-	}
-	switch path := strings.Trim(at.Path, "/"); at.Scheme {
-	case "s3", "gs":
-		name := strings.TrimSuffix(at.Host+"/"+path, "/")
-		if end, err := url.Parse(at.Query().Get("endpoint")); err == nil && end.Host != "" && p.Kind == "S3" {
-			return l.T("bucket {name} at {host}", "name", name, "host", end.Host)
-		}
-		return l.T("bucket {name}", "name", name)
-	case "azblob":
-		return l.T("container {name} in {account}", "name", path, "account", at.Host)
-	case "postgres":
-		return l.T("the database of prosa")
-	}
-	return p.Where
-}
-
-// sizeOf says what a place holds.
-func sizeOf(l *i18n.Locale, p *prosav1.StoragePlace) string {
-	files, size := l.N(p.Files, "{n} file|{n} files"), l.Size(p.RawBytes)
-	switch {
-	case p.Files == 0:
-		return l.T("No files.")
-	case p.StoredBytes < p.RawBytes:
-		return l.T("{files}, {size}, {stored} compressed.", "files", files, "size", size, "stored", l.Size(p.StoredBytes))
-	}
-	return l.T("{files}, {size}.", "files", files, "size", size)
-}
-
-func shortTime(l *i18n.Locale, d time.Duration) string {
-	switch {
-	case d < time.Millisecond:
-		return l.T("less than {time}", "time", l.Int(1)+" ms")
-	case d < time.Second:
-		return l.Int(d.Milliseconds()) + " ms"
-	case d < 10*time.Second:
-		return l.Decimal(d.Seconds(), 1) + " s"
-	}
-	return l.Duration(d.Round(time.Second))
-}
-
-// storageJob is a job as the page tells it.
-type storageJob struct {
-	*prosav1.StorageJob
-	Title, Progress, Left string
-	Percent               float64
-	StopAsk               string
-	Waits                 *storageTrouble
-}
-
-func newStorageJob(l *i18n.Locale, j *prosav1.StorageJob, places []storagePlace) *storageJob {
-	if j == nil {
-		return nil
-	}
-	to := j.Place
-	if i := slices.IndexFunc(places, func(p storagePlace) bool { return p.Name == j.Place && p.Set }); i >= 0 {
-		to = places[i].Kind + ", " + places[i].Where
-	}
-	v := &storageJob{StorageJob: j}
-	switch j.Kind {
-	case "move":
-		v.Title = l.T("Moving the files to {place}", "place", to)
-		v.StopAsk = l.T("Stop the move? The files that are there already stay there, and so do new ones. The others stay where they are. You can start it again at any time.")
-	case "check":
-		v.Title = l.T("Checking that every file is there")
-		if j.Reads == "all" {
-			v.Title = l.T("Reading every file and comparing it with its hash")
-		}
-		v.StopAsk = l.T("Stop the check?")
-	case "clean":
-		v.Title = l.T("Removing the old copies")
-		v.StopAsk = l.T("Stop removing the old copies? Those already removed are gone.")
-	}
-	if j.Note != "" {
-		v.Waits = tellTrouble(l, &prosav1.StorageTrouble{Kind: j.NoteKind, Say: j.Note})
-	}
-	v.Progress = l.T("{done} of {files}, {size} of {total}", "done", l.Int(j.DoneFiles), "files", l.N(j.TotalFiles, "{n} file|{n} files"), "size", l.Size(j.DoneBytes), "total", l.Size(j.TotalBytes))
-	v.Percent = percentOf(j.DoneFiles, j.TotalFiles)
-	if j.TotalBytes > 0 {
-		v.Percent = (v.Percent + percentOf(j.DoneBytes, j.TotalBytes)) / 2
-	}
-	v.Percent = min(v.Percent, 100)
-	if busy := j.Busy.AsDuration(); j.State == "running" && j.Note == "" && v.Percent > 0 && busy > 2*time.Second {
-		v.Left = timeLeft(l, time.Duration(float64(busy)*(100/v.Percent-1)))
-	}
-	return v
-}
-
-func timeLeft(l *i18n.Locale, d time.Duration) string {
-	switch {
-	case d < 10*time.Second:
-		return l.T("A few seconds left")
-	case d < time.Minute:
-		return l.T("Less than a minute left")
-	}
-	return l.T("About {time} left", "time", l.Duration(d.Round(time.Minute)))
-}
-
-// outcome is what to say about a job that has ended.
-func outcome(l *i18n.Locale, j *prosav1.StorageJob) string {
-	var out []string
-	stopped := j.State == "stopped"
-	switch j.Kind {
-	case "move":
-		if stopped {
-			return l.N(j.DoneFiles, "The move was stopped after {n} file.|The move was stopped after {n} files.")
-		}
-		out = append(out, l.N(j.DoneFiles, "{n} file moved.|{n} files moved."))
-		if j.FailedFiles > 0 {
-			out = append(out, l.N(j.FailedFiles, "{n} file could not be read, see below.|{n} files could not be read, see below."))
-		}
-		switch {
-		case j.KeptFiles > 0:
-			out = append(out, l.N(j.KeptFiles, "{n} old copy is still there, see below.|{n} old copies are still there, see below."))
-		case j.RemoveOld:
-			out = append(out, l.T("The old copies of this move are removed."))
-		case j.FailedFiles == 0:
-			out = append(out, l.T("Each one was read back and compared with its hash."))
-		}
-	case "clean":
-		switch {
-		case stopped:
-			return l.N(j.DoneFiles, "Stopped after {n} file.|Stopped after {n} files.")
-		case j.FailedFiles+j.KeptFiles == 0: // others may have come meanwhile
-			return l.N(j.DoneFiles, "{n} old copy removed.|{n} old copies removed.")
-		}
-		out = append(out, l.N(j.DoneFiles, "{n} old copy removed.|{n} old copies removed."), l.N(j.FailedFiles+j.KeptFiles, "{n} old copy stays.|{n} old copies stay."),
-			l.T("Its place is not set up or does not let prosa delete it, the file came there without prosa, or the one that replaced it is not well. A check of the files repairs that last kind."))
-	default:
-		if stopped {
-			return l.N(j.DoneFiles, "The check was stopped after {n} file.|The check was stopped after {n} files.")
-		}
-		out = append(out, l.N(j.DoneFiles, "Checked {n} file.|Checked {n} files."))
-		switch {
-		case j.FailedFiles > 0:
-			out = append(out, l.N(j.FailedFiles, "{n} file is missing, damaged or out of reach.|{n} files are missing, damaged or out of reach."))
-		case j.UnreadFiles == 0:
-			out = append(out, l.T("Each one is there and whole."))
-		default:
-			out = append(out, l.T("Each one is there with its right size."))
-		}
-		if j.FixedFiles > 0 {
-			out = append(out, l.N(j.FixedFiles, "{n} file was repaired from an old copy.|{n} files were repaired from an old copy."))
-		}
-	}
-	return strings.Join(out, " ")
-}
-
-func (p *Panel) handleStorage(w http.ResponseWriter, r *http.Request) {
-	p.showStorage(w, r, nil)
-}
-
-func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *storageTrouble) {
-	l := langOf(r)
-	resp, err := p.clients.Storage.GetStorage(r.Context(), connect.NewRequest(&prosav1.GetStorageRequest{}))
+// storagePage draws one of the pages with what the server says now, or says that it does
+// not answer.
+func (p *Panel) storagePage(w http.ResponseWriter, r *http.Request, view string, draw func(v *storageView) map[string]any) {
+	now, err := p.storageNow(r.Context())
 	if err != nil {
 		slog.Warn("storage did not load", "err", err)
 		p.drawSettings(w, r, "storage", "storage", map[string]any{"Unread": err.Error()})
 		return
 	}
-	msg := resp.Msg
-	places := make([]storagePlace, 0, len(msg.Places))
-	var files, raw, stored int64
-	for _, place := range msg.Places {
-		places = append(places, newStoragePlace(l, place))
-		files, raw, stored = files+place.Files, raw+place.RawBytes, stored+place.StoredBytes
+	v := newStorageView(langOf(r), now)
+	if page := draw(v); page != nil {
+		p.drawSettings(w, r, "storage", view, page)
 	}
-	data := map[string]any{
-		"Failure": failure,
-		"Trouble": tellTrouble(l, msg.Trouble), "Places": places, "Files": files, "Job": newStorageJob(l, msg.Job, places),
-		"OldCopies": msg.OldCopies, "OldBytes": msg.OldCopyBytes, "ProblemCount": msg.ProblemCount,
-		"Examples": storageExamples, "ComposeExamples": storageComposeExamples,
-		"Choices": len(slices.DeleteFunc(slices.Clone(places), func(p storagePlace) bool { return !p.Set })) > 1,
-	}
-	var lastCheck *prosav1.StorageJob
-	if len(msg.Checks) > 0 {
-		lastCheck = msg.Checks[0]
-	}
-	for _, j := range []*prosav1.StorageJob{msg.LastMove, lastCheck, msg.LastClean} {
-		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == nil {
-			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
-				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j), j.FailedFiles+j.KeptFiles > 0
+}
+
+func (p *Panel) handleStorage(w http.ResponseWriter, r *http.Request) {
+	p.showStorage(w, r, trouble{})
+}
+
+func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, wrong trouble) {
+	p.storagePage(w, r, "storage", func(v *storageView) map[string]any {
+		if len(v.now.Problems)+len(v.now.Losses) > 0 {
+			v.names = p.deviceNames(r)
+			held, err := p.index.soon(r.Context(), indexFrom)
+			if err != nil {
+				slog.Warn("storage page without sessions", "err", err)
 			}
+			v.held = held
 		}
-	}
-	if j := lastCheck; j != nil {
-		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(l, j.FinishedAt.AsTime()), stamp(l, j.FinishedAt.AsTime()), outcome(l, j)
-	}
-
-	held, err := p.index.soon(r.Context(), indexFrom)
-	if err != nil {
-		slog.Warn("storage page without sessions", "err", err)
-	}
-	var kept []*fact
-	for _, f := range held.started() {
-		if f.S.GetRawSize() > 0 {
-			kept = append(kept, f)
+		if wrong.Text != "" {
+			p.status(w, r, http.StatusConflict)
 		}
-	}
-	names := p.deviceNames(r)
-	data["Problems"] = storageProblems(l, msg.Problems, held, names)
-	data["Figures"] = storageFigures(l, files, raw, stored, kept, places)
-	if len(kept) > 0 {
-		_, regions := sumPlaces(kept, measureSessions)
-		fam := p.familiesFor(r, regionNames(regions))
-		by := cmp.Or(r.URL.Query().Get("by"), "agent")
-		data["Growth"], data["GrowthBy"] = storageGrowth(l, kept, by, fam, names), []choice{
-			{Label: l.T("Agent"), URL: storagePath, Current: by == "agent"},
-			{Label: l.T("Project"), URL: storagePath + "?by=project", Current: by == "project"},
-			{Label: l.T("Device"), URL: storagePath + "?by=device", Current: by == "device"},
-		}
-		data["Largest"] = largestSessions(l, kept)
-	}
-	if failure != nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusConflict)
-	}
-	p.drawSettings(w, r, "storage", "storage", data)
+		page := v.page()
+		page["Wrong"] = wrong
+		return page
+	})
 }
 
-func storageFigures(l *i18n.Locale, files, raw, stored int64, facts []*fact, places []storagePlace) []figure {
-	recent := int64(0)
-	for _, f := range facts {
-		if nowFn().Sub(f.Start) <= storageRecent {
-			recent += f.S.GetRawSize()
+// page is what /settings/storage shows.
+func (v *storageView) page() map[string]any {
+	l, now, state := v.l, v.now, v.state()
+	coming, gone, devices := v.files(now.Problems)
+	if state.Kind == "bad" && len(coming) > 0 && state.Do == nil {
+		state.Do = &storageStep{
+			Title: l.T("Run this on the device of each session"), Command: "prosa sync",
+			Text: l.N(len(coming), "It sends the file again, if it still has it.|It sends the {n} files again, if it still has them."),
+		}
+		if len(devices) > 0 {
+			state.Do.Title = l.T("Run this on {device}", "device", l.List(devices))
 		}
 	}
-	taken := newFigure(l.T("Space taken"), l.Size(stored), l.T("not compressed"))
-	if stored < raw {
-		taken.Note = l.T("compressed from {size}", "size", l.Size(raw))
+	var also []storageFile // that nothing can be done about until the storage answers
+	if state.Kind == "away" {
+		also, coming, gone = append(coming, gone...), nil, nil
 	}
-	out := []figure{newFigure(l.T("Files"), l.Int(files), l.T("one per session")), taken}
-	if len(facts) > 0 {
-		out = append(out, newFigure(l.T("New in 30 days"), l.Size(recent), l.T("before compression")))
+	page := map[string]any{
+		"State": state, "Seen": seen(now), "Watch": "60s",
+		"Coming": coming, "Gone": gone, "LossAsk": lossAsk(l, gone), "More": max(0, now.ProblemCount-int64(len(now.Problems))),
+		"Facts": v.facts(state.Kind == "low"), "Change": "", "Told": v.told(coming),
 	}
-	for _, p := range places {
-		if p.Current && p.FreeBytes != nil {
-			out = append(out, newFigure(l.T("Room left"), l.Size(*p.FreeBytes), roomLasts(l, *p.FreeBytes, recent, raw, stored)))
+	if !v.moving() {
+		page["Change"] = "calm"
+		if (state.Tone != "bad" && state.Kind != "moved") || v.current().GetTrouble().GetKind() == "full" {
+			page["Change"] = "main"
 		}
+	}
+	if job := newStorageJob(l, now.Job); job != nil {
+		page[map[string]string{"move": "Move", "check": "Check", "clean": "Clean"}[job.Kind]] = job
+	}
+	if state.Tone == "bad" || state.Kind == "empty" { // somebody does something about it now
+		page["Watch"] = "10s"
+	}
+	if len(also) > 0 {
+		page["Also"], page["AlsoTitle"] = also, v.bad().Title
+	}
+	if v.moving() {
+		page["Stages"], page["MoveTitle"] = changeStages(l, 2), v.move().Title
+	}
+	if now.OldCopies > 0 {
+		old := valueRow{Value: l.N(now.OldCopies, "{n} file, {size}|{n} files, {size}", "size", l.Size(now.OldCopyBytes)), Note: l.T("prosa no longer uses them.")}
+		if c := now.LastClean; c != nil && c.FailedFiles+c.KeptFiles > 0 && c.FinishedAt.AsTime().After(now.LastMove.GetFinishedAt().AsTime()) {
+			old.Note = l.T("These could not be deleted. Their storage does not answer or does not let prosa delete them, or the file that replaced them is not well.")
+		}
+		page["Old"], page["OldAsk"] = old, l.N(now.OldCopies, "Delete {n} old copy? The file that its session uses stays.|Delete {n} old copies? The files that sessions use stay.")
+	}
+	if now.LossCount > 0 {
+		var lost []storageFile
+		for _, one := range now.Losses {
+			lost = append(lost, v.file(one))
+		}
+		page["Lost"], page["LostFiles"] = l.N(now.LossCount, "{n} original|{n} originals // files that are lost"), lost
+	}
+	return page
+}
+
+func changeStages(l *i18n.Locale, at int) []stage {
+	out := newStages(at, l.T("Choose // a step"), l.T("Review // a step"), l.T("Move // a step"))
+	if at == 1 {
+		out[0].URL = storagePath + "/change"
 	}
 	return out
 }
 
-// roomLasts says for how long the room lasts at the pace of the last 30 days.
-func roomLasts(l *i18n.Locale, free, recent, raw, stored int64) string {
-	if recent <= 0 || raw <= 0 {
-		return l.T("on this disk")
-	}
-	years := float64(free) / (float64(recent) * float64(stored) / float64(raw)) * storageRecent.Hours() / 24 / 365
-	switch {
-	case years >= 10:
-		return l.T("enough for over 10 years at this pace")
-	case years >= 2:
-		return l.N(int64(math.Round(years)), "enough for {n} year at this pace|enough for {n} years at this pace")
-	case years < 1.0/12:
-		return l.T("enough for less than a month at this pace")
-	}
-	return l.N(int64(years*12), "enough for {n} month at this pace|enough for {n} months at this pace")
-}
-
-// storageGrowth adds up the size of the files over time, by the day their
-// session began.
-func storageGrowth(l *i18n.Locale, facts []*fact, by string, fam *families, names deviceNames) regionTrend {
-	var series []fleetSeries
-	add := func(name, class, link string, in []*fact) {
-		series = append(series, fleetSeries{Name: name, Class: class, URL: link, Facts: in})
-	}
-	switch by {
-	case "project":
-		at := map[string]*place{}
-		for _, f := range facts {
-			at[f.Place.Slug] = f.Place
-		}
-		for _, g := range groupFacts(facts, func(f *fact) string { return f.Place.Slug }, func(a, b string) int { return cmp.Or(l.Compare(at[a].label(l), at[b].label(l)), strings.Compare(a, b)) }) {
-			add(at[g.Key].label(l), fam.land(*at[g.Key]), at[g.Key].URL(), g.Facts)
-		}
-	case "device":
-		for i, g := range groupFacts(facts, func(f *fact) string { return f.DeviceID }, names.byName(l)) {
-			add(names.of(g.Key), seriesClass(i), withQuery("/devices", url.Values{"device": {g.Key}}), g.Facts)
-		}
-	default:
-		for _, g := range groupFacts(facts, func(f *fact) string { return f.Agent }, strings.Compare) {
-			add(displayAgent(g.Key), agentColors.of(g.Key), withQuery("/sessions", url.Values{"agent": {g.Key}, "last": {"all"}}), g.Facts)
-			series[len(series)-1].Mark = agentMark(g.Key)
-		}
-	}
-	slices.SortStableFunc(series, func(a, b fleetSeries) int { return cmp.Compare(rawBytes(b.Facts), rawBytes(a.Facts)) })
-	if len(series) > fleetSeriesLimit+1 {
-		rest := fleetSeries{Name: l.N(len(series)-fleetSeriesLimit, "{n} other|{n} others // projects, devices or agents"), Class: fleetNeutralSeries}
-		for _, s := range series[fleetSeriesLimit:] {
-			rest.Facts = append(rest.Facts, s.Facts...)
-		}
-		series = append(series[:fleetSeriesLimit], rest)
-	}
-
-	first, last := localDay(facts[len(facts)-1].Start), localDay(nowFn())
-	step := 1
-	if days := int(last.Sub(first).Hours() / 24); days > weeklyBucketCutoverDays {
-		step = 7
-	}
-	var ends []time.Time
-	for day := last; ; day = addDays(day, -step) {
-		ends = append(ends, addDays(day, 1))
-		if !day.After(first) {
-			break
-		}
-	}
-	slices.Reverse(ends)
-	labels := make([]string, len(ends))
-	for i, end := range ends {
-		labels[i] = l.Format(addDays(end, -1), l.Dates.Day)
-	}
-	scale, unit := 1.0, charts.Bytes
-	for _, next := range []charts.Unit{charts.Kilobytes, charts.Megabytes, charts.Gigabytes} {
-		if float64(rawBytes(facts))/scale < 2048 {
-			break
-		}
-		scale, unit = scale*1024, next
-	}
-	out := regionTrend{Chart: charts.Spec{Type: "line", Lang: l, Labels: labels, Stacked: true, RegionFill: true, Height: fleetTrendHeight, Unit: unit}}
-	for _, s := range series {
-		values := make([]float64, len(ends))
-		for _, f := range s.Facts {
-			at, _ := slices.BinarySearchFunc(ends, f.Start, func(end, t time.Time) int {
-				if end.After(t) {
-					return 1
-				}
-				return -1
-			})
-			if at < len(values) {
-				values[at] += float64(f.S.GetRawSize()) / scale
-			}
-		}
-		for i := 1; i < len(values); i++ {
-			values[i] += values[i-1]
-		}
-		out.Chart.Datasets = append(out.Chart.Datasets, charts.Dataset{Name: s.Name, Values: values, Class: s.Class})
-		out.Legend = append(out.Legend, legendRow{Name: s.Name, Mark: s.Mark, Class: s.Class, Value: l.Size(rawBytes(s.Facts)), URL: s.URL})
-	}
-	return out
-}
-
-func rawBytes(facts []*fact) (n int64) {
-	for _, f := range facts {
-		n += f.S.GetRawSize()
-	}
-	return n
-}
-
-func largestSessions(l *i18n.Locale, facts []*fact) []barRow {
-	facts = slices.Clone(facts)
-	slices.SortStableFunc(facts, func(a, b *fact) int { return cmp.Compare(b.S.GetRawSize(), a.S.GetRawSize()) })
-	var out []barRow
-	for _, f := range facts[:min(storageLargest, len(facts))] {
-		title, _ := promptTitle(l, f.Prompt)
-		out = append(out, barRow{
-			Name: title, Title: cmp.Or(f.Prompt, title) + "\n" + commas(displayAgent(f.Agent), f.Place.label(l), stamp(l, f.Start)),
-			URL: withQuery("/sessions", url.Values{"session": {f.ID}, "last": {"all"}}), Value: l.Size(f.S.GetRawSize()), Percent: percentOf(f.S.GetRawSize(), facts[0].S.GetRawSize()),
-		})
-	}
-	return out
-}
-
-// storageProblem is a file that is missing or damaged.
-type storageProblem struct {
-	Title, URL, Kind, Detail, Address, Next string
-}
-
-func storageProblems(l *i18n.Locale, list []*prosav1.StorageProblem, held *sessionList, names deviceNames) []storageProblem {
-	kinds := map[string]string{"missing": l.T("Missing // a raw file"), "damaged": l.T("Damaged // a raw file"), "unreadable": l.T("Unreadable // a raw file"), "unset": l.T("Out of reach // a raw file")}
-	var out []storageProblem
-	for _, one := range list {
-		v := storageProblem{
-			Title: one.SessionId, URL: withQuery("/sessions", url.Values{"session": {one.SessionId}, "last": {"all"}}), Address: one.Uri,
-			Kind: kinds[one.Kind], Detail: tellTrouble(l, &prosav1.StorageTrouble{Kind: one.Kind, Say: one.Detail}).Say,
-		}
-		if f := held.ids[one.SessionId]; f != nil {
-			v.Title, _ = promptTitle(l, f.Prompt)
-			v.Next = l.T("{device} sends it again on its next sync, if it still has it.", "device", names.of(f.DeviceID))
-		}
-		out = append(out, v)
-	}
-	return out
-}
-
-// handleStorageAlert says on Home that the raw files need attention, or nothing.
+// handleStorageAlert says on Home what is wrong, or nothing.
 func (p *Panel) handleStorageAlert(w http.ResponseWriter, r *http.Request) {
-	resp, err := p.clients.Storage.GetStorage(r.Context(), connect.NewRequest(&prosav1.GetStorageRequest{}))
+	now, err := p.storageNow(r.Context())
 	if err != nil {
 		slog.Warn("storage alert", "err", err)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	l, said := langOf(r), ""
-	if n := resp.Msg.ProblemCount; n > 0 {
-		said = l.N(n, "{n} raw file is missing, damaged or out of reach.|{n} raw files are missing, damaged or out of reach.")
+	v := newStorageView(langOf(r), now)
+	state := v.state()
+	if state.Tone != "bad" && state.Tone != "warn" {
+		state = storageState{}
 	}
-	for _, place := range resp.Msg.Places {
-		if place.Trouble != nil && (place.Current || place.Files > 0) {
-			said = tellTrouble(l, place.Trouble).Say
-			if l != i18n.English { // these words do not name the place
-				said = whereIs(l, place) + ": " + said
-			}
-		}
-	}
-	if resp.Msg.Trouble != nil {
-		said = tellTrouble(l, resp.Msg.Trouble).Say
-	}
-	p.render(w, r, "storage_alert", said)
+	p.render(w, r, "storage_alert", state)
 }
 
-// handleStorageJob answers the page that watches a job. A change of state redraws
-// the page, because its controls change too.
+// handleStorageLive has a page load again when something on it changed.
+func (p *Panel) handleStorageLive(w http.ResponseWriter, r *http.Request) {
+	now, err := p.storageNow(r.Context())
+	if err == nil && seen(now) != r.URL.Query().Get("seen") {
+		w.Header().Set("HX-Refresh", "true")
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleStorageJob answers a page that watches a job. A change of state loads the page
+// again, because its controls change too.
 func (p *Panel) handleStorageJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 	resp, err := p.clients.Storage.GetStorageJob(r.Context(), connect.NewRequest(&prosav1.GetStorageJobRequest{Id: id}))
 	if err != nil {
-		p.unavailable(w, r, err)
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if resp.Msg.Job.State != r.URL.Query().Get("state") {
 		w.Header().Set("HX-Refresh", "true")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	p.render(w, r, "storage_progress", newStorageJob(langOf(r), resp.Msg.Job, nil))
+	job := newStorageJob(langOf(r), resp.Msg.Job)
+	if r.URL.Query().Get("as") == "words" {
+		p.render(w, r, "storage_words", job)
+		return
+	}
+	p.render(w, r, "storage_progress", job)
 }
 
-// handleStorageMove is the page that says what a move will do, and starts it.
-func (p *Panel) handleStorageMove(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodPost {
-		p.storageDo(w, r, func(ctx context.Context) error {
-			if r.FormValue("what") == "new" {
-				_, err := p.clients.Storage.ChooseStoragePlace(ctx, connect.NewRequest(&prosav1.ChooseStoragePlaceRequest{Name: r.FormValue("to")}))
-				return err
+// handleStorageChange is the way to another storage: choose one, set it up, review.
+func (p *Panel) handleStorageChange(w http.ResponseWriter, r *http.Request) {
+	switch q := r.URL.Query(); {
+	case q.Get("to") != "":
+		p.reviewStorage(w, r, q.Get("to"))
+	case q.Get("kind") != "":
+		p.storagePage(w, r, "storage_setup", func(v *storageView) map[string]any {
+			setup, ok := newStorageSetup(v.l, q.Get("kind"), q.Get("of"), v.now.Places)
+			if !ok {
+				p.missing(w, r)
+				return nil
 			}
-			_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "move", To: r.FormValue("to"), RemoveOld: r.FormValue("remove") != ""}))
-			return err
+			return map[string]any{"Title": v.l.T("Change storage"), "Stages": changeStages(v.l, 0), "Setup": setup}
 		})
+	default:
+		p.storagePage(w, r, "storage_change", (*storageView).choices)
+	}
+}
+
+func (v *storageView) choices() map[string]any {
+	l, now := v.l, v.current()
+	var ready []storageLocation
+	folders, table := false, false
+	for _, place := range v.now.Places {
+		one := newLocation(l, place)
+		folders, table = folders || place.Kind == "Folder", table || place.Kind == "Postgres"
+		if one.Set && (!place.Current || place.Files < v.Files) {
+			if place.Trouble != nil {
+				one.Note = l.T(wordsFor(place.Trouble.Kind).Wrong)
+			}
+			ready = append(ready, one)
+		}
+	}
+	kinds := slices.Clone(storageKinds)
+	if !folders {
+		kinds[1].Name = i18n.Msg("A folder")
+	}
+	if table {
+		kinds = slices.DeleteFunc(kinds, func(k storageKind) bool { return k.ID == "postgres" })
+	}
+	lead := l.T("Where should your files go?")
+	if now != nil && v.Files > 0 {
+		lead = l.N(v.Files, "Your file is {there} now. Where should it go?|Your {n} files are {there} now. Where should they go?", "there", newLocation(l, now).in(l))
+		if len(v.locations()) > 1 {
+			lead = l.T("New files go here now: {place}. Where should all of them go?", "place", newLocation(l, now).Title)
+		}
+	}
+	return map[string]any{"Title": l.T("Change storage"), "Stages": changeStages(l, 0), "Lead": lead, "Ready": ready, "Kinds": kinds}
+}
+
+// handleStorageReady answers a page that waits for the server to know a new place.
+func (p *Panel) handleStorageReady(w http.ResponseWriter, r *http.Request) {
+	known := r.URL.Query().Get("known")
+	now, err := p.storageNow(r.Context())
+	for _, name := range placeNames(now.GetPlaces()) {
+		if !slices.Contains(strings.Fields(known), name) {
+			w.Header().Set("HX-Redirect", withQuery(storagePath+"/change", url.Values{"to": {name}}))
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	if up := err == nil; strconv.FormatBool(up) == r.URL.Query().Get("up") {
+		w.WriteHeader(http.StatusNoContent) // or a screen reader says the same again and again
+	} else {
+		p.render(w, r, "storage_waits", map[string]any{"Known": known, "Up": up})
+	}
+}
+
+func (p *Panel) planMove(ctx context.Context, to string) (*prosav1.PlanStorageMoveResponse, error) {
+	resp, err := p.clients.Storage.PlanStorageMove(ctx, connect.NewRequest(&prosav1.PlanStorageMoveRequest{To: to}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
+// reviewStorage says what a move does, before anything has changed.
+func (p *Panel) reviewStorage(w http.ResponseWriter, r *http.Request, to string) {
+	l := langOf(r)
+	plan, err := p.planMove(r.Context(), to)
+	if t := troubleOf(err); t != nil && t.Kind == "unknown" {
+		p.missing(w, r)
+		return
+	} else if err != nil {
+		p.unavailable(w, r, err)
 		return
 	}
-	to := r.URL.Query().Get("to")
-	resp, err := p.clients.Storage.PlanStorageMove(r.Context(), connect.NewRequest(&prosav1.PlanStorageMoveRequest{To: to}))
+	dest := newLocation(l, plan.To)
+	var from []storageLocation
+	for _, one := range plan.From {
+		if one.Files > one.BadFiles {
+			at := newLocation(l, one)
+			at.Note = l.N(one.Files, "{n} file, {size}|{n} files, {size}", "size", l.Size(one.StoredBytes))
+			from = append(from, at)
+		}
+	}
+	page := map[string]any{
+		"Title": l.T("Change storage"), "Stages": changeStages(l, 1), "To": dest, "From": from, "Plan": plan,
+		"Ask": l.N(plan.Files, "Move your file {to}?|Move your files {to}?", "to", dest.to(l)),
+	}
+	if len(from) == 0 {
+		page["Ask"] = l.T("Every file is there already")
+		if !plan.NewFilesThere {
+			page["Ask"] = l.T("Keep your files {there}?", "there", dest.in(l))
+		}
+	}
+	p.drawSettings(w, r, "storage", "storage_review", page)
+}
+
+// handleStorageTest tries a place out, for the page that reviews the move to it.
+func (p *Panel) handleStorageTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, storagePath, http.StatusSeeOther)
+		return
+	}
+	l, name := langOf(r), r.FormValue("name")
+	resp, err := p.clients.Storage.TestStoragePlace(r.Context(), connect.NewRequest(&prosav1.TestStoragePlaceRequest{Name: name}))
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	l, plan := langOf(r), resp.Msg
-	from := make([]storagePlace, 0, len(plan.From))
-	for _, one := range plan.From {
-		from = append(from, newStoragePlace(l, one))
+	plan, err := p.planMove(r.Context(), name)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
 	}
-	need := l.T("not compressed there")
-	if plan.To.Packed {
-		need = l.T("about, because files are compressed there")
+	out := map[string]any{"CSRF": p.csrfFromRequest(r), "Name": name, "Plan": plan, "Works": true, "Move": plan.Files > 0, "Only": !plan.NewFilesThere}
+	failed := plan.Trouble
+	for _, s := range resp.Msg.Steps {
+		if s.Trouble != nil {
+			failed = s.Trouble
+			out["Works"] = false
+		}
 	}
-	// Too little room for everything may be enough for what is still to come.
-	tight := plan.Trouble != nil && plan.Trouble.Kind == "full" && plan.To.Trouble == nil
-	p.drawSettings(w, r, "storage", "storage_move", map[string]any{
-		"Title": l.T("Move the files"), "Plan": plan, "Why": tellTrouble(l, plan.Trouble), "To": newStoragePlace(l, plan.To), "From": from, "Need": need, "Tight": tight,
+	if failed != nil {
+		words := wordsFor(failed.Kind)
+		out["Wrong"] = trouble{Text: l.T(words.Wrong) + ".", Reason: told(failed)}
+		out["Do"], out["Move"] = commas(l.T(words.Do)), false
+		if failed.Kind == "full" && out["Works"] == true {
+			out["Wrong"] = trouble{Text: l.T("There is not enough room for all files.")}
+			out["Do"] = l.T("They need about {size}. There may still be room for the new ones.", "size", l.Size(plan.NeedBytes))
+		} else {
+			out["Works"], out["Only"] = false, false
+		}
+		if failed.Kind == "unmarked" || failed.Kind == "unclaimed" {
+			out["Accept"] = acceptAsk(l, failed.Kind)
+		}
+	}
+	var facts []valueRow
+	if out["Move"] == true {
+		if takes := moveTime(l, plan, resp.Msg.Steps); takes != "" {
+			facts = append(facts, valueRow{Name: l.T("Time // that something takes"), Value: takes, Note: l.T("You and your devices can keep working.")})
+		}
+		facts = append(facts, valueRow{Name: l.T("Old copies"), Value: l.T("They stay until you delete them")})
+	}
+	if plan.OutOfReach > 0 {
+		facts = append(facts, valueRow{Name: l.T("Out of reach // a raw file"), Value: l.N(plan.OutOfReach, "{n} file is in a storage that is not set up anymore, so it stays there.|{n} files are in a storage that is not set up anymore, so they stay there.")})
+	}
+	out["Facts"] = facts
+	p.render(w, r, "storage_tested", out)
+}
+
+func (p *Panel) handleStorageMove(w http.ResponseWriter, r *http.Request) {
+	p.storageDo(w, r, storagePath, func(ctx context.Context) error {
+		if r.FormValue("what") == "new" {
+			_, err := p.clients.Storage.ChooseStoragePlace(ctx, connect.NewRequest(&prosav1.ChooseStoragePlaceRequest{Name: r.FormValue("to")}))
+			return err
+		}
+		return p.startJob(ctx, &prosav1.StartStorageJobRequest{Kind: "move", To: r.FormValue("to")})
 	})
 }
 
-func (p *Panel) handleStorageTest(w http.ResponseWriter, r *http.Request) {
-	resp, err := p.clients.Storage.TestStoragePlace(r.Context(), connect.NewRequest(&prosav1.TestStoragePlaceRequest{Name: r.FormValue("name")}))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	l := langOf(r)
-	type step struct {
-		Name, Took string
-		Trouble    *storageTrouble
-	}
-	var steps []step
-	passed := true
-	for _, s := range resp.Msg.Steps {
-		steps = append(steps, step{serverName(l, s.Name), shortTime(l, s.Took.AsDuration()), tellTrouble(l, s.Trouble)})
-		passed = passed && s.Trouble == nil
-	}
-	p.render(w, r, "storage_test", map[string]any{"Steps": steps, "Passed": passed})
+func (p *Panel) startJob(ctx context.Context, job *prosav1.StartStorageJobRequest) error {
+	_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(job))
+	return err
 }
 
-// serverNames are names that the server sends in English.
-var serverNames = map[string]string{
-	"Folder":       i18n.Msg("Folder // where the raw files are"),
-	"Find it":      i18n.Msg("Find it"),
-	"Write 1 MB":   i18n.Msg("Write 1 MB"),
-	"Read it back": i18n.Msg("Read it back"),
-	"Read a part":  i18n.Msg("Read a part"),
-	"Remove it":    i18n.Msg("Remove it"),
-}
-
-func serverName(l *i18n.Locale, name string) string {
-	if msg, ok := serverNames[name]; ok {
-		return l.T(msg)
-	}
-	return name
-}
-
+// handleStorageAccept says that a place is the right one. From a review it goes back there.
 func (p *Panel) handleStorageAccept(w http.ResponseWriter, r *http.Request) {
-	p.storageDo(w, r, func(ctx context.Context) error {
-		_, err := p.clients.Storage.AcceptStoragePlace(ctx, connect.NewRequest(&prosav1.AcceptStoragePlaceRequest{Name: r.FormValue("name")}))
+	next, name := storagePath, r.FormValue("name")
+	if r.FormValue("back") != "" {
+		next = withQuery(storagePath+"/change", url.Values{"to": {name}})
+	}
+	p.storageDo(w, r, next, func(ctx context.Context) error {
+		_, err := p.clients.Storage.AcceptStoragePlace(ctx, connect.NewRequest(&prosav1.AcceptStoragePlaceRequest{Name: name}))
 		return err
 	})
 }
 
-func (p *Panel) handleStorageCheck(w http.ResponseWriter, r *http.Request) {
-	p.storageDo(w, r, func(ctx context.Context) error {
-		reads := "none"
-		if r.FormValue("whole") != "" {
-			reads = "all"
-		}
-		_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "check", Reads: reads}))
+func (p *Panel) handleStorageLoss(w http.ResponseWriter, r *http.Request) {
+	p.storageDo(w, r, storagePath, func(ctx context.Context) error {
+		_, err := p.clients.Storage.AcceptStorageLoss(ctx, connect.NewRequest(&prosav1.AcceptStorageLossRequest{SessionIds: r.Form["session"]}))
 		return err
 	})
 }
 
 func (p *Panel) handleStorageClean(w http.ResponseWriter, r *http.Request) {
-	p.storageDo(w, r, func(ctx context.Context) error {
-		_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "clean"}))
-		return err
+	p.storageDo(w, r, storagePath, func(ctx context.Context) error {
+		return p.startJob(ctx, &prosav1.StartStorageJobRequest{Kind: "clean"})
 	})
 }
 
 func (p *Panel) handleStorageState(w http.ResponseWriter, r *http.Request) {
-	p.storageDo(w, r, func(ctx context.Context) error {
+	next := storagePath
+	if r.FormValue("back") != "" {
+		next += "/checks"
+	}
+	p.storageDo(w, r, next, func(ctx context.Context) error {
 		id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
 		_, err := p.clients.Storage.SetStorageJobState(ctx, connect.NewRequest(&prosav1.SetStorageJobStateRequest{Id: id, State: r.FormValue("state")}))
 		return err
 	})
 }
 
-// storageDo changes something and shows the page again, with the reason when it
-// did not work.
-func (p *Panel) storageDo(w http.ResponseWriter, r *http.Request, do func(context.Context) error) {
+// storageDo changes something and goes on, or shows the page with why it did not work.
+func (p *Panel) storageDo(w http.ResponseWriter, r *http.Request, next string, do func(context.Context) error) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, storagePath, http.StatusSeeOther)
 		return
 	}
 	err := do(r.Context())
-	trouble := troubleOf(langOf(r), err)
+	t := troubleOf(err)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, storagePath, http.StatusSeeOther)
-	case trouble != nil:
-		p.showStorage(w, r, trouble)
+		http.Redirect(w, r, next, http.StatusSeeOther)
+	case t != nil:
+		p.showStorage(w, r, notDone(langOf(r), t))
 	default:
 		p.unavailable(w, r, err)
 	}
+}
+
+// handleStorageChecks shows when checks run and what the last ones found, and starts one.
+func (p *Panel) handleStorageChecks(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		p.storageDo(w, r, storagePath+"/checks", func(ctx context.Context) error {
+			return p.startJob(ctx, &prosav1.StartStorageJobRequest{Kind: "check", Reads: "all"})
+		})
+		return
+	}
+	p.storagePage(w, r, "storage_checks", func(v *storageView) map[string]any {
+		l, now := v.l, v.now
+		var rows []checkRow
+		for _, j := range now.Checks {
+			rows = append(rows, newCheckRow(l, j))
+		}
+		var every []choice
+		for _, one := range []choice{{Value: "week", Label: l.T("Every week")}, {Value: "month", Label: l.T("Every month")}, {Value: "never", Label: l.T("Never // checks begin by themselves")}} {
+			one.Current = one.Value == now.Routine.GetEvery()
+			every = append(every, one)
+		}
+		page := map[string]any{"Title": l.T("Checks // of the raw files"), "Every": every, "Next": nextCheck(l, now.Routine), "Whole": now.Routine.GetReads() == "all", "Rows": rows, "Files": v.Files}
+		var far int64
+		about, near := l.T("Reads every file and compares it with what the agent wrote."), false
+		for _, place := range now.Places {
+			if place.Files == 0 && !place.Current {
+				continue
+			}
+			if place.Kind != "Folder" && place.Kind != "Postgres" && place.Kind != "" {
+				page["Cloud"] = true
+				far += place.StoredBytes
+			} else {
+				near = true
+			}
+		}
+		if page["CloudSize"] = far; page["Cloud"] == true {
+			about = l.T("Looks that every file is there and has its size.")
+			if near {
+				about = l.T("Reads the files on this server and compares them with what the agents wrote. For files in a cloud it looks that each is there and has its size.")
+			}
+		}
+		page["About"] = about
+		if now.Job.GetKind() == "check" {
+			page["Check"], page["Next"] = newStorageJob(l, now.Job), ""
+		} else {
+			page["Busy"] = now.Job != nil
+		}
+		return page
+	})
+}
+
+// handleStorageRoutine saves when checks begin by themselves, and answers with the next one.
+func (p *Panel) handleStorageRoutine(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, storagePath+"/checks", http.StatusSeeOther)
+		return
+	}
+	l, reads := langOf(r), "near"
+	if r.FormValue("whole") != "" {
+		reads = "all"
+	}
+	_, err := p.clients.Storage.SetStorageRoutine(r.Context(), connect.NewRequest(&prosav1.SetStorageRoutineRequest{Every: r.FormValue("every"), Reads: reads}))
+	if err != nil {
+		slog.Warn("storage routine", "err", err)
+		p.render(w, r, "storage_routine", valueRow{Value: l.T("Not saved. Try again.")})
+		return
+	}
+	said := valueRow{Value: l.T("Saved")}
+	if now, err := p.storageNow(r.Context()); err == nil {
+		said.Note = nextCheck(l, now.Routine)
+	}
+	p.render(w, r, "storage_routine", said)
 }

@@ -1,116 +1,87 @@
 {{define "setting"}}
-<div class="page-storage stack">
-  <header class="head"><h1>{{t "Storage // where the raw files are"}}</h1></header>
-  {{if .Unread}}
-  <div class="notice is-bad" role="alert"><p>{{t "Storage did not load."}} <a href="/settings/storage">{{t "Try again"}}</a></p>{{template "reason" .Unread}}</div>
-  {{else}}
+<header class="head"><div class="head-line"><h1>{{t "Storage // where the raw files are"}}</h1>{{if .Change}}<a class="btn{{if eq .Change "main"}} btn-primary{{end}} head-action" href="/settings/storage/change">{{t "Change storage"}}</a>{{end}}</div></header>
+{{if .Unread}}
+<div class="notice is-bad" role="alert"><p>{{t "Storage did not load."}} <a href="/settings/storage">{{t "Try again"}}</a></p>{{template "reason" .Unread}}</div>
+{{else}}
+<div class="stack">
+  {{with .Stages}}{{template "stages" (list (t "Change storage") .)}}{{end}}
 
-  {{with .Failure}}<div class="notice is-bad" role="alert"><p>{{.Say}} {{.Fix}}</p>{{with .Said}}{{template "reason" .}}{{end}}</div>{{end}}
-  {{if .Outcome}}<p class="notice{{if .OutcomeBad}} is-bad{{end}}" role="status">{{.Outcome}}</p>{{end}}
-
-  {{with .Trouble}}<div class="notice is-bad" role="alert"><p><b>{{.Say}}</b> {{.Fix}}</p>{{with .Said}}{{template "reason" .}}{{end}}</div>{{end}}
-
-  {{with .Job}}
-  <section class="sheet">
-    {{template "sheet-head" (list .Title)}}
-    <div id="storage-progress" hx-get="/settings/storage/job?id={{.Id}}&state={{.State}}" hx-trigger="every {{if eq .State "running"}}1s{{else}}5s{{end}}" hx-swap="innerHTML">{{template "storage_progress" .}}</div>
-    <div class="btn-row">
-      {{if eq .State "running"}}{{template "storage-state" (list $.CSRF .Id "paused" (t "Pause") "")}}{{else}}{{template "storage-state" (list $.CSRF .Id "running" (t "Continue") "")}}{{end}}
-      {{template "storage-state" (list $.CSRF .Id "stopped" (t "Stop") .StopAsk)}}
+  <section class="sheet" hx-get="/settings/storage/live?seen={{.Seen}}" hx-trigger="every {{.Watch}}" hx-swap="none">
+    {{template "storage-state" .State}}
+    {{if and .Move (eq .State.Kind "move")}}{{template "storage-job" (list $.CSRF .Move "")}}{{end}}
+    {{with .State.Do}}{{if or .Text .Command .Button}}
+    <div class="storage-do">
+      <h3>{{.Title}}</h3>
+      {{if .Text}}<p>{{.Text}}</p>{{end}}
+      {{if .Command}}{{template "copy" .Command}}{{end}}
+      {{if .Button}}<form method="post" action="/settings/storage/accept" data-confirm="{{.Ask}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="name" value="{{.Accept}}">
+        <button class="btn" type="submit">{{.Button}}</button>
+      </form>{{end}}
     </div>
-    <p class="note">{{t "You can leave this page and keep using prosa."}}</p>
+    {{end}}{{end}}
+    {{if .State.Reason}}{{template "reason" .State.Reason}}{{end}}
+    {{if .Coming}}{{template "storage-files" .Coming}}{{end}}
+    {{if .Told}}<p class="note">{{.Told}}</p>{{end}}
+    {{if and .More (not .Also)}}<p class="note">{{n .More "And {n} older one.|And {n} older ones. // files that are not well"}}</p>{{end}}
+    {{if not (or .Move .Coming .Gone)}}{{template "storage-facts" .}}{{end}}
+  </section>
+
+  {{if .Also}}
+  <section class="sheet">
+    <h2>{{.AlsoTitle}}</h2>
+    {{template "storage-files" .Also}}
   </section>
   {{end}}
 
+  {{if .Gone}}
   <section class="sheet">
-    {{template "sheet-head" (list (t "Where the raw files are"))}}
-    <ul class="storage-places">
-      {{range .Places}}
-      <li class="storage-place">
-        <div>
-          <h4>{{or .Kind (t "A place that is not set up")}}{{if .Current}} <span class="tag is-on">{{t "New files go here"}}</span>{{end}}</h4>
-          <p>{{.Where}}</p>
-          {{with .Wrong}}<p class="storage-bad"><b>{{.Say}}</b> {{.Fix}}</p>{{end}}
-          <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} {{rich "Set by `{variable}`." "variable" .Variable}}{{end}}</p>
-          {{if and .Set .Wrong (eq .Wrong.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="{{t "Is this the right disk, folder or bucket, and does no other prosa use it or start in it now? prosa then uses it again and reads every file that sessions have there. Devices that still have what is missing send it again."}}">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="name" value="{{.Name}}">
-            <button class="btn" type="submit">{{t "This is the right place"}}</button>
-          </form>{{end}}
-          {{if and .Set .Wrong (eq .Wrong.Kind "unclaimed")}}<form method="post" action="/settings/storage/accept" data-confirm="{{t "Is this place only for this prosa? If another one starts in it at the same moment, one of the two loses track of its files."}}">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="name" value="{{.Name}}">
-            <button class="btn" type="submit">{{t "Accept this place"}}</button>
-          </form>{{end}}
-          {{with .Wrong}}{{with .Said}}{{template "reason" .}}{{end}}{{end}}
-        </div>
-        {{if .Set}}<div class="btn-row">
-          <form hx-post="/settings/storage/test" hx-target="#test-{{.Name}}" hx-disabled-elt="find button">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="name" value="{{.Name}}">
-            <button class="btn" type="submit">{{t "Test it"}}</button>
-          </form>
-          {{if and (not $.Job) (or (not .Current) (ne .Files $.Files))}}<a class="btn" href="/settings/storage/move?to={{.Name}}">{{t "Move the files here"}}</a>{{end}}
-        </div>
-        <div class="storage-test" id="test-{{.Name}}" role="status"></div>{{end}}
-      </li>
-      {{end}}
-    </ul>
-    <details class="storage-add"{{if not .Choices}} open{{end}}>
-      <summary class="link-btn">{{t "Add another place"}}</summary>
-      <p>{{rich "Add a line like one of these to the settings of the server and restart it. The place then shows up here, and you can test it before you use it. The name after `PROSA_STORAGE_` is yours to choose."}}</p>
-      <pre>{{.Examples}}</pre>
-      <p>{{rich "In `docker-compose.yml` they go under `environment` of the server, written like this, and `docker compose up -d` restarts it. A folder also needs a line under `volumes`."}}</p>
-      <pre>{{.ComposeExamples}}</pre>
-      <p class="note">{{rich "Keys and passwords go in lines of their own, such as `PROSA_STORAGE_CLOUD_KEY` and `PROSA_STORAGE_CLOUD_SECRET`. The panel never shows or asks for them."}}</p>
-    </details>
-  </section>
-
-  {{if not .Files}}<p class="sheet empty">{{rich "No files yet. Run `prosa sync` on a machine to send its sessions."}}</p>{{else}}
-  <section class="sheet">{{template "figures" .Figures}}</section>
-
-  <section class="sheet">
-    {{template "sheet-head" (list (t "Check the files"))}}
-    <p>{{if .CheckSaid}}{{.CheckSaid}} <time title="{{.CheckedAt}}">{{t "Last checked {ago}." "ago" .Checked}}</time>{{else}}{{t "Not checked yet. A check finds files that are missing or damaged."}}{{end}}</p>
-    {{if .Problems}}
-    <ul class="storage-problems">
-      {{range .Problems}}<li><p><span class="tag is-bad">{{.Kind}}</span> <a href="{{.URL}}">{{.Title}}</a></p><p class="note">{{.Detail}} {{.Next}}</p><p class="note mono">{{.Address}}</p></li>{{end}}
-    </ul>
-    {{if gt .ProblemCount (len .Problems)}}<p class="note">{{n .ProblemCount "The newest of {n}.|The newest of {n}. // files that are missing or damaged"}}</p>{{end}}
-    {{end}}
-    {{if not .Job}}<form class="btn-row" method="post" action="/settings/storage/check">
+    <h2>{{n (len .Gone) "Nobody can send this file again|Nobody can send these {n} files again"}}</h2>
+    <p class="storage-lead">{{t "If you accept the loss, the sessions stay as you see them, and prosa stops warning you. If a device sends a file after all, it is whole again."}}</p>
+    {{template "storage-files" .Gone}}
+    <form class="btn-row" method="post" action="/settings/storage/loss" data-confirm="{{.LossAsk}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn" type="submit" name="whole" value="1">{{t "Read and compare every file"}}</button>
-      <button class="btn btn-quiet" type="submit">{{t "Only look at sizes"}}</button>
-    </form>{{end}}
-  </section>
-  {{end}}
-
-  {{if and .OldCopies (not .Job)}}
-  <section class="sheet setting-row">
-    <div>
-      {{template "sheet-head" (list (t "Old copies"))}}
-      <p>{{n .OldCopies "{n} old copy is left, {size} in all.|{n} old copies are left, {size} in all." "size" (fileSize .OldBytes)}} {{t "No session uses them. A check can repair a damaged file from its old copy, when that is whole and of the same version."}}</p>
-    </div>
-    <form method="post" action="/settings/storage/clean" data-confirm="{{n .OldCopies "Remove {n} old copy? The files that sessions use stay.|Remove {n} old copies? The files that sessions use stay."}}">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-danger" type="submit">{{t "Remove them"}}</button>
+      {{range .Gone}}<input type="hidden" name="session" value="{{.ID}}">{{end}}
+      <button class="btn btn-danger" type="submit">{{t "Accept the loss"}}</button>
     </form>
   </section>
   {{end}}
 
-  {{if and .Files .Growth}}
-  <section class="sheet" id="growth">
-    {{template "sheet-head" (list (t "How it grows") (t "Size of the files before compression"))}}
-    {{template "named-choices" (list (t "By // agent, project or device") .GrowthBy)}}
-    {{template "legend" .Growth.Legend}}
-    {{template "chart" (list .Growth.Chart.Plot (t "Size of the raw files over time") "storage")}}
-  </section>
+  {{if and .Move (ne .State.Kind "move")}}
   <section class="sheet">
-    {{template "sheet-head" (list (t "Largest sessions"))}}
-    {{template "bars" .Largest}}
+    <h2>{{.MoveTitle}}</h2>
+    {{template "storage-job" (list $.CSRF .Move "")}}
   </section>
-  {{end}}
+  {{else if or .Coming .Gone}}
+  <section class="sheet">{{template "storage-facts" .}}</section>
   {{end}}
 </div>
+{{end}}
+{{end}}
+
+{{define "storage-facts"}}
+<dl class="values">
+  {{range .Facts}}{{template "value-row" .}}{{end}}
+  {{with .Check}}<div class="value-row">
+    <dt>{{t "Checks // of the raw files"}}</dt>
+    <dd>{{t "Checking now"}}<small hx-get="/settings/storage/job?id={{.Id}}&state={{.State}}&as=words" hx-trigger="every 2s">{{template "storage_words" .}}</small></dd>
+    <dd class="value-end"><a class="btn btn-quiet" href="/settings/storage/checks">{{t "See checks"}}</a></dd>
+  </div>{{end}}
+  {{with .Old}}<div class="value-row">
+    <dt>{{t "Old copies"}}</dt>
+    {{with $.Clean}}<dd>{{t "Deleting them"}}<small hx-get="/settings/storage/job?id={{.Id}}&state={{.State}}&as=words" hx-trigger="every 1s">{{template "storage_words" .}}</small></dd>
+    <dd class="value-end">{{template "storage-set" (list $.CSRF .Id "stopped" (t "Stop") .StopAsk "")}}</dd>
+    {{else}}<dd>{{.Value}}<small>{{.Note}}</small></dd>
+    <dd class="value-end"><form method="post" action="/settings/storage/clean" data-confirm="{{$.OldAsk}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="btn btn-danger" type="submit">{{t "Delete old copies"}}</button>
+    </form></dd>{{end}}
+  </div>{{end}}
+  {{with .Lost}}<div class="value-row">
+    <dt>{{t "Lost // raw files"}}</dt>
+    <dd>{{.}}<small>{{t "You accepted this. Their sessions stay."}}</small>
+      <details><summary class="link-btn">{{t "See which"}}</summary>{{template "storage-files" $.LostFiles}}</details></dd>
+  </div>{{end}}
+</dl>
 {{end}}

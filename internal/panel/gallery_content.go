@@ -78,6 +78,7 @@ func galleryContent() []part {
 			Hears: "The text at once, because of its role.",
 			Examples: []example{
 				{Name: "It worked", Markup: `<p class="notice" role="status">{{t "Device updated."}}</p>`},
+				{Name: "It will not for much longer", Markup: `<p class="notice is-warn" role="status">{{t "The storage is almost full"}}. <a href="#">{{t "See Storage"}}</a></p>`},
 				{Name: "It did not", Markup: `<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>`},
 				{Name: "In a form", Note: "Between the title and the first field. Empty when nothing went wrong.", Markup: `{{template "went-wrong" .}}`, Data: func(l *i18n.Locale) any {
 					return trouble{Text: l.T("The token was not created. Try again."), Reason: "rpc error: code = Unavailable desc = connection refused"}

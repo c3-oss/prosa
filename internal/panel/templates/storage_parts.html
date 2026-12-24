@@ -1,26 +1,72 @@
-{{/* storage-state changes a job. Dot is (list csrf id state label question). */}}
-{{define "storage-state"}}
-<form method="post" action="/settings/storage/state"{{if index . 4}} data-confirm="{{index . 4}}"{{end}}>
+{{/* What the pages of Storage share, and the parts of them that are loaded alone. */}}
+
+{{/* storage-state is the one thing to know now. Dot is a storageState. */}}
+{{define "storage-state"}}<div class="storage-state"><span class="storage-mark{{with .Tone}} is-{{.}}{{end}}">{{icon .Icon}}</span><div><h2>{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}</div></div>{{end}}
+
+{{/* storage-files lists files by their session. Dot is []storageFile. */}}
+{{define "storage-files"}}<ul class="storage-files" data-more="10">{{range .}}<li>{{with .Tag}}<span class="tag is-bad">{{.}}</span>{{end}}<p><a href="{{.URL}}">{{.Title}}</a>{{with .Note}}<small>{{.}}</small>{{end}}</p></li>{{end}}</ul>{{end}}
+
+{{/* storage-job follows a job and can change it. Dot is (list csrf storageJob back). */}}
+{{define "storage-job"}}{{$csrf := index . 0}}{{$back := index . 2}}{{with index . 1}}
+<div class="storage-job">
+  <div hx-get="/settings/storage/job?id={{.Id}}&state={{.State}}" hx-trigger="every {{if eq .State "running"}}1s{{else}}5s{{end}}" hx-swap="innerHTML">{{template "storage_progress" .}}</div>
+  <div class="btn-row">
+    {{if eq .State "running"}}{{template "storage-set" (list $csrf .Id "paused" (t "Pause") "" $back)}}{{else}}{{template "storage-set" (list $csrf .Id "running" (t "Continue") "" $back)}}{{end}}
+    {{template "storage-set" (list $csrf .Id "stopped" (t "Stop") .StopAsk $back)}}
+  </div>
+</div>
+{{end}}{{end}}
+
+{{/* storage-set changes the state of a job. Dot is (list csrf id state label question back). */}}
+{{define "storage-set"}}<form method="post" action="/settings/storage/state"{{if index . 4}} data-confirm="{{index . 4}}"{{end}}>
   <input type="hidden" name="csrf" value="{{index . 0}}">
   <input type="hidden" name="id" value="{{index . 1}}">
   <input type="hidden" name="state" value="{{index . 2}}">
-  <button class="btn{{if index . 4}} btn-danger{{end}}" type="submit">{{index . 3}}</button>
-</form>
-{{end}}
-
-{{/* storage_alert is what Home shows when the raw files need attention. */}}
-{{define "storage_alert"}}{{with .}}<p class="notice is-bad" role="status">{{.}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{end}}{{end}}
+  {{if index . 5}}<input type="hidden" name="back" value="{{index . 5}}">{{end}}
+  <button class="btn{{if index . 4}} btn-quiet{{else if eq (index . 2) "running"}} btn-primary{{end}}" type="submit">{{index . 3}}</button>
+</form>{{end}}
 
 {{define "storage_progress"}}
-<div class="storage-meter" role="progressbar" aria-label="{{t "Progress"}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{printf "%.0f" .Percent}}"><i class="bar" style="width: {{printf "%.1f" .Percent}}%"></i></div>
-<p>{{.Progress}}.{{if .Left}} {{.Left}}.{{end}}{{if eq .State "paused"}} {{t "Paused. // a move or a check"}}{{end}}</p>
-{{with .Waits}}<p class="storage-bad">{{if eq $.State "running"}}<b>{{t "Waiting. // for a place to answer"}}</b> {{end}}{{.Say}} {{.Fix}}{{if eq $.State "running"}} {{t "It goes on by itself when the place answers again."}}{{end}}</p>
-{{if .Said}}<p class="note" lang="en">{{.Said}}</p>{{end}}{{end}}
+<div class="storage-meter" role="progressbar" aria-label="{{t "Progress"}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{printf "%.0f" .Percent}}"><i style="width: {{printf "%.1f" .Percent}}%"></i></div>
+<p class="storage-numbers"><span>{{.Files}}</span>{{with .Left}}<span>{{.}}</span>{{end}}</p>
+{{if .Waits}}<div class="notice is-bad"><p>{{.Waits}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>{{end}}
 {{if .FailedFiles}}<p class="note">{{n .FailedFiles "{n} file could not be read so far.|{n} files could not be read so far."}}</p>{{end}}
-{{if .KeptFiles}}<p class="note">{{n .KeptFiles "{n} old copy stays.|{n} old copies stay."}}</p>{{end}}
 {{end}}
 
-{{define "storage_test"}}
-<p><b>{{if .Passed}}{{t "It works."}}{{else}}{{t "It does not work."}}{{end}}</b></p>
-<ul class="storage-steps">{{range .Steps}}<li>{{if .Trouble}}<span class="tag is-bad">{{t "Failed"}}</span>{{else}}{{template "i-check"}}{{end}} {{.Name}}{{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{with .Trouble.Said}}{{template "reason" .}}{{end}}{{else}} <span class="storage-took">{{.Took}}</span>{{end}}</li>{{end}}</ul>
+{{define "storage_words"}}{{.Files}}{{with .Left}}. {{.}}{{end}}{{end}}
+
+{{/* storage_alert is what Home says about it. Dot is a storageState. */}}
+{{define "storage_alert"}}{{if .Title}}<p class="notice{{if eq .Tone "bad"}} is-bad{{else}} is-warn{{end}}" role="status">{{.Title}}. <a href="/settings/storage">{{t "See Storage"}}</a></p>{{end}}{{end}}
+
+{{/* storage_waits is said while a new storage is not known to the server. Dot has the
+     Known ones, and Up when the server answers. */}}
+{{define "storage_waits"}}<div hx-get="/settings/storage/ready?known={{.Known}}&up={{.Up}}" hx-trigger="every 3s" hx-swap="outerHTML"><h2>{{if .Up}}{{t "Waiting for the new storage"}}{{else}}{{t "The server is restarting"}}{{end}}</h2>
+<p>{{t "This page continues by itself when the server is back."}}</p></div>{{end}}
+
+{{define "storage_routine"}}{{.Value}}{{with .Note}}. {{.}}{{end}}{{end}}
+
+{{/* storage_tested ends the review of a move with what the test found. */}}
+{{define "storage_tested"}}
+{{if and .Works (not .Wrong)}}<p class="storage-good" role="status">{{template "i-check"}}{{t "Tested, it works"}}</p>{{end}}
+{{with .Wrong}}<div class="notice is-bad" role="alert"><p>{{.Text}}{{with $.Do}} {{.}}.{{end}}</p>{{with .Reason}}{{template "reason" .}}{{end}}</div>{{end}}
+{{with .Facts}}<dl class="values">{{range .}}{{template "value-row" .}}{{end}}</dl>{{end}}
+<div class="btn-row">
+  {{if .Move}}<form method="post" action="/settings/storage/move">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="to" value="{{.Name}}">
+    <button class="btn btn-primary" type="submit">{{n .Plan.Files "Move {n} file|Move {n} files"}}</button>
+  </form>{{end}}
+  {{if .Accept}}<form method="post" action="/settings/storage/accept" data-confirm="{{.Accept}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="back" value="1">
+    <button class="btn btn-primary" type="submit">{{t "Use this storage"}}</button>
+  </form>{{else if not .Works}}<button class="btn btn-primary" type="button" hx-post="/settings/storage/test" hx-target="#storage-test" hx-vals='{"csrf": "{{.CSRF}}", "name": "{{.Name}}"}'>{{t "Test again"}}</button>{{end}}
+  <a class="btn btn-quiet" href="/settings/storage/change">{{t "Back"}}</a>
+</div>
+{{if .Only}}<details class="storage-only"{{if not .Move}} open{{end}}>
+  <summary class="link-btn">{{t "Send only new files there"}}</summary>
+  <p>{{if .Plan.Files}}{{t "Files that arrive from now on go to the new storage. The ones you have stay where they are, so prosa needs both."}}{{else}}{{t "Files that arrive from now on go to the new storage."}}{{end}}</p>
+  <form method="post" action="/settings/storage/move">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="to" value="{{.Name}}">
+    <button class="btn" type="submit" name="what" value="new">{{t "Send new files there"}}</button>
+  </form>
+</details>{{end}}
 {{end}}

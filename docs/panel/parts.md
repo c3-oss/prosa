@@ -50,7 +50,7 @@ of these with their states, at `/design`. The view types are in
 
 ```html
 {{/* Side by side */}}
-<div class="btn-row">{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-check"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
+<div class="btn-row">{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-check"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-alert"}}{{template "i-arrow"}}{{template "i-folder"}}{{template "i-cloud"}}{{template "i-leave"}}</div>
 {{/* chevron */}}
 {{template "i-chevron"}}
 {{/* close */}}
@@ -95,6 +95,14 @@ of these with their states, at `/design`. The view types are in
 {{template "i-eye"}}
 {{/* sliders */}}
 {{template "i-sliders"}}
+{{/* alert */}}
+{{template "i-alert"}}
+{{/* arrow */}}
+{{template "i-arrow"}}
+{{/* folder */}}
+{{template "i-folder"}}
+{{/* cloud */}}
+{{template "i-cloud"}}
 {{/* leave */}}
 {{template "i-leave"}}
 ```
@@ -833,6 +841,8 @@ No screen has it yet.
 ```html
 {{/* It worked */}}
 <p class="notice" role="status">{{t "Device updated."}}</p>
+{{/* It will not for much longer */}}
+<p class="notice is-warn" role="status">{{t "The storage is almost full"}}. <a href="#">{{t "See Storage"}}</a></p>
 {{/* It did not */}}
 <p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>
 {{/* In a form */}}
