@@ -840,11 +840,15 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 		if m == nil && req.Msg.Action != runs.OrderStop { // that one is there when the machine comes back
 			return takesNoRuns()
 		}
+		onto := req.Msg.Onto
+		if req.Msg.Action == runs.OrderKeep && onto == "" {
+			onto = branchAt(m, run.Folder)
+		}
 		order := func(activity string) error {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO run_orders(run_id, kind, asked_by, onto)
 				SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
-			`, run.Id, req.Msg.Action, who.by, req.Msg.Onto); err != nil {
+			`, run.Id, req.Msg.Action, who.by, onto); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `UPDATE runs SET activity = $2, updated_at = NOW() WHERE id = $1`, run.Id, activity)
@@ -907,6 +911,18 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 		return nil, err
 	}
 	return connect.NewResponse(&prosav1.ControlRunResponse{Run: run}), nil
+}
+
+// branchAt is the branch that the project of a folder was on when its machine last
+// told. Changes go there and nowhere else, also when nobody named a branch.
+func branchAt(m *prosav1.Machine, dir string) string {
+	var in *prosav1.MachineFolder
+	for _, f := range m.GetFolders() {
+		if runs.Below(dir, f.Path) && len(f.Path) > len(in.GetPath()) {
+			in = f
+		}
+	}
+	return in.GetBranch()
 }
 
 // deleteRun removes a run that never started. One that did, or may have, is the
