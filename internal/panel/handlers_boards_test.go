@@ -486,4 +486,15 @@ func TestWhatToDoAboutACardThatFailed(t *testing.T) {
 	require.Contains(t, body, "Its machine was away for more than 12 hours, so it did not start.")
 	require.Contains(t, body, "Try again")
 	require.Contains(t, body, "<span>See what failed</span>")
+
+	who := &prosav1.Author{Kind: "agent", Name: "Rook", AgentId: "a1"}
+	f.notes = []*prosav1.CardNote{
+		{Id: 1, Kind: "ended", By: who, To: "failed", Body: "The tests did not pass."},
+		{Id: 2, Kind: "halted", By: &prosav1.Author{Kind: "prosa"}, To: boards.WaitsFailed, Body: "The tests did not pass."},
+		{Id: 3, Kind: "halted", By: &prosav1.Author{Kind: "prosa"}, To: boards.WaitsFailed, Body: "Attic has changes too."},
+	}
+	card := getPart(t, p, "/boards/dungeon/2?only=card")
+	require.Equal(t, 1, strings.Count(card, "btn-primary"), "one thing to do first")
+	require.Equal(t, 1, strings.Count(card, "The tests did not pass."))
+	require.Contains(t, card, "The work stopped here: Attic has changes too.")
 }

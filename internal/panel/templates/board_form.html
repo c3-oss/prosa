@@ -32,7 +32,6 @@
   <h1>{{if .Version}}{{t "Edit card"}}{{else}}{{t "New card"}}{{end}}</h1>
   <form method="post" action="{{.URL}}" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Version}}<input type="hidden" name="version" value="{{.Version}}">{{else}}<input type="hidden" name="request" value="{{.RequestID}}">{{end}}
-    {{template "no-enter"}}
     {{template "went-wrong" .Refused}}
     {{with .Theirs}}<div class="notice" role="alert"><p>{{.Said}}</p><details><summary class="link-btn">{{t "See theirs // what somebody else saved"}}</summary><pre>{{.Text}}</pre></details></div>{{end}}
     {{template "form-field" .Title}}

@@ -118,7 +118,7 @@ func (p *cardPage) whom(l *i18n.Locale, crew []*prosav1.Agent) {
 			continue
 		}
 		one := askable{
-			faceLine: faceLine{a.Id, a.Name, faceOf(a.Face, a.RunsOn)}, Main: a.Id == stuck,
+			faceLine: faceLine{a.Id, a.Name, faceOf(a.Face, a.RunsOn)}, Main: a.Id == stuck && c.WaitsFor == boards.WaitsStuck,
 			Costs: l.T("Sends the comment and starts {agent}, up to {amount}", "agent", a.Name, "amount", l.USD(left)),
 		}
 		if a.Id == first {
@@ -348,8 +348,9 @@ func newNoteLines(l *i18n.Locale, notes []*prosav1.CardNote, me string) []noteLi
 	out := make([]noteLine, 0, len(notes))
 	for i, n := range notes {
 		// Starting with other limits is one thing to a reader. The status says already
-		// where a card went by itself.
-		if i+1 < len(notes) && n.Kind == "limits" && notes[i+1].Kind == "started" || n.Kind == "moved" && n.By.GetKind() == "prosa" {
+		// where a card went by itself, and who failed is why it stopped.
+		if i+1 < len(notes) && n.Kind == "limits" && notes[i+1].Kind == "started" || n.Kind == "moved" && n.By.GetKind() == "prosa" ||
+			i > 0 && n.Kind == "halted" && n.To == boards.WaitsFailed && notes[i-1].Kind == "ended" {
 			continue
 		}
 		at, mine := n.CreatedAt.AsTime(), n.By.GetKind() == "person" && n.By.Name == me
@@ -425,7 +426,7 @@ func noteWords(l *i18n.Locale, n *prosav1.CardNote, who string, mine bool) (line
 		case boards.WaitsLimit:
 			return l.Rich("The limit of this card was reached"), "", true
 		case boards.WaitsFailed:
-			return l.Rich("The work stopped here"), "", true
+			return l.Rich("The work stopped here"), problems.or(l, n.Body), true
 		}
 	}
 	return "", "", false
