@@ -46,10 +46,13 @@
         </details>
       </nav>
       <div class="top-end">
+        <div class="top-room">
         {{template "bar-note" .BarNote}}
-        {{if ne .Nav "sessions"}}<form class="top-search has-key" action="/sessions" role="search">
+        {{if ne .Nav "sessions"}}<label class="btn btn-quiet btn-icon top-find" for="site-search" title="{{t "Search sessions"}}">{{template "i-find"}}</label>
+        <form class="top-search has-key" action="/sessions" role="search">
           <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}
+        </div>
         <a class="top-link news" href="/sessions?last=12h" title="{{t "Sessions that arrived or changed while this page was open"}}">
           <span id="new-sessions-count" class="tag is-on zero">0</span> <span id="new-sessions-word">{{n 0 "new|new // sessions, after their number"}}</span>
         </a>

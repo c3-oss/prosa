@@ -50,7 +50,7 @@ of these with their states, at `/design`. The view types are in
 
 ```html
 {{/* Side by side */}}
-<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-plus"}}{{template "i-more"}}{{template "i-comment"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
+<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-plus"}}{{template "i-more"}}{{template "i-comment"}}{{template "i-nobody"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-look"}}{{template "i-find"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
 {{/* check */}}
 {{template "i-check"}}
 {{/* chevron */}}
@@ -73,12 +73,16 @@ of these with their states, at `/design`. The view types are in
 {{template "i-more"}}
 {{/* comment */}}
 {{template "i-comment"}}
+{{/* nobody */}}
+{{template "i-nobody"}}
 {{/* calendar */}}
 {{template "i-calendar"}}
 {{/* pencil */}}
 {{template "i-pencil"}}
 {{/* look */}}
 {{template "i-look"}}
+{{/* find */}}
+{{template "i-find"}}
 {{/* key */}}
 {{template "i-key"}}
 {{/* person */}}
@@ -521,7 +525,7 @@ No screen has it yet.
 | do something in two to four steps | [Stages](#stages) |
 | change one thing that stays | [Setting](#setting) |
 | read what something is set to, and change one of it | [Values](#values) |
-| find one person, team or agent by name | [Chooser](#chooser) |
+| find people, teams or agents by name | [Chooser](#chooser) |
 
 ### Form in a dialog
 
@@ -627,18 +631,19 @@ No screen has it yet.
 
 ### Chooser
 
-No screen has it yet.
-
 - **Use it:** To assign or to hand over. It has the face and the name, and a search over names and notes.
 - **Also called:** combobox, people picker, assign, assignee, search, popover
-- **Not for:** A few words without faces (dropdown). Several at once (filter row).
-- **Write it:** Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar("icon", "person").
-- **Keys:** Enter, arrow keys or a letter open it; Letters search; Arrow keys move through what was found; Enter takes it; Esc closes it, and the focus is back on the button.
-- **Heard:** “Combo box”, its label and who is chosen, then each option.
+- **Not for:** A few words without faces (dropdown).
+- **Write it:** Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar("icon", "person"). With Many it takes several in an order: a link with data-chooser opens it from its page, each press is sent alone with “on”, and the answer is the chooser again. Foot is what comes after choosing, and the focus never goes there by itself.
+- **Keys:** Enter, arrow keys or a letter open it; Letters search; Arrow keys move through what was found; Enter takes it. Of several, it takes it or gives it back, and the list stays open; Tab of several, goes to what comes after the list; Esc closes it, and the focus is back on the button.
+- **Heard:** “Combo box”, its label and who is chosen, then each option. Of several, also who comes in which order, after each press.
 
 ```html
 {{/* At rest */}}
 {{template "chooser" .}}
+{{/* Several, in an order */}}
+<a class="btn" href="#several" data-chooser>{{t "Assign agents"}}</a>
+<template id="several">{{template "chooser" .}}</template>
 ```
 
 ## People and things
@@ -1223,79 +1228,81 @@ No screen has it yet.
 
 | To | Use |
 | --- | --- |
-| go to a board | [Board in a list](#board-in-a-list) |
-| show a task in a list | [Card](#card) |
+| show a task on a board | [Card](#card) |
 | read a task and decide about it | [Open card](#open-card) |
-| show what an agent changed | [Changed files](#changed-files) |
-| make an agent | [Agents that people make](#agents-that-people-make) |
+| show what agents changed, and take it or leave it | [Changes to decide about](#changes-to-decide-about) |
+| make an agent, and say what it does | [Agents that people make](#agents-that-people-make) |
+| turn one thing on or off at once | [Switch](#switch) |
 | say that a form is behind | [Saved by somebody else](#saved-by-somebody-else) |
-
-### Board in a list
-
-- **Use it:** Where boards are listed. some-boards is the last ones with a way to all of them, for other pages.
-- **Also called:** tile, kanban, project
-- **Write it:** board-tile takes a boardLine, some-boards a boardStrip or nil. The bar has the cards of each column.
-- **Heard:** One link per board, with its name, what needs you and its open cards. The bar is left out.
-
-```html
-{{/* At rest */}}
-{{template "some-boards" .}}
-```
 
 ### Card
 
-- **Use it:** In a column of a board. card-needs is the same card in a list of what waits for its owner, with the question to answer.
-- **Also called:** task, ticket, issue
-- **Write it:** Both take a cardLine. boards.js moves the cards of a .board.
-- **Keys:** Enter opens the card; Space picks it up and puts it down; Arrow keys move it; M shows the columns.
-- **Heard:** The title as a link, the button that moves it, why it waits, then its agents and comments.
+- **Use it:** In a column of a board.
+- **Also called:** task, ticket, issue, kanban
+- **Write it:** Dot is a cardLine. It has one line for what the card needs or who works on it. boards.js moves the cards of a .board.
+- **Keys:** Enter opens the card; Space picks it up and puts it down; Arrow keys move it.
+- **Heard:** The title as a link, what it needs as a link, then a button with those who are assigned.
 
 ```html
-{{/* In a column */}}
+{{/* It waits for an answer */}}
 <ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>
-{{/* Among what needs you */}}
-<ol class="run-list">{{template "card-needs" .}}</ol>
 ```
 
 ### Open card
 
-- **Use it:** Beside its board, or alone on a phone.
+- **Use it:** Over its board, or alone on a phone.
 - **Also called:** task, detail, comments, assign
 - **Write it:** Dot is a cardPage. Each part of it is drawn again by itself when something changes.
-- **Heard:** The title as a heading, what waits for an answer, who works on it, the changes, then what happened.
+- **Heard:** The title as a heading, what waits for an answer, the changes, what happened and a field to write, then who works on it.
 
 ```html
 {{/* It waits for an answer */}}
 {{template "card" .}}
 ```
 
-### Changed files
+### Changes to decide about
 
-- **Use it:** On a run and on a card, above or below the decision about the changes.
-- **Also called:** diff, patch, review
-- **Write it:** Dot is a []changeView. Lines have a number and a sign, so color is never alone.
+- **Use it:** On a run and on a card.
+- **Also called:** diff, patch, review, merge
+- **Write it:** Dot is a changesView. Can shows the buttons, otherwise Settled says what became of the changes. Lines have a number and a sign, so color is never alone.
 - **Keys:** Enter or Space folds or opens a file.
-- **Heard:** Each file with its lines added and removed, then a table of the lines.
+- **Heard:** How many files and lines, each file with a table of its lines, then the buttons. The first one names the branch.
 
 ```html
-{{/* At rest */}}
-{{template "run-files" .}}
+{{/* To decide */}}
+{{template "changes" .}}
 ```
 
 ### Agents that people make
 
-- **Use it:** On the pages below Agents.
+- **Use it:** On the pages of agents.
 - **Also called:** bot, persona, roster
-- **Write it:** agents-tabs takes a []choice, crew-starters a []starterView and crew-how a crewHow. HTMX draws crew-how again when the agent it runs on changes.
+- **Write it:** crew-starters takes a []starterView, crew-who an agentForm, crew-how a crewHow and work-word a workLine. HTMX draws crew-how again when the program changes.
 - **Heard:** Links with names and what each is for. The settings are fields with labels, then three radio buttons.
 
 ```html
-{{/* The pages */}}
-{{template "agents-tabs" .}}
 {{/* To begin with */}}
 {{template "crew-starters" .}}
+{{/* Face, name and role */}}
+<form class="crew-form">{{template "crew-who" .}}</form>
 {{/* What it runs on */}}
 {{template "crew-how" .}}
+{{/* At work */}}
+{{template "work-word" .}}
+```
+
+### Switch
+
+- **Use it:** Where the change holds as soon as it is pressed, such as the skills of an agent.
+- **Also called:** toggle, on, off
+- **Not for:** A field of a form with a Save button (checkbox).
+- **Write it:** A checkbox with role=switch and .switch in a form with data-send and data-now. When it cannot be saved it goes back, and a message says why.
+- **Keys:** Space turns it on or off.
+- **Heard:** Its name, “switch”, and on or off. After it is saved, that too.
+
+```html
+{{/* On and off */}}
+<div class="btn-row"><input class="switch" type="checkbox" role="switch" aria-label="small-steps" checked> <input class="switch" type="checkbox" role="switch" aria-label="release-notes"></div>
 ```
 
 ### Saved by somebody else

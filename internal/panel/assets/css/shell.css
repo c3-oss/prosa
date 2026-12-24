@@ -57,6 +57,17 @@ html.is-waiting::before {
   text-decoration: none;
 }
 
+/* The organization. A long name gives way before the pages do. */
+.brand + .menu {
+  flex: 0 1000 auto;
+  min-width: 72px;
+  margin: 0 18px 0 -18px;
+}
+
+.brand + .menu > summary {
+  max-width: 200px;
+}
+
 .nav {
   display: flex;
   gap: 2px;
@@ -81,7 +92,6 @@ html.is-waiting::before {
   gap: 18px;
   flex: 1;
   justify-content: flex-end;
-  min-width: 0;
   margin-left: 18px;
   font-size: var(--text-sm);
 }
@@ -100,17 +110,30 @@ html.is-waiting::before {
   text-decoration: underline;
 }
 
-/* What waits for them. */
-.top-note {
-  position: relative;
+/* What waits for them, and what is new. The first line starts with nothing, as high as
+   the bar's controls, and what has no room beside it wraps out of sight: first the
+   words, then the number. */
+:is(.top-note, .news) {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  column-gap: 6px;
   align-items: center;
-  min-height: var(--control);
+  justify-content: flex-end;
+  height: var(--control);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+:is(.top-note, .news)::before {
+  content: "";
+  height: var(--control);
+  margin-right: -6px;
+}
+
+.top-note {
   color: var(--text-1);
   font-weight: var(--w-medium);
   text-decoration: none;
-  white-space: nowrap;
 }
 
 .top-note:hover {
@@ -158,33 +181,98 @@ html.is-waiting::before {
   display: none;
 }
 
-.top-search {
-  flex: 0 1 210px;
-  min-width: 110px;
-}
-
-.top-search .input {
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 960px) {
-  .top-search {
+@media (max-width: 760px) {
+  :is(.top-search, .top-find) {
     display: none;
+  }
+}
+
+/* The search is a field where there is room for one, and a button elsewhere. The
+   button is always at the end: the field lies over it, or wraps to a second line that
+   is cut off. With the focus the field is in the line, over what is beside it. */
+@media (min-width: 761px) {
+  .top-end {
+    --note: 0px;
+    --news: 0px;
+
+    flex: 1 1 calc(84px + var(--note) + var(--news));
+    min-width: 0;
+  }
+
+  .top-end:has(.top-note) {
+    --note: 165px;
+  }
+
+  .top-end:has(.news .tag:not(.zero)) {
+    --news: 46px;
+  }
+
+  .top-end > .me {
+    flex: none;
+  }
+
+  .top-end > .news {
+    flex: 0 1000 auto;
+    min-width: 28px;
+  }
+
+  .top-room {
+    display: flex;
+    flex: 1 1 calc(var(--control) + var(--note));
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .top-room:has(.top-search) {
+    position: relative;
+    flex-wrap: wrap;
+    row-gap: 30px;
+    height: calc(var(--control) + 8px);
+    margin: -4px;
+    padding: 4px calc(var(--control) + 4px) 4px 4px;
+    overflow: clip;
+  }
+
+  .top-room:has(.top-search .input:focus) {
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  .top-find {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+
+  .top-room .top-note {
+    min-width: 0;
+  }
+
+  .top-note:not(:last-child) {
+    margin-right: 12px;
+  }
+
+  /* What is first in a line never wraps, so the field comes after something. */
+  .top-room:not(:has(.top-note))::before {
+    content: "";
+    height: var(--control);
+  }
+
+  .top-search {
+    flex: 1 0 180px;
+    max-width: 210px;
+    margin-right: calc(-1 * var(--control));
+    border-radius: var(--radius);
+  }
+
+  .top-search:focus-within {
+    box-shadow: 0 0 0 8px var(--bg);
   }
 }
 
 @media (min-width: 761px) {
   .nav-more-pop .nav-desk {
     display: none;
-  }
-}
-
-/* Beside many pages only its number has room. */
-@media (min-width: 761px) and (max-width: 900px) {
-  .top-note > span:last-child {
-    position: absolute;
-    right: 0;
-    clip-path: inset(50%);
   }
 }
 
@@ -228,6 +316,15 @@ html.is-waiting::before {
 
   .nav .tab {
     padding-inline: 8px;
+  }
+
+  .brand + .menu {
+    margin: 0 4px 0 -4px;
+  }
+
+  .top-end {
+    gap: 12px;
+    margin-left: 10px;
   }
 }
 
