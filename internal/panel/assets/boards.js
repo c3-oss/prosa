@@ -1,4 +1,5 @@
-// A board: drag a card, move it with the keys or with a thumb, and look for one.
+// A board: drag a card or an agent, move with the keys, write a card in a column, and
+// show only the cards of one agent.
 // What the server says about it comes in through agents.js.
 (function () {
   'use strict';
@@ -6,7 +7,7 @@
   const board = () => document.querySelector('.board');
   const say = words => { document.getElementById('board-said').textContent = words; };
   const lists = () => [...board().querySelectorAll('.board-cards')];
-  const cardsOf = list => [...list.querySelectorAll('.board-card:not([hidden], .is-ghost)')];
+  const cardsOf = list => [...list.querySelectorAll('.board-card:not([hidden], .is-out, .is-ghost)')];
   const nameOf = list => list.closest('.board-col').dataset.name;
   const titleOf = card => card.querySelector('.board-open').textContent;
 
@@ -15,8 +16,10 @@
     if (!board()) return;
     if (column) board().dataset.column = column;
     board().querySelectorAll('[data-show]').forEach(tab => {
-      if (tab.dataset.show === board().dataset.column) tab.setAttribute('aria-current', 'true');
-      else tab.removeAttribute('aria-current');
+      if (tab.dataset.show !== board().dataset.column) return tab.removeAttribute('aria-current');
+      tab.setAttribute('aria-current', 'true');
+      const row = tab.parentElement;
+      row.scrollLeft = tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
     });
   }
 
@@ -75,23 +78,26 @@
   let drag;
 
   document.addEventListener('pointerdown', ev => {
-    const card = ev.target.closest('.board-card');
-    if (!card || ev.button || ev.pointerType === 'touch' || ev.target.closest('button')) return;
-    drag = { card, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    if (ev.button || ev.pointerType === 'touch') return;
+    const face = ev.target.closest('[data-only]'), card = ev.target.closest('.board-card');
+    if (face) drag = { face, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    else if (card && !ev.target.closest('button, .face-pick')) drag = { card, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
   });
 
   function lift(ev) {
-    const { card } = drag, box = card.getBoundingClientRect();
+    const { card } = drag, what = card ?? drag.face.querySelector('.avatar'), box = what.getBoundingClientRect();
     drag.on = true;
-    drag.home = homeOf(card);
     drag.dx = drag.x - box.left;
     drag.dy = drag.y - box.top;
-    drag.ghost = card.cloneNode(true);
+    drag.ghost = what.cloneNode(true);
     drag.ghost.removeAttribute('id');
     drag.ghost.classList.add('is-ghost');
     drag.ghost.style.width = box.width + 'px';
     drag.ghost.inert = true;
+    if (!card) drag.ghost.style.setProperty('--size', box.width + 'px');
     document.body.append(drag.ghost);
+    if (!card) return board().classList.add('is-moving');
+    drag.home = homeOf(card);
     hold(card);
     card.classList.add('is-lifted');
     board().classList.add('is-moving');
@@ -100,6 +106,7 @@
 
   function follow(ev) {
     drag.ghost.style.translate = ev.clientX - drag.dx + 'px ' + (ev.clientY - drag.dy) + 'px';
+    if (drag.face) return aim(ev);
     const list = lists().find(one => {
       const col = one.closest('.board-col').getBoundingClientRect();
       return ev.clientX >= col.left && ev.clientX < col.right;
@@ -113,9 +120,32 @@
     if (below ? below.previousElementSibling !== drag.card : last !== drag.card) put(drag.card, list, below);
   }
 
+  // An agent goes on the card below it.
+  function aim(ev) {
+    const card = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.board-card');
+    if (card === drag.takes) return;
+    drag.takes?.classList.remove('takes');
+    drag.takes = card;
+    card?.classList.add('takes');
+  }
+
+  async function give({ face, takes: card }) {
+    const body = new URLSearchParams({ csrf: board().querySelector('[name="csrf"]').value, agent: face.dataset.only, on: 'yes' });
+    const answer = await fetch(card.querySelector('.board-open').getAttribute('href') + '/assign', {
+      method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body,
+    }).catch(() => null);
+    if (answer?.ok) {
+      failures.settle('move');
+      say(t('{agent} is assigned to {card}.', { agent: face.dataset.name, card: titleOf(card) }));
+      return document.dispatchEvent(new CustomEvent('prosa:stale'));
+    }
+    const words = answer?.status === 409 ? await answer.text() : t('This was not saved. Your login may have changed, or the panel does not answer.');
+    failures.say('move', words.trim(), () => location.reload(), t('Reload'));
+  }
+
   // Near an edge, a column and the board go on scrolling.
   function scroll() {
-    if (!drag?.on) return;
+    if (!drag?.on || drag.face) return;
     const { clientX: x, clientY: y } = drag.last, list = drag.card.closest('.board-cards'), cols = list.closest('.board-cols');
     const edge = (at, from, to) => (at < from + 48 ? at - from - 48 : at > to - 48 ? at - to + 48 : 0) / 5;
     const box = list.getBoundingClientRect(), all = cols.getBoundingClientRect();
@@ -129,7 +159,7 @@
     if (!drag || ev.pointerId !== drag.id) return;
     drag.last = ev;
     if (!drag.on) {
-      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6 || !drag.card.isConnected) return;
+      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6 || !(drag.card ?? drag.face).isConnected) return;
       lift(ev);
       requestAnimationFrame(scroll);
     }
@@ -138,16 +168,18 @@
 
   function drop(keep) {
     if (!drag) return;
-    const { on, card, ghost, home } = drag;
+    const was = drag, { on, card, ghost, home } = drag;
     drag = null;
     if (!on) return;
     ghost.remove();
-    card.classList.remove('is-lifted');
+    card?.classList.remove('is-lifted');
+    was.takes?.classList.remove('takes');
     board()?.classList.remove('is-moving');
     // The click that ends a drag does not open the card.
     const quiet = ev => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     document.addEventListener('click', quiet, { capture: true, once: true });
     setTimeout(() => document.removeEventListener('click', quiet, { capture: true }), 0);
+    if (was.face) return keep && was.takes && give(was);
     if (!keep) {
       putBack(card, home);
       return letGo(card);
@@ -207,10 +239,6 @@
       card.classList.add('is-lifted');
       return say(t('{card} is picked up. The arrows move it, Space puts it down, Escape puts it back.', { card: titleOf(card) }));
     }
-    if (key === 'm' || key === 'M') {
-      done();
-      return card.querySelector('[data-move]').click();
-    }
     if (!(key in upDown) && !(key in sideways)) return;
     done();
     const to = step(card, key);
@@ -234,45 +262,62 @@
     if (lifted?.card.contains(ev.target) && ev.relatedTarget && !lifted.card.contains(ev.relatedTarget)) settle(true);
   });
 
-  // --- with a thumb: the list of columns ------------------------------------------------------
-  // It is outside of the board, because a card covers that on a phone.
-  let opener;
+  // --- only the cards of one agent ----------------------------------------------------------
+  let only = '';
+
+  function narrow() {
+    board().querySelectorAll('[data-only]').forEach(face => { face.ariaPressed = String(face.dataset.only === only); });
+    board().querySelectorAll('.board-card').forEach(card => { card.classList.toggle('is-out', !!only && !card.dataset.who.split(' ').includes(only)); });
+  }
 
   document.addEventListener('click', ev => {
-    const button = ev.target.closest('[data-move]'), sheet = document.getElementById('board-move');
-    if (!button || !sheet) return;
-    if (sheet.parentNode !== document.body) {
-      document.querySelectorAll('body > .board-move').forEach(old => old.remove());
-      document.body.append(sheet);
-    }
-    opener = button;
-    sheet.action = button.dataset.move + '/move';
-    sheet.querySelector('.note').textContent = button.dataset.title;
-    sheet.querySelectorAll('[name="column"]').forEach(choice => {
-      if (choice.value === button.dataset.column) choice.setAttribute('aria-current', 'true');
-      else choice.removeAttribute('aria-current');
-    });
-    sheet.showPopover();
-    const at = button.getBoundingClientRect(), box = sheet.getBoundingClientRect();
-    const room = window.innerHeight - at.bottom > box.height + 12;
-    sheet.style.setProperty('--left', Math.max(8, Math.min(at.right - box.width, window.innerWidth - box.width - 8)) + 'px');
-    sheet.style.setProperty('--top', Math.max(8, room ? at.bottom + 4 : at.top - box.height - 4) + 'px');
-    sheet.querySelector('[name="column"]:not([aria-current])').focus({ preventScroll: true });
+    const face = ev.target.closest('[data-only]');
+    if (!face) return;
+    only = only === face.dataset.only ? '' : face.dataset.only;
+    narrow();
+    say(only ? t('Only the cards of {agent}.', { agent: face.dataset.name }) : t('All cards.'));
+  });
+
+  // --- a new card, in its column ---------------------------------------------------------------
+  const formOf = column => board().querySelector('[data-col="' + column + '"] .board-new');
+
+  function write(column) {
+    const form = formOf(column);
+    form.hidden = false;
+    form.elements.title.focus();
+  }
+
+  document.addEventListener('click', ev => {
+    const plus = ev.target.closest('[data-write]');
+    if (!plus || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    write(plus.dataset.write);
   });
 
   document.addEventListener('keydown', ev => {
-    const choice = ev.target.closest?.('#board-move [name="column"]');
-    if (!choice || !(ev.key in upDown)) return;
-    ev.preventDefault();
-    const all = [...choice.form.querySelectorAll('[name="column"]')];
-    all.at((all.indexOf(choice) + upDown[ev.key]) % all.length).focus();
+    const form = ev.key === 'Escape' && ev.target.closest?.('.board-new');
+    if (!form) return;
+    ev.stopPropagation();
+    form.reset();
+    form.hidden = true;
+    form.closest('.board-col').querySelector('[data-write]').focus();
+  }, true);
+
+  document.addEventListener('focusout', ev => {
+    const form = ev.target.closest?.('.board-new');
+    if (form && !form.elements.title.value && !form.ariaBusy && document.hasFocus() && board()?.querySelector('.board-card')) setTimeout(() => {
+      if (!form.contains(document.activeElement) && !form.elements.title.value && !form.ariaBusy) form.hidden = true;
+    }, 200);
   });
 
-  document.addEventListener('prosa:sent', ev => {
-    if (ev.target.id !== 'board-move') return;
-    ev.target.hidePopover();
-    const name = [...ev.target.elements.column].find(one => one.value === ev.detail.get('column')).textContent;
-    say(t('{card} is in {column} now.', { card: opener?.dataset.title || '', column: name }));
+  // The field is below "…" on a phone.
+  document.addEventListener('click', ev => {
+    const link = ev.target.closest('a[href="#board-find"]');
+    if (!link) return;
+    ev.preventDefault();
+    link.closest('details').open = false;
+    board().classList.add('is-finding');
+    document.getElementById('board-find').focus();
   });
 
   // --- what comes in ------------------------------------------------------------------------------
@@ -283,6 +328,7 @@
     document.querySelectorAll('[data-live]').forEach(page => htmx.process(page));
     const find = document.getElementById('board-find');
     if (find?.value) find.dispatchEvent(new Event('input', { bubbles: true }));
+    narrow();
     mark();
   });
   function mark() {
@@ -298,17 +344,10 @@
   show();
   if (board()) mark();
 
-  // N writes a new card, from anywhere on the board.
+  // N opens the form of a new card, from anywhere on the board.
   document.addEventListener('keydown', ev => {
-    if (ev.key !== 'n' || ev.ctrlKey || ev.metaKey || ev.altKey || !board() || ev.target.closest('input, textarea, select')) return;
-    const fields = [...board().querySelectorAll('.board-new [name="title"]')];
-    if (!fields.length) return;
+    if (ev.key !== 'n' || ev.ctrlKey || ev.metaKey || ev.altKey || !board() || board().closest('[inert]') || ev.target.closest('input, textarea, select')) return;
     ev.preventDefault();
-    let field = fields.find(one => one.checkVisibility());
-    if (!field) { // the column that a phone shows takes no new cards
-      field = fields[0];
-      show(field.closest('.board-col').dataset.col);
-    }
-    field.focus();
+    document.querySelector('.board-add').click();
   });
 })();

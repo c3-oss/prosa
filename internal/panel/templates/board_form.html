@@ -1,0 +1,68 @@
+{{/* The forms of a board and its cards. Each opens in a dialog over the board. */}}
+{{define "board_form"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page">
+{{with .Board}}{{template "board-form" .}}{{end}}
+{{with .Card}}{{template "card-form" .}}{{end}}
+{{with .Limits}}{{template "limits-form" .}}{{end}}
+{{if .Assignees}}<section class="form">
+  <h1>{{.Title}}</h1>
+  <p><a href="{{.Back}}">{{.About}}</a></p>
+  {{template "chooser" .Assignees}}
+</section>{{end}}
+</div>
+{{end}}
+
+{{define "board-form"}}<section class="form">
+  <h1>{{if .Is}}{{t "Board settings"}}{{else}}{{t "New board"}}{{end}}</h1>
+  <form method="post" action="{{.URL}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.RequestID}}">
+    {{template "went-wrong" .Refused}}
+    {{template "form-field" .Name}}
+    <label class="field"><span>{{t "Its agents work in // a folder"}}</span>
+      <select class="input" name="project">{{range .Places}}{{if .Label}}<optgroup label="{{.Label}}">{{template "options" .Options}}</optgroup>{{else}}{{template "options" .Options}}{{end}}{{end}}</select>
+      {{if not .Machines}}<small>{{rich "Agents need a machine first. [Add a machine]({url})" "url" "/agents/machines/new"}}</small>{{end}}</label>
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{if .Is}}{{t "Save"}}{{else}}{{t "Create board"}}{{end}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+  </form>
+</section>{{end}}
+
+{{define "card-form"}}<section class="form is-wide">
+  <h1>{{if .Version}}{{t "Edit card"}}{{else}}{{t "New card"}}{{end}}</h1>
+  <form method="post" action="{{.URL}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Version}}<input type="hidden" name="version" value="{{.Version}}">{{else}}<input type="hidden" name="request" value="{{.RequestID}}">{{end}}
+    {{template "no-enter"}}
+    {{template "went-wrong" .Refused}}
+    {{with .Theirs}}<div class="notice" role="alert"><p>{{.Said}}</p><details><summary class="link-btn">{{t "See theirs // what somebody else saved"}}</summary><pre>{{.Text}}</pre></details></div>{{end}}
+    {{template "form-field" .Title}}
+    {{template "form-field" .Body}}
+    {{if .Version}}
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+    {{else}}
+    <div class="card-start">
+      {{if .Agents}}<div class="field"><span id="card-who">{{t "Assignees"}}</span>
+        <a class="face-pick" href="#card-agents" role="button" data-chooser="form" aria-labelledby="card-who" aria-haspopup="dialog">{{range .Faces}}<span class="face-one"><input type="hidden" name="agent" value="{{.ID}}">{{.Face}}</span>{{end}}<span class="face-add">{{template "i-plus"}}</span></a>
+        <template id="card-agents">{{template "chooser" .Agents}}</template>
+        <noscript><select class="input" name="agent" multiple aria-labelledby="card-who">{{range .Agents.Groups}}{{range .Options}}<option value="{{.Value}}">{{.Label}}</option>{{end}}{{end}}</select></noscript></div>{{end}}
+      <div class="field"><span>{{t "Status"}}</span>{{template "pick-one" (list "column" (t "Status") .Columns)}}</div>
+    </div>
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Create"}}</button>
+      {{if and .Agents .Cost}}<span class="card-go"><button class="btn" type="submit" name="then" value="start">{{t "Create and start"}}</button><small>{{.Cost}}</small></span>{{end}}
+      <a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+    {{end}}
+  </form>
+</section>{{end}}
+
+{{define "limits-form"}}<section class="form">
+  <h1>{{t "Limits"}}</h1>
+  <p>{{t "For all agents of this card together."}}</p>
+  <form method="post" action="{{.URL}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.RequestID}}">
+    {{template "went-wrong" .Refused}}
+    <div class="pair">{{template "form-field" .USD}}{{template "form-field" .Turns}}</div>
+    {{template "freedoms" .Freedoms}}
+    <label class="tick"><input type="checkbox" name="may_ask" value="yes"{{if .MayAsk}} checked{{end}}><span><b>{{t "They may ask each other"}}</b> <small>{{t "Each question to another agent is a turn."}}</small></span></label>
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Save"}}</button>{{if .Start}}<button class="btn" type="submit" name="then" value="start">{{t "Save and start"}}</button>{{end}}<a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+  </form>
+</section>{{end}}

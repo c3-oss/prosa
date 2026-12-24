@@ -2,47 +2,44 @@
 {{define "side"}}{{with .Card}}{{template "card" .}}{{end}}{{end}}
 
 {{define "content"}}
-<div class="board{{if .Card}} has-card{{end}}" data-live="{{.LiveURL}}" data-board="{{.Board.Id}}" data-column="{{.First}}">
+<div class="board" data-live="{{.LiveURL}}" data-board="{{.Head.Id}}" data-column="{{.First}}">
   <header class="board-head">
-    <div class="board-title" data-part="head">{{template "board-head" .}}</div>
+    <div class="board-title" data-part="title">{{template "board-title" .Head}}</div>
+    <div class="board-crew" role="group" aria-label="{{t "Show only the cards of // an agent"}}" data-part="crew">{{template "board-crew" .Head}}</div>
     <input class="input input-find" id="board-find" type="search" placeholder="{{t "Find a card"}}" aria-label="{{t "Find a card"}}" data-find-in="#board-cols" autocomplete="off">
+    <div data-part="menu">{{template "row-menu" .Head.Menu}}</div>
+    <a class="btn btn-primary is-short board-add" href="{{.Head.URL}}/new" data-dialog>{{template "i-plus"}}<span>{{t "New card"}}</span></a>
   </header>
-  <div class="board-tabs" role="group" aria-label="{{t "Columns"}}" data-part="tabs">{{range .Columns}}<button class="tab" type="button" data-show="{{.Id}}">{{.Name}} <small>{{grouped .Count}}</small></button>{{end}}</div>
+  <div class="board-tabs tabs" role="group" aria-label="{{t "Columns"}}" data-part="tabs">{{range .Columns}}<button class="tab" type="button" data-show="{{.ID}}">{{.Name}} <small>{{grouped .Count}}</small></button>{{end}}</div>
   <div class="board-cols" id="board-cols">
     {{range .Columns}}
-    <section class="board-col" data-col="{{.Id}}" data-name="{{.Name}}" aria-labelledby="col-{{.Id}}">
-      <header data-part="top-{{.Id}}"><h2 id="col-{{.Id}}">{{.Name}}</h2><span>{{grouped .Count}}</span></header>
-      {{if .New}}<form class="board-new" method="post" action="{{$.Board.URL}}/cards" data-send="clear" data-stay autocomplete="off">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="column" value="{{.Id}}">
-        <input class="input" type="text" name="title" required maxlength="200" placeholder="{{t "New card"}}" aria-label="{{t "New card in {column}" "column" .Name}}" enterkeyhint="done">
-        <button class="btn btn-icon" type="submit" aria-label="{{t "Add the card"}}">{{template "i-plus"}}</button>
+    <section class="board-col" data-col="{{.ID}}" data-name="{{.Name}}" aria-labelledby="col-{{.ID}}">
+      <header><h2 id="col-{{.ID}}">{{.Name}}</h2><span data-part="count-{{.ID}}">{{grouped .Count}}</span>{{if .New}}<a class="btn btn-quiet btn-icon" href="{{$.Head.URL}}/new?column={{.ID}}" data-write="{{.ID}}" aria-label="{{t "New card in {column}" "column" .Name}}">{{template "i-plus"}}</a>{{end}}</header>
+      {{if .New}}<form class="board-new" method="post" action="{{$.Head.URL}}/new" data-send="clear" data-stay autocomplete="off"{{if not .Writing}} hidden{{end}}>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="column" value="{{.ID}}">
+        <input class="input" type="text" name="title" required maxlength="200" placeholder="{{t "What is to do?"}}" aria-label="{{t "New card in {column}" "column" .Name}}" enterkeyhint="done">
       </form>{{end}}
-      <ol class="board-cards" data-part="cards-{{.Id}}" data-list="{{.Id}}">
-        {{range .Cards}}{{template "board-card" .}}{{else}}{{with .Empty}}<li class="note board-none">{{.}}</li>{{end}}{{end}}
-        {{if and .Rest $.AllURL}}<li class="board-rest"><a class="btn" href="{{$.AllURL}}">{{n .Rest "{n} more|{n} more // cards"}}</a></li>{{end}}
+      <ol class="board-cards" data-part="cards-{{.ID}}" data-list="{{.ID}}">
+        {{range .Cards}}{{template "board-card" .}}{{end}}
+        {{if and .Rest $.AllURL}}<li class="board-rest"><a class="link-btn" href="{{$.AllURL}}">{{n .Rest "{n} more|{n} more // cards"}}</a></li>{{end}}
       </ol>
     </section>
     {{end}}
   </div>
   <p class="find-empty empty" hidden>{{t "No card says that."}}</p>
   <p class="sr-only" id="board-said" role="status"></p>
-  <p class="sr-only" id="board-keys">{{t "Enter opens the card. Space picks it up, the arrows move it, and Space puts it down. M shows the columns."}}</p>
-  <form class="pop board-move" id="board-move" popover method="post" data-send>
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <p class="note"></p>
-    {{range .Columns}}<button class="menu-option" type="submit" name="column" value="{{.Id}}">{{.Name}}</button>{{end}}
-  </form>
+  <p class="sr-only" id="board-keys">{{t "Enter opens the card. Space picks it up, the arrows move it, and Space puts it down."}}</p>
 </div>
 {{end}}
 
-{{define "board-head"}}{{with .Board}}
-  <h1><span class="swatch {{.Land}}"></span>{{.Name}}</h1>
-  <p class="board-facts">
-    {{if .Working}}<span><span class="run-pulse"></span>{{.Working}}</span>{{end}}
-    {{if .NeedsYou}}<span class="tag is-on">{{.NeedsYou}}</span>{{end}}
-    {{if .Where}}<span title="{{.WhereFull}}">{{.Where}}</span>{{else}}<a href="/boards?edit={{.Id}}#new">{{t "Choose where its agents work"}}</a>{{end}}
-    {{if .PlaceURL}}<a href="{{.PlaceURL}}">{{t "Its sessions // of a project"}}</a>{{end}}
-    <a href="/boards?edit={{.Id}}#new">{{t "Change // a board"}}</a>
-    <a href="/boards">{{t "All boards"}}</a>
-  </p>
-{{end}}{{end}}
+{{/* board-title is the name of a board, which opens the list of all. Dot is a boardHead. */}}
+{{define "board-title"}}<details class="menu board-switch" data-popup>
+  <summary><h1><span class="swatch {{.Land}}"></span><span>{{.Name}}</span></h1>{{template "i-chevron"}}</summary>
+  <div class="pop menu-pop">
+    <ul class="menu-list">{{range .Others}}<li><a class="menu-option" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><span class="swatch {{.Land}}"></span><span>{{.Name}}</span>{{if .NeedsYou}}<span class="tag is-on" title="{{n .NeedsYou "{n} card needs you|{n} cards need you"}}">{{.NeedsYou}}</span>{{end}}</a></li>{{end}}</ul>
+    <a class="menu-option" href="/boards/new" data-dialog>{{template "i-plus"}}<span>{{t "New board"}}</span></a>
+  </div>
+</details>{{end}}
+
+{{/* board-crew are the agents. One that is pressed shows only its cards. Dot is a boardHead. */}}
+{{define "board-crew"}}{{range .Crew}}<button class="board-face" type="button" data-only="{{.ID}}" data-name="{{.Name}}" aria-pressed="false" aria-label="{{.Says}}" title="{{.Says}}">{{.Face}}{{if .Busy}}<span class="run-pulse"></span>{{end}}</button>{{end}}{{if .More}}<a class="link-btn" href="/agents">{{t "{n} more // agents" "n" .More}}</a>{{end}}{{end}}

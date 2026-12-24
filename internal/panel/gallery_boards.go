@@ -15,62 +15,73 @@ func galleryBoards() []part {
 	const group = "Boards"
 	return []part{
 		{
-			ID: "board-tile", Name: "Board in a list", Also: "tile, kanban, project", Group: group, Defines: []string{"board-tile", "some-boards"},
-			To:    "go to a board",
-			When:  "Where boards are listed. some-boards is the last ones with a way to all of them, for other pages.",
-			Write: "board-tile takes a boardLine, some-boards a boardStrip or nil. The bar has the cards of each column.",
-			Hears: "One link per board, with its name, what needs you and its open cards. The bar is left out.",
+			ID: "board-card", Name: "Card", Also: "task, ticket, issue, kanban", Group: group, Defines: []string{"board-card"},
+			To:    "show a task on a board",
+			When:  "In a column of a board.",
+			Write: "Dot is a cardLine. It has one line for what the card needs or who works on it. boards.js moves the cards of a .board.",
+			Keys:  [][2]string{{"Enter", "opens the card"}, {"Space", "picks it up and puts it down"}, {"Arrow keys", "move it"}},
+			Hears: "The title as a link, what it needs as a link, then a button with those who are assigned.",
 			Examples: []example{
-				{Name: "At rest", Markup: `{{template "some-boards" .}}`, Data: month(func(w sampleWork) any { return &boardStrip{Boards: []boardLine{w.board()}} })},
-				{Name: "No board yet", Markup: `{{template "some-boards" .}}`, Data: always(&boardStrip{})},
-			},
-		},
-		{
-			ID: "board-card", Name: "Card", Also: "task, ticket, issue", Group: group, Defines: []string{"board-card", "card-needs"},
-			To:    "show a task in a list",
-			When:  "In a column of a board. card-needs is the same card in a list of what waits for its owner, with the question to answer.",
-			Write: "Both take a cardLine. boards.js moves the cards of a .board.",
-			Keys:  [][2]string{{"Enter", "opens the card"}, {"Space", "picks it up and puts it down"}, {"Arrow keys", "move it"}, {"M", "shows the columns"}},
-			Hears: "The title as a link, the button that moves it, why it waits, then its agents and comments.",
-			Examples: []example{
-				{Name: "In a column", Markup: `<ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>`, Data: month(func(w sampleWork) any { return w.card().cardLine })},
-				{Name: "Among what needs you", Markup: `<ol class="run-list">{{template "card-needs" .}}</ol>`, Data: month(func(w sampleWork) any { return w.card().cardLine })},
+				{Name: "It waits for an answer", Markup: `<ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>`, Data: month(func(w sampleWork) any { return w.card().cardLine })},
+				{Name: "Nobody has it", Markup: `<ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>`, Data: func(l *i18n.Locale) any {
+					return newCardLine(l, "", &prosav1.Card{BoardId: sampleBoard.Id, Number: 13, Title: samplePrompts[1], Column: boards.Todo, Comments: 2}, sampleBoard)
+				}},
 			},
 		},
 		{
 			ID: "card", Name: "Open card", Also: "task, detail, comments, assign", Group: group,
-			Defines: []string{"card", "card-head", "card-wait", "card-words", "card-crew", "card-give", "card-changes", "card-talk", "card-say"},
+			Defines: []string{"card", "card-head", "card-status", "card-facts", "card-talk", "card-say"},
 			To:      "read a task and decide about it",
-			When:    "Beside its board, or alone on a phone.",
+			When:    "Over its board, or alone on a phone.",
 			Write:   "Dot is a cardPage. Each part of it is drawn again by itself when something changes.",
-			Hears:   "The title as a heading, what waits for an answer, who works on it, the changes, then what happened.",
+			Hears:   "The title as a heading, what waits for an answer, the changes, what happened and a field to write, then who works on it.",
 			Examples: []example{
 				{Name: "It waits for an answer", Markup: `{{template "card" .}}`, Data: month(func(w sampleWork) any { return w.card() })},
 			},
 		},
 		{
-			ID: "run-files", Name: "Changed files", Also: "diff, patch, review", Group: group, Defines: []string{"run-files"},
-			To:    "show what an agent changed",
-			When:  "On a run and on a card, above or below the decision about the changes.",
-			Write: "Dot is a []changeView. Lines have a number and a sign, so color is never alone.",
+			ID: "changes", Name: "Changes to decide about", Also: "diff, patch, review, merge", Group: group, Defines: []string{"changes", "run-files"},
+			To:    "show what agents changed, and take it or leave it",
+			When:  "On a run and on a card.",
+			Write: "Dot is a changesView. Can shows the buttons, otherwise Settled says what became of the changes. Lines have a number and a sign, so color is never alone.",
 			Keys:  [][2]string{{"Enter or Space", "folds or opens a file"}},
-			Hears: "Each file with its lines added and removed, then a table of the lines.",
+			Hears: "How many files and lines, each file with a table of its lines, then the buttons. The first one names the branch.",
 			Examples: []example{
-				{Name: "At rest", Markup: `{{template "run-files" .}}`, Data: func(l *i18n.Locale) any { return newChangeViews(l, sampleChanges, false) }},
+				{Name: "To decide", Markup: `{{template "changes" .}}`, Data: sampleDecision(true)},
+				{Name: "Decided", Markup: `{{template "changes" .}}`, Data: sampleDecision(false)},
 			},
 		},
 		{
-			ID: "crew", Name: "Agents that people make", Also: "bot, persona, roster", Group: group, Defines: []string{"agents-tabs", "crew-starters", "crew-how", "crew_how"},
-			To:    "make an agent",
-			When:  "On the pages below Agents.",
-			Write: "agents-tabs takes a []choice, crew-starters a []starterView and crew-how a crewHow. HTMX draws crew-how again when the agent it runs on changes.",
+			ID: "crew", Name: "Agents that people make", Also: "bot, persona, roster", Group: group, Defines: []string{"crew-starters", "crew-who", "crew-how", "crew_how", "work-word"},
+			To:    "make an agent, and say what it does",
+			When:  "On the pages of agents.",
+			Write: "crew-starters takes a []starterView, crew-who an agentForm, crew-how a crewHow and work-word a workLine. HTMX draws crew-how again when the program changes.",
 			Hears: "Links with names and what each is for. The settings are fields with labels, then three radio buttons.",
 			Examples: []example{
-				{Name: "The pages", Markup: `{{template "agents-tabs" .}}`, Data: func(l *i18n.Locale) any { return agentsTabs(l, "crew") }},
-				{Name: "To begin with", Markup: `{{template "crew-starters" .}}`, Data: func(l *i18n.Locale) any { return starterViews(l) }},
+				{Name: "To begin with", Markup: `{{template "crew-starters" .}}`, Data: func(l *i18n.Locale) any { return starterViews(l, "reviewer") }},
+				{Name: "Face, name and role", Markup: `<form class="crew-form">{{template "crew-who" .}}</form>`, Data: func(l *i18n.Locale) any {
+					a := starterAgent(l, "reviewer")
+					a.RunsOn = "claude-code"
+					return newAgentForm(l, a, crewHow{RunsOn: a.RunsOn}, nil)
+				}},
 				{Name: "What it runs on", Markup: `{{template "crew-how" .}}`, Data: func(l *i18n.Locale) any {
 					return newCrewHow(l, []*prosav1.Machine{sampleRunner}, &prosav1.Agent{RunsOn: "claude-code", Freedom: runs.Edit}, "")
 				}},
+				{Name: "At work", Markup: `{{template "work-word" .}}`, Data: func(l *i18n.Locale) any {
+					return workLine{Busy: true, Word: l.T("Working for {time} // an agent", "time", l.Length(4*time.Minute))}
+				}},
+			},
+		},
+		{
+			ID: "switch", Name: "Switch", Also: "toggle, on, off", Group: group,
+			To:    "turn one thing on or off at once",
+			When:  "Where the change holds as soon as it is pressed, such as the skills of an agent.",
+			Not:   "A field of a form with a Save button (checkbox).",
+			Write: "A checkbox with role=switch and .switch in a form with data-send and data-now. When it cannot be saved it goes back, and a message says why.",
+			Keys:  [][2]string{{"Space", "turns it on or off"}},
+			Hears: "Its name, “switch”, and on or off. After it is saved, that too.",
+			Examples: []example{
+				{Name: "On and off", Markup: `<div class="btn-row"><input class="switch" type="checkbox" role="switch" aria-label="small-steps" checked> <input class="switch" type="checkbox" role="switch" aria-label="release-notes"></div>`},
 			},
 		},
 		{
@@ -81,10 +92,20 @@ func galleryBoards() []part {
 			Hears: "An alert with who saved what, then a button that shows their text.",
 			Examples: []example{
 				{Name: "At rest", Markup: `{{template "crew-theirs" .}}`, Data: func(l *i18n.Locale) any {
-					return newTheirs(l, 3, "robin@example.com", "panel", l.T("Instructions"), "Read the card first, then every change.")
+					return newTheirs(l, 3, "robin@example.com", "panel", l.T("Instructions // of a skill or an agent"), "Read the card first, then every change.")
 				}},
 			},
 		},
+	}
+}
+
+func sampleDecision(can bool) func(*i18n.Locale) any {
+	return func(l *i18n.Locale) any {
+		out := &changesView{URL: "#", Title: filesChanged(l, 2), Lines: lineCount{2, 1}, Files: newChangeViews(l, sampleChanges, true), Where: "storefront", Onto: "main", Can: can}
+		if out.Agents, out.Done, out.Faces = l.T("Builder"), 1, faceOf("bee/2", "claude-code"); !can {
+			out.Agents, out.Settled = "", l.T("Merged. These changes are in your project.")
+		}
+		return out
 	}
 }
 
@@ -99,7 +120,7 @@ var sampleChanges = []*prosav1.RunChange{
 }
 
 func (w sampleWork) board() boardLine {
-	return boardLines{lang: w.l, fam: w.fam, machines: map[string]*prosav1.Machine{sampleRunner.DeviceId: sampleRunner}}.of(sampleBoard)
+	return boardLine{Board: sampleBoard, URL: boardURL(sampleBoard.Id), Land: w.fam.land(boardPlace(sampleBoard))}
 }
 
 // card has an agent that asks and one that waits for it.
@@ -127,8 +148,7 @@ func (w sampleWork) card() *cardPage {
 			{Id: 2, Kind: "comment", By: person, Body: "Keep the order that the pictures have now.", CreatedAt: ago(40)},
 			{Id: 3, Kind: "started", By: person, Names: []string{builder.Name, reviewer.Name}, CreatedAt: ago(12)},
 		},
-	}, []*prosav1.Agent{builder, reviewer}, sampleRunner)
+	}, []*prosav1.Agent{builder, reviewer}, sampleRunner, "marlow@example.com")
 	page.Board = w.board()
-	page.Land = page.Board.Land
 	return page
 }

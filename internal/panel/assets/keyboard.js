@@ -1,15 +1,18 @@
 (function () {
-  const feedLink = ":is(.session-feed a.feed-row[href], .board-card:not([hidden]) > a.board-open)";
+  const feedLink = ":is(.session-feed a.feed-row[href], .board-card:not([hidden], .is-out) > a.board-open)";
   const mobile = window.matchMedia("(max-width: 760px)");
   let opener;
+
+  // On a phone the panel is the whole page. A card lies over its board.
+  const covers = () => mobile.matches || !!document.querySelector('.app[data-beside="board"]');
 
   function syncBackground() {
     const panel = document.getElementById("side-panel");
     if (!panel) return;
     panel.inert = !panel.firstElementChild;
-    const covered = mobile.matches && !panel.inert;
+    const covered = covers() && !panel.inert;
     document.querySelectorAll(".skip, .app > :not(#side-panel)").forEach(el => {
-      el.inert = covered;
+      el.inert = covered && (mobile.matches || !el.matches(".top"));
     });
     if (covered && !panel.contains(document.activeElement)) panel.focus();
   }
@@ -124,7 +127,7 @@
     if (!links.length) return;
     ev.preventDefault();
     const index = links.indexOf(target.closest(feedLink) || opener);
-    if (mobile.matches) closeSidePanel(false);
+    if (covers()) closeSidePanel(false);
     const next = key === "j" ? index + 1 : index - 1;
     const link = links[Math.max(0, Math.min(links.length - 1, next))];
     link.focus({ preventScroll: true });
@@ -160,6 +163,7 @@
   }, true);
 
   document.addEventListener("click", function (ev) {
-    if (ev.target.closest(".sp-close")) closeSidePanel(true, ev.detail > 0);
+    const beside = ev.target.matches('.app[data-beside="board"]'); // the shade over the board
+    if (beside || ev.target.closest(".sp-close")) closeSidePanel(true, ev.detail > 0);
   });
 })();

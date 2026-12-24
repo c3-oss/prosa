@@ -10,16 +10,16 @@ import (
 	"net/url"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
-	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/i18n"
-	"github.com/c3-oss/prosa/internal/runs"
 )
+
+// prefLastBoard is the board that Boards in the bar opens.
+const prefLastBoard = "boards.last"
 
 func (p *Panel) boardRoutes() {
 	get := func(path string, h http.HandlerFunc) { p.mux.HandleFunc("GET "+path, p.requireSession(h)) }
@@ -27,17 +27,23 @@ func (p *Panel) boardRoutes() {
 		p.mux.HandleFunc("POST "+path, p.requireSession(p.csrfProtected(h)))
 	}
 	get("/boards", p.handleBoards)
-	post("/boards", p.handleSaveBoard)
-	get("/boards/{board}", p.handleBoard)
-	get("/boards/{board}/{card}", p.handleCard)
-	post("/boards/{board}/cards", p.handleNewCard)
-	post("/boards/{board}/{card}/{action}", p.handleCardAction)
-}
+	get("/boards/new", p.handleBoardForm)
+	post("/boards/new", p.handleSaveBoard)
+	get("/boards/{board}", func(w http.ResponseWriter, r *http.Request) { p.drawBoard(w, r, 0) })
+	get("/boards/{board}/settings", p.handleBoardForm)
+	post("/boards/{board}/settings", p.handleSaveBoard)
+	post("/boards/{board}/delete", p.handleDeleteBoard)
 
-// --- all boards --------------------------------------------------------------------
-
-func (p *Panel) handleBoards(w http.ResponseWriter, r *http.Request) {
-	p.boardsPage(w, r, r.URL.Query(), "")
+	get("/boards/{board}/new", p.handleNewCard)
+	post("/boards/{board}/new", p.handleMakeCard)
+	get("/boards/{board}/{card}", p.withCard(p.handleCard))
+	get("/boards/{board}/{card}/assign", p.withCard(p.handleAssignees))
+	post("/boards/{board}/{card}/assign", p.withCard(p.handleAssign))
+	get("/boards/{board}/{card}/edit", p.withCard(p.handleCardText))
+	post("/boards/{board}/{card}/edit", p.withCard(p.handleEditCard))
+	get("/boards/{board}/{card}/limits", p.withCard(p.handleLimits))
+	post("/boards/{board}/{card}/limits", p.withCard(p.handleSetLimits))
+	post("/boards/{board}/{card}/{action}", p.withCard(p.handleCardAction))
 }
 
 func (p *Panel) boards(ctx context.Context) ([]*prosav1.Board, error) {
@@ -48,59 +54,172 @@ func (p *Panel) boards(ctx context.Context) ([]*prosav1.Board, error) {
 	return resp.Msg.Boards, nil
 }
 
-// boardsPage lists the boards, with the form that makes one. ?edit= changes a
-// board, and ?place= is the project that a new one is for.
-func (p *Panel) boardsPage(w http.ResponseWriter, r *http.Request, form url.Values, problem string) {
-	l := langOf(r)
+// handleBoards goes to the board that was open last.
+func (p *Panel) handleBoards(w http.ResponseWriter, r *http.Request) {
 	list, err := p.boards(r.Context())
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	machines, err := p.machines(r.Context())
+	if len(list) == 0 {
+		l := langOf(r)
+		p.render(w, r, "boards", map[string]any{"Title": l.T("Boards"), "Nav": "boards", "CSRF": p.csrfFromRequest(r), "Blank": blank{
+			Title: l.T("No boards yet"), Text: l.T("A board has the tasks of a project as cards. You do them yourself, or assign them to your agents."),
+			Action: l.T("New board"), URL: "/boards/new", Dialog: true,
+		}})
+		return
+	}
+	newest := slices.MaxFunc(list, func(a, b *prosav1.Board) int { return a.UpdatedAt.AsTime().Compare(b.UpdatedAt.AsTime()) })
+	to, prefs := newest.Id, map[string]string{}
+	if prefs, err = p.preferencesFor(r.Context(), p.whoIs(r).Email); err == nil {
+		if last := prefs[prefLastBoard]; slices.ContainsFunc(list, func(b *prosav1.Board) bool { return b.Id == last }) {
+			to = last
+		}
+	}
+	http.Redirect(w, r, boardURL(to), http.StatusSeeOther)
+}
+
+// --- one board -----------------------------------------------------------------------
+
+const (
+	shownDone    = 30
+	allShownDone = math.MaxInt32
+)
+
+// drawBoard draws a board, with a card over it when open is its number.
+func (p *Panel) drawBoard(w http.ResponseWriter, r *http.Request, open int32) {
+	l, id, ctx, csrf := langOf(r), r.PathValue("board"), r.Context(), p.csrfFromRequest(r)
+	most := int32(shownDone)
+	if r.URL.Query().Get("all") != "" {
+		most = allShownDone
+	}
+	resp, err := p.clients.Boards.GetBoard(ctx, connect.NewRequest(&prosav1.GetBoardRequest{Id: id, DoneLimit: most}))
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	lines := p.newBoardLines(r, machines, list)
-	out := make([]boardLine, 0, len(list))
-	needs := int32(0)
-	f := boardForm{Error: problem, RequestID: firstNonEmpty(form.Get("request"), rand.Text()), Name: form.Get("name")}
-	chosen := form.Get("project")
-	for _, b := range list {
-		out = append(out, lines.of(b))
-		needs += b.NeedsYou
-		if b.Id != form.Get("edit") {
-			continue
+	id = resp.Msg.Board.Id
+	list, err := p.boards(ctx)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	crew, err := p.crew(ctx)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	head := newBoardHead(l, csrf, p.boardLines(r, list, id), resp.Msg, crew)
+	cols := boardColumns(l, csrf, resp.Msg)
+	data := map[string]any{
+		"Title": head.Name, "Nav": "boards", "Beside": "board", "CSRF": csrf, "Head": head, "Columns": cols, "First": firstColumn(cols),
+		"LiveURL": withQuery(head.URL, url.Values{}, "all", r.URL.Query().Get("all")),
+	}
+	if cols[len(cols)-1].Rest > 0 {
+		data["AllURL"] = head.URL + "?all=yes"
+	}
+	if open > 0 {
+		card, err := p.loadCard(r, id, open)
+		if err != nil {
+			p.unavailable(w, r, err)
+			return
 		}
-		f.ID, f.Old = b.Id, b.Name
+		data["Card"], data["Title"], data["First"] = card, card.Title, card.Column
+	}
+	p.rememberBoard(r, id)
+	p.render(w, r, "board", data)
+}
+
+func (p *Panel) rememberBoard(r *http.Request, id string) {
+	email := p.whoIs(r).Email
+	if prefs, err := p.preferencesFor(r.Context(), email); err == nil && email != "" && prefs[prefLastBoard] != id {
+		p.setPreference(r.Context(), email, prefLastBoard, id)
+	}
+}
+
+func (p *Panel) loadCard(r *http.Request, board string, number int32) (*cardPage, error) {
+	l, ctx := langOf(r), r.Context()
+	resp, err := p.clients.Boards.GetCard(ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: &prosav1.CardRef{BoardId: board, Number: number}, WithChanges: true}))
+	if err != nil {
+		return nil, err
+	}
+	crew, err := p.crew(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m, err := p.machineOf(ctx, resp.Msg.Board)
+	if err != nil {
+		return nil, err
+	}
+	page := newCardPage(l, p.csrfFromRequest(r), resp.Msg, crew, m, p.whoAsks(r))
+	page.Board = p.boardLines(r, []*prosav1.Board{resp.Msg.Board}, "")[0]
+	return page, nil
+}
+
+// machineOf is where the agents of a board work, or nil.
+func (p *Panel) machineOf(ctx context.Context, b *prosav1.Board) (*prosav1.Machine, error) {
+	machines, err := p.machines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(machines, func(m *prosav1.Machine) bool { return m.DeviceId == b.GetDeviceId() }); i >= 0 {
+		return machines[i], nil
+	}
+	return nil, nil
+}
+
+// --- the form of a board ----------------------------------------------------------------
+
+type boardForm struct {
+	URL, Back, CSRF, RequestID string
+	Is                         string // the name of the board that it changes
+	Name                       formField
+	Places                     []optionGroup
+	Machines                   bool
+	Refused                    trouble
+}
+
+func (p *Panel) handleBoardForm(w http.ResponseWriter, r *http.Request) {
+	p.boardForm(w, r, r.URL.Query(), trouble{})
+}
+
+// boardForm draws the form with what is in it. ?place= is the project that a new board
+// is for.
+func (p *Panel) boardForm(w http.ResponseWriter, r *http.Request, form url.Values, refused trouble) {
+	l, ctx, id := langOf(r), r.Context(), r.PathValue("board")
+	machines, err := p.machines(ctx)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	f := boardForm{
+		URL: "/boards/new", Back: "/boards", CSRF: p.csrfFromRequest(r), RequestID: firstNonEmpty(form.Get("request"), rand.Text()), Machines: len(machines) > 0, Refused: refused,
+		Name: formField{Name: "name", Label: l.T("Name"), Value: form.Get("name"), First: true},
+	}
+	title, chosen := l.T("New board"), form.Get("project")
+	if id != "" {
+		resp, err := p.clients.Boards.GetBoard(ctx, connect.NewRequest(&prosav1.GetBoardRequest{Id: id}))
+		if err != nil {
+			p.unavailable(w, r, err)
+			return
+		}
+		b := resp.Msg.Board
+		title, f.URL, f.Back, f.Is = l.T("Board settings"), boardURL(id)+"/settings", boardURL(id), b.Name
 		if !form.Has("name") {
-			f.Name = b.Name
+			f.Name.Value = b.Name
 		}
 		if !form.Has("project") && b.Folder != "" {
 			chosen = b.DeviceId + "|" + b.Folder
 		}
-	}
-	if slug := form.Get("place"); slug != "" && chosen == "" {
+	} else if slug := form.Get("place"); slug != "" && chosen == "" {
 		chosen = folderOf(machines, slug)
+		f.Name.Value = firstNonEmpty(f.Name.Value, path.Base(slug))
 	}
-	f.Projects = boardProjects(l, machines, chosen)
-	headline := l.T("Boards")
-	if needs > 0 {
-		headline = l.N(needs, "{n} card needs you|{n} cards need you")
+	f.Places = workPlaces(l, machines, chosen)
+	if refused.Text != "" {
+		p.status(w, r, http.StatusUnprocessableEntity)
 	}
-	if problem != "" {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusUnprocessableEntity)
-	}
-	p.render(w, r, "boards", map[string]any{
-		"Title": l.T("Boards"), "Nav": "projects", "CSRF": p.csrfFromRequest(r), "Headline": headline, "Boards": out, "Form": f,
-	})
-}
-
-type boardForm struct {
-	ID, Old, Name, Error, RequestID string
-	Projects                        []optionGroup
+	p.render(w, r, "board_form", map[string]any{"Title": title, "Nav": "boards", "CSRF": f.CSRF, "Board": f})
 }
 
 // folderOf finds the project of a page on the machines that take runs.
@@ -115,10 +234,9 @@ func folderOf(machines []*prosav1.Machine, slug string) string {
 	return ""
 }
 
-func boardProjects(l *i18n.Locale, machines []*prosav1.Machine, chosen string) []optionGroup {
-	form := url.Values{"project": {chosen}}
-	c := newComposer(l, form, machines, nil, nil)
-	out := []optionGroup{{Options: []option{{Label: l.T("No folder yet"), Selected: chosen == ""}}}}
+func workPlaces(l *i18n.Locale, machines []*prosav1.Machine, chosen string) []optionGroup {
+	c := newComposer(l, url.Values{"project": {chosen}}, machines, nil, nil)
+	out := []optionGroup{{Options: []option{{Label: l.T("Not yet // the folder of a board"), Selected: chosen == ""}}}}
 	for _, g := range c.Projects {
 		if g.Label != "" {
 			out = append(out, g)
@@ -130,19 +248,11 @@ func boardProjects(l *i18n.Locale, machines []*prosav1.Machine, chosen string) [
 func (p *Panel) handleSaveBoard(w http.ResponseWriter, r *http.Request) {
 	form, l := r.PostForm, langOf(r)
 	device, folder, _ := strings.Cut(form.Get("project"), "|")
-	name := strings.TrimSpace(form.Get("name"))
-	if name == "" && folder != "" {
-		name = path.Base(folder)
-	}
-	if name == "" {
-		p.boardsPage(w, r, form, l.T("Give it a name, or choose the folder of a project."))
-		return
-	}
 	resp, err := p.clients.Boards.SaveBoard(r.Context(), connect.NewRequest(&prosav1.SaveBoardRequest{
-		Id: form.Get("edit"), Name: name, DeviceId: device, Folder: folder, AskedBy: p.whoAsks(r), RequestId: form.Get("request"),
+		Id: r.PathValue("board"), Name: strings.TrimSpace(form.Get("name")), DeviceId: device, Folder: folder, AskedBy: p.whoAsks(r), RequestId: form.Get("request"),
 	}))
 	if said, ok := refusal(err); ok {
-		p.boardsPage(w, r, form, refusalIn(l, said))
+		p.boardForm(w, r, form, trouble{Text: refusalIn(l, said)})
 		return
 	}
 	if err != nil {
@@ -153,161 +263,38 @@ func (p *Panel) handleSaveBoard(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, boardURL(resp.Msg.Board.Id), http.StatusSeeOther)
 }
 
-// --- one board -----------------------------------------------------------------------
-
-const (
-	shownDone    = 30
-	allShownDone = math.MaxInt32
-)
-
-func (p *Panel) handleBoard(w http.ResponseWriter, r *http.Request) { p.drawBoard(w, r, 0) }
-
-// drawBoard draws a board, with a card beside it when open is its number.
-func (p *Panel) drawBoard(w http.ResponseWriter, r *http.Request, open int32) {
-	l, id := langOf(r), r.PathValue("board")
-	all := r.URL.Query().Get("all") != ""
-	most := int32(shownDone)
-	if all {
-		most = allShownDone
-	}
-	resp, err := p.clients.Boards.GetBoard(r.Context(), connect.NewRequest(&prosav1.GetBoardRequest{Id: id, DoneLimit: most}))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	machines, err := p.machines(r.Context())
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	csrf := p.csrfFromRequest(r)
-	head := p.newBoardLines(r, machines, []*prosav1.Board{resp.Msg.Board}).of(resp.Msg.Board)
-	cols := boardColumns(l, csrf, resp.Msg, open)
-	data := map[string]any{
-		"Title": head.Name, "Nav": "projects", "Beside": "board", "CSRF": csrf, "Board": head, "Columns": cols, "First": firstColumn(cols),
-		"LiveURL": withQuery(head.URL, url.Values{}, "all", r.URL.Query().Get("all")), "IsNew": len(resp.Msg.Cards) == 0,
-	}
-	if cols[len(cols)-1].Rest > 0 {
-		data["AllURL"] = head.URL + "?all=yes"
-	}
-	if open > 0 {
-		card, err := p.loadCard(r, id, open)
-		if err != nil {
-			p.unavailable(w, r, err)
-			return
-		}
-		data["Card"], data["Title"], data["First"] = card, card.Title, card.Column
-	}
-	p.render(w, r, "board", data)
+func (p *Panel) handleDeleteBoard(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("board")
+	_, err := p.clients.Boards.RemoveBoard(r.Context(), connect.NewRequest(&prosav1.RemoveBoardRequest{Id: id, AskedBy: p.whoAsks(r)}))
+	p.wentAway(w, r, err, "/boards", boardURL(id))
 }
 
-func (p *Panel) loadCard(r *http.Request, board string, number int32) (*cardPage, error) {
-	l, ctx := langOf(r), r.Context()
-	resp, err := p.clients.Boards.GetCard(ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: &prosav1.CardRef{BoardId: board, Number: number}, WithChanges: true}))
+// boardOf is the address of the board of a project, or of the form that makes one, with
+// what the link says.
+func (p *Panel) boardOf(r *http.Request, slug string) *menuItem {
+	list, err := p.boards(r.Context())
+	if err != nil {
+		slog.Warn("boards did not load", "err", err)
+		return nil
+	}
+	l := langOf(r)
+	for _, b := range list {
+		if (b.Remote != "" || b.Folder != "") && boardPlace(b).Slug == slug {
+			return &menuItem{Label: l.T("Open its board"), URL: boardURL(b.Id)}
+		}
+	}
+	return &menuItem{Label: l.T("New board"), URL: withQuery("/boards/new", url.Values{"place": {slug}}), Dialog: true}
+}
+
+// --- cards on other pages ---------------------------------------------------------------
+
+// waitingCards are the cards that need the person, on every board.
+func (p *Panel) waitingCards(ctx context.Context, most int32) ([]*prosav1.Card, error) {
+	resp, err := p.clients.Boards.ListCards(ctx, connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true, Limit: most}))
 	if err != nil {
 		return nil, err
 	}
-	crew, err := p.clients.Agents.ListAgents(ctx, connect.NewRequest(&prosav1.ListAgentsRequest{}))
-	if err != nil {
-		return nil, err
-	}
-	machines, err := p.machines(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var m *prosav1.Machine
-	if i := slices.IndexFunc(machines, func(m *prosav1.Machine) bool { return m.DeviceId == resp.Msg.Board.DeviceId }); i >= 0 {
-		m = machines[i]
-	}
-	page := newCardPage(l, p.csrfFromRequest(r), resp.Msg, crew.Msg.Agents, m)
-	page.Board = p.newBoardLines(r, machines, []*prosav1.Board{resp.Msg.Board}).of(resp.Msg.Board)
-	page.Land = page.Board.Land
-	return page, nil
-}
-
-func (p *Panel) handleCard(w http.ResponseWriter, r *http.Request) {
-	number, err := strconv.ParseInt(r.PathValue("card"), 10, 32)
-	if err != nil || number < 1 {
-		p.missing(w, r)
-		return
-	}
-	// The card alone, for the page that is open already.
-	if r.Header.Get("HX-Request") == "" && r.URL.Query().Get("only") == "" {
-		p.drawBoard(w, r, int32(number))
-		return
-	}
-	card, err := p.loadCard(r, r.PathValue("board"), int32(number))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	p.render(w, r, "card", card)
-}
-
-func (p *Panel) handleNewCard(w http.ResponseWriter, r *http.Request) {
-	board, form := r.PathValue("board"), r.PostForm
-	_, err := p.clients.Boards.CreateCard(r.Context(), connect.NewRequest(&prosav1.CreateCardRequest{
-		BoardId: board, Title: form.Get("title"), Column: form.Get("column"), AskedBy: p.whoAsks(r), RequestId: form.Get("request"),
-	}))
-	p.didOnBoard(w, r, err, boardURL(board))
-}
-
-func (p *Panel) handleCardAction(w http.ResponseWriter, r *http.Request) {
-	board, action, form, by := r.PathValue("board"), r.PathValue("action"), r.PostForm, p.whoAsks(r)
-	number, err := strconv.ParseInt(r.PathValue("card"), 10, 32)
-	if err != nil {
-		p.missing(w, r)
-		return
-	}
-	ctx, card, to := r.Context(), &prosav1.CardRef{BoardId: board, Number: int32(number)}, cardURL(board, int32(number))
-	switch action {
-	case "move":
-		after, _ := strconv.ParseInt(form.Get("after"), 10, 32)
-		_, err = p.clients.Boards.MoveCard(ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: card, Column: form.Get("column"), After: int32(after), AskedBy: by}))
-	case "edit":
-		version, _ := strconv.ParseInt(form.Get("version"), 10, 32)
-		title, body := form.Get("title"), form.Get("body")
-		_, err = p.clients.Boards.EditCard(ctx, connect.NewRequest(&prosav1.EditCardRequest{Card: card, Version: int32(version), Title: &title, Body: &body, AskedBy: by}))
-	case "comment":
-		_, err = p.clients.Boards.CommentCard(ctx, connect.NewRequest(&prosav1.CommentCardRequest{
-			Card: card, Body: form.Get("body"), Ask: form.Get("ask"), AskedBy: by, RequestId: form.Get("request"),
-		}))
-	case "give":
-		var req *prosav1.GiveCardRequest
-		if req, err = giveRequest(langOf(r), form); err != nil {
-			break
-		}
-		req.Card, req.AskedBy = card, by
-		_, err = p.clients.Boards.GiveCard(ctx, connect.NewRequest(req))
-	case "stop", runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard, "remove":
-		_, err = p.clients.Boards.ControlCard(ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: card, Action: action, AskedBy: by}))
-		if action == "remove" {
-			to = boardURL(board)
-		}
-	default:
-		p.missing(w, r)
-		return
-	}
-	if err == nil && action == "remove" && r.Header.Get("HX-Request") != "" {
-		w.Header().Set("HX-Redirect", to)
-	}
-	p.didOnBoard(w, r, err, to)
-}
-
-func giveRequest(l *i18n.Locale, form url.Values) (*prosav1.GiveCardRequest, error) {
-	req := &prosav1.GiveCardRequest{Agents: seatsOf(form), Start: form.Get("then") == "start", RequestId: form.Get("request")}
-	usd, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(strings.ReplaceAll(form.Get("usd"), ",", ".")), "$"), 64)
-	if err != nil || !(usd > 0) {
-		return nil, badForm(l.T("The limit is an amount of dollars, such as {example}.", "example", l.Decimal(2.5, 2)))
-	}
-	turns, err := strconv.ParseInt(strings.TrimSpace(form.Get("turns")), 10, 32)
-	if err != nil || turns < 1 || turns > boards.MaxTurns {
-		return nil, badForm(l.T("The number of turns goes from 1 to {most}.", "most", boards.MaxTurns))
-	}
-	req.Limits = &prosav1.CardLimits{
-		Freedom: form.Get("freedom"), MaxUsd: usd, MaxTurns: int32(turns), MayAsk: form.Get("may_ask") != "",
-	}
-	return req, nil
+	return resp.Msg.Cards, nil
 }
 
 // badForm is what the panel itself says about a form, in the reader's language.
@@ -315,15 +302,23 @@ type badForm string
 
 func (b badForm) Error() string { return string(b) }
 
+// whyNot gives the words for a person when err refuses something.
+func whyNot(l *i18n.Locale, err error) (words string, refused bool) {
+	var bad badForm
+	if errors.As(err, &bad) {
+		return string(bad), true
+	}
+	text, ok := refusal(err)
+	if !ok {
+		return "", false
+	}
+	return refusalIn(l, text), true
+}
+
 // didOnBoard answers a form of a board or a card.
 func (p *Panel) didOnBoard(w http.ResponseWriter, r *http.Request, err error, to string) {
 	l := langOf(r)
-	var bad badForm
-	said, refused := refusal(err)
-	words := refusalIn(l, said)
-	if errors.As(err, &bad) {
-		refused, words = true, string(bad)
-	}
+	words, refused := whyNot(l, err)
 	switch {
 	case refused && r.Header.Get("HX-Request") != "":
 		http.Error(w, words, http.StatusConflict)
@@ -335,64 +330,4 @@ func (p *Panel) didOnBoard(w http.ResponseWriter, r *http.Request, err error, to
 	default:
 		p.settled(w, r, to)
 	}
-}
-
-// boardStrip are a few boards on the page of the projects.
-type boardStrip struct{ Boards []boardLine }
-
-const someBoards = 4
-
-func (p *Panel) someBoards(r *http.Request) *boardStrip {
-	list, err := p.boards(r.Context())
-	if err != nil {
-		slog.Warn("boards did not load", "err", err)
-		return nil
-	}
-	lines, out := p.newBoardLines(r, nil, list), &boardStrip{}
-	for _, b := range list[:min(len(list), someBoards)] {
-		out.Boards = append(out.Boards, lines.of(b))
-	}
-	return out
-}
-
-// boardOf is the address of the board of a project, or of the form that makes
-// one, with what the link says.
-func (p *Panel) boardOf(r *http.Request, slug string) *choice {
-	list, err := p.boards(r.Context())
-	if err != nil {
-		slog.Warn("boards did not load", "err", err)
-		return nil
-	}
-	l := langOf(r)
-	for _, b := range list {
-		if (b.Remote != "" || b.Folder != "") && boardPlace(b).Slug == slug {
-			return &choice{Label: l.T("Open its board"), URL: boardURL(b.Id)}
-		}
-	}
-	return &choice{Label: l.T("Make a board"), URL: withQuery("/boards", url.Values{"place": {slug}}) + "#new"}
-}
-
-// --- cards on other pages ---------------------------------------------------------------
-
-// waitingCards are the cards that need the owner, on every board.
-func (p *Panel) waitingCards(r *http.Request, machines []*prosav1.Machine) ([]cardLine, error) {
-	resp, err := p.clients.Boards.ListCards(r.Context(), connect.NewRequest(&prosav1.ListCardsRequest{NeedsYou: true, Limit: 200}))
-	if err != nil || len(resp.Msg.Cards) == 0 {
-		return nil, err
-	}
-	all, err := p.boards(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	lines, lands := p.newBoardLines(r, machines, all), map[string]string{}
-	for _, b := range all {
-		lands[b.Id] = lines.of(b).Land
-	}
-	out := make([]cardLine, 0, len(resp.Msg.Cards))
-	for _, c := range resp.Msg.Cards {
-		line := newCardLine(langOf(r), p.csrfFromRequest(r), c)
-		line.Land = lands[c.BoardId]
-		out = append(out, line)
-	}
-	return out, nil
 }

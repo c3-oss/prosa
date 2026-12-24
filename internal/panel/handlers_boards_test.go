@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -29,7 +28,8 @@ type fakeBoards struct {
 	notes  []*prosav1.CardNote
 	files  []*prosav1.RunChange
 	refuse error
-	got    any // the last request that changes something
+	got    any   // the last request that changes something
+	all    []any // and every one before it
 }
 
 func (f *fakeBoards) ListBoards(context.Context, *connect.Request[prosav1.ListBoardsRequest]) (*connect.Response[prosav1.ListBoardsResponse], error) {
@@ -60,7 +60,7 @@ func (f *fakeBoards) GetCard(_ context.Context, req *connect.Request[prosav1.Get
 }
 
 func did[Q, A any](f *fakeBoards, req *connect.Request[Q], answer *A) (*connect.Response[A], error) {
-	f.got = req.Msg
+	f.got, f.all = req.Msg, append(f.all, req.Msg)
 	if f.refuse != nil {
 		return nil, f.refuse
 	}
@@ -72,7 +72,27 @@ func (f *fakeBoards) SaveBoard(_ context.Context, req *connect.Request[prosav1.S
 }
 
 func (f *fakeBoards) CreateCard(_ context.Context, req *connect.Request[prosav1.CreateCardRequest]) (*connect.Response[prosav1.CreateCardResponse], error) {
-	return did(f, req, &prosav1.CreateCardResponse{})
+	return did(f, req, &prosav1.CreateCardResponse{Card: &prosav1.Card{BoardId: req.Msg.BoardId, Number: 9, Title: req.Msg.Title}})
+}
+
+// AssignCard changes the card, so that the next one who asks sees it.
+func (f *fakeBoards) AssignCard(_ context.Context, req *connect.Request[prosav1.AssignCardRequest]) (*connect.Response[prosav1.AssignCardResponse], error) {
+	out := &prosav1.AssignCardResponse{Card: &prosav1.Card{BoardId: req.Msg.Card.BoardId, Number: req.Msg.Card.Number}}
+	for _, c := range f.cards {
+		if c.Number != req.Msg.Card.Number || f.refuse != nil {
+			continue
+		}
+		c.Agents = slices.DeleteFunc(slices.Clone(c.Agents), func(a *prosav1.CardAgent) bool { return a.AgentId == req.Msg.Agent })
+		if req.Msg.On {
+			c.Agents = append(c.Agents, &prosav1.CardAgent{AgentId: req.Msg.Agent, Name: map[string]string{"a1": "Rook", "a2": "Wren"}[req.Msg.Agent], Face: "owl/1", RunsOn: "codex", Starts: boards.StartsNow})
+		}
+		out.Card = c
+	}
+	return did(f, req, out)
+}
+
+func (f *fakeBoards) RemoveBoard(_ context.Context, req *connect.Request[prosav1.RemoveBoardRequest]) (*connect.Response[prosav1.RemoveBoardResponse], error) {
+	return did(f, req, &prosav1.RemoveBoardResponse{})
 }
 
 func (f *fakeBoards) EditCard(_ context.Context, req *connect.Request[prosav1.EditCardRequest]) (*connect.Response[prosav1.EditCardResponse], error) {
@@ -85,10 +105,6 @@ func (f *fakeBoards) MoveCard(_ context.Context, req *connect.Request[prosav1.Mo
 
 func (f *fakeBoards) CommentCard(_ context.Context, req *connect.Request[prosav1.CommentCardRequest]) (*connect.Response[prosav1.CommentCardResponse], error) {
 	return did(f, req, &prosav1.CommentCardResponse{})
-}
-
-func (f *fakeBoards) GiveCard(_ context.Context, req *connect.Request[prosav1.GiveCardRequest]) (*connect.Response[prosav1.GiveCardResponse], error) {
-	return did(f, req, &prosav1.GiveCardResponse{})
 }
 
 func (f *fakeBoards) ControlCard(_ context.Context, req *connect.Request[prosav1.ControlCardRequest]) (*connect.Response[prosav1.ControlCardResponse], error) {
@@ -147,9 +163,25 @@ func testBoard() *fakeBoards {
 	}
 }
 
+func boardsWith(t *testing.T, f *fakeBoards) *Panel {
+	t.Helper()
+	return newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+}
+
+func getPart(t *testing.T, p *Panel, target string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	return rec.Body.String()
+}
+
 func TestBoardHasItsFiveColumns(t *testing.T) {
 	t.Parallel()
-	p := newBoardsPanel(t, testBoard(), &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+	p := boardsWith(t, testBoard())
 	body := getPage(t, p, "/boards/dungeon")
 	at := 0
 	for _, name := range []string{"Backlog", "To do", "In progress", "Blocked", "Done"} {
@@ -159,28 +191,53 @@ func TestBoardHasItsFiveColumns(t *testing.T) {
 	}
 	require.Contains(t, body, "Name the &lt;hero&gt;")
 	require.Contains(t, body, "39 more", "old cards are a click away")
-	require.Contains(t, getPage(t, p, "/boards"), "1 card needs you")
+	require.Contains(t, body, "<span>Help Rook</span>", "the card says what it needs")
+	require.Contains(t, body, `data-only="a2"`, "every agent can go on a card")
 }
 
-func TestACardOpensBesideItsBoard(t *testing.T) {
+func TestBoardsOpensTheOneThatChangedLast(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	f.boards = append(f.boards, &prosav1.Board{Id: "garden", Name: "Garden", UpdatedAt: timestamppb.Now()})
+	p := boardsWith(t, f)
+	req := httptest.NewRequest(http.MethodGet, "/boards", nil)
+	req.AddCookie(cookieFor(t, p, "owner@example.com"))
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, "/boards/garden", rec.Header().Get("Location"))
+	f.boards = nil
+	require.Contains(t, getPage(t, p, "/boards"), "No boards yet")
+}
+
+func TestACardOpensOverItsBoard(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
 	f.notes = []*prosav1.CardNote{
 		{Id: 1, Kind: "comment", By: &prosav1.Author{Kind: "agent", Name: "Rook", AgentId: "a1", Face: "owl/1", RunId: "r1"}, Body: "I need a <b>name</b>.", CreatedAt: timestamppb.Now()},
 		{Id: 2, Kind: "moved", By: &prosav1.Author{Kind: "agent", Name: "Rook"}, From: boards.Doing, To: boards.Blocked, CreatedAt: timestamppb.Now()},
+		{Id: 3, Kind: "moved", By: &prosav1.Author{Kind: "prosa"}, From: boards.Todo, To: boards.Doing, CreatedAt: timestamppb.Now()},
+		{Id: 4, Kind: "edited", By: &prosav1.Author{Kind: "person", Name: "owner@example.com"}, CreatedAt: timestamppb.Now()},
+		{Id: 5, Kind: "edited", By: &prosav1.Author{Kind: "person", Name: "robin@example.com"}, CreatedAt: timestamppb.Now()},
 	}
-	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+	p := boardsWith(t, f)
 	page := getPage(t, p, "/boards/dungeon/2")
 	require.Contains(t, page, `data-list="backlog"`, "the board stays")
 	require.Contains(t, page, "Which name?")
 	require.Contains(t, page, `href="/agents/runs/r1"`, "the conversation is one step away")
 	require.NotContains(t, page, "<b>name</b>", "what an agent wrote is no markup of the panel")
 	require.Contains(t, page, "moved this from In progress to Blocked")
+	require.NotContains(t, page, "from To do to In progress", "the status says that already")
+	require.Contains(t, page, "You changed the text")
+	require.Contains(t, page, "<b>robin</b> changed the text")
 	require.Equal(t, http.StatusNotFound, pageStatus(t, p, "/boards/dungeon/nothing"))
 	require.Equal(t, http.StatusNotFound, pageStatus(t, p, "/boards/dungeon/99"))
+
+	alone := getPage(t, p, "/boards/dungeon/2?only=card")
+	require.Contains(t, alone, `data-part="card-talk"`)
+	require.NotContains(t, alone, `data-list="backlog"`, "the open card asks for itself alone")
 }
 
-func TestWhatWaitsOnACardIsAmongTheAgents(t *testing.T) {
+func TestWhatWaitsOnACardIsInTheInbox(t *testing.T) {
 	t.Parallel()
 	r := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{
 		{Id: "r1", Title: "On a card", State: runs.Waiting, Card: "dungeon/2", Agent: "claude-code", DeviceId: "dev-1", CreatedAt: timestamppb.Now()},
@@ -188,10 +245,41 @@ func TestWhatWaitsOnACardIsAmongTheAgents(t *testing.T) {
 	}}
 	p := newBoardsPanel(t, testBoard(), r)
 	require.Equal(t, 2, p.needsYou(t.Context()), "a card counts once, with everybody on it")
-	page := getPage(t, p, "/agents")
-	require.Contains(t, page, "2 things need you")
+	page := getPage(t, p, "/inbox")
 	require.Contains(t, page, `href="/boards/dungeon/2"`)
-	require.Contains(t, getPage(t, p, "/agents/runs/r1"), `href="/boards/dungeon/2">Back to the card`)
+	require.Contains(t, page, "Name the &lt;hero&gt;")
+	require.Contains(t, page, "Which name?")
+	require.NotContains(t, page, "On a card")
+}
+
+func TestMergingIsOnlyWhereTheChangesAre(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	c := f.cards[1]
+	c.WaitsFor, c.WaitsText, c.Review, c.FilesChanged, c.LinesAdded, c.Branch = boards.WaitsChanges, "", runs.ReviewOpen, 1, 3, "prosa/x"
+	f.files = []*prosav1.RunChange{{Path: "a.txt", Kind: "changed", Added: 3, Patch: "@@ -1 +1,4 @@\n a\n+b\n+c\n+d"}}
+	m := testMachine()
+	for _, folder := range m.Folders {
+		folder.Branch = "trunk"
+	}
+	f.boards[0].Folder = m.Folders[0].Path
+	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}})
+	inbox := getPage(t, p, "/inbox")
+	require.Contains(t, inbox, "Review the changes")
+	require.NotContains(t, inbox, "/keep")
+
+	page := getPage(t, p, "/boards/dungeon/2")
+	require.Contains(t, page, "Merge into trunk")
+	require.Contains(t, page, `name="onto" value="trunk"`)
+	require.Contains(t, page, "<span>Review 1 file</span>")
+	require.Equal(t, http.StatusNoContent, postForm(t, p, "/boards/dungeon/2/keep", url.Values{"onto": {"trunk"}}, true).Code)
+	kept := f.got.(*prosav1.ControlCardRequest)
+	require.Equal(t, []string{runs.OrderKeep, "trunk"}, []string{kept.Action, kept.Onto}, "the branch that was read")
+
+	c.Problem = "The project is on another branch now"
+	page = getPage(t, p, "/boards/dungeon/2")
+	require.Contains(t, page, "The project is on another branch now")
+	require.Contains(t, page, "Merge into trunk", "nothing is lost, and it can be tried again")
 }
 
 func TestMovingACardStartsNothing(t *testing.T) {
@@ -210,41 +298,112 @@ func TestMovingACardStartsNothing(t *testing.T) {
 	require.Nil(t, f.got)
 }
 
-func TestGivingACardSaysWhoWhenAndHowMuch(t *testing.T) {
+func TestAssigningIsNotStarting(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
-	p := newBoardsPanel(t, f, &fakeRuns{})
-	form := url.Values{"seat-a1": {"2"}, "seat-a2": {"1"}, "freedom": {"edit"}, "usd": {"1,50"}, "turns": {"4"}, "may_ask": {"yes"}, "request": {"q1"}, "then": {"save"}}
-	give := func() *prosav1.GiveCardRequest {
-		f.got = nil
-		rec := postForm(t, p, "/boards/dungeon/1/give", form, true)
-		if rec.Code != http.StatusNoContent {
-			require.Nil(t, f.got, rec.Body.String())
-			return nil
-		}
-		return f.got.(*prosav1.GiveCardRequest)
-	}
-	req := give()
-	require.False(t, req.Start, "saving starts nobody")
-	require.Equal(t, []string{"a2", "a1"}, []string{req.Agents[0].Agent, req.Agents[1].Agent})
-	require.Equal(t, []string{boards.StartsNow, boards.StartsAfter}, []string{req.Agents[0].Starts, req.Agents[1].Starts})
-	require.InDelta(t, 1.5, req.Limits.MaxUsd, 0.001)
-	require.True(t, req.Limits.MayAsk)
+	p := boardsWith(t, f)
+	require.Contains(t, getPart(t, p, "/boards/dungeon/1/assign"), "Nobody is assigned")
+	rec := postForm(t, p, "/boards/dungeon/1/assign", url.Values{"agent": {"a2"}, "on": {"yes"}}, true)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "<b>Wren</b><small>Up to $2.00</small>", "it says who would start, and for how much")
+	require.Len(t, f.all, 1)
+	put := f.got.(*prosav1.AssignCardRequest)
+	require.True(t, put.On)
+	require.Equal(t, "a2", put.Agent)
 
-	form.Set("seat-a1", "asked")
+	rec = postForm(t, p, "/boards/dungeon/1/assign", url.Values{"agent": {"a2"}, "on": {""}}, true)
+	require.False(t, f.got.(*prosav1.AssignCardRequest).On)
+	require.Contains(t, rec.Body.String(), "disabled")
+
+	require.Equal(t, http.StatusNoContent, postForm(t, p, "/boards/dungeon/1/start", url.Values{"request": {"q"}}, true).Code)
+	start := f.got.(*prosav1.ControlCardRequest)
+	require.Equal(t, []string{runs.OrderStart, "q"}, []string{start.Action, start.RequestId})
+	require.Nil(t, start.Limits)
+
+	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("rook is at work on this card. Stop it first"))
+	rec = postForm(t, p, "/boards/dungeon/2/assign", url.Values{"agent": {"a1"}, "on": {""}}, true)
+	require.Equal(t, http.StatusConflict, rec.Code)
+	require.Contains(t, rec.Body.String(), "Stop it first.")
+}
+
+func TestAssigningWithoutScripts(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	p := boardsWith(t, f)
+	require.Contains(t, getPage(t, p, "/boards/dungeon/2/assign"), "Name the &lt;hero&gt;")
+	rec := postForm(t, p, "/boards/dungeon/2/assign", url.Values{"agent": {"a2"}}, false)
+	require.Equal(t, "/boards/dungeon/2", rec.Header().Get("Location"))
+	require.Len(t, f.all, 2)
+	require.False(t, f.all[0].(*prosav1.AssignCardRequest).On, "Rook was not chosen any more")
+	require.True(t, f.all[1].(*prosav1.AssignCardRequest).On)
+}
+
+func TestANewCard(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	p := boardsWith(t, f)
+	require.Contains(t, getPage(t, p, "/boards/dungeon/new?column=backlog"), `name="column" value="backlog"`)
+
+	form := url.Values{"title": {"Rats"}, "column": {"todo"}, "agent": {"a2", "a1"}, "request": {"q1"}}
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/boards/dungeon/new", form, false).Code)
+	require.Len(t, f.all, 3, "made and assigned, and nobody started")
+	require.Equal(t, "a2", f.all[1].(*prosav1.AssignCardRequest).Agent, "in the order in which they were chosen")
+
+	f.all = nil
 	form.Set("then", "start")
-	req = give()
-	require.True(t, req.Start)
-	require.Equal(t, boards.StartsAsked, req.Agents[1].Starts)
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/boards/dungeon/new", form, false).Code)
+	require.Equal(t, runs.OrderStart, f.got.(*prosav1.ControlCardRequest).Action)
+
+	f.all = nil
+	form.Del("agent")
+	rec := postForm(t, p, "/boards/dungeon/new", form, false)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), `value="Rats"`, "what was typed is still there")
+	require.Empty(t, f.all)
+}
+
+func TestTheLimitsOfACard(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	p := boardsWith(t, f)
+	form := url.Values{"freedom": {"edit"}, "usd": {"1,50"}, "turns": {"4"}, "may_ask": {"yes"}, "request": {"q1"}}
+	save := func() int {
+		f.got = nil
+		return postForm(t, p, "/boards/dungeon/2/limits", form, false).Code
+	}
+	require.Equal(t, http.StatusSeeOther, save())
+	limits := f.got.(*prosav1.EditCardRequest).Limits
+	require.InDelta(t, 1.5, limits.MaxUsd, 0.001)
+	require.EqualValues(t, 4, limits.MaxTurns)
+	require.True(t, limits.MayAsk)
+
+	form.Set("then", "start")
+	require.Equal(t, http.StatusSeeOther, save())
+	require.InDelta(t, 1.5, f.got.(*prosav1.ControlCardRequest).Limits.MaxUsd, 0.001)
 
 	for field, values := range map[string][]string{"usd": {"", "0", "-1", "NaN", "a lot"}, "turns": {"", "0", "101", "x"}} {
 		had := form.Get(field)
 		for _, v := range values {
 			form.Set(field, v)
-			require.Nil(t, give(), "%s=%q", field, v)
+			require.Equal(t, http.StatusUnprocessableEntity, save(), "%s=%q", field, v)
+			require.Nil(t, f.got)
 		}
 		form.Set(field, had)
 	}
+}
+
+func TestMoreForACardThatIsAtItsLimit(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	c := f.cards[1]
+	c.WaitsFor, c.WaitsText, c.SpentUsd, c.Turns = boards.WaitsLimit, "", 1.97, 3
+	p := boardsWith(t, f)
+	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), `name="limits" value="4.00 8">Allow $2.00 more`)
+	require.Equal(t, http.StatusNoContent, postForm(t, p, "/boards/dungeon/2/start", url.Values{"limits": {"4.00 8"}}, true).Code)
+	got := f.got.(*prosav1.ControlCardRequest).Limits
+	require.InDelta(t, 4, got.MaxUsd, 0.001)
+	require.Equal(t, "edit", got.Freedom, "the rest stays")
+	require.Equal(t, http.StatusConflict, postForm(t, p, "/boards/dungeon/2/start", url.Values{"limits": {"lots"}}, true).Code)
 }
 
 func TestARefusalAboutACardIsSaidInTheLanguageOfTheReader(t *testing.T) {
@@ -252,9 +411,11 @@ func TestARefusalAboutACardIsSaidInTheLanguageOfTheReader(t *testing.T) {
 	f := testBoard()
 	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this card in the meantime. Look at it again before you save"))
 	p := newBoardsPanel(t, f, &fakeRuns{})
-	rec := postForm(t, p, "/boards/dungeon/1/edit", url.Values{"title": {"A map"}, "version": {"3"}}, true)
-	require.Equal(t, http.StatusConflict, rec.Code)
-	require.Contains(t, rec.Body.String(), "Somebody changed this card in the meantime.")
+	rec := postForm(t, p, "/boards/dungeon/1/edit", url.Values{"title": {"My map"}, "version": {"3"}}, false)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), "Somebody changed this card while you were writing.")
+	require.Contains(t, rec.Body.String(), `value="My map"`)
+	require.Contains(t, rec.Body.String(), "Draw a map", "theirs can be read")
 	require.EqualValues(t, 3, f.got.(*prosav1.EditCardRequest).Version)
 	_, known := knownRefusal(i18n.Find("pt-BR"), "Somebody changed this card in the meantime. Look at it again before you save.")
 	require.True(t, known)
@@ -264,28 +425,31 @@ func TestABoardWithoutAFolder(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
 	f.boards[0].Folder, f.boards[0].DeviceId = "", ""
-	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
-	require.Contains(t, getPage(t, p, "/boards/dungeon/1"), "this board has no folder to work in")
+	p := boardsWith(t, f)
+	part := getPart(t, p, "/boards/dungeon/2/assign")
+	require.Contains(t, part, `href="/boards/dungeon/settings" data-dialog`, "the way out is there")
+	require.NotContains(t, part, "Up to $")
 
-	rec := postForm(t, p, "/boards", url.Values{"name": {"  "}}, false)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-	require.Nil(t, f.got)
-	rec = postForm(t, p, "/boards", url.Values{"project": {"dev-1|/work/dungeon"}}, false)
+	rec := postForm(t, p, "/boards/new", url.Values{"name": {"  "}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "dungeon", f.got.(*prosav1.SaveBoardRequest).Name, "the folder names it")
+	rec = postForm(t, p, "/boards/new", url.Values{"project": {"dev-1|/work/dungeon"}}, false)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "/work/dungeon", f.got.(*prosav1.SaveBoardRequest).Folder)
+	f.refuse = connect.NewError(connect.CodeInvalidArgument, errors.New("a board needs a name"))
+	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/boards/new", url.Values{"name": {""}}, false).Code)
 }
 
-func TestABoardWithoutCardsSaysHowToBegin(t *testing.T) {
+func TestDeletingABoard(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
-	f.cards = nil
-	p := newBoardsPanel(t, f, &fakeRuns{})
-	require.Contains(t, getPage(t, p, "/boards/dungeon"), "Nothing is done yet.")
-	f.boards = nil
-	require.Contains(t, getPage(t, p, "/boards"), "Writing and moving cards costs nothing.")
+	p := boardsWith(t, f)
+	require.Equal(t, "/boards", postForm(t, p, "/boards/dungeon/delete", url.Values{}, true).Header().Get("HX-Redirect"))
+	require.Equal(t, "owner@example.com", f.got.(*prosav1.RemoveBoardRequest).AskedBy)
+	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("agents are at work on this board. Stop them first"))
+	require.Equal(t, http.StatusConflict, postForm(t, p, "/boards/dungeon/delete", url.Values{}, true).Code)
 }
 
-func TestTheCardSaysWhereItsAgentsChangeFiles(t *testing.T) {
+func TestTheLimitsSayWhereAgentsChangeFiles(t *testing.T) {
 	t.Parallel()
 	for folder, want := range map[string]string{
 		"/work/dungeon": "Changes files in a copy that all agents of this card share.",
@@ -295,63 +459,31 @@ func TestTheCardSaysWhereItsAgentsChangeFiles(t *testing.T) {
 		f, m := testBoard(), testMachine()
 		f.boards[0].Folder = folder
 		m.Folders = []*prosav1.MachineFolder{{Path: "/work/dungeon", Name: "dungeon", Git: true}, {Path: "/work/notes", Name: "notes"}}
-		require.Contains(t, getPage(t, newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}}), "/boards/dungeon/1"), want, folder)
+		require.Contains(t, getPage(t, newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}}), "/boards/dungeon/1/limits"), want, folder)
 	}
 }
 
-func TestOneChoiceOfWhoToAskIsMade(t *testing.T) {
+func TestWhoCanBeAsked(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
-	f.cards[0].Agents = f.cards[1].Agents
-	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
-	for card, want := range map[string]string{"1": `name="ask" value="" checked`, "2": `name="ask" value="a1" checked`} {
-		body := getPage(t, p, "/boards/dungeon/"+card)
-		require.Contains(t, body, want)
-		require.Len(t, regexp.MustCompile(`name="ask" value="[^"]*" checked`).FindAllString(body, -1), 1, "or the page takes the form for a draft")
-	}
-}
+	p := boardsWith(t, f)
+	body := getPage(t, p, "/boards/dungeon/2")
+	require.Contains(t, body, `name="ask" value="a1" title="Sends the comment and starts Rook, up to $2.00">Answer Rook`, "the one that got stuck is the first")
+	require.Contains(t, body, `name="ask" value="a2"`)
+	require.Regexp(t, `<button class="btn" type="submit">Comment</button>`, body, "Enter and the first button start nobody")
 
-func TestACardInFullShowsIt(t *testing.T) {
-	t.Parallel()
-	f, m := testBoard(), testMachine()
-	f.cards[1].Limits.Freedom, m.MaxFreedom = runs.Full, runs.Full
-	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}})
-	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), `name="freedom" value="full" checked`)
-}
-
-func TestAgentsThatShareAStepKeepTheirOrder(t *testing.T) {
-	t.Parallel()
-	form := url.Values{"order": {"a b c d f e "}, "seat-a": {"1"}, "seat-b": {"2"}, "seat-c": {"3"}, "seat-d": {"4"}, "seat-e": {"5"}, "seat-f": {"5"}, "seat-new": {"5"}}
-	var got []string
-	for _, s := range seatsOf(form) {
-		got = append(got, s.Agent)
-	}
-	require.Equal(t, []string{"a", "b", "c", "d", "f", "e", "new"}, got)
-}
-
-func TestOneThatStartsAfterNobodyIsFirst(t *testing.T) {
-	t.Parallel()
-	f := testBoard()
-	f.cards[0].Agents = []*prosav1.CardAgent{{AgentId: "a1", Name: "Rook", Face: "owl/1", RunsOn: "claude-code", Starts: boards.StartsAfter}}
-	give := newGiveForm(i18n.Find("en-US"), f.cards[0], f.boards[0], nil, []*prosav1.Agent{{Id: "a1", Name: "Rook"}})
-	require.Len(t, give.Rows, 1)
-	require.Equal(t, []string{"1"}, selected(give.Rows[0].Choices))
-}
-
-func selected(list []option) (out []string) {
-	for _, o := range list {
-		if o.Selected {
-			out = append(out, o.Value)
-		}
-	}
-	return out
+	f.boards[0].Folder = ""
+	require.NotContains(t, getPage(t, p, "/boards/dungeon/2"), `name="ask"`)
 }
 
 func TestWhatToDoAboutACardThatFailed(t *testing.T) {
 	t.Parallel()
 	f := testBoard()
 	c := f.cards[1]
-	c.WaitsFor, c.WaitsText, c.WaitsAgent = boards.WaitsFailed, "Its machine was away for more than 12 hours, so it did not start.", ""
-	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
-	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), "Choose an agent under Ask in a comment below, or start the card again.")
+	c.WaitsFor, c.WaitsText = boards.WaitsFailed, "Its machine was away for more than 12 hours, so it did not start."
+	p := boardsWith(t, f)
+	body := getPage(t, p, "/boards/dungeon/2")
+	require.Contains(t, body, "Its machine was away for more than 12 hours, so it did not start.")
+	require.Contains(t, body, "Try again")
+	require.Contains(t, body, "<span>See what failed</span>")
 }
