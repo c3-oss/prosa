@@ -38,7 +38,7 @@ type need struct {
 // needAct is a button that settles it.
 type needAct struct {
 	Label, URL, Name, Value string
-	Title                   string // what it may cost
+	UpTo                    string // what it may cost
 	Main                    bool
 }
 

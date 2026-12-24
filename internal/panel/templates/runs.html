@@ -28,9 +28,9 @@ in a field presses the first one, and this one does nothing. */}}
   {{with .Say}}<form class="need-say" method="post" action="{{$.URL}}/comment" data-send="clear" data-draft="answer {{$.URL}}" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ask" value="{{.ID}}">
     <textarea class="input" name="body" rows="2" required aria-label="{{t "Answer {agent}" "agent" .Name}}"></textarea>
-    <button class="btn btn-primary" type="submit" title="{{.Costs}}">{{t "Answer {agent}" "agent" .Name}}</button>
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Answer {agent}" "agent" .Name}}</button>{{with .UpTo}}<small>{{.}}</small>{{end}}{{range $.Acts}}<button class="btn" type="submit" formaction="{{.URL}}" formnovalidate name="{{.Name}}" value="{{.Value}}">{{.Label}}</button>{{end}}</div>
   </form>{{end}}
-  {{if .Acts}}<form class="btn-row" method="post" action="{{.URL}}" data-send="clear"><input type="hidden" name="csrf" value="{{.CSRF}}">{{range .Acts}}<button class="btn{{if .Main}} btn-primary{{end}}" type="submit" formaction="{{.URL}}"{{if .Name}} name="{{.Name}}" value="{{.Value}}"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
+  {{if and .Acts (not .Say)}}<form class="btn-row" method="post" action="{{.URL}}" data-send="clear"><input type="hidden" name="csrf" value="{{.CSRF}}">{{range .Acts}}<button class="btn{{if .Main}} btn-primary{{end}}" type="submit" formaction="{{.URL}}"{{if .Name}} name="{{.Name}}" value="{{.Value}}"{{end}}>{{.Label}}</button>{{with .UpTo}}<small>{{.}}</small>{{end}}{{end}}</form>{{end}}
   {{if .Go}}<div class="btn-row"><a class="btn btn-primary" href="{{.URL}}">{{.Go}}</a></div>{{end}}
 </section>{{end}}
 

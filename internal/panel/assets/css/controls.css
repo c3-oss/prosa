@@ -121,6 +121,10 @@
   align-items: start;
 }
 
+.btn-row > small {
+  align-self: center;
+}
+
 .btn-row .btn {
   max-width: 100%;
   white-space: normal;

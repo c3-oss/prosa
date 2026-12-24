@@ -49,6 +49,7 @@ type askable struct {
 	faceLine
 	Main  bool   // it waits for exactly this
 	Costs string // what asking it does
+	UpTo  string // what it may cost
 }
 
 func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, crew []*prosav1.Agent, m *prosav1.Machine, me string) *cardPage {
@@ -164,6 +165,8 @@ func newSeatLine(l *i18n.Locale, csrf string, c *prosav1.Card, at int) seatLine 
 		out.Bad, out.Now = true, l.T("Failed // a run")
 	case a.State == runs.Stopped:
 		out.Now = l.T("Stopped // an agent on a card")
+	case c.WaitsFor == boards.WaitsStuck && a.Name == c.WaitsAgent:
+		out.Now = l.T("Needs help // an agent")
 	case a.State == runs.Done:
 		out.Now = l.T("Done // an agent on a card")
 	default:
@@ -216,7 +219,8 @@ func cardNeed(l *i18n.Locale, csrf string, c *prosav1.Card) *need {
 			n.Ask = &runAsk{RunQuestion: questionIn(l, a.Question), RunID: a.RunId, CSRF: csrf, Agent: a.Name}
 		}
 	}
-	again := needAct{Label: l.T("Try again"), URL: n.URL + "/start", Main: true}
+	upTo := l.T("Up to {amount} // that agents may spend", "amount", l.USD(max(c.Limits.GetMaxUsd()-c.SpentUsd, 0)))
+	again := needAct{Label: l.T("Try again"), URL: n.URL + "/start", UpTo: upTo, Main: true}
 	leave := needAct{Label: l.T("Leave it for now // a card: it goes to To do"), URL: n.URL + "/move", Name: "column", Value: boards.Todo}
 	switch c.WaitsFor {
 	case boards.WaitsQuestion:
@@ -226,7 +230,7 @@ func cardNeed(l *i18n.Locale, csrf string, c *prosav1.Card) *need {
 		n.Kind, n.Title = needsAnswer, n.Ask.Heading()
 	case boards.WaitsStuck:
 		n.Kind, n.Title, n.Quote = needsAnswer, l.T("{agent} does not get any further", "agent", c.WaitsAgent), render.Markdown(c.WaitsText)
-		n.Say = &askable{faceLine: faceLine{Name: c.WaitsAgent}}
+		n.Say = &askable{faceLine: faceLine{Name: c.WaitsAgent}, UpTo: upTo}
 		for _, a := range c.Agents {
 			if a.Name == c.WaitsAgent {
 				n.Say.ID = a.AgentId
@@ -273,6 +277,7 @@ func limitNeed(l *i18n.Locale, c *prosav1.Card, at string) (title string, acts [
 		title, more.Label = l.T("The {n} turns of this card are used up", "n", turns), l.T("Allow {n} more turns", "n", boards.DefaultTurns)
 		turns += boards.DefaultTurns
 	default: // several agents share what is left, and a machine has a limit too
+		more.UpTo = l.T("Up to {amount} // that agents may spend", "amount", l.USD(max(usd-c.SpentUsd, 0)))
 		title = l.T("{agent} used up what it had for this turn", "agent", c.WaitsAgent)
 	}
 	more.Value = strconv.FormatFloat(usd, 'f', 2, 64) + " " + strconv.Itoa(int(turns))
