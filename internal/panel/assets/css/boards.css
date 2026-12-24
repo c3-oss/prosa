@@ -181,6 +181,10 @@
   scrollbar-width: thin;
 }
 
+.board-cards:focus-visible {
+  outline-offset: -2px;
+}
+
 .board-rest {
   padding: 2px 6px;
 }

@@ -262,6 +262,18 @@
     if (lifted?.card.contains(ev.target) && ev.relatedTarget && !lifted.card.contains(ev.relatedTarget)) settle(true);
   });
 
+  // A card that goes to another column takes the keyboard along.
+  let last;
+  document.addEventListener('focusin', ev => {
+    const card = ev.target.closest('.board-card');
+    if (card) last = { id: card.id, on: ev.target.matches('.face-pick') ? '.face-pick' : '.board-open' };
+    else if (last && ev.target.matches('.board-cards')) {
+      const { id, on } = last, list = ev.target;
+      setTimeout(() => { if (document.activeElement === list) document.getElementById(id)?.querySelector(on)?.focus({ preventScroll: true }); });
+    }
+    if (!card) last = undefined;
+  });
+
   // --- only the cards of one agent ----------------------------------------------------------
   let only = '';
 

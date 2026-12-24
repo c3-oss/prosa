@@ -188,7 +188,7 @@
     release();
     held = { block, at };
     take();
-    if (!held.text || isShown(block, held.text)) return;
+    if (!held.text || isShown(block, held.text) || block.closest('[aria-haspopup][aria-expanded="true"]')) return;
     const row = block.offsetWidth > 400;
     if (isColor(block) || !at || !block.textContent.trim() || !row && performance.now() < cooled) return speak();
     held.timer = setTimeout(speak, row ? rowPause : pause);
