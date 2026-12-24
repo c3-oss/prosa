@@ -9,11 +9,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { enter, newTab, quit } from './browser.mjs';
+import { enter, newTab, quit, stopped } from './browser.mjs';
 
 const [before, after, folder = join(tmpdir(), 'prosa-pixels'), filter = ''] = process.argv.slice(2);
 if (!after) throw new Error('usage: node scripts/pixels.mjs <panel before> <panel after> [folder] [page filter]');
-const sizes = [[1440, 900], [390, 844]], themes = ['atlas', 'gruvbox'], shapes = ['sharp', 'round'], tabs = 4;
+const sizes = [[1440, 900], [390, 844]], themes = ['atlas', 'gruvbox'], shapes = ['sharp', 'round'], workers = 3;
 // The link to the gallery is new on purpose. Nothing moves while it is drawn.
 const still = '*, ::before, ::after { animation: none !important; transition: none !important; caret-color: transparent !important; } a[href="/design"] { display: none !important; }';
 
@@ -43,13 +43,17 @@ async function openTab(side) {
       })()`);
     },
     async shoot(theme, [width, height]) {
-      await say('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
+      const resize = tall => say('Emulation.setDeviceMetricsOverride', { width, height: tall, deviceScaleFactor: 1, mobile: width < 768 });
+      await resize(height);
       const tall = await run(`(async () => {
         document.documentElement.dataset.theme = '${theme}';
         for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
         return Math.min(6000, document.documentElement.scrollHeight);
       })()`);
-      return (await say('Page.captureScreenshot', { captureBeyondViewport: true, optimizeForSpeed: true, clip: { x: 0, y: 0, width, height: tall, scale: 1 } })).data;
+      // What lies outside the window is drawn too, but the bar of a phone may land anywhere.
+      await resize(tall);
+      await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      return (await say('Page.captureScreenshot', { optimizeForSpeed: true })).data;
     },
   };
 }
@@ -75,9 +79,9 @@ async function compare(a, b) {
 
 const found = [];
 let work = [], pairs = 0;
+let judge; // one tab compares the pictures of all
 async function worker() {
   const [old, now] = await Promise.all(sides.map(openTab));
-  const judge = await openTab({ base: before, jar: new Map() });
   return async () => {
     for (let job = work.shift(); job; job = work.shift()) {
       const began = Date.now();
@@ -91,7 +95,7 @@ async function worker() {
           const [a, b] = await Promise.all([old.shoot(theme, size), now.shoot(theme, size)]);
           times.push(Date.now() - began);
           if (a === b) continue;
-          const result = await judge.run(`(${compare})(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
+          const result = await (await judge).run(`(${compare})(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
           if (result.count) differ.push({ ...job, theme, width: size[0], ...result, a, b });
         }
       }
@@ -109,13 +113,13 @@ const choose = shape => Promise.all(sides.map(async side => {
   await side.post('/settings/shape', { shape });
   if (await shapeOf(side) !== shape) throw new Error(`${side.base} did not save the shape.`);
 }));
-const stopped = new Promise((_, reject) => { for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => reject(new Error('Stopped before the end.'))); });
 async function look() {
-  const workers = await Promise.all(Array.from({ length: tabs }, worker));
+  judge = newTab({ base: before, jar: new Map() });
+  const runs = await Promise.all(Array.from({ length: workers }, worker));
   for (const shape of shapes) {
     await choose(shape);
     work = pages.map(page => ({ page, shape }));
-    await Promise.all(workers.map(run => run()));
+    await Promise.all(runs.map(run => run()));
   }
 }
 try {

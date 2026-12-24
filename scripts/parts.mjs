@@ -3,7 +3,7 @@
 // the dev login and some sessions, and Google Chrome or Chromium (CHROME=path):
 //
 //   node scripts/parts.mjs http://localhost:7070
-import { enter, newTab, quit } from './browser.mjs';
+import { enter, newTab, quit, stopped } from './browser.mjs';
 
 const base = process.argv[2];
 if (!base) throw new Error('usage: node scripts/parts.mjs <address of the panel>');
@@ -16,7 +16,7 @@ async function person(side, name, [width, height]) {
   await say('Runtime.enable');
   await say('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
   const fail = what => wrong.push(`${name}, ${width} px: ${what}`);
-  const settle = () => run('new Promise(r => setTimeout(r, 250))');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 250)); // the page may be gone by then
   const codes = { Enter: 13, Escape: 27, Tab: 9, PageUp: 33, PageDown: 34, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39 };
   return {
     ...tab, fail, settle,
@@ -132,14 +132,14 @@ try {
       await p.is('nothing moves sideways', 'document.documentElement.scrollWidth <= innerWidth');
     } })),
   ];
-  await Promise.all(Array.from({ length: 6 }, async () => {
+  await Promise.race([stopped, Promise.all(Array.from({ length: 6 }, async () => {
     for (let job = work.shift(); job; job = work.shift()) {
       const p = await person(side, job.name, job.size);
       await job.flow(p).catch(err => p.fail(err.message));
       p.problems.forEach(p.fail);
-      await p.say('Page.close').catch(() => {});
+      await p.close();
     }
-  }));
+  }))]);
 } finally {
   await quit();
 }
