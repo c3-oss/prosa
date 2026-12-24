@@ -1417,5 +1417,9 @@ var esES = &Locale{
 
 		// a saved run that two people change
 		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguien cambió esta ejecución mientras tanto. Mírala antes de guardar la tuya encima.",
+
+		// changes on an earlier machine
+		"The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card.": "Los cambios de esta tarjeta están en la máquina que este tablero tenía antes. Decide sobre ellos cuando vuelva, o crea una tarjeta nueva.",
+		"{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here.":        "{machine}, que trabajó en esta tarjeta antes, también tiene cambios, en la rama {branch}. No están entre los que se ven aquí.",
 	},
 }

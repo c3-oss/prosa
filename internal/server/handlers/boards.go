@@ -659,7 +659,9 @@ func (h *BoardsHandler) CreateCard(ctx context.Context, req *connect.Request[pro
 			return err
 		}
 		if msg.RequestId != "" {
-			err := tx.QueryRow(ctx, `SELECT id FROM cards WHERE request_id = $1 AND board_id = $2`, msg.RequestId, board).Scan(&id)
+			err := tx.QueryRow(ctx, `
+				SELECT id, COALESCE((SELECT n.data->>'said' FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'made'), '') FROM cards c WHERE request_id = $1 AND board_id = $2
+			`, msg.RequestId, board).Scan(&id, &said)
 			if err == nil {
 				return errSame // the number that was taken goes back
 			}
@@ -682,11 +684,15 @@ func (h *BoardsHandler) CreateCard(ctx context.Context, req *connect.Request[pro
 		`, msg.RequestId, board, number, title, body, col, who.by, agent, run, freedom, usd, turns).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := note(ctx, tx, id, "made", who, "", noteData{To: col}, ""); err != nil {
+		made, err := note(ctx, tx, id, "made", who, "", noteData{To: col}, "")
+		if err != nil {
 			return err
 		}
 		if who.run != nil {
 			if said, err = h.startMade(ctx, tx, who, id, msg.ForAgent); err != nil {
+				return err
+			}
+			if err := keepSaid(ctx, tx, made, said); err != nil {
 				return err
 			}
 		}
@@ -700,6 +706,12 @@ func (h *BoardsHandler) CreateCard(ctx context.Context, req *connect.Request[pro
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.CreateCardResponse{Card: c.Card, Note: said}), nil
+}
+
+// keepSaid stores what the caller was told, for when the same request comes again.
+func keepSaid(ctx context.Context, tx pgx.Tx, id int64, said string) error {
+	_, err := tx.Exec(ctx, `UPDATE card_notes SET data = data || jsonb_build_object('said', $2::text) WHERE id = $1`, id, said)
+	return err
 }
 
 var errSame = errors.New("the same request again")

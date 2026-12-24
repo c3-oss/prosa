@@ -1003,6 +1003,10 @@ func TestADeletedSkillStaysDeleted(t *testing.T) {
 	_, err := l.crew.RemoveSkill(l.ctx, connect.NewRequest(&prosav1.RemoveSkillRequest{Name: "tidy"}))
 	require.NoError(t, err)
 	require.ErrorContains(t, save("Two.", 1), "deleted the skill tidy")
+	_, err = l.crew.GetSkill(l.ctx, connect.NewRequest(&prosav1.GetSkillRequest{Name: "tidy"}))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	_, err = l.crew.GetSkill(l.ctx, connect.NewRequest(&prosav1.GetSkillRequest{Name: "tidy", Version: 1}))
+	require.NoError(t, err, "a run from before still shows what it used")
 	require.NoError(t, save("Two.", 0), "a new one may have the name")
 }
 
@@ -1158,4 +1162,133 @@ func TestAnOldAnswerIsNoAnswer(t *testing.T) {
 	l.ends(o, runs.Done, "", 0.1)
 	l.ends(l.start(), runs.Done, "", 0.1)
 	require.Contains(t, l.start().Message.Body, "It ended without a comment")
+}
+
+// moveToLaptop puts the board on another machine while the first is off the list.
+func (l *boardLab) moveToLaptop() {
+	l.t.Helper()
+	_, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(l.t, err)
+	l.forget()
+	_, err = l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Id: "shop", Name: "Shop", DeviceId: "laptop", Folder: "/w/shop"}))
+	require.NoError(l.t, err)
+}
+
+func TestChangesStayWithTheirMachine(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Scout asked"))
+	o := l.start()
+	l.changed(ref, runs.ReviewOpen, "")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	l.moveToLaptop()
+	require.ErrorContains(t, l.comment(ref, "Go on.", "Scout"), "are on the machine that this board had before")
+	require.ErrorContains(t, l.control(ref, runs.OrderKeep), "does not take runs")
+
+	// It comes back, and its changes can be decided about there.
+	l.poll(t)
+	require.NoError(t, l.control(ref, runs.OrderKeep))
+	require.Equal(t, runs.OrderKeep, l.poll(t)[0].Kind)
+	l.changed(ref, runs.ReviewKept, "")
+	require.NoError(t, l.comment(ref, "Go on.", "Scout"))
+}
+
+func TestLateChangesOfAnEarlierMachine(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	first := l.start()
+	l.ends(first, runs.Done, "Done.", 0.1)
+	l.moveToLaptop()
+	require.NoError(t, l.comment(ref, "Go on.", "Builder"))
+	res, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(t, err)
+	require.Len(t, res.Msg.Orders, 1)
+	o := res.Msg.Orders[0]
+	report := func(state string) {
+		l.seq++
+		_, err := l.other.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{Run: &prosav1.Run{Id: o.Run.Id, State: state, OwnCopy: true}, MessageId: o.Message.Id, Seq: l.seq}))
+		require.NoError(t, err)
+	}
+	report(runs.Running)
+	l.seq++
+	_, err = l.other.ReportCard(l.ctx, connect.NewRequest(&prosav1.ReportCardRequest{Work: &prosav1.CardWork{Card: "shop/1", Branch: "prosa/new", Review: runs.ReviewOpen}, Seq: l.seq}))
+	require.NoError(t, err)
+
+	l.changed(ref, runs.ReviewKept, "")
+	require.Equal(t, runs.ReviewOpen, l.read(ref).Card.Review, "an older decision is not about these")
+	for range 2 {
+		l.changed(ref, runs.ReviewOpen, "")
+	}
+	got := l.read(ref)
+	require.Equal(t, "prosa/new", got.Card.Branch)
+	halts := 0
+	for _, n := range got.Notes {
+		if n.Kind == "halted" {
+			require.Contains(t, n.Body, "has changes too, on the branch prosa/x")
+			halts++
+		}
+	}
+	require.Equal(t, 1, halts)
+	report(runs.Done)
+	require.Contains(t, l.read(ref).Card.WaitsText, "worked on this card before")
+}
+
+func TestACardThatComesBackLeavesItsFirstCardAlone(t *testing.T) {
+	l := newBoardLab(t)
+	ref, lim := l.newCard("Root"), limits()
+	lim.MayStart = true
+	require.NoError(t, l.give(ref, lim, "Builder now", "Reviewer asked"))
+	o := l.start()
+	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Part", ForAgent: "Reviewer"}))
+	require.NoError(t, err)
+	part := &prosav1.CardRef{BoardId: "shop", Number: made.Msg.Card.Number}
+	l.ends(o, runs.Done, "Done.", 0.1)
+	r := l.poll(t)[0]
+	require.Equal(t, "Part", r.Run.CardTitle)
+	_, err = l.pool.Exec(l.ctx, `UPDATE cards SET halt = 'failed', halt_text = 'It broke.', col = 'blocked' WHERE number = $1`, ref.Number)
+	require.NoError(t, err)
+	l.older("13 hours")
+	require.Empty(t, l.poll(t))
+	require.NoError(t, l.control(part, "remove"))
+	before := l.read(ref).Card
+	require.Equal(t, boards.WaitsFailed, before.WaitsFor)
+	l.began(r)
+	require.Equal(t, runs.Running, l.read(part).Card.Agents[0].State)
+	after := l.read(ref).Card
+	require.Equal(t, before.WaitsFor, after.WaitsFor)
+	require.Equal(t, before.Column, after.Column)
+}
+
+func TestARepeatedNewCardSaysAgainWhatBecameOfIt(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Scout asked"))
+	o := l.start()
+	for range 2 {
+		res, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Doors", ForAgent: "Scout", RequestId: "once"}))
+		require.NoError(t, err)
+		require.Contains(t, res.Msg.Note, "does not start by itself")
+	}
+}
+
+func TestAnEndWithoutABeginning(t *testing.T) {
+	for state, col := range map[string]string{runs.Done: boards.Done, runs.Failed: boards.Blocked} {
+		l := newBoardLab(t)
+		ref := l.newCard("Rooms")
+		require.NoError(t, l.give(ref, limits(), "Scout now"))
+		o := l.poll(t)[0]
+		require.Equal(t, boards.Backlog, l.read(ref).Card.Column)
+		l.ends(o, state, "There are three.", 0.1)
+		require.Equal(t, col, l.read(ref).Card.Column)
+	}
+
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Scout now"))
+	o := l.poll(t)[0]
+	_, err := l.boards.MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: boards.Todo, AskedBy: "Marlow"}))
+	require.NoError(t, err)
+	l.ends(o, runs.Done, "There are three.", 0.1)
+	require.Equal(t, boards.Todo, l.read(ref).Card.Column, "the person's move wins")
 }

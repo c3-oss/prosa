@@ -240,6 +240,8 @@ var problems = sayings(
 	i18n.Msg("{agent} is at work on this card. Stop it first."),
 	i18n.Msg("Agents are at work on this card already."),
 	i18n.Msg("{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent."),
+	i18n.Msg("The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card."),
+	i18n.Msg("{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here."),
 	i18n.Msg("This card was deleted while nobody knew if an agent had started on it. It had, so the card is back."),
 	i18n.Msg("Somebody deleted the skill {name} in the meantime. If you still want it, make a new one."),
 	i18n.Msg("Agents are at work on this card. Stop them first."),

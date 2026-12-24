@@ -285,9 +285,10 @@ func scanSkill(row pgx.Row) (*prosav1.Skill, error) {
 	return s, nil
 }
 
-// readSkill returns one version of a skill, or the newest with 0.
+// readSkill returns one version of a skill, or the newest with 0. A deleted one
+// has no newest version, and what used it can still read its own.
 func readSkill(ctx context.Context, q querier, name string, version int32) (*prosav1.Skill, error) {
-	s, err := scanSkill(q.QueryRow(ctx, skillQuery+` WHERE s.id = $1 AND v.version = CASE WHEN $2 = 0 THEN s.version ELSE $2 END`, name, version))
+	s, err := scanSkill(q.QueryRow(ctx, skillQuery+` WHERE s.id = $1 AND v.version = CASE WHEN $2 = 0 THEN s.version ELSE $2 END AND ($2 > 0 OR s.removed_at IS NULL)`, name, version))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("there is no skill called %s", name))
 	}

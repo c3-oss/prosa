@@ -103,6 +103,14 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 	if device == "" || folder == "" {
 		return refused("choose where the agents of this project work: a machine and a folder")
 	}
+	// A second copy somewhere else would take the place of the first one here.
+	if c.Review == runs.ReviewOpen {
+		if with, err := writtenOn(ctx, tx, id); err != nil {
+			return err
+		} else if with != "" && with != device {
+			return refused("the changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card")
+		}
+	}
 	m, err := h.machineIn(ctx, tx, device)
 	if err != nil {
 		return err
@@ -401,10 +409,8 @@ func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[pr
 			if said, err = h.ask(ctx, tx, id, who, asked, body, msg.ComesBack); err != nil {
 				return err
 			}
-			if said != "" { // for when the same request comes again
-				if _, err := tx.Exec(ctx, `UPDATE card_notes SET data = data || jsonb_build_object('said', $2::text) WHERE id = $1`, written, said); err != nil {
-					return err
-				}
+			if err := keepSaid(ctx, tx, written, said); err != nil {
+				return err
 			}
 		}
 		c, err := h.card(ctx, tx, id)
@@ -811,8 +817,27 @@ func (h *RunsHandler) afterReport(ctx context.Context, tx pgx.Tx, id int64, msg 
 		if err := h.turnEnded(ctx, tx, id, msg); err != nil {
 			return err
 		}
+		if msg.Run.State == runs.Done {
+			if err := h.wasAtWork(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 	}
 	return h.rule(ctx, tx, id)
+}
+
+// wasAtWork takes a card through In progress when the end of a turn is the first
+// thing that its machine could tell.
+func (h *RunsHandler) wasAtWork(ctx context.Context, tx pgx.Tx, id int64) error {
+	var placed bool
+	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil || placed {
+		return err
+	}
+	c, err := h.card(ctx, tx, id)
+	if err != nil || c.Column != boards.Backlog && c.Column != boards.Todo {
+		return err
+	}
+	return h.moveTo(ctx, tx, c, boards.Doing, 0, prosaItself, "")
 }
 
 func (h *RunsHandler) turnEnded(ctx context.Context, tx pgx.Tx, id int64, msg *prosav1.ReportRequest) error {
@@ -1260,6 +1285,14 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err != nil {
 			return err
 		}
+		if with, err := writtenOn(ctx, tx, id); err != nil {
+			return err
+		} else if with != "" && with != device {
+			if w.Review != runs.ReviewOpen || !there {
+				return nil
+			}
+			return h.changesElsewhere(ctx, tx, id, device, w.Branch)
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE cards SET branch = $2, review = $3, files_changed = $4, lines_added = $5, lines_removed = $6, problem = $7,
 			       changes = CASE WHEN $8 THEN $9::jsonb ELSE changes END, seq = $10,
@@ -1275,6 +1308,41 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.ReportCardResponse{}), nil
+}
+
+// writtenOn is the machine where an agent of the card could last change
+// something, or empty. The changes to decide about are there.
+func writtenOn(ctx context.Context, tx pgx.Tx, id int64) (device string, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT r.device_id FROM runs r JOIN run_messages m ON m.run_id = r.id
+			WHERE r.card_id = $1 AND m.started_at IS NOT NULL AND m.freedom <> 'look' ORDER BY m.id DESC LIMIT 1), '')
+	`, id).Scan(&device)
+	return device, err
+}
+
+// changesElsewhere stops a card once over changes that an earlier machine turns
+// out to have. A card has one review, and it is about those of the newest one.
+func (h *RunnerHandler) changesElsewhere(ctx context.Context, tx pgx.Tx, id int64, device, branch string) error {
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(NULLIF(friendly_name, ''), hostname) FROM devices WHERE id = $1`, device).Scan(&name); err != nil {
+		return err
+	}
+	why := fmt.Sprintf("%s, which worked on this card before, has changes too, on the branch %s. They are not among the ones here.", name, branch)
+	var known bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM card_notes WHERE card_id = $1 AND kind = 'halted' AND body = $2)`, id, why).Scan(&known); err != nil || known {
+		return err
+	}
+	c, err := h.card(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if c.halt == "" || c.halt == boards.WaitsStuck {
+		return h.haltFor(ctx, tx, id, why)
+	}
+	if _, err := note(ctx, tx, id, "halted", prosaItself, why, noteData{To: boards.WaitsFailed}, ""); err != nil {
+		return err
+	}
+	return tellCard(ctx, tx, c.BoardId, c.Number)
 }
 
 // cardControls are the decisions about cards that a machine has not done yet.
@@ -1328,11 +1396,15 @@ func (h *RunsHandler) backOnBoard(ctx context.Context, tx pgx.Tx, id int64, mess
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE cards SET removed_at = NULL, halt = '', halt_text = '', halt_agent = NULL, placed_by_you = FALSE
-		WHERE (id = $1 OR id = (SELECT root_id FROM cards WHERE id = $1)) AND EXISTS (
+		WHERE id = $1 AND EXISTS (
 			SELECT 1 FROM run_messages m JOIN runs r ON r.id = m.run_id
 			WHERE r.card_id = $1 AND m.outcome = 'interrupted' AND m.started_at IS NULL AND ($2::bigint[] IS NULL OR m.id = ANY($2)))
 	`, id, messages)
 	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	// It uses the limits of its first card, so that one has to be there too.
+	if _, err := tx.Exec(ctx, `UPDATE cards SET removed_at = NULL WHERE id = (SELECT root_id FROM cards WHERE id = $1) AND removed_at IS NOT NULL`, id); err != nil {
 		return false, err
 	}
 	return true, h.haltFor(ctx, tx, id, "This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.")

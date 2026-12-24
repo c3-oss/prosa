@@ -273,9 +273,15 @@ func (r *Runner) take(ctx context.Context, o *prosav1.RunOrder) bool {
 	if o.Run == nil && o.Card != nil {
 		switch o.Kind {
 		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
-			if c, err := r.card(o.Card.Card); err == nil {
-				return c.settle(ctx, o.Kind, o.AskedBy)
+			if _, err := cardName(o.Card.Card); err != nil {
+				return true
 			}
+			c, err := r.card(o.Card.Card)
+			if err != nil { // the server keeps the order until this machine can read it
+				r.Log.Error("a decision about a card has to wait", "card", o.Card.Card, "err", err)
+				return false
+			}
+			return c.settle(ctx, o.Kind, o.AskedBy)
 		}
 		return true
 	}

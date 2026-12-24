@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -156,7 +157,7 @@ func (p *Panel) handleSaveBoard(w http.ResponseWriter, r *http.Request) {
 
 const (
 	shownDone    = 30
-	allShownDone = 1000
+	allShownDone = math.MaxInt32
 )
 
 func (p *Panel) handleBoard(w http.ResponseWriter, r *http.Request) { p.drawBoard(w, r, 0) }

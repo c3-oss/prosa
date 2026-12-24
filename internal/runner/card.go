@@ -409,6 +409,10 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 			})
 		}
 		c.git.Unlock()
+		if err != nil && review != "" { // what was decided is done
+			c.r.Log.Warn("the copy of a card stays", "copy", rec.Work.Copy, "err", err)
+			err = nil
+		}
 		c.mu.Lock()
 		c.settling, c.rec.Order, c.rec.Reported = false, "", false
 		if err != nil {

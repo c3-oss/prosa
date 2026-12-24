@@ -278,6 +278,40 @@ func TestDecisionsAboutWhatIsNotThere(t *testing.T) {
 	require.Contains(t, l.wait("builder001", in(runs.Failed)).Run.Error, "cannot tell which card")
 }
 
+func TestADecisionWaitsForARecordThatCannotBeRead(t *testing.T) {
+	l := newLab(t, nil)
+	l.give("shop/1", "builder001", "Builder", runs.Edit, "write b.txt two")
+	l.waitCard("shop/1", review(runs.ReviewOpen))
+	l.wait("builder001", in(runs.Done))
+	l.stop()
+	file := filepath.Join(l.home, "prosa", "runner", "cards", "shop-1.json")
+	body, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(file, []byte("{"), 0o600))
+	l.start()
+	l.decide("shop/1", runs.OrderKeep)
+	require.Never(t, func() bool { l.s.mu.Lock(); defer l.s.mu.Unlock(); return len(l.s.orders) == 0 }, 2*time.Second, 50*time.Millisecond)
+	require.NoError(t, os.WriteFile(file, body, 0o600))
+	l.waitCard("shop/1", review(runs.ReviewKept))
+	require.FileExists(t, filepath.Join(l.repo, "b.txt"))
+}
+
+func TestADecisionAboutACardStandsWhenTheCopyCannotGo(t *testing.T) {
+	l := newLab(t, nil)
+	l.give("shop/1", "builder001", "Builder", runs.Edit, "write b.txt two")
+	l.waitCard("shop/1", review(runs.ReviewOpen))
+	l.wait("builder001", in(runs.Done))
+	copies, err := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*-shop-1"))
+	require.NoError(t, err)
+	require.Len(t, copies, 1)
+	l.git("worktree", "lock", copies[0])
+	l.decide("shop/1", runs.OrderKeep)
+	require.Empty(t, l.waitCard("shop/1", review(runs.ReviewKept)).Work.Problem)
+	l.give("shop/1", "builder002", "Builder", runs.Edit, "write c.txt three")
+	l.wait("builder002", in(runs.Done))
+	l.waitCard("shop/1", review(runs.ReviewOpen))
+}
+
 func TestTheLimitOnACard(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("builder001", runs.Look, "say one\nsay two\nsleep 60000", func(o *prosav1.RunOrder) {

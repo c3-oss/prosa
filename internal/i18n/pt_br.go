@@ -1409,5 +1409,9 @@ var ptBR = &Locale{
 
 		// a saved run that two people change
 		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguém mudou esta execução enquanto isso. Veja como ela está antes de salvar a sua por cima.",
+
+		// changes on an earlier machine
+		"The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card.": "As mudanças deste cartão estão na máquina que este quadro tinha antes. Decida sobre elas quando ela voltar, ou crie um cartão novo.",
+		"{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here.":        "{machine}, que trabalhou neste cartão antes, também tem mudanças, no branch {branch}. Elas não estão entre as que aparecem aqui.",
 	},
 }
