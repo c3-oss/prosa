@@ -687,8 +687,7 @@ header.sheet-head h2 {
   text-overflow: ellipsis;
 }
 
-span.line:hover,
-div.line:not(.line-heads):hover {
+span.line:hover {
   background: none;
 }
 

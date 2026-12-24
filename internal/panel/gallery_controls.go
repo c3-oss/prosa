@@ -191,17 +191,18 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "filters", Name: "Filter row", Also: "menu, search, window of time", Group: group, Defines: []string{"filters"},
+			ID: "filters", Name: "Filter row", Also: "menu, search, window of time", Group: group, Defines: []string{"filters", "who-menu"},
 			To:    "choose what a page is about",
 			When:  "On every page of data, under its title: the window of time, a menu per dimension and a chip per filter that is on.",
 			Not:   "Settings, or a choice that is only about how the page looks (segments).",
-			Write: "Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a <button class=\"menu-option\">.",
+			Write: "Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a <button class=\"menu-option\">. Where others are seen too, newPageFilters adds the menu of whose sessions the page is about.",
 			Keys:  [][2]string{{"Enter or Space", "opens a menu, and ticks an option"}, {"Esc", "closes the menu"}},
 			Hears: "“Agent: All agents” and “collapsed” on a menu, then a group of checkboxes.",
 			Examples: []example{
 				{Name: "Nothing chosen", Markup: `{{template "filters" .}}`, Data: sampleFilters(false, 6)},
 				{Name: "With filters on", Markup: `<header class="head">{{template "filters" .}}</header>`, Data: sampleFilters(true, 6)},
 				{Name: "Very many", Note: "A menu of more than twelve has a find box.", Markup: `{{template "filters" .}}`, Data: sampleFilters(false, 60)},
+				{Name: "With the sessions of others", Note: "Whose sessions comes first, because it changes what all the others are about.", Markup: `{{template "filters" .}}`, Data: sampleWhose},
 				{Name: "A menu, open", Held: true, Markup: `<div class="menus"><details class="menu" data-popup open>
   <summary><span class="menu-value">{{t "All agents"}}</span>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop"><div class="menu-list" role="group" aria-label="{{t "Agent"}}">
@@ -361,6 +362,21 @@ func sampleDevices(n int) func(*i18n.Locale) any {
 		}
 		return out
 	}
+}
+
+// sampleWhose is the filter row of someone who sees the sessions of a team.
+func sampleWhose(l *i18n.Locale) any {
+	out := sampleFilters(false, 6)(l).(pageFilters)
+	link := func(name string) choice { return choice{Label: name, URL: "#"} }
+	out.Who = &whoMenu{
+		Summary: "Payments", Active: true,
+		Groups: []whoGroup{
+			{Choices: []choice{link(l.T(ownName)), link(l.T("Everyone you see"))}},
+			{Label: l.T("Teams"), Choices: []choice{{Label: "Payments", URL: "#", Current: true}}},
+			{Label: l.T("People"), Choices: []choice{link("Ines Duarte"), {Label: "Kenji Watanabe", URL: "#", Note: l.T("figures // what is seen of a person")}}},
+		},
+	}
+	return out
 }
 
 func sampleFilters(on bool, projects int) func(*i18n.Locale) any {

@@ -315,7 +315,7 @@ No screen has it yet.
 - **Use it:** On every page of data, under its title: the window of time, a menu per dimension and a chip per filter that is on.
 - **Also called:** menu, search, window of time
 - **Not for:** Settings, or a choice that is only about how the page looks (segments).
-- **Write it:** Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a &lt;button class="menu-option"&gt;.
+- **Write it:** Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a &lt;button class="menu-option"&gt;. Where others are seen too, newPageFilters adds the menu of whose sessions the page is about.
 - **Keys:** Enter or Space opens a menu, and ticks an option; Esc closes the menu.
 - **Heard:** “Agent: All agents” and “collapsed” on a menu, then a group of checkboxes.
 
@@ -466,6 +466,7 @@ No screen has it yet.
 | say what a page is about | [Page head](#page-head) |
 | hold a chart, a table or a list | [Sheet](#sheet) |
 | say why there is nothing, and what to do next | [Empty](#empty) |
+| start sending sessions | [Connect a computer](#connect-a-computer) |
 | say how something ended | [Notice](#notice) |
 | mark a kind, a count or a state | [Tag](#tag) |
 | list what is known about one thing | [Facts](#facts) |
@@ -526,6 +527,19 @@ No screen has it yet.
 <p class="empty">{{t "Nothing in this window."}}</p>
 {{/* A note under a list */}}
 <p class="note">{{t "No tool calls recorded."}}</p>
+```
+
+### Connect a computer
+
+- **Use it:** On a page that is empty because the person has no device yet.
+- **Also called:** onboarding, first steps, install
+- **Not for:** A page that is empty because of its filters (empty).
+- **Write it:** Build it with Panel.connect, which gives nothing once there is a device.
+- **Heard:** Its title, then the steps as a numbered list.
+
+```html
+{{/* At rest */}}
+{{template "connect" .}}
 ```
 
 ### Notice
