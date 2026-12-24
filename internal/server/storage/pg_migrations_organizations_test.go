@@ -15,7 +15,7 @@ import (
 )
 
 // An installation with data moves to organizations by itself, keeps everything,
-// still takes what a server from before writes, and can go back.
+// takes nothing more from a server from before, and can go back.
 func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	dbURL := os.Getenv("PROSA_TEST_PG_URL")
 	if dbURL == "" {
@@ -77,12 +77,15 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 
 	applyServerMigration(t, ctx, pool, up)
 	require.Equal(t, before, all())
-	exec(session("late")) // from a server that has not been replaced yet
+	for _, id := range []string{"late", "one"} { // from a server that has not been replaced
+		_, err = pool.Exec(ctx, session(id)+` ON CONFLICT (id) DO UPDATE SET raw_hash = EXCLUDED.raw_hash`)
+		require.ErrorContains(t, err, "organization_id")
+	}
+	require.Equal(t, before, all())
 	var owners string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(DISTINCT organization_id || ' ' || person_id || ' ' || private, ',') FROM sessions`).Scan(&owners))
 	require.Equal(t, "org-1 person-1 false", owners)
 
-	withLate := all()
 	body, err := fs.ReadFile(migrations.FS, down)
 	require.NoError(t, err)
 
@@ -113,7 +116,7 @@ func TestOrganizationsMigrationKeepsEverything(t *testing.T) {
 	_, err = pool.Exec(ctx, string(body))
 	require.ErrorContains(t, err, "shows the sessions of everyone")
 	exec(`SET prosa.show_everything = 'yes'; ` + string(body))
-	require.Equal(t, withLate, all())
+	require.Equal(t, before, all())
 	exec(session("back"))
 	applyServerMigration(t, ctx, pool, up)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT string_agg(DISTINCT organization_id || ' ' || person_id || ' ' || private, ',') FROM sessions`).Scan(&owners))

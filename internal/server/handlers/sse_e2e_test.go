@@ -54,7 +54,7 @@ type execer interface {
 func pushRow(t *testing.T, ctx context.Context, db execer, id string) {
 	t.Helper()
 	_, err := db.Exec(ctx, `WITH pushed AS (
-			INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size) VALUES ($1, 'codex', 'device-a', now(), now(), '', '', 0)
+			INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id) VALUES ($1, 'codex', 'device-a', now(), now(), '', '', 0, 'org-1', 'person-1')
 			ON CONFLICT (id) DO UPDATE SET raw_hash = EXCLUDED.raw_hash
 		) INSERT INTO sync_state(session_id, last_hash, last_synced_at) VALUES ($1, '', now()) ON CONFLICT (session_id) DO UPDATE SET last_synced_at = now()`, id)
 	require.NoError(t, err)

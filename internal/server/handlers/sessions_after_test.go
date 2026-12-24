@@ -28,7 +28,7 @@ func TestListContinuesAfterASession(t *testing.T) {
 		if i > 4 {
 			start = at.Add(-time.Duration(i) * time.Second)
 		}
-		_, err := pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size) VALUES ($1, 'codex', 'device-a', $2, $2, '', '', 0)`, fmt.Sprintf("s%d", i), start)
+		_, err := pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id) VALUES ($1, 'codex', 'device-a', $2, $2, '', '', 0, 'org-1', 'person-1')`, fmt.Sprintf("s%d", i), start)
 		require.NoError(t, err)
 	}
 	mux := http.NewServeMux()

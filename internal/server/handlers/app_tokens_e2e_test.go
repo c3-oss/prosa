@@ -33,8 +33,8 @@ func TestAppTokenCanReadAnalyticsOnly(t *testing.T) {
 	_, err = pool.Exec(ctx, `
 		INSERT INTO sessions(
 			id, agent, device_id, started_at, last_activity_at,
-			raw_uri, raw_hash, raw_size
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			raw_uri, raw_hash, raw_size, organization_id, person_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'org-1', 'person-1')
 	`, "s1", "codex", "device-a", started, started.Add(time.Minute),
 		"s3://bucket/raw", hex.EncodeToString(rawSum[:]), 11)
 	require.NoError(t, err)

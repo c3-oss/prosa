@@ -27,9 +27,6 @@ UPDATE devices SET revoked_at = NOW() WHERE revoked_at IS NULL AND person_id <> 
 DELETE FROM app_tokens WHERE person_id <> 'person-1';
 DELETE FROM auth_codes WHERE person_id <> 'person-1';
 
-DROP TRIGGER IF EXISTS prosa_sessions_owner ON sessions;
-DROP FUNCTION IF EXISTS prosa_session_owner();
-
 ALTER TABLE sessions DROP COLUMN private, DROP COLUMN person_id, DROP COLUMN organization_id;
 ALTER TABLE devices DROP COLUMN private_before, DROP COLUMN person_id, DROP COLUMN organization_id;
 ALTER TABLE app_tokens DROP COLUMN person_id, DROP COLUMN organization_id;

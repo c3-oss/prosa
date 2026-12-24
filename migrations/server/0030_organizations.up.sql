@@ -139,16 +139,3 @@ ALTER TABLE sessions ALTER COLUMN organization_id DROP DEFAULT;
 ALTER TABLE sessions ALTER COLUMN person_id DROP DEFAULT;
 ALTER TABLE sessions ADD FOREIGN KEY (organization_id, person_id) REFERENCES organization_people(organization_id, person_id);
 CREATE INDEX sessions_owner_started_idx ON sessions(organization_id, person_id, started_at DESC, id);
-
--- A server from before this migration does not name the owner of a session. It
--- is the one of the device.
-CREATE FUNCTION prosa_session_owner() RETURNS trigger AS $$
-BEGIN
-  IF NEW.organization_id IS NULL OR NEW.person_id IS NULL THEN
-    SELECT organization_id, person_id INTO NEW.organization_id, NEW.person_id FROM devices WHERE id = NEW.device_id;
-  END IF;
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-CREATE TRIGGER prosa_sessions_owner BEFORE INSERT ON sessions
-FOR EACH ROW EXECUTE FUNCTION prosa_session_owner();
