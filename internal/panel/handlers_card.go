@@ -216,7 +216,12 @@ func (p *Panel) handleMakeCard(w http.ResponseWriter, r *http.Request) {
 	}
 	card := resp.Msg.Card
 	ref, to := &prosav1.CardRef{BoardId: card.BoardId, Number: card.Number}, boardURL(board)
-	// The card is there from here on, and sending the form again finds it.
+	// The card is there from here on, and sending the form again finds it, maybe
+	// with other words.
+	if err := p.writeAgain(r, ref, card); err != nil {
+		refuse(err)
+		return
+	}
 	if len(agents) > 0 {
 		if err := p.assignOnly(r, ref, card, agents); err != nil {
 			refuse(err)
@@ -230,6 +235,22 @@ func (p *Panel) handleMakeCard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.settled(w, r, to)
+}
+
+// writeAgain brings a card that an earlier try made to what the form says now.
+func (p *Panel) writeAgain(r *http.Request, ref *prosav1.CardRef, card *prosav1.Card) error {
+	form, by := r.PostForm, p.whoAsks(r)
+	plain := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	if title, body := plain(form.Get("title")), plain(form.Get("body")); title != card.Title || body != plain(card.Body) {
+		if _, err := p.clients.Boards.EditCard(r.Context(), connect.NewRequest(&prosav1.EditCardRequest{Card: ref, Version: card.Version, Title: &title, Body: &body, AskedBy: by})); err != nil {
+			return err
+		}
+	}
+	if to := form.Get("column"); to != "" && to != card.Column {
+		_, err := p.clients.Boards.MoveCard(r.Context(), connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: to, AskedBy: by}))
+		return err
+	}
+	return nil
 }
 
 func (p *Panel) handleCardText(w http.ResponseWriter, r *http.Request, ref *prosav1.CardRef) {

@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -28,8 +29,9 @@ type fakeBoards struct {
 	notes  []*prosav1.CardNote
 	files  []*prosav1.RunChange
 	refuse error
-	got    any   // the last request that changes something
-	all    []any // and every one before it
+	made   *prosav1.Card // by the same form before
+	got    any           // the last request that changes something
+	all    []any         // and every one before it
 }
 
 func (f *fakeBoards) ListBoards(context.Context, *connect.Request[prosav1.ListBoardsRequest]) (*connect.Response[prosav1.ListBoardsResponse], error) {
@@ -72,7 +74,11 @@ func (f *fakeBoards) SaveBoard(_ context.Context, req *connect.Request[prosav1.S
 }
 
 func (f *fakeBoards) CreateCard(_ context.Context, req *connect.Request[prosav1.CreateCardRequest]) (*connect.Response[prosav1.CreateCardResponse], error) {
-	return did(f, req, &prosav1.CreateCardResponse{Card: &prosav1.Card{BoardId: req.Msg.BoardId, Number: 9, Title: req.Msg.Title}})
+	card := &prosav1.Card{BoardId: req.Msg.BoardId, Number: 9, Title: req.Msg.Title, Body: strings.ReplaceAll(req.Msg.Body, "\r\n", "\n"), Column: cmp.Or(req.Msg.Column, boards.Backlog), Version: 1}
+	if f.made != nil {
+		card = f.made
+	}
+	return did(f, req, &prosav1.CreateCardResponse{Card: card})
 }
 
 // AssignCard changes the card, so that the next one who asks sees it.
@@ -354,7 +360,17 @@ func TestANewCard(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/boards/dungeon/new", form, false).Code)
 	require.Equal(t, runs.OrderStart, f.got.(*prosav1.ControlCardRequest).Action)
 
-	f.all = nil
+	// Sent again after a start that was refused, with other words.
+	f.all, f.made = nil, &prosav1.Card{BoardId: "dungeon", Number: 9, Title: "Rat", Body: "Brown", Column: boards.Backlog, Version: 1}
+	form.Set("body", "Brown\r\nand quick")
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/boards/dungeon/new", form, false).Code)
+	edit := f.all[1].(*prosav1.EditCardRequest)
+	require.Equal(t, []string{"Rats", "Brown\nand quick"}, []string{*edit.Title, *edit.Body})
+	require.EqualValues(t, 1, edit.Version)
+	require.Equal(t, boards.Todo, f.all[2].(*prosav1.MoveCardRequest).Column)
+	require.Equal(t, runs.OrderStart, f.got.(*prosav1.ControlCardRequest).Action, "the start comes last")
+
+	f.all, f.made = nil, nil
 	form.Del("agent")
 	rec := postForm(t, p, "/boards/dungeon/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
