@@ -157,6 +157,8 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | figures (what a rule lets see) | números | cifras |
 | Only you | Só você | Solo tú |
 | app token | token de acesso | token de acceso |
+| appearance | aparência | apariencia |
+| account | conta | cuenta |
 | revoke | revogar | revocar |
 | log out | sair | cerrar sesión |
 | estimated | estimado | estimado |

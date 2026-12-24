@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -13,17 +14,9 @@ import (
 	"github.com/c3-oss/prosa/internal/i18n"
 )
 
-// handleSettings renders the owner settings page. The cookie is already
-// validated by requireSession, so FromRequest should always succeed here.
-func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, "settings", p.settingsData(r, "", trouble{}))
-}
-
-func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appTokenTrouble trouble) map[string]any {
-	l, email := langOf(r), ""
-	if s, ok := p.cookie.FromRequest(r); ok {
-		email = s.Email
-	}
+// handleAppearance is what the panel looks like for its owner.
+func (p *Panel) handleAppearance(w http.ResponseWriter, r *http.Request) {
+	l, email := langOf(r), p.whoIs(r).Email
 	prefs, unread := p.preferencesFor(r.Context(), email)
 	defaultWindow := defaultWindowFromPrefs(prefs)
 	if unread == nil {
@@ -32,56 +25,20 @@ func (p *Panel) settingsData(r *http.Request, newAppTokenSecret string, appToken
 	if unread != nil {
 		slog.Warn("preferences.get failed", "email", email, "err", unread)
 	}
-	appTokens, err := p.appTokens(r.Context(), l)
-	noTokens := "" // why there is no list
-	if err != nil {
-		slog.Error("app_tokens.list failed", "err", err)
-		noTokens = err.Error()
-	}
-	return map[string]any{
-		"Title":           l.T("Settings"),
-		"Nav":             "settings",
-		"Email":           email,
-		"CSRF":            p.csrfFromRequest(r),
-		"Themes":          Themes,
-		"Shapes":          Shapes,
-		"DefaultWindow":   defaultWindow,
-		"Windows":         windowChoices(l, defaultWindow),
-		"AppTokens":       appTokens,
-		"NewAppToken":     newAppTokenSecret,
-		"AppTokenTrouble": appTokenTrouble,
-		"NoTokens":        noTokens,
-		"Language":        p.savedLanguage(r),
-		"Languages":       p.offeredLanguages(r),
-		"Browser":         i18n.Match(r.Header.Get("Accept-Language")),
-		"Unread":          unread != nil, // the defaults would look like choices
-		"Organization":    organizationSetting(l, viewerFrom(r.Context())),
-		"Notice":          doneText(l, r.URL.Query()),
-	}
+	p.drawSettings(w, r, "appearance", "appearance", map[string]any{
+		"Themes":        Themes,
+		"Shapes":        Shapes,
+		"DefaultWindow": defaultWindow,
+		"Windows":       windowChoices(l, defaultWindow),
+		"Language":      p.savedLanguage(r),
+		"Languages":     p.offeredLanguages(r),
+		"Browser":       i18n.Match(r.Header.Get("Accept-Language")),
+		"Unread":        unread != nil, // the defaults would look like choices
+	})
 }
 
-// organizationView is what Settings says of the organization the viewer is in.
-type organizationView struct {
-	Name, Role                  string
-	Shared, CanStart, CanDelete bool
-	Named                       bool
-	Typed                       string // the name to type, without whose it is
-}
-
-// organizationSetting is nil on a server without organizations, and for someone
-// alone who could not invite anyone.
-func organizationSetting(l *i18n.Locale, v *viewer) *organizationView {
-	if v.Organization.Id == "" {
-		return nil
-	}
-	owner := v.Person.Role == roleOwner
-	return &organizationView{
-		Name: v.nameOf(l, v.Organization), Role: v.Person.Role, Shared: !v.alone(),
-		CanStart:  !v.alone() && owner,
-		CanDelete: owner && len(v.All) > 1 && v.Organization.People < 2, // the last one here
-		Named:     v.Organization.Name != "",
-		Typed:     v.Organization.Name,
-	}
+func (p *Panel) handleAccount(w http.ResponseWriter, r *http.Request) {
+	p.drawSettings(w, r, "account", "account", map[string]any{"GitHub": p.cfg.OAuthGHClientID != ""})
 }
 
 func windowChoices(l *i18n.Locale, current string) []choice {
@@ -165,7 +122,7 @@ func (p *Panel) setLook(w http.ResponseWriter, r *http.Request, key string, vali
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/appearance", http.StatusSeeOther)
 }
 
 func (p *Panel) handleSetDefaultWindow(w http.ResponseWriter, r *http.Request) {
@@ -202,40 +159,64 @@ func (p *Panel) handleSetDefaultWindow(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/appearance", http.StatusSeeOther)
 }
 
-func (p *Panel) handleCreateAppToken(w http.ResponseWriter, r *http.Request) {
+// handleAppTokens lists the tokens, those in use first.
+func (p *Panel) handleAppTokens(w http.ResponseWriter, r *http.Request) {
+	notice := ""
+	if r.URL.Query().Get("notice") == "revoked" {
+		notice = langOf(r).T("Token revoked.")
+	}
+	p.showAppTokens(w, r, notice, trouble{})
+}
+
+func (p *Panel) showAppTokens(w http.ResponseWriter, r *http.Request, notice string, wrong trouble) {
+	l, unread := langOf(r), ""
+	tokens, err := p.appTokens(r.Context(), l)
+	if err != nil {
+		slog.Error("app_tokens.list failed", "err", err)
+		unread = err.Error()
+	}
+	p.drawSettings(w, r, "app-tokens", "app_tokens", map[string]any{
+		"Tokens": tokens, "Unread": unread, "Notice": notice, "Wrong": wrong,
+		"Blank": blank{
+			Title: l.T("No app tokens yet"), Text: l.T("Let another program read your analytics. A token cannot change anything."),
+			Action: l.T("New token"), URL: "/settings/app-tokens/new", Dialog: true,
+		},
+	})
+}
+
+// handleNewAppToken shows the form, and then the token, which nobody can read again.
+func (p *Panel) handleNewAppToken(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
+	name := formField{Name: "name", Label: l.T("Name"), Hint: l.T("For example, the program that will use it."), Value: r.PostFormValue("name"), First: true}
+	show := func(secret string, wrong trouble) {
+		p.drawSettings(w, r, "app-tokens", "app_token_new", map[string]any{"Title": l.T("New token"), "Name": name, "Secret": secret, "Refused": wrong})
+	}
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		show("", trouble{})
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	name := strings.TrimSpace(r.FormValue("name"))
-	if name == "" {
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("Give the token a name.")}))
+	if strings.TrimSpace(name.Value) == "" {
+		name.Problem = l.T("Give the token a name.")
+		p.status(w, r, http.StatusUnprocessableEntity)
+		show("", trouble{})
 		return
 	}
 	resp, err := p.clients.AppTokens.Create(r.Context(),
-		connect.NewRequest(&prosav1.AppTokensServiceCreateRequest{Name: name}))
+		connect.NewRequest(&prosav1.AppTokensServiceCreateRequest{Name: strings.TrimSpace(name.Value)}))
 	if err != nil {
 		slog.Error("app_tokens.create failed", "err", err)
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not created. Try again."), Reason: err.Error()}))
+		show("", trouble{Text: l.T("The token was not created. Try again."), Reason: err.Error()})
 		return
 	}
-	p.render(w, r, "settings", p.settingsData(r, resp.Msg.Secret, trouble{}))
+	show(resp.Msg.Secret, trouble{})
 }
 
 func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Redirect(w, r, "/settings/app-tokens", http.StatusSeeOther)
 		return
 	}
 	id := strings.TrimSpace(r.FormValue("id"))
@@ -246,10 +227,10 @@ func (p *Panel) handleRevokeAppToken(w http.ResponseWriter, r *http.Request) {
 	if _, err := p.clients.AppTokens.Revoke(r.Context(),
 		connect.NewRequest(&prosav1.AppTokensServiceRevokeRequest{Id: id})); err != nil {
 		slog.Error("app_tokens.revoke failed", "err", err)
-		p.render(w, r, "settings", p.settingsData(r, "", trouble{Text: langOf(r).T("The token was not revoked. Try again."), Reason: err.Error()}))
+		p.showAppTokens(w, r, "", trouble{Text: langOf(r).T("The token was not revoked. Try again."), Reason: err.Error()})
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/app-tokens?notice=revoked", http.StatusSeeOther)
 }
 
 func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
@@ -294,15 +275,15 @@ func (p *Panel) handleResetPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	p.cacheLook(s.Email, defaultLook)
 	p.rememberLanguage(w, "")
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/appearance", http.StatusSeeOther)
 }
 
 type appTokenView struct {
-	ID       string
-	Name     string
-	Created  string
-	LastUsed string
-	Active   bool
+	ID                string
+	Row               thing
+	Created, LastUsed string
+	CreatedAt, UsedAt string // to the minute
+	Active            bool
 }
 
 func (p *Panel) appTokens(ctx context.Context, l *i18n.Locale) ([]appTokenView, error) {
@@ -310,23 +291,23 @@ func (p *Panel) appTokens(ctx context.Context, l *i18n.Locale) ([]appTokenView, 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]appTokenView, 0, len(resp.Msg.Tokens))
+	var active, revoked []appTokenView
 	for _, tok := range resp.Msg.Tokens {
-		view := appTokenView{
-			ID:      tok.Id,
-			Name:    tok.Name,
-			Created: tokenTime(l, tok.CreatedAt),
-			Active:  true,
+		view := appTokenView{ID: tok.Id, Row: thing{Name: tok.Name}, CreatedAt: tokenTime(l, tok.CreatedAt), LastUsed: l.T("never // used"), Active: tok.RevokedAt == nil}
+		if tok.CreatedAt != nil {
+			view.Created = l.Format(tok.CreatedAt.AsTime().In(time.Local), l.Dates.DayYear)
 		}
 		if tok.LastUsedAt != nil {
-			view.LastUsed = relativeTime(l, tok.LastUsedAt.AsTime())
+			view.LastUsed, view.UsedAt = relativeTime(l, tok.LastUsedAt.AsTime()), tokenTime(l, tok.LastUsedAt)
 		}
-		if tok.RevokedAt != nil {
-			view.Active = false
+		if view.Active {
+			active = append(active, view)
+		} else {
+			view.Row.Tag, view.Row.Off = l.T("Revoked // a token or a device"), true
+			revoked = append(revoked, view)
 		}
-		out = append(out, view)
 	}
-	return out, nil
+	return append(active, revoked...), nil
 }
 
 func tokenTime(l *i18n.Locale, ts *timestamppb.Timestamp) string {

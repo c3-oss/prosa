@@ -1,155 +1,59 @@
-{{define "settings"}}{{template "base" .}}{{end}}
+{{/* The frame of Settings. Each page is a "setting", in settings_<view>.html. */}}
 {{define "side"}}{{end}}
 {{define "content"}}
-<div class="page page-settings">
-  <header class="head"><h1>{{t "Settings"}}</h1></header>
-
-  {{if .Unread}}<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="/settings">{{t "Try again"}}</a></p>{{else}}
-  <section class="setting" id="language" x-data="setting('language', '{{.Language}}')" data-csrf="{{.CSRF}}">
-    <div class="setting-about">
-      <header class="setting-title"><h2>{{t "Language"}}</h2><p role="status" x-text="status"></p></header>
-      <p>{{t "For the words, dates and numbers of the panel. What you and your agents wrote stays as it is."}}</p>
-    </div>
-    <form class="setting-body language-options" role="radiogroup" aria-label="{{t "Language"}}" method="post" action="/settings/language" @keydown="explore($event)" @focusout="leave($event)" @pointerdown="stay()">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label class="language-option"><input class="sr-only" type="radio" name="language" value="auto"{{if eq .Language "auto"}} checked{{end}} @change="save($el.value)"><span><b>{{t "Same as the browser"}}</b><small>{{t "Now: {language}" "language" .Browser.Name}}</small></span></label>
-      {{range .Languages}}<label class="language-option" lang="{{.Tag}}"><input class="sr-only" type="radio" name="language" value="{{.Tag}}"{{if eq $.Language .Tag}} checked{{end}} @change="save($el.value)"><span><b>{{.Name}}</b></span></label>{{end}}
-      <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
-    </form>
-  </section>
-
-  <section class="setting" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
-    <div class="setting-about">
-      <header class="setting-title"><h2>{{t "Theme"}}</h2><p role="status" x-text="status"></p></header>
-      <p>{{t "Applies at once and follows you to other browsers."}}</p>
-    </div>
-    <div class="setting-body theme-options" role="radiogroup" aria-label="{{t "Theme"}}">
-      {{range .Themes}}<label class="theme-option" data-theme="{{.ID}}">{{template "theme-option" (list "theme" . (eq .ID $.Theme))}}</label>{{end}}
-    </div>
-  </section>
-
-  <section class="setting" x-data="setting('shape', '{{.Shape}}')" data-csrf="{{.CSRF}}">
-    <div class="setting-about">
-      <header class="setting-title"><h2>{{t "Shape"}}</h2><p role="status" x-text="status"></p></header>
-      <p>{{t "Corners, gaps and lettering. Works with every theme."}}</p>
-    </div>
-    <div class="setting-body theme-options shape-options" role="radiogroup" aria-label="{{t "Shape"}}">
-      {{range .Shapes}}<label class="theme-option" data-shape="{{.ID}}">{{template "theme-option" (list "shape" . (eq .ID $.Shape))}}</label>{{end}}
-    </div>
-  </section>
-
-  <section class="setting" x-data="setting('window', '{{.DefaultWindow}}')" data-csrf="{{.CSRF}}">
-    <div class="setting-about">
-      <header class="setting-title"><h2>{{t "Time window"}}</h2><p role="status" x-text="status"></p></header>
-      <p>{{t "What each page shows until you choose another window there."}}</p>
-    </div>
-    <div class="setting-body">
-      <div class="seg" role="radiogroup" aria-label="{{t "Default window"}}">
-        {{range .Windows}}<label title="{{.Title}}"><input class="sr-only" type="radio" name="window" value="{{.Value}}"{{if .Current}} checked{{end}} @change="save($el.value)">{{.Label}}</label>{{end}}
-      </div>
-    </div>
-  </section>
-
-  {{end}}
-  <section class="setting">
-    <div class="setting-about">
-      <h2>{{t "App tokens"}}</h2>
-      <p>{{t "Let another program read your analytics. A token cannot change anything."}}</p>
-    </div>
-    <div class="setting-body">
-    {{with .AppTokenTrouble}}{{if .Text}}
-      <div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>
-    {{end}}{{end}}
-    {{if .NewAppToken}}
-      <div class="secret">
-        <span>{{t "New token. Copy it now, it is not shown again."}}</span>
-        {{template "copy" .NewAppToken}}
-      </div>
-    {{end}}
-    <form class="setting-form" method="post" action="/settings/app-tokens">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label class="field">
-        <span>{{t "Name"}}</span>
-        <input class="input" type="text" name="name" value="prosa-webp-widgets" autocomplete="off">
-      </label>
-      <button class="btn" type="submit">{{t "Create token"}}</button>
-    </form>
-
-    {{if .NoTokens}}
-      <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="/settings">{{t "Try again"}}</a></p>{{template "reason" .NoTokens}}</div>
-    {{else}}
-    <ul class="tokens">
-      {{range .AppTokens}}
-        <li class="setting-row">
-          <p><b>{{.Name}}</b>{{if not .Active}} <span class="tag is-bad">{{t "Revoked // a token or a device"}}</span>{{end}}<small>{{if .LastUsed}}{{t "Created {created}, last used {ago}" "created" .Created "ago" .LastUsed}}{{else}}{{t "Created {created}, never used" "created" .Created}}{{end}}</small></p>
-          {{if .Active}}
-            <form method="post" action="/settings/app-tokens/revoke" data-confirm="{{t "Revoke {name}? Programs that use it stop reading your analytics." "name" .Name}}">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <input type="hidden" name="id" value="{{.ID}}">
-              <button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>
-            </form>
-          {{end}}
-        </li>
-      {{else}}
-        <li class="note">{{t "No app tokens yet."}}</li>
+<div class="page settings{{if .Index}} is-index{{end}}">
+  <nav class="settings-list" aria-label="{{t "Settings"}}">
+    {{if .Index}}<h1>{{t "Settings"}}</h1>{{else}}<p class="settings-title">{{t "Settings"}}</p>{{end}}
+    {{range .List}}{{with .Name}}<h2>{{.}}</h2>{{end}}
+    <ul class="side-list">
+      {{range .Links}}<li><a class="side-item" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Icon}}<span class="side-name">{{.Label}}</span>{{template "i-right"}}</a></li>
       {{end}}
-    </ul>
-    {{end}}
-    </div>
-  </section>
-
-  <section class="setting">
-    <div class="setting-about"><h2>{{t "Account"}}</h2></div>
-    <div class="setting-body setting-row">
-      <p>{{rich "Logged in as *{email}*" "email" .Email}}</p>
-      <form method="post" action="/logout">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="btn" type="submit">{{t "Log out"}}</button>
-      </form>
-    </div>
-  </section>
-
-  {{with .Organization}}
-  <section class="setting" id="organization">
-    <div class="setting-about"><h2>{{if .Shared}}{{t "Organization"}}{{else}}{{t "Other people"}}{{end}}</h2></div>
-    <div class="setting-body stack">
-      {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
-      {{with $.OrganizationError}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
-      <div class="setting-row">
-        <p>{{if .Shared}}{{if eq .Role "owner"}}{{rich "You are an owner in *{organization}*." "organization" .Name}}{{else if eq .Role "admin"}}{{rich "You are an admin in *{organization}*." "organization" .Name}}{{else}}{{rich "You are a member in *{organization}*." "organization" .Name}}{{end}}{{else}}{{t "Only you use this prosa. You can invite others, each with sessions of their own."}}{{end}}</p>
-        <a class="btn" href="/people">{{if .Shared}}{{t "People and access"}}{{else}}{{t "Invite someone"}}{{end}}</a>
-      </div>
-      {{if .CanStart}}<form class="setting-form" method="post" action="/organization/start">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <label class="field"><span>{{t "Start another organization"}}</span><input class="input" name="name" value="{{$.NewOrganization}}" placeholder="{{t "Its name // of an organization"}}" required maxlength="80" autocomplete="off"></label>
-        <button class="btn" type="submit">{{t "Start"}}</button>
-      </form>{{end}}
-      {{if and .CanDelete (not .Named)}}<p class="note">{{rich "To delete this organization, [give it a name]({url}) first." "url" "/people"}}</p>
-      {{else if .CanDelete}}<form class="setting-form" method="post" action="/organization/delete" data-confirm="{{t "Delete {organization} and every session in it for good?" "organization" .Name}}">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <label class="field"><span>{{t "To delete {organization} and all its sessions, type its name" "organization" .Typed}}</span><input class="input" name="name" required autocomplete="off"></label>
-        <button class="btn btn-danger" type="submit">{{t "Delete"}}</button>
-      </form>{{end}}
-    </div>
-  </section>
-  {{end}}
-
-  <section class="setting">
-    <div class="setting-about">
-      <h2>{{t "Reset"}}</h2>
-      <p>{{t "Returns the language, the theme, the shape and every saved window to the default. Project colors stay."}}</p>
-    </div>
-    <form class="setting-body" method="post" action="/settings/reset" data-confirm="{{t "Reset the language, the theme, the shape and every saved window?"}}">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-danger" type="submit">{{t "Reset preferences"}}</button>
-    </form>
-  </section>
+    </ul>{{end}}
+  </nav>
+  <div class="settings-page">
+    <a class="settings-back link-btn" href="/settings">{{template "i-left"}}{{t "Settings"}}</a>
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{with .Wrong}}{{template "went-wrong" .}}{{end}}
+    {{template "setting" .}}
+  </div>
 </div>
 {{end}}
 
-{{/* theme-option shows a look on a small map. Dot is (list field option on). */}}
-{{define "theme-option"}}{{$option := index . 1}}
-<input class="sr-only" type="radio" name="{{index . 0}}" value="{{$option.ID}}"{{if index . 2}} checked{{end}} @change="save($el.value)">
-<span class="theme-map" aria-hidden="true"><i class="f1 t0"></i><i class="f2 t0"></i><i class="f3 t0"></i><i class="f4 t0"></i><i class="f5 t0"></i><i class="f6 t0"></i></span>
-<span><b>{{t $option.Label}}</b><small>{{t $option.Hint}}</small></span>
-{{end}}
+{{/* ticks are a few things to choose from, each with what it means. Dot is a ticks. */}}
+{{define "ticks"}}{{$t := .}}<fieldset class="ticks">
+  <legend>{{.Label}}</legend>
+  {{if .Long}}<input class="input input-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find"}}" data-find-in="#ticks-{{.Name}}" autocomplete="off">{{end}}
+  <div class="ticks-list{{if .Long}} is-long{{end}}" id="ticks-{{.Name}}">
+    {{range .Choices}}<label class="tick" data-find="{{.Label}} {{.Title}}">{{if $t.Many}}<input type="checkbox" name="{{$t.Name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{else}}<input type="radio" name="{{$t.Name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{end}}<span>{{.Label}}{{with .Title}} <small>{{.}}</small>{{end}}</span></label>
+    {{end}}
+  </div>
+</fieldset>{{end}}
+
+{{/* level is the mark and the word of what is seen. Dot is anything with .Mark, .Icon
+     and .Word. */}}
+{{define "level"}}<span class="level-mark is-{{.Mark}}">{{.Icon}}</span><span>{{.Word}}</span>{{end}}
+
+{{/* level-cell is what one team sees of another. Its menu changes that at once,
+     through the form with the ID "set-access". Dot is a levelCell. */}}
+{{define "level-cell"}}{{if .Choices}}<details class="menu level-menu" data-popup>
+  <summary class="level is-{{.Mark}}" id="{{.ID}}" aria-label="{{.Title}}" title="{{.Title}}">{{.Icon}}{{if ne .Mark "none"}}<span>{{.Word}}</span>{{end}}</summary>
+  <div class="pop menu-pop">
+    <p>{{.Question}}</p>
+    {{range .Choices}}<button class="menu-option" type="submit" form="set-access" name="set" value="{{.Value}}"{{if .Current}} aria-pressed="true"{{end}}><span class="level-mark is-{{.Mark}}">{{.Icon}}</span><span><b>{{.Label}}</b><small>{{.About}}</small></span>{{if .Current}}{{template "i-check"}}{{end}}</button>
+    {{end}}
+  </div>
+</details>{{else}}<span class="level is-{{.Mark}}" title="{{.Title}}">{{.Icon}}{{if ne .Mark "none"}}<span aria-hidden="true">{{.Word}}</span>{{end}}<span class="sr-only">{{.Title}}</span></span>{{end}}{{end}}
+
+{{/* access-said is the last change, with the way back. Dot is an *accessSaid. */}}
+{{define "access-said"}}<div class="access-said" id="access-said" role="status">{{with .}}{{if .Wrong}}<p class="notice is-bad">{{.Wrong}}</p>{{else}}<p>{{.Text}}</p><button class="link-btn" type="submit" form="set-access" name="set" value="{{.Undo}}">{{t "Undo"}}</button>{{end}}{{end}}</div>{{end}}
+
+{{define "level-legend"}}<ul class="level-legend">
+  <li><span class="level-mark is-usage">{{template "i-usage"}}</span><span><b>{{t "Usage only"}}</b> {{t "When, how long, agent, model, project and cost"}}</span></li>
+  <li><span class="level-mark is-full">{{template "i-full"}}</span><span><b>{{t "Full sessions"}}</b> {{t "All of that and the whole conversation"}}</span></li>
+</ul>{{end}}
+
+{{/* set-access is the form of every level-cell on a page. Dot is (list csrf team), with
+     the team whose page it is. */}}
+{{define "set-access"}}<form id="set-access" method="post" action="/settings/access" hx-post="/settings/access" hx-target="#access" hx-select="#access" hx-select-oob="#access-said:innerHTML" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{index . 0}}">{{with index . 1}}<input type="hidden" name="team" value="{{.}}">{{end}}
+</form>{{end}}

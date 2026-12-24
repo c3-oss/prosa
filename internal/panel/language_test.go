@@ -118,19 +118,19 @@ func TestSettingsChooseTheLanguage(t *testing.T) {
 		return ask(t, p, http.MethodGet, "/settings", nil, func(r *http.Request) { r.AddCookie(owner); speaks("es")(r) }).Body.String()
 	}
 	require.Contains(t, settings(), "<h1>Ajustes</h1>")
-	require.Contains(t, settings(), `value="auto" checked`)
+	require.Contains(t, settings(), `value="auto" selected`)
 
 	require.Equal(t, http.StatusSeeOther, choose("pt-BR").Code)
 	require.Equal(t, "pt-BR", fake.snapshotPrefs()[languagePrefKey])
 	require.Contains(t, settings(), "<h1>Configurações</h1>", "the choice wins over the browser")
-	require.Contains(t, settings(), `value="pt-BR" checked`)
+	require.Contains(t, settings(), `value="pt-BR" lang="pt-BR" selected`)
 
 	require.Equal(t, http.StatusBadRequest, choose("xx").Code)
 	require.NotContains(t, settings(), `value="en-XA"`)
 	require.Equal(t, http.StatusBadRequest, choose("en-XA").Code)
 	p.cfg.DevLoginEmail = "dev@localhost"
 	require.Equal(t, http.StatusSeeOther, choose("en-XA").Code)
-	require.Contains(t, settings(), `value="en-XA" checked`)
+	require.Contains(t, settings(), `value="en-XA" lang="en-XA" selected`)
 	require.Equal(t, http.StatusSeeOther, choose("auto").Code)
 	require.NotContains(t, fake.snapshotPrefs(), languagePrefKey)
 	require.Contains(t, settings(), "<h1>Ajustes</h1>")
@@ -259,9 +259,9 @@ func BenchmarkSettings(b *testing.B) {
 		b.Run(l.Tag, func(b *testing.B) {
 			own, err := views[look{Shape: shapeSharp, Lang: l.Tag}]()
 			require.NoError(b, err)
-			data := map[string]any{"Title": "x", "Themes": Themes, "Shapes": Shapes, "Languages": i18n.All, "Browser": l, "Windows": windowChoices(l, "30d")}
+			data := map[string]any{"Title": "x", "Me": person{}, "Bar": (*Panel).barItems(nil, nil), "Themes": Themes, "Shapes": Shapes, "Languages": i18n.All, "Browser": l, "Windows": windowChoices(l, "30d")}
 			for b.Loop() {
-				require.NoError(b, own["settings"].ExecuteTemplate(io.Discard, "settings", data))
+				require.NoError(b, own["settings_appearance"].ExecuteTemplate(io.Discard, "settings_appearance", data))
 			}
 		})
 	}

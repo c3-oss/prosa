@@ -1,148 +1,105 @@
-.setting {
+/* A list on the left and one page beside it. On a phone each stands alone. */
+.settings {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  gap: var(--space-6);
-  padding-block: var(--space-4);
+  grid-template-columns: 216px minmax(0, 1000px);
+  gap: var(--space-7);
+  align-items: start;
 }
 
-.setting-about p {
-  margin-top: 4px;
+.settings-list > :is(h1, .settings-title) {
+  min-height: var(--control);
+  align-content: center;
+  margin-bottom: 14px;
+  font-size: var(--text-lg);
+  font-weight: var(--w-bold);
+}
+
+.settings-list h2 {
+  margin-block: var(--space-4) 6px;
+  overflow: hidden;
   color: var(--text-2);
   font-size: var(--text-sm);
+  font-weight: var(--w-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.setting-title {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
+.settings-list .side-item {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
-.setting-title p {
-  margin: 0;
+.settings-list .side-item > .i {
+  width: 15px;
+  height: 15px;
+  color: var(--text-2);
 }
 
-.setting-body {
-  align-self: start;
-  max-width: 940px;
-  width: 100%;
-  padding: 16px 20px 18px;
+.settings-list .side-item[aria-current] > .i {
+  color: var(--text-1);
+}
+
+.settings-list .side-name {
+  font-size: var(--text-base);
+}
+
+.settings-list .side-item > .i:last-child,
+.settings-back {
+  display: none;
+}
+
+.settings-page > .notice {
+  margin-bottom: var(--space-4);
+}
+
+.settings-page > .form {
+  padding: 20px 22px;
   border-radius: var(--radius-box);
   background: var(--bg-elev-1);
 }
 
-.setting-body > .notice + *,
-.setting-body > * + .notice {
-  margin-top: var(--space-4);
-}
-
-.setting-row small {
-  display: block;
-}
-
-.setting-form {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-.secret {
-  display: grid;
-  gap: 6px;
-  margin-bottom: var(--space-4);
-  padding: 14px;
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-}
-
-.tokens {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-.setting-row {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.language-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
-  gap: 14px;
-}
-
-.language-option {
-  display: grid;
-  align-items: center;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--bg);
-  cursor: pointer;
-}
-
-.language-option small {
-  display: block;
-}
-
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 12px;
 }
 
 .theme-option {
   position: relative;
   display: grid;
-  gap: 8px;
-  padding: 10px;
-  border-radius: var(--radius-box);
+  gap: 6px;
+  align-content: start;
+  padding: 8px;
+  border-radius: min(var(--radius-box), 16px);
   background: var(--bg);
   color: var(--text-1);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
-:is(.theme-option, .language-option):hover {
+.theme-option:hover {
   outline: 2px solid var(--text-3);
 }
 
-.theme-option small {
-  display: block;
-}
-
-:is(.theme-option, .language-option):has(:checked) {
+.theme-option:has(:checked) {
   outline: 3px solid var(--text-1);
   outline-offset: 2px;
 }
 
-:is(.theme-option, .language-option):has(:focus-visible) {
+.theme-option:has(:focus-visible) {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
 .theme-map {
   display: grid;
-  grid-template: 44px 26px / 1.7fr 1fr 0.8fr;
+  grid-template: 32px 18px / 1.7fr 1fr 0.8fr;
   gap: var(--tile-gap);
 }
 
 .theme-map i {
-  border-radius: var(--radius-tile);
+  border-radius: min(var(--radius-tile), 9px);
   background: var(--land);
-}
-
-.shape-options {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.shape-options .theme-map {
-  grid-template-rows: 78px 46px;
-}
-
-.shape-options .theme-option {
-  font-family: var(--font-sans);
 }
 
 /* Sign-in pages */
@@ -291,20 +248,66 @@
   font-weight: var(--w-bold);
 }
 
+@media (max-width: 1020px) {
+  .settings {
+    grid-template-columns: 172px minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}
+
 @media (max-width: 760px) {
-  .setting {
+  .settings {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 0;
   }
 
-  .setting-body {
-    width: auto;
+  .settings:not(.is-index) > .settings-list,
+  .settings.is-index > .settings-page {
+    display: none;
+  }
+
+  .settings-list h1 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-xl);
+  }
+
+  .settings-list .side-list {
+    margin-inline: -16px;
+    padding-block: 4px;
+    background: var(--bg-elev-1);
+  }
+
+  .settings-list .side-item {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: 52px;
+    padding-inline: 16px;
+    border-radius: 0;
+    font-size: var(--text-base);
+  }
+
+  .settings-list .side-item > .i:last-child {
+    display: block;
+    width: 12px;
+    height: 12px;
+  }
+
+  .settings-back {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-height: var(--control);
+    margin-block: -6px 2px;
+    text-decoration: none;
+  }
+
+  .settings-page > .form {
     margin-inline: -16px;
     padding: 16px;
     border-radius: 0;
   }
 
   .theme-options {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
   }
 }

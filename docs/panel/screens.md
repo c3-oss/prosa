@@ -13,7 +13,7 @@ Every signed-in page has a bar on top and one column of content below it.
 ```
 +--------------------------------------------------------------------+
 | prosa  Home Sessions Projects Insights Profiles Devices            |
-|                               [Search sessions  /] 3 new Settings  |
+|                               [Search sessions  /] 3 new  (MR)     |
 +--------------------------------------------------------------------+
 | Headline                                                           |
 | 12h 7d 30d 1y all   [Projects v] [Agents v] [Devices v] ...        |
@@ -25,19 +25,27 @@ Every signed-in page has a bar on top and one column of content below it.
 - The bar scrolls with the page. On phones the tabs stand at the bottom, always
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
-  It folds away up to 960 px wide, or 1290 px with an organization's name in the
-  bar, and Sessions has its own.
+  Where the bar has no room for it, it is a button, which opens the field like the
+  key does. Sessions has its own, and phones have only that one.
+- When the bar is full, the search gives way first, then the word after the number of
+  **new**, then a long name of the menu beside the brand, and last the words after what
+  waits. The pages stay whole.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
-  catches up after a lost connection or a way back to the page. On phones it is
-  at the top, too.
-- With other people in the organization, **People** is the last tab. In two
-  organizations, or with an invitation waiting, the name of the current one
-  stands beside **prosa** and opens a menu to go to another. A number there counts
-  the invitations.
-- On narrow screens Insights, Profiles, Devices, Settings and Log out move
-  into a **More** menu. With **People**, the tabs after Projects are under
-  **More** on a tablet too.
+  catches up after a lost connection.
+- On a server with organizations the name of the current one stands beside **prosa**
+  and opens a menu: the organizations of the person with their role, invitations that
+  wait, **Organization settings** and **New organization**. A number there counts the
+  invitations.
+- The avatar opens a menu with who is logged in, **Settings** and **Log out**, and
+  with the development login **Become someone else**.
+- Before the search there is room for a short link with a number, for what waits for
+  whoever is logged in. `barNote` in `bar.go` fills it, and without a number nothing
+  shows. On phones it stands at the right end of the top line.
+- `barItems` in `bar.go` lists the pages of the bar. A phone shows up to four of them
+  and **More**, which also has what the avatar holds. An item marked `Later` is under
+  **More** on phones, and up to 1240 px wide when the bar has more than six. An item
+  marked `Desk` is under **More** on phones only.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
@@ -45,7 +53,7 @@ is remembered per page, and `?last=` sets it from the URL.
 In an organization the first menu of the filter row says whose sessions the page
 is about: **You**, **Everyone you see**, a team or a person. A page starts with
 You. `?who=` sets it, and the texts name the person or the team. When some of them
-show only figures, a note says of how many, and if a filter or a search leaves
+show only their usage, a note says of how many, and if a filter or a search leaves
 them out. What is read from the text, like errors and tools, is then said to be of
 the sessions that can be read, or not shown at all.
 
@@ -135,8 +143,8 @@ The list has the whole width, and an open session stands beside it.
   title is the first prompt with its boilerplate removed. Tokens and cost
   include the subagents that match the filters. The device shows when there are
   two or more. A narrow list drops it first and then stacks.
-- **People**: when the list is about others, a row has the name of its person. One
-  whose figures alone are visible reads **Figures only** in place of the title,
+- **Whose**: when the list is about others, a row has the name of its person. One
+  whose usage alone is visible reads **Usage only** in place of the title,
   and does not open.
 - **Columns**: their names stay on top while the list scrolls, and sort it.
   Choosing the current one reverses it. Days divide the list when it is sorted
@@ -166,8 +174,8 @@ On phones the session takes the full screen.
   duration, turns, tool calls, tokens and cost, each when it has a value. A
   subagent also has a link back to its parent and arrows to its siblings.
 - **Whose**: a session of someone else has their name in the header and on their
-  turns. One of the viewer says who can read it, with **Only you** to stop that. One
-  that is Only you says who could read it after **Share it again**. Subagents
+  turns. One of the viewer says who can read it, with **Make private** to stop that. A
+  private one says who could read it after **Share it again**. Subagents
   follow their session.
 - **Transcript**: a chat with your turns on the right and the agent's on the
   left. The last 200 turns load first, and a button on top brings the 200
@@ -291,93 +299,121 @@ the left picks it, when there are two or more.
 
 ---
 
-## People `/people`
-
-For an organization with more than one person. Alone, **Settings** leads here to
-invite the first other one or start another organization. The page has only that, and
-a way to share what was marked as Only you, when there is any.
-
-- **People**: who is here, with role and teams, and who was invited. Owners and
-  admins invite, change and remove. An invitation has the address of the panel to
-  pass on, since prosa sends no mail. Someone who left stays in the list while
-  their sessions do, and an owner can delete those.
-- **Teams and access** `/people/access`: the rules as sentences, "Platform can see
-  the sessions of Orders". A new one is a sentence with three choices. Everyone
-  reads this page, and owners and admins change it. The teams and their people are
-  below. A team and a rule name who left while their sessions are still seen.
-- **Who sees you** `/people/you`: the people who read the viewer's sessions, those
-  who see figures, and why. **Keep everything until now to yourself** marks all
-  as Only you, and **Share them all again** undoes that, also for those marked one
-  by one, unless what started them stays Only you: it says how many. The way to leave is here too.
-- **Activity** `/people/activity`: every change of people, teams and rules, with
-  who made it. Everyone reads it.
-
-**Who sees you has changed** stands above every page when somebody can see more of
-the viewer than before: a line for each level, who gave it and when. Up to five
-lines, then how many more. **See who sees you** opens the tab, and **Put away** goes
-back to the same page without it.
-
-When someone else was faster, a form is refused, says so, and the page shows how
-things are now. For any other reason it keeps what was chosen.
-
----
-
 ## Settings `/settings`
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
-- **Language**: the same as the browser, or English, Portuguese or Spanish. Each
-  one is written in itself. [`languages.md`](languages.md) says what follows it.
-- **Theme**: twelve, each previewed in its own colors.
-- **Shape**: Sharp or Round.
-- **Time window**: the default for pages without one of their own.
-- **App tokens**: create and revoke tokens that let another program read the
-  analytics. A new one shows once, with a button to copy it. Where the browser does
-  not let the page copy, as on an address without https, the button selects the token
-  and says how to copy it.
-- **Account**: the signed-in email and **Log out**.
-- **Other people**, or **Organization** when there are some: the way to People. An
-  owner also starts another organization here, or deletes one that has nobody
-  else, by typing its name. One without a name gets it in People first.
-- **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
-  calendar period and time windows.
+A list on the left, and the page of one entry beside it. The first entry is open at
+`/settings`. On phones the list stands alone there, and each page leads back to it.
 
-Language, theme and shape apply at once and are saved for the person, so every browser
-of theirs gets them. A new language loads the page again in its place, so the arrow keys
-only move through the languages and Enter chooses one. When the page shows a new
-app token, the language changes on the next page.
+- **Appearance** `/settings/appearance`
+  - **Theme**: twelve, each previewed in its own colors.
+  - **Shape**: Sharp or Round.
+  - **Language**: the same as the browser, or English, Portuguese or Spanish. Each
+    one is written in itself. [`languages.md`](languages.md) says what follows it.
+  - **Time window**: the default for pages without one of their own.
+  - **Reset** clears the saved language, theme, shape, view of Home and what is folded
+    there, calendar period and time windows.
+- **Privacy** `/settings/privacy`, with other people around: who sees the sessions of
+  the viewer, with what and why. **Make all private** marks everything until now, and
+  **Share them all** undoes that, also for those marked one by one. One whose starting
+  session stays private stays private too, and the page says how many.
+- **App tokens** `/settings/app-tokens`: tokens that let another program read the
+  analytics, with the revoked ones at the end. **New token** asks for a name in a
+  dialog and then shows the token once, with a button to copy it. Where the browser
+  does not let the page copy, as on an address without https, the button selects the
+  token and says how to copy it.
+- **Account** `/settings/account`: who is logged in, **Change name** and **Log out**.
+
+Under the name of the organization, on a server with organizations. Alone in one, there
+are only the first two.
+
+- **General** `/settings/general`: rename, leave or delete the organization. What
+  cannot be done says why. Deleting asks for the name.
+- **Members** `/settings/members`: a table of who is here, with role, teams and the day
+  they joined. **Invite people** takes several addresses at once, a role and teams, and
+  answers with a link for each, since prosa sends no email. Invitations that wait stand
+  first, with **Copy link** and a way to cancel; three of them, and the rest behind a
+  link. The menu of a row leads to what the viewer sees of the person, and to role,
+  teams and removal. Those who left are on a page of their own, where an owner can
+  delete their sessions.
+- **Teams** `/settings/teams`: each team with its people and what they see of each
+  other. **New team** asks for a name, people and that level, and opens the page of the
+  team: its people, and beside them what it sees of every other team and they of it.
+- **Access** `/settings/access`: a grid. The teams that look are on the left and those
+  that are seen on top. A cell is **None** (a dash), **Usage only** or **Full
+  sessions**, and changes in place. The line above it says what changed, with **Undo**.
+  A narrow cell has its mark alone, which the legend explains. More than six teams
+  scroll sideways, and the names on the left stay.
+- **Activity** `/settings/activity`: every change of people, teams and access, by
+  month, with who made it.
+
+![Access: who sees whose sessions, team by team](screenshots/access.png)
+
+Everyone in the organization reads these pages. Owners and admins change them. When
+someone else was faster, a form says so and shows how things are now. For any other
+refusal it keeps what was chosen.
+
+**Who sees you has changed** stands above every page when somebody can see more of
+the viewer than before: a line for each level, who gave it and when. Up to five
+lines, then how many more. **See who sees you** opens Privacy, and **Put away** goes
+back to the same page without it.
+
+Language, theme and shape apply at once and are saved for the owner, so every
+browser gets them. A new language loads the page again in its place.
+
+`settingsGroups` in `settings.go` is the whole list: the groups, and for each entry its
+name, icon, address and who may see it. The names of the groups show when there is
+more than one. An entry that somebody may not see answers 404 at its address too. To
+add a page:
+
+1. Write its template as `{{define "setting"}}` in `settings_<view>.html`.
+2. Write its handler, which ends with `p.drawSettings(w, r, "<id>", "<view>", data)`.
+   `Notice` in the data says that something was done, and `Wrong` that it was not.
+3. Add the entry. Addresses below it, such as the form of a dialog, go into `Below`.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
 ---
 
-## Login `/login` and CLI approval `/cli/authorize`
+## The front door
 
-Login offers GitHub, and a development form when `PROSA_PANEL_DEV_LOGIN` is
-set. That form has a button for each person when there are several, by
-organization, and **Become someone else** in the bar comes back to it.
+These pages stand alone: the task on the left, and a map of made-up projects on the
+right, or above it on a phone. Each is a `door_<view>.html` in the layout of
+`door.html`. Before the login they follow the language of the browser. The login page
+has a link for each language, and the one picked there is saved with the login.
 
-CLI approval names the device that asks for access and the account it would belong
-to, and has one button to approve it. **Use another account** logs out and comes back
-to the same request. In a shared organization it says where the sessions go. Someone in two organizations chooses where its sessions go. In a shared one
-they also choose if what is on the device already is only for them, which is
-marked at first. It says why it cannot approve: the request expired, was already
-answered, or the server did not answer. A request that is still open can be tried
-again. After the approval the browser points back to the terminal, which says how
-the login ended.
+![Login: what prosa is, and one way in](screenshots/login.png)
 
-Both follow the language of the browser. The login page has a link for each
-language, and the one picked there is saved with the login.
+- **Login** `/login`: what prosa is, the agents it knows and **Continue with GitHub**.
+  Below it stands whether the first time makes an account or takes an invitation, as
+  [`PROSA_SIGN_UP`](../self-hosting.md#who-can-sign-up) says. Someone who comes by the
+  link of an invitation reads who invited them, to what and with which address.
+- With `PROSA_PANEL_DEV_LOGIN` that button leads to a page to choose a person of the
+  server, by organization, or **someone new** with a name and an address. **Become
+  someone else** in the menu of the avatar opens it too.
+- **Invitation** `/join/<secret>`: who invited, with which role and teams, and who would
+  see the sessions of the person and with what. They join or decline. Another person
+  who is signed in learns only which address it is for. A link that was used, cancelled
+  or made up says that it does not work any more.
+- **First steps** `/welcome`, for someone in no organization: the first invitation that
+  waits, or a name for an organization of their own. Whoever makes one goes on to invite
+  people, which can be skipped, and to connect a computer. That page notices by itself
+  when the computer is there. **Do this later** goes to Home, and the page does not come
+  up again.
+- **Connecting a computer** `/cli/authorize`: names the device that asks for access and
+  the account it would belong to, and has one button to approve it. **Use another
+  account** logs out and comes back to the same request. Someone in several
+  organizations chooses where its sessions go. With other people around they also choose
+  if what is on the device already is private, which is marked at first. When it cannot
+  approve, it says why: the request expired, was already answered, or the server did
+  not answer. A request that is still open can be tried again. After the approval the
+  browser points back to the terminal, which says how the login ended.
+- **No access**: this address has no access, or the invitation is for another one. It
+  names nothing else.
 
-## Join `/join` and no access
-
-An invitation says who invited, with which role and teams, and who would read the
-sessions of the person and who would see figures, and what those are. They accept,
-decline, or log out. Someone new who came to approve a computer gets back to that
-after they accept.
-
-Someone without an organization or an invitation gets a page that says that this
-address has no access, and names nothing.
+Whoever was on the way to a page, such as the approval of a computer, gets back to it
+after the login, the invitation or the name of the organization.
 
 ---
 
@@ -400,4 +436,4 @@ address has no access, and names nothing.
   the viewer can read it in their other organization, it offers to go there. A
   project says that its tool report did not load, and Settings says why the
   app tokens are missing. Without the saved preferences, Settings has a notice in
-  the place of the language, the theme, the shape and the window.
+  the place of Appearance.

@@ -18,6 +18,7 @@
   <script defer src="{{assetPath "widgets.js"}}"></script>
   <script defer src="{{assetPath "select.js"}}"></script>
   <script defer src="{{assetPath "fields.js"}}"></script>
+  <script defer src="{{assetPath "dialog.js"}}"></script>
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if or (eq .Nav "home") (eq .Nav "design")}}<script defer src="{{assetPath "calendar.js"}}"></script><script defer src="{{assetPath "day.js"}}"></script>{{end}}
@@ -29,42 +30,34 @@
   <a class="btn skip" href="#main">{{t "Skip to the content"}}</a>
   {{template "agent-marks"}}
   <div class="app" data-nav="{{.Nav}}">
-    <header class="top{{if .Frame.People}} with-people{{end}}">
+    <header class="top">
       <a class="brand" href="/">prosa</a>
-      {{with .Frame.Organization}}{{template "switcher" $}}{{end}}
-      <nav class="nav" aria-label="{{t "Main"}}">
-        <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{t "Home"}}</a>
-        <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>{{t "Sessions"}}</a>
-        <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>{{t "Projects"}}</a>
-        <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>{{t "Insights"}}</a>
-        <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>{{t "Profiles"}}</a>
-        <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>{{t "Devices"}}</a>
-        {{if .Frame.People}}<a class="tab nav-second" href="/people"{{if eq .Nav "people"}} aria-current="page"{{end}}>{{t "People"}}</a>{{end}}
-        <details class="nav-more" data-popup>
-          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "people") (eq .Nav "settings")}} is-current{{end}}">{{t "More"}}</summary>
+      {{if .Frame.Places}}{{template "switcher" .}}{{end}}
+      <nav class="nav{{if gt (len .Bar) 6}} is-long{{end}}" aria-label="{{t "Main"}}">
+        {{range .Bar}}<a class="tab{{if .Later}} nav-second{{end}}{{if .Desk}} nav-desk{{end}}" href="{{.URL}}"{{if eq $.Nav .ID}} aria-current="page"{{end}}>{{t .Label}}</a>
+        {{end}}<details class="nav-more" data-popup>
+          <summary class="tab{{if eq .Nav "settings"}} is-mine{{end}}{{range .Bar}}{{if eq $.Nav .ID}}{{if .Later}} is-current{{else if .Desk}} is-mine{{end}}{{end}}{{end}}">{{t "More"}}</summary>
           <div class="pop nav-more-pop">
-            <a href="/insights">{{t "Insights"}}</a>
-            <a href="/profiles">{{t "Profiles"}}</a>
-            <a href="/devices">{{t "Devices"}}</a>
-            {{if .Frame.People}}<a href="/people">{{t "People"}}</a>{{end}}
-            <a class="on-phone" href="/settings">{{t "Settings"}}</a>
-            {{if .Frame.Become}}<a class="on-phone" href="/login?switch=1">{{t "Become someone else"}}</a>{{end}}
-            <form class="on-phone" method="post" action="/logout">
-              <input type="hidden" name="csrf" value="{{.CSRF}}">
-              <button type="submit">{{t "Log out"}}</button>
-            </form>
+            {{range .Bar}}{{if or .Later .Desk}}<a{{if .Desk}} class="nav-desk"{{end}} href="{{.URL}}">{{t .Label}}</a>{{end}}{{end}}
+            <div class="nav-mine">{{template "me" .}}</div>
           </div>
         </details>
       </nav>
       <div class="top-end">
-        {{if ne .Nav "sessions"}}<form class="top-search has-key" action="/sessions" role="search">
+        <div class="top-room">
+        {{with .BarNote}}{{if .Count}}<a class="top-note" href="{{.URL}}"><span class="tag is-on">{{.Count}}</span> <span>{{n .Count .Word}}</span></a>{{end}}{{end}}
+        {{if ne .Nav "sessions"}}<label class="btn btn-quiet btn-icon top-find" for="site-search" title="{{t "Search sessions"}}">{{template "i-find"}}</label>
+        <form class="top-search has-key" action="/sessions" role="search">
           <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}
+        </div>
         <a class="top-link news" href="/sessions?last=12h" title="{{t "Sessions that arrived or changed while this page was open"}}">
           <span id="new-sessions-count" class="tag is-on zero">0</span> <span id="new-sessions-word">{{n 0 "new|new // sessions, after their number"}}</span>
         </a>
-        <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{t "Settings"}}</a>
-        {{if .Frame.Become}}<a class="top-link" href="/login?switch=1" title="{{t "Become someone else, with the development login"}}">{{.Frame.Name}}</a>{{end}}
+        <details class="menu me" data-popup>
+          <summary aria-label="{{t "Account menu"}}" title="{{.Me.Called}}">{{avatar "person" .Me.Called}}</summary>
+          <div class="pop menu-pop">{{template "me" .}}</div>
+        </details>
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
@@ -88,26 +81,38 @@
         {{if .Frame.News.More}}<li>{{n .Frame.News.More "And {n} more change|And {n} more changes"}}</li>{{end}}
       </ul>
     </div>
-    <form method="post" action="/people/you/seen">
+    <form method="post" action="/news/seen">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="until" value="{{.Frame.News.Until}}"><input type="hidden" name="back" value="{{.Frame.News.Back}}">
-      {{if not .Frame.News.Here}}<a class="btn" href="/people/you">{{t "See who sees you"}}</a>{{end}}
+      {{if not .Frame.News.Here}}<a class="btn" href="/settings/privacy">{{t "See who sees you"}}</a>{{end}}
       <button class="btn" type="submit">{{t "Put away // a notice that was read"}}</button>
     </form>
   </div>
 </section>
 {{end}}
 
-{{/* switcher goes to another organization, for someone in more than one. */}}
+{{/* switcher has the organizations of the viewer and the invitations that wait. */}}
 {{define "switcher"}}
 <details class="menu switcher" data-popup>
-  <summary aria-label="{{t "Organization: {organization}" "organization" .Frame.Organization}}{{with .Frame.Invitations}}, {{n (len .) "{n} invitation|{n} invitations"}}{{end}}"><span class="menu-value">{{.Frame.Organization}}</span>{{with .Frame.Invitations}}<span class="tag is-on">{{len .}}</span>{{end}}{{template "i-chevron"}}</summary>
-  <form class="pop menu-pop" method="post" action="/organization">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="menu-list">
-      <p class="menu-group">{{t "You are in {organization}" "organization" .Frame.Organization}}</p>
-      {{range .Frame.Others}}<button class="menu-option" type="submit" name="organization" value="{{.Value}}">{{t "Go to {organization}" "organization" .Label}}</button>{{end}}
-      {{range .Frame.Invitations}}<a class="menu-option" href="/join">{{t "Invitation to {organization}" "organization" .}}</a>{{end}}
+  <summary title="{{.Frame.Current.Name}}" aria-label="{{t "Organization: {organization}" "organization" .Frame.Current.Name}}{{with .Frame.Invitations}}, {{n (len .) "{n} invitation|{n} invitations"}}{{end}}">{{avatar "org" .Frame.Current.Name "is-small"}}<span class="menu-value">{{.Frame.Current.Name}}</span>{{with .Frame.Invitations}}<span class="tag is-on" aria-hidden="true">{{len .}}</span>{{end}}{{template "i-chevron"}}</summary>
+  <div class="pop menu-pop">
+    <form class="menu-list" method="post" action="/organization">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{range .Frame.Places}}<button class="menu-option" type="submit" name="organization" value="{{.ID}}"{{if eq .ID $.Frame.Current.ID}} aria-current="true"{{end}}>{{avatar "org" .Name}}<span><b>{{.Name}}</b><small>{{.Note}}</small></span>{{if eq .ID $.Frame.Current.ID}}{{template "i-check"}}{{end}}</button>{{end}}
+      {{range .Frame.Invitations}}<a class="menu-option" href="{{.URL}}">{{avatar "org" .Name}}<span><b>{{.Name}}</b><small>{{.Note}}</small></span><span class="tag is-on">{{t "Join // an organization"}}</span></a>{{end}}
+    </form>
+    <div class="switcher-more">
+      <a class="menu-option" href="/settings/general">{{template "i-sliders"}}{{t "Organization settings"}}</a>
+      <a class="menu-option" href="/settings/general/new" data-dialog>{{template "i-plus"}}{{t "New organization"}}</a>
     </div>
-  </form>
+  </div>
 </details>
 {{end}}
+
+{{/* me is the person who is logged in, with their settings and the way out. */}}
+{{define "me"}}<p class="me-who">{{avatar "person" .Me.Called}}<span>{{with .Me.Name}}<b>{{.}}</b>{{end}}<small>{{.Me.Email}}</small></span></p>
+            <a class="menu-option" href="/settings">{{template "i-sliders"}}{{t "Settings"}}</a>
+            {{if .Frame.Become}}<a class="menu-option" href="/login?switch=1">{{template "i-people"}}{{t "Become someone else"}}</a>{{end}}
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <button class="menu-option" type="submit">{{template "i-leave"}}{{t "Log out"}}</button>
+            </form>{{end}}

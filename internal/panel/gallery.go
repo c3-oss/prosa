@@ -59,7 +59,7 @@ func (p part) Wide() bool { return !p.Small && p.Group != "Controls" }
 
 func gallery() []partGroup {
 	var out []partGroup
-	for _, p := range slices.Concat(galleryBasics(), galleryControls(), galleryContent(), galleryData()) {
+	for _, p := range slices.Concat(galleryBasics(), galleryControls(), galleryThings(), galleryContent(), galleryData()) {
 		if len(out) == 0 || out[len(out)-1].Name != p.Group {
 			out = append(out, partGroup{Name: p.Group})
 		}

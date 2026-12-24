@@ -148,6 +148,76 @@
   gap: 4px;
 }
 
+/* The few steps that lead to something. */
+.stages {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  container: stages / inline-size;
+  font-size: var(--text-sm);
+}
+
+.stages li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.stages li:not(:last-child) {
+  flex: 1 0 auto;
+}
+
+.stages li:not(:last-child)::after {
+  content: "";
+  flex: 1;
+  min-width: 14px;
+  height: 1px;
+  background: color-mix(in oklab, var(--text-2) 40%, transparent);
+}
+
+.stages a {
+  color: var(--text-1);
+}
+
+.stages [aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+}
+
+.stage-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid color-mix(in oklab, var(--text-2) 60%, transparent);
+  border-radius: var(--radius-face);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+[aria-current] > .stage-mark {
+  border-color: var(--text-1);
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+.is-done > .stage-mark {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+@container stages (max-width: 520px) {
+  .stages li:not([aria-current]) > :not(.stage-mark) {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .input {
   width: 100%;
   min-height: var(--control);
@@ -436,6 +506,22 @@ form > .problem {
   gap: 2px 4px;
 }
 
+/* Tabs with an action at the end. */
+.tabs-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.tabs-line > .tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.tabs-line > .btn {
+  flex: none;
+}
+
 .tab {
   display: inline-flex;
   align-items: center;
@@ -672,6 +758,16 @@ a.menu-option {
   background: var(--hover);
 }
 
+.menu-option > .i {
+  width: 15px;
+  height: 15px;
+  color: var(--text-2);
+}
+
+.menu-option.is-danger {
+  color: var(--bad);
+}
+
 .menu-option span:last-child {
   overflow-wrap: anywhere;
 }
@@ -679,6 +775,33 @@ a.menu-option {
 .menu-empty {
   padding: 8px;
   color: var(--text-2);
+}
+
+/* What can be done with the thing of a row. */
+.row-menu {
+  display: inline-block;
+}
+
+.row-menu > summary {
+  justify-content: center;
+  width: var(--control);
+  padding: 0;
+  background: none;
+}
+
+.row-menu > summary > .i {
+  width: 16px;
+  height: 16px;
+}
+
+.row-menu > .menu-pop {
+  right: 0;
+  left: auto;
+  min-width: 170px;
+}
+
+.menu-name {
+  display: none;
 }
 
 /* A <select>. select.js puts a button over it and draws its list. */
@@ -737,6 +860,61 @@ a.menu-option {
   cursor: default;
 }
 
+.pick-face {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 6px;
+  display: flex;
+  pointer-events: none;
+}
+
+.pick-face ~ select {
+  padding-left: 38px;
+}
+
+.pick-face > .avatar,
+.pick-pop .avatar {
+  --size: 24px;
+}
+
+.pick-pop:has(.avatar) {
+  min-width: max(var(--wide), min(300px, 100vw - 16px));
+}
+
+.pick-pop small {
+  display: block;
+  font-weight: var(--w-regular);
+}
+
+.chooser {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Only the face, for a card. */
+.chooser.is-face .pick {
+  width: 32px;
+  height: 32px;
+}
+
+.chooser.is-face .pick > :is(select, .i) {
+  opacity: 0;
+}
+
+.chooser.is-face .pick-face {
+  inset: 0;
+}
+
+.chooser.is-face .pick-face > .avatar {
+  --size: 32px;
+}
+
+.chooser.is-face .pick-open:is(:hover, [aria-expanded="true"]) {
+  outline: 2px solid var(--text-3);
+  outline-offset: 1px;
+}
+
 .pick-pop {
   position: fixed;
   inset: var(--y) auto auto var(--x);
@@ -763,7 +941,7 @@ a.menu-option {
   max-height: none;
 }
 
-.pick-pop .menu-option > span {
+.pick-pop .menu-option > span:not(.avatar) {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -918,7 +1096,8 @@ a.menu-option {
   padding: 20px 22px;
 }
 
-.ask::backdrop {
+.ask::backdrop,
+.form-dialog::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
 
@@ -936,6 +1115,76 @@ a.menu-option {
 
 .ask .btn-row {
   margin-top: 18px;
+}
+
+/* A form with its title and its buttons, on a page or in a dialog. */
+.form {
+  display: grid;
+  gap: 6px;
+  max-width: 560px;
+}
+
+.form h1 {
+  font-size: var(--text-lg);
+  outline: none;
+}
+
+.form > p {
+  color: var(--text-2);
+}
+
+.form > .stages {
+  margin-bottom: 10px;
+}
+
+.form > :is(form, .copy) {
+  margin-top: 10px;
+}
+
+.form form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form .field {
+  width: 100%;
+}
+
+.form .field > span {
+  font-weight: var(--w-medium);
+}
+
+.form .field small {
+  font-weight: var(--w-regular);
+}
+
+.form .field .problem {
+  font-weight: var(--w-medium);
+}
+
+.form > .btn-row {
+  margin-top: 14px;
+}
+
+.form-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 20px 22px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.form-dialog:has(.is-wide) {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.form-dialog[open] {
+  animation: drop var(--duration-base) var(--ease);
+}
+
+.form.is-wide {
+  max-width: 720px;
 }
 
 .menu-foot {
@@ -1039,6 +1288,11 @@ a.menu-option {
     flex: none;
   }
 
+  .tabs-line > .tabs {
+    margin-right: 0;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
+
   /* The four menus share the width. A chosen value takes what it needs. */
   .menus {
     gap: 5px;
@@ -1131,6 +1385,17 @@ a.menu-option {
 
   .menu-option {
     font-size: var(--text-base);
+  }
+
+  .menu-name {
+    display: block;
+    padding: 0 8px 8px;
+    font-weight: var(--w-bold);
+  }
+
+  .form .btn-row .btn {
+    flex: 1;
+    min-height: 44px;
   }
 
   .menu-foot .btn {

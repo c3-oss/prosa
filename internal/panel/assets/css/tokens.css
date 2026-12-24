@@ -76,6 +76,7 @@
   --radius-small: 2px;
   --radius-tile: 0px;
   --radius-panel: 0px;
+  --radius-face: 3px;
   --bubble-radius: 3px;
   --plate-inset: 0px;
   --tile-gap: 2px;
@@ -93,6 +94,7 @@
   --radius-small: 7px;
   --radius-tile: 13px;
   --radius-panel: 22px;
+  --radius-face: 50%;
   --plate-inset: 3px;
   --tile-gap: 5px;
   --tile-type: 0.92;
@@ -557,7 +559,7 @@
   --half: color-mix(in oklab, var(--bg-elev-1) 48%, var(--bg));
 }
 
-:is(.sheet, .day, .pop, .setting-body, .gate-box, .cal, #side-panel) {
+:is(.sheet, .day, .pop, .form, .gate-box, .cal, #side-panel) {
   --btn: var(--bg-elev-2);
   --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
   --hover: var(--bg-elev-2);
