@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -36,9 +35,6 @@ type Place struct {
 	Setting
 	Kind, Where, Address string
 	Pack                 bool
-	// Unproven is a place whose disk can be swapped without prosa noticing. What is read
-	// there is no reason to delete a file anywhere.
-	Unproven bool
 
 	backend Backend
 	base0   string // the base that the address asks for
@@ -476,7 +472,8 @@ func (p *Place) sample(ctx context.Context) (bool, error) {
 	return false, cmpErr(err, ctx.Err())
 }
 
-// onDisk is a place where an unmounted disk leaves an empty folder behind.
+// onDisk is a folder. An unmounted disk leaves an empty one behind, and there is no
+// connection to lose.
 func (p *Place) onDisk() bool {
 	_, disk := p.backend.(roomer)
 	return disk
@@ -711,7 +708,7 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 		}
 	}
 	if err = w.why(err); err != nil {
-		if !p.local() && broken(err) {
+		if !p.onDisk() && broken(err) {
 			err = p.brokeOff(err)
 		}
 		return nil, 0, ofFile{err}
@@ -729,12 +726,6 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 type ofFile struct{ error }
 
 func (o ofFile) Unwrap() error { return o.error }
-
-// local is a folder of this machine. There is no connection to lose.
-func (p *Place) local() bool {
-	_, ok := p.backend.(interface{ openRoot() (*os.Root, error) })
-	return ok
-}
 
 // watched ends the work with a place that neither takes nor sends anything for too long.
 type watched struct {
@@ -817,7 +808,7 @@ func (p *Place) reading(r io.Reader, w *watched) readerFunc {
 		}
 		err = w.why(err)
 		var known *Problem
-		if !p.local() && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
+		if !p.onDisk() && !errors.As(err, &known) && !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotFound) && !errors.Is(err, context.Canceled) {
 			err = p.brokeOff(err)
 		}
 		return n, ofFile{err}
@@ -833,7 +824,7 @@ func broken(err error) bool {
 	var known *Problem
 	var wire net.Error
 	return !errors.As(err, &known) && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrNotFound) &&
-		(errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || lost(err) || errors.As(err, &wire))
+		(errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.As(err, &wire))
 }
 
 // removable says why a file may not be removed now, if anything speaks against it.

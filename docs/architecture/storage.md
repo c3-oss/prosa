@@ -23,7 +23,6 @@ A backend stores bytes under a key. `Backend` has seven methods: `Prepare`, `Put
 | `s3` | `minio-go` |
 | `gs` | The JSON API over `net/http`, with `golang.org/x/oauth2/google` |
 | `azblob` | The REST API over `net/http`, signed here |
-| `sftp` | `golang.org/x/crypto/ssh` and `pkg/sftp`. Writes to `.parts`, renames |
 | `postgres` | Rows of 1 MB in `storage_blobs` |
 
 The official client of Google adds 25 MB to the server and the one of Azure 3 MB.
@@ -68,8 +67,9 @@ for that reason.
 
 A folder can lead to another disk at any moment, also between the look at the mark and the
 write, and that disk may be a copy with the same files. So a folder is opened once, and the
-mark, the write and the removal go through that handle (`Hold`). SFTP has no such handle.
-What follows from that is [below](#what-sftp-cannot-prove).
+mark, the write and the removal go through that handle (`Hold`). Behind a share that is
+mounted from another machine, or behind a service, somebody can still swap a disk there.
+prosa cannot see that before it looks at the mark again.
 
 The name of each file begins with the ID of its place too, and on a disk prosa deletes only
 files named like that. A file that came there in another way, such as with a bucket that was
@@ -116,34 +116,6 @@ A place that sends nothing for a minute in the middle of a file, or takes nothin
 while a file is sent to it, is given up and counts as one that does not answer. Closing a
 file has a minute too.
 
-## What SFTP cannot prove
-
-Every request over SFTP names a path, and the disk behind that path can be swapped between
-two of them. Looking at the mark more often makes that moment shorter and never closes it.
-So one rule holds instead: **what prosa reads over SFTP is no reason to delete a file
-anywhere.** Such a place is `Unproven`.
-
-- `ConfirmRaw` does not confirm a file there, and `Manifest` says so beforehand. `prosa
-  prune` keeps the file of the device.
-- A move to SFTP keeps the old copies, and refuses to remove them on the way.
-- Clean leaves an old copy while the file of its session is over SFTP, and does not count it
-  in the job.
-- A push that goes to SFTP leaves the version before it as an old copy when that one is in
-  another kind of place. One that was over SFTP too is replaced.
-
-The panel and the command line say this before the move, the clean or the prune starts.
-Files over SFTP are deleted as in any other place, when the file that counts is in one that
-can prove it.
-
-What stays possible: when the disk behind the SSH server is swapped during a write or a
-removal, that write or removal happens on the disk that is there. A file can then be missing
-on the right disk, and a private transcript or a gap can stay on the wrong one, where prosa
-does not look for it. A check finds what is missing, and the device still has it to send
-again.
-
-A folder that is mounted from another machine, with SMB or sshfs, can be swapped on that
-machine in the same way. prosa cannot see that, and treats it as any folder.
-
 ## Compression
 
 A packed file is a row of zstd frames with 256 KB of the original each, and a table
@@ -166,11 +138,11 @@ disks and clouds encrypt already, and a lost key would lose every file.
 `Manifest` tells a device which hashes the server has. It leaves out the hash of a
 session whose file has a problem, and of every session in a place that no setting
 names or that has no mark (`Held`). The device then keeps its copy and sends it
-again. For a file over SFTP it lists the hash and sets `unproven`: nothing is sent again, and
-the device keeps its copy.
+again.
 
 `ConfirmRaw` goes further: the server reads the file whole and compares it, there and
-then. `prosa prune` asks this for each session right before it deletes the local file.
+then. `prosa prune` asks this for each session right before it deletes the local file. Any
+error on the way is an error of the call, and the device keeps its file.
 When an older server lacks the call, the device reads the whole copy itself.
 
 ## Jobs

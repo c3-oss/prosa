@@ -167,14 +167,14 @@ func TestMoveKeepsEveryByte(t *testing.T) {
 			h.requireWhole(h.files)
 			require.Equal(t, 150, inside(t, h.new))
 
-			left, err := h.files.Copies(t.Context())
+			left, _, err := h.files.Copies(t.Context())
 			require.NoError(t, err)
 			if removeOld {
-				require.Zero(t, left.Files)
+				require.Zero(t, left)
 				require.Zero(t, inside(t, h.old))
 				return
 			}
-			require.EqualValues(t, 150, left.Files)
+			require.EqualValues(t, 150, left)
 			require.Equal(t, 150, inside(t, h.old), "the old files stay until someone asks")
 			job, err = h.files.Clean(t.Context())
 			require.NoError(t, err)
@@ -561,7 +561,7 @@ func TestSettings(t *testing.T) {
 
 	key := filepath.Join(t.TempDir(), "key")
 	require.NoError(t, os.WriteFile(key, []byte("from a file\n"), 0o600))
-	s, err = read("PROSA_STORAGE=file:///a", "PROSA_STORAGE_BOX=sftp://u@h/raw", "PROSA_STORAGE_BOX_SECRET_FILE="+key)
+	s, err = read("PROSA_STORAGE=file:///a", "PROSA_STORAGE_BOX=azblob://account/raw", "PROSA_STORAGE_BOX_SECRET_FILE="+key)
 	require.NoError(t, err)
 	require.Equal(t, "from a file", s[1].Secret)
 
@@ -570,10 +570,9 @@ func TestSettings(t *testing.T) {
 		{"three slashes", "PROSA_STORAGE=file://raw"},
 		{"not an address", "PROSA_STORAGE=raw"},
 		{"cannot keep files in \"ftp\"", "PROSA_STORAGE=ftp://host/raw"},
-		{"take the password out", "PROSA_STORAGE=sftp://u:hunter2@h/raw"},
-		{"PROSA_STORAGE_SECRET", "PROSA_STORAGE=sftp://u@h/raw"},
+		{"take the password out", "PROSA_STORAGE=s3://key:hunter2@bucket"},
+		{"PROSA_STORAGE_SECRET", "PROSA_STORAGE=azblob://account/raw"},
 		{"write # as %23", "PROSA_STORAGE=file:///mnt/disk#1/raw"},
-		{"has no user", "PROSA_STORAGE=sftp://h/raw"},
 		{"has no option \"reigon\"", "PROSA_STORAGE=s3://b?reigon=x"},
 		{"needs both", "PROSA_STORAGE=s3://bucket PROSA_STORAGE_KEY=k"},
 		{"has no container", "PROSA_STORAGE=azblob://account PROSA_STORAGE_SECRET=x"},

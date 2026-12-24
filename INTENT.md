@@ -121,7 +121,7 @@ informally. Prosa lets you have a conversation with your own work history.
 - Importers for Claude Code and Codex; the plugin interface is ready for more.
 - Local store: SQLite + raw JSONL sharded under the prosa data dir.
 - Server: Postgres, and a place for the raw files that the owner picks: a folder, a
-  bucket (S3, Google Cloud, Azure), a server reached by SSH, or Postgres itself.
+  bucket (S3, Google Cloud, Azure), or Postgres itself.
   The smallest installation is a server, a Postgres and a folder. Moving to another
   place is safe, resumable, and done from the panel or the command line.
 - Single-user auth: PKCE + localhost callback for the CLI; OAuth (GitHub/Google) + an

@@ -54,8 +54,6 @@ message StoragePlace {
   int64 files = 13;
   int64 raw_bytes = 14;
   int64 stored_bytes = 15;
-  // What is read there is no reason to delete a file anywhere (SFTP).
-  bool unproven = 16;
 }
 
 message StorageJob {
@@ -100,7 +98,6 @@ message GetStorageResponse {
   int64 old_copies = 8;
   int64 old_copy_bytes = 9;
   StorageTrouble trouble = 10; // set when new files have nowhere to go
-  int64 old_copies_staying = 11; // no clean removes them, because the file in use is unproven
 }
 
 message GetStorageJobRequest {

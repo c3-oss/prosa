@@ -79,7 +79,6 @@ jobs:
           PROSA_TEST_S3: http://127.0.0.1:19001
           PROSA_TEST_AZURE: http://127.0.0.1:19002
           PROSA_TEST_GCS: http://127.0.0.1:19003
-          PROSA_TEST_SFTP: sftp://prosa@127.0.0.1:19004
         run: devbox run -- go test -race -count=1 -coverprofile=coverage.out ./...
 
       - name: CLI integration test

@@ -1,5 +1,5 @@
 // Package rawstore keeps the raw files of sessions in the places that the owner
-// set up: a folder, a bucket, a server reached by SSH or Postgres itself.
+// set up: a folder, a bucket or Postgres itself.
 // docs/architecture/storage.md explains the design.
 package rawstore
 
@@ -68,9 +68,8 @@ const (
 	Unclaimed   Kind = "unclaimed"   // it has no mark yet, and one cannot be written safely
 	Full        Kind = "full"
 	ReadOnly    Kind = "read-only"
-	Unset       Kind = "unset"    // files are there and the settings do not name it
-	Foreign     Kind = "foreign"  // the file came there without prosa
-	Unproven    Kind = "unproven" // what is read there is no reason to delete anything
+	Unset       Kind = "unset"   // files are there and the settings do not name it
+	Foreign     Kind = "foreign" // the file came there without prosa
 	Other       Kind = "other"
 
 	// Why something cannot be done now.
@@ -131,6 +130,10 @@ type limited struct {
 	io.Reader
 	io.Closer
 }
+
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
 
 func limit(r io.ReadCloser, n int64) io.ReadCloser {
 	if n < 0 {

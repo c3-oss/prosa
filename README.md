@@ -192,8 +192,8 @@ docker compose up -d                              # panel on http://localhost:80
 prosa login --server http://localhost:7070 && prosa sync
 ```
 
-The raw files can also go to S3, Google Cloud, Azure, a server reached by SSH, or
-Postgres, and you can move them later from the panel.
+The raw files can also go to S3, Google Cloud, Azure or Postgres, and you can move
+them later from the panel.
 
 Login for your other machines, places for the raw files, backup:
 [`docs/self-hosting.md`][docs-self-hosting].

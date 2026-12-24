@@ -48,7 +48,7 @@ test-race:
 test-storage: emulators test-full-disk
     PROSA_TEST_PG_URL='postgres://prosa:prosa@127.0.0.1:19000/prosa?sslmode=disable' \
     PROSA_TEST_S3=http://127.0.0.1:19001 PROSA_TEST_AZURE=http://127.0.0.1:19002 \
-    PROSA_TEST_GCS=http://127.0.0.1:19003 PROSA_TEST_SFTP=sftp://prosa@127.0.0.1:19004 \
+    PROSA_TEST_GCS=http://127.0.0.1:19003 \
     go test -count=1 ./internal/server/rawstore
 
 # start those servers

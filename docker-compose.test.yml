@@ -20,7 +20,3 @@ services:
     image: fsouza/fake-gcs-server:1.52.3
     command: -scheme http -public-host 127.0.0.1:${PROSA_TEST_PORT:-1900}3
     ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}3:4443"]
-  sftp:
-    image: atmoz/sftp:alpine
-    command: prosa:prosa:1001:100:raw
-    ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}4:22"]

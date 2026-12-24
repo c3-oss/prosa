@@ -219,9 +219,6 @@ func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
 
 // Move sends new files to a place and moves all the others there.
 func (f *Files) Move(ctx context.Context, to *Place, removeOld bool) (*Job, error) {
-	if removeOld && to.Unproven {
-		return nil, &Problem{Kind: Unproven, Say: "prosa does not remove the old copies of files that it keeps over SFTP. A disk there can be swapped without prosa noticing.", Fix: "Move the files without removing the old copies."}
-	}
 	if active, err := f.Active(ctx); err != nil || active != nil {
 		return nil, cmpErr(err, ErrBusy)
 	}
@@ -265,29 +262,21 @@ func (f *Files) check(ctx context.Context, q querier, whole bool) (*Job, error) 
 	return f.start(ctx, q, j)
 }
 
-// OldCopies are the files that moves have left.
-type OldCopies struct {
-	Files, Bytes int64
-	Stay         int64 // how many of them no clean removes, for the reason of ErrUnproven
+// Copies counts the files that no session names anymore.
+func (f *Files) Copies(ctx context.Context) (files, bytes int64, err error) {
+	err = f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint FROM storage_copies`).Scan(&files, &bytes)
+	return files, bytes, err
 }
 
-// removableCopy is a copy c that a clean may remove. $1 are the places that are unproven.
-const removableCopy = `NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = c.session_id AND s.raw_uri <> c.uri AND ` + inPlace + ` = ANY($1))`
-
-func (f *Files) Copies(ctx context.Context) (c OldCopies, err error) {
-	err = f.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(size), 0)::bigint, count(*) FILTER (WHERE NOT `+removableCopy+`) FROM storage_copies c`, f.unproven()).Scan(&c.Files, &c.Bytes, &c.Stay)
-	return c, err
-}
-
-// Clean removes the old copies that moves have left. It takes the ones that are there now
-// for its own. One whose transaction ends later is not among them, whatever its time says.
+// Clean removes the old copies. It takes the ones that are there now for its own. One whose
+// transaction ends later is not among them, whatever its time says.
 func (f *Files) Clean(ctx context.Context) (*Job, error) {
 	var job *Job
 	err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) (err error) {
 		if job, err = f.start(ctx, tx, Job{Kind: JobClean}); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE storage_copies c SET job_id = $2 WHERE `+removableCopy, f.unproven(), job.ID); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE storage_copies SET job_id = $1`, job.ID); err != nil {
 			return fmt.Errorf("list the old copies: %w", err)
 		}
 		job, err = scanJob(tx.QueryRow(ctx, `UPDATE storage_jobs SET (total_files, total_bytes) = (SELECT count(*), COALESCE(sum(size), 0) FROM storage_copies WHERE job_id = $1)
@@ -295,14 +284,7 @@ func (f *Files) Clean(ctx context.Context) (*Job, error) {
 		if err != nil {
 			return fmt.Errorf("count the old copies: %w", err)
 		}
-		if job.TotalFiles > 0 {
-			return nil
-		}
-		var left bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_copies)`).Scan(&left); err != nil || !left {
-			return err
-		}
-		return ErrUnproven
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -589,7 +571,7 @@ func asFault(err error) error {
 		return &fault{"missing", "It is not where it was stored."}
 	case errors.Is(err, ErrDamaged):
 		return &fault{"damaged", "Its content is not what the agent wrote."}
-	case errors.As(err, &p) && (p.Kind == Unset || p.Kind == Foreign || p.Kind == Unproven):
+	case errors.As(err, &p) && (p.Kind == Unset || p.Kind == Foreign):
 		return &fault{"unset", p.Error()}
 	}
 	return err
@@ -630,8 +612,7 @@ func (r *run) verify(ctx context.Context, o one, whole bool) error {
 }
 
 // Confirm reads the file of a session whole, now, and says whether it is what the
-// hash says. A device asks this before it deletes its own copy. It is ErrUnproven for a
-// file that is no reason to do so, however it reads.
+// hash says. A device asks this before it deletes its own copy.
 func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 	for tries := 0; ; tries++ {
 		var o one
@@ -643,9 +624,6 @@ func (f *Files) Confirm(ctx context.Context, id, hash string) (bool, error) {
 		}
 		if err != nil {
 			return false, fmt.Errorf("read the session: %w", err)
-		}
-		if err := f.proven(ctx, o.uri); errors.Is(err, ErrUnproven) {
-			return false, err
 		}
 		err = f.copyOut(ctx, o, io.Discard)
 		var bad *fault
@@ -714,11 +692,6 @@ var errNewer = errors.New("the session has another file by now")
 // that ended. now is the file that was read and makes it free to go. When the session has
 // another one by then, the answer is errNewer.
 func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, err error) {
-	if now != anyFile {
-		if err := f.proven(ctx, now); err != nil {
-			return false, err
-		}
-	}
 	stays := f.removable(ctx, uri)
 	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		named, err := names(ctx, tx, id)

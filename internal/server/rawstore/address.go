@@ -33,9 +33,7 @@ type address struct {
 	Kind  string // "Folder", "Cloudflare R2"
 	Where string // the folder or bucket, and the host when it matters
 	Pack  bool
-	// Unproven is said at Place.
-	Unproven bool
-	open     func() (Backend, error)
+	open  func() (Backend, error)
 }
 
 const (
@@ -166,12 +164,11 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		s.Address = "file://" + s.Address
 	}
 	scheme, _, _ := strings.Cut(s.Address, ":")
-	// A plus sign in a query means a space, and host keys have some.
-	u, err := url.Parse(strings.ReplaceAll(s.Address, "+", "%2B"))
+	u, err := url.Parse(s.Address)
 	if err != nil || scheme == s.Address {
 		return fail("this is not an address. %s", examples)
 	}
-	if _, has := u.User.Password(); has || (u.User != nil && u.Scheme != "sftp") {
+	if u.User != nil {
 		return fail("take the password out of the address and put it in %s_SECRET, so that the address can be shown", s.Var)
 	}
 	if strings.Contains(s.Address, "#") {
@@ -270,33 +267,6 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		}
 		a.Kind, a.Where, a.Base = "Azure Blob Storage", "container "+strings.TrimSuffix(prefix, "/")+" in "+u.Host, "azblob://"+u.Host+"/"+prefix
 		a.open = func() (Backend, error) { return newAzure(endpoint, u.Host, container, rest, s.Secret, s.Var) }
-	case "sftp":
-		if err := cmpErr(allow("hostkey"), needs("host", "sftp://user@host/path")); err != nil {
-			return address{}, err
-		}
-		if u.User.Username() == "" {
-			return fail("the address has no user. Write it as sftp://user@%s%s", u.Host, u.Path)
-		}
-		if s.Secret == "" {
-			return fail("SFTP needs %[1]s_SECRET with the password, or %[1]s_SECRET_FILE with the path of a private key", s.Var)
-		}
-		if prefix == "" {
-			return fail("the raw files need a folder of their own. Write it as sftp://%s@%s/path", u.User.Username(), u.Host)
-		}
-		host := u.Host
-		if u.Port() == "" {
-			host = net.JoinHostPort(u.Hostname(), "22")
-		}
-		// As in scp and curl, /~/ is the home of the user.
-		dir := "/" + strings.TrimSuffix(prefix, "/")
-		if home, ok := strings.CutPrefix(dir, "/~/"); ok {
-			dir = home
-		}
-		a.Kind, a.Where, a.Base = "SFTP", dir+" on "+u.Host, "sftp://"+u.User.Username()+"@"+u.Host+"/"+prefix
-		a.Unproven = true // SFTP cannot keep a folder open
-		a.open = func() (Backend, error) {
-			return newSFTP(host, u.User.Username(), s.Secret, q.Get("hostkey"), dir, s.Var)
-		}
 	case "postgres":
 		if s.Address != "postgres:" {
 			return fail("the files go into the database of PROSA_DB_URL, so the address is just postgres:")
@@ -304,7 +274,7 @@ func (s Setting) parse(pool *pgxpool.Pool) (address, error) {
 		a.Kind, a.Where, a.Base = "Postgres", "the database of prosa", "postgres:"
 		a.open = func() (Backend, error) { return newTable(pool), nil }
 	default:
-		return fail("prosa cannot keep files in %q. It knows file, s3, gs, azblob, sftp and postgres. %s", u.Scheme, examples)
+		return fail("prosa cannot keep files in %q. It knows file, s3, gs, azblob and postgres. %s", u.Scheme, examples)
 	}
 	a.Clean = strings.TrimSuffix(a.Base, "/")
 	if endpoint != "" {

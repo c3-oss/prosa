@@ -20,7 +20,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/require"
 
 	migrations "github.com/c3-oss/prosa/migrations/server"
@@ -49,8 +48,7 @@ func (h *house) held(f *Files, id string) bool {
 	h.Helper()
 	held, err := f.Held(h.Context(), h.pool)
 	require.NoError(h, err)
-	there, _ := held(h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id))
-	return there && h.text(`SELECT last_hash FROM sync_state WHERE session_id = $1`, id) != ""
+	return held(h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id)) && h.text(`SELECT last_hash FROM sync_state WHERE session_id = $1`, id) != ""
 }
 
 func TestConfirmReadsTheFile(t *testing.T) {
@@ -74,18 +72,42 @@ func TestConfirmReadsTheFile(t *testing.T) {
 	require.False(t, held)
 }
 
-// swapping does something when its bytes are read for the first time.
-type swapping struct {
-	*strings.Reader
-	swap func()
+// cutting ends the connection right before the query with this number.
+type cutting struct{ at, n int }
+
+func (c *cutting) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	if c.n == c.at {
+		_ = conn.PgConn().Conn().Close()
+	}
+	c.n++
+	return ctx
 }
 
-func (s *swapping) Read(p []byte) (int, error) {
-	if s.swap != nil {
-		s.swap()
-		s.swap = nil
+func (*cutting) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// A device deletes its file on this answer, so whatever could not be looked up is no yes.
+func TestConfirmSaysNoWhenItCannotLook(t *testing.T) {
+	h := newHouse(t, 1)
+	hash := h.text(`SELECT raw_hash FROM sessions`)
+	for at := 0; ; at++ {
+		cut := &cutting{at: at}
+		cfg := h.pool.Config()
+		cfg.ConnConfig.Tracer = cut
+		pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+		require.NoError(t, err)
+		h.files.pool = pool
+		held, err := h.files.Confirm(t.Context(), "s000", hash)
+		pool.Close()
+		if cut.n <= at { // it asked no more than this
+			require.NoError(t, err)
+			require.True(t, held)
+			require.Greater(t, at, 3)
+			break
+		}
+		require.Error(t, err, "query %d", at)
+		require.False(t, held, "query %d", at)
 	}
-	return s.Reader.Read(p)
+	h.files.pool = h.pool
 }
 
 // calls does something right before the calls with these numbers.
@@ -140,19 +162,12 @@ type disks struct {
 	calls *calls
 }
 
-func newDisks(t *testing.T, far bool) *disks {
+func newDisks(t *testing.T) *disks {
 	t.Helper()
 	h := newHouseHere(t, 0)
 	d := &disks{house: h, dir: h.new, calls: &calls{do: map[int]func(){}}}
 	setting := h.settings()[1]
-	if far {
-		setting = startSFTP(t, nil)
-		setting.Name, setting.Var = "new", "PROSA_STORAGE_NEW"
-		_, at, _ := strings.Cut(strings.TrimPrefix(setting.Address, "sftp://"), "/")
-		at, _, _ = strings.Cut(at, "?")
-		d.dir = "/" + at
-	}
-	setting.Address += map[bool]string{true: "&", false: "?"}[far] + "compress=off"
+	setting.Address += "?compress=off"
 	files, err := Open(t.Context(), h.pool, []Setting{h.settings()[0], setting})
 	require.NoError(t, err)
 	t.Cleanup(files.Close)
@@ -208,7 +223,7 @@ func (d *disks) settle() (other string) {
 // Another disk comes at any moment of a write, and in half of the cases goes again.
 func TestADiskSwappedDuringAWrite(t *testing.T) {
 	t.Parallel()
-	d := newDisks(t, false)
+	d := newDisks(t)
 	d.copied()
 	for at := range 7 {
 		for back := at + 1; back < 8; back++ {
@@ -229,7 +244,7 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 // The other disk is a copy, so a file with the same name is there.
 func TestADiskSwappedDuringARemoval(t *testing.T) {
 	t.Parallel()
-	d := newDisks(t, false)
+	d := newDisks(t)
 	uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "")
 	require.NoError(t, err)
 	key := strings.TrimPrefix(uri, d.place.Base())
@@ -246,85 +261,6 @@ func TestADiskSwappedDuringARemoval(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(d.dir, key), []byte("body"), 0o600))
 		}
 	}
-}
-
-// A disk behind SFTP can be swapped at any moment, so no reading there makes a file go.
-func TestWhatIsReadOverSFTPDeletesNothing(t *testing.T) {
-	t.Parallel()
-	d := newDisks(t, true)
-	near := d.files.places[0]
-	d.push("s000", "first")
-	d.push("s001", "second")
-	hash := d.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`)
-	old := d.path("s000")
-	proven := func() bool {
-		held, err := d.files.Held(t.Context(), d.pool)
-		require.NoError(t, err)
-		there, proven := held(d.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`))
-		require.True(t, there)
-		return proven
-	}
-	require.True(t, proven())
-
-	_, err := d.files.Move(t.Context(), d.place, true)
-	require.Equal(t, Unproven, AsProblem(err).Kind)
-	active, err := d.files.Active(t.Context())
-	require.NoError(t, err)
-	require.Nil(t, active, "it is said before anything begins")
-	job := d.do(d.files.Move(t.Context(), d.place, false))
-	require.EqualValues(t, 2, job.DoneFiles)
-	d.requireWhole(d.files)
-	require.False(t, proven())
-	held, err := d.files.Confirm(t.Context(), "s000", hash)
-	require.ErrorIs(t, err, ErrUnproven)
-	require.False(t, held)
-
-	at := d.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel() // the client of the push is gone
-	require.True(t, d.files.Outlives(ctx, "file://"+old, at))
-	require.False(t, d.files.Outlives(ctx, at, "file://"+old))
-	require.False(t, d.files.Outlives(ctx, at, at))
-
-	copies, err := d.files.Copies(t.Context())
-	require.NoError(t, err)
-	require.EqualValues(t, 2, copies.Files)
-	require.EqualValues(t, 2, copies.Stay)
-	_, err = d.files.Clean(t.Context())
-	require.ErrorIs(t, err, ErrUnproven)
-	active, err = d.files.Active(t.Context())
-	require.NoError(t, err)
-	require.Nil(t, active)
-
-	// The file of one session comes back to the folder, and only its old copies go. The other
-	// one goes to SFTP when the clean has begun.
-	require.NoError(t, d.files.Choose(t.Context(), near))
-	d.push("s000", "first")
-	d.push("s001", "second")
-	job, err = d.files.Clean(t.Context())
-	require.NoError(t, err)
-	require.EqualValues(t, 2, job.TotalFiles)
-	require.NoError(t, d.files.Choose(t.Context(), d.place))
-	d.push("s001", "second")
-	second := d.text(`SELECT uri FROM storage_copies WHERE session_id = 's001'`)
-	job = d.run(d.files, job)
-	require.Equal(t, Done, job.State, job.Note)
-	require.EqualValues(t, 1, job.DoneFiles)
-	require.EqualValues(t, 1, job.Kept)
-	require.NoFileExists(t, old)
-	require.FileExists(t, strings.TrimPrefix(second, "file://"))
-
-	job = d.do(d.files.Move(t.Context(), near, true))
-	require.Equal(t, Done, job.State, job.Note)
-	require.Zero(t, job.Kept)
-	held, err = d.files.Confirm(t.Context(), "s000", hash)
-	require.NoError(t, err)
-	require.True(t, held)
-	d.do(d.files.Clean(t.Context()))
-	copies, err = d.files.Copies(t.Context())
-	require.NoError(t, err)
-	require.Zero(t, copies.Files)
-	d.requireWhole(d.files)
 }
 
 // A file that has not the name prosa gives may be in use elsewhere under the same one.
@@ -818,74 +754,6 @@ func TestAcceptWaitsForItsTurn(t *testing.T) {
 	require.True(t, h.held(files, "s000"))
 }
 
-func TestSFTPFilesArePrivate(t *testing.T) {
-	setting := startSFTP(t, nil)
-	b := mustOpen(t, subject{setting: setting})
-	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Put(t.Context(), "a/b", strings.NewReader("x"), 1))
-	info, err := os.Stat(filepath.Join(b.(*remoteFolder).dir, "a/b"))
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-}
-
-// noChmod is a server in memory that shows its folders with a mode and cannot change it.
-type noChmod struct {
-	sftp.Handlers
-	folder os.FileMode
-}
-
-func (n noChmod) Filecmd(r *sftp.Request) error {
-	if r.Method == "Setstat" {
-		return sftp.ErrSSHFxOpUnsupported
-	}
-	return n.FileCmd.Filecmd(r)
-}
-
-func (n noChmod) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
-	l, err := n.FileList.Filelist(r)
-	return modes{l, n.folder}, err
-}
-
-type modes struct {
-	sftp.ListerAt
-	folder os.FileMode
-}
-
-func (m modes) ListAt(to []os.FileInfo, offset int64) (int, error) {
-	n, err := m.ListerAt.ListAt(to, offset)
-	for i := range to[:n] {
-		if to[i].IsDir() {
-			to[i] = shown{to[i], os.ModeDir | m.folder}
-		}
-	}
-	return n, err
-}
-
-type shown struct {
-	os.FileInfo
-	mode os.FileMode
-}
-
-func (s shown) Mode() os.FileMode { return s.mode }
-
-func TestSFTPWithoutChmod(t *testing.T) {
-	for mode, fine := range map[os.FileMode]bool{0o755: false, 0o700: true} {
-		n := noChmod{sftp.InMemHandler(), mode}
-		b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: n.FileGet, FilePut: n.FilePut, FileCmd: n, FileList: n})})
-		require.NoError(t, b.(*remoteFolder).with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.(*remoteFolder).dir) }))
-		require.NoError(t, b.Prepare(t.Context(), true))
-		err := b.Put(t.Context(), "a/b", strings.NewReader("x"), 1)
-		if fine {
-			require.NoError(t, err)
-			continue
-		}
-		require.Equal(t, Denied, AsProblem(err).Kind)
-		require.ErrorContains(t, err, "chmod 700")
-		_, err = b.Size(t.Context(), "a/b")
-		require.ErrorIs(t, err, ErrNotFound)
-	}
-}
-
 // Another disk of prosa is mounted where the files go.
 func TestAMoveStaysWithItsPlace(t *testing.T) {
 	h := newHouse(t, 3)
@@ -1320,7 +1188,7 @@ func (f flaky) Open(ctx context.Context, key string, offset, length int64) (io.R
 func TestAConnectionThatBreaksOffIsWaitedOut(t *testing.T) {
 	h := newHouse(t, 1)
 	p := h.files.places[0]
-	p.backend = flaky{p.backend, &[]error{syscall.ECONNRESET, sftp.ErrSSHFxConnectionLost, io.ErrUnexpectedEOF}}
+	p.backend = flaky{p.backend, &[]error{syscall.ECONNRESET, errors.New("stream error"), io.ErrUnexpectedEOF}}
 	job := h.do(h.files.Check(t.Context(), true))
 	require.Equal(t, Done, job.State, job.Note)
 	require.Zero(t, job.Failed)
@@ -1616,48 +1484,38 @@ func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
 	require.Equal(t, Unreachable, AsProblem(h.files.Choose(t.Context(), p)).Kind)
 }
 
-// breakingOff sends the first bytes of a file and then fails.
-type breakingOff struct{}
+// clutching gives all the bytes of a file and then does not close it.
+type clutching struct{ Backend }
 
-func (breakingOff) Fileread(*sftp.Request) (io.ReaderAt, error) { return breakingOff{}, nil }
-
-func (breakingOff) ReadAt(b []byte, offset int64) (int, error) {
-	if offset > 0 {
-		return 0, sftp.ErrSSHFxFailure
+func (c clutching) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := c.Backend.Open(ctx, key, offset, length)
+	if err != nil || key == markName {
+		return rc, err
 	}
-	return copy(b, "abc"), nil
+	return limited{rc, closerFunc(func() error {
+		_ = rc.Close()
+		<-ctx.Done()
+		return ctx.Err()
+	})}, nil
 }
 
-func (breakingOff) Filelist(*sftp.Request) (sftp.ListerAt, error) {
-	return sized{}, nil
-}
-
-// sized says that a file has a megabyte.
-type sized struct{ os.FileInfo }
-
-func (sized) ListAt(to []os.FileInfo, _ int64) (int, error) {
-	to[0] = sized{}
-	return 1, nil
-}
-func (sized) Name() string       { return "k" }
-func (sized) Size() int64        { return 1 << 20 }
-func (sized) Mode() os.FileMode  { return 0o600 }
-func (sized) ModTime() time.Time { return time.Time{} }
-func (sized) IsDir() bool        { return false }
-func (sized) Sys() any           { return nil }
-
-func TestSFTPThatBreaksOffIsTheTroubleOfItsPlace(t *testing.T) {
-	t.Parallel()
-	setting := startSFTP(t, &sftp.Handlers{FileGet: breakingOff{}, FileList: breakingOff{}})
-	setting.Address += "&compress=off"
-	files, err := Fixed(setting)
-	require.NoError(t, err)
-	defer files.Close()
-	rc, _, err := files.OpenURI(t.Context(), files.places[0].Base()+"k", 0, -1)
-	require.NoError(t, err)
-	_, err = io.ReadAll(rc)
-	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
-	require.NoError(t, rc.Close())
+func TestAFileThatDoesNotCloseIsLeft(t *testing.T) {
+	h := newHouse(t, 1)
+	h.files.stall = 200 * time.Millisecond
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	for _, name := range []string{"new", "main"} { // packed and as it is
+		p := h.place(h.files, name)
+		require.NoError(t, h.files.Choose(t.Context(), p))
+		h.push("s000", "body in "+name)
+		p.backend = clutching{p.backend}
+		started := time.Now()
+		rc, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions`), 0, -1)
+		if err == nil {
+			_, _ = io.ReadAll(rc)
+			_ = rc.Close()
+		}
+		require.Less(t, time.Since(started), 20*h.files.stall, name)
+	}
 }
 
 // A disk that turned read-only and has no work folder yet.
@@ -1666,7 +1524,7 @@ func TestADiskWithoutAWorkFolderCanBeRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root may write everywhere")
 	}
-	d := newDisks(t, true)
+	d := newDisks(t)
 	require.NoError(t, d.files.Choose(t.Context(), d.place))
 	d.push("s000", "abc")
 	parts := filepath.Join(d.dir, partDir)
@@ -1834,27 +1692,6 @@ func TestACleanLeavesACopyThatIsCommittedLater(t *testing.T) {
 	require.EqualValues(t, 3, job.TotalFiles)
 	require.EqualValues(t, 3, job.DoneFiles)
 	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
-}
-
-// Somebody cleared the hidden folder.
-func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
-	t.Parallel()
-	for _, far := range []bool{true, false} {
-		d := newDisks(t, far)
-		require.NoError(t, d.files.Choose(t.Context(), d.place))
-		gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
-		gone()
-		_, _, err := d.files.Put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
-		require.Error(t, err)
-		d.place.look(t.Context())
-		d.push("s000", "abc")
-		gone()
-		for _, step := range d.place.Test(t.Context()) {
-			require.Nil(t, step.Err, step.Name)
-		}
-		require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
-		d.requireWhole(d.files)
-	}
 }
 
 // The place goes away right after it was found.

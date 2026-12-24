@@ -275,8 +275,7 @@ For the session-level field mapping (importer → canonical), see
 
 ## Raw files
 
-`internal/server/rawstore` keeps them in a folder, a bucket, a server reached by
-SSH, or Postgres. [storage.md](storage.md) explains places, moves, checks and
+`internal/server/rawstore` keeps them in a folder, a bucket or Postgres. [storage.md](storage.md) explains places, moves, checks and
 compression. `sessions.raw_uri` says where the file of a session is. `PushResponse`
 returns it for audit, but it only means something inside the deployment: the panel
 always fetches raw bytes through `GetRaw`, which looks the file up again when a push

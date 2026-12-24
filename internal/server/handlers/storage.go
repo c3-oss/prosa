@@ -81,11 +81,9 @@ func (h *StorageHandler) GetStorage(ctx context.Context, _ *connect.Request[pros
 	for _, t := range troubles {
 		out.Problems = append(out.Problems, &prosav1.StorageProblem{SessionId: t.SessionID, Kind: t.Kind, Detail: t.Detail, Uri: t.URI, FoundAt: timestamppb.New(t.Found)})
 	}
-	copies, err := h.Raw.Copies(ctx)
-	if err != nil {
+	if out.OldCopies, out.OldCopyBytes, err = h.Raw.Copies(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	out.OldCopies, out.OldCopyBytes, out.OldCopiesStaying = copies.Files, copies.Bytes, copies.Stay
 	return connect.NewResponse(out), nil
 }
 
@@ -220,7 +218,7 @@ func refused(err error) error {
 func placeProto(p *rawstore.Place) *prosav1.StoragePlace {
 	health := p.Health()
 	out := &prosav1.StoragePlace{
-		Name: p.Name, Kind: p.Kind, Where: p.Where, Address: p.Address, Variable: p.Var, Main: p.Main, Packed: p.Pack, Unproven: p.Unproven,
+		Name: p.Name, Kind: p.Kind, Where: p.Where, Address: p.Address, Variable: p.Var, Main: p.Main, Packed: p.Pack,
 		Trouble: troubleProto(health.Problem), Latency: durationpb.New(health.Latency), CheckedAt: timestamppb.New(health.Checked),
 	}
 	if health.Free >= 0 {

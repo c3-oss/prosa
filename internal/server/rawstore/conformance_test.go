@@ -3,7 +3,6 @@ package rawstore
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -14,14 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/ssh"
 
 	migrations "github.com/c3-oss/prosa/migrations/server"
 )
@@ -40,8 +36,7 @@ func subjects(t *testing.T) map[string]subject {
 	fresh := "conformance-" + strings.ToLower(rand.Text()[:10])
 	badSecret := func(s *Setting) { s.Secret = base64.StdEncoding.EncodeToString([]byte("not the secret")) }
 	all := map[string]subject{
-		"folder":        {setting: Setting{Address: "file://" + filepath.Join(t.TempDir(), "raw")}},
-		"sftp-built-in": {setting: startSFTP(t, nil), wrong: badSecret},
+		"folder": {setting: Setting{Address: "file://" + filepath.Join(t.TempDir(), "raw")}},
 	}
 	if pool := testPool(t); pool != nil {
 		all["postgres"] = subject{setting: Setting{Address: "postgres:"}, pool: pool}
@@ -54,15 +49,6 @@ func subjects(t *testing.T) map[string]subject {
 	add("s3", "PROSA_TEST_S3", "s3://FRESH/inner?endpoint=ENDPOINT", "prosa", "prosaprosa", badSecret)
 	add("azure", "PROSA_TEST_AZURE", "azblob://devstoreaccount1/FRESH/inner?endpoint=ENDPOINT/devstoreaccount1", "", azuriteKey(), badSecret)
 	add("gcs", "PROSA_TEST_GCS", "gs://FRESH/inner?project=test&endpoint=ENDPOINT", "", "", nil)
-	add("sftp", "PROSA_TEST_SFTP", "ENDPOINT/raw/FRESH", "", "prosa", badSecret)
-	if s, ok := all["sftp"]; ok { // the key of a container is new each time
-		b := mustOpen(t, s)
-		p := AsProblem(b.Prepare(t.Context(), false))
-		require.Equal(t, Stranger, p.Kind, p)
-		_, key, _ := strings.Cut(p.Fix, "hostkey=")
-		s.setting.Address += "?hostkey=" + strings.Fields(key)[0]
-		all["sftp"] = s
-	}
 	for name, s := range all {
 		s.setting.Name, s.setting.Var = name, "PROSA_STORAGE_TEST"
 		all[name] = s
@@ -273,7 +259,6 @@ func TestUnreachable(t *testing.T) {
 		{Address: "s3://bucket?endpoint=http://" + at, Key: "k", Secret: "s"},
 		{Address: "azblob://a/c?endpoint=http://" + at + "/a", Secret: azuriteKey()},
 		{Address: "gs://bucket?endpoint=http://" + at},
-		{Address: "sftp://u@" + at + "/raw", Secret: "s"},
 	} {
 		s.Var = "PROSA_STORAGE"
 		b := mustOpen(t, subject{setting: s})
@@ -366,67 +351,6 @@ func (b *breaking) Seek(offset int64, whence int) (int64, error) {
 	return at, err
 }
 
-// startSFTP serves a temporary folder with the server of pkg/sftp.
-func startSFTP(t *testing.T, handlers *sftp.Handlers) Setting {
-	t.Helper()
-	_, private, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	signer, err := ssh.NewSignerFromKey(private)
-	require.NoError(t, err)
-	config := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-		if string(password) != "prosa" {
-			return nil, errors.New("wrong password")
-		}
-		return nil, nil
-	}}
-	config.AddHostKey(signer)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = l.Close() })
-	go func() {
-		for {
-			wire, err := l.Accept()
-			if err != nil {
-				return
-			}
-			go serveSFTP(wire, config, handlers)
-		}
-	}()
-	return Setting{Address: "sftp://prosa@" + l.Addr().String() + path.Join(t.TempDir(), "raw") + "?hostkey=" + ssh.FingerprintSHA256(signer.PublicKey()), Secret: "prosa"}
-}
-
-func serveSFTP(wire net.Conn, config *ssh.ServerConfig, handlers *sftp.Handlers) {
-	conn, channels, requests, err := ssh.NewServerConn(wire, config)
-	if err != nil {
-		return
-	}
-	defer func() { _ = conn.Close() }()
-	go ssh.DiscardRequests(requests)
-	for c := range channels {
-		channel, requests, err := c.Accept()
-		if err != nil {
-			return
-		}
-		if conn.User() == "mute" {
-			continue
-		}
-		go func() {
-			for r := range requests {
-				_ = r.Reply(r.Type == "subsystem", nil)
-			}
-		}()
-		if handlers != nil {
-			go func() { _ = sftp.NewRequestServer(channel, *handlers).Serve(); _ = channel.Close() }()
-			continue
-		}
-		server, err := sftp.NewServer(channel)
-		if err != nil {
-			return
-		}
-		go func() { _ = server.Serve(); _ = channel.Close() }()
-	}
-}
-
 // testPool is a schema of its own with the tables that storage needs.
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -459,31 +383,6 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// Whoever stops waiting for a file leaves the others on the same connection alone.
-func TestSFTPGivesUpOneFileAlone(t *testing.T) {
-	t.Parallel()
-	b := mustOpen(t, subject{setting: startSFTP(t, nil)})
-	require.NoError(t, b.Prepare(t.Context(), true))
-	large := noise(8 << 20)
-	require.NoError(t, b.Put(t.Context(), "large", bytes.NewReader(large), int64(len(large))))
-	rc, err := b.Open(t.Context(), "large", 0, -1)
-	require.NoError(t, err)
-	begun := make([]byte, 100)
-	_, err = io.ReadFull(rc, begun)
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	body := &swapping{Reader: strings.NewReader(string(large)), swap: cancel}
-	require.ErrorIs(t, b.Put(ctx, "other", body, int64(len(large))), context.Canceled)
-	_, err = b.Size(t.Context(), "other")
-	require.ErrorIs(t, err, ErrNotFound)
-
-	rest, err := io.ReadAll(rc)
-	require.NoError(t, err)
-	require.NoError(t, rc.Close())
-	require.True(t, bytes.Equal(large, append(begun, rest...)))
-}
-
 // A removal clears empty folders, also right when a write needs them.
 func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 	t.Parallel()
@@ -507,213 +406,18 @@ func TestAFolderThatGoesDuringAWrite(t *testing.T) {
 // The folder may be one that somebody else keeps files in.
 func TestOnlyThePartsOfProsaAreSwept(t *testing.T) {
 	t.Parallel()
-	far := startSFTP(t, nil)
-	_, at, _ := strings.Cut(strings.TrimPrefix(far.Address, "sftp://"), "/")
-	at, _, _ = strings.Cut(at, "?")
-	near := t.TempDir()
-	for dir, b := range map[string]interface {
-		Backend
-		tidier
-	}{near: newFolder(near), "/" + at: mustOpen(t, subject{setting: far}).(*remoteFolder)} {
-		work := filepath.Join(dir, partDir)
-		require.NoError(t, os.MkdirAll(work, 0o700))
-		long := time.Now().Add(-48 * time.Hour)
-		for name, there := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
-			file := filepath.Join(work, name)
-			require.NoError(t, os.WriteFile(file, nil, 0o600))
-			require.NoError(t, os.Chtimes(file, long, long))
-			require.NoError(t, b.Prepare(t.Context(), true))
-			require.NoError(t, b.Tidy(t.Context()))
-			_, err := os.Stat(file)
-			require.Equal(t, there, err == nil, name)
-		}
-	}
-}
-
-// An SSH server can let everyone in and then say nothing.
-func TestSFTPThatNeverStarts(t *testing.T) {
-	t.Parallel()
-	setting := startSFTP(t, &sftp.Handlers{})
-	b := mustOpen(t, subject{setting: setting})
-	b.(*remoteFolder).config.User = "mute"
-	started := time.Now()
-	err := b.Prepare(t.Context(), false)
-	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
-	require.Less(t, time.Since(started), 2*sshTimeout)
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	started = time.Now()
-	require.Error(t, b.Prepare(ctx, false))
-	require.Less(t, time.Since(started), sshTimeout/2)
-}
-
-// stuck is a file that never gives its bytes.
-type stuck struct{ until <-chan struct{} }
-
-func (s stuck) Fileread(*sftp.Request) (io.ReaderAt, error) { return s, nil }
-
-func (s stuck) ReadAt([]byte, int64) (int, error) {
-	<-s.until
-	return 0, io.EOF
-}
-
-func TestAReadThatHangsCanBeGivenUp(t *testing.T) {
-	t.Parallel()
-	b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: stuck{t.Context().Done()}})})
-	ctx, cancel := context.WithCancel(t.Context())
-	rc, err := b.Open(ctx, "k", 0, -1)
-	require.NoError(t, err)
-	time.AfterFunc(100*time.Millisecond, cancel)
-	started := time.Now()
-	_, err = io.ReadAll(rc)
-	require.Error(t, err)
-	_ = rc.Close()
-	require.Less(t, time.Since(started), 2*sshPatience)
-}
-
-// clinging is a server that does not delete files, and counts what it renames.
-type clinging struct {
-	sftp.FileCmder
-	lets    *atomic.Bool
-	renamed *atomic.Int64
-}
-
-func (c clinging) Filecmd(r *sftp.Request) error {
-	if r.Method == "Remove" && !c.lets.Load() {
-		return sftp.ErrSSHFxPermissionDenied
-	}
-	if r.Method == "Rename" {
-		c.renamed.Add(1)
-	}
-	return c.FileCmder.Filecmd(r)
-}
-
-func (c clinging) PosixRename(r *sftp.Request) error {
-	c.renamed.Add(1)
-	return c.FileCmder.(sftp.PosixRenameFileCmder).PosixRename(r)
-}
-
-// A removal that is interrupted leaves the file under its name.
-func TestSFTPRemovesAFileWhereItIs(t *testing.T) {
-	t.Parallel()
-	var lets atomic.Bool
-	var renamed atomic.Int64
-	n := sftp.InMemHandler()
-	n.FileCmd = clinging{n.FileCmd, &lets, &renamed}
-	b := mustOpen(t, subject{setting: startSFTP(t, &n)}).(*remoteFolder)
-	require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.dir) }))
-	require.NoError(t, b.Prepare(t.Context(), true))
-	require.NoError(t, b.Put(t.Context(), "dev/k", strings.NewReader("x"), 1))
-	before := renamed.Load()
-	require.Equal(t, Denied, AsProblem(b.Remove(t.Context(), "dev/k")).Kind)
-	_, err := b.Size(t.Context(), "dev/k")
-	require.NoError(t, err)
-	lets.Store(true)
-	require.NoError(t, b.Remove(t.Context(), "dev/k"))
-	require.NoError(t, b.Remove(t.Context(), "dev/k"), "there is none")
-	require.Equal(t, before, renamed.Load())
-}
-
-// clutching gives all the bytes of a file and then does not close it.
-type clutching struct {
-	sftp.FileReader
-	until <-chan struct{}
-	on    *atomic.Bool
-}
-
-func (c clutching) Fileread(r *sftp.Request) (io.ReaderAt, error) {
-	file, err := c.FileReader.Fileread(r)
-	if err != nil || !c.on.Load() || strings.HasSuffix(r.Filepath, markName) {
-		return file, err
-	}
-	return unclosed{file, c.until}, nil
-}
-
-type unclosed struct {
-	io.ReaderAt
-	until <-chan struct{}
-}
-
-func (u unclosed) Close() error {
-	<-u.until
-	return nil
-}
-
-func TestAFileThatDoesNotCloseIsLeft(t *testing.T) {
-	t.Parallel()
-	for _, pack := range []string{"on", "off"} {
-		var on atomic.Bool
-		n := sftp.InMemHandler()
-		n.FileGet = clutching{n.FileGet, t.Context().Done(), &on}
-		setting := startSFTP(t, &n)
-		setting.Address += "&compress=" + pack
-		files, err := Fixed(setting)
-		require.NoError(t, err)
-		b := files.places[0].backend.(*remoteFolder)
-		require.NoError(t, b.with(t.Context(), func(c *sftp.Client) error { return c.MkdirAll(b.dir) }))
+	dir := t.TempDir()
+	b := newFolder(dir)
+	work := filepath.Join(dir, partDir)
+	require.NoError(t, os.MkdirAll(work, 0o700))
+	long := time.Now().Add(-48 * time.Hour)
+	for name, there := range map[string]bool{"archive.tar": true, "prosa-notes.part": true, newPart(): false} {
+		file := filepath.Join(work, name)
+		require.NoError(t, os.WriteFile(file, nil, 0o600))
+		require.NoError(t, os.Chtimes(file, long, long))
 		require.NoError(t, b.Prepare(t.Context(), true))
-		body := noise(3 << 20)
-		uri, _, err := files.Put(t.Context(), "dev/k", bytes.NewReader(body), int64(len(body)), "")
-		require.NoError(t, err)
-		files.stall = 200 * time.Millisecond
-		on.Store(true)
-		ended := make(chan []byte, 1)
-		go func() {
-			rc, _, err := files.OpenURI(t.Context(), uri, 0, -1)
-			if err != nil {
-				ended <- nil
-				return
-			}
-			got, _ := io.ReadAll(rc)
-			_ = rc.Close()
-			ended <- got
-		}()
-		select {
-		case got := <-ended:
-			if pack == "off" {
-				require.True(t, bytes.Equal(body, got), "all of it came")
-			}
-		case <-time.After(4 * sshPatience):
-			require.Fail(t, "it waits forever", "compress=%s", pack)
-		}
-		go files.Close()
+		require.NoError(t, b.Tidy(t.Context()))
+		_, err := os.Stat(file)
+		require.Equal(t, there, err == nil, name)
 	}
-}
-
-// opening does something while a file is opened.
-type opening func()
-
-func (o opening) Fileread(*sftp.Request) (io.ReaderAt, error) {
-	o()
-	return strings.NewReader("x"), nil
-}
-
-func TestSFTPClosesWhatNobodyWaitsFor(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithCancel(t.Context())
-	b := mustOpen(t, subject{setting: startSFTP(t, &sftp.Handlers{FileGet: opening(cancel)})}).(*remoteFolder)
-	rc, err := b.Open(ctx, "k", 0, -1)
-	require.ErrorIs(t, err, context.Canceled)
-	require.Nil(t, rc)
-	client, err := b.connect(t.Context())
-	require.NoError(t, err)
-	time.Sleep(sshPatience + time.Second)
-	again, err := b.connect(t.Context())
-	require.NoError(t, err)
-	require.Same(t, client, again, "others use the connection")
-}
-
-func TestSFTPGivenUpDuringTheHandshake(t *testing.T) {
-	t.Parallel()
-	l, err := net.Listen("tcp", "127.0.0.1:0") // it never says anything
-	require.NoError(t, err)
-	defer func() { _ = l.Close() }()
-	b := mustOpen(t, subject{setting: Setting{Address: "sftp://prosa@" + l.Addr().String() + "/raw?hostkey=SHA256:x", Secret: "x"}})
-	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(100*time.Millisecond, cancel)
-	require.ErrorIs(t, b.Prepare(ctx, false), context.Canceled)
-}
-
-func TestSFTPLeavesOutTheBlocksOfRoot(t *testing.T) {
-	require.EqualValues(t, 50*4096, usable(&sftp.StatVFS{Bsize: 1 << 20, Frsize: 4096, Bfree: 100, Bavail: 50}))
 }

@@ -92,7 +92,6 @@ variable says where:
 | S3 and what speaks it: AWS, R2, B2, MinIO | `s3://my-bucket?endpoint=https://s3.example.com` | `_KEY`, `_SECRET` |
 | Google Cloud Storage | `gs://my-bucket` | `_SECRET_FILE` with the key file of a service account |
 | Azure Blob Storage | `azblob://my-account/my-container` | `_SECRET`: an access key or a SAS token |
-| A server you reach by SSH | `sftp://user@host/path` | `_SECRET` or `_SECRET_FILE`: password or private key |
 | The database itself | `postgres:` | |
 
 - Secrets are variables of their own, never part of the address:
@@ -101,14 +100,9 @@ variable says where:
 - Without them, S3 uses the AWS credentials of the machine and Google Cloud its
   default ones.
 - Options go after a question mark: `endpoint`, `region`, `project` (Google, to
-  create a bucket), `hostkey` (SFTP) and `compress`.
+  create a bucket) and `compress`.
 - Files are compressed where they are kept, usually to a quarter or less, and
   come back byte for byte. `compress=off` turns that off.
-- `sftp://user@host/~/raw` is a folder in the home of the user. The first start
-  without `hostkey` prints the one that the host shows. Files are written for that
-  user only. On a host without `chmod` over SFTP, close the folder yourself.
-- Over SFTP, prosa cannot tell when a disk on the other machine is swapped, so it
-  [deletes nothing](#files-over-sftp) because of a file there.
 - `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`,
   `PROSA_S3_SECRET_KEY`, `PROSA_S3_REGION` and `PROSA_S3_USE_SSL` describe a
   place too, called `s3`, without compression. They are enough on their own.
@@ -163,18 +157,6 @@ prosa-server storage --help
 ```
 
 With Compose, put `docker compose exec server /usr/local/bin/` in front.
-
-### Files over SFTP
-
-A disk behind an SSH server can be swapped without prosa noticing. So what prosa reads there
-is never a reason to delete a file: `prosa prune` leaves the files on each device, and old
-copies stay after a move to SFTP. Moving the files on to another kind of place ends both. A
-device with a prosa from before this rule does not know it, so update it before you run
-`prosa prune` there.
-
-If the disk is swapped while prosa writes, that file goes to the disk that is there and stays
-on it, also when it is a private transcript. The right disk then misses it. The next check
-finds that, and the device sends the file again.
 
 ### When something goes wrong
 

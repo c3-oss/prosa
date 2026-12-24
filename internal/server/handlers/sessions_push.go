@@ -235,11 +235,7 @@ func (h *SessionsHandler) has(ctx context.Context, q queries, sess *prosav1.Sess
 		return false, fmt.Errorf("read sync_state: %w", err)
 	}
 	held, err := h.Raw.Held(ctx, q)
-	if err != nil {
-		return false, err
-	}
-	there, _ := held(uri)
-	return there, nil
+	return err == nil && held(uri), err
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -404,7 +400,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	// Capture the previous parent before the upsert overwrites it, so a
 	// re-parented or de-parented child can prune the orchestrator tag off
 	// its former parent (issue #249).
-	oldParent, old, err := selectReplaced(ctx, tx, sess.Id)
+	oldParent, oldURI, err := selectReplaced(ctx, tx, sess.Id)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -456,12 +452,8 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
-	if old.uri != "" && strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
-		if h.Raw.Outlives(ctx, old.uri, uri) {
-			h.noteCopy(ctx, sess.Id, old)
-		} else {
-			unnamed = old.uri
-		}
+	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
+		unnamed = oldURI
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
@@ -483,16 +475,10 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 	defer cancel()
 	if err := h.Raw.Remove(ctx, uri); err != nil {
 		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
-		h.noteCopy(ctx, id, rawFile{uri: uri})
-	}
-}
-
-// noteCopy writes down a file that stays, so that removing old copies gets it later.
-func (h *SessionsHandler) noteCopy(ctx context.Context, id string, file rawFile) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, file.uri, id, file.hash, file.stored); err != nil {
-		slog.WarnContext(ctx, "push: note the file that stays behind", "uri", file.uri, "err", err)
+		// So that removing old copies gets it once its place answers.
+		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
+			slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
+		}
 	}
 }
 
@@ -621,21 +607,15 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
-// rawFile is the file that a session had, and what it takes where it is.
-type rawFile struct {
-	uri, hash string // the hash is empty when a check must not repair from it
-	stored    int64
-}
-
 // selectReplaced returns the parent and the object that the row of a session
 // names, or nothing when the session is new. Read inside the push tx before the
 // upsert.
-func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent string, old rawFile, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, COALESCE(raw_stored, raw_size) FROM sessions WHERE id = $1`, id).Scan(&parent, &old.uri, &old.hash, &old.stored)
+func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent, uri string, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri FROM sessions WHERE id = $1`, id).Scan(&parent, &uri)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", id, err)
+		return "", "", fmt.Errorf("read what %s replaces: %w", id, err)
 	}
-	return parent, old, nil
+	return parent, uri, nil
 }
 
 // lockFamilies keeps other pushes from changing who the children of these
