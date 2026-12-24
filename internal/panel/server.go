@@ -65,6 +65,13 @@ func New(cfg Config) (*Panel, error) {
 // views has a template tree for each page.
 type views map[string]*template.Template
 
+// sharedTemplates are parsed for every page. What they define has to be in the
+// gallery, except in the files of one screen (gallery_test.go).
+var sharedTemplates = []string{
+	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
+	"components.html", "select.html", "calendar.html",
+}
+
 // loadViews builds one template tree per top-level view. Shared templates
 // (base layout, icons, side-panel body) are parsed once, then cloned before
 // each view-specific file is parsed into the clone. That keeps the current
@@ -92,18 +99,7 @@ func loadViews() (views, error) {
 		{"transcript_page", "transcript_page.html"},
 		{"gallery", "gallery.html"},
 	}
-	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(
-		templates.FS,
-		"base.html",
-		"icons.html",
-		"side_panel.html",
-		"raw_chunk.html",
-		"filters.html",
-		"charts.html",
-		"components.html",
-		"select.html",
-		"calendar.html",
-	)
+	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(templates.FS, sharedTemplates...)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
 	}

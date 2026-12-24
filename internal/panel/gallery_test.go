@@ -21,10 +21,11 @@ import (
 	"github.com/c3-oss/prosa/internal/panel/templates"
 )
 
-// sharedTemplates and sharedStyles hold what more than one screen is built from.
+// The frame of every page, and files that belong to one screen. sharedStyles hold
+// what more than one screen is built from.
 var (
-	sharedTemplates = []string{"components.html", "filters.html", "charts.html", "icons.html"}
-	sharedStyles    = []string{"controls.css", "components.css"}
+	notParts     = []string{"base.html", "side_panel.html", "raw_chunk.html", "calendar.html"}
+	sharedStyles = []string{"controls.css", "components.css"}
 )
 
 func eachPart(visit func(part)) {
@@ -86,6 +87,9 @@ func TestTheGalleryShowsEverySharedPart(t *testing.T) {
 	})
 	defines := map[string]bool{}
 	for _, file := range sharedTemplates {
+		if slices.Contains(notParts, file) {
+			continue
+		}
 		text, err := fs.ReadFile(templates.FS, file)
 		require.NoError(t, err)
 		for _, m := range regexp.MustCompile(`{{define "([^"]+)"}}`).FindAllStringSubmatch(string(text), -1) {
