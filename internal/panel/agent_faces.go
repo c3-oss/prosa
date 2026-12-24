@@ -33,9 +33,8 @@ var drawings = []faceDrawing{
 	{"hedgehog", i18n.Msg("Hedgehog"), `<path d="m16 2 2.8 3.7L23 3.6l.8 4.5 4.7-.2-1.3 4.5 4.3 1.9-3.3 3.3 3 3.7-4.5 1.4.8 4.6-4.6-.6L21 31H11l-1.9-4.3-4.6.6.8-4.6-4.5-1.4 3-3.7L.5 14.3l4.3-1.9-1.3-4.5 4.7.2.8-4.5 4.2 2.1Z"/><path class="face-l" d="M16 13c2-2.5 9-2 9 5 0 6-4.5 11.5-9 11.5S7 24 7 18c0-7 7-7.5 9-5Z"/><g class="face-d"><circle cx="11.7" cy="18.5" r="1.9"/><circle cx="20.3" cy="18.5" r="1.9"/><ellipse cx="16" cy="23" rx="2.5" ry="1.9"/></g>`},
 }
 
-// faceOf draws the face of an agent, such as "owl/3", with the mark of what it
-// runs on. The name of the agent stands beside it, so it says nothing itself.
-// CSS sets its size with --face, or with the size of the text.
+// faceOf is the avatar of an agent that somebody made: its face, such as "owl/3", with
+// the mark of what it runs on.
 func faceOf(face, runsOn string) template.HTML {
 	kind, color := readFace(face)
 	svg := strangeFace(kind)
@@ -46,9 +45,9 @@ func faceOf(face, runsOn string) template.HTML {
 	}
 	mark := template.HTML("")
 	if runsOn != "" {
-		mark = `<span class="face-mark">` + agentMark(runsOn) + `</span>`
+		mark = `<span class="avatar-runs">` + agentMark(runsOn) + `</span>`
 	}
-	return template.HTML(fmt.Sprintf(`<span class="face" aria-hidden="true"><svg class="face-art" viewBox="0 0 32 32" preserveAspectRatio="xMidYMax" style="color:var(--chart-%d)">%s</svg>%s</span>`, color, svg, mark)) // #nosec G203 -- drawn here, without a word of the reader's
+	return template.HTML(fmt.Sprintf(`<span class="avatar is-drawn" aria-hidden="true"><svg class="face-art" viewBox="0 0 32 32" preserveAspectRatio="xMidYMax" style="color:var(--chart-%d)">%s</svg>%s</span>`, color, svg, mark)) // #nosec G203 -- drawn here, without a word of the reader's
 }
 
 // readFace takes a face apart. One without a color gets the same one each time.

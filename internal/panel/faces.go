@@ -14,8 +14,12 @@ import (
 )
 
 // face says who an avatar stands for. Kind is "person", "team", "org" or "agent".
-// Runs is the agent behind one with a name of its own.
-type face struct{ Kind, Name, Runs string }
+// Runs is the agent behind one with a name of its own. Drawn is one with a face, from
+// faceOf.
+type face struct {
+	Kind, Name, Runs string
+	Drawn            template.HTML
+}
 
 // avatar draws a face in a color made from its name. The rest is a size,
 // "is-small" or "is-large", or what an agent runs on. "icon" is for things without a

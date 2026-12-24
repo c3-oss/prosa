@@ -67,7 +67,7 @@
   const dressAll = root => root.querySelectorAll('select').forEach(dress);
 
   // --- the list ----------------------------------------------------------------
-  let open = null; // { button, select, pop, find, items, at }
+  let open = null; // { button, select, pop, find, items, at }, and for several what openSeveral adds
   let typed = '', typedAt = 0, swallow = false;
 
   const shown = () => open.items.filter(item => !item.row.hidden);
@@ -95,23 +95,25 @@
     pop.style.setProperty('--y', (up ? at.top - pop.offsetHeight - 4 : at.bottom + 4) + 'px');
   }
 
-  function show(button, byKeys) {
-    if (open) hide();
-    const select = selectOf(button);
-    const items = [];
+  function popFor(name) {
     const pop = part('.pick-pop'), list = pop.querySelector('.menu-list'), find = pop.querySelector('.pick-find');
-    const name = button.parentElement.dataset.name;
     pop.querySelector('.pick-name').textContent = list.ariaLabel = name;
     find.ariaLabel = t('Find in {menu}', { menu: name });
+    return { pop, list, find };
+  }
 
+  // Draws a row for each option and gives them back.
+  function fill(list, select) {
+    const items = [];
     const row = option => {
       if (option.hidden || (select.required && !option.value)) return null;
       const item = { option, row: part('.menu-option') };
       item.row.id = 'pick-' + items.length;
       item.row.ariaSelected = String(option.selected);
       if (option.matches(':disabled')) item.row.ariaDisabled = 'true';
-      const text = item.row.querySelector('span'), face = faceOf(option), { note } = option.dataset;
+      const text = item.row.querySelector('span'), face = faceOf(option), { note, tag } = option.dataset;
       text.textContent = option.label;
+      if (tag) text.append(' ', Object.assign(document.createElement('span'), { className: 'tag', textContent: tag }));
       if (note) text.append(Object.assign(document.createElement('small'), { textContent: note }));
       if (face) text.before(face);
       items.push(item);
@@ -129,6 +131,13 @@
       group.append(...[...entry.children].map(row).filter(Boolean));
       list.append(group);
     }
+    return items;
+  }
+
+  function show(button, byKeys) {
+    if (open) hide();
+    const select = selectOf(button), { pop, list, find } = popFor(button.parentElement.dataset.name);
+    const items = fill(list, select);
     if (!items.length) return;
 
     open = { button, select, pop, items, at: null, top: button.getBoundingClientRect().top };
@@ -160,6 +169,7 @@
 
   function choose(item) {
     if (!item || item.row.ariaDisabled) return;
+    if (open.turns) return toggle(item);
     const { select } = open;
     const changed = !item.option.selected;
     hide();
@@ -178,6 +188,154 @@
     open.pop.querySelector('.menu-empty').hidden = left.length > 0;
     point(left[0], true);
   }
+
+  // --- several, in an order -------------------------------------------------------------
+  // A link with data-chooser leads to a .chooser.is-many, on a page or in a <template>
+  // here. Its list stays open, and each press is sent alone and in turn, so that quick
+  // ones and those of another window never undo each other.
+  const parse = html => new DOMParser().parseFromString(html, 'text/html').querySelector('.chooser.is-many');
+  // In a form nothing is sent: its link has a field and a face for each.
+  const isField = link => link.getAttribute('href').startsWith('#') && !!link.closest('form');
+  const turnsIn = (link, chooser) => isField(link) ? [...link.querySelectorAll('.face-one > input')].map(field => field.value) : turnsOf(chooser);
+  function keep({ button, select, turns }) {
+    button.querySelectorAll('.face-one').forEach(old => old.remove());
+    button.lastElementChild.before(...turns.map(value => {
+      const one = Object.assign(document.createElement('span'), { className: 'face-one' });
+      one.append(Object.assign(document.createElement('input'), { type: 'hidden', name: select.name, value }), faceOf([...select.options].find(option => option.value === value)));
+      return one;
+    }));
+  }
+
+  const turnsOf = chooser => [...chooser.querySelectorAll('option[data-turn]')].sort((a, b) => a.dataset.turn - b.dataset.turn).map(option => option.value);
+
+  async function load(link) {
+    const at = link.getAttribute('href');
+    if (at.startsWith('#')) return document.getElementById(at.slice(1)).content.querySelector('.chooser').cloneNode(true);
+    const answer = await fetch(link.href, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
+    return answer?.ok ? parse(await answer.text()) : null;
+  }
+
+  async function openSeveral(link, byKeys) {
+    if (link.matches('.is-used')) return;
+    link.classList.add('is-used');
+    const chooser = await load(link);
+    link.classList.remove('is-used');
+    if (!chooser) return location.assign(link.href);
+    if (open) hide();
+    link = link.isConnected ? link : sameLink(link);
+    if (!link) return;
+    const select = chooser.querySelector('select'), { pop, list, find } = popFor(select?.ariaLabel ?? link.ariaLabel);
+    const items = select ? fill(list, select) : [];
+    items.forEach(({ row }) => { // the mark says the order
+      const turn = Object.assign(document.createElement('span'), { className: 'turn' });
+      row.lastElementChild.replaceWith(turn);
+    });
+    open = { button: link, select, pop, items, find, at: null, top: link.getBoundingClientRect().top, turns: turnsIn(link, chooser), known: turnsIn(link, chooser), form: select?.form, sent: Promise.resolve(), left: 0 };
+    pop.classList.add('is-many');
+    pop.setAttribute('role', 'dialog');
+    pop.ariaLabel = list.ariaLabel;
+    pop.tabIndex = -1;
+    list.ariaMultiSelectable = 'true';
+    const said = Object.assign(document.createElement('p'), { className: 'pick-said problem', hidden: true });
+    said.setAttribute('role', 'alert');
+    pop.append(said, ...[...chooser.children].filter(child => child !== select?.form));
+    if (!items.length) [find, list].forEach(one => one.remove());
+    mark();
+    floor(link).append(pop);
+    pop.showPopover();
+    link.ariaExpanded = 'true';
+    place();
+    point(items[0], true);
+    pop.classList.remove('by-keys');
+    const search = items.length && (byKeys || matchMedia('(hover: hover)').matches);
+    (search ? find : pop).focus({ preventScroll: true });
+  }
+
+  const sameLink = link => [...document.querySelectorAll('a[data-chooser]')].find(one => one.getAttribute('href') === link.getAttribute('href') && one.dataset.chooser === link.dataset.chooser && one.checkVisibility());
+
+  // One has a check, and more than one have their place in the order.
+  function mark() {
+    const { items, turns } = open;
+    items.forEach(({ option, row }) => {
+      const at = turns.indexOf(option.value);
+      row.ariaSelected = String(at >= 0);
+      row.querySelector('.turn').replaceChildren(...(at < 0 ? [] : turns.length > 1 ? [String(at + 1)] : [part('.menu-option > .i')]));
+    });
+  }
+
+  function tell(one, words = '') {
+    if (one !== open) return words && failures.say('choose', words, () => location.reload(), t('Reload'));
+    const said = one.pop.querySelector('.pick-said');
+    said.hidden = !words;
+    said.textContent = words;
+  }
+
+  function toggle(item) {
+    const one = open, { value } = item.option, at = one.turns.indexOf(value), on = at < 0;
+    if (on) one.turns.push(value); else one.turns.splice(at, 1);
+    mark();
+    tell(one);
+    if (isField(one.button)) return keep(one);
+    one.left += 1;
+    const go = one.pop.querySelector('.pick-foot button');
+    if (go) go.disabled = true; // until the server knows who is chosen
+    one.sent = one.sent.then(() => sendOne(one, value, on));
+  }
+
+  async function sendOne(one, value, on) {
+    const body = new URLSearchParams(new FormData(one.form));
+    body.set(one.select.name, value);
+    body.set('on', on ? 'yes' : '');
+    const answer = await fetch(one.form.getAttribute('action'), { method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body }).catch(() => null);
+    one.left -= 1;
+    if (answer?.ok) one.news = answer.status === 200 ? parse(await answer.text()) : null;
+    else one.wrong = answer?.status === 409 ? (await answer.text()).trim() : t('This was not saved. Your login may have changed, or the panel does not answer.');
+    if (one.left) return;
+    const { wrong } = one;
+    if (wrong) one.news = await load(one.button);
+    if (one.left) return;
+    if (one === open) takeIn(one);
+    one.wrong = '';
+    if (wrong) tell(one, wrong);
+  }
+
+  // What the server says about it is what holds. The rows stay where they are.
+  function takeIn(one) {
+    const foot = one.pop.querySelector('.pick-foot'), news = one.news?.querySelector('.pick-foot');
+    one.known = one.news ? turnsOf(one.news) : one.wrong ? one.known : one.turns;
+    one.turns = [...one.known];
+    mark();
+    if (news) foot?.replaceWith(news);
+    else if (foot?.querySelector('button')) foot.querySelector('button').disabled = !one.turns.length;
+  }
+
+  function severalKeys(ev) {
+    const rows = shown(), at = rows.indexOf(open.at), inList = [open.find, open.pop].includes(ev.target);
+    const done = () => { ev.preventDefault(); ev.stopPropagation(); };
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 8, PageUp: at - 8 }[ev.key];
+    if (ev.key === 'Escape') {
+      done();
+      hide();
+    } else if (ev.key === 'Tab') {
+      done();
+      const stops = [...open.pop.querySelectorAll('input:not([type="hidden"]), a, button:enabled')];
+      const next = stops[ev.shiftKey && ev.target === open.pop ? -1 : stops.indexOf(ev.target) + (ev.shiftKey ? -1 : 1)];
+      if (next) next.focus(); else hide();
+    } else if (inList && to !== undefined) {
+      done();
+      point(rows[Math.max(0, Math.min(rows.length - 1, to))], true);
+    } else if (inList && ev.key === 'Enter') {
+      done();
+      choose(open.at);
+    } else ev.stopPropagation();
+  }
+
+  document.addEventListener('prosa:sent', ev => { if (open?.pop.contains(ev.target)) hide(); });
+  document.addEventListener('prosa:refused', ev => {
+    if (!open?.pop.contains(ev.target)) return;
+    ev.preventDefault();
+    tell(open, ev.detail);
+  });
 
   // The letters typed in a row lead to the option that starts with them. The
   // same letter again goes to the next one.
@@ -198,6 +356,7 @@
     const button = ev.target.closest?.('.pick-open');
     if (!button && !(open && open.pop.contains(ev.target))) return;
     if (ev.ctrlKey || ev.metaKey || ev.isComposing) return;
+    if (open?.turns) return severalKeys(ev);
     const letter = ev.key.length === 1 && !ev.altKey ? ev.key : '';
     const done = () => { ev.preventDefault(); ev.stopPropagation(); };
 
@@ -264,6 +423,12 @@
       if (open?.button === button) hide(); else show(button);
       return;
     }
+    const link = ev.target.closest('a[data-chooser]');
+    if (link && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey) {
+      ev.preventDefault();
+      if (open?.button === link) hide(); else openSeveral(link, !ev.detail);
+      return;
+    }
     if (open?.pop.contains(ev.target)) {
       const row = ev.target.closest('[role=option]');
       if (row) choose(open.items.find(item => item.row === row));
@@ -310,7 +475,7 @@
 
   // --- the form --------------------------------------------------------------------
   document.addEventListener('change', ev => { if (ev.target.matches('.pick > select')) read(ev.target); }, true);
-  document.addEventListener('change', ev => { if (ev.target.matches('.chooser[data-send] select')) ev.target.form.requestSubmit(); });
+  document.addEventListener('change', ev => { if (ev.target.matches(':is(.chooser[data-send], form[data-now]) :is(select, input)')) ev.target.form.requestSubmit(); });
   document.addEventListener('reset', ev => {
     setTimeout(() => ev.target.querySelectorAll('.pick > select').forEach(read));
   });
@@ -327,7 +492,14 @@
   document.addEventListener('htmx:beforeHistorySave', hide);
   dressAll(document);
   new MutationObserver(list => {
-    if (open && !open.button.isConnected) hide();
+    if (open && !open.button.isConnected) {
+      const again = open.turns && sameLink(open.button);
+      if (again) {
+        open.button = again;
+        again.ariaExpanded = 'true';
+        open.top = again.getBoundingClientRect().top;
+      } else hide();
+    }
     list.forEach(change => change.addedNodes.forEach(node => {
       if (node.nodeType !== 1) return;
       if (node.tagName === 'SELECT') dress(node); else dressAll(node);

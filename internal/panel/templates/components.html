@@ -145,7 +145,7 @@
 {{define "sort-arrow"}}{{if eq . "up"}}{{template "i-up"}}{{else if eq . "down"}}{{template "i-down"}}{{end}}{{end}}
 
 {{/* faces is a stack of avatars. Dot is a faces. */}}
-{{define "faces"}}<span class="faces" role="img" aria-label="{{.Names}}">{{range .Shown}}<span title="{{.Name}}">{{avatar .Kind .Name .Runs}}</span>{{end}}{{if .More}}<span class="avatar is-plain" title="{{.Names}}">+{{.More}}</span>{{end}}</span>{{end}}
+{{define "faces"}}<span class="faces" role="img" aria-label="{{.Names}}">{{range .Shown}}<span title="{{.Name}}">{{if .Drawn}}{{.Drawn}}{{else}}{{avatar .Kind .Name .Runs}}{{end}}</span>{{end}}{{if .More}}<span class="avatar is-plain" title="{{.Names}}">+{{.More}}</span>{{end}}</span>{{end}}
 
 {{/* thing is what a row is about: its face, its name and a line below. Dot is a thing. */}}
 {{define "thing"}}<span class="thing{{if .Off}} is-off{{end}}">{{.Face}}<span>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{if .Tag}} <span class="tag{{if .Off}} is-bad{{end}}">{{.Tag}}</span>{{end}}{{if .Note}}<small>{{.Note}}</small>{{end}}</span></span>{{end}}
@@ -155,7 +155,7 @@
   <summary aria-label="{{t "Actions for {name}" "name" .Name}}">{{template "i-more"}}</summary>
   <div class="pop menu-pop">
     <p class="menu-name">{{.Name}}</p>
-    {{range .Items}}{{if .Post}}<form method="post" action="{{.Post}}"{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}>
+    {{range .Items}}{{if .Post}}<form method="post" action="{{.Post}}"{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}{{if .Stay}} data-send data-folds{{end}}>
       <input type="hidden" name="csrf" value="{{$menu.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
       <button class="menu-option{{if .Danger}} is-danger{{end}}" type="submit">{{.Label}}</button>
     </form>{{else}}<a class="menu-option{{if .Danger}} is-danger{{end}}" href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Label}}</a>{{end}}
@@ -172,7 +172,7 @@
   {{else if eq .Kind "long"}}<textarea class="input" rows="4"{{template "field-attrs" .}}>{{.Value}}</textarea>
   {{else}}<input class="input" type="{{or .Kind "text"}}" value="{{.Value}}"{{template "field-attrs" .}}>{{end}}
   {{if .Hint}}<small id="{{.Name}}-hint" aria-hidden="true">{{.Hint}}</small>{{end}}{{if .Problem}}<small class="problem" id="{{.Name}}-problem" aria-hidden="true">{{.Problem}}</small>{{end}}</label>{{end}}
-{{define "field-attrs"}} name="{{.Name}}" autocomplete="off"{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if not .Optional}} required{{end}}{{if .First}} autofocus{{end}}{{if or .Hint .Problem}} aria-describedby="{{if .Hint}}{{.Name}}-hint {{end}}{{if .Problem}}{{.Name}}-problem{{end}}"{{end}}{{if .Problem}} aria-invalid="true" data-problem-id="{{.Name}}-problem"{{end}}{{end}}
+{{define "field-attrs"}} name="{{.Name}}" autocomplete="off"{{with .Attrs}} {{.}}{{end}}{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if not .Optional}} required{{end}}{{if .First}} autofocus{{end}}{{if or .Hint .Problem}} aria-describedby="{{if .Hint}}{{.Name}}-hint {{end}}{{if .Problem}}{{.Name}}-problem{{end}}"{{end}}{{if .Problem}} aria-invalid="true" data-problem-id="{{.Name}}-problem"{{end}}{{end}}
 
 {{/* blank is a page before the first thing is made. Dot is a blank. */}}
 {{define "blank"}}<section class="sheet blank">
@@ -192,11 +192,25 @@
 {{define "value-row"}}<div class="value-row"><dt>{{.Name}}</dt><dd>{{.Value}}{{if .Note}}<small>{{.Note}}</small>{{end}}</dd>{{if .Action}}<dd class="value-end"><a class="btn btn-quiet" href="{{.URL}}" aria-label="{{.Action}}: {{.Name}}"{{if .Dialog}} data-dialog{{end}}>{{.Action}}</a></dd>{{end}}</div>{{end}}
 
 {{/* chooser is a list of faces with a search. select.js draws it. Dot is a chooser. */}}
-{{define "chooser"}}{{if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send>
+{{define "chooser"}}{{if .Many}}{{template "chooser-several" .}}{{else if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send>
   <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
   {{template "chooser-list" .}}<noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
 </form>{{else}}<span class="chooser{{if .OnlyFace}} is-face{{end}}">{{template "chooser-list" .}}</span>{{end}}{{end}}
-{{define "chooser-list"}}<select class="input" name="{{.Name}}" aria-label="{{.Label}}" data-find>{{range .Groups}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Options}}<option value="{{.Value}}"{{if .Note}} data-note="{{.Note}}"{{end}}{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}</select>
+{{define "chooser-several"}}<div class="chooser is-many">
+  {{if .Groups}}<form method="post"{{if .Post}} action="{{.Post}}"{{end}}>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+    {{template "chooser-list" .}}<button class="btn" type="submit">{{t "Save"}}</button>
+  </form>{{else}}<p class="note">{{.None}}</p>{{end}}
+  {{with .More}}<a class="menu-option" href="{{.URL}}">{{template "i-plus"}}<span>{{.Label}}</span></a>{{end}}
+  {{with .Foot}}<form class="pick-foot" method="post" action="{{.Post}}" data-send="clear">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{if .Action}}<button class="btn btn-primary" type="submit"{{if .Off}} disabled{{end}}>{{.Action}}</button>{{end}}
+    <p role="status">{{with .Text}}<b>{{.}}</b>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</p>
+    {{with .Fix}}<a class="btn" href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Label}}</a>{{end}}
+  </form>{{end}}
+</div>{{end}}
+{{define "assignees"}}{{template "chooser" .}}{{end}}
+{{define "chooser-list"}}<select class="input" name="{{.Name}}" aria-label="{{.Label}}" data-find{{if .Many}} multiple{{end}}>{{range .Groups}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Options}}<option value="{{.Value}}"{{if .Note}} data-note="{{.Note}}"{{end}}{{if .Tag}} data-tag="{{.Tag}}"{{end}}{{if .Turn}} data-turn="{{.Turn}}"{{end}}{{if or .Current .Turn}} selected{{end}}>{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}</select>
   <template>{{range .Groups}}{{range .Options}}<span>{{.Face}}</span>{{end}}{{end}}</template>{{end}}
 
 {{/* bar-note leads to what waits for whoever is logged in. Dot is a barNote. */}}

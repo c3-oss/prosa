@@ -116,16 +116,18 @@ func galleryThings() []part {
 			},
 		},
 		{
-			ID: "chooser", Name: "Chooser", Also: "combobox, people picker, assign, assignee, search, popover", Group: forms, Defines: []string{"chooser", "chooser-list"}, Scripted: []string{"pick-face"}, Proposal: true,
-			To:    "find one person, team or agent by name",
+			ID: "chooser", Name: "Chooser", Also: "combobox, people picker, assign, assignee, search, popover", Group: forms, Defines: []string{"chooser", "chooser-list", "chooser-several"}, Scripted: []string{"pick-face", "turn", "pick-said"},
+			To:    "find people, teams or agents by name",
 			When:  "To assign or to hand over. It has the face and the name, and a search over names and notes.",
-			Not:   "A few words without faces (dropdown). Several at once (filter row).",
-			Write: "Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar(\"icon\", \"person\").",
-			Keys:  [][2]string{{"Enter, arrow keys or a letter", "open it"}, {"Letters", "search"}, {"Arrow keys", "move through what was found"}, {"Enter", "takes it"}, {"Esc", "closes it, and the focus is back on the button"}},
-			Hears: "“Combo box”, its label and who is chosen, then each option.",
+			Not:   "A few words without faces (dropdown).",
+			Write: "Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar(\"icon\", \"person\"). With Many it takes several in an order: a link with data-chooser opens it from its page, each press is sent alone with “on”, and the answer is the chooser again. Foot is what comes after choosing, and the focus never goes there by itself.",
+			Keys:  [][2]string{{"Enter, arrow keys or a letter", "open it"}, {"Letters", "search"}, {"Arrow keys", "move through what was found"}, {"Enter", "takes it. Of several, it takes it or gives it back, and the list stays open"}, {"Tab", "of several, goes to what comes after the list"}, {"Esc", "closes it, and the focus is back on the button"}},
+			Hears: "“Combo box”, its label and who is chosen, then each option. Of several, also who comes in which order, after each press.",
 			Examples: []example{
 				{Name: "At rest", Markup: `{{template "chooser" .}}`, Data: sampleChooser(false)},
 				{Name: "Only the face", Markup: `{{template "chooser" .}}`, Data: sampleChooser(true)},
+				{Name: "Several, in an order", Markup: `<a class="btn" href="#several" data-chooser>{{t "Assign agents"}}</a>
+<template id="several">{{template "chooser" .}}</template>`, Data: sampleSeveral},
 			},
 		},
 		{
@@ -242,6 +244,23 @@ func sampleChooser(onlyFace bool) func(*i18n.Locale) any {
 			}},
 		}}
 	}
+}
+
+func sampleSeveral(l *i18n.Locale) any {
+	out := chooser{
+		Name: "agent", Label: l.T("Assign agents"), Post: "#", Many: true, More: &menuItem{Label: l.T("New agent"), URL: "#"},
+		Foot: &chooserFoot{Post: "#", Action: l.T("Start // agents on a card"), Text: l.T("{one}, then {next} // the order in which agents work", "one", l.T("Builder"), "next", l.T("Reviewer")), Note: l.T("Up to {amount} // that agents may spend", "amount", l.USD(2))},
+	}
+	var options []chooserOption
+	for i, s := range starters {
+		o := chooserOption{Value: s.id, Label: l.T(s.name), Note: l.T(s.about), Face: faceOf(s.face, "claude-code")}
+		if i < 2 {
+			o.Turn = i + 1
+		}
+		options = append(options, o)
+	}
+	out.Groups = []chooserGroup{{Options: options}}
+	return out
 }
 
 func sampleStages(at int) func(*i18n.Locale) any {
