@@ -114,19 +114,19 @@ func TestNewAppTokenHasACopyButton(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	p.clients.AppTokens = prosav1connect.NewAppTokensServiceClient(http.DefaultClient, server.URL)
-	req := httptest.NewRequest(http.MethodPost, "/settings/app-tokens", strings.NewReader("name=widgets"))
+	req := httptest.NewRequest(http.MethodPost, "/settings/app-tokens/new", strings.NewReader("name=widgets"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(issueTestSessionCookie(t, p))
 	rr := httptest.NewRecorder()
-	p.handleCreateAppToken(rr, req)
+	p.handleNewAppToken(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code)
 	require.Contains(t, rr.Body.String(), `<code>made-up-token</code><button class="btn" type="button" data-copy>Copy</button>`)
 
 	rr = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req = httptest.NewRequest(http.MethodGet, "/settings/app-tokens", nil)
 	req.AddCookie(issueTestSessionCookie(t, p))
-	p.handleSettings(rr, req)
-	require.NotContains(t, rr.Body.String(), "data-copy")
+	p.handleAppTokens(rr, req)
+	require.NotContains(t, rr.Body.String(), "made-up-token")
 }
 
 func TestSetThemePersistsValidChoice(t *testing.T) {
@@ -276,7 +276,7 @@ func TestResetPreferencesClearsThemeAndWindows(t *testing.T) {
 	p.mux.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "/settings", rec.Header().Get("Location"))
+	require.Equal(t, "/settings/appearance", rec.Header().Get("Location"))
 	prefs := fake.snapshotPrefs()
 	require.NotContains(t, prefs, themePrefKey)
 	require.NotContains(t, prefs, windowDefaultKey)
@@ -316,27 +316,61 @@ func TestSettingsPageRendersThemePicker(t *testing.T) {
 	require.NotContains(t, body, "ZgotmplZ")
 }
 
-// Two settings changed at once both stay.
 func TestSettingsDoNotShowDefaultsAsChoices(t *testing.T) {
 	t.Parallel()
 	p, prefs := newPanelWithPreferences(t)
 	prefs.getErr = errors.New("away")
-	token := httptest.NewRequest(http.MethodPost, "/settings/app-tokens", strings.NewReader("name="))
-	token.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	for _, req := range []*http.Request{httptest.NewRequest(http.MethodGet, "/settings", nil), token} {
-		req.AddCookie(issueTestSessionCookie(t, p))
-		rr := httptest.NewRecorder()
-		http.HandlerFunc(map[string]http.HandlerFunc{"/settings": p.handleSettings, "/settings/app-tokens": p.handleCreateAppToken}[req.URL.Path]).ServeHTTP(rr, req)
-		require.Equal(t, http.StatusOK, rr.Code)
-		require.Contains(t, rr.Body.String(), "Your preferences did not load.")
-		require.NotRegexp(t, `name="(window|shape|theme|language)"`, rr.Body.String())
-		require.Contains(t, rr.Body.String(), `name="name"`, "the tokens still work")
-		require.Contains(t, rr.Body.String(), "The app tokens did not load.")
-		require.NotContains(t, rr.Body.String(), "No app tokens yet.")
-		require.Equal(t, req == token, strings.Contains(rr.Body.String(), "Give the token a name."))
-	}
+	owner := func(r *http.Request) { r.AddCookie(issueTestSessionCookie(t, p)) }
+	page := ask(t, p, http.MethodGet, "/settings", nil, owner)
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Contains(t, page.Body.String(), "Your preferences did not load.")
+	require.NotRegexp(t, `name="(window|shape|theme|language)"`, page.Body.String())
+
+	tokens := ask(t, p, http.MethodGet, "/settings/app-tokens", nil, owner).Body.String()
+	require.Contains(t, tokens, "The app tokens did not load.")
+	require.NotContains(t, tokens, "No app tokens yet")
 }
 
+// What somebody typed is still there when the server refuses it.
+func TestARefusedFormSaysWhatIsWrong(t *testing.T) {
+	t.Parallel()
+	p, _ := newPanelWithPreferences(t)
+	cookie := issueTestSessionCookie(t, p)
+	owner := func(r *http.Request) { r.AddCookie(cookie) }
+	send := func(name string) *httptest.ResponseRecorder {
+		return ask(t, p, http.MethodPost, "/settings/app-tokens/new", url.Values{"csrf": {csrfForTestSessionCookie(t, p, cookie)}, "name": {name}}, owner)
+	}
+	rec := send("  ")
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), `aria-describedby="name-hint name-problem" aria-invalid="true" data-problem-id="name-problem"`)
+	require.Contains(t, rec.Body.String(), "Give the token a name.")
+
+	rec = send("widgets") // and here the server is away
+	require.Contains(t, rec.Body.String(), "The token was not created. Try again.")
+	require.Contains(t, rec.Body.String(), `value="widgets"`)
+}
+
+func TestSettingsAreForWhoMaySeeThem(t *testing.T) {
+	t.Parallel()
+	p, _ := newPanelWithPreferences(t)
+	owner := func(r *http.Request) { r.AddCookie(issueTestSessionCookie(t, p)) }
+	for _, group := range settingsGroups() {
+		for _, entry := range group.Entries {
+			page := ask(t, p, http.MethodGet, "/settings/"+entry.ID, nil, owner)
+			require.Equal(t, http.StatusOK, page.Code, entry.ID)
+			require.Contains(t, page.Body.String(), `href="/settings/`+entry.ID+`" aria-current="page"`)
+			require.NotEmpty(t, icon(entry.Icon), "icons.html has no i-%s", entry.Icon)
+			require.Equal(t, http.StatusFound, ask(t, p, http.MethodGet, "/settings/"+entry.ID, nil, func(*http.Request) {}).Code, "without a session")
+		}
+	}
+	require.Equal(t, http.StatusNotFound, ask(t, p, http.MethodGet, "/settings/nowhere", nil, owner).Code)
+
+	hidden := settingsEntry{ID: "x", Shown: func(*Panel, *http.Request) bool { return false }}
+	require.False(t, hidden.shownTo(p, httptest.NewRequest(http.MethodGet, "/settings/x", nil)))
+	require.True(t, settingsEntry{}.shownTo(p, nil))
+}
+
+// Two settings changed at once both stay.
 func TestThemeAndFinishSaveTogether(t *testing.T) {
 	t.Parallel()
 	for range 20 {

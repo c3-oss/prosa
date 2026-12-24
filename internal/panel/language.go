@@ -196,7 +196,7 @@ func (p *Panel) handleSetLanguage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/appearance", http.StatusSeeOther)
 }
 
 // scriptMessage finds t('…') and tn(count, '…') in the scripts.
