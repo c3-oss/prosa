@@ -368,7 +368,7 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   change, each one once. It passes the news on to `agents.js`. It closes the
   stream when the page is left, since a browser allows only a few open
   connections to one host.
-- `agents.js` — keeps the Agents page and the page of a run up to date, sends
+- `agents.js` — keeps the pages of runs and the inbox up to date, sends
   their forms, and counts the runs that need you.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one

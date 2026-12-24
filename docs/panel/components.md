@@ -507,22 +507,24 @@ that session in place.
 
 ## Runs
 
-`runs.html` has the parts that the Agents page and a run share.
+`runs.html` has the parts that the runs, a run and the inbox share.
 
 - `run-line` is a run in a [list](#lists), in the columns of sessions. Its state
   is a `.tag`: filled when it works or needs you, red when it went wrong. A run that
   is just done has none.
-- `run-ask` is a question of an agent with its form. A choice is a list of
-  options with a field for your own words. A permission shows the whole command
-  and says what **Always allow** covers. On the page of a run it has an accent
-  edge (`.run-asks`).
-- `.run-freedom` is a row of three cards, **Look**, **Edit** and **Full**, that say
-  what they mean here. In a reply it is `.seg`.
+- `needs-you` leads from the bar to what waits for the person, with how much there
+  is.
+- `need` is one thing that waits: who and about what, the question, and what settles
+  it. `run-ask` is the form in it. The answers to a single question are `.answer`, a
+  button with a number and a second line. Several questions are lists of options. A
+  permission shows the whole command and says what **Always allow** covers. On the
+  page of a run it has a background of `--accent`.
+- `freedoms` is **Can read**, **Can edit** and **Full access** with what they mean
+  here. In a reply it is `.seg`.
 - `.run-file` folds the changes of a file. Lines have a number, a sign and a
   background of `--ok` or `--danger`, so color is never alone. A long line scrolls
   inside its file.
-- `.run-pulse` is a dot that breathes while an agent works, and `.run-dot` a
-  steady one for a machine that is on.
+- `.run-pulse` is a dot that breathes while an agent works.
 
 Pages with `data-live` keep up by themselves. `agents.js` asks for the page again
 when `/events` has news, and replaces only the `[data-part]` that are different. A
