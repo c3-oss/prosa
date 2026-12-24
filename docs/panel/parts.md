@@ -104,6 +104,7 @@ of these with their states, at `/design`. The view types are in
 | choose what a page is about | [Filter row](#filter-row) |
 | show a filter and take it away | [Chip](#chip) |
 | say yes or no, or choose with an explanation | [Checkbox and radio](#checkbox-and-radio) |
+| pick files or a folder | [File button](#file-button) |
 | fold a part of a page and remember it | [Fold](#fold) |
 | go to a date | [Day picker](#day-picker) |
 | go back and forward | [Steps](#steps) |
@@ -372,6 +373,22 @@ No screen has it yet.
   <label class="tick"><input type="radio" name="shape" checked><span>{{t "Sharp // a shape"}} <small>{{t "Straight edges, tiles side by side"}}</small></span></label>
   <label class="tick"><input type="radio" name="shape"><span>{{t "Round // a shape"}} <small>{{t "Soft corners, tiles apart"}}</small></span></label>
 </fieldset>
+```
+
+### File button
+
+- **Use it:** For something that is on the device of the person. The page names what was chosen before it is sent.
+- **Also called:** upload, attach, browse, import
+- **Not for:** A text that people can paste (long text field).
+- **Write it:** A &lt;label class="btn"&gt; around the real field, which has class sr-only. webkitdirectory takes a folder. Any other file field fails a test.
+- **Keys:** Space opens the window of the system.
+- **Heard:** The words of the button and how the browser says that it picks files.
+
+```html
+{{/* At rest */}}
+<label class="btn"><input class="sr-only" type="file" name="files" multiple>{{t "Choose files"}}</label>
+{{/* A folder */}}
+<label class="btn"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>
 ```
 
 ### Fold

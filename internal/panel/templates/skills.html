@@ -63,7 +63,7 @@
   <p class="notice is-bad" role="alert" data-problem{{if not (index . 2)}} hidden{{end}}>{{index . 2}}</p>
   <p>{{rich "Its `SKILL.md` has to be in it. Hidden files stay out."}}</p>
   <div class="run-buttons">
-    <label class="btn skill-folder"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>
+    <label class="btn"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>
     <label class="btn btn-quiet"><input class="sr-only" type="file" name="files" multiple>{{t "Choose files"}}</label>
   </div>
   <p class="note skill-drop">{{t "Or drop the folder here."}}</p>

@@ -107,6 +107,12 @@
   transform: rotate(180deg);
 }
 
+/* The button of a file field, around the real one, which is out of sight. */
+.btn:has(> [type="file"]:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Buttons side by side, over two rows where they do not fit. */
 .btn-row {
   display: flex;

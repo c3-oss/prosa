@@ -436,11 +436,6 @@
   outline-offset: 8px;
 }
 
-.skill-bring .btn:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .skill-bring .note {
   margin: 0;
 }

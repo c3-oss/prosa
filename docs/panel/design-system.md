@@ -129,6 +129,7 @@ element is always there underneath, so keys, forms and screen readers work as us
 | `confirm`, `alert`, `prompt` | a dialog, with `data-confirm` or `window.ask` |
 | Messages about a wrong field | below the field, by `fields.js` |
 | Checkbox, radio button | the real field with the drawing of the theme |
+| Button and text of a file field | a button around the real field |
 | Arrows of a number | two buttons, and the wheel leaves the number alone |
 | Cross of a search, colors of a filled-in field | the colors of the theme |
 | Balloon of a `title` | `tips.js` draws it |
@@ -142,8 +143,9 @@ These stay, on purpose:
 - **The list of names or passwords a browser saved.** Fields that do not want it say
   `autocomplete="off"`.
 - **The keyboard of a phone.** `type` and `inputmode` choose it.
-- **The window to pick a file.** No screen has a file field. A test refuses one, and also
-  fields for a color, a time or a range, until there is a part for it.
+- **The window to pick a file.** It opens from a button of the panel. A test refuses any
+  other file field, and also fields for a color, a time or a range, until there is a part
+  for it.
 
 ---
 

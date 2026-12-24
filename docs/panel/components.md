@@ -128,6 +128,7 @@ does:
 | go to a date | day picker, whose calendar `day.js` draws | `day-pick` |
 | ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
 | say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
+| pick files or a folder | file button | `<label class="btn">` around an `.sr-only` file field |
 | write an amount | number field | `<input class="input" type="number">` |
 | take a text elsewhere | text to copy | `copy` |
 | offer two or three actions together | button row | `.btn-row` |
@@ -544,8 +545,7 @@ always stands beside it, so a face is hidden from screen readers.
 
 - `.crew-draw` and `.crew-colors` choose one. They are radio buttons, so the arrow
   keys move through them.
-- `.skill-bring` takes a folder. A file input is hidden inside a `.btn`, which also
-  gets the focus ring, and the folder can be dropped on its sheet.
+- `.skill-bring` takes a folder with a file button, or dropped on its sheet.
 
 ---
 

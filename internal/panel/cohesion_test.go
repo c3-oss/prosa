@@ -70,10 +70,13 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 // docs/panel/design-system.md lists what is still the browser's, and why.
 var browserDrawn = regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b|<(progress|meter)\b|type="(date|time|datetime-local|month|week|file|color|range)"`)
 
+// fileButton is the part for a file field: a button around the real one.
+var fileButton = regexp.MustCompile(`<label class="btn[^>]*><input class="sr-only" type="file"`)
+
 func TestTheSiteDrawsItsOwnFields(t *testing.T) {
 	t.Parallel()
 	for name, html := range readAll(t, templates.FS, "*.html") {
-		require.Empty(t, browserDrawn.FindString(html), name)
+		require.Empty(t, browserDrawn.FindString(fileButton.ReplaceAllString(html, "")), name)
 	}
 	asks := regexp.MustCompile(`(^|[^\w.])(window\.)?(confirm|alert|prompt)\(`)
 	for name, js := range readAll(t, assets.FS, "*.js") {
