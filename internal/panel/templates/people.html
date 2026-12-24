@@ -43,13 +43,6 @@
 </details>
 {{end}}
 
-{{/* pick-one is a row of values in a form. Dot is (list name label []choice). */}}
-{{define "pick-one"}}{{$name := index . 0}}
-<div class="seg" role="radiogroup" aria-label="{{index . 1}}">
-  {{range index . 2}}<label{{if .Title}} title="{{.Title}}"{{end}}><input class="sr-only" type="radio" name="{{$name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{.Label}}</label>{{end}}
-</div>
-{{end}}
-
 {{define "sees"}}<a href="{{.URL}}">{{if eq .Level "figures"}}{{t "You see their figures"}}{{else}}{{t "You see their sessions"}}{{end}}</a>{{end}}
 
 {{define "people-list"}}
@@ -131,7 +124,7 @@
   <section class="sheet">
     {{template "sheet-head" (list (t "Only you"))}}
     <p>{{n .OwnSessions "You have {n} session here, and {private} only you see.|You have {n} sessions here, and {private} only you see." "private" .PrivateSessions}} {{t "That stays so when you invite someone. Open a session to change that for one."}}</p>
-    <div class="people-actions">
+    <div class="btn-row">
       <form method="post" action="/people/keep">{{template "form-of" .}}<input type="hidden" name="audience" value="{{.Audience}}"><button class="btn" type="submit" name="private" value="no">{{t "Share them all again"}}</button></form>
     </div>
   </section>
@@ -239,7 +232,7 @@
   <section class="sheet">
     {{template "sheet-head" (list (t "Keep sessions to yourself"))}}
     <p>{{if .PrivateSessions}}{{n .OwnSessions "You have {n} session here, and {private} only you see.|You have {n} sessions here, and {private} only you see." "private" .PrivateSessions}}{{else}}{{n .OwnSessions "You have {n} session here, and none is marked Only you.|You have {n} sessions here, and none is marked Only you."}}{{end}} {{t "Open a session to change that for one."}}</p>
-    <div class="people-actions">
+    <div class="btn-row">
       {{if lt .PrivateSessions .OwnSessions}}<form method="post" action="/people/keep">{{template "form-of" .}}<button class="btn" type="submit" name="private" value="yes">{{t "Keep everything until now to yourself"}}</button></form>{{end}}
       {{if .PrivateSessions}}<form method="post" action="/people/keep" data-confirm="{{t "Share every session you have here? Also those that you marked Only you one by one. The people above then see them as the rules say."}}">{{template "form-of" .}}<input type="hidden" name="audience" value="{{.Audience}}"><button class="btn btn-quiet" type="submit" name="private" value="no">{{t "Share them all again"}}</button></form>{{end}}
     </div>

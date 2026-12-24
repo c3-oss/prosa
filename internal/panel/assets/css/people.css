@@ -121,10 +121,7 @@
   user-select: all;
 }
 
-.people-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.page-people .btn-row {
   margin-top: var(--space-3);
 }
 
