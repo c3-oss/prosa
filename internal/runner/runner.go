@@ -244,6 +244,8 @@ func explain(err error) string {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnauthenticated:
 		return "The server does not know this machine any more. Run: prosa login"
+	case connect.CodePermissionDenied:
+		return "This server starts agents only on the machines of its owner."
 	case connect.CodeUnimplemented, connect.CodeNotFound:
 		return "The server is older than this prosa and cannot start agents. Update it."
 	}
