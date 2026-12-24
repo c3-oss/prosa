@@ -28,13 +28,15 @@ func galleryRuns() []part {
 			},
 		},
 		{
-			ID: "needs-you", Name: "What needs you", Also: "inbox, notifications, badge", Group: group, Defines: []string{"needs-you"},
+			ID: "bar-note", Name: "What needs you", Also: "inbox, notifications, badge", Group: group, Defines: []string{"bar-note"},
 			To:    "see from every page that an agent waits",
 			When:  "In the bar at the top, once.",
-			Write: "Dot is how much waits. Without anything it is hidden. agents.js keeps it up to date.",
+			Write: "Dot is a barNote, and barNote in bar.go fills it. Without anything there is no link. agents.js keeps it up to date.",
 			Hears: "A link: “3 need you”.",
 			Examples: []example{
-				{Name: "At rest", Markup: `{{template "needs-you" .}}`, Data: func(*i18n.Locale) any { return 3 }},
+				{Name: "At rest", Markup: `{{template "bar-note" .}}`, Data: func(*i18n.Locale) any {
+					return barNote{Count: 3, Word: i18n.Msg("needs you|need you // after a number: 3 need you"), URL: "#"}
+				}},
 			},
 		},
 		{

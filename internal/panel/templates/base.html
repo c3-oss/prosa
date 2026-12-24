@@ -34,17 +34,17 @@
     <header class="top">
       <a class="brand" href="/">prosa</a>
       <nav class="nav{{if gt (len .Bar) 6}} is-long{{end}}" aria-label="{{t "Main"}}">
-        {{range .Bar}}<a class="tab{{if .Later}} nav-second{{end}}" href="{{.URL}}"{{if eq $.Nav .ID}} aria-current="page"{{end}}>{{t .Label}}</a>
+        {{range .Bar}}<a class="tab{{if .Later}} nav-second{{end}}{{if .Desk}} nav-desk{{end}}" href="{{.URL}}"{{if eq $.Nav .ID}} aria-current="page"{{end}}>{{t .Label}}</a>
         {{end}}<details class="nav-more" data-popup>
-          <summary class="tab{{if eq .Nav "settings"}} is-mine{{end}}{{range .Bar}}{{if and .Later (eq $.Nav .ID)}} is-current{{end}}{{end}}">{{t "More"}}</summary>
+          <summary class="tab{{if eq .Nav "settings"}} is-mine{{end}}{{range .Bar}}{{if eq $.Nav .ID}}{{if .Later}} is-current{{else if .Desk}} is-mine{{end}}{{end}}{{end}}">{{t "More"}}</summary>
           <div class="pop nav-more-pop">
-            {{range .Bar}}{{if .Later}}<a href="{{.URL}}">{{t .Label}}</a>{{end}}{{end}}
+            {{range .Bar}}{{if or .Later .Desk}}<a{{if .Desk}} class="nav-desk"{{end}} href="{{.URL}}">{{t .Label}}</a>{{end}}{{end}}
             <div class="nav-mine">{{template "me" .}}</div>
           </div>
         </details>
       </nav>
       <div class="top-end">
-        {{template "needs-you" (or .NeedsYou 0)}}
+        {{template "bar-note" .BarNote}}
         {{if ne .Nav "sessions"}}<form class="top-search has-key" action="/sessions" role="search">
           <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>
         </form>{{end}}

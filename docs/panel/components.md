@@ -512,7 +512,7 @@ that session in place.
 - `run-line` is a run in a [list](#lists), in the columns of sessions. Its state
   is a `.tag`: filled when it works or needs you, red when it went wrong. A run that
   is just done has none.
-- `needs-you` leads from the bar to what waits for the person, with how much there
+- `bar-note` leads from the bar to what waits for the person, with how much there
   is.
 - `need` is one thing that waits: who and about what, the question, and what settles
   it. `run-ask` is the form in it. The answers to a single question are `.answer`, a

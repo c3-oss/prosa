@@ -95,6 +95,7 @@ func loadViews() (views, error) {
 		{"inbox", "inbox.html"},
 		{"run", "run.html"},
 		{"run_settings", "run_settings.html"},
+		{"bar_note", "bar_note.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
@@ -313,7 +314,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so
@@ -322,8 +323,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
-			m["NeedsYou"] = p.needsYou(r.Context())
-			m["Me"], m["Bar"] = p.whoIs(r), p.barItems(r)
+			m["Me"], m["Bar"], m["BarNote"] = p.whoIs(r), p.barItems(r), p.barNote(r)
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {

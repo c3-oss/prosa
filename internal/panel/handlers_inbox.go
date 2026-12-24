@@ -2,7 +2,6 @@ package panel
 
 import (
 	"context"
-	"fmt"
 	"html/template"
 	"net/http"
 	"slices"
@@ -101,8 +100,7 @@ func filesChanged(l *i18n.Locale, n int32) string {
 
 // handleNeedsYou is the number in the bar.
 func (p *Panel) handleNeedsYou(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprint(w, p.needsYou(r.Context()))
+	p.render(w, r, "bar_note", p.barNote(r))
 }
 
 func (p *Panel) needsYou(ctx context.Context) int {

@@ -248,13 +248,17 @@
   }
 
   async function count() {
-    const link = document.getElementById('needs-you');
-    const answer = link && await fetch('/inbox/count').catch(() => null);
+    const bar = document.querySelector('.top-end');
+    const answer = bar && await fetch('/inbox/count').catch(() => null);
     if (!answer?.ok || answer.redirected) return;
-    const n = Number(await answer.text()) || 0;
-    link.querySelector('.tag').textContent = grouped(n);
-    link.querySelector('span').textContent = tn(n, 'needs you|need you // after a number: 3 need you');
-    link.hidden = !n;
+    const fresh = document.createElement('template'), old = bar.querySelector('.top-note');
+    fresh.innerHTML = await answer.text();
+    const note = fresh.content.querySelector('.top-note');
+    if (note?.textContent === old?.textContent) return;
+    const held = old?.matches(':focus');
+    old?.remove();
+    if (note) bar.prepend(note);
+    if (held) note?.focus({ preventScroll: true });
   }
 
   let counting;

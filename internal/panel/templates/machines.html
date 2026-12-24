@@ -5,7 +5,7 @@
 <div class="page page-agents" data-live="/agents/machines">
   <header class="head">
     <h1 class="sr-only">{{t "Machines"}}</h1>
-    <div class="head-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary head-action" href="/agents/machines/new" data-dialog>{{template "i-plus"}}{{t "Add a machine"}}</a>{{end}}</div>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary" href="/agents/machines/new" data-dialog>{{template "i-plus"}}{{t "Add a machine"}}</a>{{end}}</div>
   </header>
   <div data-part="machines">
     {{if .Machines}}<div class="sheet things">

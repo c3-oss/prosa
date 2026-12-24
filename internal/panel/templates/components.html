@@ -187,3 +187,17 @@
   {{range index . 1}}<li{{if .Current}} aria-current="step"{{end}}{{if .Done}} class="is-done"{{end}}><span class="stage-mark">{{if .Done}}{{template "i-check"}}<span class="sr-only">{{t "Done // a step"}}</span>{{else}}{{.Number}}{{end}}</span>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>
   {{end}}
 </ol>{{end}}
+
+{{/* value-row is a line of a <dl class="values">. Dot is a valueRow. */}}
+{{define "value-row"}}<div class="value-row"><dt>{{.Name}}</dt><dd>{{.Value}}{{if .Note}}<small>{{.Note}}</small>{{end}}</dd>{{if .Action}}<dd class="value-end"><a class="btn btn-quiet" href="{{.URL}}" aria-label="{{.Action}}: {{.Name}}"{{if .Dialog}} data-dialog{{end}}>{{.Action}}</a></dd>{{end}}</div>{{end}}
+
+{{/* chooser is a list of faces with a search. select.js draws it. Dot is a chooser. */}}
+{{define "chooser"}}{{if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  {{template "chooser-list" .}}<noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+</form>{{else}}<span class="chooser{{if .OnlyFace}} is-face{{end}}">{{template "chooser-list" .}}</span>{{end}}{{end}}
+{{define "chooser-list"}}<select class="input" name="{{.Name}}" aria-label="{{.Label}}" data-find>{{range .Groups}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Options}}<option value="{{.Value}}"{{if .Note}} data-note="{{.Note}}"{{end}}{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}</select>
+  <template>{{range .Groups}}{{range .Options}}<span>{{.Face}}</span>{{end}}{{end}}</template>{{end}}
+
+{{/* bar-note leads to what waits for whoever is logged in. Dot is a barNote. */}}
+{{define "bar-note"}}{{with .}}{{if .Count}}<a class="top-note" href="{{.URL}}"><span class="tag is-on">{{.Count}}</span> <span>{{n .Count .Word}}</span></a>{{end}}{{end}}{{end}}

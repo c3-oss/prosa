@@ -18,9 +18,6 @@
 in a field presses the first one, and this one does nothing. */}}
 {{define "no-enter"}}<button class="btn" type="submit" hidden disabled></button>{{end}}
 
-{{/* needs-you leads from every page to what waits for the person. Dot is how much. */}}
-{{define "needs-you"}}<a class="needs-you" id="needs-you" href="/inbox"{{if not .}} hidden{{end}}><b class="tag is-on">{{grouped .}}</b> <span>{{n . "needs you|need you // after a number: 3 need you"}}</span></a>{{end}}
-
 {{/* need is one thing that waits for the person, with what settles it. Dot is a need. */}}
 {{define "need"}}<section class="sheet need{{if .Bad}} is-bad{{end}}" aria-label="{{.Title}}">
   <p class="need-who">{{.Face}}<span>{{if eq .Kind "review"}}{{richn .Count "*{agents}* is done|*{agents}* are done" "agents" .Agents}}{{else if eq .Kind "ask"}}{{rich "*{agent}* asks" "agent" .Agents}}{{else}}<b>{{.Agents}}</b>{{end}}</span>{{if .On}}<a class="need-on" href="{{.URL}}">{{if .Land}}<span class="swatch is-small {{.Land}}"></span>{{end}}<span>{{.On}}</span></a>{{end}}{{if .When}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>
