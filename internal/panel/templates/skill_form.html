@@ -1,0 +1,35 @@
+{{define "skill_form"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+{{with .Form}}
+<div class="page">
+  <p class="crumb"><a href="/agents/skills">{{t "Skills"}}</a>{{if .Is}} / <a href="{{.Back}}">{{.Is}}</a>{{end}}</p>
+  <section class="form is-wide">
+    <h1>{{if not .Is}}{{t "New skill"}}{{else if .Bring}}{{t "Replace with a folder // a skill"}}{{else}}{{t "Edit skill"}}{{end}}</h1>
+    {{if not .Is}}{{template "choices" (list (t "How // to make a skill") $.Ways)}}{{end}}
+    {{if .Bring}}<form class="skill-bring" method="post" action="{{if .Is}}{{.Back}}{{else}}/agents/skills/new{{end}}/files" enctype="multipart/form-data" data-bring>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">
+      <p class="notice is-bad" role="alert" data-problem{{if not .Refused.Text}} hidden{{end}}>{{.Refused.Text}}</p>
+      <div class="skill-drop">
+        <p>{{rich "Drop a folder with a `SKILL.md` here, or choose it."}}</p>
+        <div class="btn-row"><label class="btn"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>
+        <label class="btn btn-quiet"><input class="sr-only" type="file" name="files" multiple>{{t "Choose files"}}</label></div>
+      </div>
+      <div data-chosen aria-live="polite"></div>
+      <div class="btn-row"><button class="btn btn-primary" type="submit">{{if .Is}}{{t "Replace // a skill with a folder"}}{{else}}{{t "Create skill"}}{{end}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+    </form>
+    {{else}}<form method="post" action="{{.URL}}" data-crew>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">
+      {{template "no-enter"}}
+      {{template "went-wrong" .Refused}}
+      {{with .Theirs}}{{template "crew-theirs" .}}{{end}}
+      {{if not .Is}}{{template "form-field" .Name}}{{end}}
+      {{template "form-field" .About}}
+      <div class="skill-body">{{template "form-field" .Body}}</div>
+      <div class="btn-row"><button class="btn btn-primary" type="submit">{{if .Is}}{{t "Save"}}{{else}}{{t "Create skill"}}{{end}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+    </form>{{end}}
+  </section>
+</div>
+{{end}}
+{{end}}
