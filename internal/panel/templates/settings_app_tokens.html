@@ -1,0 +1,29 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "App tokens"}}</h1>{{if .Tokens}}<a class="btn btn-primary head-action" href="/settings/app-tokens/new" data-dialog>{{template "i-plus"}}{{t "New token"}}</a>{{end}}</div>
+  {{if .Tokens}}<p class="head-note">{{t "Let another program read your analytics. A token cannot change anything."}}</p>{{end}}
+</header>
+{{if .Unread}}
+<div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="/settings/app-tokens">{{t "Try again"}}</a></p>{{template "reason" .Unread}}</div>
+{{else if .Tokens}}
+<div class="sheet things">
+  <table>
+    <thead><tr><th>{{t "Name"}}</th><th>{{t "Created // a token"}}</th><th>{{t "Last used"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>
+      {{range .Tokens}}<tr>
+        <th scope="row">{{template "thing" .Row}}</th>
+        <td data-name="{{t "Created // a token"}}" title="{{.CreatedAt}}">{{.Created}}</td>
+        <td data-name="{{t "Last used"}}" title="{{.UsedAt}}">{{.LastUsed}}</td>
+        <td class="things-end">{{if .Active}}<form method="post" action="/settings/app-tokens/revoke" data-confirm="{{t "Revoke {name}? Programs that use it stop reading your analytics." "name" .Row.Name}}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <button class="btn btn-quiet btn-danger" type="submit">{{t "Revoke"}}</button>
+        </form>{{end}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+{{template "blank" .Blank}}
+{{end}}
+{{end}}

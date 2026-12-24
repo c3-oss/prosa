@@ -87,6 +87,9 @@ func TestThemesKeepTextReadable(t *testing.T) {
 				}
 			}
 		}
+		for i := range 8 {
+			check(".avatar", css.get(".avatar", "color"), css.get(".avatar", "background"), css.vars("", fmt.Sprintf(".s%d", i+1)))
+		}
 		for name, got := range worst {
 			if got < 4.5 {
 				t.Errorf("%v: %s is %.2f:1", theme, name, got)

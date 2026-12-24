@@ -108,7 +108,7 @@ func TestBinaryPlaceholderMentionsSize(t *testing.T) {
 func TestLoadViewsParsesAllTemplates(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
-	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings", "devices", "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page"} {
+	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings_appearance", "devices", "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page"} {
 		require.Contains(t, views, name, "view %q should be parsed", name)
 	}
 }
@@ -135,7 +135,7 @@ func TestLoadViewsSharesCommonPartials(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
 
-	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings", "devices"} {
+	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings_appearance", "devices"} {
 		require.NotNil(t, views[name].Lookup("base"), "view %q should include base layout", name)
 		require.NotNil(t, views[name].Lookup("icon-github"), "view %q should include shared icons", name)
 		require.NotNil(t, views[name].Lookup("side_panel_body"), "view %q should include side-panel partials", name)
@@ -245,6 +245,8 @@ func TestSessionsFeedRowSwapsSidePanel(t *testing.T) {
 	data := map[string]any{
 		"Title": "Sessions",
 		"Nav":   "sessions",
+		"Me":    person{Email: "marlow@example.com"},
+		"Bar":   (*Panel).barItems(nil, nil),
 		"Last":  "30d",
 		"Filters": newPageFilters(httptest.NewRequest(http.MethodGet, "/sessions", nil), "/sessions", "30d", nil, "30d",
 			newFilterMenu(en, filterMenu{Param: "agent", Label: "Agent", Summary: "All agents"}, panelAgents, nil, nil)),

@@ -1,0 +1,12 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "Account"}}</h1></header>
+<section class="sheet">
+  <div class="setting">
+    <div class="thing">{{avatar "person" .Me.Called "is-large"}}<div><h2>{{.Me.Called}}</h2>{{if .GitHub}}<p>{{t "You sign in with GitHub."}}</p>{{else if .Me.Name}}<p>{{.Me.Email}}</p>{{end}}</div></div>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn" type="submit">{{t "Log out"}}</button>
+    </form>
+  </div>
+</section>
+{{end}}

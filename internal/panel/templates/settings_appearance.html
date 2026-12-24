@@ -1,0 +1,50 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "Appearance"}}</h1></header>
+{{if .Unread}}<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="/settings/appearance">{{t "Try again"}}</a></p>{{else}}
+<div class="stack">
+  <section class="sheet" x-data="setting('theme', '{{.Theme}}')" data-csrf="{{.CSRF}}">
+    <header class="sheet-head"><h2>{{t "Theme"}}</h2><p role="status" x-text="status"></p></header>
+    <div class="theme-options" role="radiogroup" aria-label="{{t "Theme"}}">
+      {{range .Themes}}<label class="theme-option" data-theme="{{.ID}}" title="{{t .Hint}}">{{template "theme-option" (list "theme" . (eq .ID $.Theme))}}</label>{{end}}
+    </div>
+  </section>
+
+  <section class="sheet" x-data="setting('shape', '{{.Shape}}')" data-csrf="{{.CSRF}}">
+    <header class="sheet-head"><h2>{{t "Shape"}}</h2><p role="status" x-text="status"></p></header>
+    <div class="theme-options" role="radiogroup" aria-label="{{t "Shape"}}">
+      {{range .Shapes}}<label class="theme-option" data-shape="{{.ID}}" title="{{t .Hint}}">{{template "theme-option" (list "shape" . (eq .ID $.Shape))}}</label>{{end}}
+    </div>
+  </section>
+
+  <section class="sheet">
+    <form class="setting" id="language" x-data="setting('language', '{{.Language}}')" data-csrf="{{.CSRF}}" method="post" action="/settings/language">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="setting-about"><h3>{{t "Language"}}</h3><p role="status" x-text="status"></p></div>
+      <select class="input" name="language" aria-label="{{t "Language"}}" @change="save($el.value)">
+        <option value="auto"{{if eq .Language "auto"}} selected{{end}}>{{t "Same as the browser: {language}" "language" .Browser.Name}}</option>
+        {{range .Languages}}<option value="{{.Tag}}" lang="{{.Tag}}"{{if eq $.Language .Tag}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+    </form>
+    <div class="setting" x-data="setting('window', '{{.DefaultWindow}}')" data-csrf="{{.CSRF}}">
+      <div class="setting-about"><h3>{{t "Time window"}}</h3><p>{{t "What each page shows until you choose another window there."}}</p><p role="status" x-text="status"></p></div>
+      <div class="seg" role="radiogroup" aria-label="{{t "Default window"}}">
+        {{range .Windows}}<label title="{{.Title}}"><input class="sr-only" type="radio" name="window" value="{{.Value}}"{{if .Current}} checked{{end}} @change="save($el.value)">{{.Label}}</label>{{end}}
+      </div>
+    </div>
+    <form class="setting" method="post" action="/settings/reset" data-confirm="{{t "Reset the language, the theme, the shape and every saved window?"}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="setting-about"><h3>{{t "Reset preferences"}}</h3><p>{{t "Returns the language, the theme, the shape and every saved window to the default. Project colors stay."}}</p></div>
+      <button class="btn btn-danger" type="submit">{{t "Reset"}}</button>
+    </form>
+  </section>
+</div>
+{{end}}
+{{end}}
+
+{{/* theme-option shows a look on a small map. Dot is (list field option on). */}}
+{{define "theme-option"}}{{$option := index . 1}}
+<input class="sr-only" type="radio" name="{{index . 0}}" value="{{$option.ID}}"{{if index . 2}} checked{{end}} @change="save($el.value)">
+<span class="theme-map" aria-hidden="true"><i class="f1 t0"></i><i class="f2 t0"></i><i class="f3 t0"></i><i class="f4 t0"></i><i class="f5 t0"></i><i class="f6 t0"></i></span>
+<b>{{t $option.Label}}</b>
+{{end}}

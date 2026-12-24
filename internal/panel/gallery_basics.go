@@ -57,7 +57,7 @@ var typeSizes = [][2]template.CSS{
 
 var (
 	spaces  = []template.CSS{"--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-7", "--space-8"}
-	corners = [][2]template.CSS{{"--radius", "Controls"}, {"--radius-box", "Sheets and menus"}, {"--radius-small", "Tags, rows and small marks"}, {"--radius-tile", "Areas of the map"}, {"--bubble-radius", "Bubbles of a transcript"}}
+	corners = [][2]template.CSS{{"--radius", "Controls"}, {"--radius-box", "Sheets and menus"}, {"--radius-small", "Tags, rows and small marks"}, {"--radius-face", "Avatars of people"}, {"--radius-tile", "Areas of the map"}, {"--bubble-radius", "Bubbles of a transcript"}}
 )
 
 // iconNames are the small drawings of icons.html.

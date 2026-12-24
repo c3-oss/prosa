@@ -35,13 +35,6 @@ PROSA_STORAGE_CLOUD_KEY: ${PROSA_STORAGE_CLOUD_KEY}
 PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}`
 )
 
-func settingsTabs(l *i18n.Locale, current string) []choice {
-	return []choice{
-		{Label: l.T("General // the first tab of Settings"), URL: "/settings", Current: current == "general"},
-		{Label: l.T("Storage // where the raw files are"), URL: storagePath, Current: current == "storage"},
-	}
-}
-
 // storageTrouble is what is wrong, in the language of the page.
 type storageTrouble struct {
 	Kind, Say, Fix string
@@ -291,7 +284,8 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 	l := langOf(r)
 	resp, err := p.clients.Storage.GetStorage(r.Context(), connect.NewRequest(&prosav1.GetStorageRequest{}))
 	if err != nil {
-		p.unavailable(w, r, err)
+		slog.Warn("storage did not load", "err", err)
+		p.drawSettings(w, r, "storage", "storage", map[string]any{"Unread": err.Error()})
 		return
 	}
 	msg := resp.Msg
@@ -302,7 +296,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 		files, raw, stored = files+place.Files, raw+place.RawBytes, stored+place.StoredBytes
 	}
 	data := map[string]any{
-		"Title": l.T("Storage // where the raw files are"), "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Tabs": settingsTabs(l, "storage"), "Failure": failure,
+		"Failure": failure,
 		"Trouble": tellTrouble(l, msg.Trouble), "Places": places, "Files": files, "Job": newStorageJob(l, msg.Job, places),
 		"OldCopies": msg.OldCopies, "OldBytes": msg.OldCopyBytes, "ProblemCount": msg.ProblemCount,
 		"Examples": storageExamples, "ComposeExamples": storageComposeExamples,
@@ -351,7 +345,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 	}
-	p.render(w, r, "storage", data)
+	p.drawSettings(w, r, "storage", "storage", data)
 }
 
 func storageFigures(l *i18n.Locale, files, raw, stored int64, facts []*fact, places []storagePlace) []figure {
@@ -591,8 +585,8 @@ func (p *Panel) handleStorageMove(w http.ResponseWriter, r *http.Request) {
 	}
 	// Too little room for everything may be enough for what is still to come.
 	tight := plan.Trouble != nil && plan.Trouble.Kind == "full" && plan.To.Trouble == nil
-	p.render(w, r, "storage_move", map[string]any{
-		"Title": l.T("Move the files"), "Nav": "settings", "CSRF": p.csrfFromRequest(r), "Plan": plan, "Why": tellTrouble(l, plan.Trouble), "To": newStoragePlace(l, plan.To), "From": from, "Need": need, "Tight": tight,
+	p.drawSettings(w, r, "storage", "storage_move", map[string]any{
+		"Title": l.T("Move the files"), "Plan": plan, "Why": tellTrouble(l, plan.Trouble), "To": newStoragePlace(l, plan.To), "From": from, "Need": need, "Tight": tight,
 	})
 }
 

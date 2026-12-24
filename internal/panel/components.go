@@ -67,6 +67,67 @@ type legendRow struct {
 	Value            string
 }
 
+// formField is a field with its label. Problem is what the server has against its
+// value, which stays as it was typed.
+type formField struct {
+	Name, Label, Hint  string
+	Value, Placeholder string
+	Problem            string
+	Kind               string   // a type of <input>, or "long" for a <textarea>
+	Choices            []choice // makes it a dropdown
+	Optional           bool
+	First              bool // takes the focus
+}
+
+// thing is what a row of a table is about.
+type thing struct {
+	Face      template.HTML // an avatar or an icon
+	Name, URL string
+	Note      string // a second line
+	Tag       string
+	Off       bool // not in use anymore
+}
+
+// rowMenu is what can be done with a thing, behind its "…".
+type rowMenu struct {
+	Name, CSRF string
+	Items      []menuItem
+}
+
+// menuItem leads to URL, in a dialog where that is a form, or sends Fields to Post.
+type menuItem struct {
+	Label, URL string
+	Dialog     bool
+	Post       string
+	Fields     map[string]string
+	Confirm    string // the question before it
+	Danger     bool
+}
+
+// blank is a page before the first thing is made.
+type blank struct {
+	Title, Text string
+	Action, URL string
+	Dialog      bool
+}
+
+// stage is one of the few steps that lead to something. URL goes back to one that
+// is done.
+type stage struct {
+	Label, URL    string
+	Number        int
+	Done, Current bool
+}
+
+// newStages are named steps, with the one at that index open.
+func newStages(at int, labels ...string) []stage {
+	out := make([]stage, 0, len(labels))
+	for i, label := range labels {
+		out = append(out, stage{Label: label, Number: i + 1, Done: i < at, Current: i == at})
+	}
+	return out
+}
+
 // sideItem is one entry of a list beside the content.
 type sideItem struct {
 	Mark         template.HTML

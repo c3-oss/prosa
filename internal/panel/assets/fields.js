@@ -11,8 +11,11 @@
     return el;
   };
 
-  // What floats has the theme of what it came from.
+  // What floats has the theme of what it came from. Outside an open dialog nothing
+  // can be pressed.
   window.floor = from => {
+    const box = from?.closest('dialog');
+    if (box) return box;
     const themed = from?.closest('[data-theme]');
     return themed && themed !== document.documentElement ? themed : document.body;
   };

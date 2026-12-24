@@ -1,0 +1,26 @@
+{{/* storage-state changes a job. Dot is (list csrf id state label question). */}}
+{{define "storage-state"}}
+<form method="post" action="/settings/storage/state"{{if index . 4}} data-confirm="{{index . 4}}"{{end}}>
+  <input type="hidden" name="csrf" value="{{index . 0}}">
+  <input type="hidden" name="id" value="{{index . 1}}">
+  <input type="hidden" name="state" value="{{index . 2}}">
+  <button class="btn{{if index . 4}} btn-danger{{end}}" type="submit">{{index . 3}}</button>
+</form>
+{{end}}
+
+{{/* storage_alert is what Home shows when the raw files need attention. */}}
+{{define "storage_alert"}}{{with .}}<p class="notice is-bad" role="status">{{.}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{end}}{{end}}
+
+{{define "storage_progress"}}
+<div class="storage-meter" role="progressbar" aria-label="{{t "Progress"}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{printf "%.0f" .Percent}}"><i class="bar" style="width: {{printf "%.1f" .Percent}}%"></i></div>
+<p>{{.Progress}}.{{if .Left}} {{.Left}}.{{end}}{{if eq .State "paused"}} {{t "Paused. // a move or a check"}}{{end}}</p>
+{{with .Waits}}<p class="storage-bad">{{if eq $.State "running"}}<b>{{t "Waiting. // for a place to answer"}}</b> {{end}}{{.Say}} {{.Fix}}{{if eq $.State "running"}} {{t "It goes on by itself when the place answers again."}}{{end}}</p>
+{{if .Said}}<p class="note" lang="en">{{.Said}}</p>{{end}}{{end}}
+{{if .FailedFiles}}<p class="note">{{n .FailedFiles "{n} file could not be read so far.|{n} files could not be read so far."}}</p>{{end}}
+{{if .KeptFiles}}<p class="note">{{n .KeptFiles "{n} old copy stays.|{n} old copies stay."}}</p>{{end}}
+{{end}}
+
+{{define "storage_test"}}
+<p><b>{{if .Passed}}{{t "It works."}}{{else}}{{t "It does not work."}}{{end}}</b></p>
+<ul class="storage-steps">{{range .Steps}}<li>{{if .Trouble}}<span class="tag is-bad">{{t "Failed"}}</span>{{else}}{{template "i-check"}}{{end}} {{.Name}}{{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{with .Trouble.Said}}{{template "reason" .}}{{end}}{{else}} <span class="storage-took">{{.Took}}</span>{{end}}</li>{{end}}</ul>
+{{end}}
