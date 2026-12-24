@@ -195,19 +195,30 @@
   }))).observe(document.documentElement, { childList: true, subtree: true });
 
   // --- copy --------------------------------------------------------------------------
+  // A page without https has no clipboard, and a browser may refuse. The text is then
+  // selected for the person to copy.
   document.addEventListener('click', async ev => {
     const button = ev.target.closest('[data-copy]');
     if (!button) return;
-    const from = button.parentElement.querySelector('code');
+    const box = button.parentElement, from = box.querySelector('code');
+    let help = box.querySelector('.note');
     try {
       await navigator.clipboard.writeText(from.textContent.trim());
-    } catch { // no clipboard on a page without https
+    } catch {
       getSelection().selectAllChildren(from);
-      if (!document.execCommand('copy')) return;
-      getSelection().removeAllRanges();
+      let words = matchMedia('(pointer: coarse)').matches
+        ? t('The browser did not let this page copy. Hold the text and choose Copy.')
+        : t('The browser did not let this page copy. The text is selected: press Ctrl+C.');
+      if (/^Mac/.test(navigator.platform)) words = words.replace(/Ctrl./, '⌘');
+      if (!help) box.append(help = make('p', 'note'));
+      help.textContent = words;
+      say(words);
+      return;
     }
-    const words = button.textContent;
+    help?.remove();
+    say(t('Copied'));
     if (button.dataset.said) return;
+    const words = button.textContent;
     button.dataset.said = 'yes';
     button.textContent = t('Copied');
     setTimeout(() => { button.textContent = words; delete button.dataset.said; }, 1600);

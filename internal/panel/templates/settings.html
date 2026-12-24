@@ -63,7 +63,7 @@
     {{if .NewAppToken}}
       <div class="secret">
         <span>{{t "New token. Copy it now, it is not shown again."}}</span>
-        <code>{{.NewAppToken}}</code>
+        {{template "copy" .NewAppToken}}
       </div>
     {{end}}
     <form class="setting-form" method="post" action="/settings/app-tokens">

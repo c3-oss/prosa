@@ -309,14 +309,18 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy"}, Proposal: true,
+			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy"},
 			To:    "take a text elsewhere",
 			When:  "For a token, a command or an address that belongs in another window.",
 			Not:   "A text that people only read.",
-			Keys:  [][2]string{{"Enter or Space", "copies it"}},
-			Hears: "The text, “Copy, button”, and “Copied” after it worked.",
+			Keys:  [][2]string{{"Enter or Space", "copies it, or selects it where the browser does not let a page copy"}, {"Ctrl+C or ⌘C", "copies what is selected"}},
+			Hears: "The text, “Copy, button”, and then “Copied” or how to copy it by hand.",
 			Examples: []example{
 				{Name: "At rest", Markup: `{{template "copy" .}}`, Data: always("prosa login --server https://prosa.example.com")},
+				{Name: "The browser does not copy", Note: "On a page without https. The text is selected, and “Copied” never shows.", Markup: `<div class="copy">
+  <code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button>
+  <p class="note">{{t "The browser did not let this page copy. The text is selected: press Ctrl+C."}}</p>
+</div>`, Data: always("prosa login --server https://prosa.example.com")},
 				{Name: "Very long text", Markup: `{{template "copy" .}}`, Data: always("prosa_app_4f0c9d1e7ab25836c1f09e7d2ab4536877e0c1d9f2a34b5c6d7e8f90a1b2c3d4e5f60718293a4b5c")},
 			},
 		},

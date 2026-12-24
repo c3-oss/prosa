@@ -773,5 +773,7 @@ var ptBR = &Locale{
 		"More // of a number":                                    "Mais",
 		"Copy":                                                   "Copiar",
 		"Copied":                                                 "Copiado",
+		"The browser did not let this page copy. The text is selected: press Ctrl+C.": "O navegador não deixou esta página copiar. O texto está selecionado: tecle Ctrl+C.",
+		"The browser did not let this page copy. Hold the text and choose Copy.":      "O navegador não deixou esta página copiar. Segure o texto e escolha Copiar.",
 	},
 }

@@ -443,17 +443,20 @@ No screen has it yet.
 
 ### Text to copy
 
-No screen has it yet.
-
 - **Use it:** For a token, a command or an address that belongs in another window.
 - **Also called:** clipboard, code, command, token
 - **Not for:** A text that people only read.
-- **Keys:** Enter or Space copies it.
-- **Heard:** The text, “Copy, button”, and “Copied” after it worked.
+- **Keys:** Enter or Space copies it, or selects it where the browser does not let a page copy; Ctrl+C or ⌘C copies what is selected.
+- **Heard:** The text, “Copy, button”, and then “Copied” or how to copy it by hand.
 
 ```html
 {{/* At rest */}}
 {{template "copy" .}}
+{{/* The browser does not copy */}}
+<div class="copy">
+  <code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button>
+  <p class="note">{{t "The browser did not let this page copy. The text is selected: press Ctrl+C."}}</p>
+</div>
 ```
 
 ## Page

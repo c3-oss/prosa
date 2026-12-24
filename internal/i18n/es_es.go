@@ -781,5 +781,7 @@ var esES = &Locale{
 		"More // of a number":                                    "Más",
 		"Copy":                                                   "Copiar",
 		"Copied":                                                 "Copiado",
+		"The browser did not let this page copy. The text is selected: press Ctrl+C.": "El navegador no dejó copiar a esta página. El texto está seleccionado: pulsa Ctrl+C.",
+		"The browser did not let this page copy. Hold the text and choose Copy.":      "El navegador no dejó copiar a esta página. Mantén pulsado el texto y elige Copiar.",
 	},
 }

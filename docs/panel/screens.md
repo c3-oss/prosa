@@ -280,7 +280,9 @@ the left picks it, when there are two or more.
 - **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
 - **App tokens**: create and revoke tokens that let another program read the
-  analytics.
+  analytics. A new one shows once, with a button to copy it. Where the browser does
+  not let the page copy, as on an address without https, the button selects the token
+  and says how to copy it.
 - **Account**: the signed-in email and **Log out**.
 - **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
   calendar period and time windows.
