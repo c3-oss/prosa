@@ -35,7 +35,8 @@ type record struct {
 	// Touched is when the agent of this run wrote to the conversation last.
 	Touched  time.Time `json:"touched"`
 	Process  process   `json:"process"`
-	Order    string    `json:"order,omitempty"` // to keep, branch or discard, not done yet
+	Order    string    `json:"order,omitempty"`   // to keep, branch or discard, not done yet
+	Decided  string    `json:"decided,omitempty"` // the last of these orders that was taken, by its key
 	Children []string  `json:"children,omitempty"`
 	Rules    []rule    `json:"rules,omitempty"`
 	// LastWords are what an agent on a card said last, when it was done.

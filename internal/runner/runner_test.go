@@ -548,14 +548,14 @@ func TestADecisionThatWasCutOffIsNotDoneTwice(t *testing.T) {
 	for order, want := range map[string]string{runs.OrderKeep: runs.ReviewKept, runs.OrderBranch: runs.ReviewBranched, runs.OrderDiscard: runs.ReviewDiscarded} {
 		for name, at := range map[string]func(l *lab, w *workspace){
 			"before anything":     func(*lab, *workspace) {},
-			"before it was noted": func(l *lab, w *workspace) { require.NoError(l.t, half(l.t.Context(), *w, order)) },
+			"before it was noted": func(l *lab, w *workspace) { require.NoError(l.t, half(l.t.Context(), w, order)) },
 			"with half of the copy": func(l *lab, w *workspace) {
-				require.NoError(l.t, half(l.t.Context(), *w, order))
+				require.NoError(l.t, half(l.t.Context(), w, order))
 				w.Settled = true
 				require.NoError(l.t, os.Remove(filepath.Join(w.Copy, ".git")))
 			},
 			"after the copy went": func(l *lab, w *workspace) {
-				require.NoError(l.t, half(l.t.Context(), *w, order))
+				require.NoError(l.t, half(l.t.Context(), w, order))
 				w.Settled = true
 				require.NoError(l.t, w.remove(l.t.Context(), order != runs.OrderBranch))
 			},
@@ -618,11 +618,62 @@ func TestADecisionStandsWhenTheCopyCannotGo(t *testing.T) {
 	}
 }
 
+// The project can be on another branch by the time that the runner is back.
+func TestAKeepThatWasCutOffStaysWithItsBranch(t *testing.T) {
+	for name, merged := range map[string]bool{"after the merge": true, "before the merge": false} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t, nil)
+			l.git("branch", "other")
+			l.ask("branch002", runs.Edit, "write b.txt two", nil)
+			l.wait("branch002", in(runs.Done))
+			l.stop()
+			d := disk{dir: filepath.Join(l.home, "prosa", "runner")}
+			recs, err := d.load()
+			require.NoError(t, err)
+			rec, was := recs[0], l.git("rev-parse", "main")
+			require.NoError(t, half(t.Context(), &rec.Work, runs.OrderKeep))
+			require.Equal(t, "main", rec.Work.Onto)
+			require.Equal(t, was, rec.Work.At)
+			if !merged {
+				l.git("reset", "-q", "--hard", was)
+			}
+			l.git("switch", "-q", "other")
+			rec.Order, rec.Decided, rec.Reported = runs.OrderKeep, "o77", false
+			require.NoError(t, d.save(rec))
+			l.start()
+			if merged {
+				require.Empty(t, l.wait("branch002", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept }).Run.Error)
+				require.Equal(t, "two", l.git("show", "main:b.txt"))
+				require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+				return
+			}
+			says := func(r *prosav1.ReportRequest) bool {
+				return strings.Contains(r.Run.Error, "was on main when this began")
+			}
+			require.Equal(t, runs.ReviewOpen, l.wait("branch002", says).Run.Review)
+
+			// The server did not hear that this machine has the order.
+			l.s.mu.Lock()
+			l.s.orders = append(l.s.orders, &prosav1.RunOrder{Key: "o77", Kind: runs.OrderKeep, AskedBy: "Marlow", Run: proto.Clone(l.s.last["branch002"].Run).(*prosav1.Run)})
+			l.s.mu.Unlock()
+			require.Eventually(t, func() bool { l.s.mu.Lock(); defer l.s.mu.Unlock(); return len(l.s.orders) == 0 }, 10*time.Second, 20*time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
+			require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+
+			// Asked again, the person decides about the branch of now.
+			l.order("branch002", runs.OrderKeep, nil)
+			l.wait("branch002", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept })
+			require.FileExists(t, filepath.Join(l.repo, "b.txt"))
+			require.Equal(t, was, l.git("rev-parse", "main"))
+		})
+	}
+}
+
 // half is a decision without its end.
-func half(ctx context.Context, w workspace, order string) error {
+func half(ctx context.Context, w *workspace, order string) error {
 	switch order {
 	case runs.OrderKeep:
-		return w.keep(ctx, "two")
+		return w.keep(ctx, "two", func(now workspace) error { *w = now; return nil })
 	case runs.OrderBranch:
 		return w.commit(ctx, "two")
 	}

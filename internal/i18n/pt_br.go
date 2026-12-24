@@ -984,6 +984,8 @@ var ptBR = &Locale{
 		"Git could not merge them":   "O git não conseguiu juntá-los",
 		"{names}, {n} more // files": "{names} e mais {n}",
 		"The project is not on a branch right now. Leave the changes as a branch instead.":                                                                          "O projeto não está em nenhum branch agora. Deixe as mudanças em um branch.",
+		"The project was on {branch} when this began, and that is not where it is now, so nothing was brought in. Decide again.":                                    "O projeto estava em {branch} quando isto começou, e agora está em outro lugar, então nada foi trazido. Decida de novo.",
+		"Prosa could not write down what it was about to do, so nothing was brought in: {why}":                                                                      "O prosa não conseguiu anotar o que ia fazer, então nada foi trazido: {why}",
 		"The project is in the middle of a merge. Finish that first.":                                                                                               "O projeto está no meio de um merge. Termine isso antes.",
 		"The project has its own {file}, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch.":                    "O projeto tem o próprio {file}, que não está no git, e estas mudanças trazem outro. Tire o seu do caminho antes, ou deixe isto em um branch.",
 		"The project changed in the same places since this run began ({files}). Ask the agent to bring its work up to date with {branch}, or leave it as a branch.": "O projeto mudou nos mesmos lugares desde que esta execução começou ({files}). Peça ao agente para atualizar o trabalho dele com {branch}, ou deixe isto em um branch.",

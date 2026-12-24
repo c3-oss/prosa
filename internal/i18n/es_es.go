@@ -992,6 +992,8 @@ var esES = &Locale{
 		"Git could not merge them":   "Git no ha podido fusionarlos",
 		"{names}, {n} more // files": "{names} y {n} más",
 		"The project is not on a branch right now. Leave the changes as a branch instead.":                                                                          "El proyecto no está en ninguna rama ahora mismo. Deja los cambios en una rama.",
+		"The project was on {branch} when this began, and that is not where it is now, so nothing was brought in. Decide again.":                                    "El proyecto estaba en {branch} cuando esto empezó, y ahora está en otro lugar, así que no se trajo nada. Decide de nuevo.",
+		"Prosa could not write down what it was about to do, so nothing was brought in: {why}":                                                                      "Prosa no pudo anotar lo que iba a hacer, así que no se trajo nada: {why}",
 		"The project is in the middle of a merge. Finish that first.":                                                                                               "El proyecto está a medias de una fusión. Termínala antes.",
 		"The project has its own {file}, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch.":                    "El proyecto tiene su propio {file}, que no está en git, y estos cambios traen otro. Aparta el tuyo antes, o deja esto en una rama.",
 		"The project changed in the same places since this run began ({files}). Ask the agent to bring its work up to date with {branch}, or leave it as a branch.": "El proyecto ha cambiado en los mismos sitios desde que empezó esta ejecución ({files}). Pide al agente que ponga su trabajo al día con {branch}, o déjalo en una rama.",

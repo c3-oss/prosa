@@ -86,7 +86,13 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - A decision about the changes has two steps: the changes go where they belong, and
   the copy goes away. The record says when the first one is done, so a runner that
   stops in between does nothing twice.
-  When git refuses to take the copy away, as it does with a locked one, keep and branch
+- Before a merge, the record says which branch it goes into and where that branch was.
+  A runner that stopped in the middle finishes on that branch only. When the branch has
+  the work already, the decision is done, whatever the project is on by then. When the
+  project is on another branch, nothing is merged and you decide again. The record also
+  says which order it was, so the same one that comes again after a restart is not a
+  new decision.
+- When git refuses to take the copy away, as it does with a locked one, keep and branch
   still count: the copy stays on the disk, the log says where, and the next message gets
   a new one.
 - The first decision about the changes counts. Another one is refused until the
