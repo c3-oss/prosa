@@ -40,7 +40,7 @@ const unread = `EXISTS (SELECT 1 FROM storage_jobs j WHERE j.cause = 'accept' AN
 const noSender = `CASE WHEN p.kind IN ('unset', 'unreadable') OR ` + unread + ` THEN ''
 	WHEN p.asked_at < NOW() - INTERVAL '1 hour' THEN 'asked'
 	WHEN d.revoked_at IS NOT NULL THEN 'revoked'
-	WHEN p.told_at IS NULL AND GREATEST(p.found_at, d.last_sync) < NOW() - INTERVAL '30 days' THEN 'silent'
+	WHEN GREATEST(p.found_at, p.told_at, d.last_sync) < NOW() - INTERVAL '30 days' THEN 'silent'
 	ELSE '' END`
 
 const problems = ` FROM storage_problems p JOIN sessions s ON s.id = p.session_id JOIN devices d ON d.id = s.device_id`

@@ -322,6 +322,8 @@ func TestALossIsAcceptedAfterTheDevicesHadTheirChance(t *testing.T) {
 
 	h.exec(`UPDATE storage_problems SET found_at = NOW() - INTERVAL '31 days' WHERE session_id = 's002'`)
 	require.Equal(t, "silent", sender("s002"))
+	h.exec(`UPDATE storage_problems SET told_at = NOW() - INTERVAL '31 days' WHERE session_id = 's002'`)
+	require.Equal(t, "silent", sender("s002"), "it heard of it once and never came back")
 	h.exec(`UPDATE devices SET last_sync = NOW()`)
 	require.Empty(t, sender("s002"))
 	h.exec(`UPDATE devices SET revoked_at = NOW()`)
