@@ -57,7 +57,8 @@ async function openTab(side) {
       })()`);
       // What lies outside the window is drawn too, but the bar of a phone may land anywhere.
       await resize(tall);
-      await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      // An open session may have scrolled the bar of the panel away.
+      await run('new Promise(done => requestAnimationFrame(() => { scrollTo(0, 0); requestAnimationFrame(() => { scrollTo(0, 0); requestAnimationFrame(done); }); }))');
       return (await say('Page.captureScreenshot', { optimizeForSpeed: true })).data;
     },
   };
