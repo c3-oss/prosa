@@ -72,9 +72,10 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 	if problem != "" {
 		message = l.T(firstNonEmpty(loginErrors[problem], loginErrors["github"]))
 	}
+	invitation := p.lookAt(r, nextOf(r))
 	data := map[string]any{
 		"Languages": i18n.All, "Me": person{}, "Agents": knownAgents, "Error": message, "Problem": problem,
-		"Open": p.cfg.SignUpOpen, "Invitation": p.lookAt(r, nextOf(r)),
+		"Open": p.cfg.SignUpOpen, "Invitation": invitation,
 	}
 	if p.cfg.DevLoginEmail != "" {
 		data["Continue"], data["Choose"] = chooserPath, p.cfg.OAuthGHClientID != ""
@@ -99,6 +100,7 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 			p.cfg.OAuthGHClientID,
 			p.cfg.PublicBaseURL+"/oauth/github/callback",
 			state,
+			p.cfg.SignUpOpen || invitation != nil,
 		)
 	}
 	p.drawDoor(w, r, status, "login", l.T("Sign in"), data)

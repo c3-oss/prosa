@@ -1,9 +1,12 @@
 package panel
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,6 +162,33 @@ func TestSomeoneNewIsTypedRight(t *testing.T) {
 		rec := become(p, url.Values{"name": {one.name}, "email": {one.email}})
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, one)
 		require.Contains(t, rec.Body.String(), one.says)
+	}
+}
+
+// GitHub offers an account to whoever may come in without one.
+func TestWhoGitHubOffersAnAccount(t *testing.T) {
+	t.Parallel()
+	const link = "/login?next=%2Fjoin%2Ffor-caio"
+	offers := func(page *httptest.ResponseRecorder) string {
+		t.Helper()
+		href := regexp.MustCompile(`href="(https://github\.com/login/oauth/authorize[^"]*)"`).FindStringSubmatch(page.Body.String())
+		require.NotNil(t, href)
+		to, err := url.Parse(html.UnescapeString(href[1]))
+		require.NoError(t, err)
+		return to.Query().Get("allow_signup")
+	}
+	for _, open := range []bool{true, false} {
+		s, p := newPeopleWith(t, func(cfg *Config) {
+			cfg.DevLoginEmail, cfg.OAuthGHClientID, cfg.OAuthGHSecret, cfg.SignUpOpen = "", "id", "secret", open
+		})
+		require.Equal(t, "true", offers(stranger(p, link)))
+		next := findCookie(stranger(p, link).Result().Cookies(), nextCookieName)
+		require.Equal(t, "true", offers(visit(p, next, "/login?error=denied")), "the link is remembered")
+		for _, other := range []string{"/login", "/login?next=%2Fsessions", "/login?next=%2Fjoin%2Fguessed", "/login?next=%2Fjoin%2F"} {
+			require.Equal(t, strconv.FormatBool(open), offers(stranger(p, other)), other)
+		}
+		s.set(func() { s.answered = true })
+		require.Equal(t, strconv.FormatBool(open), offers(stranger(p, link)), "used or cancelled")
 	}
 }
 

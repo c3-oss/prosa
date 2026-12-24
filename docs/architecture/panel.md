@@ -453,7 +453,9 @@ GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 
 1. `GET /login` → render `door_login.html` with a `Continue with GitHub` button.
 2. Button links to GitHub's `authorize` URL with `state` (random + cookie),
-   redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`.
+   redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`. GitHub offers to
+   create an account (`allow_signup`) when the server is open, or when the person comes
+   with the link of an invitation that waits.
 3. `GET /oauth/github/callback` validates `state`, exchanges `code` for an
    access token, fetches verified emails.
 4. `SignIn` on the server finds the person behind those emails. An address in

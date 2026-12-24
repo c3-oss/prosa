@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -22,14 +23,15 @@ const (
 	userAPI       = "https://api.github.com/user"
 )
 
-// GitHubAuthURL builds the GitHub OAuth consent URL.
-func GitHubAuthURL(clientID, redirectURI, state string) string {
+// GitHubAuthURL builds the GitHub OAuth consent URL. With signUp, GitHub offers an
+// account to whoever has none.
+func GitHubAuthURL(clientID, redirectURI, state string, signUp bool) string {
 	q := url.Values{}
 	q.Set("client_id", clientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("state", state)
 	q.Set("scope", "read:user user:email")
-	q.Set("allow_signup", "false")
+	q.Set("allow_signup", strconv.FormatBool(signUp))
 	return authEndpoint + "?" + q.Encode()
 }
 
