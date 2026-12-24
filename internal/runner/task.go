@@ -487,6 +487,10 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 				t.save()
 			})
 		}
+		if err != nil && review != "" { // what was decided is done
+			t.r.Log.Warn("the copy of a run stays", "copy", work.Copy, "err", err)
+			err = nil
+		}
 		t.mu.Lock()
 		t.rec.Order, run.Activity = "", ""
 		if err != nil {

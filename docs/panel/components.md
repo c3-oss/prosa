@@ -288,6 +288,7 @@ forms, `required`, `hx-get` and scripts that listen for `change` work as usual.
   `Enter` or `Tab` takes it, and `Esc` leaves the value as it was.
 - **Phones** show the list at the bottom of the screen, under the name of the field.
 - **A missing choice** opens its list when the form is sent.
+- **A browser without the Popover API** shows its own list, and the form works the same.
 - A first option with an empty value is the hint of a `required` select, such as
   "Choose a team", and is left out of the list.
 - A script that sets `value` itself needs nothing more. The select shows it.
