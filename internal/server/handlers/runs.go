@@ -887,7 +887,14 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			_, err := tx.Exec(ctx, `UPDATE runs SET state = 'queued', error = '', updated_at = NOW() WHERE id = $1`, run.Id)
 			return err
 		case runs.OrderStop:
-			return stopRun(ctx, tx, run, who)
+			if err := stopRun(ctx, tx, run, who); err != nil || run.Card == "" {
+				return err
+			}
+			card, err := cardOf(ctx, tx, run.Id)
+			if err != nil {
+				return err
+			}
+			return h.takenBack(ctx, tx, card)
 		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
 			if run.Review != runs.ReviewOpen {
 				return refused("there are no changes to settle")

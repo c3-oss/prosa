@@ -312,6 +312,25 @@ func TestADecisionAboutACardStandsWhenTheCopyCannotGo(t *testing.T) {
 	l.waitCard("shop/1", review(runs.ReviewOpen))
 }
 
+func TestAFolderThatBecomesAProjectGetsACopy(t *testing.T) {
+	l := newLab(t, nil)
+	shop := l.repo
+	l.repo = filepath.Join(l.home, "code", "notes")
+	l.give("shop/1", "builder001", "Builder", runs.Edit, "write b.txt two")
+	require.False(t, l.wait("builder001", in(runs.Done)).Run.OwnCopy)
+	require.FileExists(t, filepath.Join(l.repo, "b.txt"))
+	l.git("init", "-q", "-b", "main")
+	l.git("config", "user.email", "marlow@example.com")
+	l.git("config", "user.name", "Marlow")
+	l.git("add", ".")
+	l.git("commit", "-qm", "first")
+	l.give("shop/1", "builder002", "Builder", runs.Edit, "write c.txt three")
+	l.wait("builder002", in(runs.Done))
+	require.EqualValues(t, 1, l.waitCard("shop/1", review(runs.ReviewOpen)).Work.FilesChanged)
+	require.NoFileExists(t, filepath.Join(l.repo, "c.txt"))
+	l.repo = shop
+}
+
 func TestTheLimitOnACard(t *testing.T) {
 	l := newLab(t, nil)
 	l.ask("builder001", runs.Look, "say one\nsay two\nsleep 60000", func(o *prosav1.RunOrder) {

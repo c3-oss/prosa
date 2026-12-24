@@ -163,6 +163,9 @@ func (c *card) place(ctx context.Context, run *prosav1.Run, dir string, writes b
 		}
 		here = false
 	}
+	if rec.Work.Repo == "" && inGit(ctx, dir) {
+		here = false // it has become a project since then, and gets a copy
+	}
 	if here || !writes {
 		if !here {
 			return workspace{Dir: dir}, nil

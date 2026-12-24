@@ -69,7 +69,8 @@ In a folder without git there is no copy, and the same turns hold for the folder
 
 The copy stays on the machine where it was made. While its changes wait for you, nobody
 starts on the card from another machine, because a second copy would hide the first.
-When an earlier machine comes back with changes that nobody knew of, the card stops and
+The card knows which machine holds the copy: the one of the newest message that could
+change something. When an earlier machine comes back with changes that nobody knew of, the card stops and
 names the machine and the branch, and the review stays about the newer ones.
 
 **They talk through comments.** A comment alone wakes nobody, whatever names are in

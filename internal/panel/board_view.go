@@ -439,7 +439,10 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 	if c.Root > 0 {
 		f.Shared = boards.Ref(c.BoardId, c.Root)
 	}
-	step, at := map[string]string{}, 1
+	step, at := map[string]string{}, 0 // nobody comes after nobody
+	if slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Starts == boards.StartsNow }) {
+		at = 1
+	}
 	for _, a := range c.Agents {
 		f.Order += a.AgentId + " "
 		switch a.Starts {

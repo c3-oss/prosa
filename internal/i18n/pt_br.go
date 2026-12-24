@@ -1413,5 +1413,8 @@ var ptBR = &Locale{
 		// changes on an earlier machine
 		"The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card.": "As mudanças deste cartão estão na máquina que este quadro tinha antes. Decida sobre elas quando ela voltar, ou crie um cartão novo.",
 		"{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here.":        "{machine}, que trabalhou neste cartão antes, também tem mudanças, no branch {branch}. Elas não estão entre as que aparecem aqui.",
+
+		// a card that waits for nobody in particular
+		"Choose an agent under Ask in a comment below, or start the card again.": "Escolha um agente em Pedir a, em um comentário abaixo, ou inicie o cartão de novo.",
 	},
 }

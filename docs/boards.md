@@ -169,7 +169,9 @@ prosa runner skills allow tide-tables
 A change makes a new version, and the page says who saved it and from where. A
 conversation that has begun keeps the agent and the skills as they were. When you
 changed an agent, your next start or question on a card begins a new conversation with
-the new version. A changed skill has to be allowed again if it has scripts.
+the new version. An agent that is still at work there, or waits for an answer, goes on as
+it was, also with a question that you ask it then. A changed skill has to be allowed
+again if it has scripts.
 
 ## The same from a terminal
 

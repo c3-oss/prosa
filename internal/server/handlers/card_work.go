@@ -105,9 +105,7 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 	}
 	// A second copy somewhere else would take the place of the first one here.
 	if c.Review == runs.ReviewOpen {
-		if with, err := writtenOn(ctx, tx, id); err != nil {
-			return err
-		} else if with != "" && with != device {
+		if c.copyOn != device {
 			return refused("the changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card")
 		}
 	}
@@ -586,6 +584,11 @@ func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who ac
 	if _, err := tx.Exec(ctx, `UPDATE cards SET live = FALSE, freedom = CASE freedom WHEN 'full' THEN 'edit' ELSE freedom END, updated_at = NOW() WHERE id = $1`, c.id); err != nil {
 		return err
 	}
+	if c.Limits.Freedom == runs.Full {
+		if err := noMoreThan(ctx, tx, c.id, runs.Edit); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE card_id = $1`, c.id); err != nil {
 		return err
 	}
@@ -608,7 +611,23 @@ func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who ac
 			return err
 		}
 	}
+	if err := h.takenBack(ctx, tx, c.id); err != nil {
+		return err
+	}
 	return h.rule(ctx, tx, c.id)
+}
+
+// takenBack puts a card in To do when it was stopped before anybody began.
+func (h *RunsHandler) takenBack(ctx context.Context, tx pgx.Tx, id int64) error {
+	var placed bool
+	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, id).Scan(&placed); err != nil || placed {
+		return err
+	}
+	c, err := h.card(ctx, tx, id)
+	if err != nil || c.active || c.Column != boards.Backlog {
+		return err
+	}
+	return h.moveTo(ctx, tx, c, boards.Todo, 0, prosaItself, "")
 }
 
 func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, action string, who actor) error {
@@ -622,11 +641,8 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	case c.Review != runs.ReviewOpen:
 		return refused("there are no changes to settle")
 	}
-	// The copy is on the machine of the last agent that could change something.
-	var device, run string
-	if err := tx.QueryRow(ctx, `
-		SELECT r.device_id, r.id FROM runs r JOIN run_messages m ON m.run_id = r.id WHERE r.card_id = $1 AND m.started_at IS NOT NULL ORDER BY m.freedom = 'look', m.id DESC LIMIT 1
-	`, c.id).Scan(&device, &run); err != nil {
+	device, run := c.copyOn, ""
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE card_id = $1 AND device_id = $2 ORDER BY updated_at DESC LIMIT 1), '')`, c.id, device).Scan(&run); err != nil {
 		return err
 	}
 	if there, err := stays(ctx, tx, device); err != nil {
@@ -980,6 +996,9 @@ func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
 		if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = 'edit' WHERE id = $1`, id); err != nil {
 			return err
 		}
+		if err := noMoreThan(ctx, tx, id, runs.Edit); err != nil {
+			return err
+		}
 	}
 	// An agent that is done may say so before its turn ends. An older Done does
 	// not count when somebody works again.
@@ -1285,20 +1304,36 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err != nil {
 			return err
 		}
-		if with, err := writtenOn(ctx, tx, id); err != nil {
+		var holder, review, branch string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(copy_on, ''), review, branch FROM cards WHERE id = $1`, id).Scan(&holder, &review, &branch); err != nil {
 			return err
-		} else if with != "" && with != device {
-			if w.Review != runs.ReviewOpen || !there {
-				return nil
+		}
+		if holder != "" && holder != device {
+			var newer bool // than who wrote on the other machine
+			if err := tx.QueryRow(ctx, `
+				SELECT COALESCE(MAX(m.id) FILTER (WHERE r.device_id = $2), 0) > COALESCE(MAX(m.id) FILTER (WHERE r.device_id = $3), 0)
+				FROM runs r JOIN run_messages m ON m.run_id = r.id WHERE r.card_id = $1 AND m.sent_at IS NOT NULL AND m.freedom <> 'look'
+			`, id, device, holder).Scan(&newer); err != nil {
+				return err
 			}
-			return h.changesElsewhere(ctx, tx, id, device, w.Branch)
+			if !newer {
+				if w.Review != runs.ReviewOpen || !there {
+					return nil
+				}
+				return h.changesElsewhere(ctx, tx, id, device, w.Branch)
+			}
+			if review == runs.ReviewOpen && there {
+				if err := h.changesElsewhere(ctx, tx, id, holder, branch); err != nil {
+					return err
+				}
+			}
 		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE cards SET branch = $2, review = $3, files_changed = $4, lines_added = $5, lines_removed = $6, problem = $7,
-			       changes = CASE WHEN $8 THEN $9::jsonb ELSE changes END, seq = $10,
+			       changes = CASE WHEN $8 THEN $9::jsonb ELSE changes END, seq = $10, copy_on = $11,
 			       settling = CASE WHEN $7 <> '' OR $3 <> 'open' THEN '' ELSE settling END, updated_at = NOW()
-			WHERE id = $1 AND seq < $10
-		`, id, w.Branch, w.Review, w.FilesChanged, w.LinesAdded, w.LinesRemoved, w.Problem, req.Msg.HasChanges, changes, req.Msg.Seq)
+			WHERE id = $1 AND (seq < $10 OR copy_on IS DISTINCT FROM $11) -- each machine has its own clock
+		`, id, w.Branch, w.Review, w.FilesChanged, w.LinesAdded, w.LinesRemoved, w.Problem, req.Msg.HasChanges, changes, req.Msg.Seq, device)
 		if err != nil || tag.RowsAffected() == 0 || !there {
 			return err
 		}
@@ -1308,16 +1343,6 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.ReportCardResponse{}), nil
-}
-
-// writtenOn is the machine where an agent of the card could last change
-// something, or empty. The changes to decide about are there.
-func writtenOn(ctx context.Context, tx pgx.Tx, id int64) (device string, err error) {
-	err = tx.QueryRow(ctx, `
-		SELECT COALESCE((SELECT r.device_id FROM runs r JOIN run_messages m ON m.run_id = r.id
-			WHERE r.card_id = $1 AND m.started_at IS NOT NULL AND m.freedom <> 'look' ORDER BY m.id DESC LIMIT 1), '')
-	`, id).Scan(&device)
-	return device, err
 }
 
 // changesElsewhere stops a card once over changes that an earlier machine turns

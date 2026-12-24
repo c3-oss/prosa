@@ -329,3 +329,30 @@ func TestAgentsThatShareAStepKeepTheirOrder(t *testing.T) {
 	}
 	require.Equal(t, []string{"a", "b", "c", "d", "f", "e", "new"}, got)
 }
+
+func TestOneThatStartsAfterNobodyIsFirst(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	f.cards[0].Agents = []*prosav1.CardAgent{{AgentId: "a1", Name: "Rook", Face: "owl/1", RunsOn: "claude-code", Starts: boards.StartsAfter}}
+	give := newGiveForm(i18n.Find("en-US"), f.cards[0], f.boards[0], nil, []*prosav1.Agent{{Id: "a1", Name: "Rook"}})
+	require.Len(t, give.Rows, 1)
+	require.Equal(t, []string{"1"}, selected(give.Rows[0].Choices))
+}
+
+func selected(list []option) (out []string) {
+	for _, o := range list {
+		if o.Selected {
+			out = append(out, o.Value)
+		}
+	}
+	return out
+}
+
+func TestWhatToDoAboutACardThatFailed(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	c := f.cards[1]
+	c.WaitsFor, c.WaitsText, c.WaitsAgent = boards.WaitsFailed, "Its machine was away for more than 12 hours, so it did not start.", ""
+	p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
+	require.Contains(t, getPage(t, p, "/boards/dungeon/2"), "Choose an agent under Ask in a comment below, or start the card again.")
+}

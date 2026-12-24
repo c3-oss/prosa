@@ -1292,3 +1292,115 @@ func TestAnEndWithoutABeginning(t *testing.T) {
 	l.ends(o, runs.Done, "There are three.", 0.1)
 	require.Equal(t, boards.Todo, l.read(ref).Card.Column, "the person's move wins")
 }
+
+// laptop is what the machine called laptop says about the card shop/1.
+func (l *boardLab) laptop(o *prosav1.RunOrder, state, branch, review string, seq int64) {
+	l.t.Helper()
+	if review != "" {
+		_, err := l.other.ReportCard(l.ctx, connect.NewRequest(&prosav1.ReportCardRequest{Work: &prosav1.CardWork{Card: "shop/1", Branch: branch, Review: review}, Seq: seq}))
+		require.NoError(l.t, err)
+	}
+	if state != "" {
+		_, err := l.other.Report(l.ctx, connect.NewRequest(&prosav1.ReportRequest{Run: &prosav1.Run{Id: o.Run.Id, State: state, OwnCopy: true}, MessageId: o.Message.Id, Seq: seq}))
+		require.NoError(l.t, err)
+	}
+}
+
+// The new machine lost its connection right after it got the order, and its
+// clock is behind that of the first one.
+func TestTheChangesOfTheNewestMachineCount(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	l.seq = 1000
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	first := l.start()
+	l.changed(ref, runs.ReviewOpen, "")
+	l.ends(first, runs.Done, "Done.", 0.1)
+	require.NoError(t, l.control(ref, runs.OrderKeep))
+	l.poll(t, l.poll(t)[0].Key)
+	l.changed(ref, runs.ReviewKept, "")
+	l.moveToLaptop()
+	require.NoError(t, l.comment(ref, "Go on.", "Builder"))
+	res, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(t, err)
+	require.Len(t, res.Msg.Orders, 1)
+	l.laptop(res.Msg.Orders[0], runs.Done, "prosa/new", runs.ReviewOpen, 7)
+	c := l.read(ref).Card
+	require.Equal(t, "prosa/new", c.Branch)
+	require.Equal(t, runs.ReviewOpen, c.Review)
+	require.Equal(t, boards.WaitsChanges, c.WaitsFor)
+
+	l.laptop(nil, "", "prosa/old", runs.ReviewOpen, 6)
+	require.Equal(t, "prosa/new", l.read(ref).Card.Branch, "an older report of the same machine")
+	require.NoError(t, l.control(ref, runs.OrderKeep))
+	require.Empty(t, l.poll(t), "the decision goes to the machine with the copy")
+	res, err = l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
+	require.NoError(t, err)
+	require.Len(t, res.Msg.Orders, 1)
+	require.Equal(t, runs.OrderKeep, res.Msg.Orders[0].Kind)
+}
+
+func TestFullEndsForNewCardsThatWait(t *testing.T) {
+	for _, how := range []string{"done", "stop"} {
+		l := newBoardLab(t)
+		l.offer.MaxFreedom, l.offer.MaxRunning = runs.Full, 1
+		l.poll(t)
+		l.agent("Free", runs.Full)
+		ref, lim := l.newCard("Root"), limits()
+		lim.Freedom, lim.MayStart = runs.Full, true
+		require.NoError(t, l.give(ref, lim, "Free now"))
+		o := l.start()
+		require.Equal(t, runs.Full, o.Message.Freedom)
+		made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Part", ForAgent: "Free"}))
+		require.NoError(t, err)
+		require.Contains(t, made.Msg.Note, "starts on it now")
+		require.Empty(t, l.poll(t), "there is only room for one")
+		if how == "stop" {
+			require.NoError(t, l.control(ref, "stop"))
+			l.ends(o, runs.Stopped, "", 0.1)
+		} else {
+			l.ends(o, runs.Done, "Done.", 0.1)
+		}
+		var part *prosav1.RunOrder
+		for _, x := range l.poll(t) {
+			if x.Run.GetCardTitle() == "Part" {
+				part = x
+			}
+		}
+		require.NotNil(t, part)
+		require.Equal(t, runs.Edit, part.Message.Freedom, how)
+	}
+}
+
+func TestAStartThatIsTakenBackGoesToToDo(t *testing.T) {
+	l := newBoardLab(t)
+	for _, how := range []string{"card", "run", "moved"} {
+		ref := l.newCard("Rooms by " + how)
+		require.NoError(t, l.give(ref, limits(), "Builder now"))
+		want := boards.Todo
+		switch how {
+		case "run":
+			_, err := l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: l.read(ref).Card.Agents[0].RunId, Action: runs.OrderStop}))
+			require.NoError(t, err)
+		case "moved":
+			want = boards.Backlog
+			for _, col := range []string{boards.Todo, want} {
+				_, err := l.boards.MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: col, AskedBy: "Marlow"}))
+				require.NoError(t, err)
+			}
+			require.NoError(t, l.control(ref, "stop"))
+		default:
+			require.NoError(t, l.control(ref, "stop"))
+		}
+		require.Equal(t, want, l.read(ref).Card.Column, how)
+	}
+}
+
+func TestALimitIsEnoughToStart(t *testing.T) {
+	l := newBoardLab(t)
+	ref, lim := l.newCard("Rooms"), limits()
+	lim.MaxUsd = 0.001
+	require.ErrorContains(t, l.give(ref, lim, "Builder now"), "between $0.01 and $1000")
+	lim.MaxUsd = 0.01
+	require.NoError(t, l.give(ref, lim, "Builder now"))
+}

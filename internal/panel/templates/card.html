@@ -69,7 +69,7 @@ a cardLine. */}}
   {{range .Asks}}<div class="sheet run-asks" role="group" aria-label="{{t "The agent asks"}}">{{template "run-ask" .}}</div>{{end}}
   {{if and .Wait (not .Asks) (ne .WaitsFor "changes")}}<div class="notice is-bad card-halt" role="group" aria-label="{{t "Why this card waits"}}">
     <p>{{if .WaitsAgent}}{{rich "*{agent}:* {why}" "agent" .WaitsAgent "why" (or .Why .Wait)}}{{else}}{{or .Why .Wait}}{{end}}</p>
-    <p class="note">{{if eq .WaitsFor "limit"}}{{t "Give it more below and start again, or leave it here."}}{{else}}{{t "Answer in a comment below, and the work goes on."}}{{end}}</p>
+    <p class="note">{{if eq .WaitsFor "limit"}}{{t "Give it more below and start again, or leave it here."}}{{else if .AsksNow}}{{t "Answer in a comment below, and the work goes on."}}{{else}}{{t "Choose an agent under Ask in a comment below, or start the card again."}}{{end}}</p>
   </div>{{end}}
 {{end}}
 

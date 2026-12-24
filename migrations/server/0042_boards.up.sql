@@ -94,7 +94,8 @@ CREATE TABLE cards (
   lines_added   INTEGER NOT NULL DEFAULT 0,
   lines_removed INTEGER NOT NULL DEFAULT 0,
   changes       JSONB,
-  seq           BIGINT NOT NULL DEFAULT 0,
+  copy_on       TEXT REFERENCES devices(id) ON DELETE SET NULL, -- the machine that all of this is about
+  seq           BIGINT NOT NULL DEFAULT 0,                      -- of its last report
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   moved_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

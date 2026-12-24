@@ -1421,5 +1421,8 @@ var esES = &Locale{
 		// changes on an earlier machine
 		"The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card.": "Los cambios de esta tarjeta están en la máquina que este tablero tenía antes. Decide sobre ellos cuando vuelva, o crea una tarjeta nueva.",
 		"{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here.":        "{machine}, que trabajó en esta tarjeta antes, también tiene cambios, en la rama {branch}. No están entre los que se ven aquí.",
+
+		// a card that waits for nobody in particular
+		"Choose an agent under Ask in a comment below, or start the card again.": "Elige un agente en Pedir a, en un comentario abajo, o inicia la tarjeta de nuevo.",
 	},
 }

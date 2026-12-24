@@ -299,7 +299,7 @@ const cardQuery = `
 	       COALESCE(mv.face, ''), COALESCE(mv.runs_on, ''), c.created_at, c.updated_at, c.moved_at, COALESCE(root.number, 0),
 	       top.freedom, top.max_usd, top.max_turns, top.may_ask, top.may_start, used.usd, used.turns, c.live,
 	       c.halt, c.halt_text, COALESCE(hv.name, ''), (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'comment'),
-	       c.branch, c.review, c.settling, c.problem, c.files_changed, c.lines_added, c.lines_removed, ` + openWork + `, own.usd
+	       c.branch, c.review, c.settling, c.problem, c.files_changed, c.lines_added, c.lines_removed, ` + openWork + `, own.usd, COALESCE(c.copy_on, '')
 	FROM cards c
 	JOIN boards b ON b.id = c.board_id
 	LEFT JOIN cards root ON root.id = c.root_id
@@ -319,6 +319,7 @@ type card struct {
 	id     int64
 	halt   string
 	active bool // an agent works, waits for an answer, or is about to start
+	copyOn string
 }
 
 func (c *card) ref() string { return boards.Ref(c.BoardId, c.Number) }
@@ -331,7 +332,7 @@ func scanCard(row pgx.Row) (*card, error) {
 		&c.MadeBy.Face, &c.MadeBy.RunsOn, &created, &updated, &moved, &c.Root,
 		&c.Limits.Freedom, &c.Limits.MaxUsd, &c.Limits.MaxTurns, &c.Limits.MayAsk, &c.Limits.MayStart, &c.SpentUsd, &c.Turns, &c.Live,
 		&c.halt, &c.WaitsText, &c.WaitsAgent, &c.Comments,
-		&c.Branch, &c.Review, &c.Settling, &c.Problem, &c.FilesChanged, &c.LinesAdded, &c.LinesRemoved, &c.active, &c.CostUsd,
+		&c.Branch, &c.Review, &c.Settling, &c.Problem, &c.FilesChanged, &c.LinesAdded, &c.LinesRemoved, &c.active, &c.CostUsd, &c.copyOn,
 	); err != nil {
 		return nil, err
 	}
@@ -801,7 +802,7 @@ func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *pr
 	if !runs.ValidFreedom(l.Freedom) {
 		return invalid("freedom is look, edit or full")
 	}
-	if !(l.MaxUsd > 0) || math.IsInf(l.MaxUsd, 0) || l.MaxUsd > 1000 {
+	if !(l.MaxUsd >= leastUSD) || math.IsInf(l.MaxUsd, 0) || l.MaxUsd > 1000 {
 		return invalid("a card needs a limit of money, between $0.01 and $1000")
 	}
 	if l.MaxTurns < 1 || l.MaxTurns > boards.MaxTurns {
@@ -811,16 +812,22 @@ func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *pr
 		c.id, l.Freedom, l.MaxUsd, l.MaxTurns, l.MayAsk, l.MayStart); err != nil {
 		return err
 	}
-	// Who waits in the queue may not do more than the card says now.
-	if _, err := tx.Exec(ctx, `
-		UPDATE run_messages m SET freedom = $2 FROM runs r JOIN cards f ON f.id = r.card_id
-		WHERE r.id = m.run_id AND (f.id = $1 OR f.root_id = $1) AND m.outcome = '' AND m.sent_at IS NULL
-		  AND array_position(ARRAY['look', 'edit', 'full'], m.freedom) > array_position(ARRAY['look', 'edit', 'full'], $2)
-	`, c.id, l.Freedom); err != nil {
+	if err := noMoreThan(ctx, tx, c.id, l.Freedom); err != nil {
 		return err
 	}
 	c.Limits = l
 	_, err := note(ctx, tx, c.id, "limits", who, fmt.Sprintf("%s · $%.2f · %d", l.Freedom, l.MaxUsd, l.MaxTurns), noteData{}, "")
+	return err
+}
+
+// noMoreThan holds who waits in the queue of a card, and of those that use its
+// limits, to what the card says now.
+func noMoreThan(ctx context.Context, tx pgx.Tx, id int64, freedom string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE run_messages m SET freedom = $2 FROM runs r JOIN cards f ON f.id = r.card_id
+		WHERE r.id = m.run_id AND (f.id = $1 OR f.root_id = $1) AND m.outcome = '' AND m.sent_at IS NULL
+		  AND array_position(ARRAY['look', 'edit', 'full'], m.freedom) > array_position(ARRAY['look', 'edit', 'full'], $2)
+	`, id, freedom)
 	return err
 }
 
