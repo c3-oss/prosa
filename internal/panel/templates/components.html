@@ -192,7 +192,7 @@
 {{define "value-row"}}<div class="value-row"><dt>{{.Name}}</dt><dd>{{.Value}}{{if .Note}}<small>{{.Note}}</small>{{end}}</dd>{{if .Action}}<dd class="value-end"><a class="btn btn-quiet" href="{{.URL}}" aria-label="{{.Action}}: {{.Name}}"{{if .Dialog}} data-dialog{{end}}>{{.Action}}</a></dd>{{end}}</div>{{end}}
 
 {{/* chooser is a list of faces with a search. select.js draws it. Dot is a chooser. */}}
-{{define "chooser"}}{{if .Many}}{{template "chooser-several" .}}{{else if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send>
+{{define "chooser"}}{{if .Many}}{{template "chooser-several" .}}{{else if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send data-now>
   <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
   {{template "chooser-list" .}}<noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
 </form>{{else}}<span class="chooser{{if .OnlyFace}} is-face{{end}}">{{template "chooser-list" .}}</span>{{end}}{{end}}
