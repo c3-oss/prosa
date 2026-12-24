@@ -14,12 +14,22 @@ func galleryContent() []part {
 		{
 			ID: "page-head", Name: "Page head", Also: "title, header", Group: page,
 			To:    "say what a page is about",
-			When:  "At the top of every page: one h1 that is a sentence or a name, then the filter row.",
+			When:  "At the top of every page: one h1 that is a sentence or a name, the main action of the page at its end, then the filter row or the tabs.",
 			Not:   "A part of a page (sheet head).",
-			Write: "Give the title room for two lines. A .head-line puts something small on the same line.",
+			Write: "Give the title room for two lines. A .head-line puts something small on the same line, and .head-action at its end. A .head-note is one short line, only where the title does not say it.",
 			Hears: "“Heading level 1”. The skip link lands just before it.",
 			Examples: []example{
 				{Name: "A title", Markup: `<header class="head"><h1>{{t "Settings"}}</h1></header>`},
+				{Name: "With its main action", Markup: `<header class="head">
+  <div class="head-line"><h1>{{t "App tokens"}}</h1><a class="btn btn-primary head-action" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>
+  <p class="head-note">{{t "Let another program read your analytics. A token cannot change anything."}}</p>
+</header>`},
+				{Name: "The page of one thing, with tabs", Markup: `<header class="head">
+  <div class="head-line">{{avatar "person" .Name "is-large"}}<h1>{{.Name}}</h1><a class="btn head-action" href="#">{{template "i-pencil"}}{{t "Rename"}}</a>{{template "row-menu" .Menu}}</div>
+  {{template "tabs" (list .Name .Views)}}
+</header>`, Data: func(l *i18n.Locale) any {
+					return data{"Name": "Marlow Reyes", "Menu": sampleMenu(l, "Marlow Reyes"), "Views": sampleChoices(l, "Overview", "Sessions", "Activity")}
+				}},
 				{Name: "With a choice beside it", Markup: `<header class="head">
   <div class="head-line"><h1>{{n .Count "{n} session|{n} sessions"}}</h1>{{template "choices" (list (t "Show the work as") .Views)}}</div>
 </header>`, Data: func(l *i18n.Locale) any {

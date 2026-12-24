@@ -384,6 +384,8 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"displayModel": func(raw string) string { return displayModel(l, raw) },
 		"displayAgent": displayAgent,
 		"agentMark":    agentMark,
+		"avatar":       avatar,
+		"icon":         icon,
 		"grouped":      l.Whole,
 		"fileSize":     l.Size,
 		"hours":        l.HoursOf,

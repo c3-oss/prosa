@@ -27,6 +27,16 @@
   align-content: center;
 }
 
+.head-action {
+  margin-left: auto;
+}
+
+.head-note {
+  max-width: 66ch;
+  margin-top: -8px;
+  color: var(--text-2);
+}
+
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -479,6 +489,294 @@
 
 .bar-cell .bar[hidden] {
   display: none;
+}
+
+/* Who or what something is, in a color made from the name. */
+.avatar {
+  --size: 32px;
+
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: var(--radius-small);
+  background: color-mix(in oklab, var(--land) var(--land-mix), var(--bg-elev-1));
+  color: var(--text-1);
+  font-size: calc(var(--size) * 0.41);
+  font-weight: var(--w-bold);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.avatar.is-person {
+  border-radius: var(--radius-face);
+}
+
+.avatar.is-small {
+  --size: 24px;
+}
+
+.avatar.is-large {
+  --size: 56px;
+}
+
+.avatar.is-plain {
+  background: var(--btn);
+}
+
+.avatar > :is(.i, .mark) {
+  width: 54%;
+  height: 54%;
+}
+
+.avatar-runs {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 52%;
+  height: 52%;
+  border-radius: min(var(--radius-small), 5px);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+}
+
+.avatar-runs .mark {
+  width: 76%;
+  height: 76%;
+}
+
+/* Several, one over the other. */
+.faces {
+  display: inline-flex;
+}
+
+.faces > * {
+  border-radius: var(--radius-face);
+  box-shadow: 0 0 0 2px var(--bg-elev-1);
+}
+
+.faces > * + * {
+  margin-left: -6px;
+}
+
+.faces .avatar {
+  --size: 28px;
+}
+
+.faces > .avatar {
+  font-size: var(--text-xs);
+}
+
+/* What a row, or a page, is about. */
+.thing {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.thing > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.thing small {
+  display: block;
+}
+
+.thing.is-off {
+  color: var(--text-2);
+}
+
+/* A table of people, teams, tokens. Where it is narrow, each row is two lines. */
+.things {
+  container: things / inline-size;
+}
+
+.things > .input-find {
+  margin-bottom: var(--space-3);
+}
+
+.things table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.things :is(th, td) {
+  padding: 9px 20px 9px 0;
+  font-weight: var(--w-regular);
+  text-align: left;
+}
+
+.things thead th {
+  padding-top: 0;
+  color: var(--text-2);
+}
+
+.things tbody th {
+  width: 46%;
+  font-size: var(--text-base);
+  font-weight: var(--w-medium);
+}
+
+.things tbody tr {
+  position: relative;
+  border-top: 1px solid var(--divider);
+}
+
+.things tbody tr:last-child > * {
+  padding-bottom: 2px;
+}
+
+/* The name leads where the whole row does. */
+.things .thing a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.things .thing a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.things tr:has(.thing a):hover {
+  background: var(--hover);
+}
+
+.things .things-end {
+  position: relative;
+  z-index: 1;
+  width: 1%;
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.things .things-end:has([open]) {
+  z-index: 2;
+}
+
+@container things (max-width: 640px) {
+  .things thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .things tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    align-items: center;
+    padding-block: 10px;
+  }
+
+  .things tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .things tbody :is(th, td) {
+    padding: 0;
+  }
+
+  .things tbody th {
+    flex: 1 1 60%;
+    width: auto;
+  }
+
+  .things .thing {
+    align-items: start;
+  }
+
+  .things tbody td {
+    order: 2;
+    color: var(--text-2);
+  }
+
+  .things tbody td:nth-child(2) {
+    margin-left: 44px;
+  }
+
+  .things tbody td[data-name]::before {
+    content: attr(data-name) ": ";
+  }
+
+  .things tbody td:empty {
+    display: none;
+  }
+
+  .things tbody .things-end {
+    order: 1;
+    width: auto;
+  }
+
+  .things tbody .things-end::after {
+    content: none;
+  }
+}
+
+/* Name and explanation on the left, the control on the right. */
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.setting + .setting {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--divider);
+}
+
+.setting > :is(.setting-about, .thing) {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.setting p {
+  max-width: 62ch;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* A page before the first thing is made: the rows to come, and how to begin. */
+.blank {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding-block: var(--space-6) var(--space-7);
+  text-align: center;
+}
+
+.blank p {
+  max-width: 48ch;
+  text-wrap: balance;
+  color: var(--text-2);
+}
+
+.blank .btn {
+  margin-top: 12px;
+}
+
+.blank-rows {
+  display: grid;
+  gap: 8px;
+  width: min(300px, 80%);
+  margin-bottom: 14px;
+  mask-image: linear-gradient(#000, transparent);
+}
+
+.blank-rows i {
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--btn);
 }
 
 .facts dt {
