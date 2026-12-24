@@ -449,7 +449,6 @@
 @container things (max-width: 640px) {
   .things.crew tbody td:nth-child(2) {
     flex-basis: 100%;
-    margin-left: 52px;
   }
 
   .things.crew tbody td:nth-child(2)::before,
