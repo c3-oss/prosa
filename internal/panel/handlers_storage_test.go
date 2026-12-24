@@ -362,6 +362,11 @@ func TestChooseAnotherStorage(t *testing.T) {
 	require.Contains(t, page, "The storage refuses prosa")
 	require.NotContains(t, page, "change?to=main", "all of them are there")
 	require.NotContains(t, page, "kind=postgres", "one database is enough")
+
+	now.Places = append(now.Places, &prosav1.StoragePlace{Name: "disk", Kind: "Folder", Address: "file:///mnt/disk"})
+	page = storageText(t, now, "/settings/storage/change")
+	first, second, last := strings.Index(page, "?to=disk"), strings.Index(page, "?to=db"), strings.Index(page, "?to=next")
+	require.True(t, 0 < first && first < second && second < last, "what does not work comes last")
 }
 
 func TestSetUpAStorage(t *testing.T) {

@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -212,6 +213,18 @@ func (v *storageView) choices() map[string]any {
 			ready = append(ready, one)
 		}
 	}
+	slices.SortStableFunc(ready, func(a, b storageLocation) int { // what works, and what needs no other service
+		rank := func(o storageLocation) (n int) {
+			if o.Note != "" {
+				n = 2
+			}
+			if o.Icon != "folder" {
+				n++
+			}
+			return n
+		}
+		return cmp.Compare(rank(a), rank(b))
+	})
 	kinds := slices.Clone(storageKinds)
 	if !folders {
 		kinds[1].Name = i18n.Msg("A folder")
