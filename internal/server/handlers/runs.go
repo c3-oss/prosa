@@ -905,7 +905,7 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 			want := settling[req.Msg.Action]
 			switch decided := cmp.Or(settling[open], run.Activity); decided {
 			case "":
-				return orderRun(ctx, tx, run, req.Msg.Action, want, who)
+				return orderRun(ctx, tx, run, req.Msg.Action, want, req.Msg.Onto, who)
 			case want:
 				return nil
 			default:
@@ -921,11 +921,11 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 }
 
 // orderRun gives the machine of a run something to do, once.
-func orderRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, kind, activity string, who asker) error {
+func orderRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, kind, activity, onto string, who asker) error {
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO run_orders(run_id, kind, asked_by)
-		SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
-	`, run.Id, kind, who.by); err != nil {
+		INSERT INTO run_orders(run_id, kind, asked_by, onto)
+		SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
+	`, run.Id, kind, who.by, onto); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE runs SET activity = $2, updated_at = NOW() WHERE id = $1`, run.Id, activity)
@@ -942,7 +942,7 @@ func stopRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, who asker) error 
 		return err
 	}
 	if sent > 0 {
-		return orderRun(ctx, tx, run, runs.OrderStop, "Stopping", who)
+		return orderRun(ctx, tx, run, runs.OrderStop, "Stopping", "", who)
 	}
 	if run.State != runs.Queued && run.State != runs.Saved {
 		return refused("this run is not working")

@@ -81,6 +81,8 @@ message MachineFolder {
   string name = 2;
   bool git = 3;
   string remote = 4;
+  // The branch that it is on, and what "keep" merges into. Empty without one.
+  string branch = 5;
 }
 
 message Run {
@@ -320,6 +322,9 @@ message ControlRunRequest {
   // "start", "stop", "keep", "branch", "discard" or "delete".
   string action = 2;
   string asked_by = 3;
+  // For "keep": the branch that the person saw. Nothing is merged when the project
+  // is on another one by then.
+  string onto = 4;
 }
 
 message ControlRunResponse {
@@ -342,6 +347,8 @@ message RunOrder {
   RunKit kit = 8;
   // Of an order about the changes of a card, which has no run.
   CardWork card = 9;
+  // For "keep", as in ControlRunRequest.
+  string onto = 10;
 }
 
 // RunKit is what an agent that somebody made brings to a run.

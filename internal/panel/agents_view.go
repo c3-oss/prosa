@@ -63,11 +63,11 @@ func statusOf(l *i18n.Locale, run *prosav1.Run) runStatus {
 	case run.State == runs.Stopped:
 		return runStatus{Word: l.T("Stopped // a run")}
 	case run.Review == runs.ReviewKept:
-		return runStatus{Word: l.T("Kept // the changes of a run")}
+		return runStatus{Word: l.T("Merged // the changes of a run")}
 	case run.Review == runs.ReviewBranched:
 		return runStatus{Word: l.T("On a branch // the changes of a run")}
 	case run.Review == runs.ReviewDiscarded:
-		return runStatus{Word: l.T("Thrown away // the changes of a run")}
+		return runStatus{Word: l.T("Discarded // the changes of a run")}
 	}
 	return runStatus{Word: l.T("Done // a run"), Done: true}
 }
@@ -161,11 +161,11 @@ func (l runLine) Settling() bool { return l.Ended() && l.Activity != "" }
 func freedomName(l *i18n.Locale, f string) string {
 	switch f {
 	case runs.Edit:
-		return l.T("Edit // what an agent may do")
+		return l.T("Can edit // the access of an agent")
 	case runs.Full:
-		return l.T("Full // what an agent may do: anything")
+		return l.T("Full access // of an agent")
 	}
-	return l.T("Look // what an agent may do: only read")
+	return l.T("Can read // the access of an agent")
 }
 
 // runCost is short for sums that most often are cents.
@@ -182,12 +182,12 @@ func runCost(l *i18n.Locale, usd float64) string {
 // machineView is a machine that takes runs.
 type machineView struct {
 	*prosav1.Machine
-	Seen, SeenFull string
-	Agents         []machineAgent
-	Freedom        string
-	Limits         string
-	Folders        string
-	FolderList     string
+	Row        thing
+	Menu       rowMenu
+	Agents     []machineAgent
+	Freedom    string
+	Limits     string
+	FolderList string
 }
 
 type machineAgent struct {
@@ -195,11 +195,19 @@ type machineAgent struct {
 	Name, Version, Problem string
 }
 
-func newMachineView(l *i18n.Locale, m *prosav1.Machine) machineView {
-	seen := m.LastSeen.AsTime()
-	v := machineView{
-		Machine: m, Seen: relativeTime(l, seen), SeenFull: stampSeconds(l, seen), Freedom: freedomName(l, m.MaxFreedom),
-		Folders: l.N(len(m.Folders), "{n} folder|{n} folders"),
+func newMachineView(l *i18n.Locale, m *prosav1.Machine, csrf string) machineView {
+	v := machineView{Machine: m, Freedom: freedomName(l, m.MaxFreedom), Row: thing{Face: avatar("icon", "disk"), Name: m.Name}}
+	switch {
+	case !m.Online:
+		v.Row.Note = l.T("Last seen {ago}", "ago", relativeTime(l, m.LastSeen.AsTime()))
+		v.Menu = rowMenu{Name: m.Name, CSRF: csrf, Items: []menuItem{{
+			Label: l.T("Take off this list"), Post: "/agents/machines/" + m.DeviceId + "/forget", Danger: true,
+			Confirm: l.T("Take {machine} off this list? What waits for it is saved for later. It comes back when its runner is on again.", "machine", m.Name),
+		}}}
+	case m.Running > 0:
+		v.Row.Note = l.N(m.Running, "On, {n} working|On, {n} working // a machine")
+	default:
+		v.Row.Note = l.T("On // a machine")
 	}
 	for _, a := range m.Agents {
 		v.Agents = append(v.Agents, machineAgent{Mark: agentMark(a.Name), Name: displayAgent(a.Name), Version: a.Version, Problem: problems.or(l, a.Problem)})

@@ -14,19 +14,6 @@ import (
 	"github.com/c3-oss/prosa/internal/runs"
 )
 
-// agentsTabs are the pages below Agents.
-func agentsTabs(l *i18n.Locale, current string) []choice {
-	out := []choice{
-		{Value: "runs", Label: l.T("Runs"), URL: "/agents"},
-		{Value: "crew", Label: l.T("Your agents"), URL: "/agents/crew"},
-		{Value: "skills", Label: l.T("Skills"), URL: "/agents/skills"},
-	}
-	for i := range out {
-		out[i].Current = out[i].Value == current
-	}
-	return out
-}
-
 func crewURL(id string) string { return "/agents/crew/" + url.PathEscape(id) }
 
 // skillURL leads to a skill. One called "new" cannot have the address of the

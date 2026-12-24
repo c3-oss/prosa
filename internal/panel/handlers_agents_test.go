@@ -116,7 +116,7 @@ func testMachine() *prosav1.Machine {
 			{Name: "codex", Efforts: []string{"low"}, Problem: "Codex is not signed in on this machine. Run there: codex login"},
 			{Name: "claude-code", Models: []string{"haiku"}, Efforts: []string{"low", "high"}},
 		},
-		Folders: []*prosav1.MachineFolder{{Path: "/work", Name: "work"}, {Path: "/work/dungeon", Name: "dungeon", Git: true}},
+		Folders: []*prosav1.MachineFolder{{Path: "/work", Name: "work"}, {Path: "/work/dungeon", Name: "dungeon", Git: true, Branch: "main"}},
 	}
 }
 
@@ -156,16 +156,17 @@ func postForm(t *testing.T, p *Panel, path string, form url.Values, script bool)
 	return rec
 }
 
-func TestAgentsPageStartsWithTheLeastFreedom(t *testing.T) {
+func TestANewRunStartsWithTheLeastFreedom(t *testing.T) {
 	last := &prosav1.Run{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Model: "haiku", Freedom: "edit", State: "done", Title: "Fix <b>", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now()}
-	body := getPage(t, newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{last}}), "/agents")
+	body := getPage(t, newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{last}}), "/agents/runs/new")
 	require.Contains(t, body, `value="look" checked`)
 	require.Contains(t, body, `value="full" disabled`)
-	require.Contains(t, body, "To allow <b>Full</b> on Workshop, run there: <code>prosa runner on --freedom full</code>")
+	require.Contains(t, body, "For <b>Full access</b> on Workshop, run there: <code>prosa runner on --freedom full</code>")
 	require.Contains(t, body, `value="dev-1|/work/dungeon" selected`, "the last project")
 	require.Contains(t, body, `value="haiku" selected`)
-	require.Contains(t, body, "Fix &lt;b&gt;")
-	require.Contains(t, body, "codex login")
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{last}}
+	require.Contains(t, getPage(t, newAgentsPanel(t, f), "/agents/runs"), "Fix &lt;b&gt;")
+	require.Contains(t, getPage(t, newAgentsPanel(t, f), "/agents/machines"), "codex login")
 }
 
 // A new machine lets agents only look. Whoever wants more reads what to run there.
@@ -174,19 +175,20 @@ func TestAMachineThatOnlyLooksSaysHowToAllowMore(t *testing.T) {
 	m.MaxFreedom = "look"
 	run := &prosav1.Run{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "look", State: "done", Title: "Map", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now()}
 	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{m}, runs: []*prosav1.Run{run}})
-	body := getPage(t, p, "/agents")
+	body := getPage(t, p, "/agents/runs/new")
 	for _, f := range []string{"edit", "full"} {
 		require.Contains(t, body, `value="`+f+`" disabled`)
 	}
-	const how = "To allow <b>Edit</b> on Workshop, run there: <code>prosa runner on --freedom edit</code>. For <b>Full</b>, end it with <code>full</code>."
+	const how = "For <b>Can edit</b> on Workshop, run there: <code>prosa runner on --freedom edit</code>. For <b>Full access</b>, end it with <code>full</code>."
 	require.Equal(t, 1, strings.Count(body, how))
 	body = getPage(t, p, "/agents/runs/r1")
 	require.NotContains(t, body, `name="freedom" value="edit"`)
-	require.Contains(t, body, how)
 }
 
-func TestAgentsPageWithoutMachinesSaysHowToStart(t *testing.T) {
-	body := getPage(t, newAgentsPanel(t, &fakeRuns{}), "/agents")
+func TestWithoutMachinesTheRunsLeadToAddingOne(t *testing.T) {
+	p := newAgentsPanel(t, &fakeRuns{})
+	require.Contains(t, getPage(t, p, "/agents/runs"), `href="/agents/machines/new" data-dialog`)
+	body := getPage(t, p, "/agents/machines/new")
 	require.Contains(t, body, "prosa runner on ~/code")
 	require.Contains(t, body, "prosa runner on --freedom edit")
 	require.NotContains(t, body, "run-prompt")
@@ -197,11 +199,11 @@ func TestStartingARunNeedsTheFormOfThePanel(t *testing.T) {
 	p := newAgentsPanel(t, f)
 	form := url.Values{"prompt": {"Fix it"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"edit"}, "limit": {"2.5"}, "request": {"q1"}}
 	form.Set("csrf", "stolen")
-	require.Equal(t, http.StatusForbidden, postForm(t, p, "/agents/start", form, false).Code)
+	require.Equal(t, http.StatusForbidden, postForm(t, p, "/agents/runs/new", form, false).Code)
 	require.Nil(t, f.created)
 
 	form.Del("csrf") // postForm puts in the right one
-	rec := postForm(t, p, "/agents/start", form, false)
+	rec := postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/agents/runs/new1", rec.Header().Get("Location"))
 	require.Equal(t, "owner@example.com", f.created.AskedBy)
@@ -211,7 +213,7 @@ func TestStartingARunNeedsTheFormOfThePanel(t *testing.T) {
 	require.Equal(t, "q1", f.created.RequestId)
 
 	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("this machine allows up to $5.00 per run"))
-	rec = postForm(t, p, "/agents/start", form, false)
+	rec = postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Contains(t, rec.Body.String(), "This machine allows up to $5.00 per run.")
 	require.Contains(t, rec.Body.String(), ">Fix it</textarea>", "what was written stays")
@@ -220,16 +222,16 @@ func TestStartingARunNeedsTheFormOfThePanel(t *testing.T) {
 func TestGoingOnWithASession(t *testing.T) {
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
 	p := newAgentsPanel(t, f)
-	require.Contains(t, getPage(t, p, "/agents?session=s-1"), "Goes on in the same session")
+	require.Contains(t, getPage(t, p, "/agents/runs/new?session=s-1"), "Goes on in the same session")
 
 	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
-	postForm(t, p, "/agents/start", form, false)
+	postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, "s-1", f.created.ResumeSessionId)
 	require.Empty(t, f.created.ContextSessionId)
 
 	form.Set("agent", "codex")
 	form.Set("goes", "new")
-	postForm(t, p, "/agents/start", form, false)
+	postForm(t, p, "/agents/runs/new", form, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId, "another agent gets it as text")
 }
@@ -264,13 +266,13 @@ func TestTwoFoldersNeverReadTheSame(t *testing.T) {
 func TestAContinuationNeverTurnsIntoANewConversation(t *testing.T) {
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
 	p := newAgentsPanel(t, f)
-	require.Contains(t, getPage(t, p, "/agents?session=s-1"), `name="goes" value="same"`)
+	require.Contains(t, getPage(t, p, "/agents/runs/new?session=s-1"), `name="goes" value="same"`)
 	form := url.Values{"prompt": {"More"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"same"}}
 
 	// Another tab was faster, so the server has to say no.
 	f.runs = []*prosav1.Run{{Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", State: "running", SessionId: "s-1", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now()}}
 	f.refuse = connect.NewError(connect.CodeAlreadyExists, errors.New("this session belongs to run r1. Reply there"))
-	rec := postForm(t, p, "/agents/start", form, false)
+	rec := postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, "s-1", f.created.ResumeSessionId, "the same request again still gets its run")
 	require.Empty(t, f.created.ContextSessionId)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
@@ -281,16 +283,16 @@ func TestAContinuationNeverTurnsIntoANewConversation(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `name="goes" value="new"`, "and the next press means that")
 	f.refuse = nil
 	form.Set("goes", "new")
-	postForm(t, p, "/agents/start", form, false)
+	postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, "s-1", f.created.ContextSessionId)
 
 	// Without a script the settings can be others than the page was drawn for.
 	f.created, f.runs = nil, nil
 	form.Set("goes", "same")
 	form.Set("agent", "codex")
-	require.Contains(t, postForm(t, p, "/agents/start", form, false).Body.String(), "The settings changed with what you chose.")
+	require.Contains(t, postForm(t, p, "/agents/runs/new", form, false).Body.String(), "The settings changed with what you chose.")
 	form.Del("goes")
-	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/agents/start", form, false).Code)
+	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/agents/runs/new", form, false).Code)
 	require.Nil(t, f.created)
 }
 
@@ -301,8 +303,8 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	}
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{saved}, messages: []*prosav1.RunMessage{{Body: "Go on", CreatedAt: timestamppb.Now()}}}
 	p := newAgentsPanel(t, f)
-	require.Contains(t, getPage(t, p, "/agents/runs/r1"), `href="/agents?change=r1#new"`)
-	page := getPage(t, p, "/agents?change=r1")
+	require.Contains(t, getPage(t, p, "/agents/runs/r1"), `href="/agents/runs/new?change=r1" data-dialog`)
+	page := getPage(t, p, "/agents/runs/new?change=r1")
 	require.Contains(t, page, `name="change" value="r1"`)
 	require.Contains(t, page, "Goes on in the same session")
 	require.Contains(t, page, `value="edit" checked`)
@@ -312,7 +314,7 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 		"prompt": {"Go on, and test it"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"edit"},
 		"session": {"s-1"}, "goes": {"same"}, "change": {"r1"}, "request": {"q2"}, "then": {"save"},
 	}
-	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code)
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/runs/new", form, false).Code)
 	require.Nil(t, f.created, "there is one run, the one that was saved")
 	require.Equal(t, "r1", f.changed.Id)
 	require.Equal(t, "s-1", f.changed.Run.ResumeSessionId)
@@ -324,7 +326,7 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	form.Set("seen", was.AsTime().Format(time.RFC3339Nano))
 	saved.UpdatedAt = timestamppb.New(was.AsTime().Add(time.Minute))
 	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this run in the meantime. Look at it before you save yours over it"))
-	again := postForm(t, p, "/agents/start", form, false).Body.String()
+	again := postForm(t, p, "/agents/runs/new", form, false).Body.String()
 	require.True(t, was.AsTime().Equal(f.changed.Seen.AsTime()))
 	require.Contains(t, again, "Somebody changed this run in the meantime.")
 	require.Contains(t, again, ">Go on, and test it</textarea>")
@@ -333,13 +335,13 @@ func TestChangingASavedRunIsNotANewOne(t *testing.T) {
 	// By the time it is sent, the run may have started or may be gone.
 	saved.State = "queued"
 	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("this run has started already"))
-	rec := postForm(t, p, "/agents/start", form, false)
+	rec := postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Contains(t, rec.Body.String(), "This run has started already.")
 	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
 	require.NotContains(t, rec.Body.String(), `name="change"`, "the next try is a run of its own")
 	f.runs, f.refuse = nil, connect.NewError(connect.CodeNotFound, errors.New("no run"))
-	rec = postForm(t, p, "/agents/start", form, false)
+	rec = postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Contains(t, rec.Body.String(), ">Go on, and test it</textarea>")
 }
@@ -352,12 +354,12 @@ func TestChangingASavedRunShowsTheRepliesBehindIt(t *testing.T) {
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{saved}, messages: []*prosav1.RunMessage{
 		{Body: "Find the trap", Freedom: "look"}, {Body: "Then <b>disarm</b> it", Freedom: "edit"},
 	}}
-	page := getPage(t, newAgentsPanel(t, f), "/agents?change=r1")
+	page := getPage(t, newAgentsPanel(t, f), "/agents/runs/new?change=r1")
 	require.Contains(t, page, ">Find the trap</textarea>")
 	require.Contains(t, page, "These replies wait behind it and stay as they are:")
-	require.Contains(t, page, "Then &lt;b&gt;disarm&lt;/b&gt; it<br><small>may edit</small>")
+	require.Contains(t, page, "Then &lt;b&gt;disarm&lt;/b&gt; it<br><small>can edit</small>")
 	f.messages = f.messages[:1]
-	require.NotContains(t, getPage(t, newAgentsPanel(t, f), "/agents?change=r1"), "wait behind it")
+	require.NotContains(t, getPage(t, newAgentsPanel(t, f), "/agents/runs/new?change=r1"), "wait behind it")
 }
 
 // The session of a run is its own, so another run gets it as text.
@@ -368,10 +370,10 @@ func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 	}
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{old}, messages: []*prosav1.RunMessage{{Body: "Go on", CreatedAt: timestamppb.Now()}}}
 	p := newAgentsPanel(t, f)
-	page := getPage(t, p, "/agents?again=r1")
+	page := getPage(t, p, "/agents/runs/new?again=r1")
 	require.Contains(t, page, "Starts a new session that knows what was said in")
 	require.Contains(t, page, `value="look" checked`, "full freedom was for one time")
-	postForm(t, p, "/agents/start", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"new"}}, false)
+	postForm(t, p, "/agents/runs/new", url.Values{"prompt": {"Go on"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "freedom": {"look"}, "session": {"s-1"}, "goes": {"new"}}, false)
 	require.Empty(t, f.created.ResumeSessionId)
 	require.Equal(t, "s-1", f.created.ContextSessionId)
 }
@@ -380,9 +382,9 @@ func TestRunningAgainKnowsWhatWasSaid(t *testing.T) {
 func TestNothingStartsOnTermsThatNobodySaw(t *testing.T) {
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}}
 	p := newAgentsPanel(t, f)
-	require.Contains(t, getPage(t, p, "/agents/settings?project=dev-1|/work/dungeon&agent=claude-code"), `name="terms" value="copy asks"`)
+	require.Contains(t, getPage(t, p, "/agents/runs/settings?project=dev-1|/work/dungeon&agent=claude-code"), `name="terms" value="copy asks"`)
 	form := url.Values{"prompt": {"Tidy up"}, "project": {"dev-1|/work"}, "agent": {"claude-code"}, "freedom": {"edit"}, "terms": {"copy asks"}}
-	rec := postForm(t, p, "/agents/start", form, false)
+	rec := postForm(t, p, "/agents/runs/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Nil(t, f.created)
 	require.Contains(t, rec.Body.String(), "The settings changed with what you chose.")
@@ -390,7 +392,7 @@ func TestNothingStartsOnTermsThatNobodySaw(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `name="terms" value="project asks"`, "so the next press starts it")
 
 	form.Set("freedom", "look")
-	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/start", form, false).Code, "looking is the same everywhere")
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/runs/new", form, false).Code, "looking is the same everywhere")
 }
 
 func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
@@ -421,38 +423,75 @@ func TestGoingOnElsewhereNeverGuessesTheProject(t *testing.T) {
 
 func TestTheFormNeverTurnsAChoiceIntoAnother(t *testing.T) {
 	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}})
-	page := getPage(t, p, "/agents/settings?project=dev-1|/away/closed&agent=claude-code&freedom=edit&limit=1")
+	page := getPage(t, p, "/agents/runs/settings?project=dev-1|/away/closed&agent=claude-code&freedom=edit&limit=1")
 	require.Contains(t, page, "closed is not open to agents any more")
 	require.Contains(t, page, `<option value="" selected>Choose one</option>`)
-	page = getPage(t, p, "/agents/settings?project=&agent=claude-code")
+	page = getPage(t, p, "/agents/runs/settings?project=&agent=claude-code")
 	require.Contains(t, page, `<option value="" selected>Choose one</option>`, "it is still not chosen")
 
-	page = getPage(t, p, "/agents/settings?project=dev-1|/work/dungeon&agent=codex&model=haiku&effort=high&freedom=edit&limit=1")
+	page = getPage(t, p, "/agents/runs/settings?project=dev-1|/work/dungeon&agent=codex&model=haiku&effort=high&freedom=edit&limit=1")
 	require.NotContains(t, page, `value="haiku"`, "a model stays with its agent")
 	require.Contains(t, page, `value="edit" checked`)
 	require.Contains(t, page, `value="1"`)
-	require.Contains(t, getPage(t, p, "/agents/settings?project=dev-1|/work/deep/er&freedom=edit"), "in a copy, or in the folder itself when it has no git")
+	require.Contains(t, getPage(t, p, "/agents/runs/settings?project=dev-1|/work/deep/er&freedom=edit"), "in a copy, or in the folder itself when it has no git")
 
 	for _, limit := range []string{"0", "-1", "NaN"} {
-		rec := postForm(t, p, "/agents/start", url.Values{"prompt": {"x"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "limit": {limit}}, false)
+		rec := postForm(t, p, "/agents/runs/new", url.Values{"prompt": {"x"}, "project": {"dev-1|/work/dungeon"}, "agent": {"claude-code"}, "limit": {limit}}, false)
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, limit)
 	}
 }
 
 func TestEnterNeverAllowsOrStartsAnything(t *testing.T) {
-	first := regexp.MustCompile(`(?s)<form class="(?:run-ask|sheet run-new|run-new run-reply)".*?(<button.*?>)`)
+	first := regexp.MustCompile(`(?s)<form class="(?:run-ask|run-new run-reply)".*?(<button.*?>)`)
 	run := &prosav1.Run{
 		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", Freedom: "edit", State: "waiting", Title: "Fix", UpdatedAt: timestamppb.Now(), CreatedAt: timestamppb.Now(),
 		Question: &prosav1.RunQuestion{Id: "7-1", Kind: "permission", Title: "Run the tests"},
 	}
 	p := newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{run}})
-	for path, want := range map[string][]string{"/agents": {`value=""`, "disabled"}, "/agents/runs/r1": {`value=""`, "disabled"}} {
+	for path, want := range map[string][]string{"/inbox": {`value=""`}, "/agents/runs/r1": {`value=""`, "disabled"}} {
 		found := first.FindAllStringSubmatch(getPage(t, p, path), -1)
 		require.Len(t, found, len(want), path)
 		for i, w := range want {
 			require.Contains(t, found[i][1], w, path)
 		}
 	}
+	form := getPage(t, p, "/agents/runs/new")
+	require.Contains(t, regexp.MustCompile(`(?s)id="new".*?(<button.*?>)`).FindStringSubmatch(form)[1], "disabled")
+
+	// In a question it sends what is written, and never the first answer.
+	run.Question = &prosav1.RunQuestion{Id: "7-1", Kind: "choice", Choices: []*prosav1.RunChoice{{Question: "Which?", Options: []*prosav1.RunOption{{Label: "This"}, {Label: "That"}}}}}
+	require.Contains(t, first.FindStringSubmatch(getPage(t, p, "/inbox"))[1], `name="allow" value="yes"`)
+}
+
+func TestTheInboxShowsWhatWaits(t *testing.T) {
+	at := timestamppb.Now()
+	asks := &prosav1.Run{
+		Id: "r1", DeviceId: "dev-1", Agent: "claude-code", Folder: "/work/dungeon", State: "waiting", Title: "Save the game", UpdatedAt: at, CreatedAt: at,
+		Question: &prosav1.RunQuestion{Id: "7-1", Kind: "choice", Choices: []*prosav1.RunChoice{{Question: "Which one?", Options: []*prosav1.RunOption{{Label: "This"}, {Label: "That"}}}}},
+	}
+	done := &prosav1.Run{Id: "r2", DeviceId: "dev-1", Agent: "codex", Folder: "/work/dungeon", State: "done", Review: "open", OwnCopy: true, Title: "Draw a map", FilesChanged: 3, LinesAdded: 48, UpdatedAt: at, CreatedAt: at}
+	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{asks, done, {Id: "r3", State: "done", UpdatedAt: at, CreatedAt: at, Title: "Not here"}}}
+	p := newAgentsPanel(t, f)
+	page := getPage(t, p, "/inbox")
+	require.Contains(t, page, `<h2>Which one?</h2>`)
+	require.Contains(t, page, `name="answer-0" value="That"`)
+	require.Contains(t, page, `3 files changed`)
+	require.Contains(t, page, `href="/agents/runs/r2#changes"`, "it is looked at before anything is merged")
+	require.NotContains(t, page, "Merge")
+	require.NotContains(t, page, "Not here")
+	require.Contains(t, page, `<b class="tag is-on">2</b> <span>need you</span>`)
+	require.Equal(t, "2", getPage(t, p, "/inbox/count"))
+
+	require.Equal(t, http.StatusNoContent, postForm(t, p, "/agents/runs/r1/answer", url.Values{"question": {"7-1"}, "answer-0": {"That"}, "other-0": {""}}, true).Code)
+	require.True(t, f.answered.Allow)
+	require.Equal(t, []string{"That"}, f.answered.Answers)
+	postForm(t, p, "/agents/runs/r1/answer", url.Values{"question": {"7-1"}, "allow": {""}, "other-0": {""}}, true)
+	require.False(t, f.answered.Allow, "the agent decides")
+
+	f.runs = nil
+	page = getPage(t, p, "/inbox")
+	require.Contains(t, page, "Nothing needs you")
+	require.Contains(t, page, `href="/inbox" hidden`)
 }
 
 func TestOldRunsThatNeedSomebodyStay(t *testing.T) {
@@ -465,7 +504,7 @@ func TestOldRunsThatNeedSomebodyStay(t *testing.T) {
 		f.runs = append(f.runs, &prosav1.Run{Id: fmt.Sprintf("n%d", i), DeviceId: "dev-1", Agent: "codex", State: "done", Title: "New", CreatedAt: timestamppb.Now(), UpdatedAt: timestamppb.Now()})
 	}
 	f.runs = append(f.runs, old("r-saved", "saved"), old("r-waiting", "waiting"))
-	page := getPage(t, newAgentsPanel(t, f), "/agents")
+	page := getPage(t, newAgentsPanel(t, f), "/agents/runs")
 	require.Contains(t, page, "Old saved")
 	require.Contains(t, page, "Old waiting")
 	require.Contains(t, page, "Show more", "nobody knows how many there are")
@@ -517,12 +556,14 @@ func TestRunPageShowsWhatChanged(t *testing.T) {
 	f := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{run}, changes: []*prosav1.RunChange{{Path: "door.go", Kind: "changed", Added: 1, Patch: "@@ -1,2 +1,3 @@\n a\n+<i>b</i>\n c\n"}}}
 	p := newAgentsPanel(t, f)
 	body := getPage(t, p, "/agents/runs/r1")
-	require.Contains(t, body, "Keep the changes")
+	require.Contains(t, body, ">Merge into main</button>")
+	postForm(t, p, "/agents/runs/r1/keep", url.Values{"onto": {"main"}}, true)
+	require.Equal(t, "main", f.control.Onto, "the branch that the person saw")
 	require.Contains(t, body, "&lt;i&gt;b&lt;/i&gt;")
 	require.NotContains(t, body, `value="full"`, "full freedom does not carry over")
 
 	run.Activity = "Bringing the changes into the project"
-	require.NotContains(t, getPage(t, p, "/agents/runs/r1"), "Keep the changes", "it is decided")
+	require.NotContains(t, getPage(t, p, "/agents/runs/r1"), "Merge into", "it is decided")
 }
 
 func TestAnswersOfReadsOneForEachQuestion(t *testing.T) {
@@ -571,7 +612,7 @@ func TestARunSaysUntilWhenItWaits(t *testing.T) {
 	run := runLine{Machine: "Workshop", Away: true, Run: &prosav1.Run{State: "queued", WaitsUntil: timestamppb.New(now.Add(10 * time.Hour))}}
 	messages := []*prosav1.RunMessage{{CreatedAt: timestamppb.New(now.Add(-5 * time.Hour))}, {CreatedAt: timestamppb.New(now.Add(-time.Hour))}}
 	_, say := runNews(i18n.English, run, messages)
-	require.Equal(t, "Workshop is away. This starts when it is back, until 7:00 PM. After that it goes to Later.", say.Text)
+	require.Equal(t, "Workshop is away. This starts when it is back, until 7:00 PM. After that it is saved for later.", say.Text)
 	run.StartedAt = timestamppb.New(now)
 	_, say = runNews(i18n.English, run, messages)
 	require.Equal(t, "Workshop is away. This is sent when it is back, until 7:00 PM.", say.Text)

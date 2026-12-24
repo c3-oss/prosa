@@ -150,6 +150,8 @@ type workspace struct {
 	// was before. A merge that was cut off is only finished there.
 	Onto string `json:"onto,omitempty"`
 	At   string `json:"at,omitempty"`
+	// Want is the branch that somebody saw when they decided to merge.
+	Want string `json:"want,omitempty"`
 }
 
 // place is where git works for this run.
@@ -592,6 +594,9 @@ func (w workspace) keep(ctx context.Context, message string, save func(workspace
 	}
 	if on == "" {
 		return errors.New("the project is not on a branch right now. Leave the changes as a branch instead")
+	}
+	if w.Want != "" && on != w.Want {
+		return fmt.Errorf("the project is on %s now, and you chose to merge into %s, so nothing was merged. Decide again", on, w.Want)
 	}
 	who := []string(nil)
 	if gitLine(ctx, w.Repo, "config", "user.email") == "" {

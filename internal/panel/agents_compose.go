@@ -258,17 +258,6 @@ func (c *composer) chooseProject(machines []*prosav1.Machine, device, folder str
 	c.Git = c.folder == "" || c.Perhaps || in != nil && in.Git
 }
 
-// folderWith is the folder of a machine that dir is in, or nil.
-func folderWith(m *prosav1.Machine, dir string) *prosav1.MachineFolder {
-	var in *prosav1.MachineFolder
-	for _, f := range m.Folders {
-		if runs.Below(dir, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
-			in = f
-		}
-	}
-	return in
-}
-
 // apart is as much of the path to a folder as it takes to tell it from the
 // others with its name. It is empty when the name is enough.
 func apart(f *prosav1.MachineFolder, all []*prosav1.MachineFolder) string {
@@ -290,6 +279,17 @@ func apart(f *prosav1.MachineFolder, all []*prosav1.MachineFolder) string {
 		}
 	}
 	return path.Dir(f.Path)
+}
+
+// folderWith is the folder of a machine that dir is in, or nil.
+func folderWith(m *prosav1.Machine, dir string) *prosav1.MachineFolder {
+	var in *prosav1.MachineFolder
+	for _, f := range m.Folders {
+		if runs.Below(dir, f.Path) && (in == nil || len(f.Path) > len(in.Path)) {
+			in = f
+		}
+	}
+	return in
 }
 
 func (c *composer) chooseAgent(agent string) {
@@ -432,9 +432,9 @@ func allowMore(l *i18n.Locale, m *prosav1.Machine) template.HTML {
 	case runs.Full:
 		return ""
 	case runs.Edit:
-		return l.Rich("To allow *Full* on {machine}, run there: `prosa runner on --freedom full`", "machine", m.Name)
+		return l.Rich("For *Full access* on {machine}, run there: `prosa runner on --freedom full`", "machine", m.Name)
 	}
-	return l.Rich("To allow *Edit* on {machine}, run there: `prosa runner on --freedom edit`. For *Full*, end it with `full`.", "machine", m.Name)
+	return l.Rich("For *Can edit* on {machine}, run there: `prosa runner on --freedom edit`. For *Full access*, end it with `full`.", "machine", m.Name)
 }
 
 func (c *composer) chooseLimit(want string) {

@@ -1,4 +1,4 @@
-{{/* The parts that the Agents page and the page of a run share. */}}
+{{/* Runs, and what they ask: the parts of Runs, of the page of a run and of the inbox. */}}
 
 {{/* run-line is a run on one line, in the columns that sessions have. Dot is a runLine. */}}
 {{define "run-line"}}<li><a class="line{{if and .Ended (not .Seen)}} is-new{{end}}" href="{{.URL}}" title="{{.Title}}"><time class="line-when" title="{{.WhenFull}}">{{.When}}</time>
@@ -18,29 +18,51 @@
 in a field presses the first one, and this one does nothing. */}}
 {{define "no-enter"}}<button class="btn" type="submit" hidden disabled></button>{{end}}
 
-{{/* run-ask is a question of an agent, and the form that answers it. Dot is a runAsk. */}}
+{{/* needs-you leads from every page to what waits for the person. Dot is how much. */}}
+{{define "needs-you"}}<a class="needs-you" id="needs-you" href="/inbox"{{if not .}} hidden{{end}}><b class="tag is-on">{{grouped .}}</b> <span>{{n . "needs you|need you // after a number: 3 need you"}}</span></a>{{end}}
+
+{{/* need is one thing that waits for the person, with what settles it. Dot is a need. */}}
+{{define "need"}}<section class="sheet need{{if .Bad}} is-bad{{end}}" aria-label="{{.Title}}">
+  <p class="need-who">{{.Face}}<span>{{if eq .Kind "review"}}{{richn .Count "*{agents}* is done|*{agents}* are done" "agents" .Agents}}{{else if eq .Kind "ask"}}{{rich "*{agent}* asks" "agent" .Agents}}{{else}}<b>{{.Agents}}</b>{{end}}</span>{{if .On}}<a class="need-on" href="{{.URL}}">{{if .Land}}<span class="swatch is-small {{.Land}}"></span>{{end}}<span>{{.On}}</span></a>{{end}}{{if .When}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>
+  {{if .Title}}<h2>{{codeSpans .Title}}{{with .Lines}} {{template "line-count" .}}{{end}}</h2>{{end}}
+  {{with .Text}}<p>{{.}}</p>{{end}}
+  {{with .Ask}}{{template "run-ask" .}}{{end}}
+  {{if .Go}}<div class="btn-row"><a class="btn btn-primary" href="{{.URL}}">{{.Go}}</a></div>{{end}}
+</section>{{end}}
+
+{{/* line-count is how many lines came and went. Dot is a lineCount. */}}
+{{define "line-count"}}<span class="run-count">{{if .Added}}<ins>+{{grouped .Added}}</ins>{{end}}{{if .Removed}} <del>−{{grouped .Removed}}</del>{{end}}</span>{{end}}
+
+{{/* run-ask is the form that answers an agent. Dot is a runAsk. */}}
 {{define "run-ask"}}
 <form class="run-ask" method="post" action="/agents/runs/{{.RunID}}/answer" data-send data-draft="{{.RunID}} {{.Id}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="question" value="{{.Id}}">
   {{if .IsChoice}}
-    {{range $i, $c := .Choices}}
-      <fieldset class="run-choice">
-        <legend>{{codeSpans $c.Question}}</legend>
-        {{range $c.Options}}<label class="menu-option">{{if $c.Multiple}}<input type="checkbox" name="answer-{{$i}}" value="{{.Label}}">{{else}}<input type="radio" name="answer-{{$i}}" value="{{.Label}}">{{end}}<span><b>{{codeSpans .Label}}</b>{{if .Description}} <small>{{codeSpans .Description}}</small>{{end}}</span></label>{{end}}
-        <input class="input" type="text" name="other-{{$i}}" placeholder="{{t "Or say it in your own words"}}" aria-label="{{t "Your own answer to: {question}" "question" $c.Question}}" autocomplete="off">
-      </fieldset>
+    {{/* Enter presses the first button. This one sends what is written, and chooses nothing. */}}
+    <button class="btn sr-only" name="allow" value="yes" type="submit" tabindex="-1" aria-hidden="true">{{t "Answer // a button"}}</button>
+    {{if .IsQuick}}
+      <div class="answers">{{range (index .Choices 0).Options}}<button class="answer" type="submit" name="answer-0" value="{{.Label}}"><span><b>{{codeSpans .Label}}</b>{{if .Description}}<small>{{codeSpans .Description}}</small>{{end}}</span></button>{{end}}</div>
+      <div class="run-own"><input class="input" type="text" name="other-0" placeholder="{{t "Or say it in your own words"}}" aria-label="{{t "Your own answer to: {question}" "question" (index .Choices 0).Question}}" autocomplete="off">
+      <button class="btn" name="allow" value="yes" type="submit">{{t "Answer // a button"}}</button></div>
+    {{else}}
+      {{range $i, $c := .Choices}}
+        <fieldset class="run-choice">
+          <legend>{{codeSpans $c.Question}}</legend>
+          {{range $c.Options}}<label class="menu-option">{{if $c.Multiple}}<input type="checkbox" name="answer-{{$i}}" value="{{.Label}}">{{else}}<input type="radio" name="answer-{{$i}}" value="{{.Label}}">{{end}}<span><b>{{codeSpans .Label}}</b>{{if .Description}} <small>{{codeSpans .Description}}</small>{{end}}</span></label>{{end}}
+          <input class="input" type="text" name="other-{{$i}}" placeholder="{{t "Or say it in your own words"}}" aria-label="{{t "Your own answer to: {question}" "question" $c.Question}}" autocomplete="off">
+        </fieldset>
+      {{end}}
     {{end}}
-    <div class="run-buttons">
-      <button class="btn btn-primary" name="allow" value="yes" type="submit">{{t "Answer // a button"}}</button>
+    <div class="btn-row">
+      {{if not .IsQuick}}<button class="btn btn-primary" name="allow" value="yes" type="submit">{{t "Answer // a button"}}</button>{{end}}
       <button class="btn btn-quiet" name="allow" value="" type="submit" formnovalidate>{{t "Let the agent decide"}}</button>
     </div>
   {{else}}
     {{/* Enter in the note presses the first button, so that one refuses. */}}
     <button class="btn sr-only" name="allow" value="" type="submit" formnovalidate tabindex="-1" aria-hidden="true">{{t "Don’t allow"}}</button>
-    <p>{{rich "*{agent} asks:* {title}" "agent" .Agent "title" .Title}}</p>
     {{if .Detail}}<pre class="extra-block" tabindex="0">{{.Detail}}</pre>{{end}}
-    <div class="run-buttons">
+    <div class="btn-row">
       <button class="btn btn-primary" name="allow" value="yes" type="submit">{{t "Allow"}}</button>
       {{if .Rule}}<button class="btn" name="allow" value="always" type="submit" title="{{t "Until this run ends"}}">{{t "Always allow {rule} // rule: commands that begin with npm test" "rule" .Rule}}</button>{{end}}
       <button class="btn btn-danger" name="allow" value="" type="submit" formnovalidate>{{t "Don’t allow"}}</button>
@@ -52,9 +74,9 @@ in a field presses the first one, and this one does nothing. */}}
 
 {{/* freedoms is how much an agent may do. Dot is (list name []option). */}}
 {{define "freedoms"}}
-<fieldset class="run-freedom">
-  <legend>{{t "What it may do // an agent"}}</legend>
-  {{range .}}<label{{if .Disabled}} class="is-off"{{end}}><input type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}{{if .Disabled}} disabled{{end}}><b>{{.Label}}</b> <small>{{.Note}}</small></label>{{end}}
+<fieldset class="ticks">
+  <legend>{{t "Access // of an agent"}}</legend>
+  {{range .}}<label class="tick"><input type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}{{if .Disabled}} disabled{{end}}><span><b>{{.Label}}</b> <small>{{.Note}}</small></span></label>{{end}}
   {{range .}}{{with .More}}<p class="note">{{.}}</p>{{end}}{{end}}
 </fieldset>
 {{end}}
@@ -79,21 +101,26 @@ in a field presses the first one, and this one does nothing. */}}
   <div class="run-fields">
     <label class="field" for="run-project"><span>{{if .Machine}}{{t "Project on {machine}" "machine" .Machine}}{{else}}{{t "Project"}}{{end}}</span>
       <select class="input" id="run-project" name="project" required>{{range .Projects}}{{if .Label}}<optgroup label="{{.Label}}">{{template "options" .Options}}</optgroup>{{else}}{{template "options" .Options}}{{end}}{{end}}</select></label>
-    <label class="field" for="run-agent"><span>{{t "Agent"}}</span>
+    <label class="field" for="run-agent"><span>{{t "Runs on // the program of an agent: Claude Code, Codex"}}</span>
       <select class="input" id="run-agent" name="agent">{{template "options" .Agents}}</select></label>
-    <label class="field" for="run-model"><span>{{t "Model"}}</span>
-      <select class="input" id="run-model" name="model">{{template "options" .Models}}</select></label>
-    <label class="field" for="run-effort"><span>{{t "Effort"}}</span>
-      <select class="input" id="run-effort" name="effort">{{template "options" .Efforts}}</select></label>
-    {{if .Profiles}}<label class="field" for="run-profile"><span>{{t "Profile"}}</span>
-      <select class="input" id="run-profile" name="profile">{{template "options" .Profiles}}</select></label>{{end}}
-    <label class="field" for="run-limit"><span>{{t "Stop at, in dollars"}}</span>
-      <input class="input" id="run-limit" name="limit" type="number" inputmode="decimal" min="0.01" step="0.01" data-by="1"{{if .MostRun}} max="{{.MostRun}}"{{end}} value="{{.Limit}}" placeholder="{{if .MostRun}}{{.MostRun}}{{else}}{{t "No limit"}}{{end}}"></label>
   </div>
   {{template "freedoms" .Freedoms}}
-  {{if .Git}}<label class="menu-option run-in-place"><input type="checkbox" name="in_place" value="yes"{{if .InPlace}} checked{{end}}><span>{{t "Work right in the project, without a copy"}}</span></label>{{end}}
+  <details class="run-more">
+    <summary class="link-btn">{{t "Model and limits"}}</summary>
+    <div class="run-fields">
+      <label class="field" for="run-model"><span>{{t "Model"}}</span>
+        <select class="input" id="run-model" name="model">{{template "options" .Models}}</select></label>
+      <label class="field" for="run-effort"><span>{{t "Effort"}}</span>
+        <select class="input" id="run-effort" name="effort">{{template "options" .Efforts}}</select></label>
+      {{if .Profiles}}<label class="field" for="run-profile"><span>{{t "Profile"}}</span>
+        <select class="input" id="run-profile" name="profile">{{template "options" .Profiles}}</select></label>{{end}}
+      <label class="field" for="run-limit"><span>{{t "Stop at, in dollars"}}</span>
+        <input class="input" id="run-limit" name="limit" type="number" inputmode="decimal" min="0.01" step="0.01" data-by="1"{{if .MostRun}} max="{{.MostRun}}"{{end}} value="{{.Limit}}" placeholder="{{if .MostRun}}{{.MostRun}}{{else}}{{t "No limit"}}{{end}}"></label>
+    </div>
+    {{if .Git}}<label class="tick run-in-place"><input type="checkbox" name="in_place" value="yes"{{if .InPlace}} checked{{end}}><span>{{t "Work right in the project, without a copy"}}</span></label>{{end}}
+  </details>
   {{with .Problem}}<p class="notice is-bad">{{.}}</p>{{end}}
-  {{if .Away}}<p class="note">{{t "{machine} is away. A run waits for it up to 12 hours, then goes to Later." "machine" .Machine}}</p>{{end}}
+  {{if .Away}}<p class="note">{{t "{machine} is away. A run waits for it up to 12 hours, then it is saved for later." "machine" .Machine}}</p>{{end}}
 </div>
 {{end}}
 

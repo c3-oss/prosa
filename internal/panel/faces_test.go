@@ -1,37 +1,35 @@
 package panel
 
 import (
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestEveryFaceIsDrawn(t *testing.T) {
+func TestInitials(t *testing.T) {
 	t.Parallel()
-	valid, seen := regexp.MustCompile(`^[a-z]{1,20}/[0-9]{1,2}$`), map[string]bool{}
-	for _, d := range drawings {
-		require.Regexp(t, valid, d.id+"/1")
-		require.NotContains(t, d.svg, "#", "colors come from the tokens")
-		seen[string(faceOf(d.id+"/1", ""))] = true
-	}
-	require.Len(t, seen, len(drawings))
-	require.Contains(t, faceOf("owl/3", "codex"), "--chart-3")
-	require.Contains(t, faceOf("owl/3", "codex"), "#mark-codex")
-	for _, name := range []string{"grok", "grok-build"} {
-		require.Contains(t, faceOf("owl/3", name), "#mark-grok-build")
+	for name, want := range map[string]string{
+		"Marlow Reyes": "MR", "Ana de Sousa Prado": "AP", "marlow": "M", "ines.okafor@example.com": "IO",
+		"élodie": "É", "@marlow": "M", "  ": "?", "": "?", "森 愛子": "森愛",
+	} {
+		require.Equal(t, want, initials(name), name)
 	}
 }
 
-func TestAStrangeFaceIsStillAFace(t *testing.T) {
+func TestAnAvatarIsSafeAndAlwaysTheSame(t *testing.T) {
 	t.Parallel()
-	for _, face := range []string{"", "/", "dragon/3", "dragon/99", "dragon/0", `"><script>x()</script>/3`, "owl"} {
-		got := string(faceOf(face, "codex"))
-		require.Equal(t, got, string(faceOf(face, "codex")), "always the same one")
-		require.Regexp(t, `--chart-[1-8]\)`, got, face)
-		require.NotContains(t, got, "script")
-		require.Equal(t, 1, strings.Count(got, "<svg class=\"face-art\""))
+	require.Equal(t, avatar("person", "Marlow Reyes"), avatar("person", "Marlow Reyes"))
+	require.Equal(t, nameColor("Marlow Reyes"), nameColor(" marlow reyes "))
+	require.NotContains(t, avatar(`"><b>`, `<i>`, `is-"><b>`), "<b>")
+	require.NotContains(t, avatar("agent", "<script>"), "<script>")
+}
+
+func TestAStackNeverHidesOnlyOne(t *testing.T) {
+	t.Parallel()
+	all := []face{{Name: "A"}, {Name: "B"}, {Name: "C"}, {Name: "D"}, {Name: "E"}}
+	for n, want := range map[int][2]int{0: {0, 0}, 2: {2, 0}, 3: {3, 0}, 4: {4, 0}, 5: {3, 2}} {
+		got := newFaces("Members", all[:n], 3)
+		require.Equal(t, want, [2]int{len(got.Shown), got.More}, "%d", n)
 	}
-	require.NotEqual(t, faceOf("dragon/3", ""), faceOf("yeti/3", ""))
+	require.Equal(t, "Members: A, B", newFaces("Members", all[:2], 3).Names)
 }

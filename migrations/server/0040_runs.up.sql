@@ -74,6 +74,7 @@ CREATE TABLE run_orders (
   run_id     TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   kind       TEXT NOT NULL CHECK (kind IN ('stop', 'answer', 'keep', 'branch', 'discard')),
   answer     JSONB,
+  onto       TEXT NOT NULL DEFAULT '',
   asked_by   TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   done_at    TIMESTAMPTZ

@@ -132,7 +132,11 @@ does:
 | write an amount | number field | `<input class="input" type="number">` |
 | take a text elsewhere | text to copy | `copy` |
 | offer two or three actions together | button row | `.btn-row` |
-| pick the language | cards with the name of each in itself | `.language-options` in Settings, `.gate-languages` links on the login page |
+| pick the language on the login page | links with the name of each in itself | `.gate-languages` |
+| make or change one thing | a form in a dialog | `.form` on a page of its own, opened by a link with `data-dialog` |
+| ask for a value that the server checks | field of a form | `form-field` |
+| change one thing that stays | setting | `.setting` on a sheet |
+| keep the rare actions of a row out of sight | row menu | `row-menu` |
 
 Three states look the same everywhere: the pointer darkens the surface, the
 current segment is filled with the text color, and focus is a 2 px ring in the
@@ -152,6 +156,12 @@ longer than in English.
 A form says what is wrong below the field, and the message goes once the value is
 right. A question names the thing and what happens to it, repeats the words of the
 button, and starts on **Cancel**.
+
+A form in a dialog is a page first. `dialog.js` fetches that page, shows its `.form`
+over the one that is open, and sends it. The server answers as it does without
+scripts: a redirect when it is done, status 422 with the same form when a value is
+wrong, or another `.form` for the next step. What was typed stays, and the problem
+stands by its field.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -177,7 +187,7 @@ height on every page. Blocks are 16 px apart, and sections 32 px.
 | Class | Lays out |
 | --- | --- |
 | `.page` | the column of content and its margins |
-| `.head` | the title with the filter row below |
+| `.head` | the title with the filter row or the tabs below. `.head-action` is the main action at its end, and `.head-note` one short line |
 | `.stack` | sheets one under the other |
 | `.pair` | two sheets side by side |
 | `.with-aside` | content with short lists on the right |
@@ -195,11 +205,21 @@ These templates fill it:
 | `bars` | a ranked list with a bar and a value per row |
 | `legend` | the names and totals of a chart's series |
 | `side-item` | an entry of a list beside the content |
+| `avatar` | a person, a team, an organization or an agent, in a color made from the name |
+| `faces` | a stack of avatars |
+| `thing` | the name of a row in `.things`, the table for people, teams and tokens |
+| `blank` | what a page is for before the first thing is made, with the button that makes it |
+| `stages` | the two to four steps of something |
+| `went-wrong` | that something was not done, inside the form or above the page |
 | `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
 | `projects-list` | projects, one per line, by their sessions. It is made of `project-head` and `project-row`, and `project-sorts` is a head whose names sort them |
 | `repo` | the link to a repository |
 | `nothing` | why a page is empty and how to widen it |
 | `reason` | what a program answered, folded below a notice |
+
+An avatar takes one of the eight chart colors, mixed like the land of a theme
+(`--land-mix`) so that its letters stay readable. People are round in Round
+(`--radius-face`). Region colors stay with projects.
 
 Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.
@@ -488,22 +508,24 @@ that session in place.
 
 ## Runs
 
-`runs.html` has the parts that the Agents page and a run share.
+`runs.html` has the parts that the runs, a run and the inbox share.
 
 - `run-line` is a run in a [list](#lists), in the columns of sessions. Its state
   is a `.tag`: filled when it works or needs you, red when it went wrong. A run that
   is just done has none.
-- `run-ask` is a question of an agent with its form. A choice is a list of
-  options with a field for your own words. A permission shows the whole command
-  and says what **Always allow** covers. On the page of a run it has an accent
-  edge (`.run-asks`).
-- `.run-freedom` is a row of three cards, **Look**, **Edit** and **Full**, that say
-  what they mean here. In a reply it is `.seg`.
+- `needs-you` leads from the bar to what waits for the person, with how much there
+  is.
+- `need` is one thing that waits: who and about what, the question, and what settles
+  it. `run-ask` is the form in it. The answers to a single question are `.answer`, a
+  button with a number and a second line. Several questions are lists of options. A
+  permission shows the whole command and says what **Always allow** covers. On the
+  page of a run it has a background of `--accent`.
+- `freedoms` is **Can read**, **Can edit** and **Full access** with what they mean
+  here. In a reply it is `.seg`.
 - `.run-file` folds the changes of a file. Lines have a number, a sign and a
   background of `--ok` or `--danger`, so color is never alone. A long line scrolls
   inside its file.
-- `.run-pulse` is a dot that breathes while an agent works, and `.run-dot` a
-  steady one for a machine that is on.
+- `.run-pulse` is a dot that breathes while an agent works.
 
 Pages with `data-live` keep up by themselves. `agents.js` asks for the page again
 when `/events` has news, and replaces only the `[data-part]` that are different. A

@@ -263,6 +263,7 @@ func findFolders(ctx context.Context, allowed []string) []*prosav1.MachineFolder
 		f := &prosav1.MachineFolder{Path: dir, Name: filepath.Base(dir), Git: git}
 		if git {
 			f.Remote = withoutKeys(gitLine(ctx, dir, "remote", "get-url", "origin"))
+			f.Branch = gitLine(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 		}
 		out = append(out, f)
 	}

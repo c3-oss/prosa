@@ -144,18 +144,20 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | punch card | a semana, hora a hora | la semana, hora a hora |
 | left open | deixada aberta; "em aberto" beside a name | abierta; "sin cerrar" beside a name |
 | app token | token de acesso | token de acceso |
+| appearance | aparência | apariencia |
+| account | conta | cuenta |
 | revoke | revogar | revocar |
 | run (of an agent) | execução | ejecución |
 | machine | máquina | máquina |
 | runner | runner | runner |
 | on, away (a machine) | no ar, fora do ar | conectada, sin conexión |
-| Look, Edit, Full | Olhar, Editar, Tudo | Mirar, Editar, Todo |
+| Can read, Can edit, Full access | Pode ler, Pode editar, Acesso total | Puede leer, Puede editar, Acceso total |
 | needs you | precisa de você | te necesita |
-| Later (a list of runs) | Para depois | Para más tarde |
+| saved for later (runs) | salvas para depois | guardadas para más tarde |
 | changes | mudanças | cambios |
-| keep the changes | manter as mudanças | conservar los cambios |
-| leave on a branch | deixar em um branch | dejar en una rama |
-| throw away | descartar | descartar |
+| merge | fazer merge | fusionar |
+| keep on a branch | deixar em um branch | dejar en una rama |
+| discard | descartar | descartar |
 | board, card | quadro, cartão | tablero, tarjeta |
 | Backlog, To do, In progress, Blocked, Done | Backlog, A fazer, Em andamento, Bloqueado, Concluído | Backlog, Por hacer, En curso, Bloqueado, Hecho |
 | comment | comentário | comentario |

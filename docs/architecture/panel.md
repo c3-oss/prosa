@@ -126,14 +126,18 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /devices` — one device with its activity (`?device=`) and the list of all
 - `POST /devices/<id>/rename`
 - `POST /devices/<id>/revoke`
-- `GET /settings` — identity, logout, appearance, app tokens and preferences
+- `GET /settings` — the list of Settings with its first page. `settingsGroups` holds the
+  entries, and `settingsRoutes` serves each at `/settings/<id>` for whoever may see it
+- `GET /settings/appearance`, `GET /settings/app-tokens` and `GET /settings/account`
+- `GET /settings/app-tokens/new` and `POST` to the same address — the form for a token,
+  and the answer that shows it once
+- `POST /settings/app-tokens/revoke`
 - `POST /settings/theme`, `POST /settings/shape` and `POST /settings/language` —
   save the look and the language
 - `GET /settings/language` — a page that the back button brings back asks here
   whether its language changed
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/keep` — save how Home shows the work and what is folded there
-- `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`
 - `POST /settings/reset` — reset panel UI preferences
 - `GET /design`, `GET /design/<part>` and `GET /design/window/<part>` — the [gallery of
   parts](../panel/design-system.md), only with the dev login. The last is drawn in a
@@ -348,11 +352,10 @@ that does not answer.
 
 One per page: `home.html`, `sessions.html`, `projects.html`,
  `place.html` (one project), `insights.html` (the summary
-and every topic), `profiles.html`, `devices.html`, `settings.html`,
-`agents.html`, `run.html`, `boards.html` (all boards), `board.html` (one),
-`crew.html` (your agents), `skills.html`, `login.html` and `cli_authorize.html`.
-`run_settings.html` is the part of the form that `/agents/settings` draws again.
-`transcript_page.html` is the fragment with earlier turns.
+and every topic), `profiles.html`, `devices.html`,
+`login.html` and `cli_authorize.html`. `settings.html` is the frame of Settings, and each
+`settings_<view>.html` a page in it. `transcript_page.html` is the
+fragment with earlier turns.
 
 ## Static assets
 
@@ -370,6 +373,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   in `select.html`.
 - `fields.js` — the question before something that cannot be undone, what is wrong
   with a field, the buttons of a number, and copying a text.
+- `dialog.js` — a link with `data-dialog` opens the form of its page over this one, and
+  sends it from there.
 - `day.js` — the calendar of **Go to a day**. Loaded on Home and in the gallery only.
 - `gallery.js` and `css/gallery.css` — the [gallery of parts](../panel/design-system.md),
   loaded there only.
@@ -388,7 +393,7 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   change, each one once. It passes the news on to `agents.js`. It closes the
   stream when the page is left, since a browser allows only a few open
   connections to one host.
-- `agents.js` — keeps the Agents page and the page of a run up to date, sends
+- `agents.js` — keeps the pages of runs and the inbox up to date, sends
   their forms, and counts the runs that need you.
 - `boards.js` — moves cards by mouse, keys and a menu of columns, shows one column at
   a time on a phone, and marks the card that is open. A card is where it was put at

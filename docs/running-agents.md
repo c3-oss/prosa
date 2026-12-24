@@ -38,7 +38,7 @@ prosa runner on --freedom edit
 You still choose for each run whether it may. What the words mean is in
 [how much it may do](#how-much-it-may-do).
 
-The machine shows up on the Agents page a few seconds later, with the agents it
+The machine shows up under **Agents**, **Machines** a few seconds later, with the agents it
 has. It stays there after a restart. The runner connects out to your server, so
 no port is open and it works behind a router.
 
@@ -84,9 +84,9 @@ agent that needs an API key from the environment has to be signed in instead.
 
 ## Start something
 
-On the Agents page, write what should be done, choose the project, the agent,
-the model and the effort, and press **Start**. **Save for later** keeps it
-without starting.
+Under **Agents**, **Runs**, **New run** asks what should be done, in which project
+and with which agent. **Model and limits** has the rest. **Start** starts it, and
+**Save for later** keeps it without starting.
 
 In a terminal:
 
@@ -106,16 +106,17 @@ You choose this each time. It starts at the safest.
 
 | | Claude Code | Codex and Grok Build |
 | --- | --- | --- |
-| **Look** | reads and answers. A command that does more than read is refused | reads in the agent's own sandbox |
-| **Edit** | changes files, and asks you before a command that does more than read | changes files, and runs commands in the agent's own sandbox without asking |
-| **Full** | does anything on the machine without asking | the same |
+| **Can read** | reads and answers. A command that does more than read is refused | reads in the agent's own sandbox |
+| **Can edit** | changes files, and asks you before a command that does more than read | changes files, and runs commands in the agent's own sandbox without asking |
+| **Full access** | does anything on the machine without asking | the same |
 
 In a git project, an agent that may change files works in a copy, unless you ask
 for the project itself. In a folder without git there is no copy. See
 [Decide about its changes](#decide-about-its-changes).
 
-A new machine only allows Look. `prosa runner on --freedom edit` on that machine
-allows Edit as well, and `--freedom full` allows all three. Full is never chosen for you.
+A new machine only allows **Can read**. `prosa runner on --freedom edit` on that
+machine allows **Can edit** as well, and `--freedom full` allows all three. **Full
+access** is never chosen for you.
 
 ### Limits
 
@@ -125,25 +126,25 @@ is calculated from the tokens in the conversation, a few seconds behind the
 agent, so a run can end slightly above its limit.
 
 When the machine is full, a run waits and is **Up next**. When the machine is
-away, a run waits up to 12 hours and then goes to **Later**, so nothing old
+away, a run waits up to 12 hours and then is **saved for later**, so nothing old
 starts by surprise. A reply waits as long, and then the run says that it was not
 sent.
 
 When a machine goes away while a run is on its way to it, nobody can tell whether
-the agent started. Such a run does not go to Later. After 12 hours it is **Cut
+the agent started. Such a run is not saved for later. After 12 hours it is **Cut
 off** and says why. Look at that machine before you run it again somewhere else.
 When the machine is back and did start it, the run shows how it went.
 
-**Take off this list** removes a machine that is away. What waits for it goes to
-Later at once, where you can delete it or move it to another machine with
+**Take off this list** removes a machine that is away. What waits for it is
+saved for later at once, where you can delete it or move it to another machine with
 **Change**. What was on its way to it is **Cut off** at once. The machine comes
 back when its runner is on again, and starts nothing of that. `prosa devices
 revoke` does the same to a machine that you revoke.
 
 ## While it works
 
-The Agents page has what needs you on top. The number on the Agents tab says how
-many there are.
+What needs you is in the inbox, the oldest first. The top of every page says how
+much there is, such as "3 need you", and leads there.
 
 | It says | Meaning |
 | --- | --- |
@@ -155,11 +156,12 @@ many there are.
 | Done, Failed, Stopped | how it ended |
 | Cut off | the runner or the machine went away in the middle, or before it said that it started. The run says which. Reply to go on |
 
-- **Answer** a question in place. **Always allow** holds until this run ends.
+- **Answer** a question with one press, or in your own words. **Always allow** holds until this run ends.
   When you refuse, you can tell the agent what to do instead. Enter in that field
   refuses.
 - **Reply** at any time. A working agent reads it when it is done with what it
-  does now. A reply may do as much as the run, but after Full it starts at Edit.
+  does now. A reply may do as much as the run, but after
+  **Full access** it starts at **Can edit**.
 - **Stop** ends the agent and everything it started. What was said is saved, and
   a reply goes on from there.
 - **Run again** fills the form with what was asked, so you can change it first.
@@ -190,15 +192,16 @@ To see them before you decide, look at the copy on that machine. In the project,
 that your project is on, `git diff --merge-base main` shows the lines and
 `git status` names the new files.
 
-- **Keep the changes** commits them and merges them into the branch that your
-  project is on. When they do not fit, nothing changes and the run says where.
-- **Leave on a branch** commits them on their branch and removes the copy. When
+- **Merge** commits them and merges them into the branch that your project is on.
+  The button names that branch. When the project is on another one by then, or the
+  changes do not fit, nothing changes and the run says why.
+- **Keep on a branch** commits them on their branch and removes the copy. When
   you reply later, the agent goes on from there on a new branch.
-- **Throw away** removes the copy and its branch.
+- **Discard** removes the copy and its branch.
 
 The machine looks for git itself, also in projects that are too deep in a folder
 to be on the list. A folder without git has no copy. The agent works right in it, and there is
-nothing to throw away afterwards. In a git project you can ask for the same with
+nothing to discard afterwards. In a git project you can ask for the same with
 **Work right in the project** or `--in-place`.
 
 ## Go on with a session you already have
@@ -247,7 +250,7 @@ and it only ends without an error when the whole conversation has arrived.
 
 | What you see | What to do |
 | --- | --- |
-| The machine is not on the Agents page | run `prosa runner` there. It says whether the runner is on and reaches the server |
+| The machine is not under **Machines** | run `prosa runner` there. It says whether the runner is on and reaches the server |
 | "… is not signed in on this machine" | sign in there: `claude auth login`, `codex login` or `grok login` |
 | A project is missing in the list | open its folder on that machine: `prosa runner allow <folder>` |
 | Edit or Full cannot be chosen | that machine does not allow it. Run there: `prosa runner on --freedom edit`, or `full` |

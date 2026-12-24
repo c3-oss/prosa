@@ -28,7 +28,7 @@ const pages = [
   '/?view=log&last=30d', '/?view=log&last=30d&agent=codex', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
   '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=30d&sort=name', '/projects?last=30d&sort=last',
   ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`),
-  '/profiles?last=30d', '/devices?last=30d', '/settings', '/nowhere',
+  '/profiles?last=30d', '/devices?last=30d', '/settings', '/settings/app-tokens', '/settings/account', '/nowhere',
   await link('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await link('/projects?last=30d', /class="map-region" href="([^"]+)"/),
   await link('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), await link('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
 ].filter(page => page.includes(filter));

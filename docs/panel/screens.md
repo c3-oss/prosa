@@ -12,8 +12,8 @@ Every signed-in page has a bar on top and one column of content below it.
 
 ```
 +--------------------------------------------------------------------+
-| prosa  Home Sessions Projects Agents 2 Insights Profiles Devices   |
-|                               [Search sessions  /] 3 new Settings  |
+| prosa  Home Sessions Projects Agents Insights Profiles Devices     |
+|                               [Search sessions  /] 3 new  (MR)     |
 +--------------------------------------------------------------------+
 | Headline                                                           |
 | 12h 7d 30d 1y all   [Projects v] [Agents v] [Devices v] ...        |
@@ -30,8 +30,10 @@ Every signed-in page has a bar on top and one column of content below it.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
-- On narrow screens Insights, Profiles, Devices, Settings and Log out move
-  into a **More** menu.
+- The avatar opens a menu with who is logged in, **Settings** and **Log out**.
+- On phones Insights, Profiles, Devices and what the avatar holds are in a **More**
+  menu. `barItems` in `bar.go` lists the pages of the bar. With more than six, those
+  marked `Later` are under **More** up to 1240 px wide too.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
@@ -252,24 +254,35 @@ Opens beside the board, in the place of an open session. On phones it covers the
 
 ---
 
+## Needs you `/inbox`
+
+What waits for you, the oldest first: questions of agents, permissions, and changes
+to review. The top of every page says how much there is and leads here. Without
+anything it is not there.
+
+- One press answers a question. There is a field for your own words, and **Let the
+  agent decide**.
+- A permission shows the whole command. **Always allow** says what it covers.
+- **Review the changes** opens the run. What becomes of them is decided there.
+
+---
+
 ## Agents `/agents`
 
-Starts agents and says what they need. The headline is the state of things, such
-as "2 runs need you". For what a run is and what the words mean, see
-[running agents](../running-agents.md).
+**Runs** and **Machines**, with the action of each at the right. For what a run is
+and what the words mean, see [running agents](../running-agents.md).
 
-![Agents: what needs you, the form and the machines](screenshots/agents.png)
+### Runs `/agents/runs`
 
-- **Needs you**: questions of agents, answered right here, and work to look at.
-- **What should be done?** The form knows what each machine offers. A choice that
-  a machine does not allow says so. It begins with the project, agent and model of
-  the last run, and always with **Look**.
-- **Working**, **Up next**, **Later** and **Finished**. A finished run that you have
-  not opened is bold.
-- At the side, each machine: on or away, its agents, the most freedom, limits
-  and folders. **Add a machine** has the command.
-- Without a machine, the page explains the three steps to the first one, and
-  turns into the form when a machine arrives.
+**Active**, **Saved for later** and **Finished**. A finished run that you have not
+opened is bold. **New run** is a form in a dialog that knows what each machine
+offers. It begins with the project, agent and model of the last run, and always with
+**Can read**. A choice that a machine does not allow says so.
+
+### Machines `/agents/machines`
+
+Each machine: on or away, what it starts, the most access, limits and folders. One
+that is away can be taken off the list. **Add a machine** has the commands.
 
 ### Run `/agents/runs/<id>`
 
@@ -284,10 +297,10 @@ Has the frame of an open session, in the color of the project.
   are at its end.
 - **A question** stands below the conversation, and the page opens there.
 - **What changed**: each file with its changed lines. They open when the agent is
-  done, up to 400 lines, with **Keep the changes**, **Leave on a branch** and
-  **Throw away**.
-- **Reply**, with how much the agent may do.
-- **Details**: freedom, folder, branch, model, limit, tokens, the session, the
+  done, up to 400 lines, with **Merge into** the branch that the project is on, **Keep
+  on a branch** and **Discard**.
+- **Reply**, with the access of the agent.
+- **Details**: access, folder, branch, model, limit, tokens, the session, the
   command to go on in a terminal, and who asked for each message.
 
 An open session has **Continue**, which goes to the form or to the run that the
@@ -389,23 +402,36 @@ the left picks it, when there are two or more.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
-- **Language**: the same as the browser, or English, Portuguese or Spanish. Each
-  one is written in itself. [`languages.md`](languages.md) says what follows it.
-- **Theme**: twelve, each previewed in its own colors.
-- **Shape**: Sharp or Round.
-- **Time window**: the default for pages without one of their own.
-- **App tokens**: create and revoke tokens that let another program read the
-  analytics. A new one shows once, with a button to copy it. Where the browser does
-  not let the page copy, as on an address without https, the button selects the token
-  and says how to copy it.
-- **Account**: the signed-in email and **Log out**.
-- **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
-  calendar period and time windows.
+A list on the left, and the page of one entry beside it. The first entry is open at
+`/settings`. On phones the list stands alone there, and each page leads back to it.
+
+- **Appearance** `/settings/appearance`
+  - **Theme**: twelve, each previewed in its own colors.
+  - **Shape**: Sharp or Round.
+  - **Language**: the same as the browser, or English, Portuguese or Spanish. Each
+    one is written in itself. [`languages.md`](languages.md) says what follows it.
+  - **Time window**: the default for pages without one of their own.
+  - **Reset** clears the saved language, theme, shape, view of Home and what is folded
+    there, calendar period and time windows.
+- **App tokens** `/settings/app-tokens`: tokens that let another program read the
+  analytics, with the revoked ones at the end. **New token** asks for a name in a
+  dialog and then shows the token once, with a button to copy it. Where the browser
+  does not let the page copy, as on an address without https, the button selects the
+  token and says how to copy it.
+- **Account** `/settings/account`: who is logged in, and **Log out**.
 
 Language, theme and shape apply at once and are saved for the owner, so every
-browser gets them. A new language loads the page again in its place, so the arrow keys
-only move through the languages and Enter chooses one. When the page shows a new
-app token, the language changes on the next page.
+browser gets them. A new language loads the page again in its place.
+
+`settingsGroups` in `settings.go` is the whole list: the groups, and for each entry its
+name, icon, address and who may see it. The names of the groups show when there is
+more than one. An entry that somebody may not see answers 404 at its address too. To
+add a page:
+
+1. Write its template as `{{define "setting"}}` in `settings_<view>.html`.
+2. Write its handler, which ends with `p.drawSettings(w, r, "<id>", "<view>", data)`.
+   `Notice` in the data says that something was done, and `Wrong` that it was not.
+3. Add the entry. Addresses below it, such as the form of a dialog, go into `Below`.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
@@ -441,4 +467,4 @@ language, and the one picked there is saved with the login.
   the list without it and says that the session did not load or was not found, a
   project says that its tool report did not load, and Settings says why the
   app tokens are missing. Without the saved preferences, Settings has a notice in
-  the place of the language, the theme, the shape and the window.
+  the place of Appearance.
