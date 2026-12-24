@@ -2,7 +2,6 @@ package panel
 
 import (
 	"context"
-	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -35,33 +34,47 @@ func (p *Panel) agentRoutes() {
 	post := func(path string, h http.HandlerFunc) {
 		p.mux.HandleFunc("POST "+path, p.requireSession(p.csrfProtected(h)))
 	}
-	get("/agents", p.handleAgents)
-	get("/agents/settings", p.handleRunSettings)
-	get("/agents/count", p.handleNeedsYou)
-	post("/agents/start", p.handleStartRun)
+	get("/inbox", p.handleInbox)
+	get("/inbox/count", p.handleNeedsYou)
+	get("/agents", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/agents/runs", http.StatusSeeOther) })
+	get("/agents/runs", p.handleRuns)
+	get("/agents/runs/new", func(w http.ResponseWriter, r *http.Request) { p.newRunPage(w, r, r.URL.Query(), "") })
+	post("/agents/runs/new", p.handleStartRun)
+	get("/agents/runs/settings", p.handleRunSettings)
+	get("/agents/machines", p.handleMachines)
+	get("/agents/machines/new", p.handleNewMachine)
 	post("/agents/machines/{id}/forget", p.handleForgetMachine)
 	get("/agents/runs/{id}", p.handleRun)
 	post("/agents/runs/{id}/{action}", p.handleRunAction)
 }
 
-// --- the Agents page -------------------------------------------------------------
+// --- the lists of runs and machines ----------------------------------------------
 
-func (p *Panel) handleAgents(w http.ResponseWriter, r *http.Request) {
-	p.agentsPage(w, r, r.URL.Query(), "")
+// agentsTabs are the pages about agents.
+func agentsTabs(l *i18n.Locale, at string) []choice {
+	return []choice{
+		{Label: l.T("Runs"), URL: "/agents/runs", Current: at == "runs"},
+		{Label: l.T("Machines"), URL: "/agents/machines", Current: at == "machines"},
+	}
 }
 
-// agentsPage draws the page with the form as it was filled in. problem says
-// why it did not go through.
-func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Values, problem string) {
+// runGroup is a list of runs with a name.
+type runGroup struct {
+	ID, Name, MoreURL string
+	Count             int // of all, when MoreURL shows them
+	Runs              []runLine
+}
+
+func (p *Panel) handleRuns(w http.ResponseWriter, r *http.Request) {
 	l := langOf(r)
 	machines, err := p.machines(r.Context())
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	all := form.Get("all") != ""
+	all := r.URL.Query().Get("all")
 	most := int32(200)
-	if all {
+	if all != "" {
 		most = allFinishedRuns
 	}
 	list, more, err := p.allRuns(r.Context(), most)
@@ -69,55 +82,102 @@ func (p *Panel) agentsPage(w http.ResponseWriter, r *http.Request, form url.Valu
 		p.unavailable(w, r, err)
 		return
 	}
-	lines := p.newRunLines(r, machines, list)
-	var needs, working, next, later, finished []runLine
+	p.render(w, r, "agent_runs", map[string]any{
+		"Title": l.T("Runs"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Tabs": agentsTabs(l, "runs"), "Machines": len(machines) > 0,
+		"LiveURL": withQuery("/agents/runs", url.Values{}, "all", all), "Groups": runGroups(l, p.newRunLines(r, machines, list), list, more, all != ""), "Blank": noRuns(l, len(machines) > 0),
+	})
+}
+
+func noRuns(l *i18n.Locale, machines bool) blank {
+	if !machines {
+		return noMachines(l)
+	}
+	return blank{Title: l.T("No runs yet"), Text: l.T("Say what you want, and an agent does it on your machine."), Action: l.T("New run"), URL: "/agents/runs/new", Dialog: true}
+}
+
+func noMachines(l *i18n.Locale) blank {
+	return blank{Title: l.T("Agents work on your own machines"), Text: l.T("Choose one that has Claude Code or Codex, and say which folders they may work in."), Action: l.T("Add a machine"), URL: "/agents/machines/new", Dialog: true}
+}
+
+func runGroups(l *i18n.Locale, lines runLines, list []*prosav1.Run, more, all bool) []runGroup {
+	active, later, finished := runGroup{ID: "active", Name: l.T("Active // a list of runs")}, runGroup{ID: "later", Name: l.T("Saved for later")}, runGroup{ID: "finished", Name: l.T("Finished // a list of runs")}
 	for _, run := range list {
-		line := lines.of(run)
+		into := &finished
 		switch {
-		case line.NeedsYou():
-			needs = append(needs, line)
-		case run.State == runs.Running:
-			working = append(working, line)
-		case run.State == runs.Queued:
-			next = append(next, line)
 		case run.State == runs.Saved:
-			later = append(later, line)
-		default:
-			finished = append(finished, line)
+			into = &later
+		case !runs.Ended(run.State) || runs.NeedsYou(run.State, run.Review):
+			into = &active
 		}
+		into.Runs = append(into.Runs, lines.of(run))
 	}
-	slices.SortStableFunc(next, func(a, b runLine) int { return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime()) })
-	data := map[string]any{
-		"Title": l.T("Agents"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Headline": agentsHeadline(l, len(needs), len(working), len(machines)),
-		"Needs": needs, "Working": working, "Next": next, "Later": later, "LiveURL": withQuery("/agents", url.Values{}, "all", form.Get("all")),
-	}
-	if len(finished) > finishedRuns+3 && !all {
-		data["AllURL"] = "/agents?all=yes"
+	if n := len(finished.Runs); n > finishedRuns+3 && !all {
+		finished.MoreURL, finished.Runs = "/agents/runs?all=yes", finished.Runs[:finishedRuns]
 		if !more { // or else the number would be wrong
-			data["FinishedCount"] = len(finished)
+			finished.Count = n
 		}
-		finished = finished[:finishedRuns]
 	}
-	data["Finished"] = finished
+	return slices.DeleteFunc([]runGroup{active, later, finished}, func(g runGroup) bool { return len(g.Runs) == 0 })
+}
+
+func (p *Panel) handleMachines(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
+	machines, err := p.machines(r.Context())
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
 	views := make([]machineView, 0, len(machines))
 	for _, m := range machines {
-		views = append(views, newMachineView(l, m))
+		views = append(views, newMachineView(l, m, p.csrfFromRequest(r)))
 	}
-	data["Machines"] = views
-	if len(machines) > 0 {
-		c, err := p.compose(r, form, machines, list)
-		if err != nil {
-			p.unavailable(w, r, err)
-			return
-		}
-		c.Error = problem
-		data["Composer"] = c
+	p.render(w, r, "machines", map[string]any{
+		"Title": l.T("Machines"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Tabs": agentsTabs(l, "machines"), "Machines": views, "Blank": noMachines(l),
+	})
+}
+
+func (p *Panel) handleNewMachine(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
+	p.render(w, r, "machine_new", map[string]any{"Title": l.T("Add a machine"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Steps": []option{
+		{Label: l.T("Log in there:"), Value: "prosa login"},
+		{Label: l.T("Name the folders that agents may work in:"), Value: "prosa runner on ~/code"},
+		{Label: l.T("To let agents change files too:"), Value: "prosa runner on --freedom edit"},
+	}})
+}
+
+// newRunPage draws the form as it was filled in. problem says why it did not go
+// through.
+func (p *Panel) newRunPage(w http.ResponseWriter, r *http.Request, form url.Values, problem string) {
+	l := langOf(r)
+	machines, err := p.machines(r.Context())
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	if len(machines) == 0 {
+		http.Redirect(w, r, "/agents/machines/new", http.StatusSeeOther)
+		return
+	}
+	last, err := p.clients.Runs.ListRuns(r.Context(), connect.NewRequest(&prosav1.ListRunsRequest{Limit: 1}))
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	c, err := p.compose(r, form, machines, last.Msg.Runs)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	c.Error = problem
+	back := "/agents/runs"
+	if c.Change != "" {
+		back += "/" + c.Change
 	}
 	if problem != "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
-	p.render(w, r, "agents", data)
+	p.render(w, r, "run_new", map[string]any{"Title": l.T("New run"), "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Composer": c, "Back": back})
 }
 
 // allRuns are the runs that something can still happen with, however old, and
@@ -143,18 +203,6 @@ func (p *Panel) allRuns(ctx context.Context, most int32) (list []*prosav1.Run, m
 	}
 	slices.SortStableFunc(list, func(a, b *prosav1.Run) int { return b.UpdatedAt.AsTime().Compare(a.UpdatedAt.AsTime()) })
 	return list, more, nil
-}
-
-func agentsHeadline(l *i18n.Locale, needs, working, machines int) string {
-	switch {
-	case machines == 0:
-		return l.T("Start agents from here")
-	case needs > 0:
-		return l.N(needs, "{n} run needs you|{n} runs need you")
-	case working > 0:
-		return l.N(working, "{n} agent is working|{n} agents are working")
-	}
-	return l.T("No agent is working")
 }
 
 func (p *Panel) machines(ctx context.Context) ([]*prosav1.Machine, error) {
@@ -282,7 +330,7 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := c.request(r.PostForm, p.whoAsks(r))
 	if err != nil {
-		p.agentsPage(w, r, r.PostForm, err.Error())
+		p.newRunPage(w, r, r.PostForm, err.Error())
 		return
 	}
 	run, err := p.askFor(r.Context(), req, r.PostForm)
@@ -290,11 +338,11 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		r.PostForm.Del("seen") // sending it again is meant
 	}
 	if connect.CodeOf(err) == connect.CodeNotFound {
-		p.agentsPage(w, r, r.PostForm, langOf(r).T("This is not here anymore."))
+		p.newRunPage(w, r, r.PostForm, langOf(r).T("This is not here anymore."))
 		return
 	}
 	if said, ok := refusal(err); ok {
-		p.agentsPage(w, r, r.PostForm, refusalIn(langOf(r), said))
+		p.newRunPage(w, r, r.PostForm, refusalIn(langOf(r), said))
 		return
 	}
 	if err != nil {
@@ -304,7 +352,7 @@ func (p *Panel) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	to := "/agents/runs/" + run.Id
 	if req.SaveOnly {
-		to = "/agents#later"
+		to = "/agents/runs#later"
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
@@ -340,7 +388,7 @@ func (p *Panel) handleForgetMachine(w http.ResponseWriter, r *http.Request) {
 		p.unavailable(w, r, err)
 		return
 	}
-	p.settled(w, r, "/agents")
+	p.settled(w, r, "/agents/machines")
 }
 
 // settled answers a form: a script stays on the page and reads it again.
@@ -350,22 +398,6 @@ func (p *Panel) settled(w http.ResponseWriter, r *http.Request, to string) {
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
-}
-
-// handleNeedsYou is the number beside Agents in the bar.
-func (p *Panel) handleNeedsYou(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprint(w, p.needsYou(r.Context()))
-}
-
-func (p *Panel) needsYou(ctx context.Context) int {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 99}))
-	if err != nil {
-		return 0
-	}
-	return len(resp.Msg.Runs)
 }
 
 // goOn is where an open session can go on: at the run it belongs to, else as a
@@ -384,7 +416,7 @@ func (p *Panel) goOn(ctx context.Context, l *i18n.Locale, s *prosav1.Session) (t
 	if machines, err := p.machines(ctx); err != nil || len(machines) == 0 {
 		return "", ""
 	}
-	return withQuery("/agents", url.Values{"session": {s.Id}}) + "#new", l.T("Continue // a session")
+	return withQuery("/agents/runs/new", url.Values{"session": {s.Id}}), l.T("Continue // a session")
 }
 
 // --- one run -----------------------------------------------------------------------
@@ -402,8 +434,9 @@ type runPage struct {
 	Say          *runSay
 	Changes      []changeView
 	Settled      string
-	Reply        []option
-	AllowMore    template.HTML // when its machine does not allow all
+	Reply        []choice
+	Need         *need  // what the agent asks
+	Onto         string // the branch that a merge goes into
 	Folder       string
 	Model, Limit string
 	Effort       string
@@ -485,6 +518,11 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	if run.LimitUsd > 0 {
 		page.Limit = l.USD(run.LimitUsd)
 	}
+	if page.Run.Ask != nil {
+		n := p.newRunLines(r, machines, nil).need(page.Run)
+		n.On = "" // the page is about it
+		page.Need = &n
+	}
 	turns := p.readTurns(r, run, from, &page)
 	waits := run.State != runs.Saved && !runs.Ended(run.State)
 	page.TurnGroups = append(page.TurnGroups, pendingGroups(resp.Msg.Messages, turns, page.From, waits || page.SessionURL == "")...)
@@ -503,11 +541,11 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 			page.Settled = page.Run.Activity + "."
 		}
 	case runs.ReviewKept:
-		page.Settled = l.T("Kept. These changes are in your project.")
+		page.Settled = l.T("Merged. These changes are in your project.")
 	case runs.ReviewBranched:
 		page.Settled = l.T("On the branch {branch}, which waits in your project.", "branch", run.Branch)
 	case runs.ReviewDiscarded:
-		page.Settled = l.T("Thrown away. Nothing of this is in your project.")
+		page.Settled = l.T("Discarded. Nothing of this is in your project.")
 	default:
 		page.Settled = l.T("The agent worked right in the project, so these changes are there.")
 	}
@@ -520,10 +558,22 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		if run.OwnCopy {
 			where = inCopy
 		}
-		page.Reply = freedoms(l, run.Agent, where, machines[i], chosen)
-		page.AllowMore = allowMore(l, machines[i])
+		for _, o := range freedoms(l, run.Agent, where, machines[i], chosen) {
+			if !o.Disabled {
+				page.Reply = append(page.Reply, choice{Value: o.Value, Label: o.Label, Title: o.Note, Current: o.Selected})
+			}
+		}
+		page.Onto = branchOf(machines[i], run.Folder)
 	}
 	return page, nil
+}
+
+// branchOf is the branch that the project of a folder is on.
+func branchOf(m *prosav1.Machine, folder string) string {
+	if at := folderWith(m, folder); at != nil {
+		return at.Branch
+	}
+	return ""
 }
 
 func (p *Panel) readTurns(r *http.Request, run *prosav1.Run, from int64, page *runPage) []*prosav1.Turn {
@@ -594,7 +644,7 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 			if run.StartedAt != nil || slices.ContainsFunc(messages, begun) {
 				return "", &runSay{Text: l.T("{machine} is away. This is sent when it is back, until {time}.", "machine", run.Machine, "time", until)}
 			}
-			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it goes to Later.", "machine", run.Machine, "time", until)}
+			return "", &runSay{Text: l.T("{machine} is away. This starts when it is back, until {time}. After that it is saved for later.", "machine", run.Machine, "time", until)}
 		}
 		return l.T("Waiting for its turn on {machine}", "machine", run.Machine), nil
 	case runs.Running:
@@ -628,11 +678,11 @@ func runNews(l *i18n.Locale, run runLine, messages []*prosav1.RunMessage) (doing
 func mayDo(l *i18n.Locale, freedom string) string {
 	switch freedom {
 	case runs.Edit:
-		return l.T("may edit // an agent")
+		return l.T("can edit // an agent")
 	case runs.Full:
-		return l.T("may do anything // an agent")
+		return l.T("full access // of an agent")
 	}
-	return l.T("may look // an agent")
+	return l.T("can read // an agent")
 }
 
 func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
@@ -671,13 +721,13 @@ func (p *Panel) handleRunAction(w http.ResponseWriter, r *http.Request) {
 		}))
 	case "answer":
 		_, err = p.clients.Runs.AnswerRun(r.Context(), connect.NewRequest(&prosav1.AnswerRunRequest{
-			Id: id, QuestionId: r.PostForm.Get("question"), Allow: r.PostForm.Get("allow") != "", Always: r.PostForm.Get("allow") == "always",
+			Id: id, QuestionId: r.PostForm.Get("question"), Allow: allows(r.PostForm), Always: r.PostForm.Get("allow") == "always",
 			Note: r.PostForm.Get("note"), Answers: answersOf(r.PostForm), AskedBy: by,
 		}))
 	case "start", "stop", "keep", "branch", "discard", "delete":
-		_, err = p.clients.Runs.ControlRun(r.Context(), connect.NewRequest(&prosav1.ControlRunRequest{Id: id, Action: action, AskedBy: by}))
+		_, err = p.clients.Runs.ControlRun(r.Context(), connect.NewRequest(&prosav1.ControlRunRequest{Id: id, Action: action, AskedBy: by, Onto: r.PostForm.Get("onto")}))
 		if action == "delete" {
-			to = "/agents"
+			to = "/agents/runs"
 		}
 	default:
 		p.missing(w, r)
@@ -703,6 +753,14 @@ func (p *Panel) handleRunAction(w http.ResponseWriter, r *http.Request) {
 	default:
 		p.settled(w, r, to)
 	}
+}
+
+// allows reads which button was pressed: one that allows, or an answer.
+func allows(form url.Values) bool {
+	if form.Has("allow") {
+		return form.Get("allow") != ""
+	}
+	return form.Get("answer-0") != ""
 }
 
 // answersOf reads one answer for each question: what was picked, or what was

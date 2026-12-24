@@ -1091,7 +1091,8 @@ No screen has it yet.
 | To | Use |
 | --- | --- |
 | list what agents were asked to do | [Run](#run) |
-| answer an agent that waits | [Question of an agent](#question-of-an-agent) |
+| see from every page that an agent waits | [What needs you](#what-needs-you) |
+| answer an agent, or look at what it changed | [Something that needs you](#something-that-needs-you) |
 | choose where, who and how an agent works | [Settings of a run](#settings-of-a-run) |
 
 ### Run
@@ -1110,17 +1111,29 @@ No screen has it yet.
 {{template "run-status" .}}
 ```
 
-### Question of an agent
+### What needs you
 
-- **Use it:** Wherever a run that needs its owner stands.
-- **Also called:** permission, approve, allow, answer
-- **Not for:** A question of the panel before something that cannot be undone (question).
-- **Write it:** Dot is a runAsk. agents.js sends the form and keeps what somebody writes in it while the page changes.
-- **Heard:** What the agent asks, the whole command, then the buttons. In a choice, each question names its group of options.
+- **Use it:** In the bar at the top, once.
+- **Also called:** inbox, notifications, badge
+- **Write it:** Dot is how much waits. Without anything it is hidden. agents.js keeps it up to date.
+- **Heard:** A link: “3 need you”.
 
 ```html
-{{/* A permission */}}
-{{template "run-ask" .}}
+{{/* At rest */}}
+{{template "needs-you" .}}
+```
+
+### Something that needs you
+
+- **Use it:** In the inbox, and at the top of what it is about.
+- **Also called:** question, permission, approve, allow, answer, review
+- **Not for:** A question of the panel before something that cannot be undone (question).
+- **Write it:** Dot is a need. One press answers a single question, and Enter sends only what somebody wrote. agents.js sends the form and keeps a draft while the page changes. The page of what it is about leaves On out.
+- **Heard:** Who asks and about what, the question, then the answers as buttons.
+
+```html
+{{/* A question */}}
+{{template "need" .}}
 ```
 
 ### Settings of a run
@@ -1128,14 +1141,14 @@ No screen has it yet.
 - **Use it:** In the form that starts a run. freedoms, how much the agent may do, stands alone too.
 - **Also called:** composer, model, effort, permissions
 - **Write it:** Dot is a composer. agents.js draws it again when a choice changes what else can be chosen. options fills a select from a []option. no-enter comes first in a form that only its own buttons send, so that Enter in a field does nothing.
-- **Heard:** Each field with its label, then “What it may do” and three radio buttons with what they mean.
+- **Heard:** Each field with its label, then “Access” and three radio buttons with what they mean.
 
 ```html
 {{/* At rest */}}
-<form class="sheet run-new">
+<form class="sheet">
   {{template "no-enter"}}
   {{template "run-settings" .}}
 </form>
-{{/* What it may do */}}
+{{/* Access */}}
 {{template "freedoms" .}}
 ```

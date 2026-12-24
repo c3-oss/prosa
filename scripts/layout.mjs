@@ -50,7 +50,7 @@ async function findPages() {
     '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
-    '/agents', await first('/agents', /class="run-name" href="([^"]+)"/), await first('/agents', /<a class="line[^"]*" href="(\/agents\/runs\/[^"]+)"/),
+    '/inbox', '/agents/runs', '/agents/runs/new', '/agents/machines', '/agents/machines/new', await first('/agents/runs', /<a class="line[^"]*" href="(\/agents\/runs\/[^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);

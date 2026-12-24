@@ -124,7 +124,7 @@
     p.dataset.over = '';
     p.setAttribute('role', 'status');
     p.textContent = t('This cannot be sent from here any more. Copy what you wrote if you want to keep it.');
-    (form.querySelector('.run-buttons') || form.lastElementChild).before(p);
+    (form.querySelector('.btn-row') || form.lastElementChild).before(p);
   }
 
   function replace(part, next) {
@@ -186,7 +186,7 @@
 
   // The end of the page, or the question when that would leave it out of sight.
   function toEnd() {
-    const ask = document.querySelector('.run-page .run-asks');
+    const ask = document.querySelector('.run-page .need');
     const end = document.documentElement.scrollHeight - window.innerHeight;
     const top = ask ? ask.getBoundingClientRect().top + window.scrollY - 70 : end;
     window.scrollTo(0, Math.min(end, top));
@@ -248,12 +248,13 @@
   }
 
   async function count() {
-    const badge = document.getElementById('needs-you');
-    const answer = badge && await fetch('/agents/count').catch(() => null);
+    const link = document.getElementById('needs-you');
+    const answer = link && await fetch('/inbox/count').catch(() => null);
     if (!answer?.ok || answer.redirected) return;
     const n = Number(await answer.text()) || 0;
-    badge.textContent = grouped(n);
-    badge.classList.toggle('zero', !n);
+    link.querySelector('.tag').textContent = grouped(n);
+    link.querySelector('span').textContent = tn(n, 'needs you|need you // after a number: 3 need you');
+    link.hidden = !n;
   }
 
   let counting;
@@ -311,7 +312,7 @@
     p.className = 'notice run-told';
     p.setAttribute('role', 'status');
     p.textContent = words;
-    form.querySelector('.run-buttons').before(p);
+    form.querySelector('.btn-row').before(p);
   }
 
   // The field that somebody is in stays, with what the server says about it.
@@ -337,7 +338,7 @@
     stale.add(form);
     for (;;) {
       const asked = choices(form);
-      const answer = await fetch('/agents/settings?' + asked, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
+      const answer = await fetch('/agents/runs/settings?' + asked, { redirect: 'manual', headers: { 'HX-Request': 'true' } }).catch(() => null);
       const next = answer?.ok && parse(await answer.text()).getElementById('run-settings');
       if (!next) {
         failures.say('settings', t('The other settings did not load, so they may not fit what you chose.'), () => redraw(form));
@@ -353,8 +354,9 @@
         const news = next.querySelector('[name="' + CSS.escape(field.name) + '"]' + same);
         if (news) kept.set(pick || field, news);
       }
-      const before = places();
+      const before = places(), open = [...old.querySelectorAll('details')].map(details => details.open);
       renew(old, next, kept, takeOver);
+      old.querySelectorAll('details').forEach((details, i) => { details.open = open[i]; });
       guard(before);
       stale.delete(form);
       return true;
@@ -407,7 +409,9 @@
   }
 
   function unclear(form, button) {
-    if (!form.matches('.run-ask') || !button?.value) return false;
+    if (!form.matches('.run-ask') || !button?.value || button.name !== 'allow') return false;
+    const own = form.querySelector('.run-own [type="text"]');
+    if (own) return !own.value.trim() && wrong(own, t('Choose an answer, or write your own.'));
     const note = form.elements.note;
     if (note?.value.trim()) return wrong(note, t('This only goes along when you don’t allow it. Take it away to allow this.'));
     const open = [...form.querySelectorAll('.run-choice')].find(one => !one.querySelector(':checked') && !one.querySelector('[type="text"]').value.trim());
@@ -421,14 +425,19 @@
     return all.toString();
   };
 
+  // Before dialog.js, which sends the form of a dialog.
+  document.addEventListener('submit', ev => {
+    const form = ev.target;
+    if (!drawing.has(form) && !stale.has(form)) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    startWhenDrawn(form, ev.submitter);
+  }, true);
+
   document.addEventListener('submit', async ev => {
     const form = ev.target, button = ev.submitter;
     if (ev.defaultPrevented) return;
     if (isOver(form)) return ev.preventDefault();
-    if (drawing.has(form) || stale.has(form)) {
-      ev.preventDefault();
-      return startWhenDrawn(form, button);
-    }
     if (unclear(form, button)) return ev.preventDefault();
     if (!('send' in form.dataset)) return;
     ev.preventDefault();
@@ -472,7 +481,7 @@
     if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || !ev.target.matches?.('.run-new textarea')) return;
     ev.preventDefault();
     ev.target.form.requestSubmit(ev.target.form.querySelector('.btn-primary'));
-  });
+  }, true); // a dialog keeps the keys to itself
 
   // The page of a run has no panel at its side, so a subagent opens in Sessions.
   document.addEventListener('click', ev => {
@@ -480,5 +489,5 @@
   }, true);
 
   // A conversation that goes on opens at its end.
-  if (document.querySelector('.run-page .run-pulse, .run-page .run-ask')) toEnd();
+  if (document.querySelector('.run-page .run-pulse, .run-page .need')) toEnd();
 })();

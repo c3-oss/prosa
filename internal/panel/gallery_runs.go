@@ -28,20 +28,31 @@ func galleryRuns() []part {
 			},
 		},
 		{
-			ID: "run-ask", Name: "Question of an agent", Also: "permission, approve, allow, answer", Group: group, Defines: []string{"run-ask"},
-			To:    "answer an agent that waits",
-			When:  "Wherever a run that needs its owner stands.",
-			Not:   "A question of the panel before something that cannot be undone (question).",
-			Write: "Dot is a runAsk. agents.js sends the form and keeps what somebody writes in it while the page changes.",
-			Hears: "What the agent asks, the whole command, then the buttons. In a choice, each question names its group of options.",
+			ID: "needs-you", Name: "What needs you", Also: "inbox, notifications, badge", Group: group, Defines: []string{"needs-you"},
+			To:    "see from every page that an agent waits",
+			When:  "In the bar at the top, once.",
+			Write: "Dot is how much waits. Without anything it is hidden. agents.js keeps it up to date.",
+			Hears: "A link: “3 need you”.",
 			Examples: []example{
-				{Name: "A permission", Markup: `{{template "run-ask" .}}`, Data: sampleAsk(&prosav1.RunQuestion{
-					Kind: runs.Permission, Tool: "Bash", Title: "Run a command", Detail: "npm test -- --watch=false", Rule: "commands that begin with npm test",
-				})},
-				{Name: "A choice", Markup: `{{template "run-ask" .}}`, Data: sampleAsk(&prosav1.RunQuestion{Kind: runs.Choice, Choices: []*prosav1.RunChoice{{
+				{Name: "At rest", Markup: `{{template "needs-you" .}}`, Data: func(*i18n.Locale) any { return 3 }},
+			},
+		},
+		{
+			ID: "need", Name: "Something that needs you", Also: "question, permission, approve, allow, answer, review", Group: group, Defines: []string{"need", "run-ask", "line-count"},
+			To:    "answer an agent, or look at what it changed",
+			When:  "In the inbox, and at the top of what it is about.",
+			Not:   "A question of the panel before something that cannot be undone (question).",
+			Write: "Dot is a need. One press answers a single question, and Enter sends only what somebody wrote. agents.js sends the form and keeps a draft while the page changes. The page of what it is about leaves On out.",
+			Hears: "Who asks and about what, the question, then the answers as buttons.",
+			Examples: []example{
+				{Name: "A question", Markup: `{{template "need" .}}`, Data: sampleNeed(&prosav1.RunQuestion{Kind: runs.Choice, Choices: []*prosav1.RunChoice{{
 					Question: "Where should the backup go?",
 					Options:  []*prosav1.RunOption{{Label: "The new bucket", Description: "Keeps the last thirty days"}, {Label: "Both buckets"}},
 				}}})},
+				{Name: "A permission", Markup: `{{template "need" .}}`, Data: sampleNeed(&prosav1.RunQuestion{
+					Kind: runs.Permission, Tool: "Bash", Title: "Run a command", Detail: "npm test -- --watch=false", Rule: "commands that begin with npm test",
+				})},
+				{Name: "Changes to review", Markup: `{{template "need" .}}`, Data: sampleNeed(nil)},
 			},
 		},
 		{
@@ -49,12 +60,12 @@ func galleryRuns() []part {
 			To:    "choose where, who and how an agent works",
 			When:  "In the form that starts a run. freedoms, how much the agent may do, stands alone too.",
 			Write: "Dot is a composer. agents.js draws it again when a choice changes what else can be chosen. options fills a select from a []option. no-enter comes first in a form that only its own buttons send, so that Enter in a field does nothing.",
-			Hears: "Each field with its label, then “What it may do” and three radio buttons with what they mean.",
+			Hears: "Each field with its label, then “Access” and three radio buttons with what they mean.",
 			Examples: []example{
-				{Name: "At rest", Markup: "<form class=\"sheet run-new\">\n  {{template \"no-enter\"}}\n  {{template \"run-settings\" .}}\n</form>", Data: func(l *i18n.Locale) any {
+				{Name: "At rest", Markup: "<form class=\"sheet\">\n  {{template \"no-enter\"}}\n  {{template \"run-settings\" .}}\n</form>", Data: func(l *i18n.Locale) any {
 					return newComposer(l, url.Values{}, []*prosav1.Machine{sampleRunner}, nil, nil)
 				}},
-				{Name: "What it may do", Markup: `{{template "freedoms" .}}`, Data: func(l *i18n.Locale) any { return freedoms(l, "codex", inCopy, sampleRunner, runs.Edit) }},
+				{Name: "Access", Markup: `{{template "freedoms" .}}`, Data: func(l *i18n.Locale) any { return freedoms(l, "codex", inCopy, sampleRunner, runs.Edit) }},
 			},
 		},
 	}
@@ -90,8 +101,15 @@ func (w sampleWork) runs() []runLine {
 	return out
 }
 
-func sampleAsk(q *prosav1.RunQuestion) func(*i18n.Locale) any {
-	return func(l *i18n.Locale) any {
-		return runAsk{RunQuestion: questionIn(l, q), RunID: "sample", Agent: displayAgent("claude-code")}
-	}
+// sampleNeed is a run that asks q, or one with changes to look at.
+func sampleNeed(q *prosav1.RunQuestion) func(*i18n.Locale) any {
+	return month(func(w sampleWork) any {
+		run := w.runs()[0].Run
+		run.Question = q
+		if q == nil {
+			run.State, run.Review, run.FilesChanged, run.LinesAdded, run.LinesRemoved = runs.Done, runs.ReviewOpen, 3, 48, 12
+		}
+		lines := runLines{lang: w.l, fam: w.fam, machines: map[string]*prosav1.Machine{sampleRunner.DeviceId: sampleRunner}}
+		return lines.need(lines.of(run))
+	})
 }

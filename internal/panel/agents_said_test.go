@@ -35,7 +35,7 @@ func TestWhatMachinesSayInTheLanguageOfTheReader(t *testing.T) {
 		{problems, es, "/work/dungeon is not open to prosa on this machine. Run there: prosa runner allow /work/dungeon.", "/work/dungeon no está abierta a prosa en esta máquina. Ejecuta en ella: prosa runner allow /work/dungeon"},
 		{problems, pt, "Something nobody knows.", "Something nobody knows."},
 		{problems, i18n.English, "Codex ended without an answer.", "Codex ended without an answer."},
-		{problems, pt, `This machine allows no more freedom than "look". To change that, run there: prosa runner on --freedom edit`, "Esta máquina não permite mais liberdade do que “Olhar”. Para mudar isso, rode nela: prosa runner on --freedom edit"},
+		{problems, pt, `This machine allows no more freedom than "look". To change that, run there: prosa runner on --freedom edit`, "Esta máquina não permite mais liberdade do que “Pode ler”. Para mudar isso, rode nela: prosa runner on --freedom edit"},
 		{problems, es, "The project changed in the same places since this run began (a.go, b.go, c.go, 2 more). Ask the agent to bring its work up to date with main, or leave it as a branch.", "El proyecto ha cambiado en los mismos sitios desde que empezó esta ejecución (a.go, b.go, c.go y 2 más). Pide al agente que ponga su trabajo al día con main, o déjalo en una rama."},
 		{grants, es, "commands that begin with npm test", "comandos que empiezan por npm test"},
 	} {

@@ -23,10 +23,10 @@
 
 {{define "run-head"}}
   <div class="sp-bar">
-    <p class="sp-path"><a href="/agents">{{t "Agents"}}</a> / <a href="{{.PlaceURL}}" title="{{.Run.Place}}"><b>{{.Run.Place}}</b></a></p>
+    <p class="sp-path"><a href="/agents/runs">{{t "Runs"}}</a> / <a href="{{.PlaceURL}}" title="{{.Run.Place}}"><b>{{.Run.Place}}</b></a></p>
     <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{t "Details"}}</button>
     {{if .CanStop}}<form method="post" action="{{.Run.URL}}/stop" data-send><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{if eq .Run.State "queued"}}{{t "Don’t start"}}{{else}}{{t "Stop // a run"}}{{end}}</button></form>
-    {{else}}{{if eq .Run.State "saved"}}<a class="btn" href="/agents?change={{.Run.Id}}#new">{{t "Change // a saved run"}}</a>{{else}}<a class="btn" href="/agents?again={{.Run.Id}}#new">{{t "Run again"}}</a>{{end}}{{end}}
+    {{else}}{{if eq .Run.State "saved"}}<a class="btn" href="/agents/runs/new?change={{.Run.Id}}" data-dialog>{{t "Change // a saved run"}}</a>{{else}}<a class="btn" href="/agents/runs/new?again={{.Run.Id}}" data-dialog>{{t "Run again"}}</a>{{end}}{{end}}
   </div>
   <h1 class="sp-prompt" title="{{.Run.Title}}">{{.Run.Title}}</h1>
   <p class="sp-facts">
@@ -41,11 +41,11 @@
 
 {{define "run-current"}}
   {{if .Live}}<div class="transcript"><article class="bubble bubble-assistant"><p class="bubble-meta"><span class="bubble-role">{{t "Agent"}}</span></p><div class="bubble-body">{{.Live}}</div></article></div>{{end}}
-  {{with .Run.Ask}}<div class="sheet run-asks" role="group" aria-label="{{t "The agent asks"}}">{{template "run-ask" .}}</div>{{end}}
+  {{with .Need}}{{template "need" .}}{{end}}
   {{if and .Run.Ended .Run.Unsent}}<p class="run-say">{{t "The end of this conversation is still on {machine}. It comes here by itself." "machine" .Run.Machine}}</p>{{end}}
   {{if .Doing}}<p class="run-now"><span class="run-pulse"></span>{{.Doing}}</p>{{end}}
   {{with .Say}}<p class="run-say{{if .Bad}} notice is-bad{{end}}">{{.Text}}</p>{{end}}
-  {{if eq .Run.State "saved"}}<form class="run-buttons" method="post" action="{{.Run.URL}}/start" data-send>
+  {{if eq .Run.State "saved"}}<form class="btn-row" method="post" action="{{.Run.URL}}/start" data-send>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button class="btn btn-primary" type="submit">{{t "Start now"}}</button>
     <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-confirm="{{t "Delete this? What you wrote goes with it."}}">{{t "Delete"}}</button>
@@ -56,13 +56,14 @@
 <section class="run-changes" aria-label="{{t "What changed"}}">
   <header class="sheet-head"><h2>{{t "What changed"}}</h2><p>{{.Run.Changes}}</p></header>
   {{if .CanSettle}}
-    <p>{{t "{agent} worked in a copy, so your project is as it was." "agent" .Run.AgentName}}</p>
+    <p>{{if .Onto}}{{rich "Merge brings them into *{branch}*, the branch that {project} is on. Until then your project is as it was." "branch" .Onto "project" .Run.Place}}{{else}}{{t "Until you decide, your project is as it was."}}{{end}}</p>
     {{if .Run.Error}}<p class="notice is-bad">{{.Run.Error}}</p>{{end}}
-    <form class="run-buttons" method="post" action="{{.Run.URL}}/keep" data-send>
+    <form class="btn-row" method="post" action="{{.Run.URL}}/keep" data-send>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-primary" type="submit" title="{{t "Merge into the branch the project is on"}}">{{t "Keep the changes"}}</button>
-      <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">{{t "Leave on a branch"}}</button>
-      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-confirm="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
+      {{with .Onto}}<input type="hidden" name="onto" value="{{.}}">{{end}}
+      <button class="btn btn-primary" type="submit">{{if .Onto}}{{t "Merge into {branch}" "branch" .Onto}}{{else}}{{t "Merge"}}{{end}}</button>
+      <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">{{t "Keep on a branch"}}</button>
+      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-confirm="{{t "Discard these changes? They cannot come back."}}">{{t "Discard"}}</button>
     </form>
   {{else}}<p>{{.Settled}}</p>{{end}}
   {{range .Changes}}
@@ -79,13 +80,12 @@
 <form class="run-new run-reply" method="post" action="{{.Run.URL}}/reply" data-send="clear" data-draft="reply" id="reply">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{template "no-enter"}}
-  <label for="reply-body">{{t "Reply // to an agent"}}</label>
-  <textarea class="input" id="reply-body" name="body" rows="3" required placeholder="{{if .CanStop}}{{t "It reads this when it is done with what it does now"}}{{else}}{{t "Ask for more, or tell it what to change"}}{{end}}"></textarea>
-  <div class="run-buttons">
+  <label class="field" for="reply-body"><span>{{t "Reply // to an agent"}}</span>
+  <textarea class="input" id="reply-body" name="body" rows="3" required placeholder="{{if .CanStop}}{{t "It reads this when it is done with what it does now"}}{{else}}{{t "Ask for more, or tell it what to change"}}{{end}}"></textarea></label>
+  <div class="btn-row">
     <button class="btn btn-primary" type="submit" title="{{t "Ctrl+Enter"}}">{{t "Send"}}</button>
-    <div class="named" role="radiogroup" aria-label="{{t "What it may do // an agent"}}"><span aria-hidden="true">{{t "It may // before: Look, Edit, Full"}}</span><div class="seg">{{range .Reply}}{{if not .Disabled}}<label title="{{.Note}}"><input class="sr-only" type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}{{end}}</div></div>
+    {{template "pick-one" (list "freedom" (t "Access // of an agent") .Reply)}}
   </div>
-  {{with .AllowMore}}<p class="note">{{.}}</p>{{end}}
 </form>
 {{end}}{{end}}
 
@@ -93,7 +93,7 @@
   <section aria-label="{{t "Details"}}">
     <h3>{{t "Details"}}</h3>
     <dl class="facts">
-      <dt>{{t "May do // an agent, before: Look, Edit, Full"}}</dt><dd>{{.Run.FreedomName}}</dd>
+      <dt>{{t "Access // of an agent"}}</dt><dd>{{.Run.FreedomName}}</dd>
       <dt>{{t "Folder"}}</dt><dd class="mono" title="{{.Folder}}">{{.FolderShort}}</dd>
       {{if .Run.Branch}}<dt>{{t "Works on its branch"}}</dt><dd class="mono">{{.Run.Branch}}</dd>{{end}}
       <dt>{{t "Model"}}</dt><dd>{{or .Model (t "As set there // model or effort, in the settings of the agent")}}</dd>

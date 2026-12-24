@@ -417,7 +417,7 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 	} else if st.Problem != "" {
 		fmt.Fprintf(w, "%s The runner is on, but: %s\n", render.StyleWarning.Render("!"), st.Problem)
 	} else {
-		fmt.Fprintf(w, "%s The runner is on. Start something on the Agents page, or here: prosa run \"…\"\n", ok)
+		fmt.Fprintf(w, "%s The runner is on. Start something under Agents in the panel, or here: prosa run \"…\"\n", ok)
 	}
 	fmt.Fprintln(w, "\nAgents")
 	if len(agents) == 0 {
