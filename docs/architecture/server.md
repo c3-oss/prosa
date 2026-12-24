@@ -52,7 +52,7 @@ Default: `PROSA_LISTEN_ADDR=:7070`. `/healthz` answers 200 while the server runs
 | `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ConfirmRaw`, `ListChildren` | Session CRUD + reconcile |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
-| `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState` | Where the raw files are. Owner only |
+| `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState`, `SetStorageRoutine`, `AcceptStorageLoss` | Where the raw files are. Owner only |
 | `HealthService` | standard gRPC health | Liveness probe |
 
 Proto in `proto/prosa/v1/`. Generated Go in `gen/go/prosa/v1/`, committed.
