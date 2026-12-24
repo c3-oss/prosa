@@ -79,7 +79,7 @@
 
   document.addEventListener('pointerdown', ev => {
     if (ev.button || ev.pointerType === 'touch') return;
-    const face = ev.target.closest('[data-only]'), card = ev.target.closest('.board-card');
+    const face = ev.target.closest('.board-face'), card = ev.target.closest('.board-card');
     if (face) drag = { face, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
     else if (card && !ev.target.closest('button, .face-pick')) drag = { card, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
   });
@@ -130,7 +130,7 @@
   }
 
   async function give({ face, takes: card }) {
-    const body = new URLSearchParams({ csrf: board().querySelector('[name="csrf"]').value, agent: face.dataset.only, on: 'yes' });
+    const body = new URLSearchParams({ csrf: board().querySelector('[name="csrf"]').value, agent: face.dataset.agent, on: 'yes' });
     const answer = await fetch(card.querySelector('.board-open').getAttribute('href') + '/assign', {
       method: 'POST', redirect: 'manual', headers: { 'HX-Request': 'true' }, body,
     }).catch(() => null);
@@ -266,20 +266,20 @@
   let only = '';
 
   function narrow() {
-    board().querySelectorAll('[data-only]').forEach(face => { face.ariaPressed = String(face.dataset.only === only); });
+    board().querySelectorAll('.board-face').forEach(face => { face.ariaPressed = String(face.dataset.agent === only); });
     board().querySelectorAll('.board-card').forEach(card => { card.classList.toggle('is-out', !!only && !card.dataset.who.split(' ').includes(only)); });
   }
 
   document.addEventListener('click', ev => {
-    const face = ev.target.closest('[data-only]');
+    const face = ev.target.closest('.board-face');
     if (!face) return;
-    only = only === face.dataset.only ? '' : face.dataset.only;
+    only = only === face.dataset.agent ? '' : face.dataset.agent;
     narrow();
     say(only ? t('Only the cards of {agent}.', { agent: face.dataset.name }) : t('All cards.'));
   });
 
   // --- a new card, in its column ---------------------------------------------------------------
-  const formOf = column => board().querySelector('[data-col="' + column + '"] .board-new');
+  const formOf = column => board().querySelector(`[data-col="${column}"] .board-new`);
 
   function write(column) {
     const form = formOf(column);

@@ -42,4 +42,4 @@
 </details>{{end}}
 
 {{/* board-crew are the agents. One that is pressed shows only its cards. Dot is a boardHead. */}}
-{{define "board-crew"}}{{range .Crew}}<button class="board-face" type="button" data-only="{{.ID}}" data-name="{{.Name}}" aria-pressed="false" aria-label="{{.Says}}" title="{{.Says}}">{{.Face}}{{if .Busy}}<span class="run-pulse"></span>{{end}}</button>{{end}}{{if .More}}<a class="link-btn" href="/agents">{{t "{n} more // agents" "n" .More}}</a>{{end}}{{end}}
+{{define "board-crew"}}{{range .Crew}}<button class="board-face" type="button" data-agent="{{.ID}}" data-name="{{.Name}}" aria-pressed="false" aria-label="{{.Says}}" title="{{.Says}}">{{.Face}}{{if .Busy}}<span class="run-pulse"></span>{{end}}</button>{{end}}{{if .More}}<a class="link-btn" href="/agents">{{t "{n} more // agents" "n" .More}}</a>{{end}}{{end}}

@@ -192,7 +192,7 @@ func TestBoardHasItsFiveColumns(t *testing.T) {
 	require.Contains(t, body, "Name the &lt;hero&gt;")
 	require.Contains(t, body, "39 more", "old cards are a click away")
 	require.Contains(t, body, "<span>Help Rook</span>", "the card says what it needs")
-	require.Contains(t, body, `data-only="a2"`, "every agent can go on a card")
+	require.Contains(t, body, `data-agent="a2"`, "every agent can go on a card")
 }
 
 func TestBoardsOpensTheOneThatChangedLast(t *testing.T) {
