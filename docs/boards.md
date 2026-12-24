@@ -42,7 +42,8 @@ shows one column at a time.
 A move starts nothing and stops nothing.
 
 You can delete a card when no agent works on it and its changes are decided. One that lends
-its limits to cards that agents made goes after them.
+its limits to cards that agents made goes after them. If its machine is gone for good, take
+the machine off the list. Then you can stop what it had and discard its changes from here.
 
 ## Assign it to agents
 

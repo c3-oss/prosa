@@ -786,12 +786,14 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	case c.Review != runs.ReviewOpen:
 		return refused("there are no changes to settle")
 	}
-	device, run := c.copyOn, ""
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM runs WHERE card_id = $1 AND device_id = $2 ORDER BY updated_at DESC LIMIT 1), '')`, c.id, device).Scan(&run); err != nil {
+	device, run, folder := c.copyOn, "", ""
+	if err := tx.QueryRow(ctx, `SELECT id, folder FROM runs WHERE card_id = $1 AND device_id = $2 ORDER BY updated_at DESC LIMIT 1`, c.id, device).Scan(&run, &folder); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	if there, err := stays(ctx, tx, device); err != nil {
 		return err
+	} else if !there && action == runs.OrderDiscard {
+		return h.discardUnheard(ctx, tx, c, who)
 	} else if !there {
 		return takesNoRuns()
 	}
@@ -802,6 +804,9 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	if err := who.mayUse(m); err != nil {
 		return err
 	}
+	if action == runs.OrderKeep && onto == "" {
+		onto = branchAt(m, folder)
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, onto, asked_by) VALUES ($1, $2, $3, $4, $5)`, c.id, device, action, onto, who.by); err != nil {
 		return err
 	}
@@ -809,6 +814,52 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 		return err
 	}
 	return tellMachine(ctx, tx, device, run)
+}
+
+// discardUnheard lets go of changes on a machine that is off the list, so that they
+// do not hold the card for ever. If it comes back, it finds the order there.
+func (h *BoardsHandler) discardUnheard(ctx context.Context, tx pgx.Tx, c *card, who actor) error {
+	if err := who.mayUse(&prosav1.Machine{DeviceId: c.copyOn, Name: "this machine"}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, asked_by) VALUES ($1, $2, $3, $4)`, c.id, c.copyOn, runs.OrderDiscard, who.by); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cards SET review = $2, problem = '', live = FALSE, updated_at = NOW() WHERE id = $1`, c.id, runs.ReviewDiscarded); err != nil {
+		return err
+	}
+	if _, err := note(ctx, tx, c.id, "settled", who, "", noteData{To: runs.OrderDiscard}, ""); err != nil {
+		return err
+	}
+	return h.rule(ctx, tx, c.id)
+}
+
+// undecided gives decisions back that a machine did not get to before it was
+// taken off the list.
+func (h *RunsHandler) undecided(ctx context.Context, tx pgx.Tx, device string) error {
+	const why = "The machine with these changes was taken off the list before it did this."
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM cards WHERE id IN (SELECT card_id FROM card_orders WHERE device_id = $1 AND done_at IS NULL) AND settling <> '' ORDER BY id FOR UPDATE
+	`, device)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, `UPDATE card_orders SET done_at = NOW() WHERE card_id = $1 AND done_at IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cards SET settling = '', problem = $2, updated_at = NOW() WHERE id = $1`, id, why); err != nil {
+			return err
+		}
+		if err := h.rule(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func lower(s string) string {
@@ -1075,6 +1126,10 @@ func (h *RunsHandler) halt(ctx context.Context, tx pgx.Tx, c *card, kind, text, 
 // decides it. It runs after every start, stop and report, and also when a machine
 // says late what became of something. docs/architecture/boards.md has it as a table.
 func (h *RunsHandler) rule(ctx context.Context, tx pgx.Tx, id int64) error {
+	// A machine may still have to say something about a card that was deleted.
+	if there, err := onBoard(ctx, tx, id); err != nil || !there {
+		return err
+	}
 	c, err := h.card(ctx, tx, id)
 	if err != nil {
 		return err
@@ -1398,6 +1453,9 @@ func (h *RunsHandler) lateCards(ctx context.Context, tx pgx.Tx, device string, a
 
 // haltFor stops a card over something that its machine did or did not do.
 func (h *RunsHandler) haltFor(ctx context.Context, tx pgx.Tx, id int64, why string) error {
+	if there, err := onBoard(ctx, tx, id); err != nil || !there {
+		return err
+	}
 	c, err := h.card(ctx, tx, id)
 	if err != nil {
 		return err
@@ -1579,24 +1637,35 @@ func lockWaitingCards(ctx context.Context, tx pgx.Tx, device string) error {
 }
 
 func onBoard(ctx context.Context, tx pgx.Tx, id int64) (there bool, err error) {
-	err = tx.QueryRow(ctx, `SELECT removed_at IS NULL FROM cards WHERE id = $1`, id).Scan(&there)
+	err = tx.QueryRow(ctx, `SELECT c.removed_at IS NULL AND b.removed_at IS NULL FROM cards c JOIN boards b ON b.id = c.board_id WHERE c.id = $1`, id).Scan(&there)
 	return there, err
 }
 
 // backOnBoard brings a deleted card back when its machine turns out to have work
-// that nobody knew about: one of these messages, or any without them. It says
-// whether the card is there.
+// that nobody knew about: one of these messages, or any without them. Its board
+// comes along, unless the project has a new one. It says whether the card is there.
 func (h *RunsHandler) backOnBoard(ctx context.Context, tx pgx.Tx, id int64, messages []int64) (bool, error) {
 	there, err := onBoard(ctx, tx, id)
 	if err != nil || there {
 		return there, err
 	}
+	var unknown bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM run_messages m JOIN runs r ON r.id = m.run_id
+			WHERE r.card_id = $1 AND m.outcome = 'interrupted' AND m.started_at IS NULL AND ($2::bigint[] IS NULL OR m.id = ANY($2)))
+	`, id, messages).Scan(&unknown); err != nil || !unknown {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE boards b SET removed_at = NULL WHERE id = (SELECT board_id FROM cards WHERE id = $1) AND removed_at IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM boards o WHERE o.removed_at IS NULL AND (b.remote <> '' AND o.remote = b.remote OR b.remote = '' AND b.folder <> '' AND o.device_id = b.device_id AND o.folder = b.folder))
+	`, id); err != nil {
+		return false, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE cards SET removed_at = NULL, halt = '', halt_text = '', halt_agent = NULL, placed_by_you = FALSE
-		WHERE id = $1 AND EXISTS (
-			SELECT 1 FROM run_messages m JOIN runs r ON r.id = m.run_id
-			WHERE r.card_id = $1 AND m.outcome = 'interrupted' AND m.started_at IS NULL AND ($2::bigint[] IS NULL OR m.id = ANY($2)))
-	`, id, messages)
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM boards WHERE id = cards.board_id AND removed_at IS NULL)
+	`, id)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}

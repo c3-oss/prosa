@@ -165,6 +165,8 @@ var problems = sayings(
 	i18n.Msg("Your last message was not sent, because it waited for its machine for more than 12 hours."),
 	i18n.Msg("This waited for its machine for more than 12 hours, so it did not start by itself."),
 	i18n.Msg("The machine that this waited for was taken off the list, so it did not start."),
+	i18n.Msg("The machine with these changes was taken off the list before it did this."),
+	i18n.Msg("Its machine is not on the list any more, so nobody knows how this ended."),
 	i18n.Msg("Your last message was not sent, because its machine was taken off the list."),
 	i18n.Msg("This was on its way when its machine was taken off the list. It may have started there, so look there before you ask for it again."),
 	i18n.Msg("This was sent more than 12 hours ago, and its machine did not say that it has it. It may have started there, so look there before you ask for it again."),

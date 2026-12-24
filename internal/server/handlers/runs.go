@@ -946,12 +946,34 @@ func stopRun(ctx context.Context, tx pgx.Tx, run *prosav1.Run, who asker) error 
 		return err
 	}
 	if sent > 0 {
-		return orderRun(ctx, tx, run, runs.OrderStop, "Stopping", "", who)
+		if err := orderRun(ctx, tx, run, runs.OrderStop, "Stopping", "", who); err != nil {
+			return err
+		}
+		there, err := stays(ctx, tx, run.DeviceId)
+		if err != nil || there {
+			return err
+		}
+		return unheard(ctx, tx, run.Id)
 	}
 	if run.State != runs.Queued && run.State != runs.Saved {
 		return refused("this run is not working")
 	}
 	_, err := tx.Exec(ctx, `UPDATE runs SET state = 'stopped', activity = '', finished_at = NOW(), updated_at = NOW() WHERE id = $1`, run.Id)
+	return err
+}
+
+// unheard ends work that was stopped on a machine that is off the list, as work
+// that got lost on the way. What the machine says when it comes back counts.
+func unheard(ctx context.Context, tx pgx.Tx, run string) error {
+	const why = "Its machine is not on the list any more, so nobody knows how this ended."
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_messages SET outcome = 'interrupted', error = $2, started_at = NULL, finished_at = NOW() WHERE run_id = $1 AND outcome = ''
+	`, run, why); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE runs SET state = 'interrupted', error = $2, activity = '', question = NULL, finished_at = NOW(), updated_at = NOW() WHERE id = $1
+	`, run, why)
 	return err
 }
 

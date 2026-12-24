@@ -112,7 +112,7 @@ func (h *RunnerHandler) acknowledge(ctx context.Context, device string, keys []s
 		for _, m := range messages {
 			var card int64
 			err := tx.QueryRow(ctx, `
-				SELECT c.id FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = r.card_id WHERE m.id = $1 AND r.device_id = $2 AND c.removed_at IS NOT NULL
+				SELECT c.id FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = r.card_id JOIN boards b ON b.id = c.board_id WHERE m.id = $1 AND r.device_id = $2 AND (c.removed_at IS NOT NULL OR b.removed_at IS NOT NULL)
 			`, m, device).Scan(&card)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
@@ -320,7 +320,10 @@ func (h *RunsHandler) takeOff(ctx context.Context, tx pgx.Tx, device string) err
 	if err := putAside(ctx, tx, device, 0, why, "Your last message was not sent, because its machine was taken off the list."); err != nil {
 		return err
 	}
-	return h.lateCards(ctx, tx, device, 0, why)
+	if err := h.lateCards(ctx, tx, device, 0, why); err != nil {
+		return err
+	}
+	return h.undecided(ctx, tx, device)
 }
 
 // tooOld puts aside what waited too long.

@@ -908,6 +908,8 @@ var esES = &Locale{
 		"Your last message was not sent, because the run ended before it.":                                               "Tu último mensaje no se envió, porque la ejecución terminó antes.",
 		"Your last message was not sent, because it waited for its machine for more than 12 hours.":                      "Tu último mensaje no se envió, porque esperó a su máquina más de 12 horas.",
 		"This waited for its machine for more than 12 hours, so it did not start by itself.":                             "Esto esperó a su máquina más de 12 horas, así que no empezó solo.",
+		"The machine with these changes was taken off the list before it did this.":                                      "La máquina con estos cambios se quitó de la lista antes de hacer esto.",
+		"Its machine is not on the list any more, so nobody knows how this ended.":                                       "La máquina ya no está en la lista, así que nadie sabe cómo terminó esto.",
 		"The machine that this waited for was taken off the list, so it did not start.":                                  "La máquina que esto esperaba se quitó de la lista, así que no empezó.",
 		"Your last message was not sent, because its machine was taken off the list.":                                    "Tu último mensaje no se envió, porque la máquina se quitó de la lista.",
 		"It did not work, and nobody said why.":                                                                          "No ha funcionado, y nadie ha dicho por qué.",

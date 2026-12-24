@@ -220,7 +220,8 @@ Merging changes the code of a person, so it says what it does and does only that
 
 - **The branch goes along.** The page names the branch that the project is on, and the order
   carries that name (`onto`). The machine compares it at the moment of merging. When the
-  project is on another branch by then, nothing is merged and the card says so.
+  project is on another branch by then, nothing is merged and the card says so. A decision
+  that names no branch, as from the terminal, gets the one that the machine reported last.
 - **A failed merge leaves everything as it was.** The machine tries it first and undoes the try.
   The changes stay open for a decision.
 - **The card says "merged" when the machine did it**, and by whom it was decided.
@@ -243,6 +244,17 @@ Migration `0042_boards`:
 
 A board that is deleted stays in the table, and its cards with it. Its project can have a new
 one. Deleting is refused while an agent works there or changes wait for a decision.
+
+A machine may still have something to say about what was deleted. Its reports are taken, and
+nothing starts from them. When it turns out to have work that nobody knew of, the card comes
+back, and so does its board unless the project has a new one. Then the work goes on under
+**Runs**, where it can be stopped.
+
+A machine that is taken off the list holds nothing for ever: **Stop** ends its work at once
+as interrupted, a decision that it had not carried out is open again, and **Discard** works
+without it. When the machine comes back, it gets the stop and the discard, and what it says
+about the work counts. An agent that is deleted stays on the cards where it worked, and a
+start passes over it.
 
 A board belongs to the project with the same repository or folder. So there is one kind
 of project, and its page has the board. One that has no folder yet is only a board,

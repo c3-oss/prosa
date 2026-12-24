@@ -895,12 +895,15 @@ func (h *BoardsHandler) MoveCard(ctx context.Context, req *connect.Request[prosa
 			return err
 		}
 		if who.run == nil {
-			// Whoever takes a card out of Blocked has seen why it was there.
+			// Whoever takes a card out of Blocked has seen why it was there. Nobody
+			// else starts then, also when a last turn is still open.
+			left := was == boards.Blocked && msg.Column != was
+			ends := left && (!c.active || c.halt != "")
 			_, err = tx.Exec(ctx, `
 				UPDATE cards SET placed_by_you = TRUE, halt = CASE WHEN $2 THEN '' ELSE halt END, halt_text = CASE WHEN $2 THEN '' ELSE halt_text END,
-				       start = CASE WHEN $2 AND $3 THEN NULL ELSE start END WHERE id = $1
-			`, id, was == boards.Blocked && msg.Column != was, !c.active)
-			if err == nil && was == boards.Blocked && msg.Column != was && !c.active {
+				       start = CASE WHEN $2 AND $3 THEN NULL ELSE start END, live = live AND NOT $4 WHERE id = $1
+			`, id, left, !c.active, ends)
+			if err == nil && ends {
 				err = endOrder(ctx, tx, id)
 			}
 		}

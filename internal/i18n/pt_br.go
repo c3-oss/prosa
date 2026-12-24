@@ -900,6 +900,8 @@ var ptBR = &Locale{
 		"Your last message was not sent, because the run ended before it.":                                               "Sua última mensagem não foi enviada, porque a execução terminou antes dela.",
 		"Your last message was not sent, because it waited for its machine for more than 12 hours.":                      "Sua última mensagem não foi enviada, porque esperou pela máquina por mais de 12 horas.",
 		"This waited for its machine for more than 12 hours, so it did not start by itself.":                             "Isto esperou pela máquina por mais de 12 horas, então não começou sozinho.",
+		"The machine with these changes was taken off the list before it did this.":                                      "A máquina com estas mudanças foi tirada da lista antes de fazer isto.",
+		"Its machine is not on the list any more, so nobody knows how this ended.":                                       "A máquina não está mais na lista, então ninguém sabe como isto terminou.",
 		"The machine that this waited for was taken off the list, so it did not start.":                                  "A máquina que isto esperava foi tirada da lista, então não começou.",
 		"Your last message was not sent, because its machine was taken off the list.":                                    "Sua última mensagem não foi enviada, porque a máquina foi tirada da lista.",
 		"It did not work, and nobody said why.":                                                                          "Não funcionou, e ninguém disse por quê.",

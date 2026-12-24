@@ -1187,6 +1187,185 @@ func TestLowerLimitsCountForWhoWaits(t *testing.T) {
 	require.Equal(t, boards.Blocked, c.Column)
 }
 
+func (l *boardLab) removeBoard() error {
+	_, err := l.boards.RemoveBoard(l.ctx, connect.NewRequest(&prosav1.RemoveBoardRequest{Id: "shop", AskedBy: "Marlow"}))
+	return err
+}
+
+func TestADeletedBoardComesBackWithWorkThatNobodyKnewOf(t *testing.T) {
+	for _, first := range []string{"key", "run", "card"} {
+		t.Run("the "+first+" first", func(t *testing.T) {
+			l := newBoardLab(t)
+			ref := l.newCard("Rooms")
+			require.NoError(t, l.give(ref, limits(), "Builder now"))
+			o := l.poll(t)[0]
+			l.older("13 hours")
+			require.Empty(t, l.poll(t))
+			require.NoError(t, l.removeBoard())
+			switch first {
+			case "key":
+				l.poll(t, o.Key)
+			case "run":
+				l.began(o)
+				require.Equal(t, runs.Running, l.read(ref).Card.Agents[0].State)
+			}
+			l.changed(ref, runs.ReviewOpen, "")
+			l.ends(o, runs.Done, "Done.", 0.1)
+			c := l.read(ref).Card
+			require.Equal(t, boards.Blocked, c.Column)
+			require.Contains(t, c.WaitsText, "the card is back")
+			require.NoError(t, l.control(ref, runs.OrderKeep))
+		})
+	}
+
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.poll(t)[0]
+	l.older("13 hours")
+	require.Empty(t, l.poll(t))
+	require.NoError(t, l.removeBoard())
+	_, err := l.boards.SaveBoard(l.ctx, connect.NewRequest(&prosav1.SaveBoardRequest{Name: "Shop again", DeviceId: "studio", Folder: "/w/shop"}))
+	require.NoError(t, err)
+	l.began(o)
+	_, err = l.boards.GetCard(l.ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: ref}))
+	require.Error(t, err, "the project has another board now")
+	require.Equal(t, runs.Running, l.get(t, o.Run.Id).Run.State, "and the work is still there to see")
+	_, err = l.owner.ControlRun(l.ctx, connect.NewRequest(&prosav1.ControlRunRequest{Id: o.Run.Id, Action: runs.OrderStop, AskedBy: "Marlow"}))
+	require.NoError(t, err, "and to stop")
+	stop := l.poll(t)
+	require.Len(t, stop, 1)
+	require.Equal(t, runs.OrderStop, stop[0].Kind)
+	l.ends(o, runs.Stopped, "", 0.1)
+	require.Empty(t, l.poll(t, stop[0].Key))
+}
+
+func TestWhatIsDeletedDoesNotHoldItsMachineBack(t *testing.T) {
+	for _, what := range []string{"card", "board"} {
+		t.Run(what, func(t *testing.T) {
+			l := newBoardLab(t)
+			ref := l.newCard("Rooms")
+			require.NoError(t, l.give(ref, limits(), "Builder now"))
+			o := l.start()
+			require.NoError(t, l.control(ref, runs.OrderStop))
+			stop := l.poll(t)
+			require.Len(t, stop, 1)
+			l.ends(o, runs.Stopped, "", 0.1) // before it says that it has the order
+			if what == "card" {
+				require.NoError(t, l.control(ref, "remove"))
+			} else {
+				require.NoError(t, l.removeBoard())
+			}
+			require.Empty(t, l.poll(t, stop[0].Key))
+		})
+	}
+}
+
+func TestAMachineOffTheListHoldsNoCardForEver(t *testing.T) {
+	l := newBoardLab(t)
+	works, waits := l.newCard("Rooms"), l.newCard("Doors")
+	require.NoError(t, l.give(waits, limits(), "Builder now"))
+	o := l.start()
+	l.changed(waits, runs.ReviewOpen, "")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.NoError(t, l.give(works, limits(), "Builder now", "Reviewer after"))
+	o = l.start()
+	require.NoError(t, l.control(waits, runs.OrderKeep))
+	l.forget()
+
+	require.ErrorContains(t, l.control(works, "remove"), "at work")
+	require.NoError(t, l.control(works, runs.OrderStop))
+	c := l.read(works).Card
+	require.Equal(t, runs.Interrupted, c.Agents[0].State)
+	require.Contains(t, c.Agents[0].Error, "nobody knows how this ended")
+	require.False(t, c.Agents[1].Waits)
+
+	c = l.read(waits).Card
+	require.Empty(t, c.Settling, "the decision is open again")
+	require.Contains(t, c.Problem, "before it did this")
+	require.Error(t, l.control(waits, runs.OrderKeep), "nobody can merge without the machine")
+	require.NoError(t, l.control(waits, runs.OrderDiscard))
+	require.Equal(t, runs.ReviewDiscarded, l.read(waits).Card.Review)
+	require.NoError(t, l.control(waits, "remove"))
+
+	// What it says when it comes back counts.
+	orders := l.poll(t)
+	kinds := []string{}
+	for _, one := range orders {
+		kinds = append(kinds, one.Kind)
+	}
+	require.ElementsMatch(t, []string{runs.OrderStop, runs.OrderDiscard}, kinds, "and it never merges")
+	l.ends(o, runs.Stopped, "", 0.3)
+	require.Equal(t, runs.Stopped, l.read(works).Card.Agents[0].State)
+	require.InDelta(t, 0.3, l.read(works).Card.SpentUsd, 0.001)
+	require.NoError(t, l.control(works, "remove"))
+	require.NoError(t, l.removeBoard())
+}
+
+func TestAMergeWithoutABranchGoesWhereTheProjectWas(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.changed(ref, runs.ReviewOpen, "")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.NoError(t, l.control(ref, runs.OrderKeep))
+	require.Equal(t, "main", l.poll(t)[0].Onto)
+}
+
+func TestWhoTakesACardOutOfBlockedStartsNobody(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	o := l.start()
+	_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Which size?"}))
+	require.NoError(t, err)
+	require.Equal(t, boards.Blocked, l.read(ref).Card.Column)
+	l.move(ref, boards.Todo) // while the agent still writes its last words
+	l.ends(o, runs.Done, "I need the size.", 0.1)
+	require.Empty(t, l.poll(t))
+	c := l.read(ref).Card
+	require.Equal(t, boards.Todo, c.Column)
+	require.False(t, c.Agents[1].Waits)
+	require.NoError(t, l.press(ref, runs.OrderStart, "again"))
+	require.Len(t, l.poll(t), 1, "and a start works as always")
+}
+
+func TestARenamedAgentIsStillTheOneThatIsStuck(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Rooms")
+	require.NoError(t, l.give(ref, limits(), "Scout now", "Builder after"))
+	l.ends(l.start(), runs.Done, "Looked.", 0.1)
+	o := l.start()
+	_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Which size?"}))
+	require.NoError(t, err)
+	l.ends(o, runs.Done, "I need the size.", 0.1)
+	l.builder.Name = "Carpenter"
+	_, err = l.crew.SaveAgent(l.ctx, connect.NewRequest(&prosav1.SaveAgentRequest{Agent: l.builder}))
+	require.NoError(t, err)
+
+	c := l.read(ref).Card
+	require.Equal(t, l.builder.Id, c.WaitsAgentId)
+	require.True(t, boards.Waits(c, c.Agents[1]))
+	require.NoError(t, l.press(ref, runs.OrderStart, "again"))
+	require.Equal(t, "Carpenter", l.start().Run.AgentName)
+}
+
+func TestAStartPassesOverADeletedAgent(t *testing.T) {
+	l := newBoardLab(t)
+	ref, alone := l.newCard("Rooms"), l.newCard("Doors")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	l.ends(l.start(), runs.Failed, "", 0.1)
+	require.NoError(t, l.give(alone, limits(), "Builder now"))
+	l.ends(l.start(), runs.Failed, "", 0.1)
+	_, err := l.crew.RemoveAgent(l.ctx, connect.NewRequest(&prosav1.RemoveAgentRequest{Id: l.builder.Id}))
+	require.NoError(t, err)
+	require.True(t, l.read(ref).Card.Agents[0].Removed)
+	require.NoError(t, l.press(ref, runs.OrderStart, "again"))
+	require.Equal(t, "Reviewer", l.start().Run.AgentName)
+	require.ErrorContains(t, l.press(alone, runs.OrderStart, "alone"), "assign an agent")
+}
+
 func TestADeletedCardComesBackWithWorkThatNobodyKnewOf(t *testing.T) {
 	for _, first := range []string{"run", "card"} {
 		t.Run("the "+first+" first", func(t *testing.T) {
