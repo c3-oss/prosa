@@ -840,6 +840,16 @@
     padding: 16px 16px 0;
   }
 
+  /* One line until somebody writes, so that the conversation has the room. */
+  .card-say:not(:focus-within, :has(.btn-primary)) textarea:placeholder-shown {
+    min-height: 40px;
+    height: 40px;
+  }
+
+  .card-say:not(:focus-within, :has(.btn-primary)) textarea:placeholder-shown ~ .btn-row {
+    display: none;
+  }
+
   .card-page .sp-main > .card-say {
     margin-inline: -16px;
     padding: 10px 16px calc(12px + env(safe-area-inset-bottom));

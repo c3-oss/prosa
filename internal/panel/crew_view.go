@@ -66,14 +66,14 @@ type starterView struct {
 	Current          bool
 }
 
-// starterViews are the starting points, and an empty form as the last. The words
+// starterViews are the starting points, after an empty form. The words
 // above are whole sentences, which a line in a list does without.
 func starterViews(l *i18n.Locale, current string) []starterView {
-	out := make([]starterView, 0, len(starters)+1)
+	out := append(make([]starterView, 0, len(starters)+1), starterView{Name: l.T("From scratch // a new agent"), About: l.T("An empty page"), URL: "/agents/new", Current: current == ""})
 	for _, s := range starters {
 		out = append(out, starterView{Name: l.T(s.name), About: strings.TrimSuffix(l.T(s.about), "."), Face: faceOf(s.face, ""), URL: "/agents/new?from=" + s.id, Current: s.id == current})
 	}
-	return append(out, starterView{Name: l.T("From scratch // a new agent"), About: l.T("An empty page"), URL: "/agents/new", Current: current == ""})
+	return out
 }
 
 func starterAgent(l *i18n.Locale, id string) *prosav1.Agent {

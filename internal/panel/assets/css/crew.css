@@ -15,8 +15,12 @@
 }
 
 /* --- all of them --- */
+.things.crew {
+  --face: 40px;
+}
+
 .crew .thing .avatar {
-  --size: 40px;
+  --size: var(--face);
 }
 
 .things.crew tbody th {
@@ -162,9 +166,10 @@
 }
 
 .versions a {
-  display: flex;
-  gap: 10px;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  align-items: baseline;
   padding: 6px 10px;
   border-radius: var(--radius);
   color: var(--text-1);
@@ -187,8 +192,7 @@
 }
 
 .versions small {
-  display: block;
-  padding: 0 10px 6px;
+  grid-column: 1 / -1;
 }
 
 /* --- its skills --- */

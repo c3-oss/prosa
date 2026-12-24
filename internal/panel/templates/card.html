@@ -5,7 +5,7 @@
   <a class="board-open" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}" draggable="false" aria-describedby="board-keys">{{.Title}}</a>
   {{if .Go}}<a class="board-need{{if .Bad}} is-bad{{end}}" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}" draggable="false"><span>{{.Go}}</span>{{template "i-right"}}</a>{{else if .Now}}<p class="board-now"><span class="run-pulse"></span><span>{{.Now}}</span>{{with .Since}}<time>{{.}}</time>{{end}}</p>{{end}}
   <p class="board-foot">
-    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="card" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{t "Assigned: {agents}. Change" "agents" .Faces.Names}}{{else}}{{t "Assign agents"}}{{end}}" draggable="false">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a>
+    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="card" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{.Faces.Names}}. {{t "Change // a button"}}{{else}}{{t "Assign agents"}}{{end}}" draggable="false">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a>
     {{if .Comments}}<span class="board-talk" title="{{n .Comments "{n} comment|{n} comments"}}">{{template "i-comment"}}{{grouped .Comments}}</span>{{end}}
   </p>
   {{if .Start}}<form class="board-start" method="post" action="{{.URL}}/start" data-send="clear"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit" title="{{.Start}}" aria-label="{{t "Start // agents on a card"}}: {{.Start}}">{{t "Start // agents on a card"}}</button></form>{{end}}
@@ -38,7 +38,7 @@
   </div>
   <h2 class="sp-prompt">{{.Title}}</h2>
   <div class="card-brief">{{template "card-status" .}}
-    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="brief" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{t "Assigned: {agents}. Change" "agents" .Faces.Names}}{{else}}{{t "Assign agents"}}{{end}}">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a></div>
+    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="brief" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{.Faces.Names}}. {{t "Change // a button"}}{{else}}{{t "Assign agents"}}{{end}}">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a></div>
 {{end}}
 
 {{/* card-status moves a card to another column as soon as one is chosen. */}}

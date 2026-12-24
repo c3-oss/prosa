@@ -163,9 +163,9 @@ func newSeatLine(l *i18n.Locale, csrf string, c *prosav1.Card, at int) seatLine 
 	case a.State == runs.Failed || a.State == runs.Interrupted:
 		out.Bad, out.Now = true, l.T("Failed // a run")
 	case a.State == runs.Stopped:
-		out.Now = l.T("Stopped // a run")
+		out.Now = l.T("Stopped // an agent on a card")
 	case a.State == runs.Done:
-		out.Now = l.T("Done // a run")
+		out.Now = l.T("Done // an agent on a card")
 	default:
 		out.Now = l.T("Not started // an agent on a card")
 	}

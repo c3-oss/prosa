@@ -782,8 +782,13 @@
     color: var(--text-2);
   }
 
-  .things tr:has(.thing .avatar) td:nth-child(2) {
-    margin-left: 44px;
+  /* What is known about it stands below its name. */
+  .things tbody tr:has(.thing .avatar) {
+    padding-left: calc(var(--face, 32px) + 12px);
+  }
+
+  .things tr .thing:has(.avatar) {
+    margin-left: calc(-12px - var(--face, 32px));
   }
 
   .things tbody td[data-name]::before {

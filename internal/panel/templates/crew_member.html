@@ -51,7 +51,7 @@
     {{if not .Removed}}<div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="{{.URL}}/instructions">{{t "Discard"}}</a></div>{{end}}
   </form>
   <aside class="aside"><section><h2>{{t "Versions"}}</h2>
-    <ol class="versions" data-more="8">{{range .Versions}}<li><a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}} title="{{.By}}, {{.Via}}">{{t "Version {n}" "n" .N}} <time title="{{.WhenFull}}">{{.When}}</time></a>{{with .Changed}}<small>{{.}}</small>{{end}}</li>{{end}}</ol>
+    <ol class="versions" data-more="8">{{range .Versions}}<li><a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}} title="{{.By}}, {{.Via}}">{{t "Version {n}" "n" .N}} <time title="{{.WhenFull}}">{{.When}}</time>{{with .Changed}} <small>{{.}}</small>{{end}}</a></li>{{end}}</ol>
   </section></aside>
 </div>
 {{end}}

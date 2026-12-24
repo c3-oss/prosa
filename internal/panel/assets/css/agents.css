@@ -473,6 +473,11 @@
 }
 
 @media (max-width: 760px) {
+  .need-on {
+    flex-basis: 100%;
+    order: 1;
+  }
+
   .run-fields,
   .run-settings .ticks {
     grid-template-columns: minmax(0, 1fr);
