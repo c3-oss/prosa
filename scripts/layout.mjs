@@ -124,7 +124,7 @@ function measure(wide) {
     const { clip, scrolls, layer } = around(el);
     if (clip) {
       const edge = clip.getBoundingClientRect();
-      if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
+      if (edge.width <= 1 || box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
       if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
     } else if (!scrolls && (box.right > wide + 1 || !layer && box.left < margin - 1.5)) say('outside', el);
     const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');

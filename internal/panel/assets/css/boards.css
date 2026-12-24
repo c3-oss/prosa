@@ -654,6 +654,10 @@
   field-sizing: content;
 }
 
+.card-say .btn-row > small {
+  align-self: center;
+}
+
 .ask-menu .menu-pop {
   top: auto;
   bottom: calc(100% + 4px);
