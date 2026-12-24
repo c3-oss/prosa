@@ -120,10 +120,11 @@ before goes after the commit. So the row, its hash and its transcript always
 belong together, also when a push fails, its client hangs up or two servers take
 pushes of one session. The new object is on the list of files to remove before its
 upload begins, due in a day, and the transaction that saves the session takes it off.
-A push that fails makes it due at once, or in a minute when the upload itself failed,
-because the storage may still be saving it. When the answer to the commit is lost, the
-push asks Postgres which object the row names. So an object is never in the storage
-without a row or an entry on the list, wherever a server stops.
+A push that fails after the upload makes it due at once. When the upload itself fails,
+the entry stays as it is, because the storage may still be saving the object. When the
+answer to the commit is lost, the push asks Postgres which object the row names. So an
+object is never in the storage without a row or an entry on the list, wherever a server
+stops.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -288,8 +289,10 @@ not do stays in `raw_removals`:
 - Whatever takes the name of a file away puts it on this list in the same transaction:
   a push that replaces the file of a session, and deleting sessions. The request then
   removes files for two seconds, and the server goes on with the rest.
-- A new file is on the list before its upload, for a day ahead. A push that takes
-  longer is refused when it saves the session, and the device sends it again.
+- A new file is on the list before its upload, for a day ahead.
+- The server counts a try before it removes a file, and a push takes only a file without
+  a try off the list. So one row decides between the two: the session has its file, or
+  the push is refused and the device sends it again.
 - Every file is tried on its own. One that fails waits a minute, then two, then
   four, up to six hours, and is in the way of no other.
 - A file leaves the list only when the storage says that it is gone. One in a bucket

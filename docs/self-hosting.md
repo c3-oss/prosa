@@ -254,17 +254,22 @@ working. Take a backup first: who had what is not kept.
 
 The file also stops while raw files of deleted or replaced sessions wait to be
 removed, since only the table `raw_removals` knows of them. Let the server run until
-the table is empty. A push that was cut off leaves an entry for a day. To have it
-removed within a minute, run `UPDATE raw_removals SET next_at = NOW()`. If the storage never lets go of a file, remove it there yourself
+the table is empty. If the storage never lets go of a file, remove it there yourself
 and delete its row.
+
+A push that was cut off leaves an entry for a day. To have it removed sooner, stop the
+server, run `UPDATE raw_removals SET next_at = NOW()`, and start it where no device
+reaches it, for example with its address closed in your proxy. Devices must stay out,
+because the command takes the files of healthy uploads too, and those pushes fail.
 
 ## Files that wait to be removed
 
 `SELECT * FROM raw_removals` lists raw files that no session has any more and that
 the storage has not removed: since when, after how many tries, and when the next one
-is. A file that is being uploaded is there too, until its session is saved. Before you change `PROSA_S3_BUCKET` or `PROSA_S3_ENDPOINT`, wait until it is
-empty. The list has the name of the bucket and not its address, so on another service
-with a bucket of the same name the server would take the files for gone.
+is. A file that is being uploaded is there too, until its session is saved. Before you
+change `PROSA_S3_BUCKET` or `PROSA_S3_ENDPOINT`, wait until it is empty. The list has
+the name of the bucket and not its address, so on another service with a bucket of the
+same name the server would take the files for gone.
 
 ## Observability
 
