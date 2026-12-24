@@ -10,6 +10,12 @@
   view-transition-name: atlas-map;
 }
 
+/* A press on it while it moves reaches nothing that lies below. */
+::view-transition-group(atlas-map) {
+  animation-duration: 160ms;
+  pointer-events: auto;
+}
+
 /* One project needs no room to compare. */
 .map.is-single {
   aspect-ratio: 5 / 1 !important;
