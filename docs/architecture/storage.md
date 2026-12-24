@@ -145,6 +145,14 @@ then. `prosa prune` asks this for each session right before it deletes the local
 error on the way is an error of the call, and the device keeps its file.
 When an older server lacks the call, the device reads the whole copy itself.
 
+## Push
+
+A push stores its file under a new key. The transaction that names that key in `raw_uri` also
+notes the file before it in `storage_copies`, with its hash and size. Only then is that file
+removed, and its note after it. So a server that dies in between leaves a file that Clean
+gets. One without a random part in its name is only noted, because a server of an earlier
+version may still be writing to it.
+
 ## Jobs
 
 A move, a check and the removal of old copies are rows in `storage_jobs`. One runs
@@ -207,7 +215,7 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `storage_choice` | The place for new files, when the owner chose one |
 | `storage_jobs` | Kind, state, progress and lease of each job |
 | `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach |
-| `storage_copies` | Files that no session names anymore |
+| `storage_copies` | Files that no session names anymore, from moves, repairs and pushes |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
 Going back to the version before these tables is refused while any file is where that

@@ -19,6 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
@@ -400,7 +401,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	// Capture the previous parent before the upsert overwrites it, so a
 	// re-parented or de-parented child can prune the orchestrator tag off
 	// its former parent (issue #249).
-	oldParent, oldURI, err := selectReplaced(ctx, tx, sess.Id)
+	oldParent, old, err := selectReplaced(ctx, tx, sess.Id)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -447,13 +448,20 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeAborted, errMoved)
 	}
 
+	if old.uri != "" { // written down with the change, so that it is found whatever comes next
+		if err := noteCopy(ctx, tx, sess.Id, old); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+
 	unnamed = "" // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
+		h.leaveRaw(ctx, sess.Id, uri)
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
-	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
-		unnamed = oldURI
+	if strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
+		unnamed = old.uri
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
@@ -471,15 +479,40 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 
 // removeRaw deletes a file that no row names, also when the client is gone.
 func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
+	removing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := h.Raw.Remove(removing, uri); err != nil {
+		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
+		h.leaveRaw(ctx, id, uri)
+		return
+	}
+	forgetting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := h.Pool.Exec(forgetting, `DELETE FROM storage_copies WHERE uri = $1`, uri); err != nil {
+		slog.WarnContext(ctx, "push: a file that is gone still counts as an old copy", "uri", uri, "err", err)
+	}
+}
+
+// leaveRaw writes down a file that may be left behind. Removing the old copies looks whether
+// a session names it, and gets it when none does.
+func (h *SessionsHandler) leaveRaw(ctx context.Context, id, uri string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := h.Raw.Remove(ctx, uri); err != nil {
-		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
-		// So that removing old copies gets it once its place answers.
-		if _, err := h.Pool.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
-			slog.WarnContext(ctx, "push: note the file that stays behind", "uri", uri, "err", err)
-		}
+	if err := noteCopy(ctx, h.Pool, id, rawFile{uri: uri}); err != nil {
+		slog.WarnContext(ctx, "push: raw file is not written down", "uri", uri, "err", err)
 	}
+}
+
+type statements interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func noteCopy(ctx context.Context, db statements, id string, file rawFile) error {
+	_, err := db.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, file.uri, id, file.hash, file.stored)
+	if err != nil {
+		return fmt.Errorf("note the old copy %s: %w", file.uri, err)
+	}
+	return nil
 }
 
 // touchDeviceLastSync records recent device activity outside the session
@@ -607,15 +640,21 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
+// rawFile is the file that a session had, and what it takes where it is.
+type rawFile struct {
+	uri, hash string // the hash is empty when nobody knows whether the file is whole
+	stored    int64
+}
+
 // selectReplaced returns the parent and the object that the row of a session
 // names, or nothing when the session is new. Read inside the push tx before the
 // upsert.
-func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent, uri string, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri FROM sessions WHERE id = $1`, id).Scan(&parent, &uri)
+func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent string, old rawFile, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, COALESCE(raw_stored, raw_size) FROM sessions WHERE id = $1`, id).Scan(&parent, &old.uri, &old.hash, &old.stored)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("read what %s replaces: %w", id, err)
+		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", id, err)
 	}
-	return parent, uri, nil
+	return parent, old, nil
 }
 
 // lockFamilies keeps other pushes from changing who the children of these

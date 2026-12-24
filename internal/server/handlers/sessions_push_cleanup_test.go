@@ -82,6 +82,33 @@ func (p *pushed) requireStored(body string) {
 	require.Equal(p, []string{body}, p.fake.bodies())
 }
 
+// noted are the files that count as old copies, with what is known of each.
+func (p *pushed) noted() (out []string) {
+	p.Helper()
+	rows, err := p.pool.Query(p.Context(), `SELECT raw_hash || ' ' || size FROM storage_copies ORDER BY size DESC`)
+	require.NoError(p, err)
+	out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(p, err)
+	return out
+}
+
+// The server stops right after the commit, so it neither removes the file before nor
+// writes anything down anymore.
+func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	require.Empty(t, p.noted())
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, "new", p.raw())
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Contains(t, p.noted(), sha256Hex([]byte("old"))+" 3")
+
+	require.NoError(t, p.push("newer"))
+	require.Equal(t, []string{"newer", "old"}, p.fake.bodies())
+	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "what is removed is not noted anymore")
+}
+
 func TestPushLeavesNothingBehindWhenItFails(t *testing.T) {
 	p := newPushed(t)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(p.fail("raw")))
@@ -251,6 +278,7 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			require.NoError(t, err)
 			push("third")
 			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
+			require.Len(t, p.noted(), 1, "the owner can remove it")
 		})
 	}
 }

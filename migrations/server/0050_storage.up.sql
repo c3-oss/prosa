@@ -52,7 +52,7 @@ CREATE TABLE storage_problems (
   found_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Files that a move has copied and left where they were. job_id is the clean that takes
+-- Files that a move or a push has left where they were. job_id is the clean that takes
 -- them away.
 CREATE TABLE storage_copies (
   uri        TEXT PRIMARY KEY,
