@@ -4,14 +4,18 @@
   box-sizing: border-box;
 }
 
+/* What is animated from page to page takes no presses until the end. So only the map
+   is, between two pages that have it (feedback.js), and the rest changes at once. */
 @view-transition {
   navigation: auto;
 }
 
-::view-transition-group(*),
-::view-transition-old(*),
-::view-transition-new(*) {
-  animation-duration: 160ms;
+:root {
+  view-transition-name: none;
+}
+
+::view-transition {
+  pointer-events: none;
 }
 
 html {

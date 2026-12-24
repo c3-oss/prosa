@@ -21,7 +21,6 @@ async function person(side, name, [width, height]) {
   return {
     ...tab, fail, settle,
     async click(selector) {
-      await run('document.activeViewTransition?.finished.then(() => 0)'); // takes every press until it ends
       const at = await run(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) throw new Error('There is no ' + ${JSON.stringify(selector)});

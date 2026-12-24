@@ -72,8 +72,9 @@ Type runs from 13 to 34 px on a body of 15. Figures are tabular. Emphasis
 comes from weight and size. IDs and code use Overpass Mono. Fonts are
 self-hosted, with no request to another host.
 
-Motion is short (90 and 160 ms) and only answers an action. Moving between
-pages is a quick cross-fade.
+Motion is short (90 and 160 ms) and only answers an action. Pages change at
+once, so a press right after a change arrives. Only the map of projects moves, from
+one of its views to the next.
 
 [`components.md`](components.md) lists the tokens.
 

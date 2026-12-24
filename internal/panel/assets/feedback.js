@@ -44,6 +44,13 @@
     wait();
     used?.classList.add('is-used');
   });
+  // Without a map on both pages nothing moves, and the new one takes presses at once.
+  window.addEventListener('pageswap', ev => {
+    const to = ev.activation?.entry?.url;
+    const map = document.querySelector('.map')?.checkVisibility();
+    if (!map || !to || new URL(to).pathname !== location.pathname) ev.viewTransition?.skipTransition();
+  });
+
   window.addEventListener('pageshow', () => {
     waits = 0;
     arrive();
