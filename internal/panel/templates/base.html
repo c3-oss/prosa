@@ -18,6 +18,7 @@
   <script defer src="{{assetPath "widgets.js"}}"></script>
   <script defer src="{{assetPath "select.js"}}"></script>
   <script defer src="{{assetPath "fields.js"}}"></script>
+  <script defer src="{{assetPath "dialog.js"}}"></script>
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if or (eq .Nav "home") (eq .Nav "design")}}<script defer src="{{assetPath "calendar.js"}}"></script><script defer src="{{assetPath "day.js"}}"></script>{{end}}
@@ -31,24 +32,13 @@
   <div class="app" data-nav="{{.Nav}}">
     <header class="top">
       <a class="brand" href="/">prosa</a>
-      <nav class="nav" aria-label="{{t "Main"}}">
-        <a class="tab" href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{t "Home"}}</a>
-        <a class="tab" href="/sessions"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>{{t "Sessions"}}</a>
-        <a class="tab" href="/projects"{{if eq .Nav "projects"}} aria-current="page"{{end}}>{{t "Projects"}}</a>
-        <a class="tab nav-second" href="/insights"{{if eq .Nav "insights"}} aria-current="page"{{end}}>{{t "Insights"}}</a>
-        <a class="tab nav-second" href="/profiles"{{if eq .Nav "profiles"}} aria-current="page"{{end}}>{{t "Profiles"}}</a>
-        <a class="tab nav-second" href="/devices"{{if eq .Nav "devices"}} aria-current="page"{{end}}>{{t "Devices"}}</a>
-        <details class="nav-more" data-popup>
-          <summary class="tab{{if or (eq .Nav "insights") (eq .Nav "profiles") (eq .Nav "devices") (eq .Nav "settings")}} is-current{{end}}">{{t "More"}}</summary>
+      <nav class="nav{{if gt (len .Bar) 6}} is-long{{end}}" aria-label="{{t "Main"}}">
+        {{range .Bar}}<a class="tab{{if .Later}} nav-second{{end}}" href="{{.URL}}"{{if eq $.Nav .ID}} aria-current="page"{{end}}>{{t .Label}}</a>
+        {{end}}<details class="nav-more" data-popup>
+          <summary class="tab{{if eq .Nav "settings"}} is-mine{{end}}{{range .Bar}}{{if and .Later (eq $.Nav .ID)}} is-current{{end}}{{end}}">{{t "More"}}</summary>
           <div class="pop nav-more-pop">
-            <a href="/insights">{{t "Insights"}}</a>
-            <a href="/profiles">{{t "Profiles"}}</a>
-            <a href="/devices">{{t "Devices"}}</a>
-            <a href="/settings">{{t "Settings"}}</a>
-            <form method="post" action="/logout">
-              <input type="hidden" name="csrf" value="{{.CSRF}}">
-              <button type="submit">{{t "Log out"}}</button>
-            </form>
+            {{range .Bar}}{{if .Later}}<a href="{{.URL}}">{{t .Label}}</a>{{end}}{{end}}
+            <div class="nav-mine">{{template "me" .}}</div>
           </div>
         </details>
       </nav>
@@ -59,7 +49,10 @@
         <a class="top-link news" href="/sessions?last=12h" title="{{t "Sessions that arrived or changed while this page was open"}}">
           <span id="new-sessions-count" class="tag is-on zero">0</span> <span id="new-sessions-word">{{n 0 "new|new // sessions, after their number"}}</span>
         </a>
-        <a class="top-link" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{t "Settings"}}</a>
+        <details class="menu me" data-popup>
+          <summary aria-label="{{t "Account menu"}}" title="{{.Me.Called}}">{{avatar "person" .Me.Called}}</summary>
+          <div class="pop menu-pop">{{template "me" .}}</div>
+        </details>
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
@@ -70,3 +63,10 @@
   {{template "pick-parts"}}
 </body>
 </html>{{end}}
+{{/* me is the person who is logged in, with their settings and the way out. */}}
+{{define "me"}}<p class="me-who">{{avatar "person" .Me.Called}}<span>{{with .Me.Name}}<b>{{.}}</b>{{end}}<small>{{.Me.Email}}</small></span></p>
+            <a class="menu-option" href="/settings">{{template "i-sliders"}}{{t "Settings"}}</a>
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <button class="menu-option" type="submit">{{template "i-leave"}}{{t "Log out"}}</button>
+            </form>{{end}}

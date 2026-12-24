@@ -97,6 +97,43 @@ html.is-waiting::before {
   text-decoration: underline;
 }
 
+/* Who is logged in. */
+.me > summary {
+  padding: 0;
+  border-radius: var(--radius-face);
+  background: none;
+}
+
+.me > summary:hover,
+.me[open] > summary {
+  background: none;
+  outline: 2px solid var(--text-3);
+  outline-offset: 1px;
+}
+
+.me > .menu-pop {
+  right: 0;
+  left: auto;
+}
+
+.me-who {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 6px 8px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.me-who > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.me-who b {
+  display: block;
+}
+
 .news:has(.zero) {
   display: none;
 }
@@ -107,6 +144,35 @@ html.is-waiting::before {
 
 @media (max-width: 960px) {
   .top-search {
+    display: none;
+  }
+}
+
+/* With many pages, the later ones are under More before the bar gets too long. */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .nav.is-long .nav-second {
+    display: none;
+  }
+
+  .nav.is-long .nav-more {
+    display: block;
+    position: relative;
+  }
+
+  .nav.is-long .is-current {
+    background: var(--bg-elev-1);
+    color: var(--text-1);
+  }
+
+  .nav-more-pop {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 4px);
+    width: 200px;
+    padding: 8px;
+  }
+
+  .nav-mine {
     display: none;
   }
 }
@@ -131,7 +197,7 @@ html.is-waiting::before {
     padding: 0 16px;
   }
 
-  .top-link {
+  :is(.top-link, .me) {
     display: none;
   }
 
@@ -156,7 +222,7 @@ html.is-waiting::before {
     font-size: var(--text-sm);
   }
 
-  .nav .tab:is([aria-current], .is-current) {
+  .nav .tab:is([aria-current], .is-current, .is-mine) {
     background: var(--text-1);
     color: var(--bg-elev-1);
   }
@@ -174,21 +240,45 @@ html.is-waiting::before {
     position: absolute;
     right: 0;
     bottom: calc(100% + 10px);
-    width: 180px;
+    width: min(270px, calc(100vw - 24px));
     padding: 6px;
   }
 
-  .nav-more-pop :is(a, button) {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 12px;
+  .nav-mine {
+    margin-top: 6px;
+    border-top: 1px solid var(--divider);
+  }
+
+  .nav-mine .me-who {
+    margin-bottom: 0;
+    padding: 10px 12px 4px;
     border: 0;
-    background: none;
-    color: var(--text-1);
-    font-weight: var(--w-medium);
-    text-decoration: none;
-    cursor: pointer;
+  }
+}
+
+.nav-more-pop :is(a, button) {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text-1);
+  font-size: var(--text-base);
+  font-weight: var(--w-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nav-more-pop :is(a, button):hover {
+  background: var(--hover);
+}
+
+@media (max-width: 760px) {
+  .nav-more-pop :is(a, button) {
+    min-height: 44px;
   }
 }

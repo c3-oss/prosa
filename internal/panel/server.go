@@ -308,6 +308,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
+			m["Me"], m["Bar"] = p.whoIs(r), p.barItems(r)
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {
