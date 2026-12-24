@@ -1844,6 +1844,9 @@ func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
 		require.NoError(t, d.files.Choose(t.Context(), d.place))
 		gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
 		gone()
+		_, _, err := d.files.Put(t.Context(), "dev/k", strings.NewReader("x"), 1, "")
+		require.Error(t, err)
+		d.place.look(t.Context())
 		d.push("s000", "abc")
 		gone()
 		for _, step := range d.place.Test(t.Context()) {
