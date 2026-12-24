@@ -5,10 +5,10 @@
 <div class="page page-storage stack">
   <header class="head"><h1>{{t "Settings"}}</h1>{{template "tabs" (list (t "Settings") .Tabs)}}</header>
 
-  {{with .Failure}}<div class="notice is-bad" role="alert"><p>{{.Say}} {{.Fix}}</p>{{template "storage-said" .}}</div>{{end}}
+  {{with .Failure}}<div class="notice is-bad" role="alert"><p>{{.Say}} {{.Fix}}</p>{{with .Said}}{{template "reason" .}}{{end}}</div>{{end}}
   {{if .Outcome}}<p class="notice{{if .OutcomeBad}} is-bad{{end}}" role="status">{{.Outcome}}</p>{{end}}
 
-  {{with .Trouble}}<div class="notice is-bad" role="alert"><p><b>{{.Say}}</b> {{.Fix}}</p>{{template "storage-said" .}}</div>{{end}}
+  {{with .Trouble}}<div class="notice is-bad" role="alert"><p><b>{{.Say}}</b> {{.Fix}}</p>{{with .Said}}{{template "reason" .}}{{end}}</div>{{end}}
 
   {{with .Job}}
   <section class="sheet">
@@ -42,7 +42,7 @@
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="btn" type="submit">{{t "Accept this place"}}</button>
           </form>{{end}}
-          {{template "storage-said" .Wrong}}
+          {{with .Wrong}}{{with .Said}}{{template "reason" .}}{{end}}{{end}}
         </div>
         {{if .Set}}<div class="btn-row">
           <form hx-post="/settings/storage/test" hx-target="#test-{{.Name}}" hx-disabled-elt="find button">
@@ -138,5 +138,5 @@
 
 {{define "storage_test"}}
 <p><b>{{if .Passed}}{{t "It works."}}{{else}}{{t "It does not work."}}{{end}}</b></p>
-<ul class="storage-steps">{{range .Steps}}<li>{{if .Trouble}}<span class="tag is-bad">{{t "Failed"}}</span>{{else}}{{template "i-check"}}{{end}} {{.Name}}{{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{template "storage-said" .Trouble}}{{else}} <span class="storage-took">{{.Took}}</span>{{end}}</li>{{end}}</ul>
+<ul class="storage-steps">{{range .Steps}}<li>{{if .Trouble}}<span class="tag is-bad">{{t "Failed"}}</span>{{else}}{{template "i-check"}}{{end}} {{.Name}}{{if .Trouble}}<p class="storage-bad"><b>{{.Trouble.Say}}</b> {{.Trouble.Fix}}</p>{{with .Trouble.Said}}{{template "reason" .}}{{end}}{{else}} <span class="storage-took">{{.Took}}</span>{{end}}</li>{{end}}</ul>
 {{end}}

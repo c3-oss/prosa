@@ -67,6 +67,10 @@ cover:
     go test -coverprofile=coverage.out ./...
     go tool cover -func=coverage.out | tail -20
 
+# write docs/panel/parts.md from the gallery of the panel
+parts:
+    go test ./internal/panel -run TestPartsFileIsCurrent -write-parts
+
 # go vet ./...
 vet:
     go vet ./...

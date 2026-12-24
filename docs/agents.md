@@ -67,6 +67,7 @@ before writing the code. Discomfort is usually the right design feedback.
 
 - Read [architecture/panel.md](architecture/panel.md).
 - Read [panel/](panel/) — design brief, screens, components, mock prompts.
+- Find the part you need in [panel/parts.md](panel/parts.md) before writing markup.
 - Skill: `.agents/skills/prosa-panel-rendering/SKILL.md`.
 - Specialist agent: `prosa-panel-ui-reviewer`.
 

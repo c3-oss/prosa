@@ -15,7 +15,7 @@
     <div class="storage-test" role="status" hx-post="/settings/storage/test" hx-trigger="load" hx-vals='{"csrf": "{{.CSRF}}", "name": "{{.To.Name}}"}'><p class="note">{{t "Testing the place"}}</p></div>
   </section>
 
-  {{with .Why}}<div class="notice is-bad" role="alert"><p><b>{{.Say}}</b> {{.Fix}}</p>{{template "storage-said" .}}</div>{{end}}
+  {{with .Why}}<div class="notice is-bad" role="alert"><p><b>{{.Say}}</b> {{.Fix}}</p>{{with .Said}}{{template "reason" .}}{{end}}</div>{{end}}
 
   <section class="sheet">
     {{template "sheet-head" (list (t "What moves"))}}
@@ -39,8 +39,7 @@
       <li>{{t "Each file is copied, read back and compared with its hash. Only then does prosa use the new copy."}}</li>
       <li>{{t "People can keep reading and syncing. If the server restarts, the move goes on where it was."}}</li>
     </ol>
-    <label class="check"><input type="checkbox" name="remove" value="1"> {{t "Remove each old copy once its file has moved"}}</label>
-    <p class="note">{{t "Without this the old copies stay, and you can remove them later."}}</p>
+    <label class="tick"><input type="checkbox" name="remove" value="1"><span>{{t "Remove each old copy once its file has moved"}} <small>{{t "Without this the old copies stay, and you can remove them later."}}</small></span></label>
     {{end}}
     <div class="btn-row">
       {{if and .From (not .Tight)}}<button class="btn btn-primary" type="submit" name="what" value="all">{{n .Plan.Files "Move {n} file|Move {n} files"}}</button>{{end}}

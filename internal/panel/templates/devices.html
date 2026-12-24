@@ -48,7 +48,7 @@
         <div class="pair{{if gt (len .Profiles) 1}} pair-wide-left{{else}} is-alone{{end}}">
           <section class="sheet">
             {{template "sheet-head" (list (t "Projects"))}}
-            <div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
+            {{template "projects-list" .Projects}}
           </section>
           {{if gt (len .Profiles) 1}}<section class="sheet">
             {{template "sheet-head" (list (t "Profiles"))}}

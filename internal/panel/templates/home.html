@@ -81,16 +81,3 @@
   {{end}}
 </div>
 {{end}}
-
-{{/* fold opens and folds a part of the page and saves it. Dot is
-     (list label id preference folded). */}}
-{{define "fold"}}<button class="btn" type="button" data-fold="{{index . 2}}" aria-controls="{{index . 1}}" aria-expanded="{{if index . 3}}false{{else}}true{{end}}">{{index . 0}}{{template "i-chevron"}}</button>{{end}}
-
-{{/* day-pick opens the browser's calendar. Dot is a dayPick. */}}
-{{define "day-pick"}}
-<form class="day-pick" action="/#days" method="get">
-  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  <input class="input" type="date" name="{{.Name}}" value="{{.Value}}" max="{{.Max}}" aria-label="{{t "Day"}}" tabindex="-1">
-  <button class="btn" type="button">{{template "i-calendar"}}{{t "Go to a day"}}</button>
-</form>
-{{end}}

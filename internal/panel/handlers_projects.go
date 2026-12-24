@@ -83,11 +83,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		RegionURL: func(name string) string { return withQuery("/projects", q, "region", name) },
 	}
 
-	sorts := []choice{
-		{Label: l.T("Size on the map"), URL: withQuery("/projects", q, "sort", "") + "#list", Current: sortKey == ""},
-		{Label: l.T("Last active"), URL: withQuery("/projects", q, "sort", "last") + "#list", Current: sortKey == "last"},
-		{Label: l.T("Name"), URL: withQuery("/projects", q, "sort", "name") + "#list", Current: sortKey == "name"},
-	}
+	sorts := projectSorts(l, q, sortKey)
 	measures := buildMeasures(l, "/projects", q, wf, scoped, scopedPrev, total, measure)
 	// The list below is the menu of projects.
 	wf.Filters.Menus = slices.DeleteFunc(wf.Filters.Menus, func(m filterMenu) bool { return m.Param == "project" && !m.Active })
@@ -114,15 +110,23 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func projectSorts(l *i18n.Locale, q url.Values, sortKey string) []choice {
+	return []choice{
+		{Label: l.T("Size on the map"), URL: withQuery("/projects", q, "sort", "") + "#list", Current: sortKey == ""},
+		{Label: l.T("Last active"), URL: withQuery("/projects", q, "sort", "last") + "#list", Current: sortKey == "last"},
+		{Label: l.T("Name"), URL: withQuery("/projects", q, "sort", "name") + "#list", Current: sortKey == "name"},
+	}
+}
+
 // projectHeads names the columns of the list. The measures sort it by size on
 // the map.
 func projectHeads(l *i18n.Locale, sorts []choice, measures []figure, bySize bool) []sessionHead {
 	name, last := sorts[2], sorts[1]
-	name.Label, name.Arrow = l.T("Project"), "up"
+	name.Label, name.Arrow, last.Arrow = l.T("Project"), "up", "down"
 	heads := []sessionHead{{name, ""}, {choice{}, ""}}
 	for i, m := range measures {
 		class := []string{"n by-sessions", "n by-hours", "n by-tokens", "n by-spend"}[i]
-		heads = append(heads, sessionHead{choice{Label: m.Label, URL: dropSort(m.URL) + "#list", Current: bySize && m.Current}, class})
+		heads = append(heads, sessionHead{choice{Label: m.Label, URL: dropSort(m.URL) + "#list", Current: bySize && m.Current, Arrow: "down"}, class})
 	}
 	return append(heads, sessionHead{last, "n project-last"}, sessionHead{choice{Label: l.T("Agents")}, "project-agents"})
 }
