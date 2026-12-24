@@ -73,7 +73,7 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 	if reason := r.URL.Query().Get("approve_error"); reason != "" {
 		problem = l.T(firstNonEmpty(cliErrors[reason], cliErrors["failed"]))
 	}
-	p.render(w, r, "cli_authorize", map[string]any{
+	p.drawDoor(w, r, http.StatusOK, "authorize", l.T("Connect this computer?"), map[string]any{
 		"Places": places, "Organization": v.Organization.Id, "Shared": shared, "Email": v.Email, "Person": v.Person.Name, "Name": organizationName(l, v.Organization),
 		"Again":       "/cli/authorize?request_id=" + url.QueryEscape(requestID),
 		"Problem":     problem,
@@ -81,7 +81,6 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 		"Hostname":    msg.Hostname,
 		"Fingerprint": fp,
 		"ExpiresAt":   expires,
-		"CSRF":        p.csrfFromRequest(r),
 	})
 }
 
@@ -164,7 +163,7 @@ func isLoopbackCallback(u *url.URL) bool {
 }
 
 func (p *Panel) renderCliAuthorizeError(w http.ResponseWriter, r *http.Request, code string) {
-	p.render(w, r, "cli_authorize", map[string]any{
+	p.drawDoor(w, r, http.StatusOK, "authorize", langOf(r).T("This computer was not connected"), map[string]any{
 		"Error": langOf(r).T(cliErrors[code]),
 	})
 }

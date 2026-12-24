@@ -8,9 +8,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"connectrpc.com/connect"
 
@@ -20,32 +22,37 @@ import (
 	"github.com/c3-oss/prosa/internal/panel/session"
 )
 
-// handleLogin renders the login page. Read-only; the only POST surface
-// is the GitHub redirect (a link) plus the optional dev login, which also lets
-// someone who is in become someone else.
+// handleLogin is the front door. With the development login, ?switch lists the people
+// to become, also for someone who is in.
 func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
 	_, in := p.cookie.FromRequest(r)
-	if in && (p.cfg.DevLoginEmail == "" || !r.URL.Query().Has("switch") && !r.URL.Query().Has("error")) {
-		http.Redirect(w, r, consumeNextOrDefault(r, "/"), http.StatusFound)
+	q := r.URL.Query()
+	choosing := p.cfg.DevLoginEmail != "" && q.Has("switch")
+	if in && !choosing && (p.cfg.DevLoginEmail == "" || !q.Has("error")) {
+		http.Redirect(w, r, cmp.Or(safeNextPath(q.Get("next")), consumeNextOrDefault(r, "/")), http.StatusFound)
 		return
 	}
-	if next := safeNextPath(r.URL.Query().Get("next")); next != "" {
+	if next := safeNextPath(q.Get("next")); next != "" {
 		setNextCookie(w, p.cfg.CookieSecure, next)
 	}
-	if tag := r.URL.Query().Get("lang"); tag != "" {
+	if tag := q.Get("lang"); tag != "" {
 		p.chooseAtLogin(w, tag)
-		if code := r.URL.Query().Get("error"); loginErrors[code] != "" {
+		if code := q.Get("error"); loginErrors[code] != "" {
 			redirectLoginError(w, r, code)
 			return
 		}
 		to := "/login"
-		if in {
+		if choosing {
 			to += "?switch=1"
 		}
 		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
-	p.loginPage(w, r, http.StatusOK, r.URL.Query().Get("error"))
+	if choosing {
+		p.drawChooser(w, r, http.StatusOK, newcomer{})
+		return
+	}
+	p.loginPage(w, r, http.StatusOK, q.Get("error"))
 }
 
 // loginErrors say what went wrong with a sign-in, by the code in the address.
@@ -65,28 +72,12 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 	if problem != "" {
 		message = l.T(firstNonEmpty(loginErrors[problem], loginErrors["github"]))
 	}
-	s, in := p.cookie.FromRequest(r)
-	w.Header().Add("Vary", "Accept-Language, Cookie")
-	w.Header().Set("Cache-Control", "no-store")
 	data := map[string]any{
-		"Languages":       i18n.All,
-		"DevLoginEnabled": p.cfg.DevLoginEmail != "",
-		"DevLoginEmail":   p.cfg.DevLoginEmail,
-		"Error":           message,
-		"Problem":         problem,
-		"Switch":          in,
+		"Languages": i18n.All, "Me": person{}, "Agents": knownAgents, "Error": message, "Problem": problem,
+		"Open": p.cfg.SignUpOpen, "Invitation": p.lookAt(r, nextOf(r)),
 	}
 	if p.cfg.DevLoginEmail != "" {
-		csrf := s.CSRF
-		if !in {
-			var err error
-			if csrf, err = setLoginCSRFCookie(w, p.cfg.CookieSecure); err != nil {
-				slog.Error("login csrf mint failed", "err", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
-			}
-		}
-		data["CSRF"], data["Accounts"] = csrf, p.devAccounts(r.Context(), l, s)
+		data["Continue"], data["Choose"] = chooserPath, p.cfg.OAuthGHClientID != ""
 	}
 	if p.cfg.OAuthGHClientID != "" {
 		state, err := newState()
@@ -104,16 +95,40 @@ func (p *Panel) loginPage(w http.ResponseWriter, r *http.Request, status int, pr
 			Secure:   p.cfg.CookieSecure,
 			SameSite: http.SameSiteLaxMode,
 		})
-		data["GitHubURL"] = oauth.GitHubAuthURL(
+		data["Continue"] = oauth.GitHubAuthURL(
 			p.cfg.OAuthGHClientID,
 			p.cfg.PublicBaseURL+"/oauth/github/callback",
 			state,
 		)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Language", l.Tag)
-	w.WriteHeader(status)
-	p.render(w, r, "login", data)
+	p.drawDoor(w, r, status, "login", l.T("Sign in"), data)
+}
+
+// chooserPath lists the people of the development login.
+const chooserPath = "/login?switch=1"
+
+// newcomer is somebody new on the development login, as they were typed.
+type newcomer struct{ Name, Email, NameProblem, EmailProblem string }
+
+// drawChooser asks who to be, where the development login stands in for GitHub.
+func (p *Panel) drawChooser(w http.ResponseWriter, r *http.Request, status int, typed newcomer) {
+	l := p.browserLanguage(r)
+	r = withLanguage(r, l)
+	s, in := p.cookie.FromRequest(r)
+	csrf := s.CSRF
+	if !in {
+		var err error
+		if csrf, err = setLoginCSRFCookie(w, p.cfg.CookieSecure); err != nil {
+			slog.Error("login csrf mint failed", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+	}
+	p.drawDoor(w, r, status, "choose", l.T("Sign in"), map[string]any{
+		"Languages": i18n.All, "Switch": true, "Me": person{}, "CSRF": csrf, "Accounts": p.devAccounts(r.Context(), l, s),
+		"Name":  formField{Name: "name", Label: l.T("Name"), Value: typed.Name, Problem: typed.NameProblem},
+		"Email": formField{Name: "email", Label: l.T("Email"), Kind: "email", Value: typed.Email, Problem: typed.EmailProblem},
+	})
 }
 
 // handleGitHubCallback exchanges the code and lights up the session of the
@@ -201,56 +216,65 @@ type accountChoice struct {
 	rank                            int // who can change more comes first
 }
 
-// devAccounts lists everyone to become, by organization. With one person there is
-// nothing to choose.
+// devAccounts lists everyone to become, by organization, and those in none last. The
+// address of PROSA_PANEL_DEV_LOGIN is there before anyone has signed in.
 func (p *Panel) devAccounts(ctx context.Context, l *i18n.Locale, now session.Session) []accountGroup {
 	resp, err := p.clients.Organizations.ListAccounts(ctx, connect.NewRequest(&prosav1.OrganizationsServiceListAccountsRequest{}))
-	if err != nil || len(resp.Msg.Accounts) < 2 {
-		return nil
+	if err != nil {
+		slog.Warn("accounts not listed", "err", err)
+		resp = connect.NewResponse(&prosav1.OrganizationsServiceListAccountsResponse{})
 	}
 	var out []accountGroup
 	at := map[string]int{}
+	add := func(id, title string, one accountChoice) {
+		i, known := at[id]
+		if !known {
+			i = len(out)
+			at[id] = i
+			out = append(out, accountGroup{Name: title})
+		}
+		out[i].People = append(out[i].People, one)
+	}
+	first := accountChoice{Email: p.cfg.DevLoginEmail, Name: p.cfg.DevLoginEmail, Current: p.cfg.DevLoginEmail == now.Email}
 	for _, a := range resp.Msg.Accounts {
+		if a.Email == p.cfg.DevLoginEmail {
+			first.Email = ""
+		}
 		for _, place := range a.Places {
-			id := place.OrganizationId
-			title := cmp.Or(place.Organization, a.Name)
-			i, known := at[id]
-			if !known {
-				i = len(out)
-				at[id] = i
-				out = append(out, accountGroup{Name: title})
-			}
-			kind := place.Role
+			id, name := place.OrganizationId, cmp.Or(a.Name, a.Email)
+			one := accountChoice{Email: a.Email, Organization: id, Name: name, Current: a.Email == now.Email && id == now.Organization}
 			switch {
-			case place.Invited:
-				kind, id = "invited", "" // they are not in it yet
-			case place.People < 2:
-				kind = "alone"
+			case id == "": // nobody has invited them, or they have left
+				one.rank = 4
+			case place.Invited: // they are not in it yet
+				one.Organization, one.Note, one.rank = "", l.T("Invited // a person who has yet to answer"), 3
+			default:
+				one.rank = slices.Index([]string{roleOwner, roleAdmin, roleMember}, place.Role)
+				one.Note = strings.Join(append([]string{roleTitle(l, place.Role)}, place.Teams...), ", ")
 			}
-			note := map[string]string{
-				roleOwner: roleTitle(l, roleOwner), roleAdmin: roleTitle(l, roleAdmin), roleMember: roleTitle(l, roleMember),
-				"invited": l.T("invited // a person who has yet to answer"), "alone": l.T("alone // a person without an organization"),
-			}[kind]
-			if len(place.Teams) > 0 {
-				note += ", " + l.List(place.Teams)
+			title := cmp.Or(place.Organization, l.T("The organization of {name}", "name", name))
+			if id == "" {
+				title = l.T("In no organization")
 			}
-			out[i].People = append(out[i].People, accountChoice{
-				Email: a.Email, Organization: id, Name: a.Name, Note: strings.ToLower(note[:1]) + note[1:],
-				rank:    slices.Index([]string{roleOwner, roleAdmin, roleMember, "alone", "invited"}, kind),
-				Current: a.Email == now.Email && id == now.Organization,
-			})
+			add(id, title, one)
 		}
 	}
 	// The biggest first, and each from the most to the least they may change.
 	for _, g := range out {
 		slices.SortStableFunc(g.People, func(a, b accountChoice) int { return a.rank - b.rank })
 	}
-	slices.SortStableFunc(out, func(a, b accountGroup) int { return len(b.People) - len(a.People) })
+	slices.SortStableFunc(out, func(a, b accountGroup) int {
+		return cmp.Or(btoi(a.People[0].rank == 4)-btoi(b.People[0].rank == 4), len(b.People)-len(a.People))
+	})
+	if first.Email != "" {
+		out = append(out, accountGroup{People: []accountChoice{first}})
+	}
 	return out
 }
 
-// handleDevLogin sets the cookie without going through GitHub. The
-// route only exists when PROSA_PANEL_DEV_LOGIN is non-empty.
+// handleDevLogin sets the cookie without going through GitHub, for one of the people
+// here or for somebody new. The route only exists when PROSA_PANEL_DEV_LOGIN is
+// non-empty.
 func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	if p.cfg.DevLoginEmail == "" {
 		http.NotFound(w, r)
@@ -261,8 +285,29 @@ func (p *Panel) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, organization, _ := strings.Cut(r.FormValue("as"), " ")
-	email, err := p.signIn(r.Context(), []string{cmp.Or(email, p.cfg.DevLoginEmail)}, "")
+	made := newcomer{Name: strings.TrimSpace(r.FormValue("name")), Email: strings.ToLower(strings.TrimSpace(r.FormValue("email")))}
+	isNew := email == "" && (r.Form.Has("name") || r.Form.Has("email"))
+	if isNew {
+		l := p.browserLanguage(r)
+		if made.Name == "" {
+			made.NameProblem = l.T("Type a name.")
+		}
+		if at, err := mail.ParseAddress(made.Email); err != nil || at.Address != made.Email {
+			made.EmailProblem = l.T("Type an email address, like ana@example.com.")
+		}
+		if made.NameProblem+made.EmailProblem != "" {
+			p.drawChooser(w, r, http.StatusUnprocessableEntity, made)
+			return
+		}
+		email = made.Email
+	}
+	email, err := p.signIn(r.Context(), []string{cmp.Or(email, p.cfg.DevLoginEmail)}, made.Name)
 	if errors.Is(err, errNoAccess) {
+		if isNew {
+			made.EmailProblem = p.browserLanguage(r).T("Nobody invited this address, and this server is by invitation.")
+			p.drawChooser(w, r, http.StatusUnprocessableEntity, made)
+			return
+		}
 		redirectLoginError(w, r, "gone")
 		return
 	}
@@ -351,9 +396,16 @@ func consumeNextOrDefault(r *http.Request, fallback string) string {
 	return next
 }
 
-// safeNextPath rejects open redirects; only same-origin relative paths.
+// nextOf is where someone was going when they had to sign in.
+func nextOf(r *http.Request) string {
+	return cmp.Or(safeNextPath(r.URL.Query().Get("next")), consumeNextOrDefault(r, ""))
+}
+
+// safeNextPath rejects open redirects; only same-origin relative paths. A browser
+// drops a tab or a line break and reads a backslash as a slash, and a redirect is
+// cleaned of dots, so any of them could leave two slashes at the start.
 func safeNextPath(raw string) string {
-	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, `/\`) {
+	if strings.ContainsFunc(raw, unicode.IsControl) || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.Contains(raw, `\`) {
 		return ""
 	}
 	return raw

@@ -190,7 +190,7 @@ func TestDevLoginRequiresLoginCSRF(t *testing.T) {
 	p.mux.ServeHTTP(missingRec, missing)
 	require.Equal(t, http.StatusForbidden, missingRec.Code)
 
-	loginReq := httptest.NewRequest(http.MethodGet, "/login", nil)
+	loginReq := httptest.NewRequest(http.MethodGet, chooserPath, nil)
 	loginRec := httptest.NewRecorder()
 	p.mux.ServeHTTP(loginRec, loginReq)
 	require.Equal(t, http.StatusOK, loginRec.Code)
@@ -283,4 +283,6 @@ func TestSafeNextPath(t *testing.T) {
 	require.Equal(t, "", safeNextPath(""))
 	require.Equal(t, "", safeNextPath("https://evil.example/"))
 	require.Equal(t, "", safeNextPath("//evil.example/"))
+	require.Equal(t, "", safeNextPath(`/\evil.example/`))
+	require.Equal(t, "", safeNextPath("/\t/evil.example/"), "a browser drops the tab")
 }

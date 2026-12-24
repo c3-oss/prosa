@@ -57,11 +57,15 @@ type Config struct {
 	// Env: PROSA_PANEL_COOKIE_SECURE ("true"/"1").
 	CookieSecure bool
 
-	// OwnerEmails is the email whitelist. CSV of lowercase emails.
-	// Anyone whose verified GitHub primary email isn't in here gets a
-	// 403 and the session is not started.
+	// OwnerEmails are the addresses of the person who runs the server. They
+	// always get in. CSV of lowercase emails.
 	// Env: PROSA_OWNER_EMAILS (default "hi@caian.org").
 	OwnerEmails []string
+
+	// SignUpOpen lets anyone with a GitHub account make an account and
+	// organizations here. Otherwise a new person needs an invitation.
+	// Env: PROSA_SIGN_UP ("invited", the default, or "open").
+	SignUpOpen bool
 
 	// DevLoginEmail, when set, enables a local-only POST /dev-login
 	// route that skips GitHub OAuth entirely and sets the session
@@ -90,6 +94,13 @@ func Load() (Config, error) {
 	if cfg.AdminToken == "" {
 		return Config{}, errors.New("PROSA_ADMIN_TOKEN is required")
 	}
+	switch who := strings.ToLower(strings.TrimSpace(envOr("PROSA_SIGN_UP", "invited"))); who {
+	case "invited":
+	case "open":
+		cfg.SignUpOpen = true
+	default:
+		return Config{}, fmt.Errorf("PROSA_SIGN_UP=%q: use \"invited\" or \"open\"", who)
+	}
 	if cfg.CookieKey == "" {
 		return Config{}, errors.New("PROSA_PANEL_COOKIE_KEY is required (use `openssl rand -hex 32`)")
 	}
@@ -104,11 +115,11 @@ func Load() (Config, error) {
 	} else {
 		// dev-login mounts an unauthenticated POST /dev-login that hands out
 		// an owner session. Refuse to start if it's combined with secure
-		// cookies, which strongly correlate with a production (TLS) deploy —
-		// turning an env-var copy-paste slip into a hard boot failure rather
-		// than an internet-exposed auth bypass.
-		if cfg.CookieSecure {
-			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true (dev-login bypasses authentication; unset it for production)")
+		// cookies or an https address, which strongly correlate with a
+		// production (TLS) deploy — turning an env-var copy-paste slip into a
+		// hard boot failure rather than an internet-exposed auth bypass.
+		if cfg.CookieSecure || strings.HasPrefix(strings.ToLower(cfg.PublicBaseURL), "https:") {
+			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true or PROSA_PANEL_PUBLIC_URL is https (dev-login bypasses authentication; unset it for production)")
 		}
 		if !cfg.IsOwnerEmail(cfg.DevLoginEmail) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)

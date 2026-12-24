@@ -1,0 +1,17 @@
+{{define "task"}}
+{{template "door-refused" .Error}}
+{{with .Invitation}}
+{{avatar "org" .Name "is-large"}}
+<h1>{{t "{name} invited you to {organization}" "name" .By "organization" .Name}}</h1>
+<p>{{t "prosa keeps your sessions with AI agents in one place, from every computer you use."}}</p>
+{{else}}
+<h1>{{t "All your sessions with AI agents, in one place"}}</h1>
+<p>{{t "Find them, read them and see where your hours go, from every computer you use."}}</p>
+<ul class="door-agents">{{range .Agents}}<li>{{agentMark .}}{{displayAgent .}}</li>{{end}}</ul>
+{{end}}
+<div class="door-actions">
+  <a class="btn btn-primary btn-large" href="{{.Continue}}">{{template "icon-github"}}{{t "Continue with GitHub"}}</a>
+  <p class="note">{{if .Invitation}}{{rich "Use the GitHub account that has *{email}*." "email" .Invitation.Email}}{{else if .Open}}{{t "The first time, this makes your account."}}{{else}}{{t "The first time, you need an invitation."}}{{end}}</p>
+  {{if .Choose}}<a class="btn btn-quiet btn-large" href="/login?switch=1">{{t "Use the development login"}}</a>{{end}}
+</div>
+{{end}}

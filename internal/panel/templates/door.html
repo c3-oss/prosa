@@ -1,0 +1,43 @@
+{{/* door is around each door_<view>.html, which defines "task". Those pages stand
+     alone: signing in, invitations, the first steps and a new device. */}}
+{{define "door"}}<!doctype html>
+<html lang="{{lang}}" data-theme="{{or .Theme "atlas"}}" data-shape="{{or .Shape "sharp"}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · prosa</title>
+  <link rel="stylesheet" href="{{assetPath "style.css"}}">
+  <meta name="htmx-config" content='{"historyCacheSize": 0}'>
+  <script id="words" type="application/json">{{scriptWords}}</script>
+  <script src="{{assetPath "htmx.min.js"}}"></script>
+  <script src="{{assetPath "words.js"}}"></script>
+  <script defer src="{{assetPath "feedback.js"}}"></script>
+  <script defer src="{{assetPath "widgets.js"}}"></script>
+  <script defer src="{{assetPath "fields.js"}}"></script>
+</head>
+<body class="door">
+  {{template "agent-marks"}}
+  <main class="door-task">
+    <header class="door-top">
+      <a class="brand" href="/">prosa</a>
+      {{if .Me.Email}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-quiet" type="submit" title="{{.Me.Email}}">{{t "Log out"}}</button></form>{{end}}
+    </header>
+    <div class="door-main">{{template "task" .}}</div>
+    {{if .Languages}}<nav class="door-languages" aria-label="{{t "Language"}}">{{range .Languages}}<a href="/login?lang={{.Tag}}{{if $.Switch}}&amp;switch=1{{end}}{{with $.Problem}}&amp;error={{.}}{{end}}" lang="{{.Tag}}"{{if eq .Tag lang}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+  </main>
+  <div class="door-map" aria-hidden="true">
+    {{template "door-tile" (list "f1" "orders-api" (hours "142"))}}
+    {{template "door-tile" (list "f2" "storefront" (hours "96"))}}
+    {{template "door-tile" (list "f3" "infra" (hours "51"))}}
+    {{template "door-tile" (list "f4" "payments" (hours "88"))}}
+    {{template "door-tile" (list "f5" "handbook" (hours "23"))}}
+    {{template "door-tile" (list "f7" "search" (hours "64"))}}
+    {{template "door-tile" (list "f8" "mobile" (hours "47"))}}
+    {{template "door-tile" (list "f6" "home-energy" (hours "12"))}}
+  </div>
+</body>
+</html>{{end}}
+
+{{define "door-tile"}}<span class="door-tile {{index . 0}} t0"><b>{{index . 1}}</b><span>{{index . 2}}</span></span>{{end}}
+
+{{define "door-refused"}}{{with .}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}{{end}}
