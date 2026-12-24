@@ -250,7 +250,10 @@ func (h *AgentsHandler) RemoveAgent(ctx context.Context, req *connect.Request[pr
 			return connect.NewError(connect.CodeNotFound, errors.New("this agent is not there any more"))
 		}
 		// It stays on the cards where it worked, because they tell what happened.
-		_, err = tx.Exec(ctx, `DELETE FROM card_agents WHERE agent_id = $1 AND run_id IS NULL`, req.Msg.Id)
+		if _, err = tx.Exec(ctx, `DELETE FROM card_agents WHERE agent_id = $1 AND run_id IS NULL`, req.Msg.Id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE agent_id = $1`, req.Msg.Id)
 		return err
 	})
 	if err != nil {

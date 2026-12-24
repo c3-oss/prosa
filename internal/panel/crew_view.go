@@ -368,7 +368,7 @@ func agentWorks(l *i18n.Locale, cards []*prosav1.Card) map[string]*agentWork {
 				line.When, line.WhenFull = relativeTime(l, line.at), stampSeconds(l, line.at)
 			}
 			now := true
-			switch waits := c.WaitsAgent == a.Name; {
+			switch waits := boards.Waits(c, a); {
 			case a.State == runs.Waiting:
 				line.On, line.Word = true, l.T("Asks you // an agent")
 				if a.Question.GetKind() == runs.Permission {

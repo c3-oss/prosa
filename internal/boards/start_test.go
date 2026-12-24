@@ -11,7 +11,7 @@ import (
 
 func TestAStartGoesOnWhereTheCardEnded(t *testing.T) {
 	seat := func(name, starts, state string) *prosav1.CardAgent {
-		a := &prosav1.CardAgent{Name: name, Starts: starts, State: state}
+		a := &prosav1.CardAgent{AgentId: name, Name: name, Starts: starts, State: state}
 		if state != "" {
 			a.RunId = name + "-run"
 		}
@@ -30,10 +30,11 @@ func TestAStartGoesOnWhereTheCardEnded(t *testing.T) {
 		"the second failed":             {"Rook", []*prosav1.CardAgent{seat("Mason", StartsNow, runs.Done), seat("Rook", StartsAfter, runs.Failed)}, []string{"Rook"}, true},
 		"all are done":                  {"", []*prosav1.CardAgent{seat("Mason", StartsNow, runs.Done), seat("Rook", StartsAfter, runs.Done), seat("Ines", StartsAsked, runs.Done)}, []string{"Mason", "Rook"}, false},
 		"one that is asked was stopped": {"", []*prosav1.CardAgent{seat("Mason", StartsNow, runs.Done), seat("Ines", StartsAsked, runs.Stopped)}, []string{"Mason"}, false},
+		"the first was deleted":         {"Mason", []*prosav1.CardAgent{{AgentId: "Mason", Name: "Mason", Starts: StartsNow, State: runs.Failed, RunId: "1", Removed: true}, seat("Rook", StartsAfter, "")}, []string{"Rook"}, false},
 		"all start only when asked":     {"", []*prosav1.CardAgent{seat("Ines", StartsAsked, "")}, []string{"Ines"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			list, goesOn := Next(&prosav1.Card{WaitsAgent: c.stuck, Agents: c.agents})
+			list, goesOn := Next(&prosav1.Card{WaitsAgentId: c.stuck, Agents: c.agents})
 			var got []string
 			for _, a := range list {
 				got = append(got, a.Name)

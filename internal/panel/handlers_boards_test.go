@@ -154,7 +154,7 @@ func testBoard() *fakeBoards {
 		cards: []*prosav1.Card{
 			{BoardId: "dungeon", Number: 1, Title: "Draw a map", Column: boards.Backlog, Limits: &prosav1.CardLimits{Freedom: "edit", MaxUsd: 2, MaxTurns: 8, MayAsk: true}, MadeBy: &prosav1.Author{Kind: "person", Name: "owner@example.com"}},
 			{
-				BoardId: "dungeon", Number: 2, Title: "Name the <hero>", Column: boards.Blocked, WaitsFor: boards.WaitsStuck, WaitsText: "Which name?", WaitsAgent: "Rook",
+				BoardId: "dungeon", Number: 2, Title: "Name the <hero>", Column: boards.Blocked, WaitsFor: boards.WaitsStuck, WaitsText: "Which name?", WaitsAgent: "Rook", WaitsAgentId: "a1",
 				Limits: &prosav1.CardLimits{Freedom: "edit", MaxUsd: 2, MaxTurns: 8}, MadeBy: &prosav1.Author{Kind: "agent", Name: "Wren", AgentId: "a2", Face: "fox/6", RunsOn: "codex"},
 				Agents: []*prosav1.CardAgent{{AgentId: "a1", Name: "Rook", Face: "owl/1", RunsOn: "claude-code", Starts: "now", RunId: "r1", State: runs.Done, Turns: 1}},
 			},

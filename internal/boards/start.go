@@ -13,13 +13,13 @@ import (
 func Next(c *prosav1.Card) (list []*prosav1.CardAgent, goesOn bool) {
 	add := func(is func(*prosav1.CardAgent) bool) {
 		for _, a := range c.Agents {
-			if is(a) && !slices.Contains(list, a) {
+			if is(a) && !a.Removed && !slices.Contains(list, a) {
 				list = append(list, a)
 			}
 		}
 	}
 	inTurn := func(a *prosav1.CardAgent) bool { return a.Starts != StartsAsked }
-	add(func(a *prosav1.CardAgent) bool { return a.Name == c.WaitsAgent })
+	add(func(a *prosav1.CardAgent) bool { return Waits(c, a) })
 	add(func(a *prosav1.CardAgent) bool {
 		return inTurn(a) && slices.Contains([]string{runs.Failed, runs.Interrupted, runs.Stopped}, a.State)
 	})
@@ -29,7 +29,12 @@ func Next(c *prosav1.Card) (list []*prosav1.CardAgent, goesOn bool) {
 		add(inTurn)
 	}
 	if len(list) == 0 {
-		list = c.Agents
+		add(func(*prosav1.CardAgent) bool { return true })
 	}
 	return list, goesOn
+}
+
+// Waits says whether an agent is the one that the card waits for a person about.
+func Waits(c *prosav1.Card, a *prosav1.CardAgent) bool {
+	return c.WaitsAgentId != "" && a.AgentId == c.WaitsAgentId
 }

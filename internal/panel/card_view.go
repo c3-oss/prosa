@@ -109,13 +109,13 @@ func (p *cardPage) whom(l *i18n.Locale, crew []*prosav1.Agent) {
 	stuck := ""
 	if c.WaitsFor == boards.WaitsStuck || c.WaitsFor == boards.WaitsFailed {
 		for _, a := range c.Agents {
-			if a.Name == c.WaitsAgent {
+			if boards.Waits(c, a) {
 				first, stuck = a.AgentId, a.AgentId
 			}
 		}
 	}
 	for _, a := range crew {
-		if a.Removed || c.WaitsFor == boards.WaitsQuestion && a.Name == c.WaitsAgent {
+		if a.Removed || c.WaitsFor == boards.WaitsQuestion && a.Id == c.WaitsAgentId {
 			continue
 		}
 		one := askable{
@@ -165,7 +165,7 @@ func newSeatLine(l *i18n.Locale, csrf string, c *prosav1.Card, at int) seatLine 
 		out.Bad, out.Now = true, l.T("Failed // a run")
 	case a.State == runs.Stopped:
 		out.Now = l.T("Stopped // an agent on a card")
-	case c.WaitsFor == boards.WaitsStuck && a.Name == c.WaitsAgent:
+	case c.WaitsFor == boards.WaitsStuck && boards.Waits(c, a):
 		out.Now = l.T("Needs help // an agent")
 	case a.State == runs.Done:
 		out.Now = l.T("Done // an agent on a card")
@@ -208,7 +208,7 @@ func cardNeed(l *i18n.Locale, csrf string, c *prosav1.Card) *need {
 	at := c.MovedAt.AsTime()
 	n := &need{On: c.Title, URL: cardURL(c.BoardId, c.Number), CSRF: csrf, Agents: c.WaitsAgent, Count: 1}
 	for _, a := range c.Agents {
-		if a.Name != c.WaitsAgent {
+		if !boards.Waits(c, a) {
 			continue
 		}
 		n.Face = faceOf(a.Face, a.RunsOn)
@@ -232,7 +232,7 @@ func cardNeed(l *i18n.Locale, csrf string, c *prosav1.Card) *need {
 		n.Kind, n.Title, n.Quote = needsAnswer, l.T("{agent} does not get any further", "agent", c.WaitsAgent), render.Markdown(c.WaitsText)
 		n.Say = &askable{faceLine: faceLine{Name: c.WaitsAgent}, UpTo: upTo}
 		for _, a := range c.Agents {
-			if a.Name == c.WaitsAgent {
+			if boards.Waits(c, a) {
 				n.Say.ID = a.AgentId
 			}
 		}

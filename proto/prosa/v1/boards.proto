@@ -118,6 +118,8 @@ message Card {
   int32 lines_removed = 26;
   // The name of the board, for lists of many boards.
   string board_name = 27;
+  // Of waits_agent, whose name may have changed since.
+  string waits_agent_id = 28;
 }
 
 message CardLimits {
@@ -151,6 +153,8 @@ message CardAgent {
   string error = 14;
   // When it began to work or to wait, or when it ended.
   google.protobuf.Timestamp since = 15;
+  // The agent was deleted. It is here for what it did.
+  bool removed = 16;
 }
 
 message Author {

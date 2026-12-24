@@ -330,7 +330,7 @@ const cardQuery = `
 	SELECT c.id, c.board_id, b.name, c.number, c.title, c.body, c.version, c.col, c.made_by, COALESCE(c.made_by_agent, ''), COALESCE(c.made_by_run, ''),
 	       COALESCE(mv.face, ''), COALESCE(mv.runs_on, ''), c.created_at, c.updated_at, c.moved_at,
 	       c.freedom, c.max_usd, c.max_turns, c.may_ask, used.usd, used.turns, c.live,
-	       c.halt, c.halt_text, COALESCE(hv.name, ''), (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'comment'),
+	       c.halt, c.halt_text, COALESCE(hv.name, ''), COALESCE(c.halt_agent, ''), (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'comment'),
 	       c.branch, c.review, c.settling, c.problem, c.files_changed, c.lines_added, c.lines_removed, ` + openWork + `, COALESCE(c.copy_on, ''), c.start
 	FROM cards c
 	JOIN boards b ON b.id = c.board_id
@@ -361,7 +361,7 @@ func scanCard(row pgx.Row) (*card, error) {
 		&c.id, &c.BoardId, &c.BoardName, &c.Number, &c.Title, &c.Body, &c.Version, &c.Column, &c.MadeBy.Name, &c.MadeBy.AgentId, &c.MadeBy.RunId,
 		&c.MadeBy.Face, &c.MadeBy.RunsOn, &created, &updated, &moved,
 		&c.Limits.Freedom, &c.Limits.MaxUsd, &c.Limits.MaxTurns, &c.Limits.MayAsk, &c.SpentUsd, &c.Turns, &c.Live,
-		&c.halt, &c.WaitsText, &c.WaitsAgent, &c.Comments,
+		&c.halt, &c.WaitsText, &c.WaitsAgent, &c.WaitsAgentId, &c.Comments,
 		&c.Branch, &c.Review, &c.Settling, &c.Problem, &c.FilesChanged, &c.LinesAdded, &c.LinesRemoved, &c.active, &c.copyOn, &c.start,
 	); err != nil {
 		return nil, err
@@ -378,7 +378,7 @@ func (c *card) waits() {
 	c.WaitsFor = c.halt
 	for _, a := range c.Agents {
 		if a.State == runs.Waiting {
-			c.WaitsFor, c.WaitsAgent, c.WaitsText = boards.WaitsQuestion, a.Name, ""
+			c.WaitsFor, c.WaitsAgent, c.WaitsAgentId, c.WaitsText = boards.WaitsQuestion, a.Name, a.AgentId, ""
 			if a.Question != nil {
 				c.WaitsText = a.Question.Title
 			}
@@ -408,7 +408,7 @@ func (h *RunsHandler) cards(ctx context.Context, q querier, where string, args .
 	rows, err = q.Query(ctx, `
 		SELECT s.card_id, s.agent_id, v.name, v.face, v.runs_on, v.version, s.starts, s.waits, COALESCE(r.id, ''), COALESCE(r.state, ''), COALESCE(r.activity, ''),
 		       COALESCE(r.error, ''), r.question, COALESCE(u.usd, 0), COALESCE(u.turns, 0),
-		       CASE r.state WHEN 'running' THEN (SELECT MAX(m.started_at) FROM run_messages m WHERE m.run_id = r.id AND m.outcome = '')
+		       a.removed_at IS NOT NULL, CASE r.state WHEN 'running' THEN (SELECT MAX(m.started_at) FROM run_messages m WHERE m.run_id = r.id AND m.outcome = '')
 		                    WHEN 'waiting' THEN r.updated_at ELSE r.finished_at END
 		FROM card_agents s JOIN agents a ON a.id = s.agent_id LEFT JOIN runs r ON r.id = s.run_id
 		JOIN agent_versions v ON v.agent_id = a.id AND v.version = CASE WHEN r.id IS NULL THEN a.version ELSE r.agent_version END
@@ -429,7 +429,7 @@ func (h *RunsHandler) cards(ctx context.Context, q querier, where string, args .
 			since    *time.Time
 			a        = &prosav1.CardAgent{}
 		)
-		if err := rows.Scan(&id, &a.AgentId, &a.Name, &a.Face, &a.RunsOn, &a.AgentVersion, &a.Starts, &a.Waits, &a.RunId, &a.State, &a.Activity, &a.Error, &question, &a.CostUsd, &a.Turns, &since); err != nil {
+		if err := rows.Scan(&id, &a.AgentId, &a.Name, &a.Face, &a.RunsOn, &a.AgentVersion, &a.Starts, &a.Waits, &a.RunId, &a.State, &a.Activity, &a.Error, &question, &a.CostUsd, &a.Turns, &a.Removed, &since); err != nil {
 			return nil, err
 		}
 		if since != nil {

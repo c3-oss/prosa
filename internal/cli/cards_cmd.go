@@ -455,7 +455,7 @@ func cardHow(w io.Writer, c *prosav1.Card) {
 	case len(c.Agents) == 0:
 		say("Assign it to an agent: prosa cards assign %s <agent> --start", ref)
 	case c.WaitsFor != "":
-		say("Go on with: prosa cards comment %s \"…\" --ask %s", ref, orWords(firstNamed(c.WaitsAgent, c), c.Agents[0].Name))
+		say("Go on with: prosa cards comment %s \"…\" --ask %s", ref, orWords(firstNamed(c.WaitsAgentId, c), c.Agents[0].Name))
 	}
 }
 

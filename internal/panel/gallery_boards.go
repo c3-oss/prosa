@@ -137,7 +137,7 @@ func (w sampleWork) card() *cardPage {
 		Card: &prosav1.Card{
 			BoardId: sampleBoard.Id, BoardName: sampleBoard.Name, Number: 12, Title: samplePrompts[0], Body: "The arrow keys should move through the pictures.", Column: boards.Blocked,
 			MadeBy: person, CreatedAt: ago(90), UpdatedAt: ago(2), Comments: 1, SpentUsd: 0.84, Turns: 1, FilesChanged: 2, LinesAdded: 2, LinesRemoved: 1, Review: runs.ReviewOpen,
-			Limits: &prosav1.CardLimits{Freedom: runs.Edit, MaxUsd: 5, MaxTurns: 20}, WaitsFor: boards.WaitsQuestion, WaitsText: question.Title, WaitsAgent: builder.Name,
+			Limits: &prosav1.CardLimits{Freedom: runs.Edit, MaxUsd: 5, MaxTurns: 20}, WaitsFor: boards.WaitsQuestion, WaitsText: question.Title, WaitsAgent: builder.Name, WaitsAgentId: builder.Id,
 			Agents: []*prosav1.CardAgent{
 				{AgentId: builder.Id, Name: builder.Name, Face: builder.Face, RunsOn: builder.RunsOn, Starts: boards.StartsNow, RunId: "sample", State: runs.Waiting, Question: question, CostUsd: 0.84, Turns: 1},
 				{AgentId: reviewer.Id, Name: reviewer.Name, Face: reviewer.Face, RunsOn: reviewer.RunsOn, Starts: boards.StartsAfter, Waits: true},
