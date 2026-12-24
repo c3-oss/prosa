@@ -535,15 +535,6 @@ func TestReconcilePushesSessionsWithoutUsage(t *testing.T) {
 	require.Equal(t, 1, fx.fake.pushCalls)
 }
 
-// Sync does not promise room that prune would not make.
-func TestReconcileNotesWhatPruneLeavesAlone(t *testing.T) {
-	fx := newReconcileFixture(t, "dev")
-	fx.fake.manifestPages[""] = &prosav1.ManifestResponse{Entries: []*prosav1.ManifestEntry{{Id: "far", RawHash: "h", Unproven: true}, {Id: "near", RawHash: "h"}}}
-	var counts syncCounts
-	runSyncReconcile(t.Context(), fx.pusher, "dev", &counts, importer.ImportOptions{})
-	require.Equal(t, []string{"far"}, counts.unproven)
-}
-
 func TestReconcileUnavailableRecordsFriendlyRemoteState(t *testing.T) {
 	ctx := context.Background()
 	fx := newReconcileFixture(t, "dev")

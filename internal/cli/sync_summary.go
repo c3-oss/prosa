@@ -21,7 +21,6 @@ type syncCounts struct {
 	denoiseCleaned                       int
 	prunableCount                        int
 	prunableBytes                        int64
-	unproven                             []string // sessions that prune leaves alone
 	pushEnabled                          bool
 	remoteUnavailable                    bool
 	remoteServer, remoteReason           string

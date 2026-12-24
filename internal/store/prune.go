@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -169,21 +168,14 @@ func (s *Store) ClearPruned(ctx context.Context, sessionID string) error {
 
 // PruneAdvisory counts prunable sessions and their raw bytes for the sync
 // summary: not pruned, pushed hash matches, pushed before pushedBefore, and
-// last activity before before. The sessions in except do not count. Purely local, so the advisory also works
+// last activity before before. Purely local, so the advisory also works
 // offline.
-func (s *Store) PruneAdvisory(ctx context.Context, deviceID string, before, pushedBefore time.Time, except ...string) (int, int64, error) {
+func (s *Store) PruneAdvisory(ctx context.Context, deviceID string, before, pushedBefore time.Time) (int, int64, error) {
 	var (
 		count int
 		bytes int64
 	)
-	if except == nil {
-		except = []string{} // in JSON, nil is no list
-	}
-	list, err := json.Marshal(except)
-	if err != nil {
-		return 0, 0, fmt.Errorf("prune advisory: %w", err)
-	}
-	err = s.db.QueryRowContext(ctx, `
+	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*), COALESCE(SUM(s.raw_size), 0)
 		FROM sessions s
 		JOIN sync_state ss ON ss.session_id = s.id
@@ -192,8 +184,7 @@ func (s *Store) PruneAdvisory(ctx context.Context, deviceID string, before, push
 		  AND ss.pushed_hash = s.raw_hash
 		  AND ss.pushed_at < ?
 		  AND s.last_activity_at < ?
-		  AND s.id NOT IN (SELECT value FROM json_each(?))
-	`, deviceID, formatTime(pushedBefore), formatTime(before), string(list)).Scan(&count, &bytes)
+	`, deviceID, formatTime(pushedBefore), formatTime(before)).Scan(&count, &bytes)
 	if err != nil {
 		return 0, 0, fmt.Errorf("prune advisory: %w", err)
 	}

@@ -310,11 +310,6 @@ func TestPruneAdvisory(t *testing.T) {
 	require.Equal(t, 2, count)
 	require.Equal(t, int64(2048), bytes)
 
-	count, bytes, err = s.PruneAdvisory(ctx, "local", now.Add(-30*24*time.Hour), now.Add(time.Minute), "adv-1", "none")
-	require.NoError(t, err)
-	require.Equal(t, 1, count)
-	require.Equal(t, int64(1024), bytes)
-
 	// Push grace: nothing counts when every push is more recent than the
 	// pushedBefore cutoff.
 	count, bytes, err = s.PruneAdvisory(ctx, "local",
