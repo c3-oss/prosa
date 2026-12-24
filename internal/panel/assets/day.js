@@ -13,6 +13,8 @@
   const order = new Intl.DateTimeFormat(lang, { timeZone: 'UTC', day: 'numeric', month: 'numeric', year: 'numeric' })
     .formatToParts(0).map(one => one.type).filter(type => type !== 'literal');
 
+  const iso = ['year', 'month', 'day'];
+
   const read = text => new Date(text + 'T00:00:00Z');
   const code = day => day.toISOString().slice(0, 10);
   const plus = (day, n) => new Date(day.getTime() + n * 864e5);
@@ -102,7 +104,11 @@
     input.placeholder = shortDay(open.last);
     input.inputMode = 'numeric';
     input.autocomplete = 'off';
-    input.addEventListener('input', () => input.setCustomValidity(''));
+    input.addEventListener('input', () => {
+      input.setCustomValidity('');
+      const day = /^\d{8}$/.test(input.value) && written(input.value);
+      if (day) input.value = shortDay(day);
+    });
     field.append(make('span', '', t('Or write it')), input);
     pop.append(head, table, field);
     return pop;
@@ -124,13 +130,20 @@
     form.requestSubmit();
   }
 
-  // Digits in the order of the language: 23/12/2026 or 12/23/2026.
-  function written(text) {
-    const digits = text.match(/\d+/g) ?? [];
-    if (digits.length !== 3) return null;
-    if (digits[0].length === 4) digits.push(...digits.splice(0, 3).map((_, i, all) => all[order.map(type => ['year', 'month', 'day'].indexOf(type))[i]]));
-    const part = Object.fromEntries(order.map((type, i) => [type, Number(digits[i])]));
-    if (digits[order.indexOf('year')].length <= 2) part.year += 2000;
+  const written = text => {
+    const digits = text.match(/\d+/g) ?? [], size = digits[0]?.length;
+    if (digits.length === 3) return dayOf(size === 4 ? iso : order, digits);
+    if (digits.length !== 1 || (size !== 6 && size !== 8)) return null;
+    // The keyboard of a phone may have digits alone: 12232026.
+    const cut = types => {
+      let at = 0;
+      return types.map(type => digits[0].slice(at, at += type === 'year' ? size - 4 : 2));
+    };
+    return dayOf(order, cut(order)) ?? (size === 8 ? dayOf(iso, cut(iso)) : null);
+  };
+  function dayOf(types, digits) {
+    const part = Object.fromEntries(types.map((type, i) => [type, Number(digits[i])]));
+    if (digits[types.indexOf('year')].length <= 2) part.year += 2000;
     const day = new Date(Date.UTC(part.year, part.month - 1, part.day));
     return part.year >= 1970 && day.getUTCMonth() === part.month - 1 && day.getUTCDate() === part.day ? day : null;
   }
@@ -144,9 +157,25 @@
     input.reportValidity(); // fields.js writes it below the field
   }
 
+  // Without the Popover API the form shows its field, and the button sends it.
+  function plain(button) {
+    const field = button.form.querySelector('[data-day]');
+    Object.assign(field, { type: 'date', max: button.form.dataset.max, required: true, className: 'input', ariaLabel: t('Choose a day') });
+    button.removeAttribute('aria-haspopup');
+    button.removeAttribute('aria-expanded');
+    button.form.classList.add('btn-row');
+    button.type = 'submit';
+    field.focus();
+  }
+
   document.addEventListener('click', ev => {
     const button = ev.target.closest('.day-pick > .btn');
+    if (button?.type === 'submit') return;
     if (button) {
+      if (!button.showPopover) {
+        ev.preventDefault(); // it sends from the next press on
+        return plain(button);
+      }
       if (open?.pop.matches(':popover-open')) return open.pop.hidePopover();
       const form = button.form, last = read(form.dataset.max), chosen = form.querySelector('[data-day]').value;
       open = { form, button, last, at: within(read(chosen), last) };

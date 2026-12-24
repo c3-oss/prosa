@@ -125,7 +125,7 @@ element is always there underneath, so keys, forms and screen readers work as us
 | Drawn by the browser | Here |
 | --- | --- |
 | List of a `<select>` | `select.js` draws it |
-| Calendar of a date field | `day.js` draws it. A day can also be written |
+| Calendar of a date field | `day.js` draws it. A day can also be written, in digits alone too. Without the Popover API the field of the browser comes back |
 | `confirm`, `alert`, `prompt` | a dialog, with `data-confirm` or `window.ask` |
 | Messages about a wrong field | below the field, by `fields.js` |
 | Checkbox, radio button | the real field with the drawing of the theme |
