@@ -842,9 +842,9 @@ func (h *RunsHandler) ControlRun(ctx context.Context, req *connect.Request[prosa
 		}
 		order := func(activity string) error {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO run_orders(run_id, kind, asked_by)
-				SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
-			`, run.Id, req.Msg.Action, who.by); err != nil {
+				INSERT INTO run_orders(run_id, kind, asked_by, onto)
+				SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM run_orders WHERE run_id = $1 AND kind = $2 AND done_at IS NULL)
+			`, run.Id, req.Msg.Action, who.by, req.Msg.Onto); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `UPDATE runs SET activity = $2, updated_at = NOW() WHERE id = $1`, run.Id, activity)

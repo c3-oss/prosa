@@ -279,7 +279,7 @@ func (r *Runner) take(ctx context.Context, o *prosav1.RunOrder) bool {
 	case runs.OrderStop:
 		t.stop(ctx, o.Run, o.AskedBy)
 	case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
-		return t.settle(ctx, o.Kind, o.AskedBy, o.Key)
+		return t.settle(ctx, o.Kind, o.Onto, o.AskedBy, o.Key)
 	}
 	return true
 }

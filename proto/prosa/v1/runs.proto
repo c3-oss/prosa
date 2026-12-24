@@ -79,6 +79,8 @@ message MachineFolder {
   string name = 2;
   bool git = 3;
   string remote = 4;
+  // The branch that it is on, and what "keep" merges into. Empty without one.
+  string branch = 5;
 }
 
 message Run {
@@ -308,6 +310,9 @@ message ControlRunRequest {
   // "start", "stop", "keep", "branch", "discard" or "delete".
   string action = 2;
   string asked_by = 3;
+  // For "keep": the branch that the person saw. Nothing is merged when the project
+  // is on another one by then.
+  string onto = 4;
 }
 
 message ControlRunResponse {
@@ -326,6 +331,8 @@ message RunOrder {
   // An earlier conversation, as text, for the first message.
   string context = 6;
   string asked_by = 7;
+  // For "keep", as in ControlRunRequest.
+  string onto = 10;
 }
 
 message PollRequest {

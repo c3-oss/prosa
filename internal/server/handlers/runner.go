@@ -206,7 +206,7 @@ func (h *RunnerHandler) orders(ctx context.Context, device string, room int32) (
 
 func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, out *[]*prosav1.RunOrder) error {
 	rows, err := tx.Query(ctx, `
-		SELECT o.id, o.run_id, o.kind, o.answer, o.asked_by FROM run_orders o JOIN runs r ON r.id = o.run_id
+		SELECT o.id, o.run_id, o.kind, o.answer, o.onto, o.asked_by FROM run_orders o JOIN runs r ON r.id = o.run_id
 		WHERE r.device_id = $1 AND o.done_at IS NULL ORDER BY o.id
 	`, device)
 	if err != nil {
@@ -218,7 +218,7 @@ func (h *RunnerHandler) controls(ctx context.Context, tx pgx.Tx, device string, 
 			answer []byte
 			o      = &prosav1.RunOrder{Run: &prosav1.Run{}}
 		)
-		if err := row.Scan(&id, &o.Run.Id, &o.Kind, &answer, &o.AskedBy); err != nil {
+		if err := row.Scan(&id, &o.Run.Id, &o.Kind, &answer, &o.Onto, &o.AskedBy); err != nil {
 			return nil, err
 		}
 		o.Key = fmt.Sprintf("o%d", id)

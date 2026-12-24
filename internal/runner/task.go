@@ -261,7 +261,7 @@ func (t *task) recover(ctx context.Context) {
 	end()
 	t.finish(ctx)
 	if order != "" {
-		t.settle(ctx, order, "", "")
+		t.settle(ctx, order, "", "", "")
 	}
 }
 
@@ -435,7 +435,7 @@ func (t *task) stop(ctx context.Context, asked *prosav1.Run, by string) {
 
 // settle does what the owner decided about the changes. The order comes again
 // when this machine stopped before the server heard that it has it.
-func (t *task) settle(ctx context.Context, order, by, key string) bool {
+func (t *task) settle(ctx context.Context, order, onto, by, key string) bool {
 	t.mu.Lock()
 	if key != "" && t.rec.Decided == key {
 		t.mu.Unlock()
@@ -444,6 +444,9 @@ func (t *task) settle(ctx context.Context, order, by, key string) bool {
 	if t.working {
 		t.mu.Unlock()
 		return false
+	}
+	if key != "" { // or else it goes on with what was decided before
+		t.rec.Work.Want = onto
 	}
 	run, work := t.rec.Run.Run, t.rec.Work
 	if run.Review != runs.ReviewOpen || work.Copy == "" {
@@ -488,7 +491,7 @@ func (t *task) settle(ctx context.Context, order, by, key string) bool {
 		t.rec.Order, run.Activity = "", ""
 		if err != nil {
 			run.Error, t.rec.Work = sentence(err), work
-			t.rec.Work.Settled, t.rec.Work.Onto, t.rec.Work.At = false, "", ""
+			t.rec.Work.Settled, t.rec.Work.Onto, t.rec.Work.At, t.rec.Work.Want = false, "", "", ""
 		} else {
 			run.Review = review
 			t.rec.Work = workspace{}

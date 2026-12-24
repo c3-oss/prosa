@@ -203,11 +203,18 @@ func (l *lab) ask(id, freedom, prompt string, change func(*prosav1.RunOrder)) {
 }
 
 func (l *lab) order(id, kind string, answer *prosav1.AnswerRunRequest) {
+	l.send(id, &prosav1.RunOrder{Kind: kind, Answer: answer})
+}
+
+func (l *lab) orderOnto(id, branch string) {
+	l.send(id, &prosav1.RunOrder{Kind: runs.OrderKeep, Onto: branch})
+}
+
+func (l *lab) send(id string, o *prosav1.RunOrder) {
 	l.next++
 	l.s.mu.Lock()
-	l.s.orders = append(l.s.orders, &prosav1.RunOrder{
-		Key: "o" + strconv.FormatInt(l.next, 10), Kind: kind, AskedBy: "Marlow", Answer: answer, Run: proto.Clone(l.s.last[id].Run).(*prosav1.Run),
-	})
+	o.Key, o.AskedBy, o.Run = "o"+strconv.FormatInt(l.next, 10), "Marlow", proto.Clone(l.s.last[id].Run).(*prosav1.Run)
+	l.s.orders = append(l.s.orders, o)
 	l.s.mu.Unlock()
 }
 
@@ -647,6 +654,29 @@ func TestAKeepThatWasCutOffStaysWithItsBranch(t *testing.T) {
 			require.Equal(t, was, l.git("rev-parse", "main"))
 		})
 	}
+}
+
+// A person decides about the branch that they saw, and not about one that the
+// project moved to in the meantime.
+func TestAMergeGoesIntoTheBranchThatSomebodySaw(t *testing.T) {
+	l := newLab(t, nil)
+	l.git("branch", "other")
+	l.ask("onto00001", runs.Edit, "write b.txt two", nil)
+	l.wait("onto00001", in(runs.Done))
+	l.git("switch", "-q", "other")
+	main, other := l.git("rev-parse", "main"), l.git("rev-parse", "other")
+
+	l.orderOnto("onto00001", "main")
+	got := l.wait("onto00001", func(r *prosav1.ReportRequest) bool { return r.Run.Error != "" })
+	require.Contains(t, got.Run.Error, "is on other now, and you chose to merge into main")
+	require.Equal(t, runs.ReviewOpen, got.Run.Review)
+	require.Equal(t, []string{main, other}, []string{l.git("rev-parse", "main"), l.git("rev-parse", "other")})
+	require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+
+	l.orderOnto("onto00001", "other")
+	l.wait("onto00001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == runs.ReviewKept })
+	require.Equal(t, "two", l.git("show", "other:b.txt"))
+	require.Equal(t, main, l.git("rev-parse", "main"))
 }
 
 // half is a decision without its end.

@@ -202,6 +202,7 @@ var problems = sayings(
 	i18n.Msg("The changes do not fit the project, and git could not undo the try: {why}"),
 	i18n.Msg("The project is not on a branch right now. Leave the changes as a branch instead."),
 	i18n.Msg("The project is in the middle of a merge. Finish that first."),
+	i18n.Msg("The project is on {now} now, and you chose to merge into {branch}, so nothing was merged. Decide again."),
 	i18n.Msg("The project was on {branch} when this began, and that is not where it is now, so nothing was brought in. Decide again."),
 	i18n.Msg("Prosa could not write down what it was about to do, so nothing was brought in: {why}"),
 	i18n.Msg("The project has its own {file}, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch."),
