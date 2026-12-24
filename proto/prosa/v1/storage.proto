@@ -25,6 +25,10 @@ service StorageService {
   rpc AcceptStoragePlace(AcceptStoragePlaceRequest) returns (AcceptStoragePlaceResponse);
   rpc StartStorageJob(StartStorageJobRequest) returns (StartStorageJobResponse);
   rpc SetStorageJobState(SetStorageJobStateRequest) returns (SetStorageJobStateResponse);
+  // SetStorageRoutine says when a check begins by itself.
+  rpc SetStorageRoutine(SetStorageRoutineRequest) returns (SetStorageRoutineResponse);
+  // AcceptStorageLoss takes files for lost that no device sends again. Nothing is deleted.
+  rpc AcceptStorageLoss(AcceptStorageLossRequest) returns (AcceptStorageLossResponse);
 }
 
 // StorageTrouble is what is wrong with a place, in words for a person. An error of this
@@ -54,6 +58,7 @@ message StoragePlace {
   int64 files = 13;
   int64 raw_bytes = 14;
   int64 stored_bytes = 15;
+  int64 bad_files = 16; // of those files, the ones that are missing, damaged or unreadable
 }
 
 message StorageJob {
@@ -62,7 +67,7 @@ message StorageJob {
   string state = 3; // running, paused, done or stopped
   string place = 4; // the name of the place that a move goes to
   bool remove_old = 5;
-  bool whole = 6;
+  string reads = 6; // which files a check reads whole: all, near (not those in a cloud) or none
   int64 total_files = 7;
   int64 done_files = 8;
   int64 total_bytes = 9;
@@ -75,6 +80,7 @@ message StorageJob {
   google.protobuf.Duration busy = 16;
   string note_kind = 17; // the kind of trouble that note tells about
   int64 kept_files = 18; // old copies that could not be removed
+  int64 unread_files = 19; // files that are there and were not read whole
 }
 
 message StorageProblem {
@@ -83,6 +89,18 @@ message StorageProblem {
   string detail = 3;
   string uri = 4;
   google.protobuf.Timestamp found_at = 5;
+  // Why its device will not send it again: asked (it was, and did not), revoked or silent.
+  // Empty while that can still happen.
+  string no_sender = 6;
+  google.protobuf.Timestamp asked_at = 7;
+  google.protobuf.Timestamp accepted_at = 8;
+}
+
+// StorageRoutine is when a check begins by itself.
+message StorageRoutine {
+  string every = 1; // week, month or never
+  string reads = 2; // all or near, as in a job
+  google.protobuf.Timestamp next = 3; // unset when none is to come
 }
 
 message GetStorageRequest {}
@@ -91,13 +109,19 @@ message GetStorageResponse {
   repeated StoragePlace places = 1;
   StorageJob job = 2; // the one that runs or is paused
   StorageJob last_move = 3;
-  StorageJob last_check = 4;
+  repeated StorageJob checks = 4; // the newest 10 that have ended
   StorageJob last_clean = 5;
-  repeated StorageProblem problems = 6; // the newest 200
+  repeated StorageProblem problems = 6; // the newest 200, without the losses
   int64 problem_count = 7;
   int64 old_copies = 8;
   int64 old_copy_bytes = 9;
   StorageTrouble trouble = 10; // set when new files have nowhere to go
+  repeated StorageProblem losses = 11; // files that the owner has given up, the newest 200
+  int64 loss_count = 12;
+  StorageRoutine routine = 13;
+  optional int64 room_days = 14; // how long the place for new files has room, when that can be said
+  bool room_low = 15;
+  bool newer_files = 16; // some came after the last check or move that got to its end
 }
 
 message GetStorageJobRequest {
@@ -154,7 +178,7 @@ message StartStorageJobRequest {
   string kind = 1; // move, check or clean
   string to = 2; // for a move
   bool remove_old = 3; // for a move
-  bool whole = 4; // for a check: read every file, not only its size
+  string reads = 4; // for a check, as in a job
 }
 
 message StartStorageJobResponse {
@@ -167,3 +191,16 @@ message SetStorageJobStateRequest {
 }
 
 message SetStorageJobStateResponse {}
+
+message SetStorageRoutineRequest {
+  string every = 1;
+  string reads = 2;
+}
+
+message SetStorageRoutineResponse {}
+
+message AcceptStorageLossRequest {
+  repeated string session_ids = 1;
+}
+
+message AcceptStorageLossResponse {}

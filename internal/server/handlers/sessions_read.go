@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"connectrpc.com/connect"
@@ -59,6 +60,13 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	trouble, err := h.Raw.Trouble(ctx, req.Msg.Id)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if trouble != nil {
+		out.RawProblem = problemProto(*trouble)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -127,6 +135,10 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	// to limit; if the caller got fewer rows, they've reached the end.
 	if int32(len(out.Entries)) == limit && len(out.Entries) > 0 {
 		out.NextAfterId = out.Entries[len(out.Entries)-1].Id
+	} else if !req.Msg.OnlyCompares {
+		if err := h.Raw.Asked(ctx, deviceID); err != nil {
+			slog.WarnContext(ctx, "manifest: not noted that the device was asked", "device", deviceID, "err", err)
+		}
 	}
 	return connect.NewResponse(out), nil
 }

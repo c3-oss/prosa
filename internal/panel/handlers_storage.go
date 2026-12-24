@@ -200,7 +200,7 @@ func newStorageJob(l *i18n.Locale, j *prosav1.StorageJob, places []storagePlace)
 		v.StopAsk = l.T("Stop the move? The files that are there already stay there, and so do new ones. The others stay where they are. You can start it again at any time.")
 	case "check":
 		v.Title = l.T("Checking that every file is there")
-		if j.Whole {
+		if j.Reads == "all" {
 			v.Title = l.T("Reading every file and comparing it with its hash")
 		}
 		v.StopAsk = l.T("Stop the check?")
@@ -271,7 +271,7 @@ func outcome(l *i18n.Locale, j *prosav1.StorageJob) string {
 		switch {
 		case j.FailedFiles > 0:
 			out = append(out, l.N(j.FailedFiles, "{n} file is missing, damaged or out of reach.|{n} files are missing, damaged or out of reach."))
-		case j.Whole:
+		case j.UnreadFiles == 0:
 			out = append(out, l.T("Each one is there and whole."))
 		default:
 			out = append(out, l.T("Each one is there with its right size."))
@@ -308,14 +308,18 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, failure *sto
 		"Examples": storageExamples, "ComposeExamples": storageComposeExamples,
 		"Choices": len(slices.DeleteFunc(slices.Clone(places), func(p storagePlace) bool { return !p.Set })) > 1,
 	}
-	for _, j := range []*prosav1.StorageJob{msg.LastMove, msg.LastCheck, msg.LastClean} {
+	var lastCheck *prosav1.StorageJob
+	if len(msg.Checks) > 0 {
+		lastCheck = msg.Checks[0]
+	}
+	for _, j := range []*prosav1.StorageJob{msg.LastMove, lastCheck, msg.LastClean} {
 		if msg.Job == nil && j != nil && nowFn().Sub(j.FinishedAt.AsTime()) < storageJustDone && failure == nil {
 			if at, ok := data["ended"].(time.Time); !ok || j.FinishedAt.AsTime().After(at) {
 				data["ended"], data["Outcome"], data["OutcomeBad"] = j.FinishedAt.AsTime(), outcome(l, j), j.FailedFiles+j.KeptFiles > 0
 			}
 		}
 	}
-	if j := msg.LastCheck; j != nil {
+	if j := lastCheck; j != nil {
 		data["Checked"], data["CheckedAt"], data["CheckSaid"] = relativeTime(l, j.FinishedAt.AsTime()), stamp(l, j.FinishedAt.AsTime()), outcome(l, j)
 	}
 
@@ -638,7 +642,11 @@ func (p *Panel) handleStorageAccept(w http.ResponseWriter, r *http.Request) {
 
 func (p *Panel) handleStorageCheck(w http.ResponseWriter, r *http.Request) {
 	p.storageDo(w, r, func(ctx context.Context) error {
-		_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "check", Whole: r.FormValue("whole") != ""}))
+		reads := "none"
+		if r.FormValue("whole") != "" {
+			reads = "all"
+		}
+		_, err := p.clients.Storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "check", Reads: reads}))
 		return err
 	})
 }

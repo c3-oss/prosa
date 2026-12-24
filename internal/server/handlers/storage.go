@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -61,30 +63,97 @@ func (h *StorageHandler) GetStorage(ctx context.Context, _ *connect.Request[pros
 			out.Places = append(out.Places, unsetPlace(holding))
 		}
 	}
-	for kind, into := range map[string]**prosav1.StorageJob{rawstore.JobMove: &out.LastMove, rawstore.JobCheck: &out.LastCheck, rawstore.JobClean: &out.LastClean} {
-		job, err := h.Raw.Last(ctx, kind)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		*into = h.jobProto(job)
-	}
-	job, err := h.Raw.Active(ctx)
-	if err != nil {
+	if err := h.tellJobs(ctx, out); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	out.Job = h.jobProto(job)
-	troubles, total, err := h.Raw.Troubles(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	out.ProblemCount = total
-	for _, t := range troubles {
-		out.Problems = append(out.Problems, &prosav1.StorageProblem{SessionId: t.SessionID, Kind: t.Kind, Detail: t.Detail, Uri: t.URI, FoundAt: timestamppb.New(t.Found)})
-	}
-	if out.OldCopies, out.OldCopyBytes, err = h.Raw.Copies(ctx); err != nil {
+	if err := h.tellFiles(ctx, out, current); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(out), nil
+}
+
+const checksShown = 10
+
+func (h *StorageHandler) tellJobs(ctx context.Context, out *prosav1.GetStorageResponse) error {
+	move, err := h.Raw.Last(ctx, rawstore.JobMove)
+	if err != nil {
+		return err
+	}
+	clean, err := h.Raw.Last(ctx, rawstore.JobClean)
+	if err != nil {
+		return err
+	}
+	checks, err := h.Raw.Checks(ctx, checksShown)
+	if err != nil {
+		return err
+	}
+	active, err := h.Raw.Active(ctx)
+	if err != nil {
+		return err
+	}
+	routine, err := h.Raw.Routine(ctx)
+	if err != nil {
+		return err
+	}
+	out.LastMove, out.LastClean, out.Job = h.jobProto(move), h.jobProto(clean), h.jobProto(active)
+	out.Routine = &prosav1.StorageRoutine{Every: routine.Every, Reads: string(routine.Reads), Next: whenProto(routine.Next)}
+	var last time.Time
+	for _, job := range append(checks, move) {
+		if job != nil && job.State == rawstore.Done && job.Created.After(last) {
+			last = job.Created
+		}
+	}
+	for _, job := range checks {
+		out.Checks = append(out.Checks, h.jobProto(job))
+	}
+	if !last.IsZero() {
+		out.NewerFiles, err = h.Raw.StoredSince(ctx, last)
+	}
+	return err
+}
+
+func (h *StorageHandler) tellFiles(ctx context.Context, out *prosav1.GetStorageResponse, current *rawstore.Place) error {
+	troubles, total, err := h.Raw.Troubles(ctx)
+	if err != nil {
+		return err
+	}
+	losses, lost, err := h.Raw.Losses(ctx)
+	if err != nil {
+		return err
+	}
+	out.Problems, out.ProblemCount, out.Losses, out.LossCount = problemsProto(troubles), total, problemsProto(losses), lost
+	if out.OldCopies, out.OldCopyBytes, err = h.Raw.Copies(ctx); err != nil || current == nil {
+		return err
+	}
+	outlook, err := h.Raw.Outlook(ctx, current)
+	if err != nil {
+		return err
+	}
+	if out.RoomLow = outlook.Low; outlook.Days >= 0 {
+		out.RoomDays = &outlook.Days
+	}
+	return nil
+}
+
+func problemsProto(list []rawstore.Trouble) (out []*prosav1.StorageProblem) {
+	for _, t := range list {
+		out = append(out, problemProto(t))
+	}
+	return out
+}
+
+func problemProto(t rawstore.Trouble) *prosav1.StorageProblem {
+	return &prosav1.StorageProblem{
+		SessionId: t.SessionID, Kind: t.Kind, Detail: t.Detail, Uri: t.URI, FoundAt: timestamppb.New(t.Found),
+		NoSender: string(t.NoSender), AskedAt: whenProto(t.Asked), AcceptedAt: whenProto(t.Accepted),
+	}
+}
+
+func whenProto(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
 }
 
 func (h *StorageHandler) GetStorageJob(ctx context.Context, req *connect.Request[prosav1.GetStorageJobRequest]) (*connect.Response[prosav1.GetStorageJobResponse], error) {
@@ -184,7 +253,11 @@ func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Reque
 		}
 		job, err = h.Raw.Move(ctx, p, req.Msg.RemoveOld)
 	case rawstore.JobCheck:
-		job, err = h.Raw.Check(ctx, req.Msg.Whole)
+		reads := rawstore.Reads(req.Msg.Reads)
+		if reads != rawstore.ReadAll && reads != rawstore.ReadNear && reads != rawstore.ReadNone {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a check cannot read %q", reads))
+		}
+		job, err = h.Raw.Check(ctx, reads)
 	case rawstore.JobClean:
 		job, err = h.Raw.Clean(ctx)
 	default:
@@ -211,6 +284,33 @@ func (h *StorageHandler) SetStorageJobState(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&prosav1.SetStorageJobStateResponse{}), nil
 }
 
+func (h *StorageHandler) SetStorageRoutine(ctx context.Context, req *connect.Request[prosav1.SetStorageRoutineRequest]) (*connect.Response[prosav1.SetStorageRoutineResponse], error) {
+	if err := ownerOnly(ctx); err != nil {
+		return nil, err
+	}
+	every, reads := req.Msg.Every, rawstore.Reads(req.Msg.Reads)
+	if !slices.Contains([]string{rawstore.Weekly, rawstore.Monthly, rawstore.Never}, every) || (reads != rawstore.ReadAll && reads != rawstore.ReadNear) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a check cannot begin every %q and read %q", every, reads))
+	}
+	if err := h.Raw.SetRoutine(ctx, every, reads); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&prosav1.SetStorageRoutineResponse{}), nil
+}
+
+func (h *StorageHandler) AcceptStorageLoss(ctx context.Context, req *connect.Request[prosav1.AcceptStorageLossRequest]) (*connect.Response[prosav1.AcceptStorageLossResponse], error) {
+	if err := ownerOnly(ctx); err != nil {
+		return nil, err
+	}
+	if len(req.Msg.SessionIds) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("session_ids"))
+	}
+	if err := h.Raw.AcceptLoss(ctx, req.Msg.SessionIds); err != nil {
+		return nil, refused(err)
+	}
+	return connect.NewResponse(&prosav1.AcceptStorageLossResponse{}), nil
+}
+
 func refused(err error) error {
 	return troubled(connect.CodeFailedPrecondition, err, troubleProto(rawstore.AsProblem(err)))
 }
@@ -228,7 +328,7 @@ func placeProto(p *rawstore.Place) *prosav1.StoragePlace {
 }
 
 func hold(p *prosav1.StoragePlace, h rawstore.Holding) {
-	p.Files, p.RawBytes, p.StoredBytes = h.Files, h.Bytes, h.Stored
+	p.Files, p.RawBytes, p.StoredBytes, p.BadFiles = h.Files, h.Bytes, h.Stored, h.Bad
 }
 
 // unsetPlace has files, and no setting names it.
@@ -257,8 +357,8 @@ func (h *StorageHandler) jobProto(j *rawstore.Job) *prosav1.StorageJob {
 		return nil
 	}
 	out := &prosav1.StorageJob{
-		Id: j.ID, Kind: j.Kind, State: j.State, RemoveOld: j.RemoveOld, Whole: j.Whole, TotalFiles: j.TotalFiles, DoneFiles: j.DoneFiles,
-		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, KeptFiles: j.Kept, Note: j.Note, NoteKind: j.NoteKind,
+		Id: j.ID, Kind: j.Kind, State: j.State, RemoveOld: j.RemoveOld, Reads: string(j.Reads), TotalFiles: j.TotalFiles, DoneFiles: j.DoneFiles,
+		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, KeptFiles: j.Kept, UnreadFiles: j.Unread, Note: j.Note, NoteKind: j.NoteKind,
 		CreatedAt: timestamppb.New(j.Created), Busy: durationpb.New(j.Busy),
 	}
 	if p := h.Raw.ByID(j.PlaceID); p != nil {

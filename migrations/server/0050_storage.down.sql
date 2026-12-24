@@ -19,7 +19,7 @@ BEGIN
 END $$;
 
 ALTER TABLE sessions DROP COLUMN raw_stored;
-DROP TABLE storage_blobs, storage_copies, storage_problems, storage_jobs, storage_choice;
+DROP TABLE storage_blobs, storage_copies, storage_problems, storage_jobs, storage_routine, storage_choice;
 -- storage_places stays. The mark in a bucket stays too, and without its row the next
 -- upgrade would take the bucket for the one of another prosa. The mark of this one is gone.
 DELETE FROM storage_places WHERE base LIKE 'postgres:%';

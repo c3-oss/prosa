@@ -226,7 +226,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 // loadPruneManifest confirms candidates against the server. Tests replace it.
 var loadPruneManifest = func(ctx context.Context, server, token string) (map[string]serverManifestRow, error) {
 	push := &pusher{client: rpc.Sessions(server, token), server: server}
-	return fetchServerManifest(ctx, push)
+	return fetchServerManifest(ctx, push, true)
 }
 
 // confirmHeld asks the server to read the file whole right before this copy goes. The

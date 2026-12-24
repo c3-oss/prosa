@@ -3,6 +3,7 @@ syntax = "proto3";
 package prosa.v1;
 
 import "google/protobuf/timestamp.proto";
+import "prosa/v1/storage.proto";
 
 option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
 
@@ -300,6 +301,8 @@ message GetResponse {
   // tool_result/operational), ignoring any window. Feeds the panel's
   // "turns" KPI so it stays exact even when turns are windowed.
   int64 message_turns = 5;
+  // What is wrong with the raw file, if a check found something.
+  StorageProblem raw_problem = 6;
 }
 
 message SearchRequest {
@@ -357,6 +360,8 @@ message ManifestRequest {
   string after_id = 1;
   // 1..5000, default 1000.
   int32 limit = 2;
+  // The caller only compares and sends nothing after this, as "prosa prune" does.
+  bool only_compares = 3;
 }
 
 message ManifestEntry {

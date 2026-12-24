@@ -38,6 +38,8 @@ const storageUsage = `Shows and changes where the raw files are kept. Reads the 
 
 Every command opens the places first. A new one gets a small file that says whose it is.
 A move, a check and a clean go on when this command is interrupted, as long as a server runs.
+A move and a clean end a check that runs. The server also checks by itself, every month
+unless the panel says otherwise.
 `
 
 // errFound ends a check that found something, so that a script can tell.
@@ -138,7 +140,11 @@ func runStorage(args []string) error {
 	case "move":
 		return c.move(ctx, place, *dry, *removeOld)
 	case "check":
-		job, err := files.Check(ctx, !*sizes)
+		reads := rawstore.ReadAll
+		if *sizes {
+			reads = rawstore.ReadNone
+		}
+		job, err := files.Check(ctx, reads)
 		return c.follow(ctx, job, err)
 	case "clean":
 		job, err := files.Clean(ctx)
@@ -221,6 +227,13 @@ func (c storageCommand) status(ctx context.Context) error {
 		for _, t := range list {
 			c.say("  %s  %s  %s", t.SessionID, t.Kind, t.URI)
 		}
+	}
+	_, lost, err := c.files.Losses(ctx)
+	if err != nil {
+		return err
+	}
+	if lost > 0 {
+		c.say("\n%s lost, and you accepted that.", files(lost, "file is", "files are"))
 	}
 	job, err := c.files.Active(ctx)
 	if err != nil || job == nil {

@@ -158,7 +158,7 @@ func TestMoveKeepsEveryByte(t *testing.T) {
 
 			job, err := h.files.Move(t.Context(), h.place(h.files, "new"), removeOld)
 			require.NoError(t, err)
-			_, err = h.files.Check(t.Context(), true)
+			_, err = h.files.Check(t.Context(), ReadAll)
 			require.ErrorIs(t, err, ErrBusy)
 			job = h.run(h.files, job)
 			require.Equal(t, Done, job.State, job.Note)
@@ -269,11 +269,11 @@ func TestDamagedFilesAreReported(t *testing.T) {
 	damage("s001")
 	require.NoError(t, os.Remove(h.path("s002")))
 
-	job, err := h.files.Check(t.Context(), false)
+	job, err := h.files.Check(t.Context(), ReadNone)
 	require.NoError(t, err)
 	job = h.run(h.files, job)
 	require.EqualValues(t, 1, job.Failed, "the quick check sees what is missing")
-	job, err = h.files.Check(t.Context(), true)
+	job, err = h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	job = h.run(h.files, job)
 	require.EqualValues(t, 6, job.DoneFiles)
@@ -284,7 +284,7 @@ func TestDamagedFilesAreReported(t *testing.T) {
 	require.Equal(t, "s001 damaged, s002 missing", kinds())
 	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`), "a device keeps its own file and sends it again")
 
-	job, err = h.files.Check(t.Context(), false)
+	job, err = h.files.Check(t.Context(), ReadNone)
 	require.NoError(t, err)
 	h.run(h.files, job)
 	require.Equal(t, "s001 damaged, s002 missing", kinds(), "a quick check does not clear what it cannot see")
@@ -298,7 +298,7 @@ func TestDamagedFilesAreReported(t *testing.T) {
 	require.Equal(t, 1, inside(t, h.old), "the damaged file is not removed")
 
 	damage("s001") // the same bit again: it is whole now
-	job, err = h.files.Check(t.Context(), true)
+	job, err = h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	h.run(h.files, job)
 	require.Equal(t, "s002 missing", kinds())
@@ -320,7 +320,7 @@ func TestAnOldCopyRepairs(t *testing.T) {
 	require.EqualValues(t, 2, job.Failed)
 	require.Equal(t, 2, inside(t, h.old))
 
-	job, err = h.files.Check(t.Context(), true)
+	job, err = h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	job = h.run(h.files, job)
 	require.EqualValues(t, 2, job.Fixed)
@@ -345,7 +345,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	require.Equal(t, Unmarked, AsProblem(err).Kind, "the file is not lost")
 	require.False(t, h.held(h.files, "s000"), "a device keeps its file meanwhile")
 
-	job, err := h.files.Check(t.Context(), true)
+	job, err := h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -377,7 +377,7 @@ func TestACheckThatGoesOnCountsOnce(t *testing.T) {
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
 	h.push("s001", "in the other place")
 	require.NoError(t, os.Rename(h.new, h.new+"-away"))
-	job, err := h.files.Check(t.Context(), true)
+	job, err := h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	h.files.Work(ctx)
@@ -395,7 +395,7 @@ func TestACheckThatGoesOnCountsOnce(t *testing.T) {
 // The cursor and the number of failed files are always of the same moment.
 func TestProgressIsSavedAsOne(t *testing.T) {
 	h := newHouse(t, 0)
-	job, err := h.files.Check(t.Context(), true)
+	job, err := h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	h.exec(`UPDATE storage_jobs SET runner = 'me'`)
 	r := &run{f: h.files, me: "me", job: job}
@@ -424,7 +424,7 @@ func TestAJobEndsWithItsLastNumbers(t *testing.T) {
 	h.exec(`CREATE FUNCTION hiccup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 		IF NEW.failed_files > 0 AND nextval('hiccup') = 1 THEN RAISE EXCEPTION 'hiccup'; END IF; RETURN NEW; END $$`)
 	h.exec(`CREATE TRIGGER hiccup BEFORE UPDATE ON storage_jobs FOR EACH ROW EXECUTE FUNCTION hiccup()`)
-	job := h.do(h.files.Check(t.Context(), true))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.Equal(t, Done, job.State)
 	require.EqualValues(t, 1, job.Failed)
 	require.NotNil(t, job.Finished)
@@ -452,8 +452,8 @@ func TestAFolderThatIsGoneSaysNothingAboutItsFiles(t *testing.T) {
 	_, err := h.files.Confirm(t.Context(), "s000", h.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`))
 	require.Equal(t, Gone, AsProblem(err).Kind)
 	require.NotErrorIs(t, err, ErrNotFound)
-	for _, whole := range []bool{true, false} {
-		job, err := h.files.Check(t.Context(), whole)
+	for _, reads := range []Reads{ReadAll, ReadNone} {
+		job, err := h.files.Check(t.Context(), reads)
 		require.NoError(t, err)
 		ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 		h.files.Work(ctx)
@@ -466,7 +466,7 @@ func TestAFolderThatIsGoneSaysNothingAboutItsFiles(t *testing.T) {
 		require.NoError(t, h.files.SetState(t.Context(), job.ID, Stopped))
 	}
 	require.NoError(t, os.Rename(away, h.old))
-	job := h.do(h.files.Check(t.Context(), true))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.Zero(t, job.Failed)
 }
 

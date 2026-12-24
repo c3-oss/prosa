@@ -108,6 +108,132 @@ func TestStorageIsForTheOwner(t *testing.T) {
 	require.FileExists(t, filepath.Join(old, "prosa-place.json"))
 }
 
+// callers are the storage service for the owner, and the session service for the owner and for
+// the device whose bearer is given.
+func callers(t *testing.T, pool *pgxpool.Pool, files *rawstore.Files, bearer string) (prosav1connect.StorageServiceClient, prosav1connect.SessionsServiceClient, prosav1connect.SessionsServiceClient) {
+	t.Helper()
+	mux := http.NewServeMux()
+	as := connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test")))
+	mux.Handle(prosav1connect.NewStorageServiceHandler(NewStorageHandler(files), as))
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(NewSessionsHandler(pool, files), as))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	says := func(who string) connect.ClientOption {
+		return connect.WithInterceptors(connect.UnaryInterceptorFunc(func(call connect.UnaryFunc) connect.UnaryFunc {
+			return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+				req.Header().Set("Authorization", who)
+				return call(ctx, req)
+			}
+		}))
+	}
+	return prosav1connect.NewStorageServiceClient(server.Client(), server.URL, says("Admin admin-token")),
+		prosav1connect.NewSessionsServiceClient(server.Client(), server.URL, says("Admin admin-token")),
+		prosav1connect.NewSessionsServiceClient(server.Client(), server.URL, says("Bearer "+bearer))
+}
+
+func TestALossIsAcceptedOnceADeviceWasAsked(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	files, err := rawstore.Open(ctx, pool, []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + t.TempDir()}})
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	storage, sessions, device := callers(t, pool, files, "bearer-a")
+	push := func(body string) {
+		_, err := device.Push(ctx, kindSessionPush("bearer-a", "one", "", body))
+		require.NoError(t, err)
+	}
+	push("body")
+	uri := func() (path string) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT raw_uri FROM sessions`).Scan(&path))
+		return strings.TrimPrefix(path, "file://")
+	}
+	require.NoError(t, os.WriteFile(uri(), []byte("rubbish"), 0o600))
+	go files.Work(ctx)
+	check := func() *prosav1.GetStorageResponse {
+		started, err := storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "check", Reads: "all"}))
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			job, err := files.Job(ctx, started.Msg.Job.Id)
+			return err == nil && job.State == rawstore.Done
+		}, 10*time.Second, 20*time.Millisecond)
+		seen, err := storage.GetStorage(ctx, connect.NewRequest(&prosav1.GetStorageRequest{}))
+		require.NoError(t, err)
+		return seen.Msg
+	}
+	seen := check()
+	require.Len(t, seen.Problems, 1)
+	require.Len(t, seen.Checks, 1)
+	require.Empty(t, seen.Problems[0].NoSender)
+	require.Equal(t, "month", seen.Routine.Every)
+
+	accept := func() error {
+		_, err := storage.AcceptStorageLoss(ctx, connect.NewRequest(&prosav1.AcceptStorageLossRequest{SessionIds: []string{"one"}}))
+		return err
+	}
+	asked := func() (at *time.Time) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT asked_at FROM storage_problems`).Scan(&at))
+		return at
+	}
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(accept()))
+	for _, req := range []*prosav1.ManifestRequest{{OnlyCompares: true}, {Limit: 1}} { // the second one has a next page
+		_, err = device.Manifest(ctx, connect.NewRequest(req))
+		require.NoError(t, err)
+		require.Nil(t, asked())
+	}
+	manifest, err := device.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{}))
+	require.NoError(t, err)
+	require.Empty(t, manifest.Msg.Entries[0].RawHash)
+	require.NotNil(t, asked())
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(accept()), "its sync may still come to it")
+	_, err = pool.Exec(ctx, `UPDATE storage_problems SET asked_at = NOW() - INTERVAL '2 hours'`)
+	require.NoError(t, err)
+	require.NoError(t, accept())
+
+	seen = check()
+	require.Zero(t, seen.ProblemCount)
+	require.EqualValues(t, 1, seen.LossCount)
+	require.EqualValues(t, 1, seen.Places[0].BadFiles)
+	require.Zero(t, seen.Checks[0].FailedFiles)
+	require.FileExists(t, uri())
+	one, err := sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: "one"}))
+	require.NoError(t, err)
+	require.NotNil(t, one.Msg.RawProblem.AcceptedAt)
+
+	push("body") // the device had it after all
+	seen = check()
+	require.Zero(t, seen.LossCount)
+	require.Zero(t, seen.ProblemCount)
+	one, err = sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: "one"}))
+	require.NoError(t, err)
+	require.Nil(t, one.Msg.RawProblem)
+}
+
+func TestTheRoutineOfChecks(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	files, err := rawstore.Open(ctx, pool, []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + t.TempDir()}})
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	storage, _, _ := callers(t, pool, files, "")
+	set := func(every, reads string) error {
+		_, err := storage.SetStorageRoutine(ctx, connect.NewRequest(&prosav1.SetStorageRoutineRequest{Every: every, Reads: reads}))
+		return err
+	}
+	for _, wrong := range [][2]string{{"", ""}, {"day", "all"}, {"week", "none"}, {"week", ""}} {
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(set(wrong[0], wrong[1])))
+	}
+	require.NoError(t, set("week", "all"))
+	require.NoError(t, set("never", "near"))
+	seen, err := storage.GetStorage(ctx, connect.NewRequest(&prosav1.GetStorageRequest{}))
+	require.NoError(t, err)
+	require.Equal(t, "never", seen.Msg.Routine.Every)
+	require.Equal(t, "near", seen.Msg.Routine.Reads)
+	require.Nil(t, seen.Msg.Routine.Next)
+	_, err = storage.StartStorageJob(ctx, connect.NewRequest(&prosav1.StartStorageJobRequest{Kind: "check"}))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
 // The server stops right after a push of the same transcript by a newer importer, and the
 // file that came with it is lost. The one before is whole, and a check finds it.
 func TestACheckRepairsFromTheFileThatAPushReplaced(t *testing.T) {
@@ -136,7 +262,7 @@ func TestACheckRepairsFromTheFileThatAPushReplaced(t *testing.T) {
 	require.NoError(t, os.Remove(now))
 
 	go files.Work(ctx)
-	job, err := files.Check(ctx, true)
+	job, err := files.Check(ctx, rawstore.ReadAll)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		job, err = files.Job(ctx, job.ID)

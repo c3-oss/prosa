@@ -111,6 +111,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	srv.RegisterOnShutdown(s.events.Close)
 	ctx, stop := context.WithCancel(ctx)
 	go s.raw.Watch(ctx)
+	go s.raw.Keep(ctx)
 	worked := make(chan struct{})
 	go func() { s.raw.Work(ctx); close(worked) }()
 	defer func() { // a job that leaves writes down how far it got

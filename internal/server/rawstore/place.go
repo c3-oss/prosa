@@ -376,10 +376,10 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 		if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE storage_jobs SET state = 'stopped', finished_at = NOW() WHERE kind = 'check' AND state IN ('running', 'paused')`); err != nil {
-			return err // it may be one that waits for this place, or past some of its files
+		if err := p.files.endCheck(ctx, tx, ReadAll, ReadNear, ReadNone); err != nil {
+			return err // it may wait for this place, or be past some of its files
 		}
-		accept.check, err = p.files.check(ctx, tx, true) // it waits until the mark is there
+		accept.check, err = p.files.check(ctx, tx, ReadAll) // it waits until the mark is there
 		return err
 	})
 	if errors.Is(err, ErrBusy) {
@@ -470,6 +470,39 @@ func (p *Place) sample(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	return false, cmpErr(err, ctx.Err())
+}
+
+// far is a cloud. A place that this server does not know is not.
+func (p *Place) far() bool {
+	if p == nil {
+		return false
+	}
+	_, cloud := p.backend.(lister)
+	return cloud
+}
+
+// list tells the size of every file whose key begins with prefix, in the place with this
+// base. It says nothing for certain about a file that it leaves out.
+func (p *Place) list(ctx context.Context, base, prefix string, tell func(key string, size int64)) error {
+	cloud, ok := p.backend.(lister)
+	if !ok {
+		return nil
+	}
+	if err := p.ready(ctx); err != nil {
+		return err
+	}
+	if err := p.still(ctx, base); err != nil {
+		return err
+	}
+	listing, w := p.watch(ctx)
+	defer w.end()
+	if err := w.why(cloud.List(listing, prefix, func(key string, size int64) {
+		w.timer.Reset(startStalls * p.files.stall)
+		tell(key, size)
+	})); err != nil {
+		return err
+	}
+	return p.still(ctx, base)
 }
 
 // onDisk is a folder. An unmounted disk leaves an empty one behind, and there is no

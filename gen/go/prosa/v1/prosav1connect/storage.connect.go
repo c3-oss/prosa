@@ -57,6 +57,12 @@ const (
 	// StorageServiceSetStorageJobStateProcedure is the fully-qualified name of the StorageService's
 	// SetStorageJobState RPC.
 	StorageServiceSetStorageJobStateProcedure = "/prosa.v1.StorageService/SetStorageJobState"
+	// StorageServiceSetStorageRoutineProcedure is the fully-qualified name of the StorageService's
+	// SetStorageRoutine RPC.
+	StorageServiceSetStorageRoutineProcedure = "/prosa.v1.StorageService/SetStorageRoutine"
+	// StorageServiceAcceptStorageLossProcedure is the fully-qualified name of the StorageService's
+	// AcceptStorageLoss RPC.
+	StorageServiceAcceptStorageLossProcedure = "/prosa.v1.StorageService/AcceptStorageLoss"
 )
 
 // StorageServiceClient is a client for the prosa.v1.StorageService service.
@@ -76,6 +82,10 @@ type StorageServiceClient interface {
 	AcceptStoragePlace(context.Context, *connect.Request[v1.AcceptStoragePlaceRequest]) (*connect.Response[v1.AcceptStoragePlaceResponse], error)
 	StartStorageJob(context.Context, *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error)
 	SetStorageJobState(context.Context, *connect.Request[v1.SetStorageJobStateRequest]) (*connect.Response[v1.SetStorageJobStateResponse], error)
+	// SetStorageRoutine says when a check begins by itself.
+	SetStorageRoutine(context.Context, *connect.Request[v1.SetStorageRoutineRequest]) (*connect.Response[v1.SetStorageRoutineResponse], error)
+	// AcceptStorageLoss takes files for lost that no device sends again. Nothing is deleted.
+	AcceptStorageLoss(context.Context, *connect.Request[v1.AcceptStorageLossRequest]) (*connect.Response[v1.AcceptStorageLossResponse], error)
 }
 
 // NewStorageServiceClient constructs a client for the prosa.v1.StorageService service. By default,
@@ -137,6 +147,18 @@ func NewStorageServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(storageServiceMethods.ByName("SetStorageJobState")),
 			connect.WithClientOptions(opts...),
 		),
+		setStorageRoutine: connect.NewClient[v1.SetStorageRoutineRequest, v1.SetStorageRoutineResponse](
+			httpClient,
+			baseURL+StorageServiceSetStorageRoutineProcedure,
+			connect.WithSchema(storageServiceMethods.ByName("SetStorageRoutine")),
+			connect.WithClientOptions(opts...),
+		),
+		acceptStorageLoss: connect.NewClient[v1.AcceptStorageLossRequest, v1.AcceptStorageLossResponse](
+			httpClient,
+			baseURL+StorageServiceAcceptStorageLossProcedure,
+			connect.WithSchema(storageServiceMethods.ByName("AcceptStorageLoss")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -150,6 +172,8 @@ type storageServiceClient struct {
 	acceptStoragePlace *connect.Client[v1.AcceptStoragePlaceRequest, v1.AcceptStoragePlaceResponse]
 	startStorageJob    *connect.Client[v1.StartStorageJobRequest, v1.StartStorageJobResponse]
 	setStorageJobState *connect.Client[v1.SetStorageJobStateRequest, v1.SetStorageJobStateResponse]
+	setStorageRoutine  *connect.Client[v1.SetStorageRoutineRequest, v1.SetStorageRoutineResponse]
+	acceptStorageLoss  *connect.Client[v1.AcceptStorageLossRequest, v1.AcceptStorageLossResponse]
 }
 
 // GetStorage calls prosa.v1.StorageService.GetStorage.
@@ -192,6 +216,16 @@ func (c *storageServiceClient) SetStorageJobState(ctx context.Context, req *conn
 	return c.setStorageJobState.CallUnary(ctx, req)
 }
 
+// SetStorageRoutine calls prosa.v1.StorageService.SetStorageRoutine.
+func (c *storageServiceClient) SetStorageRoutine(ctx context.Context, req *connect.Request[v1.SetStorageRoutineRequest]) (*connect.Response[v1.SetStorageRoutineResponse], error) {
+	return c.setStorageRoutine.CallUnary(ctx, req)
+}
+
+// AcceptStorageLoss calls prosa.v1.StorageService.AcceptStorageLoss.
+func (c *storageServiceClient) AcceptStorageLoss(ctx context.Context, req *connect.Request[v1.AcceptStorageLossRequest]) (*connect.Response[v1.AcceptStorageLossResponse], error) {
+	return c.acceptStorageLoss.CallUnary(ctx, req)
+}
+
 // StorageServiceHandler is an implementation of the prosa.v1.StorageService service.
 type StorageServiceHandler interface {
 	// GetStorage describes the places, what is in them and the job that runs.
@@ -209,6 +243,10 @@ type StorageServiceHandler interface {
 	AcceptStoragePlace(context.Context, *connect.Request[v1.AcceptStoragePlaceRequest]) (*connect.Response[v1.AcceptStoragePlaceResponse], error)
 	StartStorageJob(context.Context, *connect.Request[v1.StartStorageJobRequest]) (*connect.Response[v1.StartStorageJobResponse], error)
 	SetStorageJobState(context.Context, *connect.Request[v1.SetStorageJobStateRequest]) (*connect.Response[v1.SetStorageJobStateResponse], error)
+	// SetStorageRoutine says when a check begins by itself.
+	SetStorageRoutine(context.Context, *connect.Request[v1.SetStorageRoutineRequest]) (*connect.Response[v1.SetStorageRoutineResponse], error)
+	// AcceptStorageLoss takes files for lost that no device sends again. Nothing is deleted.
+	AcceptStorageLoss(context.Context, *connect.Request[v1.AcceptStorageLossRequest]) (*connect.Response[v1.AcceptStorageLossResponse], error)
 }
 
 // NewStorageServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -266,6 +304,18 @@ func NewStorageServiceHandler(svc StorageServiceHandler, opts ...connect.Handler
 		connect.WithSchema(storageServiceMethods.ByName("SetStorageJobState")),
 		connect.WithHandlerOptions(opts...),
 	)
+	storageServiceSetStorageRoutineHandler := connect.NewUnaryHandler(
+		StorageServiceSetStorageRoutineProcedure,
+		svc.SetStorageRoutine,
+		connect.WithSchema(storageServiceMethods.ByName("SetStorageRoutine")),
+		connect.WithHandlerOptions(opts...),
+	)
+	storageServiceAcceptStorageLossHandler := connect.NewUnaryHandler(
+		StorageServiceAcceptStorageLossProcedure,
+		svc.AcceptStorageLoss,
+		connect.WithSchema(storageServiceMethods.ByName("AcceptStorageLoss")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/prosa.v1.StorageService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case StorageServiceGetStorageProcedure:
@@ -284,6 +334,10 @@ func NewStorageServiceHandler(svc StorageServiceHandler, opts ...connect.Handler
 			storageServiceStartStorageJobHandler.ServeHTTP(w, r)
 		case StorageServiceSetStorageJobStateProcedure:
 			storageServiceSetStorageJobStateHandler.ServeHTTP(w, r)
+		case StorageServiceSetStorageRoutineProcedure:
+			storageServiceSetStorageRoutineHandler.ServeHTTP(w, r)
+		case StorageServiceAcceptStorageLossProcedure:
+			storageServiceAcceptStorageLossHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -323,4 +377,12 @@ func (UnimplementedStorageServiceHandler) StartStorageJob(context.Context, *conn
 
 func (UnimplementedStorageServiceHandler) SetStorageJobState(context.Context, *connect.Request[v1.SetStorageJobStateRequest]) (*connect.Response[v1.SetStorageJobStateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.StorageService.SetStorageJobState is not implemented"))
+}
+
+func (UnimplementedStorageServiceHandler) SetStorageRoutine(context.Context, *connect.Request[v1.SetStorageRoutineRequest]) (*connect.Response[v1.SetStorageRoutineResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.StorageService.SetStorageRoutine is not implemented"))
+}
+
+func (UnimplementedStorageServiceHandler) AcceptStorageLoss(context.Context, *connect.Request[v1.AcceptStorageLossRequest]) (*connect.Response[v1.AcceptStorageLossResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.StorageService.AcceptStorageLoss is not implemented"))
 }

@@ -621,7 +621,7 @@ func TestAPlaceWithoutConditionsWaitsForTheOwner(t *testing.T) {
 		require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_places`))
 	}
 	// No session is there, so there is nothing to check, and another job is no obstacle.
-	other, err := h.files.Check(t.Context(), true)
+	other, err := h.files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	require.NoError(t, h.files.SetState(t.Context(), other.ID, Paused))
 	check, err := p.Accept(t.Context())
@@ -710,7 +710,7 @@ func TestAJobGoesByFilesOnlyWithTheMark(t *testing.T) {
 	p := h.place(h.files, "new")
 	right := p.backend
 	for _, backend := range []Backend{right, losing{right, at}} { // it is gone before, or goes meanwhile
-		for _, start := range []func(context.Context) (*Job, error){h.files.Clean, func(ctx context.Context) (*Job, error) { return h.files.Check(ctx, true) }} {
+		for _, start := range []func(context.Context) (*Job, error){h.files.Clean, func(ctx context.Context) (*Job, error) { return h.files.Check(ctx, ReadAll) }} {
 			require.NoError(t, os.WriteFile(at, mark, 0o600))
 			require.NoError(t, p.join(t.Context()))
 			p.backend = backend
@@ -749,7 +749,7 @@ func TestAcceptWaitsForItsTurn(t *testing.T) {
 	require.NoError(t, err)
 	job, err = files.Active(t.Context())
 	require.NoError(t, err)
-	require.True(t, job.Whole)
+	require.Equal(t, ReadAll, job.Reads)
 	require.Equal(t, Done, h.run(files, job).State)
 	require.True(t, h.held(files, "s000"))
 }
@@ -793,7 +793,7 @@ func TestCleanKeepsTheLastGoodCopy(t *testing.T) {
 	require.EqualValues(t, 1, job.Failed)
 	require.Equal(t, 1, inside(t, h.old))
 	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`), "the device keeps its file")
-	job = h.do(h.files.Check(t.Context(), true))
+	job = h.do(h.files.Check(t.Context(), ReadAll))
 	require.EqualValues(t, 1, job.Fixed)
 	h.requireWhole(h.files)
 }
@@ -804,13 +804,13 @@ func TestAPlaceThatIsNotSetUpAnymore(t *testing.T) {
 	away, err := Open(t.Context(), h.pool, []Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new}})
 	require.NoError(t, err)
 	t.Cleanup(away.Close)
-	job, err := away.Check(t.Context(), true)
+	job, err := away.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	require.False(t, h.held(away, "s000"), "also before the check")
 	require.EqualValues(t, 2, h.run(away, job).Failed)
 	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`))
 	// The place is back.
-	h.do(h.files.Check(t.Context(), false))
+	h.do(h.files.Check(t.Context(), ReadNone))
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM sync_state WHERE last_hash = ''`))
 }
 
@@ -845,7 +845,7 @@ func TestAnEmptyPlaceIsUsedOnlyWhenToldTo(t *testing.T) {
 	_, err = h.place(files, "main").Accept(t.Context())
 	require.Error(t, err)
 	id := fresh.ID()
-	other, err := files.Check(t.Context(), true)
+	other, err := files.Check(t.Context(), ReadAll)
 	require.NoError(t, err)
 	require.NoError(t, files.SetState(t.Context(), other.ID, Paused))
 	check, err := fresh.Accept(t.Context())
@@ -912,7 +912,7 @@ func TestARemovalThatArrivesLateTakesNoRepairedFile(t *testing.T) {
 	p.backend = right
 	h.spoil(h.path("s000"))
 	require.NoError(t, h.files.Choose(t.Context(), p), "the old copy is where new files go")
-	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), true)).Fixed)
+	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), ReadAll)).Fixed)
 	require.NoError(t, os.Remove(old))
 	h.requireWhole(h.files)
 }
@@ -929,22 +929,22 @@ func (a answering) Remove(context.Context, string) error { return &Problem{Kind:
 func TestAQuickLookDoesNotClearDamage(t *testing.T) {
 	h := newHouse(t, 1)
 	h.spoil(h.path("s000"))
-	h.do(h.files.Check(t.Context(), true))
+	h.do(h.files.Check(t.Context(), ReadAll))
 	held := func() string { return h.text(`SELECT last_hash FROM sync_state`) }
 	require.Empty(t, held())
 
 	away, err := Open(t.Context(), h.pool, []Setting{{Name: "other", Var: "PROSA_STORAGE", Main: true, Address: "file://" + h.new}})
 	require.NoError(t, err)
 	t.Cleanup(away.Close)
-	job, err := away.Check(t.Context(), false)
+	job, err := away.Check(t.Context(), ReadNone)
 	require.NoError(t, err)
 	h.run(away, job)
 
-	h.do(h.files.Check(t.Context(), false))
+	h.do(h.files.Check(t.Context(), ReadNone))
 	require.Empty(t, held(), "the device keeps its file")
 	require.Equal(t, "damaged", h.text(`SELECT kind FROM storage_problems`))
 	h.spoil(h.path("s000")) // the byte is back
-	h.do(h.files.Check(t.Context(), false))
+	h.do(h.files.Check(t.Context(), ReadNone))
 	require.NotEmpty(t, held())
 	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_problems`))
 }
@@ -961,7 +961,7 @@ func TestAnyGoodCopyRepairs(t *testing.T) {
 	h.do(files.Move(t.Context(), h.place(files, "third"), false))
 	h.spoil(middle)
 	h.spoil(h.path("s000"))
-	job := h.do(files.Check(t.Context(), true))
+	job := h.do(files.Check(t.Context(), ReadAll))
 	require.EqualValues(t, 1, job.Fixed)
 	h.requireWhole(files)
 }
@@ -1124,7 +1124,7 @@ func TestACopyThatStaysCanRepair(t *testing.T) {
 	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
 	require.EqualValues(t, 1, h.do(h.files.Clean(t.Context())).Kept)
 	h.spoil(h.path("s000"))
-	job := h.do(h.files.Check(t.Context(), true))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.EqualValues(t, 1, job.Fixed)
 	h.requireWhole(h.files)
 }
@@ -1189,7 +1189,7 @@ func TestAConnectionThatBreaksOffIsWaitedOut(t *testing.T) {
 	h := newHouse(t, 1)
 	p := h.files.places[0]
 	p.backend = flaky{p.backend, &[]error{syscall.ECONNRESET, errors.New("stream error"), io.ErrUnexpectedEOF}}
-	job := h.do(h.files.Check(t.Context(), true))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.Equal(t, Done, job.State, job.Note)
 	require.Zero(t, job.Failed)
 }
@@ -1274,7 +1274,7 @@ func TestAReportThatIsTriedAgainCountsOnce(t *testing.T) {
 	h.exec(`CREATE FUNCTION hiccup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 		IF nextval('hiccup') = 1 THEN RAISE EXCEPTION 'hiccup'; END IF; RETURN NEW; END $$`)
 	h.exec(`CREATE TRIGGER hiccup BEFORE INSERT ON storage_problems FOR EACH ROW EXECUTE FUNCTION hiccup()`)
-	job := h.do(h.files.Check(t.Context(), true))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.Equal(t, Done, job.State)
 	require.EqualValues(t, 1, job.Failed)
 	require.EqualValues(t, 2, job.DoneFiles)
@@ -1332,7 +1332,7 @@ func TestAPartThatIsGoneFromPostgres(t *testing.T) {
 	h.files = files
 	h.do(files.Move(t.Context(), h.place(files, "db"), false))
 	h.exec(`DELETE FROM storage_blobs WHERE part = 2`)
-	job := h.do(files.Check(t.Context(), true))
+	job := h.do(files.Check(t.Context(), ReadAll))
 	require.Equal(t, Done, job.State)
 	require.EqualValues(t, 1, job.Fixed)
 	h.requireWhole(files)
@@ -1368,8 +1368,8 @@ func TestAFileThatCannotBeReadIsReported(t *testing.T) {
 			}
 			h := newHouse(t, 4)
 			spoil(h)
-			for _, whole := range []bool{true, false} {
-				job := h.do(h.files.Check(t.Context(), whole))
+			for _, reads := range []Reads{ReadAll, ReadNone} {
+				job := h.do(h.files.Check(t.Context(), reads))
 				require.Equal(t, Done, job.State, job.Note)
 				require.EqualValues(t, 1, job.Failed)
 				require.EqualValues(t, 4, job.DoneFiles)
@@ -1792,7 +1792,7 @@ func TestACleanGoesOnWhenACopyCannotBeDeleted(t *testing.T) {
 	require.Equal(t, 3, inside(t, h.old))
 	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM storage_copies`), "the next one tries again")
 	h.spoil(h.path("s001"))
-	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), true)).Fixed, "a copy that stays can repair")
+	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), ReadAll)).Fixed, "a copy that stays can repair")
 	h.requireWhole(h.files)
 }
 

@@ -44,7 +44,7 @@ func reconcileWithServer(
 		return counts, nil
 	}
 
-	serverHas, err := fetchServerManifest(ctx, push)
+	serverHas, err := fetchServerManifest(ctx, push, false)
 	if err != nil {
 		return counts, err
 	}
@@ -137,7 +137,7 @@ type serverManifestRow struct {
 	LastSyncedAt      time.Time
 }
 
-func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {
+func fetchServerManifest(ctx context.Context, push *pusher, onlyCompares bool) (map[string]serverManifestRow, error) {
 	out := map[string]serverManifestRow{}
 	after := ""
 	for {
@@ -145,8 +145,9 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 			return nil, ctx.Err()
 		}
 		resp, err := push.client.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{
-			AfterId: after,
-			Limit:   1000,
+			AfterId:      after,
+			Limit:        1000,
+			OnlyCompares: onlyCompares,
 		}))
 		if err != nil {
 			if isRemoteUnavailable(err) {
