@@ -261,7 +261,7 @@ func (t *task) recover(ctx context.Context) {
 	end()
 	t.finish(ctx)
 	if order != "" {
-		t.settle(ctx, order, "")
+		t.settle(ctx, order, "", "")
 	}
 }
 
@@ -433,9 +433,14 @@ func (t *task) stop(ctx context.Context, asked *prosav1.Run, by string) {
 	t.r.wait.Go(func() { t.recover(ctx) })
 }
 
-// settle does what the owner decided about the changes.
-func (t *task) settle(ctx context.Context, order, by string) bool {
+// settle does what the owner decided about the changes. The order comes again
+// when this machine stopped before the server heard that it has it.
+func (t *task) settle(ctx context.Context, order, by, key string) bool {
 	t.mu.Lock()
+	if key != "" && t.rec.Decided == key {
+		t.mu.Unlock()
+		return true
+	}
 	if t.working {
 		t.mu.Unlock()
 		return false
@@ -447,7 +452,7 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 		t.r.wait.Go(func() { t.recover(ctx) })
 		return true
 	}
-	t.working, t.rec.Order, t.rec.Reported = true, order, false
+	t.working, t.rec.Order, t.rec.Reported, t.rec.Decided = true, order, false, orElse(key, t.rec.Decided)
 	run.Error = ""
 	title := run.Title
 	t.mu.Unlock()
@@ -468,11 +473,11 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 		ctx := context.WithoutCancel(ctx)
 		review, err := "", refused
 		if err == nil {
-			review, err = work.settle(ctx, order, title, func() {
+			review, err = work.settle(ctx, order, title, func(w workspace) error {
 				t.mu.Lock()
-				t.rec.Work.Settled = true
-				t.mu.Unlock()
-				t.save()
+				defer t.mu.Unlock()
+				t.rec.Work = w
+				return t.r.disk.save(t.rec)
 			})
 		}
 		if err != nil && review != "" { // what was decided is done
@@ -482,7 +487,8 @@ func (t *task) settle(ctx context.Context, order, by string) bool {
 		t.mu.Lock()
 		t.rec.Order, run.Activity = "", ""
 		if err != nil {
-			run.Error, t.rec.Work.Settled = sentence(err), false
+			run.Error, t.rec.Work = sentence(err), work
+			t.rec.Work.Settled, t.rec.Work.Onto, t.rec.Work.At = false, "", ""
 		} else {
 			run.Review = review
 			t.rec.Work = workspace{}

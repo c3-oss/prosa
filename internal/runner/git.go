@@ -146,6 +146,10 @@ type workspace struct {
 	// Settled says that the changes are where somebody wanted them, so that only
 	// the copy is left to take away.
 	Settled bool `json:"settled,omitempty"`
+	// Onto is the branch that the changes are being merged into, and At where that
+	// was before. A merge that was cut off is only finished there.
+	Onto string `json:"onto,omitempty"`
+	At   string `json:"at,omitempty"`
 }
 
 // place is where git works for this run.
@@ -531,15 +535,16 @@ func (w workspace) plain(ctx context.Context) {
 	}
 }
 
-// settle does what somebody decided about the changes. It calls settled when they
-// are where they belong and before the copy goes, so that a stop in between leaves
-// nothing to do twice. A review next to an error is done, and only the copy stays.
-func (w workspace) settle(ctx context.Context, order, title string, settled func()) (review string, err error) {
+// settle does what somebody decided about the changes. It saves where it is
+// going before a merge, and that it is done before the copy goes, so that a stop
+// in between leaves nothing to do twice. A review next to an error is done, and
+// only the copy stays.
+func (w workspace) settle(ctx context.Context, order, title string, save func(workspace) error) (review string, err error) {
 	switch order {
 	case runs.OrderKeep:
 		review = runs.ReviewKept
 		if !w.Settled {
-			err = w.keep(ctx, title)
+			err = w.keep(ctx, title, save)
 		}
 	case runs.OrderBranch:
 		review = runs.ReviewBranched
@@ -554,8 +559,9 @@ func (w workspace) settle(ctx context.Context, order, title string, settled func
 	if err != nil {
 		return "", err
 	}
-	if !w.Settled {
-		settled()
+	if done := w; !w.Settled {
+		done.Settled = true
+		_ = save(done) // without it the next look finds the same
 	}
 	// A stop in the middle of this leaves files without the link that makes them a
 	// copy, and git does not take those away.
@@ -571,12 +577,19 @@ func (w workspace) settle(ctx context.Context, order, title string, settled func
 	return review, err
 }
 
-// keep brings the changes into the branch that the project is on.
-func (w workspace) keep(ctx context.Context, message string) error {
+// keep brings the changes into the branch that the project is on. One that was
+// cut off goes on with the branch that it began with, or not at all.
+func (w workspace) keep(ctx context.Context, message string, save func(workspace) error) error {
 	if err := w.commit(ctx, message); err != nil {
 		return err
 	}
+	if w.Onto != "" && holds(ctx, w.Repo, w.Onto, "refs/heads/"+w.Branch) {
+		return nil
+	}
 	on := gitLine(ctx, w.Repo, "symbolic-ref", "--short", "HEAD")
+	if w.Onto != "" && (on != w.Onto || !holds(ctx, w.Repo, on, w.At)) {
+		return fmt.Errorf("the project was on %s when this began, and that is not where it is now, so nothing was brought in. Decide again", w.Onto)
+	}
 	if on == "" {
 		return errors.New("the project is not on a branch right now. Leave the changes as a branch instead")
 	}
@@ -589,6 +602,10 @@ func (w workspace) keep(ctx context.Context, message string) error {
 	}
 	if own := w.inTheWay(ctx); own != "" {
 		return fmt.Errorf("the project has its own %s, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch", own)
+	}
+	w.Onto, w.At = on, gitLine(ctx, w.Repo, "rev-parse", "--verify", "HEAD^{commit}")
+	if err := save(w); err != nil {
+		return fmt.Errorf("prosa could not write down what it was about to do, so nothing was brought in: %w", err)
 	}
 	out, err := git(ctx, w.Repo, who, "merge", "--no-edit", "--no-verify", w.Branch)
 	if err == nil {
@@ -604,6 +621,12 @@ func (w workspace) keep(ctx context.Context, message string) error {
 		return errors.New("the project has changes that are not committed in the same files. Commit them first, or leave this as a branch")
 	}
 	return err
+}
+
+// holds says whether a branch has a commit.
+func holds(ctx context.Context, repo, branch, commit string) bool {
+	_, err := git(ctx, repo, nil, "merge-base", "--is-ancestor", commit, "refs/heads/"+branch)
+	return err == nil
 }
 
 // inTheWay is a file of the project that git ignores and a merge would
