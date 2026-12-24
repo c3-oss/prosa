@@ -25,7 +25,11 @@ Every signed-in page has a bar on top and one column of content below it.
 - The bar scrolls with the page. On phones the tabs stand at the bottom, always
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
-  It folds away up to 960 px wide, and Sessions has its own.
+  Where the bar has no room for it, it is a button, which opens the field like the
+  key does. Sessions has its own, and phones have only that one.
+- When the bar is full, the search gives way first, then the word after the number of
+  **new**, then a long name of the menu beside the brand, and last the words after what
+  waits. The pages stay whole.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
