@@ -9,8 +9,12 @@ what no other screen has.
 | [Page and content](#page-and-content) | `templates/components.html` | `css/components.css` | `components.go` |
 | [Charts](#charts) | `templates/charts.html` | `css/charts.css` | `charts.Plot` |
 
-`cohesion_test.go` fails when a control has none of the shared looks or when
-a style has no user.
+[parts.md](parts.md) has each of them with its states and the markup to copy, and a
+panel with the dev login draws them at `/design`. This page has the rules behind them.
+[design-system.md](design-system.md) says how the two stay true.
+
+`cohesion_test.go` fails when a control has none of the shared looks, when a style
+has no user, when the browser would draw a field, and on a color that is no token.
 
 ---
 
@@ -74,7 +78,8 @@ theme. Every theme works with both.
 - Space: 4, 8, 12, 16, 24, 32, 48 and 72 px, as `--space-1` to `--space-8`.
 - Columns of a list: `--w-clock`, `--w-stamp`, `--w-length`, `--w-amount`,
   `--w-money` and `--w-ago` fit the longest time, length, amount or price of a
-  language. They start wide and are narrower where a language needs less.
+  language. They start wide and are narrower where a language needs less. The clock
+  is measured in both shapes, because the typeface of Round is wider in English.
 - Motion: 90 ms and 160 ms. `prefers-reduced-motion` turns it off.
 - Controls are `--control` tall: 34 px, and 40 px on phones.
 
@@ -111,15 +116,21 @@ does:
 | do something small beside a title | quiet button | `.btn .btn-quiet` |
 | step back and forward | icon buttons side by side | `.steps` with `.btn .btn-icon` |
 | act or unfold inside running text | link button | `.link-btn` |
-| pick one of a few values | segments | `choices`, or `named-choices` with its name in front |
+| pick one of a few values | segments | `choices`, or `named-choices` with its name in front. `pick-one` in a form |
 | move between views of a page | tabs | `tabs` |
+| pick one of many values | dropdown | `<select class="input">`, whose list [`select.js`](#dropdowns) draws |
 | pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
 | type | input | `.input`, inside `.field` when it has a label |
 | narrow a list by name | find box | `find-project`, or `.input .input-find` |
 | remove a filter | chip | `.chip` |
 | put a table in the order of a column | the name of the column | `<table data-sort>` |
 | fold a part of a page and remember it | button with an arrow | `fold` |
-| go to a date | day picker | `day-pick` |
+| go to a date | day picker, whose calendar `day.js` draws | `day-pick` |
+| ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
+| say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
+| write an amount | number field | `<input class="input" type="number">` |
+| take a text elsewhere | text to copy | `copy` |
+| offer two or three actions together | button row | `.btn-row` |
 | pick the language | cards with the name of each in itself | `.language-options` in Settings, `.gate-languages` links on the login page |
 
 Three states look the same everywhere: the pointer darkens the surface, the
@@ -136,6 +147,10 @@ content**.
 Every text a control shows goes through `t`, `n` or `rich`, as
 [`languages.md`](languages.md#writing-a-text) says. Leave room for words a third
 longer than in English.
+
+A form says what is wrong below the field, and the message goes once the value is
+right. A question names the thing and what happens to it, repeats the words of the
+button, and starts on **Cancel**.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -180,9 +195,10 @@ These templates fill it:
 | `legend` | the names and totals of a chart's series |
 | `side-item` | an entry of a list beside the content |
 | `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
-| `project-head`, `project-row` | projects, one per line. `project-sorts` is a head whose names sort them |
+| `projects-list` | projects, one per line, by their sessions. It is made of `project-head` and `project-row`, and `project-sorts` is a head whose names sort them |
 | `repo` | the link to a repository |
 | `nothing` | why a page is empty and how to widen it |
+| `reason` | what a program answered, folded below a notice |
 
 Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.
@@ -270,6 +286,29 @@ and its lists show hours in the place of sessions.
 **Change** reads "about the same" below half a percent. Above ten times it is
 left out, because the history starts there. Tone follows meaning: more flagged
 sessions is bad, more spend is neutral.
+
+---
+
+## Dropdowns
+
+Every dropdown is a plain `<select class="input">` in the template, inside `.field`
+or with an `aria-label`. `select.js` puts a button over it and draws the list as a
+menu of the site, in every browser and on phones. The select keeps the value, so
+forms, `required`, `hx-get` and scripts that listen for `change` work as usual.
+
+- **Two to four short values that fit side by side** are segments, which show every
+  choice at once.
+- **Groups** come from `<optgroup>`. A list of more than ten has a find box.
+- **Keys**: the arrows, `Enter` or `Space` open it, letters lead to an option,
+  `Enter` or `Tab` takes it, and `Esc` leaves the value as it was.
+- **Phones** show the list at the bottom of the screen, under the name of the field.
+- **A missing choice** opens its list when the form is sent.
+- **A browser without the Popover API** shows its own list, and the form works the same.
+- A first option with an empty value is the hint of a `required` select, such as
+  "Choose a team", and is left out of the list.
+- A script that sets `value` itself needs nothing more. The select shows it.
+
+`<datalist>` is not used, because the browser draws its list.
 
 ---
 

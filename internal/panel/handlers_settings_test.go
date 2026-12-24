@@ -98,6 +98,37 @@ func newPanelWithPreferences(t *testing.T) (*Panel, *fakePreferencesService) {
 	return p, fake
 }
 
+type fakeAppTokens struct {
+	prosav1connect.UnimplementedAppTokensServiceHandler
+}
+
+func (fakeAppTokens) Create(context.Context, *connect.Request[prosav1.AppTokensServiceCreateRequest]) (*connect.Response[prosav1.AppTokensServiceCreateResponse], error) {
+	return connect.NewResponse(&prosav1.AppTokensServiceCreateResponse{Secret: "made-up-token"}), nil
+}
+
+// A new token shows once, with a button to copy it.
+func TestNewAppTokenHasACopyButton(t *testing.T) {
+	t.Parallel()
+	p, _ := newPanelWithPreferences(t)
+	_, handler := prosav1connect.NewAppTokensServiceHandler(fakeAppTokens{})
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	p.clients.AppTokens = prosav1connect.NewAppTokensServiceClient(http.DefaultClient, server.URL)
+	req := httptest.NewRequest(http.MethodPost, "/settings/app-tokens", strings.NewReader("name=widgets"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(issueTestSessionCookie(t, p))
+	rr := httptest.NewRecorder()
+	p.handleCreateAppToken(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `<code>made-up-token</code><button class="btn" type="button" data-copy>Copy</button>`)
+
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.AddCookie(issueTestSessionCookie(t, p))
+	p.handleSettings(rr, req)
+	require.NotContains(t, rr.Body.String(), "data-copy")
+}
+
 func TestSetThemePersistsValidChoice(t *testing.T) {
 	t.Parallel()
 	p, fake := newPanelWithPreferences(t)

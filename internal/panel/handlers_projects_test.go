@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,24 @@ func TestProjectsDrawsTheMapAndTheList(t *testing.T) {
 	require.NotContains(t, body, `href="/projects/~/Projects/alpha`)
 	require.Less(t, strings.Index(body, `data-find="acme anvil"`), strings.Index(body, `data-find="acme rocket"`))
 	require.Len(t, requests, 2, "zooming and switching the measure reuse the loaded index")
+}
+
+// The head says which column sorts the list, and which way.
+func TestProjectHeadsPointTheWayTheyAreSorted(t *testing.T) {
+	p := newAtlasPanel(t, nil)
+	down, up := `<path d="M6 2v7.5`, `<path d="M6 10V2.5`
+	for query, want := range map[string]struct{ label, sorted, arrow string }{
+		"":           {"Sessions", "descending", down},
+		"?by=hours":  {"Hours", "descending", down},
+		"?sort=last": {"Last active", "descending", down},
+		"?sort=name": {"Project", "ascending", up},
+	} {
+		heads := regexp.MustCompile(`<span class="[^"]*" role="columnheader" aria-sort="(\w+)"><a [^>]*>([^<]*)(<svg.*?</svg>)?</a>`).FindAllStringSubmatch(getPage(t, p, "/projects"+query), -1)
+		require.Len(t, heads, 1, query)
+		require.Equal(t, want.sorted, heads[0][1], query)
+		require.Equal(t, want.label, heads[0][2], query)
+		require.Contains(t, heads[0][3], want.arrow, query)
+	}
 }
 
 func TestPlacePage(t *testing.T) {

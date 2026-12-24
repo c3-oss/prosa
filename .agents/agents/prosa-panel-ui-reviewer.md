@@ -9,7 +9,7 @@ Follow [the read-only review procedure](../review.md).
 
 Use `.agents/skills/prosa-panel-rendering/SKILL.md` if the skill is not already loaded.
 Read the parts of `docs/architecture/panel.md`,
-`docs/panel/screens.md`, and `docs/panel/components.md` that cover the
+`docs/panel/screens.md`, `docs/panel/parts.md` and `docs/panel/components.md` that cover the
 affected screens.
 
 ## Default paths
@@ -34,7 +34,10 @@ internal/panel cmd/prosa-panel docs/panel docs/architecture/panel.md
 6. Charts go through `charts.Spec` and `--chart-*` tokens. Colors come from
    tokens, apart from the literals the skill accepts.
 7. The panel still builds with `go build` alone, and `/events` still streams.
-8. Transcript bubbles look the same unless the task asked for a change.
+8. Markup on a screen uses the part that `docs/panel/parts.md` has for that purpose.
+   Name the part when it does not. Something made for a second screen is in
+   `components.html` with an entry in `gallery_*.go`.
+9. Transcript bubbles look the same unless the task asked for a change.
 
 You may run `go test -race ./internal/panel/...`. Code review cannot confirm
 layout, so list the pages that need a browser check under "Not verified".
