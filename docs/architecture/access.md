@@ -81,7 +81,8 @@ An admin can add themselves to a team and so read more. That is on purpose, sinc
 somebody has to manage the rules, and it is why every change is in the
 **activity**, which everyone in the organization reads. Nothing there can be
 edited, and it keeps the names of its time. Members do not see the addresses of
-people who were invited.
+people who were invited. Whoever can now be read is also told, as
+[below](#telling-who-is-seen).
 
 Each organization knows a person by the address they came with. It never shows
 another one of theirs. Two people with one name go by that address too, wherever
@@ -107,6 +108,29 @@ A team is saved only with people who are in the organization. When one of those
 chosen has left, the server names them and saves nothing.
 
 An invitation cannot be changed, only withdrawn and made again.
+
+## Telling who is seen
+
+When a change lets somebody see more of a person than before, that person gets a
+notice in the panel: who it is, if they see figures or sessions, who gave them that
+and when. It says plainly when somebody gave the access to themselves. It stands above
+every page until the person puts it away, which counts on every device.
+
+Each change to an organization compares who saw whom before and after it, in its own
+transaction. What somebody gained goes to `new_viewers`, one row for each level, and a
+row goes away as soon as it is no longer so. From that follows:
+
+- Several changes are one notice, and one that is undone before it was read leaves
+  nothing.
+- Access that was taken away and comes back later is news again.
+- Putting it away deletes the rows up to the last one that the page had. One that came
+  later stays.
+- What a person gives others themselves is no news to them. Neither is what they
+  read in the invitation they accepted. The others are told of who joined, and that
+  whoever invited them gave the access.
+- The notice is read together with `auth.Sight`, for the person who asks. So it never
+  has anyone or anything that **Who sees you** does not show them, and nobody else gets
+  it. It is about the organization that the person is looking at.
 
 ## Where it is applied
 

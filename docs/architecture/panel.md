@@ -108,6 +108,7 @@ Routes (current MVP cut), all served from the same mux:
   teams, who sees whom, who sees the viewer, and every change
 - `POST /people/<action>` — invite, change and remove people, teams and rules,
   and leave
+- `POST /people/you/seen` — put away the notice of who sees more of the viewer
 - `POST /private` — keep a session to its person, or share it again
 - `POST /organization`, `/organization/start` and `/organization/delete` — go to
   another organization, start one, or delete the current one

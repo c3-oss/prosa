@@ -312,6 +312,11 @@ a way to share what was marked as Only you, when there is any.
 - **Activity** `/people/activity`: every change of people, teams and rules, with
   who made it. Everyone reads it.
 
+**Who sees you has changed** stands above every page when somebody can see more of
+the viewer than before: a line for each level, who gave it and when. Up to five
+lines, then how many more. **See who sees you** opens the tab, and **Put away** goes
+back to the same page without it.
+
 When someone else was faster, a form is refused, says so, and the page shows how
 things are now. For any other reason it keeps what was chosen.
 
