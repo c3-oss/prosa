@@ -43,6 +43,7 @@ type viewer struct {
 	Invitations  []*prosav1.Invitation
 	News         []*prosav1.NewViewer // who sees more of them than before
 	NewsUntil    int64
+	Connected    bool // they have had a device
 
 	Who string // the choice of the page, "" for themselves
 	key string // names what the panel remembers for them
@@ -158,7 +159,7 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 	me := resp.Msg
 	v := &viewer{
 		Email: email, Person: me.Person, Founder: me.Founder, OnlyPerson: me.OnlyPerson, Organization: me.Organization, All: me.Organizations,
-		People: me.People, Teams: me.Teams, Invitations: me.Invitations, News: me.NewViewers, NewsUntil: me.NewViewersUntil,
+		People: me.People, Teams: me.Teams, Invitations: me.Invitations, News: me.NewViewers, NewsUntil: me.NewViewersUntil, Connected: me.Connected,
 	}
 	if v.Organization == nil {
 		v.Organization = &prosav1.Organization{}
@@ -189,7 +190,7 @@ var errNoAccess = errors.New("no access")
 // signIn finds the person behind verified addresses, and returns the address to
 // use from now on.
 func (p *Panel) signIn(ctx context.Context, emails []string, name string) (string, error) {
-	req := &prosav1.OrganizationsServiceSignInRequest{Emails: emails, Name: name}
+	req := &prosav1.OrganizationsServiceSignInRequest{Emails: emails, Name: name, Open: p.cfg.SignUpOpen}
 	for _, e := range emails {
 		if p.cfg.IsOwnerEmail(e) {
 			req.OwnerEmails = append(req.OwnerEmails, e)
@@ -342,17 +343,19 @@ func (p *Panel) requirePerson(next http.HandlerFunc, who func(*http.Request) str
 			return
 		}
 		r = r.WithContext(v.enter(r.Context(), who(r)))
-		if v.Organization.Id == "" && v.Person.Id != "" && !homeless[r.URL.Path] {
-			if len(v.Invitations) > 0 {
+		if v.Organization.Id == "" && v.Person.Id != "" {
+			if !p.maySettle(v) {
+				p.lockOut(w, r, s.Email)
+				return
+			}
+			if !homeless(r.URL.Path) {
 				next := ""
 				if r.Method == http.MethodGet && r.URL.Path != "/" {
 					next = r.URL.RequestURI()
 				}
-				http.Redirect(w, r, withQuery(joinPath, nil, "next", next), http.StatusFound)
+				http.Redirect(w, r, withQuery(welcomePath, nil, "next", next), http.StatusFound)
 				return
 			}
-			p.lockOut(w, r, s.Email)
-			return
 		}
 		if r = withLanguage(r, p.language(r)); staleLanguage(w, r) {
 			return
@@ -361,8 +364,19 @@ func (p *Panel) requirePerson(next http.HandlerFunc, who func(*http.Request) str
 	}
 }
 
-// homeless are the pages for someone who has yet to join an organization.
-var homeless = map[string]bool{"/join": true, "/join/answer": true, "/settings/theme": true, "/settings/shape": true, "/settings/language": true}
+// maySettle says whether someone in no organization can get into one.
+func (p *Panel) maySettle(v *viewer) bool {
+	return p.cfg.SignUpOpen || v.Founder || len(v.Invitations) > 0
+}
+
+// homeless are the pages for someone in no organization yet.
+func homeless(path string) bool {
+	switch path {
+	case welcomePath, "/settings/theme", "/settings/shape", "/settings/language":
+		return true
+	}
+	return path == joinPath || strings.HasPrefix(path, joinPath+"/")
+}
 
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login?next="+queryEscape(r.URL.RequestURI()), http.StatusFound)
@@ -380,13 +394,14 @@ func (p *Panel) lockOut(w http.ResponseWriter, r *http.Request, email string) {
 	p.noAccess(w, r, email)
 }
 
+// noAccess says that an address is not let in. Someone who came by the link of an
+// invitation learns which address it is for.
 func (p *Panel) noAccess(w http.ResponseWriter, r *http.Request, email string) {
 	r = withLanguage(r, p.browserLanguage(r))
-	w.Header().Add("Vary", "Accept-Language, Cookie")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Language", langOf(r).Tag)
-	w.WriteHeader(http.StatusForbidden)
-	p.render(w, r, "no_access", map[string]any{"Email": email})
+	next := nextOf(r)
+	p.drawDoor(w, r, http.StatusForbidden, "no_access", langOf(r).T("No access"), map[string]any{
+		"Me": person{}, "Email": email, "Invitation": p.lookAt(r, next), "Again": withQuery("/login", nil, "next", next),
+	})
 }
 
 // organizationName is what to call an organization that nobody named.

@@ -1,0 +1,23 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "Privacy"}}</h1></header>
+<div class="stack">
+  <section class="sheet things">
+    {{template "sheet-head" (list (t "Who sees your sessions in {organization}" "organization" .Name))}}
+    {{if .Viewers}}<table>
+      <thead class="sr-only"><tr><th>{{t "Person"}}</th><th>{{t "What they see"}}</th></tr></thead>
+      <tbody>{{range .Viewers}}<tr><th scope="row">{{template "thing" .Row}}</th><td class="things-end"><span class="seen-as">{{template "level" .}}</span></td></tr>{{end}}</tbody>
+    </table>
+    {{template "level-legend"}}{{else}}<p class="empty">{{t "Nobody but you."}}</p>{{end}}
+  </section>
+  {{if .Own}}<section class="sheet">
+    <div class="setting">
+      <div class="setting-about"><h2>{{if .Private}}{{n .Own "{private} of your {n} session is private|{private} of your {n} sessions are private" "private" .Private}}{{else}}{{n .Own "Your {n} session is not private|None of your {n} sessions is private"}}{{end}}</h2>
+        <p>{{t "Nobody else sees a private session, and no total counts it. Each session has this switch on its page."}}</p></div>
+      <div class="btn-row">
+        {{if lt .Private .Own}}<form method="post" action="/settings/privacy/keep"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit" name="private" value="yes">{{t "Make all private"}}</button></form>{{end}}
+        {{if .Private}}<form method="post" action="/settings/privacy/keep" data-confirm="{{t "Share every session you have here? Also those that you made private one by one. The people above then see them."}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="audience" value="{{.Audience}}"><button class="btn btn-quiet" type="submit" name="private" value="no">{{t "Share them all"}}</button></form>{{end}}
+      </div>
+    </div>
+  </section>{{end}}
+</div>
+{{end}}

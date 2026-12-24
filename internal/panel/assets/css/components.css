@@ -700,7 +700,7 @@ header.sheet-head h2 {
 }
 
 .things .things-end:has([open]) {
-  z-index: 2;
+  z-index: 40; /* on a phone the menu lies over the bar */
 }
 
 @container things (max-width: 640px) {
@@ -720,6 +720,13 @@ header.sheet-head h2 {
     align-items: center;
     height: auto;
     padding-block: 12px;
+  }
+
+  /* What stands at the end closes the first line. */
+  .things tbody tr::after {
+    flex-basis: 100%;
+    order: 1;
+    content: "";
   }
 
   .things tbody tr:first-child {
@@ -754,7 +761,7 @@ header.sheet-head h2 {
     color: var(--text-2);
   }
 
-  .things tr:has(.avatar) td:nth-child(2) {
+  .things tr:has(.avatar) td:nth-child(2):not(.things-end) {
     margin-left: 44px;
   }
 
@@ -1203,6 +1210,18 @@ span.line:hover {
 
   .line:has(.line-place) .line-meta {
     padding-left: 0;
+  }
+}
+
+/* With the date and the person there is little left for the title. */
+@container lines (max-width: 960px) {
+  .is-dated .line:has(.line-person) .line-agent {
+    flex: none;
+  }
+
+  .is-dated .line:has(.line-person) .line-agent > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 

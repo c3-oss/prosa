@@ -1,0 +1,15 @@
+{{define "setting"}}{{with .Form}}
+<section class="form">
+  <h1>{{.Title}}</h1>
+  {{with .Text}}<p>{{.}}</p>{{end}}
+  {{template "went-wrong" .Problem}}
+  {{if .Post}}
+  <form method="post" action="{{.Post}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">{{range $name, $value := .Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+    {{range .Fields}}{{template "form-field" .}}{{end}}
+    {{range .Ticks}}{{template "ticks" .}}{{end}}
+    <div class="btn-row"><button class="btn {{if .Danger}}btn-danger{{else}}btn-primary{{end}}" type="submit">{{.Action}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+  </form>
+  {{else}}<div class="btn-row"><a class="btn btn-primary" href="{{.Back}}">{{t "Close"}}</a></div>{{end}}
+</section>
+{{end}}{{end}}

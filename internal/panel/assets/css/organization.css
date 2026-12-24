@@ -1,0 +1,582 @@
+/* An organization: its menu in the bar, and its members, teams and access. */
+@media (min-width: 761px) {
+  .switcher > .menu-pop {
+    width: 300px;
+  }
+}
+
+.switcher .menu-option {
+  min-height: 44px;
+}
+
+.switcher .menu-option > span:not(.avatar, .tag) {
+  flex: 1;
+  min-width: 0;
+}
+
+.switcher .menu-option :is(b, small) {
+  display: block;
+  margin: 0;
+}
+
+.switcher .menu-option[aria-current] {
+  background: none;
+  color: var(--text-1);
+}
+
+.switcher .menu-option[aria-current] > .i {
+  color: var(--accent);
+}
+
+.switcher-more {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--divider);
+}
+
+.switcher-more .menu-option {
+  min-height: var(--control);
+}
+
+/* Above any page: who sees more of the viewer than before. */
+.access-news {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: var(--space-3) 28px 0;
+}
+
+.access-news .sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.access-news ul {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.access-news small {
+  color: var(--text-2);
+}
+
+.access-news form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.settings-up {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 28px;
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.settings-more {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.things-end > :is(.copy-link, .row-menu) {
+  vertical-align: middle;
+}
+
+.setting-about h2 {
+  font-size: var(--text-md);
+}
+
+.things-more td {
+  padding-block: 8px;
+}
+
+.team-people {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.ticks-list {
+  display: grid;
+  gap: 0 var(--space-4);
+}
+
+.ticks-list:has([type="checkbox"]) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+}
+
+.ticks-list.is-long {
+  max-height: 232px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ticks > .input-find {
+  margin-bottom: 6px;
+}
+
+/* What is seen of somebody: a mark, a word, and a cell of the grid. */
+.level-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: min(var(--radius-small), 5px);
+  background: var(--bg-elev-2);
+  color: var(--text-2);
+}
+
+.level-mark.is-usage {
+  background: color-mix(in oklab, var(--accent) 22%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
+.level-mark.is-full {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.level-mark > .i {
+  width: 13px;
+  height: 13px;
+}
+
+.level,
+.menu > summary.level {
+  container: level / inline-size;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: none;
+  height: 52px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+}
+
+.level > .i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.level > span:not(.sr-only) {
+  white-space: nowrap;
+}
+
+/* A narrow one has its mark alone. The words are longer in the other languages. */
+@container level (max-width: 118px) {
+  .level > span:not(.sr-only) {
+    display: none;
+  }
+}
+
+@container level (max-width: 156px) {
+  .level > span:not(:lang(en), .sr-only) {
+    display: none;
+  }
+}
+
+.menu > summary.level:hover,
+.menu[open] > summary.level {
+  background: color-mix(in oklab, var(--bg-elev-2) 86%, var(--text-1));
+}
+
+.level.is-usage,
+.menu > summary.level.is-usage {
+  background: color-mix(in oklab, var(--accent) 22%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
+.menu > summary.level.is-usage:hover,
+.menu[open] > summary.level.is-usage {
+  background: color-mix(in oklab, var(--accent) 32%, var(--bg-elev-1));
+}
+
+.level.is-full,
+.menu > summary.level.is-full {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menu > summary.level.is-full:hover,
+.menu[open] > summary.level.is-full {
+  background: color-mix(in oklab, var(--accent) 86%, var(--text-1));
+}
+
+.level.is-fixed {
+  background: none;
+  color: var(--text-2);
+}
+
+.level-menu > .menu-pop {
+  left: 50%;
+  width: 300px;
+  min-width: 0;
+  transform: translateX(-50%);
+}
+
+.level-menu > .menu-pop > p {
+  padding: 6px 8px 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.level-menu .menu-option {
+  align-items: start;
+  padding-block: 7px;
+}
+
+.level-menu .menu-option :is(b, small) {
+  display: block;
+  margin: 0;
+}
+
+.level-menu .menu-option > .i {
+  margin: 4px 0 0 auto;
+  color: var(--accent);
+}
+
+.level-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin-top: var(--space-4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.level-legend li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.level-legend b {
+  color: var(--text-1);
+}
+
+.seen-as {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* A grid: who looks on the left, whose sessions on top. */
+.access-scroll {
+  overflow-x: auto;
+}
+
+.access-scroll:not(:has(.is-many)):has([open]) {
+  overflow: visible;
+}
+
+.access {
+  width: calc(100% + 8px);
+  margin: -4px;
+  border-spacing: 4px;
+  table-layout: fixed;
+}
+
+.access tr > :first-child {
+  width: 220px;
+}
+
+.access thead tr:first-child th {
+  vertical-align: top;
+}
+
+.access tr > th:first-child {
+  padding-left: 1px;
+}
+
+.access th {
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+
+.access thead th {
+  padding: 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--w-regular);
+  vertical-align: bottom;
+}
+
+.access thead tr:last-child th {
+  height: 34px;
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+  text-align: center;
+}
+
+.access thead tr:last-child th > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.access tbody th {
+  padding-right: 12px;
+  font-size: var(--text-base);
+}
+
+.access td {
+  padding: 0;
+}
+
+/* More than fit side by side scroll under their names. */
+.access.is-many {
+  width: auto;
+  min-width: calc(100% + 8px);
+  table-layout: auto;
+}
+
+.access.is-many :is(tbody th, thead tr:first-child th:first-child) {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  min-width: 176px;
+  background: var(--bg-elev-1);
+  box-shadow: 4px 0 0 var(--bg-elev-1), -4px 0 0 var(--bg-elev-1);
+}
+
+.access.is-many tbody th small {
+  display: none;
+}
+
+.access.is-many .is-roles th small {
+  display: block;
+}
+
+/* Its cells are too small for a menu to hang from, and the grid would cut it. */
+.access.is-many .level-menu > .menu-pop {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.access.is-many td {
+  width: 44px;
+}
+
+.access.is-many .level {
+  min-width: 34px;
+  height: 40px;
+  padding: 0;
+}
+
+.access.is-many thead tr:last-child th {
+  height: 116px;
+}
+
+.access.is-many thead tr:last-child th > span {
+  width: max-content;
+  max-height: 108px;
+  margin: 0 auto;
+  text-align: left;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.access .is-roles > * {
+  padding-top: 8px;
+  border-top: 1px solid var(--divider);
+}
+
+.access .is-roles th {
+  color: var(--text-2);
+}
+
+.access-said:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  min-height: var(--control);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* A team, its people beside what it sees. */
+.team {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+  gap: var(--tile-gap);
+  align-items: start;
+}
+
+.cross {
+  width: calc(100% + 8px);
+  margin: -8px -4px -4px;
+  border-spacing: 4px;
+  table-layout: fixed;
+}
+
+.cross tr > :first-child {
+  width: 34%;
+}
+
+.cross th {
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+
+.cross thead th {
+  height: 34px;
+  color: var(--text-2);
+  font-weight: var(--w-regular);
+  text-align: center;
+}
+
+.cross td {
+  padding: 0;
+}
+
+.cross .level {
+  height: 42px;
+}
+
+/* What changed, by month. */
+.log h2 {
+  margin: 18px 0 2px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+}
+
+.log > h2:first-child {
+  margin-top: 0;
+}
+
+.log li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 40px;
+  padding-block: 4px;
+}
+
+.log li > span:not(.avatar) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log time {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .team {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .access thead tr:last-child th {
+    height: 92px;
+    padding: 0 0 4px;
+  }
+
+  .access thead tr:last-child th > span {
+    width: max-content;
+    max-height: 88px;
+    margin: 0 auto;
+    text-align: left;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .access-news {
+    padding: 6px 16px 0;
+  }
+
+  .switcher .menu-option {
+    min-height: 48px;
+  }
+
+  .level-menu > .menu-pop,
+  .access.is-many .level-menu > .menu-pop {
+    top: auto;
+    left: 0;
+    width: auto;
+    transform: none;
+  }
+
+  .log li {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .log li > span:not(.avatar) {
+    flex: 1 0 calc(100% - 44px);
+  }
+
+  .log time {
+    margin-left: 36px;
+  }
+
+  .access:not(.is-many) tr > :first-child {
+    width: 40%;
+  }
+
+  .access td .level,
+  .access.is-many .level {
+    height: 48px;
+    padding: 0;
+  }
+
+  .access tbody th {
+    padding-right: 4px;
+    font-size: var(--text-sm);
+  }
+
+  .access .thing {
+    gap: 8px;
+  }
+
+  .access.is-many :is(tbody th, thead tr:first-child th:first-child) {
+    min-width: 104px;
+  }
+
+  .access.is-many .avatar {
+    display: none;
+  }
+
+  .access.is-many .level {
+    min-width: 44px;
+  }
+
+  .cross .level {
+    gap: 5px;
+    padding: 0 4px;
+  }
+}
+
+@media (max-width: 380px) {
+  :is(.access, .cross) .avatar {
+    display: none;
+  }
+}

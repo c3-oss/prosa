@@ -1,0 +1,8 @@
+{{define "setting"}}
+<section class="form" data-after="/settings/members">
+  <h1>{{t "Send them their link"}}</h1>
+  <p>{{t "prosa sends no email. Each link works only for its address."}}</p>
+  {{template "invite-links" .Links}}
+  <div class="btn-row"><a class="btn btn-primary" href="/settings/members" data-close>{{t "Done"}}</a></div>
+</section>
+{{end}}

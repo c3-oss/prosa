@@ -149,6 +149,12 @@
 {{/* copy is a text to take elsewhere. Dot is the text. */}}
 {{define "copy"}}<div class="copy"><code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button></div>{{end}}
 
+{{/* copy-link copies an address that nobody needs to read. Dot is the address. */}}
+{{define "copy-link"}}<span class="copy-link"><code hidden>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy link"}}</button></span>{{end}}
+
+{{/* invite-links has a link to hand over for each address. Dot is a []inviteLink. */}}
+{{define "invite-links"}}<ul class="invite-links">{{range .}}<li>{{avatar "icon" "mail"}}<div><b>{{.Email}}</b>{{with .Before}}<small>{{.}}</small>{{end}}</div>{{if .URL}}{{template "copy-link" .URL}}{{else}}<small>{{t "Is here already"}}</small>{{end}}</li>{{end}}</ul>{{end}}
+
 {{/* reason folds what a program answered, for whoever wants to look further. Dot
      is the text. */}}
 {{define "reason"}}<details>

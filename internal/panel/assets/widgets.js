@@ -60,12 +60,18 @@
     }
   });
 
-  // A menu in a form of People names what is ticked.
-  document.addEventListener('change', ev => {
-    const menu = ev.target.closest?.('.pick-many');
-    if (!menu) return;
-    const names = Array.from(menu.querySelectorAll(':checked'), box => box.parentElement.textContent.trim());
-    menu.querySelector('.menu-value').textContent = names.join(', ') || menu.dataset.none;
+  // A choice in the grid of Access draws the grid again. The focus goes back to the
+  // cell, also from Undo.
+  let cell;
+  document.addEventListener('submit', ev => {
+    if (ev.target.id !== 'set-access' || !ev.submitter) return;
+    const [viewer, , seen] = ev.submitter.value.split(' ');
+    cell = `see-${viewer}-${seen}`;
+    document.getElementById(cell)?.closest('details')?.removeAttribute('open');
+  }, true);
+  document.addEventListener('htmx:afterSettle', () => {
+    if (cell) document.getElementById(cell)?.focus();
+    cell = null;
   });
 
   // Runs before keyboard.js so Escape closes a menu and leaves the session open.

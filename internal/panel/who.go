@@ -106,7 +106,7 @@ func newWhoMenu(r *http.Request, action string, q url.Values) *whoMenu {
 	for _, p := range byName(l, v.People) {
 		note := ""
 		if p.Level == seeFigures {
-			note = l.T("figures // what is seen of a person")
+			note = l.T("Usage only")
 		}
 		if p.LeftAt != nil {
 			left.Choices = append(left.Choices, pick(p.Id, p.Name, note))
@@ -138,9 +138,9 @@ func leftOut(l *i18n.Locale, q url.Values) string {
 	}
 	var asked []string
 	for _, f := range []struct{ says, params string }{
-		{i18n.Msg("Figures do not say the profile, so this filter leaves them out."), "profile"},
-		{i18n.Msg("Figures do not say the device, so this filter leaves them out."), "device device_name device_id"},
-		{i18n.Msg("Figures do not say the kind, so this filter leaves them out."), "kind"},
+		{i18n.Msg("Sessions of which you see only the usage do not say the profile, so this filter leaves them out."), "profile"},
+		{i18n.Msg("Sessions of which you see only the usage do not say the device, so this filter leaves them out."), "device device_name device_id"},
+		{i18n.Msg("Sessions of which you see only the usage do not say the kind, so this filter leaves them out."), "kind"},
 	} {
 		if slices.ContainsFunc(strings.Fields(f.params), q.Has) {
 			asked = append(asked, f.says)
@@ -152,7 +152,7 @@ func leftOut(l *i18n.Locale, q url.Values) string {
 	case 1:
 		return l.T(asked[0])
 	}
-	return l.T("Figures do not say what these filters ask for, so the filters leave them out.")
+	return l.T("Sessions of which you see only the usage do not say what these filters ask for, so the filters leave them out.")
 }
 
 // figuresOnly counts those the page is about of whom the viewer sees no more than
@@ -187,9 +187,9 @@ type partly struct{ whole, part string }
 // Why a list is empty, when nobody can know if it is: there are only figures, or
 // some of the sessions can be read.
 var (
-	noToolCalls = partly{i18n.Msg("The figures you see here do not say which tools were used."), i18n.Msg("No tool calls in the sessions you can read.")}
-	noKinds     = partly{i18n.Msg("The figures you see here do not say which sessions were special."), i18n.Msg("No special sessions among those you can read.")}
-	noErrors    = partly{i18n.Msg("The figures you see here do not say if an error was mentioned."), i18n.Msg("Nothing flagged in the sessions you can read.")}
+	noToolCalls = partly{i18n.Msg("The usage you see here does not say which tools were used."), i18n.Msg("No tool calls in the sessions you can read.")}
+	noKinds     = partly{i18n.Msg("The usage you see here does not say which sessions were special."), i18n.Msg("No special sessions among those you can read.")}
+	noErrors    = partly{i18n.Msg("The usage you see here does not say if an error was mentioned."), i18n.Msg("Nothing flagged in the sessions you can read.")}
 )
 
 // What a list shows, of all sessions or of those that can be read.
@@ -233,9 +233,9 @@ func (v *viewer) unseen(l *i18n.Locale) string {
 	case figures == 0:
 		return ""
 	case len(ids) == 1:
-		return l.T("You see only the figures of {name}: when, for how long, project, tokens and spend. What was said stays with them.", "name", v.whose(l))
+		return l.T("You see only the usage of {name}: when, for how long, project, tokens and spend. What was said stays with them.", "name", v.whose(l))
 	}
-	return l.N(figures, "You see only the figures of {n} person here. What was said stays with them.|You see only the figures of {n} people here. What was said stays with them.")
+	return l.N(figures, "You see only the usage of {n} person here. What was said stays with them.|You see only the usage of {n} people here. What was said stays with them.")
 }
 
 // who is the choice of a page, "" without a viewer.

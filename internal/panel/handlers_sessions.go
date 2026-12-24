@@ -286,10 +286,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			data["Title"] = sp.Title
 			if err, _ := r.Context().Value(notSharedKey{}).(error); connect.CodeOf(err) == connect.CodeAborted {
 				data["Notice"], _ = refusal(l, err)
-			} else if err != nil { // the one above it is Only you
-				data["Notice"] = l.T("The session that started this one is Only you, so this one is too. Share that one first.")
+			} else if err != nil { // the one above it is private
+				data["Notice"] = l.T("The session that started this one is private, so this one is too. Share that one first.")
 				if there := p.placeOf(r.Context(), sp.Session.GetParentSessionId()); there != nil {
-					data["Notice"] = l.T("The session that started this one is Only you, so this one is too. It is in {organization}. Share it there first.", "organization", viewerFrom(r.Context()).nameOf(l, there))
+					data["Notice"] = l.T("The session that started this one is private, so this one is too. It is in {organization}. Share it there first.", "organization", viewerFrom(r.Context()).nameOf(l, there))
 				}
 			}
 		}

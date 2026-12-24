@@ -1,0 +1,9 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "Activity"}}</h1></header>
+<section class="sheet log">
+  {{range .Months}}<h2>{{.Month}}</h2>
+  <ol>{{range .Rows}}<li>{{.Face}}<span>{{.Text}}</span><time>{{.Time}}</time></li>{{end}}</ol>
+  {{else}}<p class="empty">{{t "Nothing has changed yet."}}</p>{{end}}
+</section>
+{{with .Earlier}}<p class="settings-more"><a class="btn" href="{{.}}">{{t "Earlier // changes"}}</a></p>{{end}}
+{{end}}

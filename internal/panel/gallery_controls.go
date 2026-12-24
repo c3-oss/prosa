@@ -37,13 +37,13 @@ func galleryControls() []part {
 				{Name: "Danger", Markup: `<button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>`},
 				{Name: "Danger, pointed at", Markup: `<button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>`, Pose: "hover"},
 				{Name: "Only an icon", Markup: `<button class="btn btn-quiet btn-icon" type="button" aria-label="{{t "Close"}}" title="{{t "Close"}}">{{template "i-close"}}</button>`},
-				{Name: "Large", Note: "The one step of the sign-in pages.", Markup: `<a class="btn btn-primary btn-large" href="#">{{t "Sign in with GitHub"}}</a>`},
+				{Name: "Large", Note: "The one step of the sign-in pages.", Markup: `<a class="btn btn-primary btn-large" href="#">{{t "Continue with GitHub"}}</a>`},
 				{Name: "On a sheet", Note: "The surface sets --btn, so the same button is a step darker here.", Markup: `<div class="sheet"><button class="btn" type="button">{{t "Log out"}}</button></div>`},
 				{Name: "Long text", Note: "A button never wraps on a page. Shorten the words before anything else.", Markup: `<button class="btn" type="button">{{n 1240 "Load earlier turns ({n} more)|Load earlier turns ({n} more)"}}</button>`},
 			},
 		},
 		{
-			ID: "buttons", Name: "Button row", Also: "form actions, toolbar", Group: group, Proposal: true,
+			ID: "buttons", Name: "Button row", Also: "form actions, toolbar", Group: group,
 			To:    "offer two or three actions together",
 			When:  "Under a form, a question or a text that asks for a decision. The main action comes first.",
 			Not:   "One button. More than three actions, because then nothing stands out.",
@@ -136,7 +136,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group, Proposal: true,
+			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group,
 			To:    "write more than a line",
 			When:  "For a prompt, a note or a description.",
 			Not:   "A name or anything that fits one line (text field).",
@@ -242,7 +242,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "tick", Name: "Checkbox and radio", Also: "switch, toggle, option", Group: group, Proposal: true,
+			ID: "tick", Name: "Checkbox and radio", Also: "switch, toggle, option", Group: group,
 			To:    "say yes or no, or choose with an explanation",
 			When:  "For a setting that goes with the rest of a form. Radio buttons when each choice needs a line that explains it.",
 			Not:   "Short values that need no explanation (segments).",
@@ -323,9 +323,9 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy"},
+			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy", "copy-link", "invite-links"},
 			To:    "take a text elsewhere",
-			When:  "For a token, a command or an address that belongs in another window.",
+			When:  "For a token, a command or an address that belongs in another window. copy-link when nobody reads the address.",
 			Not:   "A text that people only read.",
 			Keys:  [][2]string{{"Enter or Space", "copies it, or selects it where the browser does not let a page copy"}, {"Ctrl+C or ⌘C", "copies what is selected"}},
 			Hears: "The text, “Copy, button”, and then “Copied” or how to copy it by hand.",
@@ -335,6 +335,8 @@ func galleryControls() []part {
   <code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button>
   <p class="note">{{t "The browser did not let this page copy. The text is selected: press Ctrl+C."}}</p>
 </div>`, Data: always("prosa login --server https://prosa.example.com")},
+				{Name: "Only the button", Note: "For an address that nobody reads. It shows when the browser does not copy.", Markup: `{{template "copy-link" .}}`, Data: always("https://prosa.example.com/join/0f6c")},
+				{Name: "A link for each address", Markup: `<div class="sheet">{{template "invite-links" .}}</div>`, Data: always([]inviteLink{{Email: "ines@example.com", URL: "https://prosa.example.com/join/0f6c"}, {Email: "noa@example.com", URL: "https://prosa.example.com/join/7b21", Before: "Already invited on Dec 3 as an admin"}, {Email: "priya@example.com"}})},
 				{Name: "Very long text", Markup: `{{template "copy" .}}`, Data: always("prosa_app_4f0c9d1e7ab25836c1f09e7d2ab4536877e0c1d9f2a34b5c6d7e8f90a1b2c3d4e5f60718293a4b5c")},
 			},
 		},
@@ -386,7 +388,7 @@ func sampleWhose(l *i18n.Locale) any {
 		Groups: []whoGroup{
 			{Choices: []choice{link(l.T(ownName)), link(l.T("Everyone you see"))}},
 			{Label: l.T("Teams"), Choices: []choice{{Label: "Payments", URL: "#", Current: true}}},
-			{Label: l.T("People"), Choices: []choice{link("Ines Duarte"), {Label: "Kenji Watanabe", URL: "#", Note: l.T("figures // what is seen of a person")}}},
+			{Label: l.T("People"), Choices: []choice{link("Ines Duarte"), {Label: "Kenji Watanabe", URL: "#", Note: l.T("Usage only")}}},
 		},
 	}
 	return out

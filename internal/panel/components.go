@@ -194,7 +194,7 @@ type sessionLine struct {
 // title is the first prompt, where the viewer may read it.
 func (f *fact) title(l *i18n.Locale) (title string, plain bool) {
 	if f.S.GetFiguresOnly() {
-		return l.T("Figures only"), false
+		return l.T("Usage only"), false
 	}
 	return promptTitle(l, f.Prompt)
 }

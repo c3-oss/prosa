@@ -625,7 +625,7 @@ var sameInCode = []string{
 	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
-	"%q %q %q", "device device_name device_id", "prosa setup --server", "prosa login --server",
+	"%q %q %q", "device device_name device_id", "prosa setup --server", "prosa login --server", "brew install c3-oss/prosa/prosa",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
 	// models, agents and themes
 	"GPT-", "Gemini", "OpenCode", "Atlas", "Nord", "Solarized Dark", "Solarized Light", "Dracula", "Gruvbox",

@@ -97,16 +97,6 @@ func galleryData() []part {
 			},
 		},
 		{
-			ID: "gate", Name: "Sign-in map", Also: "login, background", Group: group, Defines: []string{"gate-map"},
-			To:    "fill the ground of a page without a session",
-			When:  "Behind the box of the pages for signing in and for a new device.",
-			Not:   "Any page with work on it.",
-			Hears: "Nothing. It is an ornament.",
-			Examples: []example{
-				{Name: "At rest", Held: true, Markup: `{{template "gate-map"}}`},
-			},
-		},
-		{
 			ID: "tools", Name: "Tools", Also: "tool calls, icons", Group: group, Defines: []string{"tool-icon"},
 			To:    "say what a tool of an agent does",
 			When:  "Before the name of a tool in a transcript. The eleven kinds are in tool_calls.go.",

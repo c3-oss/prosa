@@ -378,16 +378,17 @@ func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData,
 		return
 	}
 	sp.Own, sp.Private = true, sp.Session.GetPrivate()
-	o, err := p.loadPeople(ctx, l)
+	o, err := p.loadRoster(ctx, l)
 	if err != nil {
 		slog.Warn("readers of a session failed", "err", err)
 		sp.SeenUnknown = true
 		return
 	}
-	readers, _ := o.watchers(l)
-	names := make([]string, 0, len(readers))
-	for _, r := range readers {
-		names = append(names, r.Name)
+	var names []string
+	for _, w := range o.watchers() {
+		if w.Mark == levels[seeSessions] {
+			names = append(names, w.Row.Name)
+		}
 	}
 	sp.Seen, sp.Audience = naming(l, names, 3), o.Audience
 }

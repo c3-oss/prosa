@@ -22,6 +22,9 @@ func (p *Panel) handleHome(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if prefs, err = p.preferencesFor(r.Context(), s.Email); err != nil {
 			slog.Warn("preferences.get failed", "email", s.Email, "err", err)
+		} else if v := viewerFrom(r.Context()); r.URL.RawQuery == "" && v.Person.Id != "" && !v.Connected && prefs[computerLaterKey] == "" && p.connect(r) != nil {
+			http.Redirect(w, r, computerPath, http.StatusFound)
+			return
 		}
 	}
 	if homeView(r.URL.Query(), prefs[homeViewKey]) == homeCalendar {

@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -49,9 +50,11 @@ func (p *Panel) connect(r *http.Request) *connecting {
 	if devices, err := p.listDevices(r.Context()); err != nil || len(devices) > 0 {
 		return nil
 	}
-	l := langOf(r)
+	return p.connecting(langOf(r), viewerFrom(r.Context()))
+}
+
+func (p *Panel) connecting(l *i18n.Locale, v *viewer) *connecting {
 	server := cmp.Or(p.cfg.SyncURL, l.T("<address> // stands for the address of a server"))
-	v := viewerFrom(r.Context())
 	c := &connecting{Command: v.setup(server), Known: p.cfg.SyncURL != ""}
 	if len(v.All) > 1 {
 		c.Here = v.nameOf(l, v.Organization)

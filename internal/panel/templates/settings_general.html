@@ -1,0 +1,26 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "General // settings of an organization"}}</h1></header>
+{{with .General}}
+<section class="sheet">
+  <div class="setting">
+    <div class="thing">{{avatar "org" .Name "is-large"}}<div><h2>{{.Name}}</h2></div></div>
+    {{if .CanRename}}<a class="btn" href="/settings/general/rename" data-dialog>{{if .Named}}{{t "Rename"}}{{else}}{{t "Name it"}}{{end}}</a>{{end}}
+  </div>
+  {{if .CanLeave}}
+  <div class="setting">
+    <div class="setting-about"><h3>{{t "Leave {organization}" "organization" .Name}}</h3><p>{{with .StayBecause}}{{.}}{{else}}{{t "You lose access at once, also to your own sessions here. Those who see them now still do, except the private ones."}}{{end}}</p></div>
+    {{if not .StayBecause}}<form method="post" action="/settings/general/leave" data-confirm="{{t "Leave {organization}? You lose access to your sessions here, and your devices are logged out." "organization" .Name}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="btn btn-danger" type="submit">{{t "Leave // an organization"}}</button>
+    </form>{{end}}
+  </div>
+  {{end}}
+  {{if .Owns}}
+  <div class="setting">
+    <div class="setting-about"><h3>{{t "Delete {organization}" "organization" .Name}}</h3><p>{{with .KeepBecause}}{{.}}{{else}}{{t "Every session in it is deleted for good."}}{{end}}</p></div>
+    {{if not .KeepBecause}}<a class="btn btn-danger" href="/settings/general/delete" data-dialog>{{t "Delete"}}</a>{{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

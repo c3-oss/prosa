@@ -64,7 +64,7 @@ func TestLoginFollowsTheBrowserAndKeepsAChoice(t *testing.T) {
 	t.Parallel()
 	p := newPanelWithOwners(t, "dev@localhost")
 	rec := ask(t, p, http.MethodGet, "/login", nil, speaks("es-MX,es;q=0.9"))
-	require.Contains(t, rec.Body.String(), "El mapa de tu trabajo con agentes de IA.")
+	require.Contains(t, rec.Body.String(), "Todas tus sesiones con agentes de IA, en un solo sitio")
 	require.Contains(t, rec.Header().Get("Vary"), "Accept-Language")
 	require.Equal(t, "es-ES", rec.Result().Header.Get("Content-Language")) //nolint:bodyclose // the recorder keeps it in memory
 
@@ -73,7 +73,7 @@ func TestLoginFollowsTheBrowserAndKeepsAChoice(t *testing.T) {
 	chosen := findCookie(rec.Result().Cookies(), languageCookie)
 	require.NotNil(t, chosen)
 	rec = ask(t, p, http.MethodGet, "/login", nil, func(r *http.Request) { speaks("es")(r); r.AddCookie(chosen) })
-	require.Contains(t, rec.Body.String(), "O mapa do seu trabalho com agentes de IA.")
+	require.Contains(t, rec.Body.String(), "Todas as suas sessões com agentes de IA em um só lugar")
 
 	rec = ask(t, p, http.MethodGet, "/login?error=denied", nil, nil)
 	require.Contains(t, rec.Body.String(), `href="/login?lang=es-ES&amp;error=denied"`)

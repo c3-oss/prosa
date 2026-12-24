@@ -1,8 +1,10 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,6 +38,8 @@ type people struct {
 	answered bool
 	down     bool
 	homeless bool // caio is in no organization yet
+	open     bool // anyone may sign up, and is in no organization at first
+	invited  int  // how many more wait for an answer
 	apart    bool // bia no longer reads caio
 	figures  bool // bia sees only the figures of caio
 	refuse   connect.Code
@@ -61,7 +65,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 	name, _, _ := strings.Cut(req.Header().Get("Prosa-Email"), "@")
 	acme := &prosav1.Organization{Id: "acme", Name: "Acme", Role: "member", People: 3, Shared: true}
 	other := &prosav1.Organization{Id: "other", Name: "Other", Role: "owner", People: 1}
-	me := &prosav1.OrganizationsServiceMeResponse{Person: &prosav1.Person{Id: name, Name: name, Role: "member"}, Organization: acme, Organizations: []*prosav1.Organization{acme}, Stamp: name}
+	me := &prosav1.OrganizationsServiceMeResponse{Person: &prosav1.Person{Id: name, Name: name, Role: "member"}, Organization: acme, Organizations: []*prosav1.Organization{acme}, Stamp: name, Connected: true}
 	switch name {
 	case "ana":
 		acme.Role, me.Person.Role = "owner", "owner"
@@ -82,9 +86,12 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 		if s.homeless {
 			me.Organization, me.Organizations = nil, nil
 		}
-		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Email: "caio@work.example", Role: "member", Readers: s.readers, Terms: "terms" + strings.Join(s.readers, "")}}
+		me.Invitations = []*prosav1.Invitation{{Id: "i", OrganizationName: "Other", InvitedBy: "ana", Email: "caio@work.example", Role: "member", Secret: "for-caio", Readers: s.readers, Terms: "terms" + strings.Join(s.readers, "")}}
 	default:
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("no access"))
+		if !s.open {
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("no access"))
+		}
+		me.Organization, me.Organizations, me.Person.Role, me.Connected = nil, nil, "", false
 	}
 	return connect.NewResponse(me), nil
 }
@@ -93,6 +100,17 @@ func (s *people) SignIn(_ context.Context, req *connect.Request[prosav1.Organiza
 	out := &prosav1.OrganizationsServiceSignInResponse{}
 	if known := []string{"ana@example.com", "bia@example.com", "caio@example.com"}; slices.Contains(known, req.Msg.Emails[0]) {
 		out.Email = req.Msg.Emails[0]
+	}
+	if s.open && req.Msg.Open {
+		out.Email = req.Msg.Emails[0]
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (s *people) LookAtInvitation(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceLookAtInvitationResponse], error) {
+	out := &prosav1.OrganizationsServiceLookAtInvitationResponse{}
+	if req.Msg.Secret == "for-caio" && !s.answered {
+		out.OrganizationName, out.InvitedBy, out.Email = "Other", "ana", "caio@work.example"
 	}
 	return connect.NewResponse(out), nil
 }
@@ -106,7 +124,12 @@ func (s *people) Get(ctx context.Context, req *connect.Request[prosav1.Organizat
 	if err != nil {
 		return nil, err
 	}
+	var waiting []*prosav1.Invitation
+	for i := range s.invited {
+		waiting = append(waiting, &prosav1.Invitation{Id: fmt.Sprint("i", i), Email: fmt.Sprintf("guest%d@example.com", i), InvitedBy: "ana", Role: "member", Secret: fmt.Sprint("secret", i), CreatedAt: timestamppb.Now()})
+	}
 	return connect.NewResponse(&prosav1.OrganizationsServiceGetResponse{
+		Invitations: waiting, Viewers: []*prosav1.Person{{Id: "bia", Name: "bia", Level: "sessions"}, {Id: "caio", Name: "caio", Level: "figures"}},
 		Organization: me.Msg.Organization,
 		People: []*prosav1.Person{
 			{Id: "ana", Name: "ana", Role: "owner", Version: "ana-now"},
@@ -134,11 +157,15 @@ func (s *people) changed(m proto.Message) error {
 }
 
 func (s *people) Invite(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceInviteRequest]) (*connect.Response[prosav1.OrganizationsServiceInviteResponse], error) {
-	return connect.NewResponse(&prosav1.OrganizationsServiceInviteResponse{}), s.changed(req.Msg)
+	out := &prosav1.OrganizationsServiceInviteResponse{}
+	for _, email := range req.Msg.Emails {
+		out.Addresses = append(out.Addresses, &prosav1.InvitedAddress{Email: email, State: "invited", Invitation: &prosav1.Invitation{Email: email, Secret: "for-" + email}})
+	}
+	return connect.NewResponse(out), s.changed(req.Msg)
 }
 
 func (s *people) Create(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceCreateRequest]) (*connect.Response[prosav1.OrganizationsServiceCreateResponse], error) {
-	return connect.NewResponse(&prosav1.OrganizationsServiceCreateResponse{}), s.changed(req.Msg)
+	return connect.NewResponse(&prosav1.OrganizationsServiceCreateResponse{Id: "new"}), s.changed(req.Msg)
 }
 
 func (s *people) ListAccounts(context.Context, *connect.Request[prosav1.OrganizationsServiceListAccountsRequest]) (*connect.Response[prosav1.OrganizationsServiceListAccountsResponse], error) {
@@ -148,12 +175,16 @@ func (s *people) ListAccounts(context.Context, *connect.Request[prosav1.Organiza
 	}}), nil
 }
 
+func (s *people) ListActivity(context.Context, *connect.Request[prosav1.OrganizationsServiceListActivityRequest]) (*connect.Response[prosav1.OrganizationsServiceListActivityResponse], error) {
+	return connect.NewResponse(&prosav1.OrganizationsServiceListActivityResponse{}), nil
+}
+
 func (s *people) UpdatePerson(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceUpdatePersonRequest]) (*connect.Response[prosav1.OrganizationsServiceUpdatePersonResponse], error) {
 	return connect.NewResponse(&prosav1.OrganizationsServiceUpdatePersonResponse{}), s.changed(req.Msg)
 }
 
 func (s *people) SaveTeam(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceSaveTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceSaveTeamResponse], error) {
-	return connect.NewResponse(&prosav1.OrganizationsServiceSaveTeamResponse{}), s.changed(req.Msg)
+	return connect.NewResponse(&prosav1.OrganizationsServiceSaveTeamResponse{Id: cmp.Or(req.Msg.Id, "made")}), s.changed(req.Msg)
 }
 
 func (s *people) PutAwayNewViewers(_ context.Context, req *connect.Request[prosav1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[prosav1.OrganizationsServicePutAwayNewViewersResponse], error) {
@@ -163,6 +194,17 @@ func (s *people) PutAwayNewViewers(_ context.Context, req *connect.Request[prosa
 
 func (s *people) SetAccess(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceSetAccessRequest]) (*connect.Response[prosav1.OrganizationsServiceSetAccessResponse], error) {
 	return connect.NewResponse(&prosav1.OrganizationsServiceSetAccessResponse{}), s.changed(req.Msg)
+}
+
+func (s *people) RemovePerson(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceRemovePersonRequest]) (*connect.Response[prosav1.OrganizationsServiceRemovePersonResponse], error) {
+	return connect.NewResponse(&prosav1.OrganizationsServiceRemovePersonResponse{}), s.changed(req.Msg)
+}
+
+// last is the change that came last.
+func (s *people) last() proto.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changes[len(s.changes)-1]
 }
 
 func (s *people) GetLoginRequest(context.Context, *connect.Request[prosav1.GetLoginRequestRequest]) (*connect.Response[prosav1.GetLoginRequestResponse], error) {
@@ -219,6 +261,11 @@ func (s *people) session(_ context.Context, req *connect.Request[prosav1.GetRequ
 // newPeople is a panel in front of people, and a browser for each of them.
 func newPeople(t *testing.T) (*people, *Panel) {
 	t.Helper()
+	return newPeopleWith(t, func(*Config) {})
+}
+
+func newPeopleWith(t *testing.T, change func(*Config)) (*people, *Panel) {
+	t.Helper()
 	s := &people{}
 	mux := http.NewServeMux()
 	mux.Handle(prosav1connect.NewOrganizationsServiceHandler(s))
@@ -253,10 +300,12 @@ func newPeople(t *testing.T) (*people, *Panel) {
 		}).ServeHTTP)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	p, err := New(Config{
+	cfg := Config{
 		ServerURL: server.URL, AdminToken: "secret", CookieKey: strings.Repeat("0123456789abcdef", 4), OwnerEmails: []string{"ana@example.com"},
 		ListenAddr: ":0", PublicBaseURL: "http://panel.test", DevLoginEmail: "ana@example.com",
-	})
+	}
+	change(&cfg)
+	p, err := New(cfg)
 	require.NoError(t, err)
 	return s, p
 }
@@ -346,23 +395,13 @@ func TestNobodySeesTheMemoryOfAnother(t *testing.T) {
 	require.Equal(t, "ana", secrets(alone, "/sessions"), "nobody can remove who is alone")
 }
 
-// An invitation is said in the bar, for someone who already has a place here.
-func TestInvitationShowsInTheBar(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Organization: Acme, 1 invitation")
-	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/sessions").Body.String(), "Invitation to Other")
-	require.NotContains(t, visit(p, cookieIn(t, p, "ana", "acme"), "/sessions").Body.String(), "nvitation")
-	require.Contains(t, visit(p, cookieIn(t, p, "caio", "acme"), "/join").Body.String(), "invited caio@work.example as")
-}
-
 // Nobody joins on what the page said before the rules changed.
 func TestJoiningIsWithWhatWasRead(t *testing.T) {
 	t.Parallel()
 	s, p := newPeople(t)
 	caio := cookieIn(t, p, "caio", "acme")
 	answer := func() *httptest.ResponseRecorder {
-		terms := regexp.MustCompile(`name="terms" value="(\w+)"`).FindStringSubmatch(visit(p, caio, "/join").Body.String())
+		terms := regexp.MustCompile(`name="terms" value="(\w+)"`).FindStringSubmatch(visit(p, caio, "/join/for-caio").Body.String())
 		require.Len(t, terms, 2)
 		if !s.answered && len(s.readers) == 0 {
 			s.set(func() { s.readers = []string{"dora"} })
@@ -390,9 +429,9 @@ func TestSwitchingOrganization(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	there := sessionCookie(t, rec)
 	require.NotEqual(t, old, p.tokenOf(there))
-	require.NotContains(t, visit(p, there, "/people").Body.String(), "caio")
+	require.Contains(t, visit(p, there, "/settings/general").Body.String(), "Other")
 
-	rec = submit(p, there, "/people/remove", url.Values{"csrf": {old}, "id": {"caio"}})
+	rec = submit(p, there, "/settings/members/remove", url.Values{"csrf": {old}, "id": {"caio"}})
 	require.Equal(t, http.StatusForbidden, rec.Code)
 	require.Contains(t, rec.Body.String(), "out of date")
 
@@ -456,7 +495,7 @@ func TestSessionInTheOtherOrganization(t *testing.T) {
 	}
 
 	// One that it started here says who reads it, and why it cannot be shared.
-	require.Contains(t, visit(p, ana, "/sessions?session=below").Body.String(), "see this session.")
+	require.Contains(t, visit(p, ana, "/sessions?session=below").Body.String(), "This session is <b>private</b>.")
 	rec = submit(p, ana, "/private", url.Values{"csrf": {p.tokenOf(ana)}, "id": {"below"}, "private": {"no"}, "audience": {"audience-now"}})
 	require.Contains(t, rec.Body.String(), "It is in Other. Share it there first.")
 }
@@ -479,122 +518,10 @@ func TestWhatIsNotKnownIsNotNothing(t *testing.T) {
 			require.NotRegexp(t, none, page.Body.String(), path+who)
 		}
 	}
-	require.Contains(t, visit(p, bia, "/insights/issues?who=caio").Body.String(), "You see only figures here, and those do not say")
+	require.Contains(t, visit(p, bia, "/insights/issues?who=caio").Body.String(), "You see only usage here, and that does not say")
 	require.Contains(t, visit(p, bia, "/insights/issues?who=everyone").Body.String(), "No session that you can read mentions an error")
-	require.Contains(t, visit(p, bia, "/sessions?kind=goal&who=caio").Body.String(), "Figures do not say the kind")
+	require.Contains(t, visit(p, bia, "/sessions?kind=goal&who=caio").Body.String(), "Sessions of which you see only the usage do not say the kind")
 	require.Contains(t, visit(p, bia, "/insights/issues").Body.String(), "No session mentions an error", "of herself she knows all")
-}
-
-// A refused form keeps what was chosen, so that sending it again does the same.
-// When someone else was faster it shows what they made of it.
-func TestRefusedFormKeepsItsChoices(t *testing.T) {
-	t.Parallel()
-	s, p := newPeople(t)
-	ana := cookieIn(t, p, "ana", "acme")
-	send := func(path string, form url.Values) string {
-		form.Set("csrf", p.tokenOf(ana))
-		rec := submit(p, ana, path, form)
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-		require.Contains(t, rec.Body.String(), "refused by the server")
-		return rec.Body.String()
-	}
-	checked := func(page, name, value string) bool {
-		return regexp.MustCompile(`name="` + name + `" value="` + value + `" checked`).MatchString(page)
-	}
-	s.refuse = connect.CodeAlreadyExists
-	page := send("/people/invite", url.Values{"from": {"/people"}, "email": {"x@example.com"}, "role": {"admin"}, "team": {"docs docs-then"}})
-	require.Contains(t, page, `value="x@example.com"`)
-	invite, rest, _ := strings.Cut(page, `<ul class="people">`)
-	require.True(t, checked(invite, "role", "admin"))
-	require.True(t, checked(invite, "team", "docs docs-then"), "as it was when they chose it")
-	require.False(t, checked(rest, "team", "docs docs-now"), "only in the form that was sent")
-
-	page = send("/people/team", url.Values{"from": {"/people/access"}, "name": {"Pay"}, "person": {"caio"}, "level": {"sessions"}})
-	_, page, _ = strings.Cut(page, "New team")
-	require.Contains(t, page, `value="Pay"`)
-	require.True(t, checked(page, "person", "caio"))
-	require.True(t, checked(page, "level", "sessions"))
-
-	person := url.Values{"from": {"/people"}, "id": {"bia"}, "role": {"admin"}, "team": {"docs docs-now"}, "version": {"bia-then"}}
-	page = send("/people/update", person)
-	require.Contains(t, page, `<details class="person-change" open>`)
-	require.Contains(t, page, `value="bia-then"`)
-	require.True(t, checked(page, "team", "docs docs-now"))
-
-	s.refuse = connect.CodeAborted
-	page = send("/people/update", person)
-	require.Contains(t, page, `<details class="person-change" open>`)
-	require.Contains(t, page, `value="bia-now"`)
-	require.True(t, checked(page, "team", "orders orders-now"), "as it is now")
-	require.False(t, checked(page, "team", "docs docs-now"))
-	page = send("/people/rule", url.Values{"from": {"/people/access"}, "viewer": {"docs"}, "seen": {"orders"}, "level": {""}, "before": {"sessions"}})
-	require.Contains(t, page, `<b>Docs</b> can see the <b>sessions</b> of <b>Orders</b></span>`)
-	last := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceSetAccessRequest)
-	require.Equal(t, "sessions", last.GetBefore())
-
-	// A team goes with the version that the page showed.
-	send("/people/invite", url.Values{"from": {"/people"}, "email": {"x@example.com"}, "team": {"docs docs-then"}})
-	invited := s.changes[len(s.changes)-1].(*prosav1.OrganizationsServiceInviteRequest)
-	require.Equal(t, []string{"docs"}, invited.TeamIds)
-	require.Equal(t, "docs-then", invited.TeamVersions["docs"])
-}
-
-// What changes someone or a team, or shares, goes with what the page was drawn
-// from.
-func TestFormsSayWhatTheyWereDrawnFrom(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	ana := cookieIn(t, p, "ana", "acme")
-	count := map[string]int{}
-	for _, path := range []string{"/people", "/people/access", "/people/you"} {
-		for _, form := range regexp.MustCompile(`(?s)<form.*?</form>`).FindAllString(visit(p, ana, path).Body.String(), -1) {
-			action := regexp.MustCompile(`action="([^"]*)"`).FindStringSubmatch(form)[1]
-			id := regexp.MustCompile(`name="id" value="([^"]*)"`).FindStringSubmatch(form)
-			switch {
-			case strings.HasPrefix(action, "/people/") && id != nil:
-				require.Regexp(t, `name="version" value="`+id[1]+`-(now|gone)"`, form, action)
-			case strings.Contains(form, `name="private" value="no"`):
-				require.Contains(t, form, `name="audience" value="audience-now"`)
-			case strings.Contains(form, `name="seen" value=`):
-				require.Contains(t, form, `name="before" value="sessions"`)
-				require.Contains(t, form, `name="viewer" value="docs docs-now"`)
-				require.Contains(t, form, `name="seen" value="orders orders-now"`)
-			}
-			count[action]++
-		}
-	}
-	require.Equal(t, 3, count["/people/update"])
-	require.Equal(t, 2, count["/people/remove"])
-	require.Equal(t, 1, count["/people/delete-sessions"])
-	require.Equal(t, 2, count["/people/team/delete"])
-	require.Equal(t, 2, count["/people/keep"])
-}
-
-func TestSharingAgain(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	ana := cookieIn(t, p, "ana", "acme")
-	form := url.Values{"csrf": {p.tokenOf(ana)}, "from": {"/people/you"}, "private": {"no"}, "audience": {"audience-then"}}
-	require.Contains(t, submit(p, ana, "/people/keep", form).Body.String(), "look again")
-	form.Set("id", "below")
-	require.Contains(t, submit(p, ana, "/private", form).Body.String(), "look again")
-
-	form.Set("audience", "audience-now")
-	form.Del("id")
-	done := submit(p, ana, "/people/keep", form)
-	require.Equal(t, http.StatusSeeOther, done.Code)
-	page := visit(p, ana, done.Header().Get("Location")).Body.String()
-	require.Contains(t, page, "Done, except for 2 sessions.")
-	require.Contains(t, visit(p, ana, "/sessions?session=below").Body.String(), "nobody else reads it for now")
-}
-
-// The sessions of someone who left are still seen through their team.
-func TestATeamNamesWhoLeft(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	page := visit(p, cookieIn(t, p, "ana", "acme"), "/people/access").Body.String()
-	require.Contains(t, page, "Includes people who left: leo")
-	require.Contains(t, page, "Left, with their sessions still here: leo")
 }
 
 // A computer may be logged in for someone else. Setup alone would keep that.
@@ -607,7 +534,7 @@ func TestConnectingLogsIn(t *testing.T) {
 
 // Each of two sessions that name each other can be kept to oneself. What they
 // started follows them.
-func TestOnlyYouInALoop(t *testing.T) {
+func TestPrivateInALoop(t *testing.T) {
 	t.Parallel()
 	_, p := newPeople(t)
 	ana := cookieIn(t, p, "ana", "acme")
@@ -636,55 +563,6 @@ func TestOneNameForTwoOrganizations(t *testing.T) {
 	require.Equal(t, []string{"Engineering (ana@example.com) (1)", "engineering (bia@example.com)", "Engineering (ana@example.com) (2)"}, called(a, b, c))
 }
 
-// Someone new who came to approve a computer gets back to it after they join.
-func TestJoiningGoesOn(t *testing.T) {
-	t.Parallel()
-	s, p := newPeople(t)
-	s.set(func() { s.homeless = true })
-	const approval = "/cli/authorize?request_id=r"
-	caio := cookieIn(t, p, "caio", "")
-	rec := visit(p, caio, approval)
-	require.Equal(t, "/join?next=%2Fcli%2Fauthorize%3Frequest_id%3Dr", rec.Header().Get("Location"))
-	require.Contains(t, visit(p, caio, rec.Header().Get("Location")).Body.String(), `name="next" value="`+approval+`"`)
-	require.Equal(t, "/join", visit(p, caio, "/").Header().Get("Location"))
-	require.Contains(t, visit(p, caio, "/login?switch=1").Body.String(), `value="new@example.com "`, "the development login says that they are not in it yet")
-	yes := url.Values{"csrf": {p.tokenOf(caio)}, "id": {"i"}, "answer": {"yes"}, "terms": {"terms"}, "next": {approval}}
-	require.Equal(t, approval, submit(p, caio, "/join/answer", yes).Header().Get("Location"))
-	yes.Set("next", "//evil.example")
-	require.Contains(t, submit(p, caio, "/join/answer", yes).Header().Get("Location"), "/people/you")
-}
-
-// A name that is refused can be typed again where it was.
-func TestStartingAgainWhereItWas(t *testing.T) {
-	t.Parallel()
-	s, p := newPeople(t)
-	s.set(func() { s.refuse = connect.CodeInvalidArgument })
-	ana := cookieIn(t, p, "ana", "other") // alone there
-	for from, shows := range map[string]string{"/people": "Invite someone", "": "Reset"} {
-		page := submit(p, ana, "/organization/start", url.Values{"csrf": {p.tokenOf(ana)}, "from": {from}, "name": {" x "}}).Body.String()
-		require.Contains(t, page, "refused by the server")
-		require.Contains(t, page, shows)
-		if from != "" {
-			require.Contains(t, page, `name="name" value=" x "`)
-		}
-	}
-}
-
-// Settings has what the server would let someone do, also when others have left.
-func TestWhatSettingsOffers(t *testing.T) {
-	t.Parallel()
-	l := i18n.English
-	one := func(role string, all int, o *prosav1.Organization) *organizationView {
-		o.Id = "a"
-		return organizationSetting(l, &viewer{Person: &prosav1.Person{Role: role}, Organization: o, All: make([]*prosav1.Organization, all)})
-	}
-	require.True(t, one("owner", 2, &prosav1.Organization{Name: "A", People: 1, Shared: true}).CanDelete, "others were here")
-	require.False(t, one("owner", 2, &prosav1.Organization{Name: "A", People: 2, Shared: true}).CanDelete)
-	require.False(t, one("owner", 1, &prosav1.Organization{Name: "A", People: 1}).CanDelete)
-	require.False(t, one("admin", 2, &prosav1.Organization{Name: "A", People: 1}).CanDelete)
-	require.False(t, one("owner", 2, &prosav1.Organization{People: 1}).Named, "it has to be typed")
-}
-
 // The server refuses in English. The panel says it in the language of the reader,
 // with a name in it as text.
 func TestRefusalInTheLanguageOfTheReader(t *testing.T) {
@@ -693,13 +571,13 @@ func TestRefusalInTheLanguageOfTheReader(t *testing.T) {
 	s.refuse = connect.CodeAlreadyExists
 	s.refusal = &prosav1.Refusal{Text: "There is already a team called {team}.", Values: []string{"team", "<b>Pay</b>"}}
 	ana := cookieIn(t, p, "ana", "acme")
-	form := url.Values{"csrf": {p.tokenOf(ana)}, "from": {"/people/access"}, "name": {"Pay"}}
+	form := url.Values{"csrf": {p.tokenOf(ana)}, "name": {"Pay"}}
 	for tag, want := range map[string]string{
 		"en-US": "There is already a team called &lt;b&gt;Pay&lt;/b&gt;.",
 		"pt-BR": "Já existe uma equipe chamada &lt;b&gt;Pay&lt;/b&gt;.",
 		"es-ES": "Ya hay un equipo llamado &lt;b&gt;Pay&lt;/b&gt;.",
 	} {
-		req := httptest.NewRequest(http.MethodPost, "/people/team", strings.NewReader(form.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/settings/teams/new", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Accept-Language", tag)
 		req.AddCookie(ana)
@@ -711,37 +589,10 @@ func TestRefusalInTheLanguageOfTheReader(t *testing.T) {
 	}
 }
 
-// A language chosen on the way to become someone else stays on that way.
-func TestLanguageKeepsTheSwitchOfPerson(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	ana := cookieIn(t, p, "ana", "acme")
-	require.Contains(t, visit(p, ana, "/login?switch=1").Body.String(), `href="/login?lang=pt-BR&amp;switch=1"`)
-	require.Equal(t, "/login?switch=1", visit(p, ana, "/login?lang=pt-BR&switch=1").Header().Get("Location"))
-}
-
-// Those who cannot change anything see no form for it.
-func TestPeoplePageByRole(t *testing.T) {
-	t.Parallel()
-	_, p := newPeople(t)
-	for path, actions := range map[string][]string{
-		"/people":        {"invite", "remove", "update", "delete-sessions", "rename"},
-		"/people/access": {"team", "team/delete", "rule", "rename"},
-	} {
-		for name, may := range map[string]bool{"ana": true, "bia": false} {
-			page := visit(p, cookieIn(t, p, name, "acme"), path)
-			require.Equal(t, http.StatusOK, page.Code)
-			for _, action := range actions {
-				require.Equal(t, may, strings.Contains(page.Body.String(), `action="/people/`+action+`"`), "%s: %s", name, action)
-			}
-		}
-	}
-}
-
 func TestSomeoneWithoutAccessLearnsNothing(t *testing.T) {
 	t.Parallel()
 	_, p := newPeople(t)
-	for _, path := range []string{"/", "/people", "/sessions?session=id-bia", "/projects/acme"} {
+	for _, path := range []string{"/", "/settings/members", "/join/for-caio", "/welcome", "/sessions?session=id-bia", "/projects/acme"} {
 		rec := visit(p, cookieIn(t, p, "dora", "acme"), path)
 		require.Equal(t, http.StatusForbidden, rec.Code)
 		require.NotRegexp(t, `(?i)acme|bia|caio`, rec.Body.String())

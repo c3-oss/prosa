@@ -236,7 +236,7 @@ func toolSentence(l *i18n.Locale, facts []*fact, tools []barRow) template.HTML {
 	}
 	switch {
 	case unread(facts) == len(facts):
-		return sentences(out, l.Rich("Which tools they used is not part of the figures."))
+		return sentences(out, l.Rich("Which tools they used is not part of the usage that you see."))
 	case len(tools) == 0:
 		return out
 	}
@@ -272,7 +272,7 @@ func issueSentence(l *i18n.Locale, v issuesView, sessions int64, facts []*fact) 
 	hidden := unread(facts)
 	switch {
 	case hidden > 0 && hidden == len(facts):
-		return l.Rich("You see only figures here, and those do not say if an agent mentioned an error.")
+		return l.Rich("You see only usage here, and that does not say if an agent mentioned an error.")
 	case v.Flagged == 0 && hidden > 0:
 		return l.Rich("No session that you can read mentions an error in this window.")
 	case v.Flagged == 0:

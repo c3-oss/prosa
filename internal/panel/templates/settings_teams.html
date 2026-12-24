@@ -1,0 +1,21 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "Teams"}}</h1>{{if and .Manages .Teams}}<a class="btn btn-primary head-action" href="/settings/teams/new" data-dialog>{{template "i-plus"}}{{t "New team"}}</a>{{end}}</div>
+</header>
+{{if .Teams}}
+<div class="sheet things">
+  {{if .Find}}<input class="input input-find" type="search" data-find-in="#teams tbody" placeholder="{{t "Find a team"}}" aria-label="{{t "Find a team"}}" autocomplete="off">{{end}}
+  <table id="teams">
+    <thead><tr><th>{{t "Team"}}</th><th>{{t "Members"}}</th><th>{{t "What they see of each other"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>
+      {{range .Teams}}<tr data-find="{{.Row.Name}}">
+        <th scope="row">{{template "thing" .Row}}</th>
+        <td><span class="team-people">{{with .Faces}}{{template "faces" .}}{{end}}{{.Members}}</span></td>
+        <td>{{.Inside}}</td>
+        <td class="things-end">{{template "row-menu" .Menu}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}{{template "blank" .Blank}}{{end}}
+{{end}}

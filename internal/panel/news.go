@@ -52,7 +52,7 @@ func newsFor(r *http.Request) *news {
 		}
 		groups[a] = append(groups[a], one)
 	}
-	out := &news{Until: v.NewsUntil, Back: "/", Here: strings.HasPrefix(r.URL.Path, aboutMePath)}
+	out := &news{Until: v.NewsUntil, Back: "/", Here: strings.HasPrefix(r.URL.Path, privacyPath)}
 	if r.Method == http.MethodGet {
 		out.Back = withQuery(r.URL.Path, r.URL.Query(), "done", "", "kept", "")
 	}
@@ -71,9 +71,9 @@ func newsLineOf(l *i18n.Locale, group []*prosav1.NewViewer) newsLine {
 		names[i] = one.Name
 		once = once && one.At.AsTime().Equal(at)
 	}
-	text := i18n.Msg("*{people}* can now see the *figures* of your sessions, but not what was said|*{people}* can now see the *figures* of your sessions, but not what was said")
+	text := i18n.Msg("*{people}* can now see the *usage* of your sessions, but not what was said|*{people}* can now see the *usage* of your sessions, but not what was said")
 	if group[0].Level == seeSessions {
-		text = i18n.Msg("*{people}* can now read your *sessions*|*{people}* can now read your *sessions*")
+		text = i18n.Msg("*{people}* can now read your *full sessions*|*{people}* can now read your *full sessions*")
 	}
 	line := newsLine{Text: l.RichN(len(group), text, "people", naming(l, names, 4)), By: l.T("Access given by {name}", "name", group[0].By)}
 	if group[0].ByThemselves {
