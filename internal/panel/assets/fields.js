@@ -84,15 +84,23 @@
     const v = field.validity;
     if (v.customError) return field.validationMessage;
     if (v.valueMissing) return field.matches('[type=radio], [type=checkbox], select') ? t('Choose one.') : t('Fill this in.');
+    if (field.type === 'date') return v.rangeOverflow ? t('That day is still to come.') : t('Fill this in.');
     if (v.typeMismatch && field.type === 'email') return t('Write an email address, like name@example.com.');
     if (v.typeMismatch) return t('Write a whole address, like https://example.com.');
     if (v.rangeUnderflow) return t('Write {number} or more.', { number: grouped(field.min) });
     if (v.rangeOverflow) return t('Write {number} or less.', { number: grouped(field.max) });
-    if (v.stepMismatch && Number.isInteger(Number(field.step || 1))) return t('Write a whole number.');
-    if (v.badInput || v.stepMismatch) return t('Write a number.');
+    if (v.stepMismatch && Number(field.step || 1) === 1) return t('Write a whole number.');
+    if (v.stepMismatch) return t('The nearest number that fits is {number}.', { number: grouped(nearest(field)) });
+    if (v.badInput) return t('Write a number.');
     if (v.tooShort) return tn(field.minLength, 'Write at least {n} letter.|Write at least {n} letters.');
     if (v.tooLong) return tn(field.maxLength, 'Write at most {n} letter.|Write at most {n} letters.');
     return field.title || t('Check what you wrote here.');
+  }
+
+  function nearest(field) {
+    const by = Number(field.step), from = Number(field.min || field.defaultValue);
+    const near = Number((from + Math.round((field.value - from) / by) * by).toFixed(6));
+    return field.max !== '' && near > Number(field.max) ? Number((near - by).toFixed(6)) : near;
   }
 
   const problemOf = field => document.getElementById(field.dataset.problemId);
@@ -114,7 +122,7 @@
     problem.id = 'problem-' + ++count;
     problem.ariaHidden = 'true';
     const home = field.closest('.field, fieldset');
-    if (home) home.append(problem); else field.form.append(problem);
+    (home ?? field.form ?? field.parentElement).append(problem);
     field.dataset.problemId = problem.id;
     field.ariaInvalid = 'true';
     field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), problem.id].filter(Boolean).join(' '));
@@ -126,9 +134,9 @@
     const field = ev.target;
     if (!isMine(field)) return;
     ev.preventDefault();
-    const same = field.type === 'radio' ? field.form.elements[field.name][0] ?? field : field;
+    const same = field.type === 'radio' ? field.form?.elements[field.name][0] ?? field : field;
     if (same === field) complain(field);
-    if ([...field.form.elements].find(one => one.willValidate && !one.validity.valid) !== field) return;
+    if (field.form && [...field.form.elements].find(one => one.willValidate && !one.validity.valid) !== field) return;
     if (field === document.activeElement) say(why(field)); else field.focus();
   }, true);
 
@@ -161,12 +169,11 @@
   function step(button) {
     const field = button.parentElement.querySelector('input');
     if (field.disabled || field.readOnly) return;
-    const by = Number(field.dataset.by ?? field.step) || 1, least = field.min === '' ? -Infinity : Number(field.min);
-    const most = field.max === '' ? Infinity : Number(field.max);
-    const now = field.value === '' ? Math.max(0, Number.isFinite(least) ? least - by : 0) : Number(field.value);
-    const next = Math.min(most, Math.max(least, now + by * Number(button.dataset.step)));
-    if (field.value !== '' && next === now) return;
-    field.value = Number(next.toFixed(6));
+    const before = field.value, by = Number(field.step) || 1;
+    const times = Math.max(1, Math.round((Number(field.dataset.by) || by) / by));
+    if (field.step === 'any') field.step = by; // stepUp needs one
+    if (button.dataset.step > 0) field.stepUp(times); else field.stepDown(times);
+    if (field.value === before) return;
     field.dispatchEvent(new Event('input', { bubbles: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }

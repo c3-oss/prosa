@@ -772,6 +772,7 @@ var esES = &Locale{
 		"Write {number} or more.":                                "Escribe {number} o más.",
 		"Write {number} or less.":                                "Escribe {number} o menos.",
 		"Write a whole number.":                                  "Escribe un número entero.",
+		"The nearest number that fits is {number}.":              "El número más cercano que sirve es {number}.",
 		"Write a number.":                                        "Escribe un número.",
 		"Write at least {n} letter.|Write at least {n} letters.": "Escribe al menos {n} letra.|Escribe al menos {n} letras.",
 		"Write at most {n} letter.|Write at most {n} letters.":   "Escribe como mucho {n} letra.|Escribe como mucho {n} letras.",

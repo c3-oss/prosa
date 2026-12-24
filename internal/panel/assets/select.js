@@ -118,7 +118,7 @@
     }
     if (!items.length) return;
 
-    open = { button, select, pop, items, at: null };
+    open = { button, select, pop, items, at: null, top: button.getBoundingClientRect().top };
     if (items.length > LONG) open.find = find; else find.remove();
     floor(button).append(pop);
     pop.showPopover();
@@ -285,7 +285,8 @@
   });
 
   document.addEventListener('scroll', ev => {
-    if (open && !phone.matches && !open.pop.contains(ev.target)) hide();
+    // The scroll that brought the button into view ends after the list opened.
+    if (open && !phone.matches && !open.pop.contains(ev.target) && open.button.getBoundingClientRect().top !== open.top) hide();
   }, { capture: true, passive: true });
   let width = innerWidth;
   addEventListener('resize', () => {
@@ -303,7 +304,7 @@
   document.addEventListener('invalid', ev => {
     if (!ev.target.matches('.pick > select')) return;
     ev.preventDefault();
-    if ([...ev.target.form.elements].find(field => field.willValidate && !field.validity.valid) !== ev.target) return;
+    if (ev.target.form && [...ev.target.form.elements].find(field => field.willValidate && !field.validity.valid) !== ev.target) return;
     const button = buttonOf(ev.target);
     button.focus();
     show(button);

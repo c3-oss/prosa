@@ -764,6 +764,7 @@ var ptBR = &Locale{
 		"Write {number} or more.":                                "Escreva {number} ou mais.",
 		"Write {number} or less.":                                "Escreva {number} ou menos.",
 		"Write a whole number.":                                  "Escreva um número inteiro.",
+		"The nearest number that fits is {number}.":              "O número mais próximo que serve é {number}.",
 		"Write a number.":                                        "Escreva um número.",
 		"Write at least {n} letter.|Write at least {n} letters.": "Escreva ao menos {n} letra.|Escreva ao menos {n} letras.",
 		"Write at most {n} letter.|Write at most {n} letters.":   "Escreva no máximo {n} letra.|Escreva no máximo {n} letras.",
