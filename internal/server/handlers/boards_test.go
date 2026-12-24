@@ -296,6 +296,39 @@ func TestAStartIsForThoseWhoHaveNotBegun(t *testing.T) {
 	require.Equal(t, "Scout", l.start().Run.AgentName)
 }
 
+func TestAStartGoesOnWithWhoeverGotStuck(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	for _, name := range []string{"Builder", "Reviewer", "Scout"} {
+		require.NoError(t, l.assign(ref, name, true))
+	}
+	seat := func(agent, starts string) error {
+		_, err := l.boards.AssignCard(l.ctx, connect.NewRequest(&prosav1.AssignCardRequest{Card: ref, Agent: agent, On: true, Starts: starts, AskedBy: "Marlow"}))
+		return err
+	}
+	require.NoError(t, seat("Scout", boards.StartsAsked))
+	require.Equal(t, []string{"Builder now", "Reviewer after", "Scout asked"}, l.seats(ref))
+	require.Error(t, seat("Scout", "soon"))
+
+	require.NoError(t, l.press(ref, "start", "a"))
+	l.ends(l.start(), runs.Done, "Done.", 0.1)
+	l.ends(l.start(), runs.Failed, "", 1.95)
+	card := l.read(ref).Card
+	require.Equal(t, "Reviewer", card.WaitsAgent)
+
+	// A start with more to spend, all in one step.
+	more := limits()
+	more.MaxUsd = 4
+	_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: "start", AskedBy: "Marlow", RequestId: "b", Limits: more}))
+	require.NoError(t, err)
+	o := l.start()
+	require.Equal(t, "Reviewer", o.Run.AgentName, "and not Builder, who is done")
+	require.InDelta(t, 1.95, o.Run.LimitUsd, 0.001)
+	l.ends(o, runs.Done, "It is right.", 0.1)
+	require.Empty(t, l.poll(t), "Scout starts when somebody asks")
+	require.Equal(t, 4.0, l.read(ref).Card.Limits.MaxUsd)
+}
+
 func TestABoardIsRemovedWhenNothingIsOpen(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("Show the opening hours")

@@ -398,6 +398,8 @@ func (h *BoardsHandler) AssignCard(ctx context.Context, req *connect.Request[pro
 		}
 		at := slices.IndexFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == msg.Agent || s.Name == msg.Agent })
 		switch {
+		case msg.On && at >= 0 && msg.Starts != "" && msg.Starts != c.Agents[at].Starts:
+			err = h.startsWhen(ctx, tx, c, c.Agents[at], msg.Starts)
 		case msg.On == (at >= 0):
 			return nil
 		case msg.On:
@@ -444,6 +446,15 @@ func (h *BoardsHandler) sitDown(ctx context.Context, tx pgx.Tx, c *card, agent s
 	return err
 }
 
+// startsWhen changes when an agent of a card starts, from the next start on.
+func (h *BoardsHandler) startsWhen(ctx context.Context, tx pgx.Tx, c *card, s *prosav1.CardAgent, starts string) error {
+	if !slices.Contains([]string{boards.StartsNow, boards.StartsAfter, boards.StartsAsked}, starts) {
+		return invalid("an agent starts now, after the others, or when asked")
+	}
+	_, err := tx.Exec(ctx, `UPDATE card_agents SET starts = $3, waits = waits AND $3 = 'after' WHERE card_id = $1 AND agent_id = $2`, c.id, s.AgentId, starts)
+	return err
+}
+
 func (h *BoardsHandler) getUp(ctx context.Context, tx pgx.Tx, c *card, s *prosav1.CardAgent) error {
 	if atWork(s.State) {
 		return refused("%s is at work on this card. Stop it first", s.Name)
@@ -464,7 +475,7 @@ func (h *BoardsHandler) getUp(ctx context.Context, tx pgx.Tx, c *card, s *prosav
 
 // startAgain starts a card as it is: those who have not begun, in their order, or
 // everybody when all have.
-func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, who actor, request string) error {
+func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, limits *prosav1.CardLimits, who actor, request string) error {
 	if request != "" {
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM card_notes WHERE request_id = $1`, request).Scan(&n); err != nil || n > 0 {
@@ -474,7 +485,19 @@ func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, who 
 	if c.active {
 		return refused("agents are at work on this card already")
 	}
-	list := seatsWhere(c, func(s *prosav1.CardAgent) bool { return s.RunId == "" && s.Starts != boards.StartsAsked })
+	if limits != nil {
+		if err := h.setLimits(ctx, tx, c, limits, who); err != nil {
+			return err
+		}
+	}
+	fresh := func(s *prosav1.CardAgent) bool { return s.RunId == "" && s.Starts != boards.StartsAsked }
+	list := seatsWhere(c, fresh)
+	stuck := slices.IndexFunc(c.Agents, func(s *prosav1.CardAgent) bool { return c.halt != "" && s.Name == c.WaitsAgent })
+	if stuck >= 0 { // it goes on where it ended
+		list = append([]*prosav1.CardAgent{c.Agents[stuck]}, seatsWhere(c, func(s *prosav1.CardAgent) bool {
+			return s != c.Agents[stuck] && (s.Waits || fresh(s))
+		})...)
+	}
 	if len(list) == 0 {
 		list = seatsWhere(c, func(s *prosav1.CardAgent) bool { return s.Starts != boards.StartsAsked })
 	}
@@ -492,7 +515,7 @@ func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, who 
 	first := slices.ContainsFunc(list, func(s *prosav1.CardAgent) bool { return s.Starts == boards.StartsNow })
 	for i, s := range list {
 		names = append(names, s.Name)
-		if s.Starts != boards.StartsNow && (first || i > 0) {
+		if s.Starts != boards.StartsNow && (i > 0 || first && stuck < 0) {
 			rest = append(rest, s.AgentId)
 			continue
 		}
@@ -685,7 +708,7 @@ func (h *BoardsHandler) ControlCard(ctx context.Context, req *connect.Request[pr
 		}
 		switch msg.Action {
 		case runs.OrderStart:
-			err = h.startAgain(ctx, tx, c, who, msg.RequestId)
+			err = h.startAgain(ctx, tx, c, msg.Limits, who, msg.RequestId)
 		case "stop":
 			err = h.stopCard(ctx, tx, c, who)
 		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:

@@ -322,6 +322,9 @@ message AssignCardRequest {
   // On the card or not, so that asking twice is asking once.
   bool on = 3;
   string asked_by = 4;
+  // When it starts, as in CardAgent. Empty leaves that as it is, and somebody new comes
+  // after the others.
+  string starts = 5;
 }
 
 message AssignCardResponse {
@@ -353,13 +356,16 @@ message GiveCardResponse {
 message ControlCardRequest {
   CardRef card = 1;
   // "start", "stop", "keep", "branch", "discard" or "remove". A start is for those
-  // on the card who have not begun, in their order, or for everybody again.
+  // on the card who have not begun, in their order, or for everybody again. On a card
+  // that somebody got stuck on, it begins with that one.
   string action = 2;
   string asked_by = 3;
   // The same one starts once.
   string request_id = 4;
   // For "keep", as in ControlRunRequest.
   string onto = 5;
+  // For "start": what holds from this start on. Empty leaves the limits as they are.
+  CardLimits limits = 6;
 }
 
 message ControlCardResponse {
