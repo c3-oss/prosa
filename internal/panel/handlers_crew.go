@@ -2,13 +2,11 @@ package panel
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
-	"io"
+	"html/template"
 	"log/slog"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,24 +24,39 @@ func (p *Panel) crewRoutes() {
 	post := func(path string, h http.HandlerFunc) {
 		p.mux.HandleFunc("POST "+path, p.requireSession(p.csrfProtected(h)))
 	}
-	get("/agents/crew", p.handleCrew)
-	get("/agents/crew/new", p.handleNewAgent)
-	get("/agents/crew/how", p.handleCrewHow)
-	get("/agents/crew/{id}", p.handleAgent)
-	post("/agents/crew/new", p.handleSaveAgent)
-	post("/agents/crew/{id}", p.handleSaveAgent)
-	post("/agents/crew/{id}/remove", p.handleRemoveAgent)
-
-	get("/agents/skills", p.handleSkills)
-	get("/agents/skills/new", p.handleNewSkill)
-	get("/agents/skills/{name}", p.handleSkill)
-	post("/agents/skills/new", p.handleWriteSkill)
-	post("/agents/skills/{name}", p.handleWriteSkill)
-	post("/agents/skills/{name}/back", p.handleSkillBack)
-	post("/agents/skills/{name}/remove", p.handleRemoveSkill)
-	for _, path := range []string{"/agents/skills/new/files", "/agents/skills/{name}/files"} {
-		p.mux.HandleFunc("POST "+path, p.requireSession(p.withFiles(p.csrfProtected(p.handleBringSkill))))
-	}
+	get("/agents", p.handleCrew)
+	get("/agents/new", p.handleNewAgent)
+	post("/agents/new", p.handleMakeAgent)
+	get("/agents/new/how", p.handleCrewHow)
+	get("/agents/{id}", p.agentTab("overview"))
+	// The words below /agents/{id} are not in the patterns: /agents/runs/{id} is one too.
+	get("/agents/{id}/{page}", func(w http.ResponseWriter, r *http.Request) {
+		switch page := r.PathValue("page"); page {
+		case "instructions", "skills", "settings":
+			p.agentTab(page)(w, r)
+		case "assign":
+			p.handleAssignCard(w, r)
+		default:
+			p.missing(w, r)
+		}
+	})
+	post("/agents/{id}/{page}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("page") {
+		case "instructions":
+			p.handleInstructions(w, r)
+		case "skills":
+			p.handleSkillSwitch(w, r)
+		case "settings":
+			p.handleAgentSettings(w, r)
+		case "assign":
+			p.handleGiveCard(w, r)
+		case "remove":
+			p.handleRemoveAgent(w, r)
+		default:
+			p.missing(w, r)
+		}
+	})
+	p.skillRoutes()
 }
 
 func (p *Panel) crew(ctx context.Context) ([]*prosav1.Agent, error) {
@@ -62,34 +75,52 @@ func (p *Panel) skills(ctx context.Context) ([]*prosav1.Skill, error) {
 	return resp.Msg.Skills, nil
 }
 
-// draw renders a page below Agents. problem marks the answer as refused.
+func (p *Panel) allCards(ctx context.Context) ([]*prosav1.Card, error) {
+	resp, err := p.clients.Boards.ListCards(ctx, connect.NewRequest(&prosav1.ListCardsRequest{Limit: -1}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg.Cards, nil
+}
+
+// drawCrew renders a page below Agents.
 func (p *Panel) drawCrew(w http.ResponseWriter, r *http.Request, view, tab, title string, refused bool, more map[string]any) {
-	data := map[string]any{"Title": title, "Headline": title, "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Tabs": agentsTabs(langOf(r), tab)}
+	data := map[string]any{"Title": title, "Nav": "agents", "CSRF": p.csrfFromRequest(r), "Tabs": agentsTabs(langOf(r), tab)}
 	for k, v := range more {
 		data[k] = v
 	}
 	if refused {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusUnprocessableEntity)
+		p.status(w, r, http.StatusUnprocessableEntity)
 	}
 	p.render(w, r, view, data)
 }
 
-// --- agents ------------------------------------------------------------------------
+// --- all of them -----------------------------------------------------------------------
 
 func (p *Panel) handleCrew(w http.ResponseWriter, r *http.Request) {
-	l := langOf(r)
+	l, csrf := langOf(r), p.csrfFromRequest(r)
 	crew, err := p.crew(r.Context())
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
+	cards, err := p.allCards(r.Context())
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	works := agentWorks(l, cards)
 	lines := make([]crewLine, 0, len(crew))
 	for _, a := range crew {
-		lines = append(lines, newCrewLine(l, a))
+		lines = append(lines, newCrewLine(l, csrf, a, works[a.Id]))
 	}
-	p.drawCrew(w, r, "crew", "crew", l.T("Your agents"), false, map[string]any{"Crew": lines, "Starters": starterViews(l)})
+	slices.SortStableFunc(lines, func(a, b crewLine) int { return a.rank - b.rank })
+	p.drawCrew(w, r, "crew", "agents", l.T("Agents"), false, map[string]any{"Crew": lines, "Blank": blank{
+		Title: l.T("No agents yet"), Text: l.T("An agent has a name, instructions and skills. You assign it cards on your boards."), Action: l.T("New agent"), URL: "/agents/new",
+	}})
 }
+
+// --- a new one ----------------------------------------------------------------------------
 
 func (p *Panel) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 	l, q := langOf(r), r.URL.Query()
@@ -98,8 +129,8 @@ func (p *Panel) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 		p.unavailable(w, r, err)
 		return
 	}
-	a := &prosav1.Agent{Face: freeFace(crew)}
-	if from := q.Get("from"); from != "" {
+	a, from := &prosav1.Agent{Face: freeFace(crew)}, q.Get("from")
+	if from != "" {
 		if a = starterAgent(l, from); a == nil {
 			p.missing(w, r)
 			return
@@ -112,34 +143,33 @@ func (p *Panel) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 			p.unavailable(w, r, err)
 			return
 		}
-		a = resp.Msg.Agent
+		a, from = resp.Msg.Agent, "copy"
 		a.Id, a.Version, a.Name = "", 0, freeName(a.Name, crew)
 	}
-	p.agentPage(w, r, a, nil, agentPageMore{drawnFor: a.RunsOn, crew: crew, plain: q.Get("from") == "" && q.Get("copy") == ""})
+	p.newAgentPage(w, r, a, a.RunsOn, from, trouble{})
 }
 
-// agentPageMore is what a form says beyond the agent in it.
-type agentPageMore struct {
-	drawnFor string // what the choices in the form were made for
-	problem  string
-	theirs   *theirs
-	crew     []*prosav1.Agent
-	plain    bool // nothing is filled in, so other ways to begin are offered
-}
-
-// agentPage draws the form with a in it. all are its versions, for one that is
-// there already.
-func (p *Panel) agentPage(w http.ResponseWriter, r *http.Request, a *prosav1.Agent, all []*prosav1.Agent, more agentPageMore) {
+// newAgentPage draws the form for a new agent. drawnFor is what the choices in it were
+// made for, and from is where it began.
+func (p *Panel) newAgentPage(w http.ResponseWriter, r *http.Request, a *prosav1.Agent, drawnFor, from string, refused trouble) {
 	l := langOf(r)
-	machines, err := p.machines(r.Context())
+	f, err := p.formFor(r, a, drawnFor)
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
+	}
+	f.Refused, f.RequestID = refused, firstNonEmpty(r.PostFormValue("request"), rand.Text())
+	p.drawCrew(w, r, "crew_new", "agents", l.T("New agent"), refused.Text != "", map[string]any{"Form": f, "Starters": starterViews(l, from), "From": from})
+}
+
+func (p *Panel) formFor(r *http.Request, a *prosav1.Agent, drawnFor string) (*agentForm, error) {
+	machines, err := p.machines(r.Context())
+	if err != nil {
+		return nil, err
 	}
 	skills, err := p.skills(r.Context())
 	if err != nil {
-		p.unavailable(w, r, err)
-		return
+		return nil, err
 	}
 	if a.RunsOn == "" { // the first one that a machine has ready
 		for _, name := range engines {
@@ -152,52 +182,10 @@ func (p *Panel) agentPage(w http.ResponseWriter, r *http.Request, a *prosav1.Age
 			}
 		}
 	}
-	f := newAgentForm(l, a, newCrewHow(l, machines, a, more.drawnFor), skills)
-	f.Error, f.Theirs = more.problem, more.theirs
-	title, data := l.T("New agent"), map[string]any{"Form": f}
-	if len(all) > 0 {
-		now := all[0]
-		title, f.Next = now.Name, now.Version+1
-		f.Versions = versionLines(l, all, a.Version)
-		f.Used = workWords(l, now)
-		if now.Working > 0 {
-			f.WorkNote = l.N(now.Working, "At work on {n} card|At work on {n} cards")
-		}
-		if a.Version != now.Version && more.problem == "" && more.theirs == nil {
-			for i := range f.Versions {
-				if f.Versions[i].Shown {
-					f.Shown = &f.Versions[i]
-				}
-			}
-		}
-		// Saving an earlier version puts it back on top of the newest.
-		f.Agent = proto.CloneOf(a)
-		f.Version, f.Removed = now.Version, now.Removed
-		if r.URL.Query().Get("saved") == strconv.Itoa(int(now.Version)) && f.Shown == nil {
-			data["Done"] = l.T("Saved. This is version {n} now.", "n", now.Version)
-		}
-	} else if more.plain {
-		data["Starters"] = starterViews(l)
-	}
-	p.drawCrew(w, r, "crew", "crew", title, more.problem != "" || more.theirs != nil, data)
-}
-
-func (p *Panel) handleAgent(w http.ResponseWriter, r *http.Request) {
-	version := int64(0)
-	if s := r.URL.Query().Get("version"); s != "" {
-		var err error
-		if version, err = strconv.ParseInt(s, 10, 32); err != nil || version < 1 {
-			p.missing(w, r)
-			return
-		}
-	}
-	resp, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: r.PathValue("id"), Version: int32(version)}))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	a := resp.Msg.Agent
-	p.agentPage(w, r, a, resp.Msg.Versions, agentPageMore{drawnFor: a.RunsOn})
+	l := langOf(r)
+	f := newAgentForm(l, a, newCrewHow(l, machines, a, drawnFor), skills)
+	f.CSRF = p.csrfFromRequest(r)
+	return f, nil
 }
 
 // handleCrewHow draws the choices again after "runs on" changed.
@@ -211,76 +199,287 @@ func (p *Panel) handleCrewHow(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "crew_how", newCrewHow(langOf(r), machines, agentOf(q), q.Get("drawn_for")))
 }
 
-func (p *Panel) handleSaveAgent(w http.ResponseWriter, r *http.Request) {
-	l, a := langOf(r), agentOf(r.PostForm)
-	more := agentPageMore{drawnFor: r.PostForm.Get("drawn_for")}
-	var all []*prosav1.Agent
-	if a.Id = r.PathValue("id"); a.Id != "" {
-		resp, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: a.Id}))
+func (p *Panel) handleMakeAgent(w http.ResponseWriter, r *http.Request) {
+	l, form := langOf(r), r.PostForm
+	a := agentOf(form)
+	again := func(words string) { p.newAgentPage(w, r, a, form.Get("drawn_for"), form.Get("from"), trouble{Text: words}) }
+	// Without scripts, or with a quick finger, the choices are still for another one.
+	if form.Get("drawn_for") != a.RunsOn {
+		again(l.T("The settings changed with what you chose. Look at them, then save again."))
+		return
+	}
+	a.Id, a.Version = "", 0
+	resp, err := p.clients.Agents.SaveAgent(r.Context(), connect.NewRequest(&prosav1.SaveAgentRequest{Agent: a, AskedBy: p.whoAsks(r), RequestId: form.Get("request")}))
+	if words, refused := whyNot(l, err); refused {
+		again(words)
+		return
+	}
+	if err != nil {
+		slog.Error("agents.save failed", "err", err)
+		p.unavailable(w, r, err)
+		return
+	}
+	http.Redirect(w, r, agentURL(resp.Msg.Agent.Id), http.StatusSeeOther)
+}
+
+// --- one ------------------------------------------------------------------------------------
+
+// agentPage is one agent. Tab says which of the rest is there.
+type agentPage struct {
+	*prosav1.Agent
+	URL, CSRF, Tab string
+	Looks          template.HTML
+	Tabs           []choice
+	Menu           rowMenu
+	Work           *agentWork
+	On             template.HTML
+	Model, Access  string
+	SkillLinks     []namedLink
+	Spent, Used    string
+	Form           *agentForm
+	Skills         []skillSwitch
+	SkillsOn       string
+	Versions       []versionLine
+	Shown          *versionLine // the earlier version whose instructions are in the form
+	Prompt         string
+	Theirs         *theirs
+	Refused        trouble
+}
+
+type skillSwitch struct {
+	Name, About, URL string
+	On               bool
+}
+
+func (p *Panel) agentTab(tab string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { p.agentPage(w, r, tab, nil) }
+}
+
+// agentPage draws a tab of an agent. change puts in what somebody typed, after it was
+// refused.
+func (p *Panel) agentPage(w http.ResponseWriter, r *http.Request, tab string, change func(*agentPage)) {
+	l, csrf := langOf(r), p.csrfFromRequest(r)
+	resp, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: r.PathValue("id")}))
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	a := resp.Msg.Agent
+	page := &agentPage{Agent: a, URL: agentURL(a.Id), CSRF: csrf, Tab: tab, Looks: faceOf(a.Face, a.RunsOn), Menu: agentMenu(l, csrf, a), Prompt: a.Prompt}
+	page.Menu.Items = page.Menu.Items[1:] // the page has a button for the first
+	for _, one := range []struct{ id, label string }{
+		{"overview", l.T("Overview")}, {"instructions", l.T("Instructions // of a skill or an agent")}, {"skills", l.T("Skills")}, {"settings", l.T("Settings")},
+	} {
+		at := page.URL
+		if one.id != "overview" {
+			at += "/" + one.id
+		}
+		page.Tabs = append(page.Tabs, choice{Label: one.label, URL: at, Current: one.id == tab})
+	}
+	switch tab {
+	case "overview":
+		var cards []*prosav1.Card
+		if cards, err = p.allCards(r.Context()); err == nil {
+			page.overview(l, a, agentWorks(l, cards)[a.Id])
+		}
+	case "instructions":
+		err = page.instructions(l, r.URL.Query().Get("version"), resp.Msg.Versions)
+	case "skills":
+		var skills []*prosav1.Skill
+		if skills, err = p.skills(r.Context()); err == nil {
+			page.switches(l, a, skills)
+		}
+	case "settings":
+		page.Form, err = p.formFor(r, a, a.RunsOn)
+	}
+	if errors.Is(err, errNoVersion) {
+		p.missing(w, r)
+		return
+	}
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	if change != nil {
+		change(page)
+	}
+	p.drawCrew(w, r, "crew_member", "agents", a.Name, change != nil, map[string]any{"Page": page})
+}
+
+var errNoVersion = errors.New("no such version")
+
+const shownLately = 10
+
+func (page *agentPage) overview(l *i18n.Locale, a *prosav1.Agent, w *agentWork) {
+	if page.Work = w; w == nil {
+		page.Work = &agentWork{}
+	}
+	page.Work.Lately = page.Work.Lately[:min(shownLately, len(page.Work.Lately))]
+	page.On, page.Model, page.Access = agentMark(a.RunsOn), engineWords(l, a), freedomName(l, a.Freedom)
+	for _, s := range a.Skills {
+		page.SkillLinks = append(page.SkillLinks, namedLink{s, skillURL(s)})
+	}
+	if a.Runs > 0 {
+		page.Spent, page.Used = firstNonEmpty(runCost(l, a.CostUsd), l.USD(0)), l.N(a.Runs, "in {n} run|in {n} runs")
+	}
+}
+
+// instructions shows the newest text, or that of an earlier version.
+func (page *agentPage) instructions(l *i18n.Locale, version string, all []*prosav1.Agent) error {
+	shown := page.Agent.Version
+	if version != "" {
+		n, err := strconv.ParseInt(version, 10, 32)
+		if i := slices.IndexFunc(all, func(v *prosav1.Agent) bool { return int64(v.Version) == n }); err == nil && i >= 0 {
+			page.Prompt, shown = all[i].Prompt, all[i].Version
+		} else {
+			return errNoVersion
+		}
+	}
+	page.Versions = versionLines(l, all, shown)
+	for i := range page.Versions {
+		if page.Versions[i].Shown && !page.Versions[i].Now {
+			page.Shown = &page.Versions[i]
+		}
+	}
+	return nil
+}
+
+func (page *agentPage) switches(l *i18n.Locale, a *prosav1.Agent, skills []*prosav1.Skill) {
+	on := 0
+	for _, s := range skills {
+		one := skillSwitch{Name: s.Name, About: s.Description, URL: skillURL(s.Name), On: slices.Contains(a.Skills, s.Name)}
+		if one.On {
+			on++
+		}
+		page.Skills = append(page.Skills, one)
+	}
+	page.SkillsOn = l.T("{n} of {all} on // skills", "n", on, "all", len(skills))
+}
+
+// changeAgent changes one part of an agent and leaves what somebody else changed
+// meanwhile. same compares that part of two versions: when the part itself is not as it
+// was in version base, nothing is saved, and now and the versions come back.
+func (p *Panel) changeAgent(r *http.Request, base int32, same func(a, b *prosav1.Agent) bool, set func(*prosav1.Agent)) (all []*prosav1.Agent, saved bool, err error) {
+	for range 4 {
+		resp, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: r.PathValue("id")}))
+		if err != nil {
+			return nil, false, err
+		}
+		all = resp.Msg.Versions
+		now := all[0]
+		if i := slices.IndexFunc(all, func(v *prosav1.Agent) bool { return v.Version == base }); i > 0 && !same(all[i], now) {
+			return all, false, nil
+		}
+		next := proto.CloneOf(now)
+		set(next)
+		if same(now, next) {
+			return all, true, nil
+		}
+		_, err = p.clients.Agents.SaveAgent(r.Context(), connect.NewRequest(&prosav1.SaveAgentRequest{Agent: next, AskedBy: p.whoAsks(r)}))
+		if connect.CodeOf(err) != connect.CodeAborted || err == nil {
+			return all, err == nil, err
+		}
+	}
+	return nil, false, connect.NewError(connect.CodeUnavailable, errors.New("too many changes at once"))
+}
+
+func formVersion(r *http.Request) int32 {
+	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 32)
+	return int32(version)
+}
+
+func (p *Panel) handleInstructions(w http.ResponseWriter, r *http.Request) {
+	l, prompt := langOf(r), strings.ReplaceAll(r.PostForm.Get("prompt"), "\r\n", "\n")
+	all, done, err := p.changeAgent(r, formVersion(r), func(a, b *prosav1.Agent) bool { return a.Prompt == b.Prompt }, func(a *prosav1.Agent) { a.Prompt = prompt })
+	words, refused := whyNot(l, err)
+	switch {
+	case refused || err == nil && !done:
+		p.agentPage(w, r, "instructions", func(page *agentPage) {
+			page.Prompt, page.Refused.Text = prompt, words
+			if !refused {
+				now := all[0]
+				page.Theirs = newTheirs(l, now.Version, now.MadeBy, now.MadeVia, "", now.Prompt)
+			}
+		})
+	case err != nil:
+		p.unavailable(w, r, err)
+	default:
+		http.Redirect(w, r, agentURL(r.PathValue("id"))+"/instructions", http.StatusSeeOther)
+	}
+}
+
+// handleSkillSwitch turns one skill on or off, whatever else changed meanwhile.
+func (p *Panel) handleSkillSwitch(w http.ResponseWriter, r *http.Request) {
+	skill, on := r.PostForm.Get("skill"), r.PostForm.Get("on") != ""
+	_, _, err := p.changeAgent(r, 0, func(a, b *prosav1.Agent) bool { return slices.Equal(a.Skills, b.Skills) }, func(a *prosav1.Agent) {
+		a.Skills = slices.DeleteFunc(a.Skills, func(s string) bool { return s == skill })
+		if on {
+			a.Skills = append(a.Skills, skill)
+			slices.Sort(a.Skills)
+		}
+	})
+	p.didOnBoard(w, r, err, agentURL(r.PathValue("id"))+"/skills")
+}
+
+func sameSettings(a, b *prosav1.Agent) bool {
+	return a.Name == b.Name && a.Face == b.Face && a.About == b.About && a.RunsOn == b.RunsOn && a.Profile == b.Profile && a.Model == b.Model && a.Effort == b.Effort && a.Freedom == b.Freedom
+}
+
+func (p *Panel) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
+	l, typed, drawnFor := langOf(r), agentOf(r.PostForm), r.PostForm.Get("drawn_for")
+	set := func(a *prosav1.Agent) {
+		a.Name, a.Face, a.About, a.RunsOn, a.Profile, a.Model, a.Effort, a.Freedom = typed.Name, typed.Face, typed.About, typed.RunsOn, typed.Profile, typed.Model, typed.Effort, typed.Freedom
+	}
+	again := func(words string, theirs *theirs) {
+		id := r.PathValue("id")
+		typed.Id = id
+		f, err := p.formFor(r, typed, drawnFor)
 		if err != nil {
 			p.unavailable(w, r, err)
 			return
 		}
-		all = resp.Msg.Versions
+		p.agentPage(w, r, "settings", func(page *agentPage) {
+			f.Version = page.Version
+			page.Form, page.Refused.Text, page.Theirs = f, words, theirs
+		})
 	}
-	// Without scripts, or with a quick finger, the choices are still for another one.
-	if more.drawnFor != a.RunsOn {
-		more.problem = l.T("The settings changed with what you chose. Look at them, then save again.")
-		p.agentPage(w, r, a, all, more)
+	if drawnFor != typed.RunsOn {
+		again(l.T("The settings changed with what you chose. Look at them, then save again."), nil)
 		return
 	}
-	if len(all) > 0 && !all[0].Removed && a.Version == all[0].Version && len(changedParts(l, all[0], a)) == 0 {
-		http.Redirect(w, r, crewURL(a.Id), http.StatusSeeOther)
-		return
-	}
-	typed := proto.CloneOf(a)
-	resp, err := p.clients.Agents.SaveAgent(r.Context(), connect.NewRequest(&prosav1.SaveAgentRequest{Agent: a, AskedBy: p.whoAsks(r)}))
-	switch said, refused := refusal(err); {
-	case connect.CodeOf(err) == connect.CodeAborted && err != nil && len(all) > 0:
-		now := all[0]
-		// It may have been saved between the two questions to the server.
-		if again, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: a.Id})); err == nil {
-			all = again.Msg.Versions
-			now = all[0]
-		}
-		changed := ""
-		if i := slices.IndexFunc(all, func(v *prosav1.Agent) bool { return v.Version == typed.Version }); i >= 0 {
+	all, done, err := p.changeAgent(r, formVersion(r), sameSettings, set)
+	words, refused := whyNot(l, err)
+	switch {
+	case refused:
+		again(words, nil)
+	case err != nil:
+		p.unavailable(w, r, err)
+	case !done:
+		now, changed := all[0], ""
+		if i := slices.IndexFunc(all, func(v *prosav1.Agent) bool { return v.Version == formVersion(r) }); i >= 0 {
 			changed = l.List(changedParts(l, all[i], now))
 		}
-		more.theirs = newTheirs(l, now.Version, now.MadeBy, now.MadeVia, changed, now.Prompt)
-		p.agentPage(w, r, typed, all, more)
-	case connect.CodeOf(err) == connect.CodeNotFound && err != nil:
-		typed.Id, typed.Version = "", 0
-		more.problem = l.T("This agent was removed in the meantime. Saving makes a new one with what you wrote.")
-		p.agentPage(w, r, typed, nil, more)
-	case refused:
-		more.problem = refusalIn(l, said)
-		p.agentPage(w, r, typed, all, more)
-	case err != nil:
-		slog.Error("agents.save failed", "err", err)
-		p.unavailable(w, r, err)
-	case len(all) == 0:
-		http.Redirect(w, r, "/agents/crew", http.StatusSeeOther)
+		again("", newTheirs(l, now.Version, now.MadeBy, now.MadeVia, changed, ""))
 	default:
-		http.Redirect(w, r, crewURL(a.Id)+"?saved="+strconv.Itoa(int(resp.Msg.Agent.Version)), http.StatusSeeOther)
+		http.Redirect(w, r, agentURL(r.PathValue("id")), http.StatusSeeOther)
 	}
 }
 
 func (p *Panel) handleRemoveAgent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	_, err := p.clients.Agents.RemoveAgent(r.Context(), connect.NewRequest(&prosav1.RemoveAgentRequest{Id: id}))
-	p.wentAway(w, r, err, "/agents/crew", crewURL(id))
+	p.wentAway(w, r, err, "/agents", agentURL(id))
 }
 
 // wentAway answers after something was removed, or says why it was not.
 func (p *Panel) wentAway(w http.ResponseWriter, r *http.Request, err error, list, back string) {
 	l := langOf(r)
-	said, refused := refusal(err)
+	words, refused := whyNot(l, err)
 	switch script := r.Header.Get("HX-Request") != ""; {
 	case refused && script:
-		http.Error(w, refusalIn(l, said), http.StatusConflict)
+		http.Error(w, words, http.StatusConflict)
 	case refused:
-		p.answer(w, r, http.StatusConflict, trouble{Title: l.T("That did not work"), Text: refusalIn(l, said), URL: back, Action: l.T("Back")})
+		p.answer(w, r, http.StatusConflict, trouble{Title: l.T("That did not work"), Text: words, URL: back, Action: l.T("Back")})
 	case err != nil:
 		p.unavailable(w, r, err)
 	case script:
@@ -291,347 +490,70 @@ func (p *Panel) wentAway(w http.ResponseWriter, r *http.Request, err error, list
 	}
 }
 
-// --- skills ------------------------------------------------------------------------
+// --- a card for it --------------------------------------------------------------------------
 
-func (p *Panel) handleSkills(w http.ResponseWriter, r *http.Request) {
+type giveForm struct {
+	URL, Back, CSRF, Name string
+	Cards                 []optionGroup
+	Blank                 string
+	Refused               trouble
+}
+
+func (p *Panel) handleAssignCard(w http.ResponseWriter, r *http.Request) { p.giveCardPage(w, r, "") }
+
+// giveCardPage has the open cards of all boards that the agent is not on yet.
+func (p *Panel) giveCardPage(w http.ResponseWriter, r *http.Request, problem string) {
 	l := langOf(r)
-	list, err := p.skills(r.Context())
+	resp, err := p.clients.Agents.GetAgent(r.Context(), connect.NewRequest(&prosav1.GetAgentRequest{Id: r.PathValue("id")}))
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	crew, err := p.crew(r.Context())
+	cards, err := p.allCards(r.Context())
 	if err != nil {
 		p.unavailable(w, r, err)
 		return
 	}
-	lines := make([]skillLine, 0, len(list))
-	for _, s := range list {
-		lines = append(lines, skillLine{Skill: s, URL: skillURL(s.Name), SizeText: l.Size(s.Size), Users: skillUsers(s.Agents, crew)})
-	}
-	p.drawCrew(w, r, "skills", "skills", l.T("Skills"), false, map[string]any{"Skills": lines})
-}
-
-func (p *Panel) handleNewSkill(w http.ResponseWriter, r *http.Request) {
-	p.newSkillPage(w, r, &skillForm{})
-}
-
-func (p *Panel) newSkillPage(w http.ResponseWriter, r *http.Request, f *skillForm) {
-	p.drawCrew(w, r, "skills", "skills", langOf(r).T("New skill"), f.Error != "" || f.BringError != "", map[string]any{"Form": f})
-}
-
-func (p *Panel) skill(ctx context.Context, name string, version int32) (*prosav1.Skill, error) {
-	resp, err := p.clients.Agents.GetSkill(ctx, connect.NewRequest(&prosav1.GetSkillRequest{Name: name, Version: version}))
-	if err != nil {
-		return nil, err
-	}
-	return resp.Msg.Skill, nil
-}
-
-func (p *Panel) handleSkill(w http.ResponseWriter, r *http.Request) {
-	version := int64(0)
-	if s := r.URL.Query().Get("version"); s != "" {
-		var err error
-		if version, err = strconv.ParseInt(s, 10, 32); err != nil || version < 1 {
-			p.missing(w, r)
-			return
-		}
-	}
-	p.skillPage(w, r, strings.ToLower(r.PathValue("name")), int32(version), nil)
-}
-
-// skillPage draws a skill, now or as it was. change puts what somebody typed
-// over it.
-func (p *Panel) skillPage(w http.ResponseWriter, r *http.Request, name string, version int32, change func(now *prosav1.Skill, f *skillForm)) {
-	l, ctx := langOf(r), r.Context()
-	now, err := p.skill(ctx, name, 0)
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	shown := now
-	if version > 0 && version != now.Version {
-		if shown, err = p.skill(ctx, name, version); err != nil {
-			p.unavailable(w, r, err)
-			return
-		}
-	}
-	list, err := p.skills(ctx)
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	crew, err := p.crew(ctx)
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	f := newSkillForm(l, now, shown, crew)
-	f.Removed = !slices.ContainsFunc(list, func(s *prosav1.Skill) bool { return s.Name == name })
-	if change != nil {
-		change(now, f)
-	}
-	data := map[string]any{"Form": f}
-	if r.URL.Query().Get("saved") == strconv.Itoa(int(now.Version)) && !f.Old {
-		data["Done"] = l.T("Saved. This is version {n} now.", "n", now.Version)
-	}
-	p.drawCrew(w, r, "skills", "skills", name, f.Error != "" || f.BringError != "" || f.Theirs != nil, data)
-}
-
-func newSkillForm(l *i18n.Locale, now, shown *prosav1.Skill, crew []*prosav1.Agent) *skillForm {
-	at := shown.CreatedAt.AsTime()
-	f := &skillForm{
-		Name: now.Name, About: shown.Description, Body: skillBody(shown.Files), URL: skillURL(now.Name), Version: shown.Version, Newest: now.Version,
-		Scripts: shown.Scripts, Old: shown.Version != now.Version, Files: skillFileViews(l, shown.Files), Users: skillUsers(now.Agents, crew), UserNames: l.List(now.Agents),
-		SizeText: l.Size(shown.Size), Command: "prosa runner skills allow " + now.Name,
-		Saved: versionLine{N: shown.Version, When: relativeTime(l, at), WhenFull: stampSeconds(l, at), By: personName(shown.MadeBy), Via: viaWords(l, shown.MadeVia)},
-	}
-	for n := now.Version; n > max(0, now.Version-12); n-- {
-		v := versionLine{N: n, URL: f.URL, Now: n == now.Version, Shown: n == shown.Version}
-		if !v.Now {
-			v.URL += "?version=" + strconv.Itoa(int(n))
-		}
-		f.Versions = append(f.Versions, v)
-	}
-	return f
-}
-
-// saveSkill sends the files of a skill. version is the one that they change.
-func (p *Panel) saveSkill(r *http.Request, files []*prosav1.SkillFile, version int32) (*prosav1.Skill, error) {
-	resp, err := p.clients.Agents.SaveSkill(r.Context(), connect.NewRequest(&prosav1.SaveSkillRequest{Files: files, Version: version, AskedBy: p.whoAsks(r)}))
-	if err != nil {
-		return nil, err
-	}
-	return resp.Msg.Skill, nil
-}
-
-func savedSkillURL(s *prosav1.Skill, before int32) string {
-	if s.Version <= before { // the same content again
-		return skillURL(s.Name)
-	}
-	return skillURL(s.Name) + "?saved=" + strconv.Itoa(int(s.Version))
-}
-
-func (p *Panel) handleWriteSkill(w http.ResponseWriter, r *http.Request) {
-	l, form := langOf(r), r.PostForm
-	about, body := form.Get("about"), strings.ReplaceAll(form.Get("body"), "\r\n", "\n")
-	name := strings.ToLower(r.PathValue("name"))
-	if name == "" {
-		name = strings.TrimSpace(form.Get("name"))
-		if !boards.ValidSkillName(name) {
-			name = boards.Slug(name, 64)
-		}
-		s, err := p.saveSkill(r, []*prosav1.SkillFile{boards.WriteSkill(name, about, body)}, 0)
-		if said, refused := refusal(err); refused {
-			p.newSkillPage(w, r, &skillForm{Name: form.Get("name"), About: about, Body: body, Error: refusalIn(l, said)})
-			return
-		}
-		if err != nil {
-			p.unavailable(w, r, err)
-			return
-		}
-		http.Redirect(w, r, savedSkillURL(s, 0), http.StatusSeeOther)
-		return
-	}
-	version, _ := strconv.ParseInt(form.Get("version"), 10, 32)
-	old, err := p.skill(r.Context(), name, int32(version))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	s, err := p.saveSkill(r, rewriteSkill(old, about, body), int32(version))
-	if said, refused := refusal(err); refused {
-		p.skillPage(w, r, name, 0, func(now *prosav1.Skill, f *skillForm) {
-			f.About, f.Body = about, body
-			if connect.CodeOf(err) == connect.CodeAborted {
-				f.Theirs = newTheirs(l, now.Version, now.MadeBy, now.MadeVia, "", skillBody(now.Files))
-				return
-			}
-			f.Error = refusalIn(l, said)
-		})
-		return
-	}
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	http.Redirect(w, r, savedSkillURL(s, int32(version)), http.StatusSeeOther)
-}
-
-// handleSkillBack saves an earlier version once more.
-func (p *Panel) handleSkillBack(w http.ResponseWriter, r *http.Request) {
-	l, name := langOf(r), strings.ToLower(r.PathValue("name"))
-	old, _ := strconv.ParseInt(r.PostForm.Get("old"), 10, 32)
-	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 32)
-	was, err := p.skill(r.Context(), name, int32(old))
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	s, err := p.saveSkill(r, was.Files, int32(version))
-	if said, refused := refusal(err); refused {
-		p.answer(w, r, http.StatusConflict, trouble{Title: l.T("That did not work"), Text: refusalIn(l, said), URL: skillURL(name), Action: l.T("Back")})
-		return
-	}
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	http.Redirect(w, r, savedSkillURL(s, int32(version)), http.StatusSeeOther)
-}
-
-func (p *Panel) handleRemoveSkill(w http.ResponseWriter, r *http.Request) {
-	name := strings.ToLower(r.PathValue("name"))
-	_, err := p.clients.Agents.RemoveSkill(r.Context(), connect.NewRequest(&prosav1.RemoveSkillRequest{Name: name}))
-	p.wentAway(w, r, err, "/agents/skills", skillURL(name))
-}
-
-// --- a skill from a folder ------------------------------------------------------------
-
-// mostUpload has room for a skill that is a little too large, so that the
-// answer can say so.
-const mostUpload = 4 << 20
-
-// withFiles reads a form with files, and no more than a skill needs. It comes
-// before csrfProtected, which would read all of it to find the token.
-func (p *Panel) withFiles(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, mostUpload)
-		err := r.ParseMultipartForm(mostUpload)
-		if r.MultipartForm != nil {
-			defer func() { _ = r.MultipartForm.RemoveAll() }()
-		}
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
-			l := langOf(r)
-			words := l.T("This is more than a skill can hold. It has up to 60 files and 1 MB in all.")
-			if r.Header.Get("HX-Request") != "" {
-				http.Error(w, words, http.StatusConflict)
-				return
-			}
-			p.answer(w, r, http.StatusRequestEntityTooLarge, trouble{Title: l.T("That did not work"), Text: words, URL: "/agents/skills", Action: l.T("Back")})
-			return
-		}
-		next(w, r)
-	}
-}
-
-func (p *Panel) handleBringSkill(w http.ResponseWriter, r *http.Request) {
-	l, name := langOf(r), strings.ToLower(r.PathValue("name"))
-	version, _ := strconv.ParseInt(r.FormValue("version"), 10, 32)
-	refuse := func(words string) {
-		switch {
-		case r.Header.Get("HX-Request") != "":
-			http.Error(w, words, http.StatusConflict)
-		case name == "":
-			p.newSkillPage(w, r, &skillForm{BringError: words})
-		default:
-			p.skillPage(w, r, name, 0, func(_ *prosav1.Skill, f *skillForm) { f.BringError = words })
-		}
-	}
-	files, words, err := broughtFiles(l, r)
-	if err != nil {
-		slog.Warn("skill upload failed", "err", err)
-		words = l.T("The files did not arrive whole. Try again.")
-	}
-	if words != "" {
-		refuse(words)
-		return
-	}
-	brought, err := boards.CheckSkill(files)
-	if err != nil {
-		refuse(refusalIn(l, inWords(err.Error())))
-		return
-	}
-	// A version only means something together with the name of its skill.
-	if name != "" && brought.Name != name {
-		refuse(l.T("This folder has the skill {other}, and here you change {name}. Bring it as a new skill instead.", "other", brought.Name, "name", name))
-		return
-	}
-	s, err := p.saveSkill(r, files, int32(version))
-	if said, refused := refusal(err); refused {
-		refuse(refusalIn(l, said))
-		return
-	}
-	if err != nil {
-		p.unavailable(w, r, err)
-		return
-	}
-	to := savedSkillURL(s, int32(version))
-	if r.Header.Get("HX-Request") != "" {
-		w.Header().Set("HX-Redirect", to)
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
-}
-
-// broughtFiles are the files of a form, with their paths below the folder that
-// has the SKILL.md. words say what is wrong with the choice.
-func broughtFiles(l *i18n.Locale, r *http.Request) (files []*prosav1.SkillFile, words string, err error) {
-	if r.MultipartForm == nil || len(r.MultipartForm.File["files"]) == 0 {
-		return nil, l.T("Choose a folder first."), nil
-	}
-	sent := r.MultipartForm.File["files"]
-	paths, root, found := make([]string, len(sent)), "", 0
-	for i, one := range sent {
-		paths[i] = sentPath(one)
-		if len(sent) == 1 && strings.EqualFold(path.Ext(paths[i]), ".md") {
-			paths[i] = boards.SkillFile // one file alone is the skill
-		}
-		if path.Base(paths[i]) != boards.SkillFile {
-			continue
-		}
-		switch dir := path.Dir(paths[i]); {
-		case found == 0 || depth(dir) < depth(root):
-			root, found = dir, 1
-		case depth(dir) == depth(root) && dir != root:
-			found++
-		}
-	}
-	if found > 1 {
-		return nil, l.T("There are several skills in this folder. Bring one at a time."), nil
-	}
-	for i, one := range sent {
-		at := paths[i]
-		if found > 0 && root != "." {
-			var below bool
-			if at, below = strings.CutPrefix(at, root+"/"); !below {
+	a := resp.Msg.Agent
+	f := giveForm{URL: agentURL(a.Id) + "/assign", Back: agentURL(a.Id), CSRF: p.csrfFromRequest(r), Name: a.Name, Refused: trouble{Text: problem}}
+	byBoard := map[string]*optionGroup{}
+	var order []*optionGroup
+	for _, col := range []string{boards.Todo, boards.Backlog, boards.Doing, boards.Blocked} {
+		for _, c := range cards {
+			if c.Column != col || slices.ContainsFunc(c.Agents, func(on *prosav1.CardAgent) bool { return on.AgentId == a.Id }) {
 				continue
 			}
+			g := byBoard[c.BoardId]
+			if g == nil {
+				g = &optionGroup{Label: c.BoardName}
+				byBoard[c.BoardId], order = g, append(order, g)
+			}
+			g.Options = append(g.Options, option{Value: boards.Ref(c.BoardId, c.Number), Label: c.Title, Note: columnName(l, c.Column)})
 		}
-		// What a system or an editor hides in a folder is not part of the skill.
-		if slices.ContainsFunc(strings.Split(at, "/"), func(part string) bool { return strings.HasPrefix(part, ".") && part != ".." }) {
-			continue
-		}
-		body, err := one.Open()
-		if err != nil {
-			return nil, "", err
-		}
-		content, err := io.ReadAll(body)
-		_ = body.Close()
-		if err != nil {
-			return nil, "", err
-		}
-		// A browser does not say what can run, but a script does.
-		files = append(files, &prosav1.SkillFile{Path: at, Content: content, Executable: strings.HasPrefix(string(content), "#!")})
 	}
-	return files, "", nil
+	for _, g := range order {
+		f.Cards = append(f.Cards, *g)
+	}
+	p.drawCrew(w, r, "crew_give", "agents", l.T("Assign a card"), problem != "", map[string]any{"Give": f})
 }
 
-func depth(dir string) int {
-	if dir == "." {
-		return 0
+func (p *Panel) handleGiveCard(w http.ResponseWriter, r *http.Request) {
+	l := langOf(r)
+	board, number, ok := boards.ParseRef(r.PostForm.Get("card"))
+	if !ok {
+		p.giveCardPage(w, r, l.T("Choose a card first."))
+		return
 	}
-	return strings.Count(dir, "/") + 1
-}
-
-// sentPath is the name of a file with its folders, which FileHeader.Filename
-// leaves out.
-func sentPath(f *multipart.FileHeader) string {
-	_, params, err := mime.ParseMediaType(f.Header.Get("Content-Disposition"))
-	if name := params["filename"]; err == nil && name != "" {
-		return name
+	_, err := p.clients.Boards.AssignCard(r.Context(), connect.NewRequest(&prosav1.AssignCardRequest{
+		Card: &prosav1.CardRef{BoardId: board, Number: number}, Agent: r.PathValue("id"), On: true, AskedBy: p.whoAsks(r),
+	}))
+	if words, refused := whyNot(l, err); refused {
+		p.giveCardPage(w, r, words)
+		return
 	}
-	return f.Filename
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	http.Redirect(w, r, cardURL(board, number), http.StatusSeeOther)
 }

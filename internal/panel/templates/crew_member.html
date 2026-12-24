@@ -1,0 +1,83 @@
+{{define "crew_member"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+{{with .Page}}
+<div class="page page-member"{{if and (not .Removed) (or (eq .Tab "overview") (eq .Tab "skills"))}} data-live="{{.URL}}{{if eq .Tab "skills"}}/skills{{end}}"{{end}}>
+  <p class="crumb"><a href="/agents">{{t "Agents"}}</a> / {{.Name}}</p>
+  <header class="member-head">
+    {{.Looks}}
+    <div><h1>{{.Name}}</h1>{{if .About}}<p>{{.About}}</p>{{end}}</div>
+    {{if not .Removed}}<div class="btn-row">{{template "row-menu" .Menu}}<a class="btn btn-primary" href="{{.URL}}/assign" data-dialog>{{t "Assign a card"}}</a></div>{{end}}
+  </header>
+  {{if .Removed}}<p class="notice">{{rich "This agent was deleted. What it did stays on its cards. [Make a new one from it]({url})" "url" (print "/agents/new?copy=" .Id)}}</p>
+  {{else}}{{template "tabs" (list .Name .Tabs)}}{{end}}
+  {{if eq .Tab "overview"}}{{template "member-overview" .}}
+  {{else if eq .Tab "instructions"}}{{template "member-instructions" .}}
+  {{else if eq .Tab "skills"}}{{template "member-skills" .}}
+  {{else}}{{template "member-settings" .}}{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "member-overview"}}
+<div class="with-aside">
+  <div class="stack" data-part="work">
+    {{if .Work.Now}}<section class="sheet" aria-label="{{t "Now // what an agent does"}}">{{template "sheet-head" (list (t "Now // what an agent does"))}}
+      <ul class="work">{{range .Work.Now}}<li{{if .On}} class="is-on"{{end}}><a href="{{.URL}}">{{.Title}}</a><small>{{.Board}}</small>{{template "work-word" .}}{{if .Go}}<a class="btn" href="{{.URL}}">{{.Go}}</a>{{end}}</li>{{end}}</ul></section>{{end}}
+    {{if .Work.Next}}<section class="sheet" aria-label="{{t "Assigned // cards of an agent that has not begun"}}">{{template "sheet-head" (list (t "Assigned // cards of an agent that has not begun"))}}
+      <ul class="work">{{range .Work.Next}}<li><a href="{{.URL}}">{{.Title}}</a><small>{{.Board}}</small></li>{{end}}</ul></section>{{end}}
+    {{if .Work.Lately}}<section class="sheet" aria-label="{{t "Lately // what an agent did"}}">{{template "sheet-head" (list (t "Lately // what an agent did"))}}
+      <ul class="work">{{range .Work.Lately}}<li><a href="{{.URL}}">{{.Title}}</a><small>{{.Board}}</small>{{if .Bad}}<span class="tag is-bad">{{.Word}}</span>{{end}}<time title="{{.WhenFull}}">{{.When}}</time></li>{{end}}</ul></section>{{end}}
+    {{if not (or .Work.Now .Work.Next .Work.Lately)}}<p class="sheet empty">{{t "No cards yet. Assign one, and it shows here."}}</p>{{end}}
+  </div>
+  <aside class="aside">
+    <section><h2>{{t "Runs on // the program of an agent: Claude Code, Codex"}}</h2><p class="crew-on">{{.On}}<span>{{.Model}}</span></p></section>
+    <section><h2>{{t "Access // of an agent"}}</h2><p>{{.Access}}</p></section>
+    {{if .SkillLinks}}<section><h2>{{t "Skills"}}</h2><p class="crew-skills">{{range .SkillLinks}}<a class="tag" href="{{.URL}}">{{.Name}}</a>{{end}}</p></section>{{end}}
+    {{if .Spent}}<section data-part="spent"><h2>{{t "Spent so far"}}</h2><p>{{.Spent}} <small>{{.Used}}</small></p></section>{{end}}
+  </aside>
+</div>
+{{end}}
+
+{{define "member-instructions"}}
+<div class="with-aside">
+  <form class="sheet writing" method="post" action="{{.URL}}/instructions" data-crew>
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">
+    {{template "went-wrong" .Refused}}
+    {{with .Theirs}}{{template "crew-theirs" .}}{{end}}
+    {{with .Shown}}<p class="notice">{{rich "These are the instructions of version {n}. Save them to use them again, or [go to the newest]({url})." "n" .N "url" (print $.URL "/instructions")}}</p>{{end}}
+    <textarea class="input" name="prompt" rows="18" aria-label="{{t "Instructions // of a skill or an agent"}}" placeholder="{{t "What it does, what it leaves alone, and how it ends"}}"{{if .Removed}} disabled{{end}}>{{"\n"}}{{.Prompt}}</textarea>
+    {{if not .Removed}}<div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="{{.URL}}/instructions">{{t "Discard"}}</a></div>{{end}}
+  </form>
+  <aside class="aside"><section><h2>{{t "Versions"}}</h2>
+    <ol class="versions" data-more="8">{{range .Versions}}<li><a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}} title="{{.By}}, {{.Via}}">{{t "Version {n}" "n" .N}} <time title="{{.WhenFull}}">{{.When}}</time></a>{{with .Changed}}<small>{{.}}</small>{{end}}</li>{{end}}</ol>
+  </section></aside>
+</div>
+{{end}}
+
+{{define "member-skills"}}
+<section class="sheet skill-switches">
+  <header class="sheet-head"><h3 data-part="count">{{.SkillsOn}}</h3>{{if gt (len .Skills) 8}}<input class="input input-find" type="search" placeholder="{{t "Find a skill"}}" aria-label="{{t "Find a skill"}}" data-find-in=".skill-list" autocomplete="off">{{end}}<a class="btn" href="/agents/skills/new">{{t "New skill"}}</a></header>
+  {{if .Skills}}<ul class="skill-list" data-part="switches">{{$page := .}}{{range .Skills}}<li data-find="{{.Name}} {{.About}}">
+    <form method="post" action="{{$page.URL}}/skills" data-send data-now data-name="{{.Name}}">
+      <input type="hidden" name="csrf" value="{{$page.CSRF}}"><input type="hidden" name="skill" value="{{.Name}}">
+      <div><a href="{{.URL}}">{{.Name}}</a><p>{{.About}}</p></div>
+      <input class="switch" type="checkbox" role="switch" name="on" value="yes" aria-label="{{.Name}}"{{if .On}} checked{{end}}><noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+    </form></li>{{end}}</ul>
+  {{else}}<p class="empty">{{t "You have no skills yet. An agent works without them too."}}</p>{{end}}
+  <p class="sr-only" role="status" id="switch-said"></p>
+</section>
+{{end}}
+
+{{define "member-settings"}}
+<form class="sheet crew-form" method="post" action="{{.URL}}/settings" data-crew>
+  {{template "went-wrong" .Refused}}
+  {{with .Theirs}}{{template "crew-theirs" .}}{{end}}
+  {{with .Form}}<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">
+  {{template "no-enter"}}
+  {{template "crew-who" .}}
+  {{template "crew-how" .How}}
+  <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Save"}}</button><a class="btn btn-quiet" href="{{.Back}}">{{t "Cancel"}}</a></div>{{end}}
+</form>
+{{end}}

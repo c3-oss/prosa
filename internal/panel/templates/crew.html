@@ -1,112 +1,27 @@
 {{define "crew"}}{{template "base" .}}{{end}}
 {{define "side"}}{{end}}
 
-{{define "content"}}{{if .Form}}{{template "crew-member" .}}{{else}}{{template "crew-list" .}}{{end}}{{end}}
-
-{{define "crew-list"}}
-<div class="page page-crew"{{if .Crew}} data-live="/agents/crew"{{end}}>
-  {{template "agents-tabs" .Tabs}}
-  <header class="head"><div class="head-line"><h1>{{.Headline}}</h1>{{if .Crew}}<a class="btn btn-primary" href="/agents/crew/new">{{t "New agent"}}</a>{{end}}</div></header>
-  {{if .Crew}}<ul class="crew-list" data-part="crew">
-    {{range .Crew}}<li class="crew-card" id="{{.Id}}">
-      {{face .Face .RunsOn}}
-      <div class="crew-about">
-        <h2><a href="{{.URL}}">{{.Name}}</a></h2>
-        {{if .About}}<p>{{.About}}</p>{{end}}
-        <p class="crew-facts"><span>{{.On}}</span><span>{{t "Up to {freedom} // Look, Edit or Full: what an agent may do" "freedom" .FreedomName}}</span></p>
-        {{if .SkillLinks}}<p class="crew-skills"><span class="sr-only">{{t "Skills"}}: </span>{{range .SkillLinks}}<a class="tag" href="{{.URL}}">{{.Name}}</a>{{end}}</p>{{end}}
-        <p class="run-now">{{if .Now}}<span class="run-pulse"></span>{{.Now}}</p><p class="run-now">{{end}}{{.Work}}</p>
-      </div>
-    </li>{{end}}
-  </ul>
-  {{else}}
-  <section class="sheet crew-first">
-    <p>{{t "An agent of your own has a name, a face, a prompt and skills. You give it cards on your boards, and several can work on one card together."}}</p>
-    <h2>{{t "Begin with one of these"}}</h2>
-    {{template "crew-starters" .Starters}}
-    <p>{{rich "Each opens as a form that you can change, and nothing is saved before you say so. Or [begin with an empty one]({url})." "url" "/agents/crew/new"}}</p>
-  </section>
-  {{end}}
-</div>
-{{end}}
-
-{{define "crew-member"}}
-{{$csrf := .CSRF}}
-<div class="page page-crew">
-  {{template "agents-tabs" .Tabs}}
-  <header class="head"><div class="head-line"><h1>{{.Headline}}</h1></div></header>
-  {{with .Form}}
-  <div class="{{if .Versions}}with-aside{{else}}crew-alone{{end}}">
-    <div class="stack">
-      {{with $.Done}}<p class="notice" role="status">{{.}}</p>{{end}}
-      {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
-      {{with .Theirs}}{{template "crew-theirs" .}}{{end}}
-      {{if .Removed}}<p class="notice is-bad">{{t "This agent was removed. What it did stays on its cards."}} <a href="/agents/crew/new?copy={{.Id}}">{{t "Make a new one from it"}}</a></p>
-      {{else}}{{with .Shown}}<div class="notice crew-shown"><p>{{t "This is version {n}, as {name} saved it {from}, {ago}. Save it to put it back." "n" .N "name" .By "from" .Via "ago" .When}}</p><p><a href="{{$.Form.Action}}">{{t "Go to the newest version"}}</a></p></div>{{end}}{{end}}
-      {{with $.Starters}}<section class="sheet"><p class="crew-label">{{t "Begin with one of these, or with an empty form."}}</p>{{template "crew-starters" .}}</section>{{end}}
-      <form class="stack crew-form" method="post" action="{{.Action}}" data-crew>
-        <input type="hidden" name="csrf" value="{{$csrf}}">
-        <input type="hidden" name="version" value="{{.Version}}">
-        {{template "no-enter"}}
-        <fieldset class="stack crew-fields"{{if .Removed}} disabled{{end}}>
-          <section class="sheet crew-who">
-            <div class="crew-face" data-face>{{face .Face .How.RunsOn}}</div>
-            <div class="crew-names">
-              <label class="field" for="crew-name"><span>{{t "Name"}}</span>
-                <input class="input" id="crew-name" type="text" name="name" value="{{.Name}}" maxlength="40" required autocomplete="off"></label>
-              <label class="field" for="crew-what"><span>{{t "What it is for"}}</span>
-                <textarea class="input crew-short" id="crew-what" name="about" rows="1" maxlength="200" placeholder="{{t "Reads the changes of others and says what is wrong with them."}}">{{"\n"}}{{.About}}</textarea>
-                <small>{{t "One line. Your other agents read it too, to know whom to ask."}}</small></label>
-            </div>
-            <fieldset class="crew-draw"><legend>{{t "Face"}}</legend>
-              <div>{{range .Drawings}}<label title="{{.Label}}"><input class="sr-only" type="radio" name="drawing" value="{{.Value}}" aria-label="{{.Label}}"{{if .Selected}} checked{{end}}>{{face .Face ""}}</label>{{end}}</div>
-            </fieldset>
-            <fieldset class="crew-colors"><legend>{{t "Color"}}</legend>
-              <div>{{range .Colors}}<label title="{{.Label}}"><input class="sr-only" type="radio" name="color" value="{{.Value}}" aria-label="{{.Label}}"{{if .Selected}} checked{{end}}><span style="background: var(--chart-{{.Value}})"></span></label>{{end}}</div>
-            </fieldset>
-          </section>
-          <section class="sheet">
-            {{template "sheet-head" (list (t "How it works // an agent"))}}
-            {{template "crew-how" .How}}
-          </section>
-          <section class="sheet crew-text">
-            <label for="crew-prompt">{{t "Prompt"}}</label>
-            <p class="note">{{t "What it always knows about its work, before it reads a card. Say what it does, what it leaves alone and how it ends."}}</p>
-            <textarea class="input" id="crew-prompt" name="prompt" rows="10">{{"\n"}}{{.Prompt}}</textarea>
-          </section>
-          <section class="sheet">
-            {{template "sheet-head" (list (t "Skills") (t "Instructions for one kind of task. The agent reads one when it needs it."))}}
-            {{if .Gone}}<p class="note">{{t "It had skills that are not there anymore: {names}." "names" .Gone}}</p>{{end}}
-            {{if .Skills}}<div class="crew-picks">{{range .Skills}}<label class="menu-option"><input type="checkbox" name="skill" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><b>{{.Label}}</b>{{if .Scripts}} <span class="tag">{{t "has scripts // a skill"}}</span>{{end}} <small>{{.Note}}</small></span></label>{{end}}</div>
-            {{else}}<p>{{t "You have no skills yet. An agent works without them too."}} <a href="/agents/skills/new" target="_blank">{{t "Make one in a new tab // a skill"}}</a></p>{{end}}
-          </section>
-        </fieldset>
-        {{if not .Removed}}<div class="run-buttons">
-          <button class="btn btn-primary" type="submit">{{if .Shown}}{{t "Put this version back"}}{{else}}{{t "Save"}}{{end}}</button>
-          <a class="btn btn-quiet" href="/agents/crew">{{t "Cancel"}}</a>
-          {{if .Versions}}<p class="note">{{t "A change makes version {n}. What has begun goes on with the version it began with." "n" .Next}}</p>{{end}}
-        </div>{{end}}
-      </form>
-    </div>
-    {{if .Versions}}<aside class="aside">
-      <section aria-label="{{t "So far // what an agent did"}}">
-        <h2>{{t "So far // what an agent did"}}</h2>
-        <p class="run-now">{{if .WorkNote}}<span class="run-pulse"></span>{{.WorkNote}}</p><p class="run-now">{{end}}{{.Used}}</p>
-        {{if not .Removed}}<p class="crew-more"><a href="/agents/crew/new?copy={{.Id}}">{{t "Make a copy"}}</a></p>
-        <form method="post" action="{{.Action}}/remove" data-send data-confirm="{{t "Remove {name}? Cards where it worked keep what it did." "name" $.Headline}}">
-          <input type="hidden" name="csrf" value="{{$csrf}}"><button class="link-btn" type="submit">{{t "Remove this agent"}}</button>
-        </form>{{end}}
-      </section>
-      <section aria-label="{{t "Versions"}}">
-        <h2>{{t "Versions"}}</h2>
-        <ol class="crew-versions" data-more="8">{{range .Versions}}<li{{if .Shown}} class="is-shown"{{end}}>
-          <a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}}>{{if .Now}}{{t "Version {n}, the newest" "n" .N}}{{else}}{{t "Version {n}" "n" .N}}{{end}}</a>
-          <p><time title="{{.WhenFull}}">{{.When}}</time>, {{.By}}, {{.Via}}</p>
-          {{with .Changed}}<small>{{.}}</small>{{end}}
-        </li>{{end}}</ol>
-      </section>
-    </aside>{{end}}
+{{define "content"}}
+<div class="page" data-live="/agents">
+  <header class="head">
+    <h1 class="sr-only">{{.Title}}</h1>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Crew}}<a class="btn btn-primary is-short" href="/agents/new">{{template "i-plus"}}<span>{{t "New agent"}}</span></a>{{end}}</div>
+  </header>
+  <div data-part="crew">
+    {{if .Crew}}<div class="sheet things crew">
+      <table>
+        <thead><tr><th>{{t "Agent"}}</th><th>{{t "Now // what an agent does"}}</th><th>{{t "Runs on // the program of an agent: Claude Code, Codex"}}</th><th>{{t "Skills"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+        <tbody>
+          {{range .Crew}}<tr>
+            <th scope="row">{{template "thing" .Row}}</th>
+            <td data-name="{{t "Now // what an agent does"}}">{{with .Now}}<span class="crew-now">{{template "work-word" .}}{{if .Title}}<small>{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</small>{{end}}</span>{{end}}{{with .More}} <small>{{.}}</small>{{end}}</td>
+            <td data-name="{{t "Runs on // the program of an agent: Claude Code, Codex"}}"><span class="crew-on">{{.On}}<span>{{.Model}}</span></span></td>
+            <td data-name="{{t "Skills"}}"><span class="crew-skills">{{range .Skills}}<a class="tag" href="{{.URL}}">{{.Name}}</a>{{end}}{{if .Rest}}<small>+{{.Rest}}</small>{{end}}</span></td>
+            <td class="things-end">{{template "row-menu" .Menu}}</td>
+          </tr>{{end}}
+        </tbody>
+      </table>
+    </div>{{else}}{{template "blank" .Blank}}{{end}}
   </div>
-  {{end}}
 </div>
 {{end}}

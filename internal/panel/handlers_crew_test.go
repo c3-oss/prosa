@@ -24,6 +24,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/i18n"
+	"github.com/c3-oss/prosa/internal/runs"
 )
 
 // fakeCrew keeps every version, the newest first, as the server does.
@@ -108,6 +109,7 @@ func newCrewPanel(t *testing.T, f *fakeCrew) *Panel {
 	mux := http.NewServeMux()
 	mux.Handle(prosav1connect.NewAgentsServiceHandler(f))
 	mux.Handle(prosav1connect.NewRunsServiceHandler(&fakeRuns{machines: []*prosav1.Machine{testMachine()}}))
+	mux.Handle(prosav1connect.NewBoardsServiceHandler(f.boards()))
 	upstream := httptest.NewServer(mux)
 	t.Cleanup(upstream.Close)
 	p, err := New(Config{
@@ -116,6 +118,15 @@ func newCrewPanel(t *testing.T, f *fakeCrew) *Panel {
 	})
 	require.NoError(t, err)
 	return p
+}
+
+// boards has one card that Marlow works on, and one that nobody has.
+func (f *fakeCrew) boards() *fakeBoards {
+	at := &prosav1.CardAgent{AgentId: "a-1", Name: "Marlow", RunId: "r1", State: runs.Running, Since: timestamppb.Now()}
+	return &fakeBoards{boards: []*prosav1.Board{{Id: "sea", Name: "Sea"}}, cards: []*prosav1.Card{
+		{BoardId: "sea", BoardName: "Sea", Number: 1, Title: "Count the tides", Column: boards.Doing, Agents: []*prosav1.CardAgent{at}},
+		{BoardId: "sea", BoardName: "Sea", Number: 2, Title: "Name the wind", Column: boards.Todo},
+	}}
 }
 
 func testCrew() *fakeCrew {
@@ -151,11 +162,11 @@ func openPage(t *testing.T, p *Panel, path string) (int, string) {
 	return rec.Code, rec.Body.String()
 }
 
-// crewForm is what a browser sends for the newest version of the test agent.
-func crewForm(change map[string]string) url.Values {
+// settingsForm is what a browser sends for the settings of the test agent.
+func settingsForm(change map[string]string) url.Values {
 	form := url.Values{
-		"version": {"2"}, "name": {"Marlow"}, "about": {"Reads tide tables."}, "prompt": {"Read it once."}, "drawing": {"owl"}, "color": {"1"},
-		"runs_on": {"claude-code"}, "drawn_for": {"claude-code"}, "model": {"haiku"}, "freedom": {"look"}, "skill": {"tide-tables"},
+		"version": {"2"}, "name": {"Marlow"}, "about": {"Reads tide tables."}, "drawing": {"owl"}, "color": {"1"},
+		"runs_on": {"claude-code"}, "drawn_for": {"claude-code"}, "model": {"haiku"}, "freedom": {"look"},
 	}
 	for k, v := range change {
 		form.Set(k, v)
@@ -166,64 +177,116 @@ func crewForm(change map[string]string) url.Values {
 func TestNobodyIsMadeBeforeYouSave(t *testing.T) {
 	f := &fakeCrew{}
 	p := newCrewPanel(t, f)
-	_, list := openPage(t, p, "/agents/crew")
+	_, list := openPage(t, p, "/agents")
+	require.Contains(t, list, "No agents yet")
+	_, page := openPage(t, p, "/agents/new")
 	for _, s := range starters {
-		require.Contains(t, list, "/agents/crew/new?from="+s.id)
-		code, form := openPage(t, p, "/agents/crew/new?from="+s.id)
+		require.Contains(t, page, "/agents/new?from="+s.id)
+		code, form := openPage(t, p, "/agents/new?from="+s.id)
 		require.Equal(t, http.StatusOK, code)
 		require.Contains(t, form, `value="`+s.name+`"`)
 		require.Contains(t, html.UnescapeString(form), s.prompt)
 	}
 	require.Nil(t, f.saved)
-	code, _ := openPage(t, p, "/agents/crew/new?from=nobody")
+	code, _ := openPage(t, p, "/agents/new?from=nobody")
 	require.Equal(t, http.StatusNotFound, code)
 }
 
 func TestACopyIsAnAgentOfItsOwn(t *testing.T) {
 	f := testCrew()
-	_, form := openPage(t, newCrewPanel(t, f), "/agents/crew/new?copy=a-1")
+	_, form := openPage(t, newCrewPanel(t, f), "/agents/new?copy=a-1")
 	require.Contains(t, form, `value="Marlow 2"`)
-	require.Contains(t, form, `action="/agents/crew/new"`)
-	require.Contains(t, form, `name="version" value="0"`)
+	require.Contains(t, form, `action="/agents/new"`)
+	require.Regexp(t, `name="skill" value="tide-tables"[^>]*checked`, form)
 	require.Nil(t, f.saved)
 }
 
 func TestTheListSaysWhoIsAtWork(t *testing.T) {
-	_, list := openPage(t, newCrewPanel(t, testCrew()), "/agents/crew")
-	for _, want := range []string{"Marlow", "Reads tide tables.", "Up to Look", "/agents/skills/tide-tables", "At work on 1 card", "7 runs", "$8.89", "#mark-claude-code"} {
+	_, list := openPage(t, newCrewPanel(t, testCrew()), "/agents")
+	for _, want := range []string{"Marlow", "Reads tide tables.", "Working for", "/boards/sea/1", "Count the tides", "/agents/skills/tide-tables", "#mark-claude-code"} {
 		require.Contains(t, list, want)
 	}
+	require.NotContains(t, list, "$8.89", "money is on the page of the agent")
+}
+
+func TestThePageOfAnAgent(t *testing.T) {
+	p := newCrewPanel(t, testCrew())
+	_, body := openPage(t, p, "/agents/a-1")
+	for _, want := range []string{"Count the tides", "Assign a card", "$8.89", "in 7 runs", "Can read"} {
+		require.Contains(t, body, want)
+	}
+	for _, path := range []string{"/agents/a-2", "/agents/a-1/nothing", "/agents/a-1/instructions?version=9", "/agents/a-1/instructions?version=x"} {
+		code, _ := openPage(t, p, path)
+		require.Equal(t, http.StatusNotFound, code, path)
+	}
+}
+
+func TestAssigningACardFromTheAgent(t *testing.T) {
+	f := testCrew()
+	p := newCrewPanel(t, f)
+	_, body := openPage(t, p, "/agents/a-1/assign")
+	require.Contains(t, body, `value="sea/2"`)
+	require.NotContains(t, body, `value="sea/1"`, "it is on that one already")
+	require.Equal(t, "/boards/sea/2", postForm(t, p, "/agents/a-1/assign", url.Values{"card": {"sea/2"}}, false).Header().Get("Location"))
+	require.Equal(t, http.StatusUnprocessableEntity, postForm(t, p, "/agents/a-1/assign", url.Values{}, false).Code)
 }
 
 func TestSavingAnAgent(t *testing.T) {
 	f := testCrew()
 	p := newCrewPanel(t, f)
-	require.Equal(t, http.StatusForbidden, postForm(t, p, "/agents/crew/a-1", url.Values{"csrf": {"stolen"}}, false).Code)
+	require.Equal(t, http.StatusForbidden, postForm(t, p, "/agents/a-1/settings", url.Values{"csrf": {"stolen"}}, false).Code)
 	require.Nil(t, f.saved)
 
-	rec := postForm(t, p, "/agents/crew/a-1", crewForm(nil), false)
-	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/a-1/settings", settingsForm(nil), false).Code)
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/a-1/instructions", url.Values{"version": {"2"}, "prompt": {"Read it once."}}, false).Code)
 	require.Nil(t, f.saved, "the same again is no new version")
 
-	rec = postForm(t, p, "/agents/crew/a-1", crewForm(map[string]string{"prompt": "Read\r\nit.", "about": "Reads tide\r\ntables.", "color": "4"}), false)
-	require.Equal(t, "/agents/crew/a-1?saved=3", rec.Header().Get("Location"))
+	rec := postForm(t, p, "/agents/a-1/settings", settingsForm(map[string]string{"about": "Reads tide\r\ntables, twice.", "color": "4"}), false)
+	require.Equal(t, "/agents/a-1", rec.Header().Get("Location"))
 	require.Equal(t, "owner@example.com", f.saved.AskedBy)
-	require.Equal(t, "a-1", f.saved.Agent.Id)
 	require.EqualValues(t, 2, f.saved.Agent.Version)
-	require.Equal(t, "Read\nit.", f.saved.Agent.Prompt)
-	require.Equal(t, "Reads tide tables.", f.saved.Agent.About, "it is one line")
+	require.Equal(t, "Reads tide tables, twice.", f.saved.Agent.About, "it is one line")
 	require.Equal(t, "owl/4", f.saved.Agent.Face)
+	require.Equal(t, "Read it once.", f.saved.Agent.Prompt, "the other tabs stay as they are")
 	require.Equal(t, []string{"tide-tables"}, f.saved.Agent.Skills)
 
-	rec = postForm(t, p, "/agents/crew/new", crewForm(map[string]string{"version": "0", "name": "Ines"}), false)
-	require.Equal(t, "/agents/crew", rec.Header().Get("Location"))
+	postForm(t, p, "/agents/a-1/instructions", url.Values{"version": {"2"}, "prompt": {"Read\r\nit."}}, false)
+	require.Equal(t, "Read\nit.", f.saved.Agent.Prompt)
+	require.Equal(t, "Marlow", f.saved.Agent.Name)
+
+	form := settingsForm(map[string]string{"name": "Ines", "prompt": "Look."})
+	require.Equal(t, http.StatusSeeOther, postForm(t, p, "/agents/new", form, false).Code)
 	require.Empty(t, f.saved.Agent.Id)
+	require.Equal(t, "Look.", f.saved.Agent.Prompt)
+}
+
+func TestASkillGoesOnAndOff(t *testing.T) {
+	f := testCrew()
+	p := newCrewPanel(t, f)
+	_, body := openPage(t, p, "/agents/a-1/skills")
+	require.Regexp(t, `role="switch"[^>]*checked`, body)
+	require.Contains(t, body, "1 of 1 on")
+
+	press := func(skill, on string) int {
+		return postForm(t, p, "/agents/a-1/skills", url.Values{"skill": {skill}, "on": {on}}, true).Code
+	}
+	require.Equal(t, http.StatusNoContent, press("tide-tables", "yes"))
+	require.Nil(t, f.saved, "it is on already")
+	require.Equal(t, http.StatusNoContent, press("tide-tables", ""))
+	require.Empty(t, f.saved.Agent.Skills)
+	require.Equal(t, "Read it once.", f.saved.Agent.Prompt)
+	require.Equal(t, http.StatusNoContent, press("moon-tables", "yes"))
+	require.Equal(t, []string{"moon-tables", "tide-tables"}, f.saved.Agent.Skills)
+
+	f.refuse = connect.NewError(connect.CodeInvalidArgument, errors.New("there is no skill called moon-tables"))
+	require.Equal(t, http.StatusConflict, press("moon-tables", "yes"), "and the script puts the switch back")
 }
 
 func TestARefusedAgentKeepsWhatWasTyped(t *testing.T) {
 	f := testCrew()
 	f.refuse = connect.NewError(connect.CodeInvalidArgument, errors.New("the prompt is too long. It has room for 32 KB"))
-	rec := postForm(t, newCrewPanel(t, f), "/agents/crew/new", crewForm(map[string]string{"name": "Ines", "prompt": "A </textarea> of mine", "color": "7"}), false)
+	form := settingsForm(map[string]string{"name": "Ines", "prompt": "A </textarea> of mine", "color": "7", "skill": "tide-tables", "from": "reviewer"})
+	rec := postForm(t, newCrewPanel(t, f), "/agents/new", form, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	body := rec.Body.String()
 	require.Contains(t, body, "The prompt is too long. It has room for 32 KB.")
@@ -235,73 +298,78 @@ func TestARefusedAgentKeepsWhatWasTyped(t *testing.T) {
 
 func TestSomebodyElseSavedFirst(t *testing.T) {
 	f := testCrew()
-	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this agent in the meantime. Look at it again before you save"))
 	p := newCrewPanel(t, f)
-	rec := postForm(t, p, "/agents/crew/a-1", crewForm(map[string]string{"version": "1", "prompt": "Mine."}), false)
+	// Version 1 had other instructions, so these two do not go together.
+	rec := postForm(t, p, "/agents/a-1/instructions", url.Values{"version": {"1"}, "prompt": {"Mine."}}, false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	body := rec.Body.String()
 	require.Contains(t, body, "while you were writing: owner, from the panel")
-	require.Contains(t, body, "They changed: the prompt and the skills.")
 	require.Contains(t, body, "Read it once.", "their text can be read")
 	require.Contains(t, body, "\nMine.</textarea>")
 	require.Contains(t, body, `name="version" value="2"`, "saving again replaces theirs")
+	require.Nil(t, f.saved)
+
+	// Nobody touched the settings since version 1, so nothing is lost.
+	rec = postForm(t, p, "/agents/a-1/settings", settingsForm(map[string]string{"version": "1", "about": "Reads the moon."}), false)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "Read it once.", f.saved.Agent.Prompt)
+	require.EqualValues(t, 2, f.saved.Agent.Version)
+
+	f.versions[1].Name = "Marlowe"
+	body = postForm(t, p, "/agents/a-1/settings", settingsForm(map[string]string{"version": "1", "name": "Marla"}), false).Body.String()
+	require.Contains(t, body, "They changed: ")
+	require.Contains(t, body, `value="Marla"`)
 
 	f.refuse = connect.NewError(connect.CodeNotFound, errors.New("this agent is not there any more"))
-	body = postForm(t, p, "/agents/crew/a-1", crewForm(map[string]string{"prompt": "Mine."}), false).Body.String()
-	require.Contains(t, body, `action="/agents/crew/new"`)
-	require.Contains(t, body, "\nMine.</textarea>")
+	require.Equal(t, http.StatusNotFound, postForm(t, p, "/agents/a-1/instructions", url.Values{"version": {"2"}, "prompt": {"Mine."}}, false).Code)
 }
 
 func TestChoicesBelongToWhatItRunsOn(t *testing.T) {
 	f := testCrew()
 	p := newCrewPanel(t, f)
-	_, how := openPage(t, p, "/agents/crew/how?runs_on=codex&drawn_for=claude-code&model=haiku&effort=high&freedom=edit")
+	_, how := openPage(t, p, "/agents/new/how?runs_on=codex&drawn_for=claude-code&model=haiku&effort=high&freedom=edit")
 	require.NotContains(t, how, `value="haiku"`)
 	require.NotContains(t, how, `value="high"`)
 	require.Contains(t, how, `name="drawn_for" value="codex"`)
 	require.Regexp(t, `value="edit"[^>]*checked`, how)
 
 	// A model that no machine names now stays, as long as nothing else was chosen.
-	_, how = openPage(t, p, "/agents/crew/how?runs_on=claude-code&drawn_for=claude-code&model=older")
+	_, how = openPage(t, p, "/agents/new/how?runs_on=claude-code&drawn_for=claude-code&model=older")
 	require.Regexp(t, `value="older"[^>]*selected`, how)
 
-	rec := postForm(t, p, "/agents/crew/a-1", crewForm(map[string]string{"runs_on": "codex", "prompt": "Mine."}), false)
+	rec := postForm(t, p, "/agents/a-1/settings", settingsForm(map[string]string{"runs_on": "codex", "about": "Mine."}), false)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Nil(t, f.saved, "a model of Claude Code never goes to Codex")
-	require.Contains(t, rec.Body.String(), "\nMine.</textarea>")
+	require.Contains(t, rec.Body.String(), `value="Mine."`)
 }
 
-func TestAnEarlierVersionSaysWhoSavedItAndWhere(t *testing.T) {
+func TestAnEarlierVersionOfTheInstructions(t *testing.T) {
 	p := newCrewPanel(t, testCrew())
-	code, body := openPage(t, p, "/agents/crew/a-1?version=1")
+	code, body := openPage(t, p, "/agents/a-1/instructions?version=1")
 	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, body, "This is version 1, as robin saved it from the command line")
+	require.Contains(t, body, "These are the instructions of version 1.")
 	require.Contains(t, body, "Read it &lt;b&gt;twice&lt;/b&gt;.")
-	require.Contains(t, body, "Put this version back")
-	require.Contains(t, body, `name="version" value="2"`, "it goes on top of the newest")
-	for _, path := range []string{"/agents/crew/a-1?version=9", "/agents/crew/a-1?version=x", "/agents/crew/a-2"} {
-		code, _ := openPage(t, p, path)
-		require.Equal(t, http.StatusNotFound, code, path)
-	}
+	require.Contains(t, body, `name="version" value="2"`, "saving puts it on top of the newest")
+	require.Contains(t, body, `title="robin, `, "who saved it")
 }
 
 func TestRemovingAnAgent(t *testing.T) {
 	f := testCrew()
 	p := newCrewPanel(t, f)
 	f.refuse = connect.NewError(connect.CodeFailedPrecondition, errors.New("this agent is at work on a card. Stop it there first"))
-	rec := postForm(t, p, "/agents/crew/a-1/remove", url.Values{}, true)
+	rec := postForm(t, p, "/agents/a-1/remove", url.Values{}, true)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	require.Contains(t, rec.Body.String(), "This agent is at work on a card. Stop it there first.")
 
 	f.refuse = nil
-	rec = postForm(t, p, "/agents/crew/a-1/remove", url.Values{}, true)
-	require.Equal(t, "/agents/crew", rec.Header().Get("HX-Redirect"))
+	rec = postForm(t, p, "/agents/a-1/remove", url.Values{}, true)
+	require.Equal(t, "/agents", rec.Header().Get("HX-Redirect"))
 	require.Equal(t, []string{"a-1"}, f.removed)
 
 	f.versions[0].Removed = true
-	_, body := openPage(t, p, "/agents/crew/a-1")
-	require.Contains(t, body, "This agent was removed.")
-	require.Contains(t, body, "crew-fields\" disabled")
+	_, body := openPage(t, p, "/agents/a-1")
+	require.Contains(t, body, "This agent was deleted.")
+	require.NotContains(t, body, "Assign a card")
 }
 
 func TestRefusalsAboutAgentsAreTranslated(t *testing.T) {
@@ -318,7 +386,7 @@ func TestRefusalsAboutAgentsAreTranslated(t *testing.T) {
 func TestASkillIsShownAsText(t *testing.T) {
 	p := newCrewPanel(t, testCrew())
 	_, list := openPage(t, p, "/agents/skills")
-	require.Contains(t, list, "has scripts")
+	require.Contains(t, list, "Has a script")
 	require.Contains(t, list, "Marlow")
 	_, body := openPage(t, p, "/agents/skills/tide-tables")
 	require.Contains(t, body, "prosa runner skills allow tide-tables")
@@ -327,21 +395,22 @@ func TestASkillIsShownAsText(t *testing.T) {
 	require.Contains(t, body, "Reads tide tables.")
 	_, old := openPage(t, p, "/agents/skills/tide-tables?version=1")
 	require.Contains(t, old, "Older.")
-	require.NotContains(t, old, `name="body"`, "an earlier version is only for reading")
+	require.Contains(t, old, "This is version 1.")
+	require.NotContains(t, old, "/tide-tables/edit", "an earlier version is only for reading")
 }
 
 func TestWritingASkill(t *testing.T) {
 	f := testCrew()
 	p := newCrewPanel(t, f)
 	rec := postForm(t, p, "/agents/skills/new", url.Values{"name": {"Release Notes"}, "about": {`Writes "notes": all`}, "body": {"Read the log."}}, false)
-	require.Equal(t, "/agents/skills/release-notes?saved=1", rec.Header().Get("Location"))
+	require.Equal(t, "/agents/skills/release-notes", rec.Header().Get("Location"))
 	require.Equal(t, "owner@example.com", f.stored.AskedBy)
 	s, err := boards.CheckSkill(f.stored.Files)
 	require.NoError(t, err)
 	require.Equal(t, `Writes "notes": all`, s.Description)
 
 	rec = postForm(t, p, "/agents/skills/new", url.Values{"name": {"new"}, "about": {"Makes new things."}, "body": {"Do."}}, false)
-	require.Equal(t, "/agents/skills/New?saved=1", rec.Header().Get("Location"), "its address is not the one of the form")
+	require.Equal(t, "/agents/skills/New", rec.Header().Get("Location"), "its address is not the one of the form")
 
 	f.refuse = connect.NewError(connect.CodeAlreadyExists, errors.New("there is a skill called notes already. Change that one, or use another name"))
 	rec = postForm(t, p, "/agents/skills/new", url.Values{"name": {"notes"}, "about": {"Mine too"}, "body": {"My text."}}, false)
@@ -354,14 +423,14 @@ func TestWritingASkill(t *testing.T) {
 func TestChangingTheTextOfASkillKeepsTheRest(t *testing.T) {
 	f := testCrew()
 	p := newCrewPanel(t, f)
-	rec := postForm(t, p, "/agents/skills/tide-tables", url.Values{"version": {"2"}, "about": {"Reads tides."}, "body": {"Changed."}}, false)
-	require.Equal(t, "/agents/skills/tide-tables?saved=3", rec.Header().Get("Location"))
+	rec := postForm(t, p, "/agents/skills/tide-tables/edit", url.Values{"version": {"2"}, "about": {"Reads tides."}, "body": {"Changed."}}, false)
+	require.Equal(t, "/agents/skills/tide-tables", rec.Header().Get("Location"))
 	require.EqualValues(t, 2, f.stored.Version)
 	require.Equal(t, "---\nname: tide-tables\ndescription: \"Reads tides.\"\nlicense: MIT\n---\n\nChanged.\n", string(f.stored.Files[0].Content))
 	require.True(t, proto.Equal(f.skills[0].Files[1], f.stored.Files[1]))
 
 	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this skill in the meantime. Look at it again before you save"))
-	body := postForm(t, p, "/agents/skills/tide-tables", url.Values{"version": {"1"}, "about": {"Reads tides."}, "body": {"Mine."}}, false).Body.String()
+	body := postForm(t, p, "/agents/skills/tide-tables/edit", url.Values{"version": {"1"}, "about": {"Reads tides."}, "body": {"Mine."}}, false).Body.String()
 	require.Contains(t, body, "\nMine.</textarea>")
 	require.Contains(t, body, "Use it for tides.")
 	require.Contains(t, body, `name="version" value="2"`)
@@ -414,7 +483,7 @@ func TestBringingAFolder(t *testing.T) {
 		[2]string{"up/tides/SKILL.md", main}, [2]string{"up/tides/bin/read", "#!/bin/sh\n"}, [2]string{"up/tides/ref/SKILL.md", "deeper"},
 		[2]string{"up/tides/.git/config", "x"}, [2]string{"up/notes.txt", "beside it"})
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	require.Equal(t, "/agents/skills/tide-tables?saved=3", rec.Header().Get("HX-Redirect"))
+	require.Equal(t, "/agents/skills/tide-tables", rec.Header().Get("HX-Redirect"))
 	var paths []string
 	for _, file := range f.stored.Files {
 		paths = append(paths, file.Path)

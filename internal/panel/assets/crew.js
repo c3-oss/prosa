@@ -30,6 +30,12 @@
   });
   window.addEventListener('pageshow', () => forms().forEach(form => { form.ariaBusy = null; }));
 
+  // --- a skill that goes on or off ----------------------------------------------------
+  document.addEventListener('prosa:sent', ev => {
+    const said = ev.target.matches('.skill-list form') && document.getElementById('switch-said');
+    if (said) said.textContent = ev.detail.get('on') ? t('Saved. {skill} is on.', { skill: ev.target.dataset.name }) : t('Saved. {skill} is off.', { skill: ev.target.dataset.name });
+  });
+
   // --- a folder ------------------------------------------------------------------------
   const most = 1 << 20, mostFiles = 60;
   const brought = new WeakMap(); // by form: [{path, file}]
@@ -101,19 +107,18 @@
     }
   }
 
-  const over = ev => ev.target.closest?.('.sheet')?.querySelector('form[data-bring]');
+  const over = () => document.querySelector('form[data-bring]');
   document.addEventListener('dragover', ev => {
-    const form = ev.dataTransfer?.types.includes('Files') && over(ev);
+    const form = ev.dataTransfer?.types.includes('Files') && over();
     document.querySelectorAll('form[data-bring]').forEach(one => one.classList.toggle('is-over', one === form));
     if (form) ev.preventDefault();
   });
   document.addEventListener('dragleave', ev => { if (!ev.relatedTarget) document.querySelectorAll('.is-over').forEach(form => form.classList.remove('is-over')); });
   document.addEventListener('drop', async ev => {
-    const form = over(ev);
+    const form = over();
     if (!form || !ev.dataTransfer.files.length) return;
     ev.preventDefault();
     form.classList.remove('is-over');
-    form.closest('details')?.setAttribute('open', '');
     const entries = [...ev.dataTransfer.items].map(item => item.webkitGetAsEntry?.()).filter(Boolean), files = [...ev.dataTransfer.files], out = [];
     try {
       for (const entry of entries) await within(entry, '', out);
