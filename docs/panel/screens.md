@@ -218,6 +218,8 @@ What waits for you, the oldest first: questions of agents, permissions, and chan
 to review. The top of every page says how much there is and leads here. Without
 anything it is not there.
 
+![Three things that wait for a decision](screenshots/inbox.png)
+
 - One press answers a question. There is a field for your own words, and **Let the
   agent decide**.
 - A permission shows the whole command. **Always allow** says what it covers.
