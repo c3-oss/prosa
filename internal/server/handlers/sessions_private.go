@@ -63,7 +63,7 @@ func (h *SessionsHandler) SetPrivate(ctx context.Context, req *connect.Request[p
 				return err
 			}
 			if inside && !req.Msg.Private {
-				return refuse(connect.CodeFailedPrecondition, "The session that started this one is Only you. Share that one.")
+				return refuse(connect.CodeFailedPrecondition, "The session that started this one is private. Share that one.")
 			}
 			first, args[0] = `id = $1`, req.Msg.Id
 		}

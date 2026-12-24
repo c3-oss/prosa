@@ -111,6 +111,39 @@ func TestComingBackTakesANewInvitation(t *testing.T) {
 	require.Equal(t, "2", w.one(`SELECT COUNT(*) FROM organization_people op JOIN person_emails e USING (person_id) WHERE e.email = 'nia@example.com'`))
 }
 
+// Somebody who invites a second address of theirs has no way back with it.
+func TestAnInvitationLastsAsLongAsWhoMadeIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ana, rui := panel("ana", "acme"), panel("rui", "acme")
+	waiting := func() string {
+		return w.one(`SELECT COALESCE(string_agg(email, ' ' ORDER BY email), '') FROM invitations`)
+	}
+	role := func(person, role string) {
+		about := strings.TrimSuffix(w.about(ana, person), "}")
+		w.can(ana, organizations+"UpdatePerson", about+`,"role":"`+role+`"}`)
+	}
+	w.can(ana, organizations+"Invite", `{"emails":["kept@example.com"],"role":"admin"}`)
+
+	id, secret := w.invites(rui, "rui@home.example", "")
+	w.can(ana, organizations+"RemovePerson", w.about(ana, "rui"))
+	require.Equal(t, "kept@example.com", waiting())
+	require.JSONEq(t, `{}`, w.look(secret))
+	require.JSONEq(t, `{}`, w.can(itself, organizations+"SignIn", signIn(`"rui@example.com","rui@home.example"`)))
+	w.cannot(panel("rui", ""), organizations+"AnswerInvitation", fmt.Sprintf(`{"id":%q,"accept":true}`, id), "gone")
+	require.Equal(t, "1", w.one(`SELECT COUNT(*) FROM organization_activity WHERE action = 'invitation.withdrawn' AND detail->>'email' = 'rui@home.example'`))
+
+	// The same for a role that may not invite, or not to that role.
+	role("bia", "owner")
+	bia := panel("bia", "acme")
+	w.can(bia, organizations+"Invite", `{"emails":["one@example.com"],"role":"owner"}`)
+	w.can(bia, organizations+"Invite", `{"emails":["two@example.com"],"role":"admin"}`)
+	role("bia", "admin")
+	require.Equal(t, "kept@example.com two@example.com", waiting())
+	role("bia", "member")
+	require.Equal(t, "kept@example.com", waiting())
+}
+
 func TestSigningUp(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -373,19 +373,19 @@ func TestWhoSeesWhat(t *testing.T) {
 	acme := func(name string) who { return panel(name, "acme") }
 	looks := map[string][]look{
 		"Anyone | their own": {{acme("bia"), "bia"}, {acme("bia"), "hidden-bia"}, {acme("ana"), "ana"}, {panel("gil", "other"), "gil-other"}},
-		"Someone in a team | a person of that team, with a rule for figures":  {{acme("bia"), "caio"}, {acme("bia"), "child-caio"}},
-		"Someone in a team | a person of that team, with no rule":             {{acme("hugo"), "rui"}, {acme("hugo"), "child-rui"}},
-		"Someone in a team | a person of that team, with a rule for sessions": {{acme("davi"), "eva"}},
-		"Someone in a team | a person of a team they can see the figures of":  {{acme("davi"), "hugo"}, {acme("davi"), "rui"}},
-		"Someone in a team | a person of a team they can see the sessions of": {{acme("davi"), "bia"}, {acme("davi"), "child-bia"}, {acme("hugo"), "davi"}},
-		"Someone in a team | a person of a team that can see theirs":          {{acme("bia"), "davi"}, {acme("caio"), "davi"}},
+		"Someone in a team | a person of that team, with a rule for usage only":    {{acme("bia"), "caio"}, {acme("bia"), "child-caio"}},
+		"Someone in a team | a person of that team, with no rule":                  {{acme("hugo"), "rui"}, {acme("hugo"), "child-rui"}},
+		"Someone in a team | a person of that team, with a rule for full sessions": {{acme("davi"), "eva"}},
+		"Someone in a team | a person of a team they can see the usage of":         {{acme("davi"), "hugo"}, {acme("davi"), "rui"}},
+		"Someone in a team | a person of a team they can see the sessions of":      {{acme("davi"), "bia"}, {acme("davi"), "child-bia"}, {acme("hugo"), "davi"}},
+		"Someone in a team | a person of a team that can see theirs":               {{acme("bia"), "davi"}, {acme("caio"), "davi"}},
 		"A member | an owner":                                                    {{acme("davi"), "ana"}},
 		"Someone in no team | anyone else":                                       {{acme("gil"), "bia"}, {acme("gil"), "ana"}},
 		"An owner | anyone else in the organization":                             {{acme("ana"), "bia"}, {acme("ana"), "child-bia"}, {acme("ana"), "gil"}, {acme("ana"), "eva"}},
 		"An admin | anyone else in the organization":                             {{acme("rui"), "bia"}, {acme("rui"), "ana"}, {acme("rui"), "hugo"}},
 		"An admin in a team | a person of a team they can see the sessions of":   {{acme("rui"), "davi"}},
-		"Anyone who may see sessions | one marked Only you":                      {{acme("davi"), "hidden-bia"}, {acme("davi"), "hidden-eva"}},
-		"An owner | one marked Only you":                                         {{acme("ana"), "hidden-bia"}},
+		"Anyone who may see sessions | a private one":                            {{acme("davi"), "hidden-bia"}, {acme("davi"), "hidden-eva"}},
+		"An owner | a private one":                                               {{acme("ana"), "hidden-bia"}},
 		"Someone who left | anyone, themselves included":                         {{acme("eva"), "davi"}, {acme("eva"), "eva"}, {device("eva"), "eva"}, {app("eva"), "eva"}},
 		"Anyone who saw their sessions | a person who left":                      {{acme("davi"), "eva"}},
 		"An owner | anyone in another organization":                              {{acme("ana"), "fay"}, {acme("ana"), "gil-other"}, {panel("fay", "other"), "bia"}, {panel("fay", "acme"), "bia"}},
@@ -403,6 +403,7 @@ func TestWhoSeesWhat(t *testing.T) {
 	require.NoError(t, err)
 	_, table, found := strings.Cut(string(doc), "| Who looks | At whose session | They see |\n|---|---|---|\n")
 	require.True(t, found)
+	levels := map[string]string{"none": "nothing", "usage only": "figures", "full sessions": "sessions"}
 	rows := 0
 	for line := range strings.Lines(table) {
 		cells := strings.Split(strings.Trim(line, "| \n"), " | ")
@@ -421,11 +422,11 @@ func TestWhoSeesWhat(t *testing.T) {
 					if told != "nothing" && seen != "sessions" {
 						seen = told
 					}
-					want, status := l.expected(procedure, cells[2])
+					want, status := l.expected(procedure, levels[cells[2]])
 					require.Equal(t, want, told, "%s: %v at %s", procedure, l.as, l.tag)
 					require.Equal(t, []int{status}, statuses, "%s: %v at %s", procedure, l.as, l.tag)
 				}
-				require.Equal(t, cells[2], seen, "%v at %s", l.as, l.tag)
+				require.Equal(t, levels[cells[2]], seen, "%v at %s", l.as, l.tag)
 			})
 		}
 	}

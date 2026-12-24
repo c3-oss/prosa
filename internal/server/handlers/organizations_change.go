@@ -463,7 +463,7 @@ func (h *OrganizationsHandler) WithdrawInvitation(ctx context.Context, req *conn
 		err := c.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 AND organization_id = $2 AND (role <> 'owner' OR $3) RETURNING email`,
 			req.Msg.Id, c.caller.Organization, c.caller.Role == auth.RoleOwner).Scan(&email)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return refuse(connect.CodeNotFound, "This invitation is gone, or only an owner can withdraw it.")
+			return refuse(connect.CodeNotFound, "This invitation is gone, or only an owner can cancel it.")
 		}
 		if err != nil {
 			return err
@@ -505,6 +505,9 @@ func (h *OrganizationsHandler) UpdatePerson(ctx context.Context, req *connect.Re
 			if _, err := c.Exec(ctx, `UPDATE organization_people SET role = $3 WHERE organization_id = $1 AND person_id = $2`, c.caller.Organization, person, req.Msg.Role); err != nil {
 				return err
 			}
+			if err := c.dropInvitationsBy(ctx, person, req.Msg.Role); err != nil {
+				return err
+			}
 			if err := c.log(ctx, "role.changed", "person", m.name, "role", req.Msg.Role, "before", m.role); err != nil {
 				return err
 			}
@@ -542,6 +545,22 @@ func (c change) dropInvitations(ctx context.Context, person string) error {
 	return err
 }
 
+// dropInvitationsBy takes back those a person made and could not make any more, as
+// what they are now: nothing, after they left.
+func (c change) dropInvitationsBy(ctx context.Context, person, role string) error {
+	emails, err := collect(ctx, c.Tx, pgx.RowTo[string], `DELETE FROM invitations WHERE organization_id = $1 AND invited_by = $2
+		AND ($3 NOT IN ('owner', 'admin') OR ($3 = 'admin' AND role = 'owner')) RETURNING email`, c.caller.Organization, person, role)
+	if err != nil {
+		return err
+	}
+	for _, email := range emails {
+		if err := c.log(ctx, "invitation.withdrawn", "email", email); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // leave ends the access of a person. Their sessions and teams stay, so that the
 // sessions stay visible to those who saw them.
 func (c change) leave(ctx context.Context, person string) error {
@@ -555,6 +574,9 @@ func (c change) leave(ctx context.Context, person string) error {
 		if _, err := c.Exec(ctx, q, c.caller.Organization, person); err != nil {
 			return err
 		}
+	}
+	if err := c.dropInvitationsBy(ctx, person, ""); err != nil {
+		return err
 	}
 	return c.dropInvitations(ctx, person)
 }
@@ -647,7 +669,7 @@ func (c change) team(ctx context.Context, id, read string) (string, error) {
 		return "", refuse(connect.CodeNotFound, "This team is gone.")
 	}
 	if err == nil && version != read {
-		err = refuse(connect.CodeAborted, "Someone else has just changed the team {team}, or a rule about it. This is how it is now.", "team", name)
+		err = refuse(connect.CodeAborted, "Someone else has just changed the team {team}, or what it sees. This is how it is now.", "team", name)
 	}
 	return name, err
 }
@@ -752,11 +774,8 @@ func (c change) setAccess(ctx context.Context, viewer, seen, level, read string)
 	if before == level {
 		return nil
 	}
-	if read == "" && before != "" {
-		return refuse(connect.CodeAlreadyExists, "There is already a line about these teams. Change it there.")
-	}
 	if read != before {
-		return refuse(connect.CodeAborted, "Someone else has just changed this rule. This is how the rules are now.")
+		return refuse(connect.CodeAborted, "Someone else has just changed what {viewer} sees of {seen}. This is how it is now.", "viewer", viewerName, "seen", seenName)
 	}
 	if level == "" {
 		_, err = c.Exec(ctx, `DELETE FROM team_access WHERE viewer_team = $1 AND seen_team = $2`, viewer, seen)

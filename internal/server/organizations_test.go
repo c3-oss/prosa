@@ -859,11 +859,11 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 
 	// A rule that was taken away does not come back as a smaller one.
 	w.can(ana, organizations+"SetAccess", w.rule("platform", "payments", "", "sessions"))
-	w.cannot(rui, organizations+"SetAccess", w.rule("platform", "payments", "figures", "sessions"), "changed this rule")
+	w.cannot(rui, organizations+"SetAccess", w.rule("platform", "payments", "figures", "sessions"), "has just changed what")
 	require.Equal(t, "nothing", w.told(panel("davi", "acme"), "bia"))
 	w.can(rui, organizations+"SetAccess", w.rule("platform", "payments", "figures", ""))
 	// Nor does a new one replace what was decided meanwhile.
-	w.cannot(ana, organizations+"SetAccess", w.rule("platform", "payments", "sessions", ""), "already a line")
+	w.cannot(ana, organizations+"SetAccess", w.rule("platform", "payments", "sessions", ""), "has just changed what")
 	require.Equal(t, "figures", w.told(panel("davi", "acme"), "bia"))
 
 	// A team that is deleted is the one that was read, with its rules.
