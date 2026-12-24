@@ -32,7 +32,7 @@ async function person(side, name, [width, height]) {
       await settle();
     },
     async press(key) {
-      const text = key === 'Enter' ? '\r' : undefined;
+      const text = key === 'Enter' ? '\r' : key.length === 1 ? key : undefined;
       for (const type of ['keyDown', 'keyUp']) await say('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key], text: type === 'keyDown' ? text : undefined });
       await settle();
     },
@@ -118,6 +118,27 @@ const flows = {
     await p.press('ArrowDown');
     await p.press('Enter');
     await p.is('Enter takes the next one', `!document.querySelector('.pick-pop') && ${value} !== ${JSON.stringify(first)}`);
+    // Safari gives a pressed button no focus.
+    await p.run(`document.activeElement.blur(); document.querySelector('.gal-box .pick-open').addEventListener('mousedown', ev => ev.preventDefault())`);
+    const second = await p.run(value);
+    await p.click('.gal-box .pick-open');
+    await p.press('ArrowDown');
+    await p.press('Enter');
+    await p.is('the keys reach the list after a press without focus', `!document.querySelector('.pick-pop') && ${value} !== ${JSON.stringify(second)}`);
+  },
+  async 'a long dropdown on a tablet with a keyboard'(p) {
+    await p.open('/design/dropdown');
+    await p.run(`window.matchMedia = () => ({ matches: false }); // no hover
+      const long = [...document.querySelectorAll('.gal-box .pick select')].find(one => one.options.length > 10);
+      long.options[3].label = 'a-name-that-goes-on-'.repeat(12);
+      long.closest('.pick').id = 'long'`);
+    await p.click('#long .pick-open');
+    await p.is('a tap leaves the focus on the button', `document.activeElement.matches('#long .pick-open')`);
+    await p.is('a long name wraps', `(() => { const pop = document.querySelector('.pick-pop'), list = pop.querySelector('.menu-list'), at = pop.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && list.scrollWidth <= list.clientWidth; })()`);
+    for (const letter of 'st') await p.press(letter);
+    await p.is('letters go to the find box', `document.activeElement.matches('.pick-find') && document.activeElement.value === 'st'`);
+    await p.press('Enter');
+    await p.is('and lead to an option', `!document.querySelector('.pick-pop') && /st/.test(document.querySelector('#long select').value)`);
   },
 };
 
