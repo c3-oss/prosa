@@ -281,7 +281,7 @@ func (r *Runner) take(ctx context.Context, o *prosav1.RunOrder) bool {
 				r.Log.Error("a decision about a card has to wait", "card", o.Card.Card, "err", err)
 				return false
 			}
-			return c.settle(ctx, o.Kind, o.AskedBy)
+			return c.settle(ctx, o.Kind, o.AskedBy, o.Key)
 		}
 		return true
 	}

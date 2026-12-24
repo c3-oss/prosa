@@ -240,7 +240,7 @@ func TestACardAfterTheRunnerWasKilled(t *testing.T) {
 	rec = cardRecord{}
 	require.NoError(t, json.Unmarshal(body, &rec))
 	require.Empty(t, rec.Writer)
-	require.NoError(t, half(t.Context(), rec.Work, runs.OrderKeep))
+	require.NoError(t, half(t.Context(), &rec.Work, runs.OrderKeep))
 	copied := rec.Work.Copy
 	require.NoError(t, os.Remove(filepath.Join(copied, ".git"))) // it was going away
 	rec.Order, rec.Work.Settled = runs.OrderKeep, true
@@ -329,6 +329,50 @@ func TestAFolderThatBecomesAProjectGetsACopy(t *testing.T) {
 	require.EqualValues(t, 1, l.waitCard("shop/1", review(runs.ReviewOpen)).Work.FilesChanged)
 	require.NoFileExists(t, filepath.Join(l.repo, "c.txt"))
 	l.repo = shop
+}
+
+func TestAKeepOfACardThatWasCutOffStaysWithItsBranch(t *testing.T) {
+	for name, merged := range map[string]bool{"after the merge": true, "before the merge": false} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t, nil)
+			l.git("branch", "other")
+			l.give("shop/1", "builder001", "Builder", runs.Edit, "write b.txt two")
+			l.waitCard("shop/1", review(runs.ReviewOpen))
+			l.wait("builder001", in(runs.Done))
+			l.stop()
+			file := filepath.Join(l.home, "prosa", "runner", "cards", "shop-1.json")
+			body, err := os.ReadFile(file)
+			require.NoError(t, err)
+			var rec cardRecord
+			require.NoError(t, json.Unmarshal(body, &rec))
+			was := l.git("rev-parse", "main")
+			require.NoError(t, half(t.Context(), &rec.Work, runs.OrderKeep))
+			if !merged {
+				l.git("reset", "-q", "--hard", was)
+			}
+			l.git("switch", "-q", "other")
+			rec.Order, rec.Decided, rec.Reported = runs.OrderKeep, "c77", false
+			require.NoError(t, writeJSON(file, rec))
+			l.start()
+			if merged {
+				require.Empty(t, l.waitCard("shop/1", review(runs.ReviewKept)).Work.Problem)
+				require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+				return
+			}
+			got := l.waitCard("shop/1", func(w *prosav1.CardWork) bool { return strings.Contains(w.Problem, "was on main when this began") })
+			require.Equal(t, runs.ReviewOpen, got.Work.Review)
+			l.s.mu.Lock()
+			l.s.orders = append(l.s.orders, &prosav1.RunOrder{Key: "c77", Kind: runs.OrderKeep, AskedBy: "Marlow", Card: &prosav1.CardWork{Card: "shop/1", Title: "Show the hours"}})
+			l.s.mu.Unlock()
+			require.Eventually(t, func() bool { l.s.mu.Lock(); defer l.s.mu.Unlock(); return len(l.s.orders) == 0 }, 10*time.Second, 20*time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
+			require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+			l.decide("shop/1", runs.OrderKeep)
+			l.waitCard("shop/1", review(runs.ReviewKept))
+			require.FileExists(t, filepath.Join(l.repo, "b.txt"))
+			require.Equal(t, was, l.git("rev-parse", "main"))
+		})
+	}
 }
 
 func TestTheLimitOnACard(t *testing.T) {

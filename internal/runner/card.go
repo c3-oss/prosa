@@ -51,7 +51,8 @@ type cardRecord struct {
 	Removed int32 `json:"removed"`
 
 	Problem  string `json:"problem,omitempty"`
-	Order    string `json:"order,omitempty"` // to keep, branch or discard, not done yet
+	Order    string `json:"order,omitempty"`   // to keep, branch or discard, not done yet
+	Decided  string `json:"decided,omitempty"` // the last of these orders that was taken, by its key
 	Reported bool   `json:"reported"`
 }
 
@@ -358,10 +359,11 @@ func (c *card) push(ctx context.Context) {
 
 // settle does what a person decided about the changes of the card. It reports
 // whether the server can forget the order.
-func (c *card) settle(ctx context.Context, order, by string) bool {
+func (c *card) settle(ctx context.Context, order, by, key string) bool {
 	c.mu.Lock()
-	if c.settling {
+	if c.settling || key != "" && c.rec.Decided == key {
 		c.mu.Unlock()
+		c.push(ctx) // the server may not know yet how it went
 		return true
 	}
 	if c.rec.Writer != "" || c.readers > 0 {
@@ -382,9 +384,10 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 		c.push(ctx)
 		return ok
 	}
-	c.settling, c.rec.Order, c.rec.Problem = true, order, ""
+	was := c.rec.Decided
+	c.settling, c.rec.Order, c.rec.Problem, c.rec.Decided = true, order, "", orElse(key, was)
 	if c.save() != nil {
-		c.settling, c.rec.Order = false, ""
+		c.settling, c.rec.Order, c.rec.Decided = false, "", was
 		c.mu.Unlock()
 		return false
 	}
@@ -404,11 +407,11 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 		c.git.Lock()
 		review, err := "", refused
 		if err == nil {
-			review, err = rec.Work.settle(context.WithoutCancel(ctx), order, rec.Title, func() {
+			review, err = rec.Work.settle(context.WithoutCancel(ctx), order, rec.Title, func(w workspace) error {
 				c.mu.Lock()
-				c.rec.Work.Settled = true
-				_ = c.save()
-				c.mu.Unlock()
+				defer c.mu.Unlock()
+				c.rec.Work = w
+				return c.save()
 			})
 		}
 		c.git.Unlock()
@@ -419,7 +422,8 @@ func (c *card) settle(ctx context.Context, order, by string) bool {
 		c.mu.Lock()
 		c.settling, c.rec.Order, c.rec.Reported = false, "", false
 		if err != nil {
-			c.rec.Problem, c.rec.Work.Settled = sentence(err), false
+			c.rec.Problem, c.rec.Work = sentence(err), rec.Work
+			c.rec.Work.Settled, c.rec.Work.Onto, c.rec.Work.At = false, "", ""
 		} else {
 			c.rec.Review, c.rec.Work = review, workspace{}
 			if review != runs.ReviewBranched {
@@ -452,7 +456,7 @@ func (r *Runner) recoverCards(ctx context.Context, mine func(run string) bool) {
 			c.out(rec.Writer)
 		}
 		if rec.Order != "" {
-			c.settle(ctx, rec.Order, "")
+			c.settle(ctx, rec.Order, "", "")
 			continue
 		}
 		if !rec.Reported {
