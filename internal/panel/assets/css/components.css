@@ -754,6 +754,51 @@
   }
 }
 
+/* What something is set to, line by line. */
+.value-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 190px) minmax(0, 1fr) auto;
+  gap: 0 20px;
+  align-items: center;
+  min-height: 54px;
+  padding-block: 8px;
+}
+
+.value-row + .value-row {
+  border-top: 1px solid var(--divider);
+}
+
+.value-row dt {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.value-row dd {
+  overflow-wrap: anywhere;
+}
+
+.value-row small {
+  display: block;
+}
+
+.value-end {
+  margin-right: -14px;
+}
+
+@media (max-width: 760px) {
+  .value-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .value-row > * {
+    grid-column: 1;
+  }
+
+  .value-row .value-end {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+
 /* Name and explanation on the left, the control on the right. */
 .setting {
   display: flex;

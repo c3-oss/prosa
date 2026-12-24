@@ -506,6 +506,22 @@ form > .problem {
   gap: 2px 4px;
 }
 
+/* Tabs with an action at the end. */
+.tabs-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.tabs-line > .tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.tabs-line > .btn {
+  flex: none;
+}
+
 .tab {
   display: inline-flex;
   align-items: center;
@@ -812,6 +828,61 @@ a.menu-option {
   cursor: default;
 }
 
+.pick-face {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 6px;
+  display: flex;
+  pointer-events: none;
+}
+
+.pick-face ~ select {
+  padding-left: 38px;
+}
+
+.pick-face > .avatar,
+.pick-pop .avatar {
+  --size: 24px;
+}
+
+.pick-pop:has(.avatar) {
+  min-width: max(var(--wide), min(300px, 100vw - 16px));
+}
+
+.pick-pop small {
+  display: block;
+  font-weight: var(--w-regular);
+}
+
+.chooser {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Only the face, for a card. */
+.chooser.is-face .pick {
+  width: 32px;
+  height: 32px;
+}
+
+.chooser.is-face .pick > :is(select, .i) {
+  opacity: 0;
+}
+
+.chooser.is-face .pick-face {
+  inset: 0;
+}
+
+.chooser.is-face .pick-face > .avatar {
+  --size: 32px;
+}
+
+.chooser.is-face .pick-open:is(:hover, [aria-expanded="true"]) {
+  outline: 2px solid var(--text-3);
+  outline-offset: 1px;
+}
+
 .pick-pop {
   position: fixed;
   inset: var(--y) auto auto var(--x);
@@ -838,7 +909,7 @@ a.menu-option {
   max-height: none;
 }
 
-.pick-pop .menu-option > span {
+.pick-pop .menu-option > span:not(.avatar) {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1179,6 +1250,11 @@ a.menu-option {
   .tabs > *,
   .named > * {
     flex: none;
+  }
+
+  .tabs-line > .tabs {
+    margin-right: 0;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
   }
 
   /* The four menus share the width. A chosen value takes what it needs. */
