@@ -719,6 +719,7 @@ var esES = &Locale{
 		"Show more":                                            "Mostrar más",
 		"Saved // a run, for later":                            "Guardada",
 		"Up next // a run":                                     "A continuación",
+		"Busy // an agent, on another card or waiting for you": "Ocupado",
 		"Working // a run":                                     "Trabajando",
 		"Needs you // a run":                                   "Te necesita",
 		"To review // the changes of a run":                    "Por revisar",

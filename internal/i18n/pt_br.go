@@ -711,6 +711,7 @@ var ptBR = &Locale{
 		"Show more":                                            "Mostrar mais",
 		"Saved // a run, for later":                            "Salva",
 		"Up next // a run":                                     "A seguir",
+		"Busy // an agent, on another card or waiting for you": "Ocupado",
 		"Working // a run":                                     "Trabalhando",
 		"Needs you // a run":                                   "Precisa de você",
 		"To review // the changes of a run":                    "Para revisar",

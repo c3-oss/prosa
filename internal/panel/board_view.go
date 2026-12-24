@@ -361,7 +361,7 @@ func agentOptions(l *i18n.Locale, crew []*prosav1.Agent, turn map[string]int) []
 	for _, a := range crew {
 		o := chooserOption{Value: a.Id, Label: a.Name, Note: a.About, Face: faceOf(a.Face, a.RunsOn), Turn: turn[a.Id]}
 		if a.Working > 0 {
-			o.Tag = l.T("Working // a run")
+			o.Tag = l.T("Busy // an agent, on another card or waiting for you")
 		}
 		out = append(out, o)
 	}

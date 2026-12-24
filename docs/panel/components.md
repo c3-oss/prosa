@@ -558,9 +558,9 @@ scripts.
 ## Faces
 
 An agent that somebody made is one of twelve drawings on one of eight chart colors, with
-the mark of what it runs on in the corner. It is an avatar like that of a person, and
-follows its rules for size and Shape. The name always stands beside it, or is the name
-of the control that it is in.
+the mark of what it runs on in the corner. It has the sizes of the avatar of a person. In
+Round its corners are round, but it is no circle, so that the ears stay whole. The name
+always stands beside it, or is the name of the control that it is in.
 
 - `crew-who` has the drawing and the color to choose, as radio buttons, so the arrow
   keys move through them.

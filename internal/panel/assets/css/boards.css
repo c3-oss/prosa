@@ -265,8 +265,8 @@
   align-items: center;
   min-height: 32px;
   margin-inline: -4px;
-  padding: 5px 9px;
-  border-radius: var(--radius-small);
+  padding: 5px 10px;
+  border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
   font-size: var(--text-sm);
