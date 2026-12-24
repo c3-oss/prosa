@@ -28,12 +28,14 @@ func (l *lab) give(card, id, agent, freedom, prompt string, skills ...*prosav1.K
 	})
 }
 
-func (l *lab) decide(card, kind string) string {
+func (l *lab) decide(card, kind string) string { return l.decideOnto(card, kind, "") }
+
+func (l *lab) decideOnto(card, kind, branch string) string {
 	l.next++
 	key := "c" + strconv.FormatInt(l.next, 10)
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
-	l.s.orders = append(l.s.orders, &prosav1.RunOrder{Key: key, Kind: kind, AskedBy: "Marlow", Card: &prosav1.CardWork{Card: card, Title: "Show the hours"}})
+	l.s.orders = append(l.s.orders, &prosav1.RunOrder{Key: key, Kind: kind, Onto: branch, AskedBy: "Marlow", Card: &prosav1.CardWork{Card: card, Title: "Show the hours"}})
 	return key
 }
 
@@ -373,6 +375,33 @@ func TestAKeepOfACardThatWasCutOffStaysWithItsBranch(t *testing.T) {
 			require.Equal(t, was, l.git("rev-parse", "main"))
 		})
 	}
+}
+
+func TestAMergeOfACardThatFailsLeavesEverythingAsItWas(t *testing.T) {
+	l := newLab(t, nil)
+	l.git("branch", "other")
+	l.give("shop/1", "builder001", "Builder", runs.Edit, "write a.txt theirs")
+	l.wait("builder001", in(runs.Done))
+	work := l.waitCard("shop/1", review(runs.ReviewOpen)).Work
+	fails := func(branch, says string) {
+		t.Helper()
+		was := []string{l.git("rev-parse", "main"), l.git("rev-parse", "other"), l.git("rev-parse", work.Branch), l.git("status", "--porcelain", "--branch"), l.git("show", "HEAD:a.txt")}
+		l.decideOnto("shop/1", runs.OrderKeep, branch)
+		got := l.waitCard("shop/1", func(w *prosav1.CardWork) bool { return strings.Contains(w.Problem, says) }).Work
+		require.Equal(t, runs.ReviewOpen, got.Review, "it still waits for a decision")
+		require.Equal(t, work.FilesChanged, got.FilesChanged)
+		require.Equal(t, was, []string{l.git("rev-parse", "main"), l.git("rev-parse", "other"), l.git("rev-parse", work.Branch), l.git("status", "--porcelain", "--branch"), l.git("show", "HEAD:a.txt")})
+	}
+	l.git("switch", "-q", "other")
+	fails("main", "is on other now, and you chose to merge into main")
+	l.write("a.txt", "mine\n")
+	l.git("commit", "-qam", "mine")
+	fails("other", "changed in the same places")
+
+	l.git("switch", "-q", "main")
+	l.decideOnto("shop/1", runs.OrderKeep, "main")
+	l.waitCard("shop/1", review(runs.ReviewKept))
+	require.Equal(t, "theirs", l.git("show", "main:a.txt"))
 }
 
 func TestTheLimitOnACard(t *testing.T) {

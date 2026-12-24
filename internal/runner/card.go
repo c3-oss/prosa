@@ -359,7 +359,7 @@ func (c *card) push(ctx context.Context) {
 
 // settle does what a person decided about the changes of the card. It reports
 // whether the server can forget the order.
-func (c *card) settle(ctx context.Context, order, by, key string) bool {
+func (c *card) settle(ctx context.Context, order, onto, by, key string) bool {
 	c.mu.Lock()
 	if c.settling || key != "" && c.rec.Decided == key {
 		c.mu.Unlock()
@@ -369,6 +369,9 @@ func (c *card) settle(ctx context.Context, order, by, key string) bool {
 	if c.rec.Writer != "" || c.readers > 0 {
 		c.mu.Unlock()
 		return false
+	}
+	if key != "" { // or else it goes on with what was decided before
+		c.rec.Work.Want = onto
 	}
 	rec := c.rec
 	if rec.Review != runs.ReviewOpen || rec.Work.Copy == "" {
@@ -423,7 +426,7 @@ func (c *card) settle(ctx context.Context, order, by, key string) bool {
 		c.settling, c.rec.Order, c.rec.Reported = false, "", false
 		if err != nil {
 			c.rec.Problem, c.rec.Work = sentence(err), rec.Work
-			c.rec.Work.Settled, c.rec.Work.Onto, c.rec.Work.At = false, "", ""
+			c.rec.Work.Settled, c.rec.Work.Onto, c.rec.Work.At, c.rec.Work.Want = false, "", "", ""
 		} else {
 			c.rec.Review, c.rec.Work = review, workspace{}
 			if review != runs.ReviewBranched {
@@ -456,7 +459,7 @@ func (r *Runner) recoverCards(ctx context.Context, mine func(run string) bool) {
 			c.out(rec.Writer)
 		}
 		if rec.Order != "" {
-			c.settle(ctx, rec.Order, "", "")
+			c.settle(ctx, rec.Order, "", "", "")
 			continue
 		}
 		if !rec.Reported {
