@@ -764,7 +764,7 @@ div.line:not(.line-heads):hover {
 
   .line-what {
     display: flex;
-    flex: 1 0 calc(100% - var(--when) - 12px);
+    flex: 1 0 0; /* stays beside a time that is longer than its column */
     gap: 10px;
     align-items: baseline;
   }
@@ -908,9 +908,14 @@ div.line:not(.line-heads):hover {
   color: var(--text-1);
 }
 
+/* Below the titles. */
 .day-rest {
-  padding: 4px 0 2px 54px;
+  padding: 4px 0 2px calc(var(--w-clock) + 12px);
   font-size: var(--text-sm);
+}
+
+.day-rest .link-btn {
+  text-align: left;
 }
 
 .days-more {

@@ -214,7 +214,7 @@ func dayHeading(l *i18n.Locale, day time.Time, given bool) string {
 }
 
 // dayFormFields carries the page's state through the form that picks a day.
-// dayPick is the control that opens the browser's date picker.
+// dayPick is the control that opens a calendar.
 type dayPick struct {
 	Name, Value, Max string
 	Hidden           []hiddenField

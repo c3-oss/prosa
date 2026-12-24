@@ -49,7 +49,7 @@
   flex: 1 0 100%;
 }
 
-/* What finds a day: the calendar of the browser and the map of the year. */
+/* What finds a day: a calendar and the map of the year. */
 .day-tools,
 .day-bar {
   display: flex;
@@ -62,34 +62,6 @@
 .day-tools {
   gap: 8px;
   justify-content: space-between;
-}
-
-[data-fold] {
-  gap: 8px;
-}
-
-[data-fold][aria-expanded="true"] .i-chevron {
-  transform: rotate(180deg);
-}
-
-/* The field stays behind the button, where the browser opens its calendar. */
-.day-pick {
-  position: relative;
-  display: flex;
-  gap: 8px;
-}
-
-.day-pick:not(.is-plain) [type="date"] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.day-pick .btn {
-  position: relative;
-  gap: 8px;
 }
 
 /* The year stands beside the log and runs the same way: the latest week on

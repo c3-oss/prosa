@@ -105,7 +105,7 @@
         <div class="pair pair-wide-left">
           <section class="sheet">
             {{template "sheet-head" (list (t "Projects"))}}
-            <div class="project-list" data-by="sessions" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .Projects}}{{template "project-row" .}}{{end}}</div>
+            {{template "projects-list" .Projects}}
             {{if .MoreProjects}}<p class="note"><a href="{{.ProjectsURL}}">{{n .MoreProjects "{n} more project|{n} more projects"}}</a></p>{{end}}
           </section>
           <div class="stack">

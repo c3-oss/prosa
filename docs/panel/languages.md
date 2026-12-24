@@ -27,6 +27,8 @@ These stay as they are:
   profiles;
 - commands, paths, and the names of agents, tools and models;
 - the badges `goal`, `workflow`, `ralph` and `orch`, which name what ran;
+- what the [gallery of parts](design-system.md) says about a part, which is
+  documentation. The examples in it are translated;
 - themes with a name of their own: Atlas, Nord, Solarized, Dracula, Gruvbox.
 
 **The CLI stays in English.** Agents and scripts read its output, and one

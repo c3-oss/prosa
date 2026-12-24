@@ -13,7 +13,7 @@
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">{{t "Open project page"}}</a>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{rich "{subagents} not listed. [List them too]({url})" "subagents" .Subagents "url" .SubagentsURL}}</p>{{end}}
         {{if .GroupURL}}<p class="note">{{if .Own}}{{rich "Subagents are listed too. [Only sessions you started]({url})" "url" .GroupURL}}{{else}}{{rich "Subagents are listed too. [Only sessions a person started]({url})" "url" .GroupURL}}{{end}}</p>{{end}}
-        {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t "Sort by device"}}{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</p>{{end}}
+        {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t "Sort by device"}}{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{template "sort-arrow" .Arrow}}</p>{{end}}
         <form class="search" method="get" action="/sessions" role="search">
           <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
                  aria-label="{{t "Search sessions"}}" placeholder="{{t "Search sessions…"}}" enterkeyhint="search"><kbd aria-hidden="true">/</kbd></span>
@@ -25,7 +25,7 @@
     </header>
 
     <div class="session-feed{{if .OnePlace}} is-one-place{{end}}{{if not .ByDay}} is-dated{{end}}">
-      {{if .Sessions}}<div class="line line-heads">{{range .Heads}}{{if .URL}}<a class="{{.Class}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{or .Title (t "Sort by this")}}">{{.Label}}{{if eq .Arrow "up"}}{{template "i-up"}}{{else if eq .Arrow "down"}}{{template "i-down"}}{{end}}</a>{{else}}<span class="{{.Class}}">{{.Label}}</span>{{end}}{{end}}</div>{{end}}
+      {{if .Sessions}}<div class="line line-heads">{{range .Heads}}{{if .URL}}<a class="{{.Class}}" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{or .Title (t "Sort by this")}}">{{.Label}}{{template "sort-arrow" .Arrow}}</a>{{else}}<span class="{{.Class}}">{{.Label}}</span>{{end}}{{end}}</div>{{end}}
       {{$lastDay := ""}}
       {{range .Sessions}}
         {{if and .Day (ne .Day $lastDay)}}

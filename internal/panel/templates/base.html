@@ -17,10 +17,12 @@
   <script defer src="{{assetPath "feedback.js"}}"></script>
   <script defer src="{{assetPath "widgets.js"}}"></script>
   <script defer src="{{assetPath "select.js"}}"></script>
+  <script defer src="{{assetPath "fields.js"}}"></script>
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
-  {{if eq .Nav "home"}}<script defer src="{{assetPath "calendar.js"}}"></script>{{end}}
+  {{if or (eq .Nav "home") (eq .Nav "design")}}<script defer src="{{assetPath "calendar.js"}}"></script><script defer src="{{assetPath "day.js"}}"></script>{{end}}
   <script defer src="{{assetPath "transcript.js"}}"></script>
+  {{if eq .Nav "design"}}<link rel="stylesheet" href="{{assetPath "css/gallery.css"}}"><script defer src="{{assetPath "gallery.js"}}"></script>{{end}}
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
 </head>
 <body>

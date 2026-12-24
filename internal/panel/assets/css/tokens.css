@@ -38,7 +38,7 @@
    "Dec 21, 10:24 PM", "1h 36min", "617,7 mil", "~US$ 22,81", "Last active".
    A new language starts with room for all of these. */
 :root {
-  --w-clock: 62px;
+  --w-clock: 63px;
   --w-stamp: 122px;
   --w-length: 62px;
   --w-amount: 62px;
@@ -47,6 +47,7 @@
 }
 
 :root:lang(en) {
+  --w-clock: 62px;
   --w-length: 56px;
   --w-amount: 56px;
   --w-money: 60px;
@@ -56,6 +57,11 @@
 :root:is(:lang(pt), :lang(es)) {
   --w-clock: 42px;
   --w-stamp: 116px;
+}
+
+/* Round writes wider. */
+:root[data-shape="round"]:lang(en) {
+  --w-clock: 63px;
 }
 
 /* Shape sets corners, gaps and the typeface, apart from the theme's colors. */
