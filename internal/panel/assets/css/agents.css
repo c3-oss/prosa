@@ -121,6 +121,11 @@
   grid-column: 2;
 }
 
+.run-freedom .note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .run-freedom .is-off {
   color: var(--text-2);
   cursor: default;

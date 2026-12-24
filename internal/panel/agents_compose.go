@@ -60,7 +60,7 @@ type optionGroup struct {
 type option struct {
 	Value, Label, Note string
 	Selected, Disabled bool
-	How                template.HTML // what to do about one that is not allowed
+	More               template.HTML // how to allow this one and those after it
 }
 
 // runSource is the session that a run goes on with.
@@ -410,29 +410,31 @@ func freedoms(l *i18n.Locale, agent, where string, m *prosav1.Machine, chosen st
 	}
 	for i := range out {
 		out[i].Selected = out[i].Value == chosen
-		out[i].allowOn(l, m)
 	}
+	onlyWhat(l, m, out)
 	return out
 }
 
-// allowOn turns a freedom off that the machine does not allow, and says how to
-// change that.
-func (o *option) allowOn(l *i18n.Locale, m *prosav1.Machine) {
-	if runs.Within(o.Value, m.MaxFreedom) {
-		return
-	}
-	o.Disabled, o.Note = true, ""
-	o.How = l.Rich("Not allowed on {machine}. To change that, run there: `prosa runner on --freedom {freedom}`", "machine", m.Name, "freedom", o.Value)
-}
-
-// notThere says about the first freedom that a machine does not allow how to get it.
-func notThere(l *i18n.Locale, m *prosav1.Machine) template.HTML {
-	for _, f := range []string{runs.Edit, runs.Full} {
-		if !runs.Within(f, m.MaxFreedom) {
-			return l.Rich("*{freedom}* is not allowed on {machine}. To change that, run there: `prosa runner on --freedom {value}`", "freedom", freedomName(l, f), "machine", m.Name, "value", f)
+// onlyWhat turns off the freedoms that the machine does not allow.
+func onlyWhat(l *i18n.Locale, m *prosav1.Machine, out []option) {
+	more := allowMore(l, m)
+	for i := range out {
+		if !runs.Within(out[i].Value, m.MaxFreedom) {
+			out[i].Disabled, out[i].Note, out[i].More = true, l.T("Not allowed on {machine}.", "machine", m.Name), more
+			more = ""
 		}
 	}
-	return ""
+}
+
+// allowMore says how to let agents do more on a machine that does not allow all.
+func allowMore(l *i18n.Locale, m *prosav1.Machine) template.HTML {
+	switch m.MaxFreedom {
+	case runs.Full:
+		return ""
+	case runs.Edit:
+		return l.Rich("To allow *Full* on {machine}, run there: `prosa runner on --freedom full`", "machine", m.Name)
+	}
+	return l.Rich("To allow *Edit* on {machine}, run there: `prosa runner on --freedom edit`. For *Full*, end it with `full`.", "machine", m.Name)
 }
 
 func (c *composer) chooseLimit(want string) {

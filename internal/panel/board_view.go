@@ -482,12 +482,9 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 		{Value: runs.Edit, Label: freedomName(l, runs.Edit), Note: l.T(edit)},
 		{Value: runs.Full, Label: freedomName(l, runs.Full), Note: l.T("Does anything there without asking.")},
 	}
-	for i := range f.Freedoms {
-		o := &f.Freedoms[i]
-		if m == nil {
-			continue
-		}
-		if o.allowOn(l, m); o.Disabled && want == o.Value {
+	if m != nil {
+		onlyWhat(l, m, f.Freedoms)
+		if !runs.Within(want, m.MaxFreedom) {
 			want = runs.Look
 		}
 	}

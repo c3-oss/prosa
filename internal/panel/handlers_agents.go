@@ -418,7 +418,7 @@ type runPage struct {
 	Changes      []changeView
 	Settled      string
 	Reply        []option
-	NotThere     template.HTML // a freedom that its machine does not allow
+	AllowMore    template.HTML // when its machine does not allow all
 	Folder       string
 	Model, Limit string
 	Effort       string
@@ -538,13 +538,13 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 			where = inCopy
 		}
 		m := machines[i]
-		page.NotThere = notThere(l, m)
+		page.AllowMore = allowMore(l, m)
 		if board, number, ok := boards.ParseRef(run.Card); ok {
 			ref := &prosav1.CardRef{BoardId: board, Number: number}
 			if card, err := p.clients.Boards.GetCard(ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: ref})); err == nil {
 				allows := card.Msg.Card.Limits.GetFreedom()
 				if runs.Within(allows, m.MaxFreedom) {
-					page.NotThere = "" // it is the card that allows no more
+					page.AllowMore = "" // it is the card that allows no more
 				}
 				m = proto.CloneOf(m) // nobody does more on a card than it allows
 				m.MaxFreedom = boards.Least(m.MaxFreedom, allows)
