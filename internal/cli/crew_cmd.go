@@ -30,7 +30,7 @@ func newCrewCmd() *cobra.Command {
 			"  prosa crew                                            everybody\n" +
 			"  prosa crew new Rook --agent claude --freedom edit     a new one\n" +
 			"  prosa crew show Rook                                  what it is told\n" +
-			"  prosa cards give 12 Rook --start                      let it work",
+			"  prosa cards assign 12 Rook --start                    let it work",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			crew, err := openCrew()
@@ -220,7 +220,7 @@ func newCrewNewCmd() *cobra.Command {
 			if g.JSON {
 				return printRunJSON(res.Msg.Agent)
 			}
-			fmt.Fprintf(os.Stdout, "Made %s. It may %s: %s.\nGive it a card: prosa cards give <card> %s --start\n", a.Name, a.Freedom, freedomOf(a.Freedom, a.RunsOn), a.Name)
+			fmt.Fprintf(os.Stdout, "Made %s. It may %s: %s.\nAssign it a card: prosa cards assign <card> %s --start\n", a.Name, a.Freedom, freedomOf(a.Freedom, a.RunsOn), a.Name)
 			return nil
 		},
 	}

@@ -197,10 +197,10 @@ func TestAPersonWithATerminal(t *testing.T) {
 	require.Contains(t, l.must("crew", "show", "Builder"), "claude-code haiku")
 
 	require.Contains(t, l.must("cards", "add", "write b.txt two"), "Added shop/1 to Backlog. Nobody works on it yet.")
-	out = l.must("cards", "give", "1", "Builder", "--limit", "1.5", "--turns", "3")
+	out = l.must("cards", "assign", "1", "Builder", "--limit", "1.5", "--turns", "3")
 	require.Contains(t, out, "Nobody started, and nothing is spent.")
 	require.Contains(t, l.must("cards"), "shop/1\tbacklog\t\tBuilder\t0.00\twrite b.txt two")
-	out = l.must("cards", "give", "shop/1", "--start")
+	out = l.must("cards", "assign", "shop/1", "--start")
 	require.Contains(t, out, "The card spends at most $1.50 more. After this, agents may start 2 more times.")
 	ref := &prosav1.CardRef{BoardId: "shop", Number: 1}
 	l.wait(ref, func(c *prosav1.Card) bool { return c.WaitsFor == boards.WaitsChanges })
@@ -219,7 +219,7 @@ func TestAPersonWithATerminal(t *testing.T) {
 	_, err = l.crew.SaveSkill(t.Context(), connect.NewRequest(&prosav1.SaveSkillRequest{Files: files, Version: 1}))
 	require.NoError(t, err)
 	l.must("cards", "add", "say hello", "--column", "to do")
-	l.must("cards", "give", "2", "Builder", "--start")
+	l.must("cards", "assign", "2", "Builder", "--start")
 	got := l.wait(&prosav1.CardRef{BoardId: "shop", Number: 2}, func(c *prosav1.Card) bool { return c.WaitsFor == boards.WaitsFailed })
 	require.Contains(t, got.Card.WaitsText, "prosa runner skills allow tidy")
 	require.Contains(t, l.must("runner", "skills"), "Refused lately\n  tidy ")

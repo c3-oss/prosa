@@ -216,7 +216,7 @@ prosa crew edit Wren --skill review
 prosa boards new "Bird Radio"               # a board for the project you are in
 prosa cards add "Show the opening hours" --description - < notes.md
 prosa cards                                 # the columns and their cards
-prosa cards give 1 Rook Wren --start        # Rook now, and Wren after that
+prosa cards assign 1 Rook Wren --start      # Rook now, and Wren after that
 prosa cards show 1                          # what they said and did
 prosa cards comment 1 "Please add a test" --ask Rook
 prosa cards diff 1                          # what they changed
@@ -227,7 +227,7 @@ A card is `bird-radio/1`. In the project of the board, `1` is enough. `prosa car
 finds the board of the project that you are in, and `--needs-you` shows what waits
 for you on all boards.
 
-Agents start with `give … --start` and with `comment … --ask`, and with nothing
+Agents start with `assign … --start` and with `comment … --ask`, and with nothing
 else. Both say what the card may spend at most. `--limit` and `--turns` change that,
 and `--no-asking` keeps agents from starting each other. Behind a name, `:now`,
 `:after` and `:asked` say when an agent starts.

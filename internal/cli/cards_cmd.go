@@ -28,15 +28,15 @@ func newCardsCmd() *cobra.Command {
 	var needs bool
 	cmd := &cobra.Command{
 		Use:   "cards [board]",
-		Short: "See the cards of a project, and give them to agents",
+		Short: "See the cards of a project, and assign them to agents",
 		Long: "Shows the board of the project that you are in, or the one that you name. A card is\n" +
 			"\"bird-radio/12\", or only \"12\" when you are in that project.\n\n" +
 			"  prosa cards add \"Show the opening hours\"    a new card\n" +
 			"  prosa cards show 12                         read one\n" +
-			"  prosa cards give 12 Rook Wren --start       let Rook do it, and Wren after that\n" +
+			"  prosa cards assign 12 Rook Wren --start     let Rook do it, and Wren after that\n" +
 			"  prosa cards diff 12                         see what they changed\n" +
 			"  prosa cards keep 12                         bring that into the project\n\n" +
-			"Agents only start with \"give … --start\", or when you ask one with \"comment … --ask\".",
+			"Agents only start with \"assign … --start\", or when you ask one with \"comment … --ask\".",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r, err := openBoards()
@@ -68,7 +68,7 @@ func newCardsCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&needs, "needs-you", false, "the cards of all boards that wait for you")
 	cmd.AddCommand(
-		newCardsAddCmd(), newCardsShowCmd(), newCardsEditCmd(), newCardsMoveCmd(), newCardsCommentCmd(), newCardsGiveCmd(), newCardsDiffCmd(),
+		newCardsAddCmd(), newCardsShowCmd(), newCardsEditCmd(), newCardsMoveCmd(), newCardsCommentCmd(), newCardsAssignCmd(), newCardsDiffCmd(),
 		newCardsControlCmd("stop", "Stop the agents of a card"),
 		newCardsControlCmd("keep", "Bring what a card changed into the project"),
 		newCardsControlCmd("branch", "Leave what a card changed on its branch"),
@@ -287,7 +287,7 @@ func newCardsAddCmd() *cobra.Command {
 			if g.JSON {
 				return printRunJSON(c)
 			}
-			fmt.Fprintf(os.Stdout, "Added %s to %s. Nobody works on it yet.\nGive it to an agent: prosa cards give %s <agent> --start\n", cardRef(c), boards.ColumnName(c.Column), cardRef(c))
+			fmt.Fprintf(os.Stdout, "Added %s to %s. Nobody works on it yet.\nAssign it to an agent: prosa cards assign %s <agent> --start\n", cardRef(c), boards.ColumnName(c.Column), cardRef(c))
 			return nil
 		},
 	}
@@ -399,7 +399,7 @@ func writeNote(w io.Writer, n *prosav1.CardNote) {
 	case "halted":
 		what = "waits for you"
 	case "settled":
-		what = map[string]string{runs.OrderKeep: "keeps the changes", runs.OrderBranch: "leaves the changes on their branch", runs.OrderDiscard: "throws the changes away"}[n.To]
+		what = map[string]string{runs.OrderKeep: "merged the changes", runs.OrderBranch: "kept the changes on a branch", runs.OrderDiscard: "discarded the changes"}[n.To]
 	default:
 		what = n.Kind
 	}
@@ -453,7 +453,7 @@ func cardHow(w io.Writer, c *prosav1.Card) {
 	case c.Review == runs.ReviewOpen && !working(c):
 		say("Look at the changes: prosa cards diff %s\nThen: prosa cards keep %s, or branch, or discard", ref, ref)
 	case len(c.Agents) == 0:
-		say("Give it to an agent: prosa cards give %s <agent> --start", ref)
+		say("Assign it to an agent: prosa cards assign %s <agent> --start", ref)
 	case c.WaitsFor != "":
 		say("Go on with: prosa cards comment %s \"…\" --ask %s", ref, orWords(firstNamed(c.WaitsAgent, c), c.Agents[0].Name))
 	}
@@ -516,7 +516,7 @@ func newCardsEditCmd() *cobra.Command {
 			req.Body = &body
 		}
 		if req.Title == nil && req.Body == nil {
-			return errors.New("say what to change, with --title or --description. Limits belong to: prosa cards give")
+			return errors.New("say what to change, with --title or --description. Limits belong to: prosa cards assign")
 		}
 		got, err := r.card(ctx, ref, false)
 		if err != nil {
@@ -619,17 +619,17 @@ func atMost(c *prosav1.Card) string {
 	return fmt.Sprintf("The card spends at most $%.2f more. %s", max(0, c.Limits.MaxUsd-c.SpentUsd), after)
 }
 
-type giveFlags struct {
+type assignFlags struct {
 	start, noAsking, asking bool
 	usd                     float64
 	turns                   int32
 	freedom                 string
 }
 
-func newCardsGiveCmd() *cobra.Command {
-	var f giveFlags
+func newCardsAssignCmd() *cobra.Command {
+	var f assignFlags
 	cmd := &cobra.Command{
-		Use:   "give <card> [agent[:now|after|asked]]...",
+		Use:   "assign <card> [agent[:now|after|asked]]...",
 		Short: "Say who works on a card, and start them",
 		Long: "Puts agents on a card, in their order. Everybody who is not named leaves it. The first one\n" +
 			"starts now and the others after it, unless you say something else behind the name:\n" +
@@ -637,7 +637,7 @@ func newCardsGiveCmd() *cobra.Command {
 			"  :after   starts when the ones before it are done\n" +
 			"  :asked   starts only when somebody asks it\n\n" +
 			"Without --start nobody starts and nothing is spent. Without names, the same agents stay.",
-		Example: "  prosa cards give 12 Rook --start\n  prosa cards give 12 Rook Wren:asked --limit 3 --start",
+		Example: "  prosa cards assign 12 Rook --start\n  prosa cards assign 12 Rook Wren:asked --limit 3 --start",
 		Args:    cobra.MinimumNArgs(1),
 	}
 	cmd.RunE = onCard(func(ctx context.Context, r *remoteBoards, ref *prosav1.CardRef, args []string) error {
@@ -667,7 +667,7 @@ func newCardsGiveCmd() *cobra.Command {
 		}
 		writeSeats(os.Stdout, c)
 		if !f.start {
-			fmt.Fprintf(os.Stdout, "Nobody started, and nothing is spent. To start: prosa cards give %s --start\n", cardRef(c))
+			fmt.Fprintf(os.Stdout, "Nobody started, and nothing is spent. To start: prosa cards assign %s --start\n", cardRef(c))
 			return nil
 		}
 		fmt.Fprintf(os.Stdout, "Started. %s\nSee how it goes: prosa cards show %s\n", atMost(c), cardRef(c))
@@ -685,7 +685,7 @@ func newCardsGiveCmd() *cobra.Command {
 }
 
 // limits changes only what was said. Nil leaves them as they are.
-func (f giveFlags) limits(cmd *cobra.Command, had *prosav1.CardLimits) *prosav1.CardLimits {
+func (f assignFlags) limits(cmd *cobra.Command, had *prosav1.CardLimits) *prosav1.CardLimits {
 	set := cmd.Flags().Changed
 	names := []string{"limit", "turns", "freedom", "asking", "no-asking"}
 	if !slices.ContainsFunc(names, set) {
