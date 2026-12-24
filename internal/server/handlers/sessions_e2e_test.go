@@ -476,6 +476,19 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// hide takes an object away and returns its key.
+func (s *fakeS3) hide(body string) (hidden string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.objects {
+		if string(s.objects[key]) == body {
+			hidden = key
+		}
+	}
+	delete(s.objects, hidden)
+	return hidden
+}
+
 // bodies are the objects there are, in order.
 func (s *fakeS3) bodies() []string {
 	s.mu.Lock()

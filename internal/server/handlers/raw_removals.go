@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,8 +21,6 @@ const (
 	removePoll  = time.Minute
 	removeBatch = 100
 )
-
-var errOtherBucket = errors.New("the file is in a bucket that is not configured")
 
 // Removals is the list of raw files that no session names any more. A file
 // leaves it only once the storage says that it is gone.
@@ -50,27 +49,24 @@ func (r Removals) expect(ctx context.Context, uri string) error {
 }
 
 // arrived takes a file off the list in the transaction that saves its session,
-// unless its time to go has come.
+// unless the server has begun to remove it.
 func arrived(ctx context.Context, tx pgx.Tx, uri string) error {
-	tag, err := tx.Exec(ctx, `DELETE FROM raw_removals WHERE uri = $1 AND next_at > NOW() + INTERVAL '1 hour'`, uri)
+	tag, err := tx.Exec(ctx, `DELETE FROM raw_removals WHERE uri = $1 AND tries = 0`, uri)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = errors.New("the upload took too long")
 	}
 	return err
 }
 
-// unused makes a file that got no session due after wait, also when the client
-// is gone.
-func (r Removals) unused(ctx context.Context, uri string, wait time.Duration) {
+// unused removes a file that got no session, also when the client is gone.
+func (r Removals) unused(ctx context.Context, uri string) {
 	ctx = context.WithoutCancel(ctx)
 	note, cancel := context.WithTimeout(ctx, removeNow)
 	defer cancel()
-	if _, err := r.Pool.Exec(note, `UPDATE raw_removals SET next_at = NOW() + $2 WHERE uri = $1`, uri, wait); err != nil {
+	if _, err := r.Pool.Exec(note, `UPDATE raw_removals SET next_at = NOW() WHERE uri = $1`, uri); err != nil {
 		slog.WarnContext(ctx, "push: raw file goes in a day", "uri", uri, "err", err)
 	}
-	if wait == 0 {
-		r.now(ctx, []string{uri})
-	}
+	r.now(ctx, []string{uri})
 }
 
 // now removes what it can in a short time, and returns how many files are left to
@@ -124,38 +120,38 @@ func (r Removals) each(ctx context.Context, uris []string) (gone int, err error)
 		}
 	}()
 	for _, uri := range uris {
-		trouble := r.remove(ctx, uri)
-		if ctx.Err() != nil {
-			return gone, ctx.Err() // out of time, which says nothing about the file
-		}
-		if trouble == nil {
-			if _, err := r.Pool.Exec(ctx, `DELETE FROM raw_removals WHERE uri = $1`, uri); err != nil {
-				return gone, err
-			}
-			gone++
+		key, here := strings.CutPrefix(uri, r.bucket())
+		if !here { // it can go as soon as the bucket is back
+			failed++
+			why = fmt.Errorf("%s: the file is in a bucket that is not configured", uri)
 			continue
 		}
-		failed++
-		why = fmt.Errorf("%s: %w", uri, trouble)
-		if errors.Is(trouble, errOtherBucket) {
-			continue // it can go as soon as the bucket is back
-		}
-		if _, err := r.Pool.Exec(ctx, `UPDATE raw_removals SET tries = tries + 1,
-			next_at = NOW() + LEAST(INTERVAL '1 minute' * power(2, LEAST(tries, 10)), INTERVAL '6 hours') WHERE uri = $1`, uri); err != nil {
+		// The try counts before the file goes, so that arrived refuses it from here on.
+		mine, err := r.Pool.Exec(ctx, `UPDATE raw_removals SET tries = tries + 1,
+			next_at = NOW() + LEAST(INTERVAL '1 minute' * power(2, LEAST(tries, 10)), INTERVAL '6 hours') WHERE uri = $1 AND next_at <= NOW()`, uri)
+		if err != nil {
 			return gone, err
 		}
+		if mine.RowsAffected() == 0 {
+			continue // its session has it now, or another server is at it
+		}
+		if err := r.remove(ctx, key); err != nil {
+			if ctx.Err() != nil {
+				return gone, ctx.Err()
+			}
+			failed++
+			why = fmt.Errorf("%s: %w", uri, err)
+			continue
+		}
+		if _, err := r.Pool.Exec(ctx, `DELETE FROM raw_removals WHERE uri = $1`, uri); err != nil {
+			return gone, err
+		}
+		gone++
 	}
 	return gone, nil
 }
 
-func (r Removals) remove(ctx context.Context, uri string) error {
-	bucket, key, err := parseS3URI(uri)
-	if err != nil {
-		return err
-	}
-	if bucket != r.Obj.Bucket {
-		return errOtherBucket
-	}
+func (r Removals) remove(ctx context.Context, key string) error {
 	ctx, cancel := context.WithTimeout(ctx, removeLimit)
 	defer cancel()
 	return r.Obj.Remove(ctx, key)

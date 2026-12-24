@@ -378,13 +378,13 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if _, err := h.Obj.Put(ctx, key, raw, rawSize); err != nil {
-		files.unused(ctx, uri, time.Minute) // the storage may still be saving it
+		// The storage may still be saving it, so it stays on the list for its day.
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
 	mayBeSaved := false
 	defer func() {
 		if !mayBeSaved {
-			files.unused(ctx, uri, 0)
+			files.unused(ctx, uri)
 		}
 	}()
 	sess.RawUri = uri

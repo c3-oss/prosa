@@ -139,18 +139,28 @@ func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
 	require.NoError(t, p.push("old"))
 	calling, hangUp := context.WithCancel(t.Context())
 	defer hangUp()
-	p.fake.stored = func() {
+	late, saved := make(chan struct{}), make(chan struct{})
+	p.fake.stored = func() { // the storage saves the file long after the client is gone
+		key := p.fake.hide("new")
 		hangUp()
-		<-ended // the server knows
+		<-late
+		p.fake.mu.Lock()
+		p.fake.objects[key] = []byte("new")
+		p.fake.mu.Unlock()
+		close(saved)
 	}
 	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
 	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-	// The storage may answer to nobody and still save the file, so it goes later.
-	require.Eventually(t, func() bool {
-		soon, err := collect(t.Context(), p.pool, pgx.RowTo[bool], `SELECT next_at BETWEEN NOW() AND NOW() + interval '1 minute' FROM raw_removals`)
-		return err == nil && len(soon) == 1 && soon[0]
-	}, 5*time.Second, 10*time.Millisecond)
+	<-ended
+	_, err = p.pool.Exec(t.Context(), `UPDATE raw_removals SET next_at = next_at - interval '20 hours'`)
+	require.NoError(t, err)
+	Removals{p.pool, p.obj}.due(t.Context())
+	close(late)
+	<-saved
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Len(t, p.listed(), 1)
 	p.removes()
+	require.Empty(t, p.listed())
 	p.requireStored("old")
 }
 
@@ -336,13 +346,12 @@ func TestPushThatStopsAfterTheUploadLeavesItsFileOnTheList(t *testing.T) {
 	require.NoError(t, p.push("old"))
 	kept := p.named()
 	stopping := tracedPool(t, t.Context(), p.pool, nil, nil)
-	p.fake.stored, p.fake.keeps = stopping.Close, true
+	p.fake.stored = stopping.Close
 	_, err := newPushClient(t, stopping, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
 	require.Error(t, err)
 	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
 	require.Len(t, p.listed(), 1)
 	require.NotContains(t, p.listed(), kept)
-	p.fake.keeps = false
 	p.removes()
 	require.Empty(t, p.listed())
 	p.requireStored("old")
@@ -354,6 +363,7 @@ func TestPushThatTakesLongKeepsItsFile(t *testing.T) {
 	p.fake.stored = func() {
 		assert.Len(t, p.listed(), 1)
 		assert.False(t, files.due(t.Context()))
+		assert.Equal(t, 1, files.now(t.Context(), p.listed()))
 		assert.Equal(t, []string{"raw"}, p.fake.bodies())
 	}
 	require.NoError(t, p.push("raw"))
@@ -365,9 +375,50 @@ func TestPushThatTakesLongKeepsItsFile(t *testing.T) {
 	require.Error(t, p.push("late"))
 	require.Empty(t, p.listed())
 	p.requireStored("raw")
-	p.fake.stored = nil
+
+	// So does one whose file the server has begun to remove.
+	p.fake.stored = func() {
+		p.fake.keeps = true
+		p.removes()
+	}
+	require.Error(t, p.push("late"))
+	p.fake.stored, p.fake.keeps = nil, false
 	require.NoError(t, p.push("late"))
+	p.removes()
 	p.requireStored("late")
+}
+
+// The server has read its list and wants a file whose session is being saved.
+func TestPushThatIsBeingSavedKeepsItsFile(t *testing.T) {
+	p := newPushed(t)
+	p.fake.stored = func() {
+		_, err := p.pool.Exec(t.Context(), `UPDATE raw_removals SET next_at = NOW()`)
+		assert.NoError(t, err)
+	}
+	wants, done := make(chan struct{}, 1), make(chan struct{})
+	removing := tracedPool(t, t.Context(), p.pool, func(_ *pgx.Conn, sql string) {
+		if strings.HasPrefix(sql, "UPDATE raw_removals") {
+			wants <- struct{}{}
+		}
+	}, nil)
+	saving := tracedPool(t, t.Context(), p.pool, func(_ *pgx.Conn, sql string) {
+		if sql != "commit" {
+			return
+		}
+		go func() {
+			defer close(done)
+			Removals{removing, p.obj}.due(t.Context())
+		}()
+		select {
+		case <-wants:
+		case <-done:
+		}
+	}, nil)
+	_, err := newPushClient(t, saving, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
+	require.NoError(t, err)
+	<-done
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
 }
 
 // A server with one connection notes the device of a push that comes second.

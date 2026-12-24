@@ -408,8 +408,9 @@ func TestDeletingManyFilesTakesNoLonger(t *testing.T) {
 	require.NoError(t, err)
 	require.Less(t, left, 63, "it began")
 	require.GreaterOrEqual(t, left, 43, "and in two seconds no more than twenty fit")
-	require.Equal(t, "0", w.one(`SELECT MAX(tries) FROM raw_removals`), "running out of time is no failure of a file")
+	require.Equal(t, "true", w.one(`SELECT SUM(tries) <= 1 FROM raw_removals`), "only the one at the end of the time was tried")
 	w.files.set(func() { w.files.slow = 0 })
+	w.exec(`UPDATE raw_removals SET next_at = NOW()`)
 	w.drain("")
 }
 
