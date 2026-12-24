@@ -249,6 +249,9 @@
     }
   }
 
+  // Another script changed something.
+  document.addEventListener('prosa:stale', () => refresh());
+
   // Somebody let go of what they held.
   document.addEventListener('prosa:letgo', () => { if (roots().some(page => again.delete(page))) soon(); });
 
@@ -485,7 +488,7 @@
       // What was written or chosen since then stays.
       const had = body.get('freedom'), now = form.matches('.run-reply') && chosen(form);
       const same = written(form, new FormData(form, button)) === written(form, text);
-      if (same) {
+      if (same && !('now' in form.dataset)) {
         form.reset();
         if (field?.isConnected && 'stay' in form.dataset && document.activeElement === document.body) field.focus({ preventScroll: true });
       }
@@ -505,8 +508,10 @@
       await refresh();
       version.value = form.closest('[data-part]').querySelector('[data-version]').dataset.version;
     }
-    const words = answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.');
-    failures.say('send', words.trim(), () => location.reload(), t('Reload'));
+    const words = (answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.')).trim();
+    if ('now' in form.dataset) form.reset(); // back to what holds
+    if (!form.dispatchEvent(new CustomEvent('prosa:refused', { bubbles: true, cancelable: true, detail: words }))) return;
+    failures.say('send', words, () => location.reload(), t('Reload'));
   });
 
   document.addEventListener('keydown', ev => {

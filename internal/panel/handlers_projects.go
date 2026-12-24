@@ -88,7 +88,6 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 	// The list below is the menu of projects.
 	wf.Filters.Menus = slices.DeleteFunc(wf.Filters.Menus, func(m filterMenu) bool { return m.Param == "project" && !m.Active })
 	p.render(w, r, "projects", map[string]any{
-		"Boards":   p.someBoards(r),
 		"Title":    l.T("Projects"),
 		"Nav":      "projects",
 		"CSRF":     p.csrfFromRequest(r),

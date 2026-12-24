@@ -30,7 +30,8 @@ func (p *Panel) barItems(*http.Request) []barItem {
 	return []barItem{
 		{ID: "home", Label: i18n.Msg("Home"), URL: "/"},
 		{ID: "sessions", Label: i18n.Msg("Sessions"), URL: "/sessions"},
-		{ID: "projects", Label: i18n.Msg("Projects"), URL: "/projects"},
+		{ID: "projects", Label: i18n.Msg("Projects"), URL: "/projects", Desk: true},
+		{ID: "boards", Label: i18n.Msg("Boards"), URL: "/boards"},
 		{ID: "agents", Label: i18n.Msg("Agents"), URL: "/agents"},
 		{ID: "insights", Label: i18n.Msg("Insights"), URL: "/insights", Later: true},
 		{ID: "profiles", Label: i18n.Msg("Profiles"), URL: "/profiles", Later: true},

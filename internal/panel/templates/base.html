@@ -24,7 +24,7 @@
   {{if or (eq .Nav "home") (eq .Nav "design")}}<script defer src="{{assetPath "calendar.js"}}"></script><script defer src="{{assetPath "day.js"}}"></script>{{end}}
   <script defer src="{{assetPath "agents.js"}}"></script>
   <script defer src="{{assetPath "boards.js"}}"></script>
-  {{if eq .Nav "agents"}}<script defer src="{{assetPath "crew.js"}}"></script>{{end}}
+  {{if or (eq .Nav "agents") (eq .Nav "design")}}<script defer src="{{assetPath "crew.js"}}"></script>{{end}}
   <script defer src="{{assetPath "transcript.js"}}"></script>
   {{if eq .Nav "design"}}<link rel="stylesheet" href="{{assetPath "css/gallery.css"}}"><script defer src="{{assetPath "gallery.js"}}"></script>{{end}}
   <script defer src="{{assetPath "alpine.min.js"}}"></script>

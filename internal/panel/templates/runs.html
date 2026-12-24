@@ -23,9 +23,34 @@ in a field presses the first one, and this one does nothing. */}}
   <p class="need-who">{{.Face}}<span>{{if eq .Kind "review"}}{{richn .Count "*{agents}* is done|*{agents}* are done" "agents" .Agents}}{{else if eq .Kind "ask"}}{{rich "*{agent}* asks" "agent" .Agents}}{{else}}<b>{{.Agents}}</b>{{end}}</span>{{if .On}}<a class="need-on" href="{{.URL}}">{{if .Land}}<span class="swatch is-small {{.Land}}"></span>{{end}}<span>{{.On}}</span></a>{{end}}{{if .When}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>
   {{if .Title}}<h2>{{codeSpans .Title}}{{with .Lines}} {{template "line-count" .}}{{end}}</h2>{{end}}
   {{with .Text}}<p>{{.}}</p>{{end}}
+  {{with .Quote}}<div class="need-quote">{{.}}</div>{{end}}
   {{with .Ask}}{{template "run-ask" .}}{{end}}
+  {{with .Say}}<form class="need-say" method="post" action="{{$.URL}}/comment" data-send="clear" data-draft="answer {{$.URL}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ask" value="{{.ID}}">
+    <textarea class="input" name="body" rows="2" required aria-label="{{t "Answer {agent}" "agent" .Name}}"></textarea>
+    <button class="btn btn-primary" type="submit" title="{{.Costs}}">{{t "Answer {agent}" "agent" .Name}}</button>
+  </form>{{end}}
+  {{if .Acts}}<form class="btn-row" method="post" action="{{.URL}}" data-send="clear"><input type="hidden" name="csrf" value="{{.CSRF}}">{{range .Acts}}<button class="btn{{if .Main}} btn-primary{{end}}" type="submit" formaction="{{.URL}}"{{if .Name}} name="{{.Name}}" value="{{.Value}}"{{end}}{{with .Title}} title="{{.}}"{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
   {{if .Go}}<div class="btn-row"><a class="btn btn-primary" href="{{.URL}}">{{.Go}}</a></div>{{end}}
 </section>{{end}}
+
+{{/* changes are the files that agents changed in a copy, with what can be decided about them. Dot is a changesView or nil. */}}
+{{define "changes"}}{{with .}}<section class="run-changes{{if .Can}} sheet need{{end}}" id="changes" aria-label="{{t "What changed"}}">
+  {{if .Agents}}<p class="need-who">{{.Faces}}<span>{{richn .Done "*{agents}* is done|*{agents}* are done" "agents" .Agents}}</span>{{if .When}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>{{end}}
+  <h2>{{.Title}} {{template "line-count" .Lines}}</h2>
+  <div class="run-files">{{template "run-files" .Files}}</div>
+  {{if .Can}}
+    <p>{{if .Onto}}{{rich "Merge brings them into *{branch}*, the branch that {project} is on. Until then your project is as it was." "branch" .Onto "project" .Where}}{{else}}{{t "Until you decide, your project is as it was."}}{{end}}</p>
+    {{with .Problem}}<p class="notice is-bad">{{.}}</p>{{end}}
+    <form class="btn-row" method="post" action="{{.URL}}/keep" data-send>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{with .Onto}}<input type="hidden" name="onto" value="{{.}}">{{end}}
+      <button class="btn btn-primary" type="submit">{{if .Onto}}{{t "Merge into {branch}" "branch" .Onto}}{{else}}{{t "Merge"}}{{end}}</button>
+      <button class="btn" type="submit" formaction="{{.URL}}/branch" title="{{.Branch}}">{{t "Keep on a branch"}}</button>
+      <button class="btn btn-danger" type="submit" formaction="{{.URL}}/discard" data-confirm="{{t "Discard these changes? They cannot come back."}}">{{t "Discard"}}</button>
+    </form>
+  {{else if .Settled}}<p>{{.Settled}}</p>{{end}}
+</section>{{end}}{{end}}
 
 {{/* line-count is how many lines came and went. Dot is a lineCount. */}}
 {{define "line-count"}}<span class="run-count">{{if .Added}}<ins>+{{grouped .Added}}</ins>{{end}}{{if .Removed}} <del>−{{grouped .Removed}}</del>{{end}}</span>{{end}}
@@ -124,7 +149,7 @@ in a field presses the first one, and this one does nothing. */}}
 {{/* run-files are the files that changed. Dot is []changeView. */}}
 {{define "run-files"}}{{range .}}
     <details class="run-file"{{if .Open}} open{{end}}>
-      <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{with .Word}}<small>{{.}}</small>{{end}}<span class="run-count"><ins>+{{.Added}}</ins> <del>−{{.Removed}}</del></span></summary>
+      <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{with .Word}}<small>{{.}}</small>{{end}}{{template "line-count" .}}</summary>
       {{if .Lines}}<div class="run-diff" tabindex="0" role="group" aria-label="{{t "Changes in {file}" "file" .Path}}"><table>{{range .Lines}}<tr{{if eq .Kind "+"}} class="is-added"{{else if eq .Kind "-"}} class="is-removed"{{else if eq .Kind "@"}} class="is-gap"{{end}}><td>{{or .New .Old}}</td><td>{{if eq .Kind "+"}}+{{else if eq .Kind "-"}}−{{end}}</td><td>{{.Text}}</td></tr>{{end}}</table></div>
       {{else}}<p class="note">{{if eq .LeftOut "binary"}}{{t "This file is not text."}}{{else if eq .LeftOut "large"}}{{t "This change is too long to show here."}}{{else}}{{t "Nothing to show."}}{{end}}</p>{{end}}
     </details>

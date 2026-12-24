@@ -25,10 +25,21 @@ type need struct {
 	Title, Text    string
 	Lines          *lineCount
 	Ask            *runAsk
+	Quote          template.HTML // what an agent said
+	Say            *askable      // who gets the answer that is written here
+	Acts           []needAct
 	Go             string // the button that leads to URL
+	CSRF           string
 	Bad            bool
 
 	at time.Time
+}
+
+// needAct is a button that settles it.
+type needAct struct {
+	Label, URL, Name, Value string
+	Title                   string // what it may cost
+	Main                    bool
 }
 
 // lineCount is how many lines came and went.
@@ -54,18 +65,39 @@ func (p *Panel) handleInbox(w http.ResponseWriter, r *http.Request) {
 
 // needs are the questions and the changes that wait, the oldest first.
 func (p *Panel) needs(r *http.Request) ([]need, error) {
-	resp, err := p.clients.Runs.ListRuns(r.Context(), connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 200}))
+	l, ctx := langOf(r), r.Context()
+	resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 200}))
 	if err != nil {
 		return nil, err
 	}
-	machines, err := p.machines(r.Context())
+	cards, err := p.waitingCards(ctx, 200)
+	if err != nil {
+		return nil, err
+	}
+	list, err := p.boards(ctx)
+	if err != nil {
+		return nil, err
+	}
+	machines, err := p.machines(ctx)
 	if err != nil {
 		return nil, err
 	}
 	lines := p.newRunLines(r, machines, resp.Msg.Runs)
-	out := make([]need, 0, len(resp.Msg.Runs))
+	out := make([]need, 0, len(resp.Msg.Runs)+len(cards))
 	for _, run := range resp.Msg.Runs {
-		out = append(out, lines.need(lines.of(run)))
+		if run.Card == "" { // the card says it for all of its runs
+			out = append(out, lines.need(lines.of(run)))
+		}
+	}
+	lands := map[string]string{}
+	for _, b := range p.boardLines(r, list, "") {
+		lands[b.Id] = b.Land
+	}
+	for _, c := range cards {
+		if n := cardNeed(l, p.csrfFromRequest(r), c); n != nil {
+			n.Land = lands[c.BoardId]
+			out = append(out, *n)
+		}
 	}
 	slices.SortStableFunc(out, func(a, b need) int { return a.at.Compare(b.at) })
 	return out, nil
@@ -76,7 +108,7 @@ func (l runLines) need(run runLine) need {
 	in := l.lang
 	n := need{
 		Face: avatar("agent", run.Agent), Agents: run.AgentName, Count: 1, On: run.Title, URL: run.URL, Land: run.Land,
-		When: run.When, WhenFull: run.WhenFull, at: run.UpdatedAt.AsTime(),
+		CSRF: l.csrf, When: run.When, WhenFull: run.WhenFull, at: run.UpdatedAt.AsTime(),
 	}
 	if run.Ask != nil {
 		n.Kind, n.Ask, n.Title = needsAnswer, run.Ask, run.Ask.Heading()
@@ -106,11 +138,18 @@ func (p *Panel) handleNeedsYou(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) needsYou(ctx context.Context) int {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 99}))
-	if err != nil {
-		return 0
+	n := 0
+	if resp, err := p.clients.Runs.ListRuns(ctx, connect.NewRequest(&prosav1.ListRunsRequest{NeedsYou: true, Limit: 200})); err == nil {
+		for _, run := range resp.Msg.Runs {
+			if run.Card == "" {
+				n++
+			}
+		}
 	}
-	return len(resp.Msg.Runs)
+	if cards, err := p.waitingCards(ctx, 200); err == nil {
+		n += len(cards)
+	}
+	return min(n, 99)
 }
 
 // Heading is what an agent asks, when it asks one thing.

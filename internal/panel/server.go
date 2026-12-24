@@ -97,10 +97,17 @@ func loadViews() (views, error) {
 		{"run", "run.html"},
 		{"boards", "boards.html"},
 		{"board", "board.html"},
+		{"board_form", "board_form.html"},
 		{"card", ""},
+		{"assignees", ""},
 		{"crew", "crew.html"},
+		{"crew_member", "crew_member.html"},
+		{"crew_new", "crew_new.html"},
+		{"crew_give", "crew_give.html"},
 		{"crew_how", ""},
 		{"skills", "skills.html"},
+		{"skill", "skill.html"},
+		{"skill_form", "skill_form.html"},
 		{"run_settings", "run_settings.html"},
 		{"bar_note", "bar_note.html"},
 		{"trouble", "trouble.html"},
@@ -323,7 +330,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note", "card", "crew_how":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note", "card", "assignees", "crew_how":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so

@@ -11,7 +11,7 @@
       <div data-part="earlier">{{if .EarlierURL}}<p class="note"><a href="{{.EarlierURL}}">{{t "Earlier turns are in Sessions"}}</a></p>{{end}}</div>
       <section class="transcript" aria-label="{{t "Conversation"}}" tabindex="-1" data-part="turns" data-grows data-from="{{.From}}">{{template "turn_groups" .TurnGroups}}</section>
       <div data-part="now">{{template "run-current" .}}</div>
-      <div data-part="changes" id="changes">{{template "run-changes" .}}</div>
+      <div data-part="changes">{{template "changes" .Changes}}</div>
       <div data-part="reply">{{template "run-reply" .}}</div>
     </div>
     <aside class="sp-aside" id="sp-aside" data-part="facts">{{template "run-facts" .}}</aside>
@@ -52,24 +52,6 @@
     <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-confirm="{{t "Delete this? What you wrote goes with it."}}">{{t "Delete"}}</button>
   </form>{{end}}
 {{end}}
-
-{{define "run-changes"}}{{if .Changes}}
-<section class="run-changes" aria-label="{{t "What changed"}}">
-  <header class="sheet-head"><h2>{{t "What changed"}}</h2><p>{{.Run.Changes}}</p></header>
-  {{if .CanSettle}}
-    <p>{{if .Onto}}{{rich "Merge brings them into *{branch}*, the branch that {project} is on. Until then your project is as it was." "branch" .Onto "project" .Run.Place}}{{else}}{{t "Until you decide, your project is as it was."}}{{end}}</p>
-    {{if .Run.Error}}<p class="notice is-bad">{{.Run.Error}}</p>{{end}}
-    <form class="btn-row" method="post" action="{{.Run.URL}}/keep" data-send>
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{with .Onto}}<input type="hidden" name="onto" value="{{.}}">{{end}}
-      <button class="btn btn-primary" type="submit">{{if .Onto}}{{t "Merge into {branch}" "branch" .Onto}}{{else}}{{t "Merge"}}{{end}}</button>
-      <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">{{t "Keep on a branch"}}</button>
-      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-confirm="{{t "Discard these changes? They cannot come back."}}">{{t "Discard"}}</button>
-    </form>
-  {{else}}<p>{{.Settled}}</p>{{end}}
-  {{template "run-files" .Changes}}
-</section>
-{{end}}{{end}}
 
 {{define "run-reply"}}{{if .Reply}}
 <form class="run-new run-reply" method="post" action="{{.Run.URL}}/reply" data-send="clear" data-draft="reply" id="reply">

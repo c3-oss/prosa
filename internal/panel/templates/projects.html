@@ -8,7 +8,6 @@
     {{template "filters" .Filters}}
   </header>
 
-  {{template "some-boards" .Boards}}
   {{if not .Groups}}
     {{if .Zoom}}<p class="empty empty-page">{{rich "No projects match. [Show every region]({url})" "url" .AllURL}}</p>{{else}}{{template "nothing" (list (t "No projects match.") .Filters)}}{{end}}
   {{else}}
