@@ -161,7 +161,7 @@ func TestAgentsPageStartsWithTheLeastFreedom(t *testing.T) {
 	body := getPage(t, newAgentsPanel(t, &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{last}}), "/agents")
 	require.Contains(t, body, `value="look" checked`)
 	require.Contains(t, body, `value="full" disabled`)
-	require.Contains(t, body, "Not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom full</code>")
+	require.Contains(t, body, "To allow <b>Full</b> on Workshop, run there: <code>prosa runner on --freedom full</code>")
 	require.Contains(t, body, `value="dev-1|/work/dungeon" selected`, "the last project")
 	require.Contains(t, body, `value="haiku" selected`)
 	require.Contains(t, body, "Fix &lt;b&gt;")
@@ -177,11 +177,12 @@ func TestAMachineThatOnlyLooksSaysHowToAllowMore(t *testing.T) {
 	body := getPage(t, p, "/agents")
 	for _, f := range []string{"edit", "full"} {
 		require.Contains(t, body, `value="`+f+`" disabled`)
-		require.Contains(t, body, "Not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom "+f+"</code>")
 	}
+	const how = "To allow <b>Edit</b> on Workshop, run there: <code>prosa runner on --freedom edit</code>. For <b>Full</b>, end it with <code>full</code>."
+	require.Equal(t, 1, strings.Count(body, how))
 	body = getPage(t, p, "/agents/runs/r1")
 	require.NotContains(t, body, `name="freedom" value="edit"`)
-	require.Contains(t, body, "<b>Edit</b> is not allowed on Workshop. To change that, run there: <code>prosa runner on --freedom edit</code>")
+	require.Contains(t, body, how)
 }
 
 func TestAgentsPageWithoutMachinesSaysHowToStart(t *testing.T) {

@@ -54,7 +54,8 @@ in a field presses the first one, and this one does nothing. */}}
 {{define "freedoms"}}
 <fieldset class="run-freedom">
   <legend>{{t "What it may do // an agent"}}</legend>
-  {{range .}}<label{{if .Disabled}} class="is-off"{{end}}><input type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}{{if .Disabled}} disabled{{end}}><b>{{.Label}}</b> <small>{{.Note}}{{.How}}</small></label>{{end}}
+  {{range .}}<label{{if .Disabled}} class="is-off"{{end}}><input type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}{{if .Disabled}} disabled{{end}}><b>{{.Label}}</b> <small>{{.Note}}</small></label>{{end}}
+  {{range .}}{{with .More}}<p class="note">{{.}}</p>{{end}}{{end}}
 </fieldset>
 {{end}}
 
