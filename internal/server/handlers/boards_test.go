@@ -329,6 +329,25 @@ func TestAStartGoesOnWithWhoeverGotStuck(t *testing.T) {
 	require.Equal(t, 4.0, l.read(ref).Card.Limits.MaxUsd)
 }
 
+func TestAStartAfterLeavingACardGoesOnToo(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	require.NoError(t, l.assign(ref, "Builder", true))
+	require.NoError(t, l.assign(ref, "Reviewer", true))
+	require.NoError(t, l.press(ref, "start", "a"))
+	l.ends(l.start(), runs.Failed, "", 0.1)
+	require.Equal(t, boards.WaitsFailed, l.read(ref).Card.WaitsFor)
+	_, err := l.boards.MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Card: ref, Column: boards.Todo, AskedBy: "Marlow"}))
+	require.NoError(t, err)
+	require.Empty(t, l.read(ref).Card.WaitsFor)
+
+	require.NoError(t, l.press(ref, "start", "b"))
+	o := l.start()
+	require.Equal(t, "Builder", o.Run.AgentName, "who did not get to the end")
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.Equal(t, "Reviewer", l.start().Run.AgentName)
+}
+
 func TestACardSaysWhatBecameOfItsChanges(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("Show the opening hours")

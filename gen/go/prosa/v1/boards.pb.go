@@ -155,8 +155,9 @@ type Card struct {
 	Live bool `protobuf:"varint,14,opt,name=live,proto3" json:"live,omitempty"`
 	// What waits for a person: "", "question", "stuck", "failed", "limit" or
 	// "changes". waits_text says it in words.
-	WaitsFor   string       `protobuf:"bytes,15,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
-	WaitsText  string       `protobuf:"bytes,16,opt,name=waits_text,json=waitsText,proto3" json:"waits_text,omitempty"`
+	WaitsFor  string `protobuf:"bytes,15,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
+	WaitsText string `protobuf:"bytes,16,opt,name=waits_text,json=waitsText,proto3" json:"waits_text,omitempty"`
+	// Also after somebody left it for later. The next start begins with this agent.
 	WaitsAgent string       `protobuf:"bytes,17,opt,name=waits_agent,json=waitsAgent,proto3" json:"waits_agent,omitempty"`
 	Agents     []*CardAgent `protobuf:"bytes,18,rep,name=agents,proto3" json:"agents,omitempty"`
 	Comments   int32        `protobuf:"varint,19,opt,name=comments,proto3" json:"comments,omitempty"`

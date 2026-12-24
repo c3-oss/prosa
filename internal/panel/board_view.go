@@ -237,30 +237,11 @@ type cardStart struct {
 	Fix         *menuItem
 }
 
-// newStart follows startAgain of the server.
 func newStart(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board) cardStart {
-	where := func(is func(*prosav1.CardAgent) bool) (names []string) {
-		for _, a := range c.Agents {
-			if is(a) {
-				names = append(names, a.Name)
-			}
-		}
-		return names
-	}
-	fresh := func(a *prosav1.CardAgent) bool { return a.RunId == "" && a.Starts != boards.StartsAsked }
-	names, again := where(fresh), false
-	switch c.WaitsFor {
-	case boards.WaitsStuck, boards.WaitsFailed, boards.WaitsLimit:
-		if stuck := where(func(a *prosav1.CardAgent) bool { return a.Name == c.WaitsAgent }); len(stuck) > 0 {
-			names = append(stuck, where(func(a *prosav1.CardAgent) bool { return a.Name != c.WaitsAgent && (a.Waits || fresh(a)) })...)
-			again = true
-		}
-	}
-	if len(names) == 0 {
-		names, again = where(func(a *prosav1.CardAgent) bool { return a.Starts != boards.StartsAsked }), true
-	}
-	if len(names) == 0 {
-		names = where(func(*prosav1.CardAgent) bool { return true })
+	list, again := boards.Next(c)
+	names := make([]string, 0, len(list))
+	for _, a := range list {
+		names, again = append(names, a.Name), again || a.RunId != ""
 	}
 	out := cardStart{Again: again}
 	left := c.Limits.GetMaxUsd() - c.SpentUsd

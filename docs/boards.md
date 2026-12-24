@@ -50,7 +50,8 @@ Press the face on a card. Your agents open in a list with a search, and each pre
 one or takes it off. The numbers say who comes first: the second starts when the first is
 done. Nothing starts yet.
 
-**Start** is below the list and on the card. It says how much the card may spend, and is the
+**Start** is below the list and on the card. It begins with whoever did not get to the end
+last time, and says whom it starts. It says how much the card may spend, and is the
 only thing there that costs money.
 
 An agent can also be dragged from the top of the board onto a card. A press on it there

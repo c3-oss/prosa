@@ -473,8 +473,8 @@ func (h *BoardsHandler) getUp(ctx context.Context, tx pgx.Tx, c *card, s *prosav
 	return h.rule(ctx, tx, c.id)
 }
 
-// startAgain starts a card as it is: those who have not begun, in their order, or
-// everybody when all have.
+// startAgain starts a card as it is: whoever began and did not get to the end, then
+// those who have not begun, or everybody when all are done.
 func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, limits *prosav1.CardLimits, who actor, request string) error {
 	if request != "" {
 		var n int
@@ -490,20 +490,7 @@ func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, limi
 			return err
 		}
 	}
-	fresh := func(s *prosav1.CardAgent) bool { return s.RunId == "" && s.Starts != boards.StartsAsked }
-	list := seatsWhere(c, fresh)
-	stuck := slices.IndexFunc(c.Agents, func(s *prosav1.CardAgent) bool { return c.halt != "" && s.Name == c.WaitsAgent })
-	if stuck >= 0 { // it goes on where it ended
-		list = append([]*prosav1.CardAgent{c.Agents[stuck]}, seatsWhere(c, func(s *prosav1.CardAgent) bool {
-			return s != c.Agents[stuck] && (s.Waits || fresh(s))
-		})...)
-	}
-	if len(list) == 0 {
-		list = seatsWhere(c, func(s *prosav1.CardAgent) bool { return s.Starts != boards.StartsAsked })
-	}
-	if len(list) == 0 {
-		list = c.Agents
-	}
+	list, goesOn := boards.Next(c.Card)
 	if len(list) == 0 {
 		return refused("assign an agent to this card first")
 	}
@@ -512,10 +499,10 @@ func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, limi
 		names []string
 		rest  = []string{}
 	)
-	first := slices.ContainsFunc(list, func(s *prosav1.CardAgent) bool { return s.Starts == boards.StartsNow })
+	first := !goesOn && slices.ContainsFunc(list, func(s *prosav1.CardAgent) bool { return s.Starts == boards.StartsNow })
 	for i, s := range list {
 		names = append(names, s.Name)
-		if s.Starts != boards.StartsNow && (i > 0 || first && stuck < 0) {
+		if s.Starts != boards.StartsNow && (i > 0 || first) {
 			rest = append(rest, s.AgentId)
 			continue
 		}
@@ -529,15 +516,6 @@ func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, limi
 		return err
 	}
 	return h.startCard(ctx, tx, c.id, now, names, who, request)
-}
-
-func seatsWhere(c *card, is func(*prosav1.CardAgent) bool) (out []*prosav1.CardAgent) {
-	for _, s := range c.Agents {
-		if is(s) {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[prosav1.CommentCardRequest]) (*connect.Response[prosav1.CommentCardResponse], error) {

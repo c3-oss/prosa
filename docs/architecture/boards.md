@@ -76,7 +76,10 @@ one that is stuck, the order goes on after it. Stopping the card ends the order.
 So two people, or two quick presses, each change only what they meant. An agent that is at
 work or waits for an answer cannot be taken off, and `AssignCard` never starts anybody.
 **Starting** is `ControlCard` with an ID of the request, so a double press starts once. It
-begins where the card got stuck, and can bring new limits along in the same step.
+begins with whoever began and did not get to the end, also after you left the card for later,
+and goes on with those who have not begun. When all are done, everybody starts again.
+`boards.Next` decides that for the server and the panel. New limits can come along in the same
+step.
 
 **One copy.** The first agent that may change something gets a worktree of the
 project for the whole card, `prosa/<title>-<board>-<number>`. One agent writes in it at

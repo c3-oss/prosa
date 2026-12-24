@@ -100,6 +100,7 @@ message Card {
   // "changes". waits_text says it in words.
   string waits_for = 15;
   string waits_text = 16;
+  // Also after somebody left it for later. The next start begins with this agent.
   string waits_agent = 17;
 
   repeated CardAgent agents = 18;
