@@ -36,7 +36,7 @@ func TestWhatMachinesSayInTheLanguageOfTheReader(t *testing.T) {
 		{problems, pt, "Something nobody knows.", "Something nobody knows."},
 		{problems, i18n.English, "Codex ended without an answer.", "Codex ended without an answer."},
 		{problems, pt, `This machine allows no more freedom than "look". To change that, run there: prosa runner on --freedom edit`, "Esta máquina não permite mais liberdade do que “Pode ler”. Para mudar isso, rode nela: prosa runner on --freedom edit"},
-		{problems, es, "The project changed in the same places since this run began (a.go, b.go, c.go, 2 more). Ask the agent to bring its work up to date with main, or leave it as a branch.", "El proyecto ha cambiado en los mismos sitios desde que empezó esta ejecución (a.go, b.go, c.go y 2 más). Pide al agente que ponga su trabajo al día con main, o déjalo en una rama."},
+		{problems, es, "The project changed in the same places since this work began (a.go, b.go, c.go, 2 more). Ask the agent to bring its work up to date with main, or keep it on a branch.", "El proyecto ha cambiado en los mismos sitios desde que empezó este trabajo (a.go, b.go, c.go y 2 más). Pide al agente que ponga su trabajo al día con main, o déjalo en una rama."},
 		{grants, es, "commands that begin with npm test", "comandos que empiezan por npm test"},
 	} {
 		require.Equal(t, tc.want, tc.list.or(tc.l, tc.text))

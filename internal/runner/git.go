@@ -620,7 +620,7 @@ func (w workspace) keep(ctx context.Context, message string, save func(workspace
 		if _, aerr := git(ctx, w.Repo, nil, "merge", "--abort"); aerr != nil {
 			return fmt.Errorf("the changes do not fit the project, and git could not undo the try: %w", aerr)
 		}
-		return fmt.Errorf("the project changed in the same places since this run began (%s). Ask the agent to bring its work up to date with %s, or leave it as a branch", conflicts(out), on)
+		return fmt.Errorf("the project changed in the same places since this work began (%s). Ask the agent to bring its work up to date with %s, or keep it on a branch", conflicts(out), on)
 	}
 	if strings.Contains(err.Error(), "would be overwritten") {
 		return errors.New("the project has changes that are not committed in the same files. Commit them first, or leave this as a branch")
