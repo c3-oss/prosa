@@ -78,7 +78,8 @@ theme. Every theme works with both.
 - Space: 4, 8, 12, 16, 24, 32, 48 and 72 px, as `--space-1` to `--space-8`.
 - Columns of a list: `--w-clock`, `--w-stamp`, `--w-length`, `--w-amount`,
   `--w-money` and `--w-ago` fit the longest time, length, amount or price of a
-  language. They start wide and are narrower where a language needs less.
+  language. They start wide and are narrower where a language needs less. The clock
+  is measured in both shapes, because the typeface of Round is wider in English.
 - Motion: 90 ms and 160 ms. `prefers-reduced-motion` turns it off.
 - Controls are `--control` tall: 34 px, and 40 px on phones.
 
