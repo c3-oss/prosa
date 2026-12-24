@@ -183,6 +183,7 @@ func galleryControls() []part {
 				{Name: "In groups", Markup: `<label class="field"><span>{{t "Project"}}</span>
   <select class="input" name="project">{{range .}}<optgroup label="{{.Region}}"><option>{{.Name}}</option></optgroup>{{end}}</select></label>`, Data: month(func(w sampleWork) any { return w.projects() })},
 				{Name: "Very many", Note: "With a find box.", Markup: cutField, Data: sampleDevices(40)},
+				{Name: "Very long text", Note: "The button cuts it, and the list shows it whole.", Markup: cutField, Data: always([]choice{{Value: "1", Label: "the-machine-under-the-desk-in-the-room-at-the-end-of-the-corridor-on-the-second-floor", Current: true}, {Value: "2", Label: "studio"}})},
 				{Name: "Disabled", Markup: `<label class="field"><span>{{t "Device"}}</span><select class="input" disabled><option>marlow-laptop</option></select></label>`},
 			},
 		},
