@@ -59,6 +59,9 @@ const (
 	// OrganizationsServiceLeaveProcedure is the fully-qualified name of the OrganizationsService's
 	// Leave RPC.
 	OrganizationsServiceLeaveProcedure = "/prosa.v1.OrganizationsService/Leave"
+	// OrganizationsServicePutAwayNewViewersProcedure is the fully-qualified name of the
+	// OrganizationsService's PutAwayNewViewers RPC.
+	OrganizationsServicePutAwayNewViewersProcedure = "/prosa.v1.OrganizationsService/PutAwayNewViewers"
 	// OrganizationsServiceRenameProcedure is the fully-qualified name of the OrganizationsService's
 	// Rename RPC.
 	OrganizationsServiceRenameProcedure = "/prosa.v1.OrganizationsService/Rename"
@@ -107,6 +110,8 @@ type OrganizationsServiceClient interface {
 	Get(context.Context, *connect.Request[v1.OrganizationsServiceGetRequest]) (*connect.Response[v1.OrganizationsServiceGetResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.OrganizationsServiceListActivityRequest]) (*connect.Response[v1.OrganizationsServiceListActivityResponse], error)
 	Leave(context.Context, *connect.Request[v1.OrganizationsServiceLeaveRequest]) (*connect.Response[v1.OrganizationsServiceLeaveResponse], error)
+	// PutAwayNewViewers takes the news in Me as read.
+	PutAwayNewViewers(context.Context, *connect.Request[v1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[v1.OrganizationsServicePutAwayNewViewersResponse], error)
 	// For admins and owners.
 	Rename(context.Context, *connect.Request[v1.OrganizationsServiceRenameRequest]) (*connect.Response[v1.OrganizationsServiceRenameResponse], error)
 	Invite(context.Context, *connect.Request[v1.OrganizationsServiceInviteRequest]) (*connect.Response[v1.OrganizationsServiceInviteResponse], error)
@@ -186,6 +191,12 @@ func NewOrganizationsServiceClient(httpClient connect.HTTPClient, baseURL string
 			connect.WithSchema(organizationsServiceMethods.ByName("Leave")),
 			connect.WithClientOptions(opts...),
 		),
+		putAwayNewViewers: connect.NewClient[v1.OrganizationsServicePutAwayNewViewersRequest, v1.OrganizationsServicePutAwayNewViewersResponse](
+			httpClient,
+			baseURL+OrganizationsServicePutAwayNewViewersProcedure,
+			connect.WithSchema(organizationsServiceMethods.ByName("PutAwayNewViewers")),
+			connect.WithClientOptions(opts...),
+		),
 		rename: connect.NewClient[v1.OrganizationsServiceRenameRequest, v1.OrganizationsServiceRenameResponse](
 			httpClient,
 			baseURL+OrganizationsServiceRenameProcedure,
@@ -260,6 +271,7 @@ type organizationsServiceClient struct {
 	get                *connect.Client[v1.OrganizationsServiceGetRequest, v1.OrganizationsServiceGetResponse]
 	listActivity       *connect.Client[v1.OrganizationsServiceListActivityRequest, v1.OrganizationsServiceListActivityResponse]
 	leave              *connect.Client[v1.OrganizationsServiceLeaveRequest, v1.OrganizationsServiceLeaveResponse]
+	putAwayNewViewers  *connect.Client[v1.OrganizationsServicePutAwayNewViewersRequest, v1.OrganizationsServicePutAwayNewViewersResponse]
 	rename             *connect.Client[v1.OrganizationsServiceRenameRequest, v1.OrganizationsServiceRenameResponse]
 	invite             *connect.Client[v1.OrganizationsServiceInviteRequest, v1.OrganizationsServiceInviteResponse]
 	withdrawInvitation *connect.Client[v1.OrganizationsServiceWithdrawInvitationRequest, v1.OrganizationsServiceWithdrawInvitationResponse]
@@ -315,6 +327,11 @@ func (c *organizationsServiceClient) ListActivity(ctx context.Context, req *conn
 // Leave calls prosa.v1.OrganizationsService.Leave.
 func (c *organizationsServiceClient) Leave(ctx context.Context, req *connect.Request[v1.OrganizationsServiceLeaveRequest]) (*connect.Response[v1.OrganizationsServiceLeaveResponse], error) {
 	return c.leave.CallUnary(ctx, req)
+}
+
+// PutAwayNewViewers calls prosa.v1.OrganizationsService.PutAwayNewViewers.
+func (c *organizationsServiceClient) PutAwayNewViewers(ctx context.Context, req *connect.Request[v1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[v1.OrganizationsServicePutAwayNewViewersResponse], error) {
+	return c.putAwayNewViewers.CallUnary(ctx, req)
 }
 
 // Rename calls prosa.v1.OrganizationsService.Rename.
@@ -383,6 +400,8 @@ type OrganizationsServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.OrganizationsServiceGetRequest]) (*connect.Response[v1.OrganizationsServiceGetResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.OrganizationsServiceListActivityRequest]) (*connect.Response[v1.OrganizationsServiceListActivityResponse], error)
 	Leave(context.Context, *connect.Request[v1.OrganizationsServiceLeaveRequest]) (*connect.Response[v1.OrganizationsServiceLeaveResponse], error)
+	// PutAwayNewViewers takes the news in Me as read.
+	PutAwayNewViewers(context.Context, *connect.Request[v1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[v1.OrganizationsServicePutAwayNewViewersResponse], error)
 	// For admins and owners.
 	Rename(context.Context, *connect.Request[v1.OrganizationsServiceRenameRequest]) (*connect.Response[v1.OrganizationsServiceRenameResponse], error)
 	Invite(context.Context, *connect.Request[v1.OrganizationsServiceInviteRequest]) (*connect.Response[v1.OrganizationsServiceInviteResponse], error)
@@ -456,6 +475,12 @@ func NewOrganizationsServiceHandler(svc OrganizationsServiceHandler, opts ...con
 		OrganizationsServiceLeaveProcedure,
 		svc.Leave,
 		connect.WithSchema(organizationsServiceMethods.ByName("Leave")),
+		connect.WithHandlerOptions(opts...),
+	)
+	organizationsServicePutAwayNewViewersHandler := connect.NewUnaryHandler(
+		OrganizationsServicePutAwayNewViewersProcedure,
+		svc.PutAwayNewViewers,
+		connect.WithSchema(organizationsServiceMethods.ByName("PutAwayNewViewers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	organizationsServiceRenameHandler := connect.NewUnaryHandler(
@@ -538,6 +563,8 @@ func NewOrganizationsServiceHandler(svc OrganizationsServiceHandler, opts ...con
 			organizationsServiceListActivityHandler.ServeHTTP(w, r)
 		case OrganizationsServiceLeaveProcedure:
 			organizationsServiceLeaveHandler.ServeHTTP(w, r)
+		case OrganizationsServicePutAwayNewViewersProcedure:
+			organizationsServicePutAwayNewViewersHandler.ServeHTTP(w, r)
 		case OrganizationsServiceRenameProcedure:
 			organizationsServiceRenameHandler.ServeHTTP(w, r)
 		case OrganizationsServiceInviteProcedure:
@@ -601,6 +628,10 @@ func (UnimplementedOrganizationsServiceHandler) ListActivity(context.Context, *c
 
 func (UnimplementedOrganizationsServiceHandler) Leave(context.Context, *connect.Request[v1.OrganizationsServiceLeaveRequest]) (*connect.Response[v1.OrganizationsServiceLeaveResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.OrganizationsService.Leave is not implemented"))
+}
+
+func (UnimplementedOrganizationsServiceHandler) PutAwayNewViewers(context.Context, *connect.Request[v1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[v1.OrganizationsServicePutAwayNewViewersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.OrganizationsService.PutAwayNewViewers is not implemented"))
 }
 
 func (UnimplementedOrganizationsServiceHandler) Rename(context.Context, *connect.Request[v1.OrganizationsServiceRenameRequest]) (*connect.Response[v1.OrganizationsServiceRenameResponse], error) {

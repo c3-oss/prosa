@@ -511,6 +511,7 @@ var saysNoSession = strings.Fields(`
 	/prosa.v1.OrganizationsService/SignIn /prosa.v1.OrganizationsService/ListAccounts /prosa.v1.OrganizationsService/Me
 	/prosa.v1.OrganizationsService/SetName /prosa.v1.OrganizationsService/AnswerInvitation /prosa.v1.OrganizationsService/Get
 	/prosa.v1.OrganizationsService/ListActivity /prosa.v1.OrganizationsService/Leave /prosa.v1.OrganizationsService/Rename
+	/prosa.v1.OrganizationsService/PutAwayNewViewers
 	/prosa.v1.OrganizationsService/Invite /prosa.v1.OrganizationsService/WithdrawInvitation /prosa.v1.OrganizationsService/UpdatePerson
 	/prosa.v1.OrganizationsService/RemovePerson /prosa.v1.OrganizationsService/SaveTeam /prosa.v1.OrganizationsService/DeleteTeam
 	/prosa.v1.OrganizationsService/SetAccess /prosa.v1.OrganizationsService/Create /prosa.v1.OrganizationsService/DeleteSessions
@@ -560,6 +561,7 @@ var mayCall = map[string]string{
 	"OrganizationsService/Get":                "member",
 	"OrganizationsService/ListActivity":       "member",
 	"OrganizationsService/Leave":              "member",
+	"OrganizationsService/PutAwayNewViewers":  "member",
 	"OrganizationsService/Rename":             "admin",
 	"OrganizationsService/Invite":             "admin",
 	"OrganizationsService/WithdrawInvitation": "admin",

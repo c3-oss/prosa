@@ -63,7 +63,14 @@ func (h *OrganizationsHandler) change(ctx context.Context, do func(change) error
 		if c.caller.Role != before {
 			return refuse(connect.CodeAborted, "Your role has just changed. Load the page again.")
 		}
+		saw, err := sightOf(ctx, tx, c.caller.Organization)
+		if err != nil {
+			return err
+		}
 		if err := do(c); err != nil {
+			return err
+		}
+		if err := c.tell(ctx, saw, c.caller.Person); err != nil {
 			return err
 		}
 		// A page read during a change must not be remembered as from before it,
@@ -242,9 +249,13 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 				return refuse(connect.CodeAborted, "What you would join has just changed. Read it again.")
 			}
 		}
-		var email, role string
+		saw, err := sightOf(ctx, tx, c.caller.Organization)
+		if err != nil {
+			return err
+		}
+		var email, role, by string
 		var teams []string
-		err = tx.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 RETURNING email, role, team_ids`, req.Msg.Id).Scan(&email, &role, &teams)
+		err = tx.QueryRow(ctx, `DELETE FROM invitations WHERE id = $1 RETURNING email, role, team_ids, invited_by`, req.Msg.Id).Scan(&email, &role, &teams, &by)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return gone
 		}
@@ -270,6 +281,13 @@ func (h *OrganizationsHandler) AnswerInvitation(ctx context.Context, req *connec
 			return err
 		}
 		if err := c.setTeams(ctx, c.caller.Person, teams); err != nil {
+			return err
+		}
+		if err := c.tell(ctx, saw, by); err != nil {
+			return err
+		}
+		// They have just read who sees them.
+		if _, err := tx.Exec(ctx, `DELETE FROM new_viewers WHERE organization_id = $1 AND person_id = $2`, c.caller.Organization, c.caller.Person); err != nil {
 			return err
 		}
 		if err := bumpSeen(ctx, tx, c.caller.Organization); err != nil {

@@ -71,6 +71,19 @@ CREATE TABLE team_access (
   FOREIGN KEY (organization_id, seen_team) REFERENCES teams(organization_id, id) ON DELETE CASCADE
 );
 
+-- viewer_id sees more of person_id than before, and person_id has not put the
+-- notice of it away. Seeing the sessions of someone is a row for each level.
+CREATE TABLE new_viewers (
+  id              BIGINT GENERATED ALWAYS AS IDENTITY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  person_id       TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  viewer_id       TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  level           TEXT NOT NULL CHECK (level IN ('figures', 'sessions')),
+  by_id           TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (organization_id, person_id, viewer_id, level)
+);
+
 CREATE TABLE invitations (
   id              TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

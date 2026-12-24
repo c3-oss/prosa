@@ -231,6 +231,9 @@ func me(ctx context.Context, db querier, caller auth.Caller, scope auth.Scope, o
 		return nil
 	}
 	out.Stamp = fmt.Sprintf("%s-%d", scope.Stamp(), version)
+	if err := newViewers(ctx, db, caller, out); err != nil {
+		return err
+	}
 	if len(scope.Read)+len(scope.Figures) == 0 {
 		return nil
 	}

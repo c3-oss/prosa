@@ -27,6 +27,8 @@ service OrganizationsService {
   rpc Get(OrganizationsServiceGetRequest) returns (OrganizationsServiceGetResponse);
   rpc ListActivity(OrganizationsServiceListActivityRequest) returns (OrganizationsServiceListActivityResponse);
   rpc Leave(OrganizationsServiceLeaveRequest) returns (OrganizationsServiceLeaveResponse);
+  // PutAwayNewViewers takes the news in Me as read.
+  rpc PutAwayNewViewers(OrganizationsServicePutAwayNewViewersRequest) returns (OrganizationsServicePutAwayNewViewersResponse);
 
   // For admins and owners.
   rpc Rename(OrganizationsServiceRenameRequest) returns (OrganizationsServiceRenameResponse);
@@ -114,6 +116,16 @@ message Activity {
   map<string, string> detail = 5;
 }
 
+// NewViewer is someone who sees more of the caller than before, because of what
+// someone other than the caller changed.
+message NewViewer {
+  string name = 1;
+  string level = 2; // what they see now: "figures" | "sessions"
+  string by = 3; // the name of who gave them that
+  bool by_themselves = 4; // that is the viewer
+  google.protobuf.Timestamp at = 5;
+}
+
 message Account {
   string email = 1;
   string name = 2;
@@ -164,6 +176,9 @@ message OrganizationsServiceMeResponse {
   string stamp = 8;
   // only_person means that nobody else has ever signed in on this server.
   bool only_person = 9;
+  // new_viewers are those that the caller has not put away.
+  repeated NewViewer new_viewers = 10;
+  int64 new_viewers_until = 11; // for PutAwayNewViewers
 }
 
 message OrganizationsServiceSetNameRequest {
@@ -213,6 +228,11 @@ message OrganizationsServiceListActivityResponse {
 
 message OrganizationsServiceLeaveRequest {}
 message OrganizationsServiceLeaveResponse {}
+
+message OrganizationsServicePutAwayNewViewersRequest {
+  int64 until = 1; // of the notice that was read, so that a later one stays
+}
+message OrganizationsServicePutAwayNewViewersResponse {}
 
 message OrganizationsServiceRenameRequest {
   string name = 1;
