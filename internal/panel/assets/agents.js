@@ -261,7 +261,7 @@
   }
 
   async function count() {
-    const bar = document.querySelector('.top-end');
+    const bar = document.querySelector('.top-room');
     const answer = bar && await fetch('/inbox/count').catch(() => null);
     if (!answer?.ok || answer.redirected) return;
     const fresh = document.createElement('template'), old = bar.querySelector('.top-note');
