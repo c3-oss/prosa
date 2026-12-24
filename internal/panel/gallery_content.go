@@ -198,18 +198,10 @@ func galleryContent() []part {
 			Examples: []example{
 				{Name: "At rest", Markup: `{{template "projects-list" .}}`, Data: month(func(w sampleWork) any { return w.projects() })},
 				{Name: "One item, by hours", Markup: `<div class="project-list" data-by="hours" role="table" aria-label="{{t "Projects"}}">{{template "project-head"}}{{range .}}{{template "project-row" .}}{{end}}</div>`, Data: month(func(w sampleWork) any { return w.projects()[:1] })},
-				{Name: "A head that sorts", Markup: `<div class="project-list" role="table" aria-label="{{t "Projects"}}">{{template "project-sorts" .}}</div>`, Data: func(l *i18n.Locale) any {
-					return []sessionHead{
-						{choice: choice{Label: l.T("Project"), URL: "#"}},
-						{},
-						{choice: choice{Label: l.T("Sessions"), URL: "#", Current: true, Arrow: "down"}, Class: "n by-sessions"},
-						{choice: choice{Label: l.T("Hours"), URL: "#"}, Class: "n by-hours"},
-						{choice: choice{Label: l.T("Tokens"), URL: "#"}, Class: "n by-tokens"},
-						{choice: choice{Label: l.T("Spend"), URL: "#"}, Class: "n by-spend"},
-						{choice: choice{Label: l.T("Last active"), URL: "#"}, Class: "n project-last"},
-						{choice: choice{Label: l.T("Agents")}, Class: "project-agents"},
-					}
-				}},
+				{Name: "A head that sorts", Markup: sortHead, Data: month(func(w sampleWork) any { return projectHeads(w.l, projectSorts(w.l, nil, ""), w.figures(true), true) })},
+				{Name: "Sorted by name", Markup: sortHead, Data: month(func(w sampleWork) any {
+					return projectHeads(w.l, projectSorts(w.l, nil, "name"), w.figures(true), false)
+				})},
 			},
 		},
 		{
@@ -234,3 +226,5 @@ func galleryContent() []part {
 }
 
 const factsList = `<dl class="facts"><dt>{{t "Hostname"}}</dt><dd>{{.Host}}</dd><dt>{{t "Device ID"}}</dt><dd class="mono">{{.ID}}</dd></dl>`
+
+const sortHead = `<div class="project-list" role="table" aria-label="{{t "Projects"}}">{{template "project-sorts" .}}</div>`
