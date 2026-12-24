@@ -305,7 +305,7 @@
   font-size: var(--text-sm);
 }
 
-.board-now > span:nth-child(2) {
+.board-now > span:not(.run-pulse) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -559,6 +559,10 @@
 }
 
 .sp-aside .card-go {
+  margin-top: 12px;
+}
+
+.card-away {
   margin-top: 12px;
 }
 

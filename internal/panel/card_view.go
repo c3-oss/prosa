@@ -33,6 +33,7 @@ type cardPage struct {
 	Seats     []seatLine
 	Start     cardStart
 	AtWork    bool
+	NoMachine string // what it means now that the machine is away
 	CanStop   bool
 	Spent     string
 	Share     int // of the limit, in percent
@@ -55,7 +56,7 @@ type askable struct {
 func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, crew []*prosav1.Agent, m *prosav1.Machine, me string) *cardPage {
 	c := resp.Card
 	out := &cardPage{
-		cardLine: newCardLine(l, csrf, c, resp.Board), Ref: boards.Ref(c.BoardId, c.Number), Text: render.Markdown(c.Body), Start: newStart(l, c, resp.Board),
+		cardLine: newCardLine(l, csrf, c, resp.Board, m), Ref: boards.Ref(c.BoardId, c.Number), Text: render.Markdown(c.Body), Start: newStart(l, c, resp.Board),
 		AtWork: atWorkOn(c), Talk: newNoteLines(l, resp.Notes, me), Full: c.Limits.GetFreedom() == runs.Full, Access: freedomName(l, c.Limits.GetFreedom()),
 	}
 	out.Menu = rowMenu{Name: c.Title, CSRF: csrf, Items: []menuItem{{
@@ -65,11 +66,18 @@ func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, cre
 		out.Made = append(out.Made, namedLink{one.Title, cardURL(one.BoardId, one.Number)})
 	}
 	for i, a := range c.Agents {
-		out.Seats = append(out.Seats, newSeatLine(l, csrf, c, i))
+		out.Seats = append(out.Seats, newSeatLine(l, csrf, c, i, awayName(m)))
 		out.CanStop = out.CanStop || out.AtWork || a.Waits
 	}
 	for _, id := range boards.Columns {
 		out.Columns = append(out.Columns, option{Value: id, Label: columnName(l, id), Selected: id == c.Column})
+	}
+	if away := awayName(m); away != "" {
+		if slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.State == runs.Running }) {
+			out.NoMachine = l.T("{machine} is away. The agent may still be working there, and this page catches up when it is back.", "machine", away)
+		} else if out.CanStop || out.Start.Can {
+			out.NoMachine = l.T("{machine} is away. The agents of this card start when it is back.", "machine", away)
+		}
 	}
 	limit := c.Limits.GetMaxUsd()
 	out.Spent = l.T("{spent} of {limit} // what the agents of a card used", "spent", firstNonEmpty(runCost(l, c.SpentUsd), l.USD(0)), "limit", l.USD(limit))
@@ -147,12 +155,14 @@ type seatLine struct {
 	Menu rowMenu
 }
 
-func newSeatLine(l *i18n.Locale, csrf string, c *prosav1.Card, at int) seatLine {
+func newSeatLine(l *i18n.Locale, csrf string, c *prosav1.Card, at int, away string) seatLine {
 	a := c.Agents[at]
 	out := seatLine{faceLine: faceLine{a.AgentId, a.Name, faceOf(a.Face, a.RunsOn)}, URL: agentURL(a.AgentId)}
 	switch {
 	case a.State == runs.Running:
-		out.Busy, out.Now = true, firstNonEmpty(activities.or(l, a.Activity), l.T("Working // a run"))
+		out.Busy, out.Now = away == "", firstNonEmpty(activities.or(l, a.Activity), l.T("Working // a run"))
+	case a.State == runs.Queued && away != "":
+		out.Now = l.T("Waits for {machine}", "machine", away)
 	case a.State == runs.Queued:
 		out.Now = l.T("Starts in a moment")
 	case a.State == runs.Waiting:

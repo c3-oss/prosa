@@ -82,7 +82,7 @@ type crewFace struct {
 
 const shownCrew = 8
 
-func newBoardHead(l *i18n.Locale, csrf string, lines []boardLine, resp *prosav1.GetBoardResponse, crew []*prosav1.Agent) boardHead {
+func newBoardHead(l *i18n.Locale, csrf string, lines []boardLine, resp *prosav1.GetBoardResponse, crew []*prosav1.Agent, m *prosav1.Machine) boardHead {
 	b := resp.Board
 	head := boardHead{CSRF: csrf, Others: lines}
 	for _, one := range lines {
@@ -94,7 +94,7 @@ func newBoardHead(l *i18n.Locale, csrf string, lines []boardLine, resp *prosav1.
 	for _, c := range resp.Cards {
 		for _, a := range c.Agents {
 			here[a.AgentId]++
-			busy[a.AgentId] = busy[a.AgentId] || a.State == runs.Running
+			busy[a.AgentId] = busy[a.AgentId] || a.State == runs.Running && awayName(m) == ""
 		}
 	}
 	crew = slices.DeleteFunc(slices.Clone(crew), func(a *prosav1.Agent) bool { return a.Removed })
@@ -150,9 +150,10 @@ type cardLine struct {
 	Who, Find  string // the agents on it, for the filter and the search
 	Start      string // who starts and what that may cost, when somebody can
 	Finished   bool
+	Away       bool // its machine is
 }
 
-func newCardLine(l *i18n.Locale, csrf string, c *prosav1.Card, b *prosav1.Board) cardLine {
+func newCardLine(l *i18n.Locale, csrf string, c *prosav1.Card, b *prosav1.Board, m *prosav1.Machine) cardLine {
 	out := cardLine{Card: c, URL: cardURL(c.BoardId, c.Number), CSRF: csrf, Finished: c.Column == boards.Done}
 	out.Go, out.Bad = cardGo(l, c)
 	who, find := make([]string, 0, len(c.Agents)), []string{c.Title, strconv.Itoa(int(c.Number))}
@@ -165,6 +166,9 @@ func newCardLine(l *i18n.Locale, csrf string, c *prosav1.Card, b *prosav1.Board)
 	}
 	if out.Go == "" {
 		out.Now, out.Since = cardNow(l, c)
+		if away := awayName(m); away != "" && out.Now != "" {
+			out.Now, out.Since, out.Away = cardAway(l, c, away), "", true
+		}
 	}
 	if s := newStart(l, c, b); s.Can && !s.Again && out.Go == "" && !out.Finished {
 		out.Start = s.Names + ". " + s.Cost
@@ -229,6 +233,28 @@ func cardNow(l *i18n.Locale, c *prosav1.Card) (words, since string) {
 	return "", ""
 }
 
+// awayName is the name of a machine that is not there, or empty.
+func awayName(m *prosav1.Machine) string {
+	if m == nil || m.Online {
+		return ""
+	}
+	return m.Name
+}
+
+// cardAway says what a card with an agent on a machine that is away waits for.
+func cardAway(l *i18n.Locale, c *prosav1.Card, away string) string {
+	var next []string
+	for _, a := range c.Agents {
+		if a.State == runs.Running {
+			return l.T("{machine} is away", "machine", away)
+		}
+		if a.State == runs.Queued {
+			next = append(next, a.Name)
+		}
+	}
+	return l.N(len(next), "{agents} waits for {machine}, which is away|{agents} wait for {machine}, which is away", "agents", l.List(next), "machine", away)
+}
+
 // cardStart is who goes to work when somebody presses Start.
 type cardStart struct {
 	Can, Again  bool
@@ -276,13 +302,13 @@ func atWorkOn(c *prosav1.Card) bool {
 	})
 }
 
-func boardColumns(l *i18n.Locale, csrf string, resp *prosav1.GetBoardResponse) []boardColumn {
+func boardColumns(l *i18n.Locale, csrf string, resp *prosav1.GetBoardResponse, m *prosav1.Machine) []boardColumn {
 	out := make([]boardColumn, 0, len(boards.Columns))
 	for i, id := range boards.Columns {
 		col := boardColumn{ID: id, Name: columnName(l, id), New: id == boards.Backlog || id == boards.Todo, Writing: id == boards.Todo && len(resp.Cards) == 0}
 		for _, c := range resp.Cards {
 			if c.Column == id {
-				col.Cards = append(col.Cards, newCardLine(l, csrf, c, resp.Board))
+				col.Cards = append(col.Cards, newCardLine(l, csrf, c, resp.Board, m))
 			}
 		}
 		if i < len(resp.Board.Counts) {

@@ -24,7 +24,7 @@ func galleryBoards() []part {
 			Examples: []example{
 				{Name: "It waits for an answer", Markup: `<ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>`, Data: month(func(w sampleWork) any { return w.card().cardLine })},
 				{Name: "Nobody has it", Markup: `<ol class="board-cards" style="max-width: 280px">{{template "board-card" .}}</ol>`, Data: func(l *i18n.Locale) any {
-					return newCardLine(l, "", &prosav1.Card{BoardId: sampleBoard.Id, Number: 13, Title: samplePrompts[1], Column: boards.Todo, Comments: 2}, sampleBoard)
+					return newCardLine(l, "", &prosav1.Card{BoardId: sampleBoard.Id, Number: 13, Title: samplePrompts[1], Column: boards.Todo, Comments: 2}, sampleBoard, nil)
 				}},
 			},
 		},

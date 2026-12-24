@@ -109,8 +109,13 @@ func (p *Panel) drawBoard(w http.ResponseWriter, r *http.Request, open int32) {
 		p.unavailable(w, r, err)
 		return
 	}
-	head := newBoardHead(l, csrf, p.boardLines(r, list, id), resp.Msg, crew)
-	cols := boardColumns(l, csrf, resp.Msg)
+	m, err := p.machineOf(ctx, resp.Msg.Board)
+	if err != nil {
+		p.unavailable(w, r, err)
+		return
+	}
+	head := newBoardHead(l, csrf, p.boardLines(r, list, id), resp.Msg, crew, m)
+	cols := boardColumns(l, csrf, resp.Msg, m)
 	data := map[string]any{
 		"Title": head.Name, "Nav": "boards", "Beside": "board", "CSRF": csrf, "Head": head, "Columns": cols, "First": firstColumn(cols),
 		"LiveURL": withQuery(head.URL, url.Values{}, "all", r.URL.Query().Get("all")),

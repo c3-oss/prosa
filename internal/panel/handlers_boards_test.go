@@ -566,3 +566,31 @@ func TestAnAnswerIsALineOnTheCard(t *testing.T) {
 	}
 	require.Equal(t, 1, strings.Count(page, "Show the whole question"), "only what is long is cut")
 }
+
+func TestACardSaysThatItsMachineIsAway(t *testing.T) {
+	t.Parallel()
+	seat := func(state string) []*prosav1.CardAgent {
+		return []*prosav1.CardAgent{{AgentId: "a1", Name: "Rook", Face: "owl/1", RunsOn: "claude-code", Starts: "now", RunId: "r1", State: state}}
+	}
+	for state, says := range map[string]struct{ there, board, card string }{
+		runs.Queued:  {"Rook starts soon", "Rook waits for studio, which is away", "studio is away. The agents of this card start when it is back."},
+		runs.Running: {"Rook is working", "studio is away", "The agent may still be working there"},
+	} {
+		f, m := testBoard(), testMachine()
+		m.Name = "studio"
+		f.cards[0].Agents = seat(state)
+		p := newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}})
+		require.Contains(t, getPage(t, p, "/boards/dungeon"), says.there)
+		m.Online = false
+		page := getPage(t, p, "/boards/dungeon")
+		require.Contains(t, page, says.board)
+		require.NotContains(t, page, says.there)
+		require.NotContains(t, page, "run-pulse", "nobody sees whether it works")
+		require.Contains(t, getPage(t, p, "/boards/dungeon/1?only=card"), says.card)
+	}
+
+	f, m := testBoard(), testMachine()
+	f.cards[0].Agents, m.Name, m.Online = seat(""), "studio", false
+	f.cards[0].Agents[0].RunId = ""
+	require.Contains(t, getPage(t, newBoardsPanel(t, f, &fakeRuns{machines: []*prosav1.Machine{m}}), "/boards/dungeon/1?only=card"), "start when it is back", "it says so before Start")
+}
