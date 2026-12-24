@@ -60,6 +60,7 @@ Env-driven, no CLI flags. The full list is in
 - `PROSA_PANEL_COOKIE_KEY` — HMAC key, ≥ 32 bytes hex
 - `PROSA_PANEL_COOKIE_SECURE` — `true` behind HTTPS
 - `PROSA_OWNER_EMAILS` — the addresses of the owner of the server
+- `PROSA_SIGN_UP` — `invited` (the default) or `open`: who can make an account
 - `PROSA_PANEL_DEV_LOGIN` — dev bypass; loud warning on boot
 
 ## HTTP shape
@@ -108,15 +109,18 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/reset` — reset panel UI preferences
-- `GET /people`, `/people/access`, `/people/you`, `/people/activity` — people and
-  teams, who sees whom, who sees the viewer, and every change
-- `POST /people/<action>` — invite, change and remove people, teams and rules,
-  and leave
-- `POST /people/you/seen` — put away the notice of who sees more of the viewer
-- `POST /private` — keep a session to its person, or share it again
-- `POST /organization`, `/organization/start` and `/organization/delete` — go to
-  another organization, start one, or delete the current one
-- `GET /join` and `POST /join/answer` — answer an invitation
+- `GET /settings/privacy`, `/settings/general`, `/settings/members`,
+  `/settings/teams`, `/settings/teams/<id>`, `/settings/access` and
+  `/settings/activity` — who sees the viewer, and the organization. Each form and
+  action of them is at an address below, listed in `settingsGroups`. `/people` and
+  the addresses under it lead here
+- `POST /news/seen` — put away the notice of who sees more of the viewer
+- `POST /private` — make a session private, or share it again
+- `POST /organization` — go to another organization
+- `GET /join/<secret>` — an invitation, for whoever has its link. `GET /join` leads to
+  the first one that waits, and `POST /join/answer` answers one
+- `GET` and `POST /welcome`, `/welcome/people` and `/welcome/computer` — the first
+  steps: name an organization, invite people, connect a computer
 - `GET /design`, `GET /design/<part>` and `GET /design/window/<part>` — the [gallery of
   parts](../panel/design-system.md), only with the dev login. The last is drawn in a
   frame of the gallery, so it is the one address that the panel itself may frame
@@ -343,10 +347,11 @@ Shared by every page:
 that does not answer.
 
 One per page: `home.html`, `sessions.html`, `projects.html`,
- `place.html` (one project), `insights.html` (the summary
-and every topic), `profiles.html`, `devices.html`,
-`login.html` and `cli_authorize.html`. `settings.html` is the frame of Settings, and each
-`settings_<view>.html` a page in it. `transcript_page.html` is the
+`place.html` (one project), `insights.html` (the summary
+and every topic), `profiles.html` and `devices.html`. `settings.html` is the frame of Settings, and each
+`settings_<view>.html` a page in it. `door.html` is the layout of the pages that stand
+alone, and each `door_<view>.html` one of them: login, invitation, first steps,
+approval of a computer. `transcript_page.html` is the
 fragment with earlier turns.
 
 ## Static assets
@@ -446,24 +451,27 @@ Two flows. Both end in a cookie with an address and an organization.
 
 GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 
-1. `GET /login` → render `login.html` with a `Continue with GitHub` button.
+1. `GET /login` → render `door_login.html` with a `Continue with GitHub` button.
 2. Button links to GitHub's `authorize` URL with `state` (random + cookie),
    redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`.
 3. `GET /oauth/github/callback` validates `state`, exchanges `code` for an
    access token, fetches verified emails.
 4. `SignIn` on the server finds the person behind those emails. An address in
    `PROSA_OWNER_EMAILS` is the owner, and others need an organization or an
-   invitation. Anyone else gets a page that names nothing, with a 403.
+   invitation. With `PROSA_SIGN_UP=open` anyone else gets an account. Without, they get
+   a page that names nothing, with a 403.
 5. The handler sets an HMAC-signed session cookie (`HttpOnly`, `Secure`,
-   `SameSite=Lax`, TTL 30 days) and redirects to `/`.
+   `SameSite=Lax`, TTL 30 days) and redirects to where the person was going, or `/`.
+   Someone in no organization goes to `/welcome` from any page.
 
 ### Dev-login (development)
 
 `PROSA_PANEL_DEV_LOGIN=<email>` exposes `POST /dev-login`. The handler
 requires the login page CSRF token, issues a session for the given email
-with no OAuth roundtrip, and prints a loud warning at boot. With more than one
-person on the server, `/login` lists all of them by organization, and
-`/login?switch=1` does it for someone signed in. The dev login also opens the
+with no OAuth roundtrip, and prints a loud warning at boot. `/login?switch=1`
+lists everybody on the server by organization, and makes someone new from a name and an
+address, as far as `PROSA_SIGN_UP` lets them in. **Continue with GitHub** leads there
+when no OAuth client is set. The dev login also opens the
 [gallery of parts](../panel/design-system.md) at `/design`, and the log says so at
 boot. No screen links to it. Do not enable in production.
 

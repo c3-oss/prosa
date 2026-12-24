@@ -13,24 +13,25 @@ nobody else reads it until a rule of the organization says so.
   opens a conversation.
 - A **session** belongs to the person who logged the device in, in the
   organization they chose then. A later push never moves it.
-- A **rule** is one sentence: the people of one team can see the figures, or the
-  sessions, of another. The same sentence about a team and itself says what its
-  people see of each other. No sentence means nothing.
-- **Only you** is a mark on a session, and on all its subagents, also those that
+- A **rule** says what the people of one team see of another: their usage, or their
+  full sessions. A rule about a team and itself says what its people see of each
+  other. No rule means nothing. A new organization has no team, and so no rule.
+- **Private** is a mark on a session, and on all its subagents, also those that
   went to another organization of the person. Nobody else sees it, and no total
   counts it. Sharing one again is for the organization it is done in, and nothing
-  is shared while what started it is Only you.
+  is shared while what started it is private.
 
-There are three levels between two people.
+There are three levels between two people. The API calls the last two `figures` and
+`sessions`.
 
 | Level | What it shows |
 |---|---|
-| nothing | Not even that there is a session |
-| figures | When and how long, agent, model, repository, tokens and spend |
-| sessions | All of it: prompts, answers, tools, folder, device, profile and the raw file |
+| none | Not even that there is a session |
+| usage only | When and how long, agent, model, repository, tokens and spend |
+| full sessions | All of it: prompts, answers, tools, folder, device, profile and the raw file |
 
 The repository is its remote address or its project name. A folder path says
-more about a computer than about work, so figures leave it out.
+more about a computer than about work, so the usage leaves it out.
 
 ## The rules
 
@@ -40,42 +41,43 @@ report and the device names.
 
 | Who looks | At whose session | They see |
 |---|---|---|
-| Anyone | their own | sessions |
-| Someone in a team | a person of that team, with no rule | nothing |
-| Someone in a team | a person of that team, with a rule for figures | figures |
-| Someone in a team | a person of that team, with a rule for sessions | sessions |
-| Someone in a team | a person of a team they can see the figures of | figures |
-| Someone in a team | a person of a team they can see the sessions of | sessions |
-| Someone in a team | a person of a team that can see theirs | nothing |
-| A member | an owner | nothing |
-| Someone in no team | anyone else | nothing |
-| An owner | anyone else in the organization | figures |
-| An admin | anyone else in the organization | figures |
-| An admin in a team | a person of a team they can see the sessions of | sessions |
-| Anyone who may see sessions | one marked Only you | nothing |
-| An owner | one marked Only you | nothing |
-| Someone who left | anyone, themselves included | nothing |
-| Anyone who saw their sessions | a person who left | sessions |
-| An owner | anyone in another organization | nothing |
-| A person in two organizations | their own, from the other organization | nothing |
-| A device | another person, whatever the rules | nothing |
-| A device | its own person | sessions |
-| An app token | another person, whatever the rules | nothing |
+| Anyone | their own | full sessions |
+| Someone in a team | a person of that team, with no rule | none |
+| Someone in a team | a person of that team, with a rule for usage only | usage only |
+| Someone in a team | a person of that team, with a rule for full sessions | full sessions |
+| Someone in a team | a person of a team they can see the usage of | usage only |
+| Someone in a team | a person of a team they can see the sessions of | full sessions |
+| Someone in a team | a person of a team that can see theirs | none |
+| A member | an owner | none |
+| Someone in no team | anyone else | none |
+| An owner | anyone else in the organization | usage only |
+| An admin | anyone else in the organization | usage only |
+| An admin in a team | a person of a team they can see the sessions of | full sessions |
+| Anyone who may see sessions | a private one | none |
+| An owner | a private one | none |
+| Someone who left | anyone, themselves included | none |
+| Anyone who saw their sessions | a person who left | full sessions |
+| An owner | anyone in another organization | none |
+| A person in two organizations | their own, from the other organization | none |
+| A device | another person, whatever the rules | none |
+| A device | its own person | full sessions |
+| An app token | another person, whatever the rules | none |
 
 ## Who may change what
 
 | | Member | Admin | Owner |
 |---|---|---|---|
 | Read who sees whom, and the activity | yes | yes | yes |
-| Keep own sessions as Only you | yes | yes | yes |
+| Make own sessions private | yes | yes | yes |
 | Invite, change and remove members and admins | no | yes | yes |
 | Make teams and rules | no | yes | yes |
 | Make, change and remove an owner | no | no | yes |
 | Delete the sessions of someone who left | no | no | yes |
-| Start another organization, or delete this one | no | no | yes |
+| Delete this organization | no | no | yes |
 
 An organization always has an owner: the last one cannot leave or become
-something else. It can be deleted when nobody else is in it.
+something else. It can be deleted when nobody else is in it. Whoever may be on the
+server can [start one of their own](#getting-in), whatever their role in another.
 
 An admin can add themselves to a team and so read more. That is on purpose, since
 somebody has to manage the rules, and it is why every change is in the
@@ -101,18 +103,19 @@ A team is its name, its people and the rules about it:
 | Change or delete a team | that team |
 | Change a rule, or add one | what the rule says, or that there was none, or either team |
 | Put a person in a team, or invite to one | that team |
-| Share sessions that are Only you | who sees the person, and how much |
+| Share private sessions | who sees the person, and how much |
 | Accept an invitation | its role, its teams, a name of these or of the organization, or who would see the person |
 
-A team is saved only with people who are in the organization. When one of those
+A change to a team says who comes in and who goes out, and leaves the others where they
+are. It is saved only with people who are in the organization. When one of those
 chosen has left, the server names them and saves nothing.
 
-An invitation cannot be changed, only withdrawn and made again.
+An invitation cannot be changed, only cancelled and made again.
 
 ## Telling who is seen
 
 When a change lets somebody see more of a person than before, that person gets a
-notice in the panel: who it is, if they see figures or sessions, who gave them that
+notice in the panel: who it is, if they see usage or full sessions, who gave them that
 and when. It says plainly when somebody gave the access to themselves. It stands above
 every page until the person puts it away, which counts on every device.
 
@@ -129,7 +132,7 @@ row goes away as soon as it is no longer so. From that follows:
   read in the invitation they accepted. The others are told of who joined, and that
   whoever invited them gave the access.
 - The notice is read together with `auth.Sight`, for the person who asks. So it never
-  has anyone or anything that **Who sees you** does not show them, and nobody else gets
+  has anyone or anything that the page **Privacy** does not show them, and nobody else gets
   it. It is about the organization that the person is looking at.
 
 ## Where it is applied
@@ -141,7 +144,7 @@ another one, and whether that includes sessions. For each call:
    device, an app token. A procedure without a rule is refused, and fails
    `TestEveryProcedureHasARule`.
 2. The interceptor finds the caller. `Caller.Look` then finds their role and their
-   `Scope`: whose sessions they read, and of whom they see figures. It runs in the
+   `Scope`: whose sessions they read, and of whom they see the usage. It runs in the
    same snapshot as what is read, so nobody gets something of today with a role of
    yesterday. Nothing of this is kept between calls. Live events look again before
    each batch.
@@ -150,7 +153,7 @@ another one, and whether that includes sessions. For each call:
    on its way lands after someone was removed.
 4. The handler queries through `Scope.Reader`. It puts a common table expression
    named `sessions` before the query, with the allowed rows, and with the columns
-   that figures do not have already empty. The tables of turns, tools, kinds,
+   that usage does not have already empty. The tables of turns, tools, kinds,
    usage and devices get the same. A filter, a sort, a search or a count works on
    that, so it cannot tell anything about the rest.
 
@@ -162,19 +165,47 @@ Postgres row-level security was the other way. It is not used, for three reasons
   does not use the GIN index for it, and every search reads all turns.
 - The role that most small installations connect with is a superuser. Policies do
   not apply to it, and nothing says so.
-- Policies hide rows, and figures hide columns.
+- Policies hide rows, and usage hides columns.
 
 The price is that a query can forget the reader. The tests ask every procedure
 that answers with sessions for those of others, by ID, filter, search and report,
 and a new one has to be on one of two lists there.
 
+## Getting in
+
+A person proves an address with GitHub, and only addresses that are verified there
+count. `PROSA_SIGN_UP` of the panel says who may come in with one:
+
+| | `invited` (the default) | `open` |
+|---|---|---|
+| Someone new without an invitation | gets a page that says that this address has no access | gets an account |
+| Someone in an organization | can start others | can start others |
+| Someone in none, who is not invited | gets no further | can start one |
+
+The panel sends that with `SignIn` and `Create`, and the server decides with it and
+with what it knows of the person. Someone who was removed from their only organization
+is a person without one: on a server by invitation they are out.
+
+An **invitation** is for an address, with a role and teams, and has a link. The end of
+the link is random. It opens nothing: whoever has it learns the name of the
+organization, who invited, and the address it is for. To answer, a person signs in with
+that address. They read who would see their sessions, and accept or decline. A change of
+who would see them asks for the answer again, so nobody accepts what they did not read.
+Declining tells the organization that the address said no, and not whose it is. A link
+that was used, cancelled or guessed gives one and the same answer.
+
+An invitation lasts as long as the person who made it could still make it. It goes when
+they leave or are removed, and when their new role does not allow it.
+
+Two limits keep one person from filling a server, whichever way it is set:
+
+- 20 organizations started by one person and not deleted;
+- 100 invitations of one organization that wait for an answer.
+
+They are `organizationsStarted` and `invitationsWaiting` in the handlers of the server.
+
 ## Coming, going and moving
 
-- An **invitation** is for an address, with a role and teams. It opens nothing by
-  itself. The person signs in with a verified address, reads who would see their
-  sessions, and accepts or declines. A change of who would see them asks for the
-  answer again, so nobody accepts what they did not read. Declining tells the
-  organization that the address said no, and not whose it is.
 - Someone who **leaves** or is removed loses the panel, their devices and their
   app tokens at once, and any invitation or login that is not finished. Their
   sessions stay, for whoever could see them, and stay under the rules of the teams
@@ -183,7 +214,7 @@ and a new one has to be on one of two lists there.
   [list](server.md#s3-layout) of those that are not removed yet and goes on by
   itself, and the panel says that some are left.
   The person's computer has its own copy until `prosa prune` deletes it there. One
-  that is sent again is Only you. Coming back takes a new invitation and a new
+  that is sent again is private. Coming back takes a new invitation and a new
   login on each device.
 - A **device** belongs to one person in one organization. The same computer can
   log in for another one, and gets a second entry. On approval in a shared

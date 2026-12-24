@@ -50,7 +50,7 @@ of these with their states, at `/design`. The view types are in
 
 ```html
 {{/* Side by side */}}
-<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-find"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
+<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-find"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-team"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-mail"}}{{template "i-none"}}{{template "i-usage"}}{{template "i-full"}}{{template "i-leave"}}</div>
 {{/* check */}}
 {{template "i-check"}}
 {{/* chevron */}}
@@ -85,6 +85,8 @@ of these with their states, at `/design`. The view types are in
 {{template "i-person"}}
 {{/* people */}}
 {{template "i-people"}}
+{{/* team */}}
+{{template "i-team"}}
 {{/* org */}}
 {{template "i-org"}}
 {{/* lock */}}
@@ -97,6 +99,14 @@ of these with their states, at `/design`. The view types are in
 {{template "i-eye"}}
 {{/* sliders */}}
 {{template "i-sliders"}}
+{{/* mail */}}
+{{template "i-mail"}}
+{{/* none */}}
+{{template "i-none"}}
+{{/* usage */}}
+{{template "i-usage"}}
+{{/* full */}}
+{{template "i-full"}}
 {{/* leave */}}
 {{template "i-leave"}}
 ```
@@ -158,7 +168,7 @@ of these with their states, at `/design`. The view types are in
 {{/* Only an icon */}}
 <button class="btn btn-quiet btn-icon" type="button" aria-label="{{t "Close"}}" title="{{t "Close"}}">{{template "i-close"}}</button>
 {{/* Large */}}
-<a class="btn btn-primary btn-large" href="#">{{t "Sign in with GitHub"}}</a>
+<a class="btn btn-primary btn-large" href="#">{{t "Continue with GitHub"}}</a>
 {{/* On a sheet */}}
 <div class="sheet"><button class="btn" type="button">{{t "Log out"}}</button></div>
 {{/* Long text */}}
@@ -166,8 +176,6 @@ of these with their states, at `/design`. The view types are in
 ```
 
 ### Button row
-
-No screen has it yet.
 
 - **Use it:** Under a form, a question or a text that asks for a decision. The main action comes first.
 - **Also called:** form actions, toolbar
@@ -275,8 +283,6 @@ No screen has it yet.
 ```
 
 ### Long text field
-
-No screen has it yet.
 
 - **Use it:** For a prompt, a note or a description.
 - **Also called:** textarea, multiline
@@ -396,8 +402,6 @@ No screen has it yet.
 
 ### Checkbox and radio
 
-No screen has it yet.
-
 - **Use it:** For a setting that goes with the rest of a form. Radio buttons when each choice needs a line that explains it.
 - **Also called:** switch, toggle, option
 - **Not for:** Short values that need no explanation (segments).
@@ -487,7 +491,7 @@ No screen has it yet.
 
 ### Text to copy
 
-- **Use it:** For a token, a command or an address that belongs in another window.
+- **Use it:** For a token, a command or an address that belongs in another window. copy-link when nobody reads the address.
 - **Also called:** clipboard, code, command, token
 - **Not for:** A text that people only read.
 - **Keys:** Enter or Space copies it, or selects it where the browser does not let a page copy; Ctrl+C or ⌘C copies what is selected.
@@ -501,6 +505,10 @@ No screen has it yet.
   <code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button>
   <p class="note">{{t "The browser did not let this page copy. The text is selected: press Ctrl+C."}}</p>
 </div>
+{{/* Only the button */}}
+{{template "copy-link" .}}
+{{/* A link for each address */}}
+<div class="sheet">{{template "invite-links" .}}</div>
 ```
 
 ## Forms
@@ -563,8 +571,6 @@ No screen has it yet.
 ```
 
 ### Stages
-
-No screen has it yet.
 
 - **Use it:** At the top of a form that is too long for one screen, or where a step takes time.
 - **Also called:** wizard, stepper, onboarding, progress
@@ -673,8 +679,6 @@ No screen has it yet.
 
 ### Stack of avatars
 
-No screen has it yet.
-
 - **Use it:** In a row or on a card, where the names are one step away.
 - **Also called:** avatar group, assignees, members
 - **Not for:** Where people need the names (table of things).
@@ -717,8 +721,6 @@ No screen has it yet.
 ```
 
 ### Row menu
-
-No screen has it yet.
 
 - **Use it:** At the end of a row, and beside the title of the page of that thing, for two actions or more.
 - **Also called:** actions, kebab, overflow, more, dots
@@ -1031,7 +1033,6 @@ No screen has it yet.
 | show counts by day or by hour | [Relief](#relief) |
 | say what a color, a figure or an icon stands for | [Balloon](#balloon) |
 | name an agent | [Agents](#agents) |
-| fill the ground of a page without a session | [Sign-in map](#sign-in-map) |
 | say what a tool of an agent does | [Tools](#tools) |
 
 ### Chart
@@ -1131,18 +1132,6 @@ No screen has it yet.
 ```html
 {{/* Every logo */}}
 {{range .}}<p>{{agentMark .}} {{displayAgent .}}</p>{{end}}
-```
-
-### Sign-in map
-
-- **Use it:** Behind the box of the pages for signing in and for a new device.
-- **Also called:** login, background
-- **Not for:** Any page with work on it.
-- **Heard:** Nothing. It is an ornament.
-
-```html
-{{/* At rest */}}
-{{template "gate-map"}}
 ```
 
 ### Tools

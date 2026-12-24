@@ -131,9 +131,9 @@ does:
 | ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
 | say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
 | write an amount | number field | `<input class="input" type="number">` |
-| take a text elsewhere | text to copy | `copy` |
+| take a text elsewhere | text to copy | `copy`, or `copy-link` for an address nobody reads |
 | offer two or three actions together | button row | `.btn-row` |
-| pick the language on the login page | links with the name of each in itself | `.gate-languages` |
+| pick the language on the login page | links with the name of each in itself | `.door-languages` |
 | make or change one thing | a form in a dialog | `.form` on a page of its own, opened by a link with `data-dialog` |
 | ask for a value that the server checks | field of a form | `form-field` |
 | change one thing that stays | setting | `.setting` on a sheet |
@@ -162,7 +162,8 @@ A form in a dialog is a page first. `dialog.js` fetches that page, shows its `.f
 over the one that is open, and sends it. The server answers as it does without
 scripts: a redirect when it is done, status 422 with the same form when a value is
 wrong, or another `.form` for the next step. What was typed stays, and the problem
-stands by its field.
+stands by its field. The form is for the organization that the page shows. When another
+tab has gone to another one, the link opens the whole page, which names it.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -340,7 +341,7 @@ forms, `required`, `hx-get` and scripts that listen for `change` work as usual.
 
 - **Window**: `12h`, `7d`, `30d`, `1y` and `all`, as links.
 - **Whose**: in an organization, a menu of links with You, everyone, the teams and
-  the people the viewer sees. **figures** stands beside those without text.
+  the people the viewer sees. **Usage only** stands beside those without text.
 - **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**. They
   list what ran in the window. Device has every device, and Kind every kind. A
   menu with one option is left out. The button names the current choice, and only
@@ -424,9 +425,11 @@ opens its list as a native popover.
 - **Session row**: time, title, kinds, subagents, agent with its mark, length,
   tokens and cost, in the same columns wherever sessions are listed.
 - **Person**: in lists about others, their name stands after the title. A session
-  with only figures has **Figures only** for a title.
-- **People, teams and rules** (`people.css`): one `.person` or `.rule` per line,
-  with **Change** to unfold its form below it.
+  of which only the usage is seen has **Usage only** for a title.
+- **What is seen** (`organization.css`): three levels with one mark each. `.level-mark`
+  is the mark alone, and `level-cell` a button whose menu changes the level in place,
+  through the one form with the ID `set-access`. The word stands beside the mark where
+  there is room, and always in the name of the button.
 - **Session title**: the first prompt with commands, tags and boilerplate
   removed. A title with nothing written by a person is set quieter
   (`is-tool`).

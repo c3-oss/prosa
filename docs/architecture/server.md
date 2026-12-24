@@ -240,7 +240,7 @@ A Connect interceptor runs on every request:
 - Otherwise rejects with `Unauthenticated`.
 
 Handlers take the caller from the context, and their **scope** from the snapshot
-they read in: whose sessions they read, and of whom they see only figures. Every
+they read in: whose sessions they read, and of whom they see only the usage. Every
 query over sessions runs through `Scope.Reader`, so a filter or a count cannot tell anything about the rest.
 [access.md](access.md) has the rules and how they are applied.
 

@@ -110,8 +110,9 @@ assets are embedded.
 | `PROSA_PANEL_OAUTH_GH_SECRET` | yes (unless dev-login) | GitHub OAuth app secret. |
 | `PROSA_PANEL_COOKIE_KEY` | yes | 32+ bytes of hex. Used to HMAC-sign the session cookie. |
 | `PROSA_PANEL_COOKIE_SECURE` | optional (default `false`) | Set to `true` behind HTTPS. |
-| `PROSA_OWNER_EMAILS` | yes | The addresses of the owner of the server, separated by commas. All of them are one person. Others get in by [invitation](#other-people). |
-| `PROSA_PANEL_DEV_LOGIN` | optional (dev only) | If set to an email, exposes a passwordless `/dev-login` route. **Never enable in production** — the panel refuses to start if this is set together with `PROSA_PANEL_COOKIE_SECURE=true`. |
+| `PROSA_OWNER_EMAILS` | yes | The addresses of the owner of the server, separated by commas. All of them are one person. Others get in as [`PROSA_SIGN_UP`](#who-can-sign-up) says. |
+| `PROSA_SIGN_UP` | optional (default `invited`) | Who can make an account: `invited`, only those whom someone here invited, or `open`, anybody with a GitHub account. |
+| `PROSA_PANEL_DEV_LOGIN` | optional (dev only) | If set to an email, exposes a passwordless `/dev-login` route. **Never enable in production** — the panel refuses to start if this is set together with `PROSA_PANEL_COOKIE_SECURE=true` or an `https` address in `PROSA_PANEL_PUBLIC_URL`. |
 
 ### OAuth setup
 
@@ -122,7 +123,8 @@ Create a GitHub OAuth app with:
 
 Put the client ID and secret in the env vars above. Put your own email (or
 emails — comma-separated) in `PROSA_OWNER_EMAILS`. Anyone else needs an
-invitation, and gets a 403 page without one.
+invitation, and gets a 403 page without one, unless you
+[open the server](#who-can-sign-up).
 
 The panel session cookie is HMAC-signed with `PROSA_PANEL_COOKIE_KEY`,
 marked `HttpOnly`, `Secure` (when `PROSA_PANEL_COOKIE_SECURE=true`),
@@ -130,17 +132,35 @@ marked `HttpOnly`, `Secure` (when `PROSA_PANEL_COOKIE_SECURE=true`),
 
 ### Other people
 
-Open **Settings** and choose **Invite someone**. The invitation is for an email
-address, and prosa sends no mail: pass on the address of the panel. The person
-continues with a GitHub account that has that address verified, sees who would
-read their sessions, and accepts.
+Open **Settings › Members** and choose **Invite people**. Type the email addresses of
+their GitHub accounts. prosa sends no email: it gives you a link for each, and you send
+it. The person continues with a GitHub account that has that address verified, sees who
+would see their sessions, and joins.
 
-From then on the panel has a page **People**, with the people, the teams, who
-sees whom, and every change. What the owner has stays theirs alone until a rule
-opens it. [`architecture/access.md`](architecture/access.md) says who sees what.
+Under the name of the organization, **Settings** then also has the teams, the access
+between them, and every change. What the owner has stays theirs alone until somebody
+opens it there. [`architecture/access.md`](architecture/access.md) says who sees what.
 
 The person then runs `prosa login --server <url>` on their computer. Someone in
-two organizations chooses there where the sessions of that device go.
+several organizations chooses there where the sessions of that device go.
+
+### Who can sign up
+
+A server is closed until you open it, and an update does not change that:
+
+- `PROSA_SIGN_UP=invited`, or nothing: a new person needs an invitation from someone
+  in an organization. Whoever is in one can start others.
+- `PROSA_SIGN_UP=open`: anybody who reaches the panel and has a GitHub account can make
+  an account and organizations. They see nothing of the organizations that are there.
+
+Open it only where you would let strangers store data. Two limits hold in both cases:
+one person can have started 20 organizations, and one organization can have 100
+invitations waiting. There is no limit of storage for a person or an organization, so on
+an open server anybody can fill your database and bucket. Watch their size, or put the
+panel behind something that lets in only those you know.
+
+To close it again, set `invited` and restart the panel. Whoever is in an organization
+stays.
 
 Two things stay with whoever runs the server. Whoever can read the database or
 the bucket reads every session, whatever the rules say. And whoever has
@@ -156,9 +176,10 @@ PROSA_PANEL_DEV_LOGIN=hi@caian.org ./bin/prosa-panel
 ```
 
 A `/dev-login` POST endpoint appears that issues a session cookie for the
-given email, with no OAuth roundtrip. With more than one person on the server,
-the login page lists all of them, to become any in one click. The server logs a
-loud warning at boot.
+given email, with no OAuth roundtrip. **Continue with GitHub** then leads to a page
+that lists everybody on the server, to become any in one click, and makes someone new
+from a name and an address. `PROSA_SIGN_UP` counts for them as for anyone. The server
+logs a loud warning at boot.
 
 Do not enable this in production. The route prints a warning, but the
 route is the wrong shape for a public deployment.
@@ -246,7 +267,7 @@ psql "$PROSA_DB_URL" -1 -f migrations/server/0030_organizations.down.sql \
   -c "DELETE FROM schema_migrations WHERE version = 30"
 ```
 
-With other people, or sessions marked Only you, the older version would show all
+With other people, or private sessions, the older version would show all
 of them to the owner. It would also forget which sessions were deleted, so that a
 computer that sends them again shares them. The file stops and says so. To go on anyway, put
 `-c "SET prosa.show_everything = 'yes'"` before `-f`. The tokens of the others stop
@@ -282,7 +303,7 @@ same name the server would take the files for gone.
 
 - TLS termination inside the server. Use a reverse proxy.
 - Built-in backup / restore CLI.
-- Single sign-on and invitations by mail.
+- Single sign-on and invitations by email.
 - Pre-MVP redaction at upload time. TLS in transit; trust at rest.
 
 These are documented as out-of-scope in

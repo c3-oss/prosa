@@ -154,8 +154,9 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | owner | responsável | responsable |
 | admin, member | admin, membro | admin, miembro |
 | role | papel | rol |
-| figures (what a rule lets see) | números | cifras |
-| Only you | Só você | Solo tú |
+| Usage only | Só o uso | Solo el uso |
+| Full sessions | Sessões completas | Sesiones completas |
+| Private (a session) | Privada | Privada |
 | app token | token de acesso | token de acceso |
 | appearance | aparência | apariencia |
 | account | conta | cuenta |
@@ -218,7 +219,7 @@ language, at 320, 360, 390, 768, 1024 and 1440 px and in both shapes, and lists
 what is clipped, squeezed, wrapped, on top of something else, out of its row or
 wider than the screen. It needs Chrome and a panel with the [dev
 login](../architecture/panel.md#dev-login-development), and takes about a minute.
-When that login is in an organization with others, the pages of People and the
+When that login is in an organization with others, the pages about them and the
 lists with everyone's sessions are measured too.
 It changes the settings of that login while it runs and puts them back. The form
 that authorizes a device needs a device that asks, so look at that one yourself:
