@@ -34,6 +34,22 @@
   color: var(--text-1);
 }
 
+.need-who .avatar {
+  --size: 28px;
+}
+
+.need-quote {
+  padding-left: 14px;
+  border-left: 3px solid color-mix(in oklab, var(--accent) 60%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.need-say {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
 .need-who > time {
   margin-left: auto;
 }
@@ -307,6 +323,12 @@
   max-height: none;
 }
 
+.run-page .sp-facts > span:has(.avatar) {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .run-page .sp-facts .tag.is-on {
   background: var(--accent);
 }
@@ -360,8 +382,12 @@
   margin-top: 32px;
 }
 
-.run-changes .sheet-head {
-  margin: 0;
+.run-changes h2 {
+  font-size: var(--text-md);
+}
+
+.need .run-file {
+  background: var(--bg-elev-1);
 }
 
 .run-file {
@@ -459,6 +485,11 @@
 }
 
 @media (max-width: 760px) {
+  .need-on {
+    flex-basis: 100%;
+    order: 1;
+  }
+
   .run-fields,
   .run-settings .ticks {
     grid-template-columns: minmax(0, 1fr);

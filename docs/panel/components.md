@@ -128,6 +128,7 @@ does:
 | go to a date | day picker, whose calendar `day.js` draws | `day-pick` |
 | ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
 | say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
+| pick files or a folder | file button | `<label class="btn">` around an `.sr-only` file field |
 | write an amount | number field | `<input class="input" type="number">` |
 | take a text elsewhere | text to copy | `copy` |
 | offer two or three actions together | button row | `.btn-row` |
@@ -174,6 +175,8 @@ how an action ended.
 | [Calendar blocks](#calendar-blocks) and dates | their size and color are the data |
 | Map tiles and bands | the same |
 | Swatch in a [legend](#charts) | it keeps the series that it colors picked out |
+| Face of an agent over a board | it is the agent, and it shows only its cards or is dragged onto one |
+| Settings of a new agent in one line | the line is a sentence, and the button at its end opens it |
 | Tab bar at the bottom on phones | it is reached by thumb, so it is taller and always in view |
 
 ---
@@ -529,7 +532,41 @@ that session in place.
 Pages with `data-live` keep up by themselves. `agents.js` asks for the page again
 when `/events` has news, and replaces only the `[data-part]` that are different. A
 part that somebody types in stays. A part with `data-grows` gets only what is new,
-so the transcript does not jump.
+so the transcript does not jump. The
+[other rules](../architecture/panel.md#pages-that-keep-up-by-themselves) are with the
+scripts.
+
+---
+
+## Boards
+
+`card.html` has the parts of a card, `board.html` the columns and `boards.css` their look.
+
+- `.board-card` is a card in a column. The whole card opens it. `.board-need` says what
+  waits for you, filled in the accent, or in `--bad` when something failed. It is the only
+  filled thing in a column.
+- `.face-pick` has the [faces](#faces) of who is assigned, or a dashed one for nobody. It opens
+  the chooser with several choices, on a card, in an open card and in the form of a new one.
+- While a card is moved, `.is-lifted` marks its place, and with the mouse `.is-ghost`
+  follows the pointer. Every step is said in `#board-said` for screen readers.
+- `.card-seat` is an agent on a card with what it does, and a menu for its place in the order.
+- A comment is a `.bubble`, as in the [transcript](#transcript). Everything else that
+  happened is a `.card-event`, one quiet line.
+
+---
+
+## Faces
+
+An agent that somebody made is one of twelve drawings on one of eight chart colors, with
+the mark of what it runs on in the corner. It has the sizes of the avatar of a person. In
+Round its corners are round, but it is no circle, so that the ears stay whole. The name
+always stands beside it, or is the name of the control that it is in.
+
+- `crew-who` has the drawing and the color to choose, as radio buttons, so the arrow
+  keys move through them.
+- `.switch` turns one thing on or off and saves at once. What was saved is said to a screen
+  reader, and a switch that could not save goes back.
+- `.skill-bring` takes a folder with a file button, or dropped on its sheet.
 
 ---
 

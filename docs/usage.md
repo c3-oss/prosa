@@ -205,6 +205,47 @@ prosa runs --needs-you                      # what waits for you
 
 The whole story is in [Running agents](running-agents.md).
 
+### Boards, cards and your agents
+
+```sh
+prosa crew new Rook --agent claude --freedom edit --about "Builds things"
+prosa crew new Wren --agent codex --about "Reads what others built"
+prosa skills add ~/skills/review            # a folder with a SKILL.md
+prosa crew edit Wren --skill review
+
+prosa boards new "Bird Radio"               # a board for the project you are in
+prosa cards add "Show the opening hours" --description - < notes.md
+prosa cards                                 # the columns and their cards
+prosa cards assign 1 Rook Wren --start      # Rook now, and Wren after that
+prosa cards show 1                          # what they said and did
+prosa cards comment 1 "Please add a test" --ask Rook
+prosa cards diff 1                          # what they changed
+prosa cards keep 1                          # or branch, or discard
+```
+
+A card is `bird-radio/1`. In the project of the board, `1` is enough. `prosa cards`
+finds the board of the project that you are in, and `--needs-you` shows what waits
+for you on all boards.
+
+Agents start with `assign … --start` and with `comment … --ask`, and with nothing
+else. Both say what the card may spend at most. `--limit` and `--turns` change that,
+and `--no-asking` keeps agents from starting each other. Behind a name, `:now`,
+`:after` and `:asked` say when an agent starts.
+
+A skill that has more than text in it, such as a script, only comes to machines whose
+owner allowed it. `prosa skills add` allows it on the machine where you run it. On
+another one:
+
+```sh
+prosa runner skills                         # what is allowed, and what was refused
+prosa runner skills allow review            # shows what is in it, and asks
+prosa runner skills deny review
+```
+
+What is allowed is this content. A new version is asked for again.
+
+More about boards is in [Boards](boards.md).
+
 ### Schedule control
 
 ```sh

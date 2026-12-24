@@ -1,0 +1,106 @@
+{{/* Cards, on the board and over it. */}}
+
+{{/* board-card is a card in a column. Dot is a cardLine. */}}
+{{define "board-card"}}<li class="board-card{{if .Finished}} is-done{{end}}" id="card-{{.Number}}" data-number="{{.Number}}" data-find="{{.Find}}" data-who="{{.Who}}">
+  <a class="board-open" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}" draggable="false" aria-describedby="board-keys">{{.Title}}</a>
+  {{if .Go}}<a class="board-need{{if .Bad}} is-bad{{end}}" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}" draggable="false"><span>{{.Go}}</span>{{template "i-right"}}</a>{{else if .Now}}<p class="board-now">{{if not .Away}}<span class="run-pulse"></span>{{end}}<span>{{.Now}}</span>{{with .Since}}<time>{{.}}</time>{{end}}</p>{{end}}
+  <p class="board-foot">
+    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="card" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{.Faces.Names}}. {{t "Change // a button"}}{{else}}{{t "Assign agents"}}{{end}}" draggable="false">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a>
+    {{if .Comments}}<span class="board-talk" title="{{n .Comments "{n} comment|{n} comments"}}">{{template "i-comment"}}{{grouped .Comments}}</span>{{end}}
+  </p>
+  {{if .Start}}<form class="board-start" method="post" action="{{.URL}}/start" data-send="clear"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit" title="{{.Start}}" aria-label="{{t "Start // agents on a card"}}: {{.Start}}">{{t "Start // agents on a card"}}</button></form>{{end}}
+</li>{{end}}
+
+{{/* card is a card with all that happened to it. Dot is a cardPage. */}}
+{{define "card"}}
+<article class="sp card-page {{.Board.Land}}" data-back="{{.Board.URL}}" data-live="{{.URL}}?only=card" data-card="{{.Ref}}">
+  <header class="sp-header" data-part="card-head" data-title="{{.Title}} · prosa">{{template "card-head" .}}</header>
+  <div class="sp-body">
+    <div class="sp-main">
+      <div data-part="card-need">{{with .Need}}{{template "need" .}}{{end}}{{if .Reviewing}}{{template "changes" .Changes}}{{end}}</div>
+      <div data-part="card-text">{{if .Body}}<div class="card-text">{{.Text}}</div>{{else}}<p class="note"><a class="link-btn" href="{{.URL}}/edit" data-dialog>{{t "Add a description"}}</a></p>{{end}}</div>
+      <div data-part="card-changes">{{if not .Reviewing}}{{template "changes" .Changes}}{{end}}</div>
+      <div data-part="card-talk">{{template "card-talk" .}}</div>
+      <div class="card-say" data-part="card-say">{{template "card-say" .}}</div>
+    </div>
+    <aside class="sp-aside" id="sp-aside" data-part="card-facts">{{template "card-facts" .}}</aside>
+  </div>
+</article>
+{{end}}
+
+{{define "card-head"}}
+  <div class="sp-bar">
+    <p class="sp-path"><a href="{{.Board.URL}}"><b>{{.Board.Name}}</b></a> / {{.Number}}</p>
+    <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{t "Details"}}</button>
+    <a class="btn btn-quiet btn-icon" href="{{.URL}}/edit" data-dialog aria-label="{{t "Edit card"}}">{{template "i-pencil"}}</a>
+    {{template "row-menu" .Menu}}
+    <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="{{t "Close the card"}}">{{template "i-close"}}</button>
+  </div>
+  <h2 class="sp-prompt">{{.Title}}</h2>
+  <div class="card-brief">{{template "card-status" .}}
+    <a class="face-pick" href="{{.URL}}/assign" role="button" data-chooser="brief" aria-haspopup="dialog" aria-label="{{if .Faces.Shown}}{{.Faces.Names}}. {{t "Change // a button"}}{{else}}{{t "Assign agents"}}{{end}}">{{if .Faces.Shown}}{{template "faces" .Faces}}{{else}}<span class="face-add">{{template "i-nobody"}}</span>{{end}}</a></div>
+{{end}}
+
+{{/* card-status moves a card to another column as soon as one is chosen. */}}
+{{define "card-status"}}<form method="post" action="{{.URL}}/move" data-send data-now>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <select class="input" name="column" aria-label="{{t "Status"}}">{{template "options" .Columns}}</select><noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+</form>{{end}}
+
+{{define "card-facts"}}
+  <section class="card-status"><h3>{{t "Status"}}</h3>{{template "card-status" .}}</section>
+  <section>
+    <h3>{{t "Assignees"}}</h3>
+    {{if .Seats}}<ol class="card-seats">{{range .Seats}}<li class="card-seat">{{.Face}}<span><b><a href="{{.URL}}">{{.Name}}</a></b><small{{if .Bad}} class="problem"{{end}}>{{if .Busy}}<span class="run-pulse"></span>{{end}}{{.Now}}</small></span>{{template "row-menu" .Menu}}</li>{{end}}</ol>{{end}}
+    <a class="link-btn" href="{{.URL}}/assign" role="button" data-chooser="side" aria-haspopup="dialog">{{t "Assign agents"}}</a>
+    {{with .NoMachine}}<p class="note card-away">{{.}}</p>{{end}}
+    {{if .CanStop}}<form class="card-go" method="post" action="{{.URL}}/stop" data-send><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{t "Stop // agents on a card"}}</button></form>
+    {{else if .Seats}}{{with .Start}}{{if .Can}}{{if not $.Need}}<form class="card-go" method="post" action="{{$.URL}}/start" data-send="clear"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn{{if not .Again}} btn-primary{{end}}" type="submit">{{if .Again}}{{t "Start again // agents on a card"}}{{else}}{{t "Start // agents on a card"}}{{end}}</button><small>{{.Cost}}</small></form>{{end}}
+    {{else if .Fix}}{{if not $.Need}}<p class="note">{{.Why}}. {{with .Fix}}<a href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Label}}</a>{{end}}</p>{{end}}{{end}}{{end}}{{end}}
+  </section>
+  <section>
+    <h3>{{t "Limits"}}</h3>
+    <dl class="card-limits">
+      <dt>{{t "Spent"}}</dt><dd>{{.Spent}}<span class="meter" aria-hidden="true"><i style="width: {{.Share}}%"></i></span></dd>
+      <dt>{{t "Turns"}}</dt><dd>{{.Turns}}</dd>
+      <dt>{{t "Access // of an agent"}}</dt><dd>{{.Access}}{{if .Full}}<small>{{t "Nobody asks you before a command."}}</small>{{end}}</dd>
+    </dl>
+    <a class="link-btn" href="{{.URL}}/limits" data-dialog>{{t "Change limits"}}</a>
+  </section>
+  {{if .Made}}<section><h3>{{t "Cards made from this one"}}</h3><ul class="card-made">{{range .Made}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul></section>{{end}}
+{{end}}
+
+{{define "card-talk"}}
+  <h3 class="sr-only">{{t "What happened"}}</h3>
+  <div class="transcript">
+  {{range .Talk}}{{if .Body}}
+    <article class="bubble {{if eq .By.Kind "agent"}}bubble-assistant{{else}}bubble-user{{end}}" id="note-{{.Id}}">
+      <p class="bubble-meta">{{.Face}}<span class="bubble-role">{{.Who}}</span>{{with .Asked}}<span>{{t "asks {agent} // somebody writes a comment" "agent" .}}</span>{{end}}{{if .RunURL}}<a href="{{.RunURL}}"><time title="{{.WhenFull}}">{{.When}}</time></a>{{else}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>
+      <div class="bubble-body">{{.Body}}</div>
+    </article>
+  {{else}}<div><p class="card-event{{if .Bad}} is-bad{{end}}">{{.Face}}<span>{{.Line}}{{with .Why}}: {{.}}{{end}}</span> <time title="{{.WhenFull}}">{{.When}}</time></p>
+    {{range .Questions}}<div class="card-asked">
+      {{with .What}}<p>{{.}}</p>{{end}}
+      {{if .Cut}}<p class="card-cut">{{if .What}}<code>{{.Cut}}</code>{{else}}{{codeSpans .Cut}}{{end}}</p>
+      <details><summary class="link-btn"><span>{{t "Show the whole question"}}</span><span>{{t "Show less"}}</span></summary><p>{{if .What}}<code>{{.Text}}</code>{{else}}{{codeSpans .Text}}{{end}}</p></details>
+      {{else if .Text}}<p>{{if .What}}<code>{{.Text}}</code>{{else}}{{codeSpans .Text}}{{end}}</p>{{end}}
+      {{with .Answer}}<b>{{.}}</b>{{end}}
+    </div>{{end}}</div>{{end}}{{end}}
+  </div>
+{{end}}
+
+{{/* card-say is the one place to write. A comment starts nobody, asking does. */}}
+{{define "card-say"}}
+<form method="post" action="{{.URL}}/comment" data-send="clear" data-draft="say" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{template "no-enter"}}
+  <textarea class="input" id="card-body" name="body" rows="2" required placeholder="{{t "Write a comment"}}" aria-label="{{t "Write a comment"}}"></textarea>
+  <div class="btn-row">
+    <button class="btn" type="submit">{{t "Comment // a button"}}</button>
+    {{with .Ask}}<button class="btn{{if .Main}} btn-primary{{end}}" type="submit" name="ask" value="{{.ID}}" title="{{.Costs}}">{{if .Main}}{{t "Answer {agent}" "agent" .Name}}{{else}}{{t "Ask {agent}" "agent" .Name}}{{end}}</button>{{end}}
+    {{if .Others}}<details class="menu ask-menu" data-popup><summary>{{if .Ask}}{{t "Ask someone else // an agent"}}{{else}}{{t "Ask an agent"}}{{end}}{{template "i-chevron"}}</summary>
+      <div class="pop menu-pop"><div class="menu-list">{{range .Others}}<button class="menu-option" type="submit" name="ask" value="{{.ID}}" title="{{.Costs}}">{{.Face}}<span>{{.Name}}</span></button>{{end}}</div></div></details>{{end}}
+    {{if and .Start.Can (or .Ask .Others)}}<small>{{t "Asking starts an agent."}} {{.Start.Cost}}</small>{{end}}
+  </div>
+</form>
+{{end}}

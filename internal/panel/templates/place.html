@@ -8,6 +8,7 @@
       <p class="place-path"><a href="{{.RegionURL}}">{{.Region}}</a>{{with .Parent}} / <a href="{{.URL}}">{{.Label}}</a>{{end}}</p>
       <h1>{{.Name}}</h1>
       <p class="place-links">
+        {{with .Board}}<a href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Label}}</a>{{end}}
         {{if .Here.RepoURL}}<a href="{{.Here.RepoURL}}" target="_blank" rel="noopener">{{.RepoIcon}} {{t "Open repository"}}</a>{{end}}
         <a href="{{.SessionsURL}}">{{t "See its sessions"}}</a>
         {{if .Standing}}<span>{{.Standing}}</span>{{end}}

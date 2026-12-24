@@ -158,6 +158,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Name":        here.label(l),
 		"Region":      regionName(l, here.Region),
 		"Slug":        slug,
+		"Board":       p.boardOf(r, slug),
 		"Parent":      parentFolder(here, slug, opts),
 		"Land":        fam.land(here),
 		"RegionLand":  fam.region(here.Region),

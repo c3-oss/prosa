@@ -5,7 +5,7 @@
 <div class="page page-agents" data-live="{{.LiveURL}}">
   <header class="head">
     <h1 class="sr-only">{{t "Runs"}}</h1>
-    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary" href="/agents/runs/new" data-dialog>{{template "i-plus"}}{{t "New run"}}</a>{{end}}</div>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary is-short" href="/agents/runs/new" data-dialog>{{template "i-plus"}}<span>{{t "New run"}}</span></a>{{end}}</div>
   </header>
   <div class="stack" data-part="runs">
     {{range .Groups}}<section class="sheet" id="{{.ID}}" aria-label="{{.Name}}">

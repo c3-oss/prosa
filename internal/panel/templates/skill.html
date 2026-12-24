@@ -1,0 +1,30 @@
+{{define "skill"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+{{with .Page}}
+<div class="page">
+  <p class="crumb"><a href="/agents/skills">{{t "Skills"}}</a> / {{.Name}}</p>
+  <header class="head"><div class="head-line"><h1>{{.Name}}</h1>{{if .Scripts}}<span class="tag">{{t "Has a script // a skill"}}</span>{{end}}{{if not (or .Removed .Old)}}<div class="btn-row head-action">{{template "row-menu" .Menu}}<a class="btn btn-primary" href="{{.URL}}/edit" data-dialog>{{t "Edit // a skill"}}</a></div>{{end}}</div>
+    <p class="head-note">{{.About}}</p></header>
+  <div class="with-aside">
+    <div class="stack">
+      {{if .Removed}}<p class="notice">{{t "This skill was deleted."}}</p>{{end}}
+      {{if .Old}}<form class="notice btn-row" method="post" action="{{.URL}}/back"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="old" value="{{.Version}}"><input type="hidden" name="version" value="{{.Newest}}">
+        <span>{{t "This is version {n}." "n" .Version}} <a href="{{.URL}}">{{t "Go to the newest version"}}</a></span><button class="btn" type="submit">{{t "Use this version again"}}</button></form>{{end}}
+      {{if .Scripts}}<section class="notice skill-scripts"><p>{{t "A machine takes a skill with a script only after you allow it there. Look at the script, then run this on each machine:"}}</p>{{template "copy" .Command}}<p class="note">{{t "After each change it has to be allowed again."}}</p></section>{{end}}
+      <section class="sheet" aria-label="{{t "Instructions // of a skill or an agent"}}">{{template "sheet-head" (list (t "Instructions // of a skill or an agent"))}}<div class="card-text">{{.Text}}</div></section>
+      {{if .Files}}<section class="sheet" aria-label="{{t "Files"}}">{{template "sheet-head" (list (t "Files") .SizeText)}}
+        <div class="run-files">{{range .Files}}<details class="run-file">
+          <summary class="tool-entry-summary"><span class="run-path">{{.Path}}</span>{{if .Runs}}<span class="tag">{{t "Can run // a file"}}</span>{{end}}<small class="run-count">{{.SizeText}}</small></summary>
+          {{if not .IsText}}<p class="note">{{t "This file is not text."}}</p>{{else if .Long}}<p class="note">{{t "This file is too long to show here."}}</p>{{else}}<pre class="extra-block" tabindex="0">{{.Text}}</pre>{{end}}
+        </details>{{end}}</div></section>{{end}}
+    </div>
+    <aside class="aside">
+      <section><h2>{{t "Used by // a skill"}}</h2>{{range .Users}}<p><a class="crew-user" href="{{.URL}}">{{.Face}}{{.Name}}</a></p>{{else}}<p class="note">{{t "Nobody yet. Turn it on in the skills of an agent."}}</p>{{end}}</section>
+      <section><h2>{{t "Versions"}}</h2><ol class="versions">{{range .Versions}}<li><a href="{{.URL}}"{{if .Shown}} aria-current="true"{{end}}>{{t "Version {n}" "n" .N}}{{if .When}} <time title="{{.WhenFull}}">{{.When}}</time>{{end}}</a></li>{{end}}</ol></section>
+    </aside>
+  </div>
+</div>
+{{end}}
+{{end}}

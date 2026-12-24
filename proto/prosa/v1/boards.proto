@@ -1,0 +1,501 @@
+syntax = "proto3";
+
+package prosa.v1;
+
+import "google/protobuf/timestamp.proto";
+import "prosa/v1/runs.proto";
+
+option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
+
+// BoardsService has the board of each project and its cards. Callers are the
+// owner, devices, and the agent of a run, which may only use the procedures
+// marked with (agents) and only on the board of its card. Who did something is
+// read from the credential.
+service BoardsService {
+  rpc ListBoards(ListBoardsRequest) returns (ListBoardsResponse);
+  // SaveBoard makes a board, or changes its name and where its agents work.
+  rpc SaveBoard(SaveBoardRequest) returns (SaveBoardResponse);
+  // GetBoard returns a board with its cards, in their order. (agents)
+  rpc GetBoard(GetBoardRequest) returns (GetBoardResponse);
+  // ListCards returns cards of every board, such as the ones that need you.
+  rpc ListCards(ListCardsRequest) returns (ListCardsResponse);
+  // GetCard returns a card with all that happened to it. (agents)
+  rpc GetCard(GetCardRequest) returns (GetCardResponse);
+  // CreateCard adds a card. (agents)
+  rpc CreateCard(CreateCardRequest) returns (CreateCardResponse);
+  // EditCard changes the title and the description, or the limits.
+  rpc EditCard(EditCardRequest) returns (EditCardResponse);
+  // MoveCard moves a card. It starts nothing and stops nothing. (agents)
+  rpc MoveCard(MoveCardRequest) returns (MoveCardResponse);
+  // CommentCard writes on a card, and may ask an agent. (agents)
+  rpc CommentCard(CommentCardRequest) returns (CommentCardResponse);
+  // RemoveBoard takes a board away with its cards. Nobody may be at work there,
+  // and no changes may wait for a decision.
+  rpc RemoveBoard(RemoveBoardRequest) returns (RemoveBoardResponse);
+  // AssignCard puts one agent on a card or takes it off, whoever else is there.
+  // It starts nothing.
+  rpc AssignCard(AssignCardRequest) returns (AssignCardResponse);
+  // GiveCard says who is on a card, with its limits, and may start them.
+  rpc GiveCard(GiveCardRequest) returns (GiveCardResponse);
+  // ControlCard starts or stops the agents of a card, settles its changes, or
+  // removes it.
+  rpc ControlCard(ControlCardRequest) returns (ControlCardResponse);
+}
+
+// AgentsService has the agents that people made, and their skills. No agent may
+// call it.
+service AgentsService {
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  // GetAgent returns an agent, now or as it was in an earlier version.
+  rpc GetAgent(GetAgentRequest) returns (GetAgentResponse);
+  // SaveAgent makes an agent, or a new version of one.
+  rpc SaveAgent(SaveAgentRequest) returns (SaveAgentResponse);
+  rpc RemoveAgent(RemoveAgentRequest) returns (RemoveAgentResponse);
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  // GetSkill returns a skill with its files.
+  rpc GetSkill(GetSkillRequest) returns (GetSkillResponse);
+  // SaveSkill makes a skill, or a new version of one.
+  rpc SaveSkill(SaveSkillRequest) returns (SaveSkillResponse);
+  rpc RemoveSkill(RemoveSkillRequest) returns (RemoveSkillResponse);
+}
+
+message Board {
+  // Short and readable, such as "bird-radio". A card is "bird-radio/12".
+  string id = 1;
+  string name = 2;
+  // Where its agents work. Empty until somebody chooses.
+  string device_id = 3;
+  string folder = 4;
+  string remote = 5;
+  // Cards per column, in the order of the columns.
+  repeated int32 counts = 6;
+  // Cards with an agent at work, and cards that wait for a person.
+  int32 working = 7;
+  int32 needs_you = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message Card {
+  string board_id = 1;
+  int32 number = 2;
+  string title = 3;
+  string body = 4;
+  // Of the title and the body.
+  int32 version = 5;
+  // "backlog", "todo", "doing", "blocked" or "done".
+  string column = 6;
+  Author made_by = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  google.protobuf.Timestamp moved_at = 10;
+
+  CardLimits limits = 11;
+  // What was used of them.
+  double spent_usd = 12;
+  int32 turns = 13;
+  // Started by a person, and not stopped or settled since.
+  bool live = 14;
+
+  // What waits for a person: "", "question", "stuck", "failed", "limit" or
+  // "changes". waits_text says it in words.
+  string waits_for = 15;
+  string waits_text = 16;
+  // Also after somebody left it for later. The next start begins with this agent.
+  string waits_agent = 17;
+
+  repeated CardAgent agents = 18;
+  int32 comments = 19;
+
+  string branch = 20;
+  // "", "open", "kept", "branched" or "discarded".
+  string review = 21;
+  // What was decided about the changes and is not done yet.
+  string settling = 22;
+  // Why the last decision did not work.
+  string problem = 23;
+  int32 files_changed = 24;
+  int32 lines_added = 25;
+  int32 lines_removed = 26;
+  // The name of the board, for lists of many boards.
+  string board_name = 27;
+  // Of waits_agent, whose name may have changed since.
+  string waits_agent_id = 28;
+}
+
+message CardLimits {
+  // The most that any agent may do here: "look", "edit" or "full".
+  string freedom = 1;
+  // Of all agents together.
+  double max_usd = 2;
+  int32 max_turns = 3;
+  // Agents on the card may ask each other.
+  bool may_ask = 4;
+}
+
+// CardAgent is an agent on a card, and how it stands there.
+message CardAgent {
+  string agent_id = 1;
+  string name = 2;
+  string face = 3;
+  string runs_on = 4;
+  // "now", "after" the ones before it, or when "asked".
+  string starts = 5;
+  // It starts when the ones before it are done.
+  bool waits = 6;
+  string run_id = 7;
+  // Of its run. Empty without one.
+  string state = 8;
+  string activity = 9;
+  double cost_usd = 10;
+  int32 turns = 11;
+  int32 agent_version = 12;
+  RunQuestion question = 13;
+  string error = 14;
+  // When it began to work or to wait, or when it ended.
+  google.protobuf.Timestamp since = 15;
+  // The agent was deleted. It is here for what it did.
+  bool removed = 16;
+}
+
+message Author {
+  // "person", "agent" or "prosa".
+  string kind = 1;
+  string name = 2;
+  string agent_id = 3;
+  string face = 4;
+  string run_id = 5;
+  // "panel", "cli" or "run".
+  string via = 6;
+  string runs_on = 7;
+}
+
+// CardNote is a comment, or something else that happened to a card.
+message CardNote {
+  int64 id = 1;
+  // "comment", "made", "moved", "edited", "started", "asked", "ended",
+  // "stopped", "halted", "settled" or "limits".
+  string kind = 2;
+  Author by = 3;
+  string body = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // Of a move.
+  string from = 6;
+  string to = 7;
+  // The agents that something is about.
+  repeated string names = 8;
+  // Of "asked": what an agent wanted to know or to do, and what the person in by
+  // answered to each part. Without answers the agent decides, or it was not
+  // allowed. body is what the person wrote with that.
+  RunQuestion question = 9;
+  repeated string answers = 10;
+}
+
+message ListBoardsRequest {}
+
+message ListBoardsResponse {
+  repeated Board boards = 1;
+}
+
+message SaveBoardRequest {
+  // Empty makes a new one.
+  string id = 1;
+  string name = 2;
+  string device_id = 3;
+  string folder = 4;
+  // For a project without a folder that is open to prosa.
+  string remote = 5;
+  string asked_by = 6;
+  string request_id = 7;
+}
+
+message SaveBoardResponse {
+  Board board = 1;
+}
+
+message GetBoardRequest {
+  string id = 1;
+  // The most cards of the column Done. 0 means 30.
+  int32 done_limit = 2;
+}
+
+message GetBoardResponse {
+  Board board = 1;
+  repeated Card cards = 2;
+}
+
+message ListCardsRequest {
+  bool needs_you = 1;
+  // 0 means 100, and less than 0 means all of them.
+  int32 limit = 2;
+}
+
+message ListCardsResponse {
+  repeated Card cards = 1;
+}
+
+// CardRef names a card.
+message CardRef {
+  string board_id = 1;
+  int32 number = 2;
+}
+
+message GetCardRequest {
+  CardRef card = 1;
+  bool with_changes = 2;
+}
+
+message GetCardResponse {
+  Card card = 1;
+  Board board = 2;
+  repeated CardNote notes = 3;
+  repeated RunChange changes = 4;
+  // Cards that agents made from here.
+  repeated Card made = 5;
+}
+
+message CreateCardRequest {
+  string board_id = 1;
+  string title = 2;
+  string body = 3;
+  // Empty is "backlog".
+  string column = 4;
+  // Who should do it: an agent of the card that this one is made from.
+  string for_agent = 5;
+  string asked_by = 6;
+  string request_id = 7;
+}
+
+message CreateCardResponse {
+  Card card = 1;
+  // What became of a card that an agent made, in words.
+  string note = 2;
+}
+
+message EditCardRequest {
+  CardRef card = 1;
+  // Of the title and the body that were changed. Not read when they stay.
+  int32 version = 2;
+  optional string title = 3;
+  optional string body = 4;
+  CardLimits limits = 5;
+  string asked_by = 6;
+}
+
+message EditCardResponse {
+  Card card = 1;
+}
+
+message MoveCardRequest {
+  CardRef card = 1;
+  string column = 2;
+  // The card above it. 0 puts it on top, and -1 at the end.
+  int32 after = 3;
+  // Why. An agent has to say it when it moves a card to "blocked".
+  string reason = 4;
+  string asked_by = 5;
+}
+
+message MoveCardResponse {
+  Card card = 1;
+  // What to know about the move, in words.
+  string note = 2;
+}
+
+message CommentCardRequest {
+  CardRef card = 1;
+  string body = 2;
+  // Wakes this agent of the card with the comment. An ID, or a name.
+  string ask = 3;
+  // The answer wakes the run that asks.
+  bool comes_back = 4;
+  string asked_by = 5;
+  string request_id = 6;
+}
+
+message CommentCardResponse {
+  CardNote comment = 1;
+  Card card = 2;
+  string note = 3;
+}
+
+message RemoveBoardRequest {
+  string id = 1;
+  string asked_by = 2;
+}
+
+message RemoveBoardResponse {}
+
+message AssignCardRequest {
+  CardRef card = 1;
+  // An ID, or a name.
+  string agent = 2;
+  // On the card or not, so that asking twice is asking once.
+  bool on = 3;
+  string asked_by = 4;
+  // When it starts, as in CardAgent. Empty leaves that as it is, and somebody new comes
+  // after the others.
+  string starts = 5;
+}
+
+message AssignCardResponse {
+  Card card = 1;
+}
+
+message GiveCardRequest {
+  CardRef card = 1;
+  // Everybody on the card, in their order.
+  repeated CardSeat agents = 2;
+  CardLimits limits = 3;
+  // Starts the agents that start now.
+  bool start = 4;
+  string asked_by = 5;
+  string request_id = 6;
+}
+
+message CardSeat {
+  // An ID, or a name.
+  string agent = 1;
+  // "now", "after" or "asked".
+  string starts = 2;
+}
+
+message GiveCardResponse {
+  Card card = 1;
+}
+
+message ControlCardRequest {
+  CardRef card = 1;
+  // "start", "stop", "keep", "branch", "discard" or "remove". A start is for those
+  // on the card who have not begun, in their order, or for everybody again. On a card
+  // that somebody got stuck on, it begins with that one.
+  string action = 2;
+  string asked_by = 3;
+  // The same one starts once.
+  string request_id = 4;
+  // For "keep", as in ControlRunRequest.
+  string onto = 5;
+  // For "start": what holds from this start on. Empty leaves the limits as they are.
+  CardLimits limits = 6;
+}
+
+message ControlCardResponse {
+  Card card = 1;
+}
+
+// Agent is something that a person made to work on cards.
+message Agent {
+  string id = 1;
+  int32 version = 2;
+  string name = 3;
+  // A drawing and a color, such as "owl/3".
+  string face = 4;
+  // "claude-code", "codex" or "grok-build".
+  string runs_on = 5;
+  string profile = 6;
+  string model = 7;
+  string effort = 8;
+  // The most it may do.
+  string freedom = 9;
+  // One line about what it is for. Other agents read it.
+  string about = 10;
+  string prompt = 11;
+  // The names of its skills.
+  repeated string skills = 12;
+  string made_by = 13;
+  string made_via = 14;
+  google.protobuf.Timestamp created_at = 15;
+  // Its runs on cards, and what they cost.
+  int32 runs = 16;
+  double cost_usd = 17;
+  // Cards where it is at work now.
+  int32 working = 18;
+  bool removed = 19;
+}
+
+message Skill {
+  // Also the name in its SKILL.md.
+  string name = 1;
+  int32 version = 2;
+  string description = 3;
+  repeated SkillFile files = 4;
+  // Of the content of all files.
+  string hash = 5;
+  // It has more than text, so each machine has to allow it.
+  bool scripts = 6;
+  string made_by = 7;
+  string made_via = 8;
+  google.protobuf.Timestamp created_at = 9;
+  // The names of the agents that have it.
+  repeated string agents = 10;
+  int64 size = 11;
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message GetAgentRequest {
+  // An ID, or a name.
+  string id = 1;
+  // 0 is the newest.
+  int32 version = 2;
+}
+
+message GetAgentResponse {
+  Agent agent = 1;
+  // Every version without its prompt, the newest first.
+  repeated Agent versions = 2;
+}
+
+message SaveAgentRequest {
+  // Without an ID it is a new one. Its version is the one that was changed.
+  Agent agent = 1;
+  string asked_by = 2;
+  string request_id = 3;
+}
+
+message SaveAgentResponse {
+  Agent agent = 1;
+}
+
+message RemoveAgentRequest {
+  string id = 1;
+}
+
+message RemoveAgentResponse {}
+
+message ListSkillsRequest {}
+
+message ListSkillsResponse {
+  // Without the content of their files.
+  repeated Skill skills = 1;
+}
+
+message GetSkillRequest {
+  string name = 1;
+  int32 version = 2;
+}
+
+message GetSkillResponse {
+  Skill skill = 1;
+}
+
+message SaveSkillRequest {
+  // Its name and description are read from its SKILL.md.
+  repeated SkillFile files = 1;
+  // The version that was changed. 0 for a new one.
+  int32 version = 2;
+  string asked_by = 3;
+}
+
+message SaveSkillResponse {
+  Skill skill = 1;
+}
+
+message RemoveSkillRequest {
+  string name = 1;
+}
+
+message RemoveSkillResponse {}

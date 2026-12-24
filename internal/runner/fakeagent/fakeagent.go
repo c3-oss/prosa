@@ -5,6 +5,9 @@
 //	say <text>        a message, in the stream and in the file
 //	slowly <text>     the same, word by word
 //	use <Tool> <json> asks for permission and says how that went
+//	call <tool> <json> uses the board that it was given, and says the answer
+//	only <name> <step> does the step when its instructions say "You are <name>"
+//	asked             says what it was started with
 //	write <file> <text>
 //	git <words>       a git command
 //	where             says where it is, and what git does there
@@ -20,6 +23,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -62,6 +66,11 @@ type agent struct {
 	file *os.File
 	in   *bufio.Scanner
 	n    int
+
+	board     *bufio.Reader
+	toBoard   io.Writer
+	boardCall int
+	prompt    string
 }
 
 func flag(name string) string {
@@ -132,6 +141,7 @@ func play() {
 		os.Exit(2)
 	}
 	prompt := first.Message.Content[0].Text
+	a.prompt = prompt
 	a.keep("user", map[string]any{"content": prompt})
 	a.emit(map[string]any{"type": "system", "subtype": "init"})
 	lines := make(chan string)
@@ -141,7 +151,8 @@ func play() {
 		}
 		close(lines)
 	}()
-	for step := range strings.Lines(prompt) {
+	task, _, _ := strings.Cut(prompt, "\n<card>\n") // what others said is not for it to do
+	for step := range strings.Lines(task) {
 		select {
 		case line, open := <-lines:
 			if !open || strings.Contains(line, `"interrupt"`) {
@@ -150,11 +161,65 @@ func play() {
 			}
 		default:
 		}
-		a.step(strings.TrimSpace(step), lines)
+		a.step(strings.TrimSpace(strings.TrimPrefix(step, "> ")), lines) // others are quoted
 	}
 	a.emit(map[string]any{"type": "result", "subtype": "success", "result": "", "total_cost_usd": 0.01})
 	for range lines { //nolint:revive // the real one waits for the end of its input too
 	}
+}
+
+// call starts the server for the board the way Claude Code does, and uses one of
+// its tools.
+func (a *agent) call(tool, input string) string {
+	if a.board == nil {
+		var conf struct {
+			Servers map[string]struct {
+				Command string
+				Args    []string
+				Env     map[string]string
+			} `json:"mcpServers"`
+		}
+		body, err := os.ReadFile(flag("--mcp-config"))
+		if err != nil || json.Unmarshal(body, &conf) != nil {
+			return "no board"
+		}
+		s := conf.Servers["board"]
+		cmd := exec.Command(s.Command, s.Args...) // #nosec G204 -- the test binary
+		cmd.Env = os.Environ()
+		for k, v := range s.Env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		cmd.Stderr = os.Stderr
+		out, _ := cmd.StdoutPipe()
+		if a.toBoard, err = cmd.StdinPipe(); err != nil || cmd.Start() != nil {
+			return "the board did not start"
+		}
+		a.board = bufio.NewReader(out)
+		a.boardSays("initialize", `{"protocolVersion":"2025-06-18"}`)
+		_, _ = fmt.Fprintln(a.toBoard, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	}
+	var r struct {
+		Result struct {
+			Content []struct{ Text string }
+			Error   bool `json:"isError"`
+		}
+		Error struct{ Message string }
+	}
+	_ = json.Unmarshal([]byte(a.boardSays("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, input))), &r)
+	switch {
+	case len(r.Result.Content) == 0:
+		return "broken: " + r.Error.Message
+	case r.Result.Error:
+		return "error: " + r.Result.Content[0].Text
+	}
+	return r.Result.Content[0].Text
+}
+
+func (a *agent) boardSays(method, params string) string {
+	a.boardCall++
+	_, _ = fmt.Fprintf(a.toBoard, `{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`+"\n", a.boardCall, method, params)
+	line, _ := a.board.ReadString('\n')
+	return line
 }
 
 func (a *agent) step(step string, lines <-chan string) {
@@ -179,6 +244,17 @@ func (a *agent) step(step string, lines <-chan string) {
 				return
 			}
 		}
+	case "call":
+		tool, input, _ := strings.Cut(rest, " ")
+		a.say(tool+": "+a.call(tool, input), false)
+	case "only":
+		name, step, _ := strings.Cut(rest, " ")
+		if about, _ := os.ReadFile(flag("--append-system-prompt-file")); strings.Contains(string(about), "You are "+name) {
+			a.step(step, lines)
+		}
+	case "asked":
+		about, _ := os.ReadFile(flag("--append-system-prompt-file"))
+		a.say(fmt.Sprintf("%s\n%s\n%s", strings.Join(os.Args[1:], " "), about, a.prompt), false)
 	case "write":
 		name, text, _ := strings.Cut(rest, " ")
 		_ = os.WriteFile(name, []byte(text+"\n"), 0o600)

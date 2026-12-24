@@ -1,0 +1,24 @@
+{{define "skills"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page">
+  <header class="head">
+    <h1 class="sr-only">{{.Title}}</h1>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Skills}}<a class="btn btn-primary is-short" href="/agents/skills/new">{{template "i-plus"}}<span>{{t "New skill"}}</span></a>{{end}}</div>
+  </header>
+  {{if .Skills}}<div class="sheet things">
+    <table>
+      <thead><tr><th>{{t "Skill"}}</th><th>{{t "Used by // a skill"}}</th><th>{{t "Changed // when"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+      <tbody>
+        {{range .Skills}}<tr>
+          <th scope="row">{{template "thing" .Row}}</th>
+          <td data-name="{{t "Used by // a skill"}}">{{if .Users.Shown}}{{template "faces" .Users}}{{else}}<small>{{t "Nobody yet // a skill"}}</small>{{end}}</td>
+          <td data-name="{{t "Changed // when"}}" title="{{.WhenFull}}">{{.When}}</td>
+          <td class="things-end">{{template "row-menu" .Menu}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+  </div>{{else}}{{template "blank" .Blank}}{{end}}
+</div>
+{{end}}

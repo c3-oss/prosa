@@ -92,6 +92,7 @@
 .sp-facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 2px 18px;
   margin-top: 8px;
   color: var(--text-1);

@@ -1,14 +1,14 @@
 /* The list scrolls with the page. A session stands beside it in full height. */
-.app[data-nav="sessions"] {
+.app[data-beside] {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-.app[data-nav="sessions"] .top {
+.app[data-beside] .top {
   grid-column: 1 / -1;
 }
 
-.app[data-nav="sessions"] .main {
+.app[data-beside] .main {
   min-width: 0;
 }
 
@@ -16,7 +16,7 @@
   display: none;
 }
 
-.app[data-nav="sessions"]:has(#side-panel > *) {
+.app[data-beside="sessions"]:has(#side-panel > *) {
   grid-template-columns: clamp(300px, 28vw, 430px) minmax(0, 1fr);
   min-height: calc(100dvh + 54px);
 }
@@ -267,7 +267,7 @@
 }
 
 @media (max-width: 760px) {
-  .app[data-nav="sessions"] {
+  .app[data-beside] {
     display: block;
   }
 

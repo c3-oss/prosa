@@ -12,8 +12,8 @@ Every signed-in page has a bar on top and one column of content below it.
 
 ```
 +--------------------------------------------------------------------+
-| prosa  Home Sessions Projects Agents Insights Profiles Devices     |
-|                               [Search sessions  /] 3 new  (MR)     |
+| prosa  Home Sessions Projects Boards Agents Insights Profiles ...  |
+|                 [2 need you]  [Search sessions  /] 3 new  (MR)     |
 +--------------------------------------------------------------------+
 | Headline                                                           |
 | 12h 7d 30d 1y all   [Projects v] [Agents v] [Devices v] ...        |
@@ -208,29 +208,111 @@ figures against the window before, activity over time, the sessions by day, and
 side lists of agents, models, tools, folders, profiles and devices. A list needs
 two entries. What every session has in common is one sentence, such as "Every
 session here ran in Codex, on Laptop". Other projects of the region close the
-page.
+page. **Make a board** or **Open its board** leads to its [board](#boards-boards).
+
+---
+
+## Boards `/boards`
+
+Opens the board that was used last. Without a board, one sentence says what it is, with
+**New board**. For what a board does, see [boards](../boards.md).
+
+### Board `/boards/<board>`
+
+![A board with cards in all columns](screenshots/board.png)
+
+Five columns: Backlog, To do, In progress, Blocked and Done. The board fills the window
+and each column scrolls by itself. On top are its name, which leads to the other boards, the
+faces of your agents, **Find a card**, a menu and **New card**.
+
+- **A card** has its title, what it waits for or who works on it since when, and its agents.
+  In Backlog and To do it has **Start** when an agent is assigned. What waits for you is a
+  button across the card that says what to do, such as "Review 3 files".
+- **The face** on a card opens the [list of agents](parts.md) to assign. A dashed one is
+  nobody.
+- **The faces on top** show only the cards of one agent when pressed. With the mouse they
+  can be dragged onto a card.
+- **+** on Backlog and To do opens a field for a new card. Enter adds it and the field stays
+  ready.
+- **A card moves** by mouse or by keys. One that prosa moves does so in front of you, but
+  never while you hold a card.
+- **Done** shows the last 30, with a link to the others.
+- **Phones** show one column, with the others as tabs. It begins with the first one that
+  has cards: Blocked, In progress, To do, Backlog, Done.
+
+| Key | On a card |
+| --- | --- |
+| arrows | go to another card, or move the one that is picked up |
+| `Enter` | open it, or put it down |
+| `Space` | pick it up, or put it down |
+| `Esc` | put it back where it was |
+| `n` | a new card, from anywhere on the board |
+
+### Card `/boards/<board>/<number>`
+
+Opens over the board, which stays in sight at the left. On phones it covers the page.
+
+![A card whose changes wait for a review](screenshots/board-card.png)
+
+- **Header**: board and number, title, and the pencil, the menu and the cross.
+- **What waits for you** is on top: a question or a permission to answer, why the work
+  stopped with **Try again** or **Allow more**, or the changed files with **Merge into**
+  the branch that the project is on, **Keep on a branch** and **Discard**.
+- **The conversation**: the description, comments, and everything else as quiet lines.
+- **Comment** at the lower edge, with **Ask**. On phones it is one line until you write.
+- **At the side**: the status, the assignees with what each does and a menu, **Start** or
+  **Stop**, and what the card has used of its limits. On phones **Details** opens it.
 
 ---
 
 ## Needs you `/inbox`
 
-What waits for you, the oldest first: questions of agents, permissions, and changes
-to review. The top of every page says how much there is and leads here. Without
+What waits for you, the oldest first, from runs and cards: questions of agents, permissions,
+changes to review, and work that stopped. The top of every page says how much there is and leads here. Without
 anything it is not there.
 
-![Three things that wait for a decision](screenshots/inbox.png)
+![What waits for a decision, each with its buttons](screenshots/inbox.png)
 
 - One press answers a question. There is a field for your own words, and **Let the
   agent decide**.
 - A permission shows the whole command. **Always allow** says what it covers.
-- **Review the changes** opens the run. What becomes of them is decided there.
+- **Review the changes** opens the card or the run. What becomes of them is decided there.
+- **Try again** and **Leave it for now** are for a card whose work stopped.
 
 ---
 
 ## Agents `/agents`
 
-**Runs** and **Machines**, with the action of each at the right. For what a run is
-and what the words mean, see [running agents](../running-agents.md).
+**Agents**, **Skills**, **Runs** and **Machines**, with the action of each at the right.
+For what a run is and what the words mean, see [running agents](../running-agents.md).
+
+![Agents with what each does now](screenshots/agents.png)
+
+Each agent with its face and role, what it does now, what it runs on and its skills.
+Whoever waits for you is on top. Phones show the first two.
+
+### Agent `/agents/<id>`
+
+- **Overview**: what it is at, what is assigned and what it did lately, each with its card.
+  At the side: what it runs on, its access, its skills and what it cost.
+- **Instructions**: the text, and at the side every version with who saved it and what
+  changed. An earlier one opens in the field, and saving it puts the text back.
+- **Skills**: a switch for each. It saves at once, and goes back when that failed.
+- **Settings**: name, face, role, what it runs on and its access.
+
+**Assign a card** is on each of them. When somebody else saved the same part first, the
+page says who, shows their text and keeps yours. Saving again replaces theirs.
+
+**New agent** begins from scratch, or with a builder, a reviewer, a writer or a scout.
+What it runs on, its access and its skills are one line until you change them.
+
+### Skills `/agents/skills`
+
+Each skill with what it is for, who uses it and when it changed. **New skill** is a form,
+or takes a folder with a `SKILL.md`. Hidden files stay out.
+
+The page of a skill has its instructions, files and versions. If it holds more than text,
+the page says that each machine has to allow it first, and has the command.
 
 ### Runs `/agents/runs`
 

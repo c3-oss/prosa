@@ -127,6 +127,7 @@ func newAgentsPanelWith(t *testing.T, f *fakeRuns, sessions oneSession) *Panel {
 	mux := http.NewServeMux()
 	mux.Handle(prosav1connect.NewRunsServiceHandler(f))
 	mux.Handle(prosav1connect.NewSessionsServiceHandler(sessions))
+	mux.Handle(prosav1connect.NewBoardsServiceHandler(&fakeBoards{}))
 	upstream := httptest.NewServer(mux)
 	t.Cleanup(upstream.Close)
 	p, err := New(Config{

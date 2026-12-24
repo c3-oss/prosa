@@ -122,3 +122,14 @@ func TestParseUserMessageHasExtras(t *testing.T) {
 	require.True(t, ParseUserMessage("<command-name>/x</command-name>").HasExtras())
 	require.True(t, ParseUserMessage("<system-reminder>r</system-reminder>body").HasExtras())
 }
+
+func TestParseUserMessageKeepsTheCardApart(t *testing.T) {
+	got := ParseUserMessage("Add a map\n\n<card>\nThis is card dungeon/3.\n\nComments:\n\nWren, an agent:\n> done\n</card>")
+	require.Equal(t, "Add a map", got.Body)
+	require.Contains(t, got.Card, "Wren, an agent")
+	require.True(t, got.HasExtras())
+
+	got = ParseUserMessage("Look at this:\n\n> <card>\n> mine\n> </card>\n\n<card>\nThis is card dungeon/3.\n</card>")
+	require.Equal(t, "This is card dungeon/3.", got.Card)
+	require.Contains(t, got.Body, "> mine", "the words of somebody are not the card")
+}

@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/i18n"
 	"github.com/c3-oss/prosa/internal/panel/render"
 	"github.com/c3-oss/prosa/internal/runs"
@@ -36,7 +38,6 @@ func (p *Panel) agentRoutes() {
 	}
 	get("/inbox", p.handleInbox)
 	get("/inbox/count", p.handleNeedsYou)
-	get("/agents", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/agents/runs", http.StatusSeeOther) })
 	get("/agents/runs", p.handleRuns)
 	get("/agents/runs/new", func(w http.ResponseWriter, r *http.Request) { p.newRunPage(w, r, r.URL.Query(), "") })
 	post("/agents/runs/new", p.handleStartRun)
@@ -53,6 +54,8 @@ func (p *Panel) agentRoutes() {
 // agentsTabs are the pages about agents.
 func agentsTabs(l *i18n.Locale, at string) []choice {
 	return []choice{
+		{Label: l.T("Agents"), URL: "/agents", Current: at == "agents"},
+		{Label: l.T("Skills"), URL: "/agents/skills", Current: at == "skills"},
 		{Label: l.T("Runs"), URL: "/agents/runs", Current: at == "runs"},
 		{Label: l.T("Machines"), URL: "/agents/machines", Current: at == "machines"},
 	}
@@ -432,11 +435,9 @@ type runPage struct {
 	Live         template.HTML
 	Doing        string
 	Say          *runSay
-	Changes      []changeView
-	Settled      string
+	Changes      *changesView
 	Reply        []choice
-	Need         *need  // what the agent asks
-	Onto         string // the branch that a merge goes into
+	Need         *need // what the agent asks
 	Folder       string
 	Model, Limit string
 	Effort       string
@@ -465,11 +466,6 @@ func (p runPage) FolderShort() string {
 // CanStop reports whether there is something to stop.
 func (p runPage) CanStop() bool {
 	return p.Run.State == runs.Running || p.Run.State == runs.Waiting || p.Run.State == runs.Queued
-}
-
-// CanSettle reports whether the changes wait for a decision that can be made now.
-func (p runPage) CanSettle() bool {
-	return p.Run.NeedsYou() && p.Run.State != runs.Waiting && !p.Run.Settling()
 }
 
 func (p *Panel) handleRun(w http.ResponseWriter, r *http.Request) { p.drawRun(w, r, r.PathValue("id")) }
@@ -509,7 +505,7 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 	}
 	page := runPage{
 		CSRF: p.csrfFromRequest(r), Run: p.newRunLines(r, machines, []*prosav1.Run{run}).of(run), PlaceURL: placeURL(runPlace(run).Slug),
-		Changes: newChangeViews(l, resp.Msg.Changes, !runs.Ended(run.State)), Folder: shortenHomePath(run.Folder), Asked: askedLines(l, resp.Msg.Messages),
+		Folder: shortenHomePath(run.Folder), Asked: askedLines(l, resp.Msg.Messages),
 	}
 	if run.Model != "" {
 		page.Model = displayModel(l, run.Model)
@@ -530,24 +526,11 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		page.Live = render.Markdown(run.LiveText)
 	}
 	page.Doing, page.Say = runNews(l, page.Run, resp.Msg.Messages)
-	switch run.Review {
-	case runs.ReviewOpen:
-		switch {
-		case !runs.Ended(run.State):
-			page.Settled = l.T("The changes so far. You decide about them when the agent is done.")
-		case page.Run.Settling() && page.Run.Away:
-			page.Settled = l.T("{activity}. This waits for {machine}, which is away.", "activity", page.Run.Activity, "machine", page.Run.Machine)
-		default:
-			page.Settled = page.Run.Activity + "."
+	if len(resp.Msg.Changes) > 0 {
+		page.Changes = &changesView{
+			URL: page.Run.URL, CSRF: page.CSRF, Title: filesChanged(l, run.FilesChanged), Lines: lineCount{run.LinesAdded, run.LinesRemoved}, Files: newChangeViews(l, resp.Msg.Changes, !runs.Ended(run.State)),
+			Where: page.Run.Place, Branch: run.Branch, Problem: page.Run.Error, Settled: runSettled(l, page.Run), Can: page.Run.NeedsYou() && run.State != runs.Waiting && !page.Run.Settling(),
 		}
-	case runs.ReviewKept:
-		page.Settled = l.T("Merged. These changes are in your project.")
-	case runs.ReviewBranched:
-		page.Settled = l.T("On the branch {branch}, which waits in your project.", "branch", run.Branch)
-	case runs.ReviewDiscarded:
-		page.Settled = l.T("Discarded. Nothing of this is in your project.")
-	default:
-		page.Settled = l.T("The agent worked right in the project, so these changes are there.")
 	}
 	if i := slices.IndexFunc(machines, func(m *prosav1.Machine) bool { return m.DeviceId == run.DeviceId }); i >= 0 && run.State != runs.Saved {
 		chosen := run.Freedom
@@ -558,14 +541,51 @@ func (p *Panel) loadRun(r *http.Request, id string, from int64) (runPage, error)
 		if run.OwnCopy {
 			where = inCopy
 		}
-		for _, o := range freedoms(l, run.Agent, where, machines[i], chosen) {
+		m := machines[i]
+		if board, number, ok := boards.ParseRef(run.Card); ok {
+			ref := &prosav1.CardRef{BoardId: board, Number: number}
+			if card, err := p.clients.Boards.GetCard(ctx, connect.NewRequest(&prosav1.GetCardRequest{Card: ref})); err == nil {
+				m = proto.CloneOf(m) // nobody does more on a card than it allows
+				m.MaxFreedom = boards.Least(m.MaxFreedom, card.Msg.Card.Limits.GetFreedom())
+				chosen = boards.Least(chosen, m.MaxFreedom)
+			}
+		}
+		for _, o := range freedoms(l, run.Agent, where, m, chosen) {
 			if !o.Disabled {
 				page.Reply = append(page.Reply, choice{Value: o.Value, Label: o.Label, Title: o.Note, Current: o.Selected})
 			}
 		}
-		page.Onto = branchOf(machines[i], run.Folder)
+		if page.Changes != nil {
+			page.Changes.Onto = branchOf(m, run.Folder)
+		}
 	}
 	return page, nil
+}
+
+// runSettled says what became of the changes of a run, or when they can be decided about.
+func runSettled(l *i18n.Locale, run runLine) string {
+	switch run.Review {
+	case runs.ReviewOpen:
+		switch {
+		case !run.Ended():
+			return l.T("The changes so far. You decide about them when the agent is done.")
+		case run.Settling() && run.Away:
+			return l.T("{activity}. This waits for {machine}, which is away.", "activity", run.Activity, "machine", run.Machine)
+		case run.Settling():
+			return run.Activity + "."
+		}
+		return ""
+	case runs.ReviewKept:
+		return l.T("Merged. These changes are in your project.")
+	case runs.ReviewBranched:
+		return l.T("On the branch {branch}, which waits in your project.", "branch", run.Branch)
+	case runs.ReviewDiscarded:
+		return l.T("Discarded. Nothing of this is in your project.")
+	}
+	if run.Card != "" {
+		return ""
+	}
+	return l.T("The agent worked right in the project, so these changes are there.")
 }
 
 // branchOf is the branch that the project of a folder is on.
@@ -691,6 +711,9 @@ func askedLines(l *i18n.Locale, messages []*prosav1.RunMessage) []askedLine {
 		from, end := l.T("from the panel"), ""
 		if m.AskedVia == "cli" {
 			from = l.T("from the command line")
+		}
+		if m.AskedVia == "run" {
+			from = l.T("an agent, on the card")
 		}
 		switch {
 		case m.Outcome == runs.Done:

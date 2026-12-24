@@ -1,0 +1,896 @@
+/* A board, its cards, and a card over it. */
+
+.board {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 54px);
+  padding-bottom: var(--space-3);
+}
+
+.board-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 28px 14px;
+}
+
+.board-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-switch > summary {
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: -10px;
+  padding-left: 10px;
+  background: none;
+}
+
+.board-switch > summary:hover,
+.board-switch[open] > summary {
+  background: var(--hover);
+}
+
+.board-switch h1 {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  min-width: 0;
+  font-size: var(--text-xl);
+}
+
+.board-switch h1 > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-switch h1 .swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.board-switch .menu-option > .tag {
+  margin-left: auto;
+}
+
+.board-crew {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+}
+
+.board-crew .link-btn {
+  padding-inline: 6px;
+}
+
+.board-face {
+  position: relative;
+  display: grid;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+
+.board-face:hover {
+  background: var(--hover);
+}
+
+.board-face[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.board-face .avatar {
+  --size: 30px;
+}
+
+.board-face .run-pulse {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.board-head .input-find {
+  flex: 0 1 200px;
+  width: 200px;
+  min-width: 120px;
+}
+
+/* The field itself is there. */
+@media (min-width: 761px) {
+  .board-head .menu-option[href="#board-find"] {
+    display: none;
+  }
+}
+
+.board-tabs {
+  display: none;
+}
+
+.board-cols {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(5, minmax(224px, 1fr));
+  gap: var(--space-3);
+  min-height: 0;
+  padding-inline: 28px;
+  overflow-x: auto;
+  scroll-padding-inline: 28px;
+  scrollbar-width: thin;
+}
+
+.board-col {
+  --btn-hover: var(--bg-elev-1);
+  --hover: var(--bg-elev-1);
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-box);
+  background: var(--half);
+}
+
+.board-col > header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 42px;
+  padding: 4px 6px 2px 14px;
+}
+
+.board-col h2 {
+  font-size: var(--text-base);
+}
+
+.board-col > header > span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-col > header .btn {
+  width: 32px;
+  min-height: 32px;
+  height: 32px;
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.board-new {
+  padding: 0 8px 8px;
+}
+
+.board-cards {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 60px;
+  padding: 2px 8px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.board-cards:focus-visible {
+  outline-offset: -2px;
+}
+
+.board-rest {
+  padding: 2px 6px;
+}
+
+.board-card {
+  --btn: var(--bg-elev-2);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px 8px;
+  align-items: center;
+  padding: 11px 12px 10px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+  user-select: none;
+}
+
+.board-card > :is(.board-open, .board-need, .board-now) {
+  grid-column: 1 / -1;
+}
+
+.board-card.is-out {
+  display: none;
+}
+
+.board-card:has(.board-open:hover) {
+  background: color-mix(in oklab, var(--bg-elev-1) 90%, var(--text-1));
+}
+
+.board-card.is-open {
+  box-shadow: inset 0 0 0 2px var(--text-1);
+}
+
+.board-card.takes {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-card:has(.board-open:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-open {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.board-open:focus-visible {
+  outline: none;
+}
+
+.is-done .board-open {
+  font-weight: var(--w-regular);
+}
+
+/* The whole card opens it, except where something else is. */
+.board-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.board-card :is(.face-pick, .board-start, .board-need) {
+  position: relative;
+  z-index: 1;
+}
+
+.board-need {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  margin-inline: -4px;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--w-medium);
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.board-need > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.board-need .i {
+  flex: none;
+  margin-left: auto;
+}
+
+.board-need:hover {
+  background: color-mix(in oklab, var(--accent) 88%, var(--text-1));
+}
+
+.board-need.is-bad {
+  background: color-mix(in oklab, var(--danger) 13%, var(--bg-elev-1));
+  color: var(--bad);
+}
+
+.board-now {
+  display: flex;
+  align-items: baseline;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.board-now > span:not(.run-pulse) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.board-now time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.board-now .run-pulse {
+  flex: none;
+}
+
+.board-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.board-talk {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-start .btn {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--text-sm);
+}
+
+/* Who is on it. It opens the list of agents. */
+.face-pick {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  border-radius: var(--radius-small);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.face-pick .faces > * + * {
+  margin-left: 4px;
+}
+
+.face-pick .faces > * {
+  box-shadow: none;
+}
+
+.face-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1.5px dashed color-mix(in oklab, var(--text-3) 70%, transparent);
+  border-radius: min(var(--radius), 34%);
+  color: var(--text-2);
+}
+
+.face-add .i[viewBox="0 0 32 32"] {
+  width: 100%;
+  height: 100%;
+}
+
+.face-pick:is(:hover, [aria-expanded="true"]) .face-add {
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.face-pick:is(:hover, [aria-expanded="true"]) .faces {
+  border-radius: var(--radius-small);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.board.is-moving {
+  cursor: grabbing;
+}
+
+.board-card.is-lifted {
+  opacity: 0.45;
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+:focus-within.board-card.is-lifted {
+  opacity: 1;
+}
+
+.is-ghost {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  cursor: grabbing;
+  pointer-events: none;
+}
+
+.board-card.is-ghost {
+  box-shadow: 0 6px 22px color-mix(in oklab, var(--text-1) 24%, transparent);
+  rotate: 1.2deg;
+}
+
+.board > .find-empty {
+  padding-inline: 28px;
+}
+
+/* --- a card over the board --- */
+.app[data-beside="board"] #side-panel {
+  position: fixed;
+  z-index: 30;
+  inset: var(--bar) 0 0 auto;
+  align-self: stretch;
+  width: min(1060px, 100vw - 260px);
+  height: auto;
+}
+
+.app[data-beside="board"]:has(#side-panel > *)::after {
+  content: "";
+  position: fixed;
+  z-index: 29;
+  inset: 54px 0 0;
+  background: rgb(0 0 0 / 0.28);
+}
+
+.card-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.card-page .sp-header {
+  padding-inline: 28px;
+}
+
+.card-page .sp-bar {
+  gap: 4px;
+}
+
+.card-page .sp-body {
+  flex: 1;
+}
+
+.card-page .sp-main {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 28px 0;
+}
+
+.card-page .sp-main > div:not(:empty) {
+  margin-bottom: 20px;
+}
+
+.card-page .sp-aside {
+  --btn: var(--bg-elev-2);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+
+  gap: 22px;
+  align-self: stretch;
+  max-height: none;
+  padding-top: 20px;
+  background: none;
+  border-left: 1px solid var(--divider);
+}
+
+.card-page .sp-aside section + section {
+  padding-top: 20px;
+  border-top: 1px solid var(--divider);
+}
+
+.card-page .need {
+  --btn: var(--bg-elev-1);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-1) 80%, var(--accent));
+
+  background: color-mix(in oklab, var(--accent) 11%, var(--bg-elev-1));
+}
+
+.card-page .need.is-bad {
+  background: color-mix(in oklab, var(--danger) 9%, var(--bg-elev-1));
+}
+
+.card-page .run-changes {
+  margin-top: 0;
+}
+
+.card-text {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+
+.card-text > * + * {
+  margin-top: 8px;
+}
+
+.card-brief {
+  display: none;
+}
+
+.card-status .btn,
+.card-status .pick {
+  width: 100%;
+}
+
+.card-seats {
+  display: grid;
+  gap: 2px;
+  margin: 0 -8px 8px;
+}
+
+.card-seat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  min-height: 46px;
+  padding: 4px 0 4px 8px;
+  border-radius: var(--radius-small);
+}
+
+.card-seat small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.card-seat .run-pulse {
+  margin-right: 6px;
+}
+
+.card-seat a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.card-seat a:hover {
+  text-decoration: underline;
+}
+
+.card-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.sp-aside .card-go {
+  margin-top: 12px;
+}
+
+.card-away {
+  margin-top: 12px;
+}
+
+.card-limits {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 16px;
+  margin-bottom: 8px;
+}
+
+.card-limits dt {
+  color: var(--text-2);
+}
+
+.card-limits small {
+  display: block;
+}
+
+.meter {
+  display: block;
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--bg-elev-2);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--text-2);
+}
+
+.card-made {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.card-page .transcript {
+  gap: 12px;
+  padding: 0;
+}
+
+.card-page .bubble-meta {
+  cursor: default;
+}
+
+.card-page .bubble-meta .avatar {
+  --size: 24px;
+}
+
+.card-event {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.card-event .avatar {
+  --size: 20px;
+}
+
+.card-event b {
+  color: var(--text-1);
+}
+
+.card-event.is-bad {
+  color: var(--bad);
+}
+
+.card-event time {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* What an agent asked, below the line with the answer. */
+.card-asked {
+  margin: 4px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--divider);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.card-asked :is(p, code) {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.card-asked b {
+  color: var(--text-1);
+}
+
+.card-asked details[open] {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.card-asked:has(details[open]) .card-cut,
+.card-asked details[open] summary :first-child,
+.card-asked details:not([open]) summary :last-child {
+  display: none;
+}
+
+/* The place to write stays at the lower edge, however long the conversation is. */
+.card-page .sp-main > .card-say {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  margin: auto -28px 0;
+  padding: 12px 28px 18px;
+  background: var(--bg-elev-1);
+}
+
+.card-say > form {
+  display: grid;
+  gap: 8px;
+}
+
+.card-say textarea {
+  max-height: 34vh;
+  field-sizing: content;
+}
+
+.ask-menu .menu-pop {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+/* --- the forms of a board --- */
+.card-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+}
+
+.form .card-start .field {
+  width: auto;
+}
+
+.card-start .avatar {
+  --size: 32px;
+}
+
+.card-start .face-add {
+  width: 32px;
+  height: 32px;
+}
+
+.card-start .face-pick {
+  min-height: var(--control);
+}
+
+/* Starting needs somebody who is assigned. */
+.form form:not(:has(.face-one)) .card-go {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .board-crew {
+    display: none;
+  }
+}
+
+@container session (max-width: 860px) {
+  .card-page .sp-aside {
+    border-left: 0;
+    border-bottom: 1px solid var(--divider);
+  }
+
+  .card-page:not(.is-about) .card-brief {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    margin-top: 12px;
+  }
+
+  .card-brief {
+    --btn: var(--bg-elev-1);
+  }
+}
+
+@media (max-width: 760px) {
+  .board {
+    height: auto;
+    min-height: calc(100dvh - 50px);
+    padding-bottom: 96px;
+  }
+
+  .board-head {
+    flex-wrap: wrap;
+    padding: 4px 16px 10px;
+  }
+
+  .board-switch h1 {
+    font-size: var(--text-lg);
+  }
+
+  .board-head .input-find {
+    order: 1;
+    flex: 1 1 100%;
+  }
+
+  .board:not(.is-finding) .input-find {
+    display: none;
+  }
+
+  .board-tabs {
+    display: flex;
+    max-width: none;
+    margin: 0;
+    padding-bottom: 10px;
+  }
+
+  .board-tabs .tab {
+    border: 0;
+    gap: 6px;
+    padding-inline: 11px;
+    background: none;
+    cursor: pointer;
+  }
+
+  .board-tabs .tab[aria-current] {
+    background: var(--bg-elev-1);
+  }
+
+  .board-cols {
+    display: block;
+    padding-inline: 16px;
+    overflow: visible;
+  }
+
+  .board-col {
+    display: none;
+    background: none;
+  }
+
+  .board-col > header h2,
+  .board-col > header span {
+    display: none;
+  }
+
+  .board-col > header {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .board-col > header .btn {
+    display: none;
+  }
+
+  .board[data-column="backlog"] [data-col="backlog"],
+  .board[data-column="todo"] [data-col="todo"],
+  .board[data-column="doing"] [data-col="doing"],
+  .board[data-column="blocked"] [data-col="blocked"],
+  .board[data-column="done"] [data-col="done"] {
+    display: block;
+  }
+
+  .board-new {
+    padding-inline: 0;
+  }
+
+  .board-cards {
+    gap: 10px;
+    padding-inline: 0;
+    overflow: visible;
+  }
+
+  .board-card {
+    padding: 13px 14px 12px;
+  }
+
+  .board-need {
+    min-height: 42px;
+  }
+
+  .board-start .btn {
+    min-height: 38px;
+    height: 38px;
+    padding: 0 18px;
+  }
+
+  .board-foot .avatar {
+    --size: 34px;
+  }
+
+  .face-add {
+    width: 36px;
+    height: 36px;
+  }
+
+  .app[data-beside="board"] #side-panel {
+    z-index: 50;
+    inset: 0;
+    width: auto;
+  }
+
+  .app[data-beside="board"]:has(#side-panel > *)::after {
+    content: none;
+  }
+
+  .card-page .sp-header {
+    padding-inline: 16px;
+  }
+
+  .card-page .sp-main {
+    padding: 16px 16px 0;
+  }
+
+  /* One line until somebody writes, so that the conversation has the room. */
+  .card-say:not(:focus-within, :has(.btn-primary)) textarea:placeholder-shown {
+    min-height: 40px;
+    height: 40px;
+  }
+
+  .card-say:not(:focus-within, :has(.btn-primary)) textarea:placeholder-shown ~ .btn-row {
+    display: none;
+  }
+
+  .card-page .sp-main > .card-say {
+    margin-inline: -16px;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+}

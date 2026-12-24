@@ -457,7 +457,12 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 			// just the human-authored prompt; the wrappers attach as
 			// UserExtras for the template to surface as chips/details.
 			parsed := sessiontext.ParseUserMessage(t.Content)
-			dt.Body = render.PlainText(parsed.Body)
+			parts := cardParts(parsed.Body, parsed.Card)
+			for _, part := range parts[:len(parts)-1] {
+				out = append(out, render.Turn{Role: t.Role, Kind: t.Kind, Ts: ts, From: part.from, Body: render.PlainText(part.text)})
+			}
+			last := parts[len(parts)-1]
+			dt.From, dt.Body = last.from, render.PlainText(last.text)
 			dt.UserExtras = userExtrasFromParsed(parsed)
 		default:
 			text := sessiontext.SanitizeForDisplay(t.Content)
@@ -489,6 +494,7 @@ func userExtrasFromParsed(p sessiontext.UserMessage) *render.UserExtras {
 		Reminders:               p.Reminders,
 		EnvContext:              p.EnvContext,
 		EarlierConversation:     p.EarlierConversation,
+		Card:                    p.Card,
 		Instructions:            p.Instructions,
 		CollaborationMode:       p.CollaborationMode,
 		PermissionsInstructions: p.PermissionsInstructions,

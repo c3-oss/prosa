@@ -36,7 +36,7 @@ func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
 	return &SSEHandler{AdminToken: adminToken, feed: feed, changed: feed.changed, writeLimit: 10 * time.Second, pause: time.Second}
 }
 
-// WithRuns also sends run.changed events. They carry no id: a page that lost
+// WithRuns also sends run.changed and card.changed events. They carry no id: a page that lost
 // some reads its runs again.
 func (h *SSEHandler) WithRuns(r *RunsHandler) *SSEHandler {
 	h.runs = r.feed
@@ -118,11 +118,13 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var runs <-chan string
+	var runs, cards <-chan string
 	if h.runs != nil {
 		news, leave := h.runs.join("run")
 		defer leave()
-		runs = news
+		more, leaveMore := h.runs.join("card")
+		defer leaveMore()
+		runs, cards = news, more
 	}
 
 	// Tick periodically so flaky proxies don't drop the connection.
@@ -143,12 +145,20 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					if !send("event: run.changed\ndata: " + id + "\n\n") {
 						return
 					}
+				case id := <-cards:
+					if !send("event: card.changed\ndata: " + id + "\n\n") {
+						return
+					}
 				case <-r.Context().Done():
 					return
 				}
 			}
 		case id := <-runs:
 			if !send("event: run.changed\ndata: " + id + "\n\n") {
+				return
+			}
+		case id := <-cards:
+			if !send("event: card.changed\ndata: " + id + "\n\n") {
 				return
 			}
 		case <-heartbeat.C:

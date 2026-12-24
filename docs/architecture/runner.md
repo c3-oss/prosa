@@ -147,6 +147,51 @@ have nothing in common, prosa keeps the copy and says so. It does the same when
 a submodule, or a git project that the agent made inside, has work that is only
 in the copy, because git would keep its name and lose its files.
 
+## Runs on a card
+
+A start with a kit belongs to a card of a [board](boards.md). The kit has the prompt of
+the agent, its skills, the text of the card and a key for the board.
+
+**The files of a run.** `kit.go` writes them to `runner/kits/<run>/`, which only you can
+read. They go away when the message ends, and at the next start of the runner if it was
+killed.
+
+| | Claude Code | Codex | Grok Build |
+| --- | --- | --- | --- |
+| Prompt and how to use the board | `--append-system-prompt-file` | `developer_instructions` | `--rules` |
+| Skills | a plugin of the run, `--plugin-dir` | name, description and path in the instructions | the same |
+| Board | `--mcp-config`, tools allowed by name | `mcp_servers.board` | none, the card's text has to do |
+
+In Look and Edit the board is the only connection that Claude Code gets. In Full your
+own stay too, as in every run in Full.
+
+The text of the card stands at the end of the prompt between `<card>` marks, and text
+from the card cannot close them. The head of each `SKILL.md` is written again with only
+its name and description, because in Claude Code a head can also allow tools and start
+programs.
+
+**The board.** `prosa board-mcp` is a small MCP server on stdin and stdout. The agent
+starts it, and it finds the address and the key in the file that `PROSA_BOARD_CRED`
+names. The key is not in an argument, a record or a log, and it ends with its message.
+A call that is sent twice carries the same request id, so that it counts once.
+
+**Skills are checked again.** The machine counts the hash of a skill itself. One with
+more than text in it only starts when `runner.json` has that name with that hash. The
+refusal says which command allows it, and `prosa runner log` keeps it.
+
+**One copy.** `cards/<board>-<n>.json` has the workspace of a card, and its runs have
+none. The first run that may change something opens it. One run at a time may write in
+it, and the machine checks that too. After each turn of a writer, what changed becomes a
+commit `<agent>: <title>` on the branch of the card. When that is not possible, it stays
+in the copy without a commit. A copy without changes goes away when nobody is in it. A
+run that only looks works in the copy when there is one, and otherwise in the project.
+
+**What the server hears.** `ReportCard` says what the card changed: while a writer works,
+and before the last report of a run, because the server places the card by it. It is
+sent again like a report, also after a restart. Orders to keep, branch or discard a card
+go through the same code as those of a run. The last words of an agent go with the end
+of its turn, at most 20 KB.
+
 ## Threat model
 
 Starting an agent from a web page means running code on a machine from a web
@@ -256,5 +301,5 @@ chose.
 
 `fakeagent` speaks the lines of Claude Code and writes the same kind of file. A
 prompt tells it what to do: say something, slowly, ask, write a file, print
-nonsense, fail, hang, or leave a process behind. The tests of the runner put it
+nonsense, fail, hang, leave a process behind, or call a tool of the board. The tests of the runner put it
 on the `PATH` as `claude`. No test starts a real agent.

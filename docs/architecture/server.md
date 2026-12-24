@@ -52,7 +52,9 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
-| `RunnerService` | `Poll`, `Report` | The machines that they run on. See [runner.md](runner.md) |
+| `RunnerService` | `Poll`, `Report`, `ReportCard` | The machines that they run on. See [runner.md](runner.md) |
+| `BoardsService` | `ListBoards`, `SaveBoard`, `GetBoard`, `ListCards`, `GetCard`, `CreateCard`, `EditCard`, `MoveCard`, `CommentCard`, `GiveCard`, `AssignCard`, `ControlCard`, `RemoveBoard` | Boards and their cards, for people and for the agents on a card. See [boards.md](boards.md) |
+| `AgentsService` | `ListAgents`, `GetAgent`, `SaveAgent`, `RemoveAgent`, `ListSkills`, `GetSkill`, `SaveSkill`, `RemoveSkill` | The agents that people make, and their skills, with every version |
 | `HealthService` | standard gRPC health | Liveness probe |
 
 Proto in `proto/prosa/v1/`. Generated Go in `gen/go/prosa/v1/`, committed.
@@ -230,6 +232,9 @@ A Connect interceptor runs on every request:
 - If it starts with `Bearer `, looks up `sha256(token)` in
   `device_tokens`, verifies not revoked, attaches a `(device_id, ...)`
   context.
+- If it starts with `Run `, looks up `sha256(key)` in `run_keys`. That is an agent
+  on a card, for one message. It may call `GetBoard`, `GetCard`, `CreateCard`,
+  `MoveCard` and `CommentCard` of `BoardsService`, and nothing else.
 - Otherwise rejects with `Unauthenticated`.
 
 Handlers read the context to decide who the caller is.
@@ -254,6 +259,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
 | `0040_runs` | `runners`, `runs`, `run_messages` and `run_orders`, for agents that prosa starts |
 | `0041_run_places` | on `runs`, whether it works in the project itself and whether the end of its conversation is missing. On `run_messages`, how many turns the session had before |
+| `0042_boards` | `boards`, `cards`, `card_agents`, `card_notes`, `card_orders`, `agents`, `agent_versions`, `skills`, `skill_versions` and `run_keys`. On `runs`, the card, the agent with its version, and the skills. On `run_messages`, which run asked. See [boards.md](boards.md#data) |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:

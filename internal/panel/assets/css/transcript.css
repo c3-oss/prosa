@@ -104,6 +104,10 @@
   white-space: pre-wrap;
 }
 
+.bubble-user.is-agents .bubble-body {
+  background: var(--bg-elev-2);
+}
+
 /* Plain text arrives with both a newline and a <br> at each line end. */
 :is(.bubble-user, .bubble-tool) .bubble-body br,
 .tool-entry-body:not(.spawn-report) br,
@@ -151,51 +155,51 @@
   display: none;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) > * {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) > * {
   margin: 0 0 0.75em;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) > :last-child {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) > :last-child {
   margin-bottom: 0;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) :is(h1, h2, h3, h4) {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) :is(h1, h2, h3, h4) {
   margin: 1.2em 0 0.4em;
   font-size: var(--text-md);
   font-weight: var(--w-bold);
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) :is(h3, h4) {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) :is(h3, h4) {
   font-size: var(--text-base);
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) > :first-child {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) > :first-child {
   margin-top: 0;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) :is(ul, ol) {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) :is(ul, ol) {
   padding-left: 1.4em;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) ul {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) ul {
   list-style: disc;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) ol {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) ol {
   list-style: decimal;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) li + li {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) li + li {
   margin-top: 0.3em;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) code {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) code {
   padding: 1px 4px;
   border-radius: var(--radius-small);
   background: color-mix(in oklab, var(--text-1) 9%, transparent);
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) pre {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) pre {
   max-width: 100%;
   padding: 11px 14px;
   overflow-x: auto;
@@ -205,32 +209,32 @@
   line-height: 1.5;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) pre code {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) pre code {
   padding: 0;
   background: none;
   font-size: inherit;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) blockquote {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) blockquote {
   padding-left: 14px;
   border-left: 2px solid var(--text-3);
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) table {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) table {
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) :is(th, td) {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) :is(th, td) {
   padding: 5px 12px;
   border: 1px solid var(--divider);
   text-align: left;
   overflow-wrap: normal;
 }
 
-:is(.bubble-assistant .bubble-body, .spawn-report) hr {
+:is(.bubble-assistant .bubble-body, .spawn-report, .card-text) hr {
   border: 0;
   border-top: 1px solid var(--divider);
 }

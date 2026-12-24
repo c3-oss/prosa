@@ -1,0 +1,27 @@
+{{define "crew"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page" data-live="/agents">
+  <header class="head">
+    <h1 class="sr-only">{{.Title}}</h1>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Crew}}<a class="btn btn-primary is-short" href="/agents/new">{{template "i-plus"}}<span>{{t "New agent"}}</span></a>{{end}}</div>
+  </header>
+  <div data-part="crew">
+    {{if .Crew}}<div class="sheet things crew">
+      <table>
+        <thead><tr><th>{{t "Agent"}}</th><th>{{t "Now // what an agent does"}}</th><th>{{t "Runs on // the program of an agent: Claude Code, Codex"}}</th><th>{{t "Skills"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+        <tbody>
+          {{range .Crew}}<tr>
+            <th scope="row">{{template "thing" .Row}}</th>
+            <td data-name="{{t "Now // what an agent does"}}">{{with .Now}}<span class="crew-now">{{template "work-word" .}}{{if .Title}}<small>{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</small>{{end}}</span>{{end}}{{with .More}} <small>{{.}}</small>{{end}}</td>
+            <td data-name="{{t "Runs on // the program of an agent: Claude Code, Codex"}}"><span class="crew-on">{{.On}}<span>{{.Model}}</span></span></td>
+            <td data-name="{{t "Skills"}}"><span class="crew-skills">{{range .Skills}}<a class="tag" href="{{.URL}}">{{.Name}}</a>{{end}}{{if .Rest}}<small>+{{.Rest}}</small>{{end}}</span></td>
+            <td class="things-end">{{template "row-menu" .Menu}}</td>
+          </tr>{{end}}
+        </tbody>
+      </table>
+    </div>{{else}}{{template "blank" .Blank}}{{end}}
+  </div>
+</div>
+{{end}}

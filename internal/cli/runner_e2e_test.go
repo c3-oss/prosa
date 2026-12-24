@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boardmcp"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/device"
 	"github.com/c3-oss/prosa/internal/runner"
@@ -30,19 +32,34 @@ import (
 func TestMain(m *testing.M) {
 	runner.BecomeAgent()
 	fakeagent.Main()
+	if os.Getenv(boardmcp.CredEnv) != "" { // an agent started its way to the board
+		os.Exit(Execute())
+	}
 	os.Exit(m.Run())
 }
 
-// What an agent says has to end up in one session, once, also when the server
-// or the runner goes away in the middle.
-func TestOneConversationIsOneSession(t *testing.T) {
+// realLab is a server with its database, and a machine that is signed in to it.
+type realLab struct {
+	t      *testing.T
+	db     *pgx.Conn
+	folder string // of the project
+	login  rpc.AuthFile
+
+	stopServer, stopRunner func()
+	conf                   server.Config
+}
+
+func newRealLab(t *testing.T) *realLab {
+	t.Helper()
 	dbURL := os.Getenv("PROSA_TEST_PG_URL")
 	if dbURL == "" {
 		t.Skip("set PROSA_TEST_PG_URL to run it")
 	}
+	l := &realLab{t: t}
 	ctx := t.Context()
 	db, err := pgx.Connect(ctx, dbURL)
 	require.NoError(t, err)
+	l.db = db
 	schema := "runner_test_" + strings.ToLower(filepath.Base(t.TempDir())) + time.Now().Format("150405000000")
 	name := pgx.Identifier{schema}.Sanitize()
 	_, err = db.Exec(ctx, "CREATE SCHEMA "+name)
@@ -56,7 +73,7 @@ func TestOneConversationIsOneSession(t *testing.T) {
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	folder := filepath.Join(root, "code", "shop")
+	l.folder = filepath.Join(root, "code", "shop")
 	for _, dir := range []string{"bin", "home", "claude", "code/shop"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
 	}
@@ -84,47 +101,56 @@ func TestOneConversationIsOneSession(t *testing.T) {
 	if strings.Contains(dbURL, "?") {
 		mark = "&"
 	}
-	conf := server.Config{
+	l.conf = server.Config{
 		ListenAddr: addr, DBURL: dbURL + mark + "search_path=" + schema, AdminToken: strings.Repeat("a", 40),
 		S3Endpoint: strings.TrimPrefix(files.URL, "http://"), S3Bucket: "raw", S3AccessKey: "k", S3SecretKey: "s", S3Region: "us-east-1",
 	}
-	serve := func() func() {
-		on, off := context.WithCancel(context.Background())
-		srv, err := server.New(on, conf)
-		require.NoError(t, err)
-		done := make(chan error, 1)
-		go func() { done <- srv.Serve(on) }()
-		return func() { off(); <-done; srv.Close() }
-	}
-	stopServer := serve()
-	defer func() { stopServer() }()
+	l.serve()
+	t.Cleanup(func() { l.stopServer() })
 
 	_, err = db.Exec(ctx, `INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at) VALUES ($1, 'h', 'm', 'Desk', now())`, device.IDOnce())
 	require.NoError(t, err)
 	_, err = db.Exec(ctx, `INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, $2)`, auth.HashBearer("secret"), device.IDOnce())
 	require.NoError(t, err)
-	login := rpc.AuthFile{Server: "http://" + addr, DeviceID: device.IDOnce(), Token: "secret"}
-	require.NoError(t, rpc.SaveAuth(login))
+	l.login = rpc.AuthFile{Server: "http://" + addr, DeviceID: device.IDOnce(), Token: "secret"}
+	require.NoError(t, rpc.SaveAuth(l.login))
 	allowed := runner.DefaultConfig()
-	allowed.Folders = []string{filepath.Join(root, "code")}
+	allowed.Folders, allowed.Freedom = []string{filepath.Join(root, "code")}, runs.Edit
 	require.NoError(t, allowed.Save())
 
-	run := func() func() {
-		on, off := context.WithCancel(context.Background())
-		log := slog.New(slog.DiscardHandler)
-		imp, err := openRunImporter(on, log)
-		require.NoError(t, err)
-		self, err := os.Executable()
-		require.NoError(t, err)
-		r, err := runner.New(runner.Options{Client: rpc.Runner(login.Server, login.Token), Import: imp.Import, Log: log, Self: self})
-		require.NoError(t, err)
-		done := make(chan error, 1)
-		go func() { done <- r.Run(on) }()
-		return func() { off(); <-done; _ = imp.Close() }
-	}
-	stopRunner := run()
-	defer func() { stopRunner() }()
+	l.run()
+	t.Cleanup(func() { l.stopRunner() })
+	return l
+}
 
+func (l *realLab) serve() {
+	on, off := context.WithCancel(context.Background())
+	srv, err := server.New(on, l.conf)
+	require.NoError(l.t, err)
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(on) }()
+	l.stopServer = sync.OnceFunc(func() { off(); <-done; srv.Close() })
+}
+
+func (l *realLab) run() {
+	on, off := context.WithCancel(context.Background())
+	log := slog.New(slog.DiscardHandler)
+	imp, err := openRunImporter(on, log)
+	require.NoError(l.t, err)
+	self, err := os.Executable()
+	require.NoError(l.t, err)
+	r, err := runner.New(runner.Options{Client: rpc.Runner(l.login.Server, l.login.Token), Server: l.login.Server, Import: imp.Import, Log: log, Self: self})
+	require.NoError(l.t, err)
+	done := make(chan error, 1)
+	go func() { done <- r.Run(on) }()
+	l.stopRunner = sync.OnceFunc(func() { off(); <-done; _ = imp.Close() })
+}
+
+// What an agent says has to end up in one session, once, also when the server
+// or the runner goes away in the middle.
+func TestOneConversationIsOneSession(t *testing.T) {
+	l := newRealLab(t)
+	ctx, db, login, folder := t.Context(), l.db, l.login, l.folder
 	client := rpc.Runs(login.Server, login.Token)
 	// said is what the server has of every session, in order.
 	said := func() (out []string) {
@@ -162,9 +188,9 @@ func TestOneConversationIsOneSession(t *testing.T) {
 		return err == nil
 	}, 20*time.Second, 100*time.Millisecond)
 	has("assistant one")
-	stopServer()
+	l.stopServer()
 	time.Sleep(3 * time.Second) // the agent goes on without it
-	stopServer = serve()
+	l.serve()
 	first := ends(runs.Done)
 	want := []string{"user say one\nsleep 2500\nsay two", "assistant one", "assistant two"}
 	has("assistant two")
@@ -176,8 +202,8 @@ func TestOneConversationIsOneSession(t *testing.T) {
 	}
 	reply("say three\nsleep 60000\nsay never")
 	has("assistant three")
-	stopRunner()
-	stopRunner = run()
+	l.stopRunner()
+	l.run()
 	require.Equal(t, first.SessionId, ends(runs.Interrupted).SessionId)
 	reply("say four")
 	has("assistant four")

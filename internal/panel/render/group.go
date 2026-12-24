@@ -22,6 +22,7 @@ import (
 // with no wrappers.
 type Turn struct {
 	Role       string
+	From       string // the agent that wrote a user turn, on a card
 	Kind       string
 	ToolName   string
 	Ts         time.Time
@@ -39,6 +40,7 @@ type UserExtras struct {
 	Reminders               []string
 	EnvContext              string
 	EarlierConversation     string
+	Card                    string
 	Instructions            string
 	CollaborationMode       string
 	PermissionsInstructions string
@@ -58,7 +60,7 @@ func (e *UserExtras) HasDetails() bool {
 	if e == nil {
 		return false
 	}
-	return len(e.Reminders) > 0 || e.EnvContext != "" || e.EarlierConversation != "" || e.Instructions != "" ||
+	return len(e.Reminders) > 0 || e.EnvContext != "" || e.EarlierConversation != "" || e.Card != "" || e.Instructions != "" ||
 		e.CollaborationMode != "" || e.PermissionsInstructions != "" ||
 		e.LocalCommandCaveat != "" || e.LocalCommandStdout != "" ||
 		e.LocalCommandStderr != "" || e.GoalBudget != "" || e.GoalScaffold != ""

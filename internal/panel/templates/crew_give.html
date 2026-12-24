@@ -1,0 +1,18 @@
+{{define "crew_give"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page">
+{{with .Give}}<section class="form">
+  <h1>{{t "Assign a card"}}</h1>
+  {{if .Cards}}<form method="post" action="{{.URL}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "went-wrong" .Refused}}
+    <label class="field"><span>{{t "Card for {agent}" "agent" .Name}}</span>
+      <select class="input" name="card" data-find>{{range .Cards}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" data-note="{{.Note}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Assign"}}</button><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>
+  </form>{{else}}<p>{{t "There is no open card that {agent} is not on already." "agent" .Name}}</p>
+  <div class="btn-row"><a class="btn btn-primary" href="/boards">{{t "Go to your boards"}}</a><a class="btn btn-quiet" href="{{.Back}}" data-close>{{t "Cancel"}}</a></div>{{end}}
+</section>{{end}}
+</div>
+{{end}}

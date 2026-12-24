@@ -21,9 +21,9 @@ import (
 // reader. What an agent, git or the system said stays as it is.
 
 // said is a list of sentences with placeholders. Of these, {usd} is a sum, {n}
-// a number, {doing} what a run does, {freedom} what it may do, and {files} are
-// names or what git says instead. A command or a reason at the end of a sentence
-// goes without the period that the machine puts after it.
+// a number, {doing} what a run does, {freedom} what it may do, {what} a part of a
+// form, and {files} are names or what git says instead. A command or a reason at
+// the end of a sentence goes without the period that the machine puts after it.
 type said func() []saying
 
 type saying struct {
@@ -80,6 +80,10 @@ func (s said) in(l *i18n.Locale, text string) (string, bool) {
 				value = l.USD(v)
 			case "doing":
 				value = activities.within(l, found[i+1])
+			case "refusal":
+				value = problems.within(l, found[i+1])
+			case "what":
+				value = fields.within(l, found[i+1])
 			case "freedom":
 				value = freedomName(l, found[i+1])
 			case "files":
@@ -161,6 +165,8 @@ var problems = sayings(
 	i18n.Msg("Your last message was not sent, because it waited for its machine for more than 12 hours."),
 	i18n.Msg("This waited for its machine for more than 12 hours, so it did not start by itself."),
 	i18n.Msg("The machine that this waited for was taken off the list, so it did not start."),
+	i18n.Msg("The machine with these changes was taken off the list before it did this."),
+	i18n.Msg("Its machine is not on the list any more, so nobody knows how this ended."),
 	i18n.Msg("Your last message was not sent, because its machine was taken off the list."),
 	i18n.Msg("This was on its way when its machine was taken off the list. It may have started there, so look there before you ask for it again."),
 	i18n.Msg("This was sent more than 12 hours ago, and its machine did not say that it has it. It may have started there, so look there before you ask for it again."),
@@ -190,6 +196,7 @@ var problems = sayings(
 	i18n.Msg(`"{model}" does not look like the name of a model.`),
 	i18n.Msg("{machine} allows up to {usd} per run."),
 	i18n.Msg("{machine} does not allow this much freedom. To change that, run there: {command}"),
+	i18n.Msg("{machine} does not allow what {agent} may do on this card. Choose {freedom}, or run there: {command}"),
 	// copies and branches
 	i18n.Msg("This project has no commit yet, so there is nothing to make a copy of. Commit something first, or work in the folder itself."),
 	i18n.Msg("{folder} is not in the last commit, so it is not in a copy. Commit it first, or work in the folder itself."),
@@ -206,7 +213,7 @@ var problems = sayings(
 	i18n.Msg("The project was on {branch} when this began, and that is not where it is now, so nothing was brought in. Decide again."),
 	i18n.Msg("Prosa could not write down what it was about to do, so nothing was brought in: {why}"),
 	i18n.Msg("The project has its own {file}, which is not in git, and these changes bring theirs. Move yours away first, or leave this as a branch."),
-	i18n.Msg("The project changed in the same places since this run began ({files}). Ask the agent to bring its work up to date with {branch}, or leave it as a branch."),
+	i18n.Msg("The project changed in the same places since this work began ({files}). Ask the agent to bring its work up to date with {branch}, or keep it on a branch."),
 	i18n.Msg("The project has changes that are not committed in the same files. Commit them first, or leave this as a branch."),
 	i18n.Msg("The agent left its branch {branch} and went on somewhere else. Ask it to bring its work back to that branch."),
 	// what the server refuses
@@ -231,6 +238,89 @@ var problems = sayings(
 	i18n.Msg("This was decided already: {doing}."),
 	i18n.Msg("There are no changes to settle."),
 	i18n.Msg("Wait until the agent is done, or stop it first."),
+	// what it refuses about cards
+	i18n.Msg("The changes of this card are being put away. Try again in a moment."),
+	i18n.Msg("Choose where the agents of this project work: a machine and a folder."),
+	i18n.Msg("{agent} has the skill {skill}, which is not there any more. Take it away from the agent first."),
+	i18n.Msg("{agent} is at work on this card. Stop it first."),
+	i18n.Msg("Agents are at work on this card already."),
+	i18n.Msg("{agent} is still at work on the machine that this board had before. Stop it and wait for its end, or ask another agent."),
+	i18n.Msg("The changes of this card are on the machine that this board had before. Decide about them when it is back, or make a new card."),
+	i18n.Msg("{machine}, which worked on this card before, has changes too, on the branch {branch}. They are not among the ones here."),
+	i18n.Msg("This card was deleted while nobody knew if an agent had started on it. It had, so the card is back."),
+	i18n.Msg("Somebody deleted the skill {name} in the meantime. If you still want it, make a new one."),
+	i18n.Msg("Agents are at work on this card. Stop them first."),
+	i18n.Msg("The changes of this card wait for a decision. Merge them or discard them first."),
+	i18n.Msg("Agents are at work on this board. Stop them first."),
+	i18n.Msg("Changes on this board wait for a decision. Merge them or discard them first."),
+	i18n.Msg("Assign an agent to this card first."),
+	i18n.Msg("The card has used its {n} turns. Allow more to let it go on."),
+	i18n.Msg("The card has used its {usd}. Allow more to let it go on."),
+	i18n.Msg("{agent} is not on this card."),
+	i18n.Msg("A card has 1 to {n} turns."),
+	i18n.Msg("The card stopped before this began."),
+	i18n.Msg("Nobody is at work on this card."),
+	i18n.Msg("The board of this card works somewhere else by now. Ask {agent} in a comment on the card."),
+	// what a machine says about a card and its agents
+	i18n.Msg("Stopped at its limit of {usd}."),
+	i18n.Msg("The changes of this card are of another folder, {folder}. Decide about them first."),
+	i18n.Msg("What this machine wrote down about the card {card} cannot be read: {why}"),
+	i18n.Msg("This machine cannot tell which card this is for."),
+	i18n.Msg("The skill {skill} brings files that can run, and nobody allowed them on this machine yet. Look at them and allow them there: {command}"),
+	i18n.Msg("The skill {skill} is not what the server says it is, so it was refused."),
+	i18n.Msg("A skill of this agent was refused: {refusal}"),
+	i18n.Msg("The prompt of this agent is longer than prosa takes."),
+	i18n.Msg("The files of this agent could not be written: {why}"),
+	i18n.Msg("{agent} may only do {freedom} on this card. Choose that, or change it on the card."),
+	i18n.Msg("Full lasts for the work that you start with it. Choose it when you start the card."),
+	i18n.Msg("{card} has agents at work, or changes to decide about. Finish that before the board works somewhere else."),
+	i18n.Msg("Wait until the agents are done, or stop them first."),
+	i18n.Msg("{agent} has a newer conversation on {card}. Go on there."),
+	i18n.Msg("This project has a board already: {board}."),
+	i18n.Msg("This card is not there any more."),
+	i18n.Msg("Somebody changed this card in the meantime. Look at it again before you save."),
+	i18n.Msg("A card needs a limit of money, between $0.01 and $1000."),
+	i18n.Msg("A card has room for {n} agents."),
+	i18n.Msg("Choose at least one agent that starts now."),
+	i18n.Msg("Write something first."),
+	// what it refuses about agents and skills
+	i18n.Msg("This agent is not there any more."),
+	i18n.Msg("There is no agent called {name}."),
+	i18n.Msg("There is no skill called {name}."),
+	i18n.Msg("Somebody changed this agent in the meantime. Look at it again before you save."),
+	i18n.Msg("Somebody changed this skill in the meantime. Look at it again before you save."),
+	i18n.Msg("The effort or the profile has characters that cannot be used."),
+	i18n.Msg("A skill cannot have the hidden file {file}."),
+	i18n.Msg("{what} is missing."),
+	i18n.Msg("{what} has up to {n} characters."),
+	i18n.Msg("{what} is too long. It has room for {n} KB."),
+	i18n.Msg("{what} has characters that cannot be shown."),
+	i18n.Msg("{what} has characters that cannot be stored."),
+	i18n.Msg("An agent cannot be called {name}."),
+	i18n.Msg("There is an agent called {name} already."),
+	i18n.Msg("An agent has up to 20 skills."),
+	i18n.Msg("One of these skills is not there: {names}."),
+	i18n.Msg("This agent is at work on a card. Stop it there first."),
+	i18n.Msg("There is a skill called {name} already. Change that one, or use another name."),
+	i18n.Msg("{names} has this skill. Take it away there first."),
+	i18n.Msg("A skill has up to 1 MB."),
+	i18n.Msg("A skill has up to {most} files, and this one has {n}."),
+	i18n.Msg("A skill needs a file SKILL.md in its folder."),
+	i18n.Msg("A skill cannot have a file called {file}."),
+	i18n.Msg("The skill has two files called {file}."),
+	i18n.Msg("{file} is a file and a folder in this skill."),
+	i18n.Msg("A SKILL.md begins with --- and has its name and description before the next ---."),
+	i18n.Msg("The name of a skill has small letters, digits and hyphens, such as release-notes."),
+	i18n.Msg("The skill needs a description, which tells an agent when to use it."),
+	i18n.Msg("The description of a skill has up to {n} characters."),
+	i18n.Msg("The skill has a name and a description and says nothing else."),
+)
+
+// fields are what the server calls the parts of a form.
+var fields = sayings(
+	i18n.Msg("The name"),
+	i18n.Msg("What it is for"),
+	i18n.Msg("The prompt"),
 )
 
 // conflicts are the files that two sides changed.
@@ -286,7 +376,8 @@ func refusal(err error) (string, bool) {
 		return "", false
 	}
 	switch ce.Code() {
-	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeAlreadyExists, connect.CodeAborted:
+	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeAlreadyExists,
+		connect.CodeAborted, connect.CodeResourceExhausted:
 		return inWords(ce.Message()), true
 	}
 	return "", false

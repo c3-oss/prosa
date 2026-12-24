@@ -172,3 +172,13 @@ func Runs(server, token string) prosav1connect.RunsServiceClient {
 func Runner(server, token string) prosav1connect.RunnerServiceClient {
 	return prosav1connect.NewRunnerServiceClient(httpClient(token), NormalizeServerURL(server))
 }
+
+// Boards has the cards that people and agents work on.
+func Boards(server, token string) prosav1connect.BoardsServiceClient {
+	return prosav1connect.NewBoardsServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
+// Agents has the agents that people made, and their skills.
+func Agents(server, token string) prosav1connect.AgentsServiceClient {
+	return prosav1connect.NewAgentsServiceClient(httpClient(token), NormalizeServerURL(server))
+}

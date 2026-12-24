@@ -620,7 +620,7 @@ func (w workspace) keep(ctx context.Context, message string, save func(workspace
 		if _, aerr := git(ctx, w.Repo, nil, "merge", "--abort"); aerr != nil {
 			return fmt.Errorf("the changes do not fit the project, and git could not undo the try: %w", aerr)
 		}
-		return fmt.Errorf("the project changed in the same places since this run began (%s). Ask the agent to bring its work up to date with %s, or leave it as a branch", conflicts(out), on)
+		return fmt.Errorf("the project changed in the same places since this work began (%s). Ask the agent to bring its work up to date with %s, or keep it on a branch", conflicts(out), on)
 	}
 	if strings.Contains(err.Error(), "would be overwritten") {
 		return errors.New("the project has changes that are not committed in the same files. Commit them first, or leave this as a branch")
@@ -669,6 +669,22 @@ func conflicts(out string) string {
 		files = append(files[:3], fmt.Sprintf("%d more", len(files)-3))
 	}
 	return strings.Join(files, ", ")
+}
+
+// removeEmpty takes a copy without changes away. left says that its branch
+// stays, because an agent made commits there and then went away from them.
+func (w workspace) removeEmpty(ctx context.Context) (gone, left bool, err error) {
+	if found, err := w.changes(ctx); err != nil || len(found) > 0 {
+		return false, false, nil //nolint:nilerr // whoever looks at the changes says it
+	}
+	if err := w.nested(ctx); err != nil {
+		return false, false, err
+	}
+	left = gitLine(ctx, w.Repo, "rev-list", "--max-count=1", w.Branch, "--not", w.Base, "HEAD") != ""
+	if err := w.remove(ctx, !left); err != nil {
+		return false, false, nil //nolint:nilerr // it only takes some room
+	}
+	return true, left, nil
 }
 
 // remove takes the copy away, and its branch when nobody needs it.

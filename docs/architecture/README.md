@@ -43,6 +43,7 @@ direct CLI ↔ panel communication. Each binary is independently deployable.
 | Server internals — HTTP, Connect, schema, S3 | [server.md](server.md) |
 | Panel internals — templates, HTMX, OAuth, SSE | [panel.md](panel.md) |
 | Runner — starting agents, copies of projects, threat model | [runner.md](runner.md) |
+| Boards — cards, agents that work together, skills, threat model | [boards.md](boards.md) |
 | Importer plugin interface and contract | [importers.md](importers.md) |
 | Local store — SQLite schema, FTS5, raw layout, sync_state | [store.md](store.md) |
 | Canonical session contract (the type every importer maps to) | [canonical-session.md](canonical-session.md) |
@@ -168,6 +169,7 @@ and Husky hooks are installed. `just build` produces the three binaries into
 | CLI subcommand | `internal/cli/<command>.go` |
 | CLI rendering token / color | `internal/cli/render/` |
 | What an agent may do when prosa starts it | `internal/runner/agents.go`, `internal/runner/gate.go` |
+| What an agent on a card gets, and its tools for the board | `internal/runner/kit.go`, `internal/boardmcp/` |
 | Importer for an agent | `internal/importers/<agent>/` |
 | Domain types | `pkg/session/types.go` |
 | Importer interface | `pkg/importer/importer.go` |

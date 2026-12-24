@@ -21,7 +21,7 @@ var controlClasses = []string{"btn", "link-btn", "tab", "input", "top-link"}
 
 // ownControls have a look of their own on purpose. docs/panel/components.md
 // says why.
-var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|answer|cal-|menu-|pick-)`)
+var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|answer|cal-|menu-|pick-|board-face|crew-sum)`)
 
 func readAll(t *testing.T, fsys fs.FS, pattern string) map[string]string {
 	t.Helper()
@@ -42,7 +42,7 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 	control := regexp.MustCompile(`(?s)<(button|summary|select|textarea|input)\b[^>]*>`)
 	class := regexp.MustCompile(`class="([^"{]*)`)
 	var odd []string
-	inherits := regexp.MustCompile(`type="(hidden|checkbox|radio|date)"`)
+	inherits := regexp.MustCompile(`type="(hidden|checkbox|radio|date|file)"`)
 	for name, html := range readAll(t, templates.FS, "*.html") {
 		for _, at := range control.FindAllStringIndex(html, -1) {
 			tag := html[at[0]:at[1]]
@@ -70,10 +70,16 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 // docs/panel/design-system.md lists what is still the browser's, and why.
 var browserDrawn = regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b|<(progress|meter)\b|type="(date|time|datetime-local|month|week|file|color|range)"`)
 
+// fileButton is the part for a file field: a button around the real one.
+var fileButton = regexp.MustCompile(`<label class="btn[^>]*><input class="sr-only" type="file"`)
+
+// chooserList is the list of a chooser, which select.js draws.
+var chooserList = regexp.MustCompile(`data-find\{\{if \.Many\}\} multiple`)
+
 func TestTheSiteDrawsItsOwnFields(t *testing.T) {
 	t.Parallel()
 	for name, html := range readAll(t, templates.FS, "*.html") {
-		require.Empty(t, browserDrawn.FindString(html), name)
+		require.Empty(t, browserDrawn.FindString(chooserList.ReplaceAllString(fileButton.ReplaceAllString(html, ""), "")), name)
 	}
 	asks := regexp.MustCompile(`(^|[^\w.])(window\.)?(confirm|alert|prompt)\(`)
 	for name, js := range readAll(t, assets.FS, "*.js") {

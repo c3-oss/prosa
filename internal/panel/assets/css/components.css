@@ -545,8 +545,8 @@
   bottom: -4px;
   display: grid;
   place-items: center;
-  width: 52%;
-  height: 52%;
+  width: min(52%, 22px);
+  height: min(52%, 22px);
   border-radius: min(var(--radius-small), 5px);
   background: var(--bg-elev-1);
   color: var(--text-1);
@@ -555,6 +555,53 @@
 .avatar-runs .mark {
   width: 76%;
   height: 76%;
+}
+
+/* The face of an agent that somebody made. Its drawing has the color. */
+.avatar.is-drawn {
+  background: none;
+}
+
+.face-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 7% 7% 0;
+  border-radius: min(var(--radius), 34%);
+  background: color-mix(in oklab, currentColor 24%, var(--bg-elev-1));
+  fill: currentColor;
+  overflow: hidden;
+}
+
+.face-l {
+  fill: light-dark(var(--bg-elev-1), var(--text-1));
+}
+
+.face-d {
+  fill: light-dark(var(--text-1), var(--bg));
+}
+
+.face-s {
+  fill: color-mix(in oklab, currentColor 55%, light-dark(var(--bg-elev-1), var(--text-1)));
+}
+
+.face-beak {
+  fill: var(--chart-2);
+  stroke: light-dark(var(--text-1), var(--bg));
+  stroke-width: 0.8;
+}
+
+.face-line,
+.face-spout {
+  fill: none;
+  stroke: light-dark(var(--text-1), var(--bg));
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.face-spout {
+  stroke: currentColor;
+  stroke-width: 2.2;
 }
 
 /* Several, one over the other. */
@@ -735,8 +782,13 @@
     color: var(--text-2);
   }
 
-  .things tr:has(.avatar) td:nth-child(2) {
-    margin-left: 44px;
+  /* What is known about it stands below its name. */
+  .things tbody tr:has(.thing .avatar) {
+    padding-left: calc(var(--face, 32px) + 12px);
+  }
+
+  .things tr .thing:has(.avatar) {
+    margin-left: calc(-12px - var(--face, 32px));
   }
 
   .things tbody td[data-name]::before {

@@ -1,0 +1,52 @@
+{{/* What the pages of agents share. */}}
+
+{{define "crew_how"}}{{template "crew-how" .}}{{end}}
+
+{{/* work-word says how an agent stands with a card. Dot is a workLine. */}}
+{{define "work-word"}}{{if .Word}}<span class="work-word">{{if .Busy}}<span class="run-pulse"></span>{{.Word}}{{else if .On}}<span class="tag is-on">{{.Word}}</span>{{else if .Bad}}<span class="tag is-bad">{{.Word}}</span>{{else}}{{.Word}}{{end}}</span>{{end}}{{end}}
+
+{{/* crew-who is the face, the name and the role of an agent. Dot is an agentForm. */}}
+{{define "crew-who"}}<div class="crew-who">
+  <div data-face>{{.Looks}}</div>
+  <div class="crew-names">{{template "form-field" .Name}}{{template "form-field" .About}}</div>
+  <details class="crew-looks"><summary class="link-btn">{{t "Change the face"}}</summary>
+    <div class="crew-draw" role="radiogroup" aria-label="{{t "Face"}}">{{range .Drawings}}<label title="{{.Label}}"><input class="sr-only" type="radio" name="drawing" value="{{.Value}}" aria-label="{{.Label}}"{{if .Selected}} checked{{end}}>{{.Face}}</label>{{end}}</div>
+    <div class="crew-colors" role="radiogroup" aria-label="{{t "Color"}}">{{range .Colors}}<label title="{{.Label}}"><input class="sr-only" type="radio" name="color" value="{{.Value}}" aria-label="{{.Label}}"{{if .Selected}} checked{{end}}><span style="background: var(--chart-{{.Value}})"></span></label>{{end}}</div>
+  </details>
+</div>{{end}}
+
+{{/* crew-how is what an agent runs on and its access. Dot is a crewHow. */}}
+{{define "crew-how"}}
+<div class="crew-how" id="crew-how">
+  <input type="hidden" name="drawn_for" value="{{.RunsOn}}">
+  <div class="run-fields">
+    <label class="field" for="crew-runs-on"><span>{{t "Runs on // the program of an agent: Claude Code, Codex"}}</span>
+      <select class="input" id="crew-runs-on" name="runs_on" hx-get="/agents/new/how" hx-include="#crew-how" hx-target="#crew-how" hx-swap="outerHTML">{{template "options" .Agents}}</select></label>
+    <label class="field" for="crew-model"><span>{{t "Model"}}</span>
+      <select class="input" id="crew-model" name="model">{{template "options" .Models}}</select></label>
+    <label class="field" for="crew-effort"><span>{{t "Effort"}}</span>
+      <select class="input" id="crew-effort" name="effort">{{template "options" .Efforts}}</select></label>
+    {{if .Profiles}}<label class="field" for="crew-profile"><span>{{t "Profile"}}</span>
+      <select class="input" id="crew-profile" name="profile">{{template "options" .Profiles}}</select></label>{{end}}
+  </div>
+  {{if .NoMachine}}<p class="note">{{t "Models and profiles come from your machines, and none is here yet. Until then it uses what is set there."}}</p>{{end}}
+  {{template "freedoms" .Freedoms}}
+  <p class="note">{{t "A card and a machine can allow less, and never more."}}</p>
+</div>
+{{end}}
+
+{{/* crew-starters are agents to begin with. Dot is []starterView. */}}
+{{define "crew-starters"}}
+<ul class="crew-starters">
+  {{range .}}<li><a class="crew-starter" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{if .Face}}{{.Face}}{{else}}<span class="face-add">{{template "i-plus"}}</span>{{end}}<span><b>{{.Name}}</b> <small>{{.About}}</small></span></a></li>{{end}}
+</ul>
+{{end}}
+
+{{/* crew-theirs is what somebody else saved while a form was open. Dot is a theirs. */}}
+{{define "crew-theirs"}}
+<div class="notice is-bad" role="alert">
+  <p>{{.Said}}</p>
+  {{if .Changed}}<p>{{t "They changed: {parts}." "parts" .Changed}}</p>{{end}}
+  {{if .Text}}<details><summary class="link-btn">{{t "Show their text"}}</summary><pre class="extra-block" tabindex="0">{{.Text}}</pre></details>{{end}}
+</div>
+{{end}}

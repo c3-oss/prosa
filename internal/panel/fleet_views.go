@@ -187,6 +187,9 @@ var drawnMarks = map[string]bool{
 // agentMark draws an agent's logo, or its initial when the sprite has none.
 func agentMark(agent string) template.HTML {
 	agent = strings.TrimSpace(agent)
+	if agent == "grok" {
+		agent = "grok-build"
+	}
 	if drawnMarks[agent] {
 		return template.HTML(`<svg class="mark" aria-hidden="true"><use href="#mark-` + agent + `"/></svg>`)
 	}

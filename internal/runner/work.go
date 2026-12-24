@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/boards"
 	"github.com/c3-oss/prosa/internal/runs"
 )
 
@@ -43,7 +44,11 @@ func (t *task) work(ctx context.Context, o *prosav1.RunOrder) {
 	last, cancel := context.WithTimeout(last, 2*time.Minute)
 	defer cancel()
 	t.sync(last)
-	if t.started { // otherwise the changes since then are somebody else's
+	if t.card != nil {
+		if err := t.card.leave(last, t.rec.Run.Run, t.started); err != nil && how.state == runs.Done {
+			how = failed(err)
+		}
+	} else if t.started { // otherwise the changes since then are somebody else's
 		if err := t.look(last); err != nil && how.state == runs.Done {
 			how = failed(err)
 		}
@@ -81,17 +86,9 @@ func (t *task) tidy(ctx context.Context) error {
 	if work.Copy == "" || open {
 		return nil
 	}
-	if found, err := work.changes(ctx); err != nil || len(found) > 0 {
-		return nil
-	}
-	if err := work.nested(ctx); err != nil {
+	gone, left, err := work.removeEmpty(ctx)
+	if err != nil || !gone {
 		return err
-	}
-	// Commits that the agent made and then went away from stay on the branch.
-	left := gitLine(ctx, work.Repo, "rev-list", "--max-count=1", work.Branch, "--not", work.Base, "HEAD") != ""
-	if err := work.remove(ctx, !left); err != nil {
-		t.r.Log.Warn("a copy without changes could not be removed", "copy", work.Copy, "err", err)
-		return nil
 	}
 	t.mu.Lock()
 	t.rec.Work = workspace{}
@@ -115,13 +112,26 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 	t.mu.Unlock()
 	entry := Entry{
 		Event: "start", Run: run.Id, By: o.Message.AskedBy, Via: o.Message.AskedVia,
-		Agent: run.Agent, Folder: run.Folder, Freedom: freedom, Text: o.Message.Body,
+		Agent: run.Agent, Folder: run.Folder, Freedom: freedom, Text: o.Message.Body, Card: run.Card,
 	}
 	dir, limit, err := t.r.check(run, freedom)
 	if err != nil || !known {
 		entry.Event = "refuse"
 		t.r.disk.log(entry)
 		return failed(err)
+	}
+	if o.Kit != nil {
+		if err := t.r.config().checkKit(o.Kit); err != nil {
+			var skill refusedSkill
+			if entry.Event = "refuse"; errors.As(err, &skill) {
+				entry.Skill = &skill.AllowedSkill
+			}
+			t.r.disk.log(entry)
+			return failed(err)
+		}
+	}
+	if run.Card != "" && t.card == nil {
+		return failed(errors.New("this machine cannot tell which card this is for"))
 	}
 	t.r.disk.log(entry)
 	exe, err := exec.LookPath(k.exe)
@@ -184,17 +194,37 @@ func (t *task) drive(ctx context.Context, o *prosav1.RunOrder) ending {
 
 	prompt := o.Message.Body
 	if o.Context != "" && !resume {
-		prompt += "\n\n<earlier-conversation>\n" + strings.ReplaceAll(o.Context, "</earlier-conversation>", "") + "\n</earlier-conversation>"
+		prompt += between("earlier-conversation", o.Context)
+	}
+	if o.Kit != nil && o.Kit.Card != "" {
+		prompt += between("card", o.Kit.Card)
 	}
 	notes := ""
 	if k.name == claude && freedom != runs.Full {
 		notes = projectNotes(work.Dir, orElse(gitLine(ctx, work.Dir, "rev-parse", "--show-toplevel"), work.Dir))
 	}
+	const inCopy = "You work in a temporary copy of the project. Files that git ignores are not kept, so put results where git sees them."
 	if k.name == claude && work.Copy != "" && !work.view() {
-		notes = strings.TrimSpace(notes + "\n\nYou work in a temporary copy of the project. Files that git ignores are not kept, so put results where git sees them.")
+		notes = strings.TrimSpace(notes + "\n\n" + inCopy)
 	}
-	p := k.planFor(run, freedom, prompt, id, resume, notes)
-	return t.stay(ctx, k, p, shim{Exe: exe, Dir: work.Dir, Args: p.args, Env: append(only(homeEnv), gitEnv(freedom)...)}, prompt, freedom)
+	var brings *kit
+	if o.Kit != nil && t.card != nil {
+		place := ""
+		if t.card.copied() {
+			place = inCopy
+		} else if branch := t.card.leftOn(); branch != "" {
+			place = "What was done on this card so far is on the branch " + branch + " and not in these files. Look at it with git show or git diff."
+		}
+		if brings, err = t.r.openKit(run.Id, o.Kit, place, k.name != grok); err != nil {
+			return failed(err)
+		}
+		defer brings.close()
+	}
+	p, err := k.planFor(run, freedom, prompt, id, resume, notes, brings)
+	if err != nil {
+		return failed(err)
+	}
+	return t.stay(ctx, k, p, shim{Exe: exe, Dir: work.Dir, Args: p.args, Env: append(only(homeEnv), gitEnv(freedom)...)}, prompt, freedom, brings)
 }
 
 func only(s string) []string {
@@ -210,6 +240,16 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 	t.mu.Lock()
 	work, run := t.rec.Work, t.rec.Run.Run
 	t.mu.Unlock()
+	if t.card != nil {
+		if freedom != runs.Look && !t.card.copied() {
+			t.set(func(run *prosav1.Run) { run.Activity = "Making a copy of the project" })
+		}
+		work, err := t.card.place(ctx, run, dir, freedom != runs.Look)
+		t.mu.Lock()
+		t.rec.Work, run.OwnCopy = work, t.card.copied()
+		t.mu.Unlock()
+		return err
+	}
 	if work.Base != "" {
 		if _, err := os.Stat(work.Dir); err == nil {
 			return nil
@@ -257,7 +297,7 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 }
 
 // stay starts the agent and follows it to its end.
-func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom string) ending {
+func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom string, brings *kit) ending {
 	run := t.rec.Run.Run
 	s.Pid, s.Parent = t.r.disk.path("runs", run.Id+".pid"), os.Getpid()
 	_ = os.Remove(s.Pid)
@@ -286,7 +326,7 @@ func (t *task) stay(ctx context.Context, k kind, p plan, s shim, prompt, freedom
 		return failed(fmt.Errorf("%s did not start: %w", k.label, err))
 	}
 	t.started = true
-	l := &live{t: t, k: k, in: in, dir: s.Dir, freedom: freedom, last: time.Now(), base: "Starting " + k.label}
+	l := &live{t: t, k: k, in: in, dir: s.Dir, freedom: freedom, kit: brings, last: time.Now(), base: "Starting " + k.label}
 	defer l.answered(nil)
 	if in != nil {
 		l.say(map[string]any{"type": "user", "message": map[string]any{
@@ -360,6 +400,7 @@ type live struct {
 	in      *os.File
 	dir     string
 	freedom string
+	kit     *kit
 
 	asks    []request
 	asked   int
@@ -529,6 +570,9 @@ func (l *live) tooExpensive() string {
 	cost, limit := run.CostUsd-l.t.rec.AtStart, run.LimitUsd
 	l.t.mu.Unlock()
 	if limit > 0 && cost >= limit {
+		if l.t.card != nil { // its card says how to go on
+			return fmt.Sprintf("Stopped at its limit of $%.2f.", limit)
+		}
 		return fmt.Sprintf("Stopped at its limit of $%.2f. Reply to let it go on for as much again.", limit)
 	}
 	if day := l.t.r.config().MaxCostDay; day > 0 && l.t.r.disk.spentToday() >= day {
@@ -625,6 +669,9 @@ func (l *live) completed(e codexcw.Event, item codexcw.Item) {
 		if e.ParentToolUseID == "" {
 			l.t.mu.Lock()
 			l.t.liveDone = true
+			if l.t.card != nil && strings.TrimSpace(item.Text) != "" {
+				l.t.rec.LastWords = strings.ToValidUTF8(item.Text[:min(len(item.Text), boards.MaxComment)], "")
+			}
 			l.t.mu.Unlock()
 		}
 	case codexcw.ItemFileChange, codexcw.ItemCommandExecution:

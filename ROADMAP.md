@@ -22,6 +22,17 @@ release is `0.11.0`; the next patch will be cut as a follow-up.
   - [ ] A message on the phone when a run needs you.
   - [ ] A pull request as one more way to settle a run.
 
+- **Boards and your own agents** ([guide](docs/boards.md),
+  [design and threat model](docs/architecture/boards.md)): each project has a board
+  with five fixed columns. A card goes to one or more agents that you made, with a
+  prompt and skills of their own. They share one copy, talk through comments, and
+  stop at the limits of the card. Open:
+  - [ ] MCP servers for an agent. The data has room for them. Who sees their
+    credentials is not decided.
+  - [ ] The board for agents on Grok Build, which cannot be told of a server for one
+    run.
+  - [ ] Images and files on a card.
+
 The "After v0.11.0" list below is the open backlog — items move up here
 when they become real plans.
 

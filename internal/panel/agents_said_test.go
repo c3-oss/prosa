@@ -36,7 +36,7 @@ func TestWhatMachinesSayInTheLanguageOfTheReader(t *testing.T) {
 		{problems, pt, "Something nobody knows.", "Something nobody knows."},
 		{problems, i18n.English, "Codex ended without an answer.", "Codex ended without an answer."},
 		{problems, pt, `This machine allows no more freedom than "look". To change that, run there: prosa runner on --freedom edit`, "Esta máquina não permite mais liberdade do que “Pode ler”. Para mudar isso, rode nela: prosa runner on --freedom edit"},
-		{problems, es, "The project changed in the same places since this run began (a.go, b.go, c.go, 2 more). Ask the agent to bring its work up to date with main, or leave it as a branch.", "El proyecto ha cambiado en los mismos sitios desde que empezó esta ejecución (a.go, b.go, c.go y 2 más). Pide al agente que ponga su trabajo al día con main, o déjalo en una rama."},
+		{problems, es, "The project changed in the same places since this work began (a.go, b.go, c.go, 2 more). Ask the agent to bring its work up to date with main, or keep it on a branch.", "El proyecto ha cambiado en los mismos sitios desde que empezó este trabajo (a.go, b.go, c.go y 2 más). Pide al agente que ponga su trabajo al día con main, o déjalo en una rama."},
 		{grants, es, "commands that begin with npm test", "comandos que empiezan por npm test"},
 	} {
 		require.Equal(t, tc.want, tc.list.or(tc.l, tc.text))
@@ -84,7 +84,7 @@ func TestSaidSentencesAreInTheirSource(t *testing.T) {
 		}
 		source []string
 	)
-	for _, dir := range []string{"../runner", "../server/handlers"} {
+	for _, dir := range []string{"../runner", "../server/handlers", "../boards"} {
 		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		require.NoError(t, err)
 		for _, name := range names {
@@ -104,7 +104,7 @@ func TestSaidSentencesAreInTheirSource(t *testing.T) {
 		}
 	}
 	all := strings.Join(source, "\n")
-	for _, list := range []said{activities, problems, conflicts, asks, otherTools, grants} {
+	for _, list := range []said{activities, problems, fields, conflicts, asks, otherTools, grants} {
 		for _, one := range list() {
 			// A command at the end is part of the sentence there.
 			text, _, _ := strings.Cut(norm(i18n.Plain(one.msg)), "un there")
@@ -124,14 +124,28 @@ var notShown = map[string]bool{
 	"runner.go explain":                       true,
 	"a runner is already on for this machine": true,
 	// for the agent
-	"gate.go":            true,
-	"ask.go question":    true,
-	"ask.go answered":    true,
-	"ask.go withAnswers": true,
+	"gate.go": true,
+	"You work in a temporary copy of the project. Files that git ignores are not kept, so put results where git sees them.": true,
+	"What was done on this card so far is on the branch %s and not in these files. Look at it with git show or git diff.":   true,
+	"ask.go question":          true,
+	"ask.go answered":          true,
+	"ask.go withAnswers":       true,
+	"boards.go person":         true,
+	"boards.go cardID":         true,
+	"boards.go board":          true,
+	"card_work.go CommentCard": true,
+	"card_work.go ask":         true,
+	"card_work.go agentMoves":  true,
+	"card_work.go mayMake":     true,
+	"card_work.go seatMade":    true,
+	"card_work.go cardText":    true,
+	"Go on with this card.":    true,
 	// for devices, the log and other code
-	"prosa does not know how to %s changes": true,
 	"git.go conflicts":                      true,
 	"proc.go becomeAgent":                   true,
+	"card.go cardName":                      true,
+	"The skills of this agent":              true,
+	"prosa does not know how to %s changes": true,
 	"runs.go asker":                         true,
 	"runs.go mayUse":                        true,
 	"runs.go find":                          true,
@@ -140,10 +154,27 @@ var notShown = map[string]bool{
 	"runs.go ForgetMachine":                 true,
 	"runner.go Poll":                        true,
 	"runner.go Report":                      true,
+	"card_work.go ReportCard":               true,
+	"the same request again":                true,
 	// for a caller with a mistake in it
-	"a run goes on with one session or gets one as text, not both":        true,
-	"freedom is look, edit or full":                                       true,
-	"a run can be started, stopped, kept, branched, discarded or deleted": true,
+	"a run goes on with one session or gets one as text, not both":         true,
+	"freedom is look, edit or full":                                        true,
+	"a run can be started, stopped, kept, branched, discarded or deleted":  true,
+	"a card can be started, stopped, kept, branched, discarded or removed": true,
+	"an agent cannot do this":                                              true,
+	"you work on the board %s and cannot see others":                       true,
+	"there is no board %s":                                                 true,
+	"there is no card %s":                                                  true,
+	"the columns are backlog, todo, doing, blocked and done":               true,
+	"a new card goes to Backlog or To do":                                  true,
+	"%s is on the card twice":                                              true,
+	"an agent starts now, after the ones before it, or when it is asked":   true,
+	"an agent starts now, after the others, or when asked":                 true,
+	"%s has no version %d":                                                 true,
+	"an agent runs on claude-code, codex or grok-build":                    true,
+	"the face is a drawing and a color, such as owl/3":                     true,
+	"missing agent": true,
+	"the name of a skill does not change. Make a new one with the name %s": true,
 }
 
 // Whoever adds a sentence to the runner or the server learns here that the
@@ -181,7 +212,8 @@ func TestThePanelKnowsWhatMachinesSay(t *testing.T) {
 	)
 	files, err := filepath.Glob("../runner/*.go")
 	require.NoError(t, err)
-	files = append(files, "../server/handlers/runs.go", "../server/handlers/runner.go")
+	files = append(files, "../server/handlers/runs.go", "../server/handlers/runner.go",
+		"../server/handlers/boards.go", "../server/handlers/card_work.go", "../server/handlers/agents.go", "../boards/skill.go")
 	seen := map[string]bool{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {

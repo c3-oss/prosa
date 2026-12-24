@@ -12,6 +12,8 @@ const deviceField = `<label class="field"><span>{{t "Device name"}}</span><input
 const cutField = `<label class="field"><span>{{t "Device"}}</span>
   <select class="input" name="device">{{range .}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>`
 
+const fileButtonField = `<label class="btn"><input class="sr-only" type="file" name="files" multiple>{{t "Choose files"}}</label>`
+
 const oneTick = `<label class="tick"><input type="checkbox" name="keep" checked><span>{{t "Time window"}} <small>{{t "What each page shows until you choose another window there."}}</small></span></label>`
 
 func galleryControls() []part {
@@ -110,7 +112,7 @@ func galleryControls() []part {
 			Write: "On a phone the tabs scroll and the action stays.",
 			Hears: "The tabs, then the action.",
 			Examples: []example{
-				{Name: "At rest", Markup: `<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>`, Data: func(l *i18n.Locale) any {
+				{Name: "At rest", Markup: `<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary is-short" href="#" data-dialog>{{template "i-plus"}}<span>{{t "New token"}}</span></a></div>`, Data: func(l *i18n.Locale) any {
 					return sampleChoices(l, "Overview", "Sessions", "Activity")
 				}},
 			},
@@ -257,6 +259,20 @@ func galleryControls() []part {
   <label class="tick"><input type="radio" name="shape" checked><span>{{t "Sharp // a shape"}} <small>{{t "Straight edges, tiles side by side"}}</small></span></label>
   <label class="tick"><input type="radio" name="shape"><span>{{t "Round // a shape"}} <small>{{t "Soft corners, tiles apart"}}</small></span></label>
 </fieldset>`},
+			},
+		},
+		{
+			ID: "file", Name: "File button", Also: "upload, attach, browse, import", Group: group, Small: true,
+			To:    "pick files or a folder",
+			When:  "For something that is on the device of the person. The page names what was chosen before it is sent.",
+			Not:   "A text that people can paste (long text field).",
+			Write: "A <label class=\"btn\"> around the real field, which has class sr-only. webkitdirectory takes a folder. Any other file field fails a test.",
+			Keys:  [][2]string{{"Space", "opens the window of the system"}},
+			Hears: "The words of the button and how the browser says that it picks files.",
+			Examples: []example{
+				{Name: "At rest", Markup: fileButtonField},
+				{Name: "Focused", Markup: fileButtonField, Pose: "focus input"},
+				{Name: "A folder", Markup: `<label class="btn"><input class="sr-only" type="file" name="files" webkitdirectory multiple>{{t "Choose a folder"}}</label>`},
 			},
 		},
 		{

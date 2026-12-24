@@ -567,7 +567,7 @@ func silentCall(call *ast.CallExpr) bool {
 // Names of keys, classes, models and headers.
 var sameInCode = []string{
 	"prosa login",
-	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told",
+	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told", "pick-said problem", "Tab",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
@@ -578,7 +578,9 @@ var sameInCode = []string{
 	// regions and series, which addresses name; the page has their labels
 	"No project", "Other folders", "Other",
 	// commands, and the first line of a change
-	"prosa runner allow", "prosa runner on ~/code", "prosa runner on --freedom edit", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
+	"prosa runner allow", "prosa runner skills allow", "SKILL.md", "prosa runner on ~/code", "prosa runner on --freedom edit", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
+	// what a browser calls something that is dragged from a folder
+	"Files",
 }
 
 var (

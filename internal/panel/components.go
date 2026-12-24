@@ -75,7 +75,8 @@ type formField struct {
 	Kind               string   // a type of <input>, or "long" for a <textarea>
 	Choices            []choice // makes it a dropdown
 	Optional           bool
-	First              bool // takes the focus
+	First              bool              // takes the focus
+	Attrs              template.HTMLAttr // such as how long it may be
 }
 
 // thing is what a row of a table is about.
@@ -104,6 +105,22 @@ type chooser struct {
 	Fields      map[string]string
 	OnlyFace    bool // for a card, where a name has no room
 	Groups      []chooserGroup
+
+	// Many is for several, in an order. A link with data-chooser opens it, and each
+	// press is sent alone, with "on".
+	Many bool
+	None string // what it says without anybody to choose
+	More *menuItem
+	Foot *chooserFoot
+}
+
+// chooserFoot is what comes after choosing. Without an Action there is only the text,
+// and Fix leads to what stands in the way.
+type chooserFoot struct {
+	Post, Action string
+	Text, Note   string
+	Off          bool
+	Fix          *menuItem
 }
 
 // chooserGroup has its Label above its options, or none.
@@ -114,8 +131,10 @@ type chooserGroup struct {
 
 type chooserOption struct {
 	Value, Label, Note string
+	Tag                string
 	Face               template.HTML
 	Current            bool
+	Turn               int // its place among several, from 1
 }
 
 // rowMenu is what can be done with a thing, behind its "…".
@@ -132,6 +151,7 @@ type menuItem struct {
 	Fields     map[string]string
 	Confirm    string // the question before it
 	Danger     bool
+	Stay       bool // the page stays, and draws what changed
 }
 
 // blank is a page before the first thing is made.

@@ -71,6 +71,7 @@ type views map[string]*template.Template
 var sharedTemplates = []string{
 	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
 	"components.html", "select.html", "calendar.html", "runs.html",
+	"card.html", "crew_parts.html",
 }
 
 // loadViews builds one template tree per top-level view. Shared templates
@@ -94,6 +95,19 @@ func loadViews() (views, error) {
 		{"machine_new", "machine_new.html"},
 		{"inbox", "inbox.html"},
 		{"run", "run.html"},
+		{"boards", "boards.html"},
+		{"board", "board.html"},
+		{"board_form", "board_form.html"},
+		{"card", ""},
+		{"assignees", ""},
+		{"crew", "crew.html"},
+		{"crew_member", "crew_member.html"},
+		{"crew_new", "crew_new.html"},
+		{"crew_give", "crew_give.html"},
+		{"crew_how", ""},
+		{"skills", "skills.html"},
+		{"skill", "skill.html"},
+		{"skill_form", "skill_form.html"},
 		{"run_settings", "run_settings.html"},
 		{"bar_note", "bar_note.html"},
 		{"trouble", "trouble.html"},
@@ -249,6 +263,8 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
 	p.mux.HandleFunc("/devices/", p.requireSession(p.csrfProtected(p.handleDevicesAction)))
 	p.agentRoutes()
+	p.crewRoutes()
+	p.boardRoutes()
 	p.mux.HandleFunc("/events", p.requireSession(p.handleSSE))
 }
 
@@ -314,7 +330,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note", "card", "assignees", "crew_how":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so
@@ -406,6 +422,7 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"displayAgent": displayAgent,
 		"codeSpans":    codeSpans,
 		"agentMark":    agentMark,
+		"face":         faceOf,
 		"avatar":       avatar,
 		"icon":         icon,
 		"grouped":      l.Whole,

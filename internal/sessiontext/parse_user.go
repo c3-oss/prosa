@@ -21,6 +21,7 @@ type UserMessage struct {
 	Reminders               []string // one entry per <system-reminder>
 	EnvContext              string   // <environment_context> body
 	EarlierConversation     string   // <earlier-conversation> body, added by prosa when a session is handed over
+	Card                    string   // <card> body, added by prosa when an agent works on a card
 	Instructions            string   // <INSTRUCTIONS> body
 	CollaborationMode       string   // <collaboration_mode> body
 	PermissionsInstructions string   // <permissions instructions> body (no closing tag — captured raw)
@@ -37,7 +38,7 @@ type UserMessage struct {
 // would surface — useful as a guard for "skip the user bubble".
 func (m UserMessage) IsEmpty() bool {
 	return m.Command == "" && m.CommandArgs == "" && m.CommandMessage == "" &&
-		len(m.Reminders) == 0 && m.EnvContext == "" && m.EarlierConversation == "" && m.Instructions == "" &&
+		len(m.Reminders) == 0 && m.EnvContext == "" && m.EarlierConversation == "" && m.Card == "" && m.Instructions == "" &&
 		m.CollaborationMode == "" && m.PermissionsInstructions == "" &&
 		m.LocalCommandCaveat == "" && m.LocalCommandStdout == "" &&
 		m.LocalCommandStderr == "" && m.GoalObjective == "" &&
@@ -49,7 +50,7 @@ func (m UserMessage) IsEmpty() bool {
 // reminders/stdout/env_context disclosures at all.
 func (m UserMessage) HasExtras() bool {
 	return m.Command != "" || m.CommandArgs != "" || m.CommandMessage != "" ||
-		len(m.Reminders) > 0 || m.EnvContext != "" || m.EarlierConversation != "" || m.Instructions != "" ||
+		len(m.Reminders) > 0 || m.EnvContext != "" || m.EarlierConversation != "" || m.Card != "" || m.Instructions != "" ||
 		m.CollaborationMode != "" || m.PermissionsInstructions != "" ||
 		m.LocalCommandCaveat != "" || m.LocalCommandStdout != "" ||
 		m.LocalCommandStderr != "" || m.GoalBudget != "" || m.GoalScaffold != ""
@@ -111,6 +112,15 @@ func ParseUserMessage(raw string) UserMessage {
 		}
 		out.PermissionsInstructions = strings.TrimSpace(afterTag[:end])
 		working = working[:idx] + afterTag[end:]
+	}
+
+	// Prosa puts the card at the end. Marks before that are somebody's words.
+	const cardOpen, cardClosing = "\n<card>\n", "\n</card>"
+	if text, ok := strings.CutSuffix(strings.TrimSpace(working), cardClosing); ok {
+		if at := strings.LastIndex(text, cardOpen); at >= 0 {
+			out.Card = strings.TrimSpace(text[at+len(cardOpen):])
+			working = text[:at]
+		}
 	}
 
 	for _, w := range userWrappers {

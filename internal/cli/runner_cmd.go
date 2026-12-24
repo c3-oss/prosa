@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,7 +40,7 @@ func newRunnerCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runRunnerStatus,
 	}
-	cmd.AddCommand(newRunnerOnCmd(), newRunnerOffCmd(), newRunnerAllowCmd(), newRunnerDenyCmd(), newRunnerLogCmd(), newRunnerRunCmd())
+	cmd.AddCommand(newRunnerOnCmd(), newRunnerOffCmd(), newRunnerAllowCmd(), newRunnerDenyCmd(), newRunnerSkillsCmd(), newRunnerLogCmd(), newRunnerRunCmd())
 	return cmd
 }
 
@@ -313,7 +314,7 @@ func newRunnerRunCmd() *cobra.Command {
 				return err
 			}
 			defer func() { _ = imp.Close() }()
-			r, err := runner.New(runner.Options{Client: rpc.Runner(a.Server, a.Token), Import: imp.Import, Log: log})
+			r, err := runner.New(runner.Options{Client: rpc.Runner(a.Server, a.Token), Server: rpc.NormalizeServerURL(a.Server), Import: imp.Import, Log: log})
 			if err != nil {
 				return err
 			}
@@ -358,7 +359,7 @@ func newRunnerLogCmd() *cobra.Command {
 				if e.Via != "" {
 					who += " (" + e.Via + ")"
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.At.Local().Format("Jan 02 15:04"), e.Run, e.Event, who, oneLine(e.Text, 70))
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.At.Local().Format("Jan 02 15:04"), cmp.Or(e.Run, e.Card), e.Event, who, oneLine(e.Text, 70))
 			}
 			return w.Flush()
 		},
