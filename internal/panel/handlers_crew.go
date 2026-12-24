@@ -328,7 +328,7 @@ func (page *agentPage) overview(l *i18n.Locale, a *prosav1.Agent, w *agentWork) 
 
 // instructions shows the newest text, or that of an earlier version.
 func (page *agentPage) instructions(l *i18n.Locale, version string, all []*prosav1.Agent) error {
-	shown := page.Agent.Version
+	shown := page.Version
 	if version != "" {
 		n, err := strconv.ParseInt(version, 10, 32)
 		if i := slices.IndexFunc(all, func(v *prosav1.Agent) bool { return int64(v.Version) == n }); err == nil && i >= 0 {

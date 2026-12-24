@@ -70,8 +70,8 @@ func (p *Panel) handleBoards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newest := slices.MaxFunc(list, func(a, b *prosav1.Board) int { return a.UpdatedAt.AsTime().Compare(b.UpdatedAt.AsTime()) })
-	to, prefs := newest.Id, map[string]string{}
-	if prefs, err = p.preferencesFor(r.Context(), p.whoIs(r).Email); err == nil {
+	to := newest.Id
+	if prefs, err := p.preferencesFor(r.Context(), p.whoIs(r).Email); err == nil {
 		if last := prefs[prefLastBoard]; slices.ContainsFunc(list, func(b *prosav1.Board) bool { return b.Id == last }) {
 			to = last
 		}
