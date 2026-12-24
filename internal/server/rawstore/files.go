@@ -23,10 +23,12 @@ type Files struct {
 
 	stall time.Duration // how long a place may send nothing in the middle of a file
 	retry time.Duration // the first wait before a file that cannot be read is tried again
+
+	patience time.Duration // how long a check waits for a place before it goes on without it
 }
 
 func newFiles(pool *pgxpool.Pool) *Files {
-	return &Files{pool: pool, log: slog.Default(), stall: time.Minute, retry: time.Second}
+	return &Files{pool: pool, log: slog.Default(), stall: time.Minute, retry: time.Second, patience: 10 * time.Minute}
 }
 
 // Open connects to every place. Settings that cannot be read are an error, and

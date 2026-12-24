@@ -32,6 +32,8 @@ type Routine struct {
 	Every string
 	Reads Reads
 	Next  *time.Time // nil when none is to come
+
+	due, owed bool
 }
 
 const (
@@ -40,22 +42,33 @@ const (
 	checkedAgain = "1 day"  // after a check that did not get to its end
 )
 
-// Routine reads it, and when the next check is due. A move that read every file counts as a
-// check.
+// Routine reads it, and when the next check is due.
 func (f *Files) Routine(ctx context.Context) (Routine, error) {
 	r := Routine{Every: Monthly, Reads: ReadNear}
 	err := f.pool.QueryRow(ctx, `SELECT every, reads FROM storage_routine`).Scan(&r.Every, &r.Reads)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return r, fmt.Errorf("read storage_routine: %w", err)
 	}
+	// The files of a place that was accepted count as missing until they are read, so that
+	// check comes back whatever the owner chose.
+	err = f.pool.QueryRow(ctx, `SELECT at, at <= NOW() FROM (SELECT finished_at + $1::interval AS at FROM storage_jobs j WHERE cause = 'accept' AND state = 'stopped'
+		AND NOT EXISTS (SELECT 1 FROM storage_jobs WHERE id > j.id AND kind = 'check' AND reads = 'all' AND state IN ('running', 'paused', 'done')) ORDER BY id DESC LIMIT 1) owed`, firstCheck).Scan(&r.Next, &r.due)
+	if err == nil {
+		r.owed = true
+		return r, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return r, fmt.Errorf("read whether a check is owed: %w", err)
+	}
 	if r.Every == Never {
 		return r, nil
 	}
-	err = f.pool.QueryRow(ctx, `SELECT GREATEST(
-			COALESCE((SELECT max(finished_at) FROM storage_jobs WHERE state = 'done' AND (kind = 'check' OR (kind = 'move' AND unread_files = 0))) + $1::interval,
+	// A check that read less does not count, and a move does when it read every file.
+	err = f.pool.QueryRow(ctx, `SELECT at, at <= NOW() FROM (SELECT GREATEST(
+			COALESCE((SELECT max(finished_at) FROM storage_jobs WHERE state = 'done' AND ((kind = 'check' AND reads IN ('all', $4)) OR (kind = 'move' AND unread_files = 0))) + $1::interval,
 				(SELECT min(added_at) FROM storage_places) + $2::interval),
-			(SELECT max(finished_at) FROM storage_jobs WHERE kind = 'check') + $3::interval)
-		WHERE EXISTS (SELECT 1 FROM sessions WHERE raw_uri <> '')`, "1 "+r.Every, firstCheck, checkedAgain).Scan(&r.Next)
+			(SELECT max(finished_at) FROM storage_jobs WHERE kind = 'check' AND (state = 'stopped' OR reads IN ('all', $4))) + $3::interval) AS at
+		WHERE EXISTS (SELECT 1 FROM sessions WHERE raw_uri <> '')) next`, "1 "+r.Every, firstCheck, checkedAgain, r.Reads).Scan(&r.Next, &r.due)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return r, fmt.Errorf("read when the next check is due: %w", err)
 	}
@@ -88,8 +101,12 @@ func (f *Files) Keep(ctx context.Context) {
 // checkWhenDue leaves a job that is active alone, and does not begin while new files have
 // nowhere to go: that check would only wait.
 func (f *Files) checkWhenDue(ctx context.Context) error {
+	// One that could not go on by itself makes room for the next.
+	if _, err := f.pool.Exec(ctx, `UPDATE storage_jobs SET state = 'stopped', finished_at = NOW() WHERE kind = 'check' AND state = 'paused' AND note <> '' AND lease_until < NOW() - $1::interval`, checkedAgain); err != nil {
+		return fmt.Errorf("end a check that got stuck: %w", err)
+	}
 	r, err := f.Routine(ctx)
-	if err != nil || r.Next == nil || r.Next.After(time.Now()) {
+	if err != nil || !r.due {
 		return err
 	}
 	var away *Problem
@@ -101,7 +118,11 @@ func (f *Files) checkWhenDue(ctx context.Context) error {
 	if active, err := f.Active(ctx); err != nil || active != nil {
 		return err
 	}
-	if _, err := f.Check(ctx, r.Reads); err != nil && !errors.Is(err, ErrBusy) {
+	reads, cause := r.Reads, ByRoutine
+	if r.owed {
+		reads, cause = ReadAll, ByAccept
+	}
+	if _, err := f.checkFor(ctx, reads, cause); err != nil && !errors.Is(err, ErrBusy) {
 		return err
 	}
 	return nil
@@ -116,15 +137,15 @@ func (f *Files) Checks(ctx context.Context, most int) ([]*Job, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Job, error) { return scanJob(row) })
 }
 
-// list asks the clouds what they have, when the check does not read everything. Only what
-// is under the name of a device is asked for, because a bucket can hold files of others. A
-// cloud that does not let prosa list is asked about each file instead.
-func (r *run) list(ctx context.Context) error {
-	if r.job.Reads == ReadAll {
+// list asks the clouds what they have after a session, when the check does not read
+// everything. Only what is under the name of a device is asked for, because a bucket can
+// hold files of others. A cloud that gives no list is asked about each file instead.
+func (r *run) list(ctx context.Context, after string) error {
+	if r.listedAt = time.Now(); r.job.Reads == ReadAll {
 		return nil
 	}
 	rows, err := r.f.pool.Query(ctx, `SELECT DISTINCT p.id, p.base, split_part(substr(s.raw_uri, length(p.base) + 1), '/', 1)
-		FROM sessions s JOIN storage_places p ON p.id = `+inPlace+` WHERE raw_uri <> '' AND s.id > $1`, r.job.cursor)
+		FROM sessions s JOIN storage_places p ON p.id = `+inPlace+` WHERE raw_uri <> '' AND s.id > $1`, after)
 	if err != nil {
 		return err
 	}
@@ -140,16 +161,25 @@ func (r *run) list(ctx context.Context) error {
 		if !p.far() {
 			return nil
 		}
-		err := p.list(ctx, one.base, one.prefix, func(key string, size int64) {
-			mu.Lock()
-			defer mu.Unlock()
-			listed[one.base+key] = size
-		})
-		if err != nil && AsProblem(err).Kind == Denied && p.still(ctx, one.base) == nil {
-			r.f.log.Info("storage: the place does not list its files, so each one is asked for", "place", p.Name)
-			return nil
+		for wait := r.f.retry; ; wait *= 2 {
+			err := p.list(ctx, one.base, one.prefix, func(key string, size int64) {
+				mu.Lock()
+				defer mu.Unlock()
+				listed[one.base+key] = size
+			})
+			if err == nil || ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if wait > 4*r.f.retry || AsProblem(err).Kind == Denied {
+				r.f.log.Info("storage: the place does not list its files, so each one is asked for", "place", p.Name, "err", err)
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
 		}
-		return err
 	})
 	r.listed = listed
 	return err

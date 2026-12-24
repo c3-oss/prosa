@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -241,6 +242,14 @@ func TestChecksBeginByThemselves(t *testing.T) {
 	require.False(t, due(), "a move reads every file")
 
 	h.exec(`UPDATE storage_jobs SET finished_at = NOW() - INTERVAL '40 days'`)
+	h.do(h.files.Check(t.Context(), ReadNone))
+	require.True(t, due(), "a check that reads less does not take its place")
+	finish(Paused, "0")
+	h.exec(`UPDATE storage_jobs SET state = 'paused', note = 'No.', lease_until = NOW() - INTERVAL '2 hours' WHERE id = (SELECT max(id) FROM storage_jobs)`)
+	require.True(t, due(), "it still waits")
+	h.exec(`UPDATE storage_jobs SET lease_until = NOW() - INTERVAL '25 hours' WHERE state = 'paused'`)
+	require.False(t, due(), "one that got stuck ends, and the next begins a day later")
+	h.exec(`UPDATE storage_jobs SET finished_at = NOW() - INTERVAL '40 days'`)
 	away := h.new + "-away"
 	require.NoError(t, os.Rename(h.new, away))
 	h.place(h.files, "new").look(t.Context())
@@ -288,14 +297,19 @@ func TestALossIsAcceptedAfterTheDevicesHadTheirChance(t *testing.T) {
 
 	main := h.place(h.files, "main")
 	main.saw(&Problem{Kind: Full, Say: "Full."}, 0)
-	require.NoError(t, h.files.Asked(t.Context(), "dev"))
-	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM storage_problems WHERE asked_at IS NULL`), "it could not have sent them")
+	tell := func() { t.Helper(); require.NoError(t, h.files.Tell(t.Context(), []string{"s000", "s001"})) }
+	tell()
+	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM storage_problems WHERE told_at IS NULL`), "it could not have sent them")
 	main.saw(nil, 0)
-	require.NoError(t, h.files.Asked(t.Context(), "another"))
-	require.NoError(t, h.files.Asked(t.Context(), "dev"))
-	refused("s001") // the sync goes on
+	tell()
+	tell()
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_problems WHERE told_at IS NOT NULL AND asked_at IS NULL`), "one sync can ask more than once")
+	h.exec(`UPDATE storage_problems SET told_at = NOW() - INTERVAL '3 days' WHERE session_id = 's001'`)
+	refused("s001") // that sync may have broken off
+	tell()
+	refused("s001") // and the next one goes on
 	h.exec(`UPDATE storage_problems SET asked_at = NOW() - INTERVAL '2 hours' WHERE session_id = 's001'`)
-	require.NoError(t, h.files.Asked(t.Context(), "dev"))
+	tell()
 	require.Equal(t, "asked", sender("s001"))
 	refused("s001", "s002")
 	require.NoError(t, h.files.AcceptLoss(t.Context(), []string{"s001", "s000"}), "one that is well by now is no reason to refuse")
@@ -306,7 +320,7 @@ func TestALossIsAcceptedAfterTheDevicesHadTheirChance(t *testing.T) {
 	require.FileExists(t, h.path("s001"), "nothing is deleted")
 	require.False(t, h.held(h.files, "s001"), "a device that has it keeps it and sends it")
 
-	h.exec(`UPDATE storage_problems SET asked_at = NULL, found_at = NOW() - INTERVAL '31 days' WHERE session_id = 's002'`)
+	h.exec(`UPDATE storage_problems SET found_at = NOW() - INTERVAL '31 days' WHERE session_id = 's002'`)
 	require.Equal(t, "silent", sender("s002"))
 	h.exec(`UPDATE devices SET last_sync = NOW()`)
 	require.Empty(t, sender("s002"))
@@ -316,12 +330,14 @@ func TestALossIsAcceptedAfterTheDevicesHadTheirChance(t *testing.T) {
 
 	job := h.do(h.files.Check(t.Context(), ReadAll))
 	require.Zero(t, job.Failed, "a loss is told once")
+	require.EqualValues(t, 2, job.Lost)
 	require.EqualValues(t, 6, job.DoneFiles)
 	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM storage_problems WHERE accepted_at IS NOT NULL`), "a check does not take it back")
 
 	job = h.do(h.files.Move(t.Context(), h.place(h.files, "new"), true))
 	require.Equal(t, Done, job.State)
 	require.EqualValues(t, 4, job.DoneFiles)
+	require.EqualValues(t, 2, job.Lost)
 	require.Zero(t, job.Failed)
 	require.Equal(t, 1, inside(t, h.old), "the damaged file stays")
 	held, err := h.files.Holdings(t.Context())
@@ -346,7 +362,7 @@ func TestACleanKeepsTheCopyOfALostFile(t *testing.T) {
 	h.spoil(strings.TrimPrefix(old, "file://"))
 	require.NoError(t, os.WriteFile(h.path("s001"), []byte("rubbish"), 0o600))
 	h.do(h.files.Check(t.Context(), ReadAll))
-	h.exec(`UPDATE storage_problems SET asked_at = NOW() - INTERVAL '2 hours'`)
+	h.exec(`UPDATE storage_problems SET told_at = NOW() - INTERVAL '2 days', asked_at = NOW() - INTERVAL '2 hours'`)
 	require.NoError(t, h.files.AcceptLoss(t.Context(), []string{"s001"}))
 	job := h.do(h.files.Clean(t.Context()))
 	require.Zero(t, job.Failed)
@@ -379,4 +395,141 @@ func TestHowLongTheRoomLasts(t *testing.T) {
 	require.Equal(t, Outlook{Days: 307}, outlook(gb), "300 MB in the last 90 days")
 	h.exec(`UPDATE sessions SET last_activity_at = NOW() - INTERVAL '900 days'`)
 	require.Equal(t, Outlook{Days: -1}, outlook(gb))
+}
+
+// Everything counts as missing after a place was accepted, so nothing may end that check early.
+func TestTheCheckOfAnAcceptedPlaceComesToItsEnd(t *testing.T) {
+	h := newHouse(t, 5)
+	require.NoError(t, os.Remove(filepath.Join(h.old, markName)))
+	main := h.place(h.files, "main")
+	main.look(t.Context())
+	require.Equal(t, Unmarked, main.Health().Problem.Kind)
+	job, err := main.Accept(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, ByAccept, job.Cause)
+	require.Equal(t, "5", h.text(`SELECT count(*)::text FROM storage_problems`))
+
+	_, err = h.files.Clean(t.Context())
+	require.ErrorIs(t, err, ErrBusy)
+	_, err = h.files.Move(t.Context(), h.place(h.files, "new"), true)
+	require.ErrorIs(t, err, ErrBusy)
+	_, err = h.files.Check(t.Context(), ReadAll)
+	require.ErrorIs(t, err, ErrBusy)
+	h.exec(`UPDATE storage_problems SET told_at = NOW() - INTERVAL '2 days', asked_at = NOW() - INTERVAL '1 day'`)
+	var early *Problem
+	require.ErrorAs(t, h.files.AcceptLoss(t.Context(), []string{"s001"}), &early)
+	require.Equal(t, Early, early.Kind, "nobody has looked for it")
+
+	require.NoError(t, h.files.SetRoutine(t.Context(), Never, ReadNear))
+	require.NoError(t, h.files.SetState(t.Context(), job.ID, Stopped))
+	require.NoError(t, h.files.checkWhenDue(t.Context()))
+	active, err := h.files.Active(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, active)
+	require.ErrorAs(t, h.files.AcceptLoss(t.Context(), []string{"s001"}), &early)
+	h.exec(`UPDATE storage_jobs SET finished_at = NOW() - INTERVAL '2 hours'`)
+	require.NoError(t, h.files.checkWhenDue(t.Context()))
+	active, err = h.files.Active(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, active, "it comes back, whatever the routine is")
+	require.Equal(t, ReadAll, active.Reads)
+	require.Equal(t, Done, h.run(h.files, active).State)
+	require.Empty(t, h.problems())
+	r, err := h.files.Routine(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, r.Next)
+}
+
+// One place that is away does not keep the files of the others from being looked at.
+func TestACheckGoesOnWithoutAPlaceThatIsAway(t *testing.T) {
+	h := newHouse(t, 6)
+	h.files.patience, h.files.retry = 50*time.Millisecond, time.Millisecond
+	old := h.place(h.files, "main")
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	for _, id := range []string{"s004", "s005"} { // these are in the new one
+		h.push(id, "another "+id)
+	}
+	h.spoil(h.path("s005"))
+	away := h.old + "-away"
+	require.NoError(t, os.Rename(h.old, away))
+	old.look(t.Context())
+	job := h.do(h.files.Check(t.Context(), ReadAll))
+	require.Equal(t, Done, job.State)
+	require.EqualValues(t, 4, job.Missed)
+	require.EqualValues(t, 1, job.Failed)
+	require.EqualValues(t, 6, job.DoneFiles)
+	require.Equal(t, "s005 damaged", h.problems(), "nothing is said about the files that are away")
+
+	require.NoError(t, os.Rename(away, h.old))
+	old.look(t.Context())
+	job = h.do(h.files.Check(t.Context(), ReadAll))
+	require.Zero(t, job.Missed)
+	require.EqualValues(t, 1, job.Failed)
+}
+
+// Another server may know the place, or its settings are older than the files.
+func TestARoutineSaysNothingAboutAnUnknownPlace(t *testing.T) {
+	h := newHouse(t, 3)
+	h.exec(`UPDATE sessions SET raw_uri = 's3://elsewhere/a' WHERE id = 's001'`)
+	job := h.do(h.files.checkFor(t.Context(), ReadAll, ByRoutine))
+	require.EqualValues(t, 1, job.Missed)
+	require.Zero(t, job.Failed)
+	require.Empty(t, h.problems())
+	require.True(t, h.held(h.files, "s000"))
+	job = h.do(h.files.Check(t.Context(), ReadAll))
+	require.Zero(t, job.Missed)
+	require.Equal(t, "s001 unset", h.problems())
+}
+
+// What the owner accepted was about the file before.
+func TestAnotherFileIsAnotherLoss(t *testing.T) {
+	h := newHouse(t, 2)
+	h.spoil(h.path("s001"))
+	h.do(h.files.Check(t.Context(), ReadAll))
+	h.exec(`UPDATE storage_problems SET told_at = NOW() - INTERVAL '2 days', asked_at = NOW() - INTERVAL '1 day', uri = 'file:///before'`)
+	require.NoError(t, h.files.AcceptLoss(t.Context(), []string{"s001"}))
+	job := h.do(h.files.Check(t.Context(), ReadAll))
+	require.EqualValues(t, 1, job.Failed)
+	require.Equal(t, "s001 damaged", h.problems())
+	trouble, err := h.files.Trouble(t.Context(), "s001")
+	require.NoError(t, err)
+	require.Nil(t, trouble.Told)
+	require.Empty(t, trouble.NoSender)
+}
+
+// What cannot be read may be whole.
+func TestAFileThatCannotBeReadIsNoLoss(t *testing.T) {
+	h := newHouse(t, 2)
+	h.exec(`INSERT INTO storage_problems(session_id, kind, uri, told_at, asked_at) SELECT id, 'unreadable', raw_uri, NOW() - INTERVAL '2 days', NOW() - INTERVAL '1 day' FROM sessions WHERE id = 's001'`)
+	var early *Problem
+	require.ErrorAs(t, h.files.AcceptLoss(t.Context(), []string{"s001"}), &early)
+}
+
+// A check that a move ended can still put a repaired file where new files went before.
+func TestARepairDoesNotComeInBehindAMove(t *testing.T) {
+	h := newHouse(t, 2)
+	var s spool
+	defer s.Close()
+	rows, err := h.files.pool.Query(t.Context(), `SELECT `+oneColumns+` FROM sessions s WHERE id = 's001'`)
+	require.NoError(t, err)
+	o, err := pgx.CollectOneRow(rows, scanOne)
+	require.NoError(t, err)
+	require.NoError(t, h.files.copyOut(t.Context(), o, &s))
+	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
+	_, err = h.files.shift(t.Context(), o, h.place(h.files, "main"), "", &s, 7)
+	require.ErrorIs(t, err, errMoved)
+	require.Equal(t, o.uri, h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`))
+	require.Equal(t, 2, inside(t, h.old), "what it wrote is gone again")
+}
+
+func TestAnOldListIsReadAgain(t *testing.T) {
+	h := newHouse(t, 3)
+	c := h.inCloud()
+	job, err := h.files.Check(t.Context(), ReadNear)
+	require.NoError(t, err)
+	r := &run{f: h.files, job: job, away: map[string]time.Time{}, listed: map[string]int64{}, listedAt: time.Now().Add(-2 * listAge)}
+	require.NoError(t, r.check(t.Context()))
+	require.EqualValues(t, 1, c.lists.Load())
+	require.WithinDuration(t, time.Now(), r.listedAt, time.Minute)
+	require.Len(t, r.listed, 3)
 }

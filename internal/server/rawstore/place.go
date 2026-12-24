@@ -376,10 +376,10 @@ func (p *Place) begin(ctx context.Context, known bool, all int64, accept *accept
 		if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_hash = '' WHERE session_id IN (SELECT s.id FROM sessions s WHERE raw_uri <> '' AND `+inPlace+` = $1)`, id); err != nil {
 			return err
 		}
-		if err := p.files.endCheck(ctx, tx, ReadAll, ReadNear, ReadNone); err != nil {
+		if err := p.files.endCheck(ctx, tx, `TRUE`); err != nil {
 			return err // it may wait for this place, or be past some of its files
 		}
-		accept.check, err = p.files.check(ctx, tx, ReadAll) // it waits until the mark is there
+		accept.check, err = p.files.check(ctx, tx, ReadAll, ByAccept) // it waits until the mark is there
 		return err
 	})
 	if errors.Is(err, ErrBusy) {

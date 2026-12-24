@@ -171,22 +171,25 @@ func TestALossIsAcceptedOnceADeviceWasAsked(t *testing.T) {
 		_, err := storage.AcceptStorageLoss(ctx, connect.NewRequest(&prosav1.AcceptStorageLossRequest{SessionIds: []string{"one"}}))
 		return err
 	}
-	asked := func() (at *time.Time) {
-		require.NoError(t, pool.QueryRow(ctx, `SELECT asked_at FROM storage_problems`).Scan(&at))
+	told := func() (at *time.Time) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT told_at FROM storage_problems`).Scan(&at))
 		return at
 	}
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(accept()))
-	for _, req := range []*prosav1.ManifestRequest{{OnlyCompares: true}, {Limit: 1}} { // the second one has a next page
-		_, err = device.Manifest(ctx, connect.NewRequest(req))
-		require.NoError(t, err)
-		require.Nil(t, asked())
-	}
+	_, err = device.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{OnlyCompares: true}))
+	require.NoError(t, err)
+	require.Nil(t, told())
 	manifest, err := device.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{}))
 	require.NoError(t, err)
 	require.Empty(t, manifest.Msg.Entries[0].RawHash)
-	require.NotNil(t, asked())
+	require.NotNil(t, told())
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(accept()), "its sync may still come to it")
-	_, err = pool.Exec(ctx, `UPDATE storage_problems SET asked_at = NOW() - INTERVAL '2 hours'`)
+	_, err = pool.Exec(ctx, `UPDATE storage_problems SET told_at = NOW() - INTERVAL '1 day'`)
+	require.NoError(t, err)
+	_, err = device.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{}))
+	require.NoError(t, err)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(accept()), "and so may this one")
+	_, err = pool.Exec(ctx, `UPDATE storage_problems SET asked_at = asked_at - INTERVAL '2 hours'`)
 	require.NoError(t, err)
 	require.NoError(t, accept())
 
@@ -195,6 +198,7 @@ func TestALossIsAcceptedOnceADeviceWasAsked(t *testing.T) {
 	require.EqualValues(t, 1, seen.LossCount)
 	require.EqualValues(t, 1, seen.Places[0].BadFiles)
 	require.Zero(t, seen.Checks[0].FailedFiles)
+	require.EqualValues(t, 1, seen.Checks[0].LostFiles)
 	require.FileExists(t, uri())
 	one, err := sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: "one"}))
 	require.NoError(t, err)

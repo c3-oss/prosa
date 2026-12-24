@@ -378,6 +378,8 @@ func ending(j *rawstore.Job) error {
 		}
 	}
 	switch {
+	case j.Missed > 0 && j.Failed == 0:
+		return fmt.Errorf("%s could not be looked at, because their place does not answer", files(j.Missed, "file", "files"))
 	case j.Failed > 0 && j.Kept > 0:
 		return fmt.Errorf("%w, and %s%s", errFound, kept, next)
 	case j.Failed > 0 && j.Kind == rawstore.JobClean:
@@ -397,6 +399,12 @@ func progress(j *rawstore.Job) string {
 	}
 	if j.Failed > 0 {
 		s += fmt.Sprintf(", %d missing, damaged or out of reach", j.Failed)
+	}
+	if j.Missed > 0 {
+		s += fmt.Sprintf(", %d not looked at", j.Missed)
+	}
+	if j.Lost > 0 {
+		s += fmt.Sprintf(", %d lost and accepted", j.Lost)
 	}
 	if j.Kept > 0 {
 		s += ", " + files(j.Kept, "old copy stays", "old copies stay")

@@ -108,6 +108,7 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	}
 	defer rows.Close()
 
+	var lacking []string // the sessions whose files the device hears to send again
 	out := &prosav1.ManifestResponse{}
 	for rows.Next() {
 		var (
@@ -120,6 +121,9 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		}
 		if !held(uri) {
 			hash = "" // the device keeps its copy, and sends it again
+		}
+		if hash == "" {
+			lacking = append(lacking, id)
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
 			Id:                id,
@@ -135,9 +139,10 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	// to limit; if the caller got fewer rows, they've reached the end.
 	if int32(len(out.Entries)) == limit && len(out.Entries) > 0 {
 		out.NextAfterId = out.Entries[len(out.Entries)-1].Id
-	} else if !req.Msg.OnlyCompares {
-		if err := h.Raw.Asked(ctx, deviceID); err != nil {
-			slog.WarnContext(ctx, "manifest: not noted that the device was asked", "device", deviceID, "err", err)
+	}
+	if !req.Msg.OnlyCompares {
+		if err := h.Raw.Tell(ctx, lacking); err != nil {
+			slog.WarnContext(ctx, "manifest: not noted what the device was told", "device", deviceID, "err", err)
 		}
 	}
 	return connect.NewResponse(out), nil

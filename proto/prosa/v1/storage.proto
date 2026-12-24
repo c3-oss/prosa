@@ -81,6 +81,8 @@ message StorageJob {
   string note_kind = 17; // the kind of trouble that note tells about
   int64 kept_files = 18; // old copies that could not be removed
   int64 unread_files = 19; // files that are there and were not read whole
+  int64 lost_files = 20; // files whose loss was accepted, which are in no other number
+  int64 missed_files = 21; // files that a check could not look at, because their place was away
 }
 
 message StorageProblem {
@@ -92,8 +94,9 @@ message StorageProblem {
   // Why its device will not send it again: asked (it was, and did not), revoked or silent.
   // Empty while that can still happen.
   string no_sender = 6;
-  google.protobuf.Timestamp asked_at = 7;
+  google.protobuf.Timestamp asked_at = 7; // when its device heard of it a second time
   google.protobuf.Timestamp accepted_at = 8;
+  google.protobuf.Timestamp told_at = 9; // when its device first heard of it
 }
 
 // StorageRoutine is when a check begins by itself.
@@ -121,7 +124,7 @@ message GetStorageResponse {
   StorageRoutine routine = 13;
   optional int64 room_days = 14; // how long the place for new files has room, when that can be said
   bool room_low = 15;
-  bool newer_files = 16; // some came after the last check or move that got to its end
+  bool newer_files = 16; // some came after the last check, or move of every file, that got to its end
 }
 
 message GetStorageJobRequest {

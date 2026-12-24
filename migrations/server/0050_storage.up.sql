@@ -25,6 +25,7 @@ CREATE TABLE storage_jobs (
   place_id     TEXT REFERENCES storage_places(id) ON DELETE SET NULL,
   remove_old   BOOLEAN NOT NULL DEFAULT FALSE,
   reads        TEXT NOT NULL DEFAULT 'all' CHECK (reads IN ('all', 'near', 'none')),
+  cause        TEXT NOT NULL DEFAULT 'person' CHECK (cause IN ('person', 'routine', 'accept')),
   cursor       TEXT NOT NULL DEFAULT '',
   total_files  BIGINT NOT NULL DEFAULT 0,
   total_bytes  BIGINT NOT NULL DEFAULT 0,
@@ -34,6 +35,8 @@ CREATE TABLE storage_jobs (
   fixed_files  BIGINT NOT NULL DEFAULT 0,
   kept_files   BIGINT NOT NULL DEFAULT 0,
   unread_files BIGINT NOT NULL DEFAULT 0,
+  lost_files   BIGINT NOT NULL DEFAULT 0,
+  missed_files BIGINT NOT NULL DEFAULT 0,
   note         TEXT NOT NULL DEFAULT '',
   note_kind    TEXT NOT NULL DEFAULT '',
   runner       TEXT NOT NULL DEFAULT '',
@@ -52,14 +55,16 @@ CREATE TABLE storage_routine (
   reads TEXT NOT NULL CHECK (reads IN ('all', 'near'))
 );
 
--- Sessions whose file is missing, cannot be read or is not what the agent wrote. asked_at is
--- when their device was first told so, and accepted_at when the owner took the loss.
+-- Sessions whose file is missing, cannot be read or is not what the agent wrote. told_at is
+-- when their device first heard so, asked_at when it heard it again in a later sync, and
+-- accepted_at when the owner took the loss.
 CREATE TABLE storage_problems (
   session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
   kind        TEXT NOT NULL CHECK (kind IN ('missing', 'damaged', 'unreadable', 'unset')),
   uri         TEXT NOT NULL,
   detail      TEXT NOT NULL DEFAULT '',
   found_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  told_at     TIMESTAMPTZ,
   asked_at    TIMESTAMPTZ,
   accepted_at TIMESTAMPTZ
 );

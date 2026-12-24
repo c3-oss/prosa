@@ -99,7 +99,8 @@ func (h *StorageHandler) tellJobs(ctx context.Context, out *prosav1.GetStorageRe
 	out.Routine = &prosav1.StorageRoutine{Every: routine.Every, Reads: string(routine.Reads), Next: whenProto(routine.Next)}
 	var last time.Time
 	for _, job := range append(checks, move) {
-		if job != nil && job.State == rawstore.Done && job.Created.After(last) {
+		// A move that found files there already has not read those.
+		if job != nil && job.State == rawstore.Done && (job.Kind == rawstore.JobCheck || job.Unread == 0) && job.Created.After(last) {
 			last = job.Created
 		}
 	}
@@ -145,7 +146,7 @@ func problemsProto(list []rawstore.Trouble) (out []*prosav1.StorageProblem) {
 func problemProto(t rawstore.Trouble) *prosav1.StorageProblem {
 	return &prosav1.StorageProblem{
 		SessionId: t.SessionID, Kind: t.Kind, Detail: t.Detail, Uri: t.URI, FoundAt: timestamppb.New(t.Found),
-		NoSender: string(t.NoSender), AskedAt: whenProto(t.Asked), AcceptedAt: whenProto(t.Accepted),
+		NoSender: string(t.NoSender), ToldAt: whenProto(t.Told), AskedAt: whenProto(t.Asked), AcceptedAt: whenProto(t.Accepted),
 	}
 }
 
@@ -358,7 +359,7 @@ func (h *StorageHandler) jobProto(j *rawstore.Job) *prosav1.StorageJob {
 	}
 	out := &prosav1.StorageJob{
 		Id: j.ID, Kind: j.Kind, State: j.State, RemoveOld: j.RemoveOld, Reads: string(j.Reads), TotalFiles: j.TotalFiles, DoneFiles: j.DoneFiles,
-		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, KeptFiles: j.Kept, UnreadFiles: j.Unread, Note: j.Note, NoteKind: j.NoteKind,
+		TotalBytes: j.TotalBytes, DoneBytes: j.DoneBytes, FailedFiles: j.Failed, FixedFiles: j.Fixed, KeptFiles: j.Kept, UnreadFiles: j.Unread, LostFiles: j.Lost, MissedFiles: j.Missed, Note: j.Note, NoteKind: j.NoteKind,
 		CreatedAt: timestamppb.New(j.Created), Busy: durationpb.New(j.Busy),
 	}
 	if p := h.Raw.ByID(j.PlaceID); p != nil {

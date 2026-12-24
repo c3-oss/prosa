@@ -13,7 +13,8 @@ import (
 type Trouble struct {
 	SessionID, Kind, Detail, URI string
 	Found                        time.Time
-	Asked                        *time.Time // when its device was first told
+	Told                         *time.Time // when its device first heard so
+	Asked                        *time.Time // when it heard it again, in a later sync
 	Accepted                     *time.Time // when the owner took the loss
 	NoSender                     NoSender
 }
@@ -23,17 +24,23 @@ type Trouble struct {
 type NoSender string
 
 const (
-	DeviceLacksIt NoSender = "asked"   // it was told, and has not sent it since
+	DeviceLacksIt NoSender = "asked"   // it heard in two syncs that the file is missing, and has not sent it
 	DeviceRevoked NoSender = "revoked" // it may not send anything anymore
 	DeviceSilent  NoSender = "silent"  // it has not sent anything for a long time
 )
 
-// noSender is that word for a problem p whose session s is of the device d. A sync that is
-// going on when it asks gets an hour to come to the file.
-const noSender = `CASE WHEN p.kind = 'unset' THEN ''
+// unread is so while the files of a place that was accepted count as missing without having
+// been looked for.
+const unread = `EXISTS (SELECT 1 FROM storage_jobs j WHERE j.cause = 'accept' AND j.state <> 'done'
+	AND NOT EXISTS (SELECT 1 FROM storage_jobs WHERE id > j.id AND kind = 'check' AND reads = 'all' AND state = 'done'))`
+
+// noSender is that word for a problem p whose session s is of the device d. The second sync
+// that hears of it gets an hour to come to the file. One that cannot be read may still be
+// whole, and one whose place is not set up is there, so neither is a loss.
+const noSender = `CASE WHEN p.kind IN ('unset', 'unreadable') OR ` + unread + ` THEN ''
 	WHEN p.asked_at < NOW() - INTERVAL '1 hour' THEN 'asked'
 	WHEN d.revoked_at IS NOT NULL THEN 'revoked'
-	WHEN p.asked_at IS NULL AND GREATEST(p.found_at, d.last_sync) < NOW() - INTERVAL '30 days' THEN 'silent'
+	WHEN p.told_at IS NULL AND GREATEST(p.found_at, d.last_sync) < NOW() - INTERVAL '30 days' THEN 'silent'
 	ELSE '' END`
 
 const problems = ` FROM storage_problems p JOIN sessions s ON s.id = p.session_id JOIN devices d ON d.id = s.device_id`
@@ -62,10 +69,10 @@ func (f *Files) troubles(ctx context.Context, which string) (list []Trouble, tot
 	return list, total, err
 }
 
-const troubleColumns = `p.session_id, p.kind, p.detail, p.uri, p.found_at, p.asked_at, p.accepted_at, ` + noSender
+const troubleColumns = `p.session_id, p.kind, p.detail, p.uri, p.found_at, p.told_at, p.asked_at, p.accepted_at, ` + noSender
 
 func scanTrouble(r pgx.CollectableRow) (t Trouble, err error) {
-	return t, r.Scan(&t.SessionID, &t.Kind, &t.Detail, &t.URI, &t.Found, &t.Asked, &t.Accepted, &t.NoSender)
+	return t, r.Scan(&t.SessionID, &t.Kind, &t.Detail, &t.URI, &t.Found, &t.Told, &t.Asked, &t.Accepted, &t.NoSender)
 }
 
 // Trouble is what is wrong with the file of a session, or nil.
@@ -84,18 +91,21 @@ func (f *Files) Trouble(ctx context.Context, session string) (*Trouble, error) {
 	return &t, err
 }
 
-// Asked notes that a device was told which of its files the server lacks. It does not count
-// while new files cannot be stored.
-func (f *Files) Asked(ctx context.Context, device string) error {
-	if f.pool == nil {
+// Tell notes that the device of these sessions hears now that their files are missing. The
+// second time shows that its sync before did not bring them. It does not count while new
+// files cannot be stored.
+func (f *Files) Tell(ctx context.Context, sessions []string) error {
+	if f.pool == nil || len(sessions) == 0 {
 		return nil
 	}
 	if p, err := f.Current(ctx); err != nil || p.Health().Problem != nil {
 		return nil //nolint:nilerr // the device could not send them either
 	}
-	_, err := f.pool.Exec(ctx, `UPDATE storage_problems p SET asked_at = NOW() FROM sessions s WHERE s.id = p.session_id AND s.device_id = $1 AND p.asked_at IS NULL AND p.kind <> 'unset'`, device)
+	_, err := f.pool.Exec(ctx, `UPDATE storage_problems SET told_at = COALESCE(told_at, NOW()),
+		asked_at = CASE WHEN told_at < NOW() - INTERVAL '1 minute' THEN COALESCE(asked_at, NOW()) END
+		WHERE session_id = ANY($1) AND kind <> 'unset'`, sessions)
 	if err != nil {
-		return fmt.Errorf("note that a device was asked: %w", err)
+		return fmt.Errorf("note what a device was told: %w", err)
 	}
 	return nil
 }
