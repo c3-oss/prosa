@@ -36,6 +36,10 @@ async function person(side, name, [width, height]) {
       for (const type of ['keyDown', 'keyUp']) await say('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key], text: type === 'keyDown' ? text : undefined });
       await settle();
     },
+    async edit(command, letter) { // Ctrl and a letter
+      for (const type of ['keyDown', 'keyUp']) await say('Input.dispatchKeyEvent', { type, key: letter, code: 'Key' + letter.toUpperCase(), windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(), modifiers: 2, commands: type === 'keyDown' ? [command] : [] });
+      await settle();
+    },
     async type(selector, text) { // over what is there
       await run(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.select(); })()`);
       await this.write(text);
@@ -52,6 +56,7 @@ async function person(side, name, [width, height]) {
 }
 
 const days = '/?view=log&last=30d';
+let clipboard = Promise.resolve();
 const month = `document.querySelector('.day-pop h2')?.textContent`;
 const flows = {
   async 'the calendar'(p) {
@@ -167,6 +172,43 @@ const flows = {
     await p.type('.gal-box .number input', '5');
     await p.run(`document.querySelector('.gal-box .number input').reportValidity()`);
     await p.is('the message names the nearest', `document.querySelector('.gal-box .problem')?.textContent.includes('4')`);
+  },
+  async 'copying'(p) {
+    // All tabs share one clipboard.
+    const free = clipboard;
+    let done;
+    clipboard = new Promise(resolve => { done = resolve; });
+    await free;
+    try {
+      const copy = '.gal-box .copy', button = `document.querySelector('${copy} [data-copy]')`, said = `document.querySelector('[role=alert].sr-only')?.textContent`;
+      await p.open('/design/copy?lang=en-US');
+      const text = await p.run(`document.querySelector('${copy} code').textContent`);
+      const holds = async what => {
+        await p.run(`document.body.append(Object.assign(document.createElement('textarea'), { id: 'paste' })); document.querySelector('#paste').focus()`);
+        await p.edit('paste', 'v');
+        await p.is(what, `document.querySelector('#paste').value === ${JSON.stringify(text)}`);
+        await p.run(`document.querySelector('#paste').remove()`);
+      };
+      await p.run(`${button}.focus()`);
+      await p.press('Enter');
+      await p.is('it says “Copied”, also aloud', `${button}.textContent === 'Copied' && ${said} === 'Copied' && document.activeElement === ${button}`);
+      await holds('the text is in the clipboard');
+      await p.run(`getSelection().selectAllChildren(document.querySelector('h1'))`);
+      await p.edit('copy', 'c'); // something else is there from now on
+      await p.say('Page.addScriptToEvaluateOnNewDocument', { source: 'delete Navigator.prototype.clipboard' });
+      await p.open('/design/copy?lang=en-US');
+      await p.click(copy + ' [data-copy]');
+      await p.is('without a clipboard the text is selected', `getSelection().toString() === ${JSON.stringify(text)}`);
+      await p.is('and nothing says that it was copied', `${button}.textContent === 'Copy' && ${said}.includes('did not')`);
+      await p.is('but how to do it', `document.querySelector('${copy} .note').textContent.includes(matchMedia('(pointer: coarse)').matches ? 'Hold' : 'press')`);
+      await p.run(`getSelection().removeAllRanges(); ${button}.focus()`);
+      await p.press('Enter');
+      await p.is('the key does the same, and leaves one message', `getSelection().toString() === ${JSON.stringify(text)} && document.activeElement === ${button} && ${button}.parentElement.querySelectorAll('.note').length === 1`);
+      await p.edit('copy', 'c');
+      await holds('Ctrl+C copies it');
+    } finally {
+      done();
+    }
   },
   async 'the dropdown'(p) {
     await p.open('/design/dropdown');
