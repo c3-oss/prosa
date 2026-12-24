@@ -120,8 +120,8 @@ file has a minute too.
 **Room.** A folder knows its free space. `Outlook` divides it by the pace at which files
 grew in the last 90 days, once there are 30 days to go by. The place for new files is almost
 full when that room ends within 30 days, or when less than 256 MB is free. The panel says so
-on Storage and on Home. Disks that stay small and quiet cause no warning, and no cloud tells
-its room.
+on Storage and on Home. A small disk that fills slowly causes no warning until 256 MB are
+left, and no cloud tells its room.
 
 ## Compression
 
@@ -167,7 +167,8 @@ note its new file, which may be in use.
 A move, a check and the removal of old copies are rows in `storage_jobs`. One runs
 at a time. A move and a removal end a check that runs, because they read what they need
 themselves, and a check of everything ends one that reads less. What such a check has found
-stays. Anything else has to wait its turn. Whoever holds its lease works on it: a server, or the command line while
+stays. The check that follows `Accept` goes on, because until its end every file of the place
+counts as missing. Anything else has to wait its turn. Whoever holds its lease works on it: a server, or the command line while
 it follows the job. When that process dies, the next one goes on 15 seconds later.
 
 **Move** sends new files to the target first, then goes over every session whose
@@ -179,6 +180,9 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
    `storage_copies`,
 4. removes the old copy, if that was asked. One that could not be removed is counted in
    `kept_files` and stays for Clean.
+
+A move is over when no file is left elsewhere but the ones that it could not read in its last
+pass. A file that a repair or a push put elsewhere meanwhile gets another pass.
 
 **Check** looks at every file. How closely is in `reads`:
 
@@ -192,12 +196,20 @@ Reading a whole bucket every month costs time and, with some providers, money, s
 owner asks for it. A list alone condemns no file. One that it lacks is asked for by itself,
 and one with another size is read. A file with a known problem is always read. A cloud that
 does not let prosa list is asked about each file. `unread_files` counts the files that are
-there and were not read, so that nobody calls them intact.
+there and were not read, so that nobody calls them intact. A list is asked for again after
+an hour, because it says nothing about what went since.
+
+A check waits ten minutes for a place that does not answer. Then it goes on without its files
+and counts them in `missed_files`, so that one place that is away does not keep the others
+from being looked at. The check after `Accept` waits as long as it takes. A check that the
+server began says nothing about files in a place that this server does not know, because
+another server may know it.
 
 A file that is missing or damaged, or that cannot be read, is repaired from an old copy when
 a good one is left. Its bytes are stored under a new key where new files go, and read back.
 The old copy itself is never used again, because a removal of it whose answer was lost may
-still arrive. When there is no good copy, or it cannot be stored, the file goes into
+still arrive. A move that begins in between makes the repair start over, so that no file lands
+behind it. When there is no good copy, or it cannot be stored, the file goes into
 `storage_problems`, and `sync_state.last_hash` of its session is emptied. From then on the
 manifest no longer confirms the file: `prosa prune` keeps the device's copy, and the next
 `prosa sync` sends it again. Only a whole read clears a problem.
@@ -208,23 +220,30 @@ saved together with the point that the job has reached.
 
 **Routine.** The server starts a check by itself (`Keep`), every month and with `near`, until
 the owner says otherwise in `storage_routine`. The first one comes an hour after the first
-place was set up. A move that read every file counts as a check. A check that was stopped is
-tried again after a day. None begins while another job is active, or while the place for new
-files has a problem.
+place was set up. A move that read every file counts as a check, and a check that read less
+than the routine asks for does not. A check that was stopped is tried again after a day, and one
+that could not go on for a day is ended. None begins while another job is active, or while the
+place for new files has a problem. The check after `Accept` begins again an hour after somebody
+stopped it, also when the routine is off.
 
 **Losses.** Some files never come back. `storage_problems` notes when the device of a file
-was told that the server needs it (`asked_at`): a sync that reads the whole manifest while new
-files can be stored. The owner can accept a loss (`accepted_at`) once the device will not send
-the file:
+heard in its manifest that the server needs it (`told_at`), and when it heard it again in a
+later sync (`asked_at`), which shows that the one before did not bring it. Neither counts while
+new files cannot be stored. The owner can accept a loss (`accepted_at`) once the device will not
+send the file:
 
-- it was told more than an hour ago and has not sent it,
+- it heard it a second time more than an hour ago, and has not sent it,
 - it was revoked,
-- or it has not sent anything for 30 days.
+- or it has not been heard of for 30 days.
+
+A file that is there and cannot be read is no loss, nor is one in a place that is not set up,
+and none can be accepted before the check after `Accept` has come to its end. When the session
+gets another file, all this begins anew.
 
 Accepting changes nothing about the file. What is damaged stays where it is, every check
 reads it again, and the manifest still asks for it, so a device or a disk that has it after
-all heals it. Checks and moves do not count it as a failure anymore, a move leaves it where
-it is, and the session says that its original is lost.
+all heals it. Checks and moves count it in `lost_files` and no longer as a failure, a move leaves it
+where it is, and the session says that its original is lost.
 
 **Clean** removes old copies. It reads the file that took the place of each one
 first, because this may be the last good copy, and looks again when the session gets another
@@ -257,9 +276,9 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | --- | --- |
 | `storage_places` | ID, `base`, address and name of each place |
 | `storage_choice` | The place for new files, when the owner chose one |
-| `storage_jobs` | Kind, state, progress and lease of each job |
+| `storage_jobs` | Kind, cause, state, progress and lease of each job |
 | `storage_routine` | How often a check begins by itself, and what it reads |
-| `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach, when their device was told, and when the owner accepted the loss |
+| `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach, when their device heard of it, and when the owner accepted the loss |
 | `storage_copies` | Files that no session names anymore, from moves, repairs and pushes |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
@@ -268,6 +287,18 @@ version cannot read it: in Postgres, packed, outside one bucket of one S3 servic
 a place that got another address. Move the files to the bucket of `PROSA_S3_*` first.
 `storage_places` stays when the other tables go, so the next upgrade knows the mark that
 is in the bucket.
+
+## In the panel
+
+The page speaks of the storage and its location, and never of places, marks or hashes. It
+says one thing at a time, the first of these that is so (`storageView.state`): the storage does
+not answer, files are missing or damaged, files are moving, it is almost full, all is well.
+
+It says no more than the last check looked at: "intact" after every file was read, "there" after
+a list, and "stored" before any check. Files that a check missed make it silent about that check.
+
+The time that a move takes is a range (`moveTime`): twice what the test of the new location and
+the size of the files give.
 
 ## Not here
 

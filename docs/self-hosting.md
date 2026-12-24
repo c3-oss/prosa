@@ -121,28 +121,29 @@ to list the bucket (`s3:ListBucket`), and to read, write and delete in it.
 
 ### Move to another place
 
-1. Give the new place a name of your choice and restart the server. In the
-   Compose file, take the `#` off the three lines of the example, put the address
-   there, put the key and the secret in `.env`, and run `docker compose up -d`:
+Open **Settings > Storage** in the panel and choose **Change storage**.
+
+1. **Choose** where the files should go. For a storage that the server does not know yet, the
+   panel shows the lines to add to its settings, with what to change marked, and goes on by
+   itself once the server is back. With the Compose file they go under `environment`:
 
    ```yaml
    PROSA_STORAGE_CLOUD: s3://my-bucket?endpoint=https://s3.example.com
-   PROSA_STORAGE_CLOUD_KEY: ${PROSA_STORAGE_CLOUD_KEY}
-   PROSA_STORAGE_CLOUD_SECRET: ${PROSA_STORAGE_CLOUD_SECRET}
+   PROSA_STORAGE_CLOUD_KEY: my-access-key-id
+   PROSA_STORAGE_CLOUD_SECRET: my-secret-access-key
    ```
 
-   A folder also needs a line under `volumes`, such as `/mnt/disk/prosa:/mnt/disk/prosa`.
-
-2. Open **Settings > Storage** in the panel. **Test it** writes, reads and
-   removes a small file there.
-3. **Move the files here** shows what will move and how much room it needs, and
-   starts it. You can keep working, close the page, pause it, or restart the
+   The name after `PROSA_STORAGE_` is yours to choose. A folder also needs a line under
+   `volumes`, such as `/mnt/disk/prosa:/mnt/disk/prosa`. `docker compose up -d` restarts the
    server.
+2. **Review**: prosa tests the new storage with a small file, and says how many files move and
+   about how long it takes. Nothing has changed until you press **Move**.
+3. **Move**: you can keep working, close the page, pause it, or restart the server.
 
 Each file is copied, read back and compared with its hash before the new copy
-counts. The old copies stay until you remove them, unless you asked for that at
-the start. With several servers, update all of them before you remove any: one of an
-earlier version may still write to such a file. When everything has moved, the new place can become `PROSA_STORAGE`
+counts. The old copies stay until you press **Delete old copies**. With several servers, update
+all of them before that: one of an earlier version may still write to such a file. When
+everything has moved, the new place can become `PROSA_STORAGE`
 and the old line can go. New files keep going where you last sent them, in the
 panel or with `prosa-server storage use`, whichever place is `PROSA_STORAGE`.
 
@@ -159,6 +160,17 @@ prosa-server storage --help
 
 With Compose, put `docker compose exec server /usr/local/bin/` in front.
 
+### Checks
+
+The server checks the files every month by itself. It reads those in a folder or in Postgres and
+compares them with what the agents wrote. For those in a cloud it asks for the list and looks that
+each is there with its size, because reading them all is a download that some clouds charge for.
+**Settings > Storage > See checks** changes how often that happens and whether files in a cloud are
+read too, and **Check now** reads every file at once.
+
+When a folder has room for less than 30 days at the pace of the last 90 days, or less than 256 MB
+is free, Storage and Home say that it is almost full.
+
 ### When something goes wrong
 
 - **The place is away, full, or refuses the credentials.** The server goes on
@@ -168,7 +180,9 @@ With Compose, put `docker compose exec server /usr/local/bin/` in front.
 - **A file is missing, damaged or cannot be read.** A check finds it and repairs it from an old
   copy when there is one. Otherwise the next `prosa sync` of the device that has
   the session sends it again, and `prosa prune` keeps that device's copy until
-  then.
+  then. When two syncs did not bring it, or the device was revoked or has been silent for a month,
+  you can accept the loss on the Storage page. The session stays readable and the warning goes.
+  Nothing is deleted, and a file that turns up later still heals it.
 - **A place has lost its `prosa-place.json`**, such as when a disk is not mounted.
   prosa only reads from it. If it is the right place all the same, say so on the
   Storage page or with `prosa-server storage accept <name>`. prosa then reads every

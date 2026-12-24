@@ -101,6 +101,14 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /settings/app-tokens/new` and `POST` to the same address — the form for a token,
   and the answer that shows it once
 - `POST /settings/app-tokens/revoke`
+- `GET /settings/storage`, `GET /settings/storage/change` (`?kind=` to set one up, `?to=` to
+  review a move) and `GET /settings/storage/checks`
+- `POST /settings/storage/move`, `accept`, `loss`, `clean`, `state`, `checks` and `routine` —
+  change something and go back to the page
+- `POST /settings/storage/test` — the end of the review, with what the test found
+- `GET /settings/storage/job`, `live`, `ready` and `alert` — what an open page asks again: the
+  progress of a job, whether the page has changed, whether the server knows a new storage, and
+  the line on Home
 - `POST /settings/theme`, `POST /settings/shape` and `POST /settings/language` —
   save the look and the language
 - `GET /settings/language` — a page that the back button brings back asks here
