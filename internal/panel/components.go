@@ -87,6 +87,37 @@ type thing struct {
 	Off       bool // not in use anymore
 }
 
+// valueRow is a name, its value and what can be done with it.
+type valueRow struct {
+	Name        string
+	Value       any // a text, or template.HTML
+	Note        string
+	Action, URL string
+	Dialog      bool
+}
+
+// chooser finds one of many people, teams or agents by name. With Post it sends the
+// choice at once, together with Fields. Without, it is a field of the form around it.
+type chooser struct {
+	Name, Label string
+	Post, CSRF  string
+	Fields      map[string]string
+	OnlyFace    bool // for a card, where a name has no room
+	Groups      []chooserGroup
+}
+
+// chooserGroup has its Label above its options, or none.
+type chooserGroup struct {
+	Label   string
+	Options []chooserOption
+}
+
+type chooserOption struct {
+	Value, Label, Note string
+	Face               template.HTML
+	Current            bool
+}
+
 // rowMenu is what can be done with a thing, behind its "…".
 type rowMenu struct {
 	Name, CSRF string

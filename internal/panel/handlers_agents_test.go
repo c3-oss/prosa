@@ -479,8 +479,8 @@ func TestTheInboxShowsWhatWaits(t *testing.T) {
 	require.Contains(t, page, `href="/agents/runs/r2#changes"`, "it is looked at before anything is merged")
 	require.NotContains(t, page, "Merge")
 	require.NotContains(t, page, "Not here")
-	require.Contains(t, page, `<b class="tag is-on">2</b> <span>need you</span>`)
-	require.Equal(t, "2", getPage(t, p, "/inbox/count"))
+	require.Contains(t, page, `<span class="tag is-on">2</span> <span>need you</span>`)
+	require.Contains(t, getPage(t, p, "/inbox/count"), `href="/inbox"><span class="tag is-on">2</span>`)
 
 	require.Equal(t, http.StatusNoContent, postForm(t, p, "/agents/runs/r1/answer", url.Values{"question": {"7-1"}, "answer-0": {"That"}, "other-0": {""}}, true).Code)
 	require.True(t, f.answered.Allow)
@@ -491,7 +491,8 @@ func TestTheInboxShowsWhatWaits(t *testing.T) {
 	f.runs = nil
 	page = getPage(t, p, "/inbox")
 	require.Contains(t, page, "Nothing needs you")
-	require.Contains(t, page, `href="/inbox" hidden`)
+	require.NotContains(t, page, "top-note")
+	require.Empty(t, strings.TrimSpace(getPage(t, p, "/inbox/count")))
 }
 
 func TestOldRunsThatNeedSomebodyStay(t *testing.T) {

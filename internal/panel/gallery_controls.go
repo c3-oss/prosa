@@ -105,6 +105,19 @@ func galleryControls() []part {
 			},
 		},
 		{
+			ID: "tabs-line", Name: "Tabs with an action", Also: "toolbar, area, sub navigation", Group: group,
+			To:    "move between the pages of an area that share one main action",
+			When:  "Under the title of an area, when each of its pages leads to making the same thing.",
+			Not:   "An action for one page only (page head).",
+			Write: "On a phone the tabs scroll and the action stays.",
+			Hears: "The tabs, then the action.",
+			Examples: []example{
+				{Name: "At rest", Markup: `<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>`, Data: func(l *i18n.Locale) any {
+					return sampleChoices(l, "Overview", "Sessions", "Activity")
+				}},
+			},
+		},
+		{
 			ID: "field", Name: "Text field", Also: "input, form, validation, error", Group: group,
 			To:       "write something short",
 			When:     "For a name, an address or a search. The label stands above it and stays.",
