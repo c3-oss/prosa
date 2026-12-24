@@ -91,6 +91,8 @@
   <summary class="link-btn">{{t "Add a machine"}}</summary>
   <p class="note">{{rich "Install prosa there, log in with `prosa login`, then name the folders that agents may work in:"}}</p>
   <p class="note"><code>{{"prosa runner on ~/code"}}</code></p>
+  <p class="note">{{t "At first agents only look there. To let them change files, run this too:"}}</p>
+  <p class="note"><code>{{"prosa runner on --freedom edit"}}</code></p>
 </details>
 {{end}}
 
@@ -100,6 +102,7 @@
   <ol>
     <li>{{rich "*Choose a machine.* It needs prosa and an agent, such as Claude Code or Codex."}}</li>
     <li>{{rich "*Say where agents may work.* On that machine, run `prosa runner on ~/code` with a folder of your own."}}</li>
+    <li>{{rich "*Let them change files, if you want.* At first agents only look there. To allow more, run `prosa runner on --freedom edit`."}}</li>
     <li>{{rich "*Come back here.* The machine shows up by itself in a few seconds."}}</li>
   </ol>
   <p class="note">{{t "Nothing starts by itself, and an agent only looks until you allow it more. Your machine connects to prosa, so it opens no port."}}</p>

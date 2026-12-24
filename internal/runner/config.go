@@ -30,9 +30,9 @@ type Config struct {
 	Skills []AllowedSkill `json:"skills,omitempty"`
 }
 
-// DefaultConfig allows no folder.
+// DefaultConfig allows no folder, and agents there only look.
 func DefaultConfig() Config {
-	return Config{Freedom: runs.Edit, MaxRunning: 3, MaxCostRun: 5, MaxCostDay: 25}
+	return Config{Freedom: runs.Look, MaxRunning: 3, MaxCostRun: 5, MaxCostDay: 25}
 }
 
 // ConfigPath is the file with what this machine allows.

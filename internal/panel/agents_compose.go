@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"errors"
+	"html/template"
 	"net/url"
 	"path"
 	"slices"
@@ -59,6 +60,7 @@ type optionGroup struct {
 type option struct {
 	Value, Label, Note string
 	Selected, Disabled bool
+	How                template.HTML // what to do about one that is not allowed
 }
 
 // runSource is the session that a run goes on with.
@@ -408,11 +410,29 @@ func freedoms(l *i18n.Locale, agent, where string, m *prosav1.Machine, chosen st
 	}
 	for i := range out {
 		out[i].Selected = out[i].Value == chosen
-		if !runs.Within(out[i].Value, m.MaxFreedom) {
-			out[i].Disabled, out[i].Note = true, l.T("Not allowed on {machine}.", "machine", m.Name)
-		}
+		out[i].allowOn(l, m)
 	}
 	return out
+}
+
+// allowOn turns a freedom off that the machine does not allow, and says how to
+// change that.
+func (o *option) allowOn(l *i18n.Locale, m *prosav1.Machine) {
+	if runs.Within(o.Value, m.MaxFreedom) {
+		return
+	}
+	o.Disabled, o.Note = true, ""
+	o.How = l.Rich("Not allowed on {machine}. To change that, run there: `prosa runner on --freedom {freedom}`", "machine", m.Name, "freedom", o.Value)
+}
+
+// notThere says about the first freedom that a machine does not allow how to get it.
+func notThere(l *i18n.Locale, m *prosav1.Machine) template.HTML {
+	for _, f := range []string{runs.Edit, runs.Full} {
+		if !runs.Within(f, m.MaxFreedom) {
+			return l.Rich("*{freedom}* is not allowed on {machine}. To change that, run there: `prosa runner on --freedom {value}`", "freedom", freedomName(l, f), "machine", m.Name, "value", f)
+		}
+	}
+	return ""
 }
 
 func (c *composer) chooseLimit(want string) {

@@ -80,6 +80,7 @@
     <button class="btn btn-primary" type="submit" title="{{t "Ctrl+Enter"}}">{{t "Send"}}</button>
     <div class="named" role="radiogroup" aria-label="{{t "What it may do // an agent"}}"><span aria-hidden="true">{{t "It may // before: Look, Edit, Full"}}</span><div class="seg">{{range .Reply}}{{if not .Disabled}}<label title="{{.Note}}"><input class="sr-only" type="radio" name="freedom" value="{{.Value}}"{{if .Selected}} checked{{end}}>{{.Label}}</label>{{end}}{{end}}</div></div>
   </div>
+  {{with .NotThere}}<p class="note">{{.}}</p>{{end}}
 </form>
 {{end}}{{end}}
 

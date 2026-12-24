@@ -491,11 +491,11 @@ func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.M
 	}
 	for i := range f.Freedoms {
 		o := &f.Freedoms[i]
-		if m != nil && !runs.Within(o.Value, m.MaxFreedom) {
-			o.Disabled, o.Note = true, l.T("Not allowed on {machine}.", "machine", m.Name)
-			if want == o.Value {
-				want = runs.Look
-			}
+		if m == nil {
+			continue
+		}
+		if o.allowOn(l, m); o.Disabled && want == o.Value {
+			want = runs.Look
 		}
 	}
 	for i := range f.Freedoms {

@@ -32,6 +32,8 @@ func newRunnerCmd() *cobra.Command {
 			"another terminal. It is off until you turn it on, and it only works in folders you name.\n" +
 			"It connects out to your prosa server and opens no port.\n\n" +
 			"  prosa runner on ~/code      turn it on for the projects in ~/code\n" +
+			"  prosa runner on --freedom edit\n" +
+			"                              let agents change files there, and not only look\n" +
 			"  prosa runner                see what this machine allows\n" +
 			"  prosa runner log            see what was started, and by whom\n" +
 			"  prosa runner off            turn it off",
@@ -120,8 +122,9 @@ func newRunnerOnCmd() *cobra.Command {
 		Use:   "on [folder...]",
 		Short: "Turn the runner on, and keep it on",
 		Long: "Turns the runner on for the folders you name, and for the projects inside them. It stays\n" +
-			"on after the machine starts again. Allowing a folder means that you trust what is in it.",
-		Example: "  prosa runner on ~/code\n  prosa runner on ~/code --freedom full --day-limit 10",
+			"on after the machine starts again. Allowing a folder means that you trust what is in it.\n" +
+			"Agents only look there, until you allow more with --freedom.",
+		Example: "  prosa runner on ~/code\n  prosa runner on --freedom edit      agents may change files too\n  prosa runner on ~/code --day-limit 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if _, err := loggedIn(); err != nil {
 				return err
@@ -437,6 +440,9 @@ func printRunner(w io.Writer, c runner.Config, st runner.Status, on bool, agents
 	}
 	fmt.Fprintln(w, "\nLimits")
 	fmt.Fprintf(w, "  freedom   up to %s, %s\n", c.Freedom, freedomOf(c.Freedom, ""))
+	if c.Freedom == runs.Look {
+		fmt.Fprintln(w, "            To let agents change files here: prosa runner on --freedom edit")
+	}
 	fmt.Fprintf(w, "  at once   %d\n", c.MaxRunning)
 	fmt.Fprintf(w, "  spending  %s a start, %s a day\n", dollarsOrNone(c.MaxCostRun), dollarsOrNone(c.MaxCostDay))
 	from := "the panel and this machine"

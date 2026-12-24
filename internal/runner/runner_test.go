@@ -144,7 +144,7 @@ func newLab(t *testing.T, change func(*Config)) *lab {
 	l.git("add", ".")
 	l.git("commit", "-qm", "first")
 	c := DefaultConfig()
-	c.Folders = []string{filepath.Join(root, "code")}
+	c.Folders, c.Freedom = []string{filepath.Join(root, "code")}, runs.Edit
 	if change != nil {
 		change(&c)
 	}
