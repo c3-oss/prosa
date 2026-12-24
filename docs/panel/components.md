@@ -542,19 +542,14 @@ scripts.
 
 `card.html` has the parts of a card, `board.html` the columns and `boards.css` their look.
 
-- `.board-card` is a card in a column: title and number, then why it waits (`.tag`)
-  or what an agent does now (`.run-pulse`), then the [faces](#faces) of its agents,
-  comments and cost. A line without anything to say is left out. The whole card opens
-  it, and the text on it is found by **Find a card**.
-- `.board-grip` opens the columns to move it to. It shows on hover and on focus, and
-  always on a touch screen, where a card is not dragged.
+- `.board-card` is a card in a column. The whole card opens it. `.board-need` says what
+  waits for you, filled in the accent, or in `--bad` when something failed. It is the only
+  filled thing in a column.
+- `.face-pick` has the [faces](#faces) of who is assigned, or a dashed one for nobody. It opens
+  the chooser with several choices, on a card, in an open card and in the form of a new one.
 - While a card is moved, `.is-lifted` marks its place, and with the mouse `.is-ghost`
   follows the pointer. Every step is said in `#board-said` for screen readers.
-- `.board-tile` is a board in a list, with a bar (`.board-bars`) of its columns.
-- `card-needs` is a card in **Needs you** on the Agents page, with its question to
-  answer right there.
-- `.card-seat` is an agent on a card and what it does. `.card-choose` picks who works
-  on it and in which order, as one menu for each agent.
+- `.card-seat` is an agent on a card with what it does, and a menu for its place in the order.
 - A comment is a `.bubble`, as in the [transcript](#transcript). Everything else that
   happened is a `.card-event`, one quiet line.
 
@@ -562,13 +557,15 @@ scripts.
 
 ## Faces
 
-`{{face .Face .RunsOn}}` draws an agent that somebody made: one of twelve drawings
-on one of eight chart colors, with the mark of what it runs on in the corner. Without
-the second value there is no mark. `--face` sets the size, from 20 to 96 px. The name
-always stands beside it, so a face is hidden from screen readers.
+An agent that somebody made is one of twelve drawings on one of eight chart colors, with
+the mark of what it runs on in the corner. It is an avatar like that of a person, and
+follows its rules for size and Shape. The name always stands beside it, or is the name
+of the control that it is in.
 
-- `.crew-draw` and `.crew-colors` choose one. They are radio buttons, so the arrow
+- `crew-who` has the drawing and the color to choose, as radio buttons, so the arrow
   keys move through them.
+- `.switch` turns one thing on or off and saves at once. What was saved is said to a screen
+  reader, and a switch that could not save goes back.
 - `.skill-bring` takes a folder with a file button, or dropped on its sheet.
 
 ---

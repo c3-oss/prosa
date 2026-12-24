@@ -39,7 +39,7 @@ terminal.
 
 And the one before it: **what should be done?** Tasks that live elsewhere lose
 their thread the moment an agent takes them. So each project has a board. A task
-is a card, I give it to one or more agents that I made, and what they did, said
+is a card, I assign it to one or more agents that I made, and what they did, said
 and spent stays on it.
 
 ---

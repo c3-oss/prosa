@@ -26,7 +26,7 @@ agents and models, using which tools, taking how long, costing roughly what.
 It also starts agents. Write what you want in the panel or in a terminal, watch
 the conversation while it happens, answer from your phone, and decide what
 becomes of the changes. See [Running agents](docs/running-agents.md). Or put the tasks
-of a project on a [board](docs/boards.md), and give them to agents of your own.
+of a project on a [board](docs/boards.md), and assign them to agents of your own.
 
 [ci-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/ci.yml?label=ci&logo=github&style=flat-square
 [ci-url]: https://github.com/c3-oss/prosa/actions/workflows/ci.yml

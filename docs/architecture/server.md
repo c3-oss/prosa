@@ -53,7 +53,7 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
 | `RunnerService` | `Poll`, `Report`, `ReportCard` | The machines that they run on. See [runner.md](runner.md) |
-| `BoardsService` | `ListBoards`, `SaveBoard`, `GetBoard`, `ListCards`, `GetCard`, `CreateCard`, `EditCard`, `MoveCard`, `CommentCard`, `GiveCard`, `ControlCard` | Boards and their cards, for people and for the agents on a card. See [boards.md](boards.md) |
+| `BoardsService` | `ListBoards`, `SaveBoard`, `GetBoard`, `ListCards`, `GetCard`, `CreateCard`, `EditCard`, `MoveCard`, `CommentCard`, `GiveCard`, `AssignCard`, `ControlCard`, `RemoveBoard` | Boards and their cards, for people and for the agents on a card. See [boards.md](boards.md) |
 | `AgentsService` | `ListAgents`, `GetAgent`, `SaveAgent`, `RemoveAgent`, `ListSkills`, `GetSkill`, `SaveSkill`, `RemoveSkill` | The agents that people make, and their skills, with every version |
 | `HealthService` | standard gRPC health | Liveness probe |
 

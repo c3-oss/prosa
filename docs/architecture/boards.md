@@ -1,6 +1,6 @@
 # Architecture: boards
 
-A project has a board, a board has cards, and people give cards to agents. For how
+A project has a board, a board has cards, and people assign cards to agents. For how
 to use it, see [boards](../boards.md). How an agent is started and kept inside its
 limits is in [runner](runner.md), and everything there holds here too: a card
 starts agents through the same door.
@@ -19,7 +19,7 @@ starts agents through the same door.
 ## Three promises
 
 1. **Nothing is spent that you did not allow.** Only starting spends money. Moving,
-   writing and giving a card to an agent do not. A person starts a card.
+   writing and assigning a card to an agent do not. A person starts a card.
    Who may be asked there, how much in all and how many turns is on the card.
 2. **You always know how it stands.** While agents work, a card is in In progress.
    When they stop, it goes to Blocked if something waits for you, and to Done if
@@ -54,10 +54,10 @@ or one that is away. The first row that fits counts:
 | somebody was stopped | To do | does not start |
 | everybody is done | Done, or it stays when somebody is next | starts |
 
-Two things hold in every row. **Stop all** ends the order, also when an agent finished at
-that moment. **Full** ends with the work: when nobody works with it and nobody is
-next, the card is back at Edit. Work that is being stopped does not count, and an answer is a
-new request. A card whose changes you throw away goes to To do.
+Two things hold in every row. Stopping the card ends the order, also when an agent finished
+at that moment. **Full access** ends with the work: when nobody works with it and nobody is
+next, the card is back at **Can edit**. Work that is being stopped does not count, and an
+answer is a new request. A card whose changes you discard goes to To do.
 
 An agent may move its card too. It has to say why when it moves it to Blocked. It
 cannot move a card to Done while changes wait for you. A person's move wins: after
@@ -71,6 +71,12 @@ Each agent on a card has a place in the order: it starts **now**, **after** the 
 before it are done, or **when asked**. Later ones wait until everybody is done, and
 do not start while the card waits for you. They keep their place: when you answer the
 one that is stuck, the order goes on after it. Stopping the card ends the order.
+
+**Assigning** is `AssignCard`: one agent on or off, with its place, while the card is locked.
+So two people, or two quick presses, each change only what they meant. An agent that is at
+work or waits for an answer cannot be taken off, and `AssignCard` never starts anybody.
+**Starting** is `ControlCard` with an ID of the request, so a double press starts once. It
+begins where the card got stuck, and can bring new limits along in the same step.
 
 **One copy.** The first agent that may change something gets a worktree of the
 project for the whole card, `prosa/<title>-<board>-<number>`. One agent writes in it at
@@ -124,7 +130,7 @@ next conversation.
 What a run may do is the least of three: the agent's own most, the card's, and the
 machine's. When a person asks for more than the machine allows, it is refused with what to
 change there. What an agent asks for is made to fit. A reply in a conversation can ask for
-less for that turn. **Full** is chosen on
+less for that turn. **Full access** is chosen on
 the card with each start and ends [with the work](#where-a-card-is).
 
 A version has room for connections to MCP servers (`mcp`). It stays empty and is not in
@@ -177,8 +183,8 @@ read and other agents wrote, agents that start agents, and scripts inside skills
 
 Create or change an agent or a skill. Raise a freedom. Change a limit, who is on a
 card, or who may be asked. Edit somebody else's words, or any description. Answer a
-question of an agent. Keep, branch or discard changes. See another board, a session or
-a machine. Remove anything.
+question of an agent. Merge changes, keep them on a branch or discard them. See another
+board, a session or a machine. Remove anything.
 
 ### Who could attack, and what stops them
 
@@ -186,10 +192,10 @@ a machine. Remove anything.
 | --- | --- | --- | --- |
 | Text on a card, in a comment, in a file or on a web page | make an agent do something else | the freedom of the run, and your look at the changes. What others wrote on a card reaches an agent between marks that say who wrote it, and the marks cannot be closed from inside | an agent may believe it, and spend the card's money on it |
 | An agent that was talked into something | flood the board, wake others in a circle | turns and money of the card, 30 comments in a turn, 10 new cards for a card, and the length of each | noise on one board, under its own name |
-| | pass on the bad text to a freer agent | the other one has its own freedom and asks before commands as always | in **Full** nobody asks. So Full is chosen on the card each time |
+| | pass on the bad text to a freer agent | the other one has its own freedom and asks before commands as always | with **Full access** nobody asks. So it is chosen on the card each time |
 | | take the credential and use it later, or elsewhere | it ends with the message, opens one board, and has the rights that the agent has anyway | during the message, a program that the agent starts could write as the agent |
-| | find prosa's own login on the machine | as in runner: the gate and the sandboxes | in **Full**, or in a command that you allow, it can read what you can, and that login can change agents too |
-| A skill | bring a script that runs | a skill with more than text in it runs only after the owner of the machine allowed exactly that content there. A changed one is a new one. In Look and Edit its scripts pass the same gate as any command | text in a skill is a prompt, and has its power |
+| | find prosa's own login on the machine | as in runner: the gate and the sandboxes | with **Full access**, or in a command that you allow, it can read what you can, and that login can change agents too |
+| A skill | bring a script that runs | a skill with more than text in it runs only after the owner of the machine allowed exactly that content there. A changed one is a new one. With Can read and Can edit its scripts pass the same gate as any command | text in a skill is a prompt, and has its power |
 | | write outside of its folder | names are checked by the server and again by the machine: no `..`, no absolute path, no link | |
 | A stolen device token | change an agent that later runs on another machine | every version says who saved it and from where, and the page shows it. Scripts need the machine's say. Starting on another machine needs that machine's say | it can change prompts. `prosa devices revoke` ends it |
 | A server that was taken over | send any prompt and any skill | as in runner, and scripts are refused | as in runner |
@@ -205,6 +211,17 @@ a machine. Remove anything.
 - Two reports about one card are applied one after the other, so the last agent to end
   is the one that finds the card without others.
 
+## Merging
+
+Merging changes the code of a person, so it says what it does and does only that:
+
+- **The branch goes along.** The page names the branch that the project is on, and the order
+  carries that name (`onto`). The machine compares it at the moment of merging. When the
+  project is on another branch by then, nothing is merged and the card says so.
+- **A failed merge leaves everything as it was.** The machine tries it first and undoes the try.
+  The changes stay open for a decision.
+- **The card says "merged" when the machine did it**, and by whom it was decided.
+
 ## Data
 
 Migration `0042_boards`:
@@ -215,11 +232,14 @@ Migration `0042_boards`:
   you, and what the agents changed in all.
 - `card_agents`: who is on a card, in which order, when it starts and its run.
 - `card_notes`: comments, moves and everything else that happened, each with who did it.
-- `card_orders`: keep, branch and discard for a card, until its machine has done them.
+- `card_orders`: merge, branch and discard for a card, until its machine has done them.
 - `agents`, `agent_versions`, `skills`, `skill_versions`. Versions do not change.
 - `runs` names its card, its agent, the version, and the skills it used. `run_messages`
   names the run that asked, and whether the answer wakes it.
 - `run_keys`: the hashes of the credentials.
+
+A board that is deleted stays in the table, and its cards with it. Its project can have a new
+one. Deleting is refused while an agent works there or changes wait for a decision.
 
 A board belongs to the project with the same repository or folder. So there is one kind
 of project, and its page has the board. One that has no folder yet is only a board,

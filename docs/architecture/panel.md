@@ -87,37 +87,38 @@ Routes (current MVP cut), all served from the same mux:
   `/sessions/<id>/turns?before=N` returns earlier turns
 - `GET /projects` — the map of projects and the list by region
 - `GET /projects/<slug>` — one project or folder
-- `GET /boards` — all boards and the form that makes one. `?edit=<board>` changes
-  one, and `?place=<slug>` is the project that a new one is for. `POST` saves it
+- `GET /boards` — goes to the board that was open last, or shows how to begin
+- `GET` and `POST /boards/new` and `/boards/<board>/settings` — the name of a board and where
+  its agents work. `POST /boards/<board>/delete`
 - `GET /boards/<board>` — a board. `?all=yes` shows more than the last 30 cards in
   Done
-- `GET /boards/<board>/<number>` — the board with a card beside it. With HTMX or
+- `GET` and `POST /boards/<board>/new` — a new card, with its agents. `?column=` says where
+- `GET /boards/<board>/<number>` — the board with a card over it. With HTMX or
   `?only=card`, the card alone
-- `POST /boards/<board>/cards` — a new card
-- `POST /boards/<board>/<number>/<action>` — `move`, `edit`, `comment`, `give`,
-  `stop`, `keep`, `branch`, `discard` or `remove`
-- `GET /agents` — what needs you, the form that starts a run, and all runs.
-  `?session=<id>` goes on with a session, `?again=<run>` fills in an earlier run
-  and `?change=<run>` changes a saved one. The form sends along what the
-  machine allowed when it was drawn, and nothing starts if that changed since
-- `GET /agents/settings` — the choices of that form again, after one changed
-- `GET /agents/count` — how many runs need you, for the tab
-- `GET /agents/runs/<id>` — one run
-- `POST /agents/start` and `POST /agents/runs/<id>/<action>` — `reply`, `answer`,
-  `start`, `stop`, `keep`, `branch`, `discard` or `delete`
-- `POST /agents/machines/<id>/forget`
-- `GET /agents/crew` — the agents that people made
-- `GET /agents/crew/new` — the form of a new one. `?from=<starting point>` and
-  `?copy=<id>` fill it in. Nothing is saved before the form is sent
-- `GET /agents/crew/<id>` — the same form with its versions. `?version=<n>` has an
-  earlier one
-- `GET /agents/crew/how` — models, efforts and profiles again, after what the
-  agent runs on changed
-- `POST /agents/crew/new`, `POST /agents/crew/<id>` and `/remove`
-- `GET /agents/skills`, `/agents/skills/new` and `/agents/skills/<name>`, also with
-  `?version=<n>`
-- `POST /agents/skills/new` and `/agents/skills/<name>` — the text of a skill.
-  `/files` takes a folder, `/back` saves an earlier version again, `/remove`
+- `GET` and `POST /boards/<board>/<number>/assign` — the list of agents, and one of them on
+  or off. The answer is the list again. It starts nobody
+- `GET` and `POST /boards/<board>/<number>/edit` and `/limits`
+- `POST /boards/<board>/<number>/<action>` — `start`, `stop`, `move`, `comment`, `keep`,
+  `branch`, `discard` or `remove`
+- `GET /inbox` — what waits for a person, of runs and cards. `/inbox/count` is the count in
+  the bar
+- `GET /agents` — the agents that people made
+- `GET` and `POST /agents/new` — a new one. `?from=<starting point>` and `?copy=<id>` fill it
+  in. `/agents/new/how` has models, efforts and profiles again, after the program changed
+- `GET /agents/<id>` — its cards. `/instructions`, `/skills` and `/settings` show and save one
+  part each, `/assign` gives it a card, and `POST /remove` deletes it. `?version=<n>` has
+  earlier instructions
+- `GET /agents/skills` and `/agents/skills/<name>`, also with `?version=<n>`
+- `GET` and `POST /agents/skills/new` and `/agents/skills/<name>/edit` — the text of a skill.
+  `/files` takes a folder, `/back` saves an earlier version again, and `/remove` deletes it
+- `GET /agents/runs` — all runs, and `/agents/runs/<id>` one of them
+- `GET` and `POST /agents/runs/new` — the form that starts a run. `?session=<id>` goes on with
+  a session, `?again=<run>` fills in an earlier run and `?change=<run>` changes a saved one.
+  The form sends along what the machine allowed when it was drawn, and nothing starts if
+  that changed since. `/agents/runs/settings` has its choices again, after one changed
+- `POST /agents/runs/<id>/<action>` — `reply`, `answer`, `start`, `stop`, `keep`, `branch`,
+  `discard` or `delete`
+- `GET /agents/machines`, `/agents/machines/new` and `POST /agents/machines/<id>/forget`
 - `GET /insights` — one finding per topic
 - `GET /insights/<topic>` — `time`, `spend`, `models`, `tools`,
   `delegation` or `issues`
@@ -343,9 +344,8 @@ Shared by every page:
   transcript.
 - `icons.html` — icons and the marks of the agents.
 - `runs.html` — what the Agents page and a run share.
-- `card.html` — a card in a column, in a list of what needs you, and open with all
-  that happened to it. Also the boards on other pages.
-- `crew_parts.html` — what the pages below Agents share.
+- `card.html` — a card in a column, and open with all that happened to it.
+- `crew_parts.html` — the forms and the lines of the pages about agents.
 
 `trouble.html` is the page for an address that leads nowhere and for a server
 that does not answer.
@@ -353,7 +353,10 @@ that does not answer.
 One per page: `home.html`, `sessions.html`, `projects.html`,
  `place.html` (one project), `insights.html` (the summary
 and every topic), `profiles.html`, `devices.html`,
-`login.html` and `cli_authorize.html`. `settings.html` is the frame of Settings, and each
+`login.html`, `cli_authorize.html`, `inbox.html`, `board.html`, `agent_runs.html`, `run.html`,
+`machines.html`, `crew.html` (all agents), `crew_member.html` (one of them), `skills.html` and
+`skill.html`. The forms have pages of their own: `board_form.html`, `run_new.html`,
+`crew_new.html`, `crew_give.html`, `skill_form.html` and `machine_new.html`. `settings.html` is the frame of Settings, and each
 `settings_<view>.html` a page in it. `transcript_page.html` is the
 fragment with earlier turns.
 
@@ -393,13 +396,13 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   change, each one once. It passes the news on to `agents.js`. It closes the
   stream when the page is left, since a browser allows only a few open
   connections to one host.
-- `agents.js` — keeps the pages of runs and the inbox up to date, sends
-  their forms, and counts the runs that need you.
-- `boards.js` — moves cards by mouse, keys and a menu of columns, shows one column at
-  a time on a phone, and marks the card that is open. A card is where it was put at
+- `agents.js` — keeps the pages of boards, runs and the inbox up to date, sends
+  their forms, and counts what needs you.
+- `boards.js` — moves cards by mouse and keys, drops an agent on a card, shows the cards of one
+  agent, and shows one column at a time on a phone. A card is where it was put at
   once, and goes back when the server refuses.
-- `crew.js` — shows a face while it is chosen, and reads a folder that becomes a
-  skill. Loaded below Agents only.
+- `crew.js` — shows a face while it is chosen, says when a switch was saved, and reads a
+  folder that becomes a skill. Loaded below Agents only.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.
@@ -413,9 +416,14 @@ files draw.
 
 ### Boards
 
-`handlers_boards.go` has the routes, and `board_view.go` turns what the server says
-into what the templates show: columns, why a card waits, who is on it, and what
-happened. An open card uses the slot of the open session, so the board stays beside it.
+`handlers_boards.go` has the board and `handlers_card.go` a card. `board_view.go` and
+`card_view.go` turn what the server says into what the templates show: columns, what a
+card waits for, who is on it, and what happened. An open card uses the slot of the open
+session and lies over the board.
+
+Agents are `handlers_crew.go` with `crew_view.go`, and skills `handlers_skills.go` with
+`skill_view.go`. Each page of an agent saves only its part. The version that was open goes
+along, and when somebody else changed that part since, the page shows both texts.
 
 A `card` in `prosa:news` draws the board and its open card again. Every form also
 works as an ordinary request. A refusal is a `409` with a sentence in the reader's
@@ -439,6 +447,7 @@ keep somebody's work safe meanwhile:
 | `data-grows` | the part only gets what is new at its end |
 | `data-held` | somebody holds something in here, such as a card in the air. The whole `[data-live]` waits |
 | `prosa:letgo` | an event on `document`: it was let go. What waited is drawn now |
+| `prosa:stale` | an event on `document`: another script changed something, so the page asks again |
 
 A form with `data-send` is sent without leaving the page. `data-send="clear"` also gives
 it a name, so that sending it twice is asking once.
@@ -447,9 +456,9 @@ it a name, so that sending it twice is asking once.
 | --- | --- |
 | `data-stay` | the keyboard stays in the field after sending, for the next card |
 | `data-folds` | the `<details>` around the form closes after sending |
-| `data-version` | on an element of the same `[data-part]`: the version that the page shows. After a `409`, a form with a `version` field takes it over, so theirs is above the draft and sending again is meant |
-| `data-sure` | on a button: the question before it does something that cannot be undone |
+| `data-now` | the form is sent when something in it is chosen, such as a switch. After a refusal it goes back to what holds |
 | `prosa:sent` | an event on the form after it was sent, with what was sent in `detail` |
+| `prosa:refused` | the same when it was refused, with the sentence in `detail`. Whoever shows it cancels the event |
 
 ### Markdown rendering
 

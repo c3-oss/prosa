@@ -89,7 +89,7 @@ docs/
 **End user** (you just want to use prosa):
 1. [`../README.md`](../README.md) → [`install.md`](install.md) → [`usage.md`](usage.md).
 2. To start agents from the panel or a terminal: [`running-agents.md`](running-agents.md).
-   To give them cards on a board: [`boards.md`](boards.md).
+   To assign them cards on a board: [`boards.md`](boards.md).
 3. If something looks wrong: [`../TECH_DEBT.md`](../TECH_DEBT.md) and the
    [GitHub issues](https://github.com/c3-oss/prosa/issues).
 
