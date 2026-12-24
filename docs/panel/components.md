@@ -175,6 +175,8 @@ how an action ended.
 | [Calendar blocks](#calendar-blocks) and dates | their size and color are the data |
 | Map tiles and bands | the same |
 | Swatch in a [legend](#charts) | it keeps the series that it colors picked out |
+| Face of an agent over a board | it is the agent, and it shows only its cards or is dragged onto one |
+| Settings of a new agent in one line | the line is a sentence, and the button at its end opens it |
 | Tab bar at the bottom on phones | it is reached by thumb, so it is taller and always in view |
 
 ---

@@ -30,19 +30,19 @@ type cardPage struct {
 	Changes *changesView
 	// Reviewing is while the changes wait for a decision. They come first then.
 	Reviewing bool
-	Seats   []seatLine
-	Start   cardStart
-	AtWork  bool
-	CanStop bool
-	Spent   string
-	Share   int // of the limit, in percent
-	Turns   string
-	Access  string
-	Full    bool
-	Made    []namedLink // cards that agents made from here
-	Talk    []noteLine
-	Ask     *askable   // whom a comment most likely is for
-	Others  []askable  // and who else could get it
+	Seats     []seatLine
+	Start     cardStart
+	AtWork    bool
+	CanStop   bool
+	Spent     string
+	Share     int // of the limit, in percent
+	Turns     string
+	Access    string
+	Full      bool
+	Made      []namedLink // cards that agents made from here
+	Talk      []noteLine
+	Ask       *askable  // whom a comment most likely is for
+	Others    []askable // and who else could get it
 }
 
 type askable struct {
@@ -275,23 +275,23 @@ func limitNeed(l *i18n.Locale, c *prosav1.Card, at string) (title string, acts [
 	default: // several agents share what is left, and a machine has a limit too
 		title = l.T("{agent} used up what it had for this turn", "agent", c.WaitsAgent)
 	}
-	more.Value = fmt.Sprintf("%.2f %d", usd, turns)
+	more.Value = strconv.FormatFloat(usd, 'f', 2, 64) + " " + strconv.Itoa(int(turns))
 	return title, []needAct{more}
 }
 
 // changesView is what agents changed in a copy, with what can be decided about it.
 type changesView struct {
-	URL, CSRF       string
-	Faces           template.HTML
-	Agents          string // who is done
-	Done            int
-	When, WhenFull  string
-	Title           string
-	Lines           lineCount
-	Files           []changeView
-	Can             bool
-	Onto, Where     string // the branch that they go into, and its project
-	Branch          string
+	URL, CSRF        string
+	Faces            template.HTML
+	Agents           string // who is done
+	Done             int
+	When, WhenFull   string
+	Title            string
+	Lines            lineCount
+	Files            []changeView
+	Can              bool
+	Onto, Where      string // the branch that they go into, and its project
+	Branch           string
 	Problem, Settled string
 }
 

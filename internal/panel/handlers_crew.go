@@ -202,7 +202,9 @@ func (p *Panel) handleCrewHow(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) handleMakeAgent(w http.ResponseWriter, r *http.Request) {
 	l, form := langOf(r), r.PostForm
 	a := agentOf(form)
-	again := func(words string) { p.newAgentPage(w, r, a, form.Get("drawn_for"), form.Get("from"), trouble{Text: words}) }
+	again := func(words string) {
+		p.newAgentPage(w, r, a, form.Get("drawn_for"), form.Get("from"), trouble{Text: words})
+	}
 	// Without scripts, or with a quick finger, the choices are still for another one.
 	if form.Get("drawn_for") != a.RunsOn {
 		again(l.T("The settings changed with what you chose. Look at them, then save again."))

@@ -437,7 +437,7 @@ type runPage struct {
 	Say          *runSay
 	Changes      *changesView
 	Reply        []choice
-	Need         *need  // what the agent asks
+	Need         *need // what the agent asks
 	Folder       string
 	Model, Limit string
 	Effort       string

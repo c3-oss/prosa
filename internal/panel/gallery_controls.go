@@ -112,7 +112,7 @@ func galleryControls() []part {
 			Write: "On a phone the tabs scroll and the action stays.",
 			Hears: "The tabs, then the action.",
 			Examples: []example{
-				{Name: "At rest", Markup: `<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>`, Data: func(l *i18n.Locale) any {
+				{Name: "At rest", Markup: `<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary is-short" href="#" data-dialog>{{template "i-plus"}}<span>{{t "New token"}}</span></a></div>`, Data: func(l *i18n.Locale) any {
 					return sampleChoices(l, "Overview", "Sessions", "Activity")
 				}},
 			},

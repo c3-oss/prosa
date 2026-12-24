@@ -431,7 +431,7 @@ func TestChangingTheTextOfASkillKeepsTheRest(t *testing.T) {
 
 	f.refuse = connect.NewError(connect.CodeAborted, errors.New("somebody changed this skill in the meantime. Look at it again before you save"))
 	body := postForm(t, p, "/agents/skills/tide-tables/edit", url.Values{"version": {"1"}, "about": {"Reads tides."}, "body": {"Mine."}}, false).Body.String()
-	require.Contains(t, body, "\nMine.</textarea>")
+	require.Contains(t, body, ">Mine.</textarea>")
 	require.Contains(t, body, "Use it for tides.")
 	require.Contains(t, body, `name="version" value="2"`)
 }

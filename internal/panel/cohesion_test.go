@@ -21,7 +21,7 @@ var controlClasses = []string{"btn", "link-btn", "tab", "input", "top-link"}
 
 // ownControls have a look of their own on purpose. docs/panel/components.md
 // says why.
-var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|answer|cal-|menu-|pick-)`)
+var ownControls = regexp.MustCompile(`class="(bubble-meta|bubble-more|legend-pick|tool-group-summary|tool-entry-summary|thinking-summary|blk|answer|cal-|menu-|pick-|board-face|crew-sum)`)
 
 func readAll(t *testing.T, fsys fs.FS, pattern string) map[string]string {
 	t.Helper()
@@ -73,10 +73,13 @@ var browserDrawn = regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)
 // fileButton is the part for a file field: a button around the real one.
 var fileButton = regexp.MustCompile(`<label class="btn[^>]*><input class="sr-only" type="file"`)
 
+// chooserList is the list of a chooser, which select.js draws.
+var chooserList = regexp.MustCompile(`data-find\{\{if \.Many\}\} multiple`)
+
 func TestTheSiteDrawsItsOwnFields(t *testing.T) {
 	t.Parallel()
 	for name, html := range readAll(t, templates.FS, "*.html") {
-		require.Empty(t, browserDrawn.FindString(fileButton.ReplaceAllString(html, "")), name)
+		require.Empty(t, browserDrawn.FindString(chooserList.ReplaceAllString(fileButton.ReplaceAllString(html, ""), "")), name)
 	}
 	asks := regexp.MustCompile(`(^|[^\w.])(window\.)?(confirm|alert|prompt)\(`)
 	for name, js := range readAll(t, assets.FS, "*.js") {

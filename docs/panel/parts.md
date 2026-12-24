@@ -249,7 +249,7 @@ No screen has it yet.
 
 ```html
 {{/* At rest */}}
-<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>
+<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary is-short" href="#" data-dialog>{{template "i-plus"}}<span>{{t "New token"}}</span></a></div>
 ```
 
 ### Text field

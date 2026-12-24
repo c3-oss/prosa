@@ -44,7 +44,7 @@
       {{if .Agents}}<div class="field"><span id="card-who">{{t "Assignees"}}</span>
         <a class="face-pick" href="#card-agents" role="button" data-chooser="form" aria-labelledby="card-who" aria-haspopup="dialog">{{range .Faces}}<span class="face-one"><input type="hidden" name="agent" value="{{.ID}}">{{.Face}}</span>{{end}}<span class="face-add">{{template "i-plus"}}</span></a>
         <template id="card-agents">{{template "chooser" .Agents}}</template>
-        <noscript><select class="input" name="agent" multiple aria-labelledby="card-who">{{range .Agents.Groups}}{{range .Options}}<option value="{{.Value}}">{{.Label}}</option>{{end}}{{end}}</select></noscript></div>{{end}}
+        <noscript>{{range .Agents.Groups}}{{range .Options}}<label class="tick"><input type="checkbox" name="agent" value="{{.Value}}"><span>{{.Label}}</span></label>{{end}}{{end}}</noscript></div>{{end}}
       <div class="field"><span>{{t "Status"}}</span>{{template "pick-one" (list "column" (t "Status") .Columns)}}</div>
     </div>
     <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Create"}}</button>

@@ -33,7 +33,9 @@
   // --- a skill that goes on or off ----------------------------------------------------
   document.addEventListener('prosa:sent', ev => {
     const said = ev.target.matches('.skill-list form') && document.getElementById('switch-said');
-    if (said) said.textContent = ev.detail.get('on') ? t('Saved. {skill} is on.', { skill: ev.target.dataset.name }) : t('Saved. {skill} is off.', { skill: ev.target.dataset.name });
+    if (!said) return;
+    const on = ev.detail.has('on');
+    said.textContent = on ? t('Saved. {skill} is on.', { skill: ev.target.dataset.name }) : t('Saved. {skill} is off.', { skill: ev.target.dataset.name });
   });
 
   // --- a folder ------------------------------------------------------------------------

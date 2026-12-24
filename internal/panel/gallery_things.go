@@ -116,7 +116,7 @@ func galleryThings() []part {
 			},
 		},
 		{
-			ID: "chooser", Name: "Chooser", Also: "combobox, people picker, assign, assignee, search, popover", Group: forms, Defines: []string{"chooser", "chooser-list", "chooser-several"}, Scripted: []string{"pick-face", "turn", "pick-said"},
+			ID: "chooser", Name: "Chooser", Also: "combobox, people picker, assign, assignee, search, popover", Group: forms, Defines: []string{"chooser", "chooser-list", "chooser-several", "assignees"}, Scripted: []string{"pick-face", "turn", "pick-said"},
 			To:    "find people, teams or agents by name",
 			When:  "To assign or to hand over. It has the face and the name, and a search over names and notes.",
 			Not:   "A few words without faces (dropdown).",

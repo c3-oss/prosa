@@ -15,7 +15,7 @@
       <label class="field"><span>{{t "Instructions // of a skill or an agent"}}</span>
         <textarea class="input" name="prompt" rows="12" placeholder="{{t "What it does, what it leaves alone, and how it ends"}}">{{"\n"}}{{.Prompt}}</textarea></label>
       <details class="crew-rest"{{if .Refused.Text}} open{{end}}>
-        <summary><span>{{range $i, $one := .Sum}}{{if $i}} · {{end}}{{$one}}{{end}}</span><span class="link-btn">{{t "Change // the settings of an agent"}}</span></summary>
+        <summary class="crew-sum"><span>{{range $i, $one := .Sum}}{{if $i}} · {{end}}{{$one}}{{end}}</span><span class="link-btn">{{t "Change // the settings of an agent"}}</span></summary>
         {{template "crew-how" .How}}
         {{if .Skills}}<fieldset class="ticks"><legend>{{t "Skills"}}</legend>{{range .Skills}}<label class="tick"><input type="checkbox" name="skill" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><b>{{.Label}}</b> <small>{{.Note}}</small></span></label>{{end}}</fieldset>{{end}}
       </details>
