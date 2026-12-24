@@ -50,7 +50,7 @@ of these with their states, at `/design`. The view types are in
 
 ```html
 {{/* Side by side */}}
-<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}</div>
+<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
 {{/* check */}}
 {{template "i-check"}}
 {{/* chevron */}}
@@ -71,6 +71,32 @@ of these with their states, at `/design`. The view types are in
 {{template "i-calendar"}}
 {{/* pencil */}}
 {{template "i-pencil"}}
+{{/* more */}}
+{{template "i-more"}}
+{{/* plus */}}
+{{template "i-plus"}}
+{{/* look */}}
+{{template "i-look"}}
+{{/* key */}}
+{{template "i-key"}}
+{{/* person */}}
+{{template "i-person"}}
+{{/* people */}}
+{{template "i-people"}}
+{{/* org */}}
+{{template "i-org"}}
+{{/* lock */}}
+{{template "i-lock"}}
+{{/* clock */}}
+{{template "i-clock"}}
+{{/* disk */}}
+{{template "i-disk"}}
+{{/* eye */}}
+{{template "i-eye"}}
+{{/* sliders */}}
+{{template "i-sliders"}}
+{{/* leave */}}
+{{template "i-leave"}}
 ```
 
 ### Words
@@ -453,6 +479,215 @@ No screen has it yet.
 </div>
 ```
 
+## Forms
+
+| To | Use |
+| --- | --- |
+| make or change one thing | [Form in a dialog](#form-in-a-dialog) |
+| ask for a value that the server checks | [Field of a form](#field-of-a-form) |
+| do something in two to four steps | [Stages](#stages) |
+| change one thing that stays | [Setting](#setting) |
+
+### Form in a dialog
+
+- **Use it:** For a few fields. A button on the page says what it makes and leads to the form. With its data-dialog the form comes over the page. Without scripts, and in a new tab, it is a page.
+- **Also called:** modal, create, new, edit, rename, invite
+- **Not for:** A yes or no (question). A form that is always open inside a list.
+- **Write it:** The page of the form holds one .form with the title first. dialog.js fetches it, sends its form, and follows a redirect. An answer with a .form in it takes the place of the last one, so what went wrong has to be inside, which is how problems, a next step and a text to copy once arrive. Answer 422 with what was typed when a value is wrong. data-close closes it, and data-after is where to go then. is-wide gives it more room.
+- **Keys:** Tab stays inside the dialog; Enter sends the form; Esc closes it, and the focus is back on the button.
+- **Heard:** “Dialog” and its title, then the field with the focus.
+
+```html
+{{/* The button that opens it */}}
+<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a>
+{{/* The form */}}
+<section class="form">
+  <h1>{{t "New token"}}</h1>
+  <p>{{t "Let another program read your analytics. A token cannot change anything."}}</p>
+  <form method="post" action="#">
+    {{template "form-field" .}}
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Create token"}}</button><a class="btn btn-quiet" href="#" data-close>{{t "Cancel"}}</a></div>
+  </form>
+</section>
+{{/* The answer comes in its place */}}
+<section class="form" data-after="#">
+  <h1>{{t "Copy your new token"}}</h1>
+  <p>{{t "It is not shown again."}}</p>
+  {{template "copy" .}}
+  <div class="btn-row"><a class="btn btn-primary" href="#" data-close>{{t "Done"}}</a></div>
+</section>
+{{/* Wide */}}
+<section class="form is-wide">
+  <h1>{{t "Settings"}}</h1>
+  {{template "stages" (list (t "Settings") .)}}
+</section>
+```
+
+### Field of a form
+
+- **Use it:** In every form that can come back with a problem. It ties the hint and the problem to the field.
+- **Also called:** input, select, label, hint, server error
+- **Not for:** A row of filters (filter row).
+- **Write it:** Dot is a formField. Choices make it a dropdown, Kind is the type of the input or "long". Fields are required unless Optional.
+- **Heard:** The label, the hint, and “invalid” with the problem.
+
+```html
+{{/* With a hint */}}
+{{template "form-field" .}}
+```
+
+### Stages
+
+No screen has it yet.
+
+- **Use it:** At the top of a form that is too long for one screen, or where a step takes time.
+- **Also called:** wizard, stepper, onboarding, progress
+- **Not for:** One screen that fits. Going to the previous or next of many (steps).
+- **Write it:** Takes (list name []stage). newStages(1, …) opens the second. A URL on a stage that is done leads back to it. Where it is narrow only the open one keeps its words.
+- **Heard:** A list with its name, “done” before what is done, and “current step”.
+
+```html
+{{/* At the start */}}
+{{template "stages" (list (t "Settings") .)}}
+{{/* On a phone */}}
+<div style="width: 320px">{{template "stages" (list (t "Settings") .)}}</div>
+```
+
+### Setting
+
+- **Use it:** In Settings: what it is on the left, its control on the right, several on one sheet. A choice saves at once.
+- **Also called:** preference, row, option
+- **Not for:** Making something new (form in a dialog).
+- **Write it:** The &lt;p&gt; is one line, and only where the name does not say it. Alpine's setting() saves a choice and says so in the role="status".
+- **Heard:** The control with its aria-label, and “Saved” after a change.
+
+```html
+{{/* Several on a sheet */}}
+<section class="sheet">
+  <div class="setting">
+    <div class="setting-about"><h3>{{t "Time window"}}</h3><p>{{t "What each page shows until you choose another window there."}}</p></div>
+    {{template "pick-one" (list "window" (t "Default window") .)}}
+  </div>
+  <form class="setting" method="post" action="#">
+    <div class="setting-about"><h3>{{t "Reset preferences"}}</h3></div>
+    <button class="btn btn-danger" type="submit">{{t "Reset"}}</button>
+  </form>
+</section>
+```
+
+## People and things
+
+| To | Use |
+| --- | --- |
+| recognize somebody at a glance | [Avatar](#avatar) |
+| show who is in it without a list | [Stack of avatars](#stack-of-avatars) |
+| see who or what there is, and act on one | [Table of things](#table-of-things) |
+| keep the rare actions of a row out of sight | [Row menu](#row-menu) |
+| begin where nothing was made yet | [Blank page](#blank-page) |
+
+### Avatar
+
+- **Use it:** Before the name of a person, a team, an organization or an agent. The color comes from the name, so it is the same everywhere.
+- **Also called:** profile picture, initials, face, team, organization
+- **Not for:** Without the name nearby, except in a stack or in the top bar.
+- **Write it:** avatar takes the kind and the name, then is-small, is-large or the agent that runs behind an agent with a name of its own. In Go it is avatar("person", name). "icon" draws a thing without a face.
+- **Heard:** Nothing. The name beside it is read.
+
+```html
+{{/* A person */}}
+{{avatar "person" .}} {{.}}
+{{/* A team */}}
+{{avatar "team" .}} {{.}}
+{{/* An organization */}}
+{{avatar "org" .}} {{.}}
+{{/* An agent */}}
+{{avatar "agent" .}} {{displayAgent .}}
+{{/* An agent with a name */}}
+{{avatar "agent" . "codex"}} {{.}}
+{{/* A thing */}}
+{{avatar "icon" "key"}} {{t "App tokens"}}
+{{/* Small */}}
+{{avatar "person" . "is-small"}} {{.}}
+{{/* Large */}}
+{{avatar "person" . "is-large"}}
+{{/* The eight colors */}}
+{{range .}}{{avatar "person" .}} {{end}}
+```
+
+### Stack of avatars
+
+No screen has it yet.
+
+- **Use it:** In a row or on a card, where the names are one step away.
+- **Also called:** avatar group, assignees, members
+- **Not for:** Where people need the names (table of things).
+- **Write it:** Dot is a faces. newFaces(label, all, 3) shows three and counts the rest, and never writes “+1”.
+- **Heard:** The label and every name.
+
+```html
+{{/* Three */}}
+{{template "faces" .}}
+{{/* On a sheet */}}
+<div class="sheet">{{template "faces" .}}</div>
+```
+
+### Table of things
+
+- **Use it:** For people, teams, tokens, agents. The name leads to the page of the thing, if it has one, and the whole row with it. Two or three short columns, then the menu.
+- **Also called:** members, teams, tokens, list, rows, admin
+- **Not for:** Numbers to compare (table). Sessions and projects, which have lists of their own.
+- **Write it:** A thing has a Face, a Name, and maybe a URL, a Note below it, and a Tag that says what is not usual. On a narrow screen the columns become a second line, with data-name before the value. With more than ten rows, put a find box above the table. One single action is a button in .things-end instead of a menu.
+- **Heard:** A table with its heads. Each row starts with the name.
+
+```html
+{{/* Rows with a menu */}}
+<div class="sheet things">
+  <table>
+    <thead><tr><th>{{t "Name"}}</th><th>{{t "Sessions"}}</th><th>{{t "Last used"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>{{range .}}<tr>
+      <th scope="row">{{template "thing" .Row}}</th>
+      <td data-name="{{t "Sessions"}}">{{.Sessions}}</td>
+      <td data-name="{{t "Last used"}}">{{.Used}}</td>
+      <td class="things-end">{{template "row-menu" .Menu}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+</div>
+{{/* To find one */}}
+<div class="sheet things">
+  <input class="input input-find" type="search" data-find-in="#members tbody" placeholder="{{t "Find a project"}}" aria-label="{{t "Find a project"}}" autocomplete="off">
+  <table id="members"><tbody>{{range .}}<tr data-find="{{.Row.Name}}"><th scope="row">{{template "thing" .Row}}</th><td>{{.Used}}</td></tr>{{end}}</tbody></table>
+</div>
+```
+
+### Row menu
+
+No screen has it yet.
+
+- **Use it:** At the end of a row, and beside the title of the page of that thing, for two actions or more.
+- **Also called:** actions, kebab, overflow, more, dots
+- **Not for:** The main action of a page (button). One single action, which can be a button.
+- **Write it:** Dot is a rowMenu. An item leads to a URL, in a dialog with Dialog, or sends Fields to Post after the question in Confirm. What cannot be undone is Danger and comes last.
+- **Keys:** Enter or Space opens it; Esc closes it.
+- **Heard:** “Actions for” and the name, then each action.
+
+```html
+{{/* Closed */}}
+{{template "row-menu" .}}
+```
+
+### Blank page
+
+- **Use it:** In place of a table of things that has no rows. The main action of the page moves here from the title.
+- **Also called:** empty state, zero state, first use, onboarding
+- **Not for:** A search or a filter without results (empty).
+- **Write it:** Dot is a blank. The title says what is missing, one sentence says what it is good for, and the button makes the first one.
+- **Heard:** “Heading level 2”, the sentence and the button.
+
+```html
+{{/* With its first step */}}
+{{template "blank" .}}
+```
+
 ## Page
 
 | To | Use |
@@ -466,15 +701,25 @@ No screen has it yet.
 
 ### Page head
 
-- **Use it:** At the top of every page: one h1 that is a sentence or a name, then the filter row.
+- **Use it:** At the top of every page: one h1 that is a sentence or a name, the main action of the page at its end, then the filter row or the tabs.
 - **Also called:** title, header
 - **Not for:** A part of a page (sheet head).
-- **Write it:** Give the title room for two lines. A .head-line puts something small on the same line.
+- **Write it:** Give the title room for two lines. A .head-line puts something small on the same line, and .head-action at its end. A .head-note is one short line, only where the title does not say it.
 - **Heard:** “Heading level 1”. The skip link lands just before it.
 
 ```html
 {{/* A title */}}
 <header class="head"><h1>{{t "Settings"}}</h1></header>
+{{/* With its main action */}}
+<header class="head">
+  <div class="head-line"><h1>{{t "App tokens"}}</h1><a class="btn btn-primary head-action" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>
+  <p class="head-note">{{t "Let another program read your analytics. A token cannot change anything."}}</p>
+</header>
+{{/* The page of one thing, with tabs */}}
+<header class="head">
+  <div class="head-line">{{avatar "person" .Name "is-large"}}<h1>{{.Name}}</h1><a class="btn head-action" href="#">{{template "i-pencil"}}{{t "Rename"}}</a>{{template "row-menu" .Menu}}</div>
+  {{template "tabs" (list .Name .Views)}}
+</header>
 {{/* With a choice beside it */}}
 <header class="head">
   <div class="head-line"><h1>{{n .Count "{n} session|{n} sessions"}}</h1>{{template "choices" (list (t "Show the work as") .Views)}}</div>
@@ -535,6 +780,8 @@ No screen has it yet.
 <p class="notice" role="status">{{t "Device updated."}}</p>
 {{/* It did not */}}
 <p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>
+{{/* In a form */}}
+{{template "went-wrong" .}}
 {{/* With what the server answered */}}
 <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="#">{{t "Try again"}}</a></p>{{template "reason" .}}</div>
 ```

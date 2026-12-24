@@ -450,7 +450,7 @@ func TestLooseTextIsFound(t *testing.T) {
 func TestTemplatesHoldNoLooseText(t *testing.T) {
 	t.Parallel()
 	eachTemplate(t, func(name string, tree *parse.Tree) {
-		if strings.HasSuffix(name, "-class") || strings.HasPrefix(name, "gallery") { // documentation, in English
+		if strings.HasSuffix(name, "-class") || strings.HasSuffix(name, "-attrs") || strings.HasPrefix(name, "gallery") { // documentation, in English
 			return
 		}
 		var b strings.Builder
@@ -561,7 +561,7 @@ func silentCall(call *ast.CallExpr) bool {
 
 // Names of keys, classes, models and headers.
 var sameInCode = []string{
-	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told",
+	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",

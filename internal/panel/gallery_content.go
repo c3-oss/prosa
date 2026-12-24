@@ -14,12 +14,22 @@ func galleryContent() []part {
 		{
 			ID: "page-head", Name: "Page head", Also: "title, header", Group: page,
 			To:    "say what a page is about",
-			When:  "At the top of every page: one h1 that is a sentence or a name, then the filter row.",
+			When:  "At the top of every page: one h1 that is a sentence or a name, the main action of the page at its end, then the filter row or the tabs.",
 			Not:   "A part of a page (sheet head).",
-			Write: "Give the title room for two lines. A .head-line puts something small on the same line.",
+			Write: "Give the title room for two lines. A .head-line puts something small on the same line, and .head-action at its end. A .head-note is one short line, only where the title does not say it.",
 			Hears: "“Heading level 1”. The skip link lands just before it.",
 			Examples: []example{
 				{Name: "A title", Markup: `<header class="head"><h1>{{t "Settings"}}</h1></header>`},
+				{Name: "With its main action", Markup: `<header class="head">
+  <div class="head-line"><h1>{{t "App tokens"}}</h1><a class="btn btn-primary head-action" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>
+  <p class="head-note">{{t "Let another program read your analytics. A token cannot change anything."}}</p>
+</header>`},
+				{Name: "The page of one thing, with tabs", Markup: `<header class="head">
+  <div class="head-line">{{avatar "person" .Name "is-large"}}<h1>{{.Name}}</h1><a class="btn head-action" href="#">{{template "i-pencil"}}{{t "Rename"}}</a>{{template "row-menu" .Menu}}</div>
+  {{template "tabs" (list .Name .Views)}}
+</header>`, Data: func(l *i18n.Locale) any {
+					return data{"Name": "Marlow Reyes", "Menu": sampleMenu(l, "Marlow Reyes"), "Views": sampleChoices(l, "Overview", "Sessions", "Activity")}
+				}},
 				{Name: "With a choice beside it", Markup: `<header class="head">
   <div class="head-line"><h1>{{n .Count "{n} session|{n} sessions"}}</h1>{{template "choices" (list (t "Show the work as") .Views)}}</div>
 </header>`, Data: func(l *i18n.Locale) any {
@@ -60,7 +70,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason"}, Scripted: []string{"failure"},
+			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason", "went-wrong"}, Scripted: []string{"failure"},
 			To:    "say how something ended",
 			When:  "After an action, or where a part did not load. It says what happened and what to do. What a program answered is folded below it.",
 			Not:   "Advice that is always there (note), or a problem with one field (text field).",
@@ -69,6 +79,9 @@ func galleryContent() []part {
 			Examples: []example{
 				{Name: "It worked", Markup: `<p class="notice" role="status">{{t "Device updated."}}</p>`},
 				{Name: "It did not", Markup: `<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>`},
+				{Name: "In a form", Note: "Between the title and the first field. Empty when nothing went wrong.", Markup: `{{template "went-wrong" .}}`, Data: func(l *i18n.Locale) any {
+					return trouble{Text: l.T("The token was not created. Try again."), Reason: "rpc error: code = Unavailable desc = connection refused"}
+				}},
 				{Name: "With what the server answered", Markup: `<div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="#">{{t "Try again"}}</a></p>{{template "reason" .}}</div>`, Data: always("rpc error: code = Unavailable desc = connection refused")},
 			},
 		},

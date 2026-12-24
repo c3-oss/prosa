@@ -32,8 +32,8 @@
     } catch { return false; }
   };
 
-  // An address below Settings answers a form, and must not get the form again.
-  window.loadAgain = () => (location.pathname.startsWith('/settings/') ? location.replace('/settings') : location.reload());
+  // A page below Settings may answer a form, which must not be sent again.
+  window.loadAgain = () => (location.pathname.startsWith('/settings/') ? location.replace(location.pathname + location.search) : location.reload());
 
   document.addEventListener('htmx:historyCacheMissLoad', ev => {
     if (ev.detail.xhr.getResponseHeader('Content-Language') !== root.lang) loadAgain();

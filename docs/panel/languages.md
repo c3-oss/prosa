@@ -144,6 +144,8 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | punch card | a semana, hora a hora | la semana, hora a hora |
 | left open | deixada aberta; "em aberto" beside a name | abierta; "sin cerrar" beside a name |
 | app token | token de acesso | token de acceso |
+| appearance | aparência | apariencia |
+| account | conta | cuenta |
 | revoke | revogar | revocar |
 | run (of an agent) | execução | ejecución |
 | machine | máquina | máquina |

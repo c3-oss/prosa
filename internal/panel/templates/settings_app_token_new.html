@@ -1,0 +1,20 @@
+{{define "setting"}}
+{{if .Secret}}
+<section class="form" data-after="/settings/app-tokens">
+  <h1>{{t "Copy your new token"}}</h1>
+  <p>{{t "It is not shown again."}}</p>
+  {{template "copy" .Secret}}
+  <div class="btn-row"><a class="btn btn-primary" href="/settings/app-tokens" data-close>{{t "Done"}}</a></div>
+</section>
+{{else}}
+<section class="form">
+  <h1>{{t "New token"}}</h1>
+  {{template "went-wrong" .Refused}}
+  <form method="post" action="/settings/app-tokens/new">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "form-field" .Name}}
+    <div class="btn-row"><button class="btn btn-primary" type="submit">{{t "Create token"}}</button><a class="btn btn-quiet" href="/settings/app-tokens" data-close>{{t "Cancel"}}</a></div>
+  </form>
+</section>
+{{end}}
+{{end}}

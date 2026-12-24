@@ -131,7 +131,11 @@ does:
 | write an amount | number field | `<input class="input" type="number">` |
 | take a text elsewhere | text to copy | `copy` |
 | offer two or three actions together | button row | `.btn-row` |
-| pick the language | cards with the name of each in itself | `.language-options` in Settings, `.gate-languages` links on the login page |
+| pick the language on the login page | links with the name of each in itself | `.gate-languages` |
+| make or change one thing | a form in a dialog | `.form` on a page of its own, opened by a link with `data-dialog` |
+| ask for a value that the server checks | field of a form | `form-field` |
+| change one thing that stays | setting | `.setting` on a sheet |
+| keep the rare actions of a row out of sight | row menu | `row-menu` |
 
 Three states look the same everywhere: the pointer darkens the surface, the
 current segment is filled with the text color, and focus is a 2 px ring in the
@@ -151,6 +155,12 @@ longer than in English.
 A form says what is wrong below the field, and the message goes once the value is
 right. A question names the thing and what happens to it, repeats the words of the
 button, and starts on **Cancel**.
+
+A form in a dialog is a page first. `dialog.js` fetches that page, shows its `.form`
+over the one that is open, and sends it. The server answers as it does without
+scripts: a redirect when it is done, status 422 with the same form when a value is
+wrong, or another `.form` for the next step. What was typed stays, and the problem
+stands by its field.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -176,7 +186,7 @@ height on every page. Blocks are 16 px apart, and sections 32 px.
 | Class | Lays out |
 | --- | --- |
 | `.page` | the column of content and its margins |
-| `.head` | the title with the filter row below |
+| `.head` | the title with the filter row or the tabs below. `.head-action` is the main action at its end, and `.head-note` one short line |
 | `.stack` | sheets one under the other |
 | `.pair` | two sheets side by side |
 | `.with-aside` | content with short lists on the right |
@@ -194,11 +204,21 @@ These templates fill it:
 | `bars` | a ranked list with a bar and a value per row |
 | `legend` | the names and totals of a chart's series |
 | `side-item` | an entry of a list beside the content |
+| `avatar` | a person, a team, an organization or an agent, in a color made from the name |
+| `faces` | a stack of avatars |
+| `thing` | the name of a row in `.things`, the table for people, teams and tokens |
+| `blank` | what a page is for before the first thing is made, with the button that makes it |
+| `stages` | the two to four steps of something |
+| `went-wrong` | that something was not done, inside the form or above the page |
 | `sessions-list`, `dated-sessions` | sessions, one per line. The second adds the date and the project |
 | `projects-list` | projects, one per line, by their sessions. It is made of `project-head` and `project-row`, and `project-sorts` is a head whose names sort them |
 | `repo` | the link to a repository |
 | `nothing` | why a page is empty and how to widen it |
 | `reason` | what a program answered, folded below a notice |
+
+An avatar takes one of the eight chart colors, mixed like the land of a theme
+(`--land-mix`) so that its letters stay readable. People are round in Round
+(`--radius-face`). Region colors stay with projects.
 
 Two headers stand apart. A project's page and an open session are about one
 place, so their header is filled with the project's color.

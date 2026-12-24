@@ -121,6 +121,59 @@ const flows = {
     await other.is('Log out works', `location.pathname === '/login'`);
     await other.close();
   },
+  async 'the account menu'(p, [width]) {
+    await p.open('/settings');
+    const menu = width > 760 ? '.me' : '.nav-more';
+    await p.click(menu + ' > summary');
+    await p.is('it says who is logged in and leads to Settings', `['.me-who', 'a[href="/settings"]', 'form[action="/logout"]'].every(one => document.querySelector('${menu} ' + one).checkVisibility())`);
+    await p.press('Escape');
+    await p.is('Escape closes it and goes back to the button', `!document.querySelector('${menu}').open && document.activeElement.matches('${menu} > summary')`);
+  },
+  async 'the list of Settings'(p, [width]) {
+    await p.open('/settings');
+    const list = `document.querySelector('.settings-list').checkVisibility()`, page = `document.querySelector('.settings-page').checkVisibility()`;
+    await p.is(width > 760 ? 'the list has its first page beside it' : 'the list stands alone on a phone', `${list} && ${page} === ${width > 760}`);
+    await Promise.all([p.loaded(), p.click('.settings-list a[href="/settings/account"]')]);
+    await p.is('an entry opens', `${page} && ${list} === ${width > 760}`);
+    if (width > 760) return;
+    await Promise.all([p.loaded(), p.click('.settings-back')]);
+    await p.is('and leads back to the list', `${list} && !${page}`);
+  },
+  async 'a form in a dialog'(p) {
+    const open = 'main a[data-dialog]', box = `document.querySelector('.form-dialog')`;
+    await p.open('/settings/app-tokens');
+    await p.click(open);
+    await p.is('it opens on its field', `${box}.open && document.activeElement.matches('.form-dialog input[name="name"]')`);
+    await p.write('  ');
+    await p.press('Enter');
+    await p.is('the server says what is wrong, and what was typed stays', `document.activeElement.ariaInvalid === 'true' && document.activeElement.value === '  ' && ${box}.querySelector('.problem').textContent`);
+    await p.write('x');
+    await p.is('the problem goes while somebody writes', `!${box}.querySelector('.problem')`);
+    await p.run(`window.real = fetch; window.fetch = () => Promise.reject(new Error('away'))`);
+    await p.press('Enter');
+    await p.is('without a connection the form is still there and says so', `${box}.querySelector('.notice[role=alert]') && ${box}.querySelector('input[name="name"]').value.includes('x')`);
+    await p.press('Escape');
+    await p.is('Escape closes it and goes back to the button', `!${box} && document.activeElement.matches('${open}')`);
+    // Answers of a made-up server: a list, then a text to copy that leads elsewhere.
+    await p.run(`window.answers = ['<section class="form"><h1>One</h1><form method="post" action="/x"><select class="input" name="a" aria-label="A"><option>1</option><option>2</option></select><button class="btn">Go</button></form></section>', '<section class="form" data-after="/settings/account"><h1>Two</h1></section>'];
+      window.fetch = async () => new Response('<div id="main">' + answers.shift() + '</div>')`);
+    await p.click(open);
+    await p.click('.form-dialog .pick-open');
+    await p.press('ArrowDown');
+    await p.press('Enter');
+    await p.is('a dropdown works above it', `${box}.querySelector('select').value === '2'`);
+    await p.click('.form-dialog .btn:not(.pick-open)');
+    await p.is('the next answer takes its place, with the focus on its title', `${box}.querySelector('h1').textContent === 'Two' && document.activeElement.matches('h1')`);
+    await Promise.all([p.loaded(), p.press('Escape')]);
+    await p.is('and closing it goes on', `location.pathname === '/settings/account'`);
+  },
+  async 'the menu of a row'(p) {
+    await p.open('/design/row-menu');
+    await p.click('.gal-box .row-menu > summary');
+    await p.is('it opens over what is below', `document.querySelector('.gal-box .row-menu').open`);
+    await p.press('Escape');
+    await p.is('Escape closes it and goes back to the button', `!document.querySelector('.gal-box .row-menu').open && document.activeElement.matches('.row-menu > summary')`);
+  },
   async 'finding a part'(p) {
     await p.open('/design');
     const shown = `[...document.querySelectorAll('.gal-tile')].filter(one => one.checkVisibility()).map(one => one.querySelector('h3 a').textContent).join()`;
