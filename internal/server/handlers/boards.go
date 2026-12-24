@@ -209,6 +209,38 @@ func (h *BoardsHandler) SaveBoard(ctx context.Context, req *connect.Request[pros
 	return connect.NewResponse(&prosav1.SaveBoardResponse{Board: b}), nil
 }
 
+func (h *BoardsHandler) RemoveBoard(ctx context.Context, req *connect.Request[prosav1.RemoveBoardRequest]) (*connect.Response[prosav1.RemoveBoardResponse], error) {
+	if _, err := h.person(ctx, req.Msg.AskedBy); err != nil {
+		return nil, err
+	}
+	err := h.begin(ctx, func(tx pgx.Tx) error {
+		// The cards first, in the order that everybody uses, so that nobody starts one meanwhile.
+		if _, err := tx.Exec(ctx, `SELECT id FROM cards WHERE board_id = $1 AND removed_at IS NULL ORDER BY id FOR UPDATE`, req.Msg.Id); err != nil {
+			return err
+		}
+		b, err := h.board(ctx, tx, req.Msg.Id)
+		if err != nil {
+			return err
+		}
+		if b.Working > 0 {
+			return refused("agents are at work on this board. Stop them first")
+		}
+		var open int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM cards WHERE board_id = $1 AND removed_at IS NULL AND (review = 'open' OR settling <> '')`, b.Id).Scan(&open); err != nil {
+			return err
+		}
+		if open > 0 {
+			return refused("changes on this board wait for a decision. Merge them or discard them first")
+		}
+		_, err = tx.Exec(ctx, `UPDATE boards SET removed_at = NOW() WHERE id = $1`, b.Id)
+		return err
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.RemoveBoardResponse{}), nil
+}
+
 // onlyBoard refuses a second board for one place. It would be two projects that
 // look like one.
 func onlyBoard(ctx context.Context, tx pgx.Tx, id, remote, device, folder string) error {

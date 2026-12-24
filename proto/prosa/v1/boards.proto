@@ -29,9 +29,16 @@ service BoardsService {
   rpc MoveCard(MoveCardRequest) returns (MoveCardResponse);
   // CommentCard writes on a card, and may ask an agent. (agents)
   rpc CommentCard(CommentCardRequest) returns (CommentCardResponse);
+  // RemoveBoard takes a board away with its cards. Nobody may be at work there,
+  // and no changes may wait for a decision.
+  rpc RemoveBoard(RemoveBoardRequest) returns (RemoveBoardResponse);
+  // AssignCard puts one agent on a card or takes it off, whoever else is there.
+  // It starts nothing.
+  rpc AssignCard(AssignCardRequest) returns (AssignCardResponse);
   // GiveCard says who is on a card, with its limits, and may start them.
   rpc GiveCard(GiveCardRequest) returns (GiveCardResponse);
-  // ControlCard stops the agents of a card, settles its changes, or removes it.
+  // ControlCard starts or stops the agents of a card, settles its changes, or
+  // removes it.
   rpc ControlCard(ControlCardRequest) returns (ControlCardResponse);
 }
 
@@ -299,6 +306,26 @@ message CommentCardResponse {
   string note = 3;
 }
 
+message RemoveBoardRequest {
+  string id = 1;
+  string asked_by = 2;
+}
+
+message RemoveBoardResponse {}
+
+message AssignCardRequest {
+  CardRef card = 1;
+  // An ID, or a name.
+  string agent = 2;
+  // On the card or not, so that asking twice is asking once.
+  bool on = 3;
+  string asked_by = 4;
+}
+
+message AssignCardResponse {
+  Card card = 1;
+}
+
 message GiveCardRequest {
   CardRef card = 1;
   // Everybody on the card, in their order.
@@ -323,9 +350,14 @@ message GiveCardResponse {
 
 message ControlCardRequest {
   CardRef card = 1;
-  // "stop", "keep", "branch", "discard" or "remove".
+  // "start", "stop", "keep", "branch", "discard" or "remove". A start is for those
+  // on the card who have not begun, in their order, or for everybody again.
   string action = 2;
   string asked_by = 3;
+  // The same one starts once.
+  string request_id = 4;
+  // For "keep", as in ControlRunRequest.
+  string onto = 5;
 }
 
 message ControlCardResponse {

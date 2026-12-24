@@ -56,6 +56,12 @@ const (
 	// BoardsServiceCommentCardProcedure is the fully-qualified name of the BoardsService's CommentCard
 	// RPC.
 	BoardsServiceCommentCardProcedure = "/prosa.v1.BoardsService/CommentCard"
+	// BoardsServiceRemoveBoardProcedure is the fully-qualified name of the BoardsService's RemoveBoard
+	// RPC.
+	BoardsServiceRemoveBoardProcedure = "/prosa.v1.BoardsService/RemoveBoard"
+	// BoardsServiceAssignCardProcedure is the fully-qualified name of the BoardsService's AssignCard
+	// RPC.
+	BoardsServiceAssignCardProcedure = "/prosa.v1.BoardsService/AssignCard"
 	// BoardsServiceGiveCardProcedure is the fully-qualified name of the BoardsService's GiveCard RPC.
 	BoardsServiceGiveCardProcedure = "/prosa.v1.BoardsService/GiveCard"
 	// BoardsServiceControlCardProcedure is the fully-qualified name of the BoardsService's ControlCard
@@ -102,9 +108,16 @@ type BoardsServiceClient interface {
 	MoveCard(context.Context, *connect.Request[v1.MoveCardRequest]) (*connect.Response[v1.MoveCardResponse], error)
 	// CommentCard writes on a card, and may ask an agent. (agents)
 	CommentCard(context.Context, *connect.Request[v1.CommentCardRequest]) (*connect.Response[v1.CommentCardResponse], error)
+	// RemoveBoard takes a board away with its cards. Nobody may be at work there,
+	// and no changes may wait for a decision.
+	RemoveBoard(context.Context, *connect.Request[v1.RemoveBoardRequest]) (*connect.Response[v1.RemoveBoardResponse], error)
+	// AssignCard puts one agent on a card or takes it off, whoever else is there.
+	// It starts nothing.
+	AssignCard(context.Context, *connect.Request[v1.AssignCardRequest]) (*connect.Response[v1.AssignCardResponse], error)
 	// GiveCard says who is on a card, with its limits, and may start them.
 	GiveCard(context.Context, *connect.Request[v1.GiveCardRequest]) (*connect.Response[v1.GiveCardResponse], error)
-	// ControlCard stops the agents of a card, settles its changes, or removes it.
+	// ControlCard starts or stops the agents of a card, settles its changes, or
+	// removes it.
 	ControlCard(context.Context, *connect.Request[v1.ControlCardRequest]) (*connect.Response[v1.ControlCardResponse], error)
 }
 
@@ -173,6 +186,18 @@ func NewBoardsServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(boardsServiceMethods.ByName("CommentCard")),
 			connect.WithClientOptions(opts...),
 		),
+		removeBoard: connect.NewClient[v1.RemoveBoardRequest, v1.RemoveBoardResponse](
+			httpClient,
+			baseURL+BoardsServiceRemoveBoardProcedure,
+			connect.WithSchema(boardsServiceMethods.ByName("RemoveBoard")),
+			connect.WithClientOptions(opts...),
+		),
+		assignCard: connect.NewClient[v1.AssignCardRequest, v1.AssignCardResponse](
+			httpClient,
+			baseURL+BoardsServiceAssignCardProcedure,
+			connect.WithSchema(boardsServiceMethods.ByName("AssignCard")),
+			connect.WithClientOptions(opts...),
+		),
 		giveCard: connect.NewClient[v1.GiveCardRequest, v1.GiveCardResponse](
 			httpClient,
 			baseURL+BoardsServiceGiveCardProcedure,
@@ -199,6 +224,8 @@ type boardsServiceClient struct {
 	editCard    *connect.Client[v1.EditCardRequest, v1.EditCardResponse]
 	moveCard    *connect.Client[v1.MoveCardRequest, v1.MoveCardResponse]
 	commentCard *connect.Client[v1.CommentCardRequest, v1.CommentCardResponse]
+	removeBoard *connect.Client[v1.RemoveBoardRequest, v1.RemoveBoardResponse]
+	assignCard  *connect.Client[v1.AssignCardRequest, v1.AssignCardResponse]
 	giveCard    *connect.Client[v1.GiveCardRequest, v1.GiveCardResponse]
 	controlCard *connect.Client[v1.ControlCardRequest, v1.ControlCardResponse]
 }
@@ -248,6 +275,16 @@ func (c *boardsServiceClient) CommentCard(ctx context.Context, req *connect.Requ
 	return c.commentCard.CallUnary(ctx, req)
 }
 
+// RemoveBoard calls prosa.v1.BoardsService.RemoveBoard.
+func (c *boardsServiceClient) RemoveBoard(ctx context.Context, req *connect.Request[v1.RemoveBoardRequest]) (*connect.Response[v1.RemoveBoardResponse], error) {
+	return c.removeBoard.CallUnary(ctx, req)
+}
+
+// AssignCard calls prosa.v1.BoardsService.AssignCard.
+func (c *boardsServiceClient) AssignCard(ctx context.Context, req *connect.Request[v1.AssignCardRequest]) (*connect.Response[v1.AssignCardResponse], error) {
+	return c.assignCard.CallUnary(ctx, req)
+}
+
 // GiveCard calls prosa.v1.BoardsService.GiveCard.
 func (c *boardsServiceClient) GiveCard(ctx context.Context, req *connect.Request[v1.GiveCardRequest]) (*connect.Response[v1.GiveCardResponse], error) {
 	return c.giveCard.CallUnary(ctx, req)
@@ -277,9 +314,16 @@ type BoardsServiceHandler interface {
 	MoveCard(context.Context, *connect.Request[v1.MoveCardRequest]) (*connect.Response[v1.MoveCardResponse], error)
 	// CommentCard writes on a card, and may ask an agent. (agents)
 	CommentCard(context.Context, *connect.Request[v1.CommentCardRequest]) (*connect.Response[v1.CommentCardResponse], error)
+	// RemoveBoard takes a board away with its cards. Nobody may be at work there,
+	// and no changes may wait for a decision.
+	RemoveBoard(context.Context, *connect.Request[v1.RemoveBoardRequest]) (*connect.Response[v1.RemoveBoardResponse], error)
+	// AssignCard puts one agent on a card or takes it off, whoever else is there.
+	// It starts nothing.
+	AssignCard(context.Context, *connect.Request[v1.AssignCardRequest]) (*connect.Response[v1.AssignCardResponse], error)
 	// GiveCard says who is on a card, with its limits, and may start them.
 	GiveCard(context.Context, *connect.Request[v1.GiveCardRequest]) (*connect.Response[v1.GiveCardResponse], error)
-	// ControlCard stops the agents of a card, settles its changes, or removes it.
+	// ControlCard starts or stops the agents of a card, settles its changes, or
+	// removes it.
 	ControlCard(context.Context, *connect.Request[v1.ControlCardRequest]) (*connect.Response[v1.ControlCardResponse], error)
 }
 
@@ -344,6 +388,18 @@ func NewBoardsServiceHandler(svc BoardsServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(boardsServiceMethods.ByName("CommentCard")),
 		connect.WithHandlerOptions(opts...),
 	)
+	boardsServiceRemoveBoardHandler := connect.NewUnaryHandler(
+		BoardsServiceRemoveBoardProcedure,
+		svc.RemoveBoard,
+		connect.WithSchema(boardsServiceMethods.ByName("RemoveBoard")),
+		connect.WithHandlerOptions(opts...),
+	)
+	boardsServiceAssignCardHandler := connect.NewUnaryHandler(
+		BoardsServiceAssignCardProcedure,
+		svc.AssignCard,
+		connect.WithSchema(boardsServiceMethods.ByName("AssignCard")),
+		connect.WithHandlerOptions(opts...),
+	)
 	boardsServiceGiveCardHandler := connect.NewUnaryHandler(
 		BoardsServiceGiveCardProcedure,
 		svc.GiveCard,
@@ -376,6 +432,10 @@ func NewBoardsServiceHandler(svc BoardsServiceHandler, opts ...connect.HandlerOp
 			boardsServiceMoveCardHandler.ServeHTTP(w, r)
 		case BoardsServiceCommentCardProcedure:
 			boardsServiceCommentCardHandler.ServeHTTP(w, r)
+		case BoardsServiceRemoveBoardProcedure:
+			boardsServiceRemoveBoardHandler.ServeHTTP(w, r)
+		case BoardsServiceAssignCardProcedure:
+			boardsServiceAssignCardHandler.ServeHTTP(w, r)
 		case BoardsServiceGiveCardProcedure:
 			boardsServiceGiveCardHandler.ServeHTTP(w, r)
 		case BoardsServiceControlCardProcedure:
@@ -423,6 +483,14 @@ func (UnimplementedBoardsServiceHandler) MoveCard(context.Context, *connect.Requ
 
 func (UnimplementedBoardsServiceHandler) CommentCard(context.Context, *connect.Request[v1.CommentCardRequest]) (*connect.Response[v1.CommentCardResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.BoardsService.CommentCard is not implemented"))
+}
+
+func (UnimplementedBoardsServiceHandler) RemoveBoard(context.Context, *connect.Request[v1.RemoveBoardRequest]) (*connect.Response[v1.RemoveBoardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.BoardsService.RemoveBoard is not implemented"))
+}
+
+func (UnimplementedBoardsServiceHandler) AssignCard(context.Context, *connect.Request[v1.AssignCardRequest]) (*connect.Response[v1.AssignCardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.BoardsService.AssignCard is not implemented"))
 }
 
 func (UnimplementedBoardsServiceHandler) GiveCard(context.Context, *connect.Request[v1.GiveCardRequest]) (*connect.Response[v1.GiveCardResponse], error) {

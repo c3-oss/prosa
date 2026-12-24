@@ -149,6 +149,7 @@ CREATE TABLE card_orders (
   card_id    BIGINT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
   device_id  TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
   kind       TEXT NOT NULL CHECK (kind IN ('keep', 'branch', 'discard')),
+  onto       TEXT NOT NULL DEFAULT '',
   asked_by   TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   done_at    TIMESTAMPTZ

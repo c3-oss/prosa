@@ -260,7 +260,7 @@ func (h *BoardsHandler) GiveCard(ctx context.Context, req *connect.Request[prosa
 			return err
 		}
 		if msg.Start {
-			if err := h.startCard(ctx, tx, id, now, who, msg.RequestId); err != nil {
+			if err := h.startCard(ctx, tx, id, now, nil, who, msg.RequestId); err != nil {
 				return err
 			}
 		}
@@ -315,7 +315,9 @@ func atWork(state string) bool {
 	return state == runs.Queued || state == runs.Running || state == runs.Waiting
 }
 
-func (h *BoardsHandler) startCard(ctx context.Context, tx pgx.Tx, id int64, now []*made, who actor, request string) error {
+// startCard starts those in now. names are all that this start is for, and without
+// them it is for everybody on the card.
+func (h *BoardsHandler) startCard(ctx context.Context, tx pgx.Tx, id int64, now []*made, names []string, who actor, request string) error {
 	c, err := h.card(ctx, tx, id)
 	if err != nil {
 		return err
@@ -329,9 +331,10 @@ func (h *BoardsHandler) startCard(ctx context.Context, tx pgx.Tx, id int64, now 
 	if err := h.goes(ctx, tx, id); err != nil {
 		return err
 	}
-	names := []string{}
-	for _, a := range c.Agents {
-		names = append(names, a.Name)
+	if names == nil {
+		for _, a := range c.Agents {
+			names = append(names, a.Name)
+		}
 	}
 	if _, err := note(ctx, tx, id, "started", who, "", noteData{Names: names}, request); err != nil {
 		return err
@@ -371,6 +374,147 @@ func (h *RunsHandler) goes(ctx context.Context, tx pgx.Tx, id int64) error {
 func endOrder(ctx context.Context, tx pgx.Tx, id int64) error {
 	_, err := tx.Exec(ctx, `UPDATE card_agents SET waits = FALSE WHERE card_id = $1`, id)
 	return err
+}
+
+// AssignCard changes one seat, so that two people who assign at the same time do
+// not undo each other.
+func (h *BoardsHandler) AssignCard(ctx context.Context, req *connect.Request[prosav1.AssignCardRequest]) (*connect.Response[prosav1.AssignCardResponse], error) {
+	msg := req.Msg
+	who, err := h.person(ctx, msg.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	id, err := h.cardID(ctx, msg.Card, who)
+	if err != nil {
+		return nil, err
+	}
+	err = h.begin(ctx, func(tx pgx.Tx) error {
+		if err := lockCard(ctx, tx, id); err != nil {
+			return err
+		}
+		c, err := h.card(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == msg.Agent || s.Name == msg.Agent })
+		switch {
+		case msg.On == (at >= 0):
+			return nil
+		case msg.On:
+			err = h.sitDown(ctx, tx, c, msg.Agent)
+		default:
+			err = h.getUp(ctx, tx, c, c.Agents[at])
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cards SET updated_at = NOW() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return tellCard(ctx, tx, c.BoardId, c.Number)
+	})
+	if err != nil {
+		return nil, internal(err)
+	}
+	c, err := h.card(ctx, h.pool, id)
+	if err != nil {
+		return nil, internal(err)
+	}
+	return connect.NewResponse(&prosav1.AssignCardResponse{Card: c.Card}), nil
+}
+
+// sitDown puts an agent behind the others of a card. The first one starts now.
+func (h *BoardsHandler) sitDown(ctx context.Context, tx pgx.Tx, c *card, agent string) error {
+	a, err := madeAgent(ctx, tx, agent)
+	if err != nil {
+		return err
+	}
+	if len(c.Agents) >= boards.MaxAgents {
+		return refused("a card has room for %d agents", boards.MaxAgents)
+	}
+	starts := boards.StartsNow
+	if slices.ContainsFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.Starts == boards.StartsNow }) {
+		starts = boards.StartsAfter
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO card_agents(card_id, agent_id, position, starts)
+		SELECT $1, $2, COALESCE(MAX(position), -1) + 1, $3 FROM card_agents WHERE card_id = $1
+		ON CONFLICT (card_id, agent_id) DO NOTHING
+	`, c.id, a.id, starts)
+	return err
+}
+
+func (h *BoardsHandler) getUp(ctx context.Context, tx pgx.Tx, c *card, s *prosav1.CardAgent) error {
+	if atWork(s.State) {
+		return refused("%s is at work on this card. Stop it first", s.Name)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM card_agents WHERE card_id = $1 AND agent_id = $2`, c.id, s.AgentId); err != nil {
+		return err
+	}
+	// Somebody has to be the first one.
+	if _, err := tx.Exec(ctx, `
+		UPDATE card_agents SET starts = 'now' WHERE card_id = $1
+		  AND NOT EXISTS (SELECT 1 FROM card_agents WHERE card_id = $1 AND starts = 'now')
+		  AND position = (SELECT MIN(position) FROM card_agents WHERE card_id = $1 AND starts = 'after')
+	`, c.id); err != nil {
+		return err
+	}
+	return h.rule(ctx, tx, c.id)
+}
+
+// startAgain starts a card as it is: those who have not begun, in their order, or
+// everybody when all have.
+func (h *BoardsHandler) startAgain(ctx context.Context, tx pgx.Tx, c *card, who actor, request string) error {
+	if request != "" {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM card_notes WHERE request_id = $1`, request).Scan(&n); err != nil || n > 0 {
+			return err
+		}
+	}
+	if c.active {
+		return refused("agents are at work on this card already")
+	}
+	list := seatsWhere(c, func(s *prosav1.CardAgent) bool { return s.RunId == "" && s.Starts != boards.StartsAsked })
+	if len(list) == 0 {
+		list = seatsWhere(c, func(s *prosav1.CardAgent) bool { return s.Starts != boards.StartsAsked })
+	}
+	if len(list) == 0 {
+		list = c.Agents
+	}
+	if len(list) == 0 {
+		return refused("assign an agent to this card first")
+	}
+	var (
+		now   []*made
+		names []string
+		rest  = []string{}
+	)
+	first := slices.ContainsFunc(list, func(s *prosav1.CardAgent) bool { return s.Starts == boards.StartsNow })
+	for i, s := range list {
+		names = append(names, s.Name)
+		if s.Starts != boards.StartsNow && (first || i > 0) {
+			rest = append(rest, s.AgentId)
+			continue
+		}
+		a, err := madeAgent(ctx, tx, s.AgentId)
+		if err != nil {
+			return err
+		}
+		now = append(now, a)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE card_agents SET waits = agent_id = ANY($2) WHERE card_id = $1`, c.id, rest); err != nil {
+		return err
+	}
+	return h.startCard(ctx, tx, c.id, now, names, who, request)
+}
+
+func seatsWhere(c *card, is func(*prosav1.CardAgent) bool) (out []*prosav1.CardAgent) {
+	for _, s := range c.Agents {
+		if is(s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (h *BoardsHandler) CommentCard(ctx context.Context, req *connect.Request[prosav1.CommentCardRequest]) (*connect.Response[prosav1.CommentCardResponse], error) {
@@ -540,21 +684,23 @@ func (h *BoardsHandler) ControlCard(ctx context.Context, req *connect.Request[pr
 			return err
 		}
 		switch msg.Action {
+		case runs.OrderStart:
+			err = h.startAgain(ctx, tx, c, who, msg.RequestId)
 		case "stop":
 			err = h.stopCard(ctx, tx, c, who)
 		case runs.OrderKeep, runs.OrderBranch, runs.OrderDiscard:
-			err = h.settleCard(ctx, tx, c, msg.Action, who)
+			err = h.settleCard(ctx, tx, c, msg.Action, msg.Onto, who)
 		case "remove":
 			switch {
 			case c.active:
 				return refused("agents are at work on this card. Stop them first")
 			case c.Review == runs.ReviewOpen || c.Settling != "":
-				return refused("the changes of this card wait for a decision. Keep them or throw them away first")
+				return refused("the changes of this card wait for a decision. Merge them or discard them first")
 			}
 			removed = true
 			_, err = tx.Exec(ctx, `UPDATE cards SET removed_at = NOW(), live = FALSE WHERE id = $1`, id)
 		default:
-			return invalid("a card can be stopped, kept, branched, discarded or removed")
+			return invalid("a card can be started, stopped, kept, branched, discarded or removed")
 		}
 		if err != nil {
 			return err
@@ -628,7 +774,7 @@ func (h *BoardsHandler) stopCard(ctx context.Context, tx pgx.Tx, c *card, who ac
 	return h.rule(ctx, tx, c.id)
 }
 
-func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, action string, who actor) error {
+func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, action, onto string, who actor) error {
 	switch {
 	case c.active:
 		return refused("wait until the agents are done, or stop them first")
@@ -655,7 +801,7 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	if err := who.mayUse(m); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, asked_by) VALUES ($1, $2, $3, $4)`, c.id, device, action, who.by); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO card_orders(card_id, device_id, kind, onto, asked_by) VALUES ($1, $2, $3, $4, $5)`, c.id, device, action, onto, who.by); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cards SET settling = $2, problem = '', live = FALSE, updated_at = NOW() WHERE id = $1`, c.id, action); err != nil {
@@ -1378,7 +1524,7 @@ func (h *RunnerHandler) changesElsewhere(ctx context.Context, tx pgx.Tx, id int6
 // cardControls are the decisions about cards that a machine has not done yet.
 func (h *RunnerHandler) cardControls(ctx context.Context, tx pgx.Tx, device string, out *[]*prosav1.RunOrder) error {
 	rows, err := tx.Query(ctx, `
-		SELECT o.id, o.kind, o.asked_by, c.board_id, c.number, c.title, c.branch FROM card_orders o JOIN cards c ON c.id = o.card_id
+		SELECT o.id, o.kind, o.onto, o.asked_by, c.board_id, c.number, c.title, c.branch FROM card_orders o JOIN cards c ON c.id = o.card_id
 		WHERE o.device_id = $1 AND o.done_at IS NULL ORDER BY o.id
 	`, device)
 	if err != nil {
@@ -1391,7 +1537,7 @@ func (h *RunnerHandler) cardControls(ctx context.Context, tx pgx.Tx, device stri
 			number int32
 			o      = &prosav1.RunOrder{Card: &prosav1.CardWork{}}
 		)
-		err := row.Scan(&id, &o.Kind, &o.AskedBy, &board, &number, &o.Card.Title, &o.Card.Branch)
+		err := row.Scan(&id, &o.Kind, &o.Onto, &o.AskedBy, &board, &number, &o.Card.Title, &o.Card.Branch)
 		o.Key, o.Card.Card = fmt.Sprintf("c%d", id), boards.Ref(board, number)
 		return o, err
 	})

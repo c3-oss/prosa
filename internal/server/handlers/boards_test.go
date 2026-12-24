@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +181,145 @@ func TestACardFromStartToDone(t *testing.T) {
 	require.Equal(t, boards.Done, l.read(ref).Card.Column)
 }
 
+func (l *boardLab) assign(ref *prosav1.CardRef, agent string, on bool) error {
+	_, err := l.boards.AssignCard(l.ctx, connect.NewRequest(&prosav1.AssignCardRequest{Card: ref, Agent: agent, On: on, AskedBy: "Marlow"}))
+	return err
+}
+
+func (l *boardLab) press(ref *prosav1.CardRef, action, request string) error {
+	_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: action, AskedBy: "Marlow", RequestId: request}))
+	return err
+}
+
+// seats are the agents of a card in their order, with when they start.
+func (l *boardLab) seats(ref *prosav1.CardRef) (out []string) {
+	l.t.Helper()
+	for _, a := range l.read(ref).Card.Agents {
+		out = append(out, a.Name+" "+a.Starts)
+	}
+	return out
+}
+
+func TestAssigningChangesOneSeat(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	require.NoError(t, l.assign(ref, l.builder.Id, true))
+	require.NoError(t, l.assign(ref, "Reviewer", true))
+	require.NoError(t, l.assign(ref, "Reviewer", true), "asking twice is asking once")
+	require.Equal(t, []string{"Builder now", "Reviewer after"}, l.seats(ref))
+	require.Empty(t, l.poll(t), "it starts nothing")
+
+	require.NoError(t, l.assign(ref, "Builder", false))
+	require.Equal(t, []string{"Reviewer now"}, l.seats(ref), "somebody is the first one")
+	require.NoError(t, l.assign(ref, "Builder", false))
+	require.NoError(t, l.assign(ref, "Builder", true))
+	require.Equal(t, []string{"Reviewer now", "Builder after"}, l.seats(ref))
+	require.Error(t, l.assign(ref, "Nobody", true))
+
+	// Two windows and quick presses: everybody who was put there last stays.
+	crew := []string{"Builder", "Reviewer", "Scout"}
+	for range 3 {
+		crew = append(crew, l.agent(fmt.Sprintf("Helper %d", len(crew)), runs.Edit).Name)
+	}
+	var all sync.WaitGroup
+	for _, name := range crew {
+		all.Go(func() {
+			for i := range 5 {
+				if err := l.assign(ref, name, i%2 == 0); err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
+		})
+	}
+	all.Wait()
+	card := l.read(ref).Card
+	require.Len(t, card.Agents, len(crew))
+	first := 0
+	for _, a := range card.Agents {
+		if a.Starts == boards.StartsNow {
+			first++
+		}
+	}
+	require.Equal(t, 1, first, "one of them is the first")
+	require.Equal(t, boards.StartsNow, card.Agents[0].Starts)
+}
+
+func TestAStartIsForThoseWhoHaveNotBegun(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	require.ErrorContains(t, l.press(ref, "start", "a"), "assign an agent")
+	require.NoError(t, l.assign(ref, "Builder", true))
+	require.NoError(t, l.assign(ref, "Reviewer", true))
+
+	// A double press, and another window.
+	var all sync.WaitGroup
+	var starts, no atomic.Int32
+	for _, request := range []string{"b", "b", "b", "c", "d"} {
+		all.Go(func() {
+			if l.press(ref, "start", request) == nil {
+				starts.Add(1)
+			} else {
+				no.Add(1)
+			}
+		})
+	}
+	all.Wait()
+	require.EqualValues(t, 5, starts.Load()+no.Load())
+	o := l.start()
+	require.Equal(t, "Builder", o.Run.AgentName)
+	require.Empty(t, l.poll(t), "it started once")
+	require.True(t, l.read(ref).Card.Agents[1].Waits)
+	var notes int
+	require.NoError(t, l.pool.QueryRow(l.ctx, `SELECT COUNT(*) FROM card_notes WHERE kind = 'started'`).Scan(&notes))
+	require.Equal(t, 1, notes)
+
+	require.ErrorContains(t, l.assign(ref, "Builder", false), "Builder is at work on this card. Stop it first")
+	require.NoError(t, l.assign(ref, "Reviewer", false), "it has not begun")
+	require.NoError(t, l.assign(ref, "Scout", true))
+	require.False(t, l.read(ref).Card.Agents[1].Waits, "a person starts whoever comes later")
+	l.ends(o, runs.Done, "I am done", 0.5)
+	require.Empty(t, l.poll(t))
+
+	require.NoError(t, l.press(ref, "start", "e"))
+	o = l.start()
+	require.Equal(t, "Scout", o.Run.AgentName, "Builder has begun before")
+	l.ends(o, runs.Done, "Me too", 0.1)
+	require.Empty(t, l.poll(t))
+
+	require.NoError(t, l.press(ref, "start", "f"))
+	o = l.start()
+	require.Equal(t, "Builder", o.Run.AgentName, "and now everybody again")
+	l.ends(o, runs.Done, "Again", 0.1)
+	require.Equal(t, "Scout", l.start().Run.AgentName)
+}
+
+func TestABoardIsRemovedWhenNothingIsOpen(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	remove := func() error {
+		_, err := l.boards.RemoveBoard(l.ctx, connect.NewRequest(&prosav1.RemoveBoardRequest{Id: "shop", AskedBy: "Marlow"}))
+		return err
+	}
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	require.ErrorContains(t, remove(), "agents are at work")
+	l.changed(ref, runs.ReviewOpen, "")
+	l.ends(o, runs.Done, "I am done", 0.5)
+	require.ErrorContains(t, remove(), "wait for a decision")
+
+	_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: "keep", AskedBy: "Marlow", Onto: "main"}))
+	require.NoError(t, err)
+	keep := l.poll(t)
+	require.Equal(t, "main", keep[0].Onto, "the machine hears which branch the person saw")
+	l.poll(t, keep[0].Key)
+	l.changed(ref, runs.ReviewKept, "")
+	require.NoError(t, remove())
+	list, err := l.boards.ListBoards(l.ctx, connect.NewRequest(&prosav1.ListBoardsRequest{}))
+	require.NoError(t, err)
+	require.Empty(t, list.Msg.Boards)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(remove()))
+}
+
 func TestAnAgentReachesOnlyItsBoard(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("One")
@@ -210,6 +350,14 @@ func TestAnAgentReachesOnlyItsBoard(t *testing.T) {
 		},
 		"give a card": func() error {
 			_, err := b.GiveCard(l.ctx, connect.NewRequest(&prosav1.GiveCardRequest{Card: ref}))
+			return err
+		},
+		"assign": func() error {
+			_, err := b.AssignCard(l.ctx, connect.NewRequest(&prosav1.AssignCardRequest{Card: ref, Agent: "Scout", On: true}))
+			return err
+		},
+		"remove a board": func() error {
+			_, err := b.RemoveBoard(l.ctx, connect.NewRequest(&prosav1.RemoveBoardRequest{Id: "shop"}))
 			return err
 		},
 		"settle": func() error {
