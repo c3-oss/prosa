@@ -79,7 +79,10 @@ html.is-waiting::before {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-left: auto;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 0;
+  margin-left: 18px;
   font-size: var(--text-sm);
 }
 
@@ -94,6 +97,23 @@ html.is-waiting::before {
 
 .top-link:is(:hover, [aria-current]) {
   color: var(--text-1);
+  text-decoration: underline;
+}
+
+/* What waits for them. */
+.top-note {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: var(--control);
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.top-note:hover {
   text-decoration: underline;
 }
 
@@ -138,13 +158,33 @@ html.is-waiting::before {
   display: none;
 }
 
+.top-search {
+  flex: 0 1 210px;
+  min-width: 110px;
+}
+
 .top-search .input {
-  width: 210px;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 960px) {
   .top-search {
     display: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .nav-more-pop .nav-desk {
+    display: none;
+  }
+}
+
+/* Beside many pages only its number has room. */
+@media (min-width: 761px) and (max-width: 900px) {
+  .top-note > span:last-child {
+    position: absolute;
+    right: 0;
+    clip-path: inset(50%);
   }
 }
 
@@ -227,7 +267,7 @@ html.is-waiting::before {
     color: var(--bg-elev-1);
   }
 
-  .nav .nav-second {
+  .nav > :is(.nav-second, .nav-desk) {
     display: none;
   }
 
