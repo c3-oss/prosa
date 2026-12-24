@@ -15,7 +15,8 @@ Two rules come before everything else:
 A backend stores bytes under a key. `Backend` has seven methods: `Prepare`, `Put`,
 `Create` (only if there is none), `Open` (whole or a range), `Size`, `Remove` and
 `Close`. A file shows up whole or not at all, and what is wrong comes back as a
-`Problem`: a sentence that says what happened and one that says what to do.
+`Problem`: a sentence that says what happened and one that says what to do. The clouds
+have `List` too, which tells the names and sizes of many files in one answer.
 
 | Kind | How |
 | --- | --- |
@@ -31,7 +32,7 @@ mounted folder.
 
 `conformance_test.go` holds one set of tests, and every backend passes it against a
 real server or an emulator: whole reads and ranges, large files, overwriting,
-removing, missing files, a write that breaks off, two writers, odd names, wrong
+removing, missing files, lists of several pages, a write that breaks off, two writers, odd names, wrong
 credentials, a full disk. `just test-storage` starts what it needs.
 
 ## Place
@@ -116,6 +117,12 @@ A place that sends nothing for a minute in the middle of a file, or takes nothin
 while a file is sent to it, is given up and counts as one that does not answer. Closing a
 file has a minute too.
 
+**Room.** A folder knows its free space. `Outlook` divides it by the pace at which files
+grew in the last 90 days, once there are 30 days to go by. The place for new files is almost
+full when that room ends within 30 days, or when less than 256 MB is free. The panel says so
+on Storage and on Home. Disks that stay small and quiet cause no warning, and no cloud tells
+its room.
+
 ## Compression
 
 A packed file is a row of zstd frames with 256 KB of the original each, and a table
@@ -158,7 +165,9 @@ note its new file, which may be in use.
 ## Jobs
 
 A move, a check and the removal of old copies are rows in `storage_jobs`. One runs
-at a time. Whoever holds its lease works on it: a server, or the command line while
+at a time. A move and a removal end a check that runs, because they read what they need
+themselves, and a check of everything ends one that reads less. What such a check has found
+stays. Anything else has to wait its turn. Whoever holds its lease works on it: a server, or the command line while
 it follows the job. When that process dies, the next one goes on 15 seconds later.
 
 **Move** sends new files to the target first, then goes over every session whose
@@ -171,18 +180,51 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
 4. removes the old copy, if that was asked. One that could not be removed is counted in
    `kept_files` and stays for Clean.
 
-**Check** reads every file, or only looks at sizes. One that is missing or damaged, or
-that cannot be read, is repaired from an old copy when a good one is left. Its bytes are
-stored under a new key where new files go, and read back. The old copy itself is never used
-again, because a removal of it whose answer was lost may still arrive. When there is no good
-copy, or it cannot be stored, the file goes into `storage_problems`, and
-`sync_state.last_hash` of its session is emptied. From then on the manifest no longer
-confirms the file: `prosa prune` keeps the device's copy, and the next `prosa sync` sends it
-again. Only a whole read clears a problem.
+**Check** looks at every file. How closely is in `reads`:
+
+| `reads` | What happens to a file |
+| --- | --- |
+| `all` | It is read whole and compared with `raw_hash` |
+| `near` | The same in a folder and in Postgres. A cloud lists its files, and each one has to be there with the right size |
+| `none` | Only that second look, everywhere |
+
+Reading a whole bucket every month costs time and, with some providers, money, so only the
+owner asks for it. A list alone condemns no file. One that it lacks is asked for by itself,
+and one with another size is read. A file with a known problem is always read. A cloud that
+does not let prosa list is asked about each file. `unread_files` counts the files that are
+there and were not read, so that nobody calls them intact.
+
+A file that is missing or damaged, or that cannot be read, is repaired from an old copy when
+a good one is left. Its bytes are stored under a new key where new files go, and read back.
+The old copy itself is never used again, because a removal of it whose answer was lost may
+still arrive. When there is no good copy, or it cannot be stored, the file goes into
+`storage_problems`, and `sync_state.last_hash` of its session is emptied. From then on the
+manifest no longer confirms the file: `prosa prune` keeps the device's copy, and the next
+`prosa sync` sends it again. Only a whole read clears a problem.
 
 All numbers survive a server that dies: what is done is counted from the sessions or from
 the copies that are left, a repair is counted where it is written, and the failed files are
 saved together with the point that the job has reached.
+
+**Routine.** The server starts a check by itself (`Keep`), every month and with `near`, until
+the owner says otherwise in `storage_routine`. The first one comes an hour after the first
+place was set up. A move that read every file counts as a check. A check that was stopped is
+tried again after a day. None begins while another job is active, or while the place for new
+files has a problem.
+
+**Losses.** Some files never come back. `storage_problems` notes when the device of a file
+was told that the server needs it (`asked_at`): a sync that reads the whole manifest while new
+files can be stored. The owner can accept a loss (`accepted_at`) once the device will not send
+the file:
+
+- it was told more than an hour ago and has not sent it,
+- it was revoked,
+- or it has not sent anything for 30 days.
+
+Accepting changes nothing about the file. What is damaged stays where it is, every check
+reads it again, and the manifest still asks for it, so a device or a disk that has it after
+all heals it. Checks and moves do not count it as a failure anymore, a move leaves it where
+it is, and the session says that its original is lost.
 
 **Clean** removes old copies. It reads the file that took the place of each one
 first, because this may be the last good copy, and looks again when the session gets another
@@ -216,7 +258,8 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `storage_places` | ID, `base`, address and name of each place |
 | `storage_choice` | The place for new files, when the owner chose one |
 | `storage_jobs` | Kind, state, progress and lease of each job |
-| `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach |
+| `storage_routine` | How often a check begins by itself, and what it reads |
+| `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach, when their device was told, and when the owner accepted the loss |
 | `storage_copies` | Files that no session names anymore, from moves, repairs and pushes |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
@@ -234,5 +277,5 @@ is in the bucket.
 
 ## Adding a backend
 
-Implement `Backend`, give it a scheme in `address.go`, and add it to `TestBackends`
+Implement `Backend`, and `List` when reading a file costs more than asking for it. Give it a scheme in `address.go`, and add it to `TestBackends`
 and to `docker-compose.test.yml`.
