@@ -105,6 +105,30 @@ func galleryThings() []part {
 			},
 		},
 		{
+			ID: "values", Name: "Values", Also: "details, properties, name and value, edit", Group: forms, Defines: []string{"value-row"}, Proposal: true,
+			To:    "read what something is set to, and change one of it",
+			When:  "For values that seldom change and are each changed in a dialog: the name of an organization, the place of a store.",
+			Not:   "A choice that saves at once (setting). Values that nobody changes (facts).",
+			Write: "Dot is a valueRow, in a <dl class=\"values\"> on a sheet. Value is a text, or template.HTML for a tag or an avatar.",
+			Hears: "The name, the value, and the action with the name.",
+			Examples: []example{
+				{Name: "On a sheet", Markup: valuesList, Data: sampleValues},
+			},
+		},
+		{
+			ID: "chooser", Name: "Chooser", Also: "combobox, people picker, assign, assignee, search, popover", Group: forms, Defines: []string{"chooser", "chooser-list"}, Scripted: []string{"pick-face"}, Proposal: true,
+			To:    "find one person, team or agent by name",
+			When:  "To assign or to hand over. It has the face and the name, and a search over names and notes.",
+			Not:   "A few words without faces (dropdown). Several at once (filter row).",
+			Write: "Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar(\"icon\", \"person\").",
+			Keys:  [][2]string{{"Enter, arrow keys or a letter", "open it"}, {"Letters", "search"}, {"Arrow keys", "move through what was found"}, {"Enter", "takes it"}, {"Esc", "closes it, and the focus is back on the button"}},
+			Hears: "“Combo box”, its label and who is chosen, then each option.",
+			Examples: []example{
+				{Name: "At rest", Markup: `{{template "chooser" .}}`, Data: sampleChooser(false)},
+				{Name: "Only the face", Markup: `{{template "chooser" .}}`, Data: sampleChooser(true)},
+			},
+		},
+		{
 			ID: "avatar", Name: "Avatar", Also: "profile picture, initials, face, team, organization", Group: things, Small: true,
 			To:    "recognize somebody at a glance",
 			When:  "Before the name of a person, a team, an organization or an agent. The color comes from the name, so it is the same everywhere.",
@@ -192,6 +216,31 @@ func sampleField(value, problem string) func(*i18n.Locale) any {
 			f.Problem = l.T(problem)
 		}
 		return f
+	}
+}
+
+const valuesList = `<section class="sheet"><dl class="values">{{range .}}{{template "value-row" .}}{{end}}</dl></section>`
+
+func sampleValues(l *i18n.Locale) any {
+	return []valueRow{
+		{Name: l.T("Name"), Value: "Harborline", Action: l.T("Rename"), URL: "#", Dialog: true},
+		{Name: l.T("Device"), Value: "marlow-laptop", Note: "marlow-laptop.local", Action: l.T("Revoke"), URL: "#", Dialog: true},
+		{Name: l.T("Last used"), Value: l.T("Today")},
+	}
+}
+
+func sampleChooser(onlyFace bool) func(*i18n.Locale) any {
+	return func(l *i18n.Locale) any {
+		person := func(name, email string) chooserOption {
+			return chooserOption{Value: email, Label: name, Note: email, Face: avatar("person", name), Current: name == "Ines Okafor"}
+		}
+		return chooser{Name: "who", Label: l.T("Name"), Post: "#", OnlyFace: onlyFace, Groups: []chooserGroup{
+			{Label: "Harborline", Options: []chooserOption{person("Marlow Reyes", "marlow@example.com"), person("Ines Okafor", "ines.okafor@example.com"), person("Tomás Vidal", "tomas@example.com")}},
+			{Label: l.T("Agents"), Options: []chooserOption{
+				{Value: "claude-code", Label: "Claude Code", Face: avatar("agent", "claude-code")},
+				{Value: "night-shift", Label: "Night shift", Note: "Codex", Face: avatar("agent", "Night shift", "codex")},
+			}},
+		}}
 	}
 }
 

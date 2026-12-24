@@ -116,6 +116,7 @@ of these with their states, at `/design`. The view types are in
 | act or unfold inside text | [Link button](#link-button) |
 | pick one of a few values | [Segments](#segments) |
 | move between views of a page | [Tabs](#tabs) |
+| move between the pages of an area that share one main action | [Tabs with an action](#tabs-with-an-action) |
 | write something short | [Text field](#text-field) |
 | write more than a line | [Long text field](#long-text-field) |
 | write an amount | [Number field](#number-field) |
@@ -229,6 +230,21 @@ No screen has it yet.
 {{template "tabs" (list (t "Insights") .)}}
 {{/* With a color and a note */}}
 {{template "tabs" (list (t "Regions") .)}}
+```
+
+### Tabs with an action
+
+No screen has it yet.
+
+- **Use it:** Under the title of an area, when each of its pages leads to making the same thing.
+- **Also called:** toolbar, area, sub navigation
+- **Not for:** An action for one page only (page head).
+- **Write it:** On a phone the tabs scroll and the action stays.
+- **Heard:** The tabs, then the action.
+
+```html
+{{/* At rest */}}
+<div class="tabs-line">{{template "tabs" (list (t "Settings") .)}}<a class="btn btn-primary" href="#" data-dialog>{{template "i-plus"}}{{t "New token"}}</a></div>
 ```
 
 ### Text field
@@ -493,6 +509,8 @@ No screen has it yet.
 | ask for a value that the server checks | [Field of a form](#field-of-a-form) |
 | do something in two to four steps | [Stages](#stages) |
 | change one thing that stays | [Setting](#setting) |
+| read what something is set to, and change one of it | [Values](#values) |
+| find one person, team or agent by name | [Chooser](#chooser) |
 
 ### Form in a dialog
 
@@ -579,6 +597,37 @@ No screen has it yet.
     <button class="btn btn-danger" type="submit">{{t "Reset"}}</button>
   </form>
 </section>
+```
+
+### Values
+
+No screen has it yet.
+
+- **Use it:** For values that seldom change and are each changed in a dialog: the name of an organization, the place of a store.
+- **Also called:** details, properties, name and value, edit
+- **Not for:** A choice that saves at once (setting). Values that nobody changes (facts).
+- **Write it:** Dot is a valueRow, in a &lt;dl class="values"&gt; on a sheet. Value is a text, or template.HTML for a tag or an avatar.
+- **Heard:** The name, the value, and the action with the name.
+
+```html
+{{/* On a sheet */}}
+<section class="sheet"><dl class="values">{{range .}}{{template "value-row" .}}{{end}}</dl></section>
+```
+
+### Chooser
+
+No screen has it yet.
+
+- **Use it:** To assign or to hand over. It has the face and the name, and a search over names and notes.
+- **Also called:** combobox, people picker, assign, assignee, search, popover
+- **Not for:** A few words without faces (dropdown). Several at once (filter row).
+- **Write it:** Dot is a chooser. With Post it sends the choice at once, without it is a field of the form around it. OnlyFace leaves the name out, for a card. For nobody, give an option with an empty Value and avatar("icon", "person").
+- **Keys:** Enter, arrow keys or a letter open it; Letters search; Arrow keys move through what was found; Enter takes it; Esc closes it, and the focus is back on the button.
+- **Heard:** “Combo box”, its label and who is chosen, then each option.
+
+```html
+{{/* At rest */}}
+{{template "chooser" .}}
 ```
 
 ## People and things

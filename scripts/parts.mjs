@@ -167,6 +167,21 @@ const flows = {
     await Promise.all([p.loaded(), p.press('Escape')]);
     await p.is('and closing it goes on', `location.pathname === '/settings/account'`);
   },
+  async 'the chooser'(p) {
+    await p.open('/design/chooser?lang=en-US');
+    await p.run(`window.sent = []; document.addEventListener('submit', ev => sent.push(new FormData(ev.target).get(ev.target.querySelector('select').name)), true)`);
+    const button = '.gal-box .chooser .pick-open';
+    await p.run(`document.querySelector('${button}').focus()`);
+    await p.press('Enter');
+    await p.is('it opens on its search, with a face for each', `document.activeElement.matches('.pick-find') && [...document.querySelectorAll('.pick-pop [role=option]')].every(one => one.querySelector('.avatar'))`);
+    await p.write('CODEX');
+    await p.is('the search reads the notes too', `[...document.querySelectorAll('.pick-pop [role=option]:not([hidden])')].length === 1`);
+    await p.press('Enter');
+    await p.is('Enter sends it once and shows its face', `sent.join() === 'night-shift' && document.querySelector('.gal-box .chooser .pick-face .avatar-runs') && document.activeElement.matches('${button}')`);
+    await p.click(button);
+    await p.press('Escape');
+    await p.is('Escape sends nothing', `sent.length === 1 && !document.querySelector('.pick-pop') && document.activeElement.matches('${button}')`);
+  },
   async 'the menu of a row'(p) {
     await p.open('/design/row-menu');
     await p.click('.gal-box .row-menu > summary');

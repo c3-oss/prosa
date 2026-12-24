@@ -30,9 +30,13 @@ Every signed-in page has a bar on top and one column of content below it.
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
 - The avatar opens a menu with who is logged in, **Settings** and **Log out**.
-- On phones Insights, Profiles, Devices and what the avatar holds are in a **More**
-  menu. `barItems` in `bar.go` lists the pages of the bar. With more than six, those
-  marked `Later` are under **More** up to 1240 px wide too.
+- Before the search there is room for a short link with a number, for what waits for
+  whoever is logged in. `barNote` in `bar.go` fills it, and without a number nothing
+  shows. On phones it stands at the right end of the top line.
+- `barItems` in `bar.go` lists the pages of the bar. A phone shows up to four of them
+  and **More**, which also has what the avatar holds. An item marked `Later` is under
+  **More** on phones, and up to 1240 px wide when the bar has more than six. An item
+  marked `Desk` is under **More** on phones only.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.

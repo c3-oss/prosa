@@ -13,10 +13,20 @@
 
   const selectOf = button => button.parentElement.querySelector('select');
   const buttonOf = select => select.parentElement.querySelector('.pick-open');
+  // A .chooser has a face for each option, in their order.
+  const faceOf = option => option?.closest('.chooser')?.querySelector('template')?.content.children[option.index]?.firstElementChild?.cloneNode(true);
   const read = select => {
-    const button = buttonOf(select);
-    button.textContent = select.selectedOptions[0]?.label ?? '';
+    const button = buttonOf(select), option = select.selectedOptions[0], face = faceOf(option);
+    const before = button.textContent;
+    button.textContent = option?.label ?? '';
     button.disabled = select.disabled;
+    if (select.closest('.is-face') && button.textContent !== before) button.title = select.ariaLabel + ': ' + button.textContent;
+    select.parentElement.querySelector('.pick-face')?.remove();
+    if (!face) return;
+    const at = document.createElement('span');
+    at.className = 'pick-face';
+    at.append(face);
+    select.before(at);
   };
 
   // --- the button --------------------------------------------------------------
@@ -100,7 +110,10 @@
       item.row.id = 'pick-' + items.length;
       item.row.ariaSelected = String(option.selected);
       if (option.matches(':disabled')) item.row.ariaDisabled = 'true';
-      item.row.querySelector('span').textContent = option.label;
+      const text = item.row.querySelector('span'), face = faceOf(option), { note } = option.dataset;
+      text.textContent = option.label;
+      if (note) text.append(Object.assign(document.createElement('small'), { textContent: note }));
+      if (face) text.before(face);
       items.push(item);
       return item.row;
     };
@@ -119,7 +132,7 @@
     if (!items.length) return;
 
     open = { button, select, pop, items, at: null, top: button.getBoundingClientRect().top };
-    if (items.length > LONG) open.find = find; else find.remove();
+    if (items.length > LONG || 'find' in select.dataset) open.find = find; else find.remove();
     floor(button).append(pop);
     pop.showPopover();
     button.ariaExpanded = 'true';
@@ -159,7 +172,7 @@
 
   function narrow() {
     const query = fold(open.find.value.trim());
-    open.items.forEach(item => { item.row.hidden = !fold(item.option.label).includes(query); });
+    open.items.forEach(item => { item.row.hidden = !fold(item.option.label + ' ' + (item.option.dataset.note ?? '')).includes(query); });
     open.pop.querySelectorAll('[role=group]').forEach(group => { group.hidden = !group.querySelector('[role=option]:not([hidden])'); });
     const left = shown();
     open.pop.querySelector('.menu-empty').hidden = left.length > 0;
@@ -297,6 +310,7 @@
 
   // --- the form --------------------------------------------------------------------
   document.addEventListener('change', ev => { if (ev.target.matches('.pick > select')) read(ev.target); }, true);
+  document.addEventListener('change', ev => { if (ev.target.matches('.chooser[data-send] select')) ev.target.form.requestSubmit(); });
   document.addEventListener('reset', ev => {
     setTimeout(() => ev.target.querySelectorAll('.pick > select').forEach(read));
   });
