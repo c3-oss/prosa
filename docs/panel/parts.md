@@ -50,7 +50,7 @@ of these with their states, at `/design`. The view types are in
 
 ```html
 {{/* Side by side */}}
-<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
+<div class="btn-row">{{template "i-check"}}{{template "i-chevron"}}{{template "i-close"}}{{template "i-left"}}{{template "i-right"}}{{template "i-up"}}{{template "i-down"}}{{template "i-branch"}}{{template "i-calendar"}}{{template "i-pencil"}}{{template "i-more"}}{{template "i-plus"}}{{template "i-look"}}{{template "i-find"}}{{template "i-key"}}{{template "i-person"}}{{template "i-people"}}{{template "i-org"}}{{template "i-lock"}}{{template "i-clock"}}{{template "i-disk"}}{{template "i-eye"}}{{template "i-sliders"}}{{template "i-leave"}}</div>
 {{/* check */}}
 {{template "i-check"}}
 {{/* chevron */}}
@@ -77,6 +77,8 @@ of these with their states, at `/design`. The view types are in
 {{template "i-plus"}}
 {{/* look */}}
 {{template "i-look"}}
+{{/* find */}}
+{{template "i-find"}}
 {{/* key */}}
 {{template "i-key"}}
 {{/* person */}}

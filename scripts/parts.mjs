@@ -21,6 +21,7 @@ async function person(side, name, [width, height]) {
   return {
     ...tab, fail, settle,
     async click(selector) {
+      await run('document.activeViewTransition?.finished.then(() => 0)'); // takes every press until it ends
       const at = await run(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) throw new Error('There is no ' + ${JSON.stringify(selector)});
@@ -166,6 +167,22 @@ const flows = {
     await p.is('the next answer takes its place, with the focus on its title', `${box}.querySelector('h1').textContent === 'Two' && document.activeElement.matches('h1')`);
     await Promise.all([p.loaded(), p.press('Escape')]);
     await p.is('and closing it goes on', `location.pathname === '/settings/account'`);
+  },
+  async 'the search of the bar'(p, [width]) {
+    if (width <= 760) return; // a phone has the search of Sessions
+    await p.open('/devices?lang=en-US');
+    const field = `document.querySelector('.top-search')`, button = '.top-find';
+    const seen = `(() => { const { left, top, width } = ${field}.getBoundingClientRect(); return ${field}.contains(document.elementFromPoint(left + width / 2, top + 10)); })()`;
+    await p.is('it is a field where there is room', seen);
+    await p.run(`document.querySelector('.nav').style.width = 'calc(100% - 320px)'`);
+    await p.is('and a button where there is none', `!${seen} && document.querySelector('${button}').contains(document.elementFromPoint(...(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('${button}').getBoundingClientRect())))`);
+    await p.click(button);
+    await p.is('the button opens the field', `${seen} && document.activeElement.id === 'site-search'`);
+    await p.press('Escape');
+    await p.is('Escape folds it', `!${seen}`);
+    await p.press('/');
+    await p.is('its key opens it', `${seen} && document.activeElement.id === 'site-search' && document.activeElement.value === ''`);
+    await p.is('the page stays as wide as the window', `document.documentElement.scrollWidth <= innerWidth`);
   },
   async 'the chooser'(p) {
     await p.open('/design/chooser?lang=en-US');
