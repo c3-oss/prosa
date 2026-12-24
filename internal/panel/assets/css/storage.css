@@ -119,6 +119,11 @@ h2 + .storage-files {
   margin-right: 14px;
 }
 
+.setting > .seg,
+.storage-steps .seg {
+  flex-wrap: wrap;
+}
+
 /* A move or a check that runs */
 h2 + .storage-job {
   margin-top: var(--space-4);

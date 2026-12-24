@@ -63,7 +63,8 @@ const plain = /^\/(login|cli\/authorize)/;
 function measure(wide) {
   const found = [];
   const root = document.documentElement;
-  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only');
+  const unseen = el => el && (getComputedStyle(el).clipPath === 'inset(50%)' || unseen(el.parentElement)); // only for a screen reader
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !unseen(el);
   const name = el => {
     const own = el.classList?.length ? '.' + [...el.classList].slice(0, 2).join('.') : '';
     return (el.parentElement?.className?.split?.(' ')[0] ?? '') + ' > ' + el.tagName.toLowerCase() + own;
