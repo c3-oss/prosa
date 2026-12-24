@@ -59,6 +59,7 @@ goes through `just` (the project's task runner). There is no Makefile.
 - `just test-race` — `go test -race -count=1 ./...`
 - `just cover` — coverage profile + per-function totals
 - `just vet` — `go vet ./...`
+- `just parts` — writes `docs/panel/parts.md` from the gallery of the panel
 - `just lint` — `golangci-lint run ./...`
 - `just quality` — docs, links, agent config, and secret scanning
 - `just lint-md` — markdownlint over tracked Markdown

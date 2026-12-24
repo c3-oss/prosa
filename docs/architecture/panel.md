@@ -135,6 +135,9 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/app-tokens` and `POST /settings/app-tokens/revoke`
 - `POST /settings/reset` — reset panel UI preferences
+- `GET /design`, `GET /design/<part>` and `GET /design/window/<part>` — the [gallery of
+  parts](../panel/design-system.md), only with the dev login. The last is drawn in a
+  frame of the gallery, so it is the one address that the panel itself may frame
 - `GET /raw/<id>?offset=N` — raw transcript chunk (HTMX fragment)
 - `GET /cli/authorize` — CLI login confirmation (session required)
 - `POST /cli/authorize/approve` — approve CLI device, redirect to localhost callback
@@ -362,9 +365,14 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
   feed, `Esc` closes the open session and returns the focus to its row. It keeps
   the row in its place when a session opens or closes beside the list. On phones the open session covers the page, which becomes inert.
 - `widgets.js` — menus, find as you type, long lists, tables that sort, the arrow
-  keys of reliefs, the day picker, what is folded, and the rename form.
+  keys of reliefs, what is folded, and the rename form.
 - `select.js` — the list of every `<select>`, as a menu of the site. Its parts are
   in `select.html`.
+- `fields.js` — the question before something that cannot be undone, what is wrong
+  with a field, the buttons of a number, and copying a text.
+- `day.js` — the calendar of **Go to a day**. Loaded on Home and in the gallery only.
+- `gallery.js` and `css/gallery.css` — the [gallery of parts](../panel/design-system.md),
+  loaded there only.
 - `feedback.js` — the line on top while the server works, the pulse of the control
   that was used, and the notice when a part of a page does not load.
 - `words.js` — `t` and `tn`, which give the other scripts their texts. The page
@@ -503,7 +511,8 @@ GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 `PROSA_PANEL_DEV_LOGIN=<email>` exposes `POST /dev-login`. The handler
 requires the login page CSRF token, issues a session for the given email
 with no OAuth roundtrip, and prints a loud warning at boot. Do not enable
-in production.
+in production. It also opens the [gallery of parts](../panel/design-system.md) at
+`/design`, and the log says so at boot. No screen links to it.
 
 ### Session cookie
 
@@ -584,6 +593,7 @@ applies that posture to the panel's visual direction.
 - New control or block → use one from
   [`../panel/components.md`](../panel/components.md). When none fits, add it to
   `components.html` with its style in `components.css` and describe it there.
+- After either, its entry in `gallery_*.go` and `just parts`.
 - New chart → build a `charts.Spec` and call the `chart` template.
 - New text → write it with `t`, `n` or `rich` and translate it in
   `internal/i18n`. A test names what is missing.

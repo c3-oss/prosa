@@ -83,7 +83,7 @@ a cardLine. */}}
       <label class="field"><span>{{t "Title"}}</span><input class="input" type="text" name="title" value="{{.Title}}" required maxlength="200"></label>
       <label class="field"><span>{{t "What it is about, and when it is done"}}</span><textarea class="input" name="body" rows="5">{{.Body}}</textarea></label>
       <div class="run-buttons"><button class="btn btn-primary" type="submit">{{t "Save"}}</button>
-        {{if not .AtWork}}<button class="btn btn-danger" type="submit" formnovalidate formaction="{{.URL}}/remove" data-sure="{{t "Delete this card? Its comments go with it."}}">{{t "Delete the card"}}</button>{{end}}</div>
+        {{if not .AtWork}}<button class="btn btn-danger" type="submit" formnovalidate formaction="{{.URL}}/remove" data-confirm="{{t "Delete this card? Its comments go with it."}}">{{t "Delete the card"}}</button>{{end}}</div>
     </form>
   </details>
 {{end}}
@@ -141,7 +141,7 @@ a cardLine. */}}
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="btn btn-primary" type="submit" title="{{t "Merge into the branch the project is on"}}">{{t "Keep the changes"}}</button>
       <button class="btn" type="submit" formaction="{{.URL}}/branch" title="{{.Branch}}">{{t "Leave on a branch"}}</button>
-      <button class="btn btn-danger" type="submit" formaction="{{.URL}}/discard" data-sure="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
+      <button class="btn btn-danger" type="submit" formaction="{{.URL}}/discard" data-confirm="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
     </form>
   {{else if .Settled}}<p>{{.Settled}}</p>{{end}}
   {{template "run-files" .Files}}

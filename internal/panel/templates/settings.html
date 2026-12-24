@@ -58,15 +58,12 @@
     </div>
     <div class="setting-body">
     {{with .AppTokenTrouble}}{{if .Text}}
-      <div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}<details>
-        <summary class="link-btn">{{t "What the panel got"}}</summary>
-        <pre>{{.Reason}}</pre>
-      </details>{{end}}</div>
+      <div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>
     {{end}}{{end}}
     {{if .NewAppToken}}
       <div class="secret">
         <span>{{t "New token. Copy it now, it is not shown again."}}</span>
-        <code>{{.NewAppToken}}</code>
+        {{template "copy" .NewAppToken}}
       </div>
     {{end}}
     <form class="setting-form" method="post" action="/settings/app-tokens">
@@ -79,10 +76,7 @@
     </form>
 
     {{if .NoTokens}}
-      <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="/settings">{{t "Try again"}}</a></p><details>
-        <summary class="link-btn">{{t "What the panel got"}}</summary>
-        <pre>{{.NoTokens}}</pre>
-      </details></div>
+      <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="/settings">{{t "Try again"}}</a></p>{{template "reason" .NoTokens}}</div>
     {{else}}
     <ul class="tokens">
       {{range .AppTokens}}

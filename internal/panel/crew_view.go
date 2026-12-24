@@ -272,7 +272,7 @@ func newAgentForm(l *i18n.Locale, a *prosav1.Agent, how crewHow, skills []*prosa
 		f.Action = crewURL(a.Id)
 	}
 	kind, color := readFace(a.Face)
-	known := slices.ContainsFunc(drawings, func(d drawing) bool { return d.id == kind })
+	known := slices.ContainsFunc(drawings, func(d faceDrawing) bool { return d.id == kind })
 	if !known && kind != "" {
 		f.Drawings = append(f.Drawings, faceOption{option{Value: kind, Label: l.T("As it is // a face"), Selected: true}, a.Face})
 	}

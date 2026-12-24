@@ -13,12 +13,12 @@ import (
 // faceColors is how many colors a face can have, one for each --chart token.
 const faceColors = 8
 
-// drawing is a face on a field of 32 by 32. Its body takes the color of the
+// faceDrawing is a face on a field of 32 by 32. Its body takes the color of the
 // face. The classes are the tones that go with it: face-l is light, face-d is
 // dark and face-s is a paler body.
-type drawing struct{ id, name, svg string }
+type faceDrawing struct{ id, name, svg string }
 
-var drawings = []drawing{
+var drawings = []faceDrawing{
 	{"owl", i18n.Msg("Owl"), `<path d="M5.5 4 11 7.6c3.2-1 6.8-1 10 0L26.5 4c1.3 5 2 9.5 2 15.5V32h-25V19.5C3.5 13.5 4.2 9 5.5 4Z"/><g class="face-l"><circle cx="10.7" cy="15" r="5.6"/><circle cx="21.3" cy="15" r="5.6"/></g><g class="face-d"><circle cx="11.5" cy="15" r="2.7"/><circle cx="20.5" cy="15" r="2.7"/><path d="m16 18.4 2.3 2.8L16 24.6l-2.3-3.4Z"/></g><path class="face-s" d="M9.5 32c0-3 2.5-5 6.5-5s6.5 2 6.5 5Z"/>`},
 	{"fox", i18n.Msg("Fox"), `<path d="M3.5 3.5 12 9.2h8l8.5-5.7c1 5.5 1.1 10-.5 14.5C26 23 20.5 28 16 30 11.5 28 6 23 4 18c-1.6-4.5-1.5-9-.5-14.5Z"/><path class="face-l" d="M4 18c4.5-1.2 9.5 1.5 12 9 2.5-7.5 7.5-10.2 12-9-2 5-7.5 10-12 12-4.5-2-10-7-12-12Z"/><g class="face-d"><circle cx="10.8" cy="15.5" r="2"/><circle cx="21.2" cy="15.5" r="2"/><circle cx="16" cy="27.2" r="2.7"/></g>`},
 	{"cat", i18n.Msg("Cat"), `<path d="M5.5 3.5 12 8.4c2.6-.6 5.4-.6 8 0l6.5-4.9c1.3 4 2 8 2 13C28.5 24 23.5 29 16 29S3.5 24 3.5 16.5c0-5 .7-9 2-13Z"/><g class="face-l"><ellipse cx="10.5" cy="16.5" rx="3.7" ry="4"/><ellipse cx="21.5" cy="16.5" rx="3.7" ry="4"/></g><g class="face-d"><ellipse cx="10.5" cy="16.5" rx="1.3" ry="3.5"/><ellipse cx="21.5" cy="16.5" rx="1.3" ry="3.5"/><path d="M14 21.5h4l-2 2.2Z"/></g><path class="face-line" d="M12.8 25c1.5.8 2.7.3 3.2-1.3.5 1.6 1.7 2.1 3.2 1.3"/>`},

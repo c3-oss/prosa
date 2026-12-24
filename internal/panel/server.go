@@ -65,6 +65,14 @@ func New(cfg Config) (*Panel, error) {
 // views has a template tree for each page.
 type views map[string]*template.Template
 
+// sharedTemplates are parsed for every page. What they define has to be in the
+// gallery, except in the files of one screen (gallery_test.go).
+var sharedTemplates = []string{
+	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
+	"components.html", "select.html", "calendar.html", "runs.html",
+	"card.html", "crew_parts.html",
+}
+
 // loadViews builds one template tree per top-level view. Shared templates
 // (base layout, icons, side-panel body) are parsed once, then cloned before
 // each view-specific file is parsed into the clone. That keeps the current
@@ -99,22 +107,9 @@ func loadViews() (views, error) {
 		{"side_panel", ""},
 		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
+		{"gallery", "gallery.html"},
 	}
-	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(
-		templates.FS,
-		"base.html",
-		"icons.html",
-		"side_panel.html",
-		"raw_chunk.html",
-		"filters.html",
-		"charts.html",
-		"components.html",
-		"select.html",
-		"calendar.html",
-		"runs.html",
-		"card.html",
-		"crew_parts.html",
-	)
+	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(templates.FS, sharedTemplates...)
 	if err != nil {
 		return nil, fmt.Errorf("parse shared templates: %w", err)
 	}
@@ -215,6 +210,9 @@ func (p *Panel) routes() {
 		slog.Warn("dev-login enabled — DO NOT use in production",
 			"email", p.cfg.DevLoginEmail)
 		p.mux.HandleFunc("/dev-login", p.csrfProtected(p.handleDevLogin))
+		p.mux.HandleFunc("/design", p.requireSession(p.handleGallery))
+		p.mux.HandleFunc("/design/", p.requireSession(p.handleGallery))
+		slog.Info("gallery of parts", "url", strings.TrimSuffix(p.cfg.PublicBaseURL, "/")+"/design")
 	}
 
 	p.mux.HandleFunc("/cli/authorize", p.requireSession(p.handleCliAuthorize))
@@ -412,6 +410,7 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"clockSeconds": func(t time.Time) string { return clockSeconds(l, t) },
 		"stamp":        func(t time.Time) string { return stamp(l, t) },
 		"stampSeconds": func(t time.Time) string { return stampSeconds(l, t) },
+		"weekStart":    func() int { return int(l.FirstDay) },
 		"soft":         func() bool { return soft },
 		"list":         func(v ...any) []any { return v },
 		// A word joiner after a hyphen keeps a name on one line.

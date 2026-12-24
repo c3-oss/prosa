@@ -39,8 +39,8 @@ func goSource(t *testing.T, visit func(name string, set *token.FileSet, file *as
 			names = append(names, loginPage)
 		}
 		for _, name := range names {
-			if strings.HasSuffix(name, "_test.go") {
-				continue
+			if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "gallery") && dir == "." {
+				continue // the gallery says what the panel already says
 			}
 			set := token.NewFileSet()
 			file, err := parser.ParseFile(set, name, nil, 0)
@@ -450,7 +450,7 @@ func TestLooseTextIsFound(t *testing.T) {
 func TestTemplatesHoldNoLooseText(t *testing.T) {
 	t.Parallel()
 	eachTemplate(t, func(name string, tree *parse.Tree) {
-		if strings.HasSuffix(name, "-class") {
+		if strings.HasSuffix(name, "-class") || strings.HasPrefix(name, "gallery") { // documentation, in English
 			return
 		}
 		var b strings.Builder
@@ -495,7 +495,7 @@ func prose(text string) bool {
 func TestGoHoldsNoLooseText(t *testing.T) {
 	t.Parallel()
 	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
-		if strings.HasPrefix(name, "../i18n") {
+		if strings.HasPrefix(name, "../i18n") || strings.HasPrefix(name, "gallery") {
 			return
 		}
 		var skip func(ast.Node) bool
@@ -561,7 +561,7 @@ func silentCall(call *ast.CallExpr) bool {
 
 // Names of keys, classes, models and headers.
 var sameInCode = []string{
-	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn show-more", "n project-last", "notice run-told",
+	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
@@ -617,7 +617,7 @@ func TestScriptsHoldNoLooseText(t *testing.T) {
 	names, err := fs.Glob(assets.FS, "*.js")
 	require.NoError(t, err)
 	for _, name := range names {
-		if strings.HasSuffix(name, ".min.js") {
+		if strings.HasSuffix(name, ".min.js") || name == "gallery.js" {
 			continue
 		}
 		text, err := fs.ReadFile(assets.FS, name)

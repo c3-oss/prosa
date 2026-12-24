@@ -282,7 +282,9 @@ platform, a data warehouse with a CLI sitting on top — something is wrong.
 
 - **UX direction.** The CLI should look careful and quiet: one-shot output,
   good hierarchy in TTY, plain text in pipes. The panel should look like a
-  notebook, not a console — first-screen-of-the-day energy.
+  notebook, not a console — first-screen-of-the-day energy. Its parts are
+  in a gallery that the panel serves itself while it is being built, so a new
+  screen is put together from what is there.
 - **Architecture direction.** Three binaries, one module, one typed contract.
   The server is a thin Postgres + S3 facade. The CLI is the primary surface
   and reads local by default. The panel is server-rendered HTML with HTMX for

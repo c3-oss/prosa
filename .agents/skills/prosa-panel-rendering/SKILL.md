@@ -50,10 +50,25 @@ accepted literals. A theme sets colors only. Corners, gaps and typeface come
 from the shape (`data-shape`), and every theme works with both shapes.
 Region and project colors (`--fam-*`, `--land`) say where work happened, so
 use them for nothing else.
-Controls and blocks come from `templates/components.html`,
-`css/controls.css` and `css/components.css`. `docs/panel/components.md` says
-which one to use for what, and `cohesion_test.go` fails on a control with a
-look of its own.
+
+## Find the part first
+
+Before you write markup, look in `docs/panel/parts.md` by what the person wants to do
+("ask before something that cannot be undone", "pick one of a few values"). Each part has
+the markup to copy, its keys and when not to use it. `/design` in a panel with the dev
+login shows it with its states, in any theme, shape, language and width.
+
+- When a part fits, use its template or class as it is.
+- When none fits and one screen needs it, keep it in the file of that screen, made of
+  tokens.
+- When a second screen needs it, make it a part: markup in `components.html`, style in
+  `controls.css` or `components.css`, an entry in `gallery_*.go`, then `just parts`.
+
+Tests refuse a control with a look of its own, a shared template or class without an
+entry, a field that the browser draws, `confirm()`, and a color that is no token.
+`docs/panel/components.md` has the rules behind the parts, and
+`docs/panel/design-system.md` what the browser may still draw.
+
 The transcript bubbles have a settled look: preserve it unless the task asks
 for a visual change there.
 
@@ -82,6 +97,7 @@ what is missing.
   `docs/architecture/panel.md`. Keep `/sessions` and `/sessions/` both
   registered: list and detail are separate patterns.
 - **Page template:** add the file and an entry in `loadViews()`.
+- **Shared part:** see [Find the part first](#find-the-part-first).
 - **Chart:** build the `charts.Spec`, test its layout in `plot_test.go`, and
   call `{{template "chart" (list .Spec.Plot "name" "id")}}`.
 - **Env var:** add it to `config.go` and `docs/self-hosting.md`.
@@ -96,14 +112,20 @@ what is missing.
 2. For changes in layout or text, run
    `node scripts/layout.mjs <address of the panel>`. It measures every page in
    every language, six widths and both shapes.
-3. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
+3. When existing screens should look the same, run
+   `node scripts/pixels.mjs <panel before> <panel after>`. It compares every page in two
+   themes, both shapes and two sizes.
+4. When a script of the panel changes, run `node scripts/parts.mjs <address of the panel>`.
+   It presses the calendar, the questions, the fields and the lists.
+5. For visual changes, start the panel with `PROSA_PANEL_DEV_LOGIN`, open the
    affected pages in a browser, and look at screenshots. Passing tests do not
    prove layout.
-4. Exercise the side panel, including `Esc`, when session views change.
+6. Exercise the side panel, including `Esc`, when session views change.
 
 ## References
 
 - `docs/architecture/panel.md`: routes, auth, SSE proxy, assets.
+- `docs/panel/parts.md`: every shared part with its markup.
 - `docs/panel/screens.md` and `docs/panel/components.md`: design contract.
 - `docs/panel/languages.md`: how texts are written, glossary and formats.
 - `docs/panel/design-brief.md`: visual direction.
