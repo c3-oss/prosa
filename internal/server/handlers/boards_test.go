@@ -323,7 +323,7 @@ func TestOnlyWhatThePersonAllowed(t *testing.T) {
 
 	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Later", ForAgent: "Builder"}))
 	require.NoError(t, err)
-	require.Contains(t, made.Msg.Note, "does not start by itself")
+	require.Equal(t, "The card waits for a person. It is given to Builder.", made.Msg.Note)
 	require.Equal(t, "Builder", made.Msg.Card.MadeBy.Name)
 	_, err = l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "later"}))
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
@@ -332,37 +332,52 @@ func TestOnlyWhatThePersonAllowed(t *testing.T) {
 	require.Equal(t, 2.0, l.read(ref).Card.Limits.MaxUsd)
 }
 
-func TestNewCardsUseTheLimitsOfTheirFirstCard(t *testing.T) {
+// A card that an agent makes has its own limits, and starts when a person says so.
+func TestACardFromAnAgentWaitsForAPerson(t *testing.T) {
 	l := newBoardLab(t)
-	ref := l.newCard("Root")
-	lim := limits()
-	lim.MayStart, lim.MaxTurns, lim.MaxUsd = true, 3, 1
+	ref, lim := l.newCard("First"), limits()
+	lim.MaxUsd = 1
 	require.NoError(t, l.give(ref, lim, "Builder now", "Reviewer asked"))
 	o := l.start()
 	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Part", ForAgent: "Reviewer"}))
 	require.NoError(t, err)
-	require.Equal(t, "Reviewer starts on it now.", made.Msg.Note)
 	part := &prosav1.CardRef{BoardId: "shop", Number: made.Msg.Card.Number}
-	l.ends(o, runs.Done, "", 0.6)
-	r := l.start()
-	require.Equal(t, "Part", r.Run.CardTitle)
-	require.InDelta(t, 0.4, r.Run.LimitUsd, 0.001)
-	deep, err := l.board(r).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Deeper", ForAgent: "Reviewer"}))
-	require.NoError(t, err)
-	l.ends(r, runs.Done, "", 0.1)
-	d := l.start()
-	again, err := l.board(d).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Deepest", ForAgent: "Reviewer"}))
-	require.NoError(t, err)
-	require.Contains(t, again.Msg.Note, "has used its 3 turns")
-	l.ends(d, runs.Done, "", 0.1)
+	l.ends(o, runs.Done, "Done.", 0.6)
 	require.Empty(t, l.poll(t))
-	got := l.read(part).Card
-	require.EqualValues(t, ref.Number, got.Root)
-	require.InDelta(t, 0.8, got.SpentUsd, 0.001)
-	require.InDelta(t, 0.1, got.CostUsd, 0.001)
-	require.EqualValues(t, ref.Number, l.read(&prosav1.CardRef{BoardId: "shop", Number: deep.Msg.Card.Number}).Card.Root)
-	_, err = l.boards.EditCard(l.ctx, connect.NewRequest(&prosav1.EditCardRequest{Card: part, Limits: limits()}))
-	require.Error(t, err)
+	c := l.read(part).Card
+	require.Equal(t, boards.Backlog, c.Column)
+	require.Equal(t, "Reviewer", c.Agents[0].Name)
+	require.Empty(t, c.Agents[0].RunId)
+
+	require.NoError(t, l.give(part, limits(), "Reviewer now"))
+	o = l.start()
+	require.Equal(t, "Part", o.Run.CardTitle)
+	require.InDelta(t, 2, o.Run.LimitUsd, 0.001)
+	l.ends(o, runs.Done, "Done.", 0.1)
+	require.InDelta(t, 0.1, l.read(part).Card.SpentUsd, 0.001)
+	require.InDelta(t, 0.6, l.read(ref).Card.SpentUsd, 0.001)
+	require.NoError(t, l.control(ref, "remove"), "the other card does not need it")
+}
+
+// A person hears that a machine allows less than the card, and does not get less in
+// silence. What an agent asks for is made to fit.
+func TestAMachineThatOnlyLooks(t *testing.T) {
+	l := newBoardLab(t)
+	l.offer.MaxFreedom = runs.Look
+	l.poll(t)
+	ref, lim := l.newCard("Rooms"), limits()
+	const why = "does not allow what Builder may do on this card. Choose look, or run there: prosa runner on --freedom edit"
+	require.ErrorContains(t, l.give(ref, lim, "Builder now"), why)
+	require.ErrorContains(t, l.comment(ref, "How many?", "Builder"), why)
+	require.NoError(t, l.give(ref, lim, "Reviewer now", "Builder asked"), "it only looks anyway")
+	o := l.start()
+	l.asks(o, "Builder", "How many?", false)
+	l.ends(o, runs.Done, "", 0.1)
+	require.Equal(t, runs.Look, l.start().Message.Freedom)
+
+	ref = l.newCard("Doors")
+	lim.Freedom = runs.Look
+	require.NoError(t, l.give(ref, lim, "Builder now"))
 }
 
 func TestAnAgentCannotFillTheBoard(t *testing.T) {
@@ -670,8 +685,7 @@ func TestTheLeastFreedomCounts(t *testing.T) {
 	ref = l.newCard("Freer")
 	lim := limits()
 	lim.Freedom = runs.Full
-	require.NoError(t, l.give(ref, lim, wild.Name+" now"))
-	require.Equal(t, runs.Edit, l.start().Message.Freedom, "the machine allows no more")
+	require.ErrorContains(t, l.give(ref, lim, wild.Name+" now"), "does not allow what Wild may do on this card. Choose edit, or run there: prosa runner on --freedom full")
 }
 
 func TestNobodyCanSpeakForSomebodyElse(t *testing.T) {
@@ -1082,23 +1096,6 @@ func TestSomebodyAtWorkKeepsTheConversation(t *testing.T) {
 	require.Equal(t, boards.WaitsQuestion, c.WaitsFor)
 }
 
-func TestTheCardWithTheLimitsOutlivesTheOthers(t *testing.T) {
-	l := newBoardLab(t)
-	ref, lim := l.newCard("First"), limits()
-	lim.MayStart = true
-	require.NoError(t, l.give(ref, lim, "Builder now"))
-	o := l.start()
-	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Second", ForAgent: "Builder"}))
-	require.NoError(t, err)
-	l.ends(o, runs.Done, "Done.", 0.1)
-	second := &prosav1.CardRef{BoardId: "shop", Number: made.Msg.Card.Number}
-	require.NotZero(t, l.read(second).Card.Root)
-	require.ErrorContains(t, l.control(ref, "remove"), "shop/2 uses the limits of this card")
-	require.NoError(t, l.control(second, "stop"))
-	require.NoError(t, l.control(second, "remove"))
-	require.NoError(t, l.control(ref, "remove"))
-}
-
 func TestAMachineOfThePastHoldsBackNoStop(t *testing.T) {
 	l := newBoardLab(t)
 	_, err := l.other.Poll(l.ctx, connect.NewRequest(&prosav1.PollRequest{Machine: l.offer, NoWait: true}))
@@ -1230,32 +1227,6 @@ func TestLateChangesOfAnEarlierMachine(t *testing.T) {
 	require.Contains(t, l.read(ref).Card.WaitsText, "worked on this card before")
 }
 
-func TestACardThatComesBackLeavesItsFirstCardAlone(t *testing.T) {
-	l := newBoardLab(t)
-	ref, lim := l.newCard("Root"), limits()
-	lim.MayStart = true
-	require.NoError(t, l.give(ref, lim, "Builder now", "Reviewer asked"))
-	o := l.start()
-	made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Part", ForAgent: "Reviewer"}))
-	require.NoError(t, err)
-	part := &prosav1.CardRef{BoardId: "shop", Number: made.Msg.Card.Number}
-	l.ends(o, runs.Done, "Done.", 0.1)
-	r := l.poll(t)[0]
-	require.Equal(t, "Part", r.Run.CardTitle)
-	_, err = l.pool.Exec(l.ctx, `UPDATE cards SET halt = 'failed', halt_text = 'It broke.', col = 'blocked' WHERE number = $1`, ref.Number)
-	require.NoError(t, err)
-	l.older("13 hours")
-	require.Empty(t, l.poll(t))
-	require.NoError(t, l.control(part, "remove"))
-	before := l.read(ref).Card
-	require.Equal(t, boards.WaitsFailed, before.WaitsFor)
-	l.began(r)
-	require.Equal(t, runs.Running, l.read(part).Card.Agents[0].State)
-	after := l.read(ref).Card
-	require.Equal(t, before.WaitsFor, after.WaitsFor)
-	require.Equal(t, before.Column, after.Column)
-}
-
 func TestARepeatedNewCardSaysAgainWhatBecameOfIt(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("Rooms")
@@ -1264,7 +1235,7 @@ func TestARepeatedNewCardSaysAgainWhatBecameOfIt(t *testing.T) {
 	for range 2 {
 		res, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Doors", ForAgent: "Scout", RequestId: "once"}))
 		require.NoError(t, err)
-		require.Contains(t, res.Msg.Note, "does not start by itself")
+		require.Contains(t, res.Msg.Note, "It is given to Scout.")
 	}
 }
 
@@ -1334,38 +1305,6 @@ func TestTheChangesOfTheNewestMachineCount(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res.Msg.Orders, 1)
 	require.Equal(t, runs.OrderKeep, res.Msg.Orders[0].Kind)
-}
-
-func TestFullEndsForNewCardsThatWait(t *testing.T) {
-	for _, how := range []string{"done", "stop"} {
-		l := newBoardLab(t)
-		l.offer.MaxFreedom, l.offer.MaxRunning = runs.Full, 1
-		l.poll(t)
-		l.agent("Free", runs.Full)
-		ref, lim := l.newCard("Root"), limits()
-		lim.Freedom, lim.MayStart = runs.Full, true
-		require.NoError(t, l.give(ref, lim, "Free now"))
-		o := l.start()
-		require.Equal(t, runs.Full, o.Message.Freedom)
-		made, err := l.board(o).CreateCard(l.ctx, connect.NewRequest(&prosav1.CreateCardRequest{Title: "Part", ForAgent: "Free"}))
-		require.NoError(t, err)
-		require.Contains(t, made.Msg.Note, "starts on it now")
-		require.Empty(t, l.poll(t), "there is only room for one")
-		if how == "stop" {
-			require.NoError(t, l.control(ref, "stop"))
-			l.ends(o, runs.Stopped, "", 0.1)
-		} else {
-			l.ends(o, runs.Done, "Done.", 0.1)
-		}
-		var part *prosav1.RunOrder
-		for _, x := range l.poll(t) {
-			if x.Run.GetCardTitle() == "Part" {
-				part = x
-			}
-		}
-		require.NotNil(t, part)
-		require.Equal(t, runs.Edit, part.Message.Freedom, how)
-	}
 }
 
 func (l *boardLab) move(ref *prosav1.CardRef, col string) {

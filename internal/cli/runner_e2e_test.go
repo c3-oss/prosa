@@ -115,7 +115,7 @@ func newRealLab(t *testing.T) *realLab {
 	l.login = rpc.AuthFile{Server: "http://" + addr, DeviceID: device.IDOnce(), Token: "secret"}
 	require.NoError(t, rpc.SaveAuth(l.login))
 	allowed := runner.DefaultConfig()
-	allowed.Folders = []string{filepath.Join(root, "code")}
+	allowed.Folders, allowed.Freedom = []string{filepath.Join(root, "code")}, runs.Edit
 	require.NoError(t, allowed.Save())
 
 	l.run()

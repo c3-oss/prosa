@@ -19,8 +19,8 @@ starts agents through the same door.
 ## Three promises
 
 1. **Nothing is spent that you did not allow.** Only starting spends money. Moving,
-   writing and giving a card to an agent do not. What agents may start by themselves
-   is on the card: which agents, how much in all, how many turns.
+   writing and giving a card to an agent do not. A person starts a card.
+   Who may be asked there, how much in all and how many turns is on the card.
 2. **You always know how it stands.** While agents work, a card is in In progress.
    When they stop, it goes to Blocked if something waits for you, and to Done if
    nothing does.
@@ -110,9 +110,8 @@ is left, less what the agents at work may still spend, divided by the starts tha
 wait. The machine ends an agent at that amount, as it does for any run.
 
 **Cards from agents.** An agent may create cards on its board, up to ten for one card.
-They go to Backlog and wait for a person. When the owner allowed it on the first card,
-such a card may name an agent of the same card and starts at once. Its turns and its
-money count on the first card, however deep it goes.
+They go to Backlog and wait for a person, who starts them with limits of their own. An
+agent may name an agent of its card for the work, and that starts nobody.
 
 ## Agents and skills
 
@@ -123,7 +122,9 @@ newest one and a new conversation. A skill that changed alone reaches an agent w
 next conversation.
 
 What a run may do is the least of three: the agent's own most, the card's, and the
-machine's. A reply in a conversation can ask for less for that turn. **Full** is chosen on
+machine's. When a person asks for more than the machine allows, it is refused with what to
+change there. What an agent asks for is made to fit. A reply in a conversation can ask for
+less for that turn. **Full** is chosen on
 the card with each start and ends [with the work](#where-a-card-is).
 
 A version has room for connections to MCP servers (`mcp`). It stays empty and is not in

@@ -230,7 +230,6 @@ func TestGivingACardSaysWhoWhenAndHowMuch(t *testing.T) {
 	require.Equal(t, []string{boards.StartsNow, boards.StartsAfter}, []string{req.Agents[0].Starts, req.Agents[1].Starts})
 	require.InDelta(t, 1.5, req.Limits.MaxUsd, 0.001)
 	require.True(t, req.Limits.MayAsk)
-	require.False(t, req.Limits.MayStart)
 
 	form.Set("seat-a1", "asked")
 	form.Set("then", "start")

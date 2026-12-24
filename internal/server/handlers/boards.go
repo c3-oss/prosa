@@ -291,26 +291,20 @@ func checkText(s string, most int, what string) (string, error) {
 
 // --- cards ---------------------------------------------------------------------
 
-// family are the cards whose turns and money count together.
-const family = `SELECT f.id FROM cards f WHERE f.id = COALESCE(c.root_id, c.id) OR f.root_id = COALESCE(c.root_id, c.id)`
-
 const cardQuery = `
 	SELECT c.id, c.board_id, b.name, c.number, c.title, c.body, c.version, c.col, c.made_by, COALESCE(c.made_by_agent, ''), COALESCE(c.made_by_run, ''),
-	       COALESCE(mv.face, ''), COALESCE(mv.runs_on, ''), c.created_at, c.updated_at, c.moved_at, COALESCE(root.number, 0),
-	       top.freedom, top.max_usd, top.max_turns, top.may_ask, top.may_start, used.usd, used.turns, c.live,
+	       COALESCE(mv.face, ''), COALESCE(mv.runs_on, ''), c.created_at, c.updated_at, c.moved_at,
+	       c.freedom, c.max_usd, c.max_turns, c.may_ask, used.usd, used.turns, c.live,
 	       c.halt, c.halt_text, COALESCE(hv.name, ''), (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = c.id AND n.kind = 'comment'),
-	       c.branch, c.review, c.settling, c.problem, c.files_changed, c.lines_added, c.lines_removed, ` + openWork + `, own.usd, COALESCE(c.copy_on, ''), c.start
+	       c.branch, c.review, c.settling, c.problem, c.files_changed, c.lines_added, c.lines_removed, ` + openWork + `, COALESCE(c.copy_on, ''), c.start
 	FROM cards c
 	JOIN boards b ON b.id = c.board_id
-	LEFT JOIN cards root ON root.id = c.root_id
-	JOIN cards top ON top.id = COALESCE(c.root_id, c.id)
 	LEFT JOIN agents ma ON ma.id = c.made_by_agent LEFT JOIN agent_versions mv ON mv.agent_id = ma.id AND mv.version = ma.version
 	LEFT JOIN agents ha ON ha.id = c.halt_agent LEFT JOIN agent_versions hv ON hv.agent_id = ha.id AND hv.version = ha.version
 	JOIN LATERAL (
 		SELECT COALESCE(SUM(m.cost_usd), 0) AS usd, COUNT(*) FILTER (WHERE m.outcome <> 'stopped' OR m.started_at IS NOT NULL) AS turns
-		FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id IN (` + family + `)
+		FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = c.id
 	) used ON TRUE
-	JOIN LATERAL (SELECT COALESCE(SUM(m.cost_usd), 0) AS usd FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE r.card_id = c.id) own ON TRUE
 	WHERE c.removed_at IS NULL AND b.removed_at IS NULL`
 
 // card is a card as the server works with it.
@@ -330,10 +324,10 @@ func scanCard(row pgx.Row) (*card, error) {
 	var created, updated, moved time.Time
 	if err := row.Scan(
 		&c.id, &c.BoardId, &c.BoardName, &c.Number, &c.Title, &c.Body, &c.Version, &c.Column, &c.MadeBy.Name, &c.MadeBy.AgentId, &c.MadeBy.RunId,
-		&c.MadeBy.Face, &c.MadeBy.RunsOn, &created, &updated, &moved, &c.Root,
-		&c.Limits.Freedom, &c.Limits.MaxUsd, &c.Limits.MaxTurns, &c.Limits.MayAsk, &c.Limits.MayStart, &c.SpentUsd, &c.Turns, &c.Live,
+		&c.MadeBy.Face, &c.MadeBy.RunsOn, &created, &updated, &moved,
+		&c.Limits.Freedom, &c.Limits.MaxUsd, &c.Limits.MaxTurns, &c.Limits.MayAsk, &c.SpentUsd, &c.Turns, &c.Live,
 		&c.halt, &c.WaitsText, &c.WaitsAgent, &c.Comments,
-		&c.Branch, &c.Review, &c.Settling, &c.Problem, &c.FilesChanged, &c.LinesAdded, &c.LinesRemoved, &c.active, &c.CostUsd, &c.copyOn, &c.start,
+		&c.Branch, &c.Review, &c.Settling, &c.Problem, &c.FilesChanged, &c.LinesAdded, &c.LinesRemoved, &c.active, &c.copyOn, &c.start,
 	); err != nil {
 		return nil, err
 	}
@@ -451,12 +445,8 @@ func (h *BoardsHandler) cardID(ctx context.Context, ref *prosav1.CardRef, who ac
 	return id, nil
 }
 
-// lockCard takes a card and the one whose limits it uses, always in the same
-// order.
 func lockCard(ctx context.Context, tx pgx.Tx, id int64) error {
-	_, err := tx.Exec(ctx, `
-		SELECT 1 FROM cards WHERE id = $1 OR id = (SELECT root_id FROM cards WHERE id = $1) ORDER BY id FOR UPDATE
-	`, id)
+	_, err := tx.Exec(ctx, `SELECT 1 FROM cards WHERE id = $1 FOR UPDATE`, id)
 	return err
 }
 
@@ -691,7 +681,7 @@ func (h *BoardsHandler) CreateCard(ctx context.Context, req *connect.Request[pro
 			return err
 		}
 		if who.run != nil {
-			if said, err = h.startMade(ctx, tx, who, id, msg.ForAgent); err != nil {
+			if said, err = h.seatMade(ctx, tx, who, id, msg.ForAgent); err != nil {
 				return err
 			}
 			if err := keepSaid(ctx, tx, made, said); err != nil {
@@ -794,11 +784,8 @@ func (h *BoardsHandler) fullNeedsWork(c *card, l *prosav1.CardLimits) error {
 }
 
 func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *prosav1.CardLimits, who actor) error {
-	if l.MaxUsd == c.Limits.MaxUsd && l.MaxTurns == c.Limits.MaxTurns && l.Freedom == c.Limits.Freedom && l.MayAsk == c.Limits.MayAsk && l.MayStart == c.Limits.MayStart {
+	if l.MaxUsd == c.Limits.MaxUsd && l.MaxTurns == c.Limits.MaxTurns && l.Freedom == c.Limits.Freedom && l.MayAsk == c.Limits.MayAsk {
 		return nil
-	}
-	if c.Root != 0 {
-		return refused("this card uses the limits of %s. Change them there", boards.Ref(c.BoardId, c.Root))
 	}
 	if !runs.ValidFreedom(l.Freedom) {
 		return invalid("freedom is look, edit or full")
@@ -809,8 +796,8 @@ func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *pr
 	if l.MaxTurns < 1 || l.MaxTurns > boards.MaxTurns {
 		return invalid("a card has 1 to %d turns", boards.MaxTurns)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = $2, max_usd = $3, max_turns = $4, may_ask = $5, may_start = $6, updated_at = NOW() WHERE id = $1`,
-		c.id, l.Freedom, l.MaxUsd, l.MaxTurns, l.MayAsk, l.MayStart); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE cards SET freedom = $2, max_usd = $3, max_turns = $4, may_ask = $5, updated_at = NOW() WHERE id = $1`,
+		c.id, l.Freedom, l.MaxUsd, l.MaxTurns, l.MayAsk); err != nil {
 		return err
 	}
 	if err := noMoreThan(ctx, tx, c.id, l.Freedom); err != nil {
@@ -821,12 +808,11 @@ func (h *BoardsHandler) setLimits(ctx context.Context, tx pgx.Tx, c *card, l *pr
 	return err
 }
 
-// noMoreThan holds who waits in the queue of a card, and of those that use its
-// limits, to what the card says now.
+// noMoreThan holds who waits in the queue of a card to what the card says now.
 func noMoreThan(ctx context.Context, tx pgx.Tx, id int64, freedom string) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE run_messages m SET freedom = $2 FROM runs r JOIN cards f ON f.id = r.card_id
-		WHERE r.id = m.run_id AND (f.id = $1 OR f.root_id = $1) AND m.outcome = '' AND m.sent_at IS NULL
+		UPDATE run_messages m SET freedom = $2 FROM runs r
+		WHERE r.id = m.run_id AND r.card_id = $1 AND m.outcome = '' AND m.sent_at IS NULL
 		  AND array_position(ARRAY['look', 'edit', 'full'], m.freedom) > array_position(ARRAY['look', 'edit', 'full'], $2)
 	`, id, freedom)
 	return err

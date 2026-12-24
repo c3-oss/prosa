@@ -620,10 +620,10 @@ func atMost(c *prosav1.Card) string {
 }
 
 type giveFlags struct {
-	start, noAsking, asking, newCards, noNewCards bool
-	usd                                           float64
-	turns                                         int32
-	freedom                                       string
+	start, noAsking, asking bool
+	usd                     float64
+	turns                   int32
+	freedom                 string
 }
 
 func newCardsGiveCmd() *cobra.Command {
@@ -680,23 +680,20 @@ func newCardsGiveCmd() *cobra.Command {
 	fl.StringVar(&f.freedom, "freedom", "", "the most that any of them may do: look, edit or full (edit)")
 	fl.BoolVar(&f.asking, "asking", false, "agents may ask each other again")
 	fl.BoolVar(&f.noAsking, "no-asking", false, "agents may not ask each other")
-	fl.BoolVar(&f.newCards, "new-cards", false, "cards that agents make from here may start at once, within these limits")
-	fl.BoolVar(&f.noNewCards, "no-new-cards", false, "cards that agents make wait for you again")
 	cmd.MarkFlagsMutuallyExclusive("asking", "no-asking")
-	cmd.MarkFlagsMutuallyExclusive("new-cards", "no-new-cards")
 	return cmd
 }
 
 // limits changes only what was said. Nil leaves them as they are.
 func (f giveFlags) limits(cmd *cobra.Command, had *prosav1.CardLimits) *prosav1.CardLimits {
 	set := cmd.Flags().Changed
-	names := []string{"limit", "turns", "freedom", "asking", "no-asking", "new-cards", "no-new-cards"}
+	names := []string{"limit", "turns", "freedom", "asking", "no-asking"}
 	if !slices.ContainsFunc(names, set) {
 		return nil
 	}
 	l := &prosav1.CardLimits{
 		Freedom: had.GetFreedom(), MaxUsd: had.GetMaxUsd(), MaxTurns: had.GetMaxTurns(),
-		MayAsk: (had.GetMayAsk() || f.asking) && !f.noAsking, MayStart: (had.GetMayStart() || f.newCards) && !f.noNewCards,
+		MayAsk: (had.GetMayAsk() || f.asking) && !f.noAsking,
 	}
 	if set("limit") {
 		l.MaxUsd = f.usd

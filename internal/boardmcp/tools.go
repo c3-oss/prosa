@@ -93,9 +93,8 @@ var tools = []tool{
 		}), Annotations: writes(), call: moveCard,
 	},
 	{
-		Name: "create_card",
-		Description: "Make a new card for work that does not belong to yours. It waits in Backlog for a person, " +
-			"unless the person let agents of this card start new ones.",
+		Name:        "create_card",
+		Description: "Make a new card for work that does not belong to yours. It waits in Backlog until a person starts it.",
 		Schema: takes([]string{"title", "description"}, map[string]field{
 			"title":       {Type: "string", Description: "The task in a few words."},
 			"description": {Type: "string", Description: "All that somebody needs who has not seen your work."},

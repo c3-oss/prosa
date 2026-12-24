@@ -194,6 +194,7 @@ var problems = sayings(
 	i18n.Msg(`"{model}" does not look like the name of a model.`),
 	i18n.Msg("{machine} allows up to {usd} per run."),
 	i18n.Msg("{machine} does not allow this much freedom. To change that, run there: {command}"),
+	i18n.Msg("{machine} does not allow what {agent} may do on this card. Choose {freedom}, or run there: {command}"),
 	// copies and branches
 	i18n.Msg("This project has no commit yet, so there is nothing to make a copy of. Commit something first, or work in the folder itself."),
 	i18n.Msg("{folder} is not in the last commit, so it is not in a copy. Commit it first, or work in the folder itself."),
@@ -235,7 +236,6 @@ var problems = sayings(
 	i18n.Msg("There are no changes to settle."),
 	i18n.Msg("Wait until the agent is done, or stop it first."),
 	// what it refuses about cards
-	i18n.Msg("This card uses the limits of {card}. Change them there."),
 	i18n.Msg("The changes of this card are being put away. Try again in a moment."),
 	i18n.Msg("Choose where the agents of this project work: a machine and a folder."),
 	i18n.Msg("{agent} has the skill {skill}, which is not there any more. Take it away from the agent first."),
@@ -249,7 +249,6 @@ var problems = sayings(
 	i18n.Msg("Agents are at work on this card. Stop them first."),
 	i18n.Msg("The changes of this card wait for a decision. Keep them or throw them away first."),
 	i18n.Msg("Nobody is at work on this card."),
-	i18n.Msg("{card} uses the limits of this card. Delete that one first."),
 	i18n.Msg("The board of this card works somewhere else by now. Ask {agent} in a comment on the card."),
 	// what a machine says about a card and its agents
 	i18n.Msg("Stopped at its limit of {usd}."),

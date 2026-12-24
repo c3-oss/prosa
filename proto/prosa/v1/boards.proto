@@ -81,39 +81,35 @@ message Card {
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp updated_at = 9;
   google.protobuf.Timestamp moved_at = 10;
-  // The card whose limits this one uses. 0 when they are its own.
-  int32 root = 11;
 
-  CardLimits limits = 12;
-  // What was used of them. On a card with a root, by that whole family.
-  double spent_usd = 13;
-  int32 turns = 14;
+  CardLimits limits = 11;
+  // What was used of them.
+  double spent_usd = 12;
+  int32 turns = 13;
   // Started by a person, and not stopped or settled since.
-  bool live = 15;
+  bool live = 14;
 
   // What waits for a person: "", "question", "stuck", "failed", "limit" or
   // "changes". waits_text says it in words.
-  string waits_for = 16;
-  string waits_text = 17;
-  string waits_agent = 18;
+  string waits_for = 15;
+  string waits_text = 16;
+  string waits_agent = 17;
 
-  repeated CardAgent agents = 19;
-  int32 comments = 20;
+  repeated CardAgent agents = 18;
+  int32 comments = 19;
 
-  string branch = 21;
+  string branch = 20;
   // "", "open", "kept", "branched" or "discarded".
-  string review = 22;
+  string review = 21;
   // What was decided about the changes and is not done yet.
-  string settling = 23;
+  string settling = 22;
   // Why the last decision did not work.
-  string problem = 24;
-  int32 files_changed = 25;
-  int32 lines_added = 26;
-  int32 lines_removed = 27;
+  string problem = 23;
+  int32 files_changed = 24;
+  int32 lines_added = 25;
+  int32 lines_removed = 26;
   // The name of the board, for lists of many boards.
-  string board_name = 28;
-  // Money that this card alone cost.
-  double cost_usd = 29;
+  string board_name = 27;
 }
 
 message CardLimits {
@@ -124,8 +120,6 @@ message CardLimits {
   int32 max_turns = 3;
   // Agents on the card may ask each other.
   bool may_ask = 4;
-  // A card that an agent makes from here may start at once.
-  bool may_start = 5;
 }
 
 // CardAgent is an agent on a card, and how it stands there.
@@ -246,7 +240,7 @@ message CreateCardRequest {
   string body = 3;
   // Empty is "backlog".
   string column = 4;
-  // Of the same card, for an agent that may start new ones.
+  // Who should do it: an agent of the card that this one is made from.
   string for_agent = 5;
   string asked_by = 6;
   string request_id = 7;
@@ -254,7 +248,7 @@ message CreateCardRequest {
 
 message CreateCardResponse {
   Card card = 1;
-  // What became of for_agent, in words.
+  // What became of a card that an agent made, in words.
   string note = 2;
 }
 

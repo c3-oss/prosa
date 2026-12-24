@@ -138,7 +138,7 @@ type cardLine struct {
 func newCardLine(l *i18n.Locale, csrf string, c *prosav1.Card) cardLine {
 	out := cardLine{
 		Card: c, URL: cardURL(c.BoardId, c.Number), Ref: boards.Ref(c.BoardId, c.Number), BoardURL: boardURL(c.BoardId),
-		Cost: runCost(l, c.CostUsd), Mine: c.MadeBy.GetKind() != "agent", ColumnName: columnName(l, c.Column),
+		Cost: runCost(l, c.SpentUsd), Mine: c.MadeBy.GetKind() != "agent", ColumnName: columnName(l, c.Column),
 	}
 	out.Wait, out.Why = cardWait(l, c)
 	find := []string{c.Title, strconv.Itoa(int(c.Number))}
@@ -231,8 +231,6 @@ type cardPage struct {
 	Board    boardLine
 	Text     template.HTML
 	Made     []cardLine // by agents, from here
-	RootURL  string     // the card whose limits it uses
-	RootRef  string
 	Seats    []seatLine
 	AtWork   bool
 	CanStop  bool
@@ -411,9 +409,7 @@ type giveForm struct {
 	MaxUSD   string
 	MaxTurns int32
 	MayAsk   bool
-	MayStart bool
 	NoFolder bool
-	Shared   string // the card whose limits count
 	Order    string // the agents of the card as they were, for those that share a step
 	Open     bool
 }
@@ -434,10 +430,7 @@ var (
 func newGiveForm(l *i18n.Locale, c *prosav1.Card, b *prosav1.Board, m *prosav1.Machine, crew []*prosav1.Agent) *giveForm {
 	f := &giveForm{
 		MaxUSD: strconv.FormatFloat(c.Limits.GetMaxUsd(), 'f', -1, 64), MaxTurns: c.Limits.GetMaxTurns(),
-		MayAsk: c.Limits.GetMayAsk(), MayStart: c.Limits.GetMayStart(), NoFolder: b.Folder == "", Open: len(c.Agents) == 0,
-	}
-	if c.Root > 0 {
-		f.Shared = boards.Ref(c.BoardId, c.Root)
+		MayAsk: c.Limits.GetMayAsk(), NoFolder: b.Folder == "", Open: len(c.Agents) == 0,
 	}
 	step, at := map[string]string{}, 0 // nobody comes after nobody
 	if slices.ContainsFunc(c.Agents, func(a *prosav1.CardAgent) bool { return a.Starts == boards.StartsNow }) {
@@ -551,9 +544,6 @@ func newCardPage(l *i18n.Locale, csrf string, resp *prosav1.GetCardResponse, cre
 	out := &cardPage{cardLine: newCardLine(l, csrf, c), Full: c.Limits.GetFreedom() == runs.Full, CSRF: csrf, Text: render.Markdown(c.Body), Talk: newNoteLines(l, resp.Notes)}
 	made := c.CreatedAt.AsTime()
 	out.MadeWhen, out.MadeFull = relativeTime(l, made), stampSeconds(l, made)
-	if c.Root > 0 {
-		out.RootURL, out.RootRef = cardURL(c.BoardId, c.Root), boards.Ref(c.BoardId, c.Root)
-	}
 	for _, one := range resp.Made {
 		out.Made = append(out.Made, newCardLine(l, csrf, one))
 	}

@@ -296,9 +296,6 @@ func (p *Panel) handleCardAction(w http.ResponseWriter, r *http.Request) {
 
 func giveRequest(l *i18n.Locale, form url.Values) (*prosav1.GiveCardRequest, error) {
 	req := &prosav1.GiveCardRequest{Agents: seatsOf(form), Start: form.Get("then") == "start", RequestId: form.Get("request")}
-	if form.Get("freedom") == "" { // the limits are those of another card
-		return req, nil
-	}
 	usd, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(strings.ReplaceAll(form.Get("usd"), ",", ".")), "$"), 64)
 	if err != nil || !(usd > 0) {
 		return nil, badForm(l.T("The limit is an amount of dollars, such as {example}.", "example", l.Decimal(2.5, 2)))
@@ -308,7 +305,7 @@ func giveRequest(l *i18n.Locale, form url.Values) (*prosav1.GiveCardRequest, err
 		return nil, badForm(l.T("The number of turns goes from 1 to {most}.", "most", boards.MaxTurns))
 	}
 	req.Limits = &prosav1.CardLimits{
-		Freedom: form.Get("freedom"), MaxUsd: usd, MaxTurns: int32(turns), MayAsk: form.Get("may_ask") != "", MayStart: form.Get("may_start") != "",
+		Freedom: form.Get("freedom"), MaxUsd: usd, MaxTurns: int32(turns), MayAsk: form.Get("may_ask") != "",
 	}
 	return req, nil
 }

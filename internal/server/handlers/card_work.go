@@ -57,7 +57,7 @@ type turn struct {
 	fresh     bool   // by a person who starts the card: a changed agent begins anew
 }
 
-// left is what the card, or the one whose limits it uses, still allows.
+// left is what the card still allows.
 func (c *card) left() (turns int32, usd float64) {
 	return c.Limits.MaxTurns - c.Turns, c.Limits.MaxUsd - c.SpentUsd
 }
@@ -139,7 +139,11 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 			return err
 		}
 	}
-	freedom := boards.Least(own, c.Limits.Freedom, m.MaxFreedom)
+	freedom := boards.Least(own, c.Limits.Freedom)
+	if want := cmp.Or(t.freedom, freedom); t.who.kind() == "person" && runs.Within(want, freedom) && !runs.Within(want, m.MaxFreedom) {
+		return refused("%s does not allow what %s may do on this card. Choose %s, or run there: prosa runner on --freedom %s", m.Name, a.name, m.MaxFreedom, want)
+	}
+	freedom = boards.Least(freedom, m.MaxFreedom)
 	switch {
 	case t.freedom == "":
 	case !runs.Within(t.freedom, freedom):
@@ -547,13 +551,6 @@ func (h *BoardsHandler) ControlCard(ctx context.Context, req *connect.Request[pr
 			case c.Review == runs.ReviewOpen || c.Settling != "":
 				return refused("the changes of this card wait for a decision. Keep them or throw them away first")
 			}
-			var heir int32
-			if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT number FROM cards WHERE root_id = $1 AND removed_at IS NULL ORDER BY number LIMIT 1), 0)`, id).Scan(&heir); err != nil {
-				return err
-			}
-			if heir != 0 {
-				return refused("%s uses the limits of this card. Delete that one first", boards.Ref(c.BoardId, heir))
-			}
 			removed = true
 			_, err = tx.Exec(ctx, `UPDATE cards SET removed_at = NOW(), live = FALSE WHERE id = $1`, id)
 		default:
@@ -757,7 +754,7 @@ func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c 
 func (h *BoardsHandler) mayMake(ctx context.Context, tx pgx.Tx, who actor, title string) error {
 	var n int
 	if err := tx.QueryRow(ctx, `
-		SELECT COUNT(*) FROM cards n JOIN runs r ON r.id = n.made_by_run JOIN cards c ON c.id = $1 WHERE r.card_id IN (`+family+`)
+		SELECT COUNT(*) FROM cards n JOIN runs r ON r.id = n.made_by_run WHERE r.card_id = $1
 	`, who.run.Card).Scan(&n); err != nil {
 		return err
 	}
@@ -776,16 +773,12 @@ func (h *BoardsHandler) mayMake(ctx context.Context, tx pgx.Tx, who actor, title
 	return nil
 }
 
-// startMade starts a card that an agent made, when the owner allowed that. It
-// says what became of it.
-func (h *BoardsHandler) startMade(ctx context.Context, tx pgx.Tx, who actor, id int64, agent string) (string, error) {
+// seatMade puts the agent that should do it on a card that an agent made, and
+// says what became of it. A person starts it.
+func (h *BoardsHandler) seatMade(ctx context.Context, tx pgx.Tx, who actor, id int64, agent string) (string, error) {
 	const waits = "The card waits for a person."
 	if agent == "" {
 		return waits, nil
-	}
-	c, err := h.card(ctx, tx, who.run.Card)
-	if err != nil {
-		return "", err
 	}
 	a, err := madeAgent(ctx, tx, agent)
 	var known *connect.Error
@@ -795,35 +788,16 @@ func (h *BoardsHandler) startMade(ctx context.Context, tx pgx.Tx, who actor, id 
 	if err != nil {
 		return "", err
 	}
-	switch {
-	case !slices.ContainsFunc(c.Agents, func(s *prosav1.CardAgent) bool { return s.AgentId == a.id }):
-		return fmt.Sprintf("%s %s is not on the card that you work on.", waits, a.name), nil
-	case !c.Limits.MayStart || !c.Live:
-		_, err := tx.Exec(ctx, `INSERT INTO card_agents(card_id, agent_id, position, starts) VALUES ($1, $2, 0, 'now')`, id, a.id)
-		return fmt.Sprintf("%s It is given to %s, and does not start by itself.", waits, a.name), err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO card_agents(card_id, agent_id, position, starts) VALUES ($1, $2, 0, 'now')`, id, a.id); err != nil {
-		return "", err
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE cards n SET root_id = COALESCE(c.root_id, c.id), freedom = c.freedom FROM cards c WHERE n.id = $1 AND c.id = $2
-	`, id, c.id); err != nil {
-		return "", err
-	}
-	if why := c.limitReached(); why != "" {
-		return waits + " " + sentenceOf(why), nil
-	}
-	if err := h.goes(ctx, tx, id); err != nil {
-		return "", err
-	}
-	err = h.startTurn(ctx, tx, id, turn{agent: a.id, who: who, byRun: who.run.Run})
-	if errors.As(err, &known) {
-		return waits + " " + sentenceOf(known.Message()), h.rule(ctx, tx, id)
-	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO card_agents(card_id, agent_id, position, starts) SELECT $1, agent_id, 0, 'now' FROM card_agents WHERE card_id = $2 AND agent_id = $3
+	`, id, who.run.Card, a.id)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s starts on it now.", a.name), nil
+	if tag.RowsAffected() == 0 {
+		return fmt.Sprintf("%s %s is not on the card that you work on.", waits, a.name), nil
+	}
+	return fmt.Sprintf("%s It is given to %s.", waits, a.name), nil
 }
 
 func sentenceOf(s string) string { return strings.ToUpper(s[:1]) + s[1:] + "." }
@@ -1051,7 +1025,7 @@ func (h *RunsHandler) workEnded(ctx context.Context, tx pgx.Tx, c *card) (col st
 // Work that is being stopped does not count, so a request that comes after the
 // stop finds Edit.
 func fullEnds(ctx context.Context, tx pgx.Tx, c *card) error {
-	if c.Limits.Freedom != runs.Full || c.Root != 0 {
+	if c.Limits.Freedom != runs.Full {
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `
@@ -1080,7 +1054,7 @@ func (h *RunsHandler) allowance(ctx context.Context, tx pgx.Tx, id int64) (float
 	)
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(SUM(GREATEST(r.limit_usd - m.cost_usd, 0)) FILTER (WHERE m.sent_at IS NOT NULL), 0), COUNT(*) FILTER (WHERE m.sent_at IS NULL)
-		FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = $1 WHERE m.outcome = '' AND r.card_id IN (`+family+`)
+		FROM run_messages m JOIN runs r ON r.id = m.run_id WHERE m.outcome = '' AND r.card_id = $1
 	`, id).Scan(&held, &waits); err != nil {
 		return 0, err
 	}
@@ -1104,9 +1078,9 @@ func (h *RunsHandler) mayStart(ctx context.Context, tx pgx.Tx, id int64, run str
 	// The limits can be lower than when this came into the queue.
 	var over bool
 	if err := tx.QueryRow(ctx, `
-		SELECT COUNT(*) >= (SELECT COALESCE(top.max_turns, c.max_turns) FROM cards c LEFT JOIN cards top ON top.id = c.root_id WHERE c.id = $1)
-		FROM run_messages m JOIN runs r ON r.id = m.run_id JOIN cards c ON c.id = $1
-		WHERE r.card_id IN (`+family+`) AND m.sent_at IS NOT NULL AND (m.outcome <> 'stopped' OR m.started_at IS NOT NULL)
+		SELECT COUNT(*) >= (SELECT max_turns FROM cards WHERE id = $1)
+		FROM run_messages m JOIN runs r ON r.id = m.run_id
+		WHERE r.card_id = $1 AND m.sent_at IS NOT NULL AND (m.outcome <> 'stopped' OR m.started_at IS NOT NULL)
 	`, id).Scan(&over); err != nil {
 		return false, err
 	}
@@ -1430,7 +1404,7 @@ func (h *RunnerHandler) cardControls(ctx context.Context, tx pgx.Tx, device stri
 func lockWaitingCards(ctx context.Context, tx pgx.Tx, device string) error {
 	_, err := tx.Exec(ctx, `
 		SELECT 1 FROM cards WHERE id IN (
-			SELECT unnest(ARRAY[c.id, c.root_id]) FROM cards c JOIN runs r ON r.card_id = c.id JOIN run_messages m ON m.run_id = r.id
+			SELECT r.card_id FROM runs r JOIN run_messages m ON m.run_id = r.id
 			WHERE r.device_id = $1 AND m.outcome = '' AND m.started_at IS NULL
 		) ORDER BY id FOR UPDATE
 	`, device)
@@ -1459,10 +1433,6 @@ func (h *RunsHandler) backOnBoard(ctx context.Context, tx pgx.Tx, id int64, mess
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	// It uses the limits of its first card, so that one has to be there too.
-	if _, err := tx.Exec(ctx, `UPDATE cards SET removed_at = NULL WHERE id = (SELECT root_id FROM cards WHERE id = $1) AND removed_at IS NOT NULL`, id); err != nil {
-		return false, err
-	}
 	return true, h.haltFor(ctx, tx, id, "This card was deleted while nobody knew if an agent had started on it. It had, so the card is back.")
 }
 
@@ -1470,7 +1440,7 @@ func (h *RunsHandler) backOnBoard(ctx context.Context, tx pgx.Tx, id int64, mess
 func lockCardsOf(ctx context.Context, tx pgx.Tx, device string, messages []int64) error {
 	_, err := tx.Exec(ctx, `
 		SELECT 1 FROM cards WHERE id IN (
-			SELECT unnest(ARRAY[c.id, c.root_id]) FROM cards c JOIN runs r ON r.card_id = c.id JOIN run_messages m ON m.run_id = r.id
+			SELECT r.card_id FROM runs r JOIN run_messages m ON m.run_id = r.id
 			WHERE r.device_id = $1 AND m.id = ANY($2)
 		) ORDER BY id FOR UPDATE
 	`, device, messages)

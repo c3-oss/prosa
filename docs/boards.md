@@ -94,13 +94,15 @@ These limits are for all agents of the card together:
 
 | Limit | Starts as | Meaning |
 | --- | --- | --- |
-| Look, Edit, Full | Edit | the most that any of them may do here. The settings of the agent and of the machine can only make it less |
+| Look, Edit, Full | Edit | the most that any of them may do here. The settings of the agent can only make it less |
 | Stop at | $2 | the money for the whole card |
 | Turns | 8 | how many times an agent may start, whoever asked. The most is 100 |
 | They may ask each other | yes | an agent may start another one of this card. Each time is a turn |
-| Cards that they make may start by themselves | no | see [cards that agents make](#cards-that-agents-make) |
 
 What Look, Edit and Full mean is in [running agents](running-agents.md#how-much-it-may-do).
+A new machine only allows Look. If you start more than the machine allows, prosa says what
+to run there to change that.
+
 Choose Full when you start the card. It lasts for that work: when nobody works any more, the
 card is back at Edit, also when an agent stopped to ask you something. To go on in Full,
 start the card again with it.
@@ -148,11 +150,8 @@ Work that can go on side by side belongs on two cards, because each has its own 
 ## Cards that agents make
 
 An agent that finds other work can make a card for it. It goes to Backlog and says who
-made it. Nobody works on it until you start it.
-
-If you allowed that such cards start by themselves, an agent may hand one to an
-agent of its card, which starts at once. Its money and its turns count on the first
-card. From one card, and the cards that came out of it, agents can make 10.
+made it. It may say which agent of its card should do it. Nobody works on it until you
+start it, and it has limits of its own. From one card, agents can make 10.
 
 ## Your agents and skills
 
@@ -211,9 +210,9 @@ prosa cards diff 12
 prosa cards keep 12
 ```
 
-`give` takes the limits as `--limit`, `--turns`, `--freedom`, `--asking`, `--no-asking`,
-`--new-cards` and `--no-new-cards`. What you leave out stays as it was.
-Everybody whom you do not name leaves the card. Without names, the same agents stay.
+`give` takes the limits as `--limit`, `--turns`, `--freedom`, `--asking` and
+`--no-asking`. What you leave out stays as it was. Everybody whom you do not name
+leaves the card. Without names, the same agents stay.
 
 A question of an agent is answered with `prosa runs answer`. `prosa cards show` has the
 whole command.

@@ -60,7 +60,6 @@ a cardLine. */}}
   <h2 class="sp-prompt">{{.Title}}</h2>
   <p class="sp-facts">
     <span title="{{.MadeFull}}">{{if .Mine}}{{t "Made {ago}" "ago" .MadeWhen}}{{else}}{{t "Made by {agent} {ago}" "agent" .MadeBy.Name "ago" .MadeWhen}}{{end}}</span>
-    {{if .RootURL}}<span>{{rich "Uses the limits of [{card}]({url})" "card" .RootRef "url" .RootURL}}</span>{{end}}
     {{if .Changed}}<a href="#changes">{{.Changed}}</a>{{end}}
   </p>
 {{end}}
@@ -116,7 +115,6 @@ a cardLine. */}}
         <label for="seat-{{.Agent.Id}}"><b>{{.Agent.Name}}</b>{{with .Agent.About}}<small>{{.}}</small>{{end}}</label>
         <select class="input" id="seat-{{.Agent.Id}}" name="seat-{{.Agent.Id}}">{{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       </li>{{end}}</ul>
-      {{if .Shared}}<p class="note">{{t "The limits are those of {card}." "card" .Shared}}</p>{{else}}
       {{template "freedoms" .Freedoms}}
       <div class="run-fields">
         <label class="field"><span>{{t "Stop at, all together"}}</span><input class="input" type="text" inputmode="decimal" name="usd" value="{{.MaxUSD}}" required></label>
@@ -124,8 +122,7 @@ a cardLine. */}}
       </div>
       <div>
         <label class="menu-option"><input type="checkbox" name="may_ask" value="yes"{{if .MayAsk}} checked{{end}}><span>{{t "They may ask each other"}} <small>{{t "Each question to another agent is a turn."}}</small></span></label>
-        <label class="menu-option"><input type="checkbox" name="may_start" value="yes"{{if .MayStart}} checked{{end}}><span>{{t "Cards that they make may start by themselves"}} <small>{{t "With the money and the turns of this card."}}</small></span></label>
-      </div>{{end}}
+      </div>
       <div class="run-buttons">
         {{if and (not $.AtWork) (not .NoFolder)}}<button class="btn btn-primary" type="submit" name="then" value="start">{{t "Start // agents on a card"}}</button>{{end}}
         <button class="btn" type="submit" name="then" value="save">{{t "Save without starting"}}</button>

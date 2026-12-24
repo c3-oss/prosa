@@ -69,15 +69,11 @@ CREATE TABLE cards (
   made_by       TEXT NOT NULL,
   made_by_agent TEXT REFERENCES agents(id),
   made_by_run   TEXT REFERENCES runs(id) ON DELETE SET NULL,
-  -- The card whose turns and money this one uses, when an agent made it and it
-  -- was let to start.
-  root_id       BIGINT REFERENCES cards(id),
   -- What its owner allows here.
   freedom       TEXT NOT NULL DEFAULT 'edit' CHECK (freedom IN ('look', 'edit', 'full')),
   max_usd       DOUBLE PRECISION NOT NULL DEFAULT 2,
   max_turns     INTEGER NOT NULL DEFAULT 8,
   may_ask       BOOLEAN NOT NULL DEFAULT TRUE,
-  may_start     BOOLEAN NOT NULL DEFAULT FALSE,
   live          BOOLEAN NOT NULL DEFAULT FALSE, -- started, and not stopped or settled since
   -- The start whose work goes on: the newest message before it, and what it found
   -- here, for when it is taken back before anybody began.
@@ -106,7 +102,6 @@ CREATE TABLE cards (
   UNIQUE (board_id, number)
 );
 CREATE INDEX cards_board_idx ON cards(board_id, col, place) WHERE removed_at IS NULL;
-CREATE INDEX cards_root_idx ON cards(root_id) WHERE root_id IS NOT NULL;
 
 ALTER TABLE runs
   ADD COLUMN card_id       BIGINT REFERENCES cards(id) ON DELETE SET NULL,
