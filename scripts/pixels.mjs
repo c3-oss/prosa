@@ -19,22 +19,27 @@ const still = '*, ::before, ::after { animation: none !important; transition: no
 
 // --- the panels ----------------------------------------------------------------------
 const sides = await Promise.all([before, after].map(enter));
-const link = async (path, pattern) => (await sides[0].read(path)).match(pattern)?.[1]?.replaceAll('&amp;', '&');
+const link = async (path, pattern) => {
+  const found = (await sides[0].read(path)).match(pattern)?.[1];
+  if (!found) throw new Error(`${path} has no link to the page behind it.`);
+  return found.replaceAll('&amp;', '&');
+};
 const pages = [
   '/?view=log&last=30d', '/?view=log&last=30d&agent=codex', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
-  '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=30d&sort=name',
+  '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=30d&sort=name', '/projects?last=30d&sort=last',
   ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`),
   '/profiles?last=30d', '/devices?last=30d', '/settings', '/nowhere',
   await link('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await link('/projects?last=30d', /class="map-region" href="([^"]+)"/),
   await link('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), await link('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
-].filter(page => page?.includes(filter));
+].filter(page => page.includes(filter));
+if (!pages.length) throw new Error('no page has ' + filter);
 
 async function openTab(side) {
   const { say, run, open } = await newTab(side);
   return {
     run,
     async open(page) {
-      await open(page);
+      await open(page, page === '/nowhere' ? 404 : 200);
       // Home asks for the year once it is in view.
       await run(`(async () => {
         document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(still)} }));
@@ -106,8 +111,13 @@ async function worker() {
   };
 }
 
-const shapeOf = async side => (await side.read('/settings')).match(/name="shape" value="(\w+)" checked/)?.[1] ?? 'sharp';
-const chosen = await shapeOf(sides[0]);
+const shapeOf = async side => {
+  const shape = (await side.read('/settings')).match(/name="shape" value="(\w+)" checked/)?.[1];
+  if (!shapes.includes(shape)) throw new Error(`The settings of ${side.base} do not say which shape is chosen.`);
+  return shape;
+};
+const [chosen, other] = await Promise.all(sides.map(shapeOf)); // before anything changes
+if (other !== chosen) throw new Error(`One panel says ${chosen} and the other ${other}. Each remembers the settings for a while: try again in some minutes.`);
 // Each panel remembers the settings for a while, so both have to hear it.
 const choose = shape => Promise.all(sides.map(async side => {
   await side.post('/settings/shape', { shape });
@@ -126,7 +136,7 @@ try {
   await Promise.race([look(), stopped]);
 } finally {
   work = [];
-  await choose(chosen).catch(err => console.error('Not put back: ' + err.message));
+  await choose(chosen).catch(err => { console.error('Not put back: ' + err.message); process.exitCode = 1; });
   await quit();
 }
 if (found.length) mkdirSync(folder, { recursive: true });

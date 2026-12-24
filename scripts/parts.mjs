@@ -36,6 +36,10 @@ async function person(side, name, [width, height]) {
       for (const type of ['keyDown', 'keyUp']) await say('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key], text: type === 'keyDown' ? text : undefined });
       await settle();
     },
+    async type(selector, text) { // over what is there
+      await run(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.select(); })()`);
+      await this.write(text);
+    },
     async write(text) {
       await say('Input.insertText', { text });
       await settle();
@@ -65,14 +69,62 @@ const flows = {
     await p.press('Escape');
     await p.is('Escape closes it and goes back to the button', `!document.querySelector('.day-pop') && document.activeElement.matches('.day-pick > .btn')`);
     await p.click('.day-pick > .btn');
+    await p.type('.day-pop input', '12232999');
+    await p.press('Enter');
+    await p.is('eight digits are read, also of a day to come', `document.querySelector('.day-pop .problem')?.textContent.includes('still to come')`);
     for (const [day, why] of [['2999-01-01', 'a day to come'], ['0020-01-15', 'a year long ago'], ['x', 'no day']]) {
-      await p.run(`document.querySelector('.day-pop input').select() ?? document.querySelector('.day-pop input').focus()`);
-      await p.write(day);
+      await p.type('.day-pop input', day);
       await p.press('Enter');
       await p.is(`${why} says what is wrong`, `document.querySelector('.day-pop .problem')?.textContent && document.querySelector('.day-pop input').ariaInvalid === 'true'`);
     }
     await Promise.all([p.loaded(), p.click('.day-pop .day-one:not(:disabled)')]);
     await p.is('a day opens', `/day=\\d{4}-\\d\\d-01/.test(location.search)`);
+  },
+  async 'a day in digits alone'(p) {
+    for (const [lang, text] of [['en-US', '12232025'], ['en-US', '122325'], ['pt-BR', '23122025'], ['es-ES', '23122025'], ['pt-BR', '20251223'], ['en-US', '12/23/2025']]) {
+      await p.open('/design/day-pick?lang=' + lang);
+      await p.click('.gal-box .day-pick > .btn');
+      await p.type('.day-pop input', text);
+      await p.press('Enter');
+      await p.is(`${text} is a day in ${lang}`, `document.querySelector('.gal-box [data-day]').value === '2025-12-23'`);
+    }
+  },
+  async 'a day in a browser without popovers'(p) {
+    await p.say('Page.addScriptToEvaluateOnNewDocument', { source: 'delete HTMLElement.prototype.showPopover' });
+    await p.open(days);
+    await p.click('.day-pick > .btn');
+    await p.is('a field is there, with the focus', `document.activeElement.matches('.day-pick input[type=date]')`);
+    await p.press('Enter');
+    await p.is('an empty one says so', `document.querySelector('.day-pick .problem')?.textContent`);
+    await p.run(`document.querySelector('.day-pick [data-day]').value = '2026-01-15'`);
+    await Promise.all([p.loaded(), p.click('.day-pick > .btn')]);
+    await p.is('the button opens the day', `new URLSearchParams(location.search).get('day') === '2026-01-15'`);
+  },
+  async 'the bars of the panel around the gallery'(p, [width]) {
+    await p.open('/design');
+    if (width > 760) {
+      await p.click('.top-search input');
+      await p.write('payment');
+      await Promise.all([p.loaded(), p.press('Enter')]);
+      await p.is('the search of the panel works', `location.pathname === '/sessions' && location.search.includes('payment')`);
+    }
+    // Of a person of its own, because the panel ends the session.
+    const other = await person(await enter(base), 'log out in the gallery', [390, 844]);
+    await other.open('/design');
+    await other.click('nav summary.tab');
+    await Promise.all([other.loaded(), other.click('form[action="/logout"] button')]);
+    await other.is('Log out works', `location.pathname === '/login'`);
+    await other.close();
+  },
+  async 'finding a part'(p) {
+    await p.open('/design');
+    const shown = `[...document.querySelectorAll('.gal-tile')].filter(one => one.checkVisibility()).map(one => one.querySelector('h3 a').textContent).join()`;
+    await p.type('[data-find-in="#gal-parts"]', 'storefront');
+    await p.is('what a picture holds is no part', `${shown} === '' && document.querySelector('.find-empty').checkVisibility() && ![...document.querySelectorAll('.gal-group')].some(one => one.checkVisibility())`);
+    await p.type('[data-find-in="#gal-parts"]', 'side list');
+    await p.is('a part keeps its whole picture', `${shown} === 'Side list' && !document.querySelector('.gal-sample [data-find][hidden]')`);
+    await Promise.all([p.loaded(), p.press('Enter')]);
+    await p.is('Enter opens it', `location.pathname === '/design/side-list'`);
   },
   async 'a day to come in the address'(p) {
     await p.open(days.replace('last=30d', 'day=2099-01-15'));
@@ -109,6 +161,12 @@ const flows = {
     await p.is('one more', `${value} === '4'`);
     for (let i = 0; i < 5; i++) await p.click('.gal-box .number [data-step="-1"]');
     await p.is('no less than the least', `${value} === '0'`);
+    await p.run(`Object.assign(document.querySelector('.gal-box .number input'), { max: 5, step: 2, value: 4 })`);
+    await p.click('.gal-box .number [data-step="1"]');
+    await p.is('a step that does not fit is not taken', `${value} === '4'`);
+    await p.type('.gal-box .number input', '5');
+    await p.run(`document.querySelector('.gal-box .number input').reportValidity()`);
+    await p.is('the message names the nearest', `document.querySelector('.gal-box .problem')?.textContent.includes('4')`);
   },
   async 'the dropdown'(p) {
     await p.open('/design/dropdown');
@@ -126,37 +184,48 @@ const flows = {
     await p.press('Enter');
     await p.is('the keys reach the list after a press without focus', `!document.querySelector('.pick-pop') && ${value} !== ${JSON.stringify(second)}`);
   },
+  async 'a dropdown that needs a choice'(p) {
+    await p.open('/design/dropdown');
+    await p.click('.gal-box form button[type=submit]');
+    await p.is('sending the form opens the list', `document.querySelector('.pick-pop:popover-open')`);
+    await p.press('Escape');
+    await p.run(`const alone = document.querySelector('.gal-box .pick select'); alone.required = true; alone.value = ''; alone.reportValidity()`);
+    await p.is('a field without a form opens it too', `document.querySelector('.pick-pop:popover-open')`);
+  },
   async 'a long dropdown on a tablet with a keyboard'(p) {
     await p.open('/design/dropdown');
     await p.run(`window.matchMedia = () => ({ matches: false }); // no hover
       const long = [...document.querySelectorAll('.gal-box .pick select')].find(one => one.options.length > 10);
       long.options[3].label = 'a-name-that-goes-on-'.repeat(12);
-      long.closest('.pick').id = 'long'`);
+      long.closest('.pick').id = 'long';
+      window.changes = 0; long.addEventListener('change', () => changes++)`);
     await p.click('#long .pick-open');
     await p.is('a tap leaves the focus on the button', `document.activeElement.matches('#long .pick-open')`);
     await p.is('a long name wraps', `(() => { const pop = document.querySelector('.pick-pop'), list = pop.querySelector('.menu-list'), at = pop.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && list.scrollWidth <= list.clientWidth; })()`);
-    for (const letter of 'st') await p.press(letter);
-    await p.is('letters go to the find box', `document.activeElement.matches('.pick-find') && document.activeElement.value === 'st'`);
+    for (const letter of 'tablet-7') await p.press(letter);
+    await p.is('letters go to the find box', `document.activeElement.matches('.pick-find') && document.activeElement.value === 'tablet-7'`);
     await p.press('Enter');
-    await p.is('and lead to an option', `!document.querySelector('.pick-pop') && /st/.test(document.querySelector('#long select').value)`);
+    await p.is('and Enter takes what they lead to, once', `!document.querySelector('.pick-pop') && document.querySelector('#long select').value === 'kitchen-tablet-7' && changes === 1`);
   },
 };
 
 const sizes = [[1440, 900], [390, 844], [740, 340]];
 const side = await enter(base);
 const parts = [...new Set((await side.read('/design')).match(/\/design\/[a-z-]+(?=")/g))];
+if (!parts.length) throw new Error('The gallery lists no parts.');
 try {
   let work = [
     ...sizes.flatMap(size => Object.entries(flows).map(([name, flow]) => ({ size, name, flow }))),
     ...parts.map(part => ({ size: [320, 700], name: part, flow: async p => {
       await p.open(part);
+      await p.is('its examples are there', `document.querySelector('h1').textContent && document.querySelectorAll('.gal-example .gal-box > *').length`);
       await p.is('nothing moves sideways', 'document.documentElement.scrollWidth <= innerWidth');
     } })),
   ];
   await Promise.race([stopped, Promise.all(Array.from({ length: 6 }, async () => {
     for (let job = work.shift(); job; job = work.shift()) {
       const p = await person(side, job.name, job.size);
-      await job.flow(p).catch(err => p.fail(err.message));
+      await job.flow(p, job.size).catch(err => p.fail(err.message));
       p.problems.forEach(p.fail);
       await p.close();
     }
