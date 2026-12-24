@@ -6,17 +6,19 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// container keeps files in Azure Blob Storage, over its REST API: five
+// container keeps files in Azure Blob Storage, over its REST API: six
 // requests, signed as "Authorize with Shared Key" in the Azure docs says.
 type container struct {
 	end           *url.URL // up to the account
@@ -182,6 +184,44 @@ func (c *container) Size(ctx context.Context, key string) (int64, error) {
 		return 0, err
 	}
 	return resp.ContentLength, resp.Body.Close()
+}
+
+func (c *container) List(ctx context.Context, prefix string, tell func(string, int64)) error {
+	query := url.Values{"restype": {"container"}, "comp": {"list"}, "prefix": {c.prefix + prefix}, "maxresults": {strconv.Itoa(listPage)}}
+	for {
+		resp, err := c.ask(ctx, http.MethodGet, "", strings.ReplaceAll(query.Encode(), "+", "%20"), nil, nil)
+		if err != nil {
+			return err
+		}
+		var page struct {
+			Blobs []struct {
+				Name struct {
+					Text    string `xml:",chardata"`
+					Encoded bool   `xml:"Encoded,attr"` // it has signs that XML cannot carry
+				}
+				Size int64 `xml:"Properties>Content-Length"`
+			} `xml:"Blobs>Blob"`
+			Next string `xml:"NextMarker"`
+		}
+		err = xml.NewDecoder(resp.Body).Decode(&page)
+		_ = resp.Body.Close()
+		if err != nil {
+			return fmt.Errorf("read the list of files: %w", err)
+		}
+		for _, o := range page.Blobs {
+			name := o.Name.Text
+			if o.Name.Encoded {
+				if name, err = url.PathUnescape(name); err != nil {
+					return fmt.Errorf("read the list of files: %w", err)
+				}
+			}
+			tell(strings.TrimPrefix(name, c.prefix), o.Size)
+		}
+		if page.Next == "" {
+			return nil
+		}
+		query.Set("marker", page.Next)
+	}
 }
 
 func (c *container) Remove(ctx context.Context, key string) error {

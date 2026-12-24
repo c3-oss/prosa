@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -105,6 +106,16 @@ func (b *bucket) Open(ctx context.Context, key string, offset, length int64) (io
 func (b *bucket) Size(ctx context.Context, key string) (int64, error) {
 	info, err := b.client.StatObject(ctx, b.name, b.prefix+key, minio.StatObjectOptions{})
 	return info.Size, b.explain(err)
+}
+
+func (b *bucket) List(ctx context.Context, prefix string, tell func(string, int64)) error {
+	for file := range b.client.ListObjectsIter(ctx, b.name, minio.ListObjectsOptions{Prefix: b.prefix + prefix, Recursive: true, MaxKeys: listPage}) {
+		if file.Err != nil {
+			return b.explain(file.Err)
+		}
+		tell(strings.TrimPrefix(file.Key, b.prefix), file.Size)
+	}
+	return ctx.Err()
 }
 
 func (b *bucket) Remove(ctx context.Context, key string) error {

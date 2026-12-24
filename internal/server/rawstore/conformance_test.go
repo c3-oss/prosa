@@ -6,8 +6,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	migrations "github.com/c3-oss/prosa/migrations/server"
 )
@@ -72,6 +76,9 @@ func mustOpen(t *testing.T, s subject) Backend {
 }
 
 func TestBackends(t *testing.T) {
+	usual := listPage
+	listPage = 7
+	t.Cleanup(func() { listPage = usual }) // when every backend is through
 	for name, s := range subjects(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -181,6 +188,30 @@ func conform(t *testing.T, s subject) {
 			absent(t, key)
 		}
 	})
+	if cloud, ok := b.(lister); ok {
+		t.Run("list", func(t *testing.T) {
+			files := 3*listPage + 1
+			g := new(errgroup.Group)
+			g.SetLimit(32)
+			for i := range files {
+				g.Go(func() error {
+					body := strings.Repeat("x", i%7)
+					return b.Put(ctx, fmt.Sprintf("listed/a b+ç/%04d", i), strings.NewReader(body), int64(len(body)))
+				})
+			}
+			require.NoError(t, g.Wait())
+			put(t, "listed-not", []byte("x"))
+			got := map[string]int64{}
+			require.NoError(t, cloud.List(ctx, "listed/", func(key string, size int64) {
+				got[key] += size + 1
+			}))
+			require.Equal(t, files, len(got))
+			for i := range files {
+				require.EqualValues(t, i%7+1, got[fmt.Sprintf("listed/a b+ç/%04d", i)], "once, with its size")
+			}
+			require.NoError(t, cloud.List(ctx, "nothing/", func(key string, _ int64) { t.Error(key) }))
+		})
+	}
 	t.Run("interrupted write", func(t *testing.T) {
 		put(t, "steady", []byte("before"))
 		for _, key := range []string{"never", "steady"} {
@@ -243,9 +274,35 @@ func conform(t *testing.T, s subject) {
 			require.NotNil(t, p)
 			require.Equal(t, Denied, p.Kind, "%v: %v", p, p.Err)
 			require.Equal(t, Denied, AsProblem(b.Put(ctx, "x", strings.NewReader("x"), 1)).Kind)
+			if b, ok := b.(lister); ok {
+				require.Equal(t, Denied, AsProblem(b.List(ctx, "", func(string, int64) {})).Kind)
+			}
 			require.NotContains(t, p.Error(), bad.setting.Secret)
 		})
 	}
+}
+
+// The emulator of Google Cloud never says that there is a next page.
+func TestGoogleListsPageByPage(t *testing.T) {
+	t.Parallel()
+	var asked []string
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Query().Get("prefix")+" "+r.URL.Query().Get("pageToken"))
+		switch r.URL.Query().Get("pageToken") {
+		case "":
+			_, _ = io.WriteString(w, `{"items":[{"name":"inner/a/1","size":"10"},{"name":"inner/a/2","size":"20"}],"nextPageToken":"a+b/c="}`)
+		case "a+b/c=":
+			_, _ = io.WriteString(w, `{"nextPageToken":"last"}`)
+		case "last":
+			_, _ = io.WriteString(w, `{"items":[{"name":"inner/a/3","size":"30"}]}`)
+		}
+	}))
+	defer google.Close()
+	b := mustOpen(t, subject{setting: Setting{Var: "PROSA_STORAGE", Address: "gs://bucket/inner?endpoint=" + google.URL}})
+	var got []string
+	require.NoError(t, b.(lister).List(t.Context(), "a/", func(key string, size int64) { got = append(got, fmt.Sprint(key, " ", size)) }))
+	require.Equal(t, []string{"a/1 10", "a/2 20", "a/3 30"}, got)
+	require.Equal(t, []string{"inner/a/ ", "inner/a/ a+b/c=", "inner/a/ last"}, asked)
 }
 
 // TestUnreachable: nobody listens on the port.

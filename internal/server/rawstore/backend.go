@@ -45,6 +45,15 @@ type holder interface {
 	Hold() (Backend, error)
 }
 
+// lister is a cloud, where reading a file takes time and can cost money. List tells the
+// name and size of every file whose key begins with prefix.
+type lister interface {
+	List(ctx context.Context, prefix string, tell func(key string, size int64)) error
+}
+
+// listPage is how many files one answer of a cloud names. Tests ask for fewer.
+var listPage = 1000
+
 // roomer is a backend that knows how much more it can take.
 type roomer interface {
 	Room(ctx context.Context) (free int64, err error)
@@ -74,6 +83,7 @@ const (
 
 	// Why something cannot be done now.
 	Busy  Kind = "busy"   // another job is active
+	Early Kind = "early"  // a device may still send the file
 	Ended Kind = "ended"  // the job has ended
 	InUse Kind = "in-use" // a place that needs no accepting
 )

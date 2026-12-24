@@ -16,7 +16,7 @@ import (
 )
 
 // cloudBucket keeps files in Google Cloud Storage, over its JSON API. The
-// official client adds 25 MB to the binary for these five requests.
+// official client adds 25 MB to the binary for these six requests.
 type cloudBucket struct {
 	client                *http.Client
 	end                   string
@@ -164,6 +164,35 @@ func (b *cloudBucket) Size(ctx context.Context, key string) (int64, error) {
 		return 0, fmt.Errorf("read the size of %s: %w", key, err)
 	}
 	return o.Size, nil
+}
+
+func (b *cloudBucket) List(ctx context.Context, prefix string, tell func(string, int64)) error {
+	query := url.Values{"prefix": {b.prefix + prefix}, "fields": {"items(name,size),nextPageToken"}}
+	for {
+		resp, err := b.ask(ctx, http.MethodGet, b.end+"/storage/v1/b/"+url.PathEscape(b.name)+"/o?"+query.Encode(), nil, nil)
+		if err != nil {
+			return err
+		}
+		var page struct {
+			Items []struct {
+				Name string `json:"name"`
+				Size int64  `json:"size,string"`
+			} `json:"items"`
+			Next string `json:"nextPageToken"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&page)
+		_ = resp.Body.Close()
+		if err != nil {
+			return fmt.Errorf("read the list of files: %w", err)
+		}
+		for _, o := range page.Items {
+			tell(strings.TrimPrefix(o.Name, b.prefix), o.Size)
+		}
+		if page.Next == "" {
+			return nil
+		}
+		query.Set("pageToken", page.Next)
+	}
 }
 
 func (b *cloudBucket) Remove(ctx context.Context, key string) error {
