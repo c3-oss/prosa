@@ -118,9 +118,11 @@ func (c *card) enter(run string, writes bool) bool {
 		c.readers++
 		return true
 	}
-	c.rec.Writer = run
+	// What went wrong with the last decision is what this one may put right.
+	was := c.rec.Problem
+	c.rec.Writer, c.rec.Problem = run, ""
 	if c.save() != nil {
-		c.rec.Writer = ""
+		c.rec.Writer, c.rec.Problem = "", was
 		return false
 	}
 	return true

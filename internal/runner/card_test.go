@@ -397,6 +397,9 @@ func TestAMergeOfACardThatFailsLeavesEverythingAsItWas(t *testing.T) {
 	l.write("a.txt", "mine\n")
 	l.git("commit", "-qam", "mine")
 	fails("other", "changed in the same places")
+	l.give("shop/1", "builder002", "Builder", runs.Edit, "write b.txt more")
+	l.wait("builder002", in(runs.Done))
+	require.Empty(t, l.waitCard("shop/1", func(w *prosav1.CardWork) bool { return w.FilesChanged > work.FilesChanged }).Work.Problem, "work since then may have put it right")
 
 	l.git("switch", "-q", "main")
 	l.decideOnto("shop/1", runs.OrderKeep, "main")
