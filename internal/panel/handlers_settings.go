@@ -192,7 +192,7 @@ func (p *Panel) handleNewAppToken(w http.ResponseWriter, r *http.Request) {
 	l := langOf(r)
 	name := formField{Name: "name", Label: l.T("Name"), Hint: l.T("For example, the program that will use it."), Value: r.PostFormValue("name"), First: true}
 	show := func(secret string, wrong trouble) {
-		p.drawSettings(w, r, "app-tokens", "app_token_new", map[string]any{"Title": l.T("New token"), "Name": name, "Secret": secret, "Wrong": wrong})
+		p.drawSettings(w, r, "app-tokens", "app_token_new", map[string]any{"Title": l.T("New token"), "Name": name, "Secret": secret, "Refused": wrong})
 	}
 	if r.Method != http.MethodPost {
 		show("", trouble{})
@@ -293,7 +293,7 @@ func (p *Panel) appTokens(ctx context.Context, l *i18n.Locale) ([]appTokenView, 
 	}
 	var active, revoked []appTokenView
 	for _, tok := range resp.Msg.Tokens {
-		view := appTokenView{ID: tok.Id, Row: thing{Face: avatar("icon", "key"), Name: tok.Name}, CreatedAt: tokenTime(l, tok.CreatedAt), LastUsed: l.T("never // used"), Active: tok.RevokedAt == nil}
+		view := appTokenView{ID: tok.Id, Row: thing{Name: tok.Name}, CreatedAt: tokenTime(l, tok.CreatedAt), LastUsed: l.T("never // used"), Active: tok.RevokedAt == nil}
 		if tok.CreatedAt != nil {
 			view.Created = l.Format(tok.CreatedAt.AsTime().In(time.Local), l.Dates.DayYear)
 		}

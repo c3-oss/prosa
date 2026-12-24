@@ -17,7 +17,7 @@
         <td class="things-end">{{if .Active}}<form method="post" action="/settings/app-tokens/revoke" data-confirm="{{t "Revoke {name}? Programs that use it stop reading your analytics." "name" .Row.Name}}">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="id" value="{{.ID}}">
-          <button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>
+          <button class="btn btn-quiet btn-danger" type="submit">{{t "Revoke"}}</button>
         </form>{{end}}</td>
       </tr>{{end}}
     </tbody>

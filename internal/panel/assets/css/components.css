@@ -626,11 +626,16 @@
 
 .things tbody tr {
   position: relative;
+  height: 54px;
   border-top: 1px solid var(--divider);
 }
 
+.things tbody tr:last-child {
+  height: 45px;
+}
+
 .things tbody tr:last-child > * {
-  padding-bottom: 2px;
+  padding-bottom: 0;
 }
 
 /* The name leads where the whole row does. */
@@ -658,6 +663,15 @@
   white-space: nowrap;
 }
 
+/* Their words and dots end where the line does. */
+.things-end > form:last-child {
+  margin-right: -14px;
+}
+
+.things-end > .row-menu {
+  margin-right: -9px;
+}
+
 .things .things-end:has([open]) {
   z-index: 2;
 }
@@ -665,6 +679,10 @@
 @container things (max-width: 640px) {
   .things thead {
     position: absolute;
+    display: block;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 
@@ -673,11 +691,18 @@
     flex-wrap: wrap;
     gap: 2px 14px;
     align-items: center;
-    padding-block: 10px;
+    height: auto;
+    padding-block: 12px;
   }
 
   .things tbody tr:first-child {
+    padding-top: 0;
     border-top: 0;
+  }
+
+  .things tbody tr:last-child {
+    height: auto;
+    padding-bottom: 0;
   }
 
   .things tbody :is(th, td) {
@@ -693,12 +718,16 @@
     align-items: start;
   }
 
+  .things tr:not(:has(.things-end:not(:empty))) th {
+    flex-basis: 100%;
+  }
+
   .things tbody td {
     order: 2;
     color: var(--text-2);
   }
 
-  .things tbody td:nth-child(2) {
+  .things tr:has(.avatar) td:nth-child(2) {
     margin-left: 44px;
   }
 
@@ -713,10 +742,7 @@
   .things tbody .things-end {
     order: 1;
     width: auto;
-  }
-
-  .things tbody .things-end::after {
-    content: none;
+    margin-block: -7px;
   }
 }
 
@@ -724,7 +750,7 @@
 .setting {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 24px;
+  gap: 12px 24px;
   align-items: center;
   justify-content: space-between;
 }
@@ -735,9 +761,13 @@
   border-top: 1px solid var(--divider);
 }
 
-.setting > :is(.setting-about, .thing) {
+.setting > .setting-about {
   flex: 1 1 280px;
   min-width: 0;
+}
+
+.setting > .thing {
+  flex: 1 1 auto;
 }
 
 .setting p {

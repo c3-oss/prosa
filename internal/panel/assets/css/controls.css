@@ -212,6 +212,8 @@
 @container stages (max-width: 520px) {
   .stages li:not([aria-current]) > :not(.stage-mark) {
     position: absolute;
+    width: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 }

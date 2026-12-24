@@ -42,7 +42,8 @@
   font-size: var(--text-base);
 }
 
-:is(.settings-list .i:last-child, .settings-back) {
+.settings-list .side-item > .i:last-child,
+.settings-back {
   display: none;
 }
 
