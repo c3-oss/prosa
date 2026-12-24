@@ -311,8 +311,7 @@ app token, the language changes on the next page.
   can be closed.
 - **Check the files**: the last result, and the sessions whose file is missing or
   damaged with what happens next.
-- **Old copies** of a move stay until **Remove them**. Those whose file is over
-  SFTP by now stay, and the page says so.
+- **Old copies**, which a move leaves, stay until **Remove them**.
 - **How it grows**, by agent, project or device, and the **largest sessions**.
 
 When a raw file cannot be read, the Raw tab of its session says why. The transcript

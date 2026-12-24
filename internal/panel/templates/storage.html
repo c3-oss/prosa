@@ -32,7 +32,6 @@
           <p>{{.Where}}</p>
           {{with .Wrong}}<p class="storage-bad"><b>{{.Say}}</b> {{.Fix}}</p>{{end}}
           <p class="note">{{.Size}} {{.Answer}} {{.Free}}{{if .Set}} {{rich "Set by `{variable}`." "variable" .Variable}}{{end}}</p>
-          {{if .Unproven}}{{template "storage-unproven"}}{{end}}
           {{if and .Set .Wrong (eq .Wrong.Kind "unmarked")}}<form method="post" action="/settings/storage/accept" data-confirm="{{t "Is this the right disk, folder or bucket, and does no other prosa use it or start in it now? prosa then uses it again and reads every file that sessions have there. Devices that still have what is missing send it again."}}">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <input type="hidden" name="name" value="{{.Name}}">
@@ -92,13 +91,11 @@
     <div>
       {{template "sheet-head" (list (t "Old copies"))}}
       <p>{{n .OldCopies "{n} old copy is left, {size} in all.|{n} old copies are left, {size} in all." "size" (fileSize .OldBytes)}} {{t "No session uses them. A check can repair a damaged file from its old copy, when that is whole and of the same version."}}</p>
-      {{if not .OldGo}}<p>{{t "They stay while the files that took their place are kept over SFTP."}}</p>
-      {{else if .OldStay}}<p>{{n .OldStay "{n} of them stays, because the file that took its place is kept over SFTP.|{n} of them stay, because the files that took their place are kept over SFTP."}}</p>{{end}}
     </div>
-    {{if .OldGo}}<form method="post" action="/settings/storage/clean" data-confirm="{{n .OldGo "Remove {n} old copy? The files that sessions use stay.|Remove {n} old copies? The files that sessions use stay."}}">
+    <form method="post" action="/settings/storage/clean" data-confirm="{{n .OldCopies "Remove {n} old copy? The files that sessions use stay.|Remove {n} old copies? The files that sessions use stay."}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="btn btn-danger" type="submit">{{t "Remove them"}}</button>
-    </form>{{end}}
+    </form>
   </section>
   {{end}}
 

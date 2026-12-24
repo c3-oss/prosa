@@ -147,7 +147,7 @@ func TestStorageTroubleInTheLanguageOfTheReader(t *testing.T) {
 	require.Equal(t, "O lugar respondeu com um erro.", tellTrouble(pt, &prosav1.StorageTrouble{Kind: "new here"}).Say)
 	for address, want := range map[string]string{
 		"s3://raw/a?endpoint=http://minio:9000": "bucket raw/a em minio:9000", "gs://raw": "bucket raw", "azblob://acc/raw/a": "contêiner raw/a em acc",
-		"sftp://u@nas/~/raw": "raw em nas", "sftp://u@nas/srv/raw": "/srv/raw em nas", "postgres:": "o banco de dados do prosa", "file:///srv/raw": "/srv/raw",
+		"postgres:": "o banco de dados do prosa", "file:///srv/raw": "/srv/raw",
 	} {
 		require.Equal(t, want, whereIs(pt, &prosav1.StoragePlace{Kind: "S3", Where: "/srv/raw", Address: address}))
 	}
@@ -208,36 +208,15 @@ func TestAMoveTellsOnlyOfItsOwnCopies(t *testing.T) {
 	svc := &fakeStorageService{storage: &prosav1.GetStorageResponse{LastMove: job, OldCopies: 5}}
 	p := newStoragePanel(t, svc)
 	page := func() string { return askStorage(t, p, http.MethodGet, "/settings/storage", nil).Body.String() }
-	require.Contains(t, page(), "2 files moved. The old copies are removed.")
+	require.Contains(t, page(), "2 files moved. The old copies of this move are removed.")
 	job.KeptFiles, job.FailedFiles = 1, 1
 	require.Contains(t, page(), "1 file could not be read, see below. 1 old copy is still there, see below.")
 }
 
-// What prosa does not delete is said where somebody decides, not after it.
-func TestStorageSaysWhatStaysWithSFTP(t *testing.T) {
-	const says = "prosa deletes nothing because of a file there"
-	far := &prosav1.StoragePlace{Name: "far", Kind: "SFTP", Where: "/raw on nas.local"}
-	svc := &fakeStorageService{
-		plan:    &prosav1.PlanStorageMoveResponse{To: far, From: []*prosav1.StoragePlace{{Name: "main", Files: 9}}, Files: 9},
-		storage: &prosav1.GetStorageResponse{Places: []*prosav1.StoragePlace{far}, OldCopies: 3},
-	}
-	p := newStoragePanel(t, svc)
-	page := func(path string) string { return askStorage(t, p, http.MethodGet, path, nil).Body.String() }
-	for _, path := range []string{"/settings/storage", "/settings/storage/move?to=far"} {
-		far.Unproven = false
-		require.NotContains(t, page(path), says)
-		far.Unproven = true
-		require.Contains(t, page(path), says)
-	}
-	require.NotContains(t, page("/settings/storage/move?to=far"), `name="remove"`)
-	svc.plan.Trouble = &prosav1.StorageTrouble{Kind: "full", Say: "There is not enough room."}
-	require.Contains(t, page("/settings/storage/move?to=far"), says, "also when only new files go there")
-
-	require.Contains(t, page("/settings/storage"), "Remove 3 old copies?")
-	svc.storage.OldCopiesStaying = 1
-	require.Contains(t, page("/settings/storage"), "Remove 2 old copies?")
-	require.Contains(t, page("/settings/storage"), "1 of them stays, because")
-	svc.storage.OldCopiesStaying = 3
-	require.NotContains(t, page("/settings/storage"), "Remove them")
-	require.Contains(t, page("/settings/storage"), "They stay while the files that took their place")
+// More of them can come while a clean goes over the ones that it began with.
+func TestACleanTellsHowManyItRemoved(t *testing.T) {
+	job := &prosav1.StorageJob{Kind: "clean", State: "done", DoneFiles: 2, FinishedAt: timestamppb.Now()}
+	require.Equal(t, "2 old copies removed.", outcome(i18n.English, job))
+	job.KeptFiles = 1
+	require.Contains(t, outcome(i18n.English, job), "2 old copies removed. 1 old copy stays. ")
 }
