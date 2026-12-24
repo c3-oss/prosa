@@ -9,7 +9,7 @@
 {{else}}
 <section class="form">
   <h1>{{t "New token"}}</h1>
-  <p>{{t "Let another program read your analytics. A token cannot change anything."}}</p>
+  {{template "went-wrong" .Refused}}
   <form method="post" action="/settings/app-tokens/new">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{template "form-field" .Name}}

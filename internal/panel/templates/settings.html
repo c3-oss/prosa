@@ -13,7 +13,7 @@
   <div class="settings-page">
     <a class="settings-back link-btn" href="/settings">{{template "i-left"}}{{t "Settings"}}</a>
     {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
-    {{with .Wrong}}{{if .Text}}<div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>{{end}}{{end}}
+    {{with .Wrong}}{{template "went-wrong" .}}{{end}}
     {{template "setting" .}}
   </div>
 </div>

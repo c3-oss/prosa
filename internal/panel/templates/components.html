@@ -163,6 +163,9 @@
   </div>
 </details>{{end}}{{end}}
 
+{{/* went-wrong says that something was not done, with what the server answered. Dot is a trouble. */}}
+{{define "went-wrong"}}{{if .Text}}<div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>{{end}}{{end}}
+
 {{/* form-field is a field with its label and what is wrong with it. Dot is a formField. */}}
 {{define "form-field"}}<label class="field"><span>{{.Label}}{{if .Optional}} <small>{{t "optional // a field"}}</small>{{end}}</span>
   {{if .Choices}}<select class="input"{{template "field-attrs" .}}>{{range .Choices}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>

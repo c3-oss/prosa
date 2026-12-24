@@ -13,7 +13,10 @@
     box.setAttribute('aria-labelledby', title.id);
     box.replaceChildren(form);
     if (!box.open) box.showModal();
-    (form.querySelector('[aria-invalid="true"], [autofocus]') ?? title).focus();
+    queueMicrotask(() => { // when select.js has drawn the lists
+      const first = form.querySelector('[aria-invalid="true"], [autofocus]') ?? title;
+      (first.closest('.pick')?.querySelector('.pick-open') ?? first).focus();
+    });
   }
 
   function newBox(link) {
@@ -25,12 +28,10 @@
       box.remove();
       if (after) location.assign(after);
     });
-    // A menu folds, and the focus comes back to its button.
+    // The focus comes back to the button, or to that of the menu, which folds.
     const menu = link.closest('details[data-popup]');
-    if (menu) {
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    }
+    if (menu) menu.open = false;
+    (menu?.querySelector('summary') ?? link).focus({ preventScroll: true });
     floor(link).append(box);
     return box;
   }

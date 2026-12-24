@@ -31,7 +31,7 @@ func galleryThings() []part {
 			To:       "make or change one thing",
 			When:     "For a few fields. A button on the page says what it makes and leads to the form. With its data-dialog the form comes over the page. Without scripts, and in a new tab, it is a page.",
 			Not:      "A yes or no (question). A form that is always open inside a list.",
-			Write:    "The page of the form holds one .form with the title first. dialog.js fetches it, sends its form, and follows a redirect. An answer with a .form in it takes the place of the last one, which is how problems, a next step and a text to copy once arrive. Answer 422 with what was typed when a value is wrong. data-close closes it, and data-after is where to go then. is-wide gives it more room.",
+			Write:    "The page of the form holds one .form with the title first. dialog.js fetches it, sends its form, and follows a redirect. An answer with a .form in it takes the place of the last one, so what went wrong has to be inside, which is how problems, a next step and a text to copy once arrive. Answer 422 with what was typed when a value is wrong. data-close closes it, and data-after is where to go then. is-wide gives it more room.",
 			Keys:     [][2]string{{"Tab", "stays inside the dialog"}, {"Enter", "sends the form"}, {"Esc", "closes it, and the focus is back on the button"}},
 			Hears:    "“Dialog” and its title, then the field with the focus.",
 			Defines:  []string{},

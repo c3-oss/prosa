@@ -70,7 +70,7 @@ func galleryContent() []part {
 			},
 		},
 		{
-			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason"}, Scripted: []string{"failure"},
+			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason", "went-wrong"}, Scripted: []string{"failure"},
 			To:    "say how something ended",
 			When:  "After an action, or where a part did not load. It says what happened and what to do. What a program answered is folded below it.",
 			Not:   "Advice that is always there (note), or a problem with one field (text field).",
@@ -79,6 +79,9 @@ func galleryContent() []part {
 			Examples: []example{
 				{Name: "It worked", Markup: `<p class="notice" role="status">{{t "Device updated."}}</p>`},
 				{Name: "It did not", Markup: `<p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>`},
+				{Name: "In a form", Note: "Between the title and the first field. Empty when nothing went wrong.", Markup: `{{template "went-wrong" .}}`, Data: func(l *i18n.Locale) any {
+					return trouble{Text: l.T("The token was not created. Try again."), Reason: "rpc error: code = Unavailable desc = connection refused"}
+				}},
 				{Name: "With what the server answered", Markup: `<div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="#">{{t "Try again"}}</a></p>{{template "reason" .}}</div>`, Data: always("rpc error: code = Unavailable desc = connection refused")},
 			},
 		},

@@ -499,7 +499,7 @@ No screen has it yet.
 - **Use it:** For a few fields. A button on the page says what it makes and leads to the form. With its data-dialog the form comes over the page. Without scripts, and in a new tab, it is a page.
 - **Also called:** modal, create, new, edit, rename, invite
 - **Not for:** A yes or no (question). A form that is always open inside a list.
-- **Write it:** The page of the form holds one .form with the title first. dialog.js fetches it, sends its form, and follows a redirect. An answer with a .form in it takes the place of the last one, which is how problems, a next step and a text to copy once arrive. Answer 422 with what was typed when a value is wrong. data-close closes it, and data-after is where to go then. is-wide gives it more room.
+- **Write it:** The page of the form holds one .form with the title first. dialog.js fetches it, sends its form, and follows a redirect. An answer with a .form in it takes the place of the last one, so what went wrong has to be inside, which is how problems, a next step and a text to copy once arrive. Answer 422 with what was typed when a value is wrong. data-close closes it, and data-after is where to go then. is-wide gives it more room.
 - **Keys:** Tab stays inside the dialog; Enter sends the form; Esc closes it, and the focus is back on the button.
 - **Heard:** “Dialog” and its title, then the field with the focus.
 
@@ -786,6 +786,8 @@ No screen has it yet.
 <p class="notice" role="status">{{t "Device updated."}}</p>
 {{/* It did not */}}
 <p class="notice is-bad" role="alert">{{t "Your preferences did not load."}} <a href="#">{{t "Try again"}}</a></p>
+{{/* In a form */}}
+{{template "went-wrong" .}}
 {{/* With what the server answered */}}
 <div class="notice is-bad" role="alert"><p>{{t "The app tokens did not load."}} <a href="#">{{t "Try again"}}</a></p>{{template "reason" .}}</div>
 ```

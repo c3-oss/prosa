@@ -348,6 +348,8 @@ func TestARefusedFormSaysWhatIsWrong(t *testing.T) {
 	rec = send("widgets") // and here the server is away
 	require.Contains(t, rec.Body.String(), "The token was not created. Try again.")
 	require.Contains(t, rec.Body.String(), `value="widgets"`)
+	_, form, _ := strings.Cut(rec.Body.String(), `<section class="form"`)
+	require.Contains(t, form, "The token was not created. Try again.", "a dialog shows only the form")
 }
 
 func TestSettingsAreForWhoMaySeeThem(t *testing.T) {
