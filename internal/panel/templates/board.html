@@ -34,7 +34,7 @@
 
 {{/* board-title is the name of a board, which opens the list of all. Dot is a boardHead. */}}
 {{define "board-title"}}<details class="menu board-switch" data-popup>
-  <summary><h1><span class="swatch {{.Land}}"></span><span>{{.Name}}</span></h1>{{template "i-chevron"}}</summary>
+  <summary><h1><span class="swatch {{.Land}}"></span><span title="{{.Name}}">{{.Name}}</span></h1>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop">
     <ul class="menu-list">{{range .Others}}<li><a class="menu-option" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><span class="swatch {{.Land}}"></span><span>{{.Name}}</span>{{if .NeedsYou}}<span class="tag is-on" title="{{n .NeedsYou "{n} card needs you|{n} cards need you"}}">{{.NeedsYou}}</span>{{end}}</a></li>{{end}}</ul>
     <a class="menu-option" href="/boards/new" data-dialog>{{template "i-plus"}}<span>{{t "New board"}}</span></a>

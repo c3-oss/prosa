@@ -501,13 +501,6 @@
       return;
     }
     if (field?.isConnected && document.activeElement === document.body) field.focus({ preventScroll: true });
-    const version = answer?.status === 409 && form.elements.version;
-    if (version) {
-      // Somebody else was faster. The page shows theirs above the draft, and
-      // sending it again is meant.
-      await refresh();
-      version.value = form.closest('[data-part]').querySelector('[data-version]').dataset.version;
-    }
     const words = (answer?.status === 409 ? await answer.text() : t('This was not sent. Your login may have changed, or the panel does not answer.')).trim();
     if ('now' in form.dataset) form.reset(); // back to what holds
     if (!form.dispatchEvent(new CustomEvent('prosa:refused', { bubbles: true, cancelable: true, detail: words }))) return;
