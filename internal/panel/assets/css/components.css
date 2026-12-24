@@ -514,6 +514,14 @@
   border-radius: var(--radius-face);
 }
 
+/* One card on another. */
+.avatar.is-team {
+  width: calc(var(--size) - 3px);
+  height: calc(var(--size) - 3px);
+  margin: 3px 3px 0 0;
+  box-shadow: 3px -3px color-mix(in oklab, var(--land) 80%, var(--bg-elev-1));
+}
+
 .avatar.is-small {
   --size: 24px;
 }
