@@ -560,7 +560,7 @@ func (v *storageView) files(list []*prosav1.StorageProblem) (coming, gone []stor
 	l := v.l
 	for _, p := range list {
 		one := v.file(p)
-		device := cmp.Or(one.Device, l.T("its device // the device of a session"))
+		device := cmp.Or(one.Device, l.T("Its device // the device of a session"))
 		switch p.NoSender {
 		case "":
 			coming = append(coming, one)

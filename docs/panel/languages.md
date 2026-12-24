@@ -145,7 +145,7 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | log out | sair | cerrar sesión |
 | storage, location | armazenamento, local | almacenamiento, ubicación |
 | raw file, original, old copy | arquivo bruto, original, cópia antiga | archivo en bruto, original, copia antigua |
-| check | conferir, conferência | comprobar, comprobación |
+| check | verificar, verificação | comprobar, comprobación |
 | estimated | estimado | estimado |
 | n/a | n/d | n/d |
 
