@@ -10,6 +10,12 @@
   text-wrap: balance;
 }
 
+/* A path can be longer than the window. */
+.storage-state h2,
+h2:has(+ .storage-way) {
+  overflow-wrap: anywhere;
+}
+
 .storage-state p,
 .storage-lead,
 .storage-do p {
@@ -408,6 +414,10 @@ h2 + .storage-job {
 }
 
 @media (max-width: 760px) {
+  .head-line:has(+ .stages) {
+    flex-wrap: nowrap;
+  }
+
   .storage-state {
     gap: 2px 12px;
   }
