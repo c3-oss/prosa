@@ -167,7 +167,17 @@
 
 .run-own {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.run-own .input {
+  flex: 1 1 238px;
+  width: auto;
+}
+
+.run-own .btn {
+  flex: none;
 }
 
 .run-ask .btn-row .input {
