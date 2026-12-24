@@ -78,7 +78,7 @@ func newRunsLab(t *testing.T) *runsLab {
 		offer: &prosav1.Machine{
 			MaxFreedom: runs.Edit, MaxRunning: 1, MaxCostRun: 2,
 			Agents:  []*prosav1.MachineAgent{{Name: "claude-code", Efforts: []string{"low"}}, {Name: "codex", Models: []string{"gpt-6"}, Problem: "Codex is not logged in"}},
-			Folders: []*prosav1.MachineFolder{{Path: "/w/shop", Git: true, Remote: "github.com/marlow/shop"}, {Path: "/w/notes"}},
+			Folders: []*prosav1.MachineFolder{{Path: "/w/shop", Git: true, Remote: "github.com/marlow/shop", Branch: "main"}, {Path: "/w/notes"}},
 		},
 	}
 }
@@ -309,6 +309,7 @@ func TestStopAnswerAndReview(t *testing.T) {
 	orders = l.poll(t, orders[0].Key)
 	require.Len(t, orders, 1)
 	require.Equal(t, runs.OrderKeep, orders[0].Kind)
+	require.Equal(t, "main", orders[0].Onto, "where the project was when this was decided")
 	l.report(t, 3, m, &prosav1.Run{Id: run.Id, State: runs.Stopped, Review: runs.ReviewOpen, FilesChanged: 1})
 	require.NotEmpty(t, l.get(t, run.Id).Run.Activity, "a report from before the decision does not hide it")
 	l.poll(t, orders[0].Key)
