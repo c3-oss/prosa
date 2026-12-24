@@ -329,6 +329,37 @@ func TestAStartGoesOnWithWhoeverGotStuck(t *testing.T) {
 	require.Equal(t, 4.0, l.read(ref).Card.Limits.MaxUsd)
 }
 
+func TestACardSaysWhatBecameOfItsChanges(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("Show the opening hours")
+	require.NoError(t, l.give(ref, limits(), "Builder now"))
+	o := l.start()
+	l.changed(ref, runs.ReviewOpen, "")
+	l.ends(o, runs.Done, "I am done", 0.5)
+	settled := func() (out []string) {
+		for _, n := range l.read(ref).Notes {
+			if n.Kind == "settled" {
+				out = append(out, n.By.Kind+" "+n.By.Name+" "+n.To)
+			}
+		}
+		return out
+	}
+	merge := func() {
+		_, err := l.boards.ControlCard(l.ctx, connect.NewRequest(&prosav1.ControlCardRequest{Card: ref, Action: "keep", AskedBy: "Marlow", Onto: "main"}))
+		require.NoError(t, err)
+	}
+	merge()
+	require.Empty(t, settled(), "nothing is merged yet")
+	l.changed(ref, runs.ReviewOpen, "The project changed in the same places")
+	require.Empty(t, settled(), "and it did not work")
+	require.Equal(t, runs.ReviewOpen, l.read(ref).Card.Review)
+
+	merge()
+	l.changed(ref, runs.ReviewKept, "")
+	l.changed(ref, runs.ReviewKept, "")
+	require.Equal(t, []string{"person Marlow keep"}, settled())
+}
+
 func TestABoardIsRemovedWhenNothingIsOpen(t *testing.T) {
 	l := newBoardLab(t)
 	ref := l.newCard("Show the opening hours")

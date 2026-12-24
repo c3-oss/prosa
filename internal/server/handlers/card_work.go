@@ -830,9 +830,6 @@ func (h *BoardsHandler) settleCard(ctx context.Context, tx pgx.Tx, c *card, acti
 	if _, err := tx.Exec(ctx, `UPDATE cards SET settling = $2, problem = '', live = FALSE, updated_at = NOW() WHERE id = $1`, c.id, action); err != nil {
 		return err
 	}
-	if _, err := note(ctx, tx, c.id, "settled", who, "", noteData{To: action}, ""); err != nil {
-		return err
-	}
 	return tellMachine(ctx, tx, device, run)
 }
 
@@ -1478,8 +1475,8 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err != nil {
 			return err
 		}
-		var holder, review, branch string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(copy_on, ''), review, branch FROM cards WHERE id = $1`, id).Scan(&holder, &review, &branch); err != nil {
+		var holder, review, branch, decided string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(copy_on, ''), review, branch, settling FROM cards WHERE id = $1`, id).Scan(&holder, &review, &branch, &decided); err != nil {
 			return err
 		}
 		if holder != "" && holder != device {
@@ -1511,12 +1508,35 @@ func (h *RunnerHandler) ReportCard(ctx context.Context, req *connect.Request[pro
 		if err != nil || tag.RowsAffected() == 0 || !there {
 			return err
 		}
+		if decided != "" && (w.Problem != "" || w.Review != runs.ReviewOpen) {
+			if err := settled(ctx, tx, id, device, decided, w.Problem == ""); err != nil {
+				return err
+			}
+		}
 		return h.rule(ctx, tx, id)
 	})
 	if err != nil {
 		return nil, internal(err)
 	}
 	return connect.NewResponse(&prosav1.ReportCardResponse{}), nil
+}
+
+// settled ends a decision about the changes of a card, so that a person can
+// decide again. When the machine did it, the card says so, by who decided.
+func settled(ctx context.Context, tx pgx.Tx, id int64, device, decided string, did bool) error {
+	who := actor{asker: asker{owner: true}}
+	err := tx.QueryRow(ctx, `
+		UPDATE card_orders SET done_at = COALESCE(done_at, NOW())
+		WHERE id = (SELECT MAX(id) FROM card_orders WHERE card_id = $1 AND device_id = $2 AND kind = $3) RETURNING asked_by
+	`, id, device, decided).Scan(&who.by)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil || !did {
+		return err
+	}
+	_, err = note(ctx, tx, id, "settled", who, "", noteData{To: decided}, "")
+	return err
 }
 
 // changesElsewhere stops a card once over changes that an earlier machine turns
