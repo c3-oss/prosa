@@ -205,7 +205,14 @@ func openWorkspace(ctx context.Context, folder, own, title, id, left string) (wo
 	if err != nil {
 		return w, err
 	}
-	w.Copy = filepath.Join(own, slug(filepath.Base(top), 30)+"-"+id)
+	at := filepath.Join(own, slug(filepath.Base(top), 30)+"-"+id)
+	w.Copy = at
+	for n := 2; ; n++ { // git may have refused to take an earlier one away
+		if _, err := os.Lstat(w.Copy); err != nil {
+			break
+		}
+		w.Copy = fmt.Sprintf("%s-%d", at, n)
+	}
 	w.Dir = filepath.Join(w.Copy, rel)
 	w.Base = base
 	from := base
@@ -526,7 +533,7 @@ func (w workspace) plain(ctx context.Context) {
 
 // settle does what somebody decided about the changes. It calls settled when they
 // are where they belong and before the copy goes, so that a stop in between leaves
-// nothing to do twice.
+// nothing to do twice. A review next to an error is done, and only the copy stays.
 func (w workspace) settle(ctx context.Context, order, title string, settled func()) (review string, err error) {
 	switch order {
 	case runs.OrderKeep:
@@ -552,12 +559,16 @@ func (w workspace) settle(ctx context.Context, order, title string, settled func
 	}
 	// A stop in the middle of this leaves files without the link that makes them a
 	// copy, and git does not take those away.
-	if _, err := os.Lstat(filepath.Join(w.Copy, ".git")); w.Settled && errors.Is(err, os.ErrNotExist) {
-		if err := os.RemoveAll(w.Copy); err != nil {
-			return "", err
-		}
+	if _, lerr := os.Lstat(filepath.Join(w.Copy, ".git")); w.Settled && errors.Is(lerr, os.ErrNotExist) {
+		err = os.RemoveAll(w.Copy)
 	}
-	return review, w.remove(ctx, order != runs.OrderBranch)
+	if err == nil {
+		err = w.remove(ctx, order != runs.OrderBranch)
+	}
+	if err != nil && order == runs.OrderDiscard {
+		return "", err // the changes are still there
+	}
+	return review, err
 }
 
 // keep brings the changes into the branch that the project is on.

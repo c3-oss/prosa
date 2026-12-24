@@ -570,6 +570,34 @@ func TestADecisionThatWasCutOffIsNotDoneTwice(t *testing.T) {
 	}
 }
 
+// Git refuses to take a copy away that somebody locked.
+func TestADecisionStandsWhenTheCopyCannotGo(t *testing.T) {
+	for order, want := range map[string]string{runs.OrderKeep: runs.ReviewKept, runs.OrderBranch: runs.ReviewBranched, runs.OrderDiscard: runs.ReviewOpen} {
+		t.Run(order, func(t *testing.T) {
+			l := newLab(t, nil)
+			l.ask("locked001", runs.Edit, "write b.txt two", nil)
+			l.wait("locked001", in(runs.Done))
+			copies, err := filepath.Glob(filepath.Join(l.home, "prosa", "worktrees", "*-locked001"))
+			require.NoError(t, err)
+			require.Len(t, copies, 1)
+			l.git("worktree", "lock", copies[0])
+			l.order("locked001", order, nil)
+			if order == runs.OrderDiscard {
+				l.wait("locked001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == want && r.Run.Error != "" })
+				require.FileExists(t, filepath.Join(copies[0], "b.txt"))
+				return
+			}
+			got := l.wait("locked001", func(r *prosav1.ReportRequest) bool { return r.Run.Review == want })
+			require.Empty(t, got.Run.Error)
+
+			l.ask("locked001", runs.Edit, "write c.txt three", nil)
+			got = l.wait("locked001", func(r *prosav1.ReportRequest) bool { return r.MessageId == 3 && runs.Ended(r.Run.State) })
+			require.Equal(t, runs.Done, got.Run.State, got.Run.Error)
+			require.Equal(t, runs.ReviewOpen, got.Run.Review)
+		})
+	}
+}
+
 // half is a decision without its end.
 func half(ctx context.Context, w workspace, order string) error {
 	switch order {
