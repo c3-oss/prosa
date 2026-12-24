@@ -271,7 +271,7 @@ func (p *Panel) reviewStorage(w http.ResponseWriter, r *http.Request, to string)
 	for _, one := range plan.From {
 		if one.Files > one.BadFiles {
 			at := newLocation(l, one)
-			at.Note = l.N(one.Files, "{n} file, {size}|{n} files, {size}", "size", l.Size(one.StoredBytes))
+			at.Note = l.N(one.Files-one.LostFiles, "{n} file, {size}|{n} files, {size}", "size", l.Size(one.StoredBytes))
 			from = append(from, at)
 		}
 	}

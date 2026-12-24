@@ -389,6 +389,7 @@ func TestSetUpAStorage(t *testing.T) {
 
 func TestReviewAMove(t *testing.T) {
 	from := stored().Places[0]
+	from.Files, from.BadFiles, from.LostFiles = 13, 1, 1
 	svc := &fakeStorageService{storage: stored(), plan: &prosav1.PlanStorageMoveResponse{
 		To: &prosav1.StoragePlace{Name: "next", Kind: "MinIO", Address: "s3://raw?endpoint=http://minio:9000"}, From: []*prosav1.StoragePlace{from}, Files: 12, NeedBytes: 5 << 20, OutOfReach: 2,
 	}, steps: []*prosav1.StorageTestStep{{Name: "Find it", Took: durationpb.New(2 * time.Millisecond)}, {Name: "Write 1 MB", Took: durationpb.New(20 * time.Millisecond)}, {Name: "Read it back", Took: durationpb.New(10 * time.Millisecond)}}}

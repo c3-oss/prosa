@@ -197,6 +197,7 @@ func TestALossIsAcceptedOnceADeviceWasAsked(t *testing.T) {
 	require.Zero(t, seen.ProblemCount)
 	require.EqualValues(t, 1, seen.LossCount)
 	require.EqualValues(t, 1, seen.Places[0].BadFiles)
+	require.EqualValues(t, 1, seen.Places[0].LostFiles)
 	require.Zero(t, seen.Checks[0].FailedFiles)
 	require.EqualValues(t, 1, seen.Checks[0].LostFiles)
 	require.FileExists(t, uri())

@@ -59,6 +59,7 @@ message StoragePlace {
   int64 raw_bytes = 14;
   int64 stored_bytes = 15;
   int64 bad_files = 16; // of those files, the ones that are missing, damaged or unreadable
+  int64 lost_files = 17; // of the bad ones, those whose loss was accepted, which no move tries
 }
 
 message StorageJob {

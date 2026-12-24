@@ -329,7 +329,7 @@ func placeProto(p *rawstore.Place) *prosav1.StoragePlace {
 }
 
 func hold(p *prosav1.StoragePlace, h rawstore.Holding) {
-	p.Files, p.RawBytes, p.StoredBytes, p.BadFiles = h.Files, h.Bytes, h.Stored, h.Bad
+	p.Files, p.RawBytes, p.StoredBytes, p.BadFiles, p.LostFiles = h.Files, h.Bytes, h.Stored, h.Bad, h.Lost
 }
 
 // unsetPlace has files, and no setting names it.
