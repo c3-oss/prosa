@@ -231,7 +231,7 @@ func (f *Files) PlanMove(ctx context.Context, to *Place) (*Plan, error) {
 	}
 	for _, h := range held {
 		if h.Place == to {
-			plan.AlreadyThere = h.Files
+			plan.AlreadyThere = h.Files - h.Lost
 			if h.Stored < h.Bytes {
 				share = float64(h.Stored) / float64(h.Bytes)
 			}

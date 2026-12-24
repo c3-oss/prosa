@@ -335,6 +335,9 @@ func TestALossIsAcceptedAfterTheDevicesHadTheirChance(t *testing.T) {
 	require.EqualValues(t, 2, job.Lost)
 	require.EqualValues(t, 6, job.DoneFiles)
 	require.Equal(t, "2", h.text(`SELECT count(*)::text FROM storage_problems WHERE accepted_at IS NOT NULL`), "a check does not take it back")
+	plan, err := h.files.PlanMove(t.Context(), main)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, plan.AlreadyThere)
 
 	job = h.do(h.files.Move(t.Context(), h.place(h.files, "new"), true))
 	require.Equal(t, Done, job.State)
