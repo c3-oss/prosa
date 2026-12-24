@@ -284,7 +284,7 @@ func limitNeed(l *i18n.Locale, c *prosav1.Card, at string) (title string, acts [
 			turns += boards.DefaultTurns
 		}
 	case c.Turns >= turns:
-		title, more.Label = l.T("The {n} turns of this card are used up", "n", turns), l.T("Allow {n} more turns", "n", boards.DefaultTurns)
+		title, more.Label = l.N(int(turns), "The turn of this card is used up|The {n} turns of this card are used up"), l.T("Allow {n} more turns", "n", boards.DefaultTurns)
 		turns += boards.DefaultTurns
 	default: // several agents share what is left, and a machine has a limit too
 		more.UpTo = l.T("Up to {amount} // that agents may spend", "amount", l.USD(max(usd-c.SpentUsd, 0)))
