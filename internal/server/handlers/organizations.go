@@ -96,8 +96,9 @@ func optionalTime(t *time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(*t)
 }
 
-// SignIn finds or makes the person behind verified addresses. Someone needs an
-// organization, an invitation or a place in PROSA_OWNER_EMAILS.
+// SignIn finds or makes the person behind verified addresses. On a server that is
+// not open, someone needs an organization, an invitation or a place in
+// PROSA_OWNER_EMAILS.
 func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSignInRequest]) (*connect.Response[prosav1.OrganizationsServiceSignInResponse], error) {
 	out := &prosav1.OrganizationsServiceSignInResponse{}
 	emails, owned := normalEmails(req.Msg.Emails), normalEmails(req.Msg.OwnerEmails)
@@ -123,15 +124,18 @@ func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[
 		err := tx.QueryRow(ctx, `
 			SELECT e.email, p.id FROM person_emails e JOIN people p ON p.id = e.person_id
 			WHERE e.email = ANY($1) AND (
-				p.founder
+				$2 OR p.founder
 				OR EXISTS (SELECT 1 FROM organization_people op WHERE op.person_id = p.id AND op.left_at IS NULL)
 				OR EXISTS (SELECT 1 FROM invitations i WHERE i.email = ANY($1))
 			)
-			ORDER BY array_position($1, e.email) LIMIT 1`, emails).Scan(&out.Email, &out.PersonId)
+			ORDER BY array_position($1, e.email) LIMIT 1`, emails, req.Msg.Open).Scan(&out.Email, &out.PersonId)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = tx.QueryRow(ctx, `SELECT email FROM invitations WHERE email = ANY($1) ORDER BY array_position($1, email) LIMIT 1`, emails).Scan(&out.Email)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
+				if !req.Msg.Open || len(emails) == 0 {
+					return nil
+				}
+				out.Email, err = emails[0], nil
 			}
 			if err != nil {
 				return err
@@ -143,7 +147,8 @@ func (h *OrganizationsHandler) SignIn(ctx context.Context, req *connect.Request[
 		}
 		// An invitation to another address of theirs is for them too.
 		if _, err := tx.Exec(ctx, `INSERT INTO person_emails(email, person_id)
-			SELECT DISTINCT email, $2 FROM invitations WHERE email = ANY($1) ON CONFLICT DO NOTHING`, emails, out.PersonId); err != nil {
+			SELECT email, $2 FROM unnest($1::text[]) AS email WHERE email = $3 OR email IN (SELECT email FROM invitations) ON CONFLICT DO NOTHING`,
+			emails, out.PersonId, out.Email); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE people SET name = $2 WHERE id = $1 AND name = '' AND $2 <> ''`, out.PersonId, name)
@@ -183,11 +188,30 @@ func (h *OrganizationsHandler) ListAccounts(ctx context.Context, _ *connect.Requ
 			       ARRAY(SELECT name FROM teams WHERE id = ANY(i.team_ids) ORDER BY lower(name)), 0, TRUE
 			FROM invitations i JOIN organizations o ON o.id = i.organization_id
 			WHERE NOT EXISTS (SELECT 1 FROM person_emails e JOIN organization_people op ON op.person_id = e.person_id AND op.left_at IS NULL WHERE e.email = i.email)
+			UNION ALL
+			SELECT p.id, p.name, (SELECT MIN(email) FROM person_emails WHERE person_id = p.id), '', '', '', '{}', 0, FALSE
+			FROM people p
+			WHERE NOT EXISTS (SELECT 1 FROM organization_people WHERE person_id = p.id AND left_at IS NULL)
+			  AND NOT EXISTS (SELECT 1 FROM invitations i JOIN person_emails e USING (email) WHERE e.person_id = p.id)
 		) accounts
 		WHERE email <> ''
 		ORDER BY lower(organization), array_position(ARRAY['owner', 'admin', 'member'], role), lower(name), email`)
 	if err != nil {
 		return nil, asConnect(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// LookAtInvitation answers the same for a link that was used, withdrawn or never
+// made.
+func (h *OrganizationsHandler) LookAtInvitation(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceLookAtInvitationResponse], error) {
+	out := &prosav1.OrganizationsServiceLookAtInvitationResponse{}
+	list, err := invitations(ctx, h.Pool, `i.secret = $1`, req.Msg.Secret)
+	if err != nil {
+		return nil, asConnect(err)
+	}
+	if len(list) == 1 {
+		out.OrganizationName, out.InvitedBy, out.Email = list[0].OrganizationName, list[0].InvitedBy, list[0].Email
 	}
 	return connect.NewResponse(out), nil
 }
@@ -205,8 +229,8 @@ func (h *OrganizationsHandler) Me(ctx context.Context, _ *connect.Request[prosav
 
 func me(ctx context.Context, db querier, caller auth.Caller, scope auth.Scope, out *prosav1.OrganizationsServiceMeResponse) error {
 	out.Person = &prosav1.Person{Id: caller.Person, Role: caller.Role, Email: caller.Email}
-	err := db.QueryRow(ctx, `SELECT name, founder, NOT EXISTS (SELECT 1 FROM people WHERE id <> $1) FROM people WHERE id = $1`, caller.Person).
-		Scan(&out.Person.Name, &out.Founder, &out.OnlyPerson)
+	err := db.QueryRow(ctx, `SELECT name, founder, NOT EXISTS (SELECT 1 FROM people WHERE id <> $1), EXISTS (SELECT 1 FROM devices WHERE person_id = $1)
+		FROM people WHERE id = $1`, caller.Person).Scan(&out.Person.Name, &out.Founder, &out.OnlyPerson, &out.Connected)
 	if err != nil {
 		return err
 	}
@@ -313,20 +337,20 @@ func teams(ctx context.Context, db querier, organization string) ([]*prosav1.Tea
 		FROM teams t WHERE t.organization_id = $1 ORDER BY lower(t.name)`, organization)
 }
 
-func invitations(ctx context.Context, db querier, cond string, value string) ([]*prosav1.Invitation, error) {
+func invitations(ctx context.Context, db querier, cond string, values ...any) ([]*prosav1.Invitation, error) {
 	return collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.Invitation, error) {
 		var i prosav1.Invitation
 		var at time.Time
 		var name, email string
-		err := row.Scan(&i.Id, &i.Email, &i.Role, &i.TeamIds, &i.TeamNames, &at, &i.OrganizationId, &i.OrganizationName, &name, &email)
+		err := row.Scan(&i.Id, &i.Secret, &i.Email, &i.Role, &i.TeamIds, &i.TeamNames, &at, &i.OrganizationId, &i.OrganizationName, &name, &email)
 		i.InvitedBy, i.CreatedAt = auth.NameOf(name, email), timestamppb.New(at)
 		return &i, err
 	}, `
-		SELECT i.id, i.email, i.role, i.team_ids,
+		SELECT i.id, i.secret, i.email, i.role, i.team_ids,
 		       ARRAY(SELECT name FROM teams WHERE organization_id = i.organization_id AND id = ANY(i.team_ids) ORDER BY lower(name)),
 		       i.created_at, o.id, o.name, `+nameIn("o.id")+`, `+addressIn("o.id", "p.id")+`
 		FROM invitations i JOIN organizations o ON o.id = i.organization_id JOIN people p ON p.id = i.invited_by
-		WHERE `+cond+` ORDER BY i.created_at, i.id`, value)
+		WHERE `+cond+` ORDER BY i.created_at, i.id`, values...)
 }
 
 // describeInvitations says who will see the sessions of someone who accepts.

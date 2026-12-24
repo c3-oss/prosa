@@ -167,7 +167,7 @@ func TestJoiningIsNewsForTheOthers(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	ana := panel("ana", "acme")
-	w.can(ana, organizations+"Invite", `{"email":"eva@example.com","role":"member","teamIds":["payments"],`+w.in("payments")+`}`)
+	w.can(ana, organizations+"Invite", `{"emails":["eva@example.com"],"role":"member","teamIds":["payments"],`+w.in("payments")+`}`)
 	id := w.one(`SELECT id FROM invitations`)
 	w.tells(nil)
 	w.joins(panel("eva", "acme"), id)

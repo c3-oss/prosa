@@ -39,6 +39,9 @@ const (
 	// OrganizationsServiceListAccountsProcedure is the fully-qualified name of the
 	// OrganizationsService's ListAccounts RPC.
 	OrganizationsServiceListAccountsProcedure = "/prosa.v1.OrganizationsService/ListAccounts"
+	// OrganizationsServiceLookAtInvitationProcedure is the fully-qualified name of the
+	// OrganizationsService's LookAtInvitation RPC.
+	OrganizationsServiceLookAtInvitationProcedure = "/prosa.v1.OrganizationsService/LookAtInvitation"
 	// OrganizationsServiceMeProcedure is the fully-qualified name of the OrganizationsService's Me RPC.
 	OrganizationsServiceMeProcedure = "/prosa.v1.OrganizationsService/Me"
 	// OrganizationsServiceSetNameProcedure is the fully-qualified name of the OrganizationsService's
@@ -101,6 +104,9 @@ type OrganizationsServiceClient interface {
 	// ListAccounts names everyone who can sign in, for the development login.
 	// Needs no person.
 	ListAccounts(context.Context, *connect.Request[v1.OrganizationsServiceListAccountsRequest]) (*connect.Response[v1.OrganizationsServiceListAccountsResponse], error)
+	// LookAtInvitation says what the link of an invitation is for. It opens
+	// nothing: joining takes a verified address. Needs no person.
+	LookAtInvitation(context.Context, *connect.Request[v1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[v1.OrganizationsServiceLookAtInvitationResponse], error)
 	// Me is who calls, where they are and whom they see there.
 	Me(context.Context, *connect.Request[v1.OrganizationsServiceMeRequest]) (*connect.Response[v1.OrganizationsServiceMeResponse], error)
 	SetName(context.Context, *connect.Request[v1.OrganizationsServiceSetNameRequest]) (*connect.Response[v1.OrganizationsServiceSetNameResponse], error)
@@ -147,6 +153,12 @@ func NewOrganizationsServiceClient(httpClient connect.HTTPClient, baseURL string
 			httpClient,
 			baseURL+OrganizationsServiceListAccountsProcedure,
 			connect.WithSchema(organizationsServiceMethods.ByName("ListAccounts")),
+			connect.WithClientOptions(opts...),
+		),
+		lookAtInvitation: connect.NewClient[v1.OrganizationsServiceLookAtInvitationRequest, v1.OrganizationsServiceLookAtInvitationResponse](
+			httpClient,
+			baseURL+OrganizationsServiceLookAtInvitationProcedure,
+			connect.WithSchema(organizationsServiceMethods.ByName("LookAtInvitation")),
 			connect.WithClientOptions(opts...),
 		),
 		me: connect.NewClient[v1.OrganizationsServiceMeRequest, v1.OrganizationsServiceMeResponse](
@@ -264,6 +276,7 @@ func NewOrganizationsServiceClient(httpClient connect.HTTPClient, baseURL string
 type organizationsServiceClient struct {
 	signIn             *connect.Client[v1.OrganizationsServiceSignInRequest, v1.OrganizationsServiceSignInResponse]
 	listAccounts       *connect.Client[v1.OrganizationsServiceListAccountsRequest, v1.OrganizationsServiceListAccountsResponse]
+	lookAtInvitation   *connect.Client[v1.OrganizationsServiceLookAtInvitationRequest, v1.OrganizationsServiceLookAtInvitationResponse]
 	me                 *connect.Client[v1.OrganizationsServiceMeRequest, v1.OrganizationsServiceMeResponse]
 	setName            *connect.Client[v1.OrganizationsServiceSetNameRequest, v1.OrganizationsServiceSetNameResponse]
 	create             *connect.Client[v1.OrganizationsServiceCreateRequest, v1.OrganizationsServiceCreateResponse]
@@ -292,6 +305,11 @@ func (c *organizationsServiceClient) SignIn(ctx context.Context, req *connect.Re
 // ListAccounts calls prosa.v1.OrganizationsService.ListAccounts.
 func (c *organizationsServiceClient) ListAccounts(ctx context.Context, req *connect.Request[v1.OrganizationsServiceListAccountsRequest]) (*connect.Response[v1.OrganizationsServiceListAccountsResponse], error) {
 	return c.listAccounts.CallUnary(ctx, req)
+}
+
+// LookAtInvitation calls prosa.v1.OrganizationsService.LookAtInvitation.
+func (c *organizationsServiceClient) LookAtInvitation(ctx context.Context, req *connect.Request[v1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[v1.OrganizationsServiceLookAtInvitationResponse], error) {
+	return c.lookAtInvitation.CallUnary(ctx, req)
 }
 
 // Me calls prosa.v1.OrganizationsService.Me.
@@ -391,6 +409,9 @@ type OrganizationsServiceHandler interface {
 	// ListAccounts names everyone who can sign in, for the development login.
 	// Needs no person.
 	ListAccounts(context.Context, *connect.Request[v1.OrganizationsServiceListAccountsRequest]) (*connect.Response[v1.OrganizationsServiceListAccountsResponse], error)
+	// LookAtInvitation says what the link of an invitation is for. It opens
+	// nothing: joining takes a verified address. Needs no person.
+	LookAtInvitation(context.Context, *connect.Request[v1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[v1.OrganizationsServiceLookAtInvitationResponse], error)
 	// Me is who calls, where they are and whom they see there.
 	Me(context.Context, *connect.Request[v1.OrganizationsServiceMeRequest]) (*connect.Response[v1.OrganizationsServiceMeResponse], error)
 	SetName(context.Context, *connect.Request[v1.OrganizationsServiceSetNameRequest]) (*connect.Response[v1.OrganizationsServiceSetNameResponse], error)
@@ -433,6 +454,12 @@ func NewOrganizationsServiceHandler(svc OrganizationsServiceHandler, opts ...con
 		OrganizationsServiceListAccountsProcedure,
 		svc.ListAccounts,
 		connect.WithSchema(organizationsServiceMethods.ByName("ListAccounts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	organizationsServiceLookAtInvitationHandler := connect.NewUnaryHandler(
+		OrganizationsServiceLookAtInvitationProcedure,
+		svc.LookAtInvitation,
+		connect.WithSchema(organizationsServiceMethods.ByName("LookAtInvitation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	organizationsServiceMeHandler := connect.NewUnaryHandler(
@@ -549,6 +576,8 @@ func NewOrganizationsServiceHandler(svc OrganizationsServiceHandler, opts ...con
 			organizationsServiceSignInHandler.ServeHTTP(w, r)
 		case OrganizationsServiceListAccountsProcedure:
 			organizationsServiceListAccountsHandler.ServeHTTP(w, r)
+		case OrganizationsServiceLookAtInvitationProcedure:
+			organizationsServiceLookAtInvitationHandler.ServeHTTP(w, r)
 		case OrganizationsServiceMeProcedure:
 			organizationsServiceMeHandler.ServeHTTP(w, r)
 		case OrganizationsServiceSetNameProcedure:
@@ -600,6 +629,10 @@ func (UnimplementedOrganizationsServiceHandler) SignIn(context.Context, *connect
 
 func (UnimplementedOrganizationsServiceHandler) ListAccounts(context.Context, *connect.Request[v1.OrganizationsServiceListAccountsRequest]) (*connect.Response[v1.OrganizationsServiceListAccountsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.OrganizationsService.ListAccounts is not implemented"))
+}
+
+func (UnimplementedOrganizationsServiceHandler) LookAtInvitation(context.Context, *connect.Request[v1.OrganizationsServiceLookAtInvitationRequest]) (*connect.Response[v1.OrganizationsServiceLookAtInvitationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.OrganizationsService.LookAtInvitation is not implemented"))
 }
 
 func (UnimplementedOrganizationsServiceHandler) Me(context.Context, *connect.Request[v1.OrganizationsServiceMeRequest]) (*connect.Response[v1.OrganizationsServiceMeResponse], error) {

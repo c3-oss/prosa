@@ -509,6 +509,7 @@ var saysNoSession = strings.Fields(`
 	/prosa.v1.AppTokensService/Create /prosa.v1.AppTokensService/List /prosa.v1.AppTokensService/Revoke
 	/prosa.v1.PreferencesService/Get /prosa.v1.PreferencesService/Set /prosa.v1.PreferencesService/Delete
 	/prosa.v1.OrganizationsService/SignIn /prosa.v1.OrganizationsService/ListAccounts /prosa.v1.OrganizationsService/Me
+	/prosa.v1.OrganizationsService/LookAtInvitation
 	/prosa.v1.OrganizationsService/SetName /prosa.v1.OrganizationsService/AnswerInvitation /prosa.v1.OrganizationsService/Get
 	/prosa.v1.OrganizationsService/ListActivity /prosa.v1.OrganizationsService/Leave /prosa.v1.OrganizationsService/Rename
 	/prosa.v1.OrganizationsService/PutAwayNewViewers
@@ -554,6 +555,7 @@ var mayCall = map[string]string{
 
 	"OrganizationsService/SignIn":             "panel",
 	"OrganizationsService/ListAccounts":       "panel",
+	"OrganizationsService/LookAtInvitation":   "panel",
 	"OrganizationsService/Me":                 "person",
 	"OrganizationsService/SetName":            "person",
 	"OrganizationsService/AnswerInvitation":   "person",
@@ -625,9 +627,6 @@ func TestEveryProcedureHasARule(t *testing.T) {
 			}
 			status, answer := w.call(one.as, p, `{}`)
 			refused := status == http.StatusUnauthorized || status == http.StatusForbidden || strings.Contains(answer, "not in this organization")
-			if name == "OrganizationsService/Create" && strings.Contains(answer, "Only the owner") {
-				refused = false
-			}
 			require.Equal(t, allowed, !refused, "%s as %s: %d %s", p, one.kind, status, answer)
 			require.NotEqual(t, http.StatusInternalServerError, status, "%s as %s: %s", p, one.kind, answer)
 		}

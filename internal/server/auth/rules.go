@@ -62,6 +62,7 @@ var Rules = map[string]Rule{
 
 	"/prosa.v1.OrganizationsService/SignIn":             {Panel: PanelItself},
 	"/prosa.v1.OrganizationsService/ListAccounts":       {Panel: PanelItself},
+	"/prosa.v1.OrganizationsService/LookAtInvitation":   {Panel: PanelItself},
 	"/prosa.v1.OrganizationsService/Me":                 {Panel: AnyPerson},
 	"/prosa.v1.OrganizationsService/SetName":            {Panel: AnyPerson},
 	"/prosa.v1.OrganizationsService/AnswerInvitation":   {Panel: AnyPerson},

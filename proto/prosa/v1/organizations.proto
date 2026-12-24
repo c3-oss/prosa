@@ -16,6 +16,9 @@ service OrganizationsService {
   // ListAccounts names everyone who can sign in, for the development login.
   // Needs no person.
   rpc ListAccounts(OrganizationsServiceListAccountsRequest) returns (OrganizationsServiceListAccountsResponse);
+  // LookAtInvitation says what the link of an invitation is for. It opens
+  // nothing: joining takes a verified address. Needs no person.
+  rpc LookAtInvitation(OrganizationsServiceLookAtInvitationRequest) returns (OrganizationsServiceLookAtInvitationResponse);
 
   // Me is who calls, where they are and whom they see there.
   rpc Me(OrganizationsServiceMeRequest) returns (OrganizationsServiceMeResponse);
@@ -106,6 +109,8 @@ message Invitation {
   repeated string counters = 11;
   // terms changes with the role, the teams and those people.
   string terms = 12;
+  // secret is the end of the link to this invitation.
+  string secret = 13;
 }
 
 message Activity {
@@ -147,6 +152,8 @@ message OrganizationsServiceSignInRequest {
   string name = 2;
   // owner_emails are those of emails that PROSA_OWNER_EMAILS names.
   repeated string owner_emails = 3;
+  // open lets in people that nobody invited.
+  bool open = 4;
 }
 message OrganizationsServiceSignInResponse {
   // email is the address to use from now on. Empty means no access.
@@ -157,6 +164,16 @@ message OrganizationsServiceSignInResponse {
 message OrganizationsServiceListAccountsRequest {}
 message OrganizationsServiceListAccountsResponse {
   repeated Account accounts = 1;
+}
+
+message OrganizationsServiceLookAtInvitationRequest {
+  string secret = 1;
+}
+// All of it is empty for a link that leads nowhere, whatever the reason.
+message OrganizationsServiceLookAtInvitationResponse {
+  string organization_name = 1;
+  string invited_by = 2; // a name
+  string email = 3;
 }
 
 message OrganizationsServiceMeRequest {}
@@ -179,6 +196,8 @@ message OrganizationsServiceMeResponse {
   // new_viewers are those that the caller has not put away.
   repeated NewViewer new_viewers = 10;
   int64 new_viewers_until = 11; // for PutAwayNewViewers
+  // connected means that the person has ever had a device.
+  bool connected = 12;
 }
 
 message OrganizationsServiceSetNameRequest {
@@ -188,6 +207,7 @@ message OrganizationsServiceSetNameResponse {}
 
 message OrganizationsServiceCreateRequest {
   string name = 1;
+  bool open = 2; // as in SignIn
 }
 message OrganizationsServiceCreateResponse {
   string id = 1;
@@ -240,7 +260,7 @@ message OrganizationsServiceRenameRequest {
 message OrganizationsServiceRenameResponse {}
 
 message OrganizationsServiceInviteRequest {
-  string email = 1;
+  repeated string emails = 1;
   string role = 2;
   repeated string team_ids = 3;
   // organization_name also names an organization that has no name yet.
@@ -249,7 +269,15 @@ message OrganizationsServiceInviteRequest {
   map<string, string> team_versions = 5;
 }
 message OrganizationsServiceInviteResponse {
-  Invitation invitation = 1;
+  repeated InvitedAddress addresses = 1; // in the order they were given
+}
+
+message InvitedAddress {
+  string email = 1;
+  // state is "invited", "waiting" for one that was invited before, whose
+  // invitation stays as it is, or "here" for someone in the organization.
+  string state = 2;
+  Invitation invitation = 3; // unset for someone who is here
 }
 
 message OrganizationsServiceWithdrawInvitationRequest {
@@ -278,10 +306,11 @@ message OrganizationsServiceRemovePersonResponse {}
 // SaveTeam makes a team when id is empty, with level as the rule inside it.
 message OrganizationsServiceSaveTeamRequest {
   string id = 1;
-  string name = 2;
+  string name = 2; // empty keeps the one there is
   string level = 3;
-  repeated string person_ids = 4;
+  repeated string person_ids = 4; // to put in the team
   string version = 5; // of the team, when there is one
+  repeated string leaving_ids = 6; // to take out of it
 }
 message OrganizationsServiceSaveTeamResponse {
   string id = 1;

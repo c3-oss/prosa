@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -185,9 +186,16 @@ func notNil(v []string) []string {
 	return v
 }
 
-// Create makes an organization with the caller as its owner. Only the owner of
-// one may, or the founder: someone removed from the last one must lose access to
-// the server.
+// organizationsStarted and invitationsWaiting keep one account from filling an
+// open server.
+const (
+	organizationsStarted = 20
+	invitationsWaiting   = 100
+)
+
+// Create makes an organization with the caller as its owner. On a server that is
+// not open, someone removed from the last one has no access any more, so they
+// cannot make their way back with a new one.
 func (h *OrganizationsHandler) Create(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceCreateRequest]) (*connect.Response[prosav1.OrganizationsServiceCreateResponse], error) {
 	name, err := givenName(req.Msg.Name, "Type a name for the organization.")
 	if err != nil {
@@ -197,19 +205,26 @@ func (h *OrganizationsHandler) Create(ctx context.Context, req *connect.Request[
 	c.caller.Organization = newID("org")
 	err = pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
 		c.Tx = tx
-		var may bool
-		if err := tx.QueryRow(ctx, `SELECT founder OR EXISTS (
-				SELECT 1 FROM organization_people WHERE person_id = p.id AND role = 'owner' AND left_at IS NULL
-			) FROM people p WHERE id = $1`, c.caller.Person).Scan(&may); err != nil {
-			return err
-		}
-		if !may {
-			return refuse(connect.CodePermissionDenied, "Only the owner of an organization can start another one.")
-		}
+		// This also takes the lock that makes the count below hold.
 		if err := c.nameIsNew(ctx, name); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO organizations(id, name) VALUES ($1, $2)`, c.caller.Organization, name); err != nil {
+		var may bool
+		var started int
+		if err := tx.QueryRow(ctx, `SELECT $2 OR founder
+				OR EXISTS (SELECT 1 FROM organization_people WHERE person_id = p.id AND left_at IS NULL)
+				OR EXISTS (SELECT 1 FROM invitations JOIN person_emails e USING (email) WHERE e.person_id = p.id),
+				(SELECT COUNT(*) FROM organizations WHERE started_by = p.id)
+			FROM people p WHERE id = $1`, c.caller.Person, req.Msg.Open).Scan(&may, &started); err != nil {
+			return err
+		}
+		if !may {
+			return refuse(connect.CodePermissionDenied, "This server is by invitation. Ask someone in an organization to invite you.")
+		}
+		if started >= organizationsStarted {
+			return refuse(connect.CodeResourceExhausted, "You have made {count} organizations, and that is the limit. Delete one first.", "count", strconv.Itoa(started))
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO organizations(id, name, started_by) VALUES ($1, $2, $3)`, c.caller.Organization, name, c.caller.Person); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO organization_people(organization_id, person_id, email, role) VALUES ($1, $2, $3, 'owner')`, c.caller.Organization, c.caller.Person, c.caller.Email); err != nil {
@@ -353,9 +368,17 @@ func (c change) nameIsNew(ctx context.Context, name string) error {
 }
 
 func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceInviteRequest]) (*connect.Response[prosav1.OrganizationsServiceInviteResponse], error) {
-	email := auth.NormalEmail(req.Msg.Email)
-	if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email || len(email) > 254 {
+	emails := normalEmails(req.Msg.Emails)
+	if len(emails) == 0 {
 		return nil, refuse(connect.CodeInvalidArgument, "Type an email address, like ana@example.com.")
+	}
+	if len(emails) > invitationsWaiting {
+		return nil, tooManyInvitations()
+	}
+	for _, email := range emails {
+		if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email || len(email) > 254 {
+			return nil, refuse(connect.CodeInvalidArgument, "{email} is not an email address.", "email", cleanName(email))
+		}
 	}
 	out := &prosav1.OrganizationsServiceInviteResponse{}
 	err := h.change(ctx, func(c change) error {
@@ -375,34 +398,63 @@ func (h *OrganizationsHandler) Invite(ctx context.Context, req *connect.Request[
 		if err != nil {
 			return err
 		}
-		// Only by the address that is known here: another one of theirs is not told.
-		var here bool
-		if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op
-			WHERE op.organization_id = $1 AND op.left_at IS NULL AND `+addressIn("$1", "op.person_id")+` = $2)`, c.caller.Organization, email).Scan(&here); err != nil {
+		for _, email := range emails {
+			one, err := c.invite(ctx, email, req.Msg.Role, teams)
+			if err != nil {
+				return err
+			}
+			out.Addresses = append(out.Addresses, one)
+			if one.State != "invited" {
+				continue
+			}
+			if err := c.log(ctx, "person.invited", "email", email, "role", req.Msg.Role, "teams", names); err != nil {
+				return err
+			}
+		}
+		var waiting int
+		if err := c.QueryRow(ctx, `SELECT COUNT(*) FROM invitations WHERE organization_id = $1`, c.caller.Organization).Scan(&waiting); err != nil {
 			return err
 		}
-		if here {
-			return refuse(connect.CodeAlreadyExists, "{email} is already in the organization.", "email", email)
+		if waiting > invitationsWaiting {
+			return tooManyInvitations()
 		}
-		// An invitation never changes: nobody accepts what they did not read, and
-		// nobody replaces what someone else has just decided.
-		id := newID("invitation")
-		tag, err := c.Exec(ctx, `INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT (organization_id, email) DO NOTHING`, id, c.caller.Organization, email, req.Msg.Role, teams, c.caller.Person)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return refuse(connect.CodeAlreadyExists, "{email} is already invited. To invite them to something else, withdraw that invitation first.", "email", email)
-		}
-		list, err := invitations(ctx, c.Tx, `i.id = $1`, id)
-		if err != nil || len(list) != 1 {
-			return errors.Join(err, errors.New("invitation not saved"))
-		}
-		out.Invitation = list[0]
-		return c.log(ctx, "person.invited", "email", email, "role", req.Msg.Role, "teams", names)
+		return nil
 	})
-	return connect.NewResponse(out), err
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+func tooManyInvitations() error {
+	return refuse(connect.CodeResourceExhausted, "At most {count} invitations can wait for an answer. Cancel some first.", "count", strconv.Itoa(invitationsWaiting))
+}
+
+func (c change) invite(ctx context.Context, email, role string, teams []string) (*prosav1.InvitedAddress, error) {
+	out := &prosav1.InvitedAddress{Email: email, State: "here"}
+	// Only by the address that is known here: another one of theirs is not told.
+	var here bool
+	if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_people op
+		WHERE op.organization_id = $1 AND op.left_at IS NULL AND `+addressIn("$1", "op.person_id")+` = $2)`, c.caller.Organization, email).Scan(&here); err != nil || here {
+		return out, err
+	}
+	// An invitation never changes: nobody accepts what they did not read, and
+	// nobody replaces what someone else has just decided.
+	tag, err := c.Exec(ctx, `INSERT INTO invitations(id, organization_id, email, role, team_ids, invited_by) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (organization_id, email) DO NOTHING`, newID("invitation"), c.caller.Organization, email, role, teams, c.caller.Person)
+	if err != nil {
+		return nil, err
+	}
+	out.State = "waiting"
+	if tag.RowsAffected() == 1 {
+		out.State = "invited"
+	}
+	list, err := invitations(ctx, c.Tx, `i.organization_id = $2 AND i.email = $1`, email, c.caller.Organization)
+	if err != nil || len(list) != 1 {
+		return nil, errors.Join(err, errors.New("invitation not saved"))
+	}
+	out.Invitation = list[0]
+	return out, nil
 }
 
 func (h *OrganizationsHandler) WithdrawInvitation(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceWithdrawInvitationRequest]) (*connect.Response[prosav1.OrganizationsServiceWithdrawInvitationResponse], error) {
@@ -550,12 +602,12 @@ func (h *OrganizationsHandler) Leave(ctx context.Context, _ *connect.Request[pro
 }
 
 func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceSaveTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceSaveTeamResponse], error) {
-	name, err := givenName(req.Msg.Name, "Type a name for the team.")
-	if err != nil {
-		return nil, err
+	name := cleanName(req.Msg.Name)
+	if name == "" && req.Msg.Id == "" {
+		return nil, refuse(connect.CodeInvalidArgument, "Type a name for the team.")
 	}
 	out := &prosav1.OrganizationsServiceSaveTeamResponse{Id: req.Msg.Id}
-	err = h.change(ctx, func(c change) error {
+	err := h.change(ctx, func(c change) error {
 		if out.Id == "" {
 			out.Id = newID("team")
 			if err := c.nameTeam(ctx, name, `INSERT INTO teams(organization_id, id, name) VALUES ($1, $2, $3)`, c.caller.Organization, out.Id, name); err != nil {
@@ -572,7 +624,7 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 			if err != nil {
 				return err
 			}
-			if before != name {
+			if name = cmp.Or(name, before); name != before {
 				if err := c.nameTeam(ctx, name, `UPDATE teams SET name = $3 WHERE organization_id = $1 AND id = $2`, c.caller.Organization, out.Id, name); err != nil {
 					return err
 				}
@@ -581,7 +633,7 @@ func (h *OrganizationsHandler) SaveTeam(ctx context.Context, req *connect.Reques
 				}
 			}
 		}
-		return c.setPeople(ctx, out.Id, name, unique(req.Msg.PersonIds))
+		return c.movePeople(ctx, out.Id, name, unique(req.Msg.PersonIds), unique(req.Msg.LeavingIds))
 	})
 	return connect.NewResponse(out), err
 }
@@ -620,9 +672,10 @@ func (c change) nameTeam(ctx context.Context, name, query string, args ...any) e
 	return err
 }
 
-// setPeople changes who is in a team, of those who have not left.
-func (c change) setPeople(ctx context.Context, team, name string, ids []string) error {
-	for _, id := range ids {
+// movePeople puts people in a team and takes others out, of those who have not
+// left the organization.
+func (c change) movePeople(ctx context.Context, team, name string, joining, leaving []string) error {
+	for _, id := range slices.Concat(joining, leaving) {
 		m, err := c.member(ctx, id)
 		if err != nil {
 			return err
@@ -631,7 +684,7 @@ func (c change) setPeople(ctx context.Context, team, name string, ids []string) 
 			return refuse(connect.CodeFailedPrecondition, "{name} has left. Invite them again.", "name", m.name)
 		}
 	}
-	changed := func(action, query string) error {
+	changed := func(action string, ids []string, query string) error {
 		names, err := collect(ctx, c.Tx, func(row pgx.CollectableRow) (string, error) {
 			p, err := scanPerson(row)
 			return p.Name, err
@@ -642,14 +695,12 @@ func (c change) setPeople(ctx context.Context, team, name string, ids []string) 
 		}
 		return c.log(ctx, action, "team", name, "people", strings.Join(names, ", "))
 	}
-	if err := changed("team.joined", `INSERT INTO team_people(organization_id, team_id, person_id)
+	if err := changed("team.joined", joining, `INSERT INTO team_people(organization_id, team_id, person_id)
 		SELECT organization_id, $2, person_id FROM organization_people WHERE organization_id = $1 AND person_id = ANY($3) AND left_at IS NULL
 		ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
-	return changed("team.left", `DELETE FROM team_people
-		WHERE organization_id = $1 AND team_id = $2 AND person_id <> ALL($3)
-		  AND person_id IN (SELECT person_id FROM organization_people WHERE organization_id = $1 AND left_at IS NULL)`)
+	return changed("team.left", leaving, `DELETE FROM team_people WHERE organization_id = $1 AND team_id = $2 AND person_id = ANY($3)`)
 }
 
 func (h *OrganizationsHandler) DeleteTeam(ctx context.Context, req *connect.Request[prosav1.OrganizationsServiceDeleteTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceDeleteTeamResponse], error) {

@@ -140,12 +140,13 @@ func TestRolesCannotRise(t *testing.T) {
 	w.cannot(rui, organizations+"UpdatePerson", update("bia", "owner"), "Only an owner")
 	w.cannot(rui, organizations+"UpdatePerson", update("ana", "member"), "Only an owner")
 	w.cannot(rui, organizations+"RemovePerson", w.about(rui, "ana"), "Only an owner")
-	w.cannot(rui, organizations+"Invite", `{"email":"x@example.com","role":"owner"}`, "Only an owner")
+	w.cannot(rui, organizations+"Invite", `{"emails":["x@example.com"],"role":"owner"}`, "Only an owner")
 	w.cannot(rui, organizations+"UpdatePerson", update("bia", "king"), "Choose a role")
 	w.can(rui, organizations+"UpdatePerson", update("bia", "admin"))
 
-	w.can(ana, organizations+"Invite", `{"email":"x@example.com","role":"owner"}`)
-	w.cannot(rui, organizations+"Invite", `{"email":"x@example.com","role":"member"}`, "already invited")
+	w.can(ana, organizations+"Invite", `{"emails":["x@example.com"],"role":"owner"}`)
+	require.Contains(t, w.can(rui, organizations+"Invite", `{"emails":["x@example.com"],"role":"member"}`), `"state":"waiting"`)
+	require.Equal(t, "owner", w.one(`SELECT role FROM invitations`), "nobody replaces what someone else decided")
 	w.cannot(rui, organizations+"WithdrawInvitation", `{"id":"`+w.one(`SELECT id FROM invitations`)+`"}`, "only an owner")
 
 	// There is always an owner.
@@ -166,7 +167,7 @@ func TestOrganizationsDoNotReachEachOther(t *testing.T) {
 	w.cannot(fay, organizations+"SaveTeam", `{"name":"Spies","personIds":["fay","bia"]}`, "not in the organization")
 	w.can(fay, organizations+"SaveTeam", `{"name":"Spies","personIds":["fay"]}`)
 	spies := w.one(`SELECT id FROM teams WHERE name = 'Spies'`)
-	w.can(panel("ana", "acme"), organizations+"Invite", `{"email":"x@example.com","role":"member"}`)
+	w.can(panel("ana", "acme"), organizations+"Invite", `{"emails":["x@example.com"],"role":"member"}`)
 	invitation := w.one(`SELECT id FROM invitations`)
 
 	for procedure, body := range map[string]string{
@@ -177,7 +178,7 @@ func TestOrganizationsDoNotReachEachOther(t *testing.T) {
 		"RemovePerson":       `{"personId":"bia"}`,
 		"DeleteSessions":     `{"personId":"eva"}`,
 		"WithdrawInvitation": `{"id":"` + invitation + `"}`,
-		"Invite":             `{"email":"y@example.com","role":"member","teamIds":["payments"]}`,
+		"Invite":             `{"emails":["y@example.com"],"role":"member","teamIds":["payments"]}`,
 	} {
 		w.cannot(fay, organizations+procedure, body, "")
 		w.cannot(panel("fay", "acme"), organizations+procedure, body, "not in this organization")
@@ -200,7 +201,7 @@ func TestInvitations(t *testing.T) {
 	}
 
 	require.NotContains(t, w.can(itself, organizations+"SignIn", signIn(`"new@example.com"`)), "personId", "nobody invited them")
-	w.can(ana, organizations+"Invite", `{"email":" New@Example.com ","role":"member","teamIds":["payments"],`+w.in("payments")+`}`)
+	w.can(ana, organizations+"Invite", `{"emails":[" New@Example.com "],"role":"member","teamIds":["payments"],`+w.in("payments")+`}`)
 	require.Contains(t, w.can(itself, organizations+"SignIn", signIn(`"old@example.com","NEW@example.com"`)), `"email":"new@example.com"`)
 	require.Equal(t, "nothing", w.told(newcomer("acme"), "bia"), "an invitation opens nothing by itself")
 
@@ -229,10 +230,10 @@ func TestInvitations(t *testing.T) {
 	w.cannot(newcomer(""), organizations+"AnswerInvitation", `{"id":"`+id+`","accept":true}`, "gone")
 	require.Equal(t, "figures", w.told(newcomer("acme"), "bia"))
 	require.Equal(t, "member", w.one(`SELECT role FROM organization_people op JOIN person_emails e USING (person_id) WHERE e.email = 'new@example.com'`))
-	w.cannot(ana, organizations+"Invite", `{"email":"new@example.com","role":"member"}`, "already")
+	require.Contains(t, w.can(ana, organizations+"Invite", `{"emails":["new@example.com"],"role":"member"}`), `"state":"here"`)
 
 	// An owner invited as a member under another address stays the owner.
-	w.can(panel("rui", "acme"), organizations+"Invite", `{"email":"ana@home.example","role":"member"}`)
+	w.can(panel("rui", "acme"), organizations+"Invite", `{"emails":["ana@home.example"],"role":"member"}`)
 	w.can(itself, organizations+"SignIn", signIn(`"ana@example.com","ana@home.example"`))
 	w.joins(ana, w.one(`SELECT id FROM invitations`))
 	require.Equal(t, "owner", w.one(`SELECT role FROM organization_people WHERE person_id = 'ana'`))
@@ -253,7 +254,7 @@ func TestLeaving(t *testing.T) {
 	w.cannot(ana, organizations+"DeleteSessions", `{"personId":"bia"}`, "still here")
 	w.cannot(panel("rui", "acme"), organizations+"DeleteSessions", `{"personId":"davi"}`, "")
 
-	w.can(ana, organizations+"Invite", `{"email":"davi@example.com","role":"member"}`)
+	w.can(ana, organizations+"Invite", `{"emails":["davi@example.com"],"role":"member"}`)
 	w.joins(panel("davi", ""), w.one(`SELECT id FROM invitations`))
 	require.Equal(t, "sessions", w.told(davi, "davi"))
 	require.Equal(t, "nothing", w.told(davi, "bia"), "in no team any more")
@@ -273,14 +274,15 @@ func TestNothingIsLeftToComeBackWith(t *testing.T) {
 	ana, gil := panel("ana", "acme"), panel("gil", "")
 	itself := who{"Authorization": "Admin " + adminToken}
 	invite := func(email, role string) string {
-		w.can(ana, organizations+"Invite", `{"email":"`+email+`","role":"`+role+`"}`)
+		w.can(ana, organizations+"Invite", `{"emails":["`+email+`"],"role":"`+role+`"}`)
 		return w.one(`SELECT id FROM invitations WHERE email = $1`, email)
 	}
 	accept := func(id string) string { return `{"id":"` + id + `","accept":true}` }
 
 	// An invitation that says something else is another one.
 	first := invite("nia@example.com", "member")
-	w.cannot(ana, organizations+"Invite", `{"email":"nia@example.com","role":"owner"}`, "already invited")
+	w.can(ana, organizations+"Invite", `{"emails":["nia@example.com"],"role":"owner"}`)
+	require.Equal(t, "member", w.one(`SELECT role FROM invitations WHERE id = $1`, first))
 	w.can(ana, organizations+"WithdrawInvitation", `{"id":"`+first+`"}`)
 	second := invite("nia@example.com", "owner")
 	home := invite("nia@home.example", "owner")
@@ -596,7 +598,6 @@ func TestDeletingAnOrganization(t *testing.T) {
 	w.can(fay, organizations+"Delete", `{"name":"Other"}`)
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM sessions WHERE organization_id = 'other'`))
 	require.Equal(t, "24", w.one(`SELECT COUNT(*) FROM sessions WHERE organization_id = 'acme'`))
-	w.cannot(panel("bia", "acme"), organizations+"Create", `{"name":"Mine"}`, "Only the owner")
 }
 
 // Every change to who sees what is in the activity, for everyone to read.
@@ -620,7 +621,7 @@ func TestActivityTellsWhatChanged(t *testing.T) {
 	require.Contains(t, w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`), `"person":"rui"`)
 	w.exec(`DELETE FROM organization_activity WHERE action = 'organization.renamed'`)
 	w.can(ana, organizations+"SetName", `{"name":"Rui"}`)
-	w.can(ana, organizations+"Invite", `{"email":"x@example.com","role":"member"}`)
+	w.can(ana, organizations+"Invite", `{"emails":["x@example.com"],"role":"member"}`)
 	told := w.can(panel("bia", "acme"), organizations+"ListActivity", `{}`)
 	require.Contains(t, told, "person.invited")
 	require.NotContains(t, told, "x@example.com")
@@ -850,6 +851,7 @@ func TestAnOldFormTakesNothingBack(t *testing.T) {
 	require.Equal(t, "rui", w.one(`SELECT string_agg(person_id, ',') FROM team_people WHERE team_id = 'support'`))
 	require.Equal(t, "member", w.one(`SELECT role FROM organization_people WHERE person_id = 'hugo'`))
 	w.can(rui, organizations+"SaveTeam", rename(w.version("support"), `"rui"`))
+	require.Equal(t, "rui", w.one(`SELECT string_agg(person_id, ',') FROM team_people WHERE team_id = 'support'`))
 
 	// What the panel translates comes apart from the values in it.
 	w.cannot(rui, organizations+"SaveTeam", rename("", `"rui"`), `"prosa.v1.Refusal"`)
@@ -880,7 +882,7 @@ func TestAnOldFormMissesAnotherTeam(t *testing.T) {
 	more := w.rule("support", "platform", "", "sessions")
 	add := w.rule("platform", "support", "sessions", "figures")
 	put := w.updated("gil", "member", "support")
-	invite := `{"email":"x@example.com","role":"member","teamIds":["support"],` + w.in("support") + `}`
+	invite := `{"emails":["x@example.com"],"role":"member","teamIds":["support"],` + w.in("support") + `}`
 	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"support","name":"Contractors","personIds":["caio"],"version":%q}`, w.version("support")))
 	for procedure, form := range map[string]string{"SetAccess": add, "UpdatePerson": put, "Invite": invite} {
 		w.cannot(rui, organizations+procedure, form, "changed the team Contractors")
@@ -889,7 +891,7 @@ func TestAnOldFormMissesAnotherTeam(t *testing.T) {
 	w.can(rui, organizations+"UpdatePerson", w.updated("gil", "member", "support"))
 	// Teams that someone was in already are not asked about.
 	kept := w.updated("gil", "admin", "support")
-	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"support","name":"Help","personIds":["gil"],"version":%q}`, w.version("support")))
+	w.can(ana, organizations+"SaveTeam", fmt.Sprintf(`{"id":"support","name":"Help","leavingIds":["caio"],"version":%q}`, w.version("support")))
 	w.can(rui, organizations+"UpdatePerson", kept)
 }
 
@@ -899,7 +901,7 @@ func TestAnOldFormMissesWhoCameBack(t *testing.T) {
 	w := newWorld(t)
 	ana, rui := panel("ana", "acme"), panel("rui", "acme")
 	again := func() {
-		w.can(rui, organizations+"Invite", `{"email":"davi@example.com","role":"member","teamIds":["platform"],`+w.in("platform")+`}`)
+		w.can(rui, organizations+"Invite", `{"emails":["davi@example.com"],"role":"member","teamIds":["platform"],`+w.in("platform")+`}`)
 		w.joins(panel("davi", ""), w.one(`SELECT id FROM invitations`))
 	}
 	here := w.about(ana, "davi")
@@ -1014,11 +1016,11 @@ func TestInvitationThatNames(t *testing.T) {
 	w := newWorld(t)
 	fay := panel("fay", "other")
 	w.exec(`UPDATE organizations SET name = '' WHERE id = 'other'`)
-	w.cannot(fay, organizations+"Invite", `{"email":"gil@example.com","role":"member","organizationName":"New name"}`, "already in the organization")
+	w.cannot(fay, organizations+"Invite", `{"emails":["new@example.com","nobody"],"role":"member","organizationName":"New name"}`, "nobody is not an email address")
 	require.Empty(t, w.one(`SELECT name FROM organizations WHERE id = 'other'`))
-	w.can(fay, organizations+"Invite", `{"email":"new@example.com","role":"member","organizationName":"New name"}`)
+	w.can(fay, organizations+"Invite", `{"emails":["new@example.com"],"role":"member","organizationName":"New name"}`)
 	require.Equal(t, "New name", w.one(`SELECT name FROM organizations WHERE id = 'other'`))
-	w.cannot(fay, organizations+"Invite", `{"email":"next@example.com","role":"member","organizationName":"Studio"}`, "called New name by now")
+	w.cannot(fay, organizations+"Invite", `{"emails":["next@example.com"],"role":"member","organizationName":"Studio"}`, "called New name by now")
 	require.Equal(t, "1", w.one(`SELECT COUNT(*) FROM invitations`))
 }
 
@@ -1045,12 +1047,12 @@ func TestEachOrganizationKnowsOneAddress(t *testing.T) {
 	w.exec(`UPDATE people SET name = '' WHERE id = 'bia'`)
 	w.exec(`INSERT INTO team_people(organization_id, team_id, person_id) VALUES ('acme', 'platform', 'caio')`)
 	fay := panel("fay", "other")
-	w.can(fay, organizations+"Invite", `{"email":"work@bia.example","role":"admin"}`)
+	w.can(fay, organizations+"Invite", `{"emails":["work@bia.example"],"role":"admin"}`)
 	require.Contains(t, w.can(itself, organizations+"SignIn", signIn(`"bia@example.com","work@bia.example"`)), `"personId":"bia"`)
 	bia := panel("bia", "other")
 	w.joins(bia, w.one(`SELECT id FROM invitations`))
 	w.exec(`UPDATE people SET name = '' WHERE id = 'bia'`)
-	w.can(bia, organizations+"Invite", `{"email":"next@example.com","role":"member"}`)
+	w.can(bia, organizations+"Invite", `{"emails":["next@example.com"],"role":"member"}`)
 	w.can(itself, organizations+"SignIn", signIn(`"next@example.com"`))
 	for name, answer := range map[string]string{
 		"people":     w.can(fay, organizations+"Get", `{}`),
@@ -1064,13 +1066,13 @@ func TestEachOrganizationKnowsOneAddress(t *testing.T) {
 	require.Contains(t, w.can(panel("ana", "acme"), organizations+"Get", `{}`), "bia@example.com")
 
 	// Who says no is only the address that was invited.
-	w.can(fay, organizations+"Invite", `{"email":"caio@work.example","role":"member"}`)
+	w.can(fay, organizations+"Invite", `{"emails":["caio@work.example"],"role":"member"}`)
 	w.can(itself, organizations+"SignIn", signIn(`"caio@example.com","caio@work.example"`))
 	w.can(panel("caio", ""), organizations+"AnswerInvitation", `{"id":"`+w.one(`SELECT id FROM invitations WHERE email = 'caio@work.example'`)+`"}`)
 	require.Equal(t, `{"email": "caio@work.example"} true`, w.one(`SELECT detail::text || ' ' || (person_id IS NULL) FROM organization_activity WHERE action = 'invitation.declined'`))
 
 	// Nor is another address of someone here told to who tries it.
-	w.can(panel("rui", "acme"), organizations+"Invite", `{"email":"work@bia.example","role":"member"}`)
+	w.can(panel("rui", "acme"), organizations+"Invite", `{"emails":["work@bia.example"],"role":"member"}`)
 }
 
 // The owner of the server is invited under an address that is not theirs there.
@@ -1078,7 +1080,7 @@ func TestTheOwnerOfTheServerIsInvited(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	itself := who{"Authorization": "Admin " + adminToken}
-	w.can(panel("fay", "other"), organizations+"Invite", `{"email":"owner@work.example","role":"member"}`)
+	w.can(panel("fay", "other"), organizations+"Invite", `{"emails":["owner@work.example"],"role":"member"}`)
 	in := `{"emails":["owner@work.example","owner@home.example"],"ownerEmails":["owner@home.example"]}`
 	require.Contains(t, w.can(itself, organizations+"SignIn", in), `"email":"owner@home.example"`)
 	founder := who{"Authorization": "Admin " + adminToken, auth.EmailHeader: "owner@home.example"}
@@ -1092,7 +1094,7 @@ func TestAccountsHaveWhoIsInvited(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	itself := who{"Authorization": "Admin " + adminToken}
-	w.can(panel("ana", "acme"), organizations+"Invite", `{"email":"new@example.com","role":"member"}`)
+	w.can(panel("ana", "acme"), organizations+"Invite", `{"emails":["new@example.com"],"role":"member"}`)
 	listed := func() string { return w.can(itself, organizations+"ListAccounts", `{}`) }
 	require.Contains(t, listed(), "new@example.com")
 	w.can(itself, organizations+"SignIn", signIn(`"new@example.com"`))

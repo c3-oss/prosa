@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -588,10 +589,15 @@ func (p *Panel) change(do func(ctx context.Context, r *http.Request) (done strin
 func (p *Panel) invite(ctx context.Context, r *http.Request) (string, error) {
 	teams, versions := teamsIn(r.Form["team"]...)
 	_, err := p.clients.Organizations.Invite(ctx, connect.NewRequest(&prosav1.OrganizationsServiceInviteRequest{
-		Email: r.FormValue("email"), Role: cmp.Or(r.FormValue("role"), roleMember), TeamIds: teams, TeamVersions: versions,
+		Emails: addresses(r.FormValue("email")), Role: cmp.Or(r.FormValue("role"), roleMember), TeamIds: teams, TeamVersions: versions,
 		OrganizationName: r.FormValue("organization"),
 	}))
 	return "invited", err
+}
+
+// addresses takes apart what somebody typed or pasted as a list.
+func addresses(typed string) []string {
+	return strings.FieldsFunc(typed, func(c rune) bool { return unicode.IsSpace(c) || c == ',' || c == ';' })
 }
 
 func (p *Panel) withdraw(ctx context.Context, r *http.Request) (string, error) {

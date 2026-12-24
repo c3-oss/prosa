@@ -23,8 +23,10 @@ CREATE TABLE organizations (
   id           TEXT PRIMARY KEY,
   name         TEXT NOT NULL DEFAULT '',
   seen_version BIGINT NOT NULL DEFAULT 0,
+  started_by   TEXT REFERENCES people(id) ON DELETE SET NULL, -- to count them
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX organizations_started_idx ON organizations(started_by);
 
 -- The row of someone who left stays, because their sessions do. email is the
 -- address they came with, the only one that this organization is shown.
@@ -84,8 +86,10 @@ CREATE TABLE new_viewers (
   PRIMARY KEY (organization_id, person_id, viewer_id, level)
 );
 
+-- secret is the end of the link to it. It says who invited whom and opens nothing.
 CREATE TABLE invitations (
   id              TEXT PRIMARY KEY,
+  secret          TEXT NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   email           TEXT NOT NULL CHECK (email = lower(email) AND email <> ''),
   role            TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
