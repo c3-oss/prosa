@@ -1077,5 +1077,30 @@ var ptBR = &Locale{
 
 		// a saved run that two people change
 		"Somebody changed this run in the meantime. Look at it before you save yours over it.": "Alguém mudou esta execução enquanto isso. Veja como ela está antes de salvar a sua por cima.",
+
+		// fields and the calendar behind a button
+		"Choose a day":                "Escolha um dia",
+		"Or write it":                 "Ou escreva",
+		"Write a day like {example}.": "Escreva um dia como {example}.",
+		"That day is still to come.":  "Esse dia ainda vai chegar.",
+		"Yes, go on":                  "Sim, continuar",
+		"Choose one.":                 "Escolha uma opção.",
+		"Fill this in.":               "Preencha este campo.",
+		"Write an email address, like name@example.com.":         "Escreva um e-mail, como nome@example.com.",
+		"Write a whole address, like https://example.com.":       "Escreva um endereço completo, como https://example.com.",
+		"Write {number} or more.":                                "Escreva {number} ou mais.",
+		"Write {number} or less.":                                "Escreva {number} ou menos.",
+		"Write a whole number.":                                  "Escreva um número inteiro.",
+		"The nearest number that fits is {number}.":              "O número mais próximo que serve é {number}.",
+		"Write a number.":                                        "Escreva um número.",
+		"Write at least {n} letter.|Write at least {n} letters.": "Escreva ao menos {n} letra.|Escreva ao menos {n} letras.",
+		"Write at most {n} letter.|Write at most {n} letters.":   "Escreva no máximo {n} letra.|Escreva no máximo {n} letras.",
+		"Check what you wrote here.":                             "Confira o que você escreveu aqui.",
+		"Less":                                                   "Menos",
+		"More // of a number":                                    "Mais",
+		"Copy":                                                   "Copiar",
+		"Copied":                                                 "Copiado",
+		"The browser did not let this page copy. The text is selected: press Ctrl+C.": "O navegador não deixou esta página copiar. O texto está selecionado: tecle Ctrl+C.",
+		"The browser did not let this page copy. Hold the text and choose Copy.":      "O navegador não deixou esta página copiar. Segure o texto e escolha Copiar.",
 	},
 }

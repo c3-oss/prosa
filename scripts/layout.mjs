@@ -154,7 +154,7 @@ let send, waiting, gone;
 async function openBrowser() {
   const profile = mkdtempSync(join(tmpdir(), 'prosa-layout-'));
   undo.push(() => rmSync(profile, { recursive: true, force: true, maxRetries: 5 }));
-  const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--hide-scrollbars', '--no-first-run', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', '--disable-extensions', '--disable-component-extensions-with-background-pages', '--disable-features=BackForwardCache', '--hide-scrollbars', '--no-first-run', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const over = new Promise(resolve => { chrome.on('close', resolve); chrome.on('error', resolve); });
   undo.push(() => { chrome.kill(); return over; });
   const address = await new Promise((resolve, reject) => {
@@ -294,7 +294,7 @@ async function look() {
   }
 }
 const stopped = new Promise((_, reject) => {
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => reject(new Error('Stopped before the end.')));
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => reject(new Error('Stopped before the end.')));
 });
 stopped.catch(() => {});
 try {

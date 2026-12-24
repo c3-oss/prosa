@@ -54,11 +54,6 @@
   background: var(--accent-soft);
 }
 
-.secret code {
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
 .tokens {
   display: grid;
   gap: var(--space-3);

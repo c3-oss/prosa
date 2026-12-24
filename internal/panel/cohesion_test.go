@@ -2,6 +2,7 @@ package panel
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -64,31 +65,69 @@ func TestEveryControlUsesASharedLook(t *testing.T) {
 	require.Empty(t, odd, "give these controls a shared look")
 }
 
-// The browser draws the list of a datalist, and select.js knows no select that
-// shows several rows.
-func TestTheSiteDrawsItsOwnLists(t *testing.T) {
+// A field that the browser draws looks like the browser, in every theme. The parts
+// of the gallery stand in for these: dropdown, day picker, number, text field.
+// docs/panel/design-system.md lists what is still the browser's, and why.
+var browserDrawn = regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b|<(progress|meter)\b|type="(date|time|datetime-local|month|week|file|color|range)"`)
+
+func TestTheSiteDrawsItsOwnFields(t *testing.T) {
 	t.Parallel()
-	native := regexp.MustCompile(`<datalist|<select\b[^>]*\b(multiple|size)\b`)
 	for name, html := range readAll(t, templates.FS, "*.html") {
-		require.Empty(t, native.FindString(html), name)
+		require.Empty(t, browserDrawn.FindString(html), name)
+	}
+	asks := regexp.MustCompile(`(^|[^\w.])(window\.)?(confirm|alert|prompt)\(`)
+	for name, js := range readAll(t, assets.FS, "*.js") {
+		if !strings.HasSuffix(name, ".min.js") {
+			require.Empty(t, asks.FindString(js), "%s: ask with data-confirm or window.ask", name)
+		}
+	}
+}
+
+// A literal color is right in one theme and wrong in eleven. Shadows and the
+// ground behind a dialog are black in all of them.
+func TestColorsComeFromTokens(t *testing.T) {
+	t.Parallel()
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)|rgb\(0 0 0 / [\d.]+\)|mask-image:[^;]*;`)
+	literal := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla|oklch|oklab|lab)\(\s*[\d.]|:\s*(white|black|red|green|blue|gr[ae]y)\b`)
+	for name, css := range readAll(t, assets.FS, "css/*.css") {
+		if name != "tokens.css" {
+			require.Empty(t, literal.FindString(comment.ReplaceAllString(css, "")), "%s: use a color of tokens.css", name)
+		}
 	}
 }
 
 func TestStylesHaveNoDeadClasses(t *testing.T) {
 	t.Parallel()
-	var used strings.Builder
+	var used, shown strings.Builder // on a screen, and in the gallery
 	for _, files := range []map[string]string{
 		readAll(t, templates.FS, "*.html"), readAll(t, assets.FS, "*.js"), readAll(t, os.DirFS("."), "*.go"), readAll(t, os.DirFS("render"), "*.go"),
 	} {
 		for name, text := range files {
-			if !strings.HasSuffix(name, "_test.go") {
+			switch {
+			case strings.HasSuffix(name, "_test.go"):
+			case strings.HasPrefix(name, "gallery"):
+				shown.WriteString(text)
+			default:
 				used.WriteString(text)
 			}
 		}
 	}
-	words := map[string]bool{}
-	for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(used.String(), -1) {
-		words[w] = true
+	split := func(text string) map[string]bool {
+		words := map[string]bool{}
+		for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(text, -1) {
+			words[w] = true
+		}
+		return words
+	}
+	words, waiting := split(used.String()), map[string]bool{}
+	for _, group := range gallery() {
+		for _, p := range group.Parts {
+			if p.Proposal { // its screens are on their way
+				for _, e := range p.Examples {
+					maps.Copy(waiting, split(e.Markup))
+				}
+			}
+		}
 	}
 	comment := regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)`)
 	selector := regexp.MustCompile(`\.(-?[a-zA-Z][\w-]*)`)
@@ -98,6 +137,9 @@ func TestStylesHaveNoDeadClasses(t *testing.T) {
 	for name, css := range readAll(t, assets.FS, "css/*.css") {
 		for _, m := range selector.FindAllStringSubmatch(comment.ReplaceAllString(css, ""), -1) {
 			built := slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(m[1], strings.TrimSuffix(p, "{{")) })
+			if name == "gallery.css" && strings.Contains(shown.String(), m[1]) || waiting[m[1]] {
+				continue
+			}
 			if !words[m[1]] && !built && !generated.MatchString(m[1]) {
 				dead = append(dead, name+" ."+m[1])
 			}

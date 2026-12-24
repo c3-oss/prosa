@@ -69,7 +69,7 @@ filters. The choice is remembered when it is made there, and an address with
 - **The year** stands to the right of the log and runs the same way: 53 weeks,
   one per row, the latest on top. A square is a day, tinted by the chosen
   measure, and a line marks the window. It moves the log to that day, and so
-  does **Go to a day** above, which opens the browser's date picker. Below are
+  does **Go to a day** above, which opens a calendar and takes a written date too. Below are
   the scale, the busiest day, the days in a row with sessions and the longest
   run. **Last year** folds it, and the log takes the whole width. Up to 1000 px
   wide it lies above the log, a column per week. It loads after the page when
@@ -324,7 +324,9 @@ the left picks it, when there are two or more.
 - **Shape**: Sharp or Round.
 - **Time window**: the default for pages without one of their own.
 - **App tokens**: create and revoke tokens that let another program read the
-  analytics.
+  analytics. A new one shows once, with a button to copy it. Where the browser does
+  not let the page copy, as on an address without https, the button selects the token
+  and says how to copy it.
 - **Account**: the signed-in email and **Log out**.
 - **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
   calendar period and time windows.

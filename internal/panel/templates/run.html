@@ -48,7 +48,7 @@
   {{if eq .Run.State "saved"}}<form class="run-buttons" method="post" action="{{.Run.URL}}/start" data-send>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button class="btn btn-primary" type="submit">{{t "Start now"}}</button>
-    <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-sure="{{t "Delete this? What you wrote goes with it."}}">{{t "Delete"}}</button>
+    <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/delete" data-confirm="{{t "Delete this? What you wrote goes with it."}}">{{t "Delete"}}</button>
   </form>{{end}}
 {{end}}
 
@@ -62,7 +62,7 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="btn btn-primary" type="submit" title="{{t "Merge into the branch the project is on"}}">{{t "Keep the changes"}}</button>
       <button class="btn" type="submit" formaction="{{.Run.URL}}/branch" title="{{.Run.Branch}}">{{t "Leave on a branch"}}</button>
-      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-sure="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
+      <button class="btn btn-danger" type="submit" formaction="{{.Run.URL}}/discard" data-confirm="{{t "Throw these changes away? They cannot come back."}}">{{t "Throw away"}}</button>
     </form>
   {{else}}<p>{{.Settled}}</p>{{end}}
   {{range .Changes}}

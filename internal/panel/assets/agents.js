@@ -316,7 +316,7 @@
 
   // The field that somebody is in stays, with what the server says about it.
   function takeOver(field, news) {
-    field = field.matches('.pick') ? field.querySelector('select') : field;
+    field = field.matches('.pick, .number') ? field.querySelector('[name]') : field;
     if (field.tagName === 'SELECT') {
       const { value } = news;
       field.replaceChildren(...news.childNodes);
@@ -347,7 +347,7 @@
       if (choices(form) !== asked) continue;
       failures.settle('settings');
       const kept = new Map(), old = form.querySelector('#run-settings');
-      const pick = document.activeElement.closest('.pick'), field = pick?.querySelector('select') || document.activeElement;
+      const pick = document.activeElement.closest('.pick, .number'), field = pick?.querySelector('[name]') || document.activeElement;
       if (field.name && old.contains(field)) {
         const same = field.type === 'radio' ? '[value="' + CSS.escape(field.value) + '"]' : '';
         const news = next.querySelector('[name="' + CSS.escape(field.name) + '"]' + same);
@@ -399,7 +399,10 @@
   function wrong(field, words) {
     field.setCustomValidity(words);
     field.reportValidity();
-    field.form.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+    field.form.addEventListener('input', ev => {
+      field.setCustomValidity('');
+      if (ev.target !== field) field.dispatchEvent(new Event('input', { bubbles: true })); // takes the words below it away
+    }, { once: true });
     return true;
   }
 
@@ -427,7 +430,6 @@
       return startWhenDrawn(form, button);
     }
     if (unclear(form, button)) return ev.preventDefault();
-    if (button?.dataset.sure && !window.confirm(button.dataset.sure)) return ev.preventDefault();
     if (!('send' in form.dataset)) return;
     ev.preventDefault();
     if (form.ariaBusy) return;
