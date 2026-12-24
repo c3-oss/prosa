@@ -86,6 +86,9 @@ keep, branch, discard. `RunnerService.Report` sends the state of a run.
 - A decision about the changes has two steps: the changes go where they belong, and
   the copy goes away. The record says when the first one is done, so a runner that
   stops in between does nothing twice.
+  When git refuses to take the copy away, as it does with a locked one, keep and branch
+  still count: the copy stays on the disk, the log says where, and the next message gets
+  a new one.
 - The first decision about the changes counts. Another one is refused until the
   machine says how it went.
 - A start that was not sent is free: it can be stopped, deleted, changed and
