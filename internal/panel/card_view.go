@@ -346,7 +346,43 @@ type noteLine struct {
 	When, WhenFull string
 	RunURL, Who    string
 	Asked          string
+	Questions      []askedPart
 	Bad            bool
+}
+
+// askedPart is one part of a question that somebody answered. Cut is its beginning,
+// when it is long.
+type askedPart struct {
+	What              string // it asked for permission to do
+	Text, Cut, Answer string
+}
+
+const askedRoom = 180 // characters
+
+func newAskedParts(l *i18n.Locale, n *prosav1.CardNote) []askedPart {
+	var out []askedPart
+	if n.Question.GetKind() != runs.Choice {
+		q := questionIn(l, n.Question)
+		out = []askedPart{{What: q.GetTitle(), Text: q.GetDetail()}}
+	} else {
+		for _, a := range boards.Answers(n) {
+			out = append(out, askedPart{Text: a.Question, Answer: a.Answer})
+		}
+		if len(out) == 1 { // the line says it
+			out[0].Answer = ""
+		}
+	}
+	for i := range out {
+		out[i].Text = strings.TrimSpace(out[i].Text)
+		if text := []rune(out[i].Text); len(text) > askedRoom {
+			cut := strings.TrimSpace(string(text[:askedRoom-20]))
+			if at := strings.LastIndexAny(cut, " \n"); at > askedRoom/2 {
+				cut = cut[:at]
+			}
+			out[i].Cut = strings.TrimRight(cut, " \n.,;:") + "…"
+		}
+	}
+	return out
 }
 
 func newNoteLines(l *i18n.Locale, notes []*prosav1.CardNote, me string) []noteLine {
@@ -379,6 +415,9 @@ func newNoteLines(l *i18n.Locale, notes []*prosav1.CardNote, me string) []noteLi
 			out = append(out, line)
 			continue
 		}
+		if n.Kind == "asked" {
+			line.Questions = newAskedParts(l, n)
+		}
 		if line.Line, line.Why, line.Bad = noteWords(l, n, line.Who, mine); line.Line != "" {
 			out = append(out, line)
 		}
@@ -409,6 +448,17 @@ func noteWords(l *i18n.Locale, n *prosav1.CardNote, who string, mine bool) (line
 		return say(i18n.Msg("You changed the text"), i18n.Msg("*{who}* changed the text")), "", false
 	case "started":
 		return say(i18n.Msg("You started {names} // agents on a card"), i18n.Msg("*{who}* started {names} // agents on a card"), "names", l.List(n.Names)), "", false
+	case "asked":
+		names := l.List(n.Names)
+		switch {
+		case n.Question.GetKind() != runs.Choice:
+			return say(i18n.Msg("You did not allow {agent} this"), i18n.Msg("*{who}* did not allow {agent} this"), "agent", names), n.Body, false
+		case len(n.Answers) == 0:
+			return say(i18n.Msg("You let {agent} decide"), i18n.Msg("*{who}* let {agent} decide"), "agent", names), n.Body, false
+		case len(n.Answers) == 1:
+			return say(i18n.Msg("You answered {agent}: *{answer}*"), i18n.Msg("*{who}* answered {agent}: *{answer}*"), "agent", names, "answer", n.Answers[0]), n.Body, false
+		}
+		return say(i18n.Msg("You answered {agent}"), i18n.Msg("*{who}* answered {agent}"), "agent", names), n.Body, false
 	case "stopped":
 		return say(i18n.Msg("You stopped the work"), i18n.Msg("*{who}* stopped the work")), "", false
 	case "limits":
@@ -432,6 +482,8 @@ func noteWords(l *i18n.Locale, n *prosav1.CardNote, who string, mine bool) (line
 			return l.Rich("The limit of this card was reached"), "", true
 		case boards.WaitsFailed:
 			return l.Rich("The work stopped here"), problems.or(l, n.Body), true
+		case boards.WaitsStuck:
+			return l.Rich("*{who}* does not get any further", "who", who), n.Body, false
 		}
 	}
 	return "", "", false

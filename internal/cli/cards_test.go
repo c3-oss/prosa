@@ -75,6 +75,24 @@ func TestAQuestionShowsTheWholeCommand(t *testing.T) {
 	require.Contains(t, out.String(), "│ Which color?\n│   1  red\n│   2  blue\n")
 }
 
+func TestAnAnswerInTheTerminal(t *testing.T) {
+	note := &prosav1.CardNote{
+		Kind: "asked", By: &prosav1.Author{Kind: "person", Name: "Marlow"}, Names: []string{"Rook"}, CreatedAt: timestamppb.Now(), Answers: []string{"Red", "None"},
+		Question: &prosav1.RunQuestion{Kind: runs.Choice, Choices: []*prosav1.RunChoice{{Question: "Which color?\nFor the torch."}, {Question: "Which sound?"}}},
+	}
+	show := func() string {
+		var b bytes.Buffer
+		writeNote(&b, note)
+		return b.String()
+	}
+	require.Contains(t, show(), "Marlow answered Rook\n│ Which color?\n│ For the torch.\n│ → Red\n│ Which sound?\n│ → None\n")
+	note.Answers = nil
+	require.Contains(t, show(), "Marlow let Rook decide\n│ Which color?")
+	require.NotContains(t, show(), "→")
+	note.Question, note.Body = &prosav1.RunQuestion{Kind: runs.Permission, Title: "Run a command", Detail: "rm -r saves"}, "People keep their games there."
+	require.Contains(t, show(), "Marlow did not allow Rook this\n│ Run a command\n│ rm -r saves\n│ → People keep their games there.\n")
+}
+
 func TestLimitsAndStatesInWords(t *testing.T) {
 	var b bytes.Buffer
 	note := &prosav1.CardNote{Kind: "limits", By: &prosav1.Author{Name: "Marlow"}, CreatedAt: timestamppb.Now(), Body: "look · $0.40 · 8"}

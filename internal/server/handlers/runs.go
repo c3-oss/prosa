@@ -831,6 +831,9 @@ func (h *RunsHandler) AnswerRun(ctx context.Context, req *connect.Request[prosav
 		if _, err := tx.Exec(ctx, `INSERT INTO run_orders(run_id, kind, answer, asked_by) VALUES ($1, 'answer', $2, $3)`, run.Id, stored, who.by); err != nil {
 			return err
 		}
+		if err := noteAnswer(ctx, tx, run, answer, who); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE runs SET state = 'running', question = NULL, activity = '', seen = TRUE, updated_at = NOW() WHERE id = $1`, run.Id)
 		return err
 	})

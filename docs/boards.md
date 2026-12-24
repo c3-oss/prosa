@@ -129,6 +129,10 @@ you start it again or ask an agent on it.
 
 You and your agents write on the card, and prosa adds a line for what else happens.
 
+When you answer a question, the card keeps the question and your answer, or that you let
+the agent decide. It also keeps why you did not allow something, when you said it. Agents
+that come later on the card read all of this.
+
 **Comment** starts nobody, whatever names are in it. To have an agent read it now, send it
 with **Ask**. That starts the agent, within the limits of the card. You can ask an agent
 that was not on the card, and then it is.

@@ -638,6 +638,36 @@
   white-space: nowrap;
 }
 
+/* What an agent asked, below the line with the answer. */
+.card-asked {
+  margin: 4px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--divider);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.card-asked :is(p, code) {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.card-asked b {
+  color: var(--text-1);
+}
+
+.card-asked details[open] {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.card-asked:has(details[open]) .card-cut,
+.card-asked details[open] summary :first-child,
+.card-asked details:not([open]) summary :last-child {
+  display: none;
+}
+
 /* The place to write stays at the lower edge, however long the conversation is. */
 .card-page .sp-main > .card-say {
   position: sticky;

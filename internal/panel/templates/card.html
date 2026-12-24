@@ -77,7 +77,14 @@
       <p class="bubble-meta">{{.Face}}<span class="bubble-role">{{.Who}}</span>{{with .Asked}}<span>{{t "asks {agent} // somebody writes a comment" "agent" .}}</span>{{end}}{{if .RunURL}}<a href="{{.RunURL}}"><time title="{{.WhenFull}}">{{.When}}</time></a>{{else}}<time title="{{.WhenFull}}">{{.When}}</time>{{end}}</p>
       <div class="bubble-body">{{.Body}}</div>
     </article>
-  {{else}}<p class="card-event{{if .Bad}} is-bad{{end}}">{{.Face}}<span>{{.Line}}{{with .Why}}: {{.}}{{end}}</span> <time title="{{.WhenFull}}">{{.When}}</time></p>{{end}}{{end}}
+  {{else}}<div><p class="card-event{{if .Bad}} is-bad{{end}}">{{.Face}}<span>{{.Line}}{{with .Why}}: {{.}}{{end}}</span> <time title="{{.WhenFull}}">{{.When}}</time></p>
+    {{range .Questions}}<div class="card-asked">
+      {{with .What}}<p>{{.}}</p>{{end}}
+      {{if .Cut}}<p class="card-cut">{{if .What}}<code>{{.Cut}}</code>{{else}}{{codeSpans .Cut}}{{end}}</p>
+      <details><summary class="link-btn"><span>{{t "Show the whole question"}}</span><span>{{t "Show less"}}</span></summary><p>{{if .What}}<code>{{.Text}}</code>{{else}}{{codeSpans .Text}}{{end}}</p></details>
+      {{else if .Text}}<p>{{if .What}}<code>{{.Text}}</code>{{else}}{{codeSpans .Text}}{{end}}</p>{{end}}
+      {{with .Answer}}<b>{{.}}</b>{{end}}
+    </div>{{end}}</div>{{end}}{{end}}
   </div>
 {{end}}
 

@@ -104,6 +104,13 @@ comment. The other agent answers with a comment, and if the first one asked for 
 the answer wakes it again. It does not wait meanwhile, so it holds no place and no
 turn to write.
 
+**What a person answers stays on the card.** The question of a run goes away with its
+answer, so the answer becomes a line on the card (`asked`), with the question. A refusal
+of a permission gets one only with a reason, and an allowed command none. What a stuck
+agent needs is on the card already, and so is the comment that helps it, also when
+somebody wrote it in the conversation of the agent. The others on the card get these lines
+with their next turn, among the comments.
+
 **What limits them.** A call is refused unless all of these hold:
 
 - the card was started by a person and has not been stopped or settled since;

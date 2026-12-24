@@ -183,6 +183,11 @@ message CardNote {
   string to = 7;
   // The agents that something is about.
   repeated string names = 8;
+  // Of "asked": what an agent wanted to know or to do, and what the person in by
+  // answered to each part. Without answers the agent decides, or it was not
+  // allowed. body is what the person wrote with that.
+  RunQuestion question = 9;
+  repeated string answers = 10;
 }
 
 message ListBoardsRequest {}

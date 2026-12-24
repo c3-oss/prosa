@@ -396,6 +396,8 @@ func writeNote(w io.Writer, n *prosav1.CardNote) {
 		what = map[string]string{runs.Failed: "failed", runs.Stopped: "was stopped", runs.Interrupted: "was cut off"}[n.To]
 	case "stopped":
 		what = "stopped the card"
+	case "asked":
+		what = visible(inLine(boards.Answered(n)))
 	case "halted":
 		what = "waits for you"
 	case "settled":
@@ -412,14 +414,32 @@ func writeNote(w io.Writer, n *prosav1.CardNote) {
 	}
 	fmt.Fprintf(w, "%s %s%s\n", render.StyleMuted.Render(n.CreatedAt.AsTime().Local().Format("Jan 02 15:04")), style.Render(who), what)
 	body := strings.TrimSpace(n.Body)
-	if n.Kind == "limits" {
+	switch n.Kind {
+	case "limits":
 		body = ""
+	case "asked":
+		body = answerLines(n)
 	}
 	if body != "" {
 		for text := range strings.Lines(visible(body)) {
 			fmt.Fprintf(w, "%s %s\n", render.StyleRail.Render("│"), strings.TrimRight(text, "\n"))
 		}
 	}
+}
+
+// answerLines are the parts of a question, each with its answer below it, and what
+// the person wrote.
+func answerLines(n *prosav1.CardNote) string {
+	var out []string
+	for _, a := range boards.Answers(n) {
+		if out = append(out, a.Question); a.Answer != "" {
+			out = append(out, "→ "+a.Answer)
+		}
+	}
+	if n.Body != "" {
+		out = append(out, "→ "+n.Body)
+	}
+	return strings.Join(out, "\n")
 }
 
 // limitsNote puts "edit · $2.00 · 8" in words.

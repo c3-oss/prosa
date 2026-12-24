@@ -514,3 +514,55 @@ func TestWhatToDoAboutACardThatFailed(t *testing.T) {
 	require.Equal(t, 1, strings.Count(card, "The tests did not pass."))
 	require.Contains(t, card, "The work stopped here: Attic has changes too.")
 }
+
+func TestAnAnswerIsALineOnTheCard(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("Should the torch burn down as you walk? ", 8) + "The end."
+	choice := func(questions ...string) *prosav1.RunQuestion {
+		q := &prosav1.RunQuestion{Kind: runs.Choice}
+		for _, one := range questions {
+			q.Choices = append(q.Choices, &prosav1.RunChoice{Question: one})
+		}
+		return q
+	}
+	me, other := &prosav1.Author{Kind: "person", Name: "a@example.com"}, &prosav1.Author{Kind: "person", Name: "marlow@example.com"}
+	command := &prosav1.RunQuestion{Kind: runs.Permission, Tool: "Bash", Title: "Run a command", Detail: "rm -r saves"}
+	for name, tc := range map[string]struct {
+		note *prosav1.CardNote
+		says []string // in English, Portuguese and Spanish
+	}{
+		"an option":     {&prosav1.CardNote{By: me, Question: choice("How *fast*?"), Answers: []string{"<b>Half</b> speed"}}, []string{"You answered Mason: <b>&lt;b&gt;Half&lt;/b&gt; speed</b>", "Você respondeu a Mason: <b>", "Respondiste a Mason: <b>"}},
+		"of another":    {&prosav1.CardNote{By: other, Question: choice("How fast?"), Answers: []string{"Half speed"}}, []string{"<b>marlow</b> answered Mason: <b>Half speed</b>", "<b>marlow</b> respondeu a Mason", "<b>marlow</b> respondió a Mason"}},
+		"two questions": {&prosav1.CardNote{By: me, Question: choice("How fast?", "Which color?"), Answers: []string{"Slow", "Red"}}, []string{"You answered Mason</span>", "Você respondeu a Mason</span>", "Respondiste a Mason</span>"}},
+		"left to it":    {&prosav1.CardNote{By: me, Question: choice("How fast?")}, []string{"You let Mason decide", "Você deixou Mason decidir", "Dejaste que Mason decida"}},
+		"refused":       {&prosav1.CardNote{By: me, Question: command, Body: "Not the saves."}, []string{"You did not allow Mason this: Not the saves.", "Você não permitiu isto a Mason: Not the saves.", "No le permitiste esto a Mason: Not the saves."}},
+		"stuck":         {&prosav1.CardNote{By: &prosav1.Author{Kind: "agent", Name: "Mason", Face: "bear/1"}, Kind: "halted", To: boards.WaitsStuck, Body: "Which?"}, []string{"<b>Mason</b> does not get any further: Which?", "não consegue avançar: Which?", "no logra avanzar: Which?"}},
+	} {
+		n := tc.note
+		n.Id, n.CreatedAt = 1, timestamppb.Now()
+		if n.Kind == "" {
+			n.Kind, n.Names = "asked", []string{"Mason"}
+		}
+		for i, l := range i18n.All {
+			lines := newNoteLines(l, []*prosav1.CardNote{n}, "a@example.com")
+			require.Len(t, lines, 1, name)
+			line := string(lines[0].Line)
+			if lines[0].Why != "" {
+				line += ": " + lines[0].Why
+			}
+			require.Contains(t, line+"</span>", tc.says[i], name)
+		}
+	}
+
+	f := testBoard()
+	f.notes = []*prosav1.CardNote{
+		{Id: 1, Kind: "asked", By: me, Names: []string{"Rook"}, Question: choice("How fast?", "Which color?"), Answers: []string{"Slow", "Red"}, CreatedAt: timestamppb.Now()},
+		{Id: 2, Kind: "asked", By: me, Names: []string{"Rook"}, Question: choice(long), Answers: []string{"Yes"}, CreatedAt: timestamppb.Now()},
+		{Id: 3, Kind: "asked", By: me, Names: []string{"Rook"}, Question: command, Body: "Not the saves.", CreatedAt: timestamppb.Now()},
+	}
+	page := getPage(t, boardsWith(t, f), "/boards/dungeon/2")
+	for _, says := range []string{"<p>How fast?</p>", "<b>Slow</b>", "<p>Which color?</p>", "<b>Red</b>", "Show the whole question", "The end.</p>", "<p>Run a command</p>", "<code>rm -r saves</code>"} {
+		require.Contains(t, page, says)
+	}
+	require.Equal(t, 1, strings.Count(page, "Show the whole question"), "only what is long is cut")
+}

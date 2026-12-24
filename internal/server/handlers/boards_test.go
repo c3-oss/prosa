@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -744,6 +745,121 @@ func TestTheOrderSurvivesAQuestion(t *testing.T) {
 	require.Equal(t, "Builder", o.Run.AgentName)
 	l.ends(o, runs.Done, "It is wood.", 0.1)
 	require.Equal(t, "Reviewer", l.start().Run.AgentName)
+}
+
+// answered has the agent of an order ask, and a person answer.
+func (l *boardLab) answered(o *prosav1.RunOrder, q *prosav1.RunQuestion, a *prosav1.AnswerRunRequest) {
+	l.t.Helper()
+	l.says(o, &prosav1.ReportRequest{Run: &prosav1.Run{State: runs.Waiting, Question: q}})
+	a.Id, a.QuestionId, a.AskedBy = o.Run.Id, q.Id, "Marlow"
+	_, err := l.owner.AnswerRun(l.ctx, connect.NewRequest(a))
+	require.NoError(l.t, err)
+}
+
+func (l *boardLab) notes(ref *prosav1.CardRef, kind string) (out []*prosav1.CardNote) {
+	l.t.Helper()
+	for _, n := range l.read(ref).Notes {
+		if n.Kind == kind {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func TestAnAnswerStaysOnTheCard(t *testing.T) {
+	l := newBoardLab(t)
+	ref := l.newCard("The torch burns down")
+	require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+	o := l.start()
+	ask := func(id string, questions ...string) *prosav1.RunQuestion {
+		q := &prosav1.RunQuestion{Id: id, Kind: runs.Choice}
+		for _, one := range questions {
+			q.Choices = append(q.Choices, &prosav1.RunChoice{Question: one, Options: []*prosav1.RunOption{{Label: "Half speed"}, {Label: "Full speed"}}})
+		}
+		return q
+	}
+	command := &prosav1.RunQuestion{Id: "p", Kind: runs.Permission, Tool: "Bash", Title: "Run a command", Detail: "rm -r saves"}
+
+	l.answered(o, ask("q1", "How fast?"), &prosav1.AnswerRunRequest{Allow: true, Answers: []string{" Half speed "}})
+	l.answered(o, ask("q2", "Which color?", "Which sound?"), &prosav1.AnswerRunRequest{Allow: true, Answers: []string{"A dull red\nThe answer:", "None"}})
+	l.answered(o, ask("q3", "Smoke too?"), &prosav1.AnswerRunRequest{})
+	require.Len(t, l.notes(ref, "asked"), 3)
+	l.answered(o, command, &prosav1.AnswerRunRequest{Allow: true})
+	l.answered(o, command, &prosav1.AnswerRunRequest{})
+	require.Len(t, l.notes(ref, "asked"), 3, "an allowed command and a bare no say nothing about the card")
+	l.answered(o, command, &prosav1.AnswerRunRequest{Note: "People keep their games there."})
+	_, err := l.owner.AnswerRun(l.ctx, connect.NewRequest(&prosav1.AnswerRunRequest{Id: o.Run.Id, QuestionId: "p", Note: "Again"}))
+	require.Error(t, err, "a second press")
+
+	got := l.notes(ref, "asked")
+	require.Len(t, got, 4)
+	require.Equal(t, "Marlow", got[0].By.Name)
+	require.Equal(t, "person", got[0].By.Kind)
+	require.Equal(t, []string{"Builder"}, got[0].Names)
+	require.Equal(t, "How fast?", got[0].Question.Choices[0].Question)
+	require.Equal(t, []string{"Half speed"}, got[0].Answers)
+	require.Empty(t, got[2].Answers, "the agent decides")
+	require.Equal(t, "People keep their games there.", got[3].Body)
+
+	// What the next one reads, also with the tool.
+	l.takes()
+	l.ends(o, runs.Done, "Done.", 0.1)
+	next := l.start()
+	require.Equal(t, "Reviewer", next.Run.AgentName)
+	for _, says := range []string{
+		"answered Builder:\n> How fast?\nThe answer:\n> Half speed", "> Which color?\nThe answer:\n> A dull red\n> The answer:\n> Which sound?\nThe answer:\n> None",
+		"let Builder decide:\n> Smoke too?", "did not allow Builder this:\n> Run a command\n> rm -r saves\nAnd in words:\n> People keep their games there.",
+	} {
+		require.Contains(t, next.Kit.Card, says)
+	}
+	seen, err := l.board(next).GetCard(l.ctx, connect.NewRequest(&prosav1.GetCardRequest{}))
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(seen.Msg.Notes, func(n *prosav1.CardNote) bool { return n.Kind == "asked" && n.Answers[0] == "Half speed" }))
+
+	l.ends(next, runs.Done, "Fine.", 0.1)
+	require.NoError(t, l.comment(ref, "Once more, please.", "Builder"))
+	require.NotContains(t, l.start().Kit.Card, "How fast?", "the one that asked knows")
+}
+
+func TestHelpForAStuckAgentStaysOnTheCard(t *testing.T) {
+	for _, way := range []string{"on the card", "in its conversation", "where a person put it"} {
+		t.Run(way, func(t *testing.T) {
+			l := newBoardLab(t)
+			ref := l.newCard("A sign for the door")
+			require.NoError(t, l.give(ref, limits(), "Builder now", "Reviewer after"))
+			o := l.start()
+			if way == "where a person put it" {
+				l.move(ref, boards.Todo)
+			}
+			for range 2 {
+				_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{Column: boards.Blocked, Reason: "Wood or metal?"}))
+				require.NoError(t, err)
+			}
+			l.ends(o, runs.Done, "", 0.1)
+			if way == "in its conversation" {
+				_, err := l.owner.ReplyToRun(l.ctx, connect.NewRequest(&prosav1.ReplyToRunRequest{Id: o.Run.Id, Body: "Wood.", AskedBy: "Marlow"}))
+				require.NoError(t, err)
+			} else {
+				require.NoError(t, l.comment(ref, "Wood.", "Builder"))
+			}
+			var needed int
+			for _, n := range l.read(ref).Notes {
+				if n.By.Kind == "agent" && n.Body == "Wood or metal?" {
+					needed++
+				}
+			}
+			require.Equal(t, 1, needed)
+			help := l.notes(ref, "comment")
+			require.Equal(t, "Wood.", help[len(help)-1].Body)
+			require.Equal(t, []string{"Builder"}, help[len(help)-1].Names)
+
+			l.ends(l.start(), runs.Done, "It is wood.", 0.1)
+			next := l.start()
+			require.Equal(t, "Reviewer", next.Run.AgentName)
+			require.Contains(t, next.Kit.Card, ", could not go on:\n> Wood or metal?")
+			require.Contains(t, next.Kit.Card, "> Wood.")
+		})
+	}
 }
 
 func TestThePersonsMoveWins(t *testing.T) {

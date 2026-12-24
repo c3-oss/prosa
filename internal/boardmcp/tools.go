@@ -304,8 +304,12 @@ func event(n *prosav1.CardNote) string {
 		what = "ended: " + n.To
 	case "stopped":
 		what = "stopped the card"
+	case "asked":
+		return head + boards.Answered(n) + ":\n" + boards.AnswerText(n) + "\n"
 	case "halted":
-		what = "stopped the card: " + n.To
+		if what = "stopped the card: " + n.To; n.To == boards.WaitsStuck {
+			what = "could not go on"
+		}
 	case "settled":
 		what = "decided about the changes: " + n.To
 	default:

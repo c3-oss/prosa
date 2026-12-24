@@ -147,6 +147,9 @@ func (w sampleWork) card() *cardPage {
 			{Id: 1, Kind: "made", By: person, CreatedAt: ago(90)},
 			{Id: 2, Kind: "comment", By: person, Body: "Keep the order that the pictures have now.", CreatedAt: ago(40)},
 			{Id: 3, Kind: "started", By: person, Names: []string{builder.Name, reviewer.Name}, CreatedAt: ago(12)},
+			{Id: 4, Kind: "asked", By: person, Names: []string{builder.Name}, CreatedAt: ago(8), Answers: []string{"Start again"}, Question: &prosav1.RunQuestion{
+				Kind: runs.Choice, Choices: []*prosav1.RunChoice{{Question: "What happens after the last picture?"}},
+			}},
 		},
 	}, []*prosav1.Agent{builder, reviewer}, sampleRunner, "marlow@example.com")
 	page.Board = w.board()

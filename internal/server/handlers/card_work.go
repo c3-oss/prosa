@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/boards"
@@ -885,10 +886,39 @@ func (h *RunsHandler) replyOnCard(ctx context.Context, tx pgx.Tx, id int64, run 
 	if !there {
 		return refused("the board of this card works somewhere else by now. Ask %s in a comment on the card", run.AgentName)
 	}
+	if c.halt == boards.WaitsStuck && c.WaitsAgentId == run.AgentId { // the card shows what it needed, and now what it got
+		if _, err := note(ctx, tx, id, "comment", actor{asker: who}, body, noteData{Names: []string{run.AgentName}}, ""); err != nil {
+			return err
+		}
+	}
 	if err := h.goes(ctx, tx, id); err != nil {
 		return err
 	}
 	return h.startTurn(ctx, tx, id, turn{agent: run.AgentId, body: body, freedom: freedom, who: actor{asker: who}})
+}
+
+// noteAnswer writes on the card of a run what a person answered, for whoever goes on
+// with it. That a command was allowed says nothing about the card, and neither does a
+// refusal without a reason.
+func noteAnswer(ctx context.Context, tx pgx.Tx, run *prosav1.Run, a *prosav1.AnswerRunRequest, who asker) error {
+	if run.Card == "" || run.Question.Kind != runs.Choice && (a.Allow || a.Note == "") {
+		return nil
+	}
+	id, err := cardOf(ctx, tx, run.Id)
+	if err != nil {
+		return err
+	}
+	data := noteData{Names: []string{run.AgentName}, Run: run.Id}
+	if data.Question, err = protojson.Marshal(run.Question); err != nil {
+		return err
+	}
+	if a.Allow {
+		for _, one := range a.Answers {
+			data.Answers = append(data.Answers, strings.TrimSpace(one))
+		}
+	}
+	_, err = note(ctx, tx, id, "asked", actor{asker: who}, a.Note, data, "")
+	return err
 }
 
 // --- what agents do ----------------------------------------------------------------
@@ -910,6 +940,11 @@ func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE cards SET halt = 'stuck', halt_text = $2, halt_agent = $3, updated_at = NOW() WHERE id = $1`, c.id, clipText(reason, 600), who.run.Agent); err != nil {
 			return "", err
+		}
+		if placed || c.Column == col { // no line about a move says it
+			if err := noteStuck(ctx, tx, c.id, who, reason); err != nil {
+				return "", err
+			}
 		}
 	}
 	if placed {
@@ -943,6 +978,18 @@ func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c 
 		}
 	}
 	return "", nil
+}
+
+// noteStuck writes down once what an agent needs to go on.
+func noteStuck(ctx context.Context, tx pgx.Tx, id int64, who actor, reason string) error {
+	var known bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM card_notes WHERE card_id = $1 AND run_id = $2 AND kind IN ('moved', 'halted') AND body = $3)
+	`, id, who.run.Run, reason).Scan(&known); err != nil || known {
+		return err
+	}
+	_, err := note(ctx, tx, id, "halted", who, reason, noteData{To: boards.WaitsStuck}, "")
+	return err
 }
 
 // mayMake keeps an agent from filling a board.
@@ -1396,7 +1443,8 @@ func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *pr
 		b.WriteString("Agents may not ask each other here.\n")
 	}
 	rows, err := tx.Query(ctx, noteQuery+`
-		WHERE n.card_id = $1 AND n.kind = 'comment' AND n.run_id IS DISTINCT FROM $2
+		WHERE n.card_id = $1 AND n.run_id IS DISTINCT FROM $2 AND n.data->>'run' IS DISTINCT FROM $2
+		  AND (n.kind IN ('comment', 'asked') OR n.by_kind = 'agent' AND n.body <> '' AND n.kind IN ('moved', 'halted') AND n.data->>'to' IN ('blocked', 'stuck'))
 		  AND n.created_at > COALESCE((SELECT MAX(p.sent_at) FROM run_messages p WHERE p.run_id = $2 AND p.id < $3), '-infinity') ORDER BY n.id DESC LIMIT 60
 	`, id, run.Id, message)
 	if err != nil {
@@ -1413,7 +1461,14 @@ func (h *RunsHandler) cardText(ctx context.Context, tx pgx.Tx, id int64, run *pr
 		if n.By.Kind == "agent" {
 			kind = "an agent"
 		}
-		text := fmt.Sprintf("%s, %s, on %s:\n%s", n.By.Name, kind, n.CreatedAt.AsTime().UTC().Format("Jan 2 15:04"), boards.Quote(n.Body))
+		did, words := "", boards.Quote(n.Body)
+		switch n.Kind {
+		case "asked":
+			did, words = ", "+boards.Answered(n), boards.AnswerText(n)
+		case "moved", "halted":
+			did = ", could not go on"
+		}
+		text := fmt.Sprintf("%s, %s, on %s%s:\n%s", n.By.Name, kind, n.CreatedAt.AsTime().UTC().Format("Jan 2 15:04"), did, words)
 		if room -= len(text); room < 0 {
 			said = append(said, "(There are older comments. Read them with read_card.)")
 			break

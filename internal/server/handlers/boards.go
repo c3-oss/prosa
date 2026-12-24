@@ -569,6 +569,10 @@ type noteData struct {
 	From  string   `json:"from,omitempty"`
 	To    string   `json:"to,omitempty"`
 	Names []string `json:"names,omitempty"`
+
+	Run      string          `json:"run,omitempty"` // that asked
+	Question json.RawMessage `json:"question,omitempty"`
+	Answers  []string        `json:"answers,omitempty"`
 }
 
 func scanNote(row pgx.Row) (*prosav1.CardNote, error) {
@@ -584,7 +588,13 @@ func scanNote(row pgx.Row) (*prosav1.CardNote, error) {
 	if err := json.Unmarshal(data, &more); err != nil {
 		return nil, err
 	}
-	n.From, n.To, n.Names, n.CreatedAt = more.From, more.To, more.Names, timestamppb.New(created)
+	n.From, n.To, n.Names, n.Answers, n.CreatedAt = more.From, more.To, more.Names, more.Answers, timestamppb.New(created)
+	if more.Question != nil {
+		n.Question = &prosav1.RunQuestion{}
+		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(more.Question, n.Question); err != nil {
+			return nil, err
+		}
+	}
 	return n, nil
 }
 
