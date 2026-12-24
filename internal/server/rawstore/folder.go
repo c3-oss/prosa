@@ -146,6 +146,11 @@ func (f *folder) Put(ctx context.Context, key string, body io.ReadSeeker, size i
 	}
 	part := path.Join(partDir, newPart())
 	file, err := root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrNotExist) { // somebody cleared the hidden folder
+		if err = root.MkdirAll(partDir, 0o700); err == nil {
+			file, err = root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		}
+	}
 	if err != nil {
 		return f.explain(err)
 	}

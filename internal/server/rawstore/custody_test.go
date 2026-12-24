@@ -1694,6 +1694,34 @@ func TestACleanLeavesACopyThatIsCommittedLater(t *testing.T) {
 	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`))
 }
 
+// Somebody cleared the hidden folder.
+func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	d := newDisks(t)
+	require.NoError(t, d.files.Choose(t.Context(), d.place))
+	gone := func() { require.NoError(t, os.RemoveAll(filepath.Join(d.dir, partDir))) }
+	gone()
+	d.push("s000", "abc")
+	gone()
+	for _, step := range d.place.Test(t.Context()) {
+		require.Nil(t, step.Err, step.Name)
+	}
+	require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
+	d.requireWhole(d.files)
+}
+
+// The command line works on a move without anything that looks after the places.
+func TestAMoveMakesTheWorkFolderAgain(t *testing.T) {
+	h := newHouse(t, 3)
+	job, err := h.files.Move(t.Context(), h.place(h.files, "new"), false)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(h.new, partDir)))
+	job = h.run(h.files, job)
+	require.Equal(t, Done, job.State, job.Note)
+	require.Zero(t, job.Failed)
+	h.requireWhole(h.files)
+}
+
 // The place goes away right after it was found.
 func TestATestThatLosesThePlaceDoesNotPass(t *testing.T) {
 	h := newHouse(t, 1)
