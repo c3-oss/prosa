@@ -236,6 +236,7 @@ func (p *Panel) routes() {
 	} {
 		p.mux.HandleFunc(path, p.change(do))
 	}
+	p.mux.HandleFunc("/people/you/seen", p.requireSession(p.csrfProtected(posted(p.handleNewsSeen))))
 	p.mux.HandleFunc("/people/leave", p.requireSession(p.csrfProtected(posted(p.handleLeave))))
 	p.mux.HandleFunc("/organization", p.requireSession(p.csrfProtected(p.handleSwitch)))
 	p.mux.HandleFunc("/organization/start", p.requireSession(p.csrfProtected(posted(p.handleStartOrganization))))

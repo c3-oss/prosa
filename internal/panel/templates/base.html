@@ -66,6 +66,7 @@
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
+      {{if .Frame.News}}{{template "news" .}}{{end}}
       {{block "content" .}}{{end}}
     </main>
     <aside id="side-panel" tabindex="-1" aria-label="{{t "Session details"}}">{{block "side" .}}{{end}}</aside>
@@ -73,6 +74,26 @@
   {{template "pick-parts"}}
 </body>
 </html>{{end}}
+
+{{/* news says who sees more of the viewer than before. */}}
+{{define "news"}}
+<section class="access-news" aria-labelledby="access-news">
+  <div class="sheet">
+    <div>
+      <p id="access-news"><b>{{t "Who sees you has changed"}}</b></p>
+      <ul>
+        {{range .Frame.News.Lines}}<li>{{.Text}}. <small>{{.By}}. {{.When}}</small></li>{{end}}
+        {{if .Frame.News.More}}<li>{{n .Frame.News.More "And {n} more change|And {n} more changes"}}</li>{{end}}
+      </ul>
+    </div>
+    <form method="post" action="/people/you/seen">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="until" value="{{.Frame.News.Until}}"><input type="hidden" name="back" value="{{.Frame.News.Back}}">
+      {{if not .Frame.News.Here}}<a class="btn" href="/people/you">{{t "See who sees you"}}</a>{{end}}
+      <button class="btn" type="submit">{{t "Put away // a notice that was read"}}</button>
+    </form>
+  </div>
+</section>
+{{end}}
 
 {{/* switcher goes to another organization, for someone in more than one. */}}
 {{define "switcher"}}

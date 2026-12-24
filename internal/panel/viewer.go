@@ -41,6 +41,8 @@ type viewer struct {
 	People       []*prosav1.Person // those they see something of
 	Teams        []*prosav1.Team
 	Invitations  []*prosav1.Invitation
+	News         []*prosav1.NewViewer // who sees more of them than before
+	NewsUntil    int64
 
 	Who string // the choice of the page, "" for themselves
 	key string // names what the panel remembers for them
@@ -156,7 +158,7 @@ func (p *Panel) identify(ctx context.Context, email, organization string) (*view
 	me := resp.Msg
 	v := &viewer{
 		Email: email, Person: me.Person, Founder: me.Founder, OnlyPerson: me.OnlyPerson, Organization: me.Organization, All: me.Organizations,
-		People: me.People, Teams: me.Teams, Invitations: me.Invitations,
+		People: me.People, Teams: me.Teams, Invitations: me.Invitations, News: me.NewViewers, NewsUntil: me.NewViewersUntil,
 	}
 	if v.Organization == nil {
 		v.Organization = &prosav1.Organization{}

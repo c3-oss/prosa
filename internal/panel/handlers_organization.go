@@ -22,11 +22,12 @@ type frame struct {
 	Invitations  []string // the organizations that wait for an answer
 	People       bool     // the organization has people to show
 	Become       bool     // the development login can make them someone else
+	News         *news
 }
 
 func (p *Panel) frameFor(r *http.Request) frame {
 	l, v := langOf(r), viewerFrom(r.Context())
-	f := frame{Name: v.Person.Name, People: !v.alone()}
+	f := frame{Name: v.Person.Name, People: !v.alone(), News: newsFor(r)}
 	f.Become = p.cfg.DevLoginEmail != "" && f.People
 	if len(v.All) > 1 || len(v.Invitations) > 0 {
 		f.Organization = v.nameOf(l, v.Organization)

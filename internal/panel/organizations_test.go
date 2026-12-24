@@ -42,6 +42,8 @@ type people struct {
 	refusal  *prosav1.Refusal // what a refusal says, apart from its values
 	changes  []proto.Message
 	approved []string
+	news     []*prosav1.NewViewer // of bia
+	until    int64
 }
 
 func (s *people) set(change func()) {
@@ -68,6 +70,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 			me.Organization = other
 		}
 	case "bia":
+		me.NewViewers, me.NewViewersUntil = s.news, s.until
 		if !s.apart {
 			me.Stamp = "bia reads caio"
 			me.People = []*prosav1.Person{{Id: "caio", Name: "caio", Level: "sessions"}}
@@ -151,6 +154,11 @@ func (s *people) UpdatePerson(_ context.Context, req *connect.Request[prosav1.Or
 
 func (s *people) SaveTeam(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceSaveTeamRequest]) (*connect.Response[prosav1.OrganizationsServiceSaveTeamResponse], error) {
 	return connect.NewResponse(&prosav1.OrganizationsServiceSaveTeamResponse{}), s.changed(req.Msg)
+}
+
+func (s *people) PutAwayNewViewers(_ context.Context, req *connect.Request[prosav1.OrganizationsServicePutAwayNewViewersRequest]) (*connect.Response[prosav1.OrganizationsServicePutAwayNewViewersResponse], error) {
+	s.set(func() { s.news = nil })
+	return connect.NewResponse(&prosav1.OrganizationsServicePutAwayNewViewersResponse{}), s.changed(req.Msg)
 }
 
 func (s *people) SetAccess(_ context.Context, req *connect.Request[prosav1.OrganizationsServiceSetAccessRequest]) (*connect.Response[prosav1.OrganizationsServiceSetAccessResponse], error) {

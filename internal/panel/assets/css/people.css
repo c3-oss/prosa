@@ -132,6 +132,38 @@
   margin-bottom: var(--space-4);
 }
 
+/* Above any page: who sees more of the viewer than before. */
+.access-news {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: var(--space-3) 28px 0;
+}
+
+.access-news .sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.access-news ul {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.access-news small {
+  color: var(--text-2);
+}
+
+.access-news form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
 /* One rule is one sentence. */
 .rule {
   display: flex;
@@ -238,5 +270,11 @@
 
   .page-people .setting-row {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .access-news {
+    padding: 6px 16px 0;
   }
 }
