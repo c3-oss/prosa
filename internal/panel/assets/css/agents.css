@@ -17,14 +17,7 @@
 }
 
 .run-new textarea {
-  min-height: 84px;
-  max-height: 60vh;
-  padding: 9px 11px;
-  font-family: inherit;
   font-size: var(--text-base);
-  line-height: 1.45;
-  field-sizing: content;
-  resize: vertical;
 }
 
 .run-settings {
@@ -111,10 +104,7 @@
 }
 
 .run-freedom input {
-  width: 16px;
-  height: 16px;
-  margin: 3px 0 0;
-  accent-color: var(--accent);
+  margin-top: 3px;
 }
 
 .run-freedom small {
