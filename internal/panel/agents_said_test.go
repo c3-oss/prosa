@@ -127,9 +127,19 @@ var notShown = map[string]bool{
 	"gate.go": true,
 	"You work in a temporary copy of the project. Files that git ignores are not kept, so put results where git sees them.": true,
 	"What was done on this card so far is on the branch %s and not in these files. Look at it with git show or git diff.":   true,
-	"ask.go question":    true,
-	"ask.go answered":    true,
-	"ask.go withAnswers": true,
+	"ask.go question":          true,
+	"ask.go answered":          true,
+	"ask.go withAnswers":       true,
+	"boards.go person":         true,
+	"boards.go cardID":         true,
+	"boards.go board":          true,
+	"card_work.go CommentCard": true,
+	"card_work.go ask":         true,
+	"card_work.go agentMoves":  true,
+	"card_work.go mayMake":     true,
+	"card_work.go seatMade":    true,
+	"card_work.go cardText":    true,
+	"Go on with this card.":    true,
 	// for devices, the log and other code
 	"git.go conflicts":                      true,
 	"proc.go becomeAgent":                   true,
@@ -144,10 +154,27 @@ var notShown = map[string]bool{
 	"runs.go ForgetMachine":                 true,
 	"runner.go Poll":                        true,
 	"runner.go Report":                      true,
+	"card_work.go ReportCard":               true,
+	"the same request again":                true,
 	// for a caller with a mistake in it
-	"a run goes on with one session or gets one as text, not both":        true,
-	"freedom is look, edit or full":                                       true,
-	"a run can be started, stopped, kept, branched, discarded or deleted": true,
+	"a run goes on with one session or gets one as text, not both":         true,
+	"freedom is look, edit or full":                                        true,
+	"a run can be started, stopped, kept, branched, discarded or deleted":  true,
+	"a card can be started, stopped, kept, branched, discarded or removed": true,
+	"an agent cannot do this":                                              true,
+	"you work on the board %s and cannot see others":                       true,
+	"there is no board %s":                                                 true,
+	"there is no card %s":                                                  true,
+	"the columns are backlog, todo, doing, blocked and done":               true,
+	"a new card goes to Backlog or To do":                                  true,
+	"%s is on the card twice":                                              true,
+	"an agent starts now, after the ones before it, or when it is asked":   true,
+	"an agent starts now, after the others, or when asked":                 true,
+	"%s has no version %d":                                                 true,
+	"an agent runs on claude-code, codex or grok-build":                    true,
+	"the face is a drawing and a color, such as owl/3":                     true,
+	"missing agent": true,
+	"the name of a skill does not change. Make a new one with the name %s": true,
 }
 
 // Whoever adds a sentence to the runner or the server learns here that the
@@ -185,7 +212,8 @@ func TestThePanelKnowsWhatMachinesSay(t *testing.T) {
 	)
 	files, err := filepath.Glob("../runner/*.go")
 	require.NoError(t, err)
-	files = append(files, "../server/handlers/runs.go", "../server/handlers/runner.go")
+	files = append(files, "../server/handlers/runs.go", "../server/handlers/runner.go",
+		"../server/handlers/boards.go", "../server/handlers/card_work.go", "../server/handlers/agents.go", "../boards/skill.go")
 	seen := map[string]bool{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
