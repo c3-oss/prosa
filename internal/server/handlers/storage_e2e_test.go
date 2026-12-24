@@ -9,12 +9,14 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -104,6 +106,45 @@ func TestStorageIsForTheOwner(t *testing.T) {
 	}, 10*time.Second, 20*time.Millisecond)
 	require.NoFileExists(t, strings.TrimPrefix(uri, "file://"))
 	require.FileExists(t, filepath.Join(old, "prosa-place.json"))
+}
+
+// The server stops right after a push of the same transcript by a newer importer, and the
+// file that came with it is lost. The one before is whole, and a check finds it.
+func TestACheckRepairsFromTheFileThatAPushReplaced(t *testing.T) {
+	ctx := t.Context()
+	p := &pushed{T: t, pool: newHandlersPostgresPool(t, ctx)}
+	insertDeviceToken(t, ctx, p.pool, "device-a", "bearer-a")
+	files, err := rawstore.Open(ctx, p.pool, []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + t.TempDir()}})
+	require.NoError(t, err)
+	t.Cleanup(files.Close)
+	push := func(pool *pgxpool.Pool, version int32) error {
+		req := kindSessionPush("bearer-a", "one", "", "body")
+		req.Msg.Session.ProjectionVersion = version
+		_, err := newPushClient(t, pool, files, "admin-token").Push(ctx, req)
+		return err
+	}
+	at := func() (path string) {
+		require.NoError(t, p.pool.QueryRow(ctx, `SELECT raw_uri FROM sessions`).Scan(&path))
+		return strings.TrimPrefix(path, "file://")
+	}
+	require.NoError(t, push(p.pool, 1))
+	before := at()
+	require.Error(t, push(p.losing(false), 2))
+	now := at()
+	require.NotEqual(t, before, now)
+	require.FileExists(t, before)
+	require.NoError(t, os.Remove(now))
+
+	go files.Work(ctx)
+	job, err := files.Check(ctx, true)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		job, err = files.Job(ctx, job.ID)
+		return err == nil && job.State == rawstore.Done
+	}, 10*time.Second, 20*time.Millisecond)
+	require.EqualValues(t, 1, job.Fixed)
+	require.Zero(t, job.Failed)
+	require.FileExists(t, at())
 }
 
 // A push that began before a move commits after it, by the handler that devices use.

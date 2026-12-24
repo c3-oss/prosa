@@ -695,7 +695,11 @@ func (f *Files) discard(ctx context.Context, id, uri, now string) (free bool, er
 	stays := f.removable(ctx, uri)
 	err = pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		named, err := names(ctx, tx, id)
-		if err != nil || named == uri {
+		if err != nil {
+			return err
+		}
+		if named == uri { // it is no old copy, and a push that waits for the lock may note it anew
+			_, err = tx.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, uri)
 			return err
 		}
 		if now != anyFile && named != now {
@@ -922,7 +926,8 @@ func (f *Files) shift(ctx context.Context, o one, to *Place, base string, s *spo
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT (uri) DO NOTHING`, o.uri, o.id, o.hash, was); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (uri) DO UPDATE SET raw_hash = EXCLUDED.raw_hash, size = EXCLUDED.size, copied_at = EXCLUDED.copied_at`, o.uri, o.id, o.hash, was); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE storage_jobs SET fixed_files = fixed_files + 1 WHERE id = $1`, repairs)
@@ -1134,9 +1139,8 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 			return err
 		}
 	}
-	free := false
-	err = r.f.patiently(ctx, old.uri, func() (err error) {
-		free, err = r.f.discard(ctx, old.id, old.uri, now.uri)
+	err = r.f.patiently(ctx, old.uri, func() error {
+		_, err := r.f.discard(ctx, old.id, old.uri, now.uri)
 		return err
 	})
 	if errors.Is(err, errNewer) { // and that one was not read yet
@@ -1146,9 +1150,6 @@ func (r *run) cleanOne(ctx context.Context, old one) error {
 		r.f.log.Warn("storage: an old copy stays", "uri", old.uri, "err", bad)
 		r.kept.Add(1)
 		return nil
-	}
-	if err == nil && !free { // it is in use
-		_, err = r.f.pool.Exec(ctx, `DELETE FROM storage_copies WHERE uri = $1`, old.uri)
 	}
 	if err != nil {
 		return err

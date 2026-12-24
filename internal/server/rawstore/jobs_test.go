@@ -78,7 +78,7 @@ func (h *house) open() *Files {
 	return f
 }
 
-// push does what the handler does with a file and its row.
+// push writes a file and its row as the handler does. The file before stays and is not noted.
 func (h *house) push(id, body string) {
 	h.Helper()
 	uri, stored, err := h.files.Put(h.Context(), NewKey("dev", "codex", id, time.Now()), strings.NewReader(body), int64(len(body)), "")

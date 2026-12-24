@@ -121,9 +121,9 @@ before goes after the commit. So the row, its hash and its transcript always
 belong together, also when a push fails, its client hangs up or two servers take
 pushes of one session. A push that fails removes its file. When the answer to
 the commit is lost, the push asks Postgres which file the row names, and leaves
-both where it cannot tell. While no push runs, a file that no row names is a
-leftover. A key without a random part is from an earlier version, which may still
-write to it, so a push leaves that file where it is.
+both where it cannot tell. The same transaction notes the file before as an old
+copy, so it is known until it is gone. A key without a random part is from an
+earlier version, which may still write to it, so a push only notes that file.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see

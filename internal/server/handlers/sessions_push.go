@@ -19,7 +19,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
@@ -456,7 +455,6 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 
 	unnamed = "" // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
-		h.leaveRaw(ctx, sess.Id, uri)
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
@@ -483,7 +481,11 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 	defer cancel()
 	if err := h.Raw.Remove(removing, uri); err != nil {
 		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
-		h.leaveRaw(ctx, id, uri)
+		noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := h.Pool.Exec(noting, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
+			slog.WarnContext(ctx, "push: raw file is not written down", "uri", uri, "err", err)
+		}
 		return
 	}
 	forgetting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -493,22 +495,11 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 	}
 }
 
-// leaveRaw writes down a file that may be left behind. Removing the old copies looks whether
-// a session names it, and gets it when none does.
-func (h *SessionsHandler) leaveRaw(ctx context.Context, id, uri string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if err := noteCopy(ctx, h.Pool, id, rawFile{uri: uri}); err != nil {
-		slog.WarnContext(ctx, "push: raw file is not written down", "uri", uri, "err", err)
-	}
-}
-
-type statements interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-func noteCopy(ctx context.Context, db statements, id string, file rawFile) error {
-	_, err := db.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, file.uri, id, file.hash, file.stored)
+// noteCopy writes down the file that a push replaces. An older note is of what a server of an
+// earlier version had under the same key.
+func noteCopy(ctx context.Context, tx pgx.Tx, id string, file rawFile) error {
+	_, err := tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (uri) DO UPDATE SET raw_hash = EXCLUDED.raw_hash, size = EXCLUDED.size, copied_at = EXCLUDED.copied_at`, file.uri, id, file.hash, file.stored)
 	if err != nil {
 		return fmt.Errorf("note the old copy %s: %w", file.uri, err)
 	}
@@ -642,7 +633,7 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 
 // rawFile is the file that a session had, and what it takes where it is.
 type rawFile struct {
-	uri, hash string // the hash is empty when nobody knows whether the file is whole
+	uri, hash string
 	stored    int64
 }
 

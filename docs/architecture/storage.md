@@ -151,7 +151,9 @@ A push stores its file under a new key. The transaction that names that key in `
 notes the file before it in `storage_copies`, with its hash and size. Only then is that file
 removed, and its note after it. So a server that dies in between leaves a file that Clean
 gets. One without a random part in its name is only noted, because a server of an earlier
-version may still be writing to it.
+version may still be writing to it. Clean and a move that removes the old copies take it, so
+no such server may run then. A push that cannot tell whether its commit went through does not
+note its new file, which may be in use.
 
 ## Jobs
 
@@ -227,7 +229,7 @@ is in the bucket.
 ## Not here
 
 - Files that no session names and no table knows, from a server that died between
-  writing a file and its row. They take room and do no harm.
+  writing a file and its row, or never heard how the commit of that row ended. They take room and do no harm.
 - Rules that move files by age, or a place for each project.
 
 ## Adding a backend

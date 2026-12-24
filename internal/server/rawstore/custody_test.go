@@ -1510,10 +1510,11 @@ func TestAFileThatDoesNotCloseIsLeft(t *testing.T) {
 		p.backend = clutching{p.backend}
 		started := time.Now()
 		rc, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions`), 0, -1)
-		if err == nil {
-			_, _ = io.ReadAll(rc)
-			_ = rc.Close()
-		}
+		require.NoError(t, err)
+		got, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, h.bodies["s000"], string(got), "all of it came")
+		require.Error(t, rc.Close(), name)
 		require.Less(t, time.Since(started), 20*h.files.stall, name)
 	}
 }
@@ -1708,6 +1709,38 @@ func TestAWorkFolderThatIsGoneIsMadeAgain(t *testing.T) {
 	}
 	require.Equal(t, "0", d.text(`SELECT count(*)::text FROM storage_copies`), "nothing was left behind")
 	d.requireWhole(d.files)
+}
+
+// The note is of what a server of an earlier version had under the same key.
+func TestAMoveReplacesAnOlderNoteOfTheFile(t *testing.T) {
+	h := newHouse(t, 1)
+	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) SELECT raw_uri, id, '', 0 FROM sessions`)
+	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
+	require.Equal(t, "t", h.text(`SELECT left((c.raw_hash = s.raw_hash AND c.size > 0)::text, 1) FROM storage_copies c JOIN sessions s ON s.id = c.session_id`))
+}
+
+// A server of an earlier version can name an old copy again, and a push of this one takes its
+// place while a clean looks at it.
+func TestTheNoteOfAFileInUseGoesUnderTheLock(t *testing.T) {
+	h := newHouse(t, 1)
+	uri := h.text(`SELECT raw_uri FROM sessions`)
+	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, 's000', '', 0)`, uri)
+	push, err := h.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = push.Rollback(context.WithoutCancel(t.Context())) }()
+	_, err = names(t.Context(), push, "s000")
+	require.NoError(t, err)
+	ended := make(chan bool, 1)
+	go func() {
+		free, err := h.files.discard(t.Context(), "s000", uri, uri)
+		ended <- free || err != nil
+	}()
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies`), "it waits for the push")
+	require.NoError(t, push.Rollback(t.Context()))
+	require.False(t, <-ended)
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM storage_copies`))
+	require.FileExists(t, strings.TrimPrefix(uri, "file://"))
 }
 
 // The command line works on a move without anything that looks after the places.

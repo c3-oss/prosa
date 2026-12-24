@@ -92,8 +92,7 @@ func (p *pushed) noted() (out []string) {
 	return out
 }
 
-// The server stops right after the commit, so it neither removes the file before nor
-// writes anything down anymore.
+// The server stops right after the commit, so it does nothing about the file before.
 func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
@@ -102,7 +101,7 @@ func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, "new", p.raw())
 	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
-	require.Contains(t, p.noted(), sha256Hex([]byte("old"))+" 3")
+	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "and not the new one, which is in use")
 
 	require.NoError(t, p.push("newer"))
 	require.Equal(t, []string{"newer", "old"}, p.fake.bodies())
@@ -251,6 +250,7 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	p.requireStored("raw")
+	require.Empty(t, p.noted(), "it is in use")
 	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.NoError(t, err)
 	require.True(t, again.Msg.Skipped)
@@ -276,9 +276,11 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			p.fake.mu.Unlock()
 			_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, "s3://prosa-test/"+key)
 			require.NoError(t, err)
+			_, err = p.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0)`, "s3://prosa-test/"+key, id)
+			require.NoError(t, err)
 			push("third")
 			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
-			require.Len(t, p.noted(), 1, "the owner can remove it")
+			require.Equal(t, []string{sha256Hex([]byte("second")) + " 6"}, p.noted(), "the owner can remove it")
 		})
 	}
 }

@@ -141,7 +141,8 @@ to list the bucket (`s3:ListBucket`), and to read, write and delete in it.
 
 Each file is copied, read back and compared with its hash before the new copy
 counts. The old copies stay until you remove them, unless you asked for that at
-the start. When everything has moved, the new place can become `PROSA_STORAGE`
+the start. With several servers, update all of them before you remove any: one of an
+earlier version may still write to such a file. When everything has moved, the new place can become `PROSA_STORAGE`
 and the old line can go. New files keep going where you last sent them, in the
 panel or with `prosa-server storage use`, whichever place is `PROSA_STORAGE`.
 
