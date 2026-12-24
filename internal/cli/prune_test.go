@@ -437,7 +437,7 @@ func TestPruneNothingHintsUnconfirmed(t *testing.T) {
 		cmd.SetArgs([]string{"prune", "--dry-run"})
 		require.NoError(t, cmd.Execute())
 	})
-	require.Contains(t, stderr, "Nothing to prune. Unconfirmed sessions older than the window: 2; run `prosa sync` first.")
+	require.Contains(t, stderr, "Nothing to prune. Unconfirmed sessions older than the window: 2. Run `prosa sync` to send them. Those on the server under another login keep their files.")
 	require.FileExists(t, rawPath)
 
 	stdout, _ := captureStdoutStderr(t, func() {
