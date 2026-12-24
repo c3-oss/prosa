@@ -482,6 +482,7 @@
   position: fixed;
   inset: var(--y) auto auto var(--x);
   min-width: max(var(--wide), 160px);
+  max-width: calc(100vw - 16px);
   max-height: min(400px, var(--room));
   margin: 0;
   overflow: hidden;
@@ -505,6 +506,8 @@
 
 .pick-pop .menu-option > span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pick-pop .menu-option > .i {
