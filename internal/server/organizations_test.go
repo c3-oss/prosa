@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -399,9 +400,11 @@ func TestDeletingManyFilesTakesNoLonger(t *testing.T) {
 	ana := panel("ana", "acme")
 	w.exec(`INSERT INTO sessions(id, agent, device_id, project_path, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id, request_coverage)
 		SELECT 'many-' || n, 'codex', 'device-eva', '/work', NOW(), NOW(), 's3://raw/many-' || n, 'hash', 9, 'acme', 'eva', 'none' FROM generate_series(1, 60) n`)
-	w.files.set(func() { w.files.slow = 100 * time.Millisecond }) // over six seconds for all
-	left := field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft")
-	require.NotEqual(t, "63", left, "it began")
+	w.files.set(func() { w.files.slow = 100 * time.Millisecond })
+	left, err := strconv.Atoi(field(t, w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva")), "filesLeft"))
+	require.NoError(t, err)
+	require.Less(t, left, 63, "it began")
+	require.GreaterOrEqual(t, left, 43, "and in two seconds no more than twenty fit")
 	require.Equal(t, "0", w.one(`SELECT MAX(tries) FROM raw_removals`), "running out of time is no failure of a file")
 	w.files.set(func() { w.files.slow = 0 })
 	w.drain("")

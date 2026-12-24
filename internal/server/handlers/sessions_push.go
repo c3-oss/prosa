@@ -452,14 +452,20 @@ func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, se
 		}
 	}
 
+	// A server of an earlier version may be writing to the key it has for the session.
+	var replaced []string
+	if oldURI != "" && strings.TrimSuffix(path.Base(oldURI), path.Ext(oldURI)) != sess.Id {
+		replaced = append(replaced, oldURI)
+	}
+	if err := toRemove(ctx, tx, replaced); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
 	unnamed = "" // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	// A server of an earlier version may be writing to the key it has for the session.
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
-		unnamed = old
-	}
+	Removals{h.Pool, h.Obj}.now(ctx, replaced)
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
 }
@@ -501,7 +507,7 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
 		slog.WarnContext(ctx, "push: raw file waits to be removed", "key", key, "err", err)
 		note, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
-		if _, err := h.Pool.Exec(note, `INSERT INTO raw_removals(uri) VALUES ($1) ON CONFLICT DO NOTHING`, "s3://"+h.Obj.Bucket+"/"+key); err != nil {
+		if err := toRemove(note, h.Pool, []string{"s3://" + h.Obj.Bucket + "/" + key}); err != nil {
 			slog.WarnContext(ctx, "push: raw file stays behind", "key", key, "err", err)
 		}
 	}

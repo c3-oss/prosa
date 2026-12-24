@@ -24,6 +24,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // A row and the object it names change together, whatever becomes of a push.
@@ -229,6 +230,92 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	require.True(t, again.Msg.Skipped)
 }
 
+// listed is what waits to be removed.
+func (p *pushed) listed() []string {
+	p.Helper()
+	uris, err := collect(p.Context(), p.pool, pgx.RowTo[string], `SELECT uri FROM raw_removals ORDER BY uri`)
+	require.NoError(p, err)
+	return uris
+}
+
+func (p *pushed) named() (uri string) {
+	p.Helper()
+	require.NoError(p, p.pool.QueryRow(p.Context(), `SELECT raw_uri FROM sessions WHERE id = 'one'`).Scan(&uri))
+	return uri
+}
+
+// removes does what the server does of its list in the background.
+func (p *pushed) removes() {
+	p.Helper()
+	_, err := p.pool.Exec(p.Context(), `UPDATE raw_removals SET next_at = NOW()`)
+	require.NoError(p, err)
+	Removals{p.pool, p.obj}.due(p.Context())
+}
+
+// A server that stops right after the commit has done nothing else of the push.
+func TestPushThatEndsAtTheCommitForgetsNoFile(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	old := p.named()
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, []string{old}, p.listed())
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("new")
+}
+
+func TestPushRemembersAFileOfAnotherBucket(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	const old = "s3://before/device-a/codex/2026/06/one/x.jsonl"
+	_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, old)
+	require.NoError(t, err)
+	require.NoError(t, p.push("new"))
+	p.removes()
+	require.Equal(t, []string{old}, p.listed())
+	require.Equal(t, "new", p.raw())
+}
+
+// The list never takes the file that a session has.
+func TestPushKeepsTheFileOfTheSession(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("same"))
+	kept := p.named()
+
+	require.NoError(t, p.push("same"))
+	require.Empty(t, p.listed(), "nothing was replaced")
+	require.Equal(t, kept, p.named())
+
+	// The same transcript, read by a newer importer, is stored again.
+	p.fake.keeps = true
+	req := kindSessionPush("bearer-a", "one", "", "same")
+	req.Msg.Session.ProjectionVersion = session.LegacyProjectionVersion + 1
+	_, err := p.client.Push(t.Context(), req)
+	require.NoError(t, err)
+	require.NotEqual(t, kept, p.named())
+	require.Equal(t, []string{kept}, p.listed())
+	kept = p.named()
+
+	// A push that fails before the commit replaces nothing.
+	require.Error(t, p.fail("new"))
+	require.Len(t, p.listed(), 2)
+	require.NotContains(t, p.listed(), kept)
+	require.Equal(t, kept, p.named())
+	p.fake.keeps = false
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("same")
+
+	// An earlier version gave a deleted session its file back, under the same key.
+	_, err = p.pool.Exec(t.Context(), `INSERT INTO raw_removals(uri) VALUES ($1)`, kept)
+	require.NoError(t, err)
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("same")
+}
+
 // A server of an earlier version stores every transcript of a session under one
 // key.
 func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
@@ -248,6 +335,7 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
 			require.NoError(t, err)
 			push("third")
+			p.removes()
 			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
 		})
 	}

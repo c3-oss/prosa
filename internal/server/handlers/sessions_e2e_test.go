@@ -394,6 +394,7 @@ type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	stored  func() // called before the answer to a PUT
+	keeps   bool   // it removes nothing
 	asked   func() // called before a HEAD
 }
 
@@ -462,6 +463,10 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write(chunk)
 	case http.MethodDelete:
+		if s.keeps {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		s.mu.Lock()
 		delete(s.objects, key)
 		s.mu.Unlock()

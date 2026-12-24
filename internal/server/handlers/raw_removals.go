@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/c3-oss/prosa/internal/server/storage"
@@ -27,6 +28,18 @@ var errOtherBucket = errors.New("the file is in a bucket that is not configured"
 type Removals struct {
 	Pool *pgxpool.Pool
 	Obj  *storage.ObjectStore
+}
+
+// toRemove puts files on the list, in the transaction that takes their names away.
+func toRemove(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, uris []string,
+) error {
+	if len(uris) == 0 {
+		return nil
+	}
+	_, err := db.Exec(ctx, `INSERT INTO raw_removals(uri) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, uris)
+	return err
 }
 
 // now removes what it can in a short time, and returns how many files are left to
@@ -55,8 +68,13 @@ func (r Removals) Run(ctx context.Context) {
 
 // due tries the files whose time has come, and says whether there may be more.
 func (r Removals) due(ctx context.Context) bool {
-	uris, err := collect(ctx, r.Pool, pgx.RowTo[string],
-		`SELECT uri FROM raw_removals WHERE next_at <= NOW() AND starts_with(uri, $1) ORDER BY next_at, uri LIMIT $2`, r.bucket(), removeBatch)
+	// A server of an earlier version gives a session that comes back its old key.
+	_, err := r.Pool.Exec(ctx, `DELETE FROM raw_removals r USING sessions s WHERE s.raw_uri = r.uri`)
+	var uris []string
+	if err == nil {
+		uris, err = collect(ctx, r.Pool, pgx.RowTo[string],
+			`SELECT uri FROM raw_removals WHERE next_at <= NOW() AND starts_with(uri, $1) ORDER BY next_at, uri LIMIT $2`, r.bucket(), removeBatch)
+	}
 	if err == nil {
 		_, err = r.each(ctx, uris)
 	}

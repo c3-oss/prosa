@@ -284,8 +284,12 @@ server reads it, and it looks up the row of a session within the scope first.
 A raw file that no session has any more is removed at once. What the storage does
 not do stays in `raw_removals`:
 
-- Deleting sessions puts their files on this list in the same transaction. The
-  request then removes files for two seconds, and the server goes on with the rest.
+- Whatever takes the name of a file away puts it on this list in the same transaction:
+  a push that replaces the file of a session, and deleting sessions. The request then
+  removes files for two seconds, and the server goes on with the rest.
+- A file that a session names is never removed. If it is on the list, it leaves the
+  list. A push leaves alone a key without the random part, because a server of an
+  earlier version may be writing to it.
 - Every file is tried on its own. One that fails waits a minute, then two, then
   four, up to six hours, and is in the way of no other.
 - A file leaves the list only when the storage says that it is gone. One in a bucket
