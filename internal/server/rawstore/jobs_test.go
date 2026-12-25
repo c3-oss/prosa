@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -591,11 +592,12 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 	f := newFolder(filepath.Join(t.TempDir(), "raw"))
 	require.NoError(t, f.Prepare(t.Context(), true))
 	var s spool
-	require.NoError(t, pack(&s, bytes.NewReader(noise(600<<10))))
+	require.NoError(t, pack(&s, bytes.NewReader(noise(600<<10)), 600<<10))
 	whole, err := io.ReadAll(s.Reader())
 	require.NoError(t, err)
 	for name, body := range map[string][]byte{
 		"cut": whole[:len(whole)-5], "empty": nil, "no table": whole[:1000], "changed": append(append([]byte{}, whole[:3000]...), append([]byte{whole[3000] ^ 1}, whole[3001:]...)...),
+		"another checksum": append(append([]byte{}, whole[:len(whole)-26]...), append([]byte{whole[len(whole)-26] ^ 1}, whole[len(whole)-25:]...)...),
 	} {
 		require.NoError(t, f.Put(t.Context(), "x.zst", bytes.NewReader(body), int64(len(body))))
 		rc, _, err := openPacked(t.Context(), f, "x.zst", 0, -1)
@@ -604,4 +606,68 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 		}
 		require.ErrorIs(t, err, ErrDamaged, name)
 	}
+}
+
+func TestPackingAFileThatChanged(t *testing.T) {
+	for _, size := range []int64{0, 99, 101} {
+		require.ErrorIs(t, pack(io.Discard, bytes.NewReader(noise(100)), size), errOther)
+	}
+}
+
+// Agents write a picture into a session twice, megabytes apart.
+func TestPackedFileKeepsAPictureOnce(t *testing.T) {
+	picture := []byte(base64.StdEncoding.EncodeToString(noise(3 << 20)))
+	var s spool
+	defer s.Close()
+	require.NoError(t, pack(&s, io.MultiReader(bytes.NewReader(picture), strings.NewReader("\n"), bytes.NewReader(picture)), int64(2*len(picture)+1)))
+	require.Less(t, s.size, int64(len(picture)))
+}
+
+// through is a backend whose files come through a reader.
+type through struct {
+	Backend
+	reader func(io.Reader) io.Reader
+}
+
+func (b through) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := b.Backend.Open(ctx, key, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	return limited{b.reader(rc), rc}, nil
+}
+
+func TestPackedFileIsReadAsFarAsNeeded(t *testing.T) {
+	f := newFolder(filepath.Join(t.TempDir(), "raw"))
+	require.NoError(t, f.Prepare(t.Context(), true))
+	body := noise(packFrame)
+	var s spool
+	defer s.Close()
+	require.NoError(t, pack(&s, bytes.NewReader(body), int64(len(body))))
+	require.NoError(t, f.Put(t.Context(), "x.zst", s.Reader(), s.size))
+	var read int64
+	b := through{f, func(r io.Reader) io.Reader {
+		return readerFunc(func(p []byte) (int, error) {
+			n, err := r.Read(p)
+			read += int64(n)
+			return n, err
+		})
+	}}
+	for range 50 { // each leaves a decoder in the middle of a frame
+		rc, _, err := openPacked(t.Context(), b, "x.zst", 0, 64<<10)
+		require.NoError(t, err)
+		got, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.True(t, bytes.Equal(body[:64<<10], got))
+		require.NoError(t, rc.Close())
+	}
+	require.Less(t, read/50, int64(1<<20))
+
+	b.reader = func(r io.Reader) io.Reader { return io.LimitReader(r, 5<<20) } // enough for the table
+	rc, _, err := openPacked(t.Context(), b, "x.zst", 0, -1)
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, rc)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.NotErrorIs(t, err, ErrDamaged, "a connection that ends says nothing about the file")
+	require.NoError(t, rc.Close())
 }

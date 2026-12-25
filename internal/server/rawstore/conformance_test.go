@@ -247,9 +247,9 @@ func conform(t *testing.T, s subject) {
 		require.True(t, bytes.Equal(got, one) || bytes.Equal(got, two), "a mix of both")
 	})
 	t.Run("packed", func(t *testing.T) {
-		body := bytes.Repeat(noise(1000), 900)
+		body := bytes.Repeat(noise(1000), packFrame*5/2/1000)
 		var s spool
-		require.NoError(t, pack(&s, bytes.NewReader(body)))
+		require.NoError(t, pack(&s, bytes.NewReader(body), int64(len(body))))
 		require.NoError(t, b.Put(ctx, "p.zst", s.Reader(), s.size))
 		for _, r := range [][2]int64{{0, -1}, {0, 65536}, {packFrame - 5, 10}, {packFrame*2 + 1, packFrame}, {int64(len(body)) - 3, 50}, {int64(len(body)), 5}} {
 			rc, total, err := openPacked(ctx, b, "p.zst", r[0], r[1])

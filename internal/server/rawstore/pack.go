@@ -19,16 +19,17 @@ import (
 // A packed file is a row of zstd frames, each with packFrame bytes of the
 // original, and a table of their sizes at the end. It follows the seekable
 // format of the zstd project, so "zstd -d" opens the file and a range needs
-// only the frames it touches.
+// only the frames it touches. docs/architecture/storage.md says why frames are
+// this long.
 const (
 	packExt    = ".zst"
-	packFrame  = 256 << 10
+	packFrame  = 16 << 20
 	packMemory = 4 << 20 // packed files up to this size stay in memory
 
 	tableMagic = 0x184D2A5E
 	footMagic  = 0x8F92EAB1
 	footSize   = 9
-	tailGuess  = 32 << 10 // read at once, and enough for the table of 1 GB
+	tailGuess  = 4 << 10 // read at once, and enough for the table of 8 GB
 )
 
 // ErrDamaged says that a packed file cannot be opened anymore.
@@ -36,7 +37,8 @@ var ErrDamaged = errors.New("the packed file is damaged")
 
 var (
 	encoders = sync.Pool{New: func() any {
-		e, _ := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+		e, _ := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedBetterCompression),
+			zstd.WithWindowSize(packFrame), zstd.WithLowerEncoderMem(true))
 		return e
 	}}
 	decoders = sync.Pool{New: func() any {
@@ -96,30 +98,33 @@ func (s *spool) Close() {
 	}
 }
 
-// pack writes the packed form of r to w.
-func pack(w io.Writer, r io.Reader) error {
+// pack writes the packed form of r to w. It fails when r does not have size bytes.
+func pack(w io.Writer, r io.Reader, size int64) error {
 	enc := encoders.Get().(*zstd.Encoder)
-	defer encoders.Put(enc)
+	defer func() {
+		enc.Reset(nil)
+		encoders.Put(enc)
+	}()
 	var table []byte
 	frames := uint32(0)
-	buf, out := make([]byte, packFrame), []byte(nil)
-	for {
-		n, err := io.ReadFull(r, buf)
-		if n > 0 {
-			out = enc.EncodeAll(buf[:n], out[:0])
-			if _, err := w.Write(out); err != nil {
-				return err
-			}
-			table = binary.LittleEndian.AppendUint32(table, uint32(len(out)))
-			table = binary.LittleEndian.AppendUint32(table, uint32(n))
-			frames++
-		}
-		if err == io.EOF || errors.Is(err, io.ErrUnexpectedEOF) {
-			break
-		}
-		if err != nil {
+	for ; size > 0; frames++ {
+		n := min(size, packFrame)
+		out := counted{Writer: w}
+		enc.ResetContentSize(&out, n) // or reading a small file takes the memory of a large one
+		if _, err := io.CopyN(enc, r, n); err == io.EOF {
+			return errOther
+		} else if err != nil {
 			return err
 		}
+		if err := enc.Close(); err != nil {
+			return err
+		}
+		table = binary.LittleEndian.AppendUint32(table, uint32(out.n))
+		table = binary.LittleEndian.AppendUint32(table, uint32(n))
+		size -= n
+	}
+	if _, err := io.CopyN(io.Discard, r, 1); err != io.EOF {
+		return cmpErr(err, errOther)
 	}
 	foot := binary.LittleEndian.AppendUint32(nil, tableMagic)
 	foot = binary.LittleEndian.AppendUint32(foot, uint32(len(table)+footSize))
@@ -129,6 +134,17 @@ func pack(w io.Writer, r io.Reader) error {
 	foot = binary.LittleEndian.AppendUint32(foot, footMagic)
 	_, err := w.Write(foot)
 	return err
+}
+
+type counted struct {
+	io.Writer
+	n int64
+}
+
+func (c *counted) Write(p []byte) (int, error) {
+	n, err := c.Writer.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 type packedFrame struct{ at, size, rawAt, rawSize int64 }
@@ -208,48 +224,72 @@ func openPacked(ctx context.Context, b Backend, key string, offset, length int64
 		return io.NopCloser(bytes.NewReader(nil)), total, nil
 	}
 	from := frames[first].at
-	src, err := b.Open(ctx, key, from, frames[last].at+frames[last].size-from)
+	size := frames[last].at + frames[last].size - from
+	rc, err := b.Open(ctx, key, from, size)
 	if err != nil {
 		return nil, 0, err
 	}
-	return &unpacker{src: src, frames: frames[first : last+1], skip: offset - frames[first].rawAt, left: end - offset}, total, nil
+	u := &unpacker{src: source{ReadCloser: rc, left: size}, dec: decoders.Get().(*zstd.Decoder), skip: offset - frames[first].rawAt, left: end - offset}
+	if err := u.dec.Reset(&u.src); err != nil {
+		_ = u.Close()
+		return nil, 0, err
+	}
+	return u, total, nil
 }
 
+// unpacker opens frames only as far as somebody reads.
 type unpacker struct {
-	src        io.ReadCloser
-	frames     []packedFrame
+	src        source
+	dec        *zstd.Decoder
 	skip, left int64
-	buf        []byte
 }
 
 func (u *unpacker) Read(p []byte) (int, error) {
-	for len(u.buf) == 0 {
-		if len(u.frames) == 0 || u.left <= 0 {
-			return 0, io.EOF
+	if u.skip > 0 {
+		n, err := io.CopyN(io.Discard, u.dec, u.skip)
+		if u.skip -= n; err != nil {
+			return 0, u.why()
 		}
-		f := u.frames[0]
-		u.frames = u.frames[1:]
-		in := make([]byte, f.size)
-		if _, err := io.ReadFull(u.src, in); err != nil {
-			return 0, err
-		}
-		dec := decoders.Get().(*zstd.Decoder)
-		out, err := dec.DecodeAll(in, make([]byte, 0, f.rawSize))
-		decoders.Put(dec)
-		if err != nil || int64(len(out)) != f.rawSize {
-			return 0, ErrDamaged
-		}
-		out = out[u.skip:]
-		u.skip = 0
-		u.buf = out[:min(int64(len(out)), u.left)]
-		u.left -= int64(len(u.buf))
 	}
-	n := copy(p, u.buf)
-	u.buf = u.buf[n:]
+	if u.left <= 0 {
+		return 0, io.EOF
+	}
+	n, err := u.dec.Read(p[:min(int64(len(p)), u.left)])
+	if u.left -= int64(n); err != nil && (err != io.EOF || u.left > 0) {
+		return n, u.why()
+	}
 	return n, nil
 }
 
-func (u *unpacker) Close() error { return u.src.Close() }
+// why tells a file that is damaged from one that did not come whole.
+func (u *unpacker) why() error { return cmpErr(u.src.err, ErrDamaged) }
+
+func (u *unpacker) Close() error {
+	if u.dec != nil {
+		_ = u.dec.Reset(nil) // or it stays with this file
+		decoders.Put(u.dec)
+		u.dec = nil
+	}
+	return u.src.Close()
+}
+
+// source is the packed bytes of some frames. It remembers what went wrong with them.
+type source struct {
+	io.ReadCloser
+	left int64
+	err  error
+}
+
+func (s *source) Read(p []byte) (int, error) {
+	n, err := s.ReadCloser.Read(p)
+	if s.left -= int64(n); err == io.EOF && s.left > 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil && err != io.EOF {
+		s.err = err
+	}
+	return n, err
+}
 
 // hashing counts and hashes what goes through it.
 type hashing struct {

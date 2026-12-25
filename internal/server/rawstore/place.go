@@ -615,7 +615,7 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		var s spool
 		defer s.Close()
 		sum := newHashing()
-		if err := pack(&s, io.TeeReader(body, sum)); err != nil {
+		if err := pack(&s, io.TeeReader(body, sum), size); err != nil {
 			return "", 0, err
 		}
 		if sum.n != size || (hash != "" && sum.Hex() != hash) {
