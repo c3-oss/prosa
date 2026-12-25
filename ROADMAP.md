@@ -13,6 +13,15 @@ release is `0.11.0`; the next patch will be cut as a follow-up.
   advertises reclaimable disk; `show --raw` streams pruned raws from the
   server. Metadata, turns, and search stay local.
 
+- **Running agents** ([guide](docs/running-agents.md),
+  [design and threat model](docs/architecture/runner.md)): `prosa runner` makes a
+  machine available, and the Agents page and `prosa run` start Claude Code, Codex
+  and Grok Build there. Open:
+  - [ ] Grok Build proven with a real login.
+  - [ ] Questions from Codex, through its app server and not `codex exec`.
+  - [ ] A message on the phone when a run needs you.
+  - [ ] A pull request as one more way to settle a run.
+
 The "After v0.11.0" list below is the open backlog — items move up here
 when they become real plans.
 

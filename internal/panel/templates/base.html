@@ -22,6 +22,7 @@
   <script defer src="{{assetPath "tips.js"}}"></script>
   <script defer src="{{assetPath "charts.js"}}"></script>
   {{if or (eq .Nav "home") (eq .Nav "design")}}<script defer src="{{assetPath "calendar.js"}}"></script><script defer src="{{assetPath "day.js"}}"></script>{{end}}
+  <script defer src="{{assetPath "agents.js"}}"></script>
   <script defer src="{{assetPath "transcript.js"}}"></script>
   {{if eq .Nav "design"}}<link rel="stylesheet" href="{{assetPath "css/gallery.css"}}"><script defer src="{{assetPath "gallery.js"}}"></script>{{end}}
   <script defer src="{{assetPath "alpine.min.js"}}"></script>
@@ -44,7 +45,7 @@
       </nav>
       <div class="top-end">
         <div class="top-room">
-        {{with .BarNote}}{{if .Count}}<a class="top-note" href="{{.URL}}"><span class="tag is-on">{{.Count}}</span> <span>{{n .Count .Word}}</span></a>{{end}}{{end}}
+        {{template "bar-note" .BarNote}}
         {{if ne .Nav "sessions"}}<label class="btn btn-quiet btn-icon top-find" for="site-search" title="{{t "Search sessions"}}">{{template "i-find"}}</label>
         <form class="top-search has-key" action="/sessions" role="search">
           <input class="input" id="site-search" type="search" name="q" placeholder="{{t "Search sessions"}}" aria-label="{{t "Search sessions"}}" autocomplete="off"><kbd aria-hidden="true">/</kbd>

@@ -71,6 +71,12 @@ before writing the code. Discomfort is usually the right design feedback.
 - Skill: `.agents/skills/prosa-panel-rendering/SKILL.md`.
 - Specialist agent: `prosa-panel-ui-reviewer`.
 
+### Runner
+
+- [`architecture/runner.md`](architecture/runner.md) and its threat model.
+- `internal/runner/` and `internal/runs/`. The tests use `fakeagent`, so they
+  start no real agent and cost nothing.
+
 ### Store + sync
 
 - Read [architecture/store.md](architecture/store.md).

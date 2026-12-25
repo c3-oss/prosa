@@ -103,7 +103,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "tabs-line", Name: "Tabs with an action", Also: "toolbar, area, sub navigation", Group: group, Proposal: true,
+			ID: "tabs-line", Name: "Tabs with an action", Also: "toolbar, area, sub navigation", Group: group,
 			To:    "move between the pages of an area that share one main action",
 			When:  "Under the title of an area, when each of its pages leads to making the same thing.",
 			Not:   "An action for one page only (page head).",
@@ -136,7 +136,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group, Proposal: true,
+			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group,
 			To:    "write more than a line",
 			When:  "For a prompt, a note or a description.",
 			Not:   "A name or anything that fits one line (text field).",
@@ -149,7 +149,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "number", Name: "Number field", Also: "stepper, spinner, amount", Group: group, Proposal: true,
+			ID: "number", Name: "Number field", Also: "stepper, spinner, amount", Group: group,
 			To:       "write an amount",
 			When:     "For something that is counted or paid and that people move up and down: hours, dollars, runs.",
 			Not:      "A code, a year or an ID (text field with inputmode=\"numeric\").",
@@ -179,7 +179,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "dropdown", Name: "Dropdown", Also: "select, combobox, list, menu", Group: group, Defines: []string{"pick-parts"}, Proposal: true,
+			ID: "dropdown", Name: "Dropdown", Also: "select, combobox, list, menu", Group: group, Defines: []string{"pick-parts"},
 			To:       "pick one of many values",
 			When:     "For more than five values, or names too long to stand side by side.",
 			Not:      "Two to five short values (segments), several values at once (menu), or anything with a list of the browser (<datalist> fails a test).",

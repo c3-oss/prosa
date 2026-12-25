@@ -5,9 +5,10 @@
   <header class="sp-header">
     <div class="sp-bar">
       <p class="sp-path">
-        {{if .Place.Slug}}<a href="{{.PlaceURL}}">{{if ne .RegionName .PlaceName}}<span class="sp-region">{{.RegionName}} / </span>{{end}}<b>{{.PlaceName}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
+        {{if .Place.Slug}}<a href="{{.PlaceURL}}" title="{{.PlaceName}}">{{if ne .RegionName .PlaceName}}<span class="sp-region">{{.RegionName}} / </span>{{end}}<b>{{.PlaceName}}</b></a>{{else}}<b>{{.Project.Label}}</b>{{end}}
         {{if .Project.URL}}<a class="repo" href="{{.Project.URL}}" target="_blank" rel="noopener" title="{{t "Open repository"}}" aria-label="{{t "Open repository"}}">{{if eq .Project.Provider "gitlab"}}{{template "icon-gitlab"}}{{else}}{{template "icon-github"}}{{end}}</a>{{end}}
       </p>
+      {{if .GoOnURL}}<a class="btn" href="{{.GoOnURL}}">{{.GoOn}}</a>{{end}}
       <button class="link-btn sp-about-toggle" type="button" aria-expanded="false" aria-controls="sp-aside">{{if .Branches.Branches}}{{n (len .Branches.Branches) "Details and {n} subagent|Details and {n} subagents"}}{{else}}{{t "Details"}}{{end}}</button>
       <button class="btn btn-quiet btn-icon sp-close" type="button" aria-label="{{t "Close (Esc)"}}" title="{{t "Close (Esc)"}}">{{template "i-close"}}</button>
     </div>
@@ -168,6 +169,7 @@
                       {{template "extra" (list (t "Command stdout") .LocalCommandStdout)}}
                       {{template "extra" (list (t "Command stderr") .LocalCommandStderr)}}
                       {{template "extra" (list (t "Environment context") .EnvContext)}}
+                      {{template "extra" (list (t "What was said before") .EarlierConversation)}}
                       {{template "extra" (list (t "Instructions") .Instructions)}}
                       {{template "extra" (list (t "Collaboration mode") .CollaborationMode)}}
                       {{template "extra" (list (t "Permissions") .PermissionsInstructions)}}

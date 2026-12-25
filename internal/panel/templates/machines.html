@@ -1,0 +1,28 @@
+{{define "machines"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-agents" data-live="/agents/machines">
+  <header class="head">
+    <h1 class="sr-only">{{t "Machines"}}</h1>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary" href="/agents/machines/new" data-dialog>{{template "i-plus"}}{{t "Add a machine"}}</a>{{end}}</div>
+  </header>
+  <div data-part="machines">
+    {{if .Machines}}<div class="sheet things">
+      <table>
+        <thead><tr><th>{{t "Machine"}}</th><th>{{t "Starts // the programs that a machine can start: Claude Code, Codex"}}</th><th>{{t "Access // of an agent"}}</th><th>{{t "Limits"}}</th><th>{{t "Folders"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+        <tbody>
+          {{range .Machines}}<tr>
+            <th scope="row">{{template "thing" .Row}}</th>
+            <td data-name="{{t "Starts // the programs that a machine can start: Claude Code, Codex"}}">{{range .Agents}}<span class="machine-agent"{{if .Version}} title="{{t "Version {version}" "version" .Version}}"{{end}}>{{.Mark}}{{.Name}}</span>{{with .Problem}}<small class="problem">{{.}}</small>{{end}}{{else}}{{t "Nothing yet // a machine starts no agent"}}{{end}}</td>
+            <td data-name="{{t "Access // of an agent"}}">{{.Freedom}}</td>
+            <td data-name="{{t "Limits"}}">{{.Limits}}</td>
+            <td data-name="{{t "Folders"}}" title="{{.FolderList}}">{{grouped (len .Machine.Folders)}}</td>
+            <td class="things-end">{{template "row-menu" .Menu}}</td>
+          </tr>{{end}}
+        </tbody>
+      </table>
+    </div>{{else}}{{template "blank" .Blank}}{{end}}
+  </div>
+</div>
+{{end}}

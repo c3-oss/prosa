@@ -195,6 +195,11 @@ Sync is one-way: client → server. The server stores; it does not push back.
 Re-syncs are cheap: every session re-hashes in milliseconds; unchanged
 sessions become no-ops.
 
+A machine with a [runner](architecture/runner.md) asks the server for work and
+gets what a person wrote, never a session to store. The conversation of a run
+goes the same way as all others: the agent writes its file, and prosa imports and
+pushes it each time it grew.
+
 There is no diff sync, no byte-range upload, no per-turn streaming. Hashing
 the whole file is fast enough — see
 [`../INTENT.md`](../INTENT.md#out-of-scope-intentionally).
@@ -288,6 +293,8 @@ Specifically in scope:
   daily activity heatmap, and token usage/cost estimates where agents expose
   reliable counters.
 - Scheduled background sync.
+- Starting agents on machines that allow it, from the panel or the CLI, and
+  deciding about their changes. See [running agents](running-agents.md).
 
 Specifically out of scope (today):
 

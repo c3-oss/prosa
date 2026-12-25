@@ -162,3 +162,13 @@ func ContextOrBackground(ctx context.Context) context.Context {
 	}
 	return ctx
 }
+
+// Runs starts and controls agents.
+func Runs(server, token string) prosav1connect.RunsServiceClient {
+	return prosav1connect.NewRunsServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
+// Runner is the side of the machine that they run on.
+func Runner(server, token string) prosav1connect.RunnerServiceClient {
+	return prosav1connect.NewRunnerServiceClient(httpClient(token), NormalizeServerURL(server))
+}

@@ -40,6 +40,13 @@ follows the browser.
 sentence in the owner's language and keeps the original folded under "What the
 panel got", where it can be copied into a search or a bug report.
 
+**Machines speak English too.** What a run does and why it ended is stored as its
+machine said it. The panel knows the sentences of prosa's own, listed in
+`internal/panel/agents_said.go`, and says them in the owner's language. What an
+agent, git or the system said stays as it is. A test fails when the runner or the
+server no longer says a sentence of the list, and another when they say one that
+the list lacks. A sentence that no page shows is named in that test.
+
 ---
 
 ## Which language a page is in
@@ -140,11 +147,22 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | appearance | aparência | apariencia |
 | account | conta | cuenta |
 | revoke | revogar | revocar |
+| run (of an agent) | execução | ejecución |
+| machine | máquina | máquina |
+| runner | runner | runner |
+| on, away (a machine) | no ar, fora do ar | conectada, sin conexión |
+| Can read, Can edit, Full access | Pode ler, Pode editar, Acesso total | Puede leer, Puede editar, Acceso total |
+| needs you | precisa de você | te necesita |
+| saved for later (runs) | salvas para depois | guardadas para más tarde |
+| changes | mudanças | cambios |
+| merge | fazer merge | fusionar |
+| keep on a branch | deixar em um branch | dejar en una rama |
+| discard | descartar | descartar |
 | log out | sair | cerrar sesión |
 | estimated | estimado | estimado |
 | n/a | n/d | n/d |
 
-"Prompt", "token", "workflow" and "skill" stay, because that is what people
+"Prompt", "token", "workflow", "skill" and "commit" stay, because that is what people
 say. A label that stands beside a name or a number must not need to agree with
 it: "em aberto" fits a project of any gender.
 

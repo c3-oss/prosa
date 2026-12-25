@@ -1,0 +1,17 @@
+{{define "machine_new"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page">
+<section class="form">
+  <h1>{{t "Add a machine"}}</h1>
+  <p>{{t "It needs prosa and an agent, such as Claude Code or Codex."}}</p>
+  <ol class="how">
+    {{range .Steps}}<li>{{.Label}}{{template "copy" .Value}}</li>
+    {{end}}
+  </ol>
+  <p>{{t "The machine shows up here in a few seconds."}}</p>
+  <div class="btn-row"><a class="btn btn-primary" href="/agents/machines" data-close>{{t "Done"}}</a></div>
+</section>
+</div>
+{{end}}

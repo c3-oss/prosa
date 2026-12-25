@@ -70,7 +70,7 @@ type views map[string]*template.Template
 // gallery, except in the files of one screen (gallery_test.go).
 var sharedTemplates = []string{
 	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
-	"components.html", "select.html", "calendar.html",
+	"components.html", "select.html", "calendar.html", "runs.html",
 }
 
 // loadViews builds one template tree per top-level view. Shared templates
@@ -88,6 +88,14 @@ func loadViews() (views, error) {
 		{"place", "place.html"},
 		{"profiles", "profiles.html"},
 		{"devices", "devices.html"},
+		{"agent_runs", "agent_runs.html"},
+		{"run_new", "run_new.html"},
+		{"machines", "machines.html"},
+		{"machine_new", "machine_new.html"},
+		{"inbox", "inbox.html"},
+		{"run", "run.html"},
+		{"run_settings", "run_settings.html"},
+		{"bar_note", "bar_note.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
 		{"cli_authorize", "cli_authorize.html"},
@@ -240,6 +248,7 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/raw/", p.requireSession(p.handleRawChunk))
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
 	p.mux.HandleFunc("/devices/", p.requireSession(p.csrfProtected(p.handleDevicesAction)))
+	p.agentRoutes()
 	p.mux.HandleFunc("/events", p.requireSession(p.handleSSE))
 }
 
@@ -305,7 +314,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so
@@ -395,6 +404,7 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"assetPath":    assetPath,
 		"displayModel": func(raw string) string { return displayModel(l, raw) },
 		"displayAgent": displayAgent,
+		"codeSpans":    codeSpans,
 		"agentMark":    agentMark,
 		"avatar":       avatar,
 		"icon":         icon,

@@ -236,8 +236,6 @@ No screen has it yet.
 
 ### Tabs with an action
 
-No screen has it yet.
-
 - **Use it:** Under the title of an area, when each of its pages leads to making the same thing.
 - **Also called:** toolbar, area, sub navigation
 - **Not for:** An action for one page only (page head).
@@ -276,8 +274,6 @@ No screen has it yet.
 
 ### Long text field
 
-No screen has it yet.
-
 - **Use it:** For a prompt, a note or a description.
 - **Also called:** textarea, multiline
 - **Not for:** A name or anything that fits one line (text field).
@@ -293,8 +289,6 @@ No screen has it yet.
 ```
 
 ### Number field
-
-No screen has it yet.
 
 - **Use it:** For something that is counted or paid and that people move up and down: hours, dollars, runs.
 - **Also called:** stepper, spinner, amount
@@ -327,8 +321,6 @@ No screen has it yet.
 ```
 
 ### Dropdown
-
-No screen has it yet.
 
 - **Use it:** For more than five values, or names too long to stand side by side.
 - **Also called:** select, combobox, list, menu
@@ -1141,4 +1133,71 @@ No screen has it yet.
 ```html
 {{/* Every kind */}}
 {{range .}}<p>{{template "tool-icon" .}} {{.}}</p>{{end}}
+```
+
+## Running agents
+
+| To | Use |
+| --- | --- |
+| list what agents were asked to do | [Run](#run) |
+| see from every page that an agent waits | [What needs you](#what-needs-you) |
+| answer an agent, or look at what it changed | [Something that needs you](#something-that-needs-you) |
+| choose where, who and how an agent works | [Settings of a run](#settings-of-a-run) |
+
+### Run
+
+- **Use it:** For runs one under the other, in the columns that sessions have.
+- **Also called:** task, job, state
+- **Not for:** Sessions (list of sessions).
+- **Write it:** Dot is a runLine. Its state is a tag: filled when the run waits for its owner, red when it went wrong. A run that is just done has none.
+- **Keys:** Enter opens the run.
+- **Heard:** One link per run, with its time, project, title, state, agent, machine, length and spend.
+
+```html
+{{/* At rest */}}
+<ol class="lines is-dated">{{range .}}{{template "run-line" .}}{{end}}</ol>
+{{/* Only the state */}}
+{{template "run-status" .}}
+```
+
+### What needs you
+
+- **Use it:** In the bar at the top, once.
+- **Also called:** inbox, notifications, badge
+- **Write it:** Dot is a barNote, and barNote in bar.go fills it. Without anything there is no link. agents.js keeps it up to date.
+- **Heard:** A link: “3 need you”.
+
+```html
+{{/* At rest */}}
+{{template "bar-note" .}}
+```
+
+### Something that needs you
+
+- **Use it:** In the inbox, and at the top of what it is about.
+- **Also called:** question, permission, approve, allow, answer, review
+- **Not for:** A question of the panel before something that cannot be undone (question).
+- **Write it:** Dot is a need. One press answers a single question, and Enter sends only what somebody wrote. agents.js sends the form and keeps a draft while the page changes. The page of what it is about leaves On out.
+- **Heard:** Who asks and about what, the question, then the answers as buttons.
+
+```html
+{{/* A question */}}
+{{template "need" .}}
+```
+
+### Settings of a run
+
+- **Use it:** In the form that starts a run. freedoms, how much the agent may do, stands alone too.
+- **Also called:** composer, model, effort, permissions
+- **Write it:** Dot is a composer. agents.js draws it again when a choice changes what else can be chosen. options fills a select from a []option. no-enter comes first in a form that only its own buttons send, so that Enter in a field does nothing.
+- **Heard:** Each field with its label, then “Access” and three radio buttons with what they mean.
+
+```html
+{{/* At rest */}}
+<form class="sheet">
+  {{template "no-enter"}}
+  {{template "run-settings" .}}
+</form>
+{{/* Access */}}
+{{template "freedoms" .}}
 ```

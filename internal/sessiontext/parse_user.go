@@ -20,6 +20,7 @@ type UserMessage struct {
 	CommandMessage          string   // <command-message> body
 	Reminders               []string // one entry per <system-reminder>
 	EnvContext              string   // <environment_context> body
+	EarlierConversation     string   // <earlier-conversation> body, added by prosa when a session is handed over
 	Instructions            string   // <INSTRUCTIONS> body
 	CollaborationMode       string   // <collaboration_mode> body
 	PermissionsInstructions string   // <permissions instructions> body (no closing tag — captured raw)
@@ -36,7 +37,7 @@ type UserMessage struct {
 // would surface — useful as a guard for "skip the user bubble".
 func (m UserMessage) IsEmpty() bool {
 	return m.Command == "" && m.CommandArgs == "" && m.CommandMessage == "" &&
-		len(m.Reminders) == 0 && m.EnvContext == "" && m.Instructions == "" &&
+		len(m.Reminders) == 0 && m.EnvContext == "" && m.EarlierConversation == "" && m.Instructions == "" &&
 		m.CollaborationMode == "" && m.PermissionsInstructions == "" &&
 		m.LocalCommandCaveat == "" && m.LocalCommandStdout == "" &&
 		m.LocalCommandStderr == "" && m.GoalObjective == "" &&
@@ -48,7 +49,7 @@ func (m UserMessage) IsEmpty() bool {
 // reminders/stdout/env_context disclosures at all.
 func (m UserMessage) HasExtras() bool {
 	return m.Command != "" || m.CommandArgs != "" || m.CommandMessage != "" ||
-		len(m.Reminders) > 0 || m.EnvContext != "" || m.Instructions != "" ||
+		len(m.Reminders) > 0 || m.EnvContext != "" || m.EarlierConversation != "" || m.Instructions != "" ||
 		m.CollaborationMode != "" || m.PermissionsInstructions != "" ||
 		m.LocalCommandCaveat != "" || m.LocalCommandStdout != "" ||
 		m.LocalCommandStderr != "" || m.GoalBudget != "" || m.GoalScaffold != ""
@@ -69,6 +70,7 @@ var userWrappers = []xmlWrapper{
 	{tag: "command-message", open: "<command-message>", closing: "</command-message>"},
 	{tag: "system-reminder", open: "<system-reminder>", closing: "</system-reminder>", multi: true},
 	{tag: "environment_context", open: "<environment_context>", closing: "</environment_context>"},
+	{tag: "earlier-conversation", open: "<earlier-conversation>", closing: "</earlier-conversation>"},
 	{tag: "INSTRUCTIONS", open: "<INSTRUCTIONS>", closing: "</INSTRUCTIONS>"},
 	{tag: "collaboration_mode", open: "<collaboration_mode>", closing: "</collaboration_mode>"},
 	{tag: "local-command-caveat", open: "<local-command-caveat>", closing: "</local-command-caveat>"},
@@ -179,6 +181,8 @@ func assignWrapper(out *UserMessage, tag string, values []string) {
 		out.Reminders = append(out.Reminders, values...)
 	case "environment_context":
 		out.EnvContext = values[0]
+	case "earlier-conversation":
+		out.EarlierConversation = values[0]
 	case "INSTRUCTIONS":
 		out.Instructions = values[0]
 	case "collaboration_mode":

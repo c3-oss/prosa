@@ -40,6 +40,8 @@ and panel never talk to each other directly.
 | `internal/server/` | Postgres + S3 + Connect handlers |
 | `internal/panel/` | `html/template` + HTMX views |
 | `internal/importers/<agent>/` | per-agent implementations |
+| `internal/runner/` | starts agents on this machine, inside what it allows |
+| `internal/runs/` | states and freedoms that CLI, server, panel and runner share |
 | `internal/paths/` | XDG-aware filesystem layout |
 | `migrations/local/` | SQLite migrations (embedded via `embed.FS`) |
 | `migrations/server/` | Postgres migrations |
@@ -109,6 +111,8 @@ goes through `just` (the project's task runner). There is no Makefile.
    - Server → [`docs/architecture/server.md`](docs/architecture/server.md).
    - Panel → [`docs/architecture/panel.md`](docs/architecture/panel.md) plus
      [`docs/panel/`](docs/panel/).
+   - Runner → [`docs/architecture/runner.md`](docs/architecture/runner.md), with the
+     threat model. Read it before touching what an agent may do.
    - Store → [`docs/architecture/store.md`](docs/architecture/store.md).
    - Release / distribution → [`docs/distribution/`](docs/distribution/).
 4. Find an analogous file in the same lane and follow its shape.
@@ -123,6 +127,8 @@ INTENT § **Out of scope, intentionally** is the source of truth. Highlights:
   raw streams from the server on read, but never re-enters the local store).
 - No multi-user / multi-tenant in the MVP (post-MVP direction; no hooks
   pre-baked).
+- No agents that start themselves — no schedules, triggers or agents that hire
+  agents.
 - No redaction at upload time.
 - No automatic retention — `prosa prune` is explicit and server-verified;
   sync only advertises what it would reclaim.

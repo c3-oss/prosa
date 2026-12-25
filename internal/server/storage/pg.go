@@ -103,8 +103,7 @@ func versionApplied(ctx context.Context, pool *pgxpool.Pool, version int) (bool,
 	var exists bool
 	err := pool.QueryRow(
 		ctx,
-		`SELECT EXISTS (SELECT 1 FROM information_schema.tables
-		                WHERE table_name = 'schema_migrations')`,
+		`SELECT to_regclass('schema_migrations') IS NOT NULL`, // here, and not in another schema
 	).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check schema_migrations exists: %w", err)

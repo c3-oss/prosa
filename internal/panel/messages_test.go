@@ -219,9 +219,14 @@ func TestEveryMessageIsTranslated(t *testing.T) {
 			require.Empty(t, wrong(m, text, l.Forms), "%s: %q says %q", l.Tag, m.text, text)
 		}
 		require.Empty(t, missing, "%s says nothing for these messages. Add them to its Words:\n%s", l.Tag, strings.Join(missing, "\n"))
+		var unused []string
 		for text := range l.Words {
-			require.True(t, used[text], "%s: no page says %q anymore", l.Tag, text)
+			if !used[text] {
+				unused = append(unused, text)
+			}
 		}
+		slices.Sort(unused)
+		require.Empty(t, unused, "%s: no page says these anymore:\n%s", l.Tag, strings.Join(unused, "\n"))
 	}
 }
 
@@ -561,7 +566,8 @@ func silentCall(call *ast.CallExpr) bool {
 
 // Names of keys, classes, models and headers.
 var sameInCode = []string{
-	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last",
+	"prosa login",
+	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last", "notice run-told",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
@@ -571,6 +577,8 @@ var sameInCode = []string{
 	"user request", "Async agent launched", "Subagent started in background", "Fork started", "The user doesn't want to", "Error:", "Workflow", "Launching skill:",
 	// regions and series, which addresses name; the page has their labels
 	"No project", "Other folders", "Other",
+	// commands, and the first line of a change
+	"prosa runner allow", "prosa runner on ~/code", "prosa runner on --freedom edit", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
 }
 
 var (
