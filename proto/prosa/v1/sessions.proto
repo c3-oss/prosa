@@ -302,7 +302,7 @@ message GetResponse {
   // "turns" KPI so it stays exact even when turns are windowed.
   int64 message_turns = 5;
   // What is wrong with the raw file, if a check found something.
-  StorageProblem raw_problem = 6;
+  StorageProblem raw_problem = 8;
 }
 
 message SearchRequest {
@@ -361,7 +361,7 @@ message ManifestRequest {
   // 1..5000, default 1000.
   int32 limit = 2;
   // The caller only compares and sends nothing after this, as "prosa prune" does.
-  bool only_compares = 3;
+  bool only_compares = 4;
 }
 
 message ManifestEntry {
