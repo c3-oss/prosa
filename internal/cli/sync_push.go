@@ -74,6 +74,7 @@ const (
 	pushSkippedRemoteUnavailable
 	pushSkippedNoUsage
 	pushSkippedPruned
+	pushSkippedElsewhere // it is on the server under another login
 )
 
 const (
@@ -138,6 +139,9 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 		if isRemoteUnavailable(err) {
 			p.markRemoteUnavailable()
 			return pushSkippedRemoteUnavailable, nil
+		}
+		if connect.CodeOf(err) == connect.CodeAlreadyExists {
+			return pushSkippedElsewhere, nil
 		}
 		if connect.CodeOf(err) == connect.CodeResourceExhausted {
 			return p.pushSessionChunked(ctx, sess, turns, tools, rawPath)
@@ -279,6 +283,9 @@ func (p *pusher) pushChunkError(err error) (pushOutcome, error) {
 	if isRemoteUnavailable(err) {
 		p.markRemoteUnavailable()
 		return pushSkippedRemoteUnavailable, nil
+	}
+	if connect.CodeOf(err) == connect.CodeAlreadyExists {
+		return pushSkippedElsewhere, nil
 	}
 	return pushFailed, fmt.Errorf("push chunk rpc: %w", err)
 }
@@ -460,7 +467,7 @@ func wireText(s string) string {
 // skip reason cannot be counted as a send in only one of them.
 func pushCountsAsSkipped(outcome pushOutcome) bool {
 	switch outcome {
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned, pushSkippedElsewhere:
 		return true
 	default:
 		return false
@@ -477,6 +484,8 @@ func logPush(sessionID string, outcome pushOutcome, err error) {
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "no_usage")
 	case pushSkippedPruned:
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "pruned")
+	case pushSkippedElsewhere:
+		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "another_login")
 	case pushFailed:
 		slog.Warn("push failed", "session", sessionID, "err", err)
 	}

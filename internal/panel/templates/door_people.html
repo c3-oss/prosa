@@ -1,0 +1,19 @@
+{{define "task"}}
+{{template "stages" (list (t "First steps") .Stages)}}
+{{if .Links}}
+<h1>{{t "Send them their link"}}</h1>
+<p>{{t "prosa sends no email. Each link works only for its address."}}</p>
+{{template "invite-links" .Links}}
+<div class="door-actions"><a class="btn btn-primary btn-large" href="{{.Next}}">{{t "Continue"}}</a></div>
+{{else}}
+<h1>{{t "Who works with you?"}}</h1>
+<form class="door-form" method="post" action="/welcome/people">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{template "form-field" .Emails}}
+  <div class="door-actions">
+    <button class="btn btn-primary btn-large" type="submit">{{t "Invite"}}</button>
+    <a class="btn btn-quiet btn-large" href="{{.Next}}">{{t "Skip // a step"}}</a>
+  </div>
+</form>
+{{end}}
+{{end}}

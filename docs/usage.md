@@ -15,6 +15,7 @@ A short wizard:
 1. Server URL (default `https://prosa.c3.do`; configurable).
 2. Browser-based PKCE auth (opens the panel authorize URL; click
    **Authorize this device**; the CLI captures the callback on localhost).
+   A login that the computer already has is kept while the server accepts it.
 3. Detection of local agent histories (`~/.claude/projects`,
    `~/.codex/sessions`, `~/.cursor/`, `~/.gemini/`,
    `~/.gemini/antigravity-cli/conversations/`, `~/.hermes/sessions/`,
@@ -110,9 +111,9 @@ per importer. In a pipe or under a cron-style scheduler it falls back to a
 quiet, structured log.
 
 With `--json`, sync writes NDJSON to stdout: one
-`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","push":"sent|skipped|failed|unavailable|disabled|deferred","err"}`
+`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","push":"sent|skipped|elsewhere|failed|unavailable|disabled|deferred","err"}`
 record per session, then one `{"type":"summary",…}` record with the run
-tally (including `prunable_sessions` and `prunable_bytes`). Diagnostics
+tally (including `elsewhere`, `prunable_sessions` and `prunable_bytes`). Diagnostics
 stay on stderr.
 
 When sessions pushed more than a week ago have been inactive for over 30
@@ -192,6 +193,18 @@ prosa devices revoke <id|self>
 
 The local store only knows about this machine; `prosa devices` always
 queries the server.
+
+### With other people
+
+When someone else has signed in on the server too, `prosa login` and `prosa setup`
+say whose sessions this device sends, by name and address, and to which
+organization. `--remote`, `devices` and the other
+commands show what is yours, whatever the rules let you see: sessions of others
+are in the panel.
+
+If you are in two organizations, the approval page asks which one the device is
+for. Run `prosa login` again to change that. Sessions already sent stay where they
+are, `prosa sync` says how many, and `prosa prune` keeps their files.
 
 ### Schedule control
 

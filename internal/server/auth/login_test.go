@@ -70,7 +70,7 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.Equal(t, fingerprint, req.Fingerprint)
 	require.Equal(t, StatePending, req.State)
 
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 	require.Equal(t, redirect, approved.RedirectURI)
 	require.Equal(t, clientState, approved.ClientState)
@@ -81,9 +81,9 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.NotEmpty(t, exchanged.Token)
 	require.Equal(t, fingerprint, exchanged.DeviceID)
 
-	deviceID, err := svc.DeviceFromBearer(ctx, exchanged.Token)
+	caller, err := svc.deviceFromBearer(ctx, exchanged.Token)
 	require.NoError(t, err)
-	require.Equal(t, fingerprint, deviceID)
+	require.Equal(t, fingerprint, caller.Device)
 
 	_, err = svc.Exchange(ctx, approved.Code, verifier, redirect)
 	require.Error(t, err)
@@ -96,7 +96,7 @@ func TestExchangeRejectsInvalidInputsWithoutConsumingCode(t *testing.T) {
 	redirect := "http://127.0.0.1:48124/callback"
 	begin, err := svc.Begin(ctx, "host-b", "fp-"+randomHex(t, 6), challenge, redirect, "state-b")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	_, err = svc.Exchange(ctx, approved.Code, "wrong-verifier", redirect)
@@ -145,7 +145,7 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	fingerprint := "fp-" + randomHex(t, 6)
 	begin, err := svc.Begin(ctx, "host-d", fingerprint, challenge, redirect, "state-d")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	const attempts = 8
@@ -182,6 +182,8 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, tokenRows)
 }
+
+var founder = Caller{Person: "person-1", Organization: "org-1"}
 
 func newPostgresService(t *testing.T) (*Service, context.Context) {
 	t.Helper()

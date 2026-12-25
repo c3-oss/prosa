@@ -5,16 +5,16 @@
 <div class="page page-home">
   <header class="head">
     <div class="head-line home-head">
-      <h1>{{unbroken .Headline}}</h1>
-      {{template "choices" (list (t "Show the work as") .Views)}}
+      <h1>{{if .Connect}}{{t "Nothing here yet"}}{{else}}{{unbroken .Headline}}{{end}}</h1>
+      {{if not .Connect}}{{template "choices" (list (t "Show the work as") .Views)}}{{end}}
     </div>
     <div class="filter-line">
       {{template "filters" .Filters}}
-      {{if not .Calendar}}{{template "fold" (list (t "Totals") "totals" "home.totals" .TotalsFolded)}}{{end}}
+      {{if not (or .Calendar .Connect)}}{{template "fold" (list (t "Totals") "totals" "home.totals" .TotalsFolded)}}{{end}}
     </div>
   </header>
 
-  {{if .Calendar}}{{template "calendar" .}}{{else}}
+  {{if .Connect}}{{template "connect" .Connect}}{{else if .Calendar}}{{template "calendar" .}}{{else}}
   <div class="totals{{if .TotalsFolded}} is-folded{{end}}" id="totals">{{template "figure-choices" .Measures}}</div>
 
   <div class="with-aside" id="days">
@@ -37,7 +37,7 @@
         <div class="year-facts">
           {{if .Scale}}{{template "relief-key" (list $.Scale .Scale)}}{{end}}
           {{if .Peak.Date}}<p>{{t "Busiest day:"}} <a href="{{.Peak.URL}}">{{.PeakText}}</a></p>{{end}}
-          {{if gt .Streak 1}}<p>{{if eq .Streak .Longest}}{{n .Streak "{n} day in a row with sessions, your longest run|{n} days in a row with sessions, your longest run"}}{{else}}{{n .Streak "{n} day in a row with sessions|{n} days in a row with sessions"}}{{end}}</p>{{end}}
+          {{if gt .Streak 1}}<p>{{if ne .Streak .Longest}}{{n .Streak "{n} day in a row with sessions|{n} days in a row with sessions"}}{{else if $.Own}}{{n .Streak "{n} day in a row with sessions, your longest run|{n} days in a row with sessions, your longest run"}}{{else}}{{n .Streak "{n} day in a row with sessions, the longest run|{n} days in a row with sessions, the longest run"}}{{end}}</p>{{end}}
           {{if gt .Longest .Streak}}<p>{{n .Longest "Longest run: {n} day in a row|Longest run: {n} days in a row"}}</p>{{end}}
         </div>
       </section>

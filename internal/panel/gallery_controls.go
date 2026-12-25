@@ -37,13 +37,13 @@ func galleryControls() []part {
 				{Name: "Danger", Markup: `<button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>`},
 				{Name: "Danger, pointed at", Markup: `<button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>`, Pose: "hover"},
 				{Name: "Only an icon", Markup: `<button class="btn btn-quiet btn-icon" type="button" aria-label="{{t "Close"}}" title="{{t "Close"}}">{{template "i-close"}}</button>`},
-				{Name: "Large", Note: "The one step of the sign-in pages.", Markup: `<a class="btn btn-primary btn-large" href="#">{{t "Sign in with GitHub"}}</a>`},
+				{Name: "Large", Note: "The one step of the sign-in pages.", Markup: `<a class="btn btn-primary btn-large" href="#">{{t "Continue with GitHub"}}</a>`},
 				{Name: "On a sheet", Note: "The surface sets --btn, so the same button is a step darker here.", Markup: `<div class="sheet"><button class="btn" type="button">{{t "Log out"}}</button></div>`},
 				{Name: "Long text", Note: "A button never wraps on a page. Shorten the words before anything else.", Markup: `<button class="btn" type="button">{{n 1240 "Load earlier turns ({n} more)|Load earlier turns ({n} more)"}}</button>`},
 			},
 		},
 		{
-			ID: "buttons", Name: "Button row", Also: "form actions, toolbar", Group: group, Proposal: true,
+			ID: "buttons", Name: "Button row", Also: "form actions, toolbar", Group: group,
 			To:    "offer two or three actions together",
 			When:  "Under a form, a question or a text that asks for a decision. The main action comes first.",
 			Not:   "One button. More than three actions, because then nothing stands out.",
@@ -136,7 +136,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group, Proposal: true,
+			ID: "textarea", Name: "Long text field", Also: "textarea, multiline", Group: group,
 			To:    "write more than a line",
 			When:  "For a prompt, a note or a description.",
 			Not:   "A name or anything that fits one line (text field).",
@@ -204,17 +204,18 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "filters", Name: "Filter row", Also: "menu, search, window of time", Group: group, Defines: []string{"filters"},
+			ID: "filters", Name: "Filter row", Also: "menu, search, window of time", Group: group, Defines: []string{"filters", "who-menu"},
 			To:    "choose what a page is about",
 			When:  "On every page of data, under its title: the window of time, a menu per dimension and a chip per filter that is on.",
 			Not:   "Settings, or a choice that is only about how the page looks (segments).",
-			Write: "Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a <button class=\"menu-option\">.",
+			Write: "Build it with newPageFilters and newFilterMenu. It is a plain GET form, so every filtered page is a link. A menu with one option is left out. An option of a menu that acts by itself is a <button class=\"menu-option\">. Where others are seen too, newPageFilters adds the menu of whose sessions the page is about.",
 			Keys:  [][2]string{{"Enter or Space", "opens a menu, and ticks an option"}, {"Esc", "closes the menu"}},
 			Hears: "“Agent: All agents” and “collapsed” on a menu, then a group of checkboxes.",
 			Examples: []example{
 				{Name: "Nothing chosen", Markup: `{{template "filters" .}}`, Data: sampleFilters(false, 6)},
 				{Name: "With filters on", Markup: `<header class="head">{{template "filters" .}}</header>`, Data: sampleFilters(true, 6)},
 				{Name: "Very many", Note: "A menu of more than twelve has a find box.", Markup: `{{template "filters" .}}`, Data: sampleFilters(false, 60)},
+				{Name: "With the sessions of others", Note: "Whose sessions comes first, because it changes what all the others are about.", Markup: `{{template "filters" .}}`, Data: sampleWhose},
 				{Name: "A menu, open", Held: true, Markup: `<div class="menus"><details class="menu" data-popup open>
   <summary><span class="menu-value">{{t "All agents"}}</span>{{template "i-chevron"}}</summary>
   <div class="pop menu-pop"><div class="menu-list" role="group" aria-label="{{t "Agent"}}">
@@ -241,7 +242,7 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "tick", Name: "Checkbox and radio", Also: "switch, toggle, option", Group: group, Proposal: true,
+			ID: "tick", Name: "Checkbox and radio", Also: "switch, toggle, option", Group: group,
 			To:    "say yes or no, or choose with an explanation",
 			When:  "For a setting that goes with the rest of a form. Radio buttons when each choice needs a line that explains it.",
 			Not:   "Short values that need no explanation (segments).",
@@ -322,9 +323,9 @@ func galleryControls() []part {
 			},
 		},
 		{
-			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy"},
+			ID: "copy", Name: "Text to copy", Also: "clipboard, code, command, token", Group: group, Defines: []string{"copy", "copy-link", "invite-links"},
 			To:    "take a text elsewhere",
-			When:  "For a token, a command or an address that belongs in another window.",
+			When:  "For a token, a command or an address that belongs in another window. copy-link when nobody reads the address.",
 			Not:   "A text that people only read.",
 			Keys:  [][2]string{{"Enter or Space", "copies it, or selects it where the browser does not let a page copy"}, {"Ctrl+C or ⌘C", "copies what is selected"}},
 			Hears: "The text, “Copy, button”, and then “Copied” or how to copy it by hand.",
@@ -334,6 +335,8 @@ func galleryControls() []part {
   <code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button>
   <p class="note">{{t "The browser did not let this page copy. The text is selected: press Ctrl+C."}}</p>
 </div>`, Data: always("prosa login --server https://prosa.example.com")},
+				{Name: "Only the button", Note: "For an address that nobody reads. It shows when the browser does not copy.", Markup: `{{template "copy-link" .}}`, Data: always("https://prosa.example.com/join/0f6c")},
+				{Name: "A link for each address", Markup: `<div class="sheet">{{template "invite-links" .}}</div>`, Data: always([]inviteLink{{Email: "ines@example.com", URL: "https://prosa.example.com/join/0f6c"}, {Email: "noa@example.com", URL: "https://prosa.example.com/join/7b21", Before: "Already invited on Dec 3 as an admin"}, {Email: "priya@example.com"}})},
 				{Name: "Very long text", Markup: `{{template "copy" .}}`, Data: always("prosa_app_4f0c9d1e7ab25836c1f09e7d2ab4536877e0c1d9f2a34b5c6d7e8f90a1b2c3d4e5f60718293a4b5c")},
 			},
 		},
@@ -374,6 +377,21 @@ func sampleDevices(n int) func(*i18n.Locale) any {
 		}
 		return out
 	}
+}
+
+// sampleWhose is the filter row of someone who sees the sessions of a team.
+func sampleWhose(l *i18n.Locale) any {
+	out := sampleFilters(false, 6)(l).(pageFilters)
+	link := func(name string) choice { return choice{Label: name, URL: "#"} }
+	out.Who = &whoMenu{
+		Summary: "Payments", Active: true,
+		Groups: []whoGroup{
+			{Choices: []choice{link(l.T(ownName)), link(l.T("Everyone you see"))}},
+			{Label: l.T("Teams"), Choices: []choice{{Label: "Payments", URL: "#", Current: true}}},
+			{Label: l.T("People"), Choices: []choice{link("Ines Duarte"), {Label: "Kenji Watanabe", URL: "#", Note: l.T("Usage only")}}},
+		},
+	}
+	return out
 }
 
 func sampleFilters(on bool, projects int) func(*i18n.Locale) any {

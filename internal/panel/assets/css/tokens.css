@@ -559,7 +559,7 @@
   --half: color-mix(in oklab, var(--bg-elev-1) 48%, var(--bg));
 }
 
-:is(.sheet, .day, .pop, .form, .gate-box, .cal, #side-panel) {
+:is(.sheet, .day, .pop, .form, .cal, #side-panel) {
   --btn: var(--bg-elev-2);
   --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
   --hover: var(--bg-elev-2);

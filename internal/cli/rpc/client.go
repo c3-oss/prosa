@@ -129,6 +129,11 @@ func Auth(server string) prosav1connect.AuthServiceClient {
 	return prosav1connect.NewAuthServiceClient(httpClient(""), NormalizeServerURL(server))
 }
 
+// AuthAs is Auth for a device that has logged in.
+func AuthAs(server, token string) prosav1connect.AuthServiceClient {
+	return prosav1connect.NewAuthServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
 // Sessions / Devices clients pull token from the loaded auth file. If
 // the file is missing the caller gets an error so the command can
 // suggest `prosa login`.
@@ -151,6 +156,9 @@ func ConnectError(err error) string {
 	}
 	var ce *connect.Error
 	if errors.As(err, &ce) {
+		if ce.Code() == connect.CodeUnauthenticated {
+			return ce.Message() + ", run `prosa login --server <URL>` again"
+		}
 		return ce.Message()
 	}
 	return err.Error()

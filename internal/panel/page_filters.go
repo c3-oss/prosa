@@ -42,6 +42,7 @@ type pageFilters struct {
 	Hidden  []hiddenField
 	Active  []activeFilter
 	Clear   string
+	Who     *whoMenu // nil when there is nobody else
 }
 
 var windowTitles = map[string]string{
@@ -64,7 +65,7 @@ var filterParams = []string{"agent", "project", "profile", "device", "device_nam
 
 func newPageFilters(r *http.Request, action, last string, active []activeFilter, defaultLast string, menus ...filterMenu) pageFilters {
 	l, q := langOf(r), stripQuery(r.URL.Query(), "page", "session", "day", "year")
-	pf := pageFilters{Action: action, Window: windowTitle(l, last)}
+	pf := pageFilters{Action: action, Window: windowTitle(l, last), Who: newWhoMenu(r, action, q)}
 	for _, m := range menus {
 		if len(m.Options) > 1 || m.Active { // one option filters nothing
 			pf.Menus = append(pf.Menus, m)

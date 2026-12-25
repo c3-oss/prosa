@@ -179,6 +179,8 @@ type sessionLine struct {
 	Plain              bool
 	Kinds              []string
 	Subagents          int64
+	Person             string // on pages about others
+	Hidden             bool   // only its figures show
 	Agent, Device      string
 	Mark               template.HTML
 	Length             string
@@ -189,13 +191,25 @@ type sessionLine struct {
 	at                 time.Time
 }
 
+// title is the first prompt, where the viewer may read it.
+func (f *fact) title(l *i18n.Locale) (title string, plain bool) {
+	if f.S.GetFiguresOnly() {
+		return l.T("Usage only"), false
+	}
+	return promptTitle(l, f.Prompt)
+}
+
 // newSessionLine is a session with its subagents: their number, and what they
 // used.
 func newSessionLine(l *i18n.Locale, f *fact, url string) sessionLine {
-	title, plain := promptTitle(l, f.Prompt)
+	title, plain := f.title(l)
 	s := sessionLine{
 		ID: f.ID, URL: url, When: clock(l, f.Start), WhenFull: stampSeconds(l, f.Start), Title: title, Full: f.Prompt, Plain: plain,
 		Kinds: f.Kinds, Subagents: f.Subs.Count, Agent: displayAgent(f.Agent), Mark: agentMark(f.Agent), Length: l.Length(f.End.Sub(f.Start)), at: f.Start,
+		Person: whoseName(l, f.Who),
+	}
+	if f.S.GetFiguresOnly() {
+		s.URL, s.Hidden = "", true
 	}
 	tokens, cost := f.whole()
 	s.use(l, tokens, cost)

@@ -51,6 +51,10 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("open s3: %w", err)
 	}
 
+	return build(cfg, pool, obj), nil
+}
+
+func build(cfg Config, pool *pgxpool.Pool, obj *storage.ObjectStore) *Server {
 	s := &Server{cfg: cfg, pool: pool, obj: obj, mux: http.NewServeMux()}
 	authSvc := auth.New(pool, cfg.AdminToken, cfg.PanelBaseURL)
 
@@ -70,9 +74,10 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerDevices(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
-	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken)
+	s.registerOrganizations(authed...)
+	s.events = handlers.NewSSEHandler(authSvc)
 	s.mux.Handle("/sse/events", s.events)
-	return s, nil
+	return s
 }
 
 // Close releases backing resources. Idempotent.
@@ -107,6 +112,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
+	go handlers.Removals{Pool: s.pool, Obj: s.obj}.Run(ctx)
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
@@ -147,6 +153,12 @@ func (s *Server) registerAnalytics(opts ...connect.HandlerOption) {
 func (s *Server) registerPreferences(opts ...connect.HandlerOption) {
 	h := handlers.NewPreferencesHandler(s.pool)
 	path, handler := prosav1connect.NewPreferencesServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerOrganizations(opts ...connect.HandlerOption) {
+	h := handlers.NewOrganizationsHandler(s.pool, s.obj)
+	path, handler := prosav1connect.NewOrganizationsServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }
 

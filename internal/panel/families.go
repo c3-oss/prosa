@@ -145,7 +145,7 @@ func (p *Panel) familiesFor(r *http.Request, regions []string) *families {
 	}
 	changed := false
 	if len(fam.tones) == 0 {
-		ranked := p.index.regionRank()
+		ranked := p.memory(r.Context()).index.regionRank()
 		names := make([]string, 0, len(ranked)+len(regions))
 		for _, rs := range ranked {
 			names = append(names, rs.Name)

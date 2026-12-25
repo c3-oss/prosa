@@ -31,9 +31,10 @@ async function read(path) {
   if (res.status !== 200) throw new Error(`${path} answers with the status ${res.status}.`);
   return res.text();
 }
-const login = await read('/login');
+const login = await read('/login?switch=1');
 const csrf = login.match(/name="csrf" value="([^"]*)"/)?.[1] ?? '';
 await get('/dev-login', { method: 'POST', body: new URLSearchParams({ csrf }), headers: { origin: base } });
+await get('/?view=log'); // the first page names the organization in the cookie
 
 // A page keeps the window it was last opened with, so every address says one.
 let pages = [];
@@ -43,20 +44,28 @@ async function findPages() {
     if (!link) console.error(`${path} has no link to follow, so the page behind it is not measured.`);
     return link?.replaceAll('&amp;', '&');
   };
+  // Someone alone has no pages about others.
+  const settings = await read('/settings');
+  const shared = settings.includes('href="/settings/access"');
+  const inOne = settings.includes('href="/settings/general"');
+  const people = shared ? ['/settings/privacy', '/settings/teams', '/settings/teams/new', '/settings/access', '/settings/activity', '/?view=log&last=30d&who=everyone', '/sessions?last=30d&who=everyone', '/projects?last=30d&who=everyone', '/insights?last=30d&who=everyone', '/insights/issues?last=30d&who=everyone'] : [];
   pages = [
-    '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
+    '/login', '/login?switch=1', '/join/none', '/welcome/computer', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
     ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
     '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
+    ...inOne ? ['/settings/general', '/settings/general/new', '/settings/general/rename', '/settings/members', '/settings/members/invite', '/settings/members/former', '/settings/account/name', '/welcome/people'] : [],
+    shared && await first('/settings/teams', /href="(\/settings\/teams\/(?!new)[^"]+)"/),
+    ...people,
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
 }
-// The pages that answer with an error, and those without the shape of the panel.
-const statuses = { '/nowhere': 404 };
-const plain = /^\/(login|cli\/authorize)/;
+// The pages that answer with an error, and those that nobody has chosen a shape for.
+const statuses = { '/nowhere': 404, '/join/none': 404 };
+const plain = /^\/login/;
 
 // --- what is measured, in the page --------------------------------------------------
 function measure(wide) {
@@ -69,7 +78,7 @@ function measure(wide) {
   };
   const say = (kind, el, text) => found.push({ kind, where: name(el), text: (text ?? el.textContent).trim().replace(/\s+/g, ' ').slice(0, 70) });
   // What people wrote may be cut, with the whole of it a click away.
-  const written = '.cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name';
+  const written = '.switcher .menu-value, .cal-date, .cal-bar, .line-title, .feed-title, .plate, .bubble, .tool-entry, [title], .blk, .tile, .menu-option, .mono, pre, code, .bars-name, .legend, .day-place, td, .cal-tile, .map-region, .branch-name';
 
   if (root.scrollWidth > wide) {
     const past = [...document.body.querySelectorAll('*')].filter(el => shown(el) && el.getBoundingClientRect().right > wide + 1);
@@ -90,8 +99,9 @@ function measure(wide) {
     return out;
   };
   const margin = Math.min(...[...document.querySelectorAll('.top .brand, h1')].map(el => el.getBoundingClientRect().left)); // of the page
+  // Whose session it is has a line of its own on a phone.
   for (const row of document.querySelectorAll('.line-meta, .cal-date-head > span')) {
-    const parts = [...row.children].map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
+    const parts = [...row.children].filter(el => !el.matches('.line-person')).map(el => [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1)).filter(rects => rects.length);
     const middles = parts.flat().map(r => r.top + r.height / 2);
     if (shown(row) && Math.max(...middles) - Math.min(...middles) > 8) say('breaks its row', row);
   }
@@ -116,14 +126,15 @@ function measure(wide) {
     const box = range.getBoundingClientRect();
     const { clip, scrolls, layer } = around(el);
     if (clip) {
+      if (getComputedStyle(clip).clipPath === 'inset(50%)') continue; // for screen readers
       const edge = clip.getBoundingClientRect();
       if (box.left >= edge.right || box.top >= edge.bottom || box.bottom <= edge.top || box.right <= edge.left) continue; // folded away
       if ((box.right > edge.right + 1.5 || box.left < edge.left - 1.5 || box.bottom > edge.bottom + 4) && !el.closest(written)) say('cut', el);
     } else if (!scrolls && (box.right > wide + 1 || !layer && box.left < margin - 1.5)) say('outside', el);
-    const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
+    const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind, li > time');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
-      if (lines.size > 1 && !button.matches('th, .gate-box .btn')) say('wrapped', button);
+      if (lines.size > 1 && !button.matches('th, .door-actions .btn, .door-people .btn')) say('wrapped', button);
       const edge = button.getBoundingClientRect();
       if (!clip && (box.right > edge.right + 1 || box.left < edge.left - 1)) say('leaves its box', button);
     }
@@ -256,13 +267,13 @@ async function openTab() {
   return async () => { for (let job = work.shift(); job; job = work.shift()) {
     if (job.lang !== last) await open('about:blank'); // an open page would reload itself
     last = job.lang;
-    if (job.page === '/login') await say('Network.clearBrowserCookies');
-    for (const [name, value] of [...(job.page === '/login' ? [] : jar), ['prosa_panel_lang', job.lang]]) await say('Network.setCookie', { name, value, url: base });
+    if (job.page.startsWith('/login')) await say('Network.clearBrowserCookies');
+    for (const [name, value] of [...(job.page.startsWith('/login') ? [] : jar), ['prosa_panel_lang', job.lang]]) await say('Network.setCookie', { name, value, url: base });
     await say('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     const began = Date.now();
     await open(base + job.page);
     const seen = await run(`({ status: performance.getEntriesByType('navigation')[0].responseStatus, address: location.pathname + location.search, lang: document.documentElement.lang, shape: document.documentElement.dataset.shape })`);
-    const wanted = { status: statuses[job.page] ?? 200, address: job.page, lang: job.lang, shape: plain.test(job.page) ? undefined : shape };
+    const wanted = { status: statuses[job.page] ?? 200, address: job.page, lang: job.lang, shape: plain.test(job.page) ? 'sharp' : shape };
     for (const what in wanted) if (seen[what] !== wanted[what]) throw new Error(`${job.page} in ${job.lang}: the ${what} is ${seen[what]}, not ${wanted[what]}`);
     await run('document.fonts.ready.then(() => 1)');
     const ready = Date.now();

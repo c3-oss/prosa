@@ -15,61 +15,57 @@ import (
 )
 
 func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
 	out := &prosav1.GetResponse{}
-	err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) (err error) {
-		out.Session, err = scanSessionRow(tx.QueryRow(ctx, `
-			SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-			       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-			       s.raw_uri, s.raw_hash, s.raw_size,
-			       s.parent_session_id, s.profile,
-			       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-			       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) (err error) {
+		out.Session, err = scanSessionRow(db.QueryRow(ctx, `
+			SELECT `+sessionColumns+`
 			FROM sessions s
 			LEFT JOIN session_usage su ON su.session_id = s.id
-			WHERE s.id = $1
+			WHERE s.id = $1 AND s.readable
 		`, req.Msg.Id))
 		if err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
+		if err := attachSessionKinds(ctx, db, []*prosav1.Session{out.Session}); err != nil {
 			return err
 		}
-		if err := attachSessionCosts(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
+		if err := attachSessionCosts(ctx, db, []*prosav1.Session{out.Session}); err != nil {
 			return err
 		}
-		if out.TotalTurns, out.MessageTurns, err = selectTurnCounts(ctx, tx, req.Msg.Id); err != nil {
+		if out.TotalTurns, out.MessageTurns, err = selectTurnCounts(ctx, db, req.Msg.Id); err != nil {
 			return err
 		}
 		window := turnWindow{limit: req.Msg.TurnLimit, offset: req.Msg.TurnOffset, tail: req.Msg.TurnTail, total: out.TotalTurns}
-		if out.Turns, err = selectTurns(ctx, tx, req.Msg.Id, window); err != nil {
+		if out.Turns, err = selectTurns(ctx, db, req.Msg.Id, window); err != nil {
 			return err
 		}
-		out.Tools, err = selectTools(ctx, tx, req.Msg.Id)
-		return err
+		if out.Tools, err = selectTools(ctx, db, req.Msg.Id); err != nil {
+			return err
+		}
+		return db.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM sessions o WHERE o.id = s.parent_session_id AND o.readable),
+			       NOT EXISTS (SELECT 1 FROM sessions o WHERE `+startedBy+`)
+			       OR EXISTS (WITH RECURSIVE above AS (
+			           SELECT s.parent_session_id AS id
+			           UNION
+			           SELECT o.parent_session_id FROM sessions o JOIN above ON o.id = above.id WHERE o.person_id = s.person_id
+			       ) SELECT 1 FROM above WHERE above.id = s.id)
+			FROM sessions s WHERE s.id = $1`, req.Msg.Id).Scan(&out.ParentHere, &out.BeginsFamily)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
+		return nil, noSession(req.Msg.Id)
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }
 
 func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[prosav1.ManifestRequest]) (*connect.Response[prosav1.ManifestResponse], error) {
-	deviceID, ok := auth.DeviceFromContext(ctx)
-	if !ok {
-		// Manifest is a device-scoped reconcile primitive; owner callers
-		// (panel) have no meaningful device to scope to.
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device context"))
-	}
+	caller := auth.CallerFrom(ctx)
 	limit := req.Msg.Limit
 	if limit <= 0 {
 		limit = 1000
@@ -77,19 +73,26 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	if limit > 5000 {
 		limit = 5000
 	}
+	if len(req.Msg.AskIds) > 0 {
+		return h.takenByOthers(ctx, caller, req.Msg.AskIds)
+	}
 
 	rows, err := h.Pool.Query(
 		ctx, `
 		SELECT s.id,
 		       COALESCE(ss.last_hash, ''),
 		       COALESCE(ss.last_synced_at, to_timestamp(0)),
-		       COALESCE(ss.projection_version, 0)
+		       COALESCE(ss.projection_version, 0),
+		       s.organization_id <> $5
 		FROM sessions s
-		LEFT JOIN sync_state ss ON ss.session_id = s.id
-		WHERE s.device_id = $1 AND s.id > $2
+		LEFT JOIN sync_state ss ON ss.session_id = s.id AND s.organization_id = $5
+		WHERE s.person_id = $4 AND s.id > $2 AND s.device_id IN (
+			SELECT other.id FROM devices d JOIN devices other ON other.machine_id = d.machine_id AND other.person_id = d.person_id
+			WHERE d.id = $1
+		)
 		ORDER BY s.id ASC
 		LIMIT $3
-	`, deviceID, req.Msg.AfterId, limit,
+	`, caller.Device, req.Msg.AfterId, limit, caller.Person, caller.Organization,
 	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("manifest query: %w", err))
@@ -102,8 +105,9 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			id, hash string
 			synced   time.Time
 			version  int32
+			away     bool
 		)
-		if err := rows.Scan(&id, &hash, &synced, &version); err != nil {
+		if err := rows.Scan(&id, &hash, &synced, &version, &away); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
@@ -111,6 +115,7 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 			RawHash:           hash,
 			LastSyncedAt:      timestamppb.New(synced),
 			ProjectionVersion: version,
+			Elsewhere:         away,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -124,37 +129,44 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	return connect.NewResponse(out), nil
 }
 
+// takenByOthers names the sessions, of those a device has, that are here from
+// another login. It cannot send them, and need not try. To ask tells it no more
+// than to push one, which is refused.
+func (h *SessionsHandler) takenByOthers(ctx context.Context, caller auth.Caller, ids []string) (*connect.Response[prosav1.ManifestResponse], error) {
+	if len(ids) > 5000 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("more than 5000 ask_ids"))
+	}
+	entries, err := collect(ctx, h.Pool, func(row pgx.CollectableRow) (*prosav1.ManifestEntry, error) {
+		e := &prosav1.ManifestEntry{Elsewhere: true}
+		return e, row.Scan(&e.Id)
+	}, `
+		SELECT s.id
+		FROM sessions s
+		WHERE s.id = ANY($1) AND (s.person_id <> $2 OR s.organization_id <> $3)
+		ORDER BY s.id`, ids, caller.Person, caller.Organization)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("manifest of others: %w", err))
+	}
+	return connect.NewResponse(&prosav1.ManifestResponse{Entries: entries}), nil
+}
+
 // ListChildren returns every session whose parent_session_id matches
 // the request id, ordered started_at ASC so the panel can render them
 // in spawn order.
 func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request[prosav1.ListChildrenRequest]) (*connect.Response[prosav1.ListChildrenResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.ParentId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("parent_id"))
 	}
 
-	conds := []string{"s.parent_session_id = $1"}
-	args := []any{req.Msg.ParentId}
-
-	q := fmt.Sprintf(`
-		SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens
-		FROM sessions s
-		LEFT JOIN session_usage su ON su.session_id = s.id
-		WHERE %s
-		ORDER BY s.started_at ASC
-	`, joinAnd(conds))
-
 	out := &prosav1.ListChildrenResponse{}
-	err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, q, args...)
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) error {
+		rows, err := db.Query(ctx, `
+			SELECT `+sessionColumns+`
+			FROM sessions s
+			LEFT JOIN session_usage su ON su.session_id = s.id
+			WHERE s.parent_session_id = $1
+			  AND NOT EXISTS (SELECT 1 FROM sessions p WHERE p.id = $1 AND p.person_id <> s.person_id)
+			ORDER BY s.started_at ASC`, req.Msg.ParentId)
 		if err != nil {
 			return err
 		}
@@ -169,13 +181,13 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+		if err := attachSessionKinds(ctx, db, out.Sessions); err != nil {
 			return err
 		}
-		return attachSessionCosts(ctx, tx, out.Sessions)
+		return attachSessionCosts(ctx, db, out.Sessions)
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -191,10 +203,11 @@ func attachChildCounts(ctx context.Context, db querier, parents []*prosav1.Sessi
 		byID[parent.Id] = parent
 	}
 	rows, err := db.Query(ctx, `
-		SELECT parent_session_id, COUNT(*)
-		FROM sessions
-		WHERE parent_session_id = ANY($1)
-		GROUP BY parent_session_id`, ids)
+		SELECT p.id, COUNT(*)
+		FROM sessions s
+		JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id
+		WHERE p.id = ANY($1)
+		GROUP BY p.id`, ids)
 	if err != nil {
 		return fmt.Errorf("count subagents: %w", err)
 	}

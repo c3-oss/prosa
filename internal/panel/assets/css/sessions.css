@@ -73,6 +73,12 @@
   }
 }
 
+@container feed (min-width: 861px) and (max-width: 1060px) {
+  .feed:has(.line-person) .feed-by-device {
+    display: block;
+  }
+}
+
 .line-heads {
   position: sticky;
   z-index: 3;

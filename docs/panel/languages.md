@@ -40,6 +40,12 @@ follows the browser.
 sentence in the owner's language and keeps the original folded under "What the
 panel got", where it can be copied into a search or a bug report.
 
+A change to an organization that is refused needs more than a code: "There is
+already a team called Payments." The server sends that sentence and, apart from
+it, the text with its places and the values for them (`Refusal` in
+`organizations.proto`). The panel translates the text and fills it in. A panel
+that does not have the text yet shows the sentence in English.
+
 ---
 
 ## Which language a page is in
@@ -89,6 +95,12 @@ The English text is the key. A template reads as the page does:
   and other languages have another order.
 - A value never adds markup, and a link leads inside prosa or to a web page.
 
+- A page can be about the sessions of someone else, or of everyone. There "your
+  sessions" would be wrong, and a possessive built around a name does not work in
+  every language, so such a page says "the sessions". `ofOthers` in
+  `internal/panel/who.go` pairs each sentence with its sibling. A new text that
+  says "you" or "your" about work goes there too.
+
 Translations are in `Words` of `internal/i18n/pt_br.go` and `es_es.go`, in the
 order of the pages. A text without a translation shows in English.
 
@@ -136,6 +148,15 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | fan-out | subagentes por sessão | subagentes por sesión |
 | punch card | a semana, hora a hora | la semana, hora a hora |
 | left open | deixada aberta; "em aberto" beside a name | abierta; "sin cerrar" beside a name |
+| organization | organização | organización |
+| team | equipe | equipo |
+| people | pessoas | personas |
+| owner | responsável | responsable |
+| admin, member | admin, membro | admin, miembro |
+| role | papel | rol |
+| Usage only | Só o uso | Solo el uso |
+| Full sessions | Sessões completas | Sesiones completas |
+| Private (a session) | Privada | Privada |
 | app token | token de acesso | token de acceso |
 | appearance | aparência | apariencia |
 | account | conta | cuenta |
@@ -198,6 +219,8 @@ language, at 320, 360, 390, 768, 1024 and 1440 px and in both shapes, and lists
 what is clipped, squeezed, wrapped, on top of something else, out of its row or
 wider than the screen. It needs Chrome and a panel with the [dev
 login](../architecture/panel.md#dev-login-development), and takes about a minute.
+When that login is in an organization with others, the pages about them and the
+lists with everyone's sessions are measured too.
 It changes the settings of that login while it runs and puts them back. The form
 that authorizes a device needs a device that asks, so look at that one yourself:
 the check only sees the page of a request that expired.

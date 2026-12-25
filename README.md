@@ -88,12 +88,15 @@ prosa is a local-first, offline-friendly work log. Three small Go binaries
 share one module and one typed contract:
 
 - **`prosa`** — the CLI you actually use. Reads the local store by default.
-- **`prosa-server`** — a thin personal API server (Postgres + S3-compatible
-  object storage) for the cross-device view.
+- **`prosa-server`** — a thin API server (Postgres + S3-compatible object
+  storage) for the cross-device view, for one person or for organizations with
+  teams.
 - **`prosa-panel`** — a server-rendered web panel that talks to the server.
 
 It is **not** a chat manager, a residential TUI, an analytics warehouse, or a
-multi-user SaaS. The shape and the boundaries live in [`INTENT.md`](INTENT.md);
+way to watch people: a session is its person's, and
+[the rules of who sees what](docs/architecture/access.md) are for everyone to
+read. The shape and the boundaries live in [`INTENT.md`](INTENT.md);
 read that file before proposing anything substantial.
 
 

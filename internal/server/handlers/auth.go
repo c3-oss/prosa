@@ -5,9 +5,9 @@ package handlers
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect"
-	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
@@ -60,9 +60,6 @@ func (h *AuthHandler) ExchangeCode(ctx context.Context, req *connect.Request[pro
 }
 
 func (h *AuthHandler) GetLoginRequest(ctx context.Context, req *connect.Request[prosav1.GetLoginRequestRequest]) (*connect.Response[prosav1.GetLoginRequestResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, missingFields("authorization"))
-	}
 	if req.Msg.RequestId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("request_id"))
 	}
@@ -82,13 +79,13 @@ func (h *AuthHandler) GetLoginRequest(ctx context.Context, req *connect.Request[
 }
 
 func (h *AuthHandler) ApproveLogin(ctx context.Context, req *connect.Request[prosav1.ApproveLoginRequest]) (*connect.Response[prosav1.ApproveLoginResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, missingFields("authorization"))
-	}
 	if req.Msg.RequestId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("request_id"))
 	}
-	res, err := h.Svc.Approve(ctx, req.Msg.RequestId)
+	if !slices.Contains([]string{"", auth.KeepEarlier, auth.ShareEarlier}, req.Msg.Earlier) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`earlier must be "keep" or "share"`))
+	}
+	res, err := h.Svc.Approve(ctx, auth.CallerFrom(ctx), req.Msg.RequestId, req.Msg.Earlier)
 	if err != nil {
 		return nil, connect.NewError(connect.CodePermissionDenied, err)
 	}
@@ -100,24 +97,27 @@ func (h *AuthHandler) ApproveLogin(ctx context.Context, req *connect.Request[pro
 }
 
 func (h *AuthHandler) Whoami(ctx context.Context, _ *connect.Request[prosav1.WhoamiRequest]) (*connect.Response[prosav1.WhoamiResponse], error) {
-	deviceID, ok := auth.DeviceFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, missingFields("authorization"))
-	}
-	var hostname, friendly string
-	err := h.Svc.Pool.QueryRow(
-		ctx,
-		`SELECT hostname, friendly_name FROM devices WHERE id = $1`, deviceID,
-	).Scan(&hostname, &friendly)
+	caller := auth.CallerFrom(ctx)
+	out := &prosav1.WhoamiResponse{DeviceId: caller.Device}
+	var organization, name, email string
+	var alone bool
+	err := h.Svc.Pool.QueryRow(ctx, `
+		SELECT d.hostname, d.friendly_name, o.name, p.name,
+		       `+addressIn("o.id", "p.id")+`,
+		       NOT EXISTS (SELECT 1 FROM people q WHERE q.id <> p.id)
+		       AND NOT EXISTS (SELECT 1 FROM organization_people op WHERE op.person_id = p.id AND op.organization_id <> o.id AND op.left_at IS NULL)
+		FROM devices d
+		JOIN organizations o ON o.id = d.organization_id
+		JOIN people p ON p.id = d.person_id
+		WHERE d.id = $1`, caller.Device).Scan(&out.Hostname, &out.FriendlyName, &organization, &name, &email, &alone)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, connect.NewError(connect.CodeUnauthenticated, missingFields("device row"))
-		}
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&prosav1.WhoamiResponse{
-		DeviceId:     deviceID,
-		Hostname:     hostname,
-		FriendlyName: friendly,
-	}), nil
+	if !alone {
+		out.Organization, out.Person = organization, auth.NameOf(name, email)
+		if email != "" {
+			out.Person += " (" + email + ")"
+		}
+	}
+	return connect.NewResponse(out), nil
 }

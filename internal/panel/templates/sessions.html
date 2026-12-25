@@ -4,14 +4,15 @@
 
 {{define "content"}}
   <section class="feed" aria-label="{{t "Sessions"}}">
-    {{with .Notice}}<p class="notice is-bad" id="missing-session" role="alert">{{.}}</p>{{end}}
+    {{with .Notice}}<div class="notice is-bad" id="missing-session" role="alert">{{.}}
+      {{with $.GoTo}}<form method="post" action="/organization"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.URL}}"><button class="btn" type="submit" name="organization" value="{{.Value}}">{{.Label}}</button></form>{{end}}</div>{{end}}
     <header class="head feed-head">
       <div class="head-line">
         <h1>{{if .Q}}{{n .TotalCount "{n} match for “{query}”|{n} matches for “{query}”" "query" .Q}}{{else}}{{n .TotalCount "{n} session|{n} sessions"}}{{end}}{{if .Place}} {{.Where}}{{end}}</h1>
         <button class="btn feed-toggle" type="button" aria-expanded="false">{{t "Filter and sort"}}</button>
         {{if .Place}}<a class="btn" href="{{.PlaceURL}}">{{t "Open project page"}}</a>{{end}}
         {{if and .Subagents .Sessions}}<p class="note">{{rich "{subagents} not listed. [List them too]({url})" "subagents" .Subagents "url" .SubagentsURL}}</p>{{end}}
-        {{if .GroupURL}}<p class="note">{{rich "Subagents are listed too. [Only sessions you started]({url})" "url" .GroupURL}}</p>{{end}}
+        {{if .GroupURL}}<p class="note">{{if .Own}}{{rich "Subagents are listed too. [Only sessions you started]({url})" "url" .GroupURL}}{{else}}{{rich "Subagents are listed too. [Only sessions a person started]({url})" "url" .GroupURL}}{{end}}</p>{{end}}
         {{with .DeviceHead}}<p class="note feed-by-device"><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t "Sort by device"}}{{with .Title}}<span class="sr-only">, {{.}}</span>{{end}}</a>{{template "sort-arrow" .Arrow}}</p>{{end}}
         <form class="search" method="get" action="/sessions" role="search">
           <span class="has-key"><input class="input" id="search" type="search" name="q" value="{{.Q}}"
@@ -31,12 +32,13 @@
           <div class="feed-day"><h2>{{.Day}}</h2>{{with .DayCount}}<span>{{.}}</span>{{end}}</div>
           {{$lastDay = .Day}}
         {{end}}
-        <a class="feed-row line{{if .Open}} is-open{{end}}" href="{{.URL}}"
+        {{if .Hidden}}<div class="feed-row line">{{template "session-cells" .}}</div>
+        {{else}}<a class="feed-row line{{if .Open}} is-open{{end}}" href="{{.URL}}"
            hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}"
-           title="{{.Full}}">{{template "session-cells" .}}</a>
+           title="{{.Full}}">{{template "session-cells" .}}</a>{{end}}
       {{else}}
         <div class="empty empty-page">
-          {{if .Q}}{{t "No session mentions “{query}” with these filters." "query" .Q}}{{else if .Subagents}}{{rich "You started no sessions with these filters. [See {subagents}]({url})" "subagents" .Subagents "url" .SubagentsURL}}{{else}}{{t "No sessions match these filters."}}{{end}}
+          {{if and .Q .Unread}}{{t "No session that you can read mentions “{query}” with these filters." "query" .Q}}{{else if .Q}}{{t "No session mentions “{query}” with these filters." "query" .Q}}{{else if and .Subagents (not .Own)}}{{rich "No person started a session with these filters. [See {subagents}]({url})" "subagents" .Subagents "url" .SubagentsURL}}{{else if .Subagents}}{{rich "You started no sessions with these filters. [See {subagents}]({url})" "subagents" .Subagents "url" .SubagentsURL}}{{else}}{{t "No sessions match these filters."}}{{end}}
           {{with .Filters}}{{if .Clear}}<a href="{{.Clear}}">{{t "Clear all filters"}}</a>{{end}}{{end}}
         </div>
       {{end}}

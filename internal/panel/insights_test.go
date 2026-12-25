@@ -189,24 +189,24 @@ func TestReportsShareOneRequest(t *testing.T) {
 	}})
 	letGo := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(letGo)
-	p.reports = &reportCache{}
+	p.memory(ownerContext(t)).reports = &reportCache{}
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.AddDate(-1, 0, 0), now, nil, nil, nil, nil)
 
-	ctx, closePage := context.WithCancel(t.Context())
+	ctx, closePage := context.WithCancel(ownerContext(t))
 	errs := make(chan error, 3)
 	ask := func(ctx context.Context) { _, err := p.report(ctx, req); errs <- err }
 	go ask(ctx)
 	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
-	go ask(t.Context())
-	go ask(t.Context())
+	go ask(ownerContext(t))
+	go ask(ownerContext(t))
 	closePage()
 	require.ErrorIs(t, <-errs, context.Canceled, "a closed page stops waiting")
 	time.Sleep(50 * time.Millisecond) // the other two are waiting by now
 	letGo()
 	require.NoError(t, <-errs, "and leaves the request to the others")
 	require.NoError(t, <-errs)
-	_, err := p.report(t.Context(), req)
+	_, err := p.report(ownerContext(t), req)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), asked.Load())
 
@@ -229,24 +229,24 @@ func TestExpiredReportWaitsForTheRunningRefresh(t *testing.T) {
 	now := time.Now()
 	req := dashboardReportRequest("tools", now.Add(-12*time.Hour), now, nil, nil, nil, nil)
 	old := &cachedReport{resp: &prosav1.GetReportResponse{Headers: []string{"old"}}, at: now.Add(-14 * time.Minute), stale: staleAfter(req)}
-	p.reports = &reportCache{entries: map[string]*cachedReport{reportKey(req): old}}
+	p.memory(ownerContext(t)).reports = &reportCache{entries: map[string]*cachedReport{reportKey(req): old}}
 
-	got, err := p.report(t.Context(), req)
+	got, err := p.report(ownerContext(t), req)
 	require.NoError(t, err)
 	require.Equal(t, []string{"old"}, got.Headers)
 	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
 
-	p.reports.mu.Lock()
-	p.reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
-	p.reports.mu.Unlock()
+	p.memory(ownerContext(t)).reports.mu.Lock()
+	p.memory(ownerContext(t)).reports.entries[reportKey(req)] = &cachedReport{resp: old.resp, at: now.Add(-16 * time.Minute), stale: old.stale}
+	p.memory(ownerContext(t)).reports.mu.Unlock()
 	// It takes no answer while the refresh is held.
-	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	short, cancel := context.WithTimeout(ownerContext(t), 50*time.Millisecond)
 	defer cancel()
 	_, err = p.report(short, req)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	time.AfterFunc(20*time.Millisecond, letGo)
-	got, err = p.report(t.Context(), req)
+	got, err = p.report(ownerContext(t), req)
 	require.NoError(t, err)
 	require.Equal(t, []string{"TOOL", "USES", "SESSIONS"}, got.Headers)
 	require.Equal(t, int32(1), asked.Load())

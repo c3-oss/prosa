@@ -18,3 +18,42 @@
   </div>
 </div>
 {{end}}
+
+{{/* ticks are a few things to choose from, each with what it means. Dot is a ticks. */}}
+{{define "ticks"}}{{$t := .}}<fieldset class="ticks">
+  <legend>{{.Label}}</legend>
+  {{if .Long}}<input class="input input-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find"}}" data-find-in="#ticks-{{.Name}}" autocomplete="off">{{end}}
+  <div class="ticks-list{{if .Long}} is-long{{end}}" id="ticks-{{.Name}}">
+    {{range .Choices}}<label class="tick" data-find="{{.Label}} {{.Title}}">{{if $t.Many}}<input type="checkbox" name="{{$t.Name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{else}}<input type="radio" name="{{$t.Name}}" value="{{.Value}}"{{if .Current}} checked{{end}}>{{end}}<span>{{.Label}}{{with .Title}} <small>{{.}}</small>{{end}}</span></label>
+    {{end}}
+  </div>
+</fieldset>{{end}}
+
+{{/* level is the mark and the word of what is seen. Dot is anything with .Mark, .Icon
+     and .Word. */}}
+{{define "level"}}<span class="level-mark is-{{.Mark}}">{{.Icon}}</span><span>{{.Word}}</span>{{end}}
+
+{{/* level-cell is what one team sees of another. Its menu changes that at once,
+     through the form with the ID "set-access". Dot is a levelCell. */}}
+{{define "level-cell"}}{{if .Choices}}<details class="menu level-menu" data-popup>
+  <summary class="level is-{{.Mark}}" id="{{.ID}}" aria-label="{{.Title}}" title="{{.Title}}">{{.Icon}}{{if ne .Mark "none"}}<span>{{.Word}}</span>{{end}}</summary>
+  <div class="pop menu-pop">
+    <p>{{.Question}}</p>
+    {{range .Choices}}<button class="menu-option" type="submit" form="set-access" name="set" value="{{.Value}}"{{if .Current}} aria-pressed="true"{{end}}><span class="level-mark is-{{.Mark}}">{{.Icon}}</span><span><b>{{.Label}}</b><small>{{.About}}</small></span>{{if .Current}}{{template "i-check"}}{{end}}</button>
+    {{end}}
+  </div>
+</details>{{else}}<span class="level is-{{.Mark}}" title="{{.Title}}">{{.Icon}}{{if ne .Mark "none"}}<span aria-hidden="true">{{.Word}}</span>{{end}}<span class="sr-only">{{.Title}}</span></span>{{end}}{{end}}
+
+{{/* access-said is the last change, with the way back. Dot is an *accessSaid. */}}
+{{define "access-said"}}<div class="access-said" id="access-said" role="status">{{with .}}{{if .Wrong}}<p class="notice is-bad">{{.Wrong}}</p>{{else}}<p>{{.Text}}</p><button class="link-btn" type="submit" form="set-access" name="set" value="{{.Undo}}">{{t "Undo"}}</button>{{end}}{{end}}</div>{{end}}
+
+{{define "level-legend"}}<ul class="level-legend">
+  <li><span class="level-mark is-usage">{{template "i-usage"}}</span><span><b>{{t "Usage only"}}</b> {{t "When, how long, agent, model, project and cost"}}</span></li>
+  <li><span class="level-mark is-full">{{template "i-full"}}</span><span><b>{{t "Full sessions"}}</b> {{t "All of that and the whole conversation"}}</span></li>
+</ul>{{end}}
+
+{{/* set-access is the form of every level-cell on a page. Dot is (list csrf team), with
+     the team whose page it is. */}}
+{{define "set-access"}}<form id="set-access" method="post" action="/settings/access" hx-post="/settings/access" hx-target="#access" hx-select="#access" hx-select-oob="#access-said:innerHTML" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{index . 0}}">{{with index . 1}}<input type="hidden" name="team" value="{{.}}">{{end}}
+</form>{{end}}

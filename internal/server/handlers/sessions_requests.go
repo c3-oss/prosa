@@ -187,8 +187,10 @@ func attachGroupedCosts(ctx context.Context, db querier, parents []*prosav1.Sess
 		SELECT s.id, s.parent_session_id, s.model, s.started_at, su.session_id,
 		       COALESCE(su.total_tokens, 0), COALESCE(su.input_tokens, 0), COALESCE(su.output_tokens, 0),
 		       COALESCE(su.cached_tokens, 0), COALESCE(su.cache_read_tokens, 0), COALESCE(su.cache_creation_tokens, 0)
-		FROM sessions s LEFT JOIN session_usage su ON su.session_id = s.id
-		WHERE s.parent_session_id = ANY($1)
+		FROM sessions s
+		JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id
+		LEFT JOIN session_usage su ON su.session_id = s.id
+		WHERE p.id = ANY($1)
 		ORDER BY s.started_at, s.id`, ids)
 	if err != nil {
 		return fmt.Errorf("list subagent usage: %w", err)

@@ -84,7 +84,8 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sorts := projectSorts(l, q, sortKey)
-	measures := buildMeasures(l, "/projects", q, wf, scoped, scopedPrev, total, measure)
+	voice := viewerFrom(r.Context()).voice(l)
+	measures := buildMeasures(voice, "/projects", q, wf, scoped, scopedPrev, total, measure)
 	// The list below is the menu of projects.
 	wf.Filters.Menus = slices.DeleteFunc(wf.Filters.Menus, func(m filterMenu) bool { return m.Param == "project" && !m.Active })
 	p.render(w, r, "projects", map[string]any{
@@ -92,7 +93,7 @@ func (p *Panel) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"Nav":      "projects",
 		"CSRF":     p.csrfFromRequest(r),
 		"Filters":  wf.Filters,
-		"Headline": projectsHeadline(l, measure, places, regions, total, zoom, scopedPlaces, scoped.sum()),
+		"Headline": projectsHeadline(voice, measure, places, regions, total, zoom, scopedPlaces, scoped.sum()),
 		"Measures": measures,
 		"Measure":  measure,
 		"MapLabel": l.T(mapLabels[measure]),

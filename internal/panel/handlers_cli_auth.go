@@ -1,15 +1,18 @@
 package panel
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/i18n"
+	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
 // cliErrors say why a device was not let in.
@@ -17,6 +20,7 @@ var cliErrors = map[string]string{
 	"link":    i18n.Msg("This login link is incomplete."),
 	"expired": i18n.Msg("This login request expired or does not exist."),
 	"used":    i18n.Msg("This login request was already answered."),
+	"left":    i18n.Msg("You are no longer in that organization, so nothing was approved."),
 	"failed":  i18n.Msg("The prosa server did not authorize this device."),
 }
 
@@ -54,17 +58,29 @@ func (p *Panel) handleCliAuthorize(w http.ResponseWriter, r *http.Request) {
 	if len(fp) > 16 {
 		fp = fp[:8] + "…" + fp[len(fp)-8:]
 	}
-	problem := ""
-	if r.URL.Query().Get("approve_error") != "" {
-		problem = langOf(r).T(cliErrors["failed"])
+	l := langOf(r)
+	v := viewerFrom(r.Context())
+	var places []choice
+	shared := false
+	for _, o := range v.All {
+		shared = shared || o.Shared
+		places = append(places, choice{Value: o.Id, Label: v.nameOf(l, o), Current: o.Id == v.Organization.Id})
 	}
-	p.render(w, r, "cli_authorize", map[string]any{
+	if len(places) < 2 {
+		places = nil
+	}
+	problem := ""
+	if reason := r.URL.Query().Get("approve_error"); reason != "" {
+		problem = l.T(firstNonEmpty(cliErrors[reason], cliErrors["failed"]))
+	}
+	p.drawDoor(w, r, http.StatusOK, "authorize", l.T("Connect this computer?"), map[string]any{
+		"Places": places, "Organization": v.Organization.Id, "Shared": shared, "Email": v.Email, "Person": v.Person.Name, "Name": organizationName(l, v.Organization),
+		"Again":       "/cli/authorize?request_id=" + url.QueryEscape(requestID),
 		"Problem":     problem,
 		"RequestID":   requestID,
 		"Hostname":    msg.Hostname,
 		"Fingerprint": fp,
 		"ExpiresAt":   expires,
-		"CSRF":        p.csrfFromRequest(r),
 	})
 }
 
@@ -82,8 +98,13 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, "/cli/authorize", http.StatusSeeOther)
 		return
 	}
-	resp, err := p.clients.Auth.ApproveLogin(r.Context(),
-		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID}))
+	ctx, there := inOrganization(r.Context(), r.FormValue("organization"))
+	if !there {
+		http.Redirect(w, r, "/cli/authorize?request_id="+url.QueryEscape(requestID)+"&approve_error=left", http.StatusSeeOther)
+		return
+	}
+	resp, err := p.clients.Auth.ApproveLogin(ctx,
+		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, Earlier: r.FormValue("earlier")}))
 	if err != nil {
 		slog.Warn("approve login failed", "request_id", requestID, "err", err)
 		// The page looks the request up again, and so knows the reason.
@@ -115,6 +136,19 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, target.String(), http.StatusFound)
 }
 
+// inOrganization makes calls for the viewer in another organization of theirs, and
+// says whether they are in it. No ID is where they are.
+func inOrganization(ctx context.Context, id string) (context.Context, bool) {
+	v := viewerFrom(ctx)
+	if id == "" {
+		return ctx, true
+	}
+	if !slices.ContainsFunc(v.All, func(o *prosav1.Organization) bool { return o.Id == id }) {
+		return ctx, false
+	}
+	return rpc.WithViewer(ctx, rpc.Viewer{Email: v.Email, Organization: id}), true
+}
+
 // isLoopbackCallback mirrors the server's validateLoopbackRedirect: an
 // http loopback host (127.0.0.1 or localhost) with the /callback path.
 func isLoopbackCallback(u *url.URL) bool {
@@ -129,7 +163,7 @@ func isLoopbackCallback(u *url.URL) bool {
 }
 
 func (p *Panel) renderCliAuthorizeError(w http.ResponseWriter, r *http.Request, code string) {
-	p.render(w, r, "cli_authorize", map[string]any{
+	p.drawDoor(w, r, http.StatusOK, "authorize", langOf(r).T("This computer was not connected"), map[string]any{
 		"Error": langOf(r).T(cliErrors[code]),
 	})
 }

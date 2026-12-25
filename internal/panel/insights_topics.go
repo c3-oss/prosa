@@ -46,7 +46,7 @@ func (s *insightsScope) topDelegators(limit int) []sessionLine {
 	top := s.delegators()
 	out := make([]sessionLine, 0, limit)
 	for _, f := range top[:min(limit, len(top))] {
-		out = append(out, s.line(f, "/sessions?session="+url.QueryEscape(f.ID)))
+		out = append(out, s.line(f, withQuery("/sessions", url.Values{"session": {f.ID}}, "who", s.viewer.who())))
 	}
 	return out
 }
@@ -170,6 +170,9 @@ type toolsView struct {
 	Legend     []legendRow
 	Tools      []barRow
 	Kinds      sessionKindsView
+
+	ToolsNote, KindsNote string // what is listed
+	NoTools, NoKinds     string // why there are none
 }
 
 func (s *insightsScope) toolsTopic() toolsView {
@@ -179,6 +182,7 @@ func (s *insightsScope) toolsTopic() toolsView {
 	return toolsView{
 		Text: toolSentence(l, s.facts, tools), Step: tl.per(), Note: tl.note, Total: total,
 		Trend: trend, Legend: legend, Tools: tools, Kinds: buildSessionKinds(l, s.reports.kinds.GetRows()),
+		ToolsNote: readOnly(l, s.facts, mostUsed), KindsNote: readOnly(l, s.facts, specialKinds), NoTools: notShown(l, s.facts, noToolCalls), NoKinds: notShown(l, s.facts, noKinds),
 	}
 }
 
@@ -232,6 +236,9 @@ type issuesTopicView struct {
 	Text   template.HTML
 	Models []barRow
 	Before string // what the window before had
+	Note   string // what the models are ranked by
+	None   string // why nothing is flagged
+	Hidden bool   // none of the sessions can be read
 	Recent []sessionLine
 }
 
@@ -262,8 +269,9 @@ func (s *insightsScope) issuesTopic() issuesTopicView {
 	v := issuesTopicView{
 		issuesView: buildIssues(l, byModel, ran),
 		Models:     flaggedModels(l, byModel, 10),
+		Note:       readOnly(l, s.facts, flaggedNote), None: notShown(l, s.facts, noErrors), Hidden: unread(s.facts) == len(s.facts),
 	}
-	v.Text = issueSentence(l, v.issuesView, ran)
+	v.Text = issueSentence(l, v.issuesView, ran, s.facts)
 	// Zero means the server kept no text from back then, not a clean window.
 	if before := flaggedTotal(s.reports.errors.GetPreviousRows()); before > 0 {
 		v.Before = l.N(before, "{n} flagged {when}|{n} flagged {when} // sessions; when: in the 30 days before", "when", windowBefore(l, s.last))

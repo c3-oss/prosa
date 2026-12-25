@@ -127,7 +127,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 			})
 		}
 		if unconfirmed > 0 {
-			fmt.Fprintf(os.Stderr, "Nothing to prune. Unconfirmed sessions older than the window: %d; run `prosa sync` first.\n", unconfirmed)
+			fmt.Fprintf(os.Stderr, "Nothing to prune. Unconfirmed sessions older than the window: %d. Run `prosa sync` to send them. Those on the server under another login keep their files.\n", unconfirmed)
 			return nil
 		}
 		fmt.Fprintln(os.Stderr, "Nothing to prune.")

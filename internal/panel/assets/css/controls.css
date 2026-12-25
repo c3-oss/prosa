@@ -441,6 +441,34 @@ form > .problem {
   margin: 0 8px 4px 0;
 }
 
+.copy-link {
+  display: inline-block;
+}
+
+.copy-link .note {
+  margin: 4px 0 0;
+}
+
+/* Addresses that were invited, each with its link. */
+.invite-links li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 54px;
+  padding-block: 6px;
+}
+
+.invite-links li + li {
+  border-top: 1px solid var(--divider);
+}
+
+.invite-links div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .field {
   display: grid;
   gap: 5px;
@@ -708,7 +736,39 @@ form > .problem {
   cursor: pointer;
 }
 
-.menu-option:hover {
+a.menu-option {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+button.menu-option {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  text-align: left;
+}
+
+.menu-option small {
+  margin-left: auto;
+}
+
+.menu-option[aria-current] {
+  background: var(--text-1);
+  color: var(--bg-elev-1);
+}
+
+.menu-option[aria-current] small {
+  color: inherit;
+}
+
+.menu-group {
+  padding: 8px 8px 2px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.menu-option:not([aria-current]):hover {
   background: var(--hover);
 }
 
@@ -1229,6 +1289,10 @@ a.menu-option {
   font-weight: var(--w-medium);
 }
 
+.notice form {
+  margin-top: 8px;
+}
+
 .notice.is-bad {
   background: color-mix(in oklab, var(--danger) 10%, var(--bg-elev-1));
   color: var(--bad);
@@ -1266,6 +1330,10 @@ a.menu-option {
   .menus > * {
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .menus > .who {
+    flex-basis: 100%;
   }
 
   .menu > summary {
@@ -1306,6 +1374,11 @@ a.menu-option {
     max-width: none;
     padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
     border-width: 1px 0 0;
+  }
+
+  .row-menu > .menu-pop {
+    left: 0;
+    text-align: left;
   }
 
   .menu-list {
@@ -1354,7 +1427,7 @@ a.menu-option {
   }
 
   .form .btn-row .btn {
-    flex: 1;
+    flex: 1 0 auto;
     min-height: 44px;
   }
 

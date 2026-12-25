@@ -218,8 +218,8 @@ func modelSentence(l *i18n.Locale, models []modelUse) template.HTML {
 	)
 }
 
-// toolSentence names the busiest agents and the most used tool. Agents come
-// busiest first.
+// toolSentence names the busiest agents and the most used tool, of the sessions
+// that can be read. Agents come busiest first.
 func toolSentence(l *i18n.Locale, facts []*fact, tools []barRow) template.HTML {
 	agents, groups := splitFacts(facts, factAgent)
 	if len(agents) == 0 {
@@ -234,10 +234,17 @@ func toolSentence(l *i18n.Locale, facts []*fact, tools []barRow) template.HTML {
 	case len(agents) > 1:
 		out = l.Rich("*{first}* ran *{share}* of your sessions and *{second}* {next}.", "first", name(0), "share", share(0), "second", name(1), "next", share(1))
 	}
-	if len(tools) == 0 {
+	switch {
+	case unread(facts) == len(facts):
+		return sentences(out, l.Rich("Which tools they used is not part of the usage that you see."))
+	case len(tools) == 0:
 		return out
 	}
-	return sentences(out, l.RichN(tools[0].Count, "*{name}* was the most used tool, with {n} call.|*{name}* was the most used tool, with {n} calls.", "name", tools[0].Name))
+	most := i18n.Msg("*{name}* was the most used tool, with {n} call.|*{name}* was the most used tool, with {n} calls.")
+	if unread(facts) > 0 {
+		most = i18n.Msg("In the sessions you can read, *{name}* was the most used tool, with {n} call.|In the sessions you can read, *{name}* was the most used tool, with {n} calls.")
+	}
+	return sentences(out, l.RichN(tools[0].Count, most, "name", tools[0].Name))
 }
 
 // delegationSentence compares the share of tokens that subagents used with
@@ -259,11 +266,23 @@ func delegationSentence(l *i18n.Locale, children int64, share, before float64, l
 	return l.RichN(children, "Subagents used *{share} of your tokens* in {n} session, down from {before} {when}.|Subagents used *{share} of your tokens* in {n} sessions, down from {before} {when}. // when: in the 30 days before", args...)
 }
 
-func issueSentence(l *i18n.Locale, v issuesView, sessions int64) template.HTML {
-	if v.Flagged == 0 {
+// issueSentence is about the sessions that were checked, which are those that can
+// be read. hidden are the others of facts.
+func issueSentence(l *i18n.Locale, v issuesView, sessions int64, facts []*fact) template.HTML {
+	hidden := unread(facts)
+	switch {
+	case hidden > 0 && hidden == len(facts):
+		return l.Rich("You see only usage here, and that does not say if an agent mentioned an error.")
+	case v.Flagged == 0 && hidden > 0:
+		return l.Rich("No session that you can read mentions an error in this window.")
+	case v.Flagged == 0:
 		return l.Rich("No session mentions an error in this window.")
 	}
-	out := l.Rich("*{share} of your sessions* mention an error, {n} in all.", "share", l.Share(float64(v.Flagged), float64(sessions)), "n", v.Flagged)
+	share := i18n.Msg("*{share} of your sessions* mention an error, {n} in all.")
+	if hidden > 0 {
+		share = i18n.Msg("*{share} of the sessions you can read* mention an error, {n} in all.")
+	}
+	out := l.Rich(share, "share", l.Share(float64(v.Flagged), float64(sessions)), "n", v.Flagged)
 	if v.TopModelRaw == "" {
 		return out
 	}

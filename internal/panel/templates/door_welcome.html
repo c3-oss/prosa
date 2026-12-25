@@ -1,0 +1,13 @@
+{{define "task"}}
+{{template "stages" (list (t "First steps") .Stages)}}
+<h1>{{t "Name your organization"}}</h1>
+<p>{{t "Your company, your team or just you. It holds your sessions, and you can have others later."}}</p>
+<form class="door-form" method="post" action="/welcome">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+  {{template "form-field" .Name}}
+  <div class="door-actions">
+    <button class="btn btn-primary btn-large" type="submit">{{t "Continue"}}</button>
+    {{with .Back}}<a class="btn btn-quiet btn-large" href="{{.}}">{{t "Back to the invitation"}}</a>{{end}}
+  </div>
+</form>
+{{end}}

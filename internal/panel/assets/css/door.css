@@ -1,0 +1,382 @@
+/* The front door and the first steps: the task on the left, the land on the right. */
+.door {
+  display: grid;
+  grid-template-columns: 552px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.door-task {
+  --btn: var(--bg-elev-2);
+  --btn-hover: color-mix(in oklab, var(--bg-elev-2) 88%, var(--text-1));
+  --hover: var(--bg-elev-2);
+
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: 30px 56px 26px;
+  background: var(--bg-elev-1);
+}
+
+.door-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control);
+}
+
+.door-top .brand {
+  margin: 0;
+  font-size: 26px;
+}
+
+.door-top .btn {
+  margin-right: -14px;
+}
+
+.door-main {
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding-block: var(--space-3);
+}
+
+.door-main h1 {
+  overflow-wrap: anywhere;
+  font-size: var(--text-2xl);
+}
+
+.door-main h2 {
+  font-size: var(--text-md);
+}
+
+.door-main > p:not(.note, .notice) {
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+
+.door-main .note {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.door-main .btn-large {
+  gap: 10px;
+  min-height: 48px;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  white-space: normal;
+}
+
+.door-main .btn-large svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.door-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.door-title {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.door-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.door-form .field,
+.door-new .field {
+  width: 100%;
+}
+
+.door-form .input {
+  font-size: var(--text-base);
+}
+
+.door-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.door-agents li {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.door-agents .mark {
+  width: 15px;
+  height: 15px;
+  color: var(--text-1);
+}
+
+.door-languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.door-languages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.door-languages a[aria-current] {
+  color: var(--text-1);
+  font-weight: var(--w-bold);
+}
+
+/* Who will see the sessions of the one who joins. */
+.door-sees {
+  display: grid;
+  gap: 8px;
+}
+
+.door-sees ul {
+  padding: 4px 16px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-2);
+}
+
+.door-sees li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding-block: 6px;
+  font-size: var(--text-sm);
+}
+
+.door-sees li + li {
+  border-top: 1px solid var(--divider);
+}
+
+.door-sees li b {
+  flex: none;
+}
+
+/* The people of the development login. */
+.door-new {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.door-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+  width: 100%;
+}
+
+.door-people {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: 18px;
+  border-top: 1px solid var(--divider);
+}
+
+.door-people h2 {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.door-people ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 8px;
+  margin-inline: -8px;
+}
+
+.door-people .btn {
+  justify-content: start;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 8px;
+  text-align: left;
+  white-space: normal;
+}
+
+.door-people .btn > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.door-people .btn b {
+  color: var(--text-1);
+}
+
+.door-people .btn small {
+  display: block;
+}
+
+.door-people .btn[aria-current] {
+  background: var(--bg-elev-2);
+}
+
+.door-do {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.door-do li {
+  display: grid;
+  gap: 6px;
+}
+
+#computer {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.door-waits {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.door-waits i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: door-waits 1.6s var(--ease) infinite alternate;
+}
+
+.door-waits.is-done {
+  color: var(--text-1);
+  font-size: var(--text-md);
+}
+
+@keyframes door-waits {
+  to { opacity: 0.25; }
+}
+
+.door-map {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template: 1.5fr 1fr 0.9fr / 1.7fr 1fr 0.9fr;
+  height: 100dvh;
+}
+
+.door-tile {
+  overflow: hidden;
+  padding: 12px 14px;
+  border: solid var(--bg);
+  border-width: 0 var(--tile-gap) var(--tile-gap) 0;
+  border-radius: calc(var(--radius-tile) + var(--tile-gap));
+  background: var(--land) padding-box;
+  color: var(--text-1);
+}
+
+.door-tile b {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.door-tile:first-child {
+  grid-row: span 2;
+}
+
+.door-tile:first-child b {
+  font-size: 44px;
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .door-map {
+    grid-template: 2fr 1.4fr 1fr 1.2fr / 1fr;
+  }
+
+  .door-tile:first-child {
+    grid-row: auto;
+  }
+
+  .door-tile:first-child b {
+    font-size: 32px;
+  }
+
+  .door-tile:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@media (max-width: 1020px) {
+  .door {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+
+  .door-task {
+    padding-inline: 32px;
+  }
+}
+
+@media (max-width: 760px) {
+  .door {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 72px 1fr;
+  }
+
+  .door-task {
+    padding: 18px 20px 24px;
+  }
+
+  .door-main {
+    align-self: start;
+    padding-top: 3vh;
+  }
+
+  .door-main h1 {
+    font-size: 28px;
+  }
+
+  .door-map {
+    position: static;
+    order: -1;
+    grid-template: 1fr 1fr / 2.2fr 1fr 1.3fr 0.9fr;
+    height: auto;
+  }
+
+  .door-tile {
+    padding: 0;
+  }
+
+  .door-tile > :is(b, span),
+  .door-tile:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .door-pair,
+  .door-people ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door-waits i {
+    animation: none;
+  }
+}

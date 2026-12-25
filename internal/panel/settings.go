@@ -32,11 +32,43 @@ func settingsGroups() []settingsGroup {
 	return []settingsGroup{
 		{Label: i18n.Msg("You // the settings of one person"), Entries: []settingsEntry{
 			{ID: "appearance", Label: i18n.Msg("Appearance"), Icon: "look", Open: (*Panel).handleAppearance},
+			{ID: "privacy", Label: i18n.Msg("Privacy"), Icon: "eye", Shown: inSharedOne, Open: (*Panel).handlePrivacy, Below: map[string]settingsPage{
+				"keep": action(drawPrivacy, (*Panel).keepEarlier),
+			}},
 			{ID: "app-tokens", Label: i18n.Msg("App tokens"), Icon: "key", Open: (*Panel).handleAppTokens, Below: map[string]settingsPage{
 				"new":    (*Panel).handleNewAppToken,
 				"revoke": (*Panel).handleRevokeAppToken,
 			}},
-			{ID: "account", Label: i18n.Msg("Account"), Icon: "person", Open: (*Panel).handleAccount},
+			{ID: "account", Label: i18n.Msg("Account"), Icon: "person", Open: (*Panel).handleAccount, Below: map[string]settingsPage{
+				"name": formPage("account", yourNameForm, setYourName),
+			}},
+		}},
+		{Label: i18n.Msg("Organization"), Name: organizationTitle, Entries: []settingsEntry{
+			{ID: "general", Label: i18n.Msg("General // settings of an organization"), Icon: "org", Shown: inOrganizationNow, Open: (*Panel).handleGeneral, Below: map[string]settingsPage{
+				"rename": byManagers(formPage("general", renameForm, rename)),
+				"new":    formPage("general", newOrganizationForm, newOrganization),
+				"leave":  (*Panel).handleLeave,
+				"delete": formPage("general", deleteOrganizationForm, deleteOrganization),
+			}},
+			{ID: "members", Label: i18n.Msg("Members"), Icon: "people", Shown: inOrganizationNow, Open: (*Panel).handleMembers, Below: map[string]settingsPage{
+				"invite":          byManagers(formPage("members", inviteForm, invite)),
+				"cancel":          action(drawMembers, (*Panel).cancelInvitation),
+				"role":            byManagers(formPage("members", roleForm, changeRole)),
+				"teams":           byManagers(formPage("members", teamsForm, changeTeams)),
+				"remove":          action(drawMembers, (*Panel).removePerson),
+				"former":          (*Panel).handleFormer,
+				"delete-sessions": action(drawFormer, (*Panel).deleteSessions),
+			}},
+			{ID: "teams", Label: i18n.Msg("Teams"), Icon: "team", Shown: inSharedOne, Open: (*Panel).handleTeams, Below: map[string]settingsPage{
+				"new":         byManagers(formPage("teams", newTeamForm, newTeam)),
+				"{id}":        (*Panel).handleTeam,
+				"{id}/rename": byManagers(formPage("teams", renameTeamForm, renameTeam)),
+				"{id}/add":    byManagers(formPage("teams", addPeopleForm, addPeople)),
+				"remove":      action(drawTeam, (*Panel).removeFromTeam),
+				"delete":      action(drawTeams, (*Panel).deleteTeam),
+			}},
+			{ID: "access", Label: i18n.Msg("Access"), Icon: "lock", Shown: inSharedOne, Open: (*Panel).handleAccess},
+			{ID: "activity", Label: i18n.Msg("Activity"), Icon: "clock", Shown: inSharedOne, Open: (*Panel).handleActivity},
 		}},
 	}
 }

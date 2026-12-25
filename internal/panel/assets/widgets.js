@@ -60,6 +60,20 @@
     }
   });
 
+  // A choice in the grid of Access draws the grid again. The focus goes back to the
+  // cell, also from Undo.
+  let cell;
+  document.addEventListener('submit', ev => {
+    if (ev.target.id !== 'set-access' || !ev.submitter) return;
+    const [viewer, , seen] = ev.submitter.value.split(' ');
+    cell = `see-${viewer}-${seen}`;
+    document.getElementById(cell)?.closest('details')?.removeAttribute('open');
+  }, true);
+  document.addEventListener('htmx:afterSettle', () => {
+    if (cell) document.getElementById(cell)?.focus();
+    cell = null;
+  });
+
   // Runs before keyboard.js so Escape closes a menu and leaves the session open.
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape') return;
@@ -279,6 +293,7 @@
         body: new URLSearchParams({ [field]: value, csrf }),
       }).then(response => {
         if (response.status === 204) return '';
+        if (response.status === 403) return t('Not saved. Reload the page.');
         return response.type === 'opaqueredirect' ? t('Not saved. Reload the page to log in.') : t('Not saved. Try again.');
       }, () => t('Not saved. Try again.'));
 
@@ -323,7 +338,7 @@
   function setRenaming(cell, on) {
     cell.querySelector('.rename-view').hidden = on;
     cell.querySelector('.rename-form').hidden = !on;
-    const input = cell.querySelector('input[name=friendly_name]');
+    const input = cell.querySelector('.rename-form .input');
     if (on) input.select();
     else cell.querySelector('.rename-edit').focus();
   }

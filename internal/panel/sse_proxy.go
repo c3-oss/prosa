@@ -1,12 +1,15 @@
 package panel
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/c3-oss/prosa/internal/panel/rpc"
 )
 
 // handleSSE proxies the server's /sse/events stream to the browser.
@@ -27,15 +30,16 @@ var sseProxyClient = &http.Client{
 // browser only ever sees a normal SSE stream from the same origin
 // (no CORS / cross-site cookie issues).
 func (p *Panel) handleSSE(w http.ResponseWriter, r *http.Request) {
-	upstream := strings.TrimRight(p.cfg.ServerURL, "/") + "/sse/events"
+	upstream := strings.TrimRight(p.cfg.ServerURL, "/") + "/sse/events?mine=1"
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstream, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	req.Header.Set("Authorization", "Admin "+p.cfg.AdminToken)
+	rpc.Stamp(req, p.cfg.AdminToken)
 	req.Header.Set("Accept", "text/event-stream")
-	if last := r.Header.Get("Last-Event-ID"); last != "" { // the browser connects again
+	// The browser connects again, or shows a page that it kept.
+	if last := cmp.Or(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("after")); last != "" {
 		req.Header.Set("Last-Event-ID", last)
 	}
 

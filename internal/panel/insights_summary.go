@@ -77,7 +77,7 @@ func (s *insightsScope) summary() []topicPanel {
 	issues := panel(topicIssues)
 	ran := s.checked()
 	flagged := buildIssues(l, s.flagged(), ran)
-	issues.Text = issueSentence(l, flagged, ran)
+	issues.Text = issueSentence(l, flagged, ran, s.facts)
 	issues.Bars = flagged.PerModelBars[:min(summaryIssueBars, len(flagged.PerModelBars))]
 
 	return []topicPanel{when, spend, models, tools, delegation, issues}

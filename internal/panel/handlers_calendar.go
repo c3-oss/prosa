@@ -34,7 +34,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	}
 
 	from := addDays(per.PrevStart, -calLookBack)
-	held, err := p.index.Read(r.Context(), from)
+	held, err := p.memory(r.Context()).index.Read(r.Context(), from)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -64,7 +64,7 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 
 	data := map[string]any{
 		"Title": l.T("Home"), "Nav": "home", "CSRF": p.csrfFromRequest(r),
-		"Headline": homeHeadline(l, per.Phrase(l), measureHours, places, wf.Now.sum()),
+		"Headline": homeHeadline(viewerFrom(r.Context()).voice(l), per.Phrase(l), measureHours, places, wf.Now.sum()),
 		"View":     per.View, "Views": homeViews(l, q, homeCalendar, q.Get("date")),
 		"Filters":  p.calendarFilters(r, per, links, wf.choice, devices, factFilter{Since: per.Start, Until: until}.pick(all).every()),
 		"Calendar": true, "Heading": per.Title(l), "Steps": links.nav(l, per),
@@ -76,6 +76,8 @@ func (p *Panel) homeCalendar(w http.ResponseWriter, r *http.Request, saved strin
 	elsewhere := l.Rich(calBefore[per.View], "url", links.at(per.View, before)+"#days")
 	if last := lastWork(past, spansOf(past, per.Now), before); !last.IsZero() {
 		elsewhere = l.Rich(calLastWork[per.View], "url", links.at(per.View, localDay(last))+"#days")
+	} else if len(past) == 0 && data["Empty"] == true {
+		data["Connect"] = p.connect(r)
 	}
 	data["Elsewhere"] = elsewhere
 	switch per.View {

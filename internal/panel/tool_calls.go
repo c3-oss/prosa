@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"path"
@@ -281,7 +282,7 @@ func hasAgents(turns []render.Turn) bool {
 // that starts at that moment. cut tells whether the session has turns before
 // and after these. Only what lies within spawnReach of a call decides its link,
 // so every page of a transcript gives the same one.
-func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, l *i18n.Locale, link func(string) string) {
+func (p *Panel) linkAgents(ctx context.Context, turns []render.Turn, cut turnCut, rel relatives, l *i18n.Locale, link func(string) string) {
 	self, near := rel.self, map[string]*prosav1.Session{}
 	for _, s := range slices.Concat(rel.children, rel.siblings) {
 		if s.Id != self.Id {
@@ -304,7 +305,7 @@ func (p *Panel) linkAgents(turns []render.Turn, cut turnCut, rel relatives, l *i
 			continue
 		}
 		if c.To != "" {
-			if s := p.sessionNamed(c.To, near); s != nil {
+			if s := p.sessionNamed(ctx, c.To, near); s != nil {
 				title, _ := promptTitle(l, s.FirstPrompt)
 				c.Detail, c.Title = l.T("to {title} // a message to an agent", "title", title), s.FirstPrompt
 			}
@@ -364,8 +365,8 @@ func firstOf(by map[string]*prosav1.Session, ids ...string) *prosav1.Session {
 }
 
 // sessionNamed looks beyond the family: a message can go to any session.
-func (p *Panel) sessionNamed(id string, family map[string]*prosav1.Session) *prosav1.Session {
-	held := p.index.loaded()
+func (p *Panel) sessionNamed(ctx context.Context, id string, family map[string]*prosav1.Session) *prosav1.Session {
+	held := p.memory(ctx).index.loaded()
 	for _, full := range []string{id, "agent-" + id} {
 		if s := family[full]; s != nil {
 			return s

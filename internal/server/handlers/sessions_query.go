@@ -21,10 +21,6 @@ import (
 const syncOverlap = time.Minute
 
 func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.Since == nil || req.Msg.Until == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("since", "until"))
 	}
@@ -178,11 +174,7 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		args = append(args, ftsQuery)
 		idx++
 		groupBy = `
-		GROUP BY s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		         s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		         s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
-		         su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		         su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
+		GROUP BY ` + sessionColumns
 		if byDevice {
 			groupBy += ", d.friendly_name"
 		}
@@ -204,57 +196,55 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)
 	}
 	q := fmt.Sprintf(`
-		SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens%s
+		SELECT %s%s
 		FROM sessions s
 		LEFT JOIN session_usage su ON su.session_id = s.id%s%s
 		WHERE %s%s
 		ORDER BY %s
 		LIMIT $%d OFFSET $%d
-	`, selectExtra, join, ftsJoin, joinAnd(conds), groupBy, orderBy, idx, idx+1)
+	`, sessionColumns, selectExtra, join, ftsJoin, joinAnd(conds), groupBy, orderBy, idx, idx+1)
 	args = append(args, limit, offset)
 
 	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
-	if err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, totalQ, totalArgs...).Scan(&out.TotalCount); err != nil {
+	if err := readAtOnce(ctx, h.Pool, req.Msg.People, func(db auth.Reader) error {
+		if err := db.QueryRow(ctx, totalQ, totalArgs...).Scan(&out.TotalCount); err != nil {
 			return fmt.Errorf("count: %w", err)
 		}
-		rows, err := tx.Query(ctx, q, args...)
+		rows, err := db.Query(ctx, q, args...)
 		if err != nil {
 			return err
 		}
 		out.Sessions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.Session, error) {
-			return scanSessionListRow(row, ftsQuery != "")
+			if ftsQuery != "" {
+				var rank float64 // only for the order
+				return scanSessionRow(row, &rank)
+			}
+			return scanSessionRow(row)
 		})
 		if err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+		if err := attachSessionKinds(ctx, db, out.Sessions); err != nil {
 			return err
 		}
-		if err := attachSessionCosts(ctx, tx, out.Sessions); err != nil {
+		if err := attachSessionCosts(ctx, db, out.Sessions); err != nil {
 			return err
 		}
 		if !req.Msg.TopLevelOnly {
 			return nil
 		}
-		if err := attachChildCounts(ctx, tx, out.Sessions); err != nil {
+		if err := attachChildCounts(ctx, db, out.Sessions); err != nil {
 			return err
 		}
 		if !req.Msg.IncludeChildCosts {
 			return nil
 		}
-		// A failed query ends its transaction, so this one has its own.
-		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return attachGroupedCosts(ctx, tx, out.Sessions) }); err != nil {
+		if err := db.Attempt(ctx, func(db auth.Reader) error { return attachGroupedCosts(ctx, db, out.Sessions) }); err != nil {
 			slog.Warn("using parent costs for list", "parents", len(out.Sessions), "err", err)
 		}
 		return nil
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -294,74 +284,7 @@ func normalizeSortDir(raw, sortBy string) (string, error) {
 	}
 }
 
-// scanSessionListRow extends scanSessionRow with the optional FTS rank
-// column. The rank value is discarded after scan — we only need it for
-// ORDER BY.
-func scanSessionListRow(r scannable, withRank bool) (*prosav1.Session, error) {
-	if !withRank {
-		return scanSessionRow(r)
-	}
-	var (
-		s                                                             prosav1.Session
-		projectPath, projectRemote, projectMarker, firstPrompt, model *string
-		parentSessionID                                               *string
-		usageSession                                                  *string
-		totalTokens, inputTokens, outputTokens                        *int64
-		cachedTokens, cacheReadTokens, cacheCreationTokens            *int64
-		started, lastAct                                              time.Time
-		rank                                                          float64
-	)
-	if err := r.Scan(
-		&s.Id, &s.Agent, &s.DeviceId,
-		&projectPath, &projectRemote, &projectMarker,
-		&started, &lastAct,
-		&firstPrompt, &model,
-		&s.RawUri, &s.RawHash, &s.RawSize,
-		&parentSessionID, &s.Profile,
-		&usageSession, &totalTokens, &inputTokens, &outputTokens,
-		&cachedTokens, &cacheReadTokens, &cacheCreationTokens,
-		&rank,
-	); err != nil {
-		return nil, err
-	}
-	if projectPath != nil {
-		s.ProjectPath = *projectPath
-	}
-	if projectRemote != nil {
-		s.ProjectRemote = *projectRemote
-	}
-	if projectMarker != nil {
-		s.ProjectMarker = *projectMarker
-	}
-	if firstPrompt != nil {
-		s.FirstPrompt = *firstPrompt
-	}
-	if model != nil {
-		s.Model = *model
-	}
-	if parentSessionID != nil {
-		s.ParentSessionId = *parentSessionID
-	}
-	s.StartedAt = timestamppb.New(started)
-	s.LastActivityAt = timestamppb.New(lastAct)
-	if usageSession != nil {
-		s.Usage = &prosav1.TokenUsage{
-			TotalTokens:         derefInt64(totalTokens),
-			InputTokens:         derefInt64(inputTokens),
-			OutputTokens:        derefInt64(outputTokens),
-			CachedTokens:        derefInt64(cachedTokens),
-			CacheReadTokens:     derefInt64(cacheReadTokens),
-			CacheCreationTokens: derefInt64(cacheCreationTokens),
-		}
-	}
-	return &s, nil
-}
-
 func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosav1.SearchRequest]) (*connect.Response[prosav1.SearchResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.Query == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("query"))
 	}
@@ -417,12 +340,7 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 
 	q := fmt.Sprintf(`
 		SELECT DISTINCT ON (s.id)
-		       s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens,
+		       %s,
 		       t.id, t.ts, t.role, t.kind, t.tool_name,
 		       ts_headline('simple', t.content,
 		                   plainto_tsquery('simple', $3),
@@ -434,33 +352,22 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 		WHERE %s
 		ORDER BY s.id, ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) DESC
 		LIMIT $%d
-	`, joinAnd(conds), idx)
+	`, sessionColumns, joinAnd(conds), idx)
 	args = append(args, limit)
 
-	rows, err := h.Pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	defer rows.Close()
-
 	out := &prosav1.SearchResponse{}
-	for rows.Next() {
-		hit, err := scanSearchHit(rows)
+	if err := readAtOnce(ctx, h.Pool, req.Msg.People, func(db auth.Reader) (err error) {
+		out.Hits, err = collect(ctx, db, func(row pgx.CollectableRow) (*prosav1.SearchHit, error) { return scanSearchHit(row) }, q, args...)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return err
 		}
-		out.Hits = append(out.Hits, hit)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	sessions := make([]*prosav1.Session, len(out.Hits))
-	for i, hit := range out.Hits {
-		sessions[i] = hit.Session
-	}
-	if err := attachSessionCosts(ctx, h.Pool, sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		sessions := make([]*prosav1.Session, len(out.Hits))
+		for i, hit := range out.Hits {
+			sessions[i] = hit.Session
+		}
+		return attachSessionCosts(ctx, db, sessions)
+	}); err != nil {
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(out), nil
 }

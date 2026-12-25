@@ -568,8 +568,8 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 	insertDeviceToken(t, ctx, pool, "device-a", "test-bearer")
 	at := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
 	_, err := pool.Exec(ctx, `
- INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
- SELECT id,agent,'device-a',path,remote,marker,$1,$1,'raw',id,1 FROM (VALUES
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size,organization_id,person_id)
+ SELECT id,agent,'device-a',path,remote,marker,$1,$1,'raw',id,1,'org-1','person-1' FROM (VALUES
  ('path','codex','/work/alpha',NULL,NULL),
  ('remote','claude-code',NULL,'git@example.com:org/beta.git',NULL),
  ('marker','codex',NULL,NULL,'org/beta'),
@@ -607,8 +607,8 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 
 	// Three sessions in one folder belong to three projects.
 	_, err = pool.Exec(ctx, `
- INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
- SELECT id,'codex','device-a','/work/demo',remote,marker,$1,$1,'raw',id,1 FROM (VALUES
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size,organization_id,person_id)
+ SELECT id,'codex','device-a','/work/demo',remote,marker,$1,$1,'raw',id,1,'org-1','person-1' FROM (VALUES
  ('in-folder',NULL,NULL),
  ('in-marker','','demo'),
  ('in-remote','git@example.com:org/demo.git','demo')
@@ -627,8 +627,8 @@ func TestAnalyticsMultiSelectFilters(t *testing.T) {
 
 	// An empty name stands for the sessions without a project.
 	_, err = pool.Exec(ctx, `
- INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size)
- VALUES ('loose-null','codex','device-a',NULL,NULL,NULL,$1,$1,'raw','loose-null',1), ('loose-empty','codex','device-a','','','',$1,$1,'raw','loose-empty',1)`, at)
+ INSERT INTO sessions(id,agent,device_id,project_path,project_remote,project_marker,started_at,last_activity_at,raw_uri,raw_hash,raw_size,organization_id,person_id)
+ VALUES ('loose-null','codex','device-a',NULL,NULL,NULL,$1,$1,'raw','loose-null',1,'org-1','person-1'), ('loose-empty','codex','device-a','','','',$1,$1,'raw','loose-empty',1,'org-1','person-1')`, at)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO session_tools(session_id,name,count) VALUES ('loose-null','Read',3), ('loose-empty','Read',4)`)
 	require.NoError(t, err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -18,6 +19,7 @@ type reconcileCounts struct {
 	sent, skipped, errs int
 	localTotal          int
 	remoteTotal         int
+	elsewhere           int
 }
 
 // reconcileHooks drives interactive progress for the catch-up phase.
@@ -48,13 +50,20 @@ func reconcileWithServer(
 	if err != nil {
 		return counts, err
 	}
-	counts.remoteTotal = len(serverHas)
+	for _, remote := range serverHas {
+		if !remote.Elsewhere {
+			counts.remoteTotal++
+		}
+	}
 
 	local, err := push.store.ListSessionsManifest(ctx, deviceID, "", 0)
 	if err != nil {
 		return counts, fmt.Errorf("list local manifest: %w", err)
 	}
 	counts.localTotal = len(local)
+	if err := markTaken(ctx, push, local, serverHas); err != nil {
+		return counts, err
+	}
 
 	var work []string
 	backfill := map[string]store.PushedBackfill{}
@@ -67,6 +76,14 @@ func reconcileWithServer(
 			continue
 		}
 		remote, ok := serverHas[row.ID]
+		if remote.Elsewhere {
+			counts.elsewhere++
+			// Prune asks as this login, which does not have it.
+			if row.PushedHash != "" {
+				backfill[row.ID] = store.PushedBackfill{}
+			}
+			continue
+		}
 		staleProjection := ok && remote.ProjectionVersion < row.ProjectionVersion
 		if opts.Overwrite || !ok || remote.RawHash != row.RawHash || staleProjection {
 			work = append(work, row.ID)
@@ -114,6 +131,8 @@ func reconcileWithServer(
 			counts.sent++
 		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
 			counts.skipped++
+		case pushSkippedElsewhere:
+			counts.elsewhere++
 		case pushFailed:
 			counts.errs++
 			push.log().WarnContext(ctx, "reconcile push failed", "session", sid, "err", perr)
@@ -135,6 +154,37 @@ type serverManifestRow struct {
 	RawHash           string
 	ProjectionVersion int
 	LastSyncedAt      time.Time
+	Elsewhere         bool // under another login
+}
+
+// askLimit is how many sessions the server answers for at a time.
+const askLimit = 5000
+
+// markTaken adds to the manifest the sessions that are on the server from another
+// login, so that they are not sent again and again to be refused. A server that
+// does not know the question names none.
+func markTaken(ctx context.Context, push *pusher, local []store.ManifestRow, serverHas map[string]serverManifestRow) error {
+	var ask []string
+	for _, row := range local {
+		if _, ok := serverHas[row.ID]; !ok && !row.Pruned {
+			ask = append(ask, row.ID)
+		}
+	}
+	for ids := range slices.Chunk(ask, askLimit) {
+		resp, err := push.client.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{AskIds: ids}))
+		if err != nil {
+			if isRemoteUnavailable(err) {
+				push.markRemoteUnavailable()
+			}
+			return fmt.Errorf("manifest rpc: %w", err)
+		}
+		for _, e := range resp.Msg.Entries {
+			if e.Elsewhere {
+				serverHas[e.Id] = serverManifestRow{Elsewhere: true}
+			}
+		}
+	}
+	return nil
 }
 
 func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {
@@ -159,6 +209,7 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 			row := serverManifestRow{
 				RawHash:           e.RawHash,
 				ProjectionVersion: int(e.ProjectionVersion),
+				Elsewhere:         e.Elsewhere,
 			}
 			if e.LastSyncedAt != nil {
 				row.LastSyncedAt = e.LastSyncedAt.AsTime()
@@ -194,6 +245,7 @@ func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *push
 	counts.reconcileRan = true
 	counts.localTotal = rc.localTotal
 	counts.remoteTotal = rc.remoteTotal
+	counts.elsewhere = rc.elsewhere
 }
 
 func runSyncReconcile(ctx context.Context, push *pusher, deviceID string, counts *syncCounts, opts importer.ImportOptions) {

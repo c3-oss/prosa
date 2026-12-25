@@ -14,6 +14,9 @@ type person struct{ Name, Email string }
 func (p person) Called() string { return cmp.Or(p.Name, p.Email) }
 
 func (p *Panel) whoIs(r *http.Request) person {
+	if v := viewerFrom(r.Context()); v.Email != "" {
+		return person{Name: v.Person.Name, Email: v.Email}
+	}
 	s, _ := p.cookie.FromRequest(r)
 	return person{Email: s.Email}
 }

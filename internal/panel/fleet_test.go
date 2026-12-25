@@ -164,6 +164,14 @@ func newFleetPanel(t *testing.T, calls *[]string, devices ...*prosav1.Device) *P
 	return p
 }
 
+func TestNoDevicesSayHowToConnectOne(t *testing.T) {
+	p := newFleetPanel(t, nil)
+	require.Contains(t, getPage(t, p, "/devices"), "prosa setup --server &lt;address&gt;")
+	p.cfg.SyncURL = "https://prosa.example.com"
+	require.Contains(t, getPage(t, p, "/devices"), "prosa setup --server https://prosa.example.com")
+	require.NotContains(t, getPage(t, p, "/"), "Connect your computer", "there are sessions")
+}
+
 func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	seen := timestamppb.New(time.Now().Add(-2 * time.Hour))
 	p := newFleetPanel(
@@ -192,7 +200,7 @@ func TestDevicesShowWhatEachMachineSent(t *testing.T) {
 	require.Contains(t, body, `action="/devices/dev-9/rename"`)
 	require.NotContains(t, body, `action="/devices/dev-9/revoke"`)
 	require.Contains(t, getPage(t, p, "/devices?notice=updated"), "Device updated.")
-	require.Contains(t, getPage(t, newFleetPanel(t, nil), "/devices"), "prosa login")
+	require.Contains(t, getPage(t, newFleetPanel(t, nil), "/devices"), "Connect your computer")
 }
 
 func TestDevicesWithOneNameAreToldApart(t *testing.T) {

@@ -298,8 +298,15 @@ func newHandlersPostgresPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 
 	applyHandlersServerMigrations(t, ctx, pool)
+	_, err = pool.Exec(ctx, `INSERT INTO person_emails(email, person_id) VALUES ($1, 'person-1')`, testOwner)
+	require.NoError(t, err)
 	return pool
 }
+
+// testOwner is an address of the person that a migration gives everything to.
+const testOwner = "owner@example.com"
+
+var testCaller = auth.Caller{Person: "person-1", Organization: "org-1"}
 
 func applyHandlersServerMigrations(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
@@ -345,7 +352,7 @@ func insertDeviceToken(t *testing.T, ctx context.Context, pool *pgxpool.Pool, de
 	_, err := pool.Exec(ctx, `
 		INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at)
 		VALUES ($1, $2, $3, $4, $5)
-	`, deviceID, "test-host", "test-machine", "Test Device", time.Now().UTC())
+	`, deviceID, "test-host", deviceID, "Test Device", time.Now().UTC())
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `
@@ -387,6 +394,7 @@ type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	stored  func() // called before the answer to a PUT
+	keeps   bool   // it removes nothing
 	asked   func() // called before a HEAD
 }
 
@@ -455,6 +463,10 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write(chunk)
 	case http.MethodDelete:
+		if s.keeps {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		s.mu.Lock()
 		delete(s.objects, key)
 		s.mu.Unlock()
@@ -462,6 +474,19 @@ func (s *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// hide takes an object away and returns its key.
+func (s *fakeS3) hide(body string) (hidden string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.objects {
+		if string(s.objects[key]) == body {
+			hidden = key
+		}
+	}
+	delete(s.objects, hidden)
+	return hidden
 }
 
 // bodies are the objects there are, in order.
@@ -582,7 +607,7 @@ func TestGetReadsASessionAtOnce(t *testing.T) {
 
 	var once sync.Once
 	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
-		if strings.HasPrefix(sql, "SELECT COUNT(*), COUNT(*) FILTER") { // the session is read
+		if strings.Contains(sql, "SELECT COUNT(*), COUNT(*) FILTER") { // the session is read
 			once.Do(func() {
 				_, err := pushing.Push(ctx, withTurns("one", 1))
 				assert.NoError(t, err)
@@ -613,7 +638,7 @@ func TestListChildrenReadsThemAtOnce(t *testing.T) {
 
 	var once sync.Once
 	reading := newPushClient(t, tracedPool(t, ctx, pool, func(_ *pgx.Conn, sql string) {
-		if strings.Contains(sql, "FROM session_kinds") { // the sessions are read
+		if strings.Contains(sql, "SELECT session_id, kind FROM session_kinds") { // the sessions are read
 			once.Do(func() {
 				_, err := pushing.Push(ctx, kindSessionPush("bearer-a", "grandchild", "child", "raw"))
 				assert.NoError(t, err)

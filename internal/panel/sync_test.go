@@ -457,11 +457,11 @@ func TestSessionsInALoopStandAlone(t *testing.T) {
 	require.Contains(t, getPage(t, p, "/?view=day"), "2 sessions, 1 subagent")
 	require.NotContains(t, getPage(t, p, "/insights/delegation?last=7d"), "outside")
 
-	server.age(p.index, 2*time.Minute)
+	server.age(p.memory(ownerContext(t)).index, 2*time.Minute)
 	server.push("another", "one", testRocket, noon.Add(3*time.Minute), 9)
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>2 sessions</h1>", "the loop is still there")
 
-	server.age(p.index, 2*time.Minute)
+	server.age(p.memory(ownerContext(t)).index, 2*time.Minute)
 	server.push("one", "", testRocket, noon, 100)
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), "<h1>1 session</h1>", "the loop is gone")
 }
@@ -562,7 +562,7 @@ func TestSubagentWithoutADateIsInTheFamily(t *testing.T) {
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
 	server.push("lead", "", testRocket, noon, 1)
 	server.push("child", "lead", testRocket, time.Time{}, 1)
-	require.NoError(t, p.index.warm(t.Context(), noon))
+	require.NoError(t, p.memory(ownerContext(t)).index.warm(t.Context(), noon))
 	require.Contains(t, getPage(t, p, "/sessions?last=7d"), orchestratorBadge)
 	require.Contains(t, getPage(t, p, "/sessions?last=all"), "<h1>1 session</h1>")
 }
@@ -620,7 +620,7 @@ func TestFeedOrdersListTheSameSessions(t *testing.T) {
 	server.push("late", "", testRocket, now.AddDate(0, 0, -9), 100)
 	server.push("helper", "late", testRocket, now.AddDate(0, 0, -9).Add(time.Minute), 7)
 	for _, sort := range []string{"", "total_tokens", "cost", "agent", "project", "device"} {
-		server.age(p.index, 2*indexCurrent)
+		server.age(p.memory(ownerContext(t)).index, 2*indexCurrent)
 		body := getPage(t, p, "/sessions?last=30d&sort="+sort)
 		require.Contains(t, body, "<h1>2 sessions</h1>", sort)
 		require.Contains(t, body, "late prompt", sort)
@@ -667,7 +667,7 @@ func TestAnOlderDayCountsItsSubagents(t *testing.T) {
 	server.push("parent", "", testRocket, noon, 100)
 	server.push("child", "parent", testRocket, noon.Add(time.Minute), 7)
 	getPage(t, p, "/?last=7d")
-	require.Len(t, p.index.loaded().facts, 1)
+	require.Len(t, p.memory(ownerContext(t)).index.loaded().facts, 1)
 	body := getPage(t, p, "/?last=7d&day=2026-05-20")
 	require.Contains(t, body, `title="107 tokens, with its subagents in this project that day"`)
 	require.NotContains(t, body, "child prompt")

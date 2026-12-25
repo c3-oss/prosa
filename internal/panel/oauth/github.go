@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -19,16 +20,18 @@ const (
 	authEndpoint  = "https://github.com/login/oauth/authorize"
 	tokenEndpoint = "https://github.com/login/oauth/access_token"
 	emailsAPI     = "https://api.github.com/user/emails"
+	userAPI       = "https://api.github.com/user"
 )
 
-// GitHubAuthURL builds the GitHub OAuth consent URL.
-func GitHubAuthURL(clientID, redirectURI, state string) string {
+// GitHubAuthURL builds the GitHub OAuth consent URL. With signUp, GitHub offers an
+// account to whoever has none.
+func GitHubAuthURL(clientID, redirectURI, state string, signUp bool) string {
 	q := url.Values{}
 	q.Set("client_id", clientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("state", state)
 	q.Set("scope", "read:user user:email")
-	q.Set("allow_signup", "false")
+	q.Set("allow_signup", strconv.FormatBool(signUp))
 	return authEndpoint + "?" + q.Encode()
 }
 
@@ -83,12 +86,47 @@ func GitHubExchange(ctx context.Context, a ExchangeArgs) (string, error) {
 // ErrNoVerifiedEmail means that the account has no address to know it by.
 var ErrNoVerifiedEmail = errors.New("no verified email on github account")
 
-// GitHubPrimaryEmail returns the verified primary email of the
-// authenticated user.
-func GitHubPrimaryEmail(ctx context.Context, accessToken string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, emailsAPI, nil)
+// GitHubEmails returns the verified addresses of the authenticated user, the
+// primary one first.
+func GitHubEmails(ctx context.Context, accessToken string) ([]string, error) {
+	var emails []struct {
+		Email    string `json:"email"`
+		Primary  bool   `json:"primary"`
+		Verified bool   `json:"verified"`
+	}
+	if err := get(ctx, emailsAPI, accessToken, &emails); err != nil {
+		return nil, fmt.Errorf("emails: %w", err)
+	}
+	var out []string
+	for _, e := range emails {
+		switch {
+		case !e.Verified:
+		case e.Primary:
+			out = append([]string{e.Email}, out...)
+		default:
+			out = append(out, e.Email)
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrNoVerifiedEmail
+	}
+	return out, nil
+}
+
+// GitHubName returns the name on the profile of the authenticated user, which may
+// be empty.
+func GitHubName(ctx context.Context, accessToken string) (string, error) {
+	var user struct {
+		Name string `json:"name"`
+	}
+	err := get(ctx, userAPI, accessToken, &user)
+	return user.Name, err
+}
+
+func get(ctx context.Context, url, accessToken string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -96,30 +134,12 @@ func GitHubPrimaryEmail(ctx context.Context, accessToken string) (string, error)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("emails request: %w", err)
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("emails endpoint returned %s: %s", resp.Status, string(body))
+		return fmt.Errorf("github returned %s: %s", resp.Status, string(body))
 	}
-	var emails []struct {
-		Email    string `json:"email"`
-		Primary  bool   `json:"primary"`
-		Verified bool   `json:"verified"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&emails); err != nil {
-		return "", fmt.Errorf("decode emails: %w", err)
-	}
-	for _, e := range emails {
-		if e.Primary && e.Verified {
-			return e.Email, nil
-		}
-	}
-	for _, e := range emails {
-		if e.Verified {
-			return e.Email, nil
-		}
-	}
-	return "", ErrNoVerifiedEmail
+	return json.NewDecoder(resp.Body).Decode(into)
 }

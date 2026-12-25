@@ -54,12 +54,13 @@ Env-driven, no CLI flags. The full list is in
 
 - `PROSA_PANEL_LISTEN_ADDR` (default `:8080`)
 - `PROSA_PANEL_SERVER_URL` (default `http://localhost:7070`)
-- `PROSA_ADMIN_TOKEN` — used to talk to the server as the owner
+- `PROSA_ADMIN_TOKEN` — used to talk to the server for whoever is signed in
 - `PROSA_PANEL_OAUTH_GH_CLIENT_ID`, `PROSA_PANEL_OAUTH_GH_SECRET`
 - `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction
 - `PROSA_PANEL_COOKIE_KEY` — HMAC key, ≥ 32 bytes hex
 - `PROSA_PANEL_COOKIE_SECURE` — `true` behind HTTPS
-- `PROSA_OWNER_EMAILS` — CSV whitelist
+- `PROSA_OWNER_EMAILS` — the addresses of the owner of the server
+- `PROSA_SIGN_UP` — `invited` (the default) or `open`: who can make an account
 - `PROSA_PANEL_DEV_LOGIN` — dev bypass; loud warning on boot
 
 ## HTTP shape
@@ -108,6 +109,18 @@ Routes (current MVP cut), all served from the same mux:
 - `POST /settings/window` — save the owner default time-window preference
 - `POST /settings/keep` — save how Home shows the work and what is folded there
 - `POST /settings/reset` — reset panel UI preferences
+- `GET /settings/privacy`, `/settings/general`, `/settings/members`,
+  `/settings/teams`, `/settings/teams/<id>`, `/settings/access` and
+  `/settings/activity` — who sees the viewer, and the organization. Each form and
+  action of them is at an address below, listed in `settingsGroups`. `/people` and
+  the addresses under it lead here
+- `POST /news/seen` — put away the notice of who sees more of the viewer
+- `POST /private` — make a session private, or share it again
+- `POST /organization` — go to another organization
+- `GET /join/<secret>` — an invitation, for whoever has its link. `GET /join` leads to
+  the first one that waits, and `POST /join/answer` answers one
+- `GET` and `POST /welcome`, `/welcome/people` and `/welcome/computer` — the first
+  steps: name an organization, invite people, connect a computer
 - `GET /design`, `GET /design/<part>` and `GET /design/window/<part>` — the [gallery of
   parts](../panel/design-system.md), only with the dev login. The last is drawn in a
   frame of the gallery, so it is the one address that the panel itself may frame
@@ -131,6 +144,24 @@ Each handler:
 4. Writes the result to `http.ResponseWriter`.
 
 ## Data
+
+### One memory for each viewer
+
+`viewer.go` asks the server who a cookie belongs to on every request (`Me`), and
+gets their person, their organization, whom they see, and a stamp that changes
+with any of it. What the panel keeps in memory, the session index and the
+reports, is under a key of person, organization, stamp and the choice of people.
+Nothing in it is shared, and a changed rule starts an empty one. Memories go after
+two hours without a visit, or when there are more than 64.
+
+`?who=` says whose sessions a page is about: a team, a person, or `everyone` the
+viewer sees. Without it a page is about the viewer. One that the viewer does not
+see shows nothing. The choice goes to the server with each call, which narrows
+the scope and never widens it.
+
+When the server does not answer, someone alone in their organization keeps the
+pages in memory for five minutes. With other people around it is an error, because
+a rule may have changed or the person may have been removed.
 
 ### Session index
 
@@ -261,7 +292,7 @@ subagents count.
 `lineage` knows the parent of every subagent in memory. A subagent counts for
 the nearest session above it that is in the list, also when the one between them
 is filtered out. Sessions that name each other as parent stand alone: in memory
-they have no parent, so every list takes them for the owner's. The list keeps the
+they have no parent, so every list takes them for a person's. The list keeps the
 parent each named, and works the families out again after every change.
 
 The day log on Home splits work by project and day, and its rows add up to
@@ -316,10 +347,11 @@ Shared by every page:
 that does not answer.
 
 One per page: `home.html`, `sessions.html`, `projects.html`,
- `place.html` (one project), `insights.html` (the summary
-and every topic), `profiles.html`, `devices.html`,
-`login.html` and `cli_authorize.html`. `settings.html` is the frame of Settings, and each
-`settings_<view>.html` a page in it. `transcript_page.html` is the
+`place.html` (one project), `insights.html` (the summary
+and every topic), `profiles.html` and `devices.html`. `settings.html` is the frame of Settings, and each
+`settings_<view>.html` a page in it. `door.html` is the layout of the pages that stand
+alone, and each `door_<view>.html` one of them: login, invitation, first steps,
+approval of a computer. `transcript_page.html` is the
 fragment with earlier turns.
 
 ## Static assets
@@ -356,7 +388,8 @@ In `internal/panel/assets/` (embedded via `assets.FS`):
 - `transcript.js` — folding, search and long messages in the transcript.
 - `sse.js` — listens on `/events` and counts the sessions that arrive or
   change, each one once. It closes the stream when the page is left, since a
-  browser allows only a few open connections to one host.
+  browser allows only a few open connections to one host. On the way back it asks
+  for what came meanwhile.
 - `style.css` — imports the files of `css/` in order: fonts, tokens and base,
   then `controls.css`, `components.css`, `charts.css` and `map.css`, then one
   file per screen.
@@ -412,29 +445,37 @@ so no page mixes two languages.
 
 ## Auth
 
-Two flows, both single-user.
+Two flows. Both end in a cookie with an address and an organization.
 
 ### OAuth (production)
 
 GitHub OAuth. The flow lives in `internal/panel/handlers_auth.go`:
 
-1. `GET /login` → render `login.html` with a `Continue with GitHub` button.
+1. `GET /login` → render `door_login.html` with a `Continue with GitHub` button.
 2. Button links to GitHub's `authorize` URL with `state` (random + cookie),
-   redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`.
+   redirect URI = `PROSA_PANEL_PUBLIC_URL/oauth/github/callback`. GitHub offers to
+   create an account (`allow_signup`) when the server is open, or when the person comes
+   with the link of an invitation that waits.
 3. `GET /oauth/github/callback` validates `state`, exchanges `code` for an
    access token, fetches verified emails.
-4. The first email matching `PROSA_OWNER_EMAILS` succeeds; anything else
-   returns 403.
+4. `SignIn` on the server finds the person behind those emails. An address in
+   `PROSA_OWNER_EMAILS` is the owner, and others need an organization or an
+   invitation. With `PROSA_SIGN_UP=open` anyone else gets an account. Without, they get
+   a page that names nothing, with a 403.
 5. The handler sets an HMAC-signed session cookie (`HttpOnly`, `Secure`,
-   `SameSite=Lax`, TTL 30 days) and redirects to `/`.
+   `SameSite=Lax`, TTL 30 days) and redirects to where the person was going, or `/`.
+   Someone in no organization goes to `/welcome` from any page.
 
 ### Dev-login (development)
 
 `PROSA_PANEL_DEV_LOGIN=<email>` exposes `POST /dev-login`. The handler
 requires the login page CSRF token, issues a session for the given email
-with no OAuth roundtrip, and prints a loud warning at boot. Do not enable
-in production. It also opens the [gallery of parts](../panel/design-system.md) at
-`/design`, and the log says so at boot. No screen links to it.
+with no OAuth roundtrip, and prints a loud warning at boot. `/login?switch=1`
+lists everybody on the server by organization, and makes someone new from a name and an
+address, as far as `PROSA_SIGN_UP` lets them in. **Continue with GitHub** leads there
+when no OAuth client is set. The dev login also opens the
+[gallery of parts](../panel/design-system.md) at `/design`, and the log says so at
+boot. No screen links to it. Do not enable in production.
 
 ### Session cookie
 
@@ -442,20 +483,23 @@ in production. It also opens the [gallery of parts](../panel/design-system.md) a
 `PROSA_PANEL_COOKIE_KEY`. Cookie attributes: `HttpOnly`, `Secure` when
 `PROSA_PANEL_COOKIE_SECURE=true`, `SameSite=Lax`, 30-day Max-Age. The
 signed payload also carries the CSRF token rendered into state-changing
-POST forms (`/logout`, `/cli/authorize/approve`, and device actions).
+POST forms (`/logout`, `/cli/authorize/approve`, and device actions). It names the
+organization too, and going to another one makes a new token, so a form of the one
+before is refused.
 
 ## Talking to the server
 
 `internal/panel/rpc/client.go` builds Connect clients for
 `SessionsService`, `DevicesService`, `AuthService`, `AnalyticsService`,
-`PreferencesService`. Each call sends `Authorization: Admin
-<PROSA_ADMIN_TOKEN>` so the server treats the panel as the owner.
+`PreferencesService`, `OrganizationsService`. Each call sends `Authorization:
+Admin <PROSA_ADMIN_TOKEN>`, with the address of the viewer in `Prosa-Email` and
+their organization in `Prosa-Organization`. The server decides what they read.
 
 `PreferencesService` stores panel UI preferences in the
-`panel_preferences` Postgres table, keyed by owner email. Stored keys
+`panel_preferences` Postgres table, keyed by the address of the person. Stored keys
 cover the theme, the shape, the language, the view of Home, what is folded there, the calendar
 period, the default time window, each page's saved time window, and the colors given to regions and
-projects. The panel resolves the owner's theme, shape and language on every full-page render — cached
+projects. The panel resolves the viewer's theme, shape and language on every full-page render — cached
 in-process, updated on write — and stamps them onto
 `<html data-theme data-shape>` server-side, so the first paint is correct
 with no flash. Window filters resolve from `?last=`, then the page preference,
@@ -468,8 +512,8 @@ rendered defaults are `atlas`, `sharp` and `30d`.
 The `/events` route is a proxy: the panel opens an SSE stream to the
 server's `/sse/events` and re-emits the bytes to the browser. This
 preserves origin (browser → panel only) and gives the panel a chance to
-filter what it forwards. `Last-Event-ID` goes to the server, which first sends
-what was pushed since. While the server is away the stream ends without an error
+filter what it forwards. `Last-Event-ID`, or `?after=` from a page that the browser
+kept, goes to the server, which first sends what was pushed since. While the server is away the stream ends without an error
 status, and the browser tries again every ten seconds.
 
 ## HTMX patterns in use

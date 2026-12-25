@@ -172,8 +172,10 @@ func TestLoginSetsOAuthStateCookieForGitHubCallback(t *testing.T) {
 
 func TestDevLoginRequiresLoginCSRF(t *testing.T) {
 	t.Parallel()
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
 	p, err := New(Config{
-		ServerURL:     "http://server.test",
+		ServerURL:     server.URL,
 		AdminToken:    "secret",
 		CookieKey:     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		OwnerEmails:   []string{"dev@localhost"},
@@ -188,7 +190,7 @@ func TestDevLoginRequiresLoginCSRF(t *testing.T) {
 	p.mux.ServeHTTP(missingRec, missing)
 	require.Equal(t, http.StatusForbidden, missingRec.Code)
 
-	loginReq := httptest.NewRequest(http.MethodGet, "/login", nil)
+	loginReq := httptest.NewRequest(http.MethodGet, chooserPath, nil)
 	loginRec := httptest.NewRecorder()
 	p.mux.ServeHTTP(loginRec, loginReq)
 	require.Equal(t, http.StatusOK, loginRec.Code)
@@ -233,7 +235,7 @@ func TestFaviconDoesNotRefreshLoginCSRF(t *testing.T) {
 func issueTestSessionCookie(t *testing.T, p *Panel) *http.Cookie {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	require.NoError(t, p.cookie.Issue(rec, "dev@localhost"))
+	require.NoError(t, p.cookie.Issue(rec, "dev@localhost", ""))
 	res := rec.Result()
 	defer res.Body.Close()
 	for _, c := range res.Cookies() {
@@ -281,4 +283,6 @@ func TestSafeNextPath(t *testing.T) {
 	require.Equal(t, "", safeNextPath(""))
 	require.Equal(t, "", safeNextPath("https://evil.example/"))
 	require.Equal(t, "", safeNextPath("//evil.example/"))
+	require.Equal(t, "", safeNextPath(`/\evil.example/`))
+	require.Equal(t, "", safeNextPath("/\t/evil.example/"), "a browser drops the tab")
 }

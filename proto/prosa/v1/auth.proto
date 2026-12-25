@@ -65,8 +65,13 @@ message GetLoginRequestResponse {
   string state = 4;                 // PENDING, APPROVED, USED, EXPIRED
 }
 
+// The device joins the organization that the Prosa-Organization header names.
 message ApproveLoginRequest {
   string request_id = 1;
+  // earlier says who sees what started before now: "keep" is only its person,
+  // "share" is whoever the rules allow. "" is for a page that did not ask, and
+  // keeps it when there is anyone else.
+  string earlier = 2;
 }
 
 message ApproveLoginResponse {
@@ -81,4 +86,8 @@ message WhoamiResponse {
   string device_id = 1;
   string hostname = 2;
   string friendly_name = 3;
+  // organization and person are empty when nobody else has ever signed in on the
+  // server and the person has one organization. A person is a name and an address.
+  string organization = 4;
+  string person = 5;
 }

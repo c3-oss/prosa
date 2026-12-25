@@ -128,6 +128,18 @@ func (s *Service) GetRequest(ctx context.Context, requestID string) (LoginReques
 	}, nil
 }
 
+const (
+	KeepEarlier  = "keep"
+	ShareEarlier = "share"
+)
+
+// Shared is whether there is or was anyone else in an organization, or somebody is
+// invited.
+func Shared(organization, person string) string {
+	return `(EXISTS (SELECT 1 FROM organization_people c WHERE c.organization_id = ` + organization + ` AND c.person_id <> ` + person + `)
+		OR EXISTS (SELECT 1 FROM invitations i WHERE i.organization_id = ` + organization + `))`
+}
+
 // ApproveResult is returned after the panel approves a login attempt.
 type ApproveResult struct {
 	Code        string
@@ -135,8 +147,10 @@ type ApproveResult struct {
 	ClientState string
 }
 
-// Approve flips PENDING → APPROVED and mints a one-time auth code.
-func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult, error) {
+// Approve flips PENDING → APPROVED and mints a one-time auth code. The device
+// will belong to the caller, in the organization they are in. earlier is for what
+// it sends from before now: KeepEarlier, ShareEarlier, or "" when nobody asked.
+func (s *Service) Approve(ctx context.Context, caller Caller, requestID, earlier string) (ApproveResult, error) {
 	var (
 		state, redirectURI, clientState string
 		expiresAt                       time.Time
@@ -164,16 +178,22 @@ func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult,
 	if err != nil {
 		return ApproveResult{}, err
 	}
-	tag, err := s.Pool.Exec(ctx, `
-		UPDATE auth_codes
-		SET state = $1, code = $2, approved_at = $3
-		WHERE request_id = $4 AND state = $5
-	`, StateApproved, code, now, requestID, StatePending)
-	if err != nil {
+	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE auth_codes
+			SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
+			    private_before = CASE WHEN $8 = 'keep' OR ($8 = '' AND `+Shared("$6", "$7")+`) THEN $3::timestamptz END
+			WHERE request_id = $4 AND state = $5
+		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, earlier)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = errors.New("request no longer pending")
+		}
+		return err
+	}); err != nil {
 		return ApproveResult{}, fmt.Errorf("approve request: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ApproveResult{}, errors.New("request no longer pending")
 	}
 	return ApproveResult{
 		Code:        code,
@@ -198,13 +218,31 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 
 	var (
 		state, challenge, storedRedirect, hostname, fingerprint string
+		organization, person                                    string
 		expiresAt                                               time.Time
+		privateBefore                                           *time.Time
 	)
+	// The organization is locked before the code, as in a removal.
+	var approvedIn, approvedBy *string
+	err = tx.QueryRow(ctx, `SELECT organization_id, person_id FROM auth_codes WHERE code = $1`, code).Scan(&approvedIn, &approvedBy)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ExchangeResult{}, err
+	}
+	if approvedIn != nil && approvedBy != nil {
+		err := Hold(ctx, tx, *approvedIn, *approvedBy)
+		if errors.Is(err, ErrNoOrganization) {
+			return ExchangeResult{}, errors.New("the person who approved this is no longer in the organization")
+		}
+		if err != nil {
+			return ExchangeResult{}, err
+		}
+	}
 	err = tx.QueryRow(ctx, `
-		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at
+		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at,
+		       COALESCE(organization_id, ''), COALESCE(person_id, ''), private_before
 		FROM auth_codes WHERE code = $1
 		FOR UPDATE
-	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt)
+	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt, &organization, &person, &privateBefore)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExchangeResult{}, fmt.Errorf("unknown code")
 	}
@@ -237,20 +275,9 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 	if err != nil {
 		return ExchangeResult{}, err
 	}
-	deviceID := fingerprint
-
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET
-			hostname         = EXCLUDED.hostname,
-			friendly_name    = CASE WHEN EXCLUDED.friendly_name = ''
-			                        THEN devices.friendly_name
-			                        ELSE EXCLUDED.friendly_name END,
-			fingerprinted_at = EXCLUDED.fingerprinted_at,
-			revoked_at       = NULL
-	`, deviceID, hostname, fingerprint, hostname, now); err != nil {
-		return ExchangeResult{}, fmt.Errorf("upsert device: %w", err)
+	deviceID, err := saveDevice(ctx, tx, organization, person, hostname, fingerprint, now, privateBefore)
+	if err != nil {
+		return ExchangeResult{}, err
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, $2)
@@ -270,6 +297,43 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		return ExchangeResult{}, err
 	}
 	return ExchangeResult{Token: raw, DeviceID: deviceID}, nil
+}
+
+// saveDevice gives the machine a row of its own for each person and organization
+// on it, so that nobody takes over the device of someone else by naming it. The
+// first one has the fingerprint for an ID.
+func saveDevice(ctx context.Context, tx pgx.Tx, organization, person, hostname, fingerprint string, now time.Time, privateBefore *time.Time) (string, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, hashtext($1))`, fingerprint); err != nil {
+		return "", fmt.Errorf("lock device: %w", err)
+	}
+	var id string
+	err := tx.QueryRow(ctx, `
+		UPDATE devices SET
+			hostname         = $4,
+			friendly_name    = CASE WHEN $4 = '' THEN friendly_name ELSE $4 END,
+			fingerprinted_at = $5,
+			private_before   = $6,
+			revoked_at       = NULL
+		WHERE id = (
+			SELECT id FROM devices WHERE organization_id = $1 AND person_id = $2 AND machine_id = $3
+			ORDER BY id = $3 DESC, id LIMIT 1
+		)
+		RETURNING id`, organization, person, fingerprint, hostname, now, privateBefore).Scan(&id)
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return id, err
+	}
+	other, err := newRequestID()
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO devices(id, hostname, machine_id, friendly_name, fingerprinted_at, organization_id, person_id, private_before)
+		SELECT CASE WHEN EXISTS (SELECT 1 FROM devices WHERE id = $1) THEN $2 ELSE $1 END, $3, $1, $3, $4, $5, $6, $7
+		RETURNING id`, fingerprint, other, hostname, now, organization, person, privateBefore).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("save device: %w", err)
+	}
+	return id, nil
 }
 
 func validateLoopbackRedirect(raw string) error {
@@ -322,30 +386,6 @@ func newBearer() (raw, hash string, err error) {
 	return raw, hash, nil
 }
 
-// DeviceFromBearer looks up the device_id bound to a bearer presented
-// in an Authorization header. Returns ErrUnknownToken when no row
-// matches OR when the row was revoked.
-func (s *Service) DeviceFromBearer(ctx context.Context, bearer string) (string, error) {
-	hash := HashBearer(bearer)
-	var (
-		deviceID  string
-		revokedAt *time.Time
-	)
-	err := s.Pool.QueryRow(ctx, `
-		SELECT device_id, revoked_at FROM device_tokens WHERE token_hash = $1
-	`, hash).Scan(&deviceID, &revokedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrUnknownToken
-	}
-	if err != nil {
-		return "", err
-	}
-	if revokedAt != nil {
-		return "", ErrUnknownToken
-	}
-	return deviceID, nil
-}
-
 // HashBearer returns the canonical sha256 hash we store.
 func HashBearer(bearer string) string {
 	h := sha256.Sum256([]byte(bearer))
@@ -353,4 +393,4 @@ func HashBearer(bearer string) string {
 }
 
 // ErrUnknownToken is returned when a bearer doesn't map to a live row.
-var ErrUnknownToken = errors.New("unknown or revoked token")
+var ErrUnknownToken = errors.New("this device or app no longer has access")

@@ -41,11 +41,6 @@ var errNoComparison = connect.NewError(connect.CodeInvalidArgument, errors.New("
 
 // GetReport dispatches by report name.
 func (h *AnalyticsHandler) GetReport(ctx context.Context, req *connect.Request[prosav1.GetReportRequest]) (*connect.Response[prosav1.GetReportResponse], error) {
-	if _, isDevice := auth.DeviceFromContext(ctx); !isDevice && !auth.IsOwner(ctx) {
-		if _, isApp := auth.AppTokenFromContext(ctx); !isApp {
-			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device, owner, or app token context"))
-		}
-	}
 	if req.Msg.Since == nil || req.Msg.Until == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("since", "until"))
 	}
@@ -109,16 +104,16 @@ func runReport(
 	headers []string,
 ) (*connect.Response[prosav1.GetReportResponse], error) {
 	out := &prosav1.GetReportResponse{Headers: headers}
-	if err := readAtOnce(ctx, pool, func(tx pgx.Tx) (err error) {
-		if out.Rows, err = reportRows(ctx, tx, msg, spec); err != nil || msg.CompareSince == nil {
+	if err := readAtOnce(ctx, pool, msg.People, func(db auth.Reader) (err error) {
+		if out.Rows, err = reportRows(ctx, db, msg, spec); err != nil || msg.CompareSince == nil {
 			return err
 		}
 		before := proto.Clone(msg).(*prosav1.GetReportRequest)
 		before.Since, before.Until = msg.CompareSince, timestamppb.New(tsToTime(msg.Since).Add(-time.Microsecond))
-		out.PreviousRows, err = reportRows(ctx, tx, before, spec)
+		out.PreviousRows, err = reportRows(ctx, db, before, spec)
 		return err
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics query: %w", err))
+		return nil, asConnect(fmt.Errorf("analytics query: %w", err))
 	}
 	return connect.NewResponse(out), nil
 }
@@ -222,29 +217,22 @@ func runHeatmap(
 		` + whereSQL + `
 		GROUP BY day, s.agent
 		ORDER BY day ASC, s.agent ASC`
-	rows, err := pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("analytics heatmap: %w", err))
-	}
-	defer rows.Close()
-
 	type agentCount struct {
 		agent string
 		count int64
 	}
 	perDay := map[string][]agentCount{}
-	for rows.Next() {
-		var (
-			day, agent string
-			n          int64
-		)
-		if err := rows.Scan(&day, &agent, &n); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		perDay[day] = append(perDay[day], agentCount{agent: agent, count: n})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+	if err := readAtOnce(ctx, pool, msg.People, func(db auth.Reader) error {
+		_, err := collect(ctx, db, func(row pgx.CollectableRow) (struct{}, error) {
+			var day string
+			var one agentCount
+			err := row.Scan(&day, &one.agent, &one.count)
+			perDay[day] = append(perDay[day], one)
+			return struct{}{}, err
+		}, q, args...)
+		return err
+	}); err != nil {
+		return nil, asConnect(fmt.Errorf("analytics heatmap: %w", err))
 	}
 
 	// Emit one row per (day, agent). Days with zero sessions still get a
@@ -365,7 +353,7 @@ func queryErrors(whereSQL string, args []any) (string, []any) {
 		JOIN turns t ON t.session_id = s.id
 		` + whereSQL + ` AND t.role = 'assistant'
 		             AND t.content_tsv @@ to_tsquery('simple', ` + tsParam + `)
-		GROUP BY s.id
+		GROUP BY s.id, s.agent, s.started_at, project
 		ORDER BY s.started_at DESC
 		LIMIT 30`
 	return q, args
@@ -412,7 +400,7 @@ func queryErrorRates(whereSQL string, args []any) (string, []any) {
 			SELECT s.id, s.agent, s.started_at, COALESCE(NULLIF(s.model, ''), '(none)') AS model,
 			       COALESCE(NULLIF(s.project_remote, ''), NULLIF(s.project_marker, ''), NULLIF(s.project_path, ''), '(unscoped)') AS project
 			FROM sessions s
-			` + whereSQL + `
+			` + whereSQL + ` AND s.readable
 		), flagged AS (
 			SELECT DISTINCT s.id
 			FROM checked s
@@ -512,7 +500,6 @@ func queryUsageByHour(whereSQL string, args []any) (string, []any) {
 // querySubagentParents emits one row per spawning session: parent metadata
 // plus how many children it spawned in the window. Like querySubagents,
 // filters apply to the children; the parent supplies the display columns.
-// GROUP BY p.id is enough because sessions.id is the primary key.
 func querySubagentParents(whereSQL string, args []any) (string, []any) {
 	q := `
 		SELECT to_char(p.started_at, 'YYYY-MM-DD HH24:MI') AS started,
@@ -521,9 +508,9 @@ func querySubagentParents(whereSQL string, args []any) (string, []any) {
 		       p.id,
 		       COUNT(*)::text AS children
 		FROM sessions s
-		JOIN sessions p ON p.id = s.parent_session_id
+		JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id
 		` + whereSQL + ` AND s.parent_session_id IS NOT NULL
-		GROUP BY p.id
+		GROUP BY p.id, p.agent, p.started_at, project
 		ORDER BY COUNT(*) DESC, p.started_at DESC`
 	return q, args
 }
@@ -554,7 +541,7 @@ func querySubagents(whereSQL string, args []any) (string, []any) {
 		FROM (
 		  SELECT p.agent AS agent, s.parent_session_id, COUNT(*) AS children
 		  FROM sessions s
-		  JOIN sessions p ON p.id = s.parent_session_id
+		  JOIN sessions p ON p.id = s.parent_session_id AND p.person_id = s.person_id
 		  ` + whereSQL + ` AND s.parent_session_id IS NOT NULL
 		  GROUP BY p.agent, s.parent_session_id
 		) x

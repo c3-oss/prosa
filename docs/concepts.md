@@ -137,7 +137,7 @@ The server uses this to attribute pushed sessions to a device.
 
 ## Auth
 
-Two flavors, both single-user.
+The CLI logs in a device, and the panel logs in a person.
 
 **CLI auth (PKCE + localhost callback)**: `prosa login` (or the `prosa setup`
 wizard) calls `AuthService.BeginLogin` with a PKCE challenge and a
@@ -153,13 +153,33 @@ Tokens are revocable via `prosa devices revoke <id|self>`. The server
 stores only the hash of each token, never the plaintext.
 
 **Panel auth (OAuth)**: GitHub OAuth.
-The verified email is matched against `PROSA_OWNER_EMAILS`. Any non-listed
-email gets a 403. The session is an HMAC-signed cookie (`HttpOnly`,
+A verified email in `PROSA_OWNER_EMAILS` is the owner of the server. Others get in
+with an email that someone invited, and anyone else gets a page that says only
+that they have no access. The session is an HMAC-signed cookie (`HttpOnly`,
 `Secure`, `SameSite=Lax`, 30-day TTL).
 
 For dev: `PROSA_PANEL_DEV_LOGIN=<email>` exposes a passwordless
 `/dev-login` route. The server logs a loud warning at boot. Don't enable in
 production.
+
+## Organizations, teams and people
+
+One person alone never meets any of this. When the first other person is invited,
+the server becomes an organization:
+
+- An **organization** has people and teams. A person can be in several of both.
+- A **session** belongs to the person who logged the device in, in the
+  organization they chose then.
+- Nobody else sees it until a **rule** says so: "Payments can see Platform's
+  sessions". A team also has a rule for what its own people see of each other.
+- A rule opens the **sessions**, or only the **figures**: when, how long, agent,
+  model, repository, tokens and spend, without a word of what was said.
+- **Owners** and **admins** change people, teams and rules. They see the figures
+  of everyone, and no conversation without a rule.
+- **Only you** keeps a session out of everything others see, totals included.
+
+Everyone can read who sees their sessions, and every change to that.
+[`architecture/access.md`](architecture/access.md) has the exact rules.
 
 ## Local-first
 
@@ -280,7 +300,8 @@ Specifically in scope:
 - Three Go binaries: `prosa`, `prosa-server`, `prosa-panel`.
 - Importers for Claude Code, Codex, Cursor, Gemini, Antigravity, Hermes,
   Grok Build, and OpenCode.
-- Single-user auth (PKCE + localhost callback for CLI, OAuth + whitelist for panel).
+- Auth (PKCE + localhost callback for CLI, OAuth for panel).
+- Organizations, teams and people, with rules for who sees what.
 - Push-only sync, idempotent by sha256.
 - Chronological timeline with project/agent/device/time filters.
 - FTS over turns (local and remote).
@@ -291,8 +312,7 @@ Specifically in scope:
 
 Specifically out of scope (today):
 
-- Multi-tenant. The schema has no `user_id`. Organizations and users are a
-  known post-MVP direction.
+- Single sign-on, custom roles and rules per project.
 - MCP server. High-value, possibly post-MVP.
 - Residential TUI. The panel handles long-form browsing.
 - Export. The raw is on disk; roll your own.

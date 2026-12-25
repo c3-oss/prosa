@@ -119,7 +119,9 @@ does:
 | pick one of a few values | segments | `choices`, or `named-choices` with its name in front. `pick-one` in a form |
 | move between views of a page | tabs | `tabs` |
 | pick one of many values | dropdown | `<select class="input">`, whose list [`select.js`](#dropdowns) draws |
-| pick several values | menu | `.menu`, drawn by [`filters`](#filter-row) |
+| pick several values | menu | `.menu`, drawn by [`filters`](#filter-row), or `pick-many` in a form |
+| pick one value in a form | segments with radio buttons | `pick-one` |
+| go to one of many | menu of links or buttons | `.menu` with `.menu-option` |
 | type | input | `.input`, inside `.field` when it has a label |
 | narrow a list by name | find box | `find-project`, or `.input .input-find` |
 | remove a filter | chip | `.chip` |
@@ -129,9 +131,9 @@ does:
 | ask before something that cannot be undone | a question | `data-confirm` on the form or the button |
 | say yes or no, or choose with an explanation | checkbox or radio button | `.tick`, several in `.ticks` |
 | write an amount | number field | `<input class="input" type="number">` |
-| take a text elsewhere | text to copy | `copy` |
+| take a text elsewhere | text to copy | `copy`, or `copy-link` for an address nobody reads |
 | offer two or three actions together | button row | `.btn-row` |
-| pick the language on the login page | links with the name of each in itself | `.gate-languages` |
+| pick the language on the login page | links with the name of each in itself | `.door-languages` |
 | make or change one thing | a form in a dialog | `.form` on a page of its own, opened by a link with `data-dialog` |
 | ask for a value that the server checks | field of a form | `form-field` |
 | change one thing that stays | setting | `.setting` on a sheet |
@@ -160,7 +162,8 @@ A form in a dialog is a page first. `dialog.js` fetches that page, shows its `.f
 over the one that is open, and sends it. The server answers as it does without
 scripts: a redirect when it is done, status 422 with the same form when a value is
 wrong, or another `.form` for the next step. What was typed stays, and the problem
-stands by its field.
+stands by its field. The form is for the organization that the page shows. When another
+tab has gone to another one, the link opens the whole page, which names it.
 
 `.tag` marks a kind, a count or a state, and is not a control. `.notice` says
 how an action ended.
@@ -337,6 +340,8 @@ forms, `required`, `hx-get` and scripts that listen for `change` work as usual.
 `filters.html` draws it for every data page from a `pageFilters`.
 
 - **Window**: `12h`, `7d`, `30d`, `1y` and `all`, as links.
+- **Whose**: in an organization, a menu of links with You, everyone, the teams and
+  the people the viewer sees. **Usage only** stands beside those without text.
 - **Menus**: one per dimension, with checkboxes, **Apply** and **Clear**. They
   list what ran in the window. Device has every device, and Kind every kind. A
   menu with one option is left out. The button names the current choice, and only
@@ -419,6 +424,12 @@ opens its list as a native popover.
   nothing matches.
 - **Session row**: time, title, kinds, subagents, agent with its mark, length,
   tokens and cost, in the same columns wherever sessions are listed.
+- **Person**: in lists about others, their name stands after the title. A session
+  of which only the usage is seen has **Usage only** for a title.
+- **What is seen** (`organization.css`): three levels with one mark each. `.level-mark`
+  is the mark alone, and `level-cell` a button whose menu changes the level in place,
+  through the one form with the ID `set-access`. The word stands beside the mark where
+  there is room, and always in the name of the button.
 - **Session title**: the first prompt with commands, tags and boilerplate
   removed. A title with nothing written by a person is set quieter
   (`is-tool`).
@@ -439,7 +450,8 @@ list. Each agent has a mark, drawn in
 The open session's conversation. Turns are grouped on the server by
 `render.GroupTurns`.
 
-- **Your turns** sit on the right in the project's color, as plain text.
+- **Your turns** sit on the right in the project's color, as plain text. In a
+  session of someone else they have that person's name.
   Boilerplate that agents inject is taken out: a slash command becomes a
   chip, and the rest folds into named blocks below. A turn taller than
   560 px opens short, with **Show the whole message**.

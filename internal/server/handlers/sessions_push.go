@@ -13,7 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,10 +29,8 @@ import (
 const deviceLastSyncMinInterval = time.Minute
 
 func (h *SessionsHandler) Push(ctx context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
-	deviceID, ok := auth.DeviceFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device context"))
-	}
+	caller := auth.CallerFrom(ctx)
+	deviceID := caller.Device
 	sess, err := validatePushSession(req.Msg.Session)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -50,9 +48,9 @@ func (h *SessionsHandler) Push(ctx context.Context, req *connect.Request[prosav1
 	// `replaceSessionUsage` below correctly omits a session_usage entry.
 	// No early-return here.
 
-	current, err := h.pushAlreadyCurrent(ctx, sess)
+	current, err := h.pushAlreadyCurrent(ctx, caller, sess)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, err
 	}
 	if current {
 		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
@@ -65,14 +63,12 @@ func (h *SessionsHandler) Push(ctx context.Context, req *connect.Request[prosav1
 	if err := validateRequests(sess, req.Msg.Requests); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	return h.commitPush(ctx, deviceID, sess, req.Msg.Turns, req.Msg.Tools, req.Msg.Requests, bytes.NewReader(req.Msg.Raw), int64(len(req.Msg.Raw)))
+	return h.commitPush(ctx, caller, sess, req.Msg.Turns, req.Msg.Tools, req.Msg.Requests, bytes.NewReader(req.Msg.Raw), int64(len(req.Msg.Raw)))
 }
 
 func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[prosav1.PushChunkRequest]) (*connect.Response[prosav1.PushChunkResponse], error) {
-	deviceID, ok := auth.DeviceFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device context"))
-	}
+	caller := auth.CallerFrom(ctx)
+	deviceID := caller.Device
 	sess, err := validatePushSession(req.Msg.Session)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -109,9 +105,9 @@ func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[pr
 		sweepStalePushChunks(os.TempDir(), time.Now())
 	}
 
-	current, err := h.pushAlreadyCurrent(ctx, sess)
+	current, err := h.pushAlreadyCurrent(ctx, caller, sess)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, err
 	}
 	if current {
 		_ = os.Remove(tmpPath)
@@ -166,7 +162,7 @@ func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[pr
 	if err := validateRequests(sess, req.Msg.Requests); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	resp, err := h.commitPush(ctx, deviceID, sess, req.Msg.Turns, req.Msg.Tools, req.Msg.Requests, tmp, size)
+	resp, err := h.commitPush(ctx, caller, sess, req.Msg.Turns, req.Msg.Tools, req.Msg.Requests, tmp, size)
 	if err != nil {
 		return nil, err
 	}
@@ -206,22 +202,57 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 	return sess, nil
 }
 
-func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, sess *prosav1.Session) (bool, error) {
-	var (
-		lastHash          string
-		projectionVersion int
-	)
-	err := h.Pool.QueryRow(
-		ctx,
-		`SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id,
-	).Scan(&lastHash, &projectionVersion)
-	if err == nil {
-		return lastHash == sess.RawHash && projectionVersion >= int(sess.ProjectionVersion), nil
+// errNotYours refuses a session that is on the server under someone else, which
+// is what a computer that two people use has. The CLI goes on after it.
+var errNotYours = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is already here under another person"))
+
+// errElsewhere refuses one of the same person in another organization, so that
+// work sent from here never reaches the people there. The CLI goes on after it.
+var errElsewhere = connect.NewError(connect.CodeAlreadyExists, errors.New("this session is in another organization, and stays there"))
+
+// pushAlreadyCurrent reports whether the server has this content.
+func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, caller auth.Caller, sess *prosav1.Session) (bool, error) {
+	stored, err := readStored(ctx, h.Pool, caller, sess.Id)
+	if err != nil {
+		return false, err
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	return stored.has(sess), nil
+}
+
+// stored is what the server has of a session before a push.
+type stored struct {
+	hash    string
+	version int32
+	parent  string
+	uri     string
+}
+
+func (s stored) has(sess *prosav1.Session) bool {
+	return s.hash != "" && s.hash == sess.RawHash && s.version >= sess.ProjectionVersion
+}
+
+// readStored returns the zero value for a new session, and an error for one that
+// this caller may not replace.
+func readStored(ctx context.Context, db querier, caller auth.Caller, id string) (stored, error) {
+	var s stored
+	var owner, organization string
+	err := db.QueryRow(ctx, `
+		SELECT s.person_id, s.organization_id, COALESCE(s.parent_session_id, ''), s.raw_uri,
+		       COALESCE(ss.last_hash, ''), COALESCE(ss.projection_version, 0)
+		FROM sessions s
+		LEFT JOIN sync_state ss ON ss.session_id = s.id
+		WHERE s.id = $1`, id).Scan(&owner, &organization, &s.parent, &s.uri, &s.hash, &s.version)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return stored{}, nil
+	case err != nil:
+		return stored{}, connect.NewError(connect.CodeInternal, fmt.Errorf("read what %s replaces: %w", id, err))
+	case owner != caller.Person:
+		return stored{}, errNotYours
+	case organization != caller.Organization:
+		return stored{}, errElsewhere
 	}
-	return false, fmt.Errorf("read sync_state: %w", err)
+	return s, nil
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -338,18 +369,24 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 
 // commitPush stores the transcript as an object of its own, and the metadata that
 // names it takes the place of the earlier one in one transaction.
-func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+func (h *SessionsHandler) commitPush(ctx context.Context, caller auth.Caller, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	deviceID := caller.Device
 	key := rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC())
-	unnamed := key // the object that no row names
-	defer func() {
-		if unnamed != "" {
-			h.removeRaw(ctx, unnamed)
-		}
-	}()
-	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
-	if err != nil {
+	files := Removals{h.Pool, h.Obj}
+	uri := files.bucket() + key
+	if err := files.expect(ctx, uri); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if _, err := h.Obj.Put(ctx, key, raw, rawSize); err != nil {
+		// The storage may still be saving it, so it stays on the list for its day.
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
 	}
+	mayBeSaved := false
+	defer func() {
+		if !mayBeSaved {
+			files.unused(ctx, uri)
+		}
+	}()
 	sess.RawUri = uri
 
 	// Each query has to see what was committed while this push waited for a lock.
@@ -358,33 +395,38 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := stillIn(ctx, tx, caller); err != nil {
+		return nil, err
+	}
+	// The sessions of a person are saved one at a time, and not while SetPrivate
+	// looks: a subagent must find out that the one above it is Only you.
+	if err := lockPerson(ctx, tx, caller.Person); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	var previousHash string
-	var previousVersion int32
-	err = tx.QueryRow(ctx, `SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id).Scan(&previousHash, &previousVersion)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeInternal, err)
+	// The previous parent is read before the upsert overwrites it, so a
+	// re-parented or de-parented child can prune the orchestrator tag off
+	// its former parent (issue #249).
+	before, err := readStored(ctx, tx, caller, sess.Id)
+	if err != nil {
+		return nil, err
 	}
-	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
+	if before.has(sess) {
 		_ = tx.Rollback(ctx) // the next query may need its connection
 		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
 	}
-
-	// Capture the previous parent before the upsert overwrites it, so a
-	// re-parented or de-parented child can prune the orchestrator tag off
-	// its former parent (issue #249).
-	oldParent, oldURI, err := selectReplaced(ctx, tx, sess.Id)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
+	oldParent, oldURI := before.parent, before.uri
 	if err := lockFamilies(ctx, tx, sess.Id, sess.ParentSessionId, oldParent); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if err := upsertSession(ctx, tx, sess); err != nil {
+	if err := upsertSession(ctx, tx, caller, sess); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := inheritPrivate(ctx, tx, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := replaceSessionUsage(ctx, tx, sess.Id, sess.Usage); err != nil {
@@ -409,21 +451,48 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if oldParent != sess.ParentSessionId {
-		if err := touchSync(ctx, tx, oldParent); err != nil {
+		if err := touchSync(ctx, tx, caller, oldParent); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
 
-	unnamed = "" // Postgres may commit without the answer coming through
+	if err := arrived(ctx, tx, uri); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	var replaced []string
+	if oldURI != "" {
+		replaced = append(replaced, oldURI)
+	}
+	if err := toRemove(ctx, tx, replaced); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	mayBeSaved = true // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	// A server of an earlier version may be writing to the key it has for the session.
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
-		unnamed = old
-	}
+	files.now(ctx, replaced)
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
+}
+
+// stillIn refuses a device that lost its access while it was sending, also when
+// the computer has logged in again since.
+func stillIn(ctx context.Context, tx pgx.Tx, caller auth.Caller) error {
+	err := auth.Hold(ctx, tx, caller.Organization, caller.Person)
+	if err == nil {
+		// Whoever revokes the token waits until the session is saved.
+		var device string
+		err = tx.QueryRow(ctx, `SELECT device_id FROM device_tokens WHERE token_hash = $1 AND device_id = $2 AND revoked_at IS NULL FOR SHARE`,
+			caller.Token, caller.Device).Scan(&device)
+	}
+	switch {
+	case errors.Is(err, auth.ErrNoOrganization), errors.Is(err, pgx.ErrNoRows):
+		return connect.NewError(connect.CodeUnauthenticated, auth.ErrUnknownToken)
+	case err != nil:
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	return nil
 }
 
 // isNamed reports whether the row of a session is known to name an object, also
@@ -434,15 +503,6 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 	var named string
 	err := h.Pool.QueryRow(ctx, `SELECT raw_uri FROM sessions WHERE id = $1`, id).Scan(&named)
 	return err == nil && named == uri
-}
-
-// removeRaw deletes an object that no row names, also when the client is gone.
-func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if err := h.Obj.Remove(ctx, key); err != nil {
-		slog.WarnContext(ctx, "push: raw object stays behind", "key", key, "err", err)
-	}
 }
 
 // touchDeviceLastSync records recent device activity outside the session
@@ -514,14 +574,18 @@ func extForAgent(agent string) string {
 	return ".bin"
 }
 
-func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
+// upsertSession gives a new session to the caller. One that is already there
+// keeps its person, its organization and whether it is private.
+func upsertSession(ctx context.Context, tx pgx.Tx, caller auth.Caller, s *prosav1.Session) error {
 	_, err := tx.Exec(
 		ctx, `
 		INSERT INTO sessions (
 			id, agent, device_id, project_path, project_remote, project_marker,
 			started_at, last_activity_at, first_prompt, model,
-			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version,
+			organization_id, person_id, private
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+			COALESCE($7 < (SELECT private_before FROM devices WHERE id = $3), FALSE) OR EXISTS (SELECT 1 FROM deleted_sessions WHERE id = $1))
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
 			device_id         = EXCLUDED.device_id,
@@ -539,14 +603,19 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
 			profile           = EXCLUDED.profile,
 			request_coverage  = EXCLUDED.request_coverage,
 			projection_version = EXCLUDED.projection_version
+		WHERE sessions.person_id = EXCLUDED.person_id AND sessions.organization_id = EXCLUDED.organization_id
 	`,
 		s.Id, s.Agent, s.DeviceId,
 		nullIfEmpty(s.ProjectPath), nullIfEmpty(s.ProjectRemote), nullIfEmpty(s.ProjectMarker),
 		tsToTime(s.StartedAt), tsToTime(s.LastActivityAt),
 		nullIfEmpty(s.FirstPrompt), nullIfEmpty(s.Model),
 		s.RawUri, s.RawHash, s.RawSize, nullIfEmpty(s.ParentSessionId), session.ProfileOrDefault(s.Profile), s.RequestCoverage, s.ProjectionVersion,
+		caller.Organization, caller.Person,
 	)
 	if err != nil {
+		return fmt.Errorf("upsert session %s: %w", s.Id, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deleted_sessions WHERE id = $1`, s.Id); err != nil {
 		return fmt.Errorf("upsert session %s: %w", s.Id, err)
 	}
 	return nil
@@ -598,15 +667,62 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
-// selectReplaced returns the parent and the object that the row of a session
-// names, or nothing when the session is new. Read inside the push tx before the
-// upsert.
-func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent, uri string, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri FROM sessions WHERE id = $1`, id).Scan(&parent, &uri)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("read what %s replaces: %w", id, err)
+// sameOwner is whether a session s and another one o are of the same person in the
+// same organization. A session can name any other as its parent.
+const sameOwner = `s.person_id = o.person_id AND s.organization_id = o.organization_id`
+
+// startedBy is whether o started s. Only you follows it into every organization of
+// the person, unlike what an organization is told of a family.
+const startedBy = `o.id = s.parent_session_id AND o.person_id = s.person_id`
+
+// familyOf are the sessions that a query on s picks, and all that they started.
+// What a session in another organization started is left out when only here is set.
+func familyOf(first string, onlyHere bool) string {
+	below := startedBy
+	if onlyHere {
+		below = sameOwner + ` AND ` + startedBy
 	}
-	return parent, uri, nil
+	return `WITH RECURSIVE family AS (
+		SELECT id, person_id, organization_id FROM sessions s WHERE ` + first + `
+		UNION
+		SELECT s.id, s.person_id, s.organization_id FROM sessions s JOIN family o ON ` + below + `
+	) `
+}
+
+// lockPerson is for what changes who sees sessions of a person. A family can be in
+// several organizations, so their changes wait, and those before this go first.
+func lockPerson(ctx context.Context, tx pgx.Tx, person string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(5, organization) FROM (
+			SELECT DISTINCT hashtext(organization_id) AS organization FROM organization_people WHERE person_id = $1 ORDER BY organization
+		) AS theirs`, person); err != nil {
+		return fmt.Errorf("lock organizations: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4, hashtext($1))`, person); err != nil {
+		return fmt.Errorf("lock person: %w", err)
+	}
+	return nil
+}
+
+// inheritPrivate makes a pushed session private when the one that started it is,
+// and then those it started.
+func inheritPrivate(ctx context.Context, tx pgx.Tx, id string) error {
+	above, err := markPrivate(ctx, tx, `UPDATE sessions s SET private = TRUE FROM sessions o
+		WHERE s.id = $1 AND `+startedBy+` AND o.private AND NOT s.private`, id)
+	if err != nil {
+		return fmt.Errorf("inherit private %s: %w", id, err)
+	}
+	below, err := markPrivate(ctx, tx, familyOf(`id = $1`, false)+`UPDATE sessions s SET private = TRUE FROM family f
+		WHERE s.id = f.id AND NOT s.private AND (SELECT private FROM sessions WHERE id = $1)`, id)
+	if err != nil {
+		return fmt.Errorf("pass on private %s: %w", id, err)
+	}
+	return bumpAll(ctx, tx, slices.Concat(above, below))
+}
+
+// markPrivate runs an update of sessions s, and returns the organization of each.
+// What the panel remembers of them is old then, see bumpAll.
+func markPrivate(ctx context.Context, tx pgx.Tx, update string, args ...any) ([]string, error) {
+	return collect(ctx, tx, pgx.RowTo[string], update+` RETURNING s.organization_id`, args...)
 }
 
 // lockFamilies keeps other pushes from changing who the children of these
@@ -639,8 +755,7 @@ func reconcileOrchestratorKinds(ctx context.Context, tx pgx.Tx, ids ...string) e
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO session_kinds(session_id, kind)
 			SELECT $1, $2
-			WHERE EXISTS (SELECT 1 FROM sessions WHERE id = $1)
-			  AND EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = $1)
+			WHERE EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE o.id = $1)
 			ON CONFLICT (session_id, kind) DO NOTHING
 		`, id, sessionkind.KindOrchestrator); err != nil {
 			return fmt.Errorf("ensure orchestrator %s: %w", id, err)
@@ -648,7 +763,7 @@ func reconcileOrchestratorKinds(ctx context.Context, tx pgx.Tx, ids ...string) e
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM session_kinds
 			WHERE session_id = $1 AND kind = $2
-			  AND NOT EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = $1)
+			  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN sessions o ON o.id = s.parent_session_id AND `+sameOwner+` WHERE o.id = $1)
 		`, id, sessionkind.KindOrchestrator); err != nil {
 			return fmt.Errorf("prune orchestrator %s: %w", id, err)
 		}
@@ -723,8 +838,10 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 }
 
 // touchSync dates a session that changed because of another one's push.
-func touchSync(ctx context.Context, tx pgx.Tx, sessionID string) error {
-	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2 WHERE session_id = $1`, sessionID, time.Now().UTC()); err != nil {
+func touchSync(ctx context.Context, tx pgx.Tx, caller auth.Caller, sessionID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE sync_state SET last_synced_at = $2
+		WHERE session_id = (SELECT id FROM sessions WHERE id = $1 AND person_id = $3 AND organization_id = $4)`,
+		sessionID, time.Now().UTC(), caller.Person, caller.Organization); err != nil {
 		return fmt.Errorf("touch sync_state %s: %w", sessionID, err)
 	}
 	return nil

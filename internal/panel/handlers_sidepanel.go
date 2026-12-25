@@ -100,12 +100,13 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	}
 	l := langOf(r)
 	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	speakAs(r.Context(), l, getResp.Msg.Session, read)
 	end := min(before-from, int64(len(read)))
 	turns := read[min(offset-from, end):end]
 	if getResp.Msg.Session != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: sessionListQuery(r)}
 		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
-		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), l, sp.RelatedURL)
+		p.linkAgents(r.Context(), read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), l, sp.RelatedURL)
 	}
 	data := transcriptPageData{
 		TurnGroups: groupTurns(l, turns),
@@ -205,6 +206,16 @@ type sidePanelData struct {
 	PrevSiblingId string
 	NextSiblingId string
 
+	Person  string // whose it is, "" for the viewer
+	Own     bool   // the viewer can keep it to themselves
+	Private bool
+	Seen    string // who can read it, or could if it was shared, when it is the viewer's
+	// SeenUnknown is when the server did not say who can.
+	SeenUnknown bool
+	Audience    string // goes with Seen, to share it with them only
+	CSRF        string
+	Back        string
+
 	Title      string
 	Plain      bool
 	DeviceName string
@@ -261,6 +272,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		eof = true
 	}
 	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	speakAs(ctx, l, getResp.Msg.Session, read)
 	turns := read
 	if getResp.Msg.TotalTurns > 0 {
 		turns = read[max(len(read)-turnPageSize, 0):]
@@ -338,11 +350,12 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		Total:         rawResp.Msg.TotalSize,
 		Progress:      int64(len(chunk)),
 	}
-	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, l, sp.RelatedURL)
+	p.linkAgents(ctx, read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, l, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(l, turns)
+	p.sayWhose(ctx, l, &sp, getResp.Msg.ParentHere, getResp.Msg.BeginsFamily)
 	sp.Title, sp.Plain = promptTitle(l, sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(l, trunk, family, id, sp.RelatedURL)
-	names, err := p.loadDeviceNames(ctx)
+	names, err := p.allDeviceNames(ctx)
 	if err != nil {
 		slog.Warn("devices.list failed", "err", err)
 	}
@@ -351,6 +364,56 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)
 	}
 	return sp, nil
+}
+
+// sayWhose tells whose session it is, or who else reads one of the viewer.
+func (p *Panel) sayWhose(ctx context.Context, l *i18n.Locale, sp *sidePanelData, parentHere, begins bool) {
+	v := viewerFrom(ctx)
+	sp.Person = speaker(ctx, l, sp.Session)
+	if !parentHere { // one whose parent is not here is on its own
+		sp.ParentId = ""
+	}
+	// Alone there is nobody to keep it from, but it can be marked from before.
+	if sp.Person != "" || !begins || (v.alone() && !sp.Session.GetPrivate()) {
+		return
+	}
+	sp.Own, sp.Private = true, sp.Session.GetPrivate()
+	o, err := p.loadRoster(ctx, l)
+	if err != nil {
+		slog.Warn("readers of a session failed", "err", err)
+		sp.SeenUnknown = true
+		return
+	}
+	var names []string
+	for _, w := range o.watchers() {
+		if w.Mark == levels[seeSessions] {
+			names = append(names, w.Row.Name)
+		}
+	}
+	sp.Seen, sp.Audience = naming(l, names, 3), o.Audience
+}
+
+// speaker is whose session it is, "" for one of the viewer.
+func speaker(ctx context.Context, l *i18n.Locale, s *prosav1.Session) string {
+	v := viewerFrom(ctx)
+	if s.GetPersonId() == "" || s.GetPersonId() == v.Person.Id {
+		return ""
+	}
+	if who := v.person(s.GetPersonId()); who != nil {
+		return who.Name
+	}
+	return l.T("Someone else")
+}
+
+// speakAs puts the name of a person on their turns, where the viewer is not them.
+func speakAs(ctx context.Context, l *i18n.Locale, s *prosav1.Session, turns []render.Turn) {
+	name := speaker(ctx, l, s)
+	if name == "" {
+		return
+	}
+	for i := range turns {
+		turns[i].Speaker = name
+	}
 }
 
 // relatives is an open session, its subagents, and those its parent started,

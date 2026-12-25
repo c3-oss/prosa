@@ -37,7 +37,7 @@ func TestDeviceLinksMeanOneDevice(t *testing.T) {
 func TestProjectPageListsTwinDevicesApart(t *testing.T) {
 	p := newFleetPanel(t, nil,
 		&prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"}, &prosav1.Device{Id: "dev-2", FriendlyName: "Laptop"})
-	p.index.list = func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error) {
+	p.memory(ownerContext(t)).index.list = func(context.Context, *prosav1.ListRequest) (*prosav1.ListResponse, error) {
 		sessions := atlasSessions()
 		for i, s := range sessions {
 			s.DeviceId = []string{"dev-1", "dev-2"}[i%2]

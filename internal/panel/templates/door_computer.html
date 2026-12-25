@@ -1,0 +1,16 @@
+{{define "task"}}
+{{with .Stages}}{{template "stages" (list (t "First steps") .)}}{{end}}
+<h1>{{t "Connect your computer"}}</h1>
+<p>{{t "Run these in a terminal. prosa finds the sessions that you already have."}}</p>
+<ol class="door-do">
+  <li><h2>{{t "Install prosa"}}</h2>{{template "copy" .Install}}
+    <p class="note">{{rich "[Linux, npm and others]({url})" "url" "https://github.com/c3-oss/prosa/blob/master/docs/install.md"}}</p></li>
+  <li><h2>{{t "Connect it"}}</h2>{{template "copy" .Connect.Command}}
+    {{if not .Connect.Known}}<p class="note">{{t "Whoever runs prosa for you knows the address."}}</p>{{end}}{{with .Connect.Here}}<p class="note">{{rich "It opens this panel. Choose *{organization}* there." "organization" .}}</p>{{end}}</li>
+</ol>
+<div id="computer"{{if not .Connected}} hx-get="/welcome/computer" hx-trigger="every 3s" hx-select="#computer" hx-swap="outerHTML"{{end}}>
+  <p class="door-waits{{if .Connected}} is-done{{end}}" role="status">{{if .Connected}}{{template "i-check"}}{{rich "*{device}* is connected" "device" .Connected}}{{else}}<i></i>{{t "Waiting for your computer"}}{{end}}</p>
+  {{if .Connected}}<a class="btn btn-primary btn-large" href="/">{{t "Open prosa"}}</a>
+  {{else}}<form method="post" action="/welcome/computer"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-quiet btn-large" type="submit">{{t "Do this later"}}</button></form>{{end}}
+</div>
+{{end}}

@@ -17,7 +17,7 @@ type syncJSONSession struct {
 	Agent     string `json:"agent,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	Status    string `json:"status,omitempty"` // imported | skipped | error
-	Push      string `json:"push,omitempty"`   // sent | skipped | failed | unavailable | disabled | deferred
+	Push      string `json:"push,omitempty"`   // sent | skipped | elsewhere | failed | unavailable | disabled | deferred
 	Err       string `json:"err,omitempty"`
 }
 
@@ -34,6 +34,8 @@ type syncJSONSummary struct {
 	CatchupSent    int    `json:"catchup_sent"`
 	CatchupSkipped int    `json:"catchup_skipped"`
 	CatchupErrors  int    `json:"catchup_errors"`
+	// Elsewhere counts the sessions that stay under another login.
+	Elsewhere int `json:"elsewhere"`
 	// PrunableSessions/PrunableBytes advertise what `prosa prune` would
 	// reclaim; emitted even when zero to keep the shape stable.
 	PrunableSessions int   `json:"prunable_sessions"`
@@ -47,6 +49,8 @@ func pushStatusString(outcome pushOutcome) string {
 		return "sent"
 	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
 		return "skipped"
+	case pushSkippedElsewhere:
+		return "elsewhere"
 	case pushFailed:
 		return "failed"
 	case pushSkippedRemoteUnavailable:
@@ -150,6 +154,7 @@ func emitSyncJSONSummary(w io.Writer, counts *syncCounts) {
 		CatchupSent:      counts.catchUpSent,
 		CatchupSkipped:   counts.catchUpSkip,
 		CatchupErrors:    counts.catchUpErr,
+		Elsewhere:        counts.elsewhere,
 		PrunableSessions: counts.prunableCount,
 		PrunableBytes:    counts.prunableBytes,
 	})

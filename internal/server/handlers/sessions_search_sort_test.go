@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/server/auth"
+
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -127,8 +129,8 @@ func TestListGivesAsManyAsAskedFor(t *testing.T) {
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
 	at := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
 	for _, insert := range []string{
-		`INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
-			SELECT 's' || to_char(n, 'FM0000'), 'codex', 'device-a', $1, $1, '', '', 0 FROM generate_series(1, 1200) n`,
+		`INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id)
+			SELECT 's' || to_char(n, 'FM0000'), 'codex', 'device-a', $1, $1, '', '', 0, 'org-1', 'person-1' FROM generate_series(1, 1200) n`,
 		`INSERT INTO turns(session_id, role, content, ts) SELECT id, 'user', 'a needle', $1 FROM sessions`,
 	} {
 		_, err := pool.Exec(ctx, insert, at)
@@ -143,6 +145,7 @@ func TestListGivesAsManyAsAskedFor(t *testing.T) {
 		for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
 			req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit, Query: query})
 			req.Header().Set("Authorization", "Admin admin-token")
+			req.Header().Set(auth.EmailHeader, testOwner)
 			resp, err := client.List(ctx, req)
 			require.NoError(t, err)
 			var got []string
@@ -240,7 +243,7 @@ func TestListSyncedSinceReturnsAPushThatWasStillOpen(t *testing.T) {
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
-	require.NoError(t, upsertSession(ctx, tx, &prosav1.Session{
+	require.NoError(t, upsertSession(ctx, tx, testCaller, &prosav1.Session{
 		Id: "open", Agent: "codex", DeviceId: "device-a", StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
 	}))
 	require.NoError(t, recordSync(ctx, tx, "open", "hash", 1))

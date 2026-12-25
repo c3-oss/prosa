@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -21,40 +23,33 @@ func runPricedUsage(ctx context.Context, pool *pgxpool.Pool, msg *prosav1.GetRep
 		return nil, errNoComparison
 	}
 	whereSQL, args := buildWhere(msg)
-	rows, err := pool.Query(ctx, `SELECT s.id, s.agent, s.device_id, s.profile, s.model,
+	var sessions []session.Session
+	deviceNames := map[string]string{}
+	if err := readAtOnce(ctx, pool, msg.People, func(db auth.Reader) (err error) {
+		sessions, err = collect(ctx, db, func(row pgx.CollectableRow) (s session.Session, err error) {
+			var deviceName string
+			var usageID *string
+			var usage session.TokenUsage
+			err = row.Scan(&s.ID, &s.Agent, &s.DeviceID, &s.Profile, &s.Model, &s.StartedAt, &s.LastActivityAt, &s.ParentSessionID,
+				&deviceName, &usageID, &usage.TotalTokens, &usage.InputTokens, &usage.OutputTokens, &usage.CachedTokens, &usage.CacheReadTokens, &usage.CacheCreationTokens)
+			if usageID != nil {
+				s.Usage = &usage
+			}
+			deviceNames[s.ID] = deviceName
+			return s, err
+		}, `SELECT s.id, s.agent, s.device_id, s.profile, s.model,
 		s.started_at, s.last_activity_at, s.parent_session_id,
 		COALESCE(NULLIF(d.friendly_name, ''), s.device_id), su.session_id,
 		COALESCE(su.total_tokens, 0), COALESCE(su.input_tokens, 0), COALESCE(su.output_tokens, 0),
 		COALESCE(su.cached_tokens, 0), COALESCE(su.cache_read_tokens, 0), COALESCE(su.cache_creation_tokens, 0)
 		FROM sessions s LEFT JOIN devices d ON d.id = s.device_id
 		LEFT JOIN session_usage su ON su.session_id = s.id `+whereSQL+` ORDER BY s.id`, args...)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("usage sessions: %w", err))
-	}
-	var sessions []session.Session
-	deviceNames := map[string]string{}
-	for rows.Next() {
-		var s session.Session
-		var deviceName string
-		var usageID *string
-		var usage session.TokenUsage
-		if err := rows.Scan(&s.ID, &s.Agent, &s.DeviceID, &s.Profile, &s.Model, &s.StartedAt, &s.LastActivityAt, &s.ParentSessionID,
-			&deviceName, &usageID, &usage.TotalTokens, &usage.InputTokens, &usage.OutputTokens, &usage.CachedTokens, &usage.CacheReadTokens, &usage.CacheCreationTokens); err != nil {
-			rows.Close()
-			return nil, connect.NewError(connect.CodeInternal, err)
+		if err != nil {
+			return fmt.Errorf("usage sessions: %w", err)
 		}
-		if usageID != nil {
-			s.Usage = &usage
-		}
-		deviceNames[s.ID] = deviceName
-		sessions = append(sessions, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := loadRequestFacts(ctx, pool, sessions); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return loadRequestFacts(ctx, db, sessions)
+	}); err != nil {
+		return nil, asConnect(err)
 	}
 	return connect.NewResponse(foldPricedUsage(msg.Report, sessions, deviceNames)), nil
 }

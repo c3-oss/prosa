@@ -6,6 +6,7 @@ package panel
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -21,6 +22,12 @@ type Config struct {
 	// ServerURL is the prosa-server Connect base URL.
 	// Env: PROSA_PANEL_SERVER_URL (default "http://localhost:7070").
 	ServerURL string
+
+	// SyncURL is the address of the same server for the computers that sync,
+	// which the panel shows to people who connect one.
+	// Env: PROSA_PANEL_SYNC_URL (default PROSA_PANEL_SERVER_URL when all of it is
+	// on one machine).
+	SyncURL string
 
 	// AdminToken is shared with prosa-server; the panel attaches it as
 	// `Authorization: Admin <token>` on every Connect call so the
@@ -50,11 +57,15 @@ type Config struct {
 	// Env: PROSA_PANEL_COOKIE_SECURE ("true"/"1").
 	CookieSecure bool
 
-	// OwnerEmails is the email whitelist. CSV of lowercase emails.
-	// Anyone whose verified GitHub primary email isn't in here gets a
-	// 403 and the session is not started.
+	// OwnerEmails are the addresses of the person who runs the server. They
+	// always get in. CSV of lowercase emails.
 	// Env: PROSA_OWNER_EMAILS (default "hi@caian.org").
 	OwnerEmails []string
+
+	// SignUpOpen lets anyone with a GitHub account make an account and
+	// organizations here. Otherwise a new person needs an invitation.
+	// Env: PROSA_SIGN_UP ("invited", the default, or "open").
+	SignUpOpen bool
 
 	// DevLoginEmail, when set, enables a local-only POST /dev-login
 	// route that skips GitHub OAuth entirely and sets the session
@@ -69,6 +80,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		ListenAddr:      envOr("PROSA_PANEL_LISTEN_ADDR", ":8080"),
 		ServerURL:       envOr("PROSA_PANEL_SERVER_URL", "http://localhost:7070"),
+		SyncURL:         os.Getenv("PROSA_PANEL_SYNC_URL"),
 		AdminToken:      os.Getenv("PROSA_ADMIN_TOKEN"),
 		OAuthGHClientID: os.Getenv("PROSA_PANEL_OAUTH_GH_CLIENT_ID"),
 		OAuthGHSecret:   os.Getenv("PROSA_PANEL_OAUTH_GH_SECRET"),
@@ -81,6 +93,13 @@ func Load() (Config, error) {
 
 	if cfg.AdminToken == "" {
 		return Config{}, errors.New("PROSA_ADMIN_TOKEN is required")
+	}
+	switch who := strings.ToLower(strings.TrimSpace(envOr("PROSA_SIGN_UP", "invited"))); who {
+	case "invited":
+	case "open":
+		cfg.SignUpOpen = true
+	default:
+		return Config{}, fmt.Errorf("PROSA_SIGN_UP=%q: use \"invited\" or \"open\"", who)
 	}
 	if cfg.CookieKey == "" {
 		return Config{}, errors.New("PROSA_PANEL_COOKIE_KEY is required (use `openssl rand -hex 32`)")
@@ -96,11 +115,11 @@ func Load() (Config, error) {
 	} else {
 		// dev-login mounts an unauthenticated POST /dev-login that hands out
 		// an owner session. Refuse to start if it's combined with secure
-		// cookies, which strongly correlate with a production (TLS) deploy —
-		// turning an env-var copy-paste slip into a hard boot failure rather
-		// than an internet-exposed auth bypass.
-		if cfg.CookieSecure {
-			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true (dev-login bypasses authentication; unset it for production)")
+		// cookies or an https address, which strongly correlate with a
+		// production (TLS) deploy — turning an env-var copy-paste slip into a
+		// hard boot failure rather than an internet-exposed auth bypass.
+		if cfg.CookieSecure || strings.HasPrefix(strings.ToLower(cfg.PublicBaseURL), "https:") {
+			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true or PROSA_PANEL_PUBLIC_URL is https (dev-login bypasses authentication; unset it for production)")
 		}
 		if !cfg.IsOwnerEmail(cfg.DevLoginEmail) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)
@@ -109,7 +128,20 @@ func Load() (Config, error) {
 	if cfg.PublicBaseURL == "" {
 		cfg.PublicBaseURL = "http://localhost" + cfg.ListenAddr
 	}
+	// Elsewhere the panel may know the server by a name that only it can reach.
+	if cfg.SyncURL == "" && isLocal(cfg.ServerURL) && isLocal(cfg.PublicBaseURL) {
+		cfg.SyncURL = cfg.ServerURL
+	}
 	return cfg, nil
+}
+
+func isLocal(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return host == "localhost" || host == "127.0.0.1" || strings.HasSuffix(host, ".localhost")
 }
 
 // IsOwnerEmail returns true when email (case-insensitive) is in the

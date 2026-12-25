@@ -190,6 +190,9 @@ func largestWorks(facts []*fact, limit int, l *i18n.Locale, sessionURL func(*fac
 	})
 	seen := map[string]bool{}
 	for _, f := range sorted {
+		if f.S.GetFiguresOnly() {
+			continue
+		}
 		title, plain := promptTitle(l, f.Prompt)
 		if !plain && len(out) > 0 && out[0].Plain {
 			continue

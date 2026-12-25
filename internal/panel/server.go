@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +35,12 @@ type Panel struct {
 	lookCache  map[string]look
 	lookWrites int
 
-	index   *sessionIndex
-	reports *reportCache // set by Serve; nil means every report is fetched
+	memoryMu  sync.Mutex
+	memories  map[string]*memory // by viewer and by whose sessions they look at
+	remembers bool               // set by Serve; reports are fetched each time without it
+
+	viewerMu sync.Mutex
+	viewers  map[string]lastViewer // by address and organization
 
 	familyMu sync.Mutex
 	families map[string]*families // by owner email
@@ -58,7 +61,6 @@ func New(cfg Config) (*Panel, error) {
 		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
-	p.index = newSessionIndex(p.clients.Sessions)
 	p.routes()
 	return p, nil
 }
@@ -89,19 +91,19 @@ func loadViews() (views, error) {
 		{"profiles", "profiles.html"},
 		{"devices", "devices.html"},
 		{"trouble", "trouble.html"},
-		{"login", "login.html"},
-		{"cli_authorize", "cli_authorize.html"},
 		{"side_panel", ""},
 		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
 		{"gallery", "gallery.html"},
 	}
-	settings, err := fs.Glob(templates.FS, "settings_*.html")
-	if err != nil {
-		return nil, fmt.Errorf("find the pages of Settings: %w", err)
-	}
-	for _, file := range settings {
-		specs = append(specs, viewSpec{strings.TrimSuffix(file, ".html"), file})
+	for _, around := range []string{"settings", "door"} {
+		files, err := fs.Glob(templates.FS, around+"_*.html")
+		if err != nil {
+			return nil, fmt.Errorf("find the pages of %s: %w", around, err)
+		}
+		for _, file := range files {
+			specs = append(specs, viewSpec{strings.TrimSuffix(file, ".html"), file})
+		}
 	}
 	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(templates.FS, sharedTemplates...)
 	if err != nil {
@@ -115,8 +117,8 @@ func loadViews() (views, error) {
 		}
 		if sp.file != "" {
 			files := []string{sp.file}
-			if strings.HasPrefix(sp.name, "settings_") {
-				files = []string{"settings.html", sp.file} // the list around it
+			if around, _, ok := strings.Cut(sp.name, "_"); ok && (around == "settings" || around == "door") {
+				files = []string{around + ".html", sp.file}
 			}
 			parsed, err = parsed.ParseFS(templates.FS, files...)
 			if err != nil {
@@ -166,22 +168,12 @@ func (p *Panel) Serve(ctx context.Context) error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-	p.reports = &reportCache{}
+	p.remembers = true
 	go p.warm(ctx)
 	slog.Info("prosa-panel listening",
 		"addr", p.cfg.ListenAddr, "server", p.cfg.ServerURL,
 		"dev_login", p.cfg.DevLoginEmail != "")
 	return httpserver.Run(ctx, srv, 5*time.Second)
-}
-
-// warm loads what the first pages need, recent sessions first.
-func (p *Panel) warm(ctx context.Context) {
-	if err := p.index.warm(ctx, nowFn().UTC().AddDate(0, 0, -65)); err != nil {
-		return
-	}
-	for _, last := range []string{defaultWindowValue, "7d", "365d", "all"} {
-		p.warmInsights(ctx, filterChoice{}, last)
-	}
 }
 
 func (p *Panel) routes() {
@@ -221,14 +213,14 @@ func (p *Panel) routes() {
 	// dispatches to the side-panel detail handler — http.ServeMux resolves
 	// the longer match first, so they coexist. Don't tighten one without
 	// minding the other.
-	p.mux.HandleFunc("/", p.requireSession(p.handleHome))
-	p.mux.HandleFunc("/insights", p.requireSession(p.handleInsights))
-	p.mux.HandleFunc("/insights/", p.requireSession(p.handleInsights))
-	p.mux.HandleFunc("/calendar", p.requireSession(p.handleCalendar))
-	p.mux.HandleFunc("/sessions", p.requireSession(p.handleSessions))
+	p.mux.HandleFunc("/", p.requireSessionAbout(p.handleHome))
+	p.mux.HandleFunc("/insights", p.requireSessionAbout(p.handleInsights))
+	p.mux.HandleFunc("/insights/", p.requireSessionAbout(p.handleInsights))
+	p.mux.HandleFunc("/calendar", p.requireSessionAbout(p.handleCalendar))
+	p.mux.HandleFunc("/sessions", p.requireSessionAbout(p.handleSessions))
 	p.mux.HandleFunc("/sessions/", p.requireSession(p.handleSessionDetail))
-	p.mux.HandleFunc("/projects", p.requireSession(p.handleProjects))
-	p.mux.HandleFunc("/projects/", p.requireSession(p.handlePlace))
+	p.mux.HandleFunc("/projects", p.requireSessionAbout(p.handleProjects))
+	p.mux.HandleFunc("/projects/", p.requireSessionAbout(p.handlePlace))
 	p.mux.HandleFunc("/profiles", p.requireSession(p.handleProfiles))
 	p.settingsRoutes()
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
@@ -237,54 +229,25 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/settings/keep", p.requireSession(p.csrfProtected(p.handleKeep)))
 	p.mux.HandleFunc("/settings/window", p.requireSession(p.csrfProtected(p.handleSetDefaultWindow)))
 	p.mux.HandleFunc("/settings/reset", p.requireSession(p.csrfProtected(p.handleResetPreferences)))
+	for old, now := range map[string]string{
+		"/people": "/settings/members", "/people/": "/settings/members", "/people/access": "/settings/access",
+		"/people/you": "/settings/privacy", "/people/activity": "/settings/activity",
+	} {
+		p.mux.Handle(old, http.RedirectHandler(now, http.StatusFound))
+	}
+	p.mux.HandleFunc("/news/seen", p.requireSession(p.csrfProtected(posted(p.handleNewsSeen))))
+	p.mux.HandleFunc("/organization", p.requireSession(p.csrfProtected(p.handleSwitch)))
+	p.mux.HandleFunc(joinPath, p.requireSession(p.handleJoin))
+	p.mux.HandleFunc(joinPath+"/{secret}", p.handleInvitation)
+	p.mux.HandleFunc(joinPath+"/answer", p.requireSession(p.csrfProtected(posted(p.handleAnswer))))
+	p.mux.HandleFunc(welcomePath, p.requireSession(p.csrfProtected(p.handleWelcome)))
+	p.mux.HandleFunc(invitePath, p.requireSession(p.csrfProtected(p.handleWelcomePeople)))
+	p.mux.HandleFunc(computerPath, p.requireSession(p.csrfProtected(p.handleWelcomeComputer)))
+	p.mux.HandleFunc("/private", p.requireSession(p.csrfProtected(p.handleSetPrivate)))
 	p.mux.HandleFunc("/raw/", p.requireSession(p.handleRawChunk))
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
 	p.mux.HandleFunc("/devices/", p.requireSession(p.csrfProtected(p.handleDevicesAction)))
 	p.mux.HandleFunc("/events", p.requireSession(p.handleSSE))
-}
-
-// requireSession is the auth gate. Anonymous browsers get a 302 to
-// /login; logged-in browsers proceed.
-func (p *Panel) requireSession(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		s, ok := p.cookie.FromRequest(r)
-		if !ok {
-			nextURL := r.URL.Path
-			if r.URL.RawQuery != "" {
-				nextURL += "?" + r.URL.RawQuery
-			}
-			http.Redirect(w, r, "/login?next="+url.QueryEscape(nextURL), http.StatusFound)
-			return
-		}
-		// Re-check the owner whitelist on every request, not just at issue
-		// time: removing an email from PROSA_OWNER_EMAILS is the documented
-		// incident-response lever, and it must force-logout an existing
-		// (HMAC-valid) cookie immediately rather than waiting out its TTL.
-		if !p.cfg.IsOwnerEmail(s.Email) {
-			slog.Warn("panel session rejected: email no longer whitelisted", "email", s.Email)
-			p.cookie.Clear(w)
-			http.Redirect(w, r, "/login", http.StatusFound)
-			return
-		}
-		if s.CSRF == "" {
-			if err := p.cookie.Issue(w, s.Email); err != nil {
-				slog.Error("session csrf refresh failed", "err", err)
-				http.Error(w, "internal panel error", http.StatusInternalServerError)
-				return
-			}
-			nextURL := r.URL.Path
-			if r.URL.RawQuery != "" {
-				nextURL += "?" + r.URL.RawQuery
-			}
-			http.Redirect(w, r, nextURL, http.StatusFound)
-			return
-		}
-		if r = withLanguage(r, p.language(r)); staleLanguage(w, r) {
-			return
-		}
-		next(w, r)
-	}
 }
 
 // render executes the named template into w. Each view has its own
@@ -304,8 +267,10 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// Layered views render via "base"; standalone helpers render their
 	// own top-level define directly.
 	root := "base"
-	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page":
+	switch {
+	case strings.HasPrefix(name, "door_"):
+		root = "door"
+	case name == "side_panel", name == "raw_chunk", name == "transcript_page":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so
@@ -314,7 +279,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
-			m["Me"], m["Bar"], m["BarNote"] = p.whoIs(r), p.barItems(r), p.barNote(r)
+			m["Me"], m["Bar"], m["BarNote"], m["Frame"] = p.whoIs(r), p.barItems(r), p.barNote(r), p.frameFor(r)
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {

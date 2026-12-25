@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -141,6 +143,62 @@ func TestReconcileBackfillsPushedState(t *testing.T) {
 		time.Now().UTC().Add(24*time.Hour), time.Now().UTC().Add(-7*24*time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, 1, adv)
+}
+
+// Prune asks the organization of the login, so what is in another one is not
+// offered.
+func TestReconcileLeavesOutWhatIsElsewhere(t *testing.T) {
+	ctx := context.Background()
+	fx := newReconcileFixture(t, "dev")
+	fx.addSession(t, ctx, "dev", "s1")
+	require.NoError(t, fx.store.RecordSync(ctx, "s1", "h-s1"))
+	require.NoError(t, fx.store.RecordPushed(ctx, "s1", "h-s1", ""))
+	prunable := func() int {
+		later := time.Now().UTC().Add(24 * time.Hour)
+		n, _, err := fx.store.PruneAdvisory(ctx, "dev", later, later)
+		require.NoError(t, err)
+		return n
+	}
+	require.Equal(t, 1, prunable())
+
+	entry := &prosav1.ManifestEntry{Id: "s1", Elsewhere: true}
+	fx.fake.manifestPages[""] = &prosav1.ManifestResponse{Entries: []*prosav1.ManifestEntry{entry}}
+	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Empty(t, fx.fake.pushed)
+	require.Equal(t, 1, counts.elsewhere)
+	require.Zero(t, prunable())
+
+	entry.Elsewhere, entry.RawHash, entry.ProjectionVersion = false, "h-s1", int32(session.ProjectionVersion)
+	_, err = reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Equal(t, 1, prunable(), "back in the first organization")
+}
+
+// What another person sent from this computer is not sent again to be refused.
+func TestReconcileLeavesWhatAnotherPersonSent(t *testing.T) {
+	ctx := context.Background()
+	fx := newReconcileFixture(t, "dev")
+	fx.addSession(t, ctx, "dev", "theirs")
+	fx.addSession(t, ctx, "dev", "mine")
+	fx.fake.taken = []string{"theirs"}
+	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Equal(t, 1, counts.elsewhere)
+	require.Zero(t, counts.errs)
+	require.Equal(t, 1, counts.sent)
+
+	// From another computer the server tells it only when it is sent.
+	fx.addSession(t, ctx, "dev", "copied")
+	fx.fake.pushErr = connect.NewError(connect.CodeAlreadyExists, errors.New("under another person"))
+	counts, err = reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Zero(t, counts.skipped)
+	require.Greater(t, counts.elsewhere, 1)
+
+	outcome, err := fx.pusher.pushChunkError(connect.NewError(connect.CodeAlreadyExists, errors.New("under another person")))
+	require.NoError(t, err)
+	require.Equal(t, pushSkippedElsewhere, outcome)
 }
 
 func TestSyncSummaryShowsPruneAdvisory(t *testing.T) {

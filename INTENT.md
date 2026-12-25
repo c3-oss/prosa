@@ -71,9 +71,10 @@ informally. Prosa lets you have a conversation with your own work history.
   projects all matter. What we avoid is the heavyweight side: no DuckDB, no
   Parquet, no columnar pipelines. If plain SQL can answer the question, it
   does. If it could only fit in a warehouse, we cut it.
-- **Not multi-tenant yet.** Single-user, single-owner today. Organizations and
-  users are a known post-MVP direction; the schema reflects today's reality,
-  not tomorrow's.
+- **Not a way to watch people.** A server can hold organizations with teams,
+  and a session is still its person's. Nobody else reads it until a rule of the
+  organization says so, everyone sees those rules, and no role opens a
+  conversation.
 - **Not a place that mutates your data.** Raw `.jsonl` from each agent is
   preserved as-is, hash-addressed, never altered. The preserved copy lives
   locally until an explicit `prosa prune` hands custody of old, already
@@ -94,9 +95,10 @@ informally. Prosa lets you have a conversation with your own work history.
 
 1. **Lean > complete.** New deps and abstractions have to earn their place.
    Standard library first.
-2. **Single-user (MVP).** No tenancy, no roles, no impersonation today.
-   Organizations and users are a post-MVP direction; we don't pre-bake hooks
-   for them.
+2. **One person first.** Alone, prosa has no organization to set up and no
+   menu about it. With others, there are few roles and one kind of rule, which
+   the server applies to every way in
+   ([`docs/architecture/access.md`](docs/architecture/access.md)).
 3. **Push-only sync.** The client computes; the client pushes. The server
    stores and serves. There is no replication back.
 4. **Idempotent by hash.** A re-sync of unchanged data is a no-op. Re-syncs are
@@ -110,7 +112,7 @@ informally. Prosa lets you have a conversation with your own work history.
    contract (Connect over Protobuf).
 8. **Importer-as-plugin.** Each agent adapter is a small Go package that
    implements one interface and maps onto the same `session.Session` shape.
-9. **Trust the server.** I own it; redaction at upload time is out of scope
+9. **Trust the server.** Its owner can read the database; redaction at upload time is out of scope
    for the MVP. TLS protects the wire.
 
 ---
@@ -121,8 +123,10 @@ informally. Prosa lets you have a conversation with your own work history.
 - Importers for Claude Code and Codex; the plugin interface is ready for more.
 - Local store: SQLite + raw JSONL sharded under the prosa data dir.
 - Server: Postgres + S3-compatible object storage.
-- Single-user auth: PKCE + localhost callback for the CLI; OAuth (GitHub/Google) + an
-  owner-email whitelist for the panel.
+- Auth: PKCE + localhost callback for the CLI; OAuth (GitHub) for the panel, for
+  the owner and whoever was invited.
+- Organizations with teams and people: three roles, rules between teams, sessions
+  that only their person sees, and a record of every change.
 - Push-only sync, idempotent by sha256.
 - Scheduled sync (LaunchAgent / systemd timer) plus ad-hoc `prosa sync`.
 - Chronological timeline as the default CLI output (`prosa` with no args).
@@ -153,8 +157,8 @@ them.
 - **Residential TUI.** The panel handles long-form browsing.
 - **Export (CSV/Parquet/JSON).** The raw is already on disk; rolling your own
   is fine.
-- **Multi-user / multi-tenant — for the MVP.** Single-owner today; the schema
-  has no `user_id`. Organizations and users are a known post-MVP direction.
+- **Single sign-on, directory sync, custom roles and rules per project.** GitHub
+  proves who somebody is, and three roles with rules between teams say the rest.
 - **Redaction at upload time.** TLS in transit; trust at rest.
 - **Pull-down of remote sessions into the local store.** Push-only stays
   push-only for sync. The one read-back is `prosa show --raw` streaming a

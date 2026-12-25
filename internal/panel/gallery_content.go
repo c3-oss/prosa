@@ -70,6 +70,18 @@ func galleryContent() []part {
 			},
 		},
 		{
+			ID: "connect", Name: "Connect a computer", Also: "onboarding, first steps, install", Group: page, Defines: []string{"connect"},
+			To:    "start sending sessions",
+			When:  "On a page that is empty because the person has no device yet.",
+			Not:   "A page that is empty because of its filters (empty).",
+			Write: "Build it with Panel.connect, which gives nothing once there is a device.",
+			Hears: "Its title, then the steps as a numbered list.",
+			Examples: []example{
+				{Name: "At rest", Markup: `{{template "connect" .}}`, Data: always(connecting{Command: "prosa setup --server https://prosa.example.com", Known: true})},
+				{Name: "With several organizations", Markup: `{{template "connect" .}}`, Data: always(connecting{Command: "prosa login --server https://prosa.example.com", Known: true, Here: "Harborline"})},
+			},
+		},
+		{
 			ID: "notice", Name: "Notice", Also: "alert, message, error, warning, toast, banner", Group: page, Defines: []string{"reason", "went-wrong"}, Scripted: []string{"failure"},
 			To:    "say how something ended",
 			When:  "After an action, or where a part did not load. It says what happened and what to do. What a program answered is folded below it.",
@@ -177,6 +189,12 @@ func galleryContent() []part {
 				{Name: "Very long text", Markup: `<div class="sheet">{{template "sessions-list" .}}</div>`, Data: month(func(w sampleWork) any {
 					out := w.lines(1, false)
 					out[0].Title = longTitle
+					return out
+				})},
+				{Name: "Of several people", Note: "Each has its person. One of whom only figures are seen says so in place of its title, and does not open.", Markup: `<div class="sheet">{{template "sessions-list" .}}</div>`, Data: month(func(w sampleWork) any {
+					out := w.lines(3, false)
+					out[0].Person, out[1].Person, out[2].Person = w.l.T(ownName), "Ines Duarte", "Kenji Watanabe"
+					out[2].Hidden, out[2].Title, out[2].Plain, out[2].Kinds = true, w.l.T("Usage only"), false, nil
 					return out
 				})},
 				{Name: "In a narrow place", Note: "The title takes two lines, and the rest goes below.", Markup: `<div class="sheet" style="max-width: 360px">{{template "sessions-list" .}}</div>`, Data: month(func(w sampleWork) any { return w.lines(3, false) })},

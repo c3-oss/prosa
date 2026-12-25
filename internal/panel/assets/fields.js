@@ -208,6 +208,7 @@
     try {
       await navigator.clipboard.writeText(from.textContent.trim());
     } catch {
+      from.hidden = false; // one that only the button stood for
       getSelection().selectAllChildren(from);
       let words = matchMedia('(pointer: coarse)').matches
         ? t('The browser did not let this page copy. Hold the text and choose Copy.')

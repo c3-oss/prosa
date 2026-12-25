@@ -25,7 +25,7 @@ func TestPreferencesConnectEndToEnd(t *testing.T) {
 		adminToken = "admin-token"
 		bearer     = "device-bearer"
 		deviceID   = "device-a"
-		owner      = "hi@caian.org"
+		owner      = testOwner
 	)
 	insertDeviceToken(t, ctx, pool, deviceID, bearer)
 
@@ -44,6 +44,7 @@ func TestPreferencesConnectEndToEnd(t *testing.T) {
 
 	owned := func(req connect.AnyRequest) {
 		req.Header().Set("Authorization", "Admin "+adminToken)
+		req.Header().Set(auth.EmailHeader, testOwner)
 	}
 
 	// Unset → empty map.

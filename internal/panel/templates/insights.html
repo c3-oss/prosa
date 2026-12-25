@@ -172,13 +172,13 @@
   </section>
   <div class="pair pair-wide-left">
     <section class="sheet">
-      {{template "sheet-head" (list (t "Tools") (t "Most used, by calls"))}}
-      {{if .Tools}}{{template "bars" .Tools}}{{else}}<p class="empty">{{t "No tool calls in this window."}}</p>{{end}}
+      {{template "sheet-head" (list (t "Tools") .ToolsNote)}}
+      {{if .Tools}}{{template "bars" .Tools}}{{else}}<p class="empty">{{or .NoTools (t "No tool calls in this window.")}}</p>{{end}}
     </section>
     <section class="sheet">
-      {{template "sheet-head" (list (t "Session kinds") (t "Sessions that ran as a goal, workflow, loop or orchestrator"))}}
+      {{template "sheet-head" (list (t "Session kinds") .KindsNote)}}
       {{if .Kinds.HasData}}{{template "bars" .Kinds.Rows}}
-      {{else}}<p class="empty">{{t "No special sessions in this window."}}</p>{{end}}
+      {{else}}<p class="empty">{{or .NoKinds (t "No special sessions in this window.")}}</p>{{end}}
     </section>
   </div>
 </div>
@@ -227,19 +227,20 @@
 
 {{define "insights-issues"}}
 <h1 class="finding">{{.Text}}</h1>
-<p class="note finding-note">{{t "A guess from the text: sessions in which the agent wrote error, exception, panic and similar words."}}</p>
+{{if not .Hidden}}<p class="note finding-note">{{t "A guess from the text: sessions in which the agent wrote error, exception, panic and similar words."}}</p>
 <div class="stack">
   <section class="sheet">
     <div>
-      {{template "sheet-head" (list (t "Flagged by model") (commas (t "Flagged sessions, and their share of the model's sessions") .Before))}}
+      {{template "sheet-head" (list (t "Flagged by model") (commas .Note .Before))}}
       {{if .Models}}<div class="is-danger">{{template "bars" .Models}}</div>
-      {{else}}<p class="empty">{{t "Nothing flagged in this window."}}</p>{{end}}
+      {{else}}<p class="empty">{{or .None (t "Nothing flagged in this window.")}}</p>{{end}}
     </div>
   </section>
   <section class="sheet">
     {{template "sheet-head" (list (t "Recent flagged sessions"))}}
     {{if .Recent}}{{template "dated-sessions" .Recent}}
-    {{else}}<p class="empty">{{t "Nothing flagged in this window."}}</p>{{end}}
+    {{else}}<p class="empty">{{or .None (t "Nothing flagged in this window.")}}</p>{{end}}
   </section>
 </div>
+{{end}}
 {{end}}

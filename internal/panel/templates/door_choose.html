@@ -1,0 +1,20 @@
+{{define "task"}}
+<h1>{{t "Who do you want to be?"}}</h1>
+<p>{{t "This prosa is for trying things out, so it does not ask GitHub."}}</p>
+<form class="door-new" method="post" action="/dev-login">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>{{t "Someone new"}}</h2>
+  <div class="door-pair">{{template "form-field" .Name}}{{template "form-field" .Email}}</div>
+  <button class="btn btn-primary" type="submit">{{t "Make an account"}}</button>
+</form>
+<form class="door-people" method="post" action="/dev-login">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{range .Accounts}}
+  <section>
+    {{with .Name}}<h2>{{.}}</h2>{{end}}
+    <ul>{{range .People}}<li><button class="btn btn-quiet" type="submit" name="as" value="{{.Email}} {{.Organization}}"{{if .Current}} aria-current="true"{{end}}>{{avatar "person" .Name}}<span><b>{{.Name}}</b>{{with .Note}}<small>{{.}}</small>{{end}}</span></button></li>{{end}}</ul>
+  </section>
+  {{end}}
+</form>
+<p class="note">{{rich "`PROSA_PANEL_DEV_LOGIN` is set, so sign-in is skipped on this machine. Do not use it in production."}}</p>
+{{end}}

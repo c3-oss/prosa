@@ -32,6 +32,7 @@
   <div class="app" data-nav="{{.Nav}}">
     <header class="top">
       <a class="brand" href="/">prosa</a>
+      {{if .Frame.Places}}{{template "switcher" .}}{{end}}
       <nav class="nav{{if gt (len .Bar) 6}} is-long{{end}}" aria-label="{{t "Main"}}">
         {{range .Bar}}<a class="tab{{if .Later}} nav-second{{end}}{{if .Desk}} nav-desk{{end}}" href="{{.URL}}"{{if eq $.Nav .ID}} aria-current="page"{{end}}>{{t .Label}}</a>
         {{end}}<details class="nav-more" data-popup>
@@ -60,6 +61,7 @@
       </div>
     </header>
     <main class="main" id="main" tabindex="-1">
+      {{if .Frame.News}}{{template "news" .}}{{end}}
       {{block "content" .}}{{end}}
     </main>
     <aside id="side-panel" tabindex="-1" aria-label="{{t "Session details"}}">{{block "side" .}}{{end}}</aside>
@@ -67,9 +69,49 @@
   {{template "pick-parts"}}
 </body>
 </html>{{end}}
+
+{{/* news says who sees more of the viewer than before. */}}
+{{define "news"}}
+<section class="access-news" aria-labelledby="access-news">
+  <div class="sheet">
+    <div>
+      <p id="access-news"><b>{{t "Who sees you has changed"}}</b></p>
+      <ul>
+        {{range .Frame.News.Lines}}<li>{{.Text}}. <small>{{.By}}. {{.When}}</small></li>{{end}}
+        {{if .Frame.News.More}}<li>{{n .Frame.News.More "And {n} more change|And {n} more changes"}}</li>{{end}}
+      </ul>
+    </div>
+    <form method="post" action="/news/seen">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="until" value="{{.Frame.News.Until}}"><input type="hidden" name="back" value="{{.Frame.News.Back}}">
+      {{if not .Frame.News.Here}}<a class="btn" href="/settings/privacy">{{t "See who sees you"}}</a>{{end}}
+      <button class="btn" type="submit">{{t "Put away // a notice that was read"}}</button>
+    </form>
+  </div>
+</section>
+{{end}}
+
+{{/* switcher has the organizations of the viewer and the invitations that wait. */}}
+{{define "switcher"}}
+<details class="menu switcher" data-popup>
+  <summary title="{{.Frame.Current.Name}}" aria-label="{{t "Organization: {organization}" "organization" .Frame.Current.Name}}{{with .Frame.Invitations}}, {{n (len .) "{n} invitation|{n} invitations"}}{{end}}">{{avatar "org" .Frame.Current.Name "is-small"}}<span class="menu-value">{{.Frame.Current.Name}}</span>{{with .Frame.Invitations}}<span class="tag is-on" aria-hidden="true">{{len .}}</span>{{end}}{{template "i-chevron"}}</summary>
+  <div class="pop menu-pop">
+    <form class="menu-list" method="post" action="/organization">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{range .Frame.Places}}<button class="menu-option" type="submit" name="organization" value="{{.ID}}"{{if eq .ID $.Frame.Current.ID}} aria-current="true"{{end}}>{{avatar "org" .Name}}<span><b>{{.Name}}</b><small>{{.Note}}</small></span>{{if eq .ID $.Frame.Current.ID}}{{template "i-check"}}{{end}}</button>{{end}}
+      {{range .Frame.Invitations}}<a class="menu-option" href="{{.URL}}">{{avatar "org" .Name}}<span><b>{{.Name}}</b><small>{{.Note}}</small></span><span class="tag is-on">{{t "Join // an organization"}}</span></a>{{end}}
+    </form>
+    <div class="switcher-more">
+      <a class="menu-option" href="/settings/general">{{template "i-sliders"}}{{t "Organization settings"}}</a>
+      <a class="menu-option" href="/settings/general/new" data-dialog>{{template "i-plus"}}{{t "New organization"}}</a>
+    </div>
+  </div>
+</details>
+{{end}}
+
 {{/* me is the person who is logged in, with their settings and the way out. */}}
 {{define "me"}}<p class="me-who">{{avatar "person" .Me.Called}}<span>{{with .Me.Name}}<b>{{.}}</b>{{end}}<small>{{.Me.Email}}</small></span></p>
             <a class="menu-option" href="/settings">{{template "i-sliders"}}{{t "Settings"}}</a>
+            {{if .Frame.Become}}<a class="menu-option" href="/login?switch=1">{{template "i-people"}}{{t "Become someone else"}}</a>{{end}}
             <form method="post" action="/logout">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <button class="menu-option" type="submit">{{template "i-leave"}}{{t "Log out"}}</button>
