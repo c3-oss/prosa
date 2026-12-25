@@ -125,17 +125,44 @@ left, and no cloud tells its room.
 
 ## Compression
 
-A packed file is a row of zstd frames with 256 KB of the original each, and a table
+A packed file is a row of zstd frames with 16 MB of the original each, and a table
 of their sizes at the end: the
 [seekable format](https://github.com/facebook/zstd/blob/dev/contrib/seekable_format/zstd_seekable_compression_format.md)
 of the zstd project. `zstd -d` opens it without prosa, and a range opens only the
-frames it touches. `raw_hash` is always the hash of the original, and
-`raw_stored` says what the file takes.
+frames it touches, each no further than the range goes. `raw_hash` is always the hash of
+the original, and `raw_stored` says what the file takes.
 
-Made-up transcripts shrink three to five times, at 100 to 200 MB/s on one core,
-and the window of 64 KB that the panel asks for opens in under a millisecond.
+**Why 16 MB.** Most of what agents write is screenshots in base64, and they write each one
+more than once: Claude Code twice in one line, Codex again whenever it compacts. Base64 alone
+shrinks by a quarter. The second copy costs nearly nothing, but only when it is in the frame of
+the first, and it often begins megabytes after it. So the length of a frame decides more than the
+level does. A sample of real transcripts of all agents, packed by `klauspost/compress`:
+
+| Frame | Level | Shrinks | 64 KB from anywhere, median and p95 |
+| --- | --- | --- | --- |
+| 256 KB | default | 2.0 times | 0.2 ms, 0.4 ms |
+| 4 MB | better | 3.5 times | 0.6 ms, 2.4 ms |
+| 8 MB | better | 3.8 times | 0.7 ms, 3.8 ms |
+| **16 MB** | **better** | **3.9 times** | **0.7 ms, 6.2 ms** |
+| 32 MB | better | 4.0 times | 0.6 ms, 7.7 ms |
+| 16 MB | best | 3% smaller than better, at a fifth of its speed | |
+| Whole file, `zstd -3 --long=27` | | 4.1 times | reads from the start |
+
+The times are for opening frames that are in memory. The first 64 KB, which the panel asks for
+when a session opens, take 0.1 ms with any of them. Packing and opening go through a window of one
+frame each, so a move, which works on four files at a time, takes the server to about 550 MB.
+
+**Other ways.** Sharing equal parts between files saves another 12%, and needs a store of
+parts, counts of who uses each and a way to collect the rest, where one lost part damages many
+sessions. A dictionary helps files under 256 KB, which are 2% of the bytes, and is lost with every
+file that needs it.
+
+A range that ends inside a frame does not reach the checksum of that frame. Checks, moves and
+`ConfirmRaw` read files whole.
+
 Compression is on for `PROSA_STORAGE*` and off for `PROSA_S3_*`, whose buckets may
-have other readers.
+have other readers. A move packs what it brings to a place with compression, one file after
+the other, and with the removal of old copies it needs little room besides the packed files.
 
 There is no encryption by prosa itself. Postgres holds the same words in the clear,
 disks and clouds encrypt already, and a lost key would lose every file.

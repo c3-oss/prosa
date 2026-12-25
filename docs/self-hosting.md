@@ -101,7 +101,7 @@ variable says where:
   default ones.
 - Options go after a question mark: `endpoint`, `region`, `project` (Google, to
   create a bucket) and `compress`.
-- Files are compressed where they are kept, usually to a quarter or less, and
+- Files are compressed where they are kept, usually to about a quarter, and
   come back byte for byte. `compress=off` turns that off.
 - `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`,
   `PROSA_S3_SECRET_KEY`, `PROSA_S3_REGION` and `PROSA_S3_USE_SSL` describe a
