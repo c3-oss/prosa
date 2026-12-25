@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -78,10 +79,7 @@ var sharedTemplates = []string{
 // per-view content/side block isolation without requiring every view spec to
 // remember which shared partials it indirectly references.
 func loadViews() (views, error) {
-	type viewSpec struct {
-		name string
-		file string
-	}
+	type viewSpec struct{ name, file string }
 	specs := []viewSpec{
 		{"home", "home.html"},
 		{"insights", "insights.html"},
@@ -89,7 +87,6 @@ func loadViews() (views, error) {
 		{"projects", "projects.html"},
 		{"place", "place.html"},
 		{"profiles", "profiles.html"},
-		{"settings", "settings.html"},
 		{"devices", "devices.html"},
 		{"trouble", "trouble.html"},
 		{"login", "login.html"},
@@ -98,6 +95,13 @@ func loadViews() (views, error) {
 		{"raw_chunk", ""},
 		{"transcript_page", "transcript_page.html"},
 		{"gallery", "gallery.html"},
+	}
+	settings, err := fs.Glob(templates.FS, "settings_*.html")
+	if err != nil {
+		return nil, fmt.Errorf("find the pages of Settings: %w", err)
+	}
+	for _, file := range settings {
+		specs = append(specs, viewSpec{strings.TrimSuffix(file, ".html"), file})
 	}
 	shared, err := template.New("").Funcs(templateFuncs(i18n.English, false)).ParseFS(templates.FS, sharedTemplates...)
 	if err != nil {
@@ -110,7 +114,11 @@ func loadViews() (views, error) {
 			return nil, fmt.Errorf("clone shared templates for %s: %w", sp.name, err)
 		}
 		if sp.file != "" {
-			parsed, err = parsed.ParseFS(templates.FS, sp.file)
+			files := []string{sp.file}
+			if strings.HasPrefix(sp.name, "settings_") {
+				files = []string{"settings.html", sp.file} // the list around it
+			}
+			parsed, err = parsed.ParseFS(templates.FS, files...)
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", sp.name, err)
 			}
@@ -222,14 +230,12 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("/projects", p.requireSession(p.handleProjects))
 	p.mux.HandleFunc("/projects/", p.requireSession(p.handlePlace))
 	p.mux.HandleFunc("/profiles", p.requireSession(p.handleProfiles))
-	p.mux.HandleFunc("/settings", p.requireSession(p.handleSettings))
+	p.settingsRoutes()
 	p.mux.HandleFunc("/settings/theme", p.requireSession(p.csrfProtected(p.handleSetTheme)))
 	p.mux.HandleFunc("/settings/shape", p.requireSession(p.csrfProtected(p.handleSetShape)))
 	p.mux.HandleFunc("/settings/language", p.requireSession(p.csrfProtected(p.handleSetLanguage)))
 	p.mux.HandleFunc("/settings/keep", p.requireSession(p.csrfProtected(p.handleKeep)))
 	p.mux.HandleFunc("/settings/window", p.requireSession(p.csrfProtected(p.handleSetDefaultWindow)))
-	p.mux.HandleFunc("/settings/app-tokens", p.requireSession(p.csrfProtected(p.handleCreateAppToken)))
-	p.mux.HandleFunc("/settings/app-tokens/revoke", p.requireSession(p.csrfProtected(p.handleRevokeAppToken)))
 	p.mux.HandleFunc("/settings/reset", p.requireSession(p.csrfProtected(p.handleResetPreferences)))
 	p.mux.HandleFunc("/raw/", p.requireSession(p.handleRawChunk))
 	p.mux.HandleFunc("/devices", p.requireSession(p.handleDevices))
@@ -308,6 +314,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	if root == "base" {
 		if m, ok := data.(map[string]any); ok {
 			m["Theme"], m["Shape"] = seen.Theme, seen.Shape
+			m["Me"], m["Bar"], m["BarNote"] = p.whoIs(r), p.barItems(r), p.barNote(r)
 		}
 	}
 	if err := t.ExecuteTemplate(w, root, data); err != nil {
@@ -329,10 +336,15 @@ func (p *Panel) answer(w http.ResponseWriter, r *http.Request, status int, t tro
 		http.Error(w, t.Title, status)
 		return
 	}
+	p.status(w, r, status)
+	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
+}
+
+// status starts a page that is not all right.
+func (p *Panel) status(w http.ResponseWriter, r *http.Request, code int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Language", langOf(r).Tag)
-	w.WriteHeader(status)
-	p.render(w, r, "trouble", map[string]any{"Title": t.Title, "Nav": "", "CSRF": p.csrfFromRequest(r), "Trouble": t})
+	w.WriteHeader(code)
 }
 
 func (p *Panel) missing(w http.ResponseWriter, r *http.Request) {
@@ -384,6 +396,8 @@ func templateFuncs(l *i18n.Locale, soft bool) template.FuncMap {
 		"displayModel": func(raw string) string { return displayModel(l, raw) },
 		"displayAgent": displayAgent,
 		"agentMark":    agentMark,
+		"avatar":       avatar,
+		"icon":         icon,
 		"grouped":      l.Whole,
 		"fileSize":     l.Size,
 		"hours":        l.HoursOf,

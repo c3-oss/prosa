@@ -13,7 +13,7 @@ Every signed-in page has a bar on top and one column of content below it.
 ```
 +--------------------------------------------------------------------+
 | prosa  Home Sessions Projects Insights Profiles Devices            |
-|                               [Search sessions  /] 3 new Settings  |
+|                               [Search sessions  /] 3 new  (MR)     |
 +--------------------------------------------------------------------+
 | Headline                                                           |
 | 12h 7d 30d 1y all   [Projects v] [Agents v] [Devices v] ...        |
@@ -25,12 +25,22 @@ Every signed-in page has a bar on top and one column of content below it.
 - The bar scrolls with the page. On phones the tabs stand at the bottom, always
   in view.
 - The search box opens Sessions with the query and shows the key that opens it.
-  It folds away up to 960 px wide, and Sessions has its own.
+  Where the bar has no room for it, it is a button, which opens the field like the
+  key does. Sessions has its own, and phones have only that one.
+- When the bar is full, the search gives way first, then the word after the number of
+  **new**, then a long name of the menu beside the brand, and last the words after what
+  waits. The pages stay whole.
 - **new** counts the sessions that arrived or changed while the page was open,
   each one once, and links to the last 12 hours. It shows when there is one, and
   catches up after a lost connection.
-- On narrow screens Insights, Profiles, Devices, Settings and Log out move
-  into a **More** menu.
+- The avatar opens a menu with who is logged in, **Settings** and **Log out**.
+- Before the search there is room for a short link with a number, for what waits for
+  whoever is logged in. `barNote` in `bar.go` fills it, and without a number nothing
+  shows. On phones it stands at the right end of the top line.
+- `barItems` in `bar.go` lists the pages of the bar. A phone shows up to four of them
+  and **More**, which also has what the avatar holds. An item marked `Later` is under
+  **More** on phones, and up to 1240 px wide when the bar has more than six. An item
+  marked `Desk` is under **More** on phones only.
 
 Data pages share a [filter row](components.md#filter-row). The time window
 is remembered per page, and `?last=` sets it from the URL.
@@ -274,23 +284,36 @@ the left picks it, when there are two or more.
 
 ![Settings: two shapes and twelve themes](screenshots/settings.png)
 
-- **Language**: the same as the browser, or English, Portuguese or Spanish. Each
-  one is written in itself. [`languages.md`](languages.md) says what follows it.
-- **Theme**: twelve, each previewed in its own colors.
-- **Shape**: Sharp or Round.
-- **Time window**: the default for pages without one of their own.
-- **App tokens**: create and revoke tokens that let another program read the
-  analytics. A new one shows once, with a button to copy it. Where the browser does
-  not let the page copy, as on an address without https, the button selects the token
-  and says how to copy it.
-- **Account**: the signed-in email and **Log out**.
-- **Reset** clears the saved language, theme, shape, view of Home and what is folded there,
-  calendar period and time windows.
+A list on the left, and the page of one entry beside it. The first entry is open at
+`/settings`. On phones the list stands alone there, and each page leads back to it.
+
+- **Appearance** `/settings/appearance`
+  - **Theme**: twelve, each previewed in its own colors.
+  - **Shape**: Sharp or Round.
+  - **Language**: the same as the browser, or English, Portuguese or Spanish. Each
+    one is written in itself. [`languages.md`](languages.md) says what follows it.
+  - **Time window**: the default for pages without one of their own.
+  - **Reset** clears the saved language, theme, shape, view of Home and what is folded
+    there, calendar period and time windows.
+- **App tokens** `/settings/app-tokens`: tokens that let another program read the
+  analytics, with the revoked ones at the end. **New token** asks for a name in a
+  dialog and then shows the token once, with a button to copy it. Where the browser
+  does not let the page copy, as on an address without https, the button selects the
+  token and says how to copy it.
+- **Account** `/settings/account`: who is logged in, and **Log out**.
 
 Language, theme and shape apply at once and are saved for the owner, so every
-browser gets them. A new language loads the page again in its place, so the arrow keys
-only move through the languages and Enter chooses one. When the page shows a new
-app token, the language changes on the next page.
+browser gets them. A new language loads the page again in its place.
+
+`settingsGroups` in `settings.go` is the whole list: the groups, and for each entry its
+name, icon, address and who may see it. The names of the groups show when there is
+more than one. An entry that somebody may not see answers 404 at its address too. To
+add a page:
+
+1. Write its template as `{{define "setting"}}` in `settings_<view>.html`.
+2. Write its handler, which ends with `p.drawSettings(w, r, "<id>", "<view>", data)`.
+   `Notice` in the data says that something was done, and `Wrong` that it was not.
+3. Add the entry. Addresses below it, such as the form of a dialog, go into `Below`.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
 
@@ -326,4 +349,4 @@ language, and the one picked there is saved with the login.
   the list without it and says that the session did not load or was not found, a
   project says that its tool report did not load, and Settings says why the
   app tokens are missing. Without the saved preferences, Settings has a notice in
-  the place of the language, the theme, the shape and the window.
+  the place of Appearance.

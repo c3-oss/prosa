@@ -47,7 +47,7 @@ async function findPages() {
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
     ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
-    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/nowhere', '/cli/authorize?request_id=none',
+    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
@@ -188,7 +188,7 @@ function choose(field, value) {
 }
 async function save(field, value) {
   const res = await get('/settings/' + field, { method: 'POST', body: new URLSearchParams({ csrf: token, [field]: value }), headers: { origin: base } });
-  if (res.headers.get('location') !== '/settings') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
+  if (res.headers.get('location') !== '/settings/appearance') throw new Error(`The panel did not save the ${field} ${value} (status ${res.status}).`);
 }
 // Each page keeps a window of its own, or follows the one chosen in Settings. A
 // project's page has it at any address.
@@ -221,7 +221,7 @@ async function restoreWindow(path, own) {
 let noDevices = false;
 async function readSettings() {
   const page = await read('/settings');
-  const chosen = name => page.match(new RegExp(`name="${name}" value="([^"]+)" checked`))?.[1];
+  const chosen = name => page.match(new RegExp(name === 'language' ? 'value="([^"]+)"[^>]* selected' : `name="${name}" value="([^"]+)" checked`))?.[1];
   token = page.match(/name="csrf" value="([^"]*)"/)?.[1];
   const [shape, language, window] = ['shape', 'language', 'window'].map(chosen);
   if (!token || !shape || !language || !window) throw new Error('Settings does not say what is chosen.');

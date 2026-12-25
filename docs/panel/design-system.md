@@ -105,7 +105,7 @@ A part is made when a second screen needs it. Until then it stays with its scree
 1. Look in [parts.md](parts.md) by what you want to do. Most screens need nothing new.
 2. Put the markup in `templates/components.html` and the style in `controls.css` or
    `components.css`, with tokens for every color and size.
-3. Add an entry to `gallery_controls.go`, `gallery_content.go` or `gallery_data.go`,
+3. Add an entry to `gallery_controls.go`, `gallery_things.go`, `gallery_content.go` or `gallery_data.go`,
    with the states it can be in, very long text and very many entries. `Also` holds the
    names other people know it by.
 4. Run `just parts`, and look at it in Sharp and Round, in a light and a dark theme,

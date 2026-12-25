@@ -338,6 +338,11 @@ a.trunk[href]:hover,
     padding: 0 12px 60px;
   }
 
+  /* The arrows come with the first letter, so the hint has room. */
+  .transcript-search:has(.input:placeholder-shown) .btn-icon {
+    display: none;
+  }
+
   .sp-tools {
     margin-inline: -12px;
     padding: 8px 12px;

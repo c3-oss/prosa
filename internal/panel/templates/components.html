@@ -143,3 +143,58 @@
 
 {{/* sort-arrow points where a sorted list goes. Dot is "up", "down" or nothing. */}}
 {{define "sort-arrow"}}{{if eq . "up"}}{{template "i-up"}}{{else if eq . "down"}}{{template "i-down"}}{{end}}{{end}}
+
+{{/* faces is a stack of avatars. Dot is a faces. */}}
+{{define "faces"}}<span class="faces" role="img" aria-label="{{.Names}}">{{range .Shown}}<span title="{{.Name}}">{{avatar .Kind .Name .Runs}}</span>{{end}}{{if .More}}<span class="avatar is-plain" title="{{.Names}}">+{{.More}}</span>{{end}}</span>{{end}}
+
+{{/* thing is what a row is about: its face, its name and a line below. Dot is a thing. */}}
+{{define "thing"}}<span class="thing{{if .Off}} is-off{{end}}">{{.Face}}<span>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{if .Tag}} <span class="tag{{if .Off}} is-bad{{end}}">{{.Tag}}</span>{{end}}{{if .Note}}<small>{{.Note}}</small>{{end}}</span></span>{{end}}
+
+{{/* row-menu is what can be done with a thing. Dot is a rowMenu. */}}
+{{define "row-menu"}}{{if .Items}}{{$menu := .}}<details class="menu row-menu" data-popup>
+  <summary aria-label="{{t "Actions for {name}" "name" .Name}}">{{template "i-more"}}</summary>
+  <div class="pop menu-pop">
+    <p class="menu-name">{{.Name}}</p>
+    {{range .Items}}{{if .Post}}<form method="post" action="{{.Post}}"{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}>
+      <input type="hidden" name="csrf" value="{{$menu.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+      <button class="menu-option{{if .Danger}} is-danger{{end}}" type="submit">{{.Label}}</button>
+    </form>{{else}}<a class="menu-option{{if .Danger}} is-danger{{end}}" href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Label}}</a>{{end}}
+    {{end}}
+  </div>
+</details>{{end}}{{end}}
+
+{{/* went-wrong says that something was not done, with what the server answered. Dot is a trouble. */}}
+{{define "went-wrong"}}{{if .Text}}<div class="notice is-bad" role="alert"><p>{{.Text}}</p>{{if .Reason}}{{template "reason" .Reason}}{{end}}</div>{{end}}{{end}}
+
+{{/* form-field is a field with its label and what is wrong with it. Dot is a formField. */}}
+{{define "form-field"}}<label class="field"><span>{{.Label}}{{if .Optional}} <small>{{t "optional // a field"}}</small>{{end}}</span>
+  {{if .Choices}}<select class="input"{{template "field-attrs" .}}>{{range .Choices}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  {{else if eq .Kind "long"}}<textarea class="input" rows="4"{{template "field-attrs" .}}>{{.Value}}</textarea>
+  {{else}}<input class="input" type="{{or .Kind "text"}}" value="{{.Value}}"{{template "field-attrs" .}}>{{end}}
+  {{if .Hint}}<small id="{{.Name}}-hint" aria-hidden="true">{{.Hint}}</small>{{end}}{{if .Problem}}<small class="problem" id="{{.Name}}-problem" aria-hidden="true">{{.Problem}}</small>{{end}}</label>{{end}}
+{{define "field-attrs"}} name="{{.Name}}" autocomplete="off"{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if not .Optional}} required{{end}}{{if .First}} autofocus{{end}}{{if or .Hint .Problem}} aria-describedby="{{if .Hint}}{{.Name}}-hint {{end}}{{if .Problem}}{{.Name}}-problem{{end}}"{{end}}{{if .Problem}} aria-invalid="true" data-problem-id="{{.Name}}-problem"{{end}}{{end}}
+
+{{/* blank is a page before the first thing is made. Dot is a blank. */}}
+{{define "blank"}}<section class="sheet blank">
+  <span class="blank-rows" aria-hidden="true"><i></i><i></i><i></i></span>
+  <h2>{{.Title}}</h2>
+  {{if .Text}}<p>{{.Text}}</p>{{end}}
+  {{if .Action}}<a class="btn btn-primary" href="{{.URL}}"{{if .Dialog}} data-dialog{{end}}>{{.Action}}</a>{{end}}
+</section>{{end}}
+
+{{/* stages are the few steps that lead to something. Dot is (list name []stage). */}}
+{{define "stages"}}<ol class="stages" aria-label="{{index . 0}}">
+  {{range index . 1}}<li{{if .Current}} aria-current="step"{{end}}{{if .Done}} class="is-done"{{end}}><span class="stage-mark">{{if .Done}}{{template "i-check"}}<span class="sr-only">{{t "Done // a step"}}</span>{{else}}{{.Number}}{{end}}</span>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>
+  {{end}}
+</ol>{{end}}
+
+{{/* value-row is a line of a <dl class="values">. Dot is a valueRow. */}}
+{{define "value-row"}}<div class="value-row"><dt>{{.Name}}</dt><dd>{{.Value}}{{if .Note}}<small>{{.Note}}</small>{{end}}</dd>{{if .Action}}<dd class="value-end"><a class="btn btn-quiet" href="{{.URL}}" aria-label="{{.Action}}: {{.Name}}"{{if .Dialog}} data-dialog{{end}}>{{.Action}}</a></dd>{{end}}</div>{{end}}
+
+{{/* chooser is a list of faces with a search. select.js draws it. Dot is a chooser. */}}
+{{define "chooser"}}{{if .Post}}<form class="chooser{{if .OnlyFace}} is-face{{end}}" method="post" action="{{.Post}}" data-send>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+  {{template "chooser-list" .}}<noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+</form>{{else}}<span class="chooser{{if .OnlyFace}} is-face{{end}}">{{template "chooser-list" .}}</span>{{end}}{{end}}
+{{define "chooser-list"}}<select class="input" name="{{.Name}}" aria-label="{{.Label}}" data-find>{{range .Groups}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Options}}<option value="{{.Value}}"{{if .Note}} data-note="{{.Note}}"{{end}}{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}</select>
+  <template>{{range .Groups}}{{range .Options}}<span>{{.Face}}</span>{{end}}{{end}}</template>{{end}}
