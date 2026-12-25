@@ -4,44 +4,195 @@ This is the guide for the owner who runs their own `prosa-server` and
 `prosa-panel`. If you only use the local CLI, you can skip this file.
 
 prosa is designed for a **single owner**: one identity per server, an
-owner-email whitelist, no tenancy. The server is small (a thin Postgres + S3
-facade); the panel is small (server-rendered HTML + HTMX). Both ship inside
-the same Docker image; the entrypoint defaults to `prosa-server`.
+owner-email whitelist, no tenancy. The server and the panel are one small
+binary each, with a Docker image of its own. Beside them there is a Postgres,
+and a place for the raw files of the sessions. A folder is enough.
 
-## What you need
+## Start here: five minutes
 
-- **Postgres 15+** with a database for prosa.
-- **S3-compatible object storage** (AWS S3, R2, B2, MinIO — anything with the
-  v2 API). One bucket; prosa shards inside it.
-- **A public-facing HTTPS endpoint** for the panel (if you want the OAuth
-  flow to work). The CLI can talk to plain HTTP for dev.
-- **A GitHub OAuth app** (GitHub is the supported OAuth provider).
-- **30 minutes** for first-time setup.
+You need Docker with Compose. The result is a server, a panel, a Postgres and
+a folder, reachable from this machine only.
 
-## Dev stack (single command)
+1. In a new folder, get the Compose file:
 
-For local dev with Postgres + MinIO + the server:
+   ```sh
+   mkdir my-prosa && cd my-prosa
+   curl -fsSLO https://raw.githubusercontent.com/c3-oss/prosa/master/docker-compose.yml
+   ```
+
+2. Write `.env` with a name for this installation, two random keys and your
+   email. Only you can read the file. One that is already there stays as it is:
+
+   ```sh
+   test -e .env || (umask 077 && cat > .env) <<END
+   COMPOSE_PROJECT_NAME=prosa-$(openssl rand -hex 3)
+   PROSA_ADMIN_TOKEN=$(openssl rand -hex 32)
+   PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32)
+   PROSA_OWNER_EMAILS=you@example.com
+   PROSA_PANEL_DEV_LOGIN=you@example.com
+   END
+   ```
+
+3. Start it, and open `http://localhost:8080`:
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. [Install the CLI](install.md), connect it, and send your sessions:
+
+   ```sh
+   prosa login --server http://localhost:7070
+   prosa sync
+   ```
+
+`PROSA_PANEL_DEV_LOGIN` signs you in without a password. That is fine while
+only this machine can reach the panel. When a port is taken, set
+`PROSA_PANEL_PORT` or `PROSA_SERVER_PORT` in `.env`; another panel port also
+needs `PROSA_PANEL_PUBLIC_URL=http://localhost:<port>`.
+
+### The name of the installation
+
+`COMPOSE_PROJECT_NAME` in `.env` is how Docker tells this installation from others
+on the machine: its containers and volumes begin with that name. Keep it. With
+another name, Compose starts a new and empty installation, and the data of this one
+stays in the volumes of the old name.
+
+A Compose installation whose `.env` has no name yet uses the name of its folder.
+`docker compose ls -a` shows it beside the path of the Compose file. Write that same
+name to `.env`, not a new one:
 
 ```sh
-docker compose up -d                    # brings up Postgres + MinIO
-PROSA_DB_URL=postgres://prosa:prosa@localhost:5432/prosa \
-PROSA_S3_ENDPOINT=http://localhost:9000 \
-PROSA_S3_BUCKET=prosa-raw \
-PROSA_S3_ACCESS_KEY=prosa \
-PROSA_S3_SECRET_KEY=prosaprosa \
-PROSA_ADMIN_TOKEN=dev-admin-token \
-PROSA_PANEL_BASE_URL=http://localhost:8080 \
-./bin/prosa-server
+echo "COMPOSE_PROJECT_NAME=the-name-it-shows" >> .env
+chmod 600 .env
 ```
 
-The `docker compose` config in the repo provisions both services with
-matching credentials. With those env vars exported, the server listens on
-`:7070` by default.
+This file has no MinIO. When your raw files are in the MinIO of an earlier Compose
+file, keep running that MinIO and [move the files](#move-to-another-place) before you
+let it go.
+
+### Open it to your other machines
+
+- Put HTTPS in front of both ports (Caddy, nginx, Traefik, a tunnel).
+- Create a [GitHub OAuth app](#oauth-setup), and put its ID and secret in `.env`
+  as `PROSA_PANEL_OAUTH_GH_CLIENT_ID` and `PROSA_PANEL_OAUTH_GH_SECRET`.
+- Take `PROSA_PANEL_DEV_LOGIN` out, set `PROSA_PANEL_COOKIE_SECURE=true` and
+  `PROSA_PANEL_PUBLIC_URL=https://panel.example.com`.
+- When the proxy is on another machine, `PROSA_BIND=0.0.0.0` opens the ports to
+  the network.
+
+## Where the raw files go
+
+The server keeps the raw file of every session as the agent wrote it. One
+variable says where:
+
+| Place | `PROSA_STORAGE` | Secrets |
+| --- | --- | --- |
+| Folder, also on a mounted disk or share | `file:///var/lib/prosa/raw` | |
+| S3 and what speaks it: AWS, R2, B2, MinIO | `s3://my-bucket?endpoint=https://s3.example.com` | `_KEY`, `_SECRET` |
+| Google Cloud Storage | `gs://my-bucket` | `_SECRET_FILE` with the key file of a service account |
+| Azure Blob Storage | `azblob://my-account/my-container` | `_SECRET`: an access key or a SAS token |
+| The database itself | `postgres:` | |
+
+- Secrets are variables of their own, never part of the address:
+  `PROSA_STORAGE_KEY`, `PROSA_STORAGE_SECRET`, or `PROSA_STORAGE_SECRET_FILE`
+  with the path of a file. The panel and the logs show addresses, not secrets.
+- Without them, S3 uses the AWS credentials of the machine and Google Cloud its
+  default ones.
+- Options go after a question mark: `endpoint`, `region`, `project` (Google, to
+  create a bucket) and `compress`.
+- Files are compressed where they are kept, usually to about a quarter, and
+  come back byte for byte. `compress=off` turns that off.
+- `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`,
+  `PROSA_S3_SECRET_KEY`, `PROSA_S3_REGION` and `PROSA_S3_USE_SSL` describe a
+  place too, called `s3`, without compression. They are enough on their own.
+  With `PROSA_STORAGE` set as well, new files go to that one until you choose
+  another on the Storage page.
+
+A server whose main place has never worked does not start, and says what to fix.
+prosa leaves a file called `prosa-place.json` in each place and knows the place by it,
+so leave it there. When it is missing, or an upgrade finds none of the files that
+sessions have there, the server starts and writes nothing to that place until you say
+on the Storage page that it is the right one. A place with the file of another prosa
+is not used at all. Some S3 services, such as B2, cannot keep two installations from
+starting in one bucket at once. There a place without that file waits until you say so,
+also after an upgrade, and its sessions can be read meanwhile. An S3 key needs the right
+to list the bucket (`s3:ListBucket`), and to read, write and delete in it.
+
+### Move to another place
+
+Open **Settings > Storage** in the panel and choose **Change storage**.
+
+1. **Choose** where the files should go. For a storage that the server does not know yet, the
+   panel shows the lines to add to its settings, with what to change marked, and goes on by
+   itself once the server is back. With the Compose file they go under `environment`:
+
+   ```yaml
+   PROSA_STORAGE_CLOUD: s3://my-bucket?endpoint=https://s3.example.com
+   PROSA_STORAGE_CLOUD_KEY: my-access-key-id
+   PROSA_STORAGE_CLOUD_SECRET: my-secret-access-key
+   ```
+
+   The name after `PROSA_STORAGE_` is yours to choose. A folder also needs a line under
+   `volumes`, such as `/mnt/disk/prosa:/mnt/disk/prosa`. `docker compose up -d` restarts the
+   server.
+2. **Review**: prosa tests the new storage with a small file, and says how many files move and
+   about how long it takes. Nothing has changed until you press **Move**.
+3. **Move**: you can keep working, close the page, pause it, or restart the server.
+
+Each file is copied, read back and compared with its hash before the new copy
+counts. The old copies stay until you press **Delete old copies**. With several servers, update
+all of them before that: one of an earlier version may still write to such a file. When
+everything has moved, the new place can become `PROSA_STORAGE`
+and the old line can go. New files keep going where you last sent them, in the
+panel or with `prosa-server storage use`, whichever place is `PROSA_STORAGE`.
+
+The same from the command line, where the variables of the server are set:
+
+```sh
+prosa-server storage                      # places, sizes, and what runs
+prosa-server storage test cloud
+prosa-server storage move cloud --dry-run
+prosa-server storage move cloud
+prosa-server storage check                # read every file and compare its hash
+prosa-server storage --help
+```
+
+With Compose, put `docker compose exec server /usr/local/bin/` in front.
+
+### Checks
+
+The server checks the files every month by itself. It reads those in a folder or in Postgres and
+compares them with what the agents wrote. For those in a cloud it asks for the list and looks that
+each is there with its size, because reading them all is a download that some clouds charge for.
+**Settings > Storage > See checks** changes how often that happens and whether files in a cloud are
+read too, and **Check now** reads every file at once.
+
+When a folder has room for less than 30 days at the pace of the last 90 days, or less than 256 MB
+is free, Storage and Home say that it is almost full.
+
+### When something goes wrong
+
+- **The place is away, full, or refuses the credentials.** The server goes on
+  without it, and the panel, the log and `prosa sync` say what is wrong.
+  Sessions stay on their machine, and the next `prosa sync` after the place is
+  back sends them.
+- **A file is missing, damaged or cannot be read.** A check finds it and repairs it from an old
+  copy when there is one. Otherwise the next `prosa sync` of the device that has
+  the session sends it again, and `prosa prune` keeps that device's copy until
+  then. When two syncs did not bring it, or the device was revoked or has been silent for a month,
+  you can accept the loss on the Storage page. The session stays readable and the warning goes.
+  Nothing is deleted, and a file that turns up later still heals it.
+- **A place has lost its `prosa-place.json`**, such as when a disk is not mounted.
+  prosa only reads from it. If it is the right place all the same, say so on the
+  Storage page or with `prosa-server storage accept <name>`. prosa then reads every
+  file that sessions have there, and devices send again what is missing.
+- **Several servers on one database** need the same `PROSA_STORAGE*` lines.
 
 ## Production: server (`prosa-server`)
 
-The server is one binary with no external dependencies beyond its config. It
-serves Connect-Go RPC over HTTP/1.1 + h2c. Put TLS in front of it (Caddy,
+The server is one binary with no external dependencies beyond Postgres and the
+place for the raw files. It serves Connect-Go RPC over HTTP/1.1 + h2c. Put TLS in front of it (Caddy,
 nginx, Traefik, a CDN — whatever you trust).
 
 ### Required env vars
@@ -49,30 +200,13 @@ nginx, Traefik, a CDN — whatever you trust).
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `PROSA_DB_URL` | yes | `postgres://user:pass@host:port/db?sslmode=…` |
-| `PROSA_S3_ENDPOINT` | yes | e.g. `https://s3.amazonaws.com`, `http://minio:9000` |
-| `PROSA_S3_BUCKET` | yes (default `prosa-raw`) | One bucket holds everything. |
-| `PROSA_S3_ACCESS_KEY` | yes | |
-| `PROSA_S3_SECRET_KEY` | yes | |
-| `PROSA_S3_REGION` | optional (default `us-east-1`) | Many S3-compatible services accept any value. |
-| `PROSA_S3_USE_SSL` | optional (default `false`) | Set to `true` for HTTPS endpoints. |
+| `PROSA_STORAGE` | yes, unless the `PROSA_S3_*` variables are set | Where the raw files go. See [above](#where-the-raw-files-go). |
 | `PROSA_ADMIN_TOKEN` | yes | Used by the panel (`Authorization: Admin`). Treat as a secret. |
 | `PROSA_PANEL_BASE_URL` | yes | Public panel URL; server builds CLI authorize links as `<base>/cli/authorize?request_id=...`. |
 | `PROSA_LISTEN_ADDR` | optional (default `:7070`) | Bind address. |
 
 The server applies its Postgres migrations on startup. Migration files live
 in `migrations/server/`.
-
-### S3 layout
-
-Raw transcript files are written as objects under one bucket, keyed by
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`. Each push of a
-session writes a new object, and the server deletes the one before once Postgres
-has the new URI. [`architecture/server.md`](architecture/server.md) says which
-objects can stay behind and when to remove them. The server returns the S3 URI in `PushResponse.raw_uri` for
-audit.
-
-There is no S3 lifecycle policy by default. Set retention rules at the
-bucket level if you want them; prosa won't manage them.
 
 ### Postgres schema
 
@@ -158,7 +292,8 @@ docker pull ghcr.io/c3-oss/prosa:latest   # CLI; optional for self-hosting
 # server
 docker run --rm \
   -e PROSA_DB_URL=... \
-  -e PROSA_S3_ENDPOINT=... \
+  -e PROSA_STORAGE=file:///var/lib/prosa/raw \
+  -v prosa-raw:/var/lib/prosa/raw \
   -e PROSA_ADMIN_TOKEN=... \
   -e PROSA_PANEL_BASE_URL=... \
   -p 7070:7070 \
@@ -193,14 +328,42 @@ prosa's "two layers" are easy to back up:
 
 - Postgres: ordinary `pg_dump` works. The `turns.content_tsv` column is
   generated, so a dump-and-restore reproduces it.
-- S3: ordinary bucket copy / replication, with the keys as they are.
+- Raw files: copy the folder or the bucket, with the names as they are and
+  `prosa-place.json` with them. Files that end in `.zst` open with `zstd -d`.
+  Files kept in Postgres are in its dump.
 
-Take both while no device pushes, for example with the server stopped. The dump
-names the objects of its moment, and a push replaces the one of its session.
+With the Compose file:
 
-The local store is per-device (no central source of truth for it). If you
-lose the SQLite store on a device, the next `prosa sync` rebuilds it from
-the server's manifest.
+```sh
+umask 077                          # only you can read the copies
+to=$(mktemp -d "backup-$(date +%F)-XXXXXX") &&
+  docker compose stop panel server &&
+  docker compose exec -T postgres pg_dump -U prosa prosa > "$to/prosa.sql" &&
+  docker compose cp server:/var/lib/prosa/raw "$to/raw" &&
+  cp .env "$to/env" &&
+  echo "The database and the folder are in $to"
+docker compose start server panel
+```
+
+This is the backup of an installation that keeps its files in the folder. When the
+Storage page shows files in another place too, copy that place as well: the dump
+names those files and does not hold them.
+
+Without the line at the end the backup failed, and the message above it says why. The
+server and the panel start again either way.
+
+`.env` has the name of the installation and its keys. Each backup gets a new folder
+that others on the machine cannot open.
+
+Take both while no device pushes, as here with the server stopped. The dump
+names the files of its moment, and a push replaces the one of its session. After
+a restore, a check on the Storage page tells whether every file is there.
+
+Each device has a local store of its own. If you lose it, the next `prosa sync`
+builds a new one from the session files that the agents still have on that
+device. Older sessions are not copied back: they stay on the server, where the
+panel and `--remote` find them. To keep them on the device too, back up
+`PROSA_HOME`.
 
 ## Observability
 

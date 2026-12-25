@@ -123,7 +123,7 @@ never deletes anything.
 ### Reclaiming disk
 
 ```sh
-prosa prune --dry-run               # same server check, then list what would be pruned
+prosa prune --dry-run               # estimate from what the server lists, delete nothing
 prosa prune                         # delete raws older than 30 days
 prosa prune --older-than 90d        # custom age (last activity)
 prosa prune --limit 100             # cap successful prunes; skips do not consume it
@@ -133,14 +133,17 @@ prosa prune --json                  # NDJSON per session + a final summary
 `prosa prune` deletes the local raw copies of sessions the server holds,
 keeping every session listed, searchable, and viewable offline (turns and
 analytics live in `store.db`). Safety model: a candidate needs a locally
-recorded push whose hash still matches the raw, and the server manifest
-re-confirms every id before its file is deleted. `--dry-run` performs that
-same confirmation and writes `would_prune` (not `pruned`) for rows it
-would delete. Without a login or with the server unreachable, prune
-errors out and deletes nothing, dry-run included. A delete that fails
-exits non-zero, including under `--json`. A pruned session's raw remains
-readable via `prosa show --raw` (streamed from the server), and a
-re-import of a changed source restores the local copy.
+recorded push whose hash still matches the raw, the server has to list that
+hash too, and right before a file is deleted the server reads its own copy
+whole and compares it. When that copy is damaged, missing or out of reach, the
+local file stays. `--dry-run` compares only the lists, so it can count a file
+that the real run keeps. It says so, writes `would_prune` (not `pruned`) for its rows, and
+sets `unverified` in the summary of `--json`.
+Without a login or with the server unreachable, prune errors out and deletes
+nothing, dry-run included. A delete that fails exits non-zero, including under
+`--json`. A pruned session's raw remains readable via `prosa show --raw`
+(streamed from the server), and a re-import of a changed source restores the
+local copy.
 
 ### Analytics
 

@@ -22,6 +22,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -139,9 +140,15 @@ func (h *SessionsHandler) PushChunk(ctx context.Context, req *connect.Request[pr
 	if !req.Msg.Final {
 		return connect.NewResponse(&prosav1.PushChunkResponse{Accepted: true}), nil
 	}
-	defer func() { _ = os.Remove(tmpPath) }()
+	// Under a name of its own, it stays as it is while another server takes the
+	// same upload from the start.
+	whole := strings.TrimSuffix(tmpPath, ".part") + "-" + rand.Text() + ".part"
+	if err := os.Rename(tmpPath, whole); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("set the raw temp file aside: %w", err))
+	}
+	defer func() { _ = os.Remove(whole) }()
 
-	tmp, err := os.Open(tmpPath)
+	tmp, err := os.Open(whole)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("open raw temp file: %w", err))
 	}
@@ -207,21 +214,28 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 }
 
 func (h *SessionsHandler) pushAlreadyCurrent(ctx context.Context, sess *prosav1.Session) (bool, error) {
-	var (
-		lastHash          string
-		projectionVersion int
-	)
-	err := h.Pool.QueryRow(
-		ctx,
-		`SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id,
-	).Scan(&lastHash, &projectionVersion)
-	if err == nil {
-		return lastHash == sess.RawHash && projectionVersion >= int(sess.ProjectionVersion), nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	return h.has(ctx, h.Pool, sess)
+}
+
+type queries interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// has reports whether the server has all that a push of sess would bring.
+func (h *SessionsHandler) has(ctx context.Context, q queries, sess *prosav1.Session) (bool, error) {
+	var hash, uri string
+	var version int32
+	err := q.QueryRow(ctx, `SELECT y.last_hash, y.projection_version, s.raw_uri FROM sync_state y JOIN sessions s ON s.id = y.session_id WHERE y.session_id = $1`, sess.Id).
+		Scan(&hash, &version, &uri)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (hash != sess.RawHash || version < sess.ProjectionVersion)) {
 		return false, nil
 	}
-	return false, fmt.Errorf("read sync_state: %w", err)
+	if err != nil {
+		return false, fmt.Errorf("read sync_state: %w", err)
+	}
+	held, err := h.Raw.Held(ctx, q)
+	return err == nil && held(uri), err
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -336,20 +350,34 @@ func validateRawIntegrity(sess *prosav1.Session, gotSize int64, gotHash string) 
 	return nil
 }
 
-// commitPush stores the transcript as an object of its own, and the metadata that
+// errMoved says that new files go to another place since this one was stored.
+var errMoved = errors.New("the place for new files changed during the push")
+
+func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	for try := 1; ; try++ {
+		resp, err := h.tryPush(ctx, deviceID, sess, turns, tools, requests, raw, rawSize)
+		if !errors.Is(err, errMoved) || try == 3 {
+			return resp, err
+		}
+		if _, err := raw.Seek(0, io.SeekStart); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("rewind the raw file: %w", err))
+		}
+	}
+}
+
+// tryPush stores the transcript as a file of its own, and the metadata that
 // names it takes the place of the earlier one in one transaction.
-func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.Reader, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
-	key := rawKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC())
-	unnamed := key // the object that no row names
+func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *prosav1.Session, turns []*prosav1.Turn, tools []*prosav1.ToolUsage, requests []*prosav1.RequestUsage, raw io.ReadSeeker, rawSize int64) (*connect.Response[prosav1.PushResponse], error) {
+	uri, stored, err := h.Raw.Put(ctx, rawstore.NewKey(deviceID, sess.Agent, sess.Id, sess.StartedAt.AsTime().UTC()), raw, rawSize, sess.RawHash)
+	if err != nil {
+		return nil, storageError("store the raw file", err)
+	}
+	unnamed := uri // the file that no row names
 	defer func() {
 		if unnamed != "" {
-			h.removeRaw(ctx, unnamed)
+			h.removeRaw(ctx, sess.Id, unnamed)
 		}
 	}()
-	uri, err := h.Obj.Put(ctx, key, raw, rawSize)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upload raw: %w", err))
-	}
 	sess.RawUri = uri
 
 	// Each query has to see what was committed while this push waited for a lock.
@@ -361,13 +389,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, sess.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	var previousHash string
-	var previousVersion int32
-	err = tx.QueryRow(ctx, `SELECT last_hash, projection_version FROM sync_state WHERE session_id = $1`, sess.Id).Scan(&previousHash, &previousVersion)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if has, err := h.has(ctx, tx, sess); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err == nil && previousHash == sess.RawHash && previousVersion >= sess.ProjectionVersion {
+	} else if has {
 		_ = tx.Rollback(ctx) // the next query may need its connection
 		h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 		return connect.NewResponse(&prosav1.PushResponse{Skipped: true}), nil
@@ -376,7 +400,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	// Capture the previous parent before the upsert overwrites it, so a
 	// re-parented or de-parented child can prune the orchestrator tag off
 	// its former parent (issue #249).
-	oldParent, oldURI, err := selectReplaced(ctx, tx, sess.Id)
+	oldParent, old, err := selectReplaced(ctx, tx, sess.Id)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -384,7 +408,7 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if err := upsertSession(ctx, tx, sess); err != nil {
+	if err := upsertSession(ctx, tx, sess, stored); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := replaceSessionUsage(ctx, tx, sess.Id, sess.Usage); err != nil {
@@ -405,6 +429,9 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 	if err := replaceTurns(ctx, tx, sess.Id, turns); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM storage_problems WHERE session_id = $1`, sess.Id); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if err := recordSync(ctx, tx, sess.Id, sess.RawHash, sess.ProjectionVersion); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -414,13 +441,25 @@ func (h *SessionsHandler) commitPush(ctx context.Context, deviceID string, sess 
 		}
 	}
 
+	if still, err := h.Raw.StillCurrent(ctx, tx, uri); err != nil {
+		return nil, storageError("store the raw file", err)
+	} else if !still {
+		return nil, connect.NewError(connect.CodeAborted, errMoved)
+	}
+
+	if old.uri != "" { // written down with the change, so that it is found whatever comes next
+		if err := noteCopy(ctx, tx, sess.Id, old); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+
 	unnamed = "" // Postgres may commit without the answer coming through
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
-	if bucket, old, err := parseS3URI(oldURI); err == nil && bucket == h.Obj.Bucket && strings.TrimSuffix(path.Base(old), path.Ext(old)) != sess.Id {
-		unnamed = old
+	if strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
+		unnamed = old.uri
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
 	return connect.NewResponse(&prosav1.PushResponse{Skipped: false, RawUri: uri}), nil
@@ -436,13 +475,35 @@ func (h *SessionsHandler) isNamed(ctx context.Context, id, uri string) bool {
 	return err == nil && named == uri
 }
 
-// removeRaw deletes an object that no row names, also when the client is gone.
-func (h *SessionsHandler) removeRaw(ctx context.Context, key string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+// removeRaw deletes a file that no row names, also when the client is gone.
+func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
+	removing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := h.Obj.Remove(ctx, key); err != nil {
-		slog.WarnContext(ctx, "push: raw object stays behind", "key", key, "err", err)
+	if err := h.Raw.Remove(removing, uri); err != nil {
+		slog.WarnContext(ctx, "push: raw file stays behind", "uri", uri, "err", err)
+		noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := h.Pool.Exec(noting, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, uri, id); err != nil {
+			slog.WarnContext(ctx, "push: raw file is not written down", "uri", uri, "err", err)
+		}
+		return
 	}
+	forgetting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := h.Pool.Exec(forgetting, `DELETE FROM storage_copies WHERE uri = $1`, uri); err != nil {
+		slog.WarnContext(ctx, "push: a file that is gone still counts as an old copy", "uri", uri, "err", err)
+	}
+}
+
+// noteCopy writes down the file that a push replaces. An older note is of what a server of an
+// earlier version had under the same key.
+func noteCopy(ctx context.Context, tx pgx.Tx, id string, file rawFile) error {
+	_, err := tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (uri) DO UPDATE SET raw_hash = EXCLUDED.raw_hash, size = EXCLUDED.size, copied_at = EXCLUDED.copied_at`, file.uri, id, file.hash, file.stored)
+	if err != nil {
+		return fmt.Errorf("note the old copy %s: %w", file.uri, err)
+	}
+	return nil
 }
 
 // touchDeviceLastSync records recent device activity outside the session
@@ -485,43 +546,14 @@ func validatePushedAgent(agent string) error {
 	}
 }
 
-// rawKey makes a new S3 key for a session's raw transcript, one that no other
-// push has.
-//
-//	<device-id>/<agent>/<YYYY>/<MM>/<id>/<random>.<ext>
-//
-// The extension is derived from the agent name; falls back to .bin for
-// unknown agents.
-func rawKey(deviceID, agent, sessionID string, started time.Time) string {
-	if started.IsZero() {
-		started = time.Now().UTC()
-	}
-	year := fmt.Sprintf("%04d", started.UTC().Year())
-	month := fmt.Sprintf("%02d", started.UTC().Month())
-	ext := extForAgent(agent)
-	return path.Join(deviceID, agent, year, month, sessionID, rand.Text()+ext)
-}
-
-func extForAgent(agent string) string {
-	switch agent {
-	case "claude-code", "codex", "hermes", "grok-build", "opencode":
-		return ".jsonl"
-	case "gemini":
-		return ".json"
-	case "cursor", "antigravity":
-		return ".db"
-	}
-	return ".bin"
-}
-
-func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
+func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored int64) error {
 	_, err := tx.Exec(
 		ctx, `
 		INSERT INTO sessions (
 			id, agent, device_id, project_path, project_remote, project_marker,
 			started_at, last_activity_at, first_prompt, model,
-			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			raw_uri, raw_hash, raw_size, parent_session_id, profile, request_coverage, projection_version, raw_stored
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
 			device_id         = EXCLUDED.device_id,
@@ -538,13 +570,14 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session) error {
 			parent_session_id = EXCLUDED.parent_session_id,
 			profile           = EXCLUDED.profile,
 			request_coverage  = EXCLUDED.request_coverage,
-			projection_version = EXCLUDED.projection_version
+			projection_version = EXCLUDED.projection_version,
+			raw_stored        = EXCLUDED.raw_stored
 	`,
 		s.Id, s.Agent, s.DeviceId,
 		nullIfEmpty(s.ProjectPath), nullIfEmpty(s.ProjectRemote), nullIfEmpty(s.ProjectMarker),
 		tsToTime(s.StartedAt), tsToTime(s.LastActivityAt),
 		nullIfEmpty(s.FirstPrompt), nullIfEmpty(s.Model),
-		s.RawUri, s.RawHash, s.RawSize, nullIfEmpty(s.ParentSessionId), session.ProfileOrDefault(s.Profile), s.RequestCoverage, s.ProjectionVersion,
+		s.RawUri, s.RawHash, s.RawSize, nullIfEmpty(s.ParentSessionId), session.ProfileOrDefault(s.Profile), s.RequestCoverage, s.ProjectionVersion, stored,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert session %s: %w", s.Id, err)
@@ -598,15 +631,21 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	return nil
 }
 
+// rawFile is the file that a session had, and what it takes where it is.
+type rawFile struct {
+	uri, hash string
+	stored    int64
+}
+
 // selectReplaced returns the parent and the object that the row of a session
 // names, or nothing when the session is new. Read inside the push tx before the
 // upsert.
-func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent, uri string, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri FROM sessions WHERE id = $1`, id).Scan(&parent, &uri)
+func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent string, old rawFile, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, COALESCE(raw_stored, raw_size) FROM sessions WHERE id = $1`, id).Scan(&parent, &old.uri, &old.hash, &old.stored)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("read what %s replaces: %w", id, err)
+		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", id, err)
 	}
-	return parent, uri, nil
+	return parent, old, nil
 }
 
 // lockFamilies keeps other pushes from changing who the children of these

@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "printf '\\n=== prosa MVP boundaries (from INTENT.md) ===\\n- Three Go binaries: prosa (CLI), prosa-server (Postgres + S3), prosa-panel (server-rendered HTML + HTMX).\\n- SQLite local, Postgres remote. Push-only sync. Idempotent by sha256.\\n- Single-user for the MVP. Organizations/users are post-MVP; no pre-baked hooks.\\n- Out of scope: DuckDB/Parquet/columnar sidecars, multi-tenant, redaction-at-upload, residential TUI, pull-down sync.\\n- Toolchain via devbox + just (no Makefile). Generated code under gen/ is committed.\\nRead INTENT.md end-to-end before proposing anything substantial.\\n===\\n\\n'",
+            "command": "printf '\\n=== prosa MVP boundaries (from INTENT.md) ===\\n- Three Go binaries: prosa (CLI), prosa-server (Postgres + raw files), prosa-panel (server-rendered HTML + HTMX).\\n- SQLite local, Postgres remote. Push-only sync. Idempotent by sha256.\\n- Single-user for the MVP. Organizations/users are post-MVP; no pre-baked hooks.\\n- Out of scope: DuckDB/Parquet/columnar sidecars, multi-tenant, redaction-at-upload, residential TUI, pull-down sync.\\n- Toolchain via devbox + just (no Makefile). Generated code under gen/ is committed.\\nRead INTENT.md end-to-end before proposing anything substantial.\\n===\\n\\n'",
             "timeout": 5
           }
         ]
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "printf '\\n=== prosa MVP boundaries (from INTENT.md) ===\\n- Three Go binaries: prosa (CLI), prosa-server (Postgres + S3), prosa-panel (server-rendered HTML + HTMX).\\n- SQLite local, Postgres remote. Push-only sync. Idempotent by sha256.\\n- Single-user for the MVP. Organizations/users are post-MVP; no pre-baked hooks.\\n- Out of scope: DuckDB/Parquet/columnar sidecars, multi-tenant, redaction-at-upload, residential TUI, pull-down sync.\\n- Toolchain via devbox + just (no Makefile). Generated code under gen/ is committed.\\nRead INTENT.md end-to-end before proposing anything substantial.\\n===\\n\\n'",
+            "command": "printf '\\n=== prosa MVP boundaries (from INTENT.md) ===\\n- Three Go binaries: prosa (CLI), prosa-server (Postgres + raw files), prosa-panel (server-rendered HTML + HTMX).\\n- SQLite local, Postgres remote. Push-only sync. Idempotent by sha256.\\n- Single-user for the MVP. Organizations/users are post-MVP; no pre-baked hooks.\\n- Out of scope: DuckDB/Parquet/columnar sidecars, multi-tenant, redaction-at-upload, residential TUI, pull-down sync.\\n- Toolchain via devbox + just (no Makefile). Generated code under gen/ is committed.\\nRead INTENT.md end-to-end before proposing anything substantial.\\n===\\n\\n'",
             "timeout": 5
           }
         ]

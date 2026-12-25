@@ -5,13 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/device"
 	"github.com/c3-oss/prosa/internal/paths"
@@ -300,6 +306,58 @@ func TestPruneJSONExitsNonZeroWhenDeleteFails(t *testing.T) {
 	require.Nil(t, got.PrunedAt)
 }
 
+// The manifest is from before the loop. What counts is what the server finds when it
+// reads its copy right before this one goes.
+func TestPruneKeepsWhatTheServerCannotConfirm(t *testing.T) {
+	s := openPruneCommandStore(t)
+	rawPath, hash := seedCommandSession(t, s, "spoiled", 60*24*time.Hour, []byte("raw"))
+	restorePruneHooks(t)
+	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+		return confirmedManifest("spoiled", hash), nil
+	}
+	var asked string
+	confirmHeld = func(_ context.Context, _, _ string, c store.PruneCandidate) error {
+		asked = c.RawHash
+		return errors.New("the copy on the server is damaged")
+	}
+	_, stderr := captureStdoutStderr(t, func() {
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"prune"})
+		require.NoError(t, cmd.Execute())
+	})
+	require.Equal(t, hash, asked)
+	require.Contains(t, stderr, "the copy on the server is damaged")
+	require.Contains(t, stderr, "pruned 0 sessions")
+	require.FileExists(t, rawPath)
+}
+
+func TestPruneHelpCallsTheDryRunAnEstimate(t *testing.T) {
+	require.Contains(t, newPruneCmd().Flags().Lookup("dry-run").Usage, "estimate")
+}
+
+type olderServer struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	body []byte
+}
+
+func (o olderServer) GetRaw(context.Context, *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
+	return connect.NewResponse(&prosav1.GetRawResponse{Chunk: o.body, Eof: true}), nil
+}
+
+// An older server cannot check its copy, so prune reads it.
+func TestConfirmHeldWithAnOlderServer(t *testing.T) {
+	sum := sha256.Sum256([]byte("raw"))
+	c := store.PruneCandidate{ID: "s", RawHash: hex.EncodeToString(sum[:])}
+	for body, held := range map[string]bool{"raw": true, "rot": false, "": false} {
+		mux := http.NewServeMux()
+		mux.Handle(prosav1connect.NewSessionsServiceHandler(olderServer{body: []byte(body)}))
+		srv := httptest.NewServer(mux)
+		err := confirmHeld(t.Context(), srv.URL, "t", c)
+		srv.Close()
+		require.Equal(t, held, err == nil, "%q: %v", body, err)
+	}
+}
+
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
 	s := openPruneCommandStore(t)
 	skipPath, _ := seedCommandSession(t, s, "skip-old", 90*24*time.Hour, []byte("old"))
@@ -345,6 +403,7 @@ func TestPruneDryRunConfirmsWithServer(t *testing.T) {
 	require.Contains(t, stdout, `"status":"would_prune"`)
 	require.Contains(t, stdout, `"status":"skipped"`)
 	require.Contains(t, stdout, `"dry_run":true`)
+	require.Contains(t, stdout, `"unverified":true`)
 	require.FileExists(t, skipPath)
 	require.FileExists(t, keepPath)
 
@@ -471,13 +530,14 @@ func TestPruneDryRunErrorsWhenServerUnreachable(t *testing.T) {
 func restorePruneHooks(t *testing.T) {
 	t.Helper()
 	origG := g
-	origManifest := loadPruneManifest
+	origManifest, origConfirm := loadPruneManifest, confirmHeld
+	confirmHeld = func(context.Context, string, string, store.PruneCandidate) error { return nil }
 	origOlder := pruneOlderThanFlag
 	origDry := pruneDryRunFlag
 	origLimit := pruneLimitFlag
 	t.Cleanup(func() {
 		g = origG
-		loadPruneManifest = origManifest
+		loadPruneManifest, confirmHeld = origManifest, origConfirm
 		pruneOlderThanFlag = origOlder
 		pruneDryRunFlag = origDry
 		pruneLimitFlag = origLimit

@@ -31,6 +31,7 @@ type pusher struct {
 	store             *store.Store
 	server            string
 	remoteUnavailable bool
+	remoteReason      string // what the server said, when it answered
 
 	// logger is scoped per pusher so the TTY path can silence reconcile
 	// chatter without touching the process-global slog default. nil → slog.Default().
@@ -136,7 +137,7 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 	resp, err := p.client.Push(ctx, connect.NewRequest(req))
 	if err != nil {
 		if isRemoteUnavailable(err) {
-			p.markRemoteUnavailable()
+			p.markRemoteUnavailable(err)
 			return pushSkippedRemoteUnavailable, nil
 		}
 		if connect.CodeOf(err) == connect.CodeResourceExhausted {
@@ -277,7 +278,7 @@ func validatePushChunkSize(req *prosav1.PushChunkRequest) error {
 
 func (p *pusher) pushChunkError(err error) (pushOutcome, error) {
 	if isRemoteUnavailable(err) {
-		p.markRemoteUnavailable()
+		p.markRemoteUnavailable(err)
 		return pushSkippedRemoteUnavailable, nil
 	}
 	return pushFailed, fmt.Errorf("push chunk rpc: %w", err)
@@ -334,11 +335,17 @@ func isRemoteUnavailable(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-func (p *pusher) markRemoteUnavailable() {
+// markRemoteUnavailable keeps the reason when it came from the server itself,
+// for example that the disk with the raw files is full.
+func (p *pusher) markRemoteUnavailable(err error) {
 	if p == nil || p.remoteUnavailable {
 		return
 	}
 	p.remoteUnavailable = true
+	var said *connect.Error
+	if connect.IsWireError(err) && errors.As(err, &said) {
+		p.remoteReason = said.Message()
+	}
 }
 
 func sessionToProto(s session.Session) *prosav1.Session {

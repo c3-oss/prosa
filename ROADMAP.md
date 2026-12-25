@@ -13,6 +13,11 @@ release is `0.11.0`; the next patch will be cut as a follow-up.
   advertises reclaimable disk; `show --raw` streams pruned raws from the
   server. Metadata, turns, and search stay local.
 
+- **Places for the raw files** (in review): a folder, S3, Google Cloud, Azure or
+  Postgres, with compression, moves, checks and a Storage page in Settings. Left for
+  later: finding files that no session names, and telling the owner by other means
+  than the panel and the log when a place is in trouble.
+
 The "After v0.11.0" list below is the open backlog — items move up here
 when they become real plans.
 

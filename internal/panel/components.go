@@ -62,6 +62,7 @@ type barRow struct {
 // legendRow names one series of a chart.
 type legendRow struct {
 	Name, Title, URL string
+	Mark             template.HTML
 	Class            string
 	Value            string
 }

@@ -242,7 +242,7 @@ func TestListSyncedSinceReturnsAPushThatWasStillOpen(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	require.NoError(t, upsertSession(ctx, tx, &prosav1.Session{
 		Id: "open", Agent: "codex", DeviceId: "device-a", StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at),
-	}))
+	}, 0))
 	require.NoError(t, recordSync(ctx, tx, "open", "hash", 1))
 	before := list(nil)
 	require.Empty(t, before.Sessions)

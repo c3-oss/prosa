@@ -571,6 +571,9 @@ var sameInCode = []string{
 	"user request", "Async agent launched", "Subagent started in background", "Fork started", "The user doesn't want to", "Error:", "Workflow", "Launching skill:",
 	// regions and series, which addresses name; the page has their labels
 	"No project", "Other folders", "Other",
+	// kinds of storage and steps of a test, as the server calls them, and commands
+	"Folder", "Postgres", "Google Cloud Storage", "Azure Blob Storage", "Amazon S3", "Cloudflare R2", "Backblaze B2",
+	"Find it", "Write 1 MB", "Read it back", "prosa sync", "docker compose up -d", "docker compose logs server",
 }
 
 var (

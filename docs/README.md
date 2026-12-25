@@ -40,6 +40,7 @@ docs/
 │   ├── README.md             architecture index + three-binary overview
 │   ├── cli.md                CLI internals
 │   ├── server.md             server internals + env vars
+│   ├── storage.md            raw files on the server: places, moves, checks
 │   ├── panel.md              panel internals
 │   ├── importers.md          plugin interface
 │   ├── store.md              SQLite + raw layout + sync_state

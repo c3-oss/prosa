@@ -66,11 +66,12 @@
         <p class="empty empty-page">{{t "This session has no readable transcript."}}</p>
       {{end}}
 
-      <details class="raw-toggle">
+      {{with .RawProblem}}<p class="raw-problem">{{.}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{end}}
+      {{if not (and .RawProblem .RawTrouble.Text)}}<details class="raw-toggle">
         <summary class="link-btn">{{t "View raw transcript"}}</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
         <p class="note mono raw-hash">SHA-256 {{.Session.RawHash}}</p>
-        <div id="raw-stream">{{template "raw_chunk" .}}</div>
-      </details>
+        {{if .RawTrouble.Text}}<div class="notice is-bad"><p>{{.RawTrouble.Text}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{with .RawTrouble.Reason}}{{template "reason" .}}{{end}}</div>{{else}}<div id="raw-stream">{{template "raw_chunk" .}}</div>{{end}}
+      </details>{{end}}
     </div>
 
     <aside class="sp-aside" id="sp-aside">

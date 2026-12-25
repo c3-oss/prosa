@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"github.com/minio/minio-go/v7"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 const (
@@ -21,7 +20,7 @@ const (
 )
 
 // GetRaw streams a byte-range window of the session's raw transcript
-// from S3.
+// from wherever it is kept.
 func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
 	_, isDevice := auth.DeviceFromContext(ctx)
 	if !isDevice && !auth.IsOwner(ctx) {
@@ -55,51 +54,35 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))
 		}
 		out, err := h.readRaw(ctx, rawURI, req.Msg.Offset, limit)
-		var missing minio.ErrorResponse
-		if errors.As(err, &missing) && missing.Code == minio.NoSuchKey && rawURI != gone {
-			gone = rawURI // a push may have replaced it meanwhile
+		if errors.Is(err, rawstore.ErrNotFound) && rawURI != gone {
+			gone = rawURI // a push or a move may have replaced it meanwhile
 			continue
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("session %s: %w", req.Msg.Id, err))
+			return nil, storageError("read the raw file", err)
 		}
 		return connect.NewResponse(out), nil
 	}
 }
 
+func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	if _, isDevice := auth.DeviceFromContext(ctx); !isDevice && !auth.IsOwner(ctx) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
+	}
+	held, err := h.Raw.Confirm(ctx, req.Msg.Id, req.Msg.RawHash)
+	if err != nil {
+		return nil, storageError("read the raw file", err)
+	}
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: held}), nil
+}
+
 func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit int64) (*prosav1.GetRawResponse, error) {
-	bucket, key, err := parseS3URI(uri)
+	raw, total, err := h.Raw.ReadURI(ctx, uri, offset, limit)
 	if err != nil {
 		return nil, err
 	}
-	if bucket != h.Obj.Bucket {
-		return nil, fmt.Errorf("raw_uri bucket mismatch: got %s want %s", bucket, h.Obj.Bucket)
-	}
-
-	// Total size first so the response can carry it without a second
-	// round-trip on the client.
-	stat, err := h.Obj.Client.StatObject(ctx, h.Obj.Bucket, key, minio.StatObjectOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("stat object: %w", err)
-	}
-	total := stat.Size
-
-	// EOF short-circuit: offset already past end.
-	if offset >= total {
-		return &prosav1.GetRawResponse{TotalSize: total, Eof: true}, nil
-	}
-
-	opts := minio.GetObjectOptions{}
-	if err := opts.SetRange(offset, min(offset+limit, total)-1); err != nil {
-		return nil, fmt.Errorf("set range: %w", err)
-	}
-	obj, err := h.Obj.Client.GetObject(ctx, h.Obj.Bucket, key, opts)
-	if err != nil {
-		return nil, fmt.Errorf("get object: %w", err)
-	}
-	defer func() { _ = obj.Close() }()
-
-	chunk, err := io.ReadAll(obj)
+	defer func() { _ = raw.Close() }()
+	chunk, err := io.ReadAll(raw)
 	if err != nil {
 		return nil, fmt.Errorf("read chunk: %w", err)
 	}
@@ -108,18 +91,4 @@ func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit
 		TotalSize: total,
 		Eof:       offset+int64(len(chunk)) >= total,
 	}, nil
-}
-
-// parseS3URI splits "s3://<bucket>/<key>" into its parts.
-func parseS3URI(uri string) (bucket, key string, err error) {
-	const prefix = "s3://"
-	if !strings.HasPrefix(uri, prefix) {
-		return "", "", fmt.Errorf("not an s3 uri: %q", uri)
-	}
-	rest := uri[len(prefix):]
-	slash := strings.IndexByte(rest, '/')
-	if slash <= 0 || slash == len(rest)-1 {
-		return "", "", fmt.Errorf("malformed s3 uri: %q", uri)
-	}
-	return rest[:slash], rest[slash+1:], nil
 }

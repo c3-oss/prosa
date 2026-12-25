@@ -187,7 +187,7 @@ Sync is one-way: client → server. The server stores; it does not push back.
 - Per session, the client computes `sha256(raw)`.
 - If `hash == sync_state.last_hash`, no-op.
 - Otherwise: `Push(session, turns, tools, raw)` over Connect. The server
-  stores the raw in S3, upserts Postgres, and returns the S3 URI.
+  stores the raw file, upserts Postgres, and returns the URI of the file.
 - The client updates `sync_state.last_hash` and records the confirmed push
   (`pushed_at`, `pushed_hash`, `remote_uri`) — the local evidence
   `prosa prune` and the sync advisory rely on.
@@ -206,7 +206,8 @@ The store has two layers, each with one job:
 - **Metadata + FTS** in a database (SQLite locally, Postgres remotely).
   Indexed; queryable by SQL. Holds session metadata, the extracted turns
   for FTS, and tool aggregates.
-- **Raw transcript files** on disk (locally) or in S3 (remotely).
+- **Raw transcript files** on disk locally, and in a folder, a bucket or
+  another [place](self-hosting.md#where-the-raw-files-go) remotely.
   Hash-addressed. Never mutated.
 
 The raw layer is the source of truth for content until a session is pruned;
@@ -302,7 +303,7 @@ Specifically out of scope (today):
   raw on demand, and it never re-enters the local store.
 - Automatic retention. Pruning exists (`prosa prune`) but only runs when
   you invoke it; `prosa sync` merely advertises what it would reclaim.
-- Cold-tier object storage. One bucket.
+- Rules that move raw files by age. The owner moves all of them, or none.
 - Incremental upload by byte range or turn. Whole-file hash is fast enough.
 - DuckDB / Parquet / columnar sidecars.
 

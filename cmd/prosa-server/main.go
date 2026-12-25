@@ -21,7 +21,15 @@ func main() {
 		fmt.Fprintf(os.Stdout, "prosa-server version %s\n", buildinfo.String())
 		return
 	}
-	if err := runServer(); err != nil {
+	run := runServer
+	if len(os.Args) > 1 {
+		if os.Args[1] != "storage" {
+			fmt.Fprintf(os.Stderr, "prosa-server takes no arguments, or \"storage\". See prosa-server storage --help\n")
+			os.Exit(2)
+		}
+		run = func() error { return runStorage(os.Args[2:]) }
+	}
+	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "server:", err)
 		os.Exit(1)
 	}

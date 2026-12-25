@@ -72,6 +72,9 @@ day and project, or at the time it happened. Both have the headline and the
 filters. The choice is remembered when it is made there, and an address with
 `?view=` leaves it as it is.
 
+- **Raw files**: when the storage does not answer or is almost full, or files are missing or
+  damaged, a line above the measures says so and leads to
+  [Storage](#storage-settingsstorage). It loads after the page.
 - **Measures**: sessions, hours, tokens and spend for the window, each with
   its change from the window before. Choosing one (`?by=`) redraws the whole
   page by it. **Totals** folds them to one line each.
@@ -316,6 +319,36 @@ add a page:
 3. Add the entry. Addresses below it, such as the form of a dialog, go into `Below`.
 
 ![Insights in the Night map theme with round shapes](screenshots/insights-round.png)
+
+### Storage `/settings/storage`
+
+![Storage: whether the raw files are safe, and where they are](screenshots/storage.png)
+
+Answers whether the raw files are safe, and where they are.
+
+- **On top** the one thing to know now: the storage does not answer, some files are missing or
+  damaged, files are moving, it is almost full, or all is well. When there is something to do,
+  it follows with the command to copy or the button.
+- **Below**: the location, the space it takes and for how long there is room, the automatic
+  checks, and the old copies while there are any, with **Delete old copies**.
+- **Files that are not well** are listed by their session. Those that no device sends again can
+  be given up with **Accept the loss**, which asks first and names the sessions.
+- The page loads again when something on it changes.
+
+**Change storage** `/settings/storage/change` has three steps:
+
+1. **Choose** one that the server knows, or a kind to set up. A kind shows the lines for the
+   settings of the server and waits for the server to know it. No key passes through the browser.
+2. **Review** (`?to=`) shows from where to where, tests the new storage, and says about how long
+   it takes. **Send only new files there** is folded below.
+3. **Move** is the Storage page itself, with progress, time left, **Pause** and **Stop**. It can
+   be closed.
+
+**Checks** `/settings/storage/checks`: how often they begin by themselves, whether they read the
+files in a cloud too, **Check now**, and the results of the last ones.
+
+A session whose raw file is damaged, missing or lost says so below its transcript, which stays
+readable.
 
 ---
 

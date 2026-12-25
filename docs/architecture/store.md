@@ -35,7 +35,7 @@ server-side equivalent see [server.md](server.md).
   lookup goes through the store's `raw_path` column.
 
 The raw layer is authoritative for content until a session is pruned by
-`prosa prune`; the server's S3 copy then takes over, reachable by session
+`prosa prune`; the server's copy then takes over, reachable by session
 id via `SessionsService.GetRaw`. The SQLite layer is an index of sessions
 whose agent source is still on disk. The next `prosa sync` rebuilds those
 rows by re-importing that source. A pruned session whose agent source is
@@ -228,7 +228,7 @@ match slightly differently than the local version.
 | `projection_version` | INTEGER | Projection the row was imported at (`0004`) |
 | `pushed_at` | TEXT NULL | RFC3339 UTC of the last server-confirmed push (`0011`) |
 | `pushed_hash` | TEXT NULL | Raw hash the server confirmed holding (`0011`) |
-| `remote_uri` | TEXT NULL | S3 URI returned by the push (`0011`) |
+| `remote_uri` | TEXT NULL | URI of the raw file returned by the push (`0011`) |
 
 `last_hash`/`last_synced_at`/`projection_version` are importer state: they
 short-circuit re-imports of unchanged files. `pushed_at`/`pushed_hash`/

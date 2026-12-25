@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -256,4 +257,37 @@ func randomSchemaHex(t *testing.T, n int) string {
 
 func formatSchemaDiff(before, after []string) string {
 	return fmt.Sprintf("before:\n%s\n\nafter:\n%s", strings.Join(before, "\n"), strings.Join(after, "\n"))
+}
+
+// Servers that start together on an older database all come up.
+func TestServersMigrateTogether(t *testing.T) {
+	dbURL := os.Getenv("PROSA_TEST_PG_URL")
+	if dbURL == "" {
+		t.Skip("set PROSA_TEST_PG_URL to run Postgres migration integration tests")
+	}
+	admin, err := pgxpool.New(t.Context(), dbURL)
+	require.NoError(t, err)
+	t.Cleanup(admin.Close)
+	name := "migrate_together_" + randomSchemaHex(t, 8)
+	_, err = admin.Exec(t.Context(), `CREATE DATABASE `+pgx.Identifier{name}.Sanitize())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), `DROP DATABASE IF EXISTS `+pgx.Identifier{name}.Sanitize()+` WITH (FORCE)`)
+	})
+	u, err := url.Parse(dbURL)
+	require.NoError(t, err)
+	u.Path = "/" + name
+	failed := make(chan error, 6)
+	for range cap(failed) {
+		go func() {
+			pool, err := OpenPG(t.Context(), u.String())
+			if err == nil {
+				pool.Close()
+			}
+			failed <- err
+		}()
+	}
+	for range cap(failed) {
+		require.NoError(t, <-failed)
+	}
 }

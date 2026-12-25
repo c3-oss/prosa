@@ -37,6 +37,10 @@ type fakeSessionsClient struct {
 	pushRawURI    string          // raw_uri returned on every Push response
 }
 
+func (f *fakeSessionsClient) ConfirmRaw(context.Context, *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: true}), nil
+}
+
 func (f *fakeSessionsClient) Push(_ context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
 	f.pushCalls++
 	if f.pushErr != nil {

@@ -38,20 +38,6 @@ jobs:
   test:
     name: tidy + gen + vet + test
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: prosa
-          POSTGRES_PASSWORD: prosa
-          POSTGRES_DB: prosa
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U prosa"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -81,9 +67,18 @@ jobs:
       - name: Vet
         run: devbox run -- just vet
 
+      - name: Start Postgres and the servers for raw files
+        run: devbox run -- just emulators
+
+      - name: Test on a full disk
+        run: devbox run -- just test-full-disk
+
       - name: Test
         env:
-          PROSA_TEST_PG_URL: postgres://prosa:prosa@localhost:5432/prosa?sslmode=disable
+          PROSA_TEST_PG_URL: postgres://prosa:prosa@127.0.0.1:19000/prosa?sslmode=disable
+          PROSA_TEST_S3: http://127.0.0.1:19001
+          PROSA_TEST_AZURE: http://127.0.0.1:19002
+          PROSA_TEST_GCS: http://127.0.0.1:19003
         run: devbox run -- go test -race -count=1 -coverprofile=coverage.out ./...
 
       - name: CLI integration test

@@ -88,8 +88,8 @@ prosa is a local-first, offline-friendly work log. Three small Go binaries
 share one module and one typed contract:
 
 - **`prosa`** — the CLI you actually use. Reads the local store by default.
-- **`prosa-server`** — a thin personal API server (Postgres + S3-compatible
-  object storage) for the cross-device view.
+- **`prosa-server`** — a thin personal API server (Postgres, and a folder or
+  bucket for the raw files) for the cross-device view.
 - **`prosa-panel`** — a server-rendered web panel that talks to the server.
 
 It is **not** a chat manager, a residential TUI, an analytics warehouse, or a
@@ -175,17 +175,27 @@ By default data lives under `~/.local/share/prosa` (XDG). Override with
 
 ## Self-hosting (server + panel)
 
-If you only use `prosa` locally, skip this. Each binary ships as its own
-distroless Docker image — the image name tells you what it runs:
+If you only use `prosa` locally, skip this. The smallest installation is the
+server, the panel, a Postgres and a folder:
 
 ```sh
-docker compose up -d                                          # Postgres + MinIO dev stack
-docker run --rm ghcr.io/c3-oss/prosa-server:latest            # server
-docker run --rm ghcr.io/c3-oss/prosa-panel:latest             # panel
-docker run --rm ghcr.io/c3-oss/prosa:latest --help            # CLI
+mkdir my-prosa && cd my-prosa
+curl -fsSLO https://raw.githubusercontent.com/c3-oss/prosa/master/docker-compose.yml
+test -e .env || (umask 077 && cat > .env) <<END
+COMPOSE_PROJECT_NAME=prosa-$(openssl rand -hex 3)
+PROSA_ADMIN_TOKEN=$(openssl rand -hex 32)
+PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32)
+PROSA_OWNER_EMAILS=you@example.com
+PROSA_PANEL_DEV_LOGIN=you@example.com
+END
+docker compose up -d                              # panel on http://localhost:8080
+prosa login --server http://localhost:7070 && prosa sync
 ```
 
-Env vars, auth, dev-login bypass, OAuth, schema details:
+The raw files can also go to S3, Google Cloud, Azure or Postgres, and you can move
+them later from the panel.
+
+Login for your other machines, places for the raw files, backup:
 [`docs/self-hosting.md`][docs-self-hosting].
 
 

@@ -47,9 +47,10 @@ async function findPages() {
     '/login', '/?view=log&last=30d', '/?view=log&last=all&by=tokens', '/?view=day', '/?view=week', '/?view=month', '/?view=year', '/?view=log&last=30d&agent=nobody',
     '/sessions?last=30d', '/sessions?last=30d&q=payment', '/sessions?last=30d&q=nothing-has-this', '/projects?last=30d', '/projects?last=all&by=tokens', '/projects?last=12h',
     ...['', '/time', '/spend', '/models', '/tools', '/delegation', '/issues'].map(page => `/insights${page}?last=30d`), '/insights/spend?last=12h', '/insights/spend?last=all',
-    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/nowhere', '/cli/authorize?request_id=none',
+    '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/settings/storage', '/settings/storage/change', '/settings/storage/change?kind=s3&of=cloudflare', '/settings/storage/change?kind=folder', '/settings/storage/checks', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    await first('/settings/storage/change', /href="(\/settings\/storage\/change\?to=[^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
   if (!pages.length) throw new Error('no page has ' + filter);
@@ -62,7 +63,8 @@ const plain = /^\/(login|cli\/authorize)/;
 function measure(wide) {
   const found = [];
   const root = document.documentElement;
-  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest('.sr-only');
+  const unseen = el => el && (getComputedStyle(el).clipPath === 'inset(50%)' || unseen(el.parentElement)); // only for a screen reader
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !unseen(el);
   const name = el => {
     const own = el.classList?.length ? '.' + [...el.classList].slice(0, 2).join('.') : '';
     return (el.parentElement?.className?.split?.(' ')[0] ?? '') + ' > ' + el.tagName.toLowerCase() + own;

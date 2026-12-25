@@ -120,7 +120,10 @@ informally. Prosa lets you have a conversation with your own work history.
 - Three binaries: `prosa`, `prosa-server`, `prosa-panel`.
 - Importers for Claude Code and Codex; the plugin interface is ready for more.
 - Local store: SQLite + raw JSONL sharded under the prosa data dir.
-- Server: Postgres + S3-compatible object storage.
+- Server: Postgres, and a place for the raw files that the owner picks: a folder, a
+  bucket (S3, Google Cloud, Azure), or Postgres itself.
+  The smallest installation is a server, a Postgres and a folder. Moving to another
+  place is safe, resumable, and done from the panel or the command line.
 - Single-user auth: PKCE + localhost callback for the CLI; OAuth (GitHub/Google) + an
   owner-email whitelist for the panel.
 - Push-only sync, idempotent by sha256.
@@ -165,7 +168,9 @@ them.
   when invoked. `prosa sync` may advertise what a prune would reclaim; it
   never deletes on its own. Metadata, turns, and search stay local either
   way.
-- **Cold tier of object storage.** One bucket.
+- **Tiers for raw files.** New files go to one place. No rules by age or project.
+- **Typing storage passwords into the panel.** Places and their secrets come from the
+  settings of the server.
 - **Incremental upload by byte range or turn.** Hashing the whole file is
   fast enough.
 - **DuckDB / Parquet / columnar sidecars.** SQLite and Postgres cover what we
@@ -241,7 +246,7 @@ platform, a data warehouse with a CLI sitting on top — something is wrong.
   in a gallery that the panel serves itself while it is being built, so a new
   screen is put together from what is there.
 - **Architecture direction.** Three binaries, one module, one typed contract.
-  The server is a thin Postgres + S3 facade. The CLI is the primary surface
+  The server is a thin layer over Postgres and the raw files. The CLI is the primary surface
   and reads local by default. The panel is server-rendered HTML with HTMX for
   partial swaps; nothing heavier. (It may vendor a small prebuilt JS library
   — e.g. Alpine, ~44 KB, for local UI state — embedded via `embed.FS`: still

@@ -24,7 +24,7 @@ import (
 // The frame of every page, and files that belong to one screen. sharedStyles hold
 // what more than one screen is built from.
 var (
-	notParts     = []string{"base.html", "side_panel.html", "raw_chunk.html", "calendar.html"}
+	notParts     = []string{"base.html", "side_panel.html", "raw_chunk.html", "calendar.html", "storage_parts.html"}
 	sharedStyles = []string{"controls.css", "components.css"}
 )
 

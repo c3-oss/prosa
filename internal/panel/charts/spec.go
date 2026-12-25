@@ -13,7 +13,13 @@ const (
 	Hours
 	Dollars
 	Percent
+	Bytes
+	Kilobytes
+	Megabytes
+	Gigabytes
 )
+
+var sizeNames = map[Unit]string{Bytes: " B", Kilobytes: " KB", Megabytes: " MB", Gigabytes: " GB"}
 
 // Spec is one chart. Type is "bar" or "line"; lines are drawn as areas.
 type Spec struct {
