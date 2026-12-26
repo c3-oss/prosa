@@ -358,6 +358,83 @@ func TestConfirmHeldWithAnOlderServer(t *testing.T) {
 	}
 }
 
+// sharedServer has sessions that another device sent, so its manifest is empty for this one.
+type sharedServer struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	sessions map[string]*prosav1.GetResponse
+}
+
+func (s sharedServer) Manifest(context.Context, *connect.Request[prosav1.ManifestRequest]) (*connect.Response[prosav1.ManifestResponse], error) {
+	return connect.NewResponse(&prosav1.ManifestResponse{}), nil
+}
+
+func (s sharedServer) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	switch resp, ok := s.sessions[req.Msg.Id]; {
+	case !ok:
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no session"))
+	case resp == nil:
+		return nil, connect.NewError(connect.CodeInternal, errors.New("database is down"))
+	default:
+		return connect.NewResponse(resp), nil
+	}
+}
+
+func (s sharedServer) ConfirmRaw(_ context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	held := s.sessions[req.Msg.Id].GetSession().GetRawHash() == req.Msg.RawHash
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: held}), nil
+}
+
+func TestPruneFindsSessionsThatAnotherDeviceSent(t *testing.T) {
+	s := openPruneCommandStore(t)
+	age := 60 * 24 * time.Hour
+	samePath, sameHash := seedCommandSession(t, s, "same", age, []byte("same"))
+	otherPath, _ := seedCommandSession(t, s, "other", age, []byte("other"))
+	brokenPath, brokenHash := seedCommandSession(t, s, "broken", age, []byte("broken"))
+	absentPath, _ := seedCommandSession(t, s, "absent", age, []byte("absent"))
+	failsPath, _ := seedCommandSession(t, s, "fails", age, []byte("fails"))
+
+	held := func(hash string) *prosav1.GetResponse {
+		return &prosav1.GetResponse{Session: &prosav1.Session{
+			DeviceId: "another", RawHash: hash, ProjectionVersion: session.ProjectionVersion,
+		}}
+	}
+	broken := held(brokenHash)
+	broken.RawProblem = &prosav1.StorageProblem{}
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(sharedServer{sessions: map[string]*prosav1.GetResponse{
+		"same": held(sameHash), "other": held("other-hash"), "broken": broken, "fails": nil,
+	}}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	require.NoError(t, rpc.SaveAuth(rpc.AuthFile{Server: srv.URL, Token: "tok", DeviceID: "d"}))
+
+	confirm := confirmHeld
+	restorePruneHooks(t)
+	confirmHeld = confirm
+	run := func(args ...string) string {
+		_, stderr := captureStdoutStderr(t, func() {
+			cmd := newRootCmd()
+			cmd.SetArgs(append([]string{"prune"}, args...))
+			require.NoError(t, cmd.Execute())
+		})
+		return stderr
+	}
+
+	require.Contains(t, run("--dry-run"), "would prune 1 sessions")
+	require.FileExists(t, samePath)
+
+	stderr := run("--dry-run=false")
+	require.Contains(t, stderr, "pruned 1 sessions")
+	require.Contains(t, stderr, "prune other: the server has a different copy")
+	require.Contains(t, stderr, "prune broken: the server's copy is missing or damaged")
+	require.Contains(t, stderr, "prune absent: not on the server")
+	require.Contains(t, stderr, "prune fails: the server could not be asked about it")
+	require.NoFileExists(t, samePath)
+	for _, path := range []string{otherPath, brokenPath, absentPath, failsPath} {
+		require.FileExists(t, path)
+	}
+}
+
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
 	s := openPruneCommandStore(t)
 	skipPath, _ := seedCommandSession(t, s, "skip-old", 90*24*time.Hour, []byte("old"))

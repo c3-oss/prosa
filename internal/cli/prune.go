@@ -164,7 +164,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		}
 		var status string
 		var perr error
-		if pruneDryRunFlag {
+		if perr = addUnlisted(ctx, server, a.Token, serverHas, c.ID); perr != nil {
+			status = "skipped"
+		} else if pruneDryRunFlag {
 			status, perr = classifyPruneCandidate(serverHas, c)
 		} else if perr = pruneServerReject(serverHas, c); perr != nil {
 			status = "skipped"
@@ -229,6 +231,41 @@ var loadPruneManifest = func(ctx context.Context, server, token string) (map[str
 	return fetchServerManifest(ctx, push, true)
 }
 
+// addUnlisted looks up a session that the manifest lacks. The manifest has only the
+// sessions this device sent last, and another device may have sent the same one.
+func addUnlisted(ctx context.Context, server, token string, serverHas map[string]serverManifestRow, id string) error {
+	if _, listed := serverHas[id]; listed {
+		return nil
+	}
+	row, found, err := findOnServer(ctx, server, token, id)
+	if err != nil {
+		return fmt.Errorf("the server could not be asked about it, so this one stays: %s", rpc.ConnectError(err))
+	}
+	if found {
+		serverHas[id] = row
+	}
+	return nil
+}
+
+// findOnServer reads one session, whichever device sent it.
+func findOnServer(ctx context.Context, server, token, id string) (serverManifestRow, bool, error) {
+	resp, err := rpc.Sessions(server, token).Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1}))
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return serverManifestRow{}, false, nil
+	}
+	if err != nil {
+		return serverManifestRow{}, false, err
+	}
+	row := serverManifestRow{
+		RawHash:           resp.Msg.GetSession().GetRawHash(),
+		ProjectionVersion: int(resp.Msg.GetSession().GetProjectionVersion()),
+	}
+	if resp.Msg.RawProblem != nil {
+		row.RawHash = "" // as the manifest does for a file it cannot count on
+	}
+	return row, true, nil
+}
+
 // confirmHeld asks the server to read the file whole right before this copy goes. The
 // manifest may be old by then. Tests replace it.
 var confirmHeld = func(ctx context.Context, server, token string, c store.PruneCandidate) error {
@@ -265,8 +302,14 @@ var errRawChanged = errors.New("local raw changed since the server confirmed it;
 
 func pruneServerReject(serverHas map[string]serverManifestRow, c store.PruneCandidate) error {
 	remote, ok := serverHas[c.ID]
-	if !ok || remote.RawHash != c.RawHash {
-		return fmt.Errorf("not confirmed on server (hash mismatch or missing); skipping")
+	if !ok {
+		return errors.New("not on the server; run `prosa sync` to send it")
+	}
+	if remote.RawHash == "" {
+		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
+	}
+	if remote.RawHash != c.RawHash {
+		return errors.New("the server has a different copy, so this one stays")
 	}
 	if remote.ProjectionVersion < c.ProjectionVersion {
 		return fmt.Errorf("server projection is stale; sync first, then prune")
