@@ -12,6 +12,7 @@ package legacy
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,9 @@ import (
 
 	_ "modernc.org/sqlite" // sqlite driver registered as "sqlite"
 )
+
+// maxObjectBytes is the largest file that v1 could read, and so store.
+const maxObjectBytes = 2 << 30
 
 // Bundle wraps a read-only handle to a v1 prosa bundle directory. The
 // caller MUST Close it when done.
@@ -102,9 +106,6 @@ func (b *Bundle) SourceFiles(ctx context.Context) ([]SourceFile, error) {
 		if err := rows.Scan(&s.Tool, &s.OriginalPath, &s.ObjectIDHex, &s.SizeBytes); err != nil {
 			return nil, fmt.Errorf("scan source_files row: %w", err)
 		}
-		if s.ObjectIDHex == "" {
-			continue
-		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -117,12 +118,18 @@ func (b *Bundle) SourceFiles(ctx context.Context) ([]SourceFile, error) {
 // falls back to the filename UUID when session_meta is absent) and for
 // cursor (where the temp file is opened as a SQLite db).
 //
+// The catalog comes with the bundle and is not trusted: an ID that is not a
+// whole hash, a size above maxObjectBytes and bytes that do not match the
+// size are refused, and nothing is written outside of tmpDir.
+//
 // Respects ctx.Done() before opening the source file. The decompress
-// itself is not cancellable mid-stream — zstd reads can take seconds on
-// large files — but that's bounded by per-file size in practice.
+// itself is not cancellable mid-stream.
 func (b *Bundle) Decompress(ctx context.Context, sf SourceFile, tmpDir string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if hash, err := hex.DecodeString(sf.ObjectIDHex); err != nil || len(hash) != 32 {
+		return "", fmt.Errorf("object ID %q is not a complete hash", sf.ObjectIDHex)
 	}
 	zstPath := filepath.Join(b.Path, "raw", "sources", sf.ObjectIDHex+".zst")
 	binPath := filepath.Join(b.Path, "raw", "sources", sf.ObjectIDHex+".bin")
@@ -153,6 +160,16 @@ func (b *Bundle) Decompress(ctx context.Context, sf SourceFile, tmpDir string) (
 		return "", fmt.Errorf("open zst %s: %w", zstPath, err)
 	}
 
+	// source_files has the size from before v1 read the file, and a session can grow in between.
+	var size int64
+	if err := b.db.QueryRowContext(ctx, `SELECT size_bytes FROM objects WHERE object_id = ?`,
+		"blake3:"+sf.ObjectIDHex).Scan(&size); err != nil {
+		return "", fmt.Errorf("size of object %s: %w", sf.ObjectIDHex, err)
+	}
+	if size < 0 || size > maxObjectBytes {
+		return "", fmt.Errorf("object %s has %d bytes in the catalog; the maximum is %d", sf.ObjectIDHex, size, int64(maxObjectBytes))
+	}
+
 	base := filepath.Base(sf.OriginalPath)
 	if base == "" || base == "." || base == string(os.PathSeparator) {
 		base = sf.ObjectIDHex + extFor(sf.Tool)
@@ -160,25 +177,32 @@ func (b *Bundle) Decompress(ctx context.Context, sf SourceFile, tmpDir string) (
 	// Ensure ObjectIDHex prefix to avoid two stores ever colliding in
 	// the same tmpDir when basenames repeat (e.g. every cursor store
 	// is `store.db`).
-	dst := filepath.Join(tmpDir, sf.ObjectIDHex[:12]+"-"+base)
-	if !strings.HasSuffix(dst, extFor(sf.Tool)) && sf.Tool == "cursor" {
-		dst += ".db"
+	name := sf.ObjectIDHex[:12] + "-" + base
+	if !strings.HasSuffix(name, extFor(sf.Tool)) && sf.Tool == "cursor" {
+		name += ".db"
 	}
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	tmp, err := os.OpenRoot(tmpDir)
 	if err != nil {
-		return "", fmt.Errorf("create temp %s: %w", dst, err)
+		return "", fmt.Errorf("open temp folder: %w", err)
 	}
-	if _, err := io.Copy(out, source); err != nil {
-		_ = out.Close()
-		_ = os.Remove(dst)
+	defer func() { _ = tmp.Close() }()
+	out, err := tmp.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("create temp %s: %w", name, err)
+	}
+	n, err := io.Copy(out, io.LimitReader(source, size+1))
+	if err == nil && n != size {
+		err = fmt.Errorf("object %s does not have the %d bytes of the catalog", sf.ObjectIDHex, size)
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = tmp.Remove(name)
 		return "", fmt.Errorf("write legacy source: %w", err)
 	}
-	if err := out.Close(); err != nil {
-		_ = os.Remove(dst)
-		return "", fmt.Errorf("close temp: %w", err)
-	}
-	return dst, nil
+	return filepath.Join(tmpDir, name), nil
 }
 
 // extFor returns the canonical extension v3 importers expect on disk for
