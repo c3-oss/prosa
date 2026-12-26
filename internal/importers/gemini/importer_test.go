@@ -267,6 +267,56 @@ func TestWalkFindsBothShapes(t *testing.T) {
 	require.ElementsMatch(t, []string{envSrc, liveSrc}, got)
 }
 
+func TestWalkPrefersTheChatToTheLogs(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "gemini-root")
+	logs := writeLiveFixture(t, root)
+	chats := filepath.Join(root, "another-folder-of-the-project", "chats")
+	require.NoError(t, os.MkdirAll(chats, 0o755))
+	write := func(id string) string {
+		path := filepath.Join(chats, "session-2025-08-21T04-34-"+id[:8]+".json")
+		require.NoError(t, os.WriteFile(path, []byte(`{"sessionId":"`+id+`","messages":[]}`), 0o644))
+		return path
+	}
+
+	other := write("00000000-0000-0000-0000-000000000000") // a stray record in the logs
+	got, err := New().Walk(context.Background(), root)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{other, logs}, got)
+
+	chat := write(fixtureLiveID)
+	got, err = New().Walk(context.Background(), root)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{other, chat}, got)
+}
+
+func TestChatTakesThePlaceOfItsLogs(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("PROSA_HOME", filepath.Join(t.TempDir(), "prosa-home"))
+	chat := writeEnvelopeFixture(t, filepath.Join(t.TempDir(), "gemini-root"))
+	logs := filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json")
+	const quit = "2026-01-22T16:20:00Z" // after the last answer
+	require.NoError(t, os.WriteFile(logs, []byte(`[{"sessionId":"`+fixtureEnvelopeID+`","type":"user","message":"/quit","timestamp":"`+quit+`"}]`), 0o644))
+
+	sink := newSink()
+	for _, path := range []string{logs, chat} {
+		res, err := New().Import(ctx, path, sink, importer.ImportOptions{})
+		require.NoError(t, err)
+		require.False(t, res.Skipped)
+	}
+	require.Len(t, sink.Turns[fixtureEnvelopeID], 2)
+	require.Equal(t, quit, sink.Sessions[fixtureEnvelopeID].LastActivityAt.Format(time.RFC3339))
+}
+
+func TestLiveSessionIDIsTheSameInEveryImport(t *testing.T) {
+	t.Parallel()
+	rows := []message{{}, {}, {}, {SessionID: "b"}, {SessionID: "a"}, {SessionID: "a"}, {SessionID: "b"}}
+	for range 50 {
+		require.Equal(t, "b", liveSessionID(rows))
+	}
+	require.Empty(t, liveSessionID(rows[:3]))
+}
+
 func TestWalkSkipsEmptyLiveLogs(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "gemini-root")
