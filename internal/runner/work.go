@@ -15,6 +15,7 @@ import (
 
 	"github.com/c3-oss/codexcw"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/runs"
@@ -456,12 +457,28 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 			if !open {
 				return how
 			}
+			if how.state != "" {
+				continue
+			}
+			if e.Type == "control_request" {
+				if why := l.stopReason(); why != "" {
+					stop(ending{state: runs.Stopped, why: why})
+					continue
+				}
+			}
 			l.hear(e)
 			if l.done && giveUp == nil {
 				giveUp = time.After(30 * time.Second)
 			}
 		case a := <-t.answers:
+			if how.state != "" {
+				continue
+			}
 			if len(l.asks) > 0 && l.given == nil && l.asks[0].q.Id == a.QuestionId {
+				if why := l.stopReason(); why != "" {
+					stop(ending{state: runs.Stopped, why: why})
+					continue
+				}
 				l.given = a
 				l.show()
 				l.deliver()
@@ -480,15 +497,19 @@ func (l *live) follow(ctx context.Context, agent *codexcw.Session, pid process) 
 		case took := <-synced:
 			busy = false
 			after = time.Now().Add(max(time.Second, 3*took))
-			if why := l.tooExpensive(); why != "" {
+			if why := l.stopReason(); why != "" {
 				stop(ending{state: runs.Stopped, why: why})
 			}
 		case <-tick.C:
+			if how.state != "" {
+				continue
+			}
+			if why := l.stopReason(); why != "" {
+				stop(ending{state: runs.Stopped, why: why})
+				continue
+			}
 			l.deliver()
 			l.quiet()
-			if !t.r.config().open(t.folder()) {
-				stop(ending{state: runs.Stopped, why: closed(t.folder())})
-			}
 			if busy || time.Now().Before(after) || !t.grown() {
 				continue
 			}
@@ -523,16 +544,19 @@ func (l *live) quiet() {
 	}
 }
 
-func (l *live) tooExpensive() string {
+// stopReason reads the owner's current limits, including changes made while
+// the agent is at work or a question waits for an answer.
+func (l *live) stopReason() string {
 	l.t.mu.Lock()
-	run := l.t.rec.Run.Run
-	cost, limit := run.CostUsd-l.t.rec.AtStart, run.LimitUsd
+	run := proto.Clone(l.t.rec.Run.Run).(*prosav1.Run)
+	cost := run.CostUsd - l.t.rec.AtStart
 	l.t.mu.Unlock()
+	_, limit, err := l.t.r.check(run, l.freedom)
+	if err != nil {
+		return "Stopped. " + sentence(err)
+	}
 	if limit > 0 && cost >= limit {
 		return fmt.Sprintf("Stopped at its limit of $%.2f. Reply to let it go on for as much again.", limit)
-	}
-	if day := l.t.r.config().MaxCostDay; day > 0 && l.t.r.disk.spentToday() >= day {
-		return fmt.Sprintf("Stopped, because this machine has spent its $%.2f for today.", day)
 	}
 	return ""
 }
