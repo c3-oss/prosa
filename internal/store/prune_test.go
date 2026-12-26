@@ -146,7 +146,7 @@ func TestListPruneCandidatesAfterDeviceRebind(t *testing.T) {
 	require.NoError(t, s.RecordPushed(ctx, sess.ID, sess.RawHash, "s3://bucket/"+sess.ID))
 
 	before := now.Add(-30 * 24 * time.Hour)
-	got, err := s.ListPruneCandidates(ctx, canonical.ID, before, 0)
+	got, err := s.ListPruneCandidates(ctx, canonical.ID, before, PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Empty(t, got)
 
@@ -154,7 +154,7 @@ func TestListPruneCandidatesAfterDeviceRebind(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
-	got, err = s.ListPruneCandidates(ctx, canonical.ID, before, 0)
+	got, err = s.ListPruneCandidates(ctx, canonical.ID, before, PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.Equal(t, sess.ID, got[0].ID)
@@ -205,7 +205,7 @@ func TestCountOldUnconfirmed(t *testing.T) {
 	noState.LastActivityAt = now.Add(-40 * 24 * time.Hour)
 	require.NoError(t, s.UpsertSession(ctx, noState, nil))
 
-	n, err := s.CountOldUnconfirmed(ctx, "local", before)
+	n, err := s.CountOldUnconfirmed(ctx, "local", before, PruneScope{})
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
 }
@@ -234,7 +234,7 @@ func TestListPruneCandidatesFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	got, err := s.ListPruneCandidates(ctx, "local", now.Add(-30*24*time.Hour), 0)
+	got, err := s.ListPruneCandidates(ctx, "local", now.Add(-30*24*time.Hour), PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.Equal(t, "old-pushed", got[0].ID)
@@ -242,7 +242,7 @@ func TestListPruneCandidatesFilters(t *testing.T) {
 	require.Equal(t, int64(1024), got[0].RawSize)
 
 	// Device scoping: nothing under an unknown device.
-	got, err = s.ListPruneCandidates(ctx, "dev-zzz", now, 0)
+	got, err = s.ListPruneCandidates(ctx, "dev-zzz", now, PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Empty(t, got)
 }

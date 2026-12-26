@@ -1293,6 +1293,11 @@ a.menu-option {
   margin-top: 8px;
 }
 
+.notice.is-warn {
+  background: color-mix(in oklab, var(--warn) 14%, var(--bg-elev-1));
+  color: var(--text-1);
+}
+
 .notice.is-bad {
   background: color-mix(in oklab, var(--danger) 10%, var(--bg-elev-1));
   color: var(--bad);

@@ -20,6 +20,7 @@ type frame struct {
 	Invitations []orgLink
 	Become      bool // the development login can make them someone else
 	News        *news
+	Founder     bool // runs the server
 }
 
 // orgLink is an organization in the menu of them. URL answers an invitation.
@@ -27,7 +28,7 @@ type orgLink struct{ ID, Name, Note, URL string }
 
 func (p *Panel) frameFor(r *http.Request) frame {
 	l, v := langOf(r), viewerFrom(r.Context())
-	f := frame{News: newsFor(r), Become: p.cfg.DevLoginEmail != "" && v.Person.Id != ""}
+	f := frame{News: newsFor(r), Founder: v.Founder, Become: p.cfg.DevLoginEmail != "" && v.Person.Id != ""}
 	for _, o := range v.All {
 		one := orgLink{ID: o.Id, Name: v.nameOf(l, o), Note: roleTitle(l, o.Role)}
 		if o.Id == v.Organization.Id {

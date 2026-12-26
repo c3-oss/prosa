@@ -37,7 +37,7 @@ and panel never talk to each other directly.
 | `pkg/session/` | exportable domain types |
 | `internal/cli/` | CLI commands, rendering, spinner |
 | `internal/store/` | SQLite open/migrate/queries |
-| `internal/server/` | Postgres + S3 + Connect handlers |
+| `internal/server/` | Postgres, raw files and Connect handlers |
 | `internal/panel/` | `html/template` + HTMX views |
 | `internal/importers/<agent>/` | per-agent implementations |
 | `internal/paths/` | XDG-aware filesystem layout |
@@ -67,6 +67,7 @@ goes through `just` (the project's task runner). There is no Makefile.
 - `just tools` — installs `protoc-gen-go` + `protoc-gen-connect-go` into `./bin`
 - `just gen` — `buf lint` + `buf generate` + `gofumpt gen/`
 - `just gen-check` — regeneration must not produce a diff
+- `just proto-breaking` — `buf breaking` against `master`
 - `just tidy-check` — `go.mod`/`go.sum` must already be tidy
 - `just ci` — full local pipeline + `git diff --exit-code`
 - `just snapshot` — GoReleaser snapshot build into `dist/`

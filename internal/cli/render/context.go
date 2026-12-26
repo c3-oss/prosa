@@ -70,7 +70,7 @@ func ContextLine(opts ContextLineOptions) string {
 	if opts.UniformDevice != "" {
 		parts = append(parts, "device "+opts.UniformDevice)
 	}
-	return strings.Join(parts, " · ")
+	return Visible(strings.Join(parts, " · "))
 }
 
 // SearchContextLine is the variant used by `prosa search`. It carries
@@ -86,7 +86,7 @@ func SearchContextLine(opts ContextLineOptions) string {
 	if opts.Query != "" {
 		parts = append(parts, fmt.Sprintf("%q", opts.Query))
 	}
-	return strings.Join(parts, " · ")
+	return Visible(strings.Join(parts, " · "))
 }
 
 func scopeSegment(opts ContextLineOptions) string {

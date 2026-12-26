@@ -14,6 +14,8 @@ const (
 	Member
 	Admin
 	Owner
+	// Founder is the person who runs the server, also without an organization.
+	Founder
 )
 
 // Rule says who may call a procedure. What they get there depends on Scope.
@@ -45,6 +47,7 @@ var Rules = map[string]Rule{
 	"/prosa.v1.SessionsService/Push":         {Device: true},
 	"/prosa.v1.SessionsService/PushChunk":    {Device: true},
 	"/prosa.v1.SessionsService/Manifest":     {Device: true},
+	"/prosa.v1.SessionsService/ConfirmRaw":   {Device: true},
 
 	"/prosa.v1.AnalyticsService/GetReport": {Panel: Member, Device: true, App: true},
 
@@ -81,6 +84,17 @@ var Rules = map[string]Rule{
 	"/prosa.v1.OrganizationsService/Create":             {Panel: AnyPerson},
 	"/prosa.v1.OrganizationsService/DeleteSessions":     {Panel: Owner},
 	"/prosa.v1.OrganizationsService/Delete":             {Panel: Owner},
+
+	"/prosa.v1.StorageService/GetStorage":         {Panel: Founder},
+	"/prosa.v1.StorageService/GetStorageJob":      {Panel: Founder},
+	"/prosa.v1.StorageService/TestStoragePlace":   {Panel: Founder},
+	"/prosa.v1.StorageService/PlanStorageMove":    {Panel: Founder},
+	"/prosa.v1.StorageService/ChooseStoragePlace": {Panel: Founder},
+	"/prosa.v1.StorageService/AcceptStoragePlace": {Panel: Founder},
+	"/prosa.v1.StorageService/StartStorageJob":    {Panel: Founder},
+	"/prosa.v1.StorageService/SetStorageJobState": {Panel: Founder},
+	"/prosa.v1.StorageService/SetStorageRoutine":  {Panel: Founder},
+	"/prosa.v1.StorageService/AcceptStorageLoss":  {Panel: Founder},
 
 	"/sse/events": {Panel: Member},
 }

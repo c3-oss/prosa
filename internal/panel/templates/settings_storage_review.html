@@ -1,0 +1,15 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "Change storage"}}</h1><a class="btn btn-quiet head-action" href="/settings/storage">{{t "Cancel"}}</a></div>
+  {{template "stages" (list (t "Change storage") .Stages)}}
+</header>
+<section class="sheet">
+  <h2>{{.Ask}}</h2>
+  <div class="storage-way">
+    <div class="storage-ends">{{range .From}}<div class="storage-end"><span class="storage-kind">{{icon .Icon}}</span><p><b>{{.Title}}</b><small>{{.Where}}</small><small>{{.Note}}</small></p></div>{{end}}</div>
+    {{if .From}}{{template "i-arrow"}}{{end}}
+    <div class="storage-ends">{{with .To}}<div class="storage-end"><span class="storage-kind">{{icon .Icon}}</span><p><b>{{.Title}}</b><small>{{.Where}}</small>{{with $.Plan.AlreadyThere}}<small>{{n . "{n} file is there already|{n} files are there already"}}</small>{{end}}</p></div>{{end}}</div>
+  </div>
+  <div id="storage-test" hx-post="/settings/storage/test" hx-trigger="load" hx-swap="innerHTML" hx-vals='{"csrf": "{{.CSRF}}", "name": "{{.To.Name}}"}'><p class="storage-testing" role="status">{{t "Testing it with a small file"}}</p></div>
+</section>
+{{end}}

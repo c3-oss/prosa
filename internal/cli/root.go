@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/c3-oss/prosa/internal/buildinfo"
+	"github.com/c3-oss/prosa/internal/cli/render"
 )
 
 // globalFlags is the persistent flag set inherited by every sub-command.
@@ -133,7 +134,7 @@ func applyGlobalFlags() {
 func Execute() int {
 	cmd := newRootCmd()
 	if err := cmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(os.Stderr, "error:", render.Visible(err.Error()))
 		return 1
 	}
 	return 0

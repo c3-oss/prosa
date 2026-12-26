@@ -3,9 +3,7 @@ package panel
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -405,24 +403,31 @@ func factsIn(facts []*fact, slug string) []*fact {
 	return out
 }
 
-// searchFacts returns every match of a full-text search, best first. They come in
-// one answer, so that no push can move one while they are read.
+// searchFacts returns every match of a full-text search, best first. A push between two
+// pages can move a match to the later one, which then has it again.
 func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*fact, error) {
-	req.Limit = math.MaxInt32
-	resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
-	if err != nil {
-		return nil, err
+	req.Limit = sessionsListBatch
+	places, seen, names := map[string]*place{}, map[string]bool{}, viewerFrom(ctx).names()
+	var out []*fact
+	for {
+		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, err
+		}
+		found := resp.Msg.Sessions
+		for _, s := range found {
+			if !seen[s.Id] {
+				seen[s.Id] = true
+				f := newFact(s, places)
+				f.Who = names[s.PersonId]
+				out = append(out, f)
+			}
+		}
+		req.Offset += int32(len(found))
+		if len(found) == 0 || int64(req.Offset) >= resp.Msg.TotalCount {
+			return out, nil
+		}
 	}
-	if got := len(resp.Msg.Sessions); int64(got) < resp.Msg.TotalCount {
-		return nil, fmt.Errorf("the server sent %d of %d matches, so it is older than the panel", got, resp.Msg.TotalCount)
-	}
-	places, names := map[string]*place{}, viewerFrom(ctx).names()
-	out := make([]*fact, len(resp.Msg.Sessions))
-	for i, s := range resp.Msg.Sessions {
-		out[i] = newFact(s, places)
-		out[i].Who = names[s.PersonId]
-	}
-	return out, nil
 }
 
 // placeQuery is the part of a feed's query that a project page understands.
@@ -612,6 +617,7 @@ func selectionSet(in []string) map[string]bool {
 	return out
 }
 
+// sessionsListBatch is the most that the server sends at once.
 const sessionsListBatch = 1000
 
 func sessionStartedAt(s *prosav1.Session) time.Time {

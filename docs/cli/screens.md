@@ -223,12 +223,15 @@ When the local import succeeds but the configured server is unavailable,
 `sync` stays local-first and ends with a single friendly remote status:
 
 ```text
-prosa sync · complete
+prosa sync · saved here, not sent
 
 Live:     imported 27 · skipped 1800 · errors 0
 Push:     sent 0 · skipped 0 · errors 0
 Remote:   server unavailable at http://localhost:7070; local import is saved. Run `prosa sync` again when it is back.
 ```
+
+When the server answers and cannot store raw files, the line says why, for example
+that its disk is full.
 
 ## 6. `prosa sync` Plain/Script Mode
 
@@ -253,52 +256,47 @@ Legacy bundle mirrored in the prosa store: /Users/upsetbit/.prosa
 
 ## 7. `prosa setup` / `prosa login`
 
-`setup` walks a fresh machine from zero to a self-syncing install
-in six rows. Active step is `→`; completed steps stay on screen as
-`✓` after the command exits.
+`setup` takes a fresh machine from zero to a self-syncing install. Without a
+server, sessions stay on this computer:
 
 ```text
 prosa setup
-cwd    /Users/upsetbit/Projects/c3/c3-oss/prosa
-store  /Users/upsetbit/.local/share/prosa
+cwd    /home/me/work/prosa
+store  /home/me/.local/share/prosa/store.db
 
 ✓ agents       claude-code · codex · cursor · gemini
-✓ server       https://prosa.c3.do
-→ auth         waiting for browser approval
-
-Open this URL if the browser did not start:
-  https://prosa.c3.do/device?code=7F4C-D91A
-  7F4C-D91A
-```
-
-The agents row colors each importer by availability:
-agent-style for the ones whose default roots exist on this
-machine, muted for the ones with no data on disk yet.
-
-After approval, the URL block collapses in place into a single
-"✓ auth approved" line. The scheduler and first scan steps continue
-from there. The last line is the final ready banner, printed below
-sync's own progress UI:
-
-```text
-prosa setup
-cwd    /Users/upsetbit/Projects/c3/c3-oss/prosa
-store  /Users/upsetbit/.local/share/prosa
-
-✓ agents       claude-code · codex · cursor · gemini
-✓ server       https://prosa.c3.do
-✓ auth         approved
+· server       none, sessions stay on this computer
 ✓ scheduler    LaunchAgent · every 15m0s
 → first scan
 
 prosa sync · complete
 
 Live:     imported 44 · skipped 0 · errors 0
-Push:     sent 44 · skipped 0 · errors 0
-Catch-up: sent 0 · skipped 0 · errors 0  (local 44 · remote 44)
 
 ready · next sync in 15m0s
+to connect a server, run `prosa login --server <URL>`
 ```
+
+The agents row colors each importer by availability:
+agent-style for the ones whose default roots exist on this
+machine, muted for the ones with no data on disk yet.
+
+With `--server`, `PROSA_SERVER_URL` or a saved login, setup connects that server.
+Active step is `→`; completed steps stay on screen as `✓` after the command exits:
+
+```text
+✓ server       https://prosa.example.com
+· notice       sessions are sent to this server unredacted, secrets included
+→ auth         waiting for browser approval
+
+Open this URL if the browser did not start:
+  https://panel.example.com/cli/authorize?request_id=abc123
+```
+
+After approval, the URL block collapses in place into a single
+"✓ auth approved" line, and the scheduler and first scan steps continue
+from there. A login that is already saved shows "✓ auth already approved" and no
+notice.
 
 `prosa setup --skip-scan` exits right after the scheduler row,
 leaving sync for later (e.g. when the user is ready to wait).
@@ -309,12 +307,12 @@ leaving sync for later (e.g. when the user is ready to wait).
 prosa login
 
 ✓ device       laptop
-✓ server       https://prosa.c3.do
+✓ server       https://prosa.example.com
+· notice       sessions are sent to this server unredacted, secrets included
 → auth         waiting for browser approval
 
 Open this URL if the browser did not start:
-  https://prosa.c3.do/device?code=E20B-61C9
-  E20B-61C9
+  https://panel.example.com/cli/authorize?request_id=abc123
 ```
 
 Plain/script mode (either piped or `--non-interactive`) replaces
@@ -324,12 +322,19 @@ the ANSI redraw with stable key=value rows on `stdout`:
 step=cwd	value=/Users/upsetbit/Projects/c3/c3-oss/prosa
 step=store	value=/Users/upsetbit/.local/share/prosa
 step=agents	value=claude-code,codex,cursor,gemini
-step=server	value=https://prosa.c3.do
-step=auth	status=cached
-step=auth	person=Marlow Reyes (marlow@example.com), Harborline
+step=server	status=none
 step=scheduler	status=installed	kind=LaunchAgent	interval=15m0s
 step=first_scan	status=skipped
 status	ready
+```
+
+With a server, that row is `step=server	value=<URL>`, and `step=auth` rows follow. The
+notice and the hint about a server go to `stderr`.
+
+```text
+step=server	value=https://prosa.example.com
+step=auth	status=cached
+step=auth	person=Marlow Reyes (marlow@example.com), Harborline
 ```
 
 `setup` asks the server about the login it already has. `cached` is one that still
@@ -346,7 +351,7 @@ states explicit:
 
 ```text
 device	laptop
-server	https://prosa.c3.do
+server	https://prosa.example.com
 auth_url	https://panel.example.com/cli/authorize?request_id=abc123
 status	waiting_for_approval
 status	approved

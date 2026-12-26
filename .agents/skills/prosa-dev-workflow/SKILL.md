@@ -26,6 +26,7 @@ Run the focused check first, then widen.
 | Store, search | `go test -race ./internal/store/...` | `just test-race` |
 | CLI | `go test -race ./internal/cli/...` | `just test-race`, `just test-integration` |
 | Server | `go test -race ./internal/server/...` | `just test-race` |
+| Raw file storage | `just test-storage` | `just test-race` |
 | Panel | `go test -race ./internal/panel/...` | `just test-race` |
 | Proto | `just gen`, then inspect `gen/` | `just test-race` |
 | Markdown, agent config | `just lint-md`, `just lint-agents` | `just quality` |

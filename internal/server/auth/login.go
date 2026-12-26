@@ -22,6 +22,11 @@ import (
 const (
 	defaultExpiresIn = 15 * time.Minute
 	challengeMethod  = "S256"
+
+	// BeginLogin is open to anybody, so what it stores is bounded.
+	maxFieldBytes = 255
+	maxWaiting    = 10_000
+	keepExpired   = time.Hour
 )
 
 // State constants written to auth_codes.state.
@@ -38,6 +43,10 @@ type Service struct {
 	AdminToken   string
 	PanelBaseURL string
 	ExpiresIn    time.Duration
+
+	// OwnerEmails are the addresses of whoever runs the server. A device of theirs that another
+	// address approved is refused. Empty allows every device.
+	OwnerEmails []string
 }
 
 // New wires the service with sensible defaults.
@@ -57,13 +66,25 @@ type BeginResult struct {
 	ExpiresIn    int32
 }
 
-// Begin inserts a fresh PENDING auth_codes row.
+// Begin inserts a fresh PENDING auth_codes row and deletes the ones that are too
+// old or too many.
 func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, redirectURI, clientState string) (BeginResult, error) {
 	if err := validateLoopbackRedirect(redirectURI); err != nil {
 		return BeginResult{}, err
 	}
 	if challenge == "" || clientState == "" {
 		return BeginResult{}, errors.New("code_challenge and client_state required")
+	}
+	for _, field := range [][2]string{
+		{"hostname", hostname},
+		{"device_fingerprint", fingerprint},
+		{"code_challenge", challenge},
+		{"redirect_uri", redirectURI},
+		{"client_state", clientState},
+	} {
+		if len(field[1]) > maxFieldBytes {
+			return BeginResult{}, fmt.Errorf("%s is longer than %d bytes", field[0], maxFieldBytes)
+		}
 	}
 	requestID, err := newRequestID()
 	if err != nil {
@@ -78,6 +99,13 @@ func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, r
 	`, requestID, challenge, challengeMethod, redirectURI, clientState,
 		hostname, fingerprint, StatePending, expiresAt); err != nil {
 		return BeginResult{}, fmt.Errorf("insert auth_code: %w", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `
+		DELETE FROM auth_codes WHERE expires_at < $1 OR request_id IN (
+			SELECT request_id FROM auth_codes WHERE state = $2 ORDER BY expires_at DESC OFFSET $3
+		)
+	`, time.Now().UTC().Add(-keepExpired), StatePending, maxWaiting); err != nil {
+		return BeginResult{}, fmt.Errorf("delete old auth_codes: %w", err)
 	}
 	authURL := s.PanelBaseURL + "/cli/authorize?request_id=" + url.QueryEscape(requestID)
 	return BeginResult{
@@ -184,10 +212,10 @@ func (s *Service) Approve(ctx context.Context, caller Caller, requestID, earlier
 		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE auth_codes
-			SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7,
+			SET state = $1, code = $2, approved_at = $3, organization_id = $6, person_id = $7, approved_by = $9,
 			    private_before = CASE WHEN $8 = 'keep' OR ($8 = '' AND `+Shared("$6", "$7")+`) THEN $3::timestamptz END
 			WHERE request_id = $4 AND state = $5
-		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, earlier)
+		`, StateApproved, code, now, requestID, StatePending, caller.Organization, caller.Person, earlier, caller.Email)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = errors.New("request no longer pending")
 		}
@@ -218,18 +246,18 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 
 	var (
 		state, challenge, storedRedirect, hostname, fingerprint string
-		organization, person                                    string
+		organization, person, approvedBy                        string
 		expiresAt                                               time.Time
 		privateBefore                                           *time.Time
 	)
 	// The organization is locked before the code, as in a removal.
-	var approvedIn, approvedBy *string
-	err = tx.QueryRow(ctx, `SELECT organization_id, person_id FROM auth_codes WHERE code = $1`, code).Scan(&approvedIn, &approvedBy)
+	var approvedIn, approver *string
+	err = tx.QueryRow(ctx, `SELECT organization_id, person_id FROM auth_codes WHERE code = $1`, code).Scan(&approvedIn, &approver)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return ExchangeResult{}, err
 	}
-	if approvedIn != nil && approvedBy != nil {
-		err := Hold(ctx, tx, *approvedIn, *approvedBy)
+	if approvedIn != nil && approver != nil {
+		err := Hold(ctx, tx, *approvedIn, *approver)
 		if errors.Is(err, ErrNoOrganization) {
 			return ExchangeResult{}, errors.New("the person who approved this is no longer in the organization")
 		}
@@ -238,11 +266,11 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		}
 	}
 	err = tx.QueryRow(ctx, `
-		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at,
+		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, approved_by, expires_at,
 		       COALESCE(organization_id, ''), COALESCE(person_id, ''), private_before
 		FROM auth_codes WHERE code = $1
 		FOR UPDATE
-	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt, &organization, &person, &privateBefore)
+	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &approvedBy, &expiresAt, &organization, &person, &privateBefore)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExchangeResult{}, fmt.Errorf("unknown code")
 	}
@@ -280,8 +308,8 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		return ExchangeResult{}, err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, $2)
-	`, hash, deviceID); err != nil {
+		INSERT INTO device_tokens(token_hash, device_id, approved_by) VALUES ($1, $2, $3)
+	`, hash, deviceID, approvedBy); err != nil {
 		return ExchangeResult{}, fmt.Errorf("insert device_token: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `

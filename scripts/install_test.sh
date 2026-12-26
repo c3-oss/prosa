@@ -1,7 +1,8 @@
 #!/bin/sh
 # install_test.sh — offline smoke checks for install.sh.
 #
-# Runs sh -n (POSIX syntax) plus dash -n and shellcheck when available.
+# Runs sh -n (POSIX syntax) plus dash -n and shellcheck when available, and
+# checks how the docs set the variables of the installer.
 # Does not execute the installer or hit the network.
 
 set -eu
@@ -29,5 +30,13 @@ if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s sh "$INSTALL"
     echo "ok: shellcheck"
 fi
+
+# 4) A variable before curl never reaches the installer.
+if grep -nE '^[# ]*(PROSA_VERSION|INSTALL_DIR|INSTALL_BINS)=.*(curl|\\$)' \
+    "$INSTALL" "$SCRIPT_DIR/README.md" "$SCRIPT_DIR/docs/install.md" "$SCRIPT_DIR"/docs/distribution/*.md; then
+    echo "put the variables after the pipe: curl ... | PROSA_VERSION=vX.Y.Z sh" >&2
+    exit 1
+fi
+echo "ok: documented variables"
 
 echo "all checks passed"

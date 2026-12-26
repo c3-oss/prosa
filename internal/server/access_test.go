@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,13 +22,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/server/storage"
 )
 
@@ -39,9 +39,11 @@ type world struct {
 	*httptest.Server
 	t    *testing.T
 	pool *pgxpool.Pool
-	raw  *storage.ObjectStore
+	raw  *rawstore.Files
 
 	files files
+	fake  string // its address
+	place string // how the URIs of its files begin
 
 	asked sync.Once
 	names []string // of the reports
@@ -96,6 +98,42 @@ func (f *files) has(names ...string) (out []string) {
 	return out
 }
 
+// keepIn has the server keep its files in another bucket.
+func (w *world) keepIn(bucket string) {
+	w.t.Helper()
+	raw, err := rawstore.Fixed(rawstore.Setting{Var: "PROSA_STORAGE", Address: "s3://" + bucket + "?compress=off&region=us-east-1&endpoint=" + w.fake, Key: "a", Secret: "b"})
+	require.NoError(w.t, err)
+	w.raw, w.place = raw, "s3://"+bucket+"/"
+}
+
+// serve starts the server with its raw files there.
+func (w *world) serve(raw *rawstore.Files) {
+	s := build(Config{AdminToken: adminToken}, w.pool, raw)
+	w.Server = httptest.NewServer(s.mux)
+	one := w.Server
+	w.t.Cleanup(func() {
+		s.events.Close()
+		one.Close()
+	})
+}
+
+// inFolder starts it with a folder that has the raw file of every session, and that
+// the calls of the storage work on.
+func (w *world) inFolder() string {
+	w.t.Helper()
+	dir := w.t.TempDir()
+	raw, err := rawstore.Open(w.t.Context(), w.pool, []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + dir}})
+	require.NoError(w.t, err)
+	w.t.Cleanup(raw.Close)
+	w.exec(`UPDATE sessions SET raw_uri = 'file://' || $1 || '/' || id, raw_hash = encode(sha256(convert_to(id, 'UTF8')), 'hex'), raw_size = length(id)`, dir)
+	w.exec(`UPDATE sync_state SET last_hash = raw_hash FROM sessions WHERE id = session_id`)
+	for id := range strings.FieldsSeq(w.one(`SELECT string_agg(id, ' ') FROM sessions`)) {
+		require.NoError(w.t, os.WriteFile(filepath.Join(dir, id), []byte(id), 0o600))
+	}
+	w.serve(raw)
+	return dir
+}
+
 const adminToken = "admin-token"
 
 func newWorld(t *testing.T) *world {
@@ -128,18 +166,11 @@ func newWorld(t *testing.T) *world {
 	out := &world{t: t, pool: pool, files: files{have: map[string]bool{}, stuck: map[string]bool{}}}
 	raw := httptest.NewServer(&out.files)
 	t.Cleanup(raw.Close)
-	client, err := minio.New(strings.TrimPrefix(raw.URL, "http://"), &minio.Options{Creds: credentials.NewStaticV4("a", "b", ""), Region: "us-east-1"})
-	require.NoError(t, err)
-
-	out.raw = &storage.ObjectStore{Client: client, Bucket: "raw"}
-	s := build(Config{AdminToken: adminToken}, pool, out.raw)
+	out.fake = raw.URL
+	out.keepIn("raw")
+	t.Cleanup(pool.Close)
 	w := out
-	w.Server = httptest.NewServer(s.mux)
-	t.Cleanup(func() {
-		s.events.Close()
-		w.Close()
-		pool.Close()
-	})
+	w.serve(out.raw)
 
 	w.exec(`INSERT INTO organizations(id, name) VALUES ('acme', 'Acme'), ('other', 'Other')`)
 	for _, name := range []string{"ana", "rui", "bia", "caio", "davi", "eva", "gil", "hugo", "fay"} {
@@ -495,12 +526,15 @@ var callers = []struct {
 	{"member", panel("bia", "acme")},
 	{"admin", panel("rui", "acme")},
 	{"owner", panel("ana", "acme")},
+	{"founder", panel("founder", "org-1")},
 	{"device", device("bia")},
 	{"app", app("bia")},
 	{"nobody", who{}},
 }
 
-// saysNoSession are the procedures whose answer has nothing of a session.
+// saysNoSession are the procedures whose answer has nothing of a session. Those of
+// the storage name the IDs of files that are not well, and are only for who runs the
+// server. ConfirmRaw has a test of its own.
 var saysNoSession = strings.Fields(`
 	/prosa.v1.HealthService/Check
 	/prosa.v1.AuthService/BeginLogin /prosa.v1.AuthService/ExchangeCode /prosa.v1.AuthService/GetLoginRequest
@@ -517,7 +551,12 @@ var saysNoSession = strings.Fields(`
 	/prosa.v1.OrganizationsService/Invite /prosa.v1.OrganizationsService/WithdrawInvitation /prosa.v1.OrganizationsService/UpdatePerson
 	/prosa.v1.OrganizationsService/RemovePerson /prosa.v1.OrganizationsService/SaveTeam /prosa.v1.OrganizationsService/DeleteTeam
 	/prosa.v1.OrganizationsService/SetAccess /prosa.v1.OrganizationsService/Create /prosa.v1.OrganizationsService/DeleteSessions
-	/prosa.v1.OrganizationsService/Delete /sse/events`)
+	/prosa.v1.OrganizationsService/Delete /sse/events
+	/prosa.v1.SessionsService/ConfirmRaw
+	/prosa.v1.StorageService/GetStorage /prosa.v1.StorageService/GetStorageJob /prosa.v1.StorageService/TestStoragePlace
+	/prosa.v1.StorageService/PlanStorageMove /prosa.v1.StorageService/ChooseStoragePlace /prosa.v1.StorageService/AcceptStoragePlace
+	/prosa.v1.StorageService/StartStorageJob /prosa.v1.StorageService/SetStorageJobState /prosa.v1.StorageService/SetStorageRoutine
+	/prosa.v1.StorageService/AcceptStorageLoss`)
 
 // mayCall has the least that the panel must know of a person for each procedure,
 // and the tokens that open it. It is written apart from auth.Rules on purpose.
@@ -539,6 +578,7 @@ var mayCall = map[string]string{
 	"SessionsService/Push":         "device",
 	"SessionsService/PushChunk":    "device",
 	"SessionsService/Manifest":     "device",
+	"SessionsService/ConfirmRaw":   "device",
 
 	"AnalyticsService/GetReport": "member device app",
 
@@ -575,6 +615,17 @@ var mayCall = map[string]string{
 	"OrganizationsService/SetAccess":          "admin",
 	"OrganizationsService/DeleteSessions":     "owner",
 	"OrganizationsService/Delete":             "owner",
+
+	"StorageService/GetStorage":         "founder",
+	"StorageService/GetStorageJob":      "founder",
+	"StorageService/TestStoragePlace":   "founder",
+	"StorageService/PlanStorageMove":    "founder",
+	"StorageService/ChooseStoragePlace": "founder",
+	"StorageService/AcceptStoragePlace": "founder",
+	"StorageService/StartStorageJob":    "founder",
+	"StorageService/SetStorageJobState": "founder",
+	"StorageService/SetStorageRoutine":  "founder",
+	"StorageService/AcceptStorageLoss":  "founder",
 }
 
 // Every procedure has a rule, and it holds for every kind of caller.
@@ -594,7 +645,9 @@ func TestEveryProcedureHasARule(t *testing.T) {
 	source, err := os.ReadFile("server.go")
 	require.NoError(t, err)
 	for _, route := range regexp.MustCompile(`mux\.Handle(?:Func)?\("([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
-		procedures = append(procedures, route[1])
+		if route[1] != "GET /healthz" { // says ok to anyone, and nothing else
+			procedures = append(procedures, route[1])
+		}
 	}
 	for _, p := range procedures {
 		require.Contains(t, auth.Rules, p, "give it a rule")
@@ -602,13 +655,14 @@ func TestEveryProcedureHasARule(t *testing.T) {
 	require.Len(t, auth.Rules, len(procedures), "a rule has no procedure")
 
 	w := newWorld(t)
+	w.inFolder()
 	reads := w.reads("bia")
 	for _, p := range procedures {
 		_, read := reads[p]
 		require.True(t, read != slices.Contains(saysNoSession, p), "%s: put it in reads, so that every row of the table is tried on it, or in saysNoSession", p)
 	}
 	w.exec(`INSERT INTO people(id, name) VALUES ('alone', 'alone')`)
-	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('alone@example.com', 'alone')`)
+	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('alone@example.com', 'alone'), ('founder@example.com', 'person-1')`)
 	// The last, since a device ends its own access, and then people leave.
 	last := []string{"/prosa.v1.DevicesService/Revoke", "/prosa.v1.OrganizationsService/Leave"}
 	procedures = append(slices.DeleteFunc(procedures, func(p string) bool { return slices.Contains(last, p) }), last...)
@@ -633,6 +687,61 @@ func TestEveryProcedureHasARule(t *testing.T) {
 		}
 	}
 	require.Len(t, mayCall, len(procedures)-1, "all but the live events")
+}
+
+// A device asks before it deletes its own copy, and learns nothing about sessions of
+// others, also when it knows their hash.
+func TestADeviceConfirmsOnlyWhatItReads(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.inFolder()
+	held := func(as who, tag string) bool {
+		_, answer := w.call(as, "/prosa.v1.SessionsService/ConfirmRaw", `{"id":"id-`+tag+`","rawHash":"`+w.one(`SELECT raw_hash FROM sessions WHERE id = 'id-' || $1`, tag)+`"}`)
+		return strings.Contains(answer, `"held":true`)
+	}
+	for _, tag := range []string{"bia", "child-bia", "hidden-bia"} {
+		require.True(t, held(device("bia"), tag), tag)
+		for _, other := range []string{"davi", "ana", "fay"} { // reads bia in the panel, owns the organization, is in another
+			require.False(t, held(device(other), tag), "%s as %s", tag, other)
+		}
+	}
+	require.False(t, held(device("gil"), "gil-other"), "in the other organization")
+}
+
+// Where the raw files are concerns only who runs the server, also when one cannot be
+// read or a push cannot be stored.
+func TestOnlyWhoRunsTheServerHearsWhereTheFilesAre(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.exec(`INSERT INTO person_emails(email, person_id) VALUES ('founder@example.com', 'person-1')`)
+	w.person("org-1", "person-1", "mine")
+	dir := w.inFolder()
+	w.exec(`INSERT INTO storage_problems(session_id, kind, uri, detail) SELECT id, 'unreadable', raw_uri, 'detail of ' || id FROM sessions`)
+	require.NoError(t, os.RemoveAll(dir))
+	founder := panel("founder", "org-1")
+	for _, one := range []struct {
+		as   who
+		tag  string
+		told bool
+	}{{founder, "mine", true}, {panel("bia", "acme"), "bia", false}, {device("bia"), "bia", false}, {panel("ana", "acme"), "ana", false}} {
+		status, answer := w.call(one.as, "/prosa.v1.SessionsService/GetRaw", `{"id":"id-`+one.tag+`"}`)
+		require.Equal(t, http.StatusServiceUnavailable, status, answer)
+		require.Equal(t, one.told, strings.Contains(answer, dir), "%v: %s", one.as, answer)
+		status, answer = w.call(one.as, "/prosa.v1.SessionsService/Get", `{"id":"id-`+one.tag+`"}`)
+		require.Equal(t, http.StatusOK, status, answer)
+		require.Contains(t, answer, `"kind":"unreadable"`)
+		require.Equal(t, one.told, strings.Contains(answer, dir), "%v: %s", one.as, answer)
+		require.Equal(t, one.told, strings.Contains(answer, "detail of"))
+		for call, body := range map[string]string{"List": `{` + window + `}`, "Search": `{` + window + `,"query":"needle"}`, "ListChildren": `{"parentId":"id-` + one.tag + `"}`} {
+			status, answer = w.call(one.as, "/prosa.v1.SessionsService/"+call, body)
+			require.Equal(t, http.StatusOK, status, answer)
+			require.Contains(t, answer, "id-child-"+one.tag)
+			require.Equal(t, one.told, strings.Contains(answer, dir), "%v: %s", one.as, answer)
+		}
+	}
+	status, answer := w.push("bia", "id-bia", "")
+	require.Equal(t, http.StatusServiceUnavailable, status, answer)
+	require.NotContains(t, answer, dir)
 }
 
 // Someone is woken only by sessions they may read, and stops being so with the

@@ -91,6 +91,7 @@ type Sink interface {
 const (
 	SkipReasonNoUsage   = "no_usage"
 	SkipReasonStateSeen = "state_seen"
+	SkipReasonEarlier   = "earlier_version"
 )
 
 // SkipCache is an optional Sink extension that remembers policy-skipped files
@@ -99,6 +100,12 @@ const (
 type SkipCache interface {
 	LastImportSkip(ctx context.Context, sessionID, reason string) (string, bool, error)
 	RecordImportSkip(ctx context.Context, sessionID, hash, reason string) error
+}
+
+// SessionReader is an optional Sink extension that returns a stored session, or
+// sql.ErrNoRows. With it, an import can tell an earlier version from a later one.
+type SessionReader interface {
+	GetSession(ctx context.Context, sessionID string) (session.Session, error)
 }
 
 func PreviouslySkipped(ctx context.Context, sink Sink, sessionID, hash, reason string) (bool, error) {

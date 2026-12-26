@@ -17,6 +17,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 func newID(kind string) string { return kind + "-" + strings.ToLower(rand.Text()) }
@@ -813,7 +814,7 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	out.FilesLeft = int32(Removals{h.Pool, h.Obj}.now(ctx, uris))
+	out.FilesLeft = int32(rawstore.Removals{Pool: h.Pool, Files: h.Raw}.Now(ctx, uris))
 	return connect.NewResponse(out), nil
 }
 
@@ -821,6 +822,19 @@ func (h *OrganizationsHandler) DeleteSessions(ctx context.Context, req *connect.
 // the raw files to remove once that is certain. The computer still has them, and
 // may send them to another organization, so what comes again is Only you.
 func (c change) deleteSessions(ctx context.Context, person string) (uris []string, seen int32, err error) {
+	// A move or a repair that is giving one of them another file ends first, and the
+	// next query sees what it left.
+	if _, err := c.Exec(ctx, `SELECT id FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2) ORDER BY id FOR UPDATE`, c.caller.Organization, person); err != nil {
+		return nil, 0, err
+	}
+	copies, err := collect(ctx, c.Tx, pgx.RowTo[string], `WITH copies AS (DELETE FROM storage_copies WHERE session_id IN (
+			SELECT id FROM sessions WHERE organization_id = $1 AND ($2 = '' OR person_id = $2)) RETURNING uri),
+		files AS (INSERT INTO raw_removals(uri) SELECT uri FROM copies ON CONFLICT DO NOTHING)
+		SELECT uri FROM copies`, c.caller.Organization, person)
+	if err != nil {
+		return nil, 0, err
+	}
+	uris = copies
 	_, err = collect(ctx, c.Tx, func(row pgx.CollectableRow) (struct{}, error) {
 		var uri string
 		var private bool
@@ -876,6 +890,6 @@ func (h *OrganizationsHandler) Delete(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	left := Removals{h.Pool, h.Obj}.now(ctx, uris)
+	left := rawstore.Removals{Pool: h.Pool, Files: h.Raw}.Now(ctx, uris)
 	return connect.NewResponse(&prosav1.OrganizationsServiceDeleteResponse{FilesLeft: int32(left)}), nil
 }

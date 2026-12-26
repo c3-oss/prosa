@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
@@ -45,11 +47,30 @@ func newShowCmd() *cobra.Command {
 	return cmd
 }
 
-// showPayload is the single JSON object emitted by `prosa show --json`.
 type showPayload struct {
-	Session session.Session     `json:"session"`
-	Tools   []session.ToolUsage `json:"tools"`
-	Turns   []session.Turn      `json:"turns"`
+	Session session.Session
+	Tools   []session.ToolUsage
+	Turns   []session.Turn
+}
+
+// showJSON is the single object of `prosa show --json`.
+type showJSON struct {
+	Session timelineSessionJSON `json:"session"`
+	Tools   []showToolJSON      `json:"tools"`
+	Turns   []showTurnJSON      `json:"turns"`
+}
+
+type showToolJSON struct {
+	ToolName string `json:"tool_name"`
+	Uses     int    `json:"uses"`
+}
+
+type showTurnJSON struct {
+	Role      string    `json:"role"`
+	Kind      string    `json:"kind"`
+	ToolName  string    `json:"tool_name,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitzero"`
+	Content   string    `json:"content"`
 }
 
 func runShow(cmd *cobra.Command, args []string) error {
@@ -197,9 +218,23 @@ func loadShowRemote(ctx context.Context, id string) (showPayload, error) {
 }
 
 func emitShowJSON(w io.Writer, p showPayload) error {
+	out := showJSON{
+		Session: timelineSessionPayload(p.Session),
+		Tools:   make([]showToolJSON, len(p.Tools)),
+		Turns:   make([]showTurnJSON, len(p.Turns)),
+	}
+	for i, t := range p.Tools {
+		out.Tools[i] = showToolJSON{ToolName: t.Name, Uses: t.Count}
+	}
+	for i, t := range p.Turns {
+		out.Turns[i] = showTurnJSON{
+			Role: t.Role, Kind: cmp.Or(t.Kind, session.KindMessage), ToolName: t.ToolName,
+			Timestamp: t.Timestamp, Content: t.Content,
+		}
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(p)
+	return enc.Encode(out)
 }
 
 func capShowPayloadLines(p showPayload, max int) showPayload {
@@ -356,7 +391,7 @@ func streamRemoteRaw(ctx context.Context, client rawGetter, id string, w io.Writ
 			Limit:  showRemoteRawChunkLimit,
 		}))
 		if err != nil {
-			return fmt.Errorf("raw rpc: %s", rpc.ConnectError(err))
+			return unanswered{"raw rpc", err}
 		}
 		chunk := resp.Msg.Chunk
 		if len(chunk) > 0 {

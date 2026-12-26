@@ -100,7 +100,7 @@ func TestPlainTextEmpty(t *testing.T) {
 	require.Equal(t, "", string(PlainText("")))
 }
 
-func TestReportLoadsNoImages(t *testing.T) {
+func TestMarkdownLoadsNoImages(t *testing.T) {
 	for in, want := range map[string]string{
 		"![a chart](https://example.com/a.png)":                 `<a href="https://example.com/a.png" rel="noreferrer">a chart</a>`,
 		"![](https://example.com/a.png)":                        `<a href="https://example.com/a.png" rel="noreferrer">https://example.com/a.png</a>`,
@@ -110,11 +110,8 @@ func TestReportLoadsNoImages(t *testing.T) {
 		"![](javascript:alert(1))":                              `<a href="" rel="noreferrer">image</a>`,
 		"![x](javascript:alert(1))":                             `<a href="" rel="noreferrer">x</a>`,
 	} {
-		if got := string(Report(in)); !strings.Contains(got, want) || strings.Contains(got, "<img") {
+		if got := string(Markdown(in)); !strings.Contains(got, want) || strings.Contains(got, "<img") {
 			t.Fatalf("%s became %s", in, got)
 		}
-	}
-	if got := string(Markdown("![a](https://example.com/a.png)")); !strings.Contains(got, "<img") {
-		t.Fatalf("an answer lost its image: %s", got)
 	}
 }

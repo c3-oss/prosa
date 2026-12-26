@@ -3,32 +3,32 @@
 The high-level direction lives in [`INTENT.md`](INTENT.md). This file is the
 short-horizon list — what is actively being worked on or queued next.
 
-prosa is still unstable; versions live in the `0.y.z` range. The current
-release is `0.11.0`; the next patch will be cut as a follow-up.
+prosa follows [semantic versioning](https://semver.org). What a version 1.x keeps is in
+[`docs/upgrading.md`](docs/upgrading.md#what-stays-the-same-in-1x).
 
 ## Next
 
-- **Local prune** (in progress): `prosa prune` deletes local raw copies of
-  old sessions the server confirmed holding; sync records push state and
-  advertises reclaimable disk; `show --raw` streams pruned raws from the
-  server. Metadata, turns, and search stay local.
+Drafts that wait for a decision, each with a pull request:
 
-The "After v0.11.0" list below is the open backlog — items move up here
-when they become real plans.
+- Starting and controlling agents from prosa
+  ([#390](https://github.com/c3-oss/prosa/pull/390)).
+- Organizations and teams, and who sees whose sessions
+  ([#392](https://github.com/c3-oss/prosa/pull/392)).
+- Boards, and agents of your own that work on them
+  ([#394](https://github.com/c3-oss/prosa/pull/394)).
 
-## After v0.11.0
+## Later
 
-Captured loosely so they don't get lost; not commitments. Each of these
-becomes a real plan only when the central question demands it.
+Captured loosely so they don't get lost; not commitments. Each becomes a real plan
+only when the central question demands it.
 
-- Cursor and Gemini importers stabilize against representative captures.
-- Token / cost ingestion across importers (the data is in the raw; the
-  canonical schema needs the slots).
-- Optional MCP server (high-value, intentionally post-MVP per INTENT).
+- Raw files: finding files that no session names, and telling the owner by other means
+  than the panel and the log when a place is in trouble.
+- Importers for Cursor and Gemini checked against more real captures.
+- An optional MCP server.
 - Single sign-on for organizations: another way to prove an address, and a place
   to say which domains join which organization
   ([what it needs](docs/architecture/access.md#what-a-single-sign-on-needs)).
 - Invitations by mail. Today the panel gives a link to pass on.
 
-When something here graduates to active work, it moves up under **Next** with
-a concrete checklist.
+When something here graduates to active work, it moves up under **Next**.

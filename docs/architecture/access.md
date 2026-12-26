@@ -112,6 +112,21 @@ chosen has left, the server names them and saves nothing.
 
 An invitation cannot be changed, only cancelled and made again.
 
+### The server itself
+
+| | Anyone in an organization | Owner of the server |
+|---|---|---|
+| See where the raw files are, how they are, and which are missing | no | yes |
+| Move, check and clean them, and change how often they are checked | no | yes |
+
+The **owner of the server** is the person whose addresses are in `PROSA_OWNER_EMAILS`
+(`people.founder`). An owner of an organization is somebody else: on a server where
+anyone may start one there are many, and the storage has the files of all of them. For everybody else
+the panel has no Storage page, and a session whose raw file cannot be read says only that.
+
+The owner of the server learns that a file is missing, and not of whom: a session that they
+may not read has no title and no link there. Accepting that it is lost is theirs, though.
+
 ## Telling who is seen
 
 When a change lets somebody see more of a person than before, that person gets a
@@ -140,8 +155,8 @@ row goes away as soon as it is no longer so. From that follows:
 The rules are in one SQL expression, `auth.Sight`: a row for each person who sees
 another one, and whether that includes sessions. For each call:
 
-1. `auth.Rules` says who may call the procedure: which role in the panel, a
-   device, an app token. A procedure without a rule is refused, and fails
+1. `auth.Rules` says who may call the procedure: which role in the panel, the
+   owner of the server, a device, an app token. A procedure without a rule is refused, and fails
    `TestEveryProcedureHasARule`.
 2. The interceptor finds the caller. `Caller.Look` then finds their role and their
    `Scope`: whose sessions they read, and of whom they see the usage. It runs in the
@@ -167,9 +182,11 @@ Postgres row-level security was the other way. It is not used, for three reasons
   not apply to it, and nothing says so.
 - Policies hide rows, and usage hides columns.
 
-The price is that a query can forget the reader. The tests ask every procedure
-that answers with sessions for those of others, by ID, filter, search and report,
-and a new one has to be on one of two lists there.
+The price is that a query can forget the reader. Two tests watch for that. One asks
+every procedure that answers with sessions for those of others, by ID, filter, search
+and report, and a new one has to be on one of two lists there. The other reads the code
+of the server: a function that gives SQL about sessions to anything but the reader fails
+it, unless `withoutScope` in `scope_test.go` names the function and why it may.
 
 ## Getting in
 
@@ -211,7 +228,7 @@ They are `organizationsStarted` and `invitationsWaiting` in the handlers of the 
   sessions stay, for whoever could see them, and stay under the rules of the teams
   the person was in. The page of teams names who left them. An owner can delete
   those sessions for good. Their raw files go too. The server keeps a
-  [list](server.md#s3-layout) of those that are not removed yet and goes on by
+  [list](storage.md#files-to-remove) of those that are not removed yet and goes on by
   itself, and the panel says that some are left.
   The person's computer has its own copy until `prosa prune` deletes it there. One
   that is sent again is private. Coming back takes a new invitation and a new

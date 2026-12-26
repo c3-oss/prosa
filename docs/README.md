@@ -32,6 +32,7 @@ docs/
 ├── install.md                end-user install across channels
 ├── usage.md                  CLI tutorial + complete command reference
 ├── self-hosting.md           server + panel deployment for owners
+├── upgrading.md              from 0.35 to 1.0, and what stays the same in 1.x
 ├── concepts.md               session lifecycle, identity, MVP scope
 ├── contributing.md           code conventions + adding an importer
 ├── agents.md                 AI agent orientation, decision checklist
@@ -40,6 +41,7 @@ docs/
 │   ├── README.md             architecture index + three-binary overview
 │   ├── cli.md                CLI internals
 │   ├── server.md             server internals + env vars
+│   ├── storage.md            raw files on the server: places, moves, checks
 │   ├── panel.md              panel internals
 │   ├── importers.md          plugin interface
 │   ├── store.md              SQLite + raw layout + sync_state

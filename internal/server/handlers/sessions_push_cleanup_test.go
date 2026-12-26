@@ -23,7 +23,7 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
-	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -31,7 +31,7 @@ import (
 type pushed struct {
 	*testing.T
 	pool   *pgxpool.Pool
-	obj    *storage.ObjectStore
+	obj    *rawstore.Files
 	fake   *fakeS3
 	client prosav1connect.SessionsServiceClient
 }
@@ -154,7 +154,7 @@ func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
 	<-ended
 	_, err = p.pool.Exec(t.Context(), `UPDATE raw_removals SET next_at = next_at - interval '20 hours'`)
 	require.NoError(t, err)
-	Removals{p.pool, p.obj}.due(t.Context())
+	rawstore.Removals{Pool: p.pool, Files: p.obj}.Due(t.Context())
 	close(late)
 	<-saved
 	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
@@ -240,9 +240,20 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	p.requireStored("raw")
+	require.Empty(t, p.listed(), "it is in use")
 	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.NoError(t, err)
 	require.True(t, again.Msg.Skipped)
+}
+
+// noted are the files that count as old copies, with what is known of each.
+func (p *pushed) noted() (out []string) {
+	p.Helper()
+	rows, err := p.pool.Query(p.Context(), `SELECT raw_hash || ' ' || size FROM storage_copies ORDER BY size DESC`)
+	require.NoError(p, err)
+	out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(p, err)
+	return out
 }
 
 // listed is what waits to be removed.
@@ -264,7 +275,7 @@ func (p *pushed) removes() {
 	p.Helper()
 	_, err := p.pool.Exec(p.Context(), `UPDATE raw_removals SET next_at = NOW()`)
 	require.NoError(p, err)
-	Removals{p.pool, p.obj}.due(p.Context())
+	rawstore.Removals{Pool: p.pool, Files: p.obj}.Due(p.Context())
 }
 
 // A server that stops right after the commit has done nothing else of the push.
@@ -328,12 +339,12 @@ func TestPushKeepsTheFileOfTheSession(t *testing.T) {
 func TestPushReplacesAFileUnderAnOldKey(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("first"))
-	_, key, err := parseS3URI(p.named())
-	require.NoError(t, err)
-	require.NoError(t, p.obj.Remove(t.Context(), key))
-	uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/one.jsonl", strings.NewReader("shared"), 6)
-	require.NoError(t, err)
-	_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+	require.NoError(t, p.obj.Remove(t.Context(), p.named()))
+	const key = "device-a/codex/2026/06/one.jsonl"
+	p.fake.mu.Lock()
+	p.fake.objects[key] = []byte("shared")
+	p.fake.mu.Unlock()
+	_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, "s3://prosa-test/"+key)
 	require.NoError(t, err)
 	require.NoError(t, p.push("second"))
 	p.requireStored("second")
@@ -359,11 +370,11 @@ func TestPushThatStopsAfterTheUploadLeavesItsFileOnTheList(t *testing.T) {
 
 func TestPushThatTakesLongKeepsItsFile(t *testing.T) {
 	p := newPushed(t)
-	files := Removals{p.pool, p.obj}
+	files := rawstore.Removals{Pool: p.pool, Files: p.obj}
 	p.fake.stored = func() {
 		assert.Len(t, p.listed(), 1)
-		assert.False(t, files.due(t.Context()))
-		assert.Equal(t, 1, files.now(t.Context(), p.listed()))
+		assert.False(t, files.Due(t.Context()))
+		assert.Equal(t, 1, files.Now(t.Context(), p.listed()))
 		assert.Equal(t, []string{"raw"}, p.fake.bodies())
 	}
 	require.NoError(t, p.push("raw"))
@@ -407,7 +418,7 @@ func TestPushThatIsBeingSavedKeepsItsFile(t *testing.T) {
 		}
 		go func() {
 			defer close(done)
-			Removals{removing, p.obj}.due(t.Context())
+			rawstore.Removals{Pool: removing, Files: p.obj}.Due(t.Context())
 		}()
 		select {
 		case <-wants:
@@ -450,16 +461,16 @@ func TestGetRawFollowsAReplacedTranscript(t *testing.T) {
 	require.Equal(t, "new", p.raw())
 
 	for _, key := range p.fake.keys() {
-		require.NoError(t, p.obj.Remove(t.Context(), key))
+		require.NoError(t, p.obj.Remove(t.Context(), "s3://prosa-test/"+key))
 	}
 	req := connect.NewRequest(&prosav1.GetRawRequest{Id: "one"})
 	req.Header().Set("Authorization", "Bearer bearer-a")
 	_, err := p.client.GetRaw(t.Context(), req)
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	require.Equal(t, connect.CodeDataLoss, connect.CodeOf(err))
 }
 
 // newWatchedClient also tells when the context of each request ends.
-func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
+func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *rawstore.Files) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
 	t.Helper()
 	_, handler := prosav1connect.NewSessionsServiceHandler(
 		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
@@ -473,7 +484,7 @@ func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore
 	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL), ended
 }
 
-func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, adminToken string) prosav1connect.SessionsServiceClient {
+func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *rawstore.Files, adminToken string) prosav1connect.SessionsServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
 	authSvc := auth.New(pool, adminToken, "http://panel.test")

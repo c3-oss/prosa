@@ -108,9 +108,11 @@ homebrew_casks:
 
         prosa setup
 
-      That walks through device auth, installs the LaunchAgent
-      that keeps history in sync, and imports the first batch of
-      AI-agent sessions.
+      That finds your agents, installs the LaunchAgent that keeps
+      the history up to date, and imports your sessions. They stay
+      on this computer. To connect a server, run:
+
+        prosa login --server <URL>
 
   - name: prosa-server
     ids: [prosa-server]

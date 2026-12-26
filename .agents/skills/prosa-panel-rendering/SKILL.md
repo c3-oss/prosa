@@ -87,7 +87,8 @@ what is missing.
 - State-changing routes also go through `csrfProtected`, and their forms carry
   the token.
 - The session cookie is HMAC-signed, `HttpOnly`, `SameSite=Lax`, and `Secure`
-  when `PROSA_PANEL_COOKIE_SECURE` is set.
+  when `PROSA_PANEL_PUBLIC_URL` begins with `https://` or
+  `PROSA_PANEL_COOKIE_SECURE` is set.
 - `PROSA_PANEL_DEV_LOGIN` enables `/dev-login` for local work, logs a warning
   at boot, and is rejected together with secure cookies.
 

@@ -10,31 +10,38 @@ The full command reference for the `prosa` CLI. For install, see
 prosa setup
 ```
 
-A short wizard:
+It sets up this computer, and sessions stay on it:
 
-1. Server URL (default `https://prosa.c3.do`; configurable).
-2. Browser-based PKCE auth (opens the panel authorize URL; click
-   **Authorize this device**; the CLI captures the callback on localhost).
-   A login that the computer already has is kept while the server accepts it.
-3. Detection of local agent histories (`~/.claude/projects`,
+1. Detection of local agent histories (`~/.claude/projects`,
    `~/.codex/sessions`, `~/.cursor/`, `~/.gemini/`,
    `~/.gemini/antigravity-cli/conversations/`, `~/.hermes/sessions/`,
    `~/.grok/sessions/`).
-4. Scheduled sync install (LaunchAgent on macOS, systemd user timer on
+2. Scheduled sync install (LaunchAgent on macOS, systemd user timer on
    Linux). Default interval: 15 minutes.
-5. The first scan (opt-in; you can skip it and run `prosa sync` later).
+3. The first sync (`--skip-scan` leaves it for later).
 
-Flags:
+### Connect a server
+
+```sh
+prosa login --server <URL>
+```
+
+It opens the panel in the browser; click **Authorize this device**. From then on
+`prosa sync` sends your sessions to this server. They are sent as they are:
+nothing is redacted, secrets included. `prosa logout` forgets the login. To run a
+server, see [self-hosting.md](self-hosting.md).
+
+`prosa setup` does this login too when it has a server: from `--server`,
+`PROSA_SERVER_URL` or a saved login.
+
+Flags of `prosa setup`:
 
 | Flag | Default | Notes |
 | --- | --- | --- |
-| `--server <URL>` | `$PROSA_SERVER_URL` or `https://prosa.c3.do` | The server to register with. |
+| `--server <URL>` | `$PROSA_SERVER_URL`, then the saved login | The server to connect. Without any, sessions stay on this computer. |
 | `--interval <duration>` | `15m` | How often the scheduled job runs. |
-| `--skip-scan` | | Skip the first scan after setup. |
+| `--skip-scan` | | Skip the first sync. |
 | `--non-interactive` | | Fail rather than prompt. Useful in scripts. |
-
-If you only want re-authentication, use `prosa login` instead of the full
-wizard.
 
 ## Daily flow
 
@@ -111,10 +118,20 @@ per importer. In a pipe or under a cron-style scheduler it falls back to a
 quiet, structured log.
 
 With `--json`, sync writes NDJSON to stdout: one
-`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","push":"sent|skipped|elsewhere|failed|unavailable|disabled|deferred","err"}`
+`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","reason":"no_usage|earlier_version","push":"sent|skipped|elsewhere|failed|unavailable|disabled|deferred","err"}`
 record per session, then one `{"type":"summary",…}` record with the run
 tally (including `elsewhere`, `prunable_sessions` and `prunable_bytes`). Diagnostics
 stay on stderr.
+
+`prosa sync` always takes the sessions of every agent and project, so it
+accepts no flags that select some of them. It exits with status 1 when a
+session could not be imported or sent. A server that does not answer is no
+error: the import is saved, and the next sync sends it.
+
+When the files of an agent go back to an earlier version, such as after a
+restored backup, prosa keeps the later one that it has, and the line `Kept`
+in the summary counts these files. `prosa sync --overwrite` takes the
+version of the agent for every session.
 
 When sessions pushed more than a week ago have been inactive for over 30
 days, the sync summary adds an advisory `Prune` line with the count and
@@ -124,24 +141,32 @@ never deletes anything.
 ### Reclaiming disk
 
 ```sh
-prosa prune --dry-run               # same server check, then list what would be pruned
+prosa prune --dry-run               # estimate from what the server lists, delete nothing
 prosa prune                         # delete raws older than 30 days
 prosa prune --older-than 90d        # custom age (last activity)
 prosa prune --limit 100             # cap successful prunes; skips do not consume it
+prosa prune --profile work          # one profile; --agent and --project narrow it too
 prosa prune --json                  # NDJSON per session + a final summary
 ```
 
 `prosa prune` deletes the local raw copies of sessions the server holds,
 keeping every session listed, searchable, and viewable offline (turns and
 analytics live in `store.db`). Safety model: a candidate needs a locally
-recorded push whose hash still matches the raw, and the server manifest
-re-confirms every id before its file is deleted. `--dry-run` performs that
-same confirmation and writes `would_prune` (not `pruned`) for rows it
-would delete. Without a login or with the server unreachable, prune
-errors out and deletes nothing, dry-run included. A delete that fails
-exits non-zero, including under `--json`. A pruned session's raw remains
-readable via `prosa show --raw` (streamed from the server), and a
-re-import of a changed source restores the local copy.
+recorded push whose hash still matches the raw, the server has to list that
+hash too, whichever device sent the session last, and right before a file is deleted the server reads its own copy
+whole and compares it. When that copy is damaged, missing or out of reach, the
+local file stays. `--dry-run` compares only the lists, so it can count a file
+that the real run keeps. It says so, writes `would_prune` (not `pruned`) for its rows, and
+sets `unverified` in the summary of `--json`.
+Without a login or with the server unreachable, prune errors out and deletes
+nothing, dry-run included. A delete that fails exits non-zero, including under
+`--json`. A pruned session's raw remains readable via `prosa show --raw`
+(streamed from the server), and a re-import of a changed source restores the
+local copy.
+
+Prune covers every project of this device, whatever the current directory, unless
+`--agent`, `--profile` or `--project` narrows it. It rejects `--last`, `--since` and
+`--between`, since its window is `--older-than`, and `--device` and `--remote`.
 
 ### Analytics
 
@@ -220,8 +245,9 @@ On macOS this writes a LaunchAgent plist into
 
 ## Global flags
 
-Available across all commands (and as defaults for `prosa` with no
-subcommand):
+Parsed by all commands (and used as defaults for `prosa` with no
+subcommand). `profiles` and `prune` reject the filters that they cannot
+honor:
 
 | Flag | Default | Notes |
 | --- | --- | --- |
@@ -234,15 +260,17 @@ subcommand):
 | `--profile <name>` | | Match `sessions.profile` exactly (e.g. `default`, `work`). |
 | `--all` | | Drop the auto cwd-based project scoping. |
 | `--remote` | | Query the server instead of the local store. |
-| `--json` | | NDJSON output, one record per line. |
+| `--json` | | NDJSON output, one record per line. See [JSON output](#json-output). |
 | `--no-color` | | Suppress ANSI even on a TTY. |
 | `--help` | | Per-command help. |
 
 The bare `prosa` timeline accepts `--limit N` to cap the number of
-returned sessions (useful for agents that want a small sample). `prosa
+returned sessions (useful for agents that want a small sample). Without
+it, every session in the window is listed, also with `--remote`. `prosa
 search` has its own `--limit`, and also honors `prosa --limit N search
 <query>` for consistency. When both are present, the local search flag
-wins. Other subcommands don't take one.
+wins. `prosa prune --limit N` caps how many sessions are pruned. Other
+subcommands don't take one.
 
 `--last`, `--since`, and `--between` are **mutually exclusive** — pick
 one. Combining them surfaces an error before the store is touched.
@@ -259,20 +287,74 @@ prosa renders for three audiences:
   the full token palette and truncation rules.
 - **Plain** (when stdout is redirected) — no ANSI, no day grouping repeats,
   no spinners. Safe for cron, scripts, pagers.
-- **JSON** (`--json`) — NDJSON, one session/result per line, stable schema
-  per command.
+- **JSON** (`--json`) — see [JSON output](#json-output).
 
 Logs that aren't part of the command's primary output go to stderr —
 including project scope hints ("scoped to c3-oss/prosa · use --all for every
 project").
+
+## JSON output
+
+You can build on the output of `--json`. A later version may add fields; the fields
+that are there keep their names and types. Names are in snake_case, numbers are
+numbers, times are in RFC 3339, and the same thing has the same name in every
+command. A field can be missing when it has no value, and a cost that is not known is
+`null`.
+
+`prosa show` prints one object. The other commands print one object per line. Each
+example here is one of them, shortened with `…` and wrapped to fit:
+
+```text
+prosa --json
+{"id":"0197…","agent":"codex","device_id":"d41d…","project":"git@github.com:c3-oss/prosa.git",
+ "project_path":"/work/prosa","started_at":"2026-06-22T12:00:00Z","last_activity_at":"2026-06-22T12:30:00Z",
+ "first_prompt":"fix the build","model":"gpt-5-codex","raw_path":"…","raw_hash":"…","raw_size":42,
+ "usage":{"total_tokens":10,"input_tokens":7,"output_tokens":3,…},"profile":"default"}
+
+prosa search linker --json
+{"session":{"id":"0197…",…},"turn_id":3,"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z",
+ "snippet":"an error in the «linker»","match_field":"turn.content","rank":-1.5}
+
+prosa show 0197… --json
+{"session":{"id":"0197…",…},"tools":[{"tool_name":"Bash","uses":2}],
+ "turns":[{"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},…]}
+
+prosa analytics usage --json
+{"agent":"codex","sessions":2,"measured":1,"total_tokens":10,"input_tokens":7,"output_tokens":3,"cached_tokens":2,
+ "est_cost_usd":0.0125,"cost_status":"estimated","priced_tokens":10,"unpriced_tokens":0}
+
+prosa sync --json
+{"type":"session","phase":"local","agent":"codex","session_id":"0197…","status":"imported","push":"sent"}
+
+prosa prune --json
+{"type":"session","session_id":"0197…","agent":"codex","status":"pruned","reclaimed_bytes":42}
+
+prosa profiles list --json
+{"agent":"codex","profile":"work","path":"/home/me/.codex-work","roots":["/home/me/.codex-work/sessions"],"sessions":3}
+
+prosa profiles add codex work ~/.codex-work --json
+{"action":"add","agent":"codex","profile":"work","path":"/home/me/.codex-work"}
+
+prosa devices list --json
+{"id":"d41d…","friendly_name":"Laptop","hostname":"laptop","sessions":3,"revoked":false,
+ "fingerprinted_at":"2026-06-01T09:00:00Z","last_sync":"2026-06-22T12:31:00Z"}
+
+prosa schedule status --json
+{"status":"installed","installed":true,"unit":"…","interval":"15m0s"}
+```
+
+`session` in `search` and `show` is the object that the timeline prints. The fields
+of a report are its columns; the ID of a session is `session_id`, and `hour` counts
+from 0 to 23 in UTC. `prosa sync` and `prosa prune` end with a line whose `type` is
+`summary`.
 
 ## Environment variables
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `PROSA_HOME` | `~/.local/share/prosa` | Data root (store + raw). |
-| `PROSA_SERVER_URL` | `https://prosa.c3.do` | Server for `--remote` and sync. |
-| `PROSA_CONFIG_HOME` | `~/.config/prosa` | Auth token + setup state. |
+| `PROSA_SERVER_URL` | | Server that `prosa setup` connects when `--server` is absent. Sync and `--remote` use the server of the saved login. |
+| `PROSA_CONFIG_HOME` | `~/.config/prosa` | Auth token and profiles. |
 | `XDG_DATA_HOME` | | Honored for `PROSA_HOME` if set. |
 | `XDG_CONFIG_HOME` | | Honored for `PROSA_CONFIG_HOME` if set. |
 | `NO_COLOR` | | Standard. Forces plain output. |

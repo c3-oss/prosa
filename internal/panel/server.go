@@ -72,7 +72,7 @@ type views map[string]*template.Template
 // gallery, except in the files of one screen (gallery_test.go).
 var sharedTemplates = []string{
 	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
-	"components.html", "select.html", "calendar.html",
+	"components.html", "select.html", "calendar.html", "storage_parts.html",
 }
 
 // loadViews builds one template tree per top-level view. Shared templates
@@ -89,6 +89,12 @@ func loadViews() (views, error) {
 		{"projects", "projects.html"},
 		{"place", "place.html"},
 		{"profiles", "profiles.html"},
+		{"storage_progress", ""},
+		{"storage_words", ""},
+		{"storage_tested", ""},
+		{"storage_waits", ""},
+		{"storage_routine", ""},
+		{"storage_alert", ""},
 		{"devices", "devices.html"},
 		{"trouble", "trouble.html"},
 		{"side_panel", ""},
@@ -270,7 +276,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	switch {
 	case strings.HasPrefix(name, "door_"):
 		root = "door"
-	case name == "side_panel", name == "raw_chunk", name == "transcript_page":
+	case strings.HasPrefix(name, "storage_"), name == "side_panel", name == "raw_chunk", name == "transcript_page":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so

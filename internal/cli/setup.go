@@ -19,8 +19,10 @@ import (
 	"github.com/c3-oss/prosa/internal/paths"
 )
 
-// setupDefaultServer is the wizard default, not a transport default.
-const setupDefaultServer = "https://prosa.c3.do"
+const connectServerHint = "to connect a server, run `prosa login --server <URL>`"
+
+// installSchedule is replaced in tests, which must not change the jobs of the computer.
+var installSchedule = schedule.Install
 
 var (
 	setupServerFlag     string
@@ -32,13 +34,14 @@ var (
 func newSetupCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "setup",
-		Short: "Set up a fresh machine: detect agents, log in, schedule, first sync",
-		Long: "Detects installed agents, authenticates this device, installs the background " +
-			"sync job, and runs the first sync. Safe to re-run.",
+		Short: "Set up this computer: detect agents, schedule sync, first sync",
+		Long: "Detects installed agents, installs the background sync job, and runs the first " +
+			"sync. Sessions stay on this computer unless a server is set: with --server, " +
+			"PROSA_SERVER_URL or a saved login, setup also logs in there. Safe to re-run.",
 		RunE: runSetup,
 	}
 	cmd.Flags().StringVar(&setupServerFlag, "server", "",
-		"prosa server URL (default: $PROSA_SERVER_URL or "+setupDefaultServer+")")
+		"prosa server to connect (default: $PROSA_SERVER_URL, then the saved login, then none)")
 	cmd.Flags().DurationVar(&setupIntervalFlag, "interval", 15*time.Minute,
 		"background sync interval (e.g. 15m, 1h)")
 	cmd.Flags().BoolVar(&setupSkipScanFlag, "skip-scan", false,
@@ -82,15 +85,9 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	server := setupServerFlag
-	if server == "" {
-		server = os.Getenv("PROSA_SERVER_URL")
-	}
-	if server == "" {
-		server = setupDefaultServer
-	}
-	if u, err := url.Parse(server); err != nil || u.Scheme == "" {
-		return fmt.Errorf("invalid server URL: %q", server)
+	server, err := setupServer()
+	if err != nil {
+		return err
 	}
 
 	reports := detectAgents()
@@ -113,19 +110,31 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(os.Stdout, "%s agents       %s\n",
 			render.StyleSuccess.Render("✓"),
 			renderAgentSummary(reports))
-		fmt.Fprintf(os.Stdout, "%s server       %s\n",
-			render.StyleSuccess.Render("✓"),
-			render.StyleAccent.Render(server))
+		if server == "" {
+			fmt.Fprintf(os.Stdout, "%s server       %s\n",
+				render.StyleMuted.Render("·"),
+				render.StyleMuted.Render("none, sessions stay on this computer"))
+		} else {
+			fmt.Fprintf(os.Stdout, "%s server       %s\n",
+				render.StyleSuccess.Render("✓"),
+				render.StyleAccent.Render(server))
+		}
 	} else {
 		fmt.Fprintf(os.Stdout, "step=cwd\tvalue=%s\n", cwd)
 		fmt.Fprintf(os.Stdout, "step=store\tvalue=%s\n", storePath)
 		fmt.Fprintf(os.Stdout, "step=agents\tvalue=%s\n",
 			strings.Join(foundAgents, ","))
-		fmt.Fprintf(os.Stdout, "step=server\tvalue=%s\n", server)
+		if server == "" {
+			fmt.Fprintln(os.Stdout, "step=server\tstatus=none")
+		} else {
+			fmt.Fprintf(os.Stdout, "step=server\tvalue=%s\n", server)
+		}
 	}
 
-	if err := runSetupAuth(ctx, server, interactive); err != nil {
-		return err
+	if server != "" {
+		if err := runSetupAuth(ctx, server, interactive); err != nil {
+			return err
+		}
 	}
 
 	if err := runSetupScheduler(ctx, interactive); err != nil {
@@ -148,7 +157,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		} else {
 			fmt.Fprintln(os.Stdout, "step=first_scan\tstatus=running")
 		}
-		if err := runSync(cmd, nil); err != nil {
+		if err := runSync(cmd, nil); err != nil && !errors.Is(err, errSyncPartial) {
 			return err
 		}
 	}
@@ -158,8 +167,14 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(os.Stdout, "%s · next sync in %s\n",
 			render.StyleSuccess.Render("ready"),
 			setupIntervalFlag.String())
+		if server == "" {
+			fmt.Fprintln(os.Stdout, render.StyleMuted.Render(connectServerHint))
+		}
 	} else {
 		fmt.Fprintln(os.Stdout, "status\tready")
+		if server == "" {
+			fmt.Fprintln(os.Stderr, connectServerHint)
+		}
 	}
 	return nil
 }
@@ -199,10 +214,44 @@ func keepLogin(ctx context.Context, server string, interactive bool) bool {
 	return status != "ended"
 }
 
+// setupServer returns the server to log in to, or "" to stay on this computer.
+func setupServer() (string, error) {
+	server := setupServerFlag
+	if server == "" {
+		server = os.Getenv("PROSA_SERVER_URL")
+	}
+	if server == "" {
+		saved, err := rpc.LoadAuth()
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("read the saved login: %w; run `prosa login --server <URL>` again", err)
+		}
+		return saved.Server, nil
+	}
+	if u, err := url.Parse(server); err != nil || u.Scheme == "" {
+		return "", fmt.Errorf("invalid server URL: %q", server)
+	}
+	return server, nil
+}
+
+// sayWhatIsSent comes before a login, while a person can still stop.
+func sayWhatIsSent(server string, interactive bool) {
+	if interactive {
+		fmt.Fprintf(os.Stdout, "%s notice       %s\n",
+			render.StyleWarning.Render("·"),
+			render.StyleWarning.Render("sessions are sent to this server unredacted, secrets included"))
+		return
+	}
+	fmt.Fprintf(os.Stderr, "sessions are sent to %s unredacted, secrets included\n", server)
+}
+
 func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 	if keepLogin(ctx, server, interactive) {
 		return nil
 	}
+	sayWhatIsSent(server, interactive)
 	if interactive {
 		fmt.Fprintf(os.Stdout, "%s auth         %s\n",
 			render.StyleAccent.Render("→"),
@@ -247,7 +296,7 @@ func runSetupScheduler(ctx context.Context, interactive bool) error {
 	if err != nil {
 		return fmt.Errorf("resolve binary path: %w", err)
 	}
-	if err := schedule.Install(ctx, binary, setupIntervalFlag); err != nil {
+	if err := installSchedule(ctx, binary, setupIntervalFlag); err != nil {
 		if errors.Is(err, schedule.ErrUnsupported) {
 			if interactive {
 				fmt.Fprintf(os.Stdout, "%s scheduler    %s\n",

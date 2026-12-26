@@ -31,6 +31,8 @@ func buildFixtureBundle(t *testing.T) (string, map[string]string) {
 		object_id TEXT, size_bytes INTEGER
 	)`)
 	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE objects (object_id TEXT PRIMARY KEY, size_bytes INTEGER)`)
+	require.NoError(t, err)
 
 	type row struct {
 		tool, path, oid string
@@ -71,6 +73,8 @@ func buildFixtureBundle(t *testing.T) (string, map[string]string) {
 	for _, r := range rows {
 		_, err := db.Exec(`INSERT INTO source_files VALUES (?, ?, ?, ?, ?)`,
 			"sf-"+r.oid, r.tool, r.path, "blake3:"+r.oid, len(r.body))
+		require.NoError(t, err)
+		_, err = db.Exec(`INSERT INTO objects VALUES (?, ?)`, "blake3:"+r.oid, len(r.body))
 		require.NoError(t, err)
 		compressed := compressBytes(t, r.body)
 		require.NoError(t, os.WriteFile(filepath.Join(root, "raw", "sources", r.oid+".zst"), compressed, 0o644))
@@ -217,4 +221,59 @@ func TestDecompressRespectsCancelledContext(t *testing.T) {
 	entries, err := os.ReadDir(tmpDir)
 	require.NoError(t, err)
 	require.Empty(t, entries, "no decompressed file should remain")
+}
+
+func TestPreparedBundleStaysInTheTemporaryFolder(t *testing.T) {
+	const oid = "eeee1111ffff2222aaaa3333bbbb4444cccc5555dddd6666eeee7777ffff8888"
+	zeros := make([]byte, 4<<20)
+	for name, tc := range map[string]struct {
+		oid  string
+		size int64
+		body []byte
+		want string
+	}{
+		"path instead of an ID":     {"../important-z", 4, []byte("evil"), `"../important-z" is not a complete hash`},
+		"short ID":                  {"a", 4, []byte("evil"), `"a" is not a complete hash`},
+		"empty ID":                  {"", 4, []byte("evil"), `"" is not a complete hash`},
+		"more than the catalog":     {oid, 1, zeros, "does not have the 1 bytes of the catalog"},
+		"less than the catalog":     {oid, 5, []byte("evil"), "does not have the 5 bytes of the catalog"},
+		"size above the maximum":    {oid, 3 << 30, zeros, "the maximum is 2147483648"},
+		"size below zero":           {oid, -1, zeros, "the maximum is 2147483648"},
+		"object without a size row": {oid, 0, zeros, "no rows"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := buildFixtureBundle(t)
+			db, err := sql.Open("sqlite", filepath.Join(root, "prosa.sqlite"))
+			require.NoError(t, err)
+			_, err = db.Exec(`DELETE FROM source_files`)
+			require.NoError(t, err)
+			_, err = db.Exec(`INSERT INTO source_files VALUES ('sf', 'claude', '/x/session.jsonl', ?, ?)`, "blake3:"+tc.oid, tc.size)
+			require.NoError(t, err)
+			if tc.want != "no rows" {
+				_, err = db.Exec(`INSERT INTO objects VALUES (?, ?)`, "blake3:"+tc.oid, tc.size)
+				require.NoError(t, err)
+			}
+			require.NoError(t, db.Close())
+			require.NoError(t, os.WriteFile(filepath.Join(root, "raw", "sources", tc.oid+".zst"), compressBytes(t, tc.body), 0o644))
+
+			b, err := Open(root)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = b.Close() })
+			files, err := b.SourceFiles(context.Background())
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			above := t.TempDir()
+			tmpDir := filepath.Join(above, "tmp")
+			require.NoError(t, os.Mkdir(tmpDir, 0o700))
+			_, err = b.Decompress(context.Background(), files[0], tmpDir)
+			require.ErrorContains(t, err, tc.want)
+			left, err := os.ReadDir(tmpDir)
+			require.NoError(t, err)
+			require.Empty(t, left)
+			left, err = os.ReadDir(above)
+			require.NoError(t, err)
+			require.Len(t, left, 1)
+		})
+	}
 }

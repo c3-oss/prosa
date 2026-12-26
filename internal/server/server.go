@@ -17,19 +17,20 @@ import (
 	"github.com/c3-oss/prosa/internal/httpserver"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/handlers"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/server/storage"
 )
 
 // maxRequestBytes bounds the decoded size of any Connect request. 64 MiB
 // is generous for the largest realistic transcript while preventing a
-// multi-GB PushRequest from exhausting server memory and S3.
+// multi-GB PushRequest from exhausting the memory and disk of the server.
 const maxRequestBytes = 64 * 1024 * 1024
 
-// Server bundles Connect handlers with their Postgres and S3 dependencies.
+// Server bundles Connect handlers with Postgres and the places of the raw files.
 type Server struct {
 	cfg  Config
 	pool *pgxpool.Pool
-	obj  *storage.ObjectStore
+	raw  *rawstore.Files
 	mux  *http.ServeMux
 
 	events *handlers.SSEHandler
@@ -41,22 +42,19 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	obj, err := storage.OpenS3(
-		ctx,
-		cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey,
-		cfg.S3Bucket, cfg.S3Region, cfg.S3UseSSL,
-	)
+	raw, err := rawstore.Open(ctx, pool, cfg.Storage)
 	if err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("open s3: %w", err)
+		return nil, err
 	}
 
-	return build(cfg, pool, obj), nil
+	return build(cfg, pool, raw), nil
 }
 
-func build(cfg Config, pool *pgxpool.Pool, obj *storage.ObjectStore) *Server {
-	s := &Server{cfg: cfg, pool: pool, obj: obj, mux: http.NewServeMux()}
+func build(cfg Config, pool *pgxpool.Pool, raw *rawstore.Files) *Server {
+	s := &Server{cfg: cfg, pool: pool, raw: raw, mux: http.NewServeMux()}
 	authSvc := auth.New(pool, cfg.AdminToken, cfg.PanelBaseURL)
+	authSvc.OwnerEmails = cfg.OwnerEmails
 
 	// recover converts a panic in any handler into a connect.CodeInternal
 	// error logged through slog, instead of letting the default net/http
@@ -67,6 +65,7 @@ func build(cfg Config, pool *pgxpool.Pool, obj *storage.ObjectStore) *Server {
 	base := []connect.HandlerOption{recover, readMax}
 	authed := append(append([]connect.HandlerOption{}, base...), connect.WithInterceptors(auth.Interceptor(authSvc)))
 
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	s.registerHealth(base...)
 	s.registerAuth(authSvc, authed...)
 	s.registerAppTokens(authSvc, authed...)
@@ -75,6 +74,7 @@ func build(cfg Config, pool *pgxpool.Pool, obj *storage.ObjectStore) *Server {
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
 	s.registerOrganizations(authed...)
+	s.registerStorage(authed...)
 	s.events = handlers.NewSSEHandler(authSvc)
 	s.mux.Handle("/sse/events", s.events)
 	return s
@@ -84,6 +84,9 @@ func build(cfg Config, pool *pgxpool.Pool, obj *storage.ObjectStore) *Server {
 func (s *Server) Close() {
 	if s.events != nil {
 		s.events.Close()
+	}
+	if s.raw != nil {
+		s.raw.Close()
 	}
 	if s.pool != nil {
 		s.pool.Close()
@@ -112,7 +115,24 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// Open streams never go idle, so a shutdown would wait for them.
 	srv.RegisterOnShutdown(s.events.Close)
-	go handlers.Removals{Pool: s.pool, Obj: s.obj}.Run(ctx)
+	ctx, stop := context.WithCancel(ctx)
+	go s.raw.Watch(ctx)
+	go s.raw.Keep(ctx)
+	go rawstore.Removals{Pool: s.pool, Files: s.raw}.Run(ctx)
+	worked := make(chan struct{})
+	go func() { s.raw.Work(ctx); close(worked) }()
+	defer func() { // a job that leaves writes down how far it got
+		stop()
+		select {
+		case <-worked:
+		case <-time.After(5 * time.Second):
+		}
+	}()
+	if p, err := s.raw.Current(ctx); err != nil {
+		slog.Error("storage: new raw files have nowhere to go", "err", err)
+	} else {
+		slog.Info("storage: new raw files go to "+p.Title(), "set_by", p.Var)
+	}
 	slog.Info("listening", "addr", s.cfg.ListenAddr)
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
@@ -133,7 +153,7 @@ func (s *Server) registerAppTokens(svc *auth.Service, opts ...connect.HandlerOpt
 }
 
 func (s *Server) registerSessions(opts ...connect.HandlerOption) {
-	h := handlers.NewSessionsHandler(s.pool, s.obj)
+	h := handlers.NewSessionsHandler(s.pool, s.raw)
 	path, handler := prosav1connect.NewSessionsServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }
@@ -157,8 +177,13 @@ func (s *Server) registerPreferences(opts ...connect.HandlerOption) {
 }
 
 func (s *Server) registerOrganizations(opts ...connect.HandlerOption) {
-	h := handlers.NewOrganizationsHandler(s.pool, s.obj)
+	h := handlers.NewOrganizationsHandler(s.pool, s.raw)
 	path, handler := prosav1connect.NewOrganizationsServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerStorage(opts ...connect.HandlerOption) {
+	path, handler := prosav1connect.NewStorageServiceHandler(handlers.NewStorageHandler(s.raw), opts...)
 	s.mux.Handle(path, handler)
 }
 

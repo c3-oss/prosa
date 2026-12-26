@@ -19,18 +19,18 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
-	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 // OrganizationsHandler implements OrganizationsService.
 type OrganizationsHandler struct {
 	prosav1connect.UnimplementedOrganizationsServiceHandler
 	Pool *pgxpool.Pool
-	Obj  *storage.ObjectStore
+	Raw  *rawstore.Files
 }
 
-func NewOrganizationsHandler(pool *pgxpool.Pool, obj *storage.ObjectStore) *OrganizationsHandler {
-	return &OrganizationsHandler{Pool: pool, Obj: obj}
+func NewOrganizationsHandler(pool *pgxpool.Pool, raw *rawstore.Files) *OrganizationsHandler {
+	return &OrganizationsHandler{Pool: pool, Raw: raw}
 }
 
 // addressIn is the address that an organization knows a person by. The others

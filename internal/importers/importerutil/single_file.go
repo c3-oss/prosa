@@ -7,8 +7,6 @@ import (
 
 	"github.com/c3-oss/prosa/internal/device"
 	"github.com/c3-oss/prosa/internal/importers/importpolicy"
-	"github.com/c3-oss/prosa/internal/projectid"
-	"github.com/c3-oss/prosa/internal/rawlock"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/importer"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -58,7 +56,7 @@ func RunSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportRe
 				Skipped:   true,
 			}, nil
 		}
-		if res, ok, err := importpolicy.PreviouslySkippedNoUsage(ctx, cfg.Sink, peekID, hash, size); err != nil {
+		if res, ok, err := importpolicy.PreviouslySkipped(ctx, cfg.Sink, peekID, hash, size); err != nil {
 			return importer.ImportResult{}, fmt.Errorf("read import skip %s: %w", peekID, err)
 		} else if ok {
 			return res, nil
@@ -90,37 +88,16 @@ func RunSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportRe
 		return importpolicy.RecordNoUsageSkip(ctx, cfg.Sink, writeID, hash, size)
 	}
 
-	// Hold across the rename and the store commit. Prune takes the same lock
-	// before it unlinks, so it cannot delete bytes this write is publishing.
-	release, err := rawlock.Hold(writeID)
-	if err != nil {
-		return importer.ImportResult{}, fmt.Errorf("lock raw %s: %w", writeID, err)
-	}
-	defer release()
-
-	rawPath, err := cfg.PreserveRaw(cfg.Path, writeID, sess.StartedAt)
-	if err != nil {
-		return importer.ImportResult{}, fmt.Errorf("preserve raw %s: %w", cfg.Path, err)
-	}
-	sess.RawPath = rawPath
-	projectid.Apply(&sess)
-
 	// Classify the single-session kinds (goal/workflow/ralph-loop) from the
 	// turns and tool counters. The orchestrator kind is edge-dependent and
 	// reconciled post-sweep via store.RefreshOrchestratorKinds.
 	sess.Kinds = sessionkind.Classify(turns, ToolNames(tools))
 
-	if err := cfg.Sink.WriteSession(ctx, sess, tools, turns, hash); err != nil {
-		return importer.ImportResult{}, fmt.Errorf("write session %s: %w", writeID, err)
-	}
-
-	return importer.ImportResult{
-		SessionID: writeID,
-		RawPath:   rawPath,
-		RawHash:   hash,
-		RawSize:   size,
-		Skipped:   false,
-	}, nil
+	sess.ID = writeID
+	return Save(ctx, cfg.Sink, Version{
+		Session: sess, Tools: tools, Turns: turns, Hash: hash, Source: cfg.Path,
+		Preserve: func() (string, error) { return cfg.PreserveRaw(cfg.Path, writeID, sess.StartedAt) },
+	}, cfg.Opts.Overwrite)
 }
 
 // ToolNames projects the tool-usage slice to bare names for the kind

@@ -183,6 +183,9 @@ type sidePanelData struct {
 	TurnsCount    int
 	ToolsCount    int
 	DurationLabel string
+	Founder       bool    // runs the server, and can look at its storage
+	RawTrouble    trouble // why the raw file cannot be read now
+	RawProblem    string  // what a check found
 	Chunk         string
 	NextURL       string
 	EOF           bool
@@ -261,8 +264,16 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		Offset: 0,
 		Limit:  65536,
 	}))
+	var rawTrouble trouble
 	if err != nil {
-		return sidePanelData{}, err
+		away := troubleOf(err)
+		if away == nil {
+			return sidePanelData{}, err
+		}
+		if rawTrouble.Text = l.T(wordsFor(away.Kind).Wrong) + "."; viewerFrom(ctx).Founder {
+			rawTrouble = notDone(l, away)
+		}
+		rawResp = connect.NewResponse(&prosav1.GetRawResponse{Eof: true})
 	}
 	chunk := rawPageBytes(rawResp.Msg)
 	chunkText := string(chunk)
@@ -345,6 +356,9 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		SiblingCount:  len(rel.siblings),
 		PrevSiblingId: prevSib,
 		NextSiblingId: nextSib,
+		Founder:       viewerFrom(ctx).Founder,
+		RawTrouble:    rawTrouble,
+		RawProblem:    rawProblem(l, getResp.Msg.RawProblem),
 		Chunk:         chunkText,
 		EOF:           eof,
 		Total:         rawResp.Msg.TotalSize,
@@ -526,7 +540,7 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 			if t.Role == "tool" {
 				dt.Tool = describeTool(l, t.ToolName, text, root)
 				if a := dt.Tool.Agent; a != nil && a.Report {
-					dt.Body = render.Report(agentReport(text))
+					dt.Body = render.Markdown(agentReport(text))
 				}
 			}
 		}

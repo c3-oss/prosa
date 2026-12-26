@@ -23,28 +23,27 @@ import (
 
 // md is the package-wide goldmark renderer. Hardwraps so chat-style
 // "\n" turns into <br>. Unsafe HTML is intentionally disabled —
-// goldmark HTML-escapes any inline markup the model emits.
+// goldmark HTML-escapes any inline markup the model emits. Images are links,
+// so that opening a transcript asks nothing of the hosts it names.
 var md = goldmark.New(
-	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
-	goldmark.WithRendererOptions(gmhtml.WithHardWraps()),
-)
-
-// Markdown renders s as a Markdown document and returns the HTML
-// fragment. On any renderer error the input is escaped and returned
-// verbatim so the panel still shows something legible.
-func Markdown(s string) template.HTML { return convert(md, s) }
-
-// report writes images as links, so that opening a transcript asks nothing of
-// the hosts a tool result names.
-var report = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 	goldmark.WithRendererOptions(gmhtml.WithHardWraps(), renderer.WithNodeRenderers(util.Prioritized(imageLinks{}, 1))),
 )
 
-// Report renders what a tool returned as Markdown.
-func Report(s string) template.HTML { return convert(report, s) }
+// Markdown renders s as a Markdown document and returns the HTML
+// fragment. On any renderer error the input is escaped and returned
+// verbatim so the panel still shows something legible.
+func Markdown(s string) template.HTML {
+	if s == "" {
+		return ""
+	}
+	var buf bytes.Buffer
+	if err := md.Convert([]byte(s), &buf); err != nil {
+		return template.HTML(escapePreserveLines(s))
+	}
+	return template.HTML(buf.String())
+}
 
 type imageLinks struct{}
 
@@ -82,17 +81,6 @@ func linkAround(n ast.Node) *ast.Link {
 		}
 	}
 	return nil
-}
-
-func convert(md goldmark.Markdown, s string) template.HTML {
-	if s == "" {
-		return ""
-	}
-	var buf bytes.Buffer
-	if err := md.Convert([]byte(s), &buf); err != nil {
-		return template.HTML(escapePreserveLines(s))
-	}
-	return template.HTML(buf.String())
 }
 
 // PlainText returns s HTML-escaped with newlines preserved as <br>

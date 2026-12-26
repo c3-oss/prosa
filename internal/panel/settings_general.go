@@ -19,6 +19,9 @@ func inOrganizationNow(_ *Panel, r *http.Request) bool {
 
 func inSharedOne(_ *Panel, r *http.Request) bool { return !viewerFrom(r.Context()).alone() }
 
+// runsTheServer is not true for an owner of an organization: there are many of them.
+func runsTheServer(_ *Panel, r *http.Request) bool { return viewerFrom(r.Context()).Founder }
+
 func organizationTitle(_ *Panel, r *http.Request) string {
 	v := viewerFrom(r.Context())
 	return v.nameOf(langOf(r), v.Organization)

@@ -225,6 +225,7 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintln(os.Stdout)
 			fmt.Fprintf(os.Stdout, "%s device       %s\n", render.StyleSuccess.Render("✓"), device.Hostname())
 			fmt.Fprintf(os.Stdout, "%s server       %s\n", render.StyleSuccess.Render("✓"), styleURL.Render(server))
+			sayWhatIsSent(server, interactive)
 			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
 				render.StyleAccent.Render("→"),
 				styleSubtle.Render("waiting for browser approval"))
@@ -234,6 +235,7 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 		} else {
 			fmt.Fprintf(os.Stdout, "device\t%s\n", device.Hostname())
 			fmt.Fprintf(os.Stdout, "server\t%s\n", server)
+			sayWhatIsSent(server, interactive)
 			fmt.Fprintf(os.Stdout, "auth_url\t%s\n", url)
 			fmt.Fprintln(os.Stdout, "status\twaiting_for_approval")
 		}

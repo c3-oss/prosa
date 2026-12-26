@@ -33,8 +33,8 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa devices …` | `internal/cli/devices.go` | `list`, `rename`, `revoke` |
 | `prosa profiles …` | `internal/cli/profiles.go` | `list`, `add`, `remove`, `set-path` — manage per-agent import locations (local `profiles.json`) |
 | `prosa schedule …` | `internal/cli/schedule_cmd.go` + `internal/cli/schedule/` | `install`, `status`, `uninstall` |
-| `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`. When none qualify, reports how many older sessions still lack that confirmation. |
-| `prosa setup` | `internal/cli/setup.go` | Wizard wrapping login + schedule + first sync |
+| `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`, and the global `--agent`, `--profile` and `--project`. When none qualify, reports how many older sessions still lack that confirmation. |
+| `prosa setup` | `internal/cli/setup.go` | Schedule + first sync, and a login when a server is set |
 
 Each handler:
 
@@ -73,8 +73,10 @@ Three audiences, picked once per command and threaded through the renderer:
   headings. See [`../cli/rendering-contract.md`](../cli/rendering-contract.md).
 - **Plain** — `os.Stdout` is not a terminal. No ANSI, no day-header
   repeats, no spinners.
-- **JSON** (`--json`) — NDJSON, one record per line. Stable schema per
-  command; documented inline in the command's handler.
+- **JSON** (`--json`) — NDJSON, one record per line. The shapes are a promise to
+  users ([`../usage.md`](../usage.md#json-output)): fields may be added, and existing
+  ones keep their names and types. `internal/cli/json_output_test.go` holds one
+  golden test per command.
 
 Human-facing logs (project scoping hints, progress) always go to stderr.
 `stdout` carries only the command's primary result, so pipelines and
@@ -148,15 +150,19 @@ in `internal/store/<area>.go` first.
 `internal/cli/rpc/client.go` wraps the generated Connect clients
 in `gen/go/prosa/v1/`. The client:
 
-- Reads the server URL from `auth.json` (or `--server`, or
-  `PROSA_SERVER_URL`).
-- Reads the bearer token from `auth.json`.
+- Reads the server URL and the bearer token from `auth.json`. Only `prosa login`
+  and `prosa setup` take the URL from elsewhere: `--server`, and for setup also
+  `PROSA_SERVER_URL`. No address of a server is built in.
 - Attaches it as `Authorization: Bearer <token>` on every call.
+- Follows a redirect only to the same scheme, host and port. Any other one ends the
+  call with an error that names the new address and the `prosa login` for it.
 - Builds Connect-Go RPC clients for `AuthService`, `SessionsService`,
   `DevicesService`, `AnalyticsService`.
 
 `--remote` swaps the underlying data source from `*store.Store` to the
-Connect client. The render layer doesn't care.
+Connect client. The render layer doesn't care. The bare `prosa --remote` reads the list
+in pages of up to 1,000 sessions, each from the last session of the one before
+(`after_id`), until it has all of them or as many as `--limit` asks for.
 
 ## Sync internals
 

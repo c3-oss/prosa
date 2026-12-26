@@ -21,12 +21,8 @@ on Apple Silicon, `/usr/local/bin/` on Intel):
 - `prosa-server` installs `prosa-server`
 - `prosa-panel` installs `prosa-panel`
 
-`prosa` still prints this caveat:
-
-```text
-To finish setup, run:
-  prosa setup
-```
+`prosa` prints a caveat with the next step, `prosa setup`, which sets up this
+computer, and with `prosa login --server <URL>` for connecting a server.
 
 ## How publishing happens
 

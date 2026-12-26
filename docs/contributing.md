@@ -49,16 +49,18 @@ The full recipe set is in [`../.justfile`](../.justfile). Highlights:
 | `just run -- <args>` | builds then runs `./bin/prosa <args>` |
 | `just test` | `go test ./...` |
 | `just test-race` | `go test -race -count=1 ./...` |
+| `just test-storage` | raw file tests against S3, Google Cloud and Azure servers in Docker, and on a full disk |
 | `just cover` | coverage profile + per-function summary |
 | `just vet` | `go vet ./...` |
 | `just lint` | `golangci-lint run ./...` |
-| `just quality` | Markdown, link, agent-config, and secret checks |
+| `just quality` | Markdown, link, agent-config, secret, and install-script checks |
 | `just lint-md` | markdownlint over tracked Markdown |
 | `just lint-links` | lychee over tracked Markdown links |
 | `just lint-agents` | agnix over agent-facing config |
 | `just lint-secrets` | gitleaks over the current tree |
 | `just gen` | `buf lint` + `buf generate` + `gofumpt gen/` |
 | `just gen-check` | regeneration must be no-op |
+| `just proto-breaking` | the protocol may only change in ways that clients of `master` accept |
 | `just tidy-check` | `go.mod`/`go.sum` must be tidy |
 | `just ci` | full local pipeline + `git diff --exit-code` |
 | `just snapshot` | local GoReleaser dry-run into `dist/` |

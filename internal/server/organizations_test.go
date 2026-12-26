@@ -18,6 +18,7 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/handlers"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 const organizations = "/prosa.v1.OrganizationsService/"
@@ -332,12 +333,12 @@ func (w *world) drain(left string) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		handlers.Removals{Pool: w.pool, Obj: w.raw}.Run(ctx)
+		rawstore.Removals{Pool: w.pool, Files: w.raw}.Run(ctx)
 	}()
 	defer func() { cancel(); <-ended }()
 	require.Eventually(w.t, func() bool {
 		return w.one(`SELECT COALESCE(string_agg(uri, ' ' ORDER BY uri), '') || '|' || COUNT(*) FILTER (WHERE next_at <= NOW() AND starts_with(uri, $1)) FROM raw_removals`,
-			"s3://"+w.raw.Bucket+"/") == left+"|0"
+			w.place) == left+"|0"
 	}, 20*time.Second, 20*time.Millisecond)
 }
 
@@ -381,6 +382,19 @@ func TestDeletedFilesAreRemovedLater(t *testing.T) {
 	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM raw_removals`))
 }
 
+// A move leaves copies, which nobody would find once their session is gone.
+func TestDeletingSessionsTakesTheirOldCopies(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ('s3://raw/copy-eva', 'id-eva', 'hash-eva', 9), ('s3://raw/copy-bia', 'id-bia', 'hash-bia', 9)`)
+	w.files.set(func() { w.files.have["/raw/copy-eva"], w.files.have["/raw/copy-bia"] = true, true })
+	ana := panel("ana", "acme")
+	w.can(ana, organizations+"DeleteSessions", w.about(ana, "eva"))
+	require.Equal(t, []string{"/raw/copy-bia"}, w.files.has("/raw/copy-eva", "/raw/copy-bia", "/raw/file-eva"))
+	require.Equal(t, "id-bia", w.one(`SELECT string_agg(session_id, ' ') FROM storage_copies`))
+	require.Equal(t, "0", w.one(`SELECT COUNT(*) FROM raw_removals`))
+}
+
 // A server that has another bucket now cannot remove these files, and forgets none.
 func TestFilesOfAnotherBucketStayOnTheList(t *testing.T) {
 	t.Parallel()
@@ -393,7 +407,8 @@ func TestFilesOfAnotherBucketStayOnTheList(t *testing.T) {
 	w.drain("odd s3://before/file-eva")
 	require.Equal(t, "0", w.one(`SELECT MAX(tries) FROM raw_removals`), "it can go as soon as the bucket is back")
 
-	w.raw.Bucket = "before"
+	w.keepIn("before")
+	w.exec(`UPDATE raw_removals SET next_at = NOW()`) // a minute later
 	w.drain("odd")
 	require.Empty(t, w.files.has("/before/file-eva"))
 }

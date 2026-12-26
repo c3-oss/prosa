@@ -50,6 +50,7 @@ type Caller struct {
 	Person       string
 	Organization string
 	Role         string
+	Founder      bool // they run the server
 	Device       string
 	App          string
 	Token        string // the hash of the one a device or app called with
@@ -117,11 +118,12 @@ func (s *Service) resolve(ctx context.Context, rule Rule, h http.Header) (Caller
 		case rule.Panel == PanelItself:
 			return Caller{}, nil
 		}
-		c, err := s.personFromEmail(ctx, h.Get(EmailHeader), h.Get(OrganizationHeader), rule.Panel == AnyPerson)
+		c, err := s.personFromEmail(ctx, h.Get(EmailHeader), h.Get(OrganizationHeader), rule.Panel == AnyPerson || rule.Panel == Founder)
 		switch {
 		case err != nil:
 			return Caller{}, err
-		case rule.Panel == Owner && c.Role != RoleOwner,
+		case rule.Panel == Founder && !c.Founder,
+			rule.Panel == Owner && c.Role != RoleOwner,
 			rule.Panel == Admin && c.Role != RoleOwner && c.Role != RoleAdmin:
 			return Caller{}, errRefused
 		}
@@ -154,12 +156,13 @@ func (s *Service) personFromEmail(ctx context.Context, email, organization strin
 	}
 	c := Caller{Email: email}
 	err := s.Pool.QueryRow(ctx, `
-		SELECT e.person_id, COALESCE(op.organization_id, ''), COALESCE(op.role, '')
+		SELECT e.person_id, p.founder, COALESCE(op.organization_id, ''), COALESCE(op.role, '')
 		FROM person_emails e
+		JOIN people p ON p.id = e.person_id
 		LEFT JOIN organization_people op ON op.person_id = e.person_id AND op.left_at IS NULL AND ($2 = '' OR op.organization_id = $2 OR $3)
 		WHERE e.email = $1
 		ORDER BY op.organization_id = $2 DESC, op.joined_at, op.organization_id
-		LIMIT 1`, email, organization, anywhere).Scan(&c.Person, &c.Organization, &c.Role)
+		LIMIT 1`, email, organization, anywhere).Scan(&c.Person, &c.Founder, &c.Organization, &c.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, ErrUnknownPerson
 	}
@@ -245,19 +248,33 @@ func (s Scope) Stamp() string {
 // NormalEmail is how an address is stored.
 func NormalEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
+// deviceFromBearer refuses a device of the owner of the server when the address that
+// approved it is no longer one of theirs. Anyone else is in or out by their place in
+// the organization.
 func (s *Service) deviceFromBearer(ctx context.Context, bearer string) (Caller, error) {
 	return s.fromToken(ctx, `
-		SELECT d.id, '', d.person_id, d.organization_id, op.role
+		SELECT d.id, '', d.person_id, p.founder, d.organization_id, op.role
 		FROM device_tokens t
 		JOIN devices d ON d.id = t.device_id
+		JOIN people p ON p.id = d.person_id
 		JOIN organization_people op ON op.organization_id = d.organization_id AND op.person_id = d.person_id AND op.left_at IS NULL
-		WHERE t.token_hash = $1 AND t.revoked_at IS NULL`, bearer)
+		WHERE t.token_hash = $1 AND t.revoked_at IS NULL
+		  AND (NOT p.founder OR t.approved_by = '' OR cardinality($2::text[]) = 0 OR lower(t.approved_by) = ANY($2))`, bearer, s.owners())
+}
+
+func (s *Service) owners() []string {
+	out := []string{}
+	for _, email := range s.OwnerEmails {
+		out = append(out, NormalEmail(email))
+	}
+	return out
 }
 
 func (s *Service) appFromBearer(ctx context.Context, bearer string) (Caller, error) {
 	c, err := s.fromToken(ctx, `
-		SELECT '', a.id, a.person_id, a.organization_id, op.role
+		SELECT '', a.id, a.person_id, p.founder, a.organization_id, op.role
 		FROM app_tokens a
+		JOIN people p ON p.id = a.person_id
 		JOIN organization_people op ON op.organization_id = a.organization_id AND op.person_id = a.person_id AND op.left_at IS NULL
 		WHERE a.token_hash = $1 AND a.revoked_at IS NULL`, bearer)
 	if err != nil {
@@ -267,9 +284,9 @@ func (s *Service) appFromBearer(ctx context.Context, bearer string) (Caller, err
 	return c, err
 }
 
-func (s *Service) fromToken(ctx context.Context, query, bearer string) (Caller, error) {
+func (s *Service) fromToken(ctx context.Context, query, bearer string, more ...any) (Caller, error) {
 	var c Caller
-	err := s.Pool.QueryRow(ctx, query, HashBearer(bearer)).Scan(&c.Device, &c.App, &c.Person, &c.Organization, &c.Role)
+	err := s.Pool.QueryRow(ctx, query, append([]any{HashBearer(bearer)}, more...)...).Scan(&c.Device, &c.App, &c.Person, &c.Founder, &c.Organization, &c.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, ErrUnknownToken
 	}

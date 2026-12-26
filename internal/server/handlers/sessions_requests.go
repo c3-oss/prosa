@@ -10,6 +10,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/internal/pricing"
+	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -104,7 +105,7 @@ func replaceSessionRequests(ctx context.Context, tx pgx.Tx, id string, requests 
 
 const requestFactsBatchSize = 500
 
-func loadRequestFacts(ctx context.Context, db querier, sessions []session.Session) error {
+func loadRequestFacts(ctx context.Context, db auth.Reader, sessions []session.Session) error {
 	for batch := range slices.Chunk(sessions, requestFactsBatchSize) {
 		ids := make([]string, len(batch))
 		byID := make(map[string]int, len(batch))
@@ -147,7 +148,7 @@ func loadRequestFacts(ctx context.Context, db querier, sessions []session.Sessio
 
 // attachSessionCosts holds the requests of one batch at a time: a session can have
 // thousands.
-func attachSessionCosts(ctx context.Context, db querier, list []*prosav1.Session) error {
+func attachSessionCosts(ctx context.Context, db auth.Reader, list []*prosav1.Session) error {
 	for batch := range slices.Chunk(list, requestFactsBatchSize) {
 		facts := make([]session.Session, len(batch))
 		for i, s := range batch {
@@ -169,7 +170,7 @@ func protoCost(cost session.CostSummary) *prosav1.CostSummary {
 	return &prosav1.CostSummary{Usd: cost.USD, Status: cost.Status, PricedTokens: cost.PricedTokens, UnpricedTokens: cost.UnpricedTokens}
 }
 
-func attachGroupedCosts(ctx context.Context, db querier, parents []*prosav1.Session) error {
+func attachGroupedCosts(ctx context.Context, db auth.Reader, parents []*prosav1.Session) error {
 	var ids []string
 	costs := make(map[string][]session.CostSummary)
 	for _, parent := range parents {

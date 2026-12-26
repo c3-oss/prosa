@@ -52,14 +52,14 @@ type Config struct {
 	// Env: PROSA_PANEL_COOKIE_KEY.
 	CookieKey string
 
-	// CookieSecure flags the `Secure` cookie attribute. False is OK in
-	// local dev over plain http; turn on in production.
+	// CookieSecure flags the `Secure` cookie attribute. An https://
+	// PublicBaseURL always turns it on.
 	// Env: PROSA_PANEL_COOKIE_SECURE ("true"/"1").
 	CookieSecure bool
 
 	// OwnerEmails are the addresses of the person who runs the server. They
 	// always get in. CSV of lowercase emails.
-	// Env: PROSA_OWNER_EMAILS (default "hi@caian.org").
+	// Env: PROSA_OWNER_EMAILS (required).
 	OwnerEmails []string
 
 	// SignUpOpen lets anyone with a GitHub account make an account and
@@ -84,11 +84,15 @@ func Load() (Config, error) {
 		AdminToken:      os.Getenv("PROSA_ADMIN_TOKEN"),
 		OAuthGHClientID: os.Getenv("PROSA_PANEL_OAUTH_GH_CLIENT_ID"),
 		OAuthGHSecret:   os.Getenv("PROSA_PANEL_OAUTH_GH_SECRET"),
-		PublicBaseURL:   os.Getenv("PROSA_PANEL_PUBLIC_URL"),
+		PublicBaseURL:   strings.TrimSpace(os.Getenv("PROSA_PANEL_PUBLIC_URL")),
 		CookieKey:       os.Getenv("PROSA_PANEL_COOKIE_KEY"),
 		CookieSecure:    parseBool(os.Getenv("PROSA_PANEL_COOKIE_SECURE")),
-		OwnerEmails:     parseEmails(envOr("PROSA_OWNER_EMAILS", "hi@caian.org")),
+		OwnerEmails:     parseEmails(os.Getenv("PROSA_OWNER_EMAILS")),
 		DevLoginEmail:   strings.ToLower(strings.TrimSpace(os.Getenv("PROSA_PANEL_DEV_LOGIN"))),
+	}
+
+	if strings.HasPrefix(strings.ToLower(cfg.PublicBaseURL), "https://") {
+		cfg.CookieSecure = true
 	}
 
 	if cfg.AdminToken == "" {
@@ -105,7 +109,7 @@ func Load() (Config, error) {
 		return Config{}, errors.New("PROSA_PANEL_COOKIE_KEY is required (use `openssl rand -hex 32`)")
 	}
 	if len(cfg.OwnerEmails) == 0 {
-		return Config{}, errors.New("PROSA_OWNER_EMAILS yielded an empty whitelist")
+		return Config{}, errors.New("PROSA_OWNER_EMAILS is required: the email addresses of whoever runs the server, separated by commas")
 	}
 	if cfg.DevLoginEmail == "" {
 		// Only enforce the OAuth creds when no dev-login is configured.
@@ -115,11 +119,11 @@ func Load() (Config, error) {
 	} else {
 		// dev-login mounts an unauthenticated POST /dev-login that hands out
 		// an owner session. Refuse to start if it's combined with secure
-		// cookies or an https address, which strongly correlate with a
-		// production (TLS) deploy — turning an env-var copy-paste slip into a
-		// hard boot failure rather than an internet-exposed auth bypass.
-		if cfg.CookieSecure || strings.HasPrefix(strings.ToLower(cfg.PublicBaseURL), "https:") {
-			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true or PROSA_PANEL_PUBLIC_URL is https (dev-login bypasses authentication; unset it for production)")
+		// cookies, which strongly correlate with a production (TLS) deploy —
+		// turning an env-var copy-paste slip into a hard boot failure rather
+		// than an internet-exposed auth bypass.
+		if cfg.CookieSecure {
+			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_PUBLIC_URL is an https:// address or PROSA_PANEL_COOKIE_SECURE=true (dev-login bypasses authentication; unset it for production)")
 		}
 		if !cfg.IsOwnerEmail(cfg.DevLoginEmail) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)

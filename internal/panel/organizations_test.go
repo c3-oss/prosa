@@ -42,6 +42,8 @@ type people struct {
 	invited  int  // how many more wait for an answer
 	apart    bool // bia no longer reads caio
 	figures  bool // bia sees only the figures of caio
+	founder  bool // ana runs the server too
+	broken   bool // the raw files cannot be read
 	refuse   connect.Code
 	refusal  *prosav1.Refusal // what a refusal says, apart from its values
 	changes  []proto.Message
@@ -68,7 +70,7 @@ func (s *people) Me(_ context.Context, req *connect.Request[prosav1.Organization
 	me := &prosav1.OrganizationsServiceMeResponse{Person: &prosav1.Person{Id: name, Name: name, Role: "member"}, Organization: acme, Organizations: []*prosav1.Organization{acme}, Stamp: name, Connected: true}
 	switch name {
 	case "ana":
-		acme.Role, me.Person.Role = "owner", "owner"
+		acme.Role, me.Person.Role, me.Founder = "owner", "owner", s.founder
 		me.Organizations = append(me.Organizations, other)
 		if req.Header().Get("Prosa-Organization") == "other" {
 			me.Organization = other
@@ -255,7 +257,11 @@ func (s *people) session(_ context.Context, req *connect.Request[prosav1.GetRequ
 	now := timestamppb.New(time.Now().Add(-time.Hour))
 	one := &prosav1.Session{Id: req.Msg.Id, Agent: "codex", PersonId: "ana", StartedAt: now, LastActivityAt: now, Private: true}
 	one.ParentSessionId = map[string]string{"below": "top", "one": "two", "two": "one", "under": "one"}[one.Id]
-	return connect.NewResponse(&prosav1.GetResponse{Session: one, ParentHere: one.Id != "top" && one.Id != "below", BeginsFamily: one.Id != "under"}), nil
+	out := &prosav1.GetResponse{Session: one, ParentHere: one.Id != "top" && one.Id != "below", BeginsFamily: one.Id != "under"}
+	if s.broken {
+		out.RawProblem = &prosav1.StorageProblem{SessionId: one.Id, Kind: "unreadable"}
+	}
+	return connect.NewResponse(out), nil
 }
 
 // newPeople is a panel in front of people, and a browser for each of them.

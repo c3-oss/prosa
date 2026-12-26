@@ -34,7 +34,7 @@ func ResolveProjectScope(ctx context.Context, flags globalFlags, s *store.Store)
 		if err != nil || !m.Found {
 			return scope
 		}
-		return ProjectScope{Scope: render.ScopeScoped, Label: m.HintLabel(), Match: m}
+		return ProjectScope{Scope: render.ScopeScoped, Label: render.Visible(m.HintLabel()), Match: m}
 	}
 }
 

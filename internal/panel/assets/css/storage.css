@@ -1,0 +1,465 @@
+/* Settings, Storage */
+.storage-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 16px;
+  align-items: center;
+}
+
+.storage-state h2 {
+  text-wrap: balance;
+}
+
+/* A path can be longer than the window. */
+.storage-state h2,
+h2:has(+ .storage-way) {
+  overflow-wrap: anywhere;
+}
+
+.storage-state p,
+.storage-lead,
+.storage-do p {
+  max-width: 66ch;
+  color: var(--text-2);
+}
+
+.storage-state ~ * {
+  margin-top: var(--space-5);
+}
+
+.storage-mark {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-box);
+  background: var(--accent);
+  color: var(--bg-elev-1);
+}
+
+.storage-mark.is-good {
+  background: var(--good);
+}
+
+.storage-mark.is-bad {
+  background: var(--bad);
+}
+
+.storage-mark.is-warn {
+  background: color-mix(in oklab, var(--warn) 78%, var(--text-1));
+}
+
+.storage-mark .i {
+  width: 25px;
+  height: 25px;
+}
+
+/* What a person does about it */
+.storage-do {
+  max-width: 620px;
+}
+
+.storage-do p {
+  margin: 2px 0 12px;
+}
+
+.storage-lead {
+  margin: 2px 0 var(--space-4);
+}
+
+h2 + .storage-files {
+  margin-top: var(--space-3);
+}
+
+.storage-files li {
+  display: grid;
+  grid-template-columns: minmax(92px, auto) minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: baseline;
+  padding-block: 10px;
+  border-top: 1px solid var(--divider);
+}
+
+.storage-files li:not(:has(.tag)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.storage-files .tag {
+  justify-self: start;
+}
+
+.storage-files a {
+  color: var(--text-1);
+  font-weight: var(--w-medium);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.storage-files a:hover {
+  text-decoration: underline;
+}
+
+.storage-files small {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.storage-files + .btn-row {
+  margin-top: var(--space-4);
+}
+
+.value-row:has(details[open]) {
+  align-items: start;
+}
+
+.value-row details {
+  margin-top: var(--space-2);
+}
+
+.value-row .storage-files {
+  margin-top: var(--space-2);
+}
+
+.value-end form:has(.btn-danger) {
+  margin-right: 14px;
+}
+
+.setting > .seg,
+.storage-steps .seg {
+  flex-wrap: wrap;
+}
+
+/* A move or a check that runs */
+h2 + .storage-job {
+  margin-top: var(--space-4);
+}
+
+.storage-meter {
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--bg-elev-2);
+}
+
+.storage-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 600ms linear;
+}
+
+.storage-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-numbers span + span {
+  color: var(--text-2);
+}
+
+.storage-job .notice {
+  margin-top: var(--space-3);
+}
+
+.storage-job .btn-row {
+  margin-top: var(--space-4);
+}
+
+/* Change storage: choose */
+.storage-kinds ul {
+  margin: 0 -20px -18px;
+}
+
+.storage-kinds a {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 12px;
+  gap: 1px 14px;
+  align-items: center;
+  padding: 12px 20px;
+  border-top: 1px solid var(--divider);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.storage-kinds a:hover {
+  background: var(--hover);
+}
+
+.storage-kinds a:focus-visible {
+  outline-offset: -2px;
+}
+
+.storage-kinds li:last-child a {
+  border-radius: 0 0 var(--radius-box) var(--radius-box);
+}
+
+.storage-kinds small,
+.storage-end small {
+  display: block;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.storage-kind {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--btn);
+}
+
+.storage-kind .i {
+  width: 20px;
+  height: 20px;
+}
+
+/* Change storage: set up */
+.storage-steps {
+  display: grid;
+  gap: var(--space-5);
+  counter-reset: step;
+}
+
+.storage-steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px 12px;
+  counter-increment: step;
+}
+
+.storage-steps > li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-face);
+  background: var(--btn);
+  font-size: var(--text-sm);
+  font-weight: var(--w-bold);
+}
+
+.storage-steps > li > * {
+  grid-column: 2;
+}
+
+.storage-steps > li > p:first-child {
+  align-self: center;
+}
+
+.copy.is-lines {
+  align-items: start;
+  padding-left: 14px;
+}
+
+.copy.is-lines code {
+  padding-block: 6px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.copy mark {
+  padding-inline: 2px;
+  border-radius: var(--radius-small);
+  background: color-mix(in oklab, var(--warn) 24%, transparent);
+  color: inherit;
+}
+
+.storage-plain,
+.storage-only {
+  margin-top: var(--space-5);
+}
+
+:is(.storage-plain, .storage-only) p {
+  max-width: 66ch;
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.storage-waits {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: baseline;
+}
+
+.storage-waits::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  outline: 4px solid color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+.storage-waits > * {
+  grid-column: 2;
+}
+
+.storage-waits p {
+  color: var(--text-2);
+}
+
+/* Change storage: review */
+.storage-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  margin-block: var(--space-4) var(--space-5);
+}
+
+.storage-ends {
+  display: grid;
+  gap: 10px;
+  align-self: stretch;
+}
+
+.storage-ends:empty {
+  display: none;
+}
+
+.storage-way:has(.storage-ends:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.storage-way > .i {
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+.storage-end {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 14px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elev-2);
+}
+
+.storage-end .storage-kind {
+  background: var(--bg-elev-1);
+}
+
+.storage-good {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: var(--space-4);
+  color: var(--good);
+  font-weight: var(--w-medium);
+}
+
+.storage-testing {
+  color: var(--text-2);
+}
+
+#storage-test .btn-row {
+  margin-top: var(--space-5);
+}
+
+#storage-test .notice + .btn-row {
+  margin-top: var(--space-4);
+}
+
+/* Checks */
+.storage-up {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  text-decoration: none;
+}
+
+.settings-page:has(.storage-up) .settings-back {
+  display: none;
+}
+
+.settings-page .head-action.btn-quiet {
+  margin-right: -14px;
+}
+
+.storage-back {
+  margin-left: -14px;
+}
+
+.sheet > .tick,
+#storage-next:not(:empty) {
+  margin-top: var(--space-3);
+}
+
+#storage-next:empty {
+  display: none;
+}
+
+.page-home [hx-get="/settings/storage/alert"] .notice {
+  margin-bottom: var(--space-4);
+}
+
+.raw-problem {
+  margin-top: var(--space-5);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.raw-toggle .notice {
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 760px) {
+  .head-line:has(+ .stages) {
+    flex-wrap: nowrap;
+  }
+
+  .storage-state {
+    gap: 2px 12px;
+  }
+
+  .storage-mark {
+    width: 40px;
+    height: 40px;
+  }
+
+  .storage-kinds ul {
+    margin: 0 -16px -16px;
+  }
+
+  .storage-kinds a {
+    padding-inline: 16px;
+  }
+
+  .storage-kinds li:last-child a {
+    border-radius: 0;
+  }
+
+  .storage-way {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .storage-steps .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .storage-up {
+    min-height: var(--control);
+    margin-block: -6px 2px;
+  }
+
+  .storage-way > .i {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+
+  .storage-files li:has(.tag) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

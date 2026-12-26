@@ -44,6 +44,24 @@ test-integration:
 test-race:
     go test -race -count=1 ./...
 
+# test the places for raw files against a server of each kind
+test-storage: emulators test-full-disk
+    PROSA_TEST_PG_URL='postgres://prosa:prosa@127.0.0.1:19000/prosa?sslmode=disable' \
+    PROSA_TEST_S3=http://127.0.0.1:19001 PROSA_TEST_AZURE=http://127.0.0.1:19002 \
+    PROSA_TEST_GCS=http://127.0.0.1:19003 \
+    go test -count=1 ./internal/server/rawstore
+
+# start those servers
+emulators:
+    docker compose -p prosa-test -f docker-compose.test.yml up -d --wait
+
+# fill a small disk with raw files
+test-full-disk:
+    @mkdir -p {{ BIN }}
+    CGO_ENABLED=0 go test -c -o {{ BIN }}/rawstore.test ./internal/server/rawstore
+    docker run --rm --tmpfs /small:size=8m,mode=1777 --tmpfs /tmp -e PROSA_TEST_SMALL_DISK=/small \
+        -v "$PWD/{{ BIN }}/rawstore.test:/rawstore.test:ro" postgres:16-alpine /rawstore.test -test.run TestFullDisk -test.v
+
 # coverage profile + per-function totals
 cover:
     go test -coverprofile=coverage.out ./...
@@ -86,8 +104,12 @@ lint-secrets:
 npm-check:
     ./scripts/publish-npm.test.sh
 
+# syntax and documented variables of install.sh
+install-check:
+    ./scripts/install_test.sh
+
 # focused non-Go quality gates
-quality: lint-md lint-links lint-agents lint-secrets npm-check
+quality: lint-md lint-links lint-agents lint-secrets npm-check install-check
 
 # local pre-push hook gate
 hooks-pre-push: quality
@@ -100,6 +122,10 @@ tidy:
 tidy-check:
     go mod tidy
     git diff --exit-code -- go.mod go.sum
+
+# refuse changes to the protocol that break the clients of master
+proto-breaking:
+    buf breaking --against 'https://github.com/c3-oss/prosa.git#branch=master'
 
 # verify generated code is already committed
 gen-check: gen

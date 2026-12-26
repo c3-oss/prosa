@@ -24,8 +24,6 @@ import (
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
 	"github.com/c3-oss/prosa/internal/importers/importpolicy"
 	"github.com/c3-oss/prosa/internal/paths"
-	"github.com/c3-oss/prosa/internal/projectid"
-	"github.com/c3-oss/prosa/internal/rawlock"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/importer"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -138,7 +136,7 @@ func (i *Importer) importStateDB(ctx context.Context, path string, sink importer
 				Skipped:   true,
 			}, nil
 		}
-		if res, ok, err := importpolicy.PreviouslySkippedNoUsage(ctx, sink, synthetic, hash, size); err != nil {
+		if res, ok, err := importpolicy.PreviouslySkipped(ctx, sink, synthetic, hash, size); err != nil {
 			return importer.ImportResult{}, fmt.Errorf("read import skip %s: %w", synthetic, err)
 		} else if ok {
 			return res, nil
@@ -198,27 +196,16 @@ func (i *Importer) importStateDB(ctx context.Context, path string, sink importer
 			}
 			lines = append([]json.RawMessage{usageLine}, lines...)
 		}
-		// With releases the lock before the next row. A defer in this loop
-		// would hold every session until the function returned.
-		err = rawlock.With(row.id, func() error {
-			rawPath, rawHash, rawSize, perr := importerutil.PreserveProjectedJSONL(Name, row.id, sess.StartedAt, lines)
-			if perr != nil {
-				return fmt.Errorf("preserve projected raw %s: %w", row.id, perr)
-			}
-			sess.RawPath = rawPath
-			sess.RawHash = rawHash
-			sess.RawSize = rawSize
-			projectid.Apply(&sess)
-			sess.Kinds = sessionkind.Classify(turns, importerutil.ToolNames(tools))
-			if perr = sink.WriteSession(ctx, sess, tools, turns, hash); perr != nil {
-				return fmt.Errorf("write session %s: %w", row.id, perr)
-			}
-			return nil
-		})
+		sess.Kinds = sessionkind.Classify(turns, importerutil.ToolNames(tools))
+		res, err := importerutil.SaveProjected(ctx, sink, importerutil.Version{
+			Session: sess, Tools: tools, Turns: turns, Hash: hash,
+		}, lines, opts.Overwrite)
 		if err != nil {
 			return importer.ImportResult{}, err
 		}
-		imported++
+		if !res.Skipped {
+			imported++
+		}
 	}
 
 	if err := importer.RecordSkip(ctx, sink, synthetic, hash, importer.SkipReasonStateSeen); err != nil {

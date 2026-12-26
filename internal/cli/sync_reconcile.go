@@ -46,7 +46,7 @@ func reconcileWithServer(
 		return counts, nil
 	}
 
-	serverHas, err := fetchServerManifest(ctx, push)
+	serverHas, err := fetchServerManifest(ctx, push, false)
 	if err != nil {
 		return counts, err
 	}
@@ -129,7 +129,7 @@ func reconcileWithServer(
 		switch outcome {
 		case pushImported:
 			counts.sent++
-		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
 			counts.skipped++
 		case pushSkippedElsewhere:
 			counts.elsewhere++
@@ -174,7 +174,7 @@ func markTaken(ctx context.Context, push *pusher, local []store.ManifestRow, ser
 		resp, err := push.client.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{AskIds: ids}))
 		if err != nil {
 			if isRemoteUnavailable(err) {
-				push.markRemoteUnavailable()
+				push.markRemoteUnavailable(err)
 			}
 			return fmt.Errorf("manifest rpc: %w", err)
 		}
@@ -187,7 +187,7 @@ func markTaken(ctx context.Context, push *pusher, local []store.ManifestRow, ser
 	return nil
 }
 
-func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverManifestRow, error) {
+func fetchServerManifest(ctx context.Context, push *pusher, onlyCompares bool) (map[string]serverManifestRow, error) {
 	out := map[string]serverManifestRow{}
 	after := ""
 	for {
@@ -195,12 +195,13 @@ func fetchServerManifest(ctx context.Context, push *pusher) (map[string]serverMa
 			return nil, ctx.Err()
 		}
 		resp, err := push.client.Manifest(ctx, connect.NewRequest(&prosav1.ManifestRequest{
-			AfterId: after,
-			Limit:   1000,
+			AfterId:      after,
+			Limit:        1000,
+			OnlyCompares: onlyCompares,
 		}))
 		if err != nil {
 			if isRemoteUnavailable(err) {
-				push.markRemoteUnavailable()
+				push.markRemoteUnavailable(err)
 				return nil, fmt.Errorf("manifest rpc: %w", err)
 			}
 			return nil, fmt.Errorf("manifest rpc: %w", err)
@@ -234,6 +235,7 @@ func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *push
 			logger = push.log()
 		}
 		logger.Warn("reconcile failed", "err", err)
+		counts.reconcileErr = err
 	}
 	if push != nil && push.remoteUnavailable {
 		counts.recordRemoteUnavailable(push)

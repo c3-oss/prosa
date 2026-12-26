@@ -3,6 +3,7 @@ syntax = "proto3";
 package prosa.v1;
 
 import "google/protobuf/timestamp.proto";
+import "prosa/v1/storage.proto";
 
 option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
 
@@ -42,6 +43,10 @@ service SessionsService {
   // window. The panel's side panel uses it to render the JSONL body
   // incrementally without loading the whole object into memory.
   rpc GetRaw(GetRawRequest) returns (GetRawResponse);
+
+  // ConfirmRaw reads the raw file of a session whole and compares it with a hash.
+  // Clients call it right before they delete their own copy.
+  rpc ConfirmRaw(ConfirmRawRequest) returns (ConfirmRawResponse);
 
   // ListChildren returns every session whose parent_session_id matches
   // the requested id. Used by the panel to surface "Ran N agents"
@@ -88,7 +93,8 @@ message Session {
   string model = 10;
   string raw_hash = 11;
   int64 raw_size = 12;
-  // Populated on List/Get/Search responses; ignored on Push.
+  // Populated on List/Get/Search responses; ignored on Push. Where the storage is
+  // stands before the name of the file only for the owner of the server.
   string raw_uri = 13;
   TokenUsage usage = 14;
   // parent_session_id is set on subagent/spawned sessions. Claude
@@ -203,8 +209,11 @@ message PushResponse {
   // True when the caller's raw_hash already matched the recorded
   // sync_state — server did nothing.
   bool skipped = 1;
-  // s3:// URI of where the raw lives now; useful for debugging.
+  // The raw file, as in Session.raw_uri; useful for debugging.
   string raw_uri = 2;
+  // The server keeps a later version of this session, from another device,
+  // and took nothing from this push. skipped is true too.
+  bool outdated = 3;
 }
 
 message PushChunkResponse {
@@ -213,8 +222,10 @@ message PushChunkResponse {
   bool skipped = 1;
   // True when a non-final chunk was accepted and staged server-side.
   bool accepted = 2;
-  // s3:// URI of where the raw lives now; useful for debugging.
+  // The raw file, as in Session.raw_uri; useful for debugging.
   string raw_uri = 3;
+  // As in PushResponse.
+  bool outdated = 4;
 }
 
 // ListRequest mirrors internal/store/SessionFilter. Time bounds are
@@ -228,7 +239,10 @@ message ListRequest {
   string project_marker = 6;
   string agent = 7;
   string device_name = 8;      // matches sessions.device_id or devices.friendly_name
-  int32 limit = 9;             // default 200, no maximum
+  // limit is the most sessions that come back: 200 when it is 0, and never more
+  // than 1000. total_count says whether there are others. after_id asks for the
+  // next ones, or offset with a query or in another order.
+  int32 limit = 9;
   // device_names is the panel-side multi-select equivalent of
   // device_name. When non-empty, the server matches any device whose
   // id or friendly_name is in the list (device_name is ignored).
@@ -238,7 +252,8 @@ message ListRequest {
   // a sort_by, the best matches come first.
   string query = 11;
   // offset is the 0-based row offset for paged reads. Clamped to >= 0
-  // by the server. Pair with limit for page-N navigation.
+  // by the server. Pair with limit for page-N navigation. A push between two
+  // reads moves the rows, so a session can be on both pages or on neither.
   int32 offset = 12;
   // sort_by selects the column. Allowed values: "" (default,
   // started_at), "started_at", "total_tokens", "agent", "project",
@@ -333,6 +348,8 @@ message GetResponse {
   // begins_family means that nothing of the same person here started it, or that
   // it leads back to itself. Only you is set on those, and covers what is below.
   bool begins_family = 7;
+  // What is wrong with the raw file, if a check found something.
+  StorageProblem raw_problem = 8;
 }
 
 message SearchRequest {
@@ -343,7 +360,7 @@ message SearchRequest {
   string project_marker = 5;
   string agent = 6;
   string device_name = 7;
-  int32 limit = 8;
+  int32 limit = 8; // hits: 20 when it is 0, and never more than 200
   // device_names is the panel-side multi-select equivalent of
   // device_name. When non-empty, the server matches any device whose
   // id or friendly_name is in the list (device_name is ignored).
@@ -396,6 +413,8 @@ message ManifestRequest {
   // Up to 5000 sessions of this computer that no page named. Instead of a page,
   // the answer then has those that are here from another login, as elsewhere.
   repeated string ask_ids = 3;
+  // The caller only compares and sends nothing after this, as "prosa prune" does.
+  bool only_compares = 4;
 }
 
 // An entry with elsewhere set has only an ID.
@@ -413,6 +432,16 @@ message ManifestResponse {
   repeated ManifestEntry entries = 1;
   // Empty when the caller has paged through every row.
   string next_after_id = 2;
+}
+
+message ConfirmRawRequest {
+  string id = 1;
+  string raw_hash = 2;
+}
+
+message ConfirmRawResponse {
+  // The server has this file and it is whole.
+  bool held = 1;
 }
 
 message GetRawRequest {

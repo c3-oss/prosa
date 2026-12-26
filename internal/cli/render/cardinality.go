@@ -35,7 +35,7 @@ func ResolveSlots(items []TimelineItem, layout TimelineLayout) (RowSlots, Unifor
 	projects := map[string]string{}
 	ambiguous := map[string]bool{}
 	for _, it := range items {
-		s := it.Session
+		s := visibleSession(it.Session)
 		devices[s.DeviceID] = struct{}{}
 		label := projectLabel(s)
 		path := pathOnlyProject(s)
@@ -54,10 +54,11 @@ func ResolveSlots(items []TimelineItem, layout TimelineLayout) (RowSlots, Unifor
 	}
 	uniform := UniformValues{}
 	if len(items) > 0 {
+		first := visibleSession(items[0].Session)
 		if len(devices) == 1 {
-			uniform.DeviceID = items[0].Session.DeviceID
+			uniform.DeviceID = first.DeviceID
 		}
-		if label := projectLabel(items[0].Session); len(projects) == 1 && !ambiguous[label] && label != unscopedProjectLabel {
+		if label := projectLabel(first); len(projects) == 1 && !ambiguous[label] && label != unscopedProjectLabel {
 			uniform.Project = label
 		}
 	}

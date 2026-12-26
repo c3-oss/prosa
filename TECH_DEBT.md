@@ -33,7 +33,7 @@ too.
 This bit us during the first full validation of Group B: 2 of the
 2 814 real sessions on the dev machine had assistant turns above the
 ceiling (one 5.5 MiB tool output, one 1.3 MiB paste-in), and their
-Push failed mid-transaction. The S3 raw upload succeeded, but the
+Push failed mid-transaction. The raw upload succeeded, but the
 Postgres metadata tx rolled back. The reconcile diffed and re-tried
 forever.
 

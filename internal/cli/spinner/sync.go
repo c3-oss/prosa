@@ -326,7 +326,7 @@ func (m model) View() string {
 			"%s        %s · %s\n",
 			styleBanner.Render("current"),
 			styleAgent.Render(m.active.Agent),
-			styleBanner.Render(shortPath(m.active.Path)),
+			styleBanner.Render(shortPath(render.Visible(m.active.Path))),
 		)
 	}
 
@@ -343,9 +343,9 @@ func (m model) View() string {
 			&b,
 			"  %s       %s\n",
 			styleAgent.Render(e.agent),
-			styleBanner.Render(shortPath(e.path)),
+			styleBanner.Render(shortPath(render.Visible(e.path))),
 		)
-		fmt.Fprintf(&b, "               %s\n", styleErr.Render(truncateWidth(e.msg, m.errMsgBudget())))
+		fmt.Fprintf(&b, "               %s\n", styleErr.Render(truncateWidth(render.Visible(e.msg), m.errMsgBudget())))
 	}
 
 	return b.String()

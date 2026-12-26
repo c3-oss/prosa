@@ -105,6 +105,31 @@ func TestSearchReturnsParentSessionID(t *testing.T) {
 	require.Equal(t, parent, *hits[0].Session.ParentSessionID)
 }
 
+func TestSearchReturnsWhatTheTimelineShows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "store.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	now := time.Now().UTC().Truncate(time.Second)
+
+	require.NoError(t, s.WriteSession(ctx, session.Session{
+		ID: "one", Agent: "codex", DeviceID: "local", StartedAt: now, LastActivityAt: now,
+		RawPath: "/tmp/one.jsonl", RawHash: "h", RawSize: 1, Kinds: []string{"goal"},
+	}, nil, []session.Turn{{Role: "user", Content: "a needle", Timestamp: now}}, "h"))
+	_, err = s.MarkPruned(ctx, "one", "h")
+	require.NoError(t, err)
+
+	window := SessionFilter{Since: now.Add(-time.Hour), Until: now.Add(time.Hour)}
+	hits, err := s.Search(ctx, "needle", window, 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.NotNil(t, hits[0].Session.PrunedAt)
+	list, err := s.ListSessions(ctx, window)
+	require.NoError(t, err)
+	require.Equal(t, list[0], hits[0].Session)
+}
+
 func TestSearchNoMatches(t *testing.T) {
 	t.Parallel()
 	ctx, s, now := seedSearchStore(t)

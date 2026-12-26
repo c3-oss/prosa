@@ -358,7 +358,7 @@ func TestSettingsAreForWhoMaySeeThem(t *testing.T) {
 	owner := func(r *http.Request) { r.AddCookie(issueTestSessionCookie(t, p)) }
 	for _, group := range settingsGroups() {
 		for _, entry := range group.Entries {
-			if entry.Shown != nil { // of an organization, and this server has none
+			if entry.Shown != nil && entry.ID != "storage" { // of an organization, and this server has none
 				require.Equal(t, http.StatusNotFound, ask(t, p, http.MethodGet, "/settings/"+entry.ID, nil, owner).Code, entry.ID)
 				continue
 			}

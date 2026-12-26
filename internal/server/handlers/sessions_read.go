@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"connectrpc.com/connect"
@@ -61,6 +62,17 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 	if err != nil {
 		return nil, asConnect(err)
 	}
+	hidePlace(auth.CallerFrom(ctx), out.Session)
+	trouble, err := h.Raw.Trouble(ctx, req.Msg.Id)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if trouble != nil {
+		out.RawProblem = problemProto(*trouble)
+		if !auth.CallerFrom(ctx).Founder { // where it is concerns who runs the server
+			out.RawProblem = &prosav1.StorageProblem{SessionId: trouble.SessionID, Kind: trouble.Kind, AcceptedAt: whenProto(trouble.Accepted)}
+		}
+	}
 	return connect.NewResponse(out), nil
 }
 
@@ -77,9 +89,13 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 		return h.takenByOthers(ctx, caller, req.Msg.AskIds)
 	}
 
+	held, err := h.Raw.Held(ctx, h.Pool)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	rows, err := h.Pool.Query(
 		ctx, `
-		SELECT s.id,
+		SELECT s.id, s.raw_uri,
 		       COALESCE(ss.last_hash, ''),
 		       COALESCE(ss.last_synced_at, to_timestamp(0)),
 		       COALESCE(ss.projection_version, 0),
@@ -99,16 +115,23 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	}
 	defer rows.Close()
 
+	var lacking []string // the sessions whose files the device hears to send again
 	out := &prosav1.ManifestResponse{}
 	for rows.Next() {
 		var (
-			id, hash string
-			synced   time.Time
-			version  int32
-			away     bool
+			id, uri, hash string
+			synced        time.Time
+			version       int32
+			away          bool
 		)
-		if err := rows.Scan(&id, &hash, &synced, &version, &away); err != nil {
+		if err := rows.Scan(&id, &uri, &hash, &synced, &version, &away); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if !held(uri) {
+			hash = "" // the device keeps its copy, and sends it again
+		}
+		if hash == "" && !away { // one that is elsewhere is not asked for
+			lacking = append(lacking, id)
 		}
 		out.Entries = append(out.Entries, &prosav1.ManifestEntry{
 			Id:                id,
@@ -125,6 +148,11 @@ func (h *SessionsHandler) Manifest(ctx context.Context, req *connect.Request[pro
 	// to limit; if the caller got fewer rows, they've reached the end.
 	if int32(len(out.Entries)) == limit && len(out.Entries) > 0 {
 		out.NextAfterId = out.Entries[len(out.Entries)-1].Id
+	}
+	if !req.Msg.OnlyCompares {
+		if err := h.Raw.Tell(ctx, lacking); err != nil {
+			slog.WarnContext(ctx, "manifest: not noted what the device was told", "device", caller.Device, "err", err)
+		}
 	}
 	return connect.NewResponse(out), nil
 }
@@ -189,10 +217,11 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, asConnect(err)
 	}
+	hidePlace(auth.CallerFrom(ctx), out.Sessions...)
 	return connect.NewResponse(out), nil
 }
 
-func attachChildCounts(ctx context.Context, db querier, parents []*prosav1.Session) error {
+func attachChildCounts(ctx context.Context, db auth.Reader, parents []*prosav1.Session) error {
 	if len(parents) == 0 {
 		return nil
 	}
@@ -226,7 +255,7 @@ func attachChildCounts(ctx context.Context, db querier, parents []*prosav1.Sessi
 // attachSessionKinds batch-loads session_kinds for every session in the
 // slice and assigns them onto Session.Kinds. One query (no per-row N+1);
 // a no-op for an empty slice.
-func attachSessionKinds(ctx context.Context, db querier, sessions []*prosav1.Session) error {
+func attachSessionKinds(ctx context.Context, db auth.Reader, sessions []*prosav1.Session) error {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -290,7 +319,7 @@ func (w turnWindow) resolve() (offset, limit int64, all bool) {
 // selectTurnCounts returns the session's full turn count alongside the
 // conversational subset (kind not in tool_result/operational — the
 // panel's "turns" KPI definition).
-func selectTurnCounts(ctx context.Context, db querier, sessionID string) (total, messages int64, err error) {
+func selectTurnCounts(ctx context.Context, db auth.Reader, sessionID string) (total, messages int64, err error) {
 	err = db.QueryRow(
 		ctx,
 		`SELECT COUNT(*), COUNT(*) FILTER (WHERE kind NOT IN ('tool_result', 'operational'))
@@ -300,7 +329,7 @@ func selectTurnCounts(ctx context.Context, db querier, sessionID string) (total,
 	return total, messages, err
 }
 
-func selectTurns(ctx context.Context, db querier, sessionID string, window turnWindow) ([]*prosav1.Turn, error) {
+func selectTurns(ctx context.Context, db auth.Reader, sessionID string, window turnWindow) ([]*prosav1.Turn, error) {
 	q := `SELECT role, content, ts, kind, tool_name FROM turns WHERE session_id = $1 ORDER BY ts ASC, id ASC`
 	args := []any{sessionID}
 	if offset, limit, all := window.resolve(); !all {
@@ -336,7 +365,7 @@ func selectTurns(ctx context.Context, db querier, sessionID string, window turnW
 	return out, rows.Err()
 }
 
-func selectTools(ctx context.Context, db querier, sessionID string) ([]*prosav1.ToolUsage, error) {
+func selectTools(ctx context.Context, db auth.Reader, sessionID string) ([]*prosav1.ToolUsage, error) {
 	rows, err := db.Query(
 		ctx,
 		`SELECT name, count FROM session_tools WHERE session_id = $1 ORDER BY count DESC, name ASC`,

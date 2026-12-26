@@ -37,7 +37,12 @@ type fakeSessionsClient struct {
 	pushCalls     int
 	pushErr       error
 	pushSkippedID map[string]bool // sessions for which Push returns Skipped=true
+	pushOutdated  bool            // every Push finds a later version on the server
 	pushRawURI    string          // raw_uri returned on every Push response
+}
+
+func (f *fakeSessionsClient) ConfirmRaw(context.Context, *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: true}), nil
 }
 
 func (f *fakeSessionsClient) Push(_ context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
@@ -46,8 +51,8 @@ func (f *fakeSessionsClient) Push(_ context.Context, req *connect.Request[prosav
 		return nil, f.pushErr
 	}
 	f.pushed = append(f.pushed, req.Msg)
-	skipped := req.Msg.Session != nil && f.pushSkippedID[req.Msg.Session.Id]
-	return connect.NewResponse(&prosav1.PushResponse{Skipped: skipped, RawUri: f.pushRawURI}), nil
+	skipped := f.pushOutdated || (req.Msg.Session != nil && f.pushSkippedID[req.Msg.Session.Id])
+	return connect.NewResponse(&prosav1.PushResponse{Skipped: skipped, Outdated: f.pushOutdated, RawUri: f.pushRawURI}), nil
 }
 
 func (f *fakeSessionsClient) PushChunk(_ context.Context, _ *connect.Request[prosav1.PushChunkRequest]) (*connect.Response[prosav1.PushChunkResponse], error) {

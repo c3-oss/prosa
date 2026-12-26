@@ -488,29 +488,50 @@ func TestSearchGivesTheKindsOfNow(t *testing.T) {
 	}
 }
 
-// One answer has them all, so that a push does not come between two.
-func TestSearchReadsEveryMatchAtOnce(t *testing.T) {
+// A push between two pages moves the matches, and an older server sends fewer at once.
+func TestSearchReadsPageByPage(t *testing.T) {
 	noon := calTime("2026-05-20", "12:00")
 	setNow(t, noon.Add(6*time.Hour))
 	server := &fakeServer{}
 	p := newPanelWithFakes(t, server, fakeAnalyticsService{})
+	var all []string
 	for i := range sessionsListBatch + 1 {
-		server.push(fmt.Sprintf("s%04d", i), "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
+		all = append(all, fmt.Sprintf("s%04d", i))
+		server.push(all[i], "", testRocket, noon.Add(-time.Duration(i)*time.Second), 1)
 	}
-	asked := 0
-	server.reading = func(req *prosav1.ListRequest) {
-		if req.Query != "" {
-			asked++
+	search := func() (ids []string) {
+		found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
+		require.NoError(t, err)
+		for _, f := range found {
+			ids = append(ids, f.ID)
 		}
+		return ids
 	}
-	require.Contains(t, getPage(t, p, "/sessions?last=7d&q=prompt"), "<h1>1,001 matches for “prompt”</h1>")
-	require.Equal(t, 1, asked)
-
+	var once sync.Once
+	server.reading = func(*prosav1.ListRequest) {
+		once.Do(func() { server.push("new", "", testRocket, noon.Add(time.Minute), 1) })
+	}
+	require.Equal(t, all, search())
+	all = append([]string{"new"}, all...)
+	require.Equal(t, all, search())
 	server.most = 200
-	rec := httptest.NewRecorder()
-	p.handleSessions(rec, httptest.NewRequest(http.MethodGet, "/sessions?last=7d&q=prompt", nil))
-	require.Equal(t, http.StatusBadGateway, rec.Code)
-	require.Contains(t, rec.Body.String(), "the server sent 200 of 1001 matches")
+	require.Equal(t, all, search())
+	require.Contains(t, getPage(t, p, "/sessions?last=7d&q=prompt"), "<h1>1,002 matches for “prompt”</h1>")
+}
+
+func TestIndexReadsAServerThatSendsFewerAtOnce(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for _, old := range []bool{false, true} {
+		server := &fakeServer{most: 200, old: old}
+		const count = 3*sessionsListBatch + 7
+		for i := range count {
+			server.push(fmt.Sprintf("s%05d", i), "", testRocket, at.Add(-time.Duration(i)*time.Second), 1)
+		}
+		held, err := newSessionIndex(server.client(t)).Read(t.Context(), at.AddDate(0, 0, -1))
+		require.NoError(t, err)
+		require.Equal(t, count, len(held.facts))
+	}
 }
 
 // The list may be older than the family.

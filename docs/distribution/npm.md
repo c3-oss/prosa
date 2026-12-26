@@ -97,8 +97,9 @@ Key behaviors:
 
 ## Publishing pipeline
 
-Lives in `scripts/publish-npm.sh`. Runs from `.github/workflows/release.yml`
-after GoReleaser finishes producing artifacts in `dist/`.
+Lives in `scripts/publish-npm.sh`. Runs in the job `npm` of
+`.github/workflows/release.yml`, after `scripts/fetch-cli.sh` has downloaded the
+signed CLI of the GitHub Release into `dist/`.
 
 ```
 1. read GITHUB_REF_NAME (e.g. "v0.15.2"), strip leading "v" → "0.15.2"
@@ -110,8 +111,9 @@ after GoReleaser finishes producing artifacts in `dist/`.
 5. verify all five package.json versions match and each declares
    repository.url = git+https://github.com/c3-oss/prosa.git (abort if not)
 6. cd into each sub-package and
-   `npm publish --access public --provenance --tag <dist-tag>`
-7. cd into the main package and run the same command
+   `npm publish --access public --provenance --tag <dist-tag>`,
+   unless npm already has this version
+7. do the same in the main package
 ```
 
 The dist-tag is `latest`, or `next` for a pre-release such as `1.0.0-rc.1`.

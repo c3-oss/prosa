@@ -21,6 +21,7 @@ type Clients struct {
 	Analytics     prosav1connect.AnalyticsServiceClient
 	Preferences   prosav1connect.PreferencesServiceClient
 	Organizations prosav1connect.OrganizationsServiceClient
+	Storage       prosav1connect.StorageServiceClient
 }
 
 // New builds a Clients tied to serverURL, attaching the admin token on
@@ -41,6 +42,7 @@ func New(serverURL, adminToken string) *Clients {
 		Analytics:     prosav1connect.NewAnalyticsServiceClient(hc, serverURL, about),
 		Preferences:   prosav1connect.NewPreferencesServiceClient(hc, serverURL),
 		Organizations: prosav1connect.NewOrganizationsServiceClient(hc, serverURL),
+		Storage:       prosav1connect.NewStorageServiceClient(hc, serverURL),
 	}
 }
 

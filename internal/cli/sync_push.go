@@ -31,6 +31,7 @@ type pusher struct {
 	store             *store.Store
 	server            string
 	remoteUnavailable bool
+	remoteReason      string // what the server said, when it answered
 
 	// logger is scoped per pusher so the TTY path can silence reconcile
 	// chatter without touching the process-global slog default. nil → slog.Default().
@@ -75,6 +76,7 @@ const (
 	pushSkippedNoUsage
 	pushSkippedPruned
 	pushSkippedElsewhere // it is on the server under another login
+	pushSkippedOutdated
 )
 
 const (
@@ -137,7 +139,7 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 	resp, err := p.client.Push(ctx, connect.NewRequest(req))
 	if err != nil {
 		if isRemoteUnavailable(err) {
-			p.markRemoteUnavailable()
+			p.markRemoteUnavailable(err)
 			return pushSkippedRemoteUnavailable, nil
 		}
 		if connect.CodeOf(err) == connect.CodeAlreadyExists {
@@ -147,6 +149,9 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 			return p.pushSessionChunked(ctx, sess, turns, tools, rawPath)
 		}
 		return pushFailed, fmt.Errorf("push rpc: %w", err)
+	}
+	if resp.Msg.Outdated {
+		return p.outdated(ctx, sess), nil
 	}
 	p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 	if resp.Msg.Skipped {
@@ -162,6 +167,15 @@ func (p *pusher) recordPushed(ctx context.Context, sessionID, rawHash, rawURI st
 	if err := p.store.RecordPushed(ctx, sessionID, rawHash, rawURI); err != nil {
 		p.log().WarnContext(ctx, "record pushed state", "session", sessionID, "err", err)
 	}
+}
+
+// outdated notes that the server has another version, so that nothing counts this one as
+// safe to prune.
+func (p *pusher) outdated(ctx context.Context, sess session.Session) pushOutcome {
+	if err := p.store.ForgetPushed(ctx, sess.ID, sess.RawHash); err != nil {
+		p.log().WarnContext(ctx, "forget pushed state", "session", sess.ID, "err", err)
+	}
+	return pushSkippedOutdated
 }
 
 func shouldChunkPush(rawSize int64) bool {
@@ -201,6 +215,9 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 		resp, err := p.client.PushChunk(ctx, connect.NewRequest(req))
 		if err != nil {
 			return p.pushChunkError(err)
+		}
+		if resp.Msg.Outdated {
+			return p.outdated(ctx, sess), nil
 		}
 		p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 		if resp.Msg.Skipped {
@@ -247,6 +264,9 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 		if err != nil {
 			return p.pushChunkError(fmt.Errorf("send raw chunk %d at offset %d: %w", chunkIndex, offset, err))
 		}
+		if resp.Msg.Outdated {
+			return p.outdated(ctx, sess), nil
+		}
 		lastRawURI = resp.Msg.RawUri
 		if resp.Msg.Skipped {
 			p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
@@ -281,7 +301,7 @@ func validatePushChunkSize(req *prosav1.PushChunkRequest) error {
 
 func (p *pusher) pushChunkError(err error) (pushOutcome, error) {
 	if isRemoteUnavailable(err) {
-		p.markRemoteUnavailable()
+		p.markRemoteUnavailable(err)
 		return pushSkippedRemoteUnavailable, nil
 	}
 	if connect.CodeOf(err) == connect.CodeAlreadyExists {
@@ -341,11 +361,17 @@ func isRemoteUnavailable(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-func (p *pusher) markRemoteUnavailable() {
+// markRemoteUnavailable keeps the reason when it came from the server itself,
+// for example that the disk with the raw files is full.
+func (p *pusher) markRemoteUnavailable(err error) {
 	if p == nil || p.remoteUnavailable {
 		return
 	}
 	p.remoteUnavailable = true
+	var said *connect.Error
+	if connect.IsWireError(err) && errors.As(err, &said) {
+		p.remoteReason = said.Message()
+	}
 }
 
 func sessionToProto(s session.Session) *prosav1.Session {
@@ -467,7 +493,7 @@ func wireText(s string) string {
 // skip reason cannot be counted as a send in only one of them.
 func pushCountsAsSkipped(outcome pushOutcome) bool {
 	switch outcome {
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned, pushSkippedElsewhere:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned, pushSkippedElsewhere, pushSkippedOutdated:
 		return true
 	default:
 		return false
@@ -486,6 +512,8 @@ func logPush(sessionID string, outcome pushOutcome, err error) {
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "pruned")
 	case pushSkippedElsewhere:
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "another_login")
+	case pushSkippedOutdated:
+		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "outdated")
 	case pushFailed:
 		slog.Warn("push failed", "session", sessionID, "err", err)
 	}

@@ -45,20 +45,20 @@ values.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PROSA_VERSION` | `latest` | Pin to a specific tag, e.g. `v0.15.2`. Strips the leading `v` for filename matching. |
+| `PROSA_VERSION` | `latest` | Pin to a specific tag, e.g. `v0.35.1`. Strips the leading `v` for filename matching. |
 | `INSTALL_DIR` | `$HOME/.local/bin` | Destination directory. Created if missing. |
 | `INSTALL_BINS` | `"prosa"` | Space-separated. Pass `"prosa prosa-server prosa-panel"` to install all three. |
 
-Examples:
+The variables belong to `sh`, which runs the installer, so they stand after the pipe
+and, with `sudo`, after `sudo`. `scripts/install_test.sh` checks the examples.
 
 ```sh
-# pin to v0.15.2
-PROSA_VERSION=v0.15.2 \
-  curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
+# pin to v0.35.1
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | PROSA_VERSION=v0.35.1 sh
 
 # install all three binaries to /usr/local/bin (needs sudo for that path)
-INSTALL_DIR=/usr/local/bin INSTALL_BINS="prosa prosa-server prosa-panel" \
-  curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sudo -E sh
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh \
+  | sudo INSTALL_DIR=/usr/local/bin INSTALL_BINS="prosa prosa-server prosa-panel" sh
 ```
 
 ## Source-of-truth contract
@@ -118,9 +118,10 @@ A representative session looks like:
 
 ```sh
 shellcheck install.sh
-INSTALL_DIR=$(mktemp -d) sh install.sh
-ls -la $INSTALL_DIR
-$INSTALL_DIR/prosa --version
+dir=$(mktemp -d)
+INSTALL_DIR=$dir sh install.sh
+ls -la "$dir"
+"$dir/prosa" --version
 ```
 
 ## Uninstall
