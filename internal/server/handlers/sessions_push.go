@@ -230,15 +230,17 @@ const (
 
 // compare tells what a push of sess would bring. A device may replace its own version
 // with any other, but that of another device only with a later one: the other device may
-// have pruned its file since.
+// have pruned its file since. The same bytes repair a file, and once the owner has accepted
+// that it is lost, any version is better than none.
 func (h *SessionsHandler) compare(ctx context.Context, q queries, sess *prosav1.Session) (standing, error) {
 	var hash, uri string
 	var version int32
 	var replaces bool
 	err := q.QueryRow(ctx, `SELECT y.last_hash, y.projection_version, s.raw_uri,
-			s.device_id = $2 OR (s.last_activity_at, s.raw_size) < ($3::timestamptz, $4::bigint)
+			s.device_id = $2 OR s.raw_hash = $3 OR (s.last_activity_at, s.raw_size) < ($4::timestamptz, $5::bigint)
+			OR EXISTS (SELECT 1 FROM storage_problems p WHERE p.session_id = s.id AND p.accepted_at IS NOT NULL)
 		FROM sync_state y JOIN sessions s ON s.id = y.session_id WHERE y.session_id = $1`,
-		sess.Id, sess.DeviceId, tsToTime(sess.LastActivityAt), sess.RawSize).
+		sess.Id, sess.DeviceId, sess.RawHash, tsToTime(sess.LastActivityAt), sess.RawSize).
 		Scan(&hash, &version, &uri, &replaces)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return wanted, nil
@@ -246,22 +248,20 @@ func (h *SessionsHandler) compare(ctx context.Context, q queries, sess *prosav1.
 	if err != nil {
 		return wanted, fmt.Errorf("read sync_state: %w", err)
 	}
-	same := hash == sess.RawHash
-	if (same && version < sess.ProjectionVersion) || (!same && replaces) {
-		return wanted, nil
-	}
-	// hash is empty when the file has a problem. Any version is better than none.
-	held, err := h.Raw.Held(ctx, q)
-	switch {
-	case err != nil:
-		return wanted, err
-	case hash == "" || !held(uri):
-		return wanted, nil
-	case same:
-		return current, nil
-	default:
+	if hash != sess.RawHash {
+		if replaces {
+			return wanted, nil
+		}
 		return outdated, nil
 	}
+	if version < sess.ProjectionVersion {
+		return wanted, nil
+	}
+	held, err := h.Raw.Held(ctx, q)
+	if err != nil || !held(uri) {
+		return wanted, err
+	}
+	return current, nil
 }
 
 func pushChunkTempPath(deviceID string, sess *prosav1.Session) string {
@@ -473,8 +473,10 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeAborted, errMoved)
 	}
 
+	// What another device sent may hold turns that this version lacks, so it stays as an old copy.
+	apart := old.device != deviceID && old.hash != sess.RawHash
 	if old.uri != "" { // written down with the change, so that it is found whatever comes next
-		if err := noteCopy(ctx, tx, sess.Id, old); err != nil {
+		if err := noteCopy(ctx, tx, sess.Id, old, apart); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
@@ -483,9 +485,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	if err := tx.Commit(ctx); err != nil && !h.isNamed(ctx, sess.Id, uri) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	// What another device sent may hold turns that this version lacks, so it stays as an old
-	// copy. A server of an earlier version may be writing to the key it has for the session.
-	apart := old.device != deviceID && old.hash != sess.RawHash
+	// A server of an earlier version may be writing to the key it has for the session.
 	if !apart && strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
 		unnamed = old.uri
 	}
@@ -525,9 +525,9 @@ func (h *SessionsHandler) removeRaw(ctx context.Context, id, uri string) {
 
 // noteCopy writes down the file that a push replaces. An older note is of what a server of an
 // earlier version had under the same key.
-func noteCopy(ctx context.Context, tx pgx.Tx, id string, file rawFile) error {
-	_, err := tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (uri) DO UPDATE SET raw_hash = EXCLUDED.raw_hash, size = EXCLUDED.size, copied_at = EXCLUDED.copied_at`, file.uri, id, file.hash, file.stored)
+func noteCopy(ctx context.Context, tx pgx.Tx, id string, file rawFile, apart bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO storage_copies(uri, session_id, raw_hash, size, apart) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (uri) DO UPDATE SET raw_hash = EXCLUDED.raw_hash, size = EXCLUDED.size, copied_at = EXCLUDED.copied_at, apart = EXCLUDED.apart`, file.uri, id, file.hash, file.stored, apart)
 	if err != nil {
 		return fmt.Errorf("note the old copy %s: %w", file.uri, err)
 	}
@@ -574,6 +574,8 @@ func validatePushedAgent(agent string) error {
 	}
 }
 
+// upsertSession leaves a session with the device that sent its bytes first. Another one that
+// has the same bytes brings only a newer projection.
 func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored int64) error {
 	_, err := tx.Exec(
 		ctx, `
@@ -584,7 +586,7 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored in
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
-			device_id         = EXCLUDED.device_id,
+			device_id         = CASE sessions.raw_hash WHEN EXCLUDED.raw_hash THEN sessions.device_id ELSE EXCLUDED.device_id END,
 			project_path      = EXCLUDED.project_path,
 			project_remote    = EXCLUDED.project_remote,
 			project_marker    = EXCLUDED.project_marker,
@@ -596,7 +598,8 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored in
 			raw_hash          = EXCLUDED.raw_hash,
 			raw_size          = EXCLUDED.raw_size,
 			parent_session_id = EXCLUDED.parent_session_id,
-			profile           = EXCLUDED.profile,
+			profile           = CASE WHEN sessions.raw_hash = EXCLUDED.raw_hash AND sessions.device_id <> EXCLUDED.device_id
+			                         THEN sessions.profile ELSE EXCLUDED.profile END,
 			request_coverage  = EXCLUDED.request_coverage,
 			projection_version = EXCLUDED.projection_version,
 			raw_stored        = EXCLUDED.raw_stored

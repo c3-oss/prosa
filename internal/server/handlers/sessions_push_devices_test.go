@@ -81,6 +81,9 @@ func TestALaterVersionFromAnotherDeviceKeepsTheOneBefore(t *testing.T) {
 	require.Equal(t, "one 2 three", p.raw())
 	require.ElementsMatch(t, []string{"one two", "one 2 three"}, p.fake.bodies())
 	require.Equal(t, []string{sha256Hex([]byte("one two")) + " 7"}, p.noted())
+	var apart bool
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT apart FROM storage_copies`).Scan(&apart))
+	require.True(t, apart)
 
 	require.True(t, p.from("a", "one two", 2).Outdated)
 	require.Equal(t, "device-b", p.owner())
@@ -93,15 +96,50 @@ func TestADeviceReplacesItsOwnVersionWithAnyOther(t *testing.T) {
 	p.requireStored("one")
 }
 
-func TestAnOlderVersionIsBetterThanAFileWithAProblem(t *testing.T) {
+// A file that cannot be reached now may come back. Only its owner can say that it is lost.
+func TestAnOlderVersionWaitsUntilALossIsAccepted(t *testing.T) {
 	p := newPushedByTwo(t)
 	p.from("a", "one two three", 3)
-	_, err := p.pool.Exec(t.Context(), `UPDATE sync_state SET last_hash = ''`)
-	require.NoError(t, err)
+	exec := func(sql string) {
+		_, err := p.pool.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	trouble := func() {
+		exec(`UPDATE sync_state SET last_hash = ''`)
+		exec(`INSERT INTO storage_problems(session_id, kind, uri) SELECT id, 'missing', raw_uri FROM sessions`)
+	}
+	trouble()
+	require.True(t, p.from("b", "one two", 2).Outdated)
+	require.False(t, p.from("b", "one two three", 3).Skipped, "the same bytes repair it")
+	p.requireStored("one two three")
+
+	trouble()
+	exec(`UPDATE storage_problems SET accepted_at = NOW()`)
 	require.False(t, p.from("b", "one two", 2).Skipped)
 	require.Equal(t, "one two", p.raw())
 	require.False(t, p.from("a", "one two three", 3).Skipped)
 	require.Equal(t, "one two three", p.raw())
+}
+
+// A newer CLI on device B sends the same bytes again, and later an older version.
+func TestTheSameBytesFromAnotherDeviceDoNotMakeItTheirs(t *testing.T) {
+	p := newPushedByTwo(t)
+	p.from("a", "one two three", 3)
+	again := kindSessionPush("bearer-b", "one", "", "one two three")
+	again.Msg.Session.ProjectionVersion = 99
+	again.Msg.Session.Profile = "work"
+	resp, err := p.client.Push(t.Context(), again)
+	require.NoError(t, err)
+	require.False(t, resp.Msg.Skipped)
+	require.Equal(t, "device-a", p.owner())
+	var profile string
+	var version int
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT profile, projection_version FROM sessions`).Scan(&profile, &version))
+	require.Equal(t, "default", profile)
+	require.Equal(t, 99, version)
+
+	require.True(t, p.from("b", "one", 0).Outdated)
+	p.requireStored("one two three")
 }
 
 // The later version commits while the older one is being stored.

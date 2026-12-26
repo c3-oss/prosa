@@ -1105,7 +1105,7 @@ func TestGoingBackKeepsTheFiles(t *testing.T) {
 func TestGoingBackAndForthKeepsThePlaces(t *testing.T) {
 	h := newHouse(t, 0)
 	id := h.place(h.files, "main").ID()
-	for _, name := range []string{"0050_storage.down.sql", "0050_storage.up.sql"} {
+	for _, name := range []string{"0050_storage.down.sql", "0050_storage.up.sql", "0051_copies_apart.up.sql"} {
 		sql, err := fs.ReadFile(migrations.FS, name)
 		require.NoError(t, err)
 		h.exec(string(sql))
@@ -1794,6 +1794,21 @@ func TestACleanGoesOnWhenACopyCannotBeDeleted(t *testing.T) {
 	h.spoil(h.path("s001"))
 	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), ReadAll)).Fixed, "a copy that stays can repair")
 	h.requireWhole(h.files)
+}
+
+func TestAMoveLeavesWhatAPushHasSetApart(t *testing.T) {
+	h := newHouse(t, 2)
+	job, err := h.files.Move(t.Context(), h.place(h.files, "new"), true)
+	require.NoError(t, err)
+	theirs := h.path("s000")
+	h.push("s000", "a later version from another device")
+	h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size, apart) VALUES ($1, 's000', 'other', 5, TRUE)`, "file://"+theirs)
+	require.Equal(t, Done, h.run(h.files, job).State)
+	require.FileExists(t, theirs)
+	require.Equal(t, 1, inside(t, h.old))
+	h.requireWhole(h.files)
+	h.do(h.files.Clean(t.Context()))
+	require.NoFileExists(t, theirs)
 }
 
 func TestAMoveLooksAgainWhenAPushCameMeanwhile(t *testing.T) {
