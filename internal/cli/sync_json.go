@@ -45,7 +45,7 @@ func pushStatusString(outcome pushOutcome) string {
 	switch outcome {
 	case pushImported:
 		return "sent"
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
 		return "skipped"
 	case pushFailed:
 		return "failed"

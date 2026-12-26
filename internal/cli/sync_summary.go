@@ -60,7 +60,7 @@ func (sc *syncCounts) recordPush(outcome pushOutcome, err error) {
 	switch outcome {
 	case pushImported:
 		sc.pushImp++
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
 		sc.pushSkip++
 	case pushFailed:
 		sc.pushErr++

@@ -835,7 +835,8 @@ func (r *run) move(ctx context.Context) error {
 	return r.sweep(ctx)
 }
 
-// sweep removes the old copies that an interruption of this move left behind.
+// sweep removes the old copies that an interruption of this move left behind. What a
+// push has set apart is not from the move.
 func (r *run) sweep(ctx context.Context) error {
 	failed := r.failed.Load()
 	for {
@@ -850,7 +851,7 @@ func (r *run) sweep(ctx context.Context) error {
 // sweepOnce says whether a session got another file meanwhile, which is to be read first.
 func (r *run) sweepOnce(ctx context.Context) (again bool, err error) {
 	rows, err := r.f.pool.Query(ctx, `SELECT s.id, s.raw_uri, s.raw_hash, s.raw_size, c.uri FROM storage_copies c JOIN sessions s ON s.id = c.session_id
-		WHERE c.copied_at >= $1`, r.job.Created)
+		WHERE c.copied_at >= $1 AND NOT c.apart`, r.job.Created)
 	if err != nil {
 		return false, err
 	}

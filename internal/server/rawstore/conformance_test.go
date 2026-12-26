@@ -431,7 +431,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		_, _ = admin.Exec(context.Background(), `DROP SCHEMA `+schema+` CASCADE`)
 		admin.Close()
 	})
-	for _, name := range []string{"0001_init.up.sql", "0050_storage.up.sql"} {
+	for _, name := range []string{"0001_init.up.sql", "0050_storage.up.sql", "0051_copies_apart.up.sql"} {
 		sql, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = pool.Exec(t.Context(), string(sql))

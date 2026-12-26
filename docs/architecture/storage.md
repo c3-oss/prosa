@@ -183,11 +183,12 @@ When an older server lacks the call, the device reads the whole copy itself.
 
 A push stores its file under a new key. The transaction that names that key in `raw_uri` also
 notes the file before it in `storage_copies`, with its hash and size. Only then is that file
-removed, and its note after it. So a server that dies in between leaves a file that Clean
-gets. One without a random part in its name is only noted, because a server of an earlier
-version may still be writing to it. Clean and a move that removes the old copies take it, so
-no such server may run then. A push that cannot tell whether its commit went through does not
-note its new file, which may be in use.
+removed, and its note after it. So a server that dies in between leaves a file that Clean gets.
+One without a random part in its name is only noted, because a server of an earlier version may
+still be writing to it. Clean and a move that removes the old copies take it, so no such server
+may run then. A file with other bytes that another device had sent is noted as `apart`, because
+it may hold turns that the new one lacks. Only Clean takes that one. A push that cannot tell
+whether its commit went through does not note its new file, which may be in use.
 
 ## Jobs
 
@@ -306,7 +307,7 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `storage_jobs` | Kind, cause, state, progress and lease of each job |
 | `storage_routine` | How often a check begins by itself, and what it reads |
 | `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach, when their device heard of it, and when the owner accepted the loss |
-| `storage_copies` | Files that no session names anymore, from moves, repairs and pushes |
+| `storage_copies` | Files that no session names anymore, from moves, repairs and pushes. `apart` marks what another device had sent |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
 Going back to the version before these tables is refused while any file is where that
