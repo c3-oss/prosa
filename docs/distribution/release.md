@@ -160,8 +160,7 @@ brew install c3-oss/prosa/prosa-server # API server only
 brew install c3-oss/prosa/prosa-panel  # web UI only
 
 # install.sh — interactive prompt picks CLI / all / server / panel
-PROSA_VERSION=v0.15.2 \
-  curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | PROSA_VERSION=v0.15.2 sh
 ~/.local/bin/prosa --version
 
 # Direct tarball install (or use `install.sh` and set INSTALL_BINS):

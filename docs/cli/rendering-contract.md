@@ -13,6 +13,14 @@ Commands that support `--json` also support machine-readable mode. In
 machine-readable mode, `stdout` must contain only JSON or NDJSON documented by
 the command.
 
+## Text From Sessions
+
+Session text and the names of projects, models, tools and devices pass through
+`render.Visible` before they are printed, in the terminal and in plain output. It
+shows control characters as signs, such as `␛` for escape, so that they cannot
+steer the terminal. Line breaks and tabs keep their meaning. `--json` and the raw
+file (`--raw`, or `prosa show` in a pipe) stay exact.
+
 ## Semantic Tokens
 
 TTY color is semantic, not decorative. Use a soft palette by default. Avoid
@@ -387,15 +395,20 @@ prosa setup
 cwd    /path/to/project
 store  ~/.local/share/prosa
 
-✓ device       laptop · darwin/arm64
-✓ server       https://prosa.c3.do
+✓ agents       claude-code · codex
+✓ server       https://prosa.example.com
+· notice       sessions are sent to this server unredacted, secrets included
 → auth         waiting for browser approval
 ```
+
+Without a server, setup has no `notice` and `auth` rows, and its last line says how
+to connect one.
 
 Rules:
 
 - Use `✓` for completed steps.
 - Use `→` for the active step.
+- Use a muted `·` for a step that does not apply.
 - Use short nouns for labels.
 - Show recovery URLs plainly.
 - In plain mode, print stable key/value rows.

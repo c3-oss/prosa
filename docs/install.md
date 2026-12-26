@@ -10,9 +10,9 @@ pick the one that fits your platform and tooling.
 | npm (anywhere with Node ≥ 22) | `npm install -g @c3-oss/prosa` | Platform binary chosen via `optionalDependencies`. |
 | Source | `just build` (inside `devbox shell`) | See [contributing.md](contributing.md). |
 
-After install, run **`prosa setup`** once. It walks through device auth,
-detects local agent histories, installs the scheduled-sync job, and runs the
-first scan.
+After install, run **`prosa setup`** once. It detects local agent histories,
+installs the scheduled-sync job, and imports your sessions. Everything stays on
+this computer. To connect a server, run `prosa login --server <URL>`.
 
 ## Homebrew
 
@@ -59,19 +59,19 @@ and either `sha256sum` or `shasum -a 256`. It:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PROSA_VERSION` | `latest` | Pin to a specific tag (e.g. `v0.15.2`). |
+| `PROSA_VERSION` | `latest` | Pin to a specific tag (e.g. `v0.35.1`). |
 | `INSTALL_DIR` | `$HOME/.local/bin` | Where binaries land. Created if missing. |
 | `INSTALL_BINS` | `prosa` | Space-separated list. Use `"prosa prosa-server prosa-panel"` to install all three. |
 
-Examples:
+The variables belong to `sh`, which runs the installer, so they stand after the pipe:
 
 ```sh
 # Install a specific version
-PROSA_VERSION=v0.15.2 curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | PROSA_VERSION=v0.35.1 sh
 
-# Install all three binaries to /usr/local/bin
-INSTALL_DIR=/usr/local/bin INSTALL_BINS="prosa prosa-server prosa-panel" \
-  curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
+# Install all three binaries to /usr/local/bin, which needs sudo
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh \
+  | sudo INSTALL_DIR=/usr/local/bin INSTALL_BINS="prosa prosa-server prosa-panel" sh
 ```
 
 If `INSTALL_DIR` is not already on your `PATH`, the script prints the export
@@ -154,7 +154,7 @@ After `prosa setup`:
 
 - **Store**: `~/.local/share/prosa/store.db` (SQLite).
 - **Raw transcripts**: `~/.local/share/prosa/raw/<agent>/<YYYY>/<MM>/<session-id>.jsonl`.
-- **Auth token**: `~/.config/prosa/auth.json`.
+- **Auth token**, when a server is connected: `~/.config/prosa/auth.json`.
 
 Override with `PROSA_HOME` (data) or standard `XDG_*` env vars.
 

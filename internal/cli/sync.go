@@ -221,6 +221,9 @@ func runSync(cmd *cobra.Command, _ []string) error {
 	switch {
 	case g.JSON:
 		emitSyncJSONSummary(os.Stdout, counts)
+		if counts.remoteUnavailable {
+			fmt.Fprintln(os.Stderr, counts.remoteUnavailableText())
+		}
 	case interactive:
 		counts.printSummaryTTY()
 	default:

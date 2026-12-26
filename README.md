@@ -113,9 +113,10 @@ npm install -g @c3-oss/prosa
 prosa setup
 ```
 
-`prosa setup` is a short wizard: device auth, agent discovery, scheduled-sync
-install (LaunchAgent on macOS, systemd user timer on Linux), and the first
-scan. You can also drive it manually — see [`docs/install.md`][docs-install]
+`prosa setup` finds your agents, installs the scheduled sync (LaunchAgent on
+macOS, systemd user timer on Linux) and imports your sessions. They stay on
+this computer. To see several computers together, connect a server that you run:
+`prosa login --server <URL>`. See [`docs/install.md`][docs-install]
 for the full matrix (including `PROSA_VERSION`, `INSTALL_DIR`, and
 `INSTALL_BINS` for `install.sh`).
 
@@ -152,8 +153,8 @@ it can detect one, and shows the last 7 days. `--all` lifts the scope.
 | `prosa devices list \| rename \| revoke` | Manage known machines (cross-device)             |
 | `prosa schedule install \| status \| uninstall` | Manage the background sync job              |
 | `prosa prune`                        | Delete local raws of old sessions already on the server |
-| `prosa setup`                        | Interactive first-run wizard                       |
-| `prosa login`                        | Re-authenticate (sub-step of setup)                |
+| `prosa setup`                        | First run: find agents, schedule sync, import      |
+| `prosa login --server <URL>`         | Connect this computer to a server                  |
 
 Useful flags everywhere:
 

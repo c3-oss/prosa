@@ -142,8 +142,8 @@ The server uses this to attribute pushed sessions to a device.
 
 Two flavors, both single-user.
 
-**CLI auth (PKCE + localhost callback)**: `prosa login` (or the `prosa setup`
-wizard) calls `AuthService.BeginLogin` with a PKCE challenge and a
+**CLI auth (PKCE + localhost callback)**: `prosa login` (or `prosa setup`
+with a server) calls `AuthService.BeginLogin` with a PKCE challenge and a
 `http://127.0.0.1:<port>/callback` redirect. The CLI opens the panel
 authorize URL in the browser; you click **Authorize this device**. The panel
 redirects the auth code to the CLI's local listener; the CLI calls

@@ -357,7 +357,7 @@ func queryErrors(whereSQL string, args []any) (string, []any) {
 	args = append(args, errorTriggers)
 	tsParam := fmt.Sprintf("$%d", len(args))
 	q := `
-		SELECT to_char(s.started_at, 'YYYY-MM-DD HH24:MI'),
+		SELECT to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'),
 		       s.agent,
 		       COALESCE(s.project_remote, s.project_marker, s.project_path, '(unscoped)') AS project,
 		       s.id
@@ -515,7 +515,7 @@ func queryUsageByHour(whereSQL string, args []any) (string, []any) {
 // GROUP BY p.id is enough because sessions.id is the primary key.
 func querySubagentParents(whereSQL string, args []any) (string, []any) {
 	q := `
-		SELECT to_char(p.started_at, 'YYYY-MM-DD HH24:MI') AS started,
+		SELECT to_char(p.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS started,
 		       p.agent,
 		       COALESCE(p.project_remote, p.project_marker, p.project_path, '(unscoped)') AS project,
 		       p.id,

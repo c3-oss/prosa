@@ -7,6 +7,7 @@ package render
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +77,10 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 	}
 	if opts.Width <= 0 {
 		opts.Width = 80
+	}
+	items = slices.Clone(items)
+	for i := range items {
+		items[i].Session = visibleSession(items[i].Session)
 	}
 	widths := timelineColumnWidths(items, opts)
 
@@ -346,7 +351,7 @@ func topTools(tools []session.ToolUsage, limit int) string {
 		if tool.Name == "" {
 			continue
 		}
-		names = append(names, tool.Name)
+		names = append(names, Visible(tool.Name))
 		if len(names) == limit {
 			break
 		}
@@ -357,13 +362,14 @@ func topTools(tools []session.ToolUsage, limit int) string {
 // TimelinePlain writes tab-separated session summaries.
 func TimelinePlain(w io.Writer, sessions []session.Session) error {
 	for _, s := range sessions {
+		s = visibleSession(s)
 		project := "-"
 		if s.ProjectPath != nil {
 			project = *s.ProjectPath
 		}
 		first := ""
 		if s.FirstPrompt != nil {
-			first = *s.FirstPrompt
+			first = Visible(*s.FirstPrompt)
 		}
 		fmt.Fprintf(
 			w, "%s\t%s\t%s\t%s\t%s\t%s\n",

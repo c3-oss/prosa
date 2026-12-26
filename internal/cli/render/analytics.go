@@ -448,12 +448,7 @@ func formatCost(s string) string {
 }
 
 func toString(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	default:
-		return fmt.Sprintf("%v", x)
-	}
+	return Visible(fmt.Sprint(v))
 }
 
 func formatCostStatus(value, status string) string {
