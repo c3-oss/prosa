@@ -388,8 +388,25 @@ server and the panel start again either way.
 that others on the machine cannot open.
 
 Take both while no device pushes, as here with the server stopped. The dump
-names the files of its moment, and a push replaces the one of its session. After
-a restore, a check on the Storage page tells whether every file is there.
+names the files of its moment, and a push replaces the one of its session.
+
+### Restore
+
+These steps fill an empty installation, such as one on a new machine. They need a folder
+with `docker-compose.yml` and the folder of the backup in it:
+
+```sh
+from=backup-2026-12-26-Ab3dEf      # the folder of your backup
+cp "$from/env" .env &&
+  docker compose up -d --wait postgres &&
+  docker compose exec -T postgres psql -q -1 -v ON_ERROR_STOP=1 -U prosa prosa < "$from/prosa.sql" &&
+  docker compose create server &&
+  docker compose cp "$from/raw/." server:/var/lib/prosa/raw &&
+  docker compose up -d
+```
+
+When the database is not empty, the third step stops and changes nothing. The devices keep
+their logins. A check on the Storage page tells whether every file is there.
 
 Each device has a local store of its own. If you lose it, the next `prosa sync`
 builds a new one from the session files that the agents still have on that
