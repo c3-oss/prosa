@@ -118,17 +118,18 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 3. Otherwise: store the raw file, upsert into Postgres (replacing turns
    atomically), return its URI.
 
-A device may replace its own version with any other. That of another device needs
+A device may replace its own version with any other. When the version before was the
+later one, its file stays as an old copy until Clean. That of another device needs
 the second rule, because that device may have pruned its file: the server then has
 the only copy. When a later version does take its place, the file before stays as an
-old copy until Clean, since both devices may have gone on from the same start. The
+old copy too, since both devices may have gone on from the same start. The
 bytes that are stored are always welcome, and repair a file that has a problem. They
 leave the session with its device, profile and project, whoever sends them. A different version that is not
 later waits until the owner has accepted that the file is lost.
 
 Every push stores its transcript as a file of its own. The transaction that
 writes the metadata makes the row name it, and the file that the row named
-before goes after the commit, unless it is another device's version. So the
+before goes after the commit, unless it stays as an old copy. So the
 row, its hash and its transcript always belong together, also when a push
 fails, its client hangs up or two servers take pushes of one session. A push
 that fails removes its file. When the answer to the commit is lost, the push

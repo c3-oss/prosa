@@ -93,7 +93,11 @@ func TestADeviceReplacesItsOwnVersionWithAnyOther(t *testing.T) {
 	p := newPushedByTwo(t)
 	p.from("a", "one two three", 3)
 	require.False(t, p.from("a", "one", 1).Skipped)
-	p.requireStored("one")
+	require.Equal(t, "one", p.raw())
+	require.ElementsMatch(t, []string{"one two three", "one"}, p.fake.bodies(), "the later version stays as an old copy")
+
+	require.False(t, p.from("a", "one 2 three 4", 4).Skipped)
+	require.ElementsMatch(t, []string{"one two three", "one 2 three 4"}, p.fake.bodies(), "an earlier one goes")
 }
 
 // A file that cannot be reached now may come back. Only its owner can say that it is lost.
