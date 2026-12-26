@@ -130,7 +130,7 @@ error: the import is saved, and the next sync sends it.
 
 When the files of an agent go back to an earlier version, such as after a
 restored backup, prosa keeps the later one that it has, and the line `Kept`
-in the summary counts these sessions. `prosa sync --overwrite` takes the
+in the summary counts these files. `prosa sync --overwrite` takes the
 version of the agent for every session.
 
 When sessions pushed more than a week ago have been inactive for over 30
