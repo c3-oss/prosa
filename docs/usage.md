@@ -216,8 +216,8 @@ On macOS this writes a LaunchAgent plist into
 ## Global flags
 
 Parsed by all commands (and used as defaults for `prosa` with no
-subcommand). Commands that manage or delete, such as `profiles` and `prune`,
-reject the filters that they cannot honor:
+subcommand). `profiles` and `prune` reject the filters that they cannot
+honor:
 
 | Flag | Default | Notes |
 | --- | --- | --- |
