@@ -389,7 +389,7 @@ type ApproveLoginRequest struct {
 	// "share" is whoever the rules allow. "" is for a page that did not ask, and
 	// keeps it when there is anyone else.
 	Earlier string `protobuf:"bytes,2,opt,name=earlier,proto3" json:"earlier,omitempty"`
-	// Not read: the Prosa-Email header of the call says who approves.
+	// For a server of 1.0. This one goes by the Prosa-Email header of the call.
 	ApprovedBy    string `protobuf:"bytes,3,opt,name=approved_by,json=approvedBy,proto3" json:"approved_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -25,6 +25,7 @@ type fakeAuthService struct {
 	adminAuth string
 	requestID string
 	approver  string
+	named     string // the approver in the request, for a server of 1.0
 	// redirectURI overrides the ApproveLogin redirect; empty uses the
 	// default loopback callback.
 	redirectURI string
@@ -46,7 +47,7 @@ func (f *fakeAuthService) ApproveLogin(_ context.Context, req *connect.Request[p
 	defer f.mu.Unlock()
 	f.adminAuth = req.Header().Get("Authorization")
 	f.requestID = req.Msg.RequestId
-	f.approver = req.Header().Get("Prosa-Email")
+	f.approver, f.named = req.Header().Get("Prosa-Email"), req.Msg.ApprovedBy
 	if f.state != "" {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot approve"))
 	}
@@ -102,6 +103,7 @@ func TestCliAuthorizeApproveRedirectsToCallback(t *testing.T) {
 	require.Equal(t, "Admin secret", adminAuth)
 	require.Equal(t, "req-123", requestID)
 	require.Equal(t, "dev@localhost", fake.approver)
+	require.Equal(t, "dev@localhost", fake.named)
 	require.Equal(t,
 		"http://127.0.0.1:49152/callback?code=auth-code&state=client-state",
 		rec.Header().Get("Location"))

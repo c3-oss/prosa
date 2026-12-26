@@ -104,7 +104,7 @@ func (p *Panel) handleCliAuthorizeApprove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	resp, err := p.clients.Auth.ApproveLogin(ctx,
-		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, Earlier: r.FormValue("earlier")}))
+		connect.NewRequest(&prosav1.ApproveLoginRequest{RequestId: requestID, Earlier: r.FormValue("earlier"), ApprovedBy: p.whoIs(r).Email}))
 	if err != nil {
 		slog.Warn("approve login failed", "request_id", requestID, "err", err)
 		// The page looks the request up again, and so knows the reason.

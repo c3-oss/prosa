@@ -72,7 +72,7 @@ message ApproveLoginRequest {
   // "share" is whoever the rules allow. "" is for a page that did not ask, and
   // keeps it when there is anyone else.
   string earlier = 2;
-  // Not read: the Prosa-Email header of the call says who approves.
+  // For a server of 1.0. This one goes by the Prosa-Email header of the call.
   string approved_by = 3;
 }
 
