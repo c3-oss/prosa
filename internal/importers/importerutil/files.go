@@ -55,7 +55,7 @@ func PreserveRaw(agent, sessionID, ext string, startedAt time.Time, srcPath stri
 	year := fmt.Sprintf("%04d", startedAt.UTC().Year())
 	month := fmt.Sprintf("%02d", startedAt.UTC().Month())
 	dir := filepath.Join(root, year, month)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("mkdir %s: %w", dir, err)
 	}
 
@@ -68,7 +68,7 @@ func PreserveRaw(agent, sessionID, ext string, startedAt time.Time, srcPath stri
 	}
 	defer func() { _ = src.Close() }()
 
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", err
 	}
@@ -131,14 +131,14 @@ func PreserveProjectedJSONL(agent, sessionID string, startedAt time.Time, lines 
 	year := fmt.Sprintf("%04d", startedAt.UTC().Year())
 	month := fmt.Sprintf("%02d", startedAt.UTC().Month())
 	dir := filepath.Join(root, year, month)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", 0, fmt.Errorf("mkdir %s: %w", dir, err)
 	}
 
 	dst := filepath.Join(dir, sessionID+".jsonl")
 	tmp := dst + ".tmp"
 
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", "", 0, err
 	}

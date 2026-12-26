@@ -29,10 +29,10 @@ func Hold(sessionID string) (func(), error) {
 		return nil, err
 	}
 	dir := filepath.Join(home, "locks")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("raw lock dir: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, sessionID+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, sessionID+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("raw lock %s: %w", sessionID, err)
 	}

@@ -320,9 +320,13 @@ chosen by the importer (typically `<started-at>_<session-id>.jsonl`). The
 absolute path lands in `sessions.raw_path`. No directory listing is ever
 used to find files; everything goes through the column.
 
-Files are written atomically: write to a temp file, fsync, rename.
-Hash is computed before rename so a partial write can be detected and
-discarded.
+Files are written to a temporary file and then renamed. The file from before
+keeps a second name, `<file>.before`, until the row is committed, and comes back
+when that fails.
+
+The folder of the store has mode `0700` and new files have `0600`. Every
+`prosa sync` takes the rights of other users away from the folder and from the
+database.
 
 The supported way to remove raw files is `prosa prune`: it deletes only
 raws the server re-confirmed holding. It holds the per-session raw lock
