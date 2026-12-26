@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -432,15 +433,17 @@ func (f *Files) run(ctx context.Context, me string, job *Job) error {
 			}
 		}
 	})
-	var err error
-	switch job.Kind {
-	case JobMove:
-		err = r.move(working)
-	case JobCheck:
-		err = r.check(working)
-	case JobClean:
-		err = r.clean(working)
-	}
+	err := f.caught(func() error {
+		switch job.Kind {
+		case JobMove:
+			return r.move(working)
+		case JobCheck:
+			return r.check(working)
+		case JobClean:
+			return r.clean(working)
+		}
+		return nil
+	})
 	cause := context.Cause(working)
 	stop(nil)
 	beat.Wait()
@@ -545,6 +548,17 @@ func scanOne(row pgx.CollectableRow) (o one, err error) {
 
 const oneColumns = `s.id, s.raw_uri, s.raw_hash, s.raw_size, COALESCE(s.raw_stored, s.raw_size), s.device_id, s.agent, s.started_at`
 
+// caught makes an error of a panic, so that it ends a job and not the server.
+func (f *Files) caught(do func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			f.log.Error("storage: a job panicked", "panic", p, "stack", string(debug.Stack()))
+			err = &Problem{Kind: Other, Say: fmt.Sprintf("prosa itself failed: %v.", p), Fix: "The log of the server says where. Please report it."}
+		}
+	}()
+	return do()
+}
+
 // each runs do on several files at a time. Trouble with a place is waited out,
 // because it says nothing about the file. What fails for another reason ends the
 // job after a few tries.
@@ -555,7 +569,7 @@ func each[T any](ctx context.Context, r *run, items []T, do func(context.Context
 		g.Go(func() error {
 			wait := time.Second
 			for tries := 0; ; {
-				err := do(ctx, item)
+				err := r.f.caught(func() error { return do(ctx, item) })
 				if err == nil {
 					r.say(nil)
 					return nil
@@ -609,11 +623,14 @@ func (f *Files) patiently(ctx context.Context, uri string, do func() error) erro
 
 // copyOut reads a file whole and compares it with its hash.
 func (f *Files) copyOut(ctx context.Context, o one, w io.Writer) error {
-	rc, _, err := f.OpenURI(ctx, o.uri, 0, -1)
+	rc, _, err := f.OpenURI(ctx, o.uri, o.size, 0, -1)
 	if err == nil {
 		sum := newHashing()
-		_, err = io.Copy(io.MultiWriter(w, sum), reading(ctx, rc))
+		_, err = io.Copy(io.MultiWriter(w, sum), io.LimitReader(reading(ctx, rc), o.size+1))
 		_ = rc.Close()
+		if err == nil && sum.n > o.size {
+			err = &fault{"damaged", fmt.Sprintf("It has more than the %s bytes that it should have.", grouped(o.size))}
+		}
 		if err == nil && sum.n != o.size {
 			err = &fault{"damaged", fmt.Sprintf("It has %s bytes and should have %s.", grouped(sum.n), grouped(o.size))}
 		}
@@ -1201,7 +1218,7 @@ func (f *Files) verify(ctx context.Context, o one, whole bool) error {
 	if whole {
 		return f.copyOut(ctx, o, io.Discard)
 	}
-	rc, total, err := f.OpenURI(ctx, o.uri, 0, 0)
+	rc, total, err := f.OpenURI(ctx, o.uri, o.size, 0, 0)
 	if err == nil {
 		_ = rc.Close()
 		if total != o.size {

@@ -160,6 +160,7 @@ func (b *cloudBucket) Size(ctx context.Context, key string) (int64, error) {
 	var o struct {
 		Size int64 `json:"size,string"`
 	}
+	o.Size = -1 // it may be left out
 	if err := json.NewDecoder(resp.Body).Decode(&o); err != nil {
 		return 0, fmt.Errorf("read the size of %s: %w", key, err)
 	}

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/paths"
@@ -162,7 +163,6 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 	req := &prosav1.ListRequest{
 		Since: timestamppb.New(w.Since),
 		Until: timestamppb.New(w.Until),
-		Limit: int32(g.Limit),
 	}
 	projectScope := ResolveProjectScopeFromLocalStore(ctx, g)
 	projectScope.ApplyListRequest(req)
@@ -176,14 +176,9 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		req.Profile = g.Profile
 	}
 
-	client := rpc.Sessions(auth.Server, auth.Token)
-	resp, err := client.List(ctx, connect.NewRequest(req))
+	sessions, err := listRemote(ctx, rpc.Sessions(auth.Server, auth.Token), req, g.Limit)
 	if err != nil {
-		return fmt.Errorf("list rpc: %s", rpc.ConnectError(err))
-	}
-	sessions := make([]session.Session, 0, len(resp.Msg.Sessions))
-	for _, in := range resp.Msg.Sessions {
-		sessions = append(sessions, remoteSessionToLocal(in))
+		return err
 	}
 	if g.JSON {
 		return emitTimelineJSON(os.Stdout, sessions)
@@ -229,6 +224,44 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		Slots:        slots,
 		DeviceLabels: deviceLabels,
 	})
+}
+
+// remotePage is the most sessions that the server sends at once.
+const remotePage = 1000
+
+// listRemote reads the newest sessions that req asks for page by page, up to limit of
+// them, or all when it is 0. A session that a push moves to a later page counts once.
+func listRemote(ctx context.Context, client prosav1connect.SessionsServiceClient, req *prosav1.ListRequest, limit int) ([]session.Session, error) {
+	req.Limit = remotePage
+	if limit > 0 {
+		req.Limit = int32(min(limit, remotePage))
+	}
+	var out []session.Session
+	seen := map[string]bool{}
+	for {
+		resp, err := client.List(ctx, connect.NewRequest(req))
+		if err != nil {
+			return nil, fmt.Errorf("list rpc: %s", rpc.ConnectError(err))
+		}
+		page, before := resp.Msg.Sessions, len(out)
+		for _, s := range page {
+			if !seen[s.Id] {
+				seen[s.Id] = true
+				out = append(out, remoteSessionToLocal(s))
+			}
+		}
+		if limit > 0 && len(out) >= limit {
+			return out[:limit], nil
+		}
+		if int64(len(page)) >= resp.Msg.TotalCount {
+			return out, nil
+		}
+		if len(out) == before {
+			return nil, errors.New("the server repeats a page of the list, so it may be older than this prosa")
+		}
+		last := page[len(page)-1]
+		req.Until, req.AfterId = last.StartedAt, last.Id
+	}
 }
 
 type timelineSessionJSON struct {

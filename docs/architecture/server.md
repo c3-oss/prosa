@@ -184,10 +184,15 @@ comes back once more.
 
 A list, its `total_count` and all that comes with its sessions are read in one
 `REPEATABLE READ` transaction, so they describe one moment, and so are a session,
-its turns and their count in Get. A client that reads a long list page after page
-passes the start and the ID of the last session it got as `until` and `after_id`.
-Each page begins there, so every session that stays as it is while the client
-reads is on one of the pages, however many others move.
+its turns and their count in Get.
+
+One answer of List has 200 sessions when the request names no `limit`, and 1,000 at
+most. `total_count` says whether there are others. A client that reads a long list
+page after page passes the start and the ID of the last session it got as `until` and
+`after_id`. Each page begins there, so every session that stays as it is while the
+client reads is on one of the pages, however many others move. With a query or in another
+order there is no `after_id`, so the client passes the number of sessions that it has
+read as `offset`. A push between two pages can then put a session on both or on neither.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual

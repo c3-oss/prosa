@@ -43,17 +43,18 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 	var gone string
 	for {
 		var rawURI string
+		var size int64
 		err := h.Pool.QueryRow(
 			ctx,
-			`SELECT raw_uri FROM sessions WHERE id = $1`, req.Msg.Id,
-		).Scan(&rawURI)
+			`SELECT raw_uri, raw_size FROM sessions WHERE id = $1`, req.Msg.Id,
+		).Scan(&rawURI, &size)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
 		}
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))
 		}
-		out, err := h.readRaw(ctx, rawURI, req.Msg.Offset, limit)
+		out, err := h.readRaw(ctx, rawURI, size, req.Msg.Offset, limit)
 		if errors.Is(err, rawstore.ErrNotFound) && rawURI != gone {
 			gone = rawURI // a push or a move may have replaced it meanwhile
 			continue
@@ -76,8 +77,8 @@ func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[p
 	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: held}), nil
 }
 
-func (h *SessionsHandler) readRaw(ctx context.Context, uri string, offset, limit int64) (*prosav1.GetRawResponse, error) {
-	raw, total, err := h.Raw.ReadURI(ctx, uri, offset, limit)
+func (h *SessionsHandler) readRaw(ctx context.Context, uri string, size, offset, limit int64) (*prosav1.GetRawResponse, error) {
+	raw, total, err := h.Raw.ReadURI(ctx, uri, size, offset, limit)
 	if err != nil {
 		return nil, err
 	}

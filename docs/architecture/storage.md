@@ -26,6 +26,12 @@ have `List` too, which tells the names and sizes of many files in one answer.
 | `azblob` | The REST API over `net/http`, signed here |
 | `postgres` | Rows of 1 MB in `storage_blobs` |
 
+What a place says about sizes is not taken for granted. A file without a size cannot be
+read, and a range ends after the length that was asked for. A whole read ends one byte after
+the size that the database has, and the file counts as damaged. The table of a packed file
+is read only when it has no more frames than an original of that size can have: one for each
+256 KB.
+
 The official client of Google adds 25 MB to the server and the one of Azure 3 MB.
 The few calls that prosa needs are about 200 lines each. WebDAV, SMB and NFS are a
 mounted folder.
@@ -284,7 +290,7 @@ Trouble with a place says nothing about its files, so a job waits until the plac
 back, also when a connection ends in the middle of a file. When the place answers and one
 file still cannot be read, such as on a bad part of a disk, the job tries it again for about
 15 seconds, or once when a right is missing. Then it notes the file and goes on. Any other
-error is tried three times and then pauses the job.
+error is tried three times and then pauses the job, and so does a panic. The server goes on.
 
 ## Locks
 

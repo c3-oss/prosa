@@ -156,7 +156,9 @@ in `gen/go/prosa/v1/`. The client:
   `DevicesService`, `AnalyticsService`.
 
 `--remote` swaps the underlying data source from `*store.Store` to the
-Connect client. The render layer doesn't care.
+Connect client. The render layer doesn't care. The bare `prosa --remote` reads the list
+in pages of up to 1,000 sessions, each from the last session of the one before
+(`after_id`), until it has all of them or as many as `--limit` asks for.
 
 ## Sync internals
 

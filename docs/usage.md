@@ -245,7 +245,8 @@ honor:
 | `--help` | | Per-command help. |
 
 The bare `prosa` timeline accepts `--limit N` to cap the number of
-returned sessions (useful for agents that want a small sample). `prosa
+returned sessions (useful for agents that want a small sample). Without
+it, every session in the window is listed, also with `--remote`. `prosa
 search` has its own `--limit`, and also honors `prosa --limit N search
 <query>` for consistency. When both are present, the local search flag
 wins. `prosa prune --limit N` caps how many sessions are pruned. Other

@@ -2,10 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -122,6 +126,89 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	require.Empty(t, stderr)
 	require.Equal(t, "2026-06-22T12:00:00Z\tdevice-b\tcodex\t/Users/cai/Projects/prosa\t1min\tremote timeline work\n", stdout)
 	require.Zero(t, devices.calls.Load())
+}
+
+// pagedSessions lists as the server does, newest first, and moves its sessions after the
+// first page.
+type pagedSessions struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	starts map[string]time.Time
+	most   int  // in one answer
+	old    bool // does not know after_id
+	push   func()
+}
+
+func (f *pagedSessions) List(_ context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
+	out := &prosav1.ListResponse{}
+	until, after := req.Msg.Until.AsTime(), req.Msg.AfterId
+	for id, at := range f.starts {
+		if !at.After(until) && (f.old || after == "" || at.Before(until) || id > after) {
+			out.Sessions = append(out.Sessions, &prosav1.Session{Id: id, StartedAt: timestamppb.New(at), LastActivityAt: timestamppb.New(at)})
+		}
+	}
+	slices.SortFunc(out.Sessions, func(a, b *prosav1.Session) int {
+		return cmp.Or(b.StartedAt.AsTime().Compare(a.StartedAt.AsTime()), strings.Compare(a.Id, b.Id))
+	})
+	out.TotalCount = int64(len(out.Sessions))
+	out.Sessions = out.Sessions[:min(len(out.Sessions), int(req.Msg.Limit), f.most)]
+	if f.push != nil {
+		f.push()
+		f.push = nil
+	}
+	return connect.NewResponse(out), nil
+}
+
+func TestListRemoteReadsPageByPage(t *testing.T) {
+	const count = 2*remotePage + 500
+	now := time.Date(2026, 6, 22, 13, 0, 0, 0, time.UTC)
+	var all []string
+	for i := range count {
+		all = append(all, fmt.Sprintf("s%04d", i))
+	}
+	for _, tc := range []struct {
+		name        string
+		most, limit int
+		old, atOnce bool
+		want        int
+		wantErr     string
+	}{
+		{name: "all", most: remotePage, want: count},
+		{name: "all that started at once", most: remotePage, atOnce: true, want: count},
+		{name: "a limit over one page", most: remotePage, limit: 1500, want: 1500},
+		{name: "a limit within a page", most: remotePage, limit: 3, want: 3},
+		{name: "a limit over all", most: remotePage, limit: 9000, want: count},
+		{name: "an older server", most: 200, old: true, want: count},
+		{name: "an older server and a limit", most: 200, old: true, limit: 201, want: 201},
+		{name: "an older server that repeats itself", most: 200, old: true, atOnce: true, wantErr: "may be older than this prosa"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &pagedSessions{starts: map[string]time.Time{}, most: tc.most, old: tc.old}
+			for i, id := range all {
+				fake.starts[id] = now.Add(-time.Hour)
+				if !tc.atOnce {
+					fake.starts[id] = now.Add(-time.Duration(i) * time.Second)
+				}
+			}
+			fake.push = func() {
+				fake.starts["new"] = now
+				fake.starts[all[0]] = now.Add(-24 * time.Hour) // it was read already
+			}
+			_, handler := prosav1connect.NewSessionsServiceHandler(fake)
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+			got, err := listRemote(t.Context(), rpc.Sessions(server.URL, "token"), &prosav1.ListRequest{Until: timestamppb.New(now)}, tc.limit)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			ids := make([]string, len(got))
+			for i := range got {
+				ids[i] = got[i].ID
+			}
+			require.Equal(t, all[:tc.want], ids)
+		})
+	}
 }
 
 func TestTimelineSessionPayloadUsesStableJSONSchema(t *testing.T) {

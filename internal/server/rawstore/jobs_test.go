@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,7 +113,7 @@ func (h *house) run(f *Files, job *Job) *Job {
 func (h *house) requireWhole(f *Files) {
 	h.Helper()
 	for id, body := range h.bodies {
-		rc, total, err := f.OpenURI(h.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id), 0, -1)
+		rc, total, err := f.OpenURI(h.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id), int64(len(body)), 0, -1)
 		require.NoError(h, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(h, err)
@@ -342,7 +344,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 		return err
 	}
 	require.Equal(t, Unmarked, AsProblem(put(h.files)).Kind)
-	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
+	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 1, 0, -1)
 	require.Equal(t, Unmarked, AsProblem(err).Kind, "the file is not lost")
 	require.False(t, h.held(h.files, "s000"), "a device keeps its file meanwhile")
 
@@ -431,6 +433,42 @@ func TestAJobEndsWithItsLastNumbers(t *testing.T) {
 	require.NotNil(t, job.Finished)
 }
 
+// panicking is a backend that panics from the call of Open with this number on.
+type panicking struct {
+	Backend
+	at     int64
+	opened *atomic.Int64
+}
+
+func (p panicking) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if key != markName && p.opened.Add(1) >= p.at {
+		panic("a size below zero")
+	}
+	return p.Backend.Open(ctx, key, offset, length)
+}
+
+func TestAPanicEndsTheJobAndNotTheServer(t *testing.T) {
+	for name, at := range map[string]int64{"with a file": 1, "after the files": 3} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t, 1)
+			main, next := h.place(h.files, "main"), h.place(h.files, "new")
+			main.backend = keeping{main.backend} // so that the move looks at the file again in its end
+			job, err := h.files.Move(t.Context(), next, true)
+			require.NoError(t, err)
+			right := next.backend
+			next.backend = panicking{struct{ Backend }{right}, at, new(atomic.Int64)}
+			job = h.run(h.files, job)
+			require.Equal(t, Paused, job.State)
+			require.Contains(t, job.Note, "prosa itself failed: a size below zero.")
+			h.requireWhole(h.open())
+
+			next.backend = right
+			require.NoError(t, h.files.SetState(t.Context(), job.ID, Running))
+			require.Equal(t, Done, h.run(h.files, job).State)
+		})
+	}
+}
+
 func TestAMoveSaysWhatItCouldNotRemove(t *testing.T) {
 	h := newHouse(t, 3)
 	dir := filepath.Dir(h.path("s001"))
@@ -501,11 +539,11 @@ func TestTwoPlacesWithOneName(t *testing.T) {
 	require.Contains(t, p.Base(), "~")
 	uri, _, err := p.put(t.Context(), "", "a/b.jsonl", strings.NewReader("mine"), 4, "")
 	require.NoError(t, err)
-	rc, _, err := f.OpenURI(t.Context(), uri, 0, -1)
+	rc, _, err := f.OpenURI(t.Context(), uri, 4, 0, -1)
 	require.NoError(t, err)
 	body, _ := io.ReadAll(rc)
 	require.Equal(t, "mine", string(body))
-	_, _, err = f.OpenURI(t.Context(), "file://"+third+"/a/b.jsonl", 0, -1)
+	_, _, err = f.OpenURI(t.Context(), "file://"+third+"/a/b.jsonl", 4, 0, -1)
 	require.Equal(t, Unset, AsProblem(err).Kind)
 }
 
@@ -600,12 +638,34 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 		"another checksum": append(append([]byte{}, whole[:len(whole)-26]...), append([]byte{whole[len(whole)-26] ^ 1}, whole[len(whole)-25:]...)...),
 	} {
 		require.NoError(t, f.Put(t.Context(), "x.zst", bytes.NewReader(body), int64(len(body))))
-		rc, _, err := openPacked(t.Context(), f, "x.zst", 0, -1)
+		rc, _, err := openPacked(t.Context(), f, "x.zst", 600<<10, 0, -1)
 		if err == nil {
 			_, err = io.Copy(io.Discard, rc)
 		}
 		require.ErrorIs(t, err, ErrDamaged, name)
 	}
+}
+
+// A table is not read before its length was compared with that of the original.
+func TestPackedFileWithTooManyFrames(t *testing.T) {
+	f := newFolder(filepath.Join(t.TempDir(), "raw"))
+	require.NoError(t, f.Prepare(t.Context(), true))
+	body := make([]byte, 8<<20)
+	foot := body[len(body)-footSize:]
+	binary.LittleEndian.PutUint32(foot, uint32(len(body)-footSize-8)/8)
+	binary.LittleEndian.PutUint32(foot[5:], footMagic)
+	require.NoError(t, f.Put(t.Context(), "x.zst", bytes.NewReader(body), int64(len(body))))
+	read := 0
+	b := through{f, func(r io.Reader) io.Reader {
+		return readerFunc(func(p []byte) (int, error) {
+			n, err := r.Read(p)
+			read += n
+			return n, err
+		})
+	}}
+	_, _, err := openPacked(t.Context(), b, "x.zst", 100<<20, 0, -1)
+	require.ErrorIs(t, err, ErrDamaged)
+	require.LessOrEqual(t, read, tailGuess)
 }
 
 func TestPackingAFileThatChanged(t *testing.T) {
@@ -654,7 +714,7 @@ func TestPackedFileIsReadAsFarAsNeeded(t *testing.T) {
 		})
 	}}
 	for range 50 { // each leaves a decoder in the middle of a frame
-		rc, _, err := openPacked(t.Context(), b, "x.zst", 0, 64<<10)
+		rc, _, err := openPacked(t.Context(), b, "x.zst", packFrame, 0, 64<<10)
 		require.NoError(t, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(t, err)
@@ -664,7 +724,7 @@ func TestPackedFileIsReadAsFarAsNeeded(t *testing.T) {
 	require.Less(t, read/50, int64(1<<20))
 
 	b.reader = func(r io.Reader) io.Reader { return io.LimitReader(r, 5<<20) } // enough for the table
-	rc, _, err := openPacked(t.Context(), b, "x.zst", 0, -1)
+	rc, _, err := openPacked(t.Context(), b, "x.zst", packFrame, 0, -1)
 	require.NoError(t, err)
 	_, err = io.Copy(io.Discard, rc)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)

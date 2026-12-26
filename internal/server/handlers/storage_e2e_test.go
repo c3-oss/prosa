@@ -343,7 +343,7 @@ func TestPushesAndAMove(t *testing.T) {
 		var uri, synced string
 		require.NoError(t, pool.QueryRow(ctx, `SELECT raw_uri, last_hash FROM sessions JOIN sync_state ON session_id = id WHERE id = $1`, id).Scan(&uri, &synced))
 		require.True(t, strings.HasPrefix(uri, "file://"+next), "%s is at %s", id, uri)
-		rc, _, err := files.OpenURI(ctx, uri, 0, -1)
+		rc, _, err := files.OpenURI(ctx, uri, int64(len(body)), 0, -1)
 		require.NoError(t, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(t, err)
