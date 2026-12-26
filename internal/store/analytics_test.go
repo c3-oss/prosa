@@ -186,6 +186,16 @@ func TestAnalyticsProjectMatchSpansPathRemoteMarker(t *testing.T) {
 	require.Equal(t, []string{"AGENT", "SESSIONS", "TURNS"}, r.Headers)
 	require.Len(t, r.Rows, 1)
 	require.Equal(t, []any{"claude-code", "3", "0"}, r.Rows[0].Values)
+
+	turns := []session.Turn{{Role: "user", Content: "test", Timestamp: started}, {Role: "assistant", Content: "done", Timestamp: started}}
+	require.NoError(t, s.InsertTurns(ctx, "path", turns))
+	require.NoError(t, s.InsertTurns(ctx, "remote", turns[:1]))
+	require.NoError(t, s.InsertTurns(ctx, "miss", turns))
+	f.DeviceName = ptrStr("local")
+	r, err = s.AnalyticsSessions(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, r.Rows, 1)
+	require.Equal(t, []any{"claude-code", "3", "3"}, r.Rows[0].Values)
 }
 
 func TestAnalyticsErrorsByModel(t *testing.T) {
