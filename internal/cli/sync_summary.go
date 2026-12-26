@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -24,13 +25,38 @@ type syncCounts struct {
 	pushEnabled                          bool
 	remoteUnavailable                    bool
 	remoteServer, remoteReason           string
+	reconcileErr                         error
 	reconcileRan                         bool
 	legacyTotal                          int
 	bundlePath                           string
 	suppressedWarnings                   int
+	earlier                              int // left out, the store has a later version
+}
+
+// errSyncPartial is a sync that ran to its end and left something out.
+var errSyncPartial = errors.New("sync left something out")
+
+func (sc *syncCounts) err() error {
+	if sc.legacyErr > 0 {
+		errWord := "errors"
+		if sc.legacyErr == 1 {
+			errWord = "error"
+		}
+		return fmt.Errorf("%w: legacy bundle partially mirrored with %d %s", errSyncPartial, sc.legacyErr, errWord)
+	}
+	if sc.reconcileErr != nil {
+		return fmt.Errorf("%w: compare with the server: %w", errSyncPartial, sc.reconcileErr)
+	}
+	if unsent := sc.pushErr + sc.catchUpErr; sc.liveErr+unsent > 0 {
+		return fmt.Errorf("%w: %d not imported, %d not sent; `prosa sync --verbose` names them", errSyncPartial, sc.liveErr, unsent)
+	}
+	return nil
 }
 
 func (sc *syncCounts) record(w syncJob, res importer.ImportResult, err error) {
+	if err == nil && res.SkipReason == importer.SkipReasonEarlier {
+		sc.earlier++
+	}
 	switch {
 	case err != nil:
 		if w.legacy {
@@ -91,6 +117,9 @@ func (sc *syncCounts) title() string {
 	if sc.remoteUnavailable {
 		return "prosa sync · saved here, not sent"
 	}
+	if sc.err() != nil {
+		return "prosa sync · done with errors"
+	}
 	return "prosa sync · complete"
 }
 
@@ -115,6 +144,9 @@ func (sc *syncCounts) printSummary() {
 	}
 	if sc.denoiseCleaned > 0 {
 		fmt.Fprintf(os.Stderr, "Denoise:  cleaned %d prompts\n", sc.denoiseCleaned)
+	}
+	if sc.earlier > 0 {
+		fmt.Fprintf(os.Stderr, "Kept:     %s\n", sc.earlierText())
 	}
 	if sc.prunableCount > 0 {
 		fmt.Fprintf(os.Stderr, "Prune:    %s\n", sc.prunableText())
@@ -153,6 +185,14 @@ func (sc *syncCounts) printSummaryTTY() {
 			render.StyleMuted.Render("prompts"),
 		)
 	}
+	if sc.earlier > 0 {
+		fmt.Fprintf(
+			os.Stderr, "%s %s %s\n",
+			render.StyleRail.Render("│"),
+			render.StyleMuted.Render(padSummaryLabel("Kept")),
+			render.StyleMuted.Render(sc.earlierText()),
+		)
+	}
 	if sc.prunableCount > 0 {
 		fmt.Fprintf(
 			os.Stderr, "%s %s %s\n",
@@ -185,6 +225,13 @@ func (sc *syncCounts) printSummaryTTY() {
 			render.StyleMuted.Render(sc.legacySummaryText()),
 		)
 	}
+}
+
+func (sc *syncCounts) earlierText() string {
+	if sc.earlier == 1 {
+		return "1 session is more complete in prosa than in the files of its agent"
+	}
+	return fmt.Sprintf("%d sessions are more complete in prosa than in the files of their agents", sc.earlier)
 }
 
 func (sc *syncCounts) prunableText() string {

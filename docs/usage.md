@@ -110,10 +110,20 @@ per importer. In a pipe or under a cron-style scheduler it falls back to a
 quiet, structured log.
 
 With `--json`, sync writes NDJSON to stdout: one
-`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","push":"sent|skipped|failed|unavailable|disabled|deferred","err"}`
+`{"type":"session","phase":"local|catchup","agent","session_id","status":"imported|skipped|error","reason":"no_usage|earlier_version","push":"sent|skipped|failed|unavailable|disabled|deferred","err"}`
 record per session, then one `{"type":"summary",…}` record with the run
 tally (including `prunable_sessions` and `prunable_bytes`). Diagnostics
 stay on stderr.
+
+`prosa sync` always takes the sessions of every agent and project, so it
+accepts no flags that select some of them. It exits with status 1 when a
+session could not be imported or sent. A server that does not answer is no
+error: the import is saved, and the next sync sends it.
+
+When the files of an agent go back to an earlier version, such as after a
+restored backup, prosa keeps the later one that it has, and the line `Kept`
+in the summary counts these sessions. `prosa sync --overwrite` takes the
+version of the agent for every session.
 
 When sessions pushed more than a week ago have been inactive for over 30
 days, the sync summary adds an advisory `Prune` line with the count and
