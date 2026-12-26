@@ -25,6 +25,7 @@ import (
 type SSEHandler struct {
 	AdminToken string
 	feed       *sessionFeed
+	runs       *runFeed // nil sends no news of runs
 	changed    func(ctx context.Context, since, until, after string) (sessions []string, now string, err error)
 	writeLimit time.Duration
 	pause      time.Duration // between two reads of a stream
@@ -33,6 +34,13 @@ type SSEHandler struct {
 func NewSSEHandler(pool *pgxpool.Pool, adminToken string) *SSEHandler {
 	feed := newSessionFeed(pool)
 	return &SSEHandler{AdminToken: adminToken, feed: feed, changed: feed.changed, writeLimit: 10 * time.Second, pause: time.Second}
+}
+
+// WithRuns also sends run.changed events. They carry no id: a page that lost
+// some reads its runs again.
+func (h *SSEHandler) WithRuns(r *RunsHandler) *SSEHandler {
+	h.runs = r.feed
+	return h
 }
 
 // Close ends every stream and the connection behind them.
@@ -110,6 +118,13 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var runs <-chan string
+	if h.runs != nil {
+		news, leave := h.runs.join("run")
+		defer leave()
+		runs = news
+	}
+
 	// Tick periodically so flaky proxies don't drop the connection.
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
@@ -120,9 +135,20 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !open || !pass("") {
 				return
 			}
-			select { // a sync pushes many sessions in a row
-			case <-time.After(h.pause):
-			case <-r.Context().Done():
+			for rest := time.After(h.pause); rest != nil; { // a sync pushes many sessions in a row
+				select {
+				case <-rest:
+					rest = nil
+				case id := <-runs:
+					if !send("event: run.changed\ndata: " + id + "\n\n") {
+						return
+					}
+				case <-r.Context().Done():
+					return
+				}
+			}
+		case id := <-runs:
+			if !send("event: run.changed\ndata: " + id + "\n\n") {
 				return
 			}
 		case <-heartbeat.C:

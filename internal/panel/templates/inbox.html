@@ -1,0 +1,11 @@
+{{define "inbox"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-inbox" data-live="/inbox">
+  <header class="head"><div class="head-line"><h1>{{t "Needs you"}}</h1></div></header>
+  <div class="stack" data-part="needs">
+    {{range .Needs}}{{template "need" .}}{{else}}{{template "blank" .Blank}}{{end}}
+  </div>
+</div>
+{{end}}

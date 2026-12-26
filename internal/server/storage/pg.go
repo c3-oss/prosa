@@ -114,10 +114,10 @@ type querier interface {
 
 func versionApplied(ctx context.Context, q querier, version int) (bool, error) {
 	var exists bool
+	// to_regclass may miss the table that another server has just made.
 	err := q.QueryRow(
 		ctx,
-		`SELECT EXISTS (SELECT 1 FROM information_schema.tables
-		                WHERE table_name = 'schema_migrations')`,
+		`SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'schema_migrations' AND pg_table_is_visible(oid))`,
 	).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check schema_migrations exists: %w", err)

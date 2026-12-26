@@ -1,0 +1,363 @@
+syntax = "proto3";
+
+package prosa.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
+
+// RunsService starts agents on the machines that allow it, and controls them.
+// Callers are the owner (the panel) and devices (the CLI). A device may start
+// something on another machine only when that machine accepts it.
+service RunsService {
+  // ListMachines returns the machines with a runner.
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
+  // ForgetMachine removes a machine whose runner is off.
+  rpc ForgetMachine(ForgetMachineRequest) returns (ForgetMachineResponse);
+  // CreateRun puts a run in the queue of its machine, or saves it for later.
+  rpc CreateRun(CreateRunRequest) returns (CreateRunResponse);
+  // ChangeRun replaces what a saved run asks for, and starts it unless it is
+  // saved again.
+  rpc ChangeRun(ChangeRunRequest) returns (ChangeRunResponse);
+  // ListRuns returns runs, the last active first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  // GetRun returns a run with what was asked and what changed.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  // ReplyToRun asks for more in the same session.
+  rpc ReplyToRun(ReplyToRunRequest) returns (ReplyToRunResponse);
+  // AnswerRun answers the question a run waits on.
+  rpc AnswerRun(AnswerRunRequest) returns (AnswerRunResponse);
+  // ControlRun starts a saved run, stops one, or settles its changes.
+  rpc ControlRun(ControlRunRequest) returns (ControlRunResponse);
+}
+
+// RunnerService is the machine's side. Only a device token may call it, and
+// it sees and changes the runs of its own device only.
+service RunnerService {
+  // Poll says what the machine offers, acknowledges orders and waits up to
+  // half a minute for new ones.
+  rpc Poll(PollRequest) returns (PollResponse);
+  // Report stores how a run stands. An older report never replaces a newer.
+  rpc Report(ReportRequest) returns (ReportResponse);
+}
+
+// Machine is a device with a runner and what its owner allows there.
+message Machine {
+  string device_id = 1;
+  string name = 2;
+  string version = 3;
+  string os = 4;
+  repeated MachineAgent agents = 5;
+  repeated MachineFolder folders = 6;
+  // The most freedom a run may have here: "look", "edit" or "full".
+  string max_freedom = 7;
+  int32 max_running = 8;
+  // Dollars. 0 means no limit.
+  double max_cost_run = 9;
+  double max_cost_day = 10;
+  // Accept runs that another device asks for.
+  bool accept_devices = 11;
+  // Set by the server.
+  google.protobuf.Timestamp last_seen = 12;
+  bool online = 13;
+  int32 running = 14;
+  int32 queued = 15;
+}
+
+message MachineAgent {
+  string name = 1;
+  string version = 2;
+  repeated string models = 3;
+  repeated string efforts = 4;
+  repeated string profiles = 5;
+  // Why it cannot run now, such as a missing login. Empty when it can.
+  string problem = 6;
+}
+
+message MachineFolder {
+  string path = 1;
+  string name = 2;
+  bool git = 3;
+  string remote = 4;
+  // The branch that it is on, and what "keep" merges into. Empty without one.
+  string branch = 5;
+}
+
+message Run {
+  string id = 1;
+  string device_id = 2;
+  string title = 3;
+  string agent = 4;
+  string profile = 5;
+  string folder = 6;
+  string model = 7;
+  string effort = 8;
+  // "look", "edit" or "full".
+  string freedom = 9;
+  // The agent works in a git worktree of its own. The machine decides this when
+  // it looks at the folder.
+  bool own_copy = 10;
+  double limit_usd = 11;
+  // "saved", "queued", "running", "waiting", "done", "failed", "stopped" or
+  // "interrupted".
+  string state = 12;
+  string session_id = 13;
+  // What the agent is doing now, in a few words.
+  string activity = 14;
+  // The text being written, until the transcript has it.
+  string live_text = 15;
+  RunQuestion question = 16;
+  string error = 17;
+  double cost_usd = 18;
+  string branch = 19;
+  // "", "open", "kept", "branched" or "discarded".
+  string review = 20;
+  int32 files_changed = 21;
+  int32 lines_added = 22;
+  int32 lines_removed = 23;
+  google.protobuf.Timestamp created_at = 24;
+  google.protobuf.Timestamp started_at = 25;
+  google.protobuf.Timestamp finished_at = 26;
+  google.protobuf.Timestamp updated_at = 27;
+  string asked_by = 28;
+  // "panel" or "cli".
+  string asked_via = 29;
+  // A session of the same agent to go on with.
+  string resume_session_id = 30;
+  // A session whose conversation is handed over as text.
+  string context_session_id = 31;
+  bool seen = 32;
+  string project_remote = 33;
+  // The person asked for the work to happen right in the project.
+  bool in_place = 34;
+  // The run ended, and the server does not have the end of its conversation yet.
+  bool unsent = 35;
+  // Until when a queued run waits for a machine that is away. Only GetRun says it.
+  google.protobuf.Timestamp waits_until = 36;
+}
+
+message RunMessage {
+  int64 id = 1;
+  string run_id = 2;
+  string body = 3;
+  string freedom = 4;
+  string asked_by = 5;
+  string asked_via = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp finished_at = 9;
+  // "", "done", "failed", "stopped" or "interrupted".
+  string outcome = 10;
+  string error = 11;
+  double cost_usd = 12;
+  // How many turns the session had when the agent got this message, so what
+  // belongs to it begins after that many, in the order of SessionsService.Get.
+  // -1 until the machine hands it over, also when it never did. Missing when the
+  // machine does not say, such as one with an older prosa.
+  optional int64 turns_before = 13;
+  // It was sent to the machine, which did not say yet that it has it.
+  bool on_its_way = 14;
+}
+
+message RunQuestion {
+  string id = 1;
+  // "permission" or "choice".
+  string kind = 2;
+  string tool = 3;
+  string title = 4;
+  // The whole command, or the file and the change.
+  string detail = 5;
+  // Allowing may cover the rest of the run. rule says what it covers.
+  string rule = 6;
+  repeated RunChoice choices = 7;
+  google.protobuf.Timestamp asked_at = 8;
+}
+
+message RunChoice {
+  string question = 1;
+  string header = 2;
+  bool multiple = 3;
+  repeated RunOption options = 4;
+}
+
+message RunOption {
+  string label = 1;
+  string description = 2;
+}
+
+message RunChange {
+  string path = 1;
+  string old_path = 2;
+  // "added", "changed", "removed" or "renamed".
+  string kind = 3;
+  int32 added = 4;
+  int32 removed = 5;
+  string patch = 6;
+  // Why there is no patch: "binary" or "large".
+  string left_out = 7;
+}
+
+message ListMachinesRequest {}
+
+message ListMachinesResponse {
+  repeated Machine machines = 1;
+}
+
+message ForgetMachineRequest {
+  string device_id = 1;
+}
+
+message ForgetMachineResponse {}
+
+message CreateRunRequest {
+  string device_id = 1;
+  string folder = 2;
+  string agent = 3;
+  string profile = 4;
+  string model = 5;
+  string effort = 6;
+  string freedom = 7;
+  // Work in the folder itself, not in a copy.
+  bool in_place = 8;
+  double limit_usd = 9;
+  string prompt = 10;
+  bool save_only = 11;
+  string resume_session_id = 12;
+  string context_session_id = 13;
+  // Who asks. Only read from the owner; a device is named by its token.
+  string asked_by = 14;
+  // Makes a repeated request create one run.
+  string request_id = 15;
+}
+
+message CreateRunResponse {
+  Run run = 1;
+}
+
+message ChangeRunRequest {
+  // The ID of a run that never started.
+  string id = 1;
+  CreateRunRequest run = 2;
+  // updated_at of the run that somebody looked at while they changed it. It is
+  // refused when somebody else changed the run since then. Missing means that it
+  // does not matter.
+  google.protobuf.Timestamp seen = 3;
+}
+
+message ChangeRunResponse {
+  Run run = 1;
+}
+
+message ListRunsRequest {
+  repeated string states = 1;
+  string session_id = 2;
+  string device_id = 3;
+  int32 limit = 4;
+  // Only runs that wait for an answer or for a decision about their changes.
+  bool needs_you = 5;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+}
+
+message GetRunRequest {
+  // The ID or its first characters.
+  string id = 1;
+  bool with_changes = 2;
+  bool mark_seen = 3;
+}
+
+message GetRunResponse {
+  Run run = 1;
+  repeated RunMessage messages = 2;
+  repeated RunChange changes = 3;
+}
+
+message ReplyToRunRequest {
+  string id = 1;
+  string body = 2;
+  // Empty keeps the freedom of the run, except that "full" becomes "edit".
+  string freedom = 3;
+  string asked_by = 4;
+  string request_id = 5;
+}
+
+message ReplyToRunResponse {
+  Run run = 1;
+  // The message that this reply became.
+  int64 message_id = 2;
+}
+
+message AnswerRunRequest {
+  string id = 1;
+  string question_id = 2;
+  bool allow = 3;
+  // Allow what the rule covers until the run ends.
+  bool always = 4;
+  // What to tell the agent when it is refused.
+  string note = 5;
+  repeated string answers = 6;
+  string asked_by = 7;
+}
+
+message AnswerRunResponse {
+  Run run = 1;
+}
+
+message ControlRunRequest {
+  string id = 1;
+  // "start", "stop", "keep", "branch", "discard" or "delete".
+  string action = 2;
+  string asked_by = 3;
+  // For "keep": the branch that the person saw. Nothing is merged when the project
+  // is on another one by then.
+  string onto = 4;
+}
+
+message ControlRunResponse {
+  Run run = 1;
+}
+
+// RunOrder is something for the runner to do. It comes again until its key is
+// acknowledged, and the runner does it once.
+message RunOrder {
+  string key = 1;
+  // "start", "stop", "answer", "keep", "branch" or "discard".
+  string kind = 2;
+  Run run = 3;
+  RunMessage message = 4;
+  AnswerRunRequest answer = 5;
+  // An earlier conversation, as text, for the first message.
+  string context = 6;
+  string asked_by = 7;
+  // For "keep", as in ControlRunRequest.
+  string onto = 10;
+}
+
+message PollRequest {
+  Machine machine = 1;
+  repeated string done_keys = 2;
+  // Answer at once.
+  bool no_wait = 3;
+}
+
+message PollResponse {
+  repeated RunOrder orders = 1;
+}
+
+message ReportRequest {
+  Run run = 1;
+  // The message that the state is about. 0 when it is about none.
+  int64 message_id = 2;
+  double message_cost_usd = 3;
+  // Grows with every report of a run.
+  int64 seq = 4;
+  // Replaces the changes when set.
+  bool has_changes = 5;
+  repeated RunChange changes = 6;
+  // Of the message, as in RunMessage.
+  optional int64 turns_before = 7;
+}
+
+message ReportResponse {}

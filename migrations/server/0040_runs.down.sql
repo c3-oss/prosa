@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS run_orders;
+DROP TABLE IF EXISTS run_messages;
+DROP TABLE IF EXISTS runs;
+DROP TABLE IF EXISTS runners;

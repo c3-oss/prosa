@@ -31,6 +31,7 @@ func (p *Panel) barItems(*http.Request) []barItem {
 		{ID: "home", Label: i18n.Msg("Home"), URL: "/"},
 		{ID: "sessions", Label: i18n.Msg("Sessions"), URL: "/sessions"},
 		{ID: "projects", Label: i18n.Msg("Projects"), URL: "/projects"},
+		{ID: "agents", Label: i18n.Msg("Agents"), URL: "/agents"},
 		{ID: "insights", Label: i18n.Msg("Insights"), URL: "/insights", Later: true},
 		{ID: "profiles", Label: i18n.Msg("Profiles"), URL: "/profiles", Later: true},
 		{ID: "devices", Label: i18n.Msg("Devices"), URL: "/devices", Later: true},
@@ -45,4 +46,6 @@ type barNote struct {
 }
 
 // barNote has no Count when nothing waits, and then nothing shows.
-func (p *Panel) barNote(*http.Request) barNote { return barNote{} }
+func (p *Panel) barNote(r *http.Request) barNote {
+	return barNote{Count: p.needsYou(r.Context()), Word: i18n.Msg("needs you|need you // after a number: 3 need you"), URL: "/inbox"}
+}

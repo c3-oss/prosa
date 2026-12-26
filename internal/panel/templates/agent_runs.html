@@ -1,0 +1,18 @@
+{{define "agent_runs"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-agents" data-live="{{.LiveURL}}">
+  <header class="head">
+    <h1 class="sr-only">{{t "Runs"}}</h1>
+    <div class="tabs-line">{{template "tabs" (list (t "Agents") .Tabs)}}{{if .Machines}}<a class="btn btn-primary" href="/agents/runs/new" data-dialog>{{template "i-plus"}}{{t "New run"}}</a>{{end}}</div>
+  </header>
+  <div class="stack" data-part="runs">
+    {{range .Groups}}<section class="sheet" id="{{.ID}}" aria-label="{{.Name}}">
+      {{template "sheet-head" (list .Name)}}
+      <ol class="lines is-dated">{{range .Runs}}{{template "run-line" .}}{{end}}</ol>
+      {{if .MoreURL}}<a class="btn show-more" href="{{.MoreURL}}">{{if .Count}}{{t "Show all {n} // runs" "n" .Count}}{{else}}{{t "Show more"}}{{end}}</a>{{end}}
+    </section>{{else}}{{template "blank" .Blank}}{{end}}
+  </div>
+</div>
+{{end}}

@@ -127,7 +127,7 @@ func storageText(t *testing.T, now *prosav1.GetStorageResponse, path string) str
 	return w.Body.String()
 }
 
-func refusal(t *testing.T, kind string) error {
+func storageRefusal(t *testing.T, kind string) error {
 	t.Helper()
 	refuse := connect.NewError(connect.CodeFailedPrecondition, errors.New(kind))
 	detail, err := connect.NewErrorDetail(&prosav1.StorageTrouble{Kind: kind, Say: "The server says why."})
@@ -339,7 +339,7 @@ func TestStorageChangesNeedTheForm(t *testing.T) {
 	post("/state", url.Values{"id": {"4"}, "state": {"paused"}, "back": {"checks"}}, "/settings/storage/checks")
 	require.EqualValues(t, 4, svc.states[0].Id)
 
-	svc.refuse = refusal(t, "busy")
+	svc.refuse = storageRefusal(t, "busy")
 	w := askStorage(t, p, http.MethodPost, "/settings/storage/clean", url.Values{})
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), "Something else is running. Wait for it, or stop it.")
@@ -430,7 +430,7 @@ func TestReviewAMove(t *testing.T) {
 	require.Contains(t, test(), "Send only new files there")
 	require.NotContains(t, test(), "Move 12 files")
 
-	svc.refuse = refusal(t, "unknown")
+	svc.refuse = storageRefusal(t, "unknown")
 	require.Equal(t, http.StatusNotFound, askStorage(t, p, http.MethodGet, "/settings/storage/change?to=nowhere", nil).Code)
 }
 
@@ -479,7 +479,7 @@ func TestStorageChecks(t *testing.T) {
 	require.Contains(t, w.Body.String(), "Saved. Next on ")
 	require.Equal(t, "week", svc.routines[0].Every)
 	require.Equal(t, "all", svc.routines[0].Reads)
-	svc.refuse = refusal(t, "other")
+	svc.refuse = storageRefusal(t, "other")
 	w = askStorage(t, p, http.MethodPost, "/settings/storage/routine", url.Values{"every": {"never"}})
 	require.Contains(t, w.Body.String(), "Not saved. Try again.")
 }

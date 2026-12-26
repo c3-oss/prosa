@@ -1,0 +1,29 @@
+{{define "run_new"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page">
+{{with .Composer}}
+<section class="form is-wide run-new">
+  <h1>{{if .Change}}{{t "Change this run"}}{{else if .Source}}{{t "Continue // the title of a form, about a session"}}{{else}}{{t "New run"}}{{end}}</h1>
+  <form method="post" action="/agents/runs/new" id="new">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="request" value="{{.RequestID}}">
+    {{template "no-enter"}}
+    {{with .Change}}<input type="hidden" name="change" value="{{.}}"><input type="hidden" name="seen" value="{{$.Composer.Seen}}">{{end}}
+    {{with .Error}}<p class="notice is-bad" role="alert">{{.}}</p>{{end}}
+    <label class="field" for="run-prompt"><span>{{if .Source}}{{t "What next?"}}{{else}}{{t "What should be done?"}}{{end}}</span>
+      <textarea class="input" id="run-prompt" name="prompt" rows="4" required autofocus placeholder="{{t "Find out why the test for saving a game fails, and fix it"}}">{{.Prompt}}</textarea></label>
+    {{with .Behind}}<div class="run-behind"><p class="note">{{t "These replies wait behind it and stay as they are:"}}</p>
+    <ol class="run-log">{{range .}}<li>{{.Text}}<br><small>{{.May}}</small></li>{{end}}</ol></div>{{end}}
+    {{template "run-settings" .}}
+    <div class="btn-row">
+      <button class="btn btn-primary" type="submit" name="then" value="start" title="{{t "Ctrl+Enter"}}">{{t "Start // a run"}}</button>
+      <button class="btn" type="submit" name="then" value="save">{{t "Save for later"}}</button>
+      <a class="btn btn-quiet" href="{{$.Back}}" data-close>{{t "Cancel"}}</a>
+    </div>
+  </form>
+</section>
+{{end}}
+</div>
+{{end}}

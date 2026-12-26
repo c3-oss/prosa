@@ -21,6 +21,7 @@ github.com/c3-oss/prosa
 │   ├── server/          Postgres, raw files, Connect handlers
 │   ├── panel/           html/template + HTMX views
 │   ├── importers/       per-agent implementations
+│   ├── runner/          starts agents on this machine
 │   ├── paths/           XDG-aware filesystem layout
 │   └── ...
 ├── proto/prosa/v1/      Protobuf source of truth
@@ -31,7 +32,7 @@ github.com/c3-oss/prosa
 └── ...
 ```
 
-CLI and panel are **clients** of the server's Connect API. There is no
+CLI, panel and runner are **clients** of the server's Connect API. There is no
 direct CLI ↔ panel communication. Each binary is independently deployable.
 
 ## Read order
@@ -42,6 +43,7 @@ direct CLI ↔ panel communication. Each binary is independently deployable.
 | Server internals — HTTP, Connect, schema | [server.md](server.md) |
 | Raw files on the server: places, moves, checks, compression | [storage.md](storage.md) |
 | Panel internals — templates, HTMX, OAuth, SSE | [panel.md](panel.md) |
+| Runner — starting agents, copies of projects, threat model | [runner.md](runner.md) |
 | Importer plugin interface and contract | [importers.md](importers.md) |
 | Local store — SQLite schema, FTS5, raw layout, sync_state | [store.md](store.md) |
 | Canonical session contract (the type every importer maps to) | [canonical-session.md](canonical-session.md) |
@@ -112,6 +114,9 @@ Services:
   `usage_by_model`, `errors_by_model`, `subagents`, plus the insights
   reports such as `error_rates`, `usage_by_day`, `punchcard` and
   `durations` — these have no CLI/SQLite mirror).
+- **RunsService** — `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`,
+  `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun`: runs, for people.
+- **RunnerService** — `Poll`, `Report`: the side of the machines.
 - **HealthService** — standard gRPC health check.
 
 Schemas are versioned `v1`, `v2`, …. Breaking changes get a new directory,
@@ -122,7 +127,7 @@ never an in-place mutation. See [server.md](server.md) for handler details.
 | Layer | Path | What's there |
 | --- | --- | --- |
 | Local (SQLite) | `migrations/local/` | `0001_init`, `0002_identity`, `0003_manifest_index` |
-| Server (Postgres) | `migrations/server/` | `0001_init`, `0002_manifest_index`, `0003_turns_tsvector_cap`, `0004_session_notify` |
+| Server (Postgres) | `migrations/server/` | `0001_init`, `0002_manifest_index`, `0003_turns_tsvector_cap`, `0004_session_notify`, …, `0040_runs`, `0041_run_places`. The list is in [server.md](server.md) |
 
 Both layers apply migrations at process startup. Migration files are
 embedded via `embed.FS`; there is no separate migrate binary to run.
@@ -139,6 +144,9 @@ else asks it for paths:
 - `paths.ConfigHome()` — `$PROSA_CONFIG_HOME` or `$XDG_CONFIG_HOME/prosa`
   or `~/.config/prosa`.
 - `paths.AuthPath()` — `ConfigHome()/auth.json`.
+
+The runner keeps what the machine allows in `ConfigHome()/runner.json`, its
+records in `Home()/runner/`, and copies of projects in `Home()/worktrees/`.
 
 If you find a hardcoded path elsewhere, that is a bug.
 
@@ -160,6 +168,7 @@ and Husky hooks are installed. `just build` produces the three binaries into
 | --- | --- |
 | CLI subcommand | `internal/cli/<command>.go` |
 | CLI rendering token / color | `internal/cli/render/` |
+| What an agent may do when prosa starts it | `internal/runner/agents.go`, `internal/runner/gate.go` |
 | Importer for an agent | `internal/importers/<agent>/` |
 | Domain types | `pkg/session/types.go` |
 | Importer interface | `pkg/importer/importer.go` |

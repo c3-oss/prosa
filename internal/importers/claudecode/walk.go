@@ -71,6 +71,10 @@ func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
 	return out, nil
 }
 
+// IsSubagentFile reports whether a file in a subagents directory is one that
+// Walk takes. Any other one would be imported as the session above it.
+func IsSubagentFile(name string) bool { return subagentFileRE.MatchString(name) }
+
 // parentSessionIDFromPath returns the parent session UUID for a Claude
 // Code subagent JSONL or "" when path doesn't look like a subagent.
 // Agent-tool spawns sit directly under the parent's `subagents/`

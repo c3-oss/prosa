@@ -1,0 +1,3 @@
+ALTER TABLE run_messages DROP COLUMN IF EXISTS turns_before;
+ALTER TABLE runs DROP COLUMN IF EXISTS unsent;
+ALTER TABLE runs DROP COLUMN IF EXISTS in_place;

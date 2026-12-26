@@ -220,6 +220,8 @@ type sidePanelData struct {
 	RegionLand string
 	Folder     string // when it is more than the name of the place
 
+	GoOnURL, GoOn string // where to go on with it, when a machine takes runs
+
 	// FolderInHead is set when the region and the name in the header make up
 	// Folder. Phones leave the region out.
 	FolderInHead bool
@@ -496,6 +498,7 @@ func userExtrasFromParsed(p sessiontext.UserMessage) *render.UserExtras {
 		CommandMessage:          p.CommandMessage,
 		Reminders:               p.Reminders,
 		EnvContext:              p.EnvContext,
+		EarlierConversation:     p.EarlierConversation,
 		Instructions:            p.Instructions,
 		CollaborationMode:       p.CollaborationMode,
 		PermissionsInstructions: p.PermissionsInstructions,

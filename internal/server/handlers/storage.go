@@ -224,7 +224,7 @@ func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	if err := h.Raw.Choose(ctx, p); err != nil {
-		return nil, refused(err)
+		return nil, storageRefused(err)
 	}
 	return connect.NewResponse(&prosav1.ChooseStoragePlaceResponse{}), nil
 }
@@ -235,7 +235,7 @@ func (h *StorageHandler) AcceptStoragePlace(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	if _, err := p.Accept(ctx); err != nil {
-		return nil, refused(err)
+		return nil, storageRefused(err)
 	}
 	return connect.NewResponse(&prosav1.AcceptStoragePlaceResponse{}), nil
 }
@@ -265,7 +265,7 @@ func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("there is no storage job of the kind %q", req.Msg.Kind))
 	}
 	if err != nil {
-		return nil, refused(err)
+		return nil, storageRefused(err)
 	}
 	return connect.NewResponse(&prosav1.StartStorageJobResponse{Job: h.jobProto(job)}), nil
 }
@@ -280,7 +280,7 @@ func (h *StorageHandler) SetStorageJobState(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a job cannot be made %q", req.Msg.State))
 	}
 	if err := h.Raw.SetState(ctx, req.Msg.Id, req.Msg.State); err != nil {
-		return nil, refused(err)
+		return nil, storageRefused(err)
 	}
 	return connect.NewResponse(&prosav1.SetStorageJobStateResponse{}), nil
 }
@@ -307,12 +307,12 @@ func (h *StorageHandler) AcceptStorageLoss(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("session_ids"))
 	}
 	if err := h.Raw.AcceptLoss(ctx, req.Msg.SessionIds); err != nil {
-		return nil, refused(err)
+		return nil, storageRefused(err)
 	}
 	return connect.NewResponse(&prosav1.AcceptStorageLossResponse{}), nil
 }
 
-func refused(err error) error {
+func storageRefused(err error) error {
 	return troubled(connect.CodeFailedPrecondition, err, troubleProto(rawstore.AsProblem(err)))
 }
 

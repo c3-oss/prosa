@@ -31,6 +31,7 @@ docs/
 │
 ├── install.md                end-user install across channels
 ├── usage.md                  CLI tutorial + complete command reference
+├── running-agents.md         start agents on your machines and decide about their work
 ├── self-hosting.md           server + panel deployment for owners
 ├── upgrading.md              from 0.35 to 1.0, and what stays the same in 1.x
 ├── concepts.md               session lifecycle, identity, MVP scope
@@ -43,6 +44,7 @@ docs/
 │   ├── server.md             server internals + env vars
 │   ├── storage.md            raw files on the server: places, moves, checks
 │   ├── panel.md              panel internals
+│   ├── runner.md             how agents are started, and the threat model
 │   ├── importers.md          plugin interface
 │   ├── store.md              SQLite + raw layout + sync_state
 │   └── canonical-session.md  the contract every importer must satisfy
@@ -86,12 +88,15 @@ docs/
 
 **End user** (you just want to use prosa):
 1. [`../README.md`](../README.md) → [`install.md`](install.md) → [`usage.md`](usage.md).
-2. If something looks wrong: [`../TECH_DEBT.md`](../TECH_DEBT.md) and the
+2. To start agents from the panel or a terminal: [`running-agents.md`](running-agents.md).
+3. If something looks wrong: [`../TECH_DEBT.md`](../TECH_DEBT.md) and the
    [GitHub issues](https://github.com/c3-oss/prosa/issues).
 
 **Owner self-hosting** the server + panel:
 1. [`self-hosting.md`](self-hosting.md) → [`architecture/server.md`](architecture/server.md).
 2. [`distribution/docker.md`](distribution/docker.md) for the image.
+3. [`architecture/runner.md`](architecture/runner.md#threat-model) before you let
+   a machine start agents.
 
 **Contributor** (you want to change code):
 1. [`../INTENT.md`](../INTENT.md) end-to-end first.

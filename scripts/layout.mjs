@@ -50,6 +50,7 @@ async function findPages() {
     '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/settings/storage', '/settings/storage/change', '/settings/storage/change?kind=s3&of=cloudflare', '/settings/storage/change?kind=folder', '/settings/storage/checks', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    '/inbox', '/agents/runs', '/agents/runs/new', '/agents/machines', '/agents/machines/new', await first('/agents/runs', /<a class="line[^"]*" href="(\/agents\/runs\/[^"]+)"/),
     await first('/settings/storage/change', /href="(\/settings\/storage\/change\?to=[^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));
@@ -125,7 +126,7 @@ function measure(wide) {
     const button = el.closest('.btn, .tab, .seg a, .seg button, summary, .th-sort, .tag, th, .kind');
     if (button && !button.closest('.bubble') && !button.matches('.plate')) {
       const lines = new Set(rects.map(r => Math.round(r.top / 6)));
-      if (lines.size > 1 && !button.matches('th, .gate-box .btn')) say('wrapped', button);
+      if (lines.size > 1 && !button.matches('th, .gate-box .btn, .run-ask .btn')) say('wrapped', button);
       const edge = button.getBoundingClientRect();
       if (!clip && (box.right > edge.right + 1 || box.left < edge.left - 1)) say('leaves its box', button);
     }

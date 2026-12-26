@@ -31,6 +31,8 @@ a repository or a folder, and the whole panel is organized by that place.
   one option, a chart with one bar and a value that is not there are left out.
 - **Words for people.** Titles are what you asked for, with the machine text
   removed. Labels name the thing and its unit.
+- **What needs you comes first.** An agent that waits for an answer is on top of
+  its page and counted on its tab. Nothing blinks, and nothing starts by itself.
 - **Everything leads somewhere.** A figure, a day, a tile or a name opens
   what is behind it.
 

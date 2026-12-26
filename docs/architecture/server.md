@@ -53,6 +53,8 @@ Optional: `PROSA_OWNER_EMAILS`, and `PROSA_LISTEN_ADDR` (default `:7070`).
 | `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ConfirmRaw`, `ListChildren` | Session CRUD + reconcile |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
+| `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
+| `RunnerService` | `Poll`, `Report` | The machines that they run on. See [runner.md](runner.md) |
 | `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState`, `SetStorageRoutine`, `AcceptStorageLoss` | Where the raw files are. Owner only |
 | `HealthService` | standard gRPC health | Liveness probe |
 
@@ -292,6 +294,8 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0002_manifest_index` | composite `(device_id, started_at DESC)` index on `sessions` |
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
+| `0040_runs` | `runners`, `runs`, `run_messages` and `run_orders`, for agents that prosa starts |
+| `0041_run_places` | on `runs`, whether it works in the project itself and whether the end of its conversation is missing. On `run_messages`, how many turns the session had before |
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
 | `0051_copies_apart` | `storage_copies.apart` |
 | `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
@@ -318,6 +322,10 @@ always fetches raw bytes through `GetRaw`, which looks the file up again when a 
 has just replaced it.
 
 ## SSE
+
+The stream also has a `run.changed` event with the ID of a run. It only says that
+the page may look again. `handlers/run_feed.go` listens for it on a connection of
+its own, together with the news that wake waiting machines.
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
 proxies the stream to browsers) receive a `session.changed` event with the ID of
