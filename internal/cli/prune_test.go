@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,7 +206,7 @@ func TestPruneOneAcceptsServerAtLocalProjection(t *testing.T) {
 	_, err := fx.store.DB().ExecContext(ctx, `UPDATE sessions SET projection_version = ? WHERE id = 's1'`, older)
 	require.NoError(t, err)
 
-	candidates, err := fx.store.ListPruneCandidates(ctx, "dev", time.Now().UTC(), 0)
+	candidates, err := fx.store.ListPruneCandidates(ctx, "dev", time.Now().UTC(), store.PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	require.Equal(t, older, candidates[0].ProjectionVersion)
@@ -475,6 +476,64 @@ func TestPruneFailsWhenALookupDoes(t *testing.T) {
 	require.NoFileExists(t, second)
 }
 
+func TestPruneHonorsTheScopeFlags(t *testing.T) {
+	for _, scope := range [][]string{
+		{"--agent", "codex"},
+		{"--profile", "work"},
+		{"--project", "prosa"},
+		{"--agent", "codex", "--profile", "work", "--project", "prosa"},
+	} {
+		t.Run(strings.Join(scope, " "), func(t *testing.T) {
+			s := openPruneCommandStore(t)
+			outside, outsideHash := seedCommandSession(t, s, "outside", 90*24*time.Hour, []byte("outside"))
+			inside, insideHash := seedCommandSession(t, s, "inside", 60*24*time.Hour, []byte("inside"))
+			_, err := s.DB().ExecContext(t.Context(),
+				`UPDATE sessions SET agent = 'codex', profile = 'work', project_path = '/src/prosa' WHERE id = 'inside'`)
+			require.NoError(t, err)
+			restorePruneHooks(t)
+			loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+				return map[string]serverManifestRow{
+					"outside": {RawHash: outsideHash, ProjectionVersion: session.ProjectionVersion},
+					"inside":  {RawHash: insideHash, ProjectionVersion: session.ProjectionVersion},
+				}, nil
+			}
+			_, stderr := captureStdoutStderr(t, func() {
+				cmd := newRootCmd()
+				cmd.SetArgs(append([]string{"prune"}, scope...))
+				require.NoError(t, cmd.Execute())
+			})
+			require.Contains(t, stderr, "pruned 1 sessions")
+			require.NoFileExists(t, inside)
+			require.FileExists(t, outside)
+		})
+	}
+}
+
+func TestPruneRejectsFlagsItCannotHonor(t *testing.T) {
+	for want, args := range map[string][]string{
+		"does not accept --last":    {"--last", "30d"},
+		"does not accept --since":   {"--since", "2026-01-01"},
+		"does not accept --between": {"--between", "2026-01-01..2026-02-01"},
+		"does not accept --device":  {"--device", "laptop"},
+		"does not accept --remote":  {"--remote"},
+		"--profile is empty":        {"--profile", ""},
+	} {
+		t.Run(want, func(t *testing.T) {
+			s := openPruneCommandStore(t)
+			rawPath, _ := seedCommandSession(t, s, "s1", 60*24*time.Hour, []byte("raw"))
+			restorePruneHooks(t)
+			loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+				t.Error("the server was asked")
+				return nil, nil
+			}
+			cmd := newRootCmd()
+			cmd.SetArgs(append([]string{"prune"}, args...))
+			require.ErrorContains(t, cmd.Execute(), want)
+			require.FileExists(t, rawPath)
+		})
+	}
+}
+
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
 	s := openPruneCommandStore(t)
 	skipPath, _ := seedCommandSession(t, s, "skip-old", 90*24*time.Hour, []byte("old"))
@@ -566,7 +625,7 @@ func TestPruneDryRunFindsSessionsReboundFromStaleDevice(t *testing.T) {
 	require.NoError(t, err)
 
 	before := time.Now().UTC().Add(-30 * 24 * time.Hour)
-	got, err := s.ListPruneCandidates(ctx, device.IDOnce(), before, 0)
+	got, err := s.ListPruneCandidates(ctx, device.IDOnce(), before, store.PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Empty(t, got)
 

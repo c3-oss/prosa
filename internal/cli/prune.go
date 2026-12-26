@@ -47,7 +47,9 @@ func newPruneCmd() *cobra.Command {
 		Long: "prune deletes the local raw files of sessions the server confirmed\n" +
 			"holding, once they have been inactive for the --older-than window.\n" +
 			"Sessions stay listed, searchable, and viewable from the local store;\n" +
-			"`prosa show --raw` streams a pruned raw from the server.",
+			"`prosa show --raw` streams a pruned raw from the server.\n" +
+			"Every project of this device is pruned unless --agent, --profile or\n" +
+			"--project narrows it.",
 		RunE: runPrune,
 	}
 	cmd.Flags().StringVar(&pruneOlderThanFlag, "older-than", "30d",
@@ -85,6 +87,9 @@ type pruneJSONSummary struct {
 func runPrune(cmd *cobra.Command, _ []string) error {
 	ctx := rpc.ContextOrBackground(cmd.Context())
 
+	if err := validatePruneFlags(cmd); err != nil {
+		return err
+	}
 	olderThan, err := ParseLast(pruneOlderThanFlag)
 	if err != nil {
 		return fmt.Errorf("--older-than: %w", err)
@@ -114,16 +119,17 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	}
 
 	before := time.Now().UTC().Add(-olderThan)
+	scope := store.PruneScope{Agent: g.Agent, Profile: g.Profile, Project: g.Project}
 	// Limit is applied after the server confirms a row. A SQL limit would
 	// let unconfirmed old sessions consume the whole cap.
-	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, 0)
+	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, scope, 0)
 	if err != nil {
 		return fmt.Errorf("list prune candidates: %w", err)
 	}
 
 	enc := json.NewEncoder(os.Stdout)
 	if len(candidates) == 0 {
-		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before)
+		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before, scope)
 		if err != nil {
 			return err
 		}
@@ -230,6 +236,26 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintf(os.Stderr, "pruned %d sessions · reclaimed %s · skipped %d · errors %d\n",
 		pruned, humanBytes(reclaimed), skipped, errCount)
 	return pruneFinished(errCount)
+}
+
+// validatePruneFlags rejects what prune would otherwise ignore and delete more than asked.
+func validatePruneFlags(cmd *cobra.Command) error {
+	for _, name := range []string{"last", "since", "between"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; use --older-than", name)
+		}
+	}
+	for _, name := range []string{"device", "remote"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; it deletes files of this device only", name)
+		}
+	}
+	for _, name := range []string{"agent", "profile", "project"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed && f.Value.String() == "" {
+			return fmt.Errorf("--%s is empty", name)
+		}
+	}
+	return nil
 }
 
 // loadPruneManifest confirms candidates against the server. Tests replace it.
