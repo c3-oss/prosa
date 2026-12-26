@@ -72,4 +72,34 @@ EOF
     echo "ok: shim maps linux/x64 to linux-amd64"
 fi
 
+# 6) A repeated run publishes what is missing, the main package last.
+work=$(mktemp -d "${TMPDIR:-/tmp}/prosa-npm-publish-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT INT TERM
+mkdir -p "$work/scripts" "$work/fake"
+cp "$SCRIPT" "$work/scripts/"
+cp -R "$SCRIPT_DIR/npm" "$work/npm"
+for p in darwin_arm64 darwin_amd64_v1 linux_amd64_v1 linux_arm64; do
+    mkdir -p "$work/dist/prosa_$p"
+    echo "$p" >"$work/dist/prosa_$p/prosa"
+done
+cat >"$work/fake/npm" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+    "view @c3-oss/prosa-darwin-arm64@9.9.9-rc.1") echo 9.9.9-rc.1 ;;
+    view*) exit 1 ;;
+    publish*) echo "$(basename "$PWD") $*" >>"$PUBLISHED" ;;
+esac
+EOF
+chmod 0755 "$work/fake/npm"
+PUBLISHED="$work/published" PATH="$work/fake:$PATH" GITHUB_REF_NAME=v9.9.9-rc.1 \
+    "$work/scripts/publish-npm.sh" >/dev/null
+want="prosa-darwin-amd64 prosa-linux-amd64 prosa-linux-arm64 prosa"
+got=$(cut -d' ' -f1 "$work/published" | tr '\n' ' ')
+[ "$got" = "$want " ] || { echo "published '$got', expected '$want'" >&2; exit 1; }
+[ "$(grep -c -- '--tag next' "$work/published")" = 4 ] \
+    || { echo "a pre-release has to go to the dist-tag next" >&2; exit 1; }
+rm -rf "$work"
+trap - EXIT INT TERM
+echo "ok: a repeated run publishes what is missing"
+
 echo "all checks passed"

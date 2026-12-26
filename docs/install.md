@@ -136,6 +136,18 @@ If `prosa --version` works but you see "command not found" otherwise, your
 prints the export line for you; for Homebrew and npm, the global path should
 already be on `PATH`.
 
+## Check a download
+
+The installer compares each archive with the checksums of the release. This finds
+a broken download. To check that a file is the one that was published, compare it
+with the attestation that GitHub signs for each release since v1.0.0-rc.5:
+
+```sh
+gh release verify-asset v1.0.0 prosa_1.0.0_linux_amd64.tar.gz -R c3-oss/prosa
+```
+
+npm packages carry a provenance statement, which `npm audit signatures` checks.
+
 ## Where data lives
 
 After `prosa setup`:
