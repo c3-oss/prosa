@@ -183,3 +183,20 @@ func TestAFailedWriteLeavesTheRawFileOfTheRow(t *testing.T) {
 	s.imports("one two", 2, false)
 	require.Equal(t, []string{"one two"}, s.raws())
 }
+
+func TestAKnownProjectOutlivesItsFolder(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "worktree")
+	remote, marker := "git@example.com:team/app.git", "app"
+	stored := session.Session{ProjectPath: &folder, ProjectRemote: &remote, ProjectMarker: &marker}
+
+	sess := session.Session{ProjectPath: &folder}
+	keepIdentity(&sess, stored)
+	require.Equal(t, &remote, sess.ProjectRemote)
+	require.Equal(t, &marker, sess.ProjectMarker)
+
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	sess = session.Session{ProjectPath: &folder}
+	keepIdentity(&sess, stored)
+	require.Nil(t, sess.ProjectRemote)
+	require.Nil(t, sess.ProjectMarker)
+}

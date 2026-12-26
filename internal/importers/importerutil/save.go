@@ -68,7 +68,7 @@ func Save(ctx context.Context, sink importer.Sink, v Version, overwrite bool) (i
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("hold on to raw %s: %w", sess.ID, err)
 	}
-	if err := v.write(ctx, sink, &sess); err != nil {
+	if err := v.write(ctx, sink, &sess, stored); err != nil {
 		if sess.RawPath != "" {
 			err = errors.Join(err, os.Remove(sess.RawPath))
 		}
@@ -99,7 +99,7 @@ func SaveProjected(ctx context.Context, sink importer.Sink, v Version, lines []j
 	return Save(ctx, sink, v, overwrite)
 }
 
-func (v Version) write(ctx context.Context, sink importer.Sink, sess *session.Session) error {
+func (v Version) write(ctx context.Context, sink importer.Sink, sess *session.Session, stored session.Session) error {
 	sess.RawPath = ""
 	path, err := v.Preserve()
 	if err != nil {
@@ -107,6 +107,7 @@ func (v Version) write(ctx context.Context, sink importer.Sink, sess *session.Se
 	}
 	sess.RawPath = path
 	projectid.Apply(sess)
+	keepIdentity(sess, stored)
 	if err := sink.WriteSession(ctx, *sess, v.Tools, v.Turns, v.Hash); err != nil {
 		return fmt.Errorf("write session %s: %w", sess.ID, err)
 	}
@@ -142,6 +143,17 @@ func (v Version) isEarlier(stored session.Session) bool {
 	}
 	// Another version of prosa may write the same turns in fewer bytes.
 	return c < 0 || stored.ProjectionVersion == sess.ProjectionVersion
+}
+
+// keepIdentity keeps the project that is known when the folder is gone, such as a
+// removed worktree.
+func keepIdentity(sess *session.Session, stored session.Session) {
+	if sess.ProjectPath == nil || stored.ProjectPath == nil || *sess.ProjectPath != *stored.ProjectPath {
+		return
+	}
+	if _, err := os.Stat(*sess.ProjectPath); errors.Is(err, fs.ErrNotExist) {
+		sess.ProjectRemote, sess.ProjectMarker = stored.ProjectRemote, stored.ProjectMarker
+	}
 }
 
 // holdOnTo gives a raw file a second name, so that a new version under the first
