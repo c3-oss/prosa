@@ -22,8 +22,6 @@ import (
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
 	"github.com/c3-oss/prosa/internal/importers/importpolicy"
 	"github.com/c3-oss/prosa/internal/paths"
-	"github.com/c3-oss/prosa/internal/projectid"
-	"github.com/c3-oss/prosa/internal/rawlock"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/importer"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -126,7 +124,7 @@ func (i *Importer) Import(ctx context.Context, summaryPath string, sink importer
 				Skipped:   true,
 			}, nil
 		}
-		if res, ok, err := importpolicy.PreviouslySkippedNoUsage(ctx, sink, id, hash, size); err != nil {
+		if res, ok, err := importpolicy.PreviouslySkipped(ctx, sink, id, hash, size); err != nil {
 			return importer.ImportResult{}, fmt.Errorf("read import skip %s: %w", id, err)
 		} else if ok {
 			return res, nil
@@ -159,35 +157,9 @@ func (i *Importer) Import(ctx context.Context, summaryPath string, sink importer
 	}
 	sess.Kinds = sessionkind.Classify(turns, importerutil.ToolNames(tools))
 
-	var rawPath, rawHash string
-	var rawSize int64
-	// Hold from the rename through the store commit so prune cannot unlink
-	// the new bytes before their hash is recorded.
-	if err := rawlock.With(id, func() error {
-		var perr error
-		rawPath, rawHash, rawSize, perr = importerutil.PreserveProjectedJSONL(Name, id, sess.StartedAt, lines)
-		if perr != nil {
-			return fmt.Errorf("preserve projected raw %s: %w", id, perr)
-		}
-		sess.RawPath = rawPath
-		sess.RawHash = rawHash
-		sess.RawSize = rawSize
-		projectid.Apply(&sess)
-		if perr = sink.WriteSession(ctx, sess, tools, turns, hash); perr != nil {
-			return fmt.Errorf("write session %s: %w", id, perr)
-		}
-		return nil
-	}); err != nil {
-		return importer.ImportResult{}, err
-	}
-
-	return importer.ImportResult{
-		SessionID: id,
-		RawPath:   rawPath,
-		RawHash:   rawHash,
-		RawSize:   rawSize,
-		Skipped:   false,
-	}, nil
+	return importerutil.SaveProjected(ctx, sink, importerutil.Version{
+		Session: sess, Tools: tools, Turns: turns, Hash: hash,
+	}, lines, opts.Overwrite)
 }
 
 // projectSummary maps summary.json onto the canonical session shell.

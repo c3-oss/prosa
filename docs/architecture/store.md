@@ -316,7 +316,7 @@ for our workload.
 ## Raw file layout
 
 Per-session raw files are named **at preserve time** with the format
-chosen by the importer (typically `<started-at>_<session-id>.jsonl`). The
+chosen by the importer (`raw/<agent>/<YYYY>/<MM>/<session-id>.jsonl`). The
 absolute path lands in `sessions.raw_path`. No directory listing is ever
 used to find files; everything goes through the column.
 

@@ -2,6 +2,7 @@ package importertest
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -33,6 +34,14 @@ func (s *Sink) WriteSession(_ context.Context, sess session.Session, tools []ses
 	s.Turns[sess.ID] = turns
 	s.Hashes[sess.ID] = hash
 	return nil
+}
+
+func (s *Sink) GetSession(_ context.Context, sessionID string) (session.Session, error) {
+	sess, ok := s.Sessions[sessionID]
+	if !ok {
+		return session.Session{}, sql.ErrNoRows
+	}
+	return sess, nil
 }
 
 func (s *Sink) LastHash(_ context.Context, sessionID string) (string, bool, error) {
