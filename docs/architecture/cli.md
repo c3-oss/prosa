@@ -152,6 +152,8 @@ in `gen/go/prosa/v1/`. The client:
   `PROSA_SERVER_URL`).
 - Reads the bearer token from `auth.json`.
 - Attaches it as `Authorization: Bearer <token>` on every call.
+- Follows a redirect only to the same scheme, host and port. Any other one ends the
+  call with an error that names the new address and the `prosa login` for it.
 - Builds Connect-Go RPC clients for `AuthService`, `SessionsService`,
   `DevicesService`, `AnalyticsService`.
 

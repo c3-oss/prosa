@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +95,41 @@ func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.token != "" {
 		req.Header.Set("Authorization", "Bearer "+t.token)
 	}
-	return t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseOtherServer(req.URL, resp); err != nil {
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
+}
+
+// refuseOtherServer keeps the token and the sessions from following a redirect to
+// another scheme, host or port.
+func refuseOtherServer(from *url.URL, resp *http.Response) error {
+	if resp.StatusCode < 300 || resp.StatusCode > 399 {
+		return nil
+	}
+	to, err := resp.Location()
+	if err != nil || origin(to) == origin(from) {
+		return nil
+	}
+	moved := (&url.URL{Scheme: to.Scheme, Host: to.Host}).String()
+	// The code and the wire form make `prosa sync` show this text once and stop sending.
+	return connect.NewWireError(connect.CodeUnavailable, fmt.Errorf(
+		"the server at %s://%s redirects to %s, and prosa sends nothing there; if the server moved, run `prosa login --server %s`",
+		from.Scheme, from.Host, moved, moved,
+	))
+}
+
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return strings.ToLower(u.Scheme+"://"+u.Hostname()) + ":" + port
 }
 
 func httpClient(token string) *http.Client { return waitingClient(token, 60*time.Second) }
