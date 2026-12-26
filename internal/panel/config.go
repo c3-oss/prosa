@@ -53,7 +53,7 @@ type Config struct {
 	// OwnerEmails is the email whitelist. CSV of lowercase emails.
 	// Anyone whose verified GitHub primary email isn't in here gets a
 	// 403 and the session is not started.
-	// Env: PROSA_OWNER_EMAILS (default "hi@caian.org").
+	// Env: PROSA_OWNER_EMAILS (required).
 	OwnerEmails []string
 
 	// DevLoginEmail, when set, enables a local-only POST /dev-login
@@ -75,7 +75,7 @@ func Load() (Config, error) {
 		PublicBaseURL:   os.Getenv("PROSA_PANEL_PUBLIC_URL"),
 		CookieKey:       os.Getenv("PROSA_PANEL_COOKIE_KEY"),
 		CookieSecure:    parseBool(os.Getenv("PROSA_PANEL_COOKIE_SECURE")),
-		OwnerEmails:     parseEmails(envOr("PROSA_OWNER_EMAILS", "hi@caian.org")),
+		OwnerEmails:     parseEmails(os.Getenv("PROSA_OWNER_EMAILS")),
 		DevLoginEmail:   strings.ToLower(strings.TrimSpace(os.Getenv("PROSA_PANEL_DEV_LOGIN"))),
 	}
 
@@ -86,7 +86,7 @@ func Load() (Config, error) {
 		return Config{}, errors.New("PROSA_PANEL_COOKIE_KEY is required (use `openssl rand -hex 32`)")
 	}
 	if len(cfg.OwnerEmails) == 0 {
-		return Config{}, errors.New("PROSA_OWNER_EMAILS yielded an empty whitelist")
+		return Config{}, errors.New("PROSA_OWNER_EMAILS is required: the email addresses that may sign in, separated by commas")
 	}
 	if cfg.DevLoginEmail == "" {
 		// Only enforce the OAuth creds when no dev-login is configured.

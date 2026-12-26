@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,4 +26,26 @@ func TestLoadRefusesDevLoginWithSecureCookies(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, "owner@example.com", cfg.DevLoginEmail)
+}
+
+func TestLoadNeedsAnOwner(t *testing.T) {
+	t.Setenv("PROSA_ADMIN_TOKEN", "admin")
+	t.Setenv("PROSA_PANEL_COOKIE_KEY", "placeholder-not-a-real-key")
+	t.Setenv("PROSA_PANEL_OAUTH_GH_CLIENT_ID", "id")
+	t.Setenv("PROSA_PANEL_OAUTH_GH_SECRET", "secret")
+	t.Setenv("PROSA_PANEL_DEV_LOGIN", "")
+
+	for _, blank := range []string{"", "  ", " , "} {
+		t.Setenv("PROSA_OWNER_EMAILS", blank)
+		_, err := Load()
+		require.ErrorContains(t, err, "PROSA_OWNER_EMAILS", "%q", blank)
+	}
+	require.NoError(t, os.Unsetenv("PROSA_OWNER_EMAILS"))
+	_, err := Load()
+	require.ErrorContains(t, err, "PROSA_OWNER_EMAILS")
+
+	t.Setenv("PROSA_OWNER_EMAILS", " Owner@Example.com ,second@example.com")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, []string{"owner@example.com", "second@example.com"}, cfg.OwnerEmails)
 }
