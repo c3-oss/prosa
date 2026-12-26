@@ -247,7 +247,7 @@ func (p *Panel) handleGallery(w http.ResponseWriter, r *http.Request) {
 	}
 	if bare {
 		// Made-up data only, so the panel may frame this one address.
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'; img-src 'self'")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	}
 	p.render(w, r, "gallery", map[string]any{"Title": title, "Nav": "design", "CSRF": p.csrfFromRequest(r), "Gallery": page})

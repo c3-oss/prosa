@@ -53,6 +53,30 @@ func TestPushAlreadyHashedRecordsPushedState(t *testing.T) {
 	require.Equal(t, "h-s1", pushedHash)
 }
 
+// The server has other bytes than this device, so what it confirmed before is over.
+func TestPushOfAnOlderVersionIsNotConfirmed(t *testing.T) {
+	ctx := context.Background()
+	fx := newReconcileFixture(t, "dev")
+	fx.addSession(t, ctx, "dev", "s1")
+	require.NoError(t, fx.store.RecordSync(ctx, "s1", "h-s1"))
+	require.NoError(t, fx.store.RecordPushed(ctx, "s1", "h-s1", "s3://bucket/s1"))
+	fx.fake.pushOutdated = true
+
+	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
+	require.NoError(t, err)
+	require.Equal(t, 1, counts.skipped)
+	require.Equal(t, 1, fx.fake.pushCalls)
+	require.Equal(t, "skipped", pushStatusString(pushSkippedOutdated))
+	require.True(t, pushCountsAsSkipped(pushSkippedOutdated))
+
+	var pushed bool
+	require.NoError(t, fx.store.DB().QueryRowContext(
+		ctx,
+		`SELECT pushed_hash IS NOT NULL FROM sync_state WHERE session_id = 's1'`,
+	).Scan(&pushed))
+	require.False(t, pushed)
+}
+
 func TestPushSkipsPrunedSession(t *testing.T) {
 	ctx := context.Background()
 	fx := newReconcileFixture(t, "dev")

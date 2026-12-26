@@ -1,0 +1,43 @@
+{{define "setting"}}
+<header class="head">
+  <a class="link-btn storage-up" href="/settings/storage">{{template "i-left"}}{{t "Storage // where the raw files are"}}</a>
+  <div class="head-line"><h1>{{t "Checks // of the raw files"}}</h1>{{if and .Files (not .Check) (not .Busy)}}<form class="head-action" method="post" action="/settings/storage/checks">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="btn btn-primary" type="submit">{{t "Check now"}}</button>
+  </form>{{end}}</div>
+</header>
+<div class="stack">
+  {{with .Check}}
+  <section class="sheet">
+    <h2>{{if eq .State "paused"}}{{t "The check is paused"}}{{else}}{{t "Checking your files"}}{{end}}</h2>
+    {{template "storage-job" (list $.CSRF . "checks")}}
+  </section>
+  {{end}}
+
+  <form class="sheet" method="post" action="/settings/storage/routine" hx-post="/settings/storage/routine" hx-trigger="change" hx-target="#storage-next" hx-swap="innerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="setting">
+      <div class="setting-about"><h3>{{t "Automatic checks"}}</h3><p>{{.About}}</p></div>
+      {{template "pick-one" (list "every" (t "Automatic checks") .Every)}}
+    </div>
+    {{if .Cloud}}<label class="tick"><input type="checkbox" name="whole" value="1"{{if .Whole}} checked{{end}}><span>{{t "Read the files in the cloud too"}} <small>{{t "Downloads {size} each time, which some clouds charge for." "size" (fileSize .CloudSize)}}</small></span></label>{{else if .Whole}}<input type="hidden" name="whole" value="1">{{end}}
+    <p class="note" id="storage-next" role="status">{{.Next}}</p>
+    <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+  </form>
+
+  {{if .Rows}}
+  <section class="sheet things">
+    {{template "sheet-head" (list (t "Last checks"))}}
+    <table>
+      <thead><tr><th>{{t "Date"}}</th><th>{{t "Result"}}</th><th class="n">{{t "Files"}}</th><th class="n">{{t "Time // that something takes"}}</th></tr></thead>
+      <tbody>{{range .Rows}}<tr>
+        <th scope="row"><time title="{{.When}}">{{.Day}}</time></th>
+        <td{{if .Bad}} class="problem"{{end}}>{{.Result}}</td>
+        <td class="n" data-name="{{t "Files"}}">{{.Files}}</td>
+        <td class="n" data-name="{{t "Time // that something takes"}}">{{.Took}}</td>
+      </tr>{{end}}</tbody>
+    </table>
+  </section>
+  {{else if not .Check}}<p class="sheet empty">{{t "No check has run yet."}}</p>{{end}}
+</div>
+{{end}}

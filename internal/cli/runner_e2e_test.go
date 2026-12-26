@@ -2,11 +2,8 @@ package cli
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +22,7 @@ import (
 	"github.com/c3-oss/prosa/internal/runs"
 	"github.com/c3-oss/prosa/internal/server"
 	"github.com/c3-oss/prosa/internal/server/auth"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 func TestMain(m *testing.M) {
@@ -68,14 +66,6 @@ func TestOneConversationIsOneSession(t *testing.T) {
 	t.Setenv("PROSA_CONFIG_HOME", filepath.Join(root, "conf"))
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 
-	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("ETag", `"x"`)
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}))
-	t.Cleanup(files.Close)
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	addr := free.Addr().String()
@@ -86,7 +76,7 @@ func TestOneConversationIsOneSession(t *testing.T) {
 	}
 	conf := server.Config{
 		ListenAddr: addr, DBURL: dbURL + mark + "search_path=" + schema, AdminToken: strings.Repeat("a", 40),
-		S3Endpoint: strings.TrimPrefix(files.URL, "http://"), S3Bucket: "raw", S3AccessKey: "k", S3SecretKey: "s", S3Region: "us-east-1",
+		Storage: []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + filepath.Join(root, "raw")}},
 	}
 	serve := func() func() {
 		on, off := context.WithCancel(context.Background())

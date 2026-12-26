@@ -143,10 +143,10 @@ A single `logs.json` may interleave records for **multiple
 session** — the `sessionId` with the most rows in the file. Stray
 rows for any other `sessionId` are dropped from the projection.
 
-`logs.json` may also contain `sessionId` values for which **no
-matching `session-*.json` exists** (older sessions where the chat was
-rotated out). For those sessions, the importer treats `logs.json` as
-the authoritative source.
+`logs.json` has the prompts and the slash commands, and no answers. The
+importer takes it only when its dominant session has **no matching
+`chats/session-*-<short-id>.json`** in any of the folders, such as an older
+session whose chat was rotated out.
 
 In live-array rows, `message` is the canonical text body; if absent
 the importer falls back to extracting text from `content`.
@@ -348,7 +348,8 @@ sessions today:
   `gemini` message (envelope) or assistant-side row (live).
 - **`session.Session.StartedAt` / `LastActivityAt`**: min/max of the
   parsed timestamps across the projected rows. In the envelope path
-  `startTime`/`lastUpdated` seed these before message scanning.
+  `startTime`/`lastUpdated` seed these before message scanning. A later
+  prompt of the session in `logs.json` moves `LastActivityAt`.
 - **Preserved in raw**: the entire source JSON is copied unmodified
   into `$PROSA_HOME/raw/gemini/<YYYY>/<MM>/<session-id>.json`.
   `thoughts`, `tokens`, `resultDisplay` (with diffs and whole-file

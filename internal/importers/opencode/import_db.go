@@ -6,13 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"github.com/c3-oss/prosa/internal/device"
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
 	"github.com/c3-oss/prosa/internal/importers/importpolicy"
-	"github.com/c3-oss/prosa/internal/projectid"
-	"github.com/c3-oss/prosa/internal/rawlock"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	"github.com/c3-oss/prosa/pkg/importer"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -51,7 +48,8 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 			return err
 		}
 		if src.malformed > 0 {
-			log.Warn("opencode: malformed JSON rows dropped",
+			log.Warn(
+				"opencode: malformed JSON rows dropped",
 				"session", src.id,
 				"count", src.malformed,
 				"first", src.firstBad,
@@ -76,10 +74,12 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 			if found && prev == projHash {
 				return nil
 			}
-			if _, ok, err := importpolicy.PreviouslySkippedNoUsage(ctx, sink, src.id, projHash, projSize); err != nil {
+			if res, ok, err := importpolicy.PreviouslySkipped(ctx, sink, src.id, projHash, projSize); err != nil {
 				return fmt.Errorf("read import skip %s: %w", src.id, err)
 			} else if ok {
-				noUsageSkipped++
+				if res.SkipReason == importer.SkipReasonNoUsage {
+					noUsageSkipped++
+				}
 				return nil
 			}
 		}
@@ -98,28 +98,15 @@ func importDatabase(ctx context.Context, path string, sink importer.Sink, opts i
 		sess.Profile = session.ProfileOrDefault(opts.Profile)
 		sess.Kinds = sessionkind.Classify(turns, importerutil.ToolNames(tools))
 
-		started := sess.StartedAt
-		if started.IsZero() {
-			started = time.Unix(0, 0).UTC()
-		}
-		err = rawlock.With(src.id, func() error {
-			rawPath, rawHash, rawSize, perr := importerutil.PreserveProjectedJSONL(Name, src.id, started, lines)
-			if perr != nil {
-				return fmt.Errorf("preserve projected raw %s: %w", src.id, perr)
-			}
-			sess.RawPath = rawPath
-			sess.RawHash = rawHash
-			sess.RawSize = rawSize
-			projectid.Apply(&sess)
-			if perr = sink.WriteSession(ctx, sess, tools, turns, projHash); perr != nil {
-				return fmt.Errorf("write session %s: %w", src.id, perr)
-			}
-			return nil
-		})
+		res, err := importerutil.SaveProjected(ctx, sink, importerutil.Version{
+			Session: sess, Tools: tools, Turns: turns, Hash: projHash,
+		}, lines, opts.Overwrite)
 		if err != nil {
 			return err
 		}
-		imported++
+		if !res.Skipped {
+			imported++
+		}
 		return nil
 	})
 	if err != nil {

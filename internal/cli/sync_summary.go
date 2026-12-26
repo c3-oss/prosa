@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -23,14 +24,39 @@ type syncCounts struct {
 	prunableBytes                        int64
 	pushEnabled                          bool
 	remoteUnavailable                    bool
-	remoteServer                         string
+	remoteServer, remoteReason           string
+	reconcileErr                         error
 	reconcileRan                         bool
 	legacyTotal                          int
 	bundlePath                           string
 	suppressedWarnings                   int
+	earlier                              int // left out, the store has a later version
+}
+
+// errSyncPartial is a sync that ran to its end and left something out.
+var errSyncPartial = errors.New("sync left something out")
+
+func (sc *syncCounts) err() error {
+	if sc.legacyErr > 0 {
+		errWord := "errors"
+		if sc.legacyErr == 1 {
+			errWord = "error"
+		}
+		return fmt.Errorf("%w: legacy bundle partially mirrored with %d %s", errSyncPartial, sc.legacyErr, errWord)
+	}
+	if sc.reconcileErr != nil {
+		return fmt.Errorf("%w: compare with the server: %w", errSyncPartial, sc.reconcileErr)
+	}
+	if unsent := sc.pushErr + sc.catchUpErr; sc.liveErr+unsent > 0 {
+		return fmt.Errorf("%w: %d not imported, %d not sent; `prosa sync --verbose` names them", errSyncPartial, sc.liveErr, unsent)
+	}
+	return nil
 }
 
 func (sc *syncCounts) record(w syncJob, res importer.ImportResult, err error) {
+	if err == nil && res.SkipReason == importer.SkipReasonEarlier {
+		sc.earlier++
+	}
 	switch {
 	case err != nil:
 		if w.legacy {
@@ -60,7 +86,7 @@ func (sc *syncCounts) recordPush(outcome pushOutcome, err error) {
 	switch outcome {
 	case pushImported:
 		sc.pushImp++
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
 		sc.pushSkip++
 	case pushFailed:
 		sc.pushErr++
@@ -72,7 +98,7 @@ func (sc *syncCounts) recordRemoteUnavailable(push *pusher) {
 		return
 	}
 	sc.remoteUnavailable = true
-	sc.remoteServer = push.server
+	sc.remoteServer, sc.remoteReason = push.server, push.remoteReason
 }
 
 func (sc *syncCounts) remoteUnavailableText() string {
@@ -80,11 +106,25 @@ func (sc *syncCounts) remoteUnavailableText() string {
 	if server == "" {
 		server = "the configured server"
 	}
+	if sc.remoteReason != "" {
+		reason := strings.ToUpper(sc.remoteReason[:1]) + sc.remoteReason[1:]
+		return fmt.Sprintf("%s\nThe import on this machine is saved. Run `prosa sync` again when the server at %s is well.", reason, server)
+	}
 	return fmt.Sprintf("server unavailable at %s; local import is saved. Run `prosa sync` again when it is back.", server)
 }
 
+func (sc *syncCounts) title() string {
+	if sc.remoteUnavailable {
+		return "prosa sync · saved here, not sent"
+	}
+	if sc.err() != nil {
+		return "prosa sync · done with errors"
+	}
+	return "prosa sync · complete"
+}
+
 func (sc *syncCounts) printSummary() {
-	fmt.Fprintln(os.Stderr, "prosa sync · complete")
+	fmt.Fprintln(os.Stderr, sc.title())
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintf(os.Stderr, "Live:     imported %d · skipped %d · errors %d\n",
 		sc.liveImp, sc.liveSkip, sc.liveErr)
@@ -105,6 +145,9 @@ func (sc *syncCounts) printSummary() {
 	if sc.denoiseCleaned > 0 {
 		fmt.Fprintf(os.Stderr, "Denoise:  cleaned %d prompts\n", sc.denoiseCleaned)
 	}
+	if sc.earlier > 0 {
+		fmt.Fprintf(os.Stderr, "Kept:     %s\n", sc.earlierText())
+	}
 	if sc.prunableCount > 0 {
 		fmt.Fprintf(os.Stderr, "Prune:    %s\n", sc.prunableText())
 	}
@@ -118,7 +161,7 @@ func (sc *syncCounts) printSummary() {
 
 func (sc *syncCounts) printSummaryTTY() {
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, render.StyleHeader.Render("prosa sync · complete"))
+	fmt.Fprintln(os.Stderr, render.StyleHeader.Render(sc.title()))
 	fmt.Fprintln(os.Stderr)
 	printSummaryTTYRow("Live", "imported", sc.liveImp, sc.liveSkip, sc.liveErr, "")
 	if sc.legacyTotal > 0 {
@@ -140,6 +183,14 @@ func (sc *syncCounts) printSummaryTTY() {
 			render.StyleSuccess.Render("cleaned"),
 			sc.denoiseCleaned,
 			render.StyleMuted.Render("prompts"),
+		)
+	}
+	if sc.earlier > 0 {
+		fmt.Fprintf(
+			os.Stderr, "%s %s %s\n",
+			render.StyleRail.Render("│"),
+			render.StyleMuted.Render(padSummaryLabel("Kept")),
+			render.StyleMuted.Render(sc.earlierText()),
 		)
 	}
 	if sc.prunableCount > 0 {
@@ -174,6 +225,13 @@ func (sc *syncCounts) printSummaryTTY() {
 			render.StyleMuted.Render(sc.legacySummaryText()),
 		)
 	}
+}
+
+func (sc *syncCounts) earlierText() string {
+	if sc.earlier == 1 {
+		return "1 file of an agent ends before the version of its session that prosa has"
+	}
+	return fmt.Sprintf("%d files of agents end before the versions of their sessions that prosa has", sc.earlier)
 }
 
 func (sc *syncCounts) prunableText() string {

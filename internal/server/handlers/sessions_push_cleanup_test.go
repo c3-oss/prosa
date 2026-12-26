@@ -23,14 +23,14 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
-	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 // A row and the object it names change together, whatever becomes of a push.
 type pushed struct {
 	*testing.T
 	pool   *pgxpool.Pool
-	obj    *storage.ObjectStore
+	obj    *rawstore.Files
 	fake   *fakeS3
 	client prosav1connect.SessionsServiceClient
 }
@@ -80,6 +80,32 @@ func (p *pushed) requireStored(body string) {
 	require.Equal(p, sha256Hex([]byte(body)), resp.Msg.Entries[0].RawHash)
 	require.Equal(p, body, p.raw())
 	require.Equal(p, []string{body}, p.fake.bodies())
+}
+
+// noted are the files that count as old copies, with what is known of each.
+func (p *pushed) noted() (out []string) {
+	p.Helper()
+	rows, err := p.pool.Query(p.Context(), `SELECT raw_hash || ' ' || size FROM storage_copies ORDER BY size DESC`)
+	require.NoError(p, err)
+	out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(p, err)
+	return out
+}
+
+// The server stops right after the commit, so it does nothing about the file before.
+func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	require.Empty(t, p.noted())
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, "new", p.raw())
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "and not the new one, which is in use")
+
+	require.NoError(t, p.push("newer"))
+	require.Equal(t, []string{"newer", "old"}, p.fake.bodies())
+	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "what is removed is not noted anymore")
 }
 
 func TestPushLeavesNothingBehindWhenItFails(t *testing.T) {
@@ -224,6 +250,7 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	p.requireStored("raw")
+	require.Empty(t, p.noted(), "it is in use")
 	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.NoError(t, err)
 	require.True(t, again.Msg.Skipped)
@@ -243,12 +270,17 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			push("first")
 			push("second")
 			require.Equal(t, []string{"second"}, p.fake.bodies())
-			uri, err := p.obj.Put(t.Context(), "device-a/codex/2026/06/"+id+".jsonl", strings.NewReader("shared"), 6)
+			key := "device-a/codex/2026/06/" + id + ".jsonl"
+			p.fake.mu.Lock()
+			p.fake.objects[key] = []byte("shared")
+			p.fake.mu.Unlock()
+			_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, "s3://prosa-test/"+key)
 			require.NoError(t, err)
-			_, err = p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, uri)
+			_, err = p.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0)`, "s3://prosa-test/"+key, id)
 			require.NoError(t, err)
 			push("third")
 			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
+			require.Equal(t, []string{sha256Hex([]byte("second")) + " 6"}, p.noted(), "the owner can remove it")
 		})
 	}
 }
@@ -282,16 +314,16 @@ func TestGetRawFollowsAReplacedTranscript(t *testing.T) {
 	require.Equal(t, "new", p.raw())
 
 	for _, key := range p.fake.keys() {
-		require.NoError(t, p.obj.Remove(t.Context(), key))
+		require.NoError(t, p.obj.Remove(t.Context(), "s3://prosa-test/"+key))
 	}
 	req := connect.NewRequest(&prosav1.GetRawRequest{Id: "one"})
 	req.Header().Set("Authorization", "Bearer bearer-a")
 	_, err := p.client.GetRaw(t.Context(), req)
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	require.Equal(t, connect.CodeDataLoss, connect.CodeOf(err))
 }
 
 // newWatchedClient also tells when the context of each request ends.
-func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
+func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *rawstore.Files) (prosav1connect.SessionsServiceClient, <-chan struct{}) {
 	t.Helper()
 	_, handler := prosav1connect.NewSessionsServiceHandler(
 		NewSessionsHandler(pool, obj), connect.WithInterceptors(auth.Interceptor(auth.New(pool, "admin-token", "http://panel.test"))),
@@ -305,7 +337,7 @@ func newWatchedClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore
 	return prosav1connect.NewSessionsServiceClient(server.Client(), server.URL), ended
 }
 
-func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *storage.ObjectStore, adminToken string) prosav1connect.SessionsServiceClient {
+func newPushClient(t *testing.T, pool *pgxpool.Pool, obj *rawstore.Files, adminToken string) prosav1connect.SessionsServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
 	authSvc := auth.New(pool, adminToken, "http://panel.test")

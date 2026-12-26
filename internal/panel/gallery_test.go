@@ -24,7 +24,7 @@ import (
 // The frame of every page, and files that belong to one screen. sharedStyles hold
 // what more than one screen is built from.
 var (
-	notParts     = []string{"base.html", "side_panel.html", "raw_chunk.html", "calendar.html"}
+	notParts     = []string{"base.html", "side_panel.html", "raw_chunk.html", "calendar.html", "storage_parts.html"}
 	sharedStyles = []string{"controls.css", "components.css"}
 )
 
@@ -211,6 +211,7 @@ func TestTheGalleryIsOnlyForDevelopment(t *testing.T) {
 			require.NotContains(t, bar, `href="/design`, path)
 			framed := w.Code == http.StatusOK && strings.HasPrefix(path, "/design/window/")
 			require.Equal(t, map[bool]string{true: "SAMEORIGIN", false: "DENY"}[framed], w.Header().Get("X-Frame-Options"), path)
+			require.Contains(t, w.Header().Get("Content-Security-Policy"), "img-src 'self'", path)
 		}
 	}
 }

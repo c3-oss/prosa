@@ -1,0 +1,19 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "Change storage"}}</h1><a class="btn btn-quiet head-action" href="/settings/storage">{{t "Cancel"}}</a></div>
+  {{template "stages" (list (t "Change storage") .Stages)}}
+</header>
+<div class="stack">
+  <p>{{.Lead}}</p>
+  {{if .Ready}}
+  <section class="sheet storage-kinds">
+    {{template "sheet-head" (list (t "Ready to use"))}}
+    <ul>{{range .Ready}}<li><a href="/settings/storage/change?to={{.Name}}"><span class="storage-kind">{{icon .Icon}}</span><span><b>{{.Title}}</b><small>{{.Where}}</small>{{with .Note}}<small class="problem">{{.}}</small>{{end}}</span>{{template "i-right"}}</a></li>{{end}}</ul>
+  </section>
+  {{end}}
+  <section class="sheet storage-kinds">
+    {{if .Ready}}{{template "sheet-head" (list (t "Set up another one"))}}{{else}}{{template "sheet-head" (list (t "Set one up"))}}{{end}}
+    <ul>{{range .Kinds}}<li><a href="/settings/storage/change?kind={{.ID}}"><span class="storage-kind">{{icon .Icon}}</span><span><b>{{t .Name}}</b><small>{{t .For}}</small></span>{{template "i-right"}}</a></li>{{end}}</ul>
+  </section>
+</div>
+{{end}}

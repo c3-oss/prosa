@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/c3-oss/prosa/internal/buildinfo"
+	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/runner"
 )
 
@@ -139,7 +140,7 @@ func Execute() int {
 	runner.BecomeAgent()
 	cmd := newRootCmd()
 	if err := cmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(os.Stderr, "error:", render.Visible(err.Error()))
 		return 1
 	}
 	return 0

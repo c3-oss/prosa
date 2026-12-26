@@ -116,36 +116,10 @@ pre-release.
 
 ## Running
 
-### As a server
+### As a server and a panel
 
-```sh
-docker run --rm \
-  -e PROSA_DB_URL=postgres://prosa:prosa@db:5432/prosa?sslmode=disable \
-  -e PROSA_S3_ENDPOINT=http://minio:9000 \
-  -e PROSA_S3_BUCKET=prosa-raw \
-  -e PROSA_S3_ACCESS_KEY=prosa \
-  -e PROSA_S3_SECRET_KEY=prosaprosa \
-  -e PROSA_ADMIN_TOKEN=changeme \
-  -e PROSA_PANEL_BASE_URL=https://panel.example.com \
-  -p 7070:7070 \
-  ghcr.io/c3-oss/prosa-server:latest
-```
-
-### As the panel
-
-```sh
-docker run --rm \
-  -e PROSA_PANEL_SERVER_URL=http://server:7070 \
-  -e PROSA_ADMIN_TOKEN=changeme \
-  -e PROSA_PANEL_OAUTH_GH_CLIENT_ID=... \
-  -e PROSA_PANEL_OAUTH_GH_SECRET=... \
-  -e PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32) \
-  -e PROSA_PANEL_COOKIE_SECURE=true \
-  -e PROSA_OWNER_EMAILS=you@example.com \
-  -e PROSA_PANEL_PUBLIC_URL=https://panel.example.com \
-  -p 8080:8080 \
-  ghcr.io/c3-oss/prosa-panel:latest
-```
+[`../self-hosting.md`](../self-hosting.md#docker) has the commands: both containers on
+one Docker network, with HTTPS from a proxy in front.
 
 ### As the CLI
 
@@ -157,23 +131,16 @@ Not the usual install path (brew / sh / npm are preferred for the CLI),
 but useful for ad-hoc scripted contexts. No persistent data dir is
 mounted in this snippet; add `-v` if you want one.
 
-## docker-compose for dev
+## Compose
 
-The repo's `docker-compose.yml` provides a Postgres + MinIO dev stack.
-Useful for self-hosting tests:
+`docker-compose.yml` runs the server, the panel, Postgres and a folder for the raw
+files. [`../self-hosting.md`](../self-hosting.md#start-here-five-minutes) walks
+through it. `COMPOSE_PROJECT_NAME` in `.env` names the installation, and Compose
+refuses to start without it, so that two of them never share containers or volumes.
+`PROSA_VERSION` pins a version.
 
-```sh
-docker compose up -d                                  # Postgres + MinIO
-docker run --rm --network host \
-  -e PROSA_DB_URL=postgres://prosa:prosa@localhost:5432/prosa?sslmode=disable \
-  -e PROSA_S3_ENDPOINT=http://localhost:9000 \
-  -e PROSA_S3_BUCKET=prosa-raw \
-  -e PROSA_S3_ACCESS_KEY=prosa \
-  -e PROSA_S3_SECRET_KEY=prosaprosa \
-  -e PROSA_ADMIN_TOKEN=devadmin \
-  -e PROSA_PANEL_BASE_URL=http://localhost:8080 \
-  ghcr.io/c3-oss/prosa-server:latest
-```
+`docker-compose.test.yml` starts Postgres and one server for each kind of place, for
+the tests (`just emulators`).
 
 ## Local builds
 

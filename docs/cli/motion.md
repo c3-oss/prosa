@@ -178,8 +178,9 @@ prosa setup
 cwd    /Users/upsetbit/Projects/c3/c3-oss/prosa
 store  ~/.local/share/prosa
 
-✓ device       laptop · darwin/arm64
-✓ server       https://prosa.c3.do
+✓ agents       claude-code · codex · cursor · gemini
+✓ server       https://prosa.example.com
+· notice       sessions are sent to this server unredacted, secrets included
 → auth         waiting for browser approval
 ```
 

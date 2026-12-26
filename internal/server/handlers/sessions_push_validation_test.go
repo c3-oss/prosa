@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
 func TestValidatePushedSessionID(t *testing.T) {
@@ -40,9 +42,9 @@ func TestValidatePushedSessionID(t *testing.T) {
 
 func TestRawKeyIsNewEachTime(t *testing.T) {
 	started := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)
-	key := rawKey("dev", "opencode", "ses_a", started)
+	key := rawstore.NewKey("dev", "opencode", "ses_a", started)
 	require.Regexp(t, `^dev/opencode/2026/05/ses_a/[A-Z2-7]{26}\.jsonl$`, key)
-	require.NotEqual(t, key, rawKey("dev", "opencode", "ses_a", started))
+	require.NotEqual(t, key, rawstore.NewKey("dev", "opencode", "ses_a", started))
 }
 
 func TestValidatePushedAgent(t *testing.T) {

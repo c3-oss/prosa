@@ -35,7 +35,7 @@ server-side equivalent see [server.md](server.md).
   lookup goes through the store's `raw_path` column.
 
 The raw layer is authoritative for content until a session is pruned by
-`prosa prune`; the server's S3 copy then takes over, reachable by session
+`prosa prune`; the server's copy then takes over, reachable by session
 id via `SessionsService.GetRaw`. The SQLite layer is an index of sessions
 whose agent source is still on disk. The next `prosa sync` rebuilds those
 rows by re-importing that source. A pruned session whose agent source is
@@ -228,7 +228,7 @@ match slightly differently than the local version.
 | `projection_version` | INTEGER | Projection the row was imported at (`0004`) |
 | `pushed_at` | TEXT NULL | RFC3339 UTC of the last server-confirmed push (`0011`) |
 | `pushed_hash` | TEXT NULL | Raw hash the server confirmed holding (`0011`) |
-| `remote_uri` | TEXT NULL | S3 URI returned by the push (`0011`) |
+| `remote_uri` | TEXT NULL | URI of the raw file returned by the push (`0011`) |
 
 `last_hash`/`last_synced_at`/`projection_version` are importer state: they
 short-circuit re-imports of unchanged files. `pushed_at`/`pushed_hash`/
@@ -272,9 +272,10 @@ Selected functions (full list in `internal/store/`):
 | `ListSessionsWithBoilerplatePrompt(ctx, limit)` | Denoise sweep — iterates `internal/sessiontext.Prefixes` so SQL stays in lockstep with the Go classifier; skips pruned rows |
 | `ListSessionsManifest(ctx, deviceID, after, limit)` | Reconcile cursor; carries `Pruned` and `PushedHash` per row |
 | `RecordPushed(ctx, sessionID, hash, uri)` | Persist a server-confirmed push into `sync_state` |
+| `ForgetPushed(ctx, sessionID, hash)` | Take back the push state of a hash that the server does not have anymore |
 | `RecordPushedBatch(ctx, stamps)` | Manifest-driven backfill of pushed state, keeping each entry's `last_synced_at` |
-| `ListPruneCandidates(ctx, deviceID, before, limit)` | Pushed, unpruned sessions inactive since `before` |
-| `CountOldUnconfirmed(ctx, deviceID, before)` | Older unpruned sessions whose `pushed_hash` is missing or differs from `raw_hash` |
+| `ListPruneCandidates(ctx, deviceID, before, scope, limit)` | Pushed, unpruned sessions inactive since `before`, narrowed by agent, profile and project |
+| `CountOldUnconfirmed(ctx, deviceID, before, scope)` | Older unpruned sessions whose `pushed_hash` is missing or differs from `raw_hash` |
 | `MarkPruned(ctx, sessionID, rawHash)` / `ClearPruned(ctx, sessionID)` | Guarded prune flip and its revert |
 | `PruneAdvisory(ctx, deviceID, before, pushedBefore)` | Count + bytes behind the sync summary's Prune line |
 | `ListDevicesMap(ctx)` | `id → friendly_name` lookup |
@@ -315,13 +316,17 @@ for our workload.
 ## Raw file layout
 
 Per-session raw files are named **at preserve time** with the format
-chosen by the importer (typically `<started-at>_<session-id>.jsonl`). The
+chosen by the importer (`raw/<agent>/<YYYY>/<MM>/<session-id>.jsonl`). The
 absolute path lands in `sessions.raw_path`. No directory listing is ever
 used to find files; everything goes through the column.
 
-Files are written atomically: write to a temp file, fsync, rename.
-Hash is computed before rename so a partial write can be detected and
-discarded.
+Files are written to a temporary file and then renamed. The file from before
+keeps a second name, `<file>.before`, until the row is committed, and comes back
+when that fails.
+
+The folder of the store has mode `0700` and new files have `0600`. Every
+`prosa sync` takes the rights of other users away from the folder and from the
+database.
 
 The supported way to remove raw files is `prosa prune`: it deletes only
 raws the server re-confirmed holding. It holds the per-session raw lock

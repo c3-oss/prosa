@@ -412,7 +412,7 @@ var (
 
 // goesOn reports whether a list has more than this page of it.
 func goesOn(page *prosav1.ListResponse) bool {
-	return len(page.Sessions) == sessionsListBatch && page.TotalCount > sessionsListBatch
+	return len(page.Sessions) > 0 && int64(len(page.Sessions)) < page.TotalCount
 }
 
 // fetch reads every session that req asks for, newest first, and where the
@@ -427,7 +427,7 @@ func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) (out
 	}
 	sessions := first.Sessions
 	if goesOn(first) {
-		rest, err := x.fetchRest(ctx, req, sessions[len(sessions)-1], int(first.TotalCount)-len(sessions))
+		rest, err := x.fetchRest(ctx, req, sessions, int(first.TotalCount)-len(sessions))
 		if err != nil {
 			return nil, asOf, false, err
 		}
@@ -448,10 +448,10 @@ func (x *sessionIndex) fetch(ctx context.Context, req *prosav1.ListRequest) (out
 	return out, asOf, paged, nil
 }
 
-// fetchRest reads the sessions after last, about count of them, in stretches
+// fetchRest reads the sessions after the first ones, about count of them, in stretches
 // side by side. Each stretch begins where the one before it ends, so it makes
 // no difference where they are cut.
-func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, last *prosav1.Session, count int) ([]*prosav1.Session, error) {
+func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, first []*prosav1.Session, count int) ([]*prosav1.Session, error) {
 	stretches := min(indexConcurrency, 1+max(0, count)/sessionsListBatch)
 	ends := make([]*timestamppb.Timestamp, stretches)
 	cuts, cctx := errgroup.WithContext(ctx)
@@ -462,7 +462,7 @@ func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, 
 		}
 		cuts.Go(func() error {
 			one := proto.Clone(req).(*prosav1.ListRequest)
-			one.Limit, one.Offset = 1, int32(sessionsListBatch+count*(i+1)/stretches)
+			one.Limit, one.Offset = 1, int32(len(first)+count*(i+1)/stretches)
 			resp, err := x.list(cctx, one)
 			if err == nil && len(resp.Sessions) > 0 {
 				ends[i] = resp.Sessions[0].StartedAt
@@ -480,6 +480,7 @@ func (x *sessionIndex) fetchRest(ctx context.Context, req *prosav1.ListRequest, 
 		next := proto.Clone(req).(*prosav1.ListRequest)
 		next.Since = end
 		if i == 0 {
+			last := first[len(first)-1]
 			next.Until, next.AfterId = last.StartedAt, last.Id
 		} else {
 			next.Until = ends[i-1]

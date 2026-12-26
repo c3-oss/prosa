@@ -19,7 +19,7 @@ skills from `.agents/skills/<name>/SKILL.md`.
 | Importer and store | Use `prosa-importer-session`. Importers write through `importer.Sink`. Check hashes, re-imports and the effect of migrations on existing rows. |
 | CLI and sync | Use `prosa-cli-rendering`. Keep reads local by default and sync push-only and idempotent by SHA-256. |
 | Server and clients | CLI and panel use Connect for remote data. Check both upgrade orders. Regenerate `gen/` with `just gen` when changing `proto/`. |
-| Panel | Use `prosa-panel-rendering`. Keep Postgres and S3 access in the server. |
+| Panel | Use `prosa-panel-rendering`. Keep access to Postgres and the raw files in the server. |
 
 Choose the smallest design that covers the requested behavior. After edits,
 run the relevant checks from `.agents/skills/prosa-dev-workflow/SKILL.md`

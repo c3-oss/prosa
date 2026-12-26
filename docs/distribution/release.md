@@ -15,7 +15,8 @@ git push --tags
 ```
 
 The `v*` tag triggers `.github/workflows/release.yml`, which orchestrates
-GoReleaser, the npm publish script, and the Docker push.
+GoReleaser, the npm publish script, and the Docker push. Only an administrator of
+the repository can push such a tag, and its commit has to be on `master`.
 
 ## Pre-tag checklist
 
@@ -85,9 +86,10 @@ those who ask for it:
 
 ## What happens after the push
 
-GitHub Actions runs `.github/workflows/release.yml`. One job, multi-step:
+GitHub Actions runs `.github/workflows/release.yml`. The job `binaries` comes
+first, then `npm` and `docker` at the same time:
 
-### Step 1 — GoReleaser
+### Job `binaries` — GoReleaser
 
 `goreleaser release --clean` runs in the Actions runner.
 
@@ -111,11 +113,12 @@ GitHub Actions runs `.github/workflows/release.yml`. One job, multi-step:
 Keep the [release secrets](README.md#secrets) in GitHub Actions. The
 [GoReleaser macOS integration](https://www.goreleaser.com/customization/sign/notarize/)
 runs on Linux. Homebrew uses the same archives as GitHub Releases, and
-npm copies the signed CLI from the build directory.
+npm takes the signed CLI from the GitHub Release.
 
-### Step 2 — npm publish
+### Job `npm`
 
-`scripts/publish-npm.sh` runs after GoReleaser.
+`scripts/fetch-cli.sh` downloads the signed CLI from the GitHub Release, and
+`scripts/publish-npm.sh` publishes it.
 
 - Reads `GITHUB_REF_NAME` (e.g. `v0.15.2`), strips `v` → `0.15.2`.
 - Stamps `0.15.2` into all five `npm/*/package.json` files (and into
@@ -129,7 +132,7 @@ npm copies the signed CLI from the build directory.
 Auth: npm OIDC trusted publishing — the job's `id-token: write` is exchanged
 for npm credentials (no stored token).
 
-### Step 3 — Docker push
+### Job `docker`
 
 QEMU + Buildx multi-arch build and push. Three images, one per binary,
 share the QEMU/Buildx setup and GHCR login. Each image is published with
@@ -157,8 +160,7 @@ brew install c3-oss/prosa/prosa-server # API server only
 brew install c3-oss/prosa/prosa-panel  # web UI only
 
 # install.sh — interactive prompt picks CLI / all / server / panel
-PROSA_VERSION=v0.15.2 \
-  curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | PROSA_VERSION=v0.15.2 sh
 ~/.local/bin/prosa --version
 
 # Direct tarball install (or use `install.sh` and set INSTALL_BINS):
@@ -196,8 +198,12 @@ before retrying the job.
 
 Another possible cause is an expired `HOMEBREW_TAP_TOKEN`. Symptom: the
 GitHub Release succeeds, but the brew step errors with a 401. Fix:
-rotate the token (see [homebrew.md](homebrew.md#homebrew_tap_token)),
-re-run the workflow job.
+rotate the token (see [homebrew.md](homebrew.md#homebrew_tap_token)) and
+re-run the failed jobs. npm and Docker go on. The casks do not, so set their
+version and checksums in the tap by hand, or tag the next patch.
+
+GoReleaser uploads into a draft and publishes it at the end. When it fails before
+that, delete the draft and re-run the job.
 
 Other GoReleaser failures usually surface in the action logs as YAML
 schema errors. Reproduce with `just snapshot` locally; iterate.
@@ -212,14 +218,13 @@ Possible causes:
   package has a trusted publisher for `c3-oss/prosa` + `release.yml`, and the
   job has `id-token: write` on a GitHub-hosted runner; re-run.
 - **One sub-package failed mid-loop**: the script exits non-zero; later
-  sub-packages and the metapackage don't publish. Re-run the job — `npm
-  publish` rejects re-publishing the same version, but the script can
-  detect already-published versions and skip them (or you can run the
-  remaining `npm publish` commands manually from a checkout).
+  sub-packages and the metapackage don't publish. Choose "Re-run failed jobs":
+  the script leaves the versions that npm already has alone and publishes the
+  rest.
 
-After fixing, re-run the workflow on the existing tag. GoReleaser is
-configured to be idempotent within reason (the GitHub Release isn't
-re-created if one exists for the tag).
+A published release cannot change, so a repeated run leaves the binaries alone and
+goes on with npm and Docker. When a script itself is wrong, fix it on `master` and
+tag the next version.
 
 ### Docker push fails
 
@@ -241,6 +246,10 @@ to a commit on `master`.
 
 After all four channels confirm the new version is live:
 
+- Write the notes of a minor or major release by hand, for people who upgrade:
+  `gh release edit v1.2.0 --notes-file notes.md`. GoReleaser lists the commits since the
+  tag before, which for a stable release is its last candidate. The files of a published
+  release cannot change, and its notes can.
 - Update [`../../ROADMAP.md`](../../ROADMAP.md) — move what was under
   *Next* into the relevant section, queue the next thing.
 - Close the GitHub milestone (if you use them).

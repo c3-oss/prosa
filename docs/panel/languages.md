@@ -38,7 +38,9 @@ follows the browser.
 
 **The server answers in English**, with a code. The panel turns the code into a
 sentence in the owner's language and keeps the original folded under "What the
-panel got", where it can be copied into a search or a bug report.
+panel got", where it can be copied into a search or a bug report. The
+Storage page does the same with what is wrong with a storage, by its kind, in
+every language.
 
 **Machines speak English too.** What a run does and why it ended is stored as its
 machine said it. The panel knows the sentences of prosa's own, listed in
@@ -159,6 +161,9 @@ Portuguese needs one: "En los últimos 7 días: sobre todo storefront".
 | keep on a branch | deixar em um branch | dejar en una rama |
 | discard | descartar | descartar |
 | log out | sair | cerrar sesión |
+| storage, location | armazenamento, local | almacenamiento, ubicación |
+| raw file, original, old copy | arquivo bruto, original, cópia antiga | archivo en bruto, original, copia antigua |
+| check | verificar, verificação | comprobar, comprobación |
 | estimated | estimado | estimado |
 | n/a | n/d | n/d |
 

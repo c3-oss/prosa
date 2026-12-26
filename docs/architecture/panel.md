@@ -21,7 +21,7 @@ A small server-rendered web app:
   classes, so a theme change needs no redraw.
 - **SSE** for the count of new and changed sessions, and for runs at work.
 - **Connect-Go client** to talk to `prosa-server`. The panel does not touch
-  Postgres or S3 directly.
+  Postgres or the raw files directly.
 
 The panel is single-binary distributable. `go build ./cmd/prosa-panel`
 produces a runnable artifact with all assets embedded.
@@ -56,9 +56,10 @@ Env-driven, no CLI flags. The full list is in
 - `PROSA_PANEL_SERVER_URL` (default `http://localhost:7070`)
 - `PROSA_ADMIN_TOKEN` — used to talk to the server as the owner
 - `PROSA_PANEL_OAUTH_GH_CLIENT_ID`, `PROSA_PANEL_OAUTH_GH_SECRET`
-- `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction
+- `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction. An `https://`
+  address makes the session cookie `Secure`
 - `PROSA_PANEL_COOKIE_KEY` — HMAC key, ≥ 32 bytes hex
-- `PROSA_PANEL_COOKIE_SECURE` — `true` behind HTTPS
+- `PROSA_PANEL_COOKIE_SECURE` — `true` makes the cookie `Secure` with any address
 - `PROSA_OWNER_EMAILS` — CSV whitelist
 - `PROSA_PANEL_DEV_LOGIN` — dev bypass; loud warning on boot
 
@@ -111,6 +112,14 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /settings/app-tokens/new` and `POST` to the same address — the form for a token,
   and the answer that shows it once
 - `POST /settings/app-tokens/revoke`
+- `GET /settings/storage`, `GET /settings/storage/change` (`?kind=` to set one up, `?to=` to
+  review a move) and `GET /settings/storage/checks`
+- `POST /settings/storage/move`, `accept`, `loss`, `clean`, `state`, `checks` and `routine` —
+  change something and go back to the page
+- `POST /settings/storage/test` — the end of the review, with what the test found
+- `GET /settings/storage/job`, `live`, `ready` and `alert` — what an open page asks again: the
+  progress of a job, whether the page has changed, whether the server knows a new storage, and
+  the line on Home
 - `POST /settings/theme`, `POST /settings/shape` and `POST /settings/language` —
   save the look and the language
 - `GET /settings/language` — a page that the back button brings back asks here
@@ -256,8 +265,9 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page. All matches come in one answer, so a push cannot move one while they are
-read. The filter menus wait up to two seconds for the index and then list what is in memory.
+page and reads all matches, a thousand at a time. When a push moves the matches between
+two of these reads, one that comes twice is listed once, and one that moves ahead of what
+was read is missing until the page is loaded again. The filter menus wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 
@@ -386,11 +396,12 @@ files draw.
 Assistant content is markdown on the wire (both Claude Code and Codex
 emit it). `internal/panel/render/markdown.go` wraps
 `github.com/yuin/goldmark` (GFM extension, hardwraps on, `WithUnsafe`
-off) and exposes three helpers:
+off) and exposes two helpers:
 
-- `Markdown(s)` for assistant bodies — full markdown surface.
-- `Report(s)` for the answer of a subagent, which a tool returns as markdown.
-  Images are links, so opening a transcript asks nothing of other hosts.
+- `Markdown(s)` for assistant bodies and for the answer of a subagent, which a
+  tool returns as markdown. Images are links, so opening a transcript asks
+  nothing of other hosts. The `img-src 'self'` of the Content Security Policy
+  holds for every page.
 - `PlainText(s)` for user bodies and all other tool output — HTML-escaped with
   `\n → <br>` so prompts and tool output keep their layout without
   enabling any markdown directives.
@@ -453,6 +464,7 @@ in production. It also opens the [gallery of parts](../panel/design-system.md) a
 
 `internal/panel/session/cookie.go` HMACs the cookie value with
 `PROSA_PANEL_COOKIE_KEY`. Cookie attributes: `HttpOnly`, `Secure` when
+`PROSA_PANEL_PUBLIC_URL` begins with `https://` or
 `PROSA_PANEL_COOKIE_SECURE=true`, `SameSite=Lax`, 30-day Max-Age. The
 signed payload also carries the CSRF token rendered into state-changing
 POST forms (`/logout`, `/cli/authorize/approve`, and device actions).

@@ -223,7 +223,7 @@ func runSyncPlain(ctx context.Context, work []syncJob, sink importer.Sink, push 
 		case res.Skipped:
 			slog.Info("imported",
 				"agent", w.imp.Name(), "session", res.SessionID, "status", "skipped",
-				"legacy", w.legacy, "dur", dur)
+				"reason", res.SkipReason, "legacy", w.legacy, "dur", dur)
 		default:
 			slog.Info("imported",
 				"agent", w.imp.Name(), "session", res.SessionID, "status", "done",

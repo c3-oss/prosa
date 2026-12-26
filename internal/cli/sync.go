@@ -32,7 +32,13 @@ func newSyncCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Import new sessions from installed agents into the local store",
-		RunE:  runSync,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateSyncFlags(cmd); err != nil {
+				return err
+			}
+			return runSync(cmd, args)
+		},
 	}
 	cmd.Flags().StringVar(&legacyBundleFlag, "legacy-bundle", "",
 		"path to a legacy prosa bundle (~/.prosa) to also re-import")
@@ -41,6 +47,17 @@ func newSyncCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&syncOverwriteFlag, "overwrite", false,
 		"force re-import and re-push of every session, bypassing the dedup cache")
 	return cmd
+}
+
+// validateSyncFlags refuses the flags that select sessions in other commands, because
+// sync always imports and sends all of them.
+func validateSyncFlags(cmd *cobra.Command) error {
+	for _, name := range []string{"last", "since", "between", "project", "device", "agent", "profile", "all", "remote"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("sync does not accept --%s; it takes the sessions of every agent and project", name)
+		}
+	}
+	return nil
 }
 
 type syncJob struct {
@@ -147,19 +164,17 @@ func runSync(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	work := append(legacyWork, liveWork...)
-	if len(work) == 0 {
-		if g.JSON {
-			emitSyncJSONSummary(os.Stdout, &syncCounts{})
-			return nil
-		}
-		fmt.Fprintln(os.Stderr, "No sessions found.")
-		return nil
-	}
-
 	push, err := loadPusher(s)
 	if err != nil {
 		slog.Warn("push disabled (auth file unreadable)", "err", err)
+	}
+
+	work := append(legacyWork, liveWork...)
+	if len(work) == 0 && !g.JSON {
+		fmt.Fprintln(os.Stderr, "No sessions found.")
+		if push == nil {
+			return nil
+		}
 	}
 
 	counts := &syncCounts{
@@ -206,19 +221,15 @@ func runSync(cmd *cobra.Command, _ []string) error {
 	switch {
 	case g.JSON:
 		emitSyncJSONSummary(os.Stdout, counts)
+		if counts.remoteUnavailable {
+			fmt.Fprintln(os.Stderr, counts.remoteUnavailableText())
+		}
 	case interactive:
 		counts.printSummaryTTY()
 	default:
 		counts.printSummary()
 	}
-	if counts.legacyErr > 0 {
-		errWord := "errors"
-		if counts.legacyErr == 1 {
-			errWord = "error"
-		}
-		return fmt.Errorf("legacy bundle partially mirrored with %d %s", counts.legacyErr, errWord)
-	}
-	return nil
+	return counts.err()
 }
 
 func prepareLegacyWork(ctx context.Context, bundle *legacy.Bundle, files []legacy.SourceFile, tmpDir string) ([]syncJob, error) {

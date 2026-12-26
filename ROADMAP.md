@@ -3,39 +3,34 @@
 The high-level direction lives in [`INTENT.md`](INTENT.md). This file is the
 short-horizon list — what is actively being worked on or queued next.
 
-prosa is still unstable; versions live in the `0.y.z` range. The current
-release is `0.11.0`; the next patch will be cut as a follow-up.
+prosa follows [semantic versioning](https://semver.org). What a version 1.x keeps is in
+[`docs/upgrading.md`](docs/upgrading.md#what-stays-the-same-in-1x).
 
 ## Next
 
-- **Local prune** (in progress): `prosa prune` deletes local raw copies of
-  old sessions the server confirmed holding; sync records push state and
-  advertises reclaimable disk; `show --raw` streams pruned raws from the
-  server. Metadata, turns, and search stay local.
+Drafts that wait for a decision, each with a pull request:
 
-- **Running agents** ([guide](docs/running-agents.md),
-  [design and threat model](docs/architecture/runner.md)): `prosa runner` makes a
-  machine available, and the Agents page and `prosa run` start Claude Code, Codex
-  and Grok Build there. Open:
+- **Running agents** ([#390](https://github.com/c3-oss/prosa/pull/390),
+  [guide](docs/running-agents.md), [design and threat model](docs/architecture/runner.md)):
+  `prosa runner` makes a machine available, and the Agents page and `prosa run`
+  start Claude Code, Codex and Grok Build there. Open:
   - [ ] Grok Build proven with a real login.
   - [ ] Questions from Codex, through its app server and not `codex exec`.
   - [ ] A message on the phone when a run needs you.
   - [ ] A pull request as one more way to settle a run.
+- Organizations and teams, and who sees whose sessions
+  ([#392](https://github.com/c3-oss/prosa/pull/392)).
+- Boards, and agents of your own that work on them
+  ([#394](https://github.com/c3-oss/prosa/pull/394)).
 
-The "After v0.11.0" list below is the open backlog — items move up here
-when they become real plans.
+## Later
 
-## After v0.11.0
+Captured loosely so they don't get lost; not commitments. Each becomes a real plan
+only when the central question demands it.
 
-Captured loosely so they don't get lost; not commitments. Each of these
-becomes a real plan only when the central question demands it.
+- Raw files: finding files that no session names, and telling the owner by other means
+  than the panel and the log when a place is in trouble.
+- Importers for Cursor and Gemini checked against more real captures.
+- An optional MCP server.
 
-- Cursor and Gemini importers stabilize against representative captures.
-- Token / cost ingestion across importers (the data is in the raw; the
-  canonical schema needs the slots).
-- Optional MCP server (high-value, intentionally post-MVP per INTENT).
-- Organizations / users (also intentionally post-MVP per INTENT — schema
-  doesn't carry hooks yet).
-
-When something here graduates to active work, it moves up under **Next** with
-a concrete checklist.
+When something here graduates to active work, it moves up under **Next**.

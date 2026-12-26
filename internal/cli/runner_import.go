@@ -78,7 +78,7 @@ func (i *runImporter) Import(ctx context.Context, agent, profile string, files [
 			problems = append(problems, err)
 			continue
 		}
-		if res.SkipReason != "" || res.SessionID == "" {
+		if res.SessionID == "" || res.SkipReason != "" && res.SkipReason != importer.SkipReasonEarlier {
 			continue // nothing in it that prosa keeps
 		}
 		sess, err := i.store.GetSession(ctx, res.SessionID)

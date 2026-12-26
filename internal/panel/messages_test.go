@@ -579,6 +579,9 @@ var sameInCode = []string{
 	"No project", "Other folders", "Other",
 	// commands, and the first line of a change
 	"prosa runner allow", "prosa runner on ~/code", "prosa runner on --freedom edit", ": prosa", "claude --resume", "codex resume", "@@ -%d", "Bash",
+	// kinds of storage and steps of a test, as the server calls them, and commands
+	"Folder", "Postgres", "Google Cloud Storage", "Azure Blob Storage", "Amazon S3", "Cloudflare R2", "Backblaze B2",
+	"Find it", "Write 1 MB", "Read it back", "prosa sync", "docker compose up -d", "docker compose logs server",
 }
 
 var (

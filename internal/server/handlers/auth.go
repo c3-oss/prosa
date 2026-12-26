@@ -88,7 +88,7 @@ func (h *AuthHandler) ApproveLogin(ctx context.Context, req *connect.Request[pro
 	if req.Msg.RequestId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("request_id"))
 	}
-	res, err := h.Svc.Approve(ctx, req.Msg.RequestId)
+	res, err := h.Svc.Approve(ctx, req.Msg.RequestId, req.Msg.ApprovedBy)
 	if err != nil {
 		return nil, connect.NewError(connect.CodePermissionDenied, err)
 	}

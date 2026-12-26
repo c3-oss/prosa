@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,8 +13,11 @@ import (
 	"sort"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 
+	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
@@ -42,13 +47,16 @@ func newPruneCmd() *cobra.Command {
 		Long: "prune deletes the local raw files of sessions the server confirmed\n" +
 			"holding, once they have been inactive for the --older-than window.\n" +
 			"Sessions stay listed, searchable, and viewable from the local store;\n" +
-			"`prosa show --raw` streams a pruned raw from the server.",
+			"`prosa show --raw` streams a pruned raw from the server.\n" +
+			"Every project of this device is pruned unless --agent, --profile or\n" +
+			"--project narrows it.",
+		Args: cobra.NoArgs,
 		RunE: runPrune,
 	}
 	cmd.Flags().StringVar(&pruneOlderThanFlag, "older-than", "30d",
 		"prune sessions whose last activity is older than this window (e.g. 30d, 12h)")
 	cmd.Flags().BoolVar(&pruneDryRunFlag, "dry-run", false,
-		"list what would be pruned without deleting anything")
+		"estimate what would be pruned from what the server lists, without having it read its copies, and delete nothing")
 	cmd.Flags().IntVar(&pruneLimitFlag, "limit", 0,
 		"cap the number of sessions pruned (0 = no limit)")
 	return cmd
@@ -73,12 +81,16 @@ type pruneJSONSummary struct {
 	Errors         int    `json:"errors"`
 	ReclaimedBytes int64  `json:"reclaimed_bytes"`
 	DryRun         bool   `json:"dry_run"`
+	Unverified     bool   `json:"unverified,omitempty"` // the server has not read its copies
 	Unconfirmed    int    `json:"unconfirmed,omitempty"`
 }
 
 func runPrune(cmd *cobra.Command, _ []string) error {
 	ctx := rpc.ContextOrBackground(cmd.Context())
 
+	if err := validatePruneFlags(cmd); err != nil {
+		return err
+	}
 	olderThan, err := ParseLast(pruneOlderThanFlag)
 	if err != nil {
 		return fmt.Errorf("--older-than: %w", err)
@@ -108,22 +120,23 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	}
 
 	before := time.Now().UTC().Add(-olderThan)
+	scope := store.PruneScope{Agent: g.Agent, Profile: g.Profile, Project: g.Project}
 	// Limit is applied after the server confirms a row. A SQL limit would
 	// let unconfirmed old sessions consume the whole cap.
-	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, 0)
+	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, scope, 0)
 	if err != nil {
 		return fmt.Errorf("list prune candidates: %w", err)
 	}
 
 	enc := json.NewEncoder(os.Stdout)
 	if len(candidates) == 0 {
-		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before)
+		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before, scope)
 		if err != nil {
 			return err
 		}
 		if g.JSON {
 			return enc.Encode(pruneJSONSummary{
-				Type: "summary", DryRun: pruneDryRunFlag, Unconfirmed: unconfirmed,
+				Type: "summary", DryRun: pruneDryRunFlag, Unverified: pruneDryRunFlag, Unconfirmed: unconfirmed,
 			})
 		}
 		if unconfirmed > 0 {
@@ -134,8 +147,8 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	// Dry-run uses the same confirmation as a real run. Listing local
-	// candidates alone reports sessions this command would skip.
+	// Dry-run goes by the server's list too. It does not make the server read
+	// its files, so a real run can still keep some of these.
 	server := rpc.NormalizeServerURL(a.Server)
 	serverHas, err := loadPruneManifest(ctx, server, a.Token)
 	if err != nil {
@@ -145,6 +158,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("confirm sessions with the server: %s", rpc.ConnectError(err))
 	}
 
+	client, patient := rpc.Sessions(server, a.Token), rpc.PatientSessions(server, a.Token)
 	var pruned, skipped, errCount int
 	var reclaimed int64
 	agents := map[string]struct{}{}
@@ -157,12 +171,24 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		if pruneLimitFlag > 0 && kept >= pruneLimitFlag {
 			break
 		}
+		if _, err := os.Lstat(c.RawPath); errors.Is(err, fs.ErrNotExist) {
+			c.RawSize = 0 // already gone, so nothing is reclaimed
+		}
 		var status string
 		var perr error
-		if pruneDryRunFlag {
+		if perr = addUnlisted(ctx, client, serverHas, c); perr != nil {
+			status = "skipped"
+		} else if pruneDryRunFlag {
 			status, perr = classifyPruneCandidate(serverHas, c)
+		} else if perr = pruneServerReject(serverHas, c); perr != nil {
+			status = "skipped"
+		} else if perr = confirmHeld(ctx, patient, c); perr != nil {
+			status = "skipped"
 		} else {
 			status, perr = pruneOne(ctx, s, serverHas, c)
+		}
+		if errors.As(perr, new(unanswered)) {
+			status = "error"
 		}
 		switch status {
 		case "pruned", "would_prune":
@@ -191,6 +217,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		} else if perr != nil {
 			fmt.Fprintf(os.Stderr, "prune %s: %v\n", c.ID, perr)
 		}
+		if isRemoteUnavailable(perr) {
+			break
+		}
 	}
 
 	if !pruneDryRunFlag {
@@ -200,7 +229,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	if g.JSON {
 		if err := enc.Encode(pruneJSONSummary{
 			Type: "summary", Pruned: pruned, Skipped: skipped,
-			Errors: errCount, ReclaimedBytes: reclaimed, DryRun: pruneDryRunFlag,
+			Errors: errCount, ReclaimedBytes: reclaimed, DryRun: pruneDryRunFlag, Unverified: pruneDryRunFlag,
 		}); err != nil {
 			return err
 		}
@@ -214,10 +243,90 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	return pruneFinished(errCount)
 }
 
+// validatePruneFlags rejects what prune would otherwise ignore and delete more than asked.
+func validatePruneFlags(cmd *cobra.Command) error {
+	if pruneLimitFlag < 0 {
+		return errors.New("--limit must be >= 0")
+	}
+	for _, name := range []string{"last", "since", "between"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; use --older-than", name)
+		}
+	}
+	for _, name := range []string{"device", "remote"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; it deletes files of this device only", name)
+		}
+	}
+	for _, name := range []string{"agent", "profile", "project"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed && f.Value.String() == "" {
+			return fmt.Errorf("--%s is empty", name)
+		}
+	}
+	return nil
+}
+
 // loadPruneManifest confirms candidates against the server. Tests replace it.
 var loadPruneManifest = func(ctx context.Context, server, token string) (map[string]serverManifestRow, error) {
 	push := &pusher{client: rpc.Sessions(server, token), server: server}
-	return fetchServerManifest(ctx, push)
+	return fetchServerManifest(ctx, push, true)
+}
+
+// unanswered is a call that says nothing about the file, unlike a copy that is not whole.
+type unanswered struct {
+	what string
+	err  error
+}
+
+func (u unanswered) Error() string { return u.what + ": " + rpc.ConnectError(u.err) }
+func (u unanswered) Unwrap() error { return u.err }
+
+// addUnlisted looks up a session that the manifest lacks. The manifest has only the
+// sessions this device sent last, and another device may have sent the same one.
+func addUnlisted(ctx context.Context, client prosav1connect.SessionsServiceClient, serverHas map[string]serverManifestRow, c store.PruneCandidate) error {
+	if _, listed := serverHas[c.ID]; listed {
+		return nil
+	}
+	resp, err := client.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: c.ID, TurnLimit: 1}))
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return nil
+	}
+	if err != nil {
+		return unanswered{"the server could not be asked about it, so this one stays", err}
+	}
+	row := serverManifestRow{
+		RawHash:           resp.Msg.GetSession().GetRawHash(),
+		ProjectionVersion: int(resp.Msg.GetSession().GetProjectionVersion()),
+	}
+	// The manifest has no hash for a file it cannot count on. When that file is another
+	// version, sending this one is no remedy, so its hash stays.
+	if resp.Msg.RawProblem != nil && row.RawHash == c.RawHash {
+		row.RawHash = ""
+	}
+	serverHas[c.ID] = row
+	return nil
+}
+
+// confirmHeld asks the server to read the file whole right before this copy goes. The
+// manifest may be old by then. Tests replace it.
+var confirmHeld = func(ctx context.Context, client prosav1connect.SessionsServiceClient, c store.PruneCandidate) error {
+	resp, err := client.ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
+	switch {
+	case connect.CodeOf(err) == connect.CodeUnimplemented:
+		// An older server cannot look, so its copy is read here.
+		sum := sha256.New()
+		if err := streamRemoteRaw(ctx, client, c.ID, sum); err != nil {
+			return unanswered{"the server could not send its copy, so this one stays", err}
+		}
+		if hex.EncodeToString(sum.Sum(nil)) != c.RawHash {
+			return errors.New("the server's copy is damaged, so this one stays")
+		}
+	case err != nil:
+		return unanswered{"the server could not read its copy, so this one stays", err}
+	case !resp.Msg.Held:
+		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
+	}
+	return nil
 }
 
 func pruneFinished(errCount int) error {
@@ -233,8 +342,14 @@ var errRawChanged = errors.New("local raw changed since the server confirmed it;
 
 func pruneServerReject(serverHas map[string]serverManifestRow, c store.PruneCandidate) error {
 	remote, ok := serverHas[c.ID]
-	if !ok || remote.RawHash != c.RawHash {
-		return fmt.Errorf("not confirmed on server (hash mismatch or missing); skipping")
+	if !ok {
+		return errors.New("not on the server; run `prosa sync` to send it")
+	}
+	if remote.RawHash == "" {
+		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
+	}
+	if remote.RawHash != c.RawHash {
+		return errors.New("the server has a different copy, so this one stays")
 	}
 	if remote.ProjectionVersion < c.ProjectionVersion {
 		return fmt.Errorf("server projection is stale; sync first, then prune")
@@ -341,6 +456,7 @@ func finishPruneDryRun(would []store.PruneCandidate, pruned, skipped int, reclai
 	}
 	fmt.Fprintf(os.Stderr, "would prune %d sessions · reclaim %s · skipped %d\n",
 		pruned, humanBytes(reclaimed), skipped)
+	fmt.Fprintln(os.Stderr, "This is an estimate: the server has not read its copies. A real run has it do that, and keeps a file whose copy is not whole.")
 	return pruneFinished(errCount)
 }
 

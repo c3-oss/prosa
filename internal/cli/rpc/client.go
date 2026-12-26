@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,22 +95,59 @@ func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.token != "" {
 		req.Header.Set("Authorization", "Bearer "+t.token)
 	}
-	return t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseOtherServer(req.URL, resp); err != nil {
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	return resp, nil
 }
 
-func httpClient(token string) *http.Client {
-	return &http.Client{Transport: &bearerTransport{base: baseTransport(), token: token}}
+// refuseOtherServer keeps the token and the sessions from following a redirect to
+// another scheme, host or port.
+func refuseOtherServer(from *url.URL, resp *http.Response) error {
+	if resp.StatusCode < 300 || resp.StatusCode > 399 {
+		return nil
+	}
+	to, err := resp.Location()
+	if err != nil || origin(to) == origin(from) {
+		return nil
+	}
+	moved := (&url.URL{Scheme: to.Scheme, Host: to.Host}).String()
+	// The code and the wire form make `prosa sync` show this text once and stop sending.
+	return connect.NewWireError(connect.CodeUnavailable, fmt.Errorf(
+		"the server at %s://%s redirects to %s, and prosa sends nothing there; if the server moved, run `prosa login --server %s`",
+		from.Scheme, from.Host, moved, moved,
+	))
+}
+
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return strings.ToLower(u.Scheme+"://"+u.Hostname()) + ":" + port
+}
+
+func httpClient(token string) *http.Client { return waitingClient(token, 60*time.Second) }
+
+func waitingClient(token string, answer time.Duration) *http.Client {
+	t := baseTransport()
+	t.ResponseHeaderTimeout = answer
+	return &http.Client{Transport: &bearerTransport{base: t, token: token}}
 }
 
 // baseTransport bounds the connection phases so an unreachable server
 // fails in seconds instead of hanging a sync for the kernel's full TCP
 // retry cycle. Body transfer time stays unbounded on purpose — large
 // raw pushes on slow links must not be cut off mid-stream.
-func baseTransport() http.RoundTripper {
+func baseTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 5 * time.Second
-	t.ResponseHeaderTimeout = 60 * time.Second
 	return t
 }
 
@@ -134,6 +172,12 @@ func Auth(server string) prosav1connect.AuthServiceClient {
 // suggest `prosa login`.
 func Sessions(server, token string) prosav1connect.SessionsServiceClient {
 	return prosav1connect.NewSessionsServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
+// PatientSessions is for a call that the server only answers after it has read a whole
+// raw file, which can be large and far away.
+func PatientSessions(server, token string) prosav1connect.SessionsServiceClient {
+	return prosav1connect.NewSessionsServiceClient(waitingClient(token, 30*time.Minute), NormalizeServerURL(server))
 }
 
 func Analytics(server, token string) prosav1connect.AnalyticsServiceClient {

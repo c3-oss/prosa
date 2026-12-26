@@ -67,6 +67,8 @@ message GetLoginRequestResponse {
 
 message ApproveLoginRequest {
   string request_id = 1;
+  // Email address of the person who approves.
+  string approved_by = 3;
 }
 
 message ApproveLoginResponse {

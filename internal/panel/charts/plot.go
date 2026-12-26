@@ -392,6 +392,11 @@ func (s Spec) format(v float64, bare bool) string {
 			digits = 1
 		}
 		return l.Percent(v, digits)
+	case Bytes, Kilobytes, Megabytes, Gigabytes:
+		if abs < 10 && s.Unit != Bytes {
+			digits = 1
+		}
+		return s.sign(l.Decimal(v, digits))
 	}
 	n := l.Count(int64(math.Round(v)))
 	if abs >= exact {
@@ -415,7 +420,7 @@ func (s Spec) sign(number string) string {
 	case Percent:
 		return strings.Replace(s.Lang.Numbers.Percent, "#", number, 1)
 	}
-	return number
+	return number + sizeNames[s.Unit]
 }
 
 func num(v float64) string {

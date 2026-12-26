@@ -78,6 +78,7 @@ func startedOrRan(l *i18n.Locale, sum *tally) string {
 // fleetSeries is one color of a sessions-over-time chart.
 type fleetSeries struct {
 	Name, Class, URL string
+	Mark             template.HTML
 	Facts            []*fact
 }
 

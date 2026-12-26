@@ -1,0 +1,22 @@
+# One server for each kind of place the raw files can be in, for the tests:
+#   just test-storage
+# The keys below are public test values.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: prosa, POSTGRES_PASSWORD: prosa, POSTGRES_DB: prosa }
+    ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}0:5432"]
+    healthcheck: { test: [CMD-SHELL, pg_isready -U prosa], interval: 2s, retries: 30 }
+  s3:
+    image: versity/versitygw:v1.12.0
+    command: posix /tmp
+    environment: { ROOT_ACCESS_KEY: prosa, ROOT_SECRET_KEY: prosaprosa }
+    ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}1:7070"]
+  azure:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+    ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}2:10000"]
+  gcs:
+    image: fsouza/fake-gcs-server:1.52.3
+    command: -scheme http -public-host 127.0.0.1:${PROSA_TEST_PORT:-1900}3
+    ports: ["127.0.0.1:${PROSA_TEST_PORT:-1900}3:4443"]

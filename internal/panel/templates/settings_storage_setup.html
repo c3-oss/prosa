@@ -1,0 +1,32 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "Change storage"}}</h1><a class="btn btn-quiet head-action" href="/settings/storage">{{t "Cancel"}}</a></div>
+  {{template "stages" (list (t "Change storage") .Stages)}}
+</header>
+{{with .Setup}}
+<div class="stack">
+  <section class="sheet">
+    <h2>{{t "Set up: {storage}" "storage" (t .Kind.Name)}}</h2>
+    <p class="storage-lead">{{if .Secret}}{{t "Do this on the server. Your keys never pass through the browser."}}{{else}}{{t "Do this on the server."}}{{end}}</p>
+    <ol class="storage-steps">
+      {{if .Hosts}}<li><p>{{t "Where is the bucket?"}}</p>{{template "choices" (list (t "Where is the bucket?") .Hosts)}}</li>{{end}}
+      <li><p>{{rich "Add this to `docker-compose.yml`, under `environment` of the server. Change what is marked."}}</p>{{template "copy-lines" .Lines}}</li>
+      {{if .Volume}}<li><p>{{rich "And this under `volumes` of the server."}}</p>{{template "copy-lines" .Volume}}</li>{{end}}
+      <li><p>{{t "Restart the server"}}</p>{{template "copy" .ComposeUp}}</li>
+    </ol>
+    <details class="storage-plain">
+      <summary class="link-btn">{{t "Without Docker"}}</summary>
+      <p>{{rich "Set this in the environment of `prosa-server`, and restart it."}}</p>
+      {{template "copy-lines" .Plain}}
+    </details>
+  </section>
+  <section class="sheet storage-waits" role="status">
+    {{template "storage_waits" .}}
+    <p class="note">{{rich "Nothing after a minute? `{command}` says why." "command" .Logs}}</p>
+  </section>
+  <p><a class="btn btn-quiet storage-back" href="/settings/storage/change">{{t "Back"}}</a></p>
+</div>
+{{end}}
+{{end}}
+
+{{define "copy-lines"}}<div class="copy is-lines"><code>{{.}}</code><button class="btn" type="button" data-copy>{{t "Copy"}}</button></div>{{end}}

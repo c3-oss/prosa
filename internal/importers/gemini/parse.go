@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
 	"github.com/c3-oss/prosa/internal/sessiontext"
@@ -58,8 +60,11 @@ func peekSessionID(path string) (string, error) {
 	if id, _, ok := readEnvelopeID(data); ok {
 		return id, nil
 	}
-	if id, ok := readArrayFirstSessionID(data); ok {
-		return id, nil
+	var rows []message
+	if json.Unmarshal(data, &rows) == nil {
+		if id := liveSessionID(rows); id != "" {
+			return id, nil
+		}
 	}
 	return strings.TrimSuffix(filepath.Base(path), ".json"), nil
 }
@@ -71,8 +76,11 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 	}
 
 	if id, env, ok := readEnvelopeID(data); ok {
-		_ = id // session.ID set from env.SessionID below
-		return projectEnvelope(ctx, env)
+		sess, turns, tools, state, err := projectEnvelope(ctx, env)
+		if last := lastPrompt(path, id); last.After(sess.LastActivityAt) {
+			sess.LastActivityAt = last
+		}
+		return sess, turns, tools, state, err
 	}
 
 	var rows []message
@@ -80,6 +88,23 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 		return session.Session{}, nil, nil, session.UsageStateUnknown, fmt.Errorf("decode gemini json: %w", err)
 	}
 	return projectLiveArray(ctx, rows)
+}
+
+// lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
+// later than the chat, which has no slash commands.
+func lastPrompt(chat, id string) time.Time {
+	var last time.Time
+	var rows []message
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
+	if err != nil || json.Unmarshal(data, &rows) != nil {
+		return last
+	}
+	for _, r := range rows {
+		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && r.SessionID == id && ts.After(last) {
+			last = ts
+		}
+	}
+	return last
 }
 
 func readEnvelopeID(data []byte) (string, envelope, bool) {
@@ -94,22 +119,6 @@ func readEnvelopeID(data []byte) (string, envelope, bool) {
 		return "", envelope{}, false
 	}
 	return env.SessionID, env, true
-}
-
-func readArrayFirstSessionID(data []byte) (string, bool) {
-	if len(data) == 0 || data[0] != '[' {
-		return "", false
-	}
-	var rows []message
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return "", false
-	}
-	for _, r := range rows {
-		if r.SessionID != "" {
-			return r.SessionID, true
-		}
-	}
-	return "", false
 }
 
 func projectEnvelope(ctx context.Context, env envelope) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
@@ -195,27 +204,31 @@ func projectEnvelope(ctx context.Context, env envelope) (session.Session, []sess
 	return sess, turns, tools, state, nil
 }
 
-// projectLiveArray groups records by sessionId and projects the largest
-// group (most messages). The legacy bundle never hits this path; live
+// liveSessionID is the session with the most records, and the first of them when
+// several have as many.
+func liveSessionID(rows []message) string {
+	count := map[string]int{}
+	for _, r := range rows {
+		if r.SessionID != "" {
+			count[r.SessionID]++
+		}
+	}
+	best := ""
+	for _, r := range rows {
+		if count[r.SessionID] > count[best] {
+			best = r.SessionID
+		}
+	}
+	return best
+}
+
+// projectLiveArray projects the records of liveSessionID. The legacy bundle never hits this path; live
 // logs.json may contain multiple sessions interleaved.
 func projectLiveArray(ctx context.Context, rows []message) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
 	if len(rows) == 0 {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, fmt.Errorf("empty gemini logs.json array")
 	}
-	groups := map[string][]message{}
-	for _, r := range rows {
-		groups[r.SessionID] = append(groups[r.SessionID], r)
-	}
-	var (
-		bestID    string
-		bestCount int
-	)
-	for id, list := range groups {
-		if len(list) > bestCount {
-			bestID = id
-			bestCount = len(list)
-		}
-	}
+	bestID := liveSessionID(rows)
 	if bestID == "" {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, fmt.Errorf("no sessionId found in logs.json")
 	}
@@ -230,7 +243,7 @@ func projectLiveArray(ctx context.Context, rows []message) (session.Session, []s
 		firstPromptSet bool
 	)
 	sess.ID = bestID
-	for i, m := range groups[bestID] {
+	for i, m := range slices.DeleteFunc(slices.Clone(rows), func(m message) bool { return m.SessionID != bestID }) {
 		if err := ctx.Err(); err != nil {
 			return session.Session{}, nil, nil, session.UsageStateUnknown, err
 		}

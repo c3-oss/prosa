@@ -2,8 +2,8 @@
 
 `prosa-server` is the cross-device backend. Clients push sessions to it,
 read them back via `--remote`, and authenticate via PKCE + localhost callback.
-Postgres stores metadata and the FTS over turns; an S3-compatible object
-store keeps raw transcript bodies.
+Postgres stores metadata and the FTS over turns; a folder, a bucket or another
+[place](storage.md) keeps the raw transcripts.
 
 For the user-facing deployment guide see [`../self-hosting.md`](../self-hosting.md).
 For the CLI auth flow as a concept see
@@ -21,7 +21,8 @@ cmd/prosa-server/main.go                 thin entrypoint
    ├─ config.go                          env-driven configuration
    ├─ <service>.go                       per-service Connect handlers
    ├─ auth/                              PKCE login + bearer internals
-   ├─ storage/                           S3 client wrapper
+   ├─ rawstore/                          places for the raw files
+   ├─ storage/                           Postgres pool and migrations
    └─ db/                                pgx pool, query helpers
 ```
 
@@ -31,16 +32,17 @@ HTTP/2 over cleartext (h2c) in dev; put TLS in front of it in production.
 
 ## Configuration
 
-All env-driven; no CLI flags. Full list in
+All env-driven. Without arguments the binary serves; `prosa-server storage` shows and
+changes where the raw files are. Full list in
 [`../self-hosting.md`](../self-hosting.md#required-env-vars). Required:
 
 - `PROSA_DB_URL`
-- `PROSA_S3_ENDPOINT`, `PROSA_S3_BUCKET`, `PROSA_S3_ACCESS_KEY`, `PROSA_S3_SECRET_KEY`
+- `PROSA_STORAGE`, or the `PROSA_S3_*` variables
 - `PROSA_ADMIN_TOKEN`
 - `PROSA_PANEL_BASE_URL`
 
-Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
-`PROSA_S3_REGION=us-east-1`, `PROSA_S3_USE_SSL=false`.
+Optional: `PROSA_OWNER_EMAILS`, and `PROSA_LISTEN_ADDR` (default `:7070`).
+`/healthz` answers 200 while the server runs.
 
 ## Services
 
@@ -48,11 +50,12 @@ Defaults: `PROSA_LISTEN_ADDR=:7070`, `PROSA_S3_BUCKET=prosa-raw`,
 | --- | --- | --- |
 | `AuthService` | `BeginLogin`, `ExchangeCode`, `GetLoginRequest`, `ApproveLogin`, `Whoami` | PKCE CLI login |
 | `AppTokensService` | `Create`, `List`, `Revoke` | Owner-managed read-only automation tokens |
-| `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw` | Session CRUD + reconcile |
+| `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ConfirmRaw`, `ListChildren` | Session CRUD + reconcile |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `RunsService` | `ListMachines`, `ForgetMachine`, `CreateRun`, `ChangeRun`, `ListRuns`, `GetRun`, `ReplyToRun`, `AnswerRun`, `ControlRun` | Runs of agents, for the panel and the CLI |
 | `RunnerService` | `Poll`, `Report` | The machines that they run on. See [runner.md](runner.md) |
+| `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState`, `SetStorageRoutine`, `AcceptStorageLoss` | Where the raw files are. Owner only |
 | `HealthService` | standard gRPC health | Liveness probe |
 
 Proto in `proto/prosa/v1/`. Generated Go in `gen/go/prosa/v1/`, committed.
@@ -112,18 +115,31 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 
 1. If the hash matches and the stored projection version is at least the
    uploaded version → no-op.
-2. Otherwise: upload raw to S3, upsert into Postgres (replacing turns
-   atomically), return the S3 URI.
+2. If another device pushed the stored version and the uploaded one is not
+   later → no-op, and the answer says `outdated`. Later means a more recent last
+   activity, or as recent with more bytes.
+3. Otherwise: store the raw file, upsert into Postgres (replacing turns
+   atomically), return its URI.
 
-Every push stores its transcript as an object of its own. The transaction that
-writes the metadata makes the row name it, and the object that the row named
-before goes after the commit. So the row, its hash and its transcript always
-belong together, also when a push fails, its client hangs up or two servers take
-pushes of one session. A push that fails removes its object. When the answer to
-the commit is lost, the push asks Postgres which object the row names, and leaves
-both where it cannot tell. While no push runs, an object that no row names is a
-leftover. A key without a random part is from an earlier version, which may still
-write to it, so a push leaves that object where it is.
+A device may replace its own version with any other. When the version before was the
+later one, its file stays as an old copy until Clean. That of another device needs
+the second rule, because that device may have pruned its file: the server then has
+the only copy. When a later version does take its place, the file before stays as an
+old copy too, since both devices may have gone on from the same start. The
+bytes that are stored are always welcome, and repair a file that has a problem. They
+leave the session with its device, profile and project, whoever sends them. A different version that is not
+later waits until the owner has accepted that the file is lost.
+
+Every push stores its transcript as a file of its own. The transaction that
+writes the metadata makes the row name it, and the file that the row named
+before goes after the commit, unless it stays as an old copy. So the
+row, its hash and its transcript always belong together, also when a push
+fails, its client hangs up or two servers take pushes of one session. A push
+that fails removes its file. When the answer to the commit is lost, the push
+asks Postgres which file the row names, and leaves both where it cannot tell.
+The same transaction notes the file before as an old copy, so it is known until
+it is gone. A key without a random part is from an earlier version, which may
+still write to it, so a push only notes that file.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -171,10 +187,15 @@ comes back once more.
 
 A list, its `total_count` and all that comes with its sessions are read in one
 `REPEATABLE READ` transaction, so they describe one moment, and so are a session,
-its turns and their count in Get. A client that reads a long list page after page
-passes the start and the ID of the last session it got as `until` and `after_id`.
-Each page begins there, so every session that stays as it is while the client
-reads is on one of the pages, however many others move.
+its turns and their count in Get.
+
+One answer of List has 200 sessions when the request names no `limit`, and 1,000 at
+most. `total_count` says whether there are others. A client that reads a long list
+page after page passes the start and the ID of the last session it got as `until` and
+`after_id`. Each page begins there, so every session that stays as it is while the
+client reads is on one of the pages, however many others move. With a query or in another
+order there is no `after_id`, so the client passes the number of sessions that it has
+read as `offset`. A push between two pages can then put a session on both or on neither.
 
 List, Get, Search and ListChildren attach a derived `CostSummary`, loading
 request facts in batches of 500. Responses carry the summary and actual
@@ -188,11 +209,21 @@ single-user volumes.
 
 `Manifest` returns a paginated catalog of `(session_id, raw_hash,
 last_synced_at)` for a device. The CLI uses it during `prosa sync` to
-detect what's missing or stale on the server.
+detect what's missing or stale on the server. A session whose raw file cannot be
+counted on comes without its hash.
+
+A session belongs to the device whose push stored it last, so one that is on two
+devices is in the manifest of one of them. `prosa prune` asks for each candidate
+outside its manifest by ID, through `Get`.
+
+### ConfirmRaw
+
+Reads the raw file of a session whole and compares it with a hash. `prosa prune` calls
+it for each session right before it deletes the local file.
 
 ### GetRaw
 
-Streams raw `.jsonl` bytes from S3 with byte-range support. The panel uses
+Streams raw `.jsonl` bytes with byte-range support. The panel uses
 it for paginated viewing of long transcripts (64 KB chunks).
 
 ## Auth
@@ -204,19 +235,30 @@ it for paginated viewing of long transcripts (64 KB chunks).
 The server inserts an `auth_codes` row (`PENDING`, 15-minute expiry) and
 returns `authorize_url` (panel `/cli/authorize?request_id=...`).
 
+Anybody who can reach the server may call `BeginLogin`, so what it stores is
+bounded. A field has at most 255 bytes. Each call deletes the rows that expired
+more than an hour ago, and the oldest `PENDING` ones when there are more than
+10,000.
+
 The CLI opens that URL (auto-open with print fallback) and listens on
 127.0.0.1 for the redirect. After you sign into the panel (if needed) and
 click **Authorize this device**, the panel calls `ApproveLogin` (admin
-token) and redirects the browser to the CLI with `?code=...&state=...`.
+token) with your email address and redirects the browser to the CLI with
+`?code=...&state=...`.
 
 The CLI calls `ExchangeCode` with the code, verifier, and redirect URI.
-The server verifies PKCE, upserts `devices`, inserts `device_tokens`
-(sha256 only), marks the auth code `USED`, and returns the plaintext bearer
-once. The CLI writes `~/.config/prosa/auth.json`.
+The server verifies PKCE, upserts `devices`, inserts `device_tokens` (sha256
+only) with the address of whoever approved the login (`approved_by`), marks the
+auth code `USED`, and returns the plaintext bearer once. The CLI writes
+`~/.config/prosa/auth.json`.
 
 Tokens are revocable: `DevicesService.Revoke` sets
 `device_tokens.revoked_at`. The Connect interceptor rejects revoked
-tokens on every request.
+tokens on every request. When the server has `PROSA_OWNER_EMAILS`, it also
+rejects the tokens whose `approved_by` is not on that list, in any case of
+letters, and accepts them again when the address is back. An empty `approved_by`
+belongs to a login from before migration `0052`. Its token works until it is
+revoked.
 
 ### Interceptor
 
@@ -228,8 +270,8 @@ A Connect interceptor runs on every request:
 - If it starts with `App `, looks up `sha256(token)` in `app_tokens`,
   verifies the token is live, and permits analytics reports only.
 - If it starts with `Bearer `, looks up `sha256(token)` in
-  `device_tokens`, verifies not revoked, attaches a `(device_id, ...)`
-  context.
+  `device_tokens`, verifies that it is not revoked and that whoever approved it
+  is still an owner, attaches a `(device_id, ...)` context.
 - Otherwise rejects with `Unauthenticated`.
 
 Handlers read the context to decide who the caller is.
@@ -254,6 +296,9 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
 | `0040_runs` | `runners`, `runs`, `run_messages` and `run_orders`, for agents that prosa starts |
 | `0041_run_places` | on `runs`, whether it works in the project itself and whether the end of its conversation is missing. On `run_messages`, how many turns the session had before |
+| `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
+| `0051_copies_apart` | `storage_copies.apart` |
+| `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:
@@ -268,19 +313,13 @@ differences are:
 For the session-level field mapping (importer → canonical), see
 [canonical-session.md](canonical-session.md).
 
-## S3 layout
+## Raw files
 
-Objects are written as
-`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`, with `.json` for
-Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others. The random
-part is new for each push. `sessions.raw_uri` says which object a session has, so one
-under any other key is found too. One bucket. No per-tenant prefix; there is no
-tenancy.
-
-The server returns the S3 URI in `PushResponse.raw_uri` for audit, but
-that URI is only meaningful inside the deployment — the panel always
-fetches raw bytes through `GetRaw`, not through S3 directly. `GetRaw` looks the
-object up again when a push has just replaced it.
+`internal/server/rawstore` keeps them in a folder, a bucket or Postgres. [storage.md](storage.md) explains places, moves, checks and
+compression. `sessions.raw_uri` says where the file of a session is. `PushResponse`
+returns it for audit, but it only means something inside the deployment: the panel
+always fetches raw bytes through `GetRaw`, which looks the file up again when a push
+has just replaced it.
 
 ## SSE
 

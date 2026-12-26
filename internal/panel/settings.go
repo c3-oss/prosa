@@ -38,6 +38,23 @@ func settingsGroups() []settingsGroup {
 			}},
 			{ID: "account", Label: i18n.Msg("Account"), Icon: "person", Open: (*Panel).handleAccount},
 		}},
+		{Label: i18n.Msg("Server // the group of settings about the server"), Entries: []settingsEntry{
+			{ID: "storage", Label: i18n.Msg("Storage // where the raw files are"), Icon: "disk", Open: (*Panel).handleStorage, Below: map[string]settingsPage{
+				"change":  (*Panel).handleStorageChange,
+				"ready":   (*Panel).handleStorageReady,
+				"test":    (*Panel).handleStorageTest,
+				"move":    (*Panel).handleStorageMove,
+				"accept":  (*Panel).handleStorageAccept,
+				"loss":    (*Panel).handleStorageLoss,
+				"clean":   (*Panel).handleStorageClean,
+				"state":   (*Panel).handleStorageState,
+				"job":     (*Panel).handleStorageJob,
+				"live":    (*Panel).handleStorageLive,
+				"alert":   (*Panel).handleStorageAlert,
+				"checks":  (*Panel).handleStorageChecks,
+				"routine": (*Panel).handleStorageRoutine,
+			}},
+		}},
 	}
 }
 

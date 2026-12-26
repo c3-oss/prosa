@@ -70,7 +70,7 @@ type views map[string]*template.Template
 // gallery, except in the files of one screen (gallery_test.go).
 var sharedTemplates = []string{
 	"base.html", "icons.html", "side_panel.html", "raw_chunk.html", "filters.html", "charts.html",
-	"components.html", "select.html", "calendar.html", "runs.html",
+	"components.html", "select.html", "calendar.html", "runs.html", "storage_parts.html",
 }
 
 // loadViews builds one template tree per top-level view. Shared templates
@@ -87,6 +87,12 @@ func loadViews() (views, error) {
 		{"projects", "projects.html"},
 		{"place", "place.html"},
 		{"profiles", "profiles.html"},
+		{"storage_progress", ""},
+		{"storage_words", ""},
+		{"storage_tested", ""},
+		{"storage_waits", ""},
+		{"storage_routine", ""},
+		{"storage_alert", ""},
 		{"devices", "devices.html"},
 		{"agent_runs", "agent_runs.html"},
 		{"run_new", "run_new.html"},
@@ -314,7 +320,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, name string, data
 	// own top-level define directly.
 	root := "base"
 	switch name {
-	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note":
+	case "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page", "run_settings", "bar_note", "storage_progress", "storage_words", "storage_tested", "storage_waits", "storage_routine", "storage_alert":
 		root = name
 	}
 	// Full-page (base layout) renders resolve the owner's look so

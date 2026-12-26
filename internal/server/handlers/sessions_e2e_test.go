@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"slices"
 	"sort"
@@ -25,8 +24,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -35,7 +32,7 @@ import (
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
-	"github.com/c3-oss/prosa/internal/server/storage"
+	"github.com/c3-oss/prosa/internal/server/rawstore"
 	"github.com/c3-oss/prosa/internal/sessionkind"
 	serverMigrations "github.com/c3-oss/prosa/migrations/server"
 	"github.com/c3-oss/prosa/pkg/session"
@@ -355,32 +352,23 @@ func insertDeviceToken(t *testing.T, ctx context.Context, pool *pgxpool.Pool, de
 	require.NoError(t, err)
 }
 
-func newTestObjectStore(t *testing.T) *storage.ObjectStore {
+func newTestObjectStore(t *testing.T) *rawstore.Files {
 	t.Helper()
 	store, _ := newTestObjectStoreWithFake(t)
 	return store
 }
 
-func newTestObjectStoreWithFake(t *testing.T) (*storage.ObjectStore, *fakeS3) {
+func newTestObjectStoreWithFake(t *testing.T) (*rawstore.Files, *fakeS3) {
 	t.Helper()
 	fake := newFakeS3()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 
-	u, err := url.Parse(server.URL)
-	require.NoError(t, err)
-	client, err := minio.New(u.Host, &minio.Options{
-		Creds:  credentials.NewStaticV4("access-key", "secret-key", ""),
-		Secure: false,
-		Region: "us-east-1",
+	files, err := rawstore.Fixed(rawstore.Setting{
+		Var: "PROSA_STORAGE", Address: "s3://prosa-test?compress=off&region=us-east-1&endpoint=" + server.URL, Key: "access-key", Secret: "secret-key",
 	})
 	require.NoError(t, err)
-
-	return &storage.ObjectStore{
-		Client: client,
-		Bucket: "prosa-test",
-		Region: "us-east-1",
-	}, fake
+	return files, fake
 }
 
 type fakeS3 struct {
