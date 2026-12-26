@@ -181,6 +181,9 @@ message PushResponse {
   bool skipped = 1;
   // s3:// URI of where the raw lives now; useful for debugging.
   string raw_uri = 2;
+  // The server keeps a later version of this session, from another device,
+  // and took nothing from this push. skipped is true too.
+  bool outdated = 3;
 }
 
 message PushChunkResponse {
@@ -191,6 +194,8 @@ message PushChunkResponse {
   bool accepted = 2;
   // s3:// URI of where the raw lives now; useful for debugging.
   string raw_uri = 3;
+  // As in PushResponse.
+  bool outdated = 4;
 }
 
 // ListRequest mirrors internal/store/SessionFilter. Time bounds are
