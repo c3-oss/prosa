@@ -365,6 +365,7 @@ type sharedServer struct {
 	sessions map[string]*prosav1.GetResponse
 	getErr   map[string]connect.Code
 	spoiled  string // what ConfirmRaw finds damaged
+	mute     bool   // ConfirmRaw does not answer
 	asked    []string
 	confirms []string
 }
@@ -386,6 +387,9 @@ func (s *sharedServer) Get(_ context.Context, req *connect.Request[prosav1.GetRe
 
 func (s *sharedServer) ConfirmRaw(_ context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
 	s.confirms = append(s.confirms, req.Msg.Id)
+	if s.mute {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("no answer"))
+	}
 	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: req.Msg.Id != s.spoiled}), nil
 }
 
@@ -476,35 +480,61 @@ func TestPruneFailsWhenALookupDoes(t *testing.T) {
 	require.NoFileExists(t, second)
 }
 
+func TestPruneFailsWhenAConfirmationDoes(t *testing.T) {
+	s := openPruneCommandStore(t)
+	srv := &sharedServer{sessions: map[string]*prosav1.GetResponse{}, mute: true}
+	first, hash := seedCommandSession(t, s, "first", 90*24*time.Hour, []byte("first"))
+	srv.has("first", hash, nil)
+	second, hash := seedCommandSession(t, s, "second", 60*24*time.Hour, []byte("second"))
+	srv.has("second", hash, nil)
+
+	stderr, err := pruneAgainst(t, srv)()
+	require.ErrorContains(t, err, "prune finished with 1 errors")
+	require.Contains(t, stderr, "prune first: the server could not read its copy")
+	require.Equal(t, []string{"first"}, srv.confirms)
+	require.FileExists(t, first)
+	require.FileExists(t, second)
+}
+
 func TestPruneHonorsTheScopeFlags(t *testing.T) {
-	for _, scope := range [][]string{
-		{"--agent", "codex"},
-		{"--profile", "work"},
-		{"--project", "prosa"},
-		{"--agent", "codex", "--profile", "work", "--project", "prosa"},
+	rows := map[string][3]string{ // agent, profile, project
+		"all":           {"codex", "work", "/src/api_v2"},
+		"other-agent":   {"cursor", "work", "/src/api_v2"},
+		"other-profile": {"codex", "default", "/src/api_v2"},
+		"other-project": {"codex", "work", "/src/api-v2"},
+	}
+	for flags, want := range map[string][]string{
+		"--agent codex":    {"all", "other-profile", "other-project"},
+		"--profile work":   {"all", "other-agent", "other-project"},
+		"--project api_v2": {"all", "other-agent", "other-profile"},
+		"--agent codex --profile work --project api_v2": {"all"},
 	} {
-		t.Run(strings.Join(scope, " "), func(t *testing.T) {
+		t.Run(flags, func(t *testing.T) {
 			s := openPruneCommandStore(t)
-			outside, outsideHash := seedCommandSession(t, s, "outside", 90*24*time.Hour, []byte("outside"))
-			inside, insideHash := seedCommandSession(t, s, "inside", 60*24*time.Hour, []byte("inside"))
-			_, err := s.DB().ExecContext(t.Context(),
-				`UPDATE sessions SET agent = 'codex', profile = 'work', project_path = '/src/prosa' WHERE id = 'inside'`)
-			require.NoError(t, err)
+			files, manifest := map[string]string{}, map[string]serverManifestRow{}
+			for id, row := range rows {
+				path, hash := seedCommandSession(t, s, id, 60*24*time.Hour, []byte(id))
+				files[id], manifest[id] = path, serverManifestRow{RawHash: hash, ProjectionVersion: session.ProjectionVersion}
+				_, err := s.DB().ExecContext(t.Context(),
+					`UPDATE sessions SET agent = ?, profile = ?, project_path = ? WHERE id = ?`, row[0], row[1], row[2], id)
+				require.NoError(t, err)
+			}
 			restorePruneHooks(t)
 			loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
-				return map[string]serverManifestRow{
-					"outside": {RawHash: outsideHash, ProjectionVersion: session.ProjectionVersion},
-					"inside":  {RawHash: insideHash, ProjectionVersion: session.ProjectionVersion},
-				}, nil
+				return manifest, nil
 			}
-			_, stderr := captureStdoutStderr(t, func() {
+			captureStdoutStderr(t, func() {
 				cmd := newRootCmd()
-				cmd.SetArgs(append([]string{"prune"}, scope...))
+				cmd.SetArgs(append([]string{"prune"}, strings.Fields(flags)...))
 				require.NoError(t, cmd.Execute())
 			})
-			require.Contains(t, stderr, "pruned 1 sessions")
-			require.NoFileExists(t, inside)
-			require.FileExists(t, outside)
+			var gone []string
+			for id, path := range files {
+				if _, err := os.Stat(path); os.IsNotExist(err) {
+					gone = append(gone, id)
+				}
+			}
+			require.ElementsMatch(t, want, gone)
 		})
 	}
 }
@@ -518,6 +548,9 @@ func TestPruneRejectsFlagsItCannotHonor(t *testing.T) {
 		"does not accept --remote":  {"--remote"},
 		"--limit must be >= 0":      {"--limit", "-1"},
 		"--profile is empty":        {"--profile", ""},
+		"unknown command":           {"s1"},
+		`unknown command "--dry-r`:  {"--", "--dry-run"},
+		"too long a window":         {"--older-than", "213504d"},
 	} {
 		t.Run(want, func(t *testing.T) {
 			s := openPruneCommandStore(t)
