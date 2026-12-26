@@ -22,6 +22,7 @@ import (
 	"github.com/c3-oss/prosa/internal/cli/schedule"
 	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/store"
+	"github.com/c3-oss/prosa/pkg/importer"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -197,6 +198,9 @@ func TestProfilesJSONGolden(t *testing.T) {
 
 func TestRecordsJSONGolden(t *testing.T) {
 	for want, record := range map[string]any{
+		`{"type":"session","phase":"local","agent":"codex","session_id":"s1","status":"skipped","reason":"earlier_version"}`: syncJSONSession{
+			Type: "session", Phase: "local", Agent: "codex", SessionID: "s1", Status: "skipped", Reason: importer.SkipReasonEarlier,
+		},
 		`{"type":"session","phase":"local","agent":"codex","session_id":"s1","status":"error","push":"failed","err":"why"}`: syncJSONSession{
 			Type: "session", Phase: "local", Agent: "codex", SessionID: "s1", Status: "error", Push: "failed", Err: "why",
 		},
