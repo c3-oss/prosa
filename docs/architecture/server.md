@@ -123,7 +123,7 @@ the second rule, because that device may have pruned its file: the server then h
 the only copy. When a later version does take its place, the file before stays as an
 old copy until Clean, since both devices may have gone on from the same start. The
 bytes that are stored are always welcome, and repair a file that has a problem. They
-leave the session with its device, whoever sends them. A different version that is not
+leave the session with its device, profile and project, whoever sends them. A different version that is not
 later waits until the owner has accepted that the file is lost.
 
 Every push stores its transcript as a file of its own. The transaction that
