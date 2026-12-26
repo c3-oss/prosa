@@ -272,6 +272,7 @@ Selected functions (full list in `internal/store/`):
 | `ListSessionsWithBoilerplatePrompt(ctx, limit)` | Denoise sweep — iterates `internal/sessiontext.Prefixes` so SQL stays in lockstep with the Go classifier; skips pruned rows |
 | `ListSessionsManifest(ctx, deviceID, after, limit)` | Reconcile cursor; carries `Pruned` and `PushedHash` per row |
 | `RecordPushed(ctx, sessionID, hash, uri)` | Persist a server-confirmed push into `sync_state` |
+| `ForgetPushed(ctx, sessionID, hash)` | Take back the push state of a hash that the server does not have anymore |
 | `RecordPushedBatch(ctx, stamps)` | Manifest-driven backfill of pushed state, keeping each entry's `last_synced_at` |
 | `ListPruneCandidates(ctx, deviceID, before, limit)` | Pushed, unpruned sessions inactive since `before` |
 | `CountOldUnconfirmed(ctx, deviceID, before)` | Older unpruned sessions whose `pushed_hash` is missing or differs from `raw_hash` |

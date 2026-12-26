@@ -121,8 +121,10 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 A device may replace its own version with any other. That of another device needs
 the second rule, because that device may have pruned its file: the server then has
 the only copy. When a later version does take its place, the file before stays as an
-old copy until Clean, since both devices may have gone on from the same start. A
-stored file that is missing or damaged gives way to any version.
+old copy until Clean, since both devices may have gone on from the same start. The
+bytes that are stored are always welcome, and repair a file that has a problem. They
+leave the session with its device, whoever sends them. A different version that is not
+later waits until the owner has accepted that the file is lost.
 
 Every push stores its transcript as a file of its own. The transaction that
 writes the metadata makes the row name it, and the file that the row named
@@ -269,6 +271,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
+| `0051_copies_apart` | `storage_copies.apart` |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:
