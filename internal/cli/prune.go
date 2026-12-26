@@ -47,7 +47,10 @@ func newPruneCmd() *cobra.Command {
 		Long: "prune deletes the local raw files of sessions the server confirmed\n" +
 			"holding, once they have been inactive for the --older-than window.\n" +
 			"Sessions stay listed, searchable, and viewable from the local store;\n" +
-			"`prosa show --raw` streams a pruned raw from the server.",
+			"`prosa show --raw` streams a pruned raw from the server.\n" +
+			"Every project of this device is pruned unless --agent, --profile or\n" +
+			"--project narrows it.",
+		Args: cobra.NoArgs,
 		RunE: runPrune,
 	}
 	cmd.Flags().StringVar(&pruneOlderThanFlag, "older-than", "30d",
@@ -85,6 +88,9 @@ type pruneJSONSummary struct {
 func runPrune(cmd *cobra.Command, _ []string) error {
 	ctx := rpc.ContextOrBackground(cmd.Context())
 
+	if err := validatePruneFlags(cmd); err != nil {
+		return err
+	}
 	olderThan, err := ParseLast(pruneOlderThanFlag)
 	if err != nil {
 		return fmt.Errorf("--older-than: %w", err)
@@ -114,16 +120,17 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	}
 
 	before := time.Now().UTC().Add(-olderThan)
+	scope := store.PruneScope{Agent: g.Agent, Profile: g.Profile, Project: g.Project}
 	// Limit is applied after the server confirms a row. A SQL limit would
 	// let unconfirmed old sessions consume the whole cap.
-	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, 0)
+	candidates, err := s.ListPruneCandidates(ctx, dev.ID, before, scope, 0)
 	if err != nil {
 		return fmt.Errorf("list prune candidates: %w", err)
 	}
 
 	enc := json.NewEncoder(os.Stdout)
 	if len(candidates) == 0 {
-		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before)
+		unconfirmed, err := s.CountOldUnconfirmed(ctx, dev.ID, before, scope)
 		if err != nil {
 			return err
 		}
@@ -164,12 +171,13 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		if pruneLimitFlag > 0 && kept >= pruneLimitFlag {
 			break
 		}
+		if _, err := os.Lstat(c.RawPath); errors.Is(err, fs.ErrNotExist) {
+			c.RawSize = 0 // already gone, so nothing is reclaimed
+		}
 		var status string
 		var perr error
-		lookupErr := addUnlisted(ctx, client, serverHas, c)
-		if lookupErr != nil {
-			status = "error"
-			perr = fmt.Errorf("the server could not be asked about it, so this one stays: %s", rpc.ConnectError(lookupErr))
+		if perr = addUnlisted(ctx, client, serverHas, c); perr != nil {
+			status = "skipped"
 		} else if pruneDryRunFlag {
 			status, perr = classifyPruneCandidate(serverHas, c)
 		} else if perr = pruneServerReject(serverHas, c); perr != nil {
@@ -178,6 +186,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 			status = "skipped"
 		} else {
 			status, perr = pruneOne(ctx, s, serverHas, c)
+		}
+		if errors.As(perr, new(unanswered)) {
+			status = "error"
 		}
 		switch status {
 		case "pruned", "would_prune":
@@ -206,7 +217,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		} else if perr != nil {
 			fmt.Fprintf(os.Stderr, "prune %s: %v\n", c.ID, perr)
 		}
-		if isRemoteUnavailable(lookupErr) {
+		if isRemoteUnavailable(perr) {
 			break
 		}
 	}
@@ -232,11 +243,43 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 	return pruneFinished(errCount)
 }
 
+// validatePruneFlags rejects what prune would otherwise ignore and delete more than asked.
+func validatePruneFlags(cmd *cobra.Command) error {
+	if pruneLimitFlag < 0 {
+		return errors.New("--limit must be >= 0")
+	}
+	for _, name := range []string{"last", "since", "between"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; use --older-than", name)
+		}
+	}
+	for _, name := range []string{"device", "remote"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("prune does not accept --%s; it deletes files of this device only", name)
+		}
+	}
+	for _, name := range []string{"agent", "profile", "project"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed && f.Value.String() == "" {
+			return fmt.Errorf("--%s is empty", name)
+		}
+	}
+	return nil
+}
+
 // loadPruneManifest confirms candidates against the server. Tests replace it.
 var loadPruneManifest = func(ctx context.Context, server, token string) (map[string]serverManifestRow, error) {
 	push := &pusher{client: rpc.Sessions(server, token), server: server}
 	return fetchServerManifest(ctx, push, true)
 }
+
+// unanswered is a call that says nothing about the file, unlike a copy that is not whole.
+type unanswered struct {
+	what string
+	err  error
+}
+
+func (u unanswered) Error() string { return u.what + ": " + rpc.ConnectError(u.err) }
+func (u unanswered) Unwrap() error { return u.err }
 
 // addUnlisted looks up a session that the manifest lacks. The manifest has only the
 // sessions this device sent last, and another device may have sent the same one.
@@ -249,7 +292,7 @@ func addUnlisted(ctx context.Context, client prosav1connect.SessionsServiceClien
 		return nil
 	}
 	if err != nil {
-		return err
+		return unanswered{"the server could not be asked about it, so this one stays", err}
 	}
 	row := serverManifestRow{
 		RawHash:           resp.Msg.GetSession().GetRawHash(),
@@ -273,13 +316,13 @@ var confirmHeld = func(ctx context.Context, client prosav1connect.SessionsServic
 		// An older server cannot look, so its copy is read here.
 		sum := sha256.New()
 		if err := streamRemoteRaw(ctx, client, c.ID, sum); err != nil {
-			return fmt.Errorf("the server could not send its copy, so this one stays: %w", err)
+			return unanswered{"the server could not send its copy, so this one stays", err}
 		}
 		if hex.EncodeToString(sum.Sum(nil)) != c.RawHash {
 			return errors.New("the server's copy is damaged, so this one stays")
 		}
 	case err != nil:
-		return fmt.Errorf("the server could not read its copy, so this one stays: %s", rpc.ConnectError(err))
+		return unanswered{"the server could not read its copy, so this one stays", err}
 	case !resp.Msg.Held:
 		return errors.New("the server's copy is missing or damaged, so this one stays; run `prosa sync` to send it again")
 	}

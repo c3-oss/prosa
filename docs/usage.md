@@ -127,6 +127,7 @@ prosa prune --dry-run               # estimate from what the server lists, delet
 prosa prune                         # delete raws older than 30 days
 prosa prune --older-than 90d        # custom age (last activity)
 prosa prune --limit 100             # cap successful prunes; skips do not consume it
+prosa prune --profile work          # one profile; --agent and --project narrow it too
 prosa prune --json                  # NDJSON per session + a final summary
 ```
 
@@ -144,6 +145,10 @@ nothing, dry-run included. A delete that fails exits non-zero, including under
 `--json`. A pruned session's raw remains readable via `prosa show --raw`
 (streamed from the server), and a re-import of a changed source restores the
 local copy.
+
+Prune covers every project of this device, whatever the current directory, unless
+`--agent`, `--profile` or `--project` narrows it. It rejects `--last`, `--since` and
+`--between`, since its window is `--older-than`, and `--device` and `--remote`.
 
 ### Analytics
 
@@ -210,8 +215,9 @@ On macOS this writes a LaunchAgent plist into
 
 ## Global flags
 
-Available across all commands (and as defaults for `prosa` with no
-subcommand):
+Parsed by all commands (and used as defaults for `prosa` with no
+subcommand). `profiles` and `prune` reject the filters that they cannot
+honor:
 
 | Flag | Default | Notes |
 | --- | --- | --- |
@@ -232,7 +238,8 @@ The bare `prosa` timeline accepts `--limit N` to cap the number of
 returned sessions (useful for agents that want a small sample). `prosa
 search` has its own `--limit`, and also honors `prosa --limit N search
 <query>` for consistency. When both are present, the local search flag
-wins. Other subcommands don't take one.
+wins. `prosa prune --limit N` caps how many sessions are pruned. Other
+subcommands don't take one.
 
 `--last`, `--since`, and `--between` are **mutually exclusive** — pick
 one. Combining them surfaces an error before the store is touched.

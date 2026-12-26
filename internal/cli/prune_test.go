@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,7 +206,7 @@ func TestPruneOneAcceptsServerAtLocalProjection(t *testing.T) {
 	_, err := fx.store.DB().ExecContext(ctx, `UPDATE sessions SET projection_version = ? WHERE id = 's1'`, older)
 	require.NoError(t, err)
 
-	candidates, err := fx.store.ListPruneCandidates(ctx, "dev", time.Now().UTC(), 0)
+	candidates, err := fx.store.ListPruneCandidates(ctx, "dev", time.Now().UTC(), store.PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	require.Equal(t, older, candidates[0].ProjectionVersion)
@@ -364,6 +365,7 @@ type sharedServer struct {
 	sessions map[string]*prosav1.GetResponse
 	getErr   map[string]connect.Code
 	spoiled  string // what ConfirmRaw finds damaged
+	mute     bool   // ConfirmRaw does not answer
 	asked    []string
 	confirms []string
 }
@@ -385,6 +387,9 @@ func (s *sharedServer) Get(_ context.Context, req *connect.Request[prosav1.GetRe
 
 func (s *sharedServer) ConfirmRaw(_ context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
 	s.confirms = append(s.confirms, req.Msg.Id)
+	if s.mute {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("no answer"))
+	}
 	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: req.Msg.Id != s.spoiled}), nil
 }
 
@@ -473,6 +478,123 @@ func TestPruneFailsWhenALookupDoes(t *testing.T) {
 	require.Contains(t, stderr, "pruned 1 sessions")
 	require.FileExists(t, first)
 	require.NoFileExists(t, second)
+}
+
+func TestPruneFailsWhenAConfirmationDoes(t *testing.T) {
+	s := openPruneCommandStore(t)
+	srv := &sharedServer{sessions: map[string]*prosav1.GetResponse{}, mute: true}
+	first, hash := seedCommandSession(t, s, "first", 90*24*time.Hour, []byte("first"))
+	srv.has("first", hash, nil)
+	second, hash := seedCommandSession(t, s, "second", 60*24*time.Hour, []byte("second"))
+	srv.has("second", hash, nil)
+
+	stderr, err := pruneAgainst(t, srv)()
+	require.ErrorContains(t, err, "prune finished with 1 errors")
+	require.Contains(t, stderr, "prune first: the server could not read its copy")
+	require.Equal(t, []string{"first"}, srv.confirms)
+	require.FileExists(t, first)
+	require.FileExists(t, second)
+}
+
+func TestPruneHonorsTheScopeFlags(t *testing.T) {
+	rows := map[string][3]string{ // agent, profile, project
+		"all":           {"codex", "work", "/src/api_v2"},
+		"other-agent":   {"cursor", "work", "/src/api_v2"},
+		"other-profile": {"codex", "default", "/src/api_v2"},
+		"other-project": {"codex", "work", "/src/api-v2"},
+	}
+	for flags, want := range map[string][]string{
+		"--agent codex":    {"all", "other-profile", "other-project"},
+		"--profile work":   {"all", "other-agent", "other-project"},
+		"--project api_v2": {"all", "other-agent", "other-profile"},
+		"--agent codex --profile work --project api_v2": {"all"},
+	} {
+		t.Run(flags, func(t *testing.T) {
+			s := openPruneCommandStore(t)
+			files, manifest := map[string]string{}, map[string]serverManifestRow{}
+			for id, row := range rows {
+				path, hash := seedCommandSession(t, s, id, 60*24*time.Hour, []byte(id))
+				files[id], manifest[id] = path, serverManifestRow{RawHash: hash, ProjectionVersion: session.ProjectionVersion}
+				_, err := s.DB().ExecContext(t.Context(),
+					`UPDATE sessions SET agent = ?, profile = ?, project_path = ? WHERE id = ?`, row[0], row[1], row[2], id)
+				require.NoError(t, err)
+			}
+			restorePruneHooks(t)
+			loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+				return manifest, nil
+			}
+			captureStdoutStderr(t, func() {
+				cmd := newRootCmd()
+				cmd.SetArgs(append([]string{"prune"}, strings.Fields(flags)...))
+				require.NoError(t, cmd.Execute())
+			})
+			var gone []string
+			for id, path := range files {
+				if _, err := os.Stat(path); os.IsNotExist(err) {
+					gone = append(gone, id)
+				}
+			}
+			require.ElementsMatch(t, want, gone)
+		})
+	}
+}
+
+func TestPruneRejectsFlagsItCannotHonor(t *testing.T) {
+	for want, args := range map[string][]string{
+		"does not accept --last":    {"--last", "30d"},
+		"does not accept --since":   {"--since", "2026-01-01"},
+		"does not accept --between": {"--between", "2026-01-01..2026-02-01"},
+		"does not accept --device":  {"--device", "laptop"},
+		"does not accept --remote":  {"--remote"},
+		"--limit must be >= 0":      {"--limit", "-1"},
+		"--profile is empty":        {"--profile", ""},
+		"unknown command":           {"s1"},
+		`unknown command "--dry-r`:  {"--", "--dry-run"},
+		"too long a window":         {"--older-than", "213504d"},
+	} {
+		t.Run(want, func(t *testing.T) {
+			s := openPruneCommandStore(t)
+			rawPath, _ := seedCommandSession(t, s, "s1", 60*24*time.Hour, []byte("raw"))
+			restorePruneHooks(t)
+			loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+				t.Error("the server was asked")
+				return nil, nil
+			}
+			cmd := newRootCmd()
+			cmd.SetArgs(append([]string{"prune"}, args...))
+			require.ErrorContains(t, cmd.Execute(), want)
+			require.FileExists(t, rawPath)
+		})
+	}
+}
+
+// A cap before the subcommand is a cap all the same.
+func TestPruneTakesALimitBeforeItsName(t *testing.T) {
+	s := openPruneCommandStore(t)
+	seedCommandSession(t, s, "s1", 60*24*time.Hour, []byte("raw"))
+	restorePruneHooks(t)
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"--limit", "-1", "prune"})
+	require.ErrorContains(t, cmd.Execute(), "--limit must be >= 0")
+}
+
+func TestPruneOfAFileThatIsGoneReclaimsNothing(t *testing.T) {
+	s := openPruneCommandStore(t)
+	rawPath, hash := seedCommandSession(t, s, "gone", 60*24*time.Hour, []byte("raw"))
+	require.NoError(t, os.Remove(rawPath))
+	restorePruneHooks(t)
+	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+		return confirmedManifest("gone", hash), nil
+	}
+	for _, args := range [][]string{{"--json", "prune", "--dry-run"}, {"--json", "prune", "--dry-run=false"}} {
+		stdout, _ := captureStdoutStderr(t, func() {
+			cmd := newRootCmd()
+			cmd.SetArgs(args)
+			require.NoError(t, cmd.Execute())
+		})
+		require.Contains(t, stdout, `"pruned":1`)
+		require.Contains(t, stdout, `"reclaimed_bytes":0`)
+	}
 }
 
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
@@ -566,7 +688,7 @@ func TestPruneDryRunFindsSessionsReboundFromStaleDevice(t *testing.T) {
 	require.NoError(t, err)
 
 	before := time.Now().UTC().Add(-30 * 24 * time.Hour)
-	got, err := s.ListPruneCandidates(ctx, device.IDOnce(), before, 0)
+	got, err := s.ListPruneCandidates(ctx, device.IDOnce(), before, store.PruneScope{}, 0)
 	require.NoError(t, err)
 	require.Empty(t, got)
 

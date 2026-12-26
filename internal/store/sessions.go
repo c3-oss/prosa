@@ -195,8 +195,8 @@ type SessionFilter struct {
 // filter. Centralized so ListSessions and Search stay in lockstep; exact
 // identity filters remain indexable.
 func applyProjectMatch(conds []string, args []any, match string) ([]string, []any) {
-	conds = append(conds, "(s.project_path LIKE ? OR s.project_remote LIKE ? OR s.project_marker LIKE ?)")
-	pattern := "%" + match + "%"
+	conds = append(conds, `(s.project_path LIKE ? ESCAPE '\' OR s.project_remote LIKE ? ESCAPE '\' OR s.project_marker LIKE ? ESCAPE '\')`)
+	pattern := "%" + escapeLikePattern(match) + "%"
 	args = append(args, pattern, pattern, pattern)
 	return conds, args
 }

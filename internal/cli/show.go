@@ -356,7 +356,7 @@ func streamRemoteRaw(ctx context.Context, client rawGetter, id string, w io.Writ
 			Limit:  showRemoteRawChunkLimit,
 		}))
 		if err != nil {
-			return fmt.Errorf("raw rpc: %s", rpc.ConnectError(err))
+			return unanswered{"raw rpc", err}
 		}
 		chunk := resp.Msg.Chunk
 		if len(chunk) > 0 {

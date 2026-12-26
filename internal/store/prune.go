@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,10 +89,34 @@ type PruneCandidate struct {
 	ProjectionVersion int
 }
 
+// PruneScope narrows a prune. An empty field does not filter.
+type PruneScope struct {
+	Agent, Profile string
+	Project        string // as SessionFilter.ProjectMatch
+}
+
+func (p PruneScope) where(args []any) (string, []any) {
+	var conds []string
+	if p.Agent != "" {
+		conds, args = append(conds, "s.agent = ?"), append(args, p.Agent)
+	}
+	if p.Profile != "" {
+		conds, args = append(conds, "s.profile = ?"), append(args, p.Profile)
+	}
+	if p.Project != "" {
+		conds, args = applyProjectMatch(conds, args, p.Project)
+	}
+	if len(conds) == 0 {
+		return "", args
+	}
+	return " AND " + strings.Join(conds, " AND "), args
+}
+
 // ListPruneCandidates returns prunable sessions for a device: not pruned,
 // server-confirmed push of the current raw_hash, and last activity before
 // the cutoff. Ordered oldest activity first; limit <= 0 returns all.
-func (s *Store) ListPruneCandidates(ctx context.Context, deviceID string, before time.Time, limit int) ([]PruneCandidate, error) {
+func (s *Store) ListPruneCandidates(ctx context.Context, deviceID string, before time.Time, scope PruneScope, limit int) ([]PruneCandidate, error) {
+	where, args := scope.where([]any{deviceID, formatTime(before)})
 	q := `
 		SELECT s.id, s.agent, s.raw_path, s.raw_hash, s.raw_size, s.last_activity_at, s.projection_version
 		FROM sessions s
@@ -99,9 +124,8 @@ func (s *Store) ListPruneCandidates(ctx context.Context, deviceID string, before
 		WHERE s.device_id = ?
 		  AND s.pruned_at IS NULL
 		  AND ss.pushed_hash = s.raw_hash
-		  AND s.last_activity_at < ?
+		  AND s.last_activity_at < ?` + where + `
 		ORDER BY s.last_activity_at ASC`
-	args := []any{deviceID, formatTime(before)}
 	if limit > 0 {
 		q += ` LIMIT ?`
 		args = append(args, limit)
@@ -131,7 +155,8 @@ func (s *Store) ListPruneCandidates(ctx context.Context, deviceID string, before
 // CountOldUnconfirmed counts sessions on deviceID that are inactive before
 // the cutoff, not pruned, and not confirmed: pushed_hash is NULL or differs
 // from raw_hash. ListPruneCandidates leaves these rows out.
-func (s *Store) CountOldUnconfirmed(ctx context.Context, deviceID string, before time.Time) (int, error) {
+func (s *Store) CountOldUnconfirmed(ctx context.Context, deviceID string, before time.Time, scope PruneScope) (int, error) {
+	where, args := scope.where([]any{deviceID, formatTime(before)})
 	var n int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
@@ -140,8 +165,7 @@ func (s *Store) CountOldUnconfirmed(ctx context.Context, deviceID string, before
 		WHERE s.device_id = ?
 		  AND s.pruned_at IS NULL
 		  AND s.last_activity_at < ?
-		  AND (ss.pushed_hash IS NULL OR ss.pushed_hash != s.raw_hash)
-	`, deviceID, formatTime(before)).Scan(&n)
+		  AND (ss.pushed_hash IS NULL OR ss.pushed_hash != s.raw_hash)`+where, args...).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count unconfirmed sessions: %w", err)
 	}
