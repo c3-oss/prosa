@@ -27,7 +27,7 @@ const (
 )
 
 func HashAndSize(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return "", 0, err
 	}
@@ -62,7 +62,7 @@ func PreserveRaw(agent, sessionID, ext string, startedAt time.Time, srcPath stri
 	dst := filepath.Join(dir, sessionID+ext)
 	tmp := dst + ".tmp"
 
-	src, err := os.Open(srcPath)
+	src, err := paths.OpenRegular(srcPath)
 	if err != nil {
 		return "", err
 	}

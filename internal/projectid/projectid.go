@@ -21,12 +21,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -52,6 +56,8 @@ const gitTimeout = 800 * time.Millisecond
 // markerFile is the filename searched in cwd and every ancestor up to
 // the filesystem root (or a git toplevel, whichever comes first).
 const markerFile = ".prosa.yaml"
+
+const markerMax = 64 << 10
 
 // Apply populates sess.ProjectRemote / sess.ProjectMarker from
 // Resolve(*sess.ProjectPath). No-op when ProjectPath is nil.
@@ -139,13 +145,16 @@ func markerWalk(cwd string) (string, bool) {
 // Lines starting with `#` and blank lines are ignored. Unknown keys
 // are silently skipped.
 func readProjectKey(path string) (string, bool) {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("project marker left out", "path", path, "err", err)
+		}
 		return "", false
 	}
 	defer func() { _ = f.Close() }()
 
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(io.LimitReader(f, markerMax))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
