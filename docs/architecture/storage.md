@@ -290,7 +290,7 @@ Trouble with a place says nothing about its files, so a job waits until the plac
 back, also when a connection ends in the middle of a file. When the place answers and one
 file still cannot be read, such as on a bad part of a disk, the job tries it again for about
 15 seconds, or once when a right is missing. Then it notes the file and goes on. Any other
-error is tried three times and then pauses the job.
+error is tried three times and then pauses the job, and so does a panic. The server goes on.
 
 ## Locks
 

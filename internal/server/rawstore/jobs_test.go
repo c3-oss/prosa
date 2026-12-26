@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -430,6 +431,42 @@ func TestAJobEndsWithItsLastNumbers(t *testing.T) {
 	require.Equal(t, Done, job.State)
 	require.EqualValues(t, 1, job.Failed)
 	require.NotNil(t, job.Finished)
+}
+
+// panicking is a backend that panics from the call of Open with this number on.
+type panicking struct {
+	Backend
+	at     int64
+	opened *atomic.Int64
+}
+
+func (p panicking) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if key != markName && p.opened.Add(1) >= p.at {
+		panic("a size below zero")
+	}
+	return p.Backend.Open(ctx, key, offset, length)
+}
+
+func TestAPanicEndsTheJobAndNotTheServer(t *testing.T) {
+	for name, at := range map[string]int64{"with a file": 1, "after the files": 3} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t, 1)
+			main, next := h.place(h.files, "main"), h.place(h.files, "new")
+			main.backend = keeping{main.backend} // so that the move looks at the file again in its end
+			job, err := h.files.Move(t.Context(), next, true)
+			require.NoError(t, err)
+			right := next.backend
+			next.backend = panicking{struct{ Backend }{right}, at, new(atomic.Int64)}
+			job = h.run(h.files, job)
+			require.Equal(t, Paused, job.State)
+			require.Contains(t, job.Note, "prosa itself failed: a size below zero.")
+			h.requireWhole(h.open())
+
+			next.backend = right
+			require.NoError(t, h.files.SetState(t.Context(), job.ID, Running))
+			require.Equal(t, Done, h.run(h.files, job).State)
+		})
+	}
 }
 
 func TestAMoveSaysWhatItCouldNotRemove(t *testing.T) {
