@@ -104,8 +104,12 @@ lint-secrets:
 npm-check:
     ./scripts/publish-npm.test.sh
 
+# syntax and documented variables of install.sh
+install-check:
+    ./scripts/install_test.sh
+
 # focused non-Go quality gates
-quality: lint-md lint-links lint-agents lint-secrets npm-check
+quality: lint-md lint-links lint-agents lint-secrets npm-check install-check
 
 # local pre-push hook gate
 hooks-pre-push: quality

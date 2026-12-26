@@ -53,7 +53,7 @@ The full recipe set is in [`../.justfile`](../.justfile). Highlights:
 | `just cover` | coverage profile + per-function summary |
 | `just vet` | `go vet ./...` |
 | `just lint` | `golangci-lint run ./...` |
-| `just quality` | Markdown, link, agent-config, and secret checks |
+| `just quality` | Markdown, link, agent-config, secret, and install-script checks |
 | `just lint-md` | markdownlint over tracked Markdown |
 | `just lint-links` | lychee over tracked Markdown links |
 | `just lint-agents` | agnix over agent-facing config |

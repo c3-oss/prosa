@@ -26,7 +26,7 @@ publishes one binary cask at a time (`prosa`, `prosa-server`,
 `prosa-panel`) into the Homebrew prefix. GoReleaser updates the casks
 on every stable release — there is no manual step.
 
-To upgrade:
+To upgrade, from 0.35 with [this page](upgrading.md) at hand:
 
 ```sh
 brew upgrade prosa
