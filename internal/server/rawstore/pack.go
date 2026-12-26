@@ -24,7 +24,8 @@ import (
 const (
 	packExt    = ".zst"
 	packFrame  = 16 << 20
-	packMemory = 4 << 20 // packed files up to this size stay in memory
+	packLeast  = 256 << 10 // only the last frame of a file may have less
+	packMemory = 4 << 20   // packed files up to this size stay in memory
 
 	tableMagic = 0x184D2A5E
 	footMagic  = 0x8F92EAB1
@@ -149,8 +150,8 @@ func (c *counted) Write(p []byte) (int, error) {
 
 type packedFrame struct{ at, size, rawAt, rawSize int64 }
 
-// packTable reads where the frames of a packed file are.
-func packTable(ctx context.Context, b Backend, key string) (frames []packedFrame, total int64, err error) {
+// packTable reads where the frames of a packed file are. The original has raw bytes.
+func packTable(ctx context.Context, b Backend, key string, raw int64) (frames []packedFrame, total int64, err error) {
 	size, err := b.Size(ctx, key)
 	if err != nil {
 		return nil, 0, err
@@ -164,7 +165,7 @@ func packTable(ctx context.Context, b Backend, key string) (frames []packedFrame
 	}
 	n := int64(binary.LittleEndian.Uint32(tail[len(tail)-footSize:]))
 	length := n*8 + footSize
-	if length+8 > size {
+	if length+8 > size || n > (raw+packLeast-1)/packLeast {
 		return nil, 0, ErrDamaged
 	}
 	if length > int64(len(tail)) {
@@ -201,9 +202,9 @@ func readRange(ctx context.Context, b Backend, key string, offset, length int64)
 	return buf, nil
 }
 
-// openPacked reads a range of the original.
-func openPacked(ctx context.Context, b Backend, key string, offset, length int64) (io.ReadCloser, int64, error) {
-	frames, total, err := packTable(ctx, b, key)
+// openPacked reads a range of the original, which has raw bytes.
+func openPacked(ctx context.Context, b Backend, key string, raw, offset, length int64) (io.ReadCloser, int64, error) {
+	frames, total, err := packTable(ctx, b, key, raw)
 	if err != nil {
 		return nil, 0, err
 	}

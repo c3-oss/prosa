@@ -307,7 +307,7 @@ func TestADiskSwappedBeforeARemoval(t *testing.T) {
 	require.NoError(t, os.WriteFile(theirs, []byte("y"), 0o600))
 	require.Error(t, h.files.Remove(t.Context(), uri))
 	require.FileExists(t, theirs)
-	_, _, err = h.files.OpenURI(t.Context(), uri, 0, -1)
+	_, _, err = h.files.OpenURI(t.Context(), uri, 1, 0, -1)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrNotFound, "it is on the disk that is away")
 }
@@ -397,7 +397,7 @@ func TestTheMarkOfAnotherProsa(t *testing.T) {
 				require.Equal(t, Stranger, main.Health().Problem.Kind)
 				_, err = main.Accept(t.Context())
 				require.Error(t, err)
-				_, _, err = f.ReadURI(t.Context(), main.Base()+"dev/x", 0, -1)
+				_, _, err = f.ReadURI(t.Context(), main.Base()+"dev/x", 1, 0, -1)
 				require.Equal(t, Stranger, AsProblem(err).Kind)
 				_, _, err = f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
 			}
@@ -424,8 +424,8 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, left, "nothing is written before the owner decides")
 	require.False(t, h.held(files, "s000"))
-	for _, read := range []func(context.Context, string, int64, int64) (io.ReadCloser, int64, error){files.OpenURI, files.ReadURI} {
-		_, _, err = read(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
+	for _, read := range []func(context.Context, string, int64, int64, int64) (io.ReadCloser, int64, error){files.OpenURI, files.ReadURI} {
+		_, _, err = read(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 1, 0, -1)
 		require.Equal(t, Unmarked, AsProblem(err).Kind)
 	}
 	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
@@ -481,13 +481,13 @@ func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
 	require.Equal(t, Unmarked, main.Health().Problem.Kind)
 	uri := h.text(`SELECT raw_uri FROM sessions WHERE id = 's000'`)
 
-	rc, _, err := files.ReadURI(t.Context(), uri, 0, -1)
+	rc, _, err := files.ReadURI(t.Context(), uri, int64(len(h.bodies["s000"])), 0, -1)
 	require.NoError(t, err)
 	body, err := io.ReadAll(rc)
 	require.NoError(t, err)
 	require.NoError(t, rc.Close())
 	require.Equal(t, h.bodies["s000"], string(body))
-	_, _, err = files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), 0, -1)
+	_, _, err = files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), int64(len(h.bodies["s001"])), 0, -1)
 	require.Equal(t, Unmarked, AsProblem(err).Kind, "nobody knows that it is lost")
 
 	hash := h.text(`SELECT raw_hash FROM sessions WHERE id = 's000'`)
@@ -637,11 +637,11 @@ func TestReadingLooksForTheMarkAnew(t *testing.T) {
 	at := filepath.Join(h.old, markName)
 	require.NoError(t, os.Remove(at))
 	uri := h.text(`SELECT raw_uri FROM sessions`)
-	rc, _, err := h.files.ReadURI(t.Context(), uri, 0, -1)
+	rc, _, err := h.files.ReadURI(t.Context(), uri, int64(len(h.bodies["s000"])), 0, -1)
 	require.NoError(t, err)
 	require.NoError(t, rc.Close())
 	require.NoError(t, os.WriteFile(at, []byte(`{"id":"somebodyelse"}`), 0o600))
-	_, _, err = h.files.ReadURI(t.Context(), uri, 0, -1)
+	_, _, err = h.files.ReadURI(t.Context(), uri, int64(len(h.bodies["s000"])), 0, -1)
 	require.Error(t, err)
 }
 
@@ -1135,7 +1135,7 @@ func TestAnUpgradeWithoutConditionsCanBeRead(t *testing.T) {
 	p := h.files.places[0]
 	p.backend, p.joined = plain{p.backend}, false
 	require.Equal(t, Unclaimed, AsProblem(p.join(t.Context())).Kind)
-	rc, _, err := h.files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), 0, -1)
+	rc, _, err := h.files.ReadURI(t.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`), int64(len(h.bodies["s001"])), 0, -1)
 	require.NoError(t, err)
 	got, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -1460,7 +1460,7 @@ func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
 	right := p.backend
 	uri := h.text(`SELECT raw_uri FROM sessions`)
 	p.backend = obedient{right}
-	rc, _, err := h.files.OpenURI(t.Context(), uri, 0, -1)
+	rc, _, err := h.files.OpenURI(t.Context(), uri, int64(len(h.bodies["s000"])), 0, -1)
 	require.NoError(t, err)
 	time.Sleep(8 * h.files.stall) // whoever reads takes their time
 	begun := make([]byte, 1)
@@ -1473,7 +1473,7 @@ func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
 	require.NoError(t, rc.Close())
 
 	p.backend = halting{right}
-	rc, _, err = h.files.OpenURI(t.Context(), uri, 0, -1)
+	rc, _, err = h.files.OpenURI(t.Context(), uri, int64(len(h.bodies["s000"])), 0, -1)
 	require.NoError(t, err)
 	got, err = io.ReadAll(rc)
 	require.Len(t, got, 3)
@@ -1509,7 +1509,7 @@ func TestAFileThatDoesNotCloseIsLeft(t *testing.T) {
 		h.push("s000", "body in "+name)
 		p.backend = clutching{p.backend}
 		started := time.Now()
-		rc, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions`), 0, -1)
+		rc, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions`), int64(len(h.bodies["s000"])), 0, -1)
 		require.NoError(t, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(t, err)

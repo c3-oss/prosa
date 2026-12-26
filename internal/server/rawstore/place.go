@@ -552,6 +552,24 @@ type grip struct {
 	sure bool
 }
 
+// Size and Open do not take the word of the place, which may leave out a size or send more
+// than it was asked for.
+func (g grip) Size(ctx context.Context, key string) (int64, error) {
+	size, err := g.Backend.Size(ctx, key)
+	if err == nil && size < 0 {
+		return 0, fmt.Errorf("there is no size for %s", key)
+	}
+	return size, err
+}
+
+func (g grip) Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rc, err := g.Backend.Open(ctx, key, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	return limit(rc, length), nil
+}
+
 func (g grip) release() {
 	if g.sure {
 		_ = g.Close()
@@ -678,9 +696,10 @@ func (p *Place) failed(err error) error {
 	return problem
 }
 
-// open reads a range of the original file under key, in the place with this base.
+// open reads a range of the original file under key, in the place with this base. The
+// database says that it has raw bytes.
 // With doubt, it also reads from one that has no mark.
-func (p *Place) open(ctx context.Context, base, key string, offset, length int64, doubt bool) (rc io.ReadCloser, total int64, err error) {
+func (p *Place) open(ctx context.Context, base, key string, raw, offset, length int64, doubt bool) (rc io.ReadCloser, total int64, err error) {
 	var g grip
 	unsure := p.ready(ctx)
 	if unsure == nil {
@@ -718,7 +737,7 @@ func (p *Place) open(ctx context.Context, base, key string, offset, length int64
 	}()
 	g.Backend = timed{g.Backend, w}
 	if strings.HasSuffix(key, packExt) {
-		rc, total, err = openPacked(ctx, g.Backend, key, offset, length)
+		rc, total, err = openPacked(ctx, g, key, raw, offset, length)
 	} else if total, err = g.Size(ctx, key); err == nil {
 		if offset >= total {
 			w.end()
@@ -1021,7 +1040,7 @@ func (p *Place) tryOn(ctx context.Context, g grip, base string, steps *[]Step) e
 			return err
 		}
 		defer func() { _ = rc.Close() }()
-		got, err := io.ReadAll(rc)
+		got, err := io.ReadAll(io.LimitReader(rc, testSize+1))
 		if err != nil {
 			return err
 		}

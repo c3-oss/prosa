@@ -26,7 +26,8 @@ type Backend interface {
 	// Open reads length bytes from offset, or up to the end when length is
 	// negative. A missing file is ErrNotFound.
 	Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
-	// Size returns ErrNotFound for a missing file.
+	// Size returns ErrNotFound for a missing file, and less than zero when the place does
+	// not say.
 	Size(ctx context.Context, key string) (int64, error)
 	// Remove deletes a file. It is no error when there is none.
 	Remove(ctx context.Context, key string) error

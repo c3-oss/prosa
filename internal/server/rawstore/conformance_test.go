@@ -252,7 +252,7 @@ func conform(t *testing.T, s subject) {
 		require.NoError(t, pack(&s, bytes.NewReader(body), int64(len(body))))
 		require.NoError(t, b.Put(ctx, "p.zst", s.Reader(), s.size))
 		for _, r := range [][2]int64{{0, -1}, {0, 65536}, {packFrame - 5, 10}, {packFrame*2 + 1, packFrame}, {int64(len(body)) - 3, 50}, {int64(len(body)), 5}} {
-			rc, total, err := openPacked(ctx, b, "p.zst", r[0], r[1])
+			rc, total, err := openPacked(ctx, b, "p.zst", int64(len(body)), r[0], r[1])
 			require.NoError(t, err)
 			require.EqualValues(t, len(body), total)
 			got, err := io.ReadAll(rc)
@@ -303,6 +303,72 @@ func TestGoogleListsPageByPage(t *testing.T) {
 	require.NoError(t, b.(lister).List(t.Context(), "a/", func(key string, size int64) { got = append(got, fmt.Sprint(key, " ", size)) }))
 	require.Equal(t, []string{"a/1 10", "a/2 20", "a/3 30"}, got)
 	require.Equal(t, []string{"inner/a/ ", "inner/a/ a+b/c=", "inner/a/ last"}, asked)
+}
+
+// boasting is a cloud whose files are longer than it says. It speaks all three protocols.
+type boasting struct {
+	size string // empty when it says none
+	body []byte
+}
+
+func (c boasting) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	switch {
+	case r.URL.Query().Has("fields") && c.size == "":
+		_, _ = io.WriteString(w, `{}`)
+	case r.URL.Query().Has("fields"):
+		_, _ = fmt.Fprintf(w, `{"size":%q}`, c.size)
+	case r.Method != http.MethodHead:
+		_, _ = w.Write(c.body)
+	case c.size != "":
+		w.Header().Set("Content-Length", c.size)
+	}
+}
+
+// each runs do with every kind of cloud.
+func (c boasting) each(t *testing.T, do func(t *testing.T, f *Files, base string)) {
+	server := httptest.NewServer(c)
+	t.Cleanup(server.Close)
+	for name, s := range map[string]Setting{
+		"s3":    {Address: "s3://bucket?region=here&endpoint=" + server.URL, Key: "k", Secret: "s"},
+		"azure": {Address: "azblob://a/c?endpoint=" + server.URL + "/a", Secret: azuriteKey()},
+		"gcs":   {Address: "gs://bucket?endpoint=" + server.URL},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s.Var = "PROSA_STORAGE"
+			f, err := Fixed(s)
+			require.NoError(t, err)
+			do(t, f, f.places[0].Base())
+		})
+	}
+}
+
+func TestACloudThatGivesNoSize(t *testing.T) {
+	boasting{body: noise(100)}.each(t, func(t *testing.T, f *Files, base string) {
+		for _, key := range []string{"dev/x.jsonl", "dev/x.jsonl.zst"} {
+			_, _, err := f.OpenURI(t.Context(), base+key, 100, 0, -1)
+			require.ErrorContains(t, err, "there is no size for "+key)
+		}
+	})
+}
+
+func TestACloudThatSendsTooMuch(t *testing.T) {
+	boasting{size: "4", body: noise(256 << 10)}.each(t, func(t *testing.T, f *Files, base string) {
+		rc, total, err := f.OpenURI(t.Context(), base+"dev/x.jsonl", 4, 0, 4)
+		require.NoError(t, err)
+		require.EqualValues(t, 4, total)
+		got, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, 4, len(got))
+		require.NoError(t, rc.Close())
+
+		var s spool
+		defer s.Close()
+		var bad *fault
+		require.ErrorAs(t, f.copyOut(t.Context(), one{uri: base + "dev/x.jsonl", size: 4}, &s), &bad)
+		require.Equal(t, "damaged", bad.kind)
+		require.EqualValues(t, 5, s.size)
+	})
 }
 
 // TestUnreachable: nobody listens on the port.

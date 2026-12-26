@@ -26,6 +26,12 @@ have `List` too, which tells the names and sizes of many files in one answer.
 | `azblob` | The REST API over `net/http`, signed here |
 | `postgres` | Rows of 1 MB in `storage_blobs` |
 
+What a place says about sizes is not taken for granted. A file without a size cannot be
+read, and a range ends after the length that was asked for. A whole read ends one byte after
+the size that the database has, and the file counts as damaged. The table of a packed file
+is read only when it has no more frames than an original of that size can have: one for each
+256 KB.
+
 The official client of Google adds 25 MB to the server and the one of Azure 3 MB.
 The few calls that prosa needs are about 200 lines each. WebDAV, SMB and NFS are a
 mounted folder.

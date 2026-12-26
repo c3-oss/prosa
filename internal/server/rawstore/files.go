@@ -290,23 +290,23 @@ func (f *Files) find(ctx context.Context, uri string) (*Place, string, error) {
 }
 
 // OpenURI reads a range of a file, and says how long all of it is. A length
-// below zero is the rest.
-func (f *Files) OpenURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
-	return f.open(ctx, uri, offset, length, false)
+// below zero is the rest. raw is the size that the database has.
+func (f *Files) OpenURI(ctx context.Context, uri string, raw, offset, length int64) (io.ReadCloser, int64, error) {
+	return f.open(ctx, uri, raw, offset, length, false)
 }
 
 // ReadURI is OpenURI for showing a file to a person. It also reads from a place that
 // has no mark. What it finds there is no reason to change or delete anything.
-func (f *Files) ReadURI(ctx context.Context, uri string, offset, length int64) (io.ReadCloser, int64, error) {
-	return f.open(ctx, uri, offset, length, true)
+func (f *Files) ReadURI(ctx context.Context, uri string, raw, offset, length int64) (io.ReadCloser, int64, error) {
+	return f.open(ctx, uri, raw, offset, length, true)
 }
 
-func (f *Files) open(ctx context.Context, uri string, offset, length int64, doubt bool) (io.ReadCloser, int64, error) {
+func (f *Files) open(ctx context.Context, uri string, raw, offset, length int64, doubt bool) (io.ReadCloser, int64, error) {
 	p, base, err := f.find(ctx, uri)
 	if err != nil {
 		return nil, 0, err
 	}
-	return p.open(ctx, base, strings.TrimPrefix(uri, base), offset, length, doubt)
+	return p.open(ctx, base, strings.TrimPrefix(uri, base), raw, offset, length, doubt)
 }
 
 // removable says why a file may not be removed now, if anything speaks against it.

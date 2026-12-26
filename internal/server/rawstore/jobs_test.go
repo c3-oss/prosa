@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -111,7 +112,7 @@ func (h *house) run(f *Files, job *Job) *Job {
 func (h *house) requireWhole(f *Files) {
 	h.Helper()
 	for id, body := range h.bodies {
-		rc, total, err := f.OpenURI(h.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id), 0, -1)
+		rc, total, err := f.OpenURI(h.Context(), h.text(`SELECT raw_uri FROM sessions WHERE id = $1`, id), int64(len(body)), 0, -1)
 		require.NoError(h, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(h, err)
@@ -342,7 +343,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 		return err
 	}
 	require.Equal(t, Unmarked, AsProblem(put(h.files)).Kind)
-	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 0, -1)
+	_, _, err := h.files.OpenURI(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 1, 0, -1)
 	require.Equal(t, Unmarked, AsProblem(err).Kind, "the file is not lost")
 	require.False(t, h.held(h.files, "s000"), "a device keeps its file meanwhile")
 
@@ -501,11 +502,11 @@ func TestTwoPlacesWithOneName(t *testing.T) {
 	require.Contains(t, p.Base(), "~")
 	uri, _, err := p.put(t.Context(), "", "a/b.jsonl", strings.NewReader("mine"), 4, "")
 	require.NoError(t, err)
-	rc, _, err := f.OpenURI(t.Context(), uri, 0, -1)
+	rc, _, err := f.OpenURI(t.Context(), uri, 4, 0, -1)
 	require.NoError(t, err)
 	body, _ := io.ReadAll(rc)
 	require.Equal(t, "mine", string(body))
-	_, _, err = f.OpenURI(t.Context(), "file://"+third+"/a/b.jsonl", 0, -1)
+	_, _, err = f.OpenURI(t.Context(), "file://"+third+"/a/b.jsonl", 4, 0, -1)
 	require.Equal(t, Unset, AsProblem(err).Kind)
 }
 
@@ -600,12 +601,34 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 		"another checksum": append(append([]byte{}, whole[:len(whole)-26]...), append([]byte{whole[len(whole)-26] ^ 1}, whole[len(whole)-25:]...)...),
 	} {
 		require.NoError(t, f.Put(t.Context(), "x.zst", bytes.NewReader(body), int64(len(body))))
-		rc, _, err := openPacked(t.Context(), f, "x.zst", 0, -1)
+		rc, _, err := openPacked(t.Context(), f, "x.zst", 600<<10, 0, -1)
 		if err == nil {
 			_, err = io.Copy(io.Discard, rc)
 		}
 		require.ErrorIs(t, err, ErrDamaged, name)
 	}
+}
+
+// A table is not read before its length was compared with that of the original.
+func TestPackedFileWithTooManyFrames(t *testing.T) {
+	f := newFolder(filepath.Join(t.TempDir(), "raw"))
+	require.NoError(t, f.Prepare(t.Context(), true))
+	body := make([]byte, 8<<20)
+	foot := body[len(body)-footSize:]
+	binary.LittleEndian.PutUint32(foot, uint32(len(body)-footSize-8)/8)
+	binary.LittleEndian.PutUint32(foot[5:], footMagic)
+	require.NoError(t, f.Put(t.Context(), "x.zst", bytes.NewReader(body), int64(len(body))))
+	read := 0
+	b := through{f, func(r io.Reader) io.Reader {
+		return readerFunc(func(p []byte) (int, error) {
+			n, err := r.Read(p)
+			read += n
+			return n, err
+		})
+	}}
+	_, _, err := openPacked(t.Context(), b, "x.zst", 100<<20, 0, -1)
+	require.ErrorIs(t, err, ErrDamaged)
+	require.LessOrEqual(t, read, tailGuess)
 }
 
 func TestPackingAFileThatChanged(t *testing.T) {
@@ -654,7 +677,7 @@ func TestPackedFileIsReadAsFarAsNeeded(t *testing.T) {
 		})
 	}}
 	for range 50 { // each leaves a decoder in the middle of a frame
-		rc, _, err := openPacked(t.Context(), b, "x.zst", 0, 64<<10)
+		rc, _, err := openPacked(t.Context(), b, "x.zst", packFrame, 0, 64<<10)
 		require.NoError(t, err)
 		got, err := io.ReadAll(rc)
 		require.NoError(t, err)
@@ -664,7 +687,7 @@ func TestPackedFileIsReadAsFarAsNeeded(t *testing.T) {
 	require.Less(t, read/50, int64(1<<20))
 
 	b.reader = func(r io.Reader) io.Reader { return io.LimitReader(r, 5<<20) } // enough for the table
-	rc, _, err := openPacked(t.Context(), b, "x.zst", 0, -1)
+	rc, _, err := openPacked(t.Context(), b, "x.zst", packFrame, 0, -1)
 	require.NoError(t, err)
 	_, err = io.Copy(io.Discard, rc)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
