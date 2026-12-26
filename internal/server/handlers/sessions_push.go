@@ -236,10 +236,10 @@ func (h *SessionsHandler) compare(ctx context.Context, q queries, sess *prosav1.
 	var hash, uri string
 	var version int32
 	var replaces bool
-	err := q.QueryRow(ctx, `SELECT y.last_hash, y.projection_version, s.raw_uri,
+	err := q.QueryRow(ctx, `SELECT COALESCE(y.last_hash, ''), COALESCE(y.projection_version, 0), s.raw_uri,
 			s.device_id = $2 OR s.raw_hash = $3 OR (s.last_activity_at, s.raw_size) < ($4::timestamptz, $5::bigint)
 			OR EXISTS (SELECT 1 FROM storage_problems p WHERE p.session_id = s.id AND p.accepted_at IS NOT NULL)
-		FROM sync_state y JOIN sessions s ON s.id = y.session_id WHERE y.session_id = $1`,
+		FROM sessions s LEFT JOIN sync_state y ON y.session_id = s.id WHERE s.id = $1`,
 		sess.Id, sess.DeviceId, sess.RawHash, tsToTime(sess.LastActivityAt), sess.RawSize).
 		Scan(&hash, &version, &uri, &replaces)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -574,9 +574,10 @@ func validatePushedAgent(agent string) error {
 	}
 }
 
-// upsertSession leaves a session with the device that sent its bytes first. Another one that
-// has the same bytes brings only a newer projection.
+// upsertSession leaves a session with the device that sent its bytes first, and with the
+// profile and the project it has there. Another one with the same bytes brings the rest.
 func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored int64) error {
+	const theirs = `CASE WHEN sessions.raw_hash = EXCLUDED.raw_hash AND sessions.device_id <> EXCLUDED.device_id THEN sessions.`
 	_, err := tx.Exec(
 		ctx, `
 		INSERT INTO sessions (
@@ -586,10 +587,10 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored in
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (id) DO UPDATE SET
 			agent             = EXCLUDED.agent,
-			device_id         = CASE sessions.raw_hash WHEN EXCLUDED.raw_hash THEN sessions.device_id ELSE EXCLUDED.device_id END,
-			project_path      = EXCLUDED.project_path,
-			project_remote    = EXCLUDED.project_remote,
-			project_marker    = EXCLUDED.project_marker,
+			device_id         = `+theirs+`device_id ELSE EXCLUDED.device_id END,
+			project_path      = `+theirs+`project_path ELSE EXCLUDED.project_path END,
+			project_remote    = `+theirs+`project_remote ELSE EXCLUDED.project_remote END,
+			project_marker    = `+theirs+`project_marker ELSE EXCLUDED.project_marker END,
 			started_at        = EXCLUDED.started_at,
 			last_activity_at  = EXCLUDED.last_activity_at,
 			first_prompt      = EXCLUDED.first_prompt,
@@ -598,8 +599,7 @@ func upsertSession(ctx context.Context, tx pgx.Tx, s *prosav1.Session, stored in
 			raw_hash          = EXCLUDED.raw_hash,
 			raw_size          = EXCLUDED.raw_size,
 			parent_session_id = EXCLUDED.parent_session_id,
-			profile           = CASE WHEN sessions.raw_hash = EXCLUDED.raw_hash AND sessions.device_id <> EXCLUDED.device_id
-			                         THEN sessions.profile ELSE EXCLUDED.profile END,
+			profile           = `+theirs+`profile ELSE EXCLUDED.profile END,
 			request_coverage  = EXCLUDED.request_coverage,
 			projection_version = EXCLUDED.projection_version,
 			raw_stored        = EXCLUDED.raw_stored

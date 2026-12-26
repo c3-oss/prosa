@@ -121,6 +121,16 @@ func TestAnOlderVersionWaitsUntilALossIsAccepted(t *testing.T) {
 	require.Equal(t, "one two three", p.raw())
 }
 
+func TestAnOlderVersionWaitsAlsoWithoutSyncState(t *testing.T) {
+	p := newPushedByTwo(t)
+	p.from("a", "one two three", 3)
+	_, err := p.pool.Exec(t.Context(), `DELETE FROM sync_state`)
+	require.NoError(t, err)
+	require.True(t, p.from("b", "one two", 2).Outdated)
+	require.False(t, p.from("a", "one two three", 3).Skipped)
+	p.requireStored("one two three")
+}
+
 // A newer CLI on device B sends the same bytes again, and later an older version.
 func TestTheSameBytesFromAnotherDeviceDoNotMakeItTheirs(t *testing.T) {
 	p := newPushedByTwo(t)
@@ -128,14 +138,16 @@ func TestTheSameBytesFromAnotherDeviceDoNotMakeItTheirs(t *testing.T) {
 	again := kindSessionPush("bearer-b", "one", "", "one two three")
 	again.Msg.Session.ProjectionVersion = 99
 	again.Msg.Session.Profile = "work"
+	again.Msg.Session.ProjectPath = "" // the checkout is not on this device
 	resp, err := p.client.Push(t.Context(), again)
 	require.NoError(t, err)
 	require.False(t, resp.Msg.Skipped)
 	require.Equal(t, "device-a", p.owner())
-	var profile string
+	var profile, project string
 	var version int
-	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT profile, projection_version FROM sessions`).Scan(&profile, &version))
+	require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT profile, COALESCE(project_path, ''), projection_version FROM sessions`).Scan(&profile, &project, &version))
 	require.Equal(t, "default", profile)
+	require.Equal(t, "/work/prosa", project)
 	require.Equal(t, 99, version)
 
 	require.True(t, p.from("b", "one", 0).Outdated)
