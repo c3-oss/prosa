@@ -337,6 +337,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.board-origin {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .board-start .btn {
   min-height: 30px;
   height: 30px;
@@ -563,6 +568,10 @@
 }
 
 .card-away {
+  margin-top: 12px;
+}
+
+.card-origin {
   margin-top: 12px;
 }
 
