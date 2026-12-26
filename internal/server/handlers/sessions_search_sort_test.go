@@ -120,8 +120,8 @@ func TestListPagesThroughTies(t *testing.T) {
 	}
 }
 
-// A page takes all matches of a search in one answer.
-func TestListGivesAsManyAsAskedFor(t *testing.T) {
+// A longer list is read page by page.
+func TestListHasAMaximum(t *testing.T) {
 	ctx := t.Context()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
@@ -139,21 +139,35 @@ func TestListGivesAsManyAsAskedFor(t *testing.T) {
 		all = append(all, fmt.Sprintf("s%04d", n+1))
 	}
 	client := newPushClient(t, pool, nil, "admin-token")
-	for _, query := range []string{"", "needle"} {
-		for limit, want := range map[int32]int{0: 200, 1000: 1000, math.MaxInt32: 1200} {
-			req := connect.NewRequest(&prosav1.ListRequest{Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour)), Limit: limit, Query: query})
-			req.Header().Set("Authorization", "Admin admin-token")
-			resp, err := client.List(ctx, req)
-			require.NoError(t, err)
-			var got []string
-			for _, s := range resp.Msg.Sessions {
-				got = append(got, s.Id)
-				require.NotNil(t, s.Cost)
-			}
-			require.Equal(t, all[:want], got)
-			require.EqualValues(t, 1200, resp.Msg.TotalCount)
+	list := func(msg *prosav1.ListRequest) ([]string, int64) {
+		msg.Since = timestamppb.New(at.Add(-time.Hour))
+		if msg.Until == nil {
+			msg.Until = timestamppb.New(at.Add(time.Hour))
 		}
+		req := connect.NewRequest(msg)
+		req.Header().Set("Authorization", "Admin admin-token")
+		resp, err := client.List(ctx, req)
+		require.NoError(t, err)
+		var got []string
+		for _, s := range resp.Msg.Sessions {
+			got = append(got, s.Id)
+			require.NotNil(t, s.Cost)
+		}
+		return got, resp.Msg.TotalCount
 	}
+	for _, query := range []string{"", "needle"} {
+		for limit, want := range map[int32]int{0: 200, 1000: 1000, 1001: 1000, math.MaxInt32: 1000} {
+			got, total := list(&prosav1.ListRequest{Limit: limit, Query: query})
+			require.Equal(t, all[:want], got)
+			require.EqualValues(t, 1200, total)
+		}
+		got, total := list(&prosav1.ListRequest{Limit: math.MaxInt32, Query: query, Offset: 1000})
+		require.Equal(t, all[1000:], got)
+		require.EqualValues(t, 1200, total)
+	}
+	got, total := list(&prosav1.ListRequest{Limit: math.MaxInt32, Until: timestamppb.New(at), AfterId: all[999]})
+	require.Equal(t, all[1000:], got)
+	require.EqualValues(t, 200, total)
 }
 
 // A client that keeps the list asks for what changed since its last read.

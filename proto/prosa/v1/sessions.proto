@@ -209,7 +209,10 @@ message ListRequest {
   string project_marker = 6;
   string agent = 7;
   string device_name = 8;      // matches sessions.device_id or devices.friendly_name
-  int32 limit = 9;             // default 200, no maximum
+  // limit is the most sessions that come back: 200 when it is 0, and never more
+  // than 1000. total_count says whether there are others. after_id asks for the
+  // next ones, or offset with a query or in another order.
+  int32 limit = 9;
   // device_names is the panel-side multi-select equivalent of
   // device_name. When non-empty, the server matches any device whose
   // id or friendly_name is in the list (device_name is ignored).
@@ -219,7 +222,8 @@ message ListRequest {
   // a sort_by, the best matches come first.
   string query = 11;
   // offset is the 0-based row offset for paged reads. Clamped to >= 0
-  // by the server. Pair with limit for page-N navigation.
+  // by the server. Pair with limit for page-N navigation. A push between two
+  // reads moves the rows, so a session can be on both pages or on neither.
   int32 offset = 12;
   // sort_by selects the column. Allowed values: "" (default,
   // started_at), "started_at", "total_tokens", "agent", "project",

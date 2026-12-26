@@ -20,6 +20,11 @@ import (
 // before it commits, so the next read has to look back that far.
 const syncOverlap = time.Minute
 
+const (
+	listDefaultLimit = 200
+	listMaxLimit     = 1000
+)
+
 func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
 	_, isDevice := auth.DeviceFromContext(ctx)
 	if !isDevice && !auth.IsOwner(ctx) {
@@ -142,9 +147,9 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 		args = append(args, ftsQuery)
 		idx++
 	}
-	limit := req.Msg.Limit
+	limit := min(req.Msg.Limit, listMaxLimit)
 	if limit <= 0 {
-		limit = 200
+		limit = listDefaultLimit
 	}
 	offset := req.Msg.Offset
 	if offset < 0 {

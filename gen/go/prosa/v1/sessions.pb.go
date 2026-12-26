@@ -989,7 +989,10 @@ type ListRequest struct {
 	ProjectMarker string                 `protobuf:"bytes,6,opt,name=project_marker,json=projectMarker,proto3" json:"project_marker,omitempty"`
 	Agent         string                 `protobuf:"bytes,7,opt,name=agent,proto3" json:"agent,omitempty"`
 	DeviceName    string                 `protobuf:"bytes,8,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"` // matches sessions.device_id or devices.friendly_name
-	Limit         int32                  `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                            // default 200, no maximum
+	// limit is the most sessions that come back: 200 when it is 0, and never more
+	// than 1000. total_count says whether there are others. after_id asks for the
+	// next ones, or offset with a query or in another order.
+	Limit int32 `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`
 	// device_names is the panel-side multi-select equivalent of
 	// device_name. When non-empty, the server matches any device whose
 	// id or friendly_name is in the list (device_name is ignored).
@@ -999,7 +1002,8 @@ type ListRequest struct {
 	// a sort_by, the best matches come first.
 	Query string `protobuf:"bytes,11,opt,name=query,proto3" json:"query,omitempty"`
 	// offset is the 0-based row offset for paged reads. Clamped to >= 0
-	// by the server. Pair with limit for page-N navigation.
+	// by the server. Pair with limit for page-N navigation. A push between two
+	// reads moves the rows, so a session can be on both pages or on neither.
 	Offset int32 `protobuf:"varint,12,opt,name=offset,proto3" json:"offset,omitempty"`
 	// sort_by selects the column. Allowed values: "" (default,
 	// started_at), "started_at", "total_tokens", "agent", "project",
