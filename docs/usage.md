@@ -134,7 +134,7 @@ prosa prune --json                  # NDJSON per session + a final summary
 keeping every session listed, searchable, and viewable offline (turns and
 analytics live in `store.db`). Safety model: a candidate needs a locally
 recorded push whose hash still matches the raw, the server has to list that
-hash too, and right before a file is deleted the server reads its own copy
+hash too, whichever device sent the session last, and right before a file is deleted the server reads its own copy
 whole and compares it. When that copy is damaged, missing or out of reach, the
 local file stays. `--dry-run` compares only the lists, so it can count a file
 that the real run keeps. It says so, writes `would_prune` (not `pruned`) for its rows, and
