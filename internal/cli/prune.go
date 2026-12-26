@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
@@ -150,6 +151,7 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("confirm sessions with the server: %s", rpc.ConnectError(err))
 	}
 
+	client, patient := rpc.Sessions(server, a.Token), rpc.PatientSessions(server, a.Token)
 	var pruned, skipped, errCount int
 	var reclaimed int64
 	agents := map[string]struct{}{}
@@ -164,13 +166,15 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		}
 		var status string
 		var perr error
-		if perr = addUnlisted(ctx, server, a.Token, serverHas, c.ID); perr != nil {
-			status = "skipped"
+		lookupErr := addUnlisted(ctx, client, serverHas, c)
+		if lookupErr != nil {
+			status = "error"
+			perr = fmt.Errorf("the server could not be asked about it, so this one stays: %s", rpc.ConnectError(lookupErr))
 		} else if pruneDryRunFlag {
 			status, perr = classifyPruneCandidate(serverHas, c)
 		} else if perr = pruneServerReject(serverHas, c); perr != nil {
 			status = "skipped"
-		} else if perr = confirmHeld(ctx, server, a.Token, c); perr != nil {
+		} else if perr = confirmHeld(ctx, patient, c); perr != nil {
 			status = "skipped"
 		} else {
 			status, perr = pruneOne(ctx, s, serverHas, c)
@@ -201,6 +205,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 			_ = enc.Encode(rec)
 		} else if perr != nil {
 			fmt.Fprintf(os.Stderr, "prune %s: %v\n", c.ID, perr)
+		}
+		if isRemoteUnavailable(lookupErr) {
+			break
 		}
 	}
 
@@ -233,43 +240,33 @@ var loadPruneManifest = func(ctx context.Context, server, token string) (map[str
 
 // addUnlisted looks up a session that the manifest lacks. The manifest has only the
 // sessions this device sent last, and another device may have sent the same one.
-func addUnlisted(ctx context.Context, server, token string, serverHas map[string]serverManifestRow, id string) error {
-	if _, listed := serverHas[id]; listed {
+func addUnlisted(ctx context.Context, client prosav1connect.SessionsServiceClient, serverHas map[string]serverManifestRow, c store.PruneCandidate) error {
+	if _, listed := serverHas[c.ID]; listed {
 		return nil
 	}
-	row, found, err := findOnServer(ctx, server, token, id)
-	if err != nil {
-		return fmt.Errorf("the server could not be asked about it, so this one stays: %s", rpc.ConnectError(err))
-	}
-	if found {
-		serverHas[id] = row
-	}
-	return nil
-}
-
-// findOnServer reads one session, whichever device sent it.
-func findOnServer(ctx context.Context, server, token, id string) (serverManifestRow, bool, error) {
-	resp, err := rpc.Sessions(server, token).Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: id, TurnLimit: 1}))
+	resp, err := client.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: c.ID, TurnLimit: 1}))
 	if connect.CodeOf(err) == connect.CodeNotFound {
-		return serverManifestRow{}, false, nil
+		return nil
 	}
 	if err != nil {
-		return serverManifestRow{}, false, err
+		return err
 	}
 	row := serverManifestRow{
 		RawHash:           resp.Msg.GetSession().GetRawHash(),
 		ProjectionVersion: int(resp.Msg.GetSession().GetProjectionVersion()),
 	}
-	if resp.Msg.RawProblem != nil {
-		row.RawHash = "" // as the manifest does for a file it cannot count on
+	// The manifest has no hash for a file it cannot count on. When that file is another
+	// version, sending this one is no remedy, so its hash stays.
+	if resp.Msg.RawProblem != nil && row.RawHash == c.RawHash {
+		row.RawHash = ""
 	}
-	return row, true, nil
+	serverHas[c.ID] = row
+	return nil
 }
 
 // confirmHeld asks the server to read the file whole right before this copy goes. The
 // manifest may be old by then. Tests replace it.
-var confirmHeld = func(ctx context.Context, server, token string, c store.PruneCandidate) error {
-	client := rpc.PatientSessions(server, token)
+var confirmHeld = func(ctx context.Context, client prosav1connect.SessionsServiceClient, c store.PruneCandidate) error {
 	resp, err := client.ConfirmRaw(ctx, connect.NewRequest(&prosav1.ConfirmRawRequest{Id: c.ID, RawHash: c.RawHash}))
 	switch {
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
