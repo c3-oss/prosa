@@ -768,33 +768,43 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 	); err != nil {
 		return fmt.Errorf("clear turns: %w", err)
 	}
-	rows := make([][]any, 0, len(turns))
-	for _, t := range turns {
-		kind := t.Kind
-		if kind == "" {
-			kind = session.KindMessage
-		}
-		rows = append(rows, []any{
-			sessionID,
-			pgText(t.Role),
-			pgText(t.Content),
-			tsToTime(t.Ts),
-			pgText(kind),
-			nullIfEmpty(t.ToolName),
-		})
-	}
-	if len(rows) == 0 {
+	if len(turns) == 0 {
 		return nil
 	}
 	if _, err := tx.CopyFrom(
 		ctx,
 		pgx.Identifier{"turns"},
 		[]string{"session_id", "role", "content", "ts", "kind", "tool_name"},
-		pgx.CopyFromRows(rows),
+		turnCopySource(ctx, sessionID, turns),
 	); err != nil {
 		return fmt.Errorf("copy turns: %w", err)
 	}
 	return nil
+}
+
+// turnCopySource projects one row at a time while pgx fills its COPY buffer.
+func turnCopySource(ctx context.Context, sessionID string, turns []*prosav1.Turn) pgx.CopyFromSource {
+	return pgx.CopyFromSlice(len(turns), func(i int) ([]any, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		t := turns[i]
+		if t == nil {
+			return nil, fmt.Errorf("turn %d is missing", i)
+		}
+		kind := t.Kind
+		if kind == "" {
+			kind = session.KindMessage
+		}
+		return []any{
+			sessionID,
+			pgText(t.Role),
+			pgText(t.Content),
+			tsToTime(t.Ts),
+			pgText(kind),
+			nullIfEmpty(t.ToolName),
+		}, nil
+	})
 }
 
 // touchSync dates a session that changed because of another one's push.
