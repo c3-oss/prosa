@@ -395,15 +395,20 @@ prosa setup
 cwd    /path/to/project
 store  ~/.local/share/prosa
 
-✓ device       laptop · darwin/arm64
-✓ server       https://prosa.c3.do
+✓ agents       claude-code · codex
+✓ server       https://prosa.example.com
+· notice       sessions are sent to this server unredacted, secrets included
 → auth         waiting for browser approval
 ```
+
+Without a server, setup has no `notice` and `auth` rows, and its last line says how
+to connect one.
 
 Rules:
 
 - Use `✓` for completed steps.
 - Use `→` for the active step.
+- Use a muted `·` for a step that does not apply.
 - Use short nouns for labels.
 - Show recovery URLs plainly.
 - In plain mode, print stable key/value rows.

@@ -217,11 +217,11 @@ so, the command must make clear:
 
 First-time configuration flow:
 
-- identify the device;
-- open a browser for authentication;
-- approve on the server;
-- save the local token;
-- configure periodic sync.
+- find the agents;
+- configure periodic sync;
+- import the first sessions;
+- with a server: say what is sent there, approve in the browser, save the
+  local token.
 
 A short wizard, with clear steps and discreet checks. Even so, it should
 not look like a permanent interactive app.

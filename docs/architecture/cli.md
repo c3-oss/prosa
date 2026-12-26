@@ -34,7 +34,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa profiles …` | `internal/cli/profiles.go` | `list`, `add`, `remove`, `set-path` — manage per-agent import locations (local `profiles.json`) |
 | `prosa schedule …` | `internal/cli/schedule_cmd.go` + `internal/cli/schedule/` | `install`, `status`, `uninstall` |
 | `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`, and the global `--agent`, `--profile` and `--project`. When none qualify, reports how many older sessions still lack that confirmation. |
-| `prosa setup` | `internal/cli/setup.go` | Wizard wrapping login + schedule + first sync |
+| `prosa setup` | `internal/cli/setup.go` | Schedule + first sync, and a login when a server is set |
 
 Each handler:
 
@@ -148,9 +148,9 @@ in `internal/store/<area>.go` first.
 `internal/cli/rpc/client.go` wraps the generated Connect clients
 in `gen/go/prosa/v1/`. The client:
 
-- Reads the server URL from `auth.json` (or `--server`, or
-  `PROSA_SERVER_URL`).
-- Reads the bearer token from `auth.json`.
+- Reads the server URL and the bearer token from `auth.json`. Only `prosa login`
+  and `prosa setup` take the URL from elsewhere: `--server`, and for setup also
+  `PROSA_SERVER_URL`. No address of a server is built in.
 - Attaches it as `Authorization: Bearer <token>` on every call.
 - Follows a redirect only to the same scheme, host and port. Any other one ends the
   call with an error that names the new address and the `prosa login` for it.

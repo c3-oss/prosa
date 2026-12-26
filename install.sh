@@ -156,7 +156,8 @@ main() {
 
     info ""
     info "prosa $VERSION installed."
-    info "next: run 'prosa setup'"
+    info "next: run 'prosa setup' to import the sessions of this computer"
+    info "to connect a server: 'prosa login --server <URL>'"
     case ":$PATH:" in
         *":$INSTALL_DIR:"*) ;;
         *)

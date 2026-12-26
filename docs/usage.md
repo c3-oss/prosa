@@ -10,30 +10,38 @@ The full command reference for the `prosa` CLI. For install, see
 prosa setup
 ```
 
-A short wizard:
+It sets up this computer, and sessions stay on it:
 
-1. Server URL (default `https://prosa.c3.do`; configurable).
-2. Browser-based PKCE auth (opens the panel authorize URL; click
-   **Authorize this device**; the CLI captures the callback on localhost).
-3. Detection of local agent histories (`~/.claude/projects`,
+1. Detection of local agent histories (`~/.claude/projects`,
    `~/.codex/sessions`, `~/.cursor/`, `~/.gemini/`,
    `~/.gemini/antigravity-cli/conversations/`, `~/.hermes/sessions/`,
    `~/.grok/sessions/`).
-4. Scheduled sync install (LaunchAgent on macOS, systemd user timer on
+2. Scheduled sync install (LaunchAgent on macOS, systemd user timer on
    Linux). Default interval: 15 minutes.
-5. The first scan (opt-in; you can skip it and run `prosa sync` later).
+3. The first sync (`--skip-scan` leaves it for later).
 
-Flags:
+### Connect a server
+
+```sh
+prosa login --server <URL>
+```
+
+It opens the panel in the browser; click **Authorize this device**. From then on
+`prosa sync` sends your sessions to this server. They are sent as they are:
+nothing is redacted, secrets included. `prosa logout` forgets the login. To run a
+server, see [self-hosting.md](self-hosting.md).
+
+`prosa setup` does this login too when it has a server: from `--server`,
+`PROSA_SERVER_URL` or a saved login.
+
+Flags of `prosa setup`:
 
 | Flag | Default | Notes |
 | --- | --- | --- |
-| `--server <URL>` | `$PROSA_SERVER_URL` or `https://prosa.c3.do` | The server to register with. |
+| `--server <URL>` | `$PROSA_SERVER_URL`, then the saved login | The server to connect. Without any, sessions stay on this computer. |
 | `--interval <duration>` | `15m` | How often the scheduled job runs. |
-| `--skip-scan` | | Skip the first scan after setup. |
+| `--skip-scan` | | Skip the first sync. |
 | `--non-interactive` | | Fail rather than prompt. Useful in scripts. |
-
-If you only want re-authentication, use `prosa login` instead of the full
-wizard.
 
 ## Daily flow
 
@@ -278,8 +286,8 @@ project").
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `PROSA_HOME` | `~/.local/share/prosa` | Data root (store + raw). |
-| `PROSA_SERVER_URL` | `https://prosa.c3.do` | Server for `--remote` and sync. |
-| `PROSA_CONFIG_HOME` | `~/.config/prosa` | Auth token + setup state. |
+| `PROSA_SERVER_URL` | | Server that `prosa setup` connects when `--server` is absent. Sync and `--remote` use the server of the saved login. |
+| `PROSA_CONFIG_HOME` | `~/.config/prosa` | Auth token and profiles. |
 | `XDG_DATA_HOME` | | Honored for `PROSA_HOME` if set. |
 | `XDG_CONFIG_HOME` | | Honored for `PROSA_CONFIG_HOME` if set. |
 | `NO_COLOR` | | Standard. Forces plain output. |
