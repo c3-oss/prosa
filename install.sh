@@ -13,7 +13,9 @@
 # Run as:
 #   curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | sh
 #
-# Env overrides:
+# Env overrides go to sh, after the pipe:
+#   curl -fsSL https://raw.githubusercontent.com/c3-oss/prosa/master/install.sh | PROSA_VERSION=v0.35.1 sh
+#
 #   PROSA_VERSION   pin to a specific tag, e.g. v0.11.0; skips the GH API lookup
 #   INSTALL_DIR     where to drop the binaries (default ~/.local/bin)
 #   INSTALL_BINS    space-separated binaries to install. When unset, the
