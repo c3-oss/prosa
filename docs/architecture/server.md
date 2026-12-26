@@ -112,18 +112,28 @@ It is idempotent by `raw_hash` and the uploaded projection version:
 
 1. If the hash matches and the stored projection version is at least the
    uploaded version → no-op.
-2. Otherwise: store the raw file, upsert into Postgres (replacing turns
+2. If another device pushed the stored version and the uploaded one is not
+   later → no-op, and the answer says `outdated`. Later means a more recent last
+   activity, or as recent with more bytes.
+3. Otherwise: store the raw file, upsert into Postgres (replacing turns
    atomically), return its URI.
+
+A device may replace its own version with any other. That of another device needs
+the second rule, because that device may have pruned its file: the server then has
+the only copy. When a later version does take its place, the file before stays as an
+old copy until Clean, since both devices may have gone on from the same start. A
+stored file that is missing or damaged gives way to any version.
 
 Every push stores its transcript as a file of its own. The transaction that
 writes the metadata makes the row name it, and the file that the row named
-before goes after the commit. So the row, its hash and its transcript always
-belong together, also when a push fails, its client hangs up or two servers take
-pushes of one session. A push that fails removes its file. When the answer to
-the commit is lost, the push asks Postgres which file the row names, and leaves
-both where it cannot tell. The same transaction notes the file before as an old
-copy, so it is known until it is gone. A key without a random part is from an
-earlier version, which may still write to it, so a push only notes that file.
+before goes after the commit, unless it is another device's version. So the
+row, its hash and its transcript always belong together, also when a push
+fails, its client hangs up or two servers take pushes of one session. A push
+that fails removes its file. When the answer to the commit is lost, the push
+asks Postgres which file the row names, and leaves both where it cannot tell.
+The same transaction notes the file before as an old copy, so it is known until
+it is gone. A key without a random part is from an earlier version, which may
+still write to it, so a push only notes that file.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see

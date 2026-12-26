@@ -183,11 +183,12 @@ When an older server lacks the call, the device reads the whole copy itself.
 
 A push stores its file under a new key. The transaction that names that key in `raw_uri` also
 notes the file before it in `storage_copies`, with its hash and size. Only then is that file
-removed, and its note after it. So a server that dies in between leaves a file that Clean
-gets. One without a random part in its name is only noted, because a server of an earlier
-version may still be writing to it. Clean and a move that removes the old copies take it, so
-no such server may run then. A push that cannot tell whether its commit went through does not
-note its new file, which may be in use.
+removed, and its note after it. So a server that dies in between leaves a file that Clean gets.
+One without a random part in its name is only noted, because a server of an earlier version may
+still be writing to it. So is a file with other bytes that another device had sent, because it
+may hold turns that the new one lacks. Clean and a move that removes the old copies take both,
+so no server of an earlier version may run then. A push that cannot tell whether its commit
+went through does not note its new file, which may be in use.
 
 ## Jobs
 
