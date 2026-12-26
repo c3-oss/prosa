@@ -23,6 +23,11 @@ import (
 const (
 	defaultExpiresIn = 15 * time.Minute
 	challengeMethod  = "S256"
+
+	// BeginLogin is open to anybody, so what it stores is bounded.
+	maxFieldBytes = 255
+	maxWaiting    = 10_000
+	keepExpired   = time.Hour
 )
 
 // State constants written to auth_codes.state.
@@ -61,13 +66,25 @@ type BeginResult struct {
 	ExpiresIn    int32
 }
 
-// Begin inserts a fresh PENDING auth_codes row.
+// Begin inserts a fresh PENDING auth_codes row and deletes the ones that are too
+// old or too many.
 func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, redirectURI, clientState string) (BeginResult, error) {
 	if err := validateLoopbackRedirect(redirectURI); err != nil {
 		return BeginResult{}, err
 	}
 	if challenge == "" || clientState == "" {
 		return BeginResult{}, errors.New("code_challenge and client_state required")
+	}
+	for _, field := range [][2]string{
+		{"hostname", hostname},
+		{"device_fingerprint", fingerprint},
+		{"code_challenge", challenge},
+		{"redirect_uri", redirectURI},
+		{"client_state", clientState},
+	} {
+		if len(field[1]) > maxFieldBytes {
+			return BeginResult{}, fmt.Errorf("%s is longer than %d bytes", field[0], maxFieldBytes)
+		}
 	}
 	requestID, err := newRequestID()
 	if err != nil {
@@ -82,6 +99,13 @@ func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, r
 	`, requestID, challenge, challengeMethod, redirectURI, clientState,
 		hostname, fingerprint, StatePending, expiresAt); err != nil {
 		return BeginResult{}, fmt.Errorf("insert auth_code: %w", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `
+		DELETE FROM auth_codes WHERE expires_at < $1 OR request_id IN (
+			SELECT request_id FROM auth_codes WHERE state = $2 ORDER BY expires_at DESC OFFSET $3
+		)
+	`, time.Now().UTC().Add(-keepExpired), StatePending, maxWaiting); err != nil {
+		return BeginResult{}, fmt.Errorf("delete old auth_codes: %w", err)
 	}
 	authURL := s.PanelBaseURL + "/cli/authorize?request_id=" + url.QueryEscape(requestID)
 	return BeginResult{

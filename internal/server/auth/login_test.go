@@ -53,6 +53,61 @@ func TestBeginRejectsNonLoopback(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBeginRefusesLongFields(t *testing.T) {
+	t.Parallel()
+	svc := &Service{PanelBaseURL: "http://panel.test", ExpiresIn: defaultExpiresIn}
+	names := []string{"hostname", "device_fingerprint", "code_challenge", "redirect_uri", "client_state"}
+	for i, name := range names {
+		f := []string{"host", "fp", "ch", "http://127.0.0.1:1/callback", "state"}
+		if name == "redirect_uri" {
+			f[i] += "?q="
+		}
+		f[i] += strings.Repeat("x", 256)
+		_, err := svc.Begin(context.Background(), f[0], f[1], f[2], f[3], f[4])
+		require.ErrorContains(t, err, name+" is longer than 255 bytes")
+	}
+}
+
+func TestBeginBoundsWhatItStores(t *testing.T) {
+	svc, ctx := newPostgresService(t)
+	begin := func() string {
+		t.Helper()
+		res, err := svc.Begin(ctx, strings.Repeat("h", 255), "fp", "ch", "http://127.0.0.1:1/callback", "state")
+		require.NoError(t, err)
+		return res.RequestID
+	}
+	// fill adds n requests, one millisecond older each.
+	fill := func(prefix, state string, n int, expires time.Duration) {
+		t.Helper()
+		_, err := svc.Pool.Exec(ctx, `
+			INSERT INTO auth_codes(request_id, code_challenge, redirect_uri, client_state, hostname, fingerprint, state, expires_at)
+			SELECT $1 || i, 'ch', 'http://127.0.0.1:1/callback', 'state', 'host', 'fp', $2, $3::timestamptz - i * INTERVAL '1 millisecond'
+			FROM generate_series(1, $4::int) i
+		`, prefix, state, time.Now().UTC().Add(expires), n)
+		require.NoError(t, err)
+	}
+	count := func(where string) (n int) {
+		t.Helper()
+		require.NoError(t, svc.Pool.QueryRow(ctx, `SELECT count(*) FROM auth_codes WHERE `+where).Scan(&n))
+		return n
+	}
+
+	fill("used", StateUsed, 3, -2*time.Hour)
+	fill("late", StatePending, 3, -2*time.Hour)
+	fill("recent", StateUsed, 3, -time.Minute)
+	begin()
+	require.Equal(t, 4, count("true"), "only what expired more than an hour ago goes")
+
+	fill("approved", StateApproved, 3, -time.Minute)
+	fill("many", StatePending, maxWaiting, 0)
+	last := begin()
+	require.Equal(t, maxWaiting, count("state = 'PENDING'"))
+	require.Zero(t, count("request_id IN ('many9999', 'many10000')"), "the oldest go first")
+	require.Equal(t, 1, count("request_id = 'many9998'"))
+	require.Equal(t, 1, count("request_id = '"+last+"'"))
+	require.Equal(t, 6, count("state <> 'PENDING'"), "an approved login is not waiting any more")
+}
+
 func TestLoginLifecycleWithPostgres(t *testing.T) {
 	svc, ctx := newPostgresService(t)
 	verifier, challenge := testPKCEPair()
