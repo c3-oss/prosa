@@ -246,6 +246,10 @@ to a commit on `master`.
 
 After all four channels confirm the new version is live:
 
+- Write the notes of a minor or major release by hand, for people who upgrade:
+  `gh release edit v1.2.0 --notes-file notes.md`. GoReleaser lists the commits since the
+  tag before, which for a stable release is its last candidate. The files of a published
+  release cannot change, and its notes can.
 - Update [`../../ROADMAP.md`](../../ROADMAP.md) — move what was under
   *Next* into the relevant section, queue the next thing.
 - Close the GitHub milestone (if you use them).
