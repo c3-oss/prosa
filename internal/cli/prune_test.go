@@ -316,7 +316,7 @@ func TestPruneKeepsWhatTheServerCannotConfirm(t *testing.T) {
 		return confirmedManifest("spoiled", hash), nil
 	}
 	var asked string
-	confirmHeld = func(_ context.Context, _, _ string, c store.PruneCandidate) error {
+	confirmHeld = func(_ context.Context, _ prosav1connect.SessionsServiceClient, c store.PruneCandidate) error {
 		asked = c.RawHash
 		return errors.New("the copy on the server is damaged")
 	}
@@ -352,10 +352,127 @@ func TestConfirmHeldWithAnOlderServer(t *testing.T) {
 		mux := http.NewServeMux()
 		mux.Handle(prosav1connect.NewSessionsServiceHandler(olderServer{body: []byte(body)}))
 		srv := httptest.NewServer(mux)
-		err := confirmHeld(t.Context(), srv.URL, "t", c)
+		err := confirmHeld(t.Context(), rpc.PatientSessions(srv.URL, "t"), c)
 		srv.Close()
 		require.Equal(t, held, err == nil, "%q: %v", body, err)
 	}
+}
+
+// sharedServer has sessions that another device sent, so its manifest is empty for this one.
+type sharedServer struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	sessions map[string]*prosav1.GetResponse
+	getErr   map[string]connect.Code
+	spoiled  string // what ConfirmRaw finds damaged
+	asked    []string
+	confirms []string
+}
+
+func (s *sharedServer) Manifest(context.Context, *connect.Request[prosav1.ManifestRequest]) (*connect.Response[prosav1.ManifestResponse], error) {
+	return connect.NewResponse(&prosav1.ManifestResponse{}), nil
+}
+
+func (s *sharedServer) Get(_ context.Context, req *connect.Request[prosav1.GetRequest]) (*connect.Response[prosav1.GetResponse], error) {
+	s.asked = append(s.asked, req.Msg.Id)
+	if code, ok := s.getErr[req.Msg.Id]; ok {
+		return nil, connect.NewError(code, errors.New("no answer"))
+	}
+	if resp, ok := s.sessions[req.Msg.Id]; ok {
+		return connect.NewResponse(resp), nil
+	}
+	return nil, connect.NewError(connect.CodeNotFound, errors.New("no session"))
+}
+
+func (s *sharedServer) ConfirmRaw(_ context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
+	s.confirms = append(s.confirms, req.Msg.Id)
+	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: req.Msg.Id != s.spoiled}), nil
+}
+
+func (s *sharedServer) has(id, hash string, problem *prosav1.StorageProblem) {
+	s.sessions[id] = &prosav1.GetResponse{RawProblem: problem, Session: &prosav1.Session{
+		DeviceId: "another", RawHash: hash, ProjectionVersion: session.ProjectionVersion,
+	}}
+}
+
+// pruneAgainst returns a prune command that talks to srv.
+func pruneAgainst(t *testing.T, srv *sharedServer) func(args ...string) (string, error) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle(prosav1connect.NewSessionsServiceHandler(srv))
+	web := httptest.NewServer(mux)
+	t.Cleanup(web.Close)
+	require.NoError(t, rpc.SaveAuth(rpc.AuthFile{Server: web.URL, Token: "tok", DeviceID: "d"}))
+	confirm := confirmHeld
+	restorePruneHooks(t)
+	confirmHeld = confirm
+	return func(args ...string) (stderr string, err error) {
+		_, stderr = captureStdoutStderr(t, func() {
+			cmd := newRootCmd()
+			cmd.SetArgs(append([]string{"prune"}, args...))
+			err = cmd.Execute()
+		})
+		return stderr, err
+	}
+}
+
+func TestPruneFindsSessionsThatAnotherDeviceSent(t *testing.T) {
+	s := openPruneCommandStore(t)
+	age := 60 * 24 * time.Hour
+	srv := &sharedServer{sessions: map[string]*prosav1.GetResponse{}, spoiled: "spoiled"}
+	samePath, hash := seedCommandSession(t, s, "same", age, []byte("same"))
+	srv.has("same", hash, nil)
+	spoiledPath, hash := seedCommandSession(t, s, "spoiled", age, []byte("spoiled"))
+	srv.has("spoiled", hash, nil)
+	brokenPath, hash := seedCommandSession(t, s, "broken", age, []byte("broken"))
+	srv.has("broken", hash, &prosav1.StorageProblem{})
+	otherPath, _ := seedCommandSession(t, s, "other", age, []byte("other"))
+	srv.has("other", "other-hash", nil)
+	otherBrokenPath, _ := seedCommandSession(t, s, "other-broken", age, []byte("other-broken"))
+	srv.has("other-broken", "other-hash", &prosav1.StorageProblem{})
+	absentPath, _ := seedCommandSession(t, s, "absent", age, []byte("absent"))
+	run := pruneAgainst(t, srv)
+
+	stderr, err := run("--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, stderr, "would prune 2 sessions")
+	require.Empty(t, srv.confirms)
+	require.FileExists(t, samePath)
+
+	stderr, err = run("--dry-run=false")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"same", "spoiled"}, srv.confirms)
+	require.Contains(t, stderr, "pruned 1 sessions")
+	require.Contains(t, stderr, "prune spoiled: the server's copy is missing or damaged")
+	require.Contains(t, stderr, "prune broken: the server's copy is missing or damaged")
+	require.Contains(t, stderr, "prune other: the server has a different copy")
+	require.Contains(t, stderr, "prune other-broken: the server has a different copy")
+	require.Contains(t, stderr, "prune absent: not on the server")
+	require.NoFileExists(t, samePath)
+	for _, path := range []string{spoiledPath, brokenPath, otherPath, otherBrokenPath, absentPath} {
+		require.FileExists(t, path)
+	}
+}
+
+func TestPruneFailsWhenALookupDoes(t *testing.T) {
+	s := openPruneCommandStore(t)
+	first, _ := seedCommandSession(t, s, "first", 90*24*time.Hour, []byte("first"))
+	second, hash := seedCommandSession(t, s, "second", 60*24*time.Hour, []byte("second"))
+	srv := &sharedServer{sessions: map[string]*prosav1.GetResponse{}, getErr: map[string]connect.Code{"first": connect.CodeUnavailable}}
+	srv.has("second", hash, nil)
+	run := pruneAgainst(t, srv)
+
+	stderr, err := run()
+	require.ErrorContains(t, err, "prune finished with 1 errors")
+	require.Contains(t, stderr, "prune first: the server could not be asked about it")
+	require.Equal(t, []string{"first"}, srv.asked, "a server that is away is not asked again")
+	require.FileExists(t, second)
+
+	srv.getErr["first"] = connect.CodeInternal
+	stderr, err = run()
+	require.ErrorContains(t, err, "prune finished with 1 errors")
+	require.Contains(t, stderr, "pruned 1 sessions")
+	require.FileExists(t, first)
+	require.NoFileExists(t, second)
 }
 
 func TestPruneLimitDoesNotCountServerSkips(t *testing.T) {
@@ -531,7 +648,7 @@ func restorePruneHooks(t *testing.T) {
 	t.Helper()
 	origG := g
 	origManifest, origConfirm := loadPruneManifest, confirmHeld
-	confirmHeld = func(context.Context, string, string, store.PruneCandidate) error { return nil }
+	confirmHeld = func(context.Context, prosav1connect.SessionsServiceClient, store.PruneCandidate) error { return nil }
 	origOlder := pruneOlderThanFlag
 	origDry := pruneDryRunFlag
 	origLimit := pruneLimitFlag

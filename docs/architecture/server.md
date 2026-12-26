@@ -191,6 +191,10 @@ last_synced_at)` for a device. The CLI uses it during `prosa sync` to
 detect what's missing or stale on the server. A session whose raw file cannot be
 counted on comes without its hash.
 
+A session belongs to the device whose push stored it last, so one that is on two
+devices is in the manifest of one of them. `prosa prune` asks for each candidate
+outside its manifest by ID, through `Get`.
+
 ### ConfirmRaw
 
 Reads the raw file of a session whole and compares it with a hash. `prosa prune` calls
