@@ -29,6 +29,11 @@ func Cell(s string) TableCell { return TableCell{Text: s} }
 // display-width-aligned columns in interactive mode, tab-separated rows
 // otherwise so shell pipelines keep a stable machine-friendly shape.
 func Table(w io.Writer, cols []TableColumn, rows [][]TableCell, interactive bool) error {
+	for _, row := range rows {
+		for i := range row {
+			row[i].Text = Visible(row[i].Text)
+		}
+	}
 	if !interactive {
 		headers := make([]string, len(cols))
 		for i, c := range cols {

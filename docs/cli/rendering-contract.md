@@ -13,6 +13,14 @@ Commands that support `--json` also support machine-readable mode. In
 machine-readable mode, `stdout` must contain only JSON or NDJSON documented by
 the command.
 
+## Text From Sessions
+
+Session text and the names of projects, models, tools and devices pass through
+`render.Visible` before they are printed, in the terminal and in plain output. It
+shows control characters as signs, such as `␛` for escape, so that they cannot
+steer the terminal. Line breaks and tabs keep their meaning. `--json` and the raw
+file (`--raw`, or `prosa show` in a pipe) stay exact.
+
 ## Semantic Tokens
 
 TTY color is semantic, not decorative. Use a soft palette by default. Avoid

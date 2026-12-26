@@ -87,7 +87,7 @@ func runDevicesRename(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("rename rpc: %s", rpc.ConnectError(err))
 	}
-	fmt.Fprintf(os.Stdout, "renamed %s → %q\n", resp.Msg.Device.Id, resp.Msg.Device.FriendlyName)
+	fmt.Fprintf(os.Stdout, "renamed %s → %q\n", render.Visible(resp.Msg.Device.Id), resp.Msg.Device.FriendlyName)
 	return nil
 }
 

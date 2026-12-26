@@ -48,6 +48,7 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 		opts.Width = 80
 	}
 	for _, h := range hits {
+		h.Session, h.Role = visibleSession(h.Session), Visible(h.Role)
 		startLocal := h.Session.StartedAt.Local()
 		date := searchTimeLabel(startLocal, now.Local())
 
@@ -268,16 +269,16 @@ func flattenSnippet(s string) string {
 	return normalizeDisplayText(s)
 }
 
-// normalizeDisplayText flattens whitespace runs to single spaces and
-// drops non-printable runes so row content can render inside literal
-// quotes without escaping.
+// normalizeDisplayText flattens whitespace runs to single spaces, shows
+// control characters and drops other non-printable runes so row content
+// can render inside literal quotes without escaping.
 func normalizeDisplayText(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
 			return r
 		}
 		return -1
-	}, strings.Join(strings.Fields(s), " "))
+	}, Visible(strings.Join(strings.Fields(s), " ")))
 }
 
 func searchTimeLabel(t, now time.Time) string {

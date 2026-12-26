@@ -16,12 +16,12 @@ import "strings"
 func DeviceLabel(m map[string]string, id string) string {
 	if name, ok := m[id]; ok && name != "" {
 		if i := strings.IndexByte(name, '.'); i > 0 {
-			return name[:i]
+			name = name[:i]
 		}
-		return name
+		return Visible(name)
 	}
 	if len(id) <= 7 {
-		return id
+		return Visible(id)
 	}
-	return id[:7] + "…"
+	return Visible(id[:7]) + "…"
 }

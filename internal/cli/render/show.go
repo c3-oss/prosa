@@ -24,7 +24,7 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 	if d.Width <= 0 {
 		d.Width = 80
 	}
-	s := d.Session
+	s := visibleSession(d.Session)
 
 	fmt.Fprintln(w, StyleHeader.Render("session"))
 	fmt.Fprintf(
@@ -116,7 +116,7 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 			padTrunc("", 11),
 		)
 
-		lines := turnPreviewLines(turn.Content, d.MaxOutputLines)
+		lines := turnPreviewLines(Visible(turn.Content), d.MaxOutputLines)
 		for j, ln := range lines {
 			head := railHead
 			if j > 0 {
@@ -133,9 +133,9 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 // the evidence; everything else stays on the bare role.
 func turnLabel(t session.Turn) string {
 	if t.Kind == session.KindToolResult && t.ToolName != "" {
-		return "tool:" + t.ToolName
+		return "tool:" + Visible(t.ToolName)
 	}
-	return t.Role
+	return Visible(t.Role)
 }
 
 // turnPreviewLines returns lines for display. max==0 means no cap; max>0 caps
