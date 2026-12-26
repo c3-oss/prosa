@@ -75,6 +75,7 @@ const (
 	pushSkippedRemoteUnavailable
 	pushSkippedNoUsage
 	pushSkippedPruned
+	pushSkippedOutdated
 )
 
 const (
@@ -145,6 +146,9 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 		}
 		return pushFailed, fmt.Errorf("push rpc: %w", err)
 	}
+	if resp.Msg.Outdated {
+		return pushSkippedOutdated, nil
+	}
 	p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 	if resp.Msg.Skipped {
 		return pushAlreadyHashed, nil
@@ -199,6 +203,9 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 		if err != nil {
 			return p.pushChunkError(err)
 		}
+		if resp.Msg.Outdated {
+			return pushSkippedOutdated, nil
+		}
 		p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 		if resp.Msg.Skipped {
 			return pushAlreadyHashed, nil
@@ -243,6 +250,9 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 		resp, err := p.client.PushChunk(ctx, connect.NewRequest(req))
 		if err != nil {
 			return p.pushChunkError(fmt.Errorf("send raw chunk %d at offset %d: %w", chunkIndex, offset, err))
+		}
+		if resp.Msg.Outdated {
+			return pushSkippedOutdated, nil
 		}
 		lastRawURI = resp.Msg.RawUri
 		if resp.Msg.Skipped {
@@ -467,7 +477,7 @@ func wireText(s string) string {
 // skip reason cannot be counted as a send in only one of them.
 func pushCountsAsSkipped(outcome pushOutcome) bool {
 	switch outcome {
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedRemoteUnavailable, pushSkippedPruned, pushSkippedOutdated:
 		return true
 	default:
 		return false
@@ -484,6 +494,8 @@ func logPush(sessionID string, outcome pushOutcome, err error) {
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "no_usage")
 	case pushSkippedPruned:
 		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "pruned")
+	case pushSkippedOutdated:
+		slog.Info("pushed", "session", sessionID, "status", "skipped", "reason", "outdated")
 	case pushFailed:
 		slog.Warn("push failed", "session", sessionID, "err", err)
 	}

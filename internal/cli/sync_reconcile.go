@@ -112,7 +112,7 @@ func reconcileWithServer(
 		switch outcome {
 		case pushImported:
 			counts.sent++
-		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned:
+		case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
 			counts.skipped++
 		case pushFailed:
 			counts.errs++
