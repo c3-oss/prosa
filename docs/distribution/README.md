@@ -27,6 +27,7 @@ git tag v0.15.2                               ┐
 git push --tags                               │  human step
                                               ▼
 .github/workflows/release.yml triggers        ┐
+   ├─ stop unless the tag is on master        │
    ├─ goreleaser release --clean              │
    │    ├─ build 12 binaries (3 × 2 × 2)      │
    │    ├─ sign + notarize macOS binaries     │
@@ -66,9 +67,21 @@ Required GitHub Actions repository secrets:
 | `MACOS_NOTARY_KEY` | Apple notarization | Base64-encoded P8 file for that key. |
 | `GITHUB_TOKEN` | GoReleaser + Docker push | Auto-provisioned by Actions; no rotation needed. |
 
-`GITHUB_TOKEN` gets `packages: write` permission on the release workflow so
-GHCR pushes succeed. npm publishing uses OIDC trusted publishing, so it needs
-no repository secret.
+Each job of the release has only the permissions of its channel: `binaries`
+writes the release, `docker` writes packages, and `npm` gets a token for OIDC
+trusted publishing, so it needs no repository secret.
+
+## What protects a release
+
+- A ruleset lets only administrators of the repository create, move or delete a
+  `v*` tag.
+- The workflow stops before it uses a secret when the tagged commit is not on
+  `master`.
+- The workflow names every action by its commit. Dependabot proposes the updates.
+- Releases are immutable. GitHub refuses changes to the tag and the files of a
+  published release, and signs an attestation of them.
+  [install.md](../install.md#check-a-download) shows how to compare a download
+  with it.
 
 ## Tooling pinning
 

@@ -96,9 +96,19 @@ done
 #    one published before the sub-packages were live, npm would
 #    install @c3-oss/prosa with unresolved optionalDependencies and
 #    the shim would fail at runtime.
+#    A version that npm already has is left alone, so a run that stopped
+#    halfway can be repeated.
+publish() {
+    if [ "$(npm view "@c3-oss/$1@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+        echo "@c3-oss/$1@$VERSION is already published"
+        return
+    fi
+    (cd "$NPM_ROOT/$1" && npm publish --access public --provenance --tag "$DIST_TAG")
+}
+
 for p in $PLATFORMS; do
-    (cd "$NPM_ROOT/prosa-$p" && npm publish --access public --provenance --tag "$DIST_TAG")
+    publish "prosa-$p"
 done
-(cd "$NPM_ROOT/prosa" && npm publish --access public --provenance --tag "$DIST_TAG")
+publish prosa
 
 echo "published @c3-oss/prosa@$VERSION + 4 platform sub-packages as $DIST_TAG"

@@ -67,6 +67,7 @@ goes through `just` (the project's task runner). There is no Makefile.
 - `just tools` — installs `protoc-gen-go` + `protoc-gen-connect-go` into `./bin`
 - `just gen` — `buf lint` + `buf generate` + `gofumpt gen/`
 - `just gen-check` — regeneration must not produce a diff
+- `just proto-breaking` — `buf breaking` against `master`
 - `just tidy-check` — `go.mod`/`go.sum` must already be tidy
 - `just ci` — full local pipeline + `git diff --exit-code`
 - `just snapshot` — GoReleaser snapshot build into `dist/`

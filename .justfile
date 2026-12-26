@@ -119,6 +119,10 @@ tidy-check:
     go mod tidy
     git diff --exit-code -- go.mod go.sum
 
+# refuse changes to the protocol that break the clients of master
+proto-breaking:
+    buf breaking --against 'https://github.com/c3-oss/prosa.git#branch=master'
+
 # verify generated code is already committed
 gen-check: gen
     git diff --exit-code -- gen/

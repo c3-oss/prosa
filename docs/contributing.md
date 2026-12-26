@@ -60,6 +60,7 @@ The full recipe set is in [`../.justfile`](../.justfile). Highlights:
 | `just lint-secrets` | gitleaks over the current tree |
 | `just gen` | `buf lint` + `buf generate` + `gofumpt gen/` |
 | `just gen-check` | regeneration must be no-op |
+| `just proto-breaking` | the protocol may only change in ways that clients of `master` accept |
 | `just tidy-check` | `go.mod`/`go.sum` must be tidy |
 | `just ci` | full local pipeline + `git diff --exit-code` |
 | `just snapshot` | local GoReleaser dry-run into `dist/` |

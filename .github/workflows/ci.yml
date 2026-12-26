@@ -64,6 +64,9 @@ jobs:
       - name: Generated code check
         run: devbox run -- just gen-check
 
+      - name: Protocol check
+        run: devbox run -- just proto-breaking
+
       - name: Vet
         run: devbox run -- just vet
 
