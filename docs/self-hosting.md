@@ -203,6 +203,7 @@ nginx, Traefik, a CDN — whatever you trust).
 | `PROSA_STORAGE` | yes, unless the `PROSA_S3_*` variables are set | Where the raw files go. See [above](#where-the-raw-files-go). |
 | `PROSA_ADMIN_TOKEN` | yes | Used by the panel (`Authorization: Admin`). Treat as a secret. |
 | `PROSA_PANEL_BASE_URL` | yes | Public panel URL; server builds CLI authorize links as `<base>/cli/authorize?request_id=...`. |
+| `PROSA_OWNER_EMAILS` | optional | The same list as the panel's. With it, the server refuses the devices of [people who are not on it](#take-access-away). |
 | `PROSA_LISTEN_ADDR` | optional (default `:7070`) | Bind address. |
 
 The server applies its Postgres migrations on startup. Migration files live
@@ -258,6 +259,21 @@ gets a 403 page.
 The panel session cookie is HMAC-signed with `PROSA_PANEL_COOKIE_KEY`,
 marked `HttpOnly`, `Secure` (when `PROSA_PANEL_COOKIE_SECURE=true`),
 `SameSite=Lax`, with a 30-day TTL.
+
+### Take access away
+
+Take the address out of `PROSA_OWNER_EMAILS`, for the server and for the panel, and
+restart both. `docker-compose.yml` gives the line in `.env` to both, so
+`docker compose up -d` is enough. In an earlier copy of that file, add
+`PROSA_OWNER_EMAILS: ${PROSA_OWNER_EMAILS:?}` to the `environment` of `server` first.
+
+- The panel signs that person out.
+- The server refuses the devices whose login they approved. When the address is back on
+  the list, those devices work again.
+- A device that signed in with a version before 1.0 has no address on the server and keeps
+  working. Revoke it by hand on the **Devices** page.
+- App tokens belong to the installation and not to a person. Revoke the ones that they
+  know under **Settings**.
 
 ### Dev-login bypass
 

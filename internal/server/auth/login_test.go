@@ -70,7 +70,7 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.Equal(t, fingerprint, req.Fingerprint)
 	require.Equal(t, StatePending, req.State)
 
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
 	require.NoError(t, err)
 	require.Equal(t, redirect, approved.RedirectURI)
 	require.Equal(t, clientState, approved.ClientState)
@@ -90,13 +90,57 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.ErrorContains(t, err, "state USED")
 }
 
+func TestDevicesOfARemovedOwnerAreRefused(t *testing.T) {
+	svc, ctx := newPostgresService(t)
+	login := func(fingerprint, approvedBy string) string {
+		t.Helper()
+		verifier, challenge := testPKCEPair()
+		redirect := "http://127.0.0.1:48128/callback"
+		begin, err := svc.Begin(ctx, "host", fingerprint, challenge, redirect, "state")
+		require.NoError(t, err)
+		approved, err := svc.Approve(ctx, begin.RequestID, approvedBy)
+		require.NoError(t, err)
+		exchanged, err := svc.Exchange(ctx, approved.Code, verifier, redirect)
+		require.NoError(t, err)
+		return exchanged.Token
+	}
+	mine, theirs, before := login("fp-mine", "Owner@Example.com"), login("fp-theirs", "second@example.com"), login("fp-before", "")
+	refused := func(token string) bool {
+		t.Helper()
+		_, err := svc.DeviceFromBearer(ctx, token)
+		if err != nil {
+			require.ErrorIs(t, err, ErrUnknownToken)
+		}
+		return err != nil
+	}
+
+	for _, tc := range []struct {
+		owners []string
+		theirs bool
+	}{
+		{nil, false},
+		{[]string{"owner@example.com", "SECOND@example.com"}, false},
+		{[]string{"owner@example.com"}, true},
+		{[]string{"owner@example.com", "second@example.com"}, false},
+	} {
+		svc.OwnerEmails = tc.owners
+		require.False(t, refused(mine), "%v", tc.owners)
+		require.False(t, refused(before), "%v", tc.owners)
+		require.Equal(t, tc.theirs, refused(theirs), "%v", tc.owners)
+	}
+
+	svc.OwnerEmails = []string{"owner@example.com"}
+	require.False(t, refused(login("fp-theirs", "owner@example.com")), "a new approval counts")
+	require.True(t, refused(theirs), "and only for its own token")
+}
+
 func TestExchangeRejectsInvalidInputsWithoutConsumingCode(t *testing.T) {
 	svc, ctx := newPostgresService(t)
 	verifier, challenge := testPKCEPair()
 	redirect := "http://127.0.0.1:48124/callback"
 	begin, err := svc.Begin(ctx, "host-b", "fp-"+randomHex(t, 6), challenge, redirect, "state-b")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
 	require.NoError(t, err)
 
 	_, err = svc.Exchange(ctx, approved.Code, "wrong-verifier", redirect)
@@ -145,7 +189,7 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	fingerprint := "fp-" + randomHex(t, 6)
 	begin, err := svc.Begin(ctx, "host-d", fingerprint, challenge, redirect, "state-d")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID)
+	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
 	require.NoError(t, err)
 
 	const attempts = 8
