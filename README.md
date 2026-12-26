@@ -234,6 +234,7 @@ docs/
 ├── install.md                       end-user install across channels
 ├── usage.md                         CLI tutorial + command reference
 ├── self-hosting.md                  server + panel deployment
+├── upgrading.md                     from 0.35 to 1.0, and what stays the same in 1.x
 ├── concepts.md                      session lifecycle, identity, MVP scope
 ├── contributing.md                  code conventions + adding an importer
 ├── agents.md                        AI agent orientation (full)
