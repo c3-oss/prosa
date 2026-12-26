@@ -128,9 +128,9 @@ that v4/v5 incorrectly dropped (cursor, pre-`token_count` codex) are
 re-classified on the next sync.
 
 Pass `prosa sync --overwrite` to bypass both the hash idempotency
-short-circuit and the no_usage skip cache; every discovered file is
-re-parsed and re-upserted, and every local session is re-pushed to the
-remote even when the manifests already agree.
+short-circuit and the skip cache; every discovered file is re-parsed and
+re-upserted, also when it is earlier than the stored version, and every local
+session is re-pushed to the remote even when the manifests already agree.
 
 ## Claude Code
 

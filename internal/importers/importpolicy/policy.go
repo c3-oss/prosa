@@ -7,12 +7,20 @@ import (
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
-func PreviouslySkippedNoUsage(ctx context.Context, sink importer.Sink, sessionID, hash string, size int64) (importer.ImportResult, bool, error) {
-	skipped, err := importer.PreviouslySkipped(ctx, sink, sessionID, hash, importer.SkipReasonNoUsage)
-	if err != nil || !skipped {
-		return importer.ImportResult{}, false, err
+// PreviouslySkipped returns the result from before when these bytes were left out.
+func PreviouslySkipped(ctx context.Context, sink importer.Sink, sessionID, hash string, size int64) (importer.ImportResult, bool, error) {
+	for _, reason := range []string{importer.SkipReasonNoUsage, importer.SkipReasonEarlier} {
+		skipped, err := importer.PreviouslySkipped(ctx, sink, sessionID, hash, reason)
+		if err != nil {
+			return importer.ImportResult{}, false, err
+		}
+		if skipped {
+			res := ImportSkippedNoUsageResult(sessionID, hash, size)
+			res.SkipReason = reason
+			return res, true, nil
+		}
 	}
-	return ImportSkippedNoUsageResult(sessionID, hash, size), true, nil
+	return importer.ImportResult{}, false, nil
 }
 
 func RecordNoUsageSkip(ctx context.Context, sink importer.Sink, sessionID, hash string, size int64) (importer.ImportResult, error) {

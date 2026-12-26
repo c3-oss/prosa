@@ -426,7 +426,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	// Capture the previous parent before the upsert overwrites it, so a
 	// re-parented or de-parented child can prune the orchestrator tag off
 	// its former parent (issue #249).
-	oldParent, old, err := selectReplaced(ctx, tx, sess.Id)
+	oldParent, old, err := selectReplaced(ctx, tx, sess)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -473,8 +473,9 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeAborted, errMoved)
 	}
 
-	// What another device sent may hold turns that this version lacks, so it stays as an old copy.
-	apart := old.device != deviceID && old.hash != sess.RawHash
+	// What another device sent, or what is later, may hold turns that this version lacks,
+	// so it stays as an old copy.
+	apart := old.hash != sess.RawHash && (old.device != deviceID || old.later)
 	if old.uri != "" { // written down with the change, so that it is found whatever comes next
 		if err := noteCopy(ctx, tx, sess.Id, old, apart); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -666,15 +667,19 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 type rawFile struct {
 	uri, hash, device string
 	stored            int64
+	later             bool // than the version that replaces it
 }
 
 // selectReplaced returns the parent and the object that the row of a session
 // names, or nothing when the session is new. Read inside the push tx before the
 // upsert.
-func selectReplaced(ctx context.Context, tx pgx.Tx, id string) (parent string, old rawFile, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, device_id, COALESCE(raw_stored, raw_size) FROM sessions WHERE id = $1`, id).Scan(&parent, &old.uri, &old.hash, &old.device, &old.stored)
+func selectReplaced(ctx context.Context, tx pgx.Tx, sess *prosav1.Session) (parent string, old rawFile, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, device_id, COALESCE(raw_stored, raw_size),
+			(last_activity_at, raw_size) > ($2::timestamptz, $3::bigint)
+		FROM sessions WHERE id = $1`, sess.Id, tsToTime(sess.LastActivityAt), sess.RawSize).
+		Scan(&parent, &old.uri, &old.hash, &old.device, &old.stored, &old.later)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", id, err)
+		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", sess.Id, err)
 	}
 	return parent, old, nil
 }

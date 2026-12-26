@@ -17,6 +17,7 @@ type syncJSONSession struct {
 	Agent     string `json:"agent,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	Status    string `json:"status,omitempty"` // imported | skipped | error
+	Reason    string `json:"reason,omitempty"` // of a skip: no_usage | earlier_version
 	Push      string `json:"push,omitempty"`   // sent | skipped | failed | unavailable | disabled | deferred
 	Err       string `json:"err,omitempty"`
 }
@@ -89,7 +90,7 @@ func runSyncJSON(
 			line.Status = "error"
 			line.Err = err.Error()
 		case res.Skipped:
-			line.Status = "skipped"
+			line.Status, line.Reason = "skipped", res.SkipReason
 		default:
 			line.Status = "imported"
 			switch {

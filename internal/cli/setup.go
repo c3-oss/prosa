@@ -147,7 +147,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		} else {
 			fmt.Fprintln(os.Stdout, "step=first_scan\tstatus=running")
 		}
-		if err := runSync(cmd, nil); err != nil {
+		if err := runSync(cmd, nil); err != nil && !errors.Is(err, errSyncPartial) {
 			return err
 		}
 	}

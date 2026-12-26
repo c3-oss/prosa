@@ -77,8 +77,11 @@ the server confirms it holds the same `raw_hash`. Pruning is always an
 explicit command — nothing is deleted automatically. A pruned session keeps
 its metadata, turns, FTS entries, and analytics locally; only raw reads
 (`prosa show --raw`, the non-TTY pipe default) stream from the server. A
-re-import of a changed source file rewrites the raw copy and un-prunes the
+re-import of a later source file rewrites the raw copy and un-prunes the
 session.
+
+When the file of an agent goes back to an earlier version, prosa keeps the
+later one that it has. [importers.md](architecture/importers.md) has the rules.
 
 `prosa prune` lists only sessions a prior sync confirmed: `pushed_hash`
 equals the current `raw_hash`, the row is not pruned, and last activity is

@@ -97,7 +97,7 @@ An importer must:
 3. **When `opts.Overwrite` is false:** ask `SkipCache` whether this same
    `(session_id, reason, hash)` was previously policy-skipped. For ordinary
    transcript files, `session_id` is the real agent session id and the
-   reason is `no_usage`; for Hermes `state.db` rows that are shadowed by a
+   reason is `no_usage` or `earlier_version`; for Hermes `state.db` rows that are shadowed by a
    sibling transcript, `session_id` is a synthetic
    `hermes-state-<hash[:12]>` marker with reason `state_seen`; for an
    OpenCode database, `session_id` is a synthetic
@@ -113,14 +113,35 @@ An importer must:
      tools, raw copy, or sync hash.
    - `DecisionAdmit` (state is `UsageStatePresent` or `UsageStateUnknown`)
      → continue.
-5. Call `sink.WriteSession(ctx, sess, tools, turns, hash)`. The sink
-   persists the session row, tool usage, turns, and the sync hash in a
-   single transaction, so a crash mid-import can never leave a session row
-   without its turns or with a stale sync hash.
+5. Hand the session to `importerutil.Save`, or `SaveProjected` when prosa writes
+   the raw file itself. Under the raw lock of the session, it compares the version
+   with the stored one, writes the raw file, and calls `sink.WriteSession`, which
+   persists the session row, tool usage, turns, and the sync hash in a single
+   transaction. When that fails, the raw file from before comes back, so the row and
+   the file always belong together.
 
-Steps 2 and 3 are the only ones bypassed by `--overwrite`; step 4's
+`--overwrite` bypasses steps 2 and 3 and the comparison in step 5. Step 4's
 classification still applies because we only want to keep sessions whose
 authors meant for them to be tracked.
+
+### Which version stays
+
+The files of an agent can go back in time: a restored backup, a file that was cut, a
+copy from another machine. prosa keeps the later version of each session:
+
+- The same bytes are always welcome.
+- A file that begins with all of the stored bytes continues it, and replaces it.
+- Otherwise a version replaces the stored one when its last activity is more recent,
+  or as recent with at least as many bytes.
+- Any other version is left out with the skip reason `earlier_version`. The stored
+  session stays as it is, and `prosa sync` counts it in the line `Kept`.
+
+`prosa sync --overwrite` takes the version of the source in every case.
+
+Claude Code and Codex only add to the end of their files. When a later version of
+theirs does not continue the stored one, or `--overwrite` replaces a later version,
+the raw file from before stays beside the new one as `<session-id>.<hash>.jsonl`.
+prosa does not read or remove these files.
 
 There is **no per-turn incremental sync**. A new hash always means "full
 re-import of this session." Hashing the whole file is fast enough; this

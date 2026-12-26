@@ -184,6 +184,7 @@ func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *push
 			logger = push.log()
 		}
 		logger.Warn("reconcile failed", "err", err)
+		counts.reconcileErr = err
 	}
 	if push != nil && push.remoteUnavailable {
 		counts.recordRemoteUnavailable(push)

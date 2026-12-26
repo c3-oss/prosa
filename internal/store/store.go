@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -44,10 +45,8 @@ var ErrStoreNeedsMigration = errors.New("prosa store needs migration; run `prosa
 // applies any pending migrations before returning a ready Store. Use
 // this for any code path that may write — sync, import, denoise.
 func Open(ctx context.Context, path string) (*Store, error) {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("mkdir %s: %w", dir, err)
-		}
+	if err := makePrivate(path); err != nil {
+		return nil, err
 	}
 
 	dsn := fmt.Sprintf(
@@ -69,6 +68,34 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return s, nil
+}
+
+// makePrivate leaves the folder of the store and the files of SQLite in it to the
+// user who runs prosa. The raw files are below the same folder.
+func makePrivate(path string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	_ = f.Close()
+	private := []string{path, path + "-wal", path + "-shm"}
+	if dir != "." {
+		private = append(private, dir)
+	}
+	for _, p := range private {
+		info, err := os.Stat(p)
+		if err != nil || info.Mode().Perm()&0o077 == 0 {
+			continue
+		}
+		if err := os.Chmod(p, info.Mode().Perm()&^0o077); err != nil {
+			slog.Warn("other users of this computer may read the prosa store", "path", p, "err", err)
+		}
+	}
+	return nil
 }
 
 // OpenReadOnly opens the SQLite file in mode=ro for the read paths used
