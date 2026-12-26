@@ -25,6 +25,18 @@ func (s *Store) RecordPushed(ctx context.Context, sessionID, pushedHash, remoteU
 	return nil
 }
 
+// ForgetPushed takes back the push state of a hash that the server does not have anymore.
+func (s *Store) ForgetPushed(ctx context.Context, sessionID, hash string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE sync_state SET pushed_at = NULL, pushed_hash = NULL
+		WHERE session_id = ? AND pushed_hash = ?
+	`, sessionID, hash)
+	if err != nil {
+		return fmt.Errorf("forget pushed %s: %w", sessionID, err)
+	}
+	return nil
+}
+
 // PushedBackfill is one manifest-confirmed push to record locally.
 // At is when the server says it stored the raw, not when this process
 // noticed. The sync advisory hides pushes younger than a week, so stamping

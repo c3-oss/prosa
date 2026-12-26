@@ -147,7 +147,7 @@ func (p *pusher) pushSession(ctx context.Context, sessionID string) (pushOutcome
 		return pushFailed, fmt.Errorf("push rpc: %w", err)
 	}
 	if resp.Msg.Outdated {
-		return pushSkippedOutdated, nil
+		return p.outdated(ctx, sess), nil
 	}
 	p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 	if resp.Msg.Skipped {
@@ -163,6 +163,15 @@ func (p *pusher) recordPushed(ctx context.Context, sessionID, rawHash, rawURI st
 	if err := p.store.RecordPushed(ctx, sessionID, rawHash, rawURI); err != nil {
 		p.log().WarnContext(ctx, "record pushed state", "session", sessionID, "err", err)
 	}
+}
+
+// outdated notes that the server has another version, so that nothing counts this one as
+// safe to prune.
+func (p *pusher) outdated(ctx context.Context, sess session.Session) pushOutcome {
+	if err := p.store.ForgetPushed(ctx, sess.ID, sess.RawHash); err != nil {
+		p.log().WarnContext(ctx, "forget pushed state", "session", sess.ID, "err", err)
+	}
+	return pushSkippedOutdated
 }
 
 func shouldChunkPush(rawSize int64) bool {
@@ -204,7 +213,7 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 			return p.pushChunkError(err)
 		}
 		if resp.Msg.Outdated {
-			return pushSkippedOutdated, nil
+			return p.outdated(ctx, sess), nil
 		}
 		p.recordPushed(ctx, sess.ID, sess.RawHash, resp.Msg.RawUri)
 		if resp.Msg.Skipped {
@@ -252,7 +261,7 @@ func (p *pusher) pushSessionChunked(ctx context.Context, sess session.Session, t
 			return p.pushChunkError(fmt.Errorf("send raw chunk %d at offset %d: %w", chunkIndex, offset, err))
 		}
 		if resp.Msg.Outdated {
-			return pushSkippedOutdated, nil
+			return p.outdated(ctx, sess), nil
 		}
 		lastRawURI = resp.Msg.RawUri
 		if resp.Msg.Skipped {

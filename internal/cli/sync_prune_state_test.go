@@ -53,12 +53,13 @@ func TestPushAlreadyHashedRecordsPushedState(t *testing.T) {
 	require.Equal(t, "h-s1", pushedHash)
 }
 
-// The server has other bytes than this device, so nothing is confirmed.
-func TestPushOfAnOlderVersionRecordsNothing(t *testing.T) {
+// The server has other bytes than this device, so what it confirmed before is over.
+func TestPushOfAnOlderVersionIsNotConfirmed(t *testing.T) {
 	ctx := context.Background()
 	fx := newReconcileFixture(t, "dev")
 	fx.addSession(t, ctx, "dev", "s1")
 	require.NoError(t, fx.store.RecordSync(ctx, "s1", "h-s1"))
+	require.NoError(t, fx.store.RecordPushed(ctx, "s1", "h-s1", "s3://bucket/s1"))
 	fx.fake.pushOutdated = true
 
 	counts, err := reconcileWithServer(ctx, fx.pusher, "dev", importer.ImportOptions{}, reconcileHooks{})
