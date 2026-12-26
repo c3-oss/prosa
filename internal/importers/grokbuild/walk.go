@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/c3-oss/prosa/internal/paths"
 )
 
 // sessionDirRE matches the uuidv7 directory names Grok Build assigns to
@@ -52,9 +54,11 @@ func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
 				continue
 			}
 			anchor := filepath.Join(projectDir, sess.Name(), "summary.json")
-			if _, err := os.Stat(anchor); err != nil {
+			f, err := paths.OpenRegular(anchor)
+			if err != nil {
 				continue
 			}
+			_ = f.Close()
 			out = append(out, anchor)
 		}
 	}

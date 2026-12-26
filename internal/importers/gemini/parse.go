@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -53,7 +54,7 @@ type geminiTokens struct {
 
 // peekSessionID extracts the sessionId without fully parsing the messages.
 func peekSessionID(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -70,14 +71,14 @@ func peekSessionID(path string) (string, error) {
 }
 
 func parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
 
 	if id, env, ok := readEnvelopeID(data); ok {
 		sess, turns, tools, state, err := projectEnvelope(ctx, env)
-		if last := lastPrompt(path, id); last.After(sess.LastActivityAt) {
+		if last := lastPrompt(ctx, path, id); last.After(sess.LastActivityAt) {
 			sess.LastActivityAt = last
 		}
 		return sess, turns, tools, state, err
@@ -92,17 +93,34 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 
 // lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
 // later than the chat, which has no slash commands.
-func lastPrompt(chat, id string) time.Time {
+func lastPrompt(ctx context.Context, chat, id string) time.Time {
 	var last time.Time
-	var rows []message
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
-	if err != nil || json.Unmarshal(data, &rows) != nil {
+	f, err := paths.OpenRegular(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
+	if err != nil {
 		return last
 	}
-	for _, r := range rows {
+	defer func() { _ = f.Close() }()
+	dec := json.NewDecoder(f)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
+		return time.Time{}
+	}
+	for dec.More() {
+		if ctx.Err() != nil {
+			return time.Time{}
+		}
+		var r message
+		if err := dec.Decode(&r); err != nil {
+			return time.Time{}
+		}
 		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && r.SessionID == id && ts.After(last) {
 			last = ts
 		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim(']') {
+		return time.Time{}
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return time.Time{}
 	}
 	return last
 }

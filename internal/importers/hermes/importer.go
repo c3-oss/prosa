@@ -155,7 +155,7 @@ func (i *Importer) importStateDB(ctx context.Context, path string, sink importer
 		if err := ctx.Err(); err != nil {
 			return importer.ImportResult{}, err
 		}
-		if siblingHasMore(siblingDir, row.id, row.messageCount) {
+		if siblingHasMore(ctx, siblingDir, row.id, row.messageCount) {
 			continue
 		}
 		sess, turns, tools, usageState, msgs, err := projectStateDBSession(ctx, path, row)
