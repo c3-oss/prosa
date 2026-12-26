@@ -45,8 +45,8 @@ type Config struct {
 	// Env: PROSA_PANEL_COOKIE_KEY.
 	CookieKey string
 
-	// CookieSecure flags the `Secure` cookie attribute. False is OK in
-	// local dev over plain http; turn on in production.
+	// CookieSecure flags the `Secure` cookie attribute. An https://
+	// PublicBaseURL always turns it on.
 	// Env: PROSA_PANEL_COOKIE_SECURE ("true"/"1").
 	CookieSecure bool
 
@@ -72,11 +72,15 @@ func Load() (Config, error) {
 		AdminToken:      os.Getenv("PROSA_ADMIN_TOKEN"),
 		OAuthGHClientID: os.Getenv("PROSA_PANEL_OAUTH_GH_CLIENT_ID"),
 		OAuthGHSecret:   os.Getenv("PROSA_PANEL_OAUTH_GH_SECRET"),
-		PublicBaseURL:   os.Getenv("PROSA_PANEL_PUBLIC_URL"),
+		PublicBaseURL:   strings.TrimSpace(os.Getenv("PROSA_PANEL_PUBLIC_URL")),
 		CookieKey:       os.Getenv("PROSA_PANEL_COOKIE_KEY"),
 		CookieSecure:    parseBool(os.Getenv("PROSA_PANEL_COOKIE_SECURE")),
 		OwnerEmails:     parseEmails(os.Getenv("PROSA_OWNER_EMAILS")),
 		DevLoginEmail:   strings.ToLower(strings.TrimSpace(os.Getenv("PROSA_PANEL_DEV_LOGIN"))),
+	}
+
+	if strings.HasPrefix(strings.ToLower(cfg.PublicBaseURL), "https://") {
+		cfg.CookieSecure = true
 	}
 
 	if cfg.AdminToken == "" {
@@ -100,7 +104,7 @@ func Load() (Config, error) {
 		// turning an env-var copy-paste slip into a hard boot failure rather
 		// than an internet-exposed auth bypass.
 		if cfg.CookieSecure {
-			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_COOKIE_SECURE=true (dev-login bypasses authentication; unset it for production)")
+			return Config{}, errors.New("PROSA_PANEL_DEV_LOGIN must not be set when PROSA_PANEL_PUBLIC_URL is an https:// address or PROSA_PANEL_COOKIE_SECURE=true (dev-login bypasses authentication; unset it for production)")
 		}
 		if !cfg.IsOwnerEmail(cfg.DevLoginEmail) {
 			return Config{}, fmt.Errorf("PROSA_PANEL_DEV_LOGIN=%q is not in PROSA_OWNER_EMAILS", cfg.DevLoginEmail)

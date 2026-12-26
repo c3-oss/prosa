@@ -73,13 +73,20 @@ let it go.
 
 ### Open it to your other machines
 
-- Put HTTPS in front of both ports (Caddy, nginx, Traefik, a tunnel).
+- Put HTTPS in front of both ports, on this machine (Caddy, nginx, Traefik, a tunnel).
 - Create a [GitHub OAuth app](#oauth-setup), and put its ID and secret in `.env`
   as `PROSA_PANEL_OAUTH_GH_CLIENT_ID` and `PROSA_PANEL_OAUTH_GH_SECRET`.
-- Take `PROSA_PANEL_DEV_LOGIN` out, set `PROSA_PANEL_COOKIE_SECURE=true` and
-  `PROSA_PANEL_PUBLIC_URL=https://panel.example.com`.
-- When the proxy is on another machine, `PROSA_BIND=0.0.0.0` opens the ports to
-  the network.
+- Take `PROSA_PANEL_DEV_LOGIN` out, and set
+  `PROSA_PANEL_PUBLIC_URL=https://panel.example.com`. With an `https://` address, browsers
+  send the session cookie over HTTPS only.
+
+What goes from the proxy to the two ports is plain HTTP, with the session cookie and the
+tokens of the devices in it. When the proxy is on another machine, keep that way private:
+
+- With a private network such as WireGuard or Tailscale, set `PROSA_BIND` to the address of
+  this machine in it. Only that network reaches the ports then. `0.0.0.0` would open them
+  to every network.
+- With an SSH tunnel, leave `PROSA_BIND` out.
 
 ## Where the raw files go
 
@@ -237,13 +244,13 @@ assets are embedded.
 | `PROSA_PANEL_SERVER_URL` | optional (default `http://localhost:7070`) | URL of `prosa-server`. |
 | `PROSA_ADMIN_TOKEN` | yes | Same secret the server uses. The panel sends it as `Authorization: Admin <token>`. |
 | `PROSA_PANEL_LISTEN_ADDR` | optional (default `:8080`) | Bind address. |
-| `PROSA_PANEL_PUBLIC_URL` | yes for production | Used as the OAuth callback base. |
+| `PROSA_PANEL_PUBLIC_URL` | yes for production | Used as the OAuth callback base. An `https://` address makes the session cookie `Secure`. |
 | `PROSA_PANEL_OAUTH_GH_CLIENT_ID` | yes (unless dev-login) | GitHub OAuth app client ID. |
 | `PROSA_PANEL_OAUTH_GH_SECRET` | yes (unless dev-login) | GitHub OAuth app secret. |
 | `PROSA_PANEL_COOKIE_KEY` | yes | 32+ bytes of hex. Used to HMAC-sign the session cookie. |
-| `PROSA_PANEL_COOKIE_SECURE` | optional (default `false`) | Set to `true` behind HTTPS. |
+| `PROSA_PANEL_COOKIE_SECURE` | optional | `true` makes the cookie `Secure` with any `PROSA_PANEL_PUBLIC_URL`. |
 | `PROSA_OWNER_EMAILS` | yes | Who may sign in: one or more email addresses, separated by commas. Any other verified GitHub email gets a 403. The panel does not start without it. |
-| `PROSA_PANEL_DEV_LOGIN` | optional (dev only) | If set to an email, exposes a passwordless `/dev-login` route. **Never enable in production** — the panel refuses to start if this is set together with `PROSA_PANEL_COOKIE_SECURE=true`. |
+| `PROSA_PANEL_DEV_LOGIN` | optional (dev only) | If set to an email, exposes a passwordless `/dev-login` route. **Never enable in production** — the panel refuses to start if this is set together with an `https://` address in `PROSA_PANEL_PUBLIC_URL` or `PROSA_PANEL_COOKIE_SECURE=true`. |
 
 ### OAuth setup
 
@@ -257,8 +264,8 @@ emails — comma-separated) in `PROSA_OWNER_EMAILS`. Anyone else who logs in
 gets a 403 page.
 
 The panel session cookie is HMAC-signed with `PROSA_PANEL_COOKIE_KEY`,
-marked `HttpOnly`, `Secure` (when `PROSA_PANEL_COOKIE_SECURE=true`),
-`SameSite=Lax`, with a 30-day TTL.
+marked `HttpOnly`, `Secure` (when `PROSA_PANEL_PUBLIC_URL` begins with
+`https://`), `SameSite=Lax`, with a 30-day TTL.
 
 ### Take access away
 
@@ -299,35 +306,44 @@ distroless images — one per binary, so the image name conveys what runs:
 - `ghcr.io/c3-oss/prosa-server`
 - `ghcr.io/c3-oss/prosa-panel`
 
-```sh
-# pull
-docker pull ghcr.io/c3-oss/prosa-server:latest
-docker pull ghcr.io/c3-oss/prosa-panel:latest
-docker pull ghcr.io/c3-oss/prosa:latest   # CLI; optional for self-hosting
+The server and the panel run on one Docker network, where the panel finds the server by
+its name. Fill in your database, email, OAuth app and address:
 
-# server
-docker run --rm \
-  -e PROSA_DB_URL=... \
+```sh
+docker network create prosa
+
+# Keep both secrets: a new container needs the same ones.
+admin_token=$(openssl rand -hex 32)
+cookie_key=$(openssl rand -hex 32)
+
+docker run -d --name prosa-server --network prosa --restart unless-stopped \
+  -e PROSA_DB_URL='postgres://user:password@db.example.com:5432/prosa' \
   -e PROSA_STORAGE=file:///var/lib/prosa/raw \
   -v prosa-raw:/var/lib/prosa/raw \
-  -e PROSA_ADMIN_TOKEN=... \
-  -e PROSA_PANEL_BASE_URL=... \
-  -p 7070:7070 \
+  -e PROSA_ADMIN_TOKEN="$admin_token" \
+  -e PROSA_OWNER_EMAILS=you@example.com \
+  -e PROSA_PANEL_BASE_URL=https://panel.example.com \
+  -p 127.0.0.1:7070:7070 \
   ghcr.io/c3-oss/prosa-server:latest
 
-# panel
-docker run --rm \
-  -e PROSA_PANEL_SERVER_URL=http://server:7070 \
-  -e PROSA_ADMIN_TOKEN=... \
-  -e PROSA_PANEL_OAUTH_GH_CLIENT_ID=... \
-  -e PROSA_PANEL_OAUTH_GH_SECRET=... \
-  -e PROSA_PANEL_COOKIE_KEY=... \
-  -e PROSA_OWNER_EMAILS=you@example.com \
+docker run -d --name prosa-panel --network prosa --restart unless-stopped \
+  -e PROSA_PANEL_SERVER_URL=http://prosa-server:7070 \
   -e PROSA_PANEL_PUBLIC_URL=https://panel.example.com \
-  -p 8080:8080 \
+  -e PROSA_ADMIN_TOKEN="$admin_token" \
+  -e PROSA_PANEL_COOKIE_KEY="$cookie_key" \
+  -e PROSA_OWNER_EMAILS=you@example.com \
+  -e PROSA_PANEL_OAUTH_GH_CLIENT_ID=your-client-id \
+  -e PROSA_PANEL_OAUTH_GH_SECRET=your-client-secret \
+  -p 127.0.0.1:8080:8080 \
   ghcr.io/c3-oss/prosa-panel:latest
+```
 
-# CLI — useful for scripted/CI contexts
+Both ports are open to this machine only, for the
+[proxy with HTTPS](#open-it-to-your-other-machines) in front of them.
+
+The CLI has an image too, for scripts and CI:
+
+```sh
 docker run --rm ghcr.io/c3-oss/prosa:latest --help
 ```
 

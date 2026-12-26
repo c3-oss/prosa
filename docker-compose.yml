@@ -1,8 +1,9 @@
 # The smallest prosa: server, panel, Postgres, and a folder for the raw files.
 # docs/self-hosting.md walks through it.
 #
-# Only this machine can reach it. PROSA_BIND in .env opens it to others: put HTTPS in
-# front first, and take PROSA_PANEL_DEV_LOGIN out.
+# Only this machine can reach it. Before you open it to others, put HTTPS in front and take
+# PROSA_PANEL_DEV_LOGIN out. PROSA_BIND in .env is for a proxy on another machine: the
+# address of this one in a private network.
 #
 # The name keeps the containers and volumes of each installation apart. Without it
 # Compose would use the name of this folder, and take over another one called the same.
