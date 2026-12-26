@@ -47,6 +47,10 @@ type Panel struct {
 // its own clone so per-view `{{define "content"}}` / `{{define "side"}}`
 // blocks don't collide, while shared templates are parsed once.
 func New(cfg Config) (*Panel, error) {
+	cookie, err := session.NewManager(cfg.CookieKey, cfg.CookieSecure)
+	if err != nil {
+		return nil, fmt.Errorf("invalid panel cookie key: %w", err)
+	}
 	views, err := allViews()
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
@@ -55,7 +59,7 @@ func New(cfg Config) (*Panel, error) {
 		cfg:     cfg,
 		mux:     http.NewServeMux(),
 		views:   views,
-		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
+		cookie:  cookie,
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
 	p.index = newSessionIndex(p.clients.Sessions)
