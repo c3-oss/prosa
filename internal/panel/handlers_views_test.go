@@ -303,11 +303,13 @@ func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {
 
 func TestBuildDisplayTurnsAssistantUsesMarkdown(t *testing.T) {
 	in := []*prosav1.Turn{
-		{Role: "assistant", Content: "**bold** and `code`"},
+		{Role: "assistant", Content: "**bold** and `code` ![chart](https://example.com/seen.png?note=text)"},
 	}
 	got := buildDisplayTurns(en, in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
+	require.NotContains(t, body, "<img")
+	require.Contains(t, body, `<a href="https://example.com/seen.png?note=text" rel="noreferrer">chart</a>`)
 	require.Contains(t, body, "<strong>bold</strong>")
 	require.Contains(t, body, "<code>code</code>")
 }

@@ -27,7 +27,7 @@ func TestSecurityHeaders(t *testing.T) {
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
 
-		require.Equal(t, "frame-ancestors 'none'", rr.Header().Get("Content-Security-Policy"))
+		require.Equal(t, "frame-ancestors 'none'; img-src 'self'", rr.Header().Get("Content-Security-Policy"))
 		require.Equal(t, "DENY", rr.Header().Get("X-Frame-Options"))
 		require.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
 		require.Equal(t, "same-origin", rr.Header().Get("Referrer-Policy"))

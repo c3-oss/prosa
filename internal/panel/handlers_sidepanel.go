@@ -473,7 +473,7 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 			if t.Role == "tool" {
 				dt.Tool = describeTool(l, t.ToolName, text, root)
 				if a := dt.Tool.Agent; a != nil && a.Report {
-					dt.Body = render.Report(agentReport(text))
+					dt.Body = render.Markdown(agentReport(text))
 				}
 			}
 		}
