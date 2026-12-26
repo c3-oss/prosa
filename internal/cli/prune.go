@@ -170,6 +170,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 		if pruneLimitFlag > 0 && kept >= pruneLimitFlag {
 			break
 		}
+		if _, err := os.Lstat(c.RawPath); errors.Is(err, fs.ErrNotExist) {
+			c.RawSize = 0 // already gone, so nothing is reclaimed
+		}
 		var status string
 		var perr error
 		lookupErr := addUnlisted(ctx, client, serverHas, c)
@@ -240,6 +243,9 @@ func runPrune(cmd *cobra.Command, _ []string) error {
 
 // validatePruneFlags rejects what prune would otherwise ignore and delete more than asked.
 func validatePruneFlags(cmd *cobra.Command) error {
+	if pruneLimitFlag < 0 {
+		return errors.New("--limit must be >= 0")
+	}
 	for _, name := range []string{"last", "since", "between"} {
 		if cmd.Flags().Changed(name) {
 			return fmt.Errorf("prune does not accept --%s; use --older-than", name)

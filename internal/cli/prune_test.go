@@ -516,6 +516,7 @@ func TestPruneRejectsFlagsItCannotHonor(t *testing.T) {
 		"does not accept --between": {"--between", "2026-01-01..2026-02-01"},
 		"does not accept --device":  {"--device", "laptop"},
 		"does not accept --remote":  {"--remote"},
+		"--limit must be >= 0":      {"--limit", "-1"},
 		"--profile is empty":        {"--profile", ""},
 	} {
 		t.Run(want, func(t *testing.T) {
@@ -531,6 +532,35 @@ func TestPruneRejectsFlagsItCannotHonor(t *testing.T) {
 			require.ErrorContains(t, cmd.Execute(), want)
 			require.FileExists(t, rawPath)
 		})
+	}
+}
+
+// A cap before the subcommand is a cap all the same.
+func TestPruneTakesALimitBeforeItsName(t *testing.T) {
+	s := openPruneCommandStore(t)
+	seedCommandSession(t, s, "s1", 60*24*time.Hour, []byte("raw"))
+	restorePruneHooks(t)
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"--limit", "-1", "prune"})
+	require.ErrorContains(t, cmd.Execute(), "--limit must be >= 0")
+}
+
+func TestPruneOfAFileThatIsGoneReclaimsNothing(t *testing.T) {
+	s := openPruneCommandStore(t)
+	rawPath, hash := seedCommandSession(t, s, "gone", 60*24*time.Hour, []byte("raw"))
+	require.NoError(t, os.Remove(rawPath))
+	restorePruneHooks(t)
+	loadPruneManifest = func(context.Context, string, string) (map[string]serverManifestRow, error) {
+		return confirmedManifest("gone", hash), nil
+	}
+	for _, args := range [][]string{{"--json", "prune", "--dry-run"}, {"--json", "prune", "--dry-run=false"}} {
+		stdout, _ := captureStdoutStderr(t, func() {
+			cmd := newRootCmd()
+			cmd.SetArgs(args)
+			require.NoError(t, cmd.Execute())
+		})
+		require.Contains(t, stdout, `"pruned":1`)
+		require.Contains(t, stdout, `"reclaimed_bytes":0`)
 	}
 }
 
