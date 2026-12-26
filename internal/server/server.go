@@ -50,6 +50,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 
 	s := &Server{cfg: cfg, pool: pool, raw: raw, mux: http.NewServeMux()}
 	authSvc := auth.New(pool, cfg.AdminToken, cfg.PanelBaseURL)
+	authSvc.OwnerEmails = cfg.OwnerEmails
 
 	// recover converts a panic in any handler into a connect.CodeInternal
 	// error logged through slog, instead of letting the default net/http

@@ -56,9 +56,10 @@ Env-driven, no CLI flags. The full list is in
 - `PROSA_PANEL_SERVER_URL` (default `http://localhost:7070`)
 - `PROSA_ADMIN_TOKEN` — used to talk to the server as the owner
 - `PROSA_PANEL_OAUTH_GH_CLIENT_ID`, `PROSA_PANEL_OAUTH_GH_SECRET`
-- `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction
+- `PROSA_PANEL_PUBLIC_URL` — for OAuth callback construction. An `https://`
+  address makes the session cookie `Secure`
 - `PROSA_PANEL_COOKIE_KEY` — HMAC key, ≥ 32 bytes hex
-- `PROSA_PANEL_COOKIE_SECURE` — `true` behind HTTPS
+- `PROSA_PANEL_COOKIE_SECURE` — `true` makes the cookie `Secure` with any address
 - `PROSA_OWNER_EMAILS` — CSV whitelist
 - `PROSA_PANEL_DEV_LOGIN` — dev bypass; loud warning on boot
 
@@ -382,11 +383,12 @@ files draw.
 Assistant content is markdown on the wire (both Claude Code and Codex
 emit it). `internal/panel/render/markdown.go` wraps
 `github.com/yuin/goldmark` (GFM extension, hardwraps on, `WithUnsafe`
-off) and exposes three helpers:
+off) and exposes two helpers:
 
-- `Markdown(s)` for assistant bodies — full markdown surface.
-- `Report(s)` for the answer of a subagent, which a tool returns as markdown.
-  Images are links, so opening a transcript asks nothing of other hosts.
+- `Markdown(s)` for assistant bodies and for the answer of a subagent, which a
+  tool returns as markdown. Images are links, so opening a transcript asks
+  nothing of other hosts. The `img-src 'self'` of the Content Security Policy
+  holds for every page.
 - `PlainText(s)` for user bodies and all other tool output — HTML-escaped with
   `\n → <br>` so prompts and tool output keep their layout without
   enabling any markdown directives.
@@ -449,6 +451,7 @@ in production. It also opens the [gallery of parts](../panel/design-system.md) a
 
 `internal/panel/session/cookie.go` HMACs the cookie value with
 `PROSA_PANEL_COOKIE_KEY`. Cookie attributes: `HttpOnly`, `Secure` when
+`PROSA_PANEL_PUBLIC_URL` begins with `https://` or
 `PROSA_PANEL_COOKIE_SECURE=true`, `SameSite=Lax`, 30-day Max-Age. The
 signed payload also carries the CSRF token rendered into state-changing
 POST forms (`/logout`, `/cli/authorize/approve`, and device actions).

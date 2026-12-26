@@ -31,6 +31,10 @@ type Config struct {
 	// PROSA_PANEL_BASE_URL — public panel URL; BeginLogin appends
 	// /cli/authorize?request_id=... for the CLI to open. Required.
 	PanelBaseURL string
+
+	// PROSA_OWNER_EMAILS — the same list as the panel. When set, a device
+	// approved by somebody who is not on it is refused. Optional.
+	OwnerEmails []string
 }
 
 // Load reads the configuration from environment variables and validates
@@ -42,6 +46,11 @@ func Load() (Config, error) {
 		DBURL:        os.Getenv("PROSA_DB_URL"),
 		AdminToken:   os.Getenv("PROSA_ADMIN_TOKEN"),
 		PanelBaseURL: os.Getenv("PROSA_PANEL_BASE_URL"),
+	}
+	for email := range strings.SplitSeq(os.Getenv("PROSA_OWNER_EMAILS"), ",") {
+		if email = strings.TrimSpace(email); email != "" {
+			cfg.OwnerEmails = append(cfg.OwnerEmails, email)
+		}
 	}
 	var missing []string
 	if cfg.DBURL == "" {

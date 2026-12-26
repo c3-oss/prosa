@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,11 @@ import (
 const (
 	defaultExpiresIn = 15 * time.Minute
 	challengeMethod  = "S256"
+
+	// BeginLogin is open to anybody, so what it stores is bounded.
+	maxFieldBytes = 255
+	maxWaiting    = 10_000
+	keepExpired   = time.Hour
 )
 
 // State constants written to auth_codes.state.
@@ -38,6 +44,9 @@ type Service struct {
 	AdminToken   string
 	PanelBaseURL string
 	ExpiresIn    time.Duration
+
+	// OwnerEmails are the people whose devices may connect. Empty allows every device.
+	OwnerEmails []string
 }
 
 // New wires the service with sensible defaults.
@@ -57,13 +66,25 @@ type BeginResult struct {
 	ExpiresIn    int32
 }
 
-// Begin inserts a fresh PENDING auth_codes row.
+// Begin inserts a fresh PENDING auth_codes row and deletes the ones that are too
+// old or too many.
 func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, redirectURI, clientState string) (BeginResult, error) {
 	if err := validateLoopbackRedirect(redirectURI); err != nil {
 		return BeginResult{}, err
 	}
 	if challenge == "" || clientState == "" {
 		return BeginResult{}, errors.New("code_challenge and client_state required")
+	}
+	for _, field := range [][2]string{
+		{"hostname", hostname},
+		{"device_fingerprint", fingerprint},
+		{"code_challenge", challenge},
+		{"redirect_uri", redirectURI},
+		{"client_state", clientState},
+	} {
+		if len(field[1]) > maxFieldBytes {
+			return BeginResult{}, fmt.Errorf("%s is longer than %d bytes", field[0], maxFieldBytes)
+		}
 	}
 	requestID, err := newRequestID()
 	if err != nil {
@@ -78,6 +99,13 @@ func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, r
 	`, requestID, challenge, challengeMethod, redirectURI, clientState,
 		hostname, fingerprint, StatePending, expiresAt); err != nil {
 		return BeginResult{}, fmt.Errorf("insert auth_code: %w", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `
+		DELETE FROM auth_codes WHERE expires_at < $1 OR request_id IN (
+			SELECT request_id FROM auth_codes WHERE state = $2 ORDER BY expires_at DESC OFFSET $3
+		)
+	`, time.Now().UTC().Add(-keepExpired), StatePending, maxWaiting); err != nil {
+		return BeginResult{}, fmt.Errorf("delete old auth_codes: %w", err)
 	}
 	authURL := s.PanelBaseURL + "/cli/authorize?request_id=" + url.QueryEscape(requestID)
 	return BeginResult{
@@ -135,8 +163,9 @@ type ApproveResult struct {
 	ClientState string
 }
 
-// Approve flips PENDING → APPROVED and mints a one-time auth code.
-func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult, error) {
+// Approve flips PENDING → APPROVED and mints a one-time auth code. approvedBy
+// is the email address of whoever pressed the button.
+func (s *Service) Approve(ctx context.Context, requestID, approvedBy string) (ApproveResult, error) {
 	var (
 		state, redirectURI, clientState string
 		expiresAt                       time.Time
@@ -166,9 +195,9 @@ func (s *Service) Approve(ctx context.Context, requestID string) (ApproveResult,
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE auth_codes
-		SET state = $1, code = $2, approved_at = $3
-		WHERE request_id = $4 AND state = $5
-	`, StateApproved, code, now, requestID, StatePending)
+		SET state = $1, code = $2, approved_at = $3, approved_by = $4
+		WHERE request_id = $5 AND state = $6
+	`, StateApproved, code, now, approvedBy, requestID, StatePending)
 	if err != nil {
 		return ApproveResult{}, fmt.Errorf("approve request: %w", err)
 	}
@@ -197,14 +226,14 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var (
-		state, challenge, storedRedirect, hostname, fingerprint string
-		expiresAt                                               time.Time
+		state, challenge, storedRedirect, hostname, fingerprint, approvedBy string
+		expiresAt                                                           time.Time
 	)
 	err = tx.QueryRow(ctx, `
-		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, expires_at
+		SELECT state, code_challenge, redirect_uri, hostname, fingerprint, approved_by, expires_at
 		FROM auth_codes WHERE code = $1
 		FOR UPDATE
-	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &expiresAt)
+	`, code).Scan(&state, &challenge, &storedRedirect, &hostname, &fingerprint, &approvedBy, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExchangeResult{}, fmt.Errorf("unknown code")
 	}
@@ -253,8 +282,8 @@ func (s *Service) Exchange(ctx context.Context, code, verifier, redirectURI stri
 		return ExchangeResult{}, fmt.Errorf("upsert device: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO device_tokens(token_hash, device_id) VALUES ($1, $2)
-	`, hash, deviceID); err != nil {
+		INSERT INTO device_tokens(token_hash, device_id, approved_by) VALUES ($1, $2, $3)
+	`, hash, deviceID, approvedBy); err != nil {
 		return ExchangeResult{}, fmt.Errorf("insert device_token: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `
@@ -324,26 +353,32 @@ func newBearer() (raw, hash string, err error) {
 
 // DeviceFromBearer looks up the device_id bound to a bearer presented
 // in an Authorization header. Returns ErrUnknownToken when no row
-// matches OR when the row was revoked.
+// matches, when the row was revoked, or when whoever approved the login
+// is no longer an owner.
 func (s *Service) DeviceFromBearer(ctx context.Context, bearer string) (string, error) {
 	hash := HashBearer(bearer)
 	var (
-		deviceID  string
-		revokedAt *time.Time
+		deviceID, approvedBy string
+		revokedAt            *time.Time
 	)
 	err := s.Pool.QueryRow(ctx, `
-		SELECT device_id, revoked_at FROM device_tokens WHERE token_hash = $1
-	`, hash).Scan(&deviceID, &revokedAt)
+		SELECT device_id, approved_by, revoked_at FROM device_tokens WHERE token_hash = $1
+	`, hash).Scan(&deviceID, &approvedBy, &revokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrUnknownToken
 	}
 	if err != nil {
 		return "", err
 	}
-	if revokedAt != nil {
+	if revokedAt != nil || !s.mayConnect(approvedBy) {
 		return "", ErrUnknownToken
 	}
 	return deviceID, nil
+}
+
+func (s *Service) mayConnect(approvedBy string) bool {
+	return approvedBy == "" || len(s.OwnerEmails) == 0 ||
+		slices.ContainsFunc(s.OwnerEmails, func(owner string) bool { return strings.EqualFold(owner, approvedBy) })
 }
 
 // HashBearer returns the canonical sha256 hash we store.

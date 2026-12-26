@@ -41,7 +41,8 @@ changes where the raw files are. Full list in
 - `PROSA_ADMIN_TOKEN`
 - `PROSA_PANEL_BASE_URL`
 
-Default: `PROSA_LISTEN_ADDR=:7070`. `/healthz` answers 200 while the server runs.
+Optional: `PROSA_OWNER_EMAILS`, and `PROSA_LISTEN_ADDR` (default `:7070`).
+`/healthz` answers 200 while the server runs.
 
 ## Services
 
@@ -232,19 +233,30 @@ it for paginated viewing of long transcripts (64 KB chunks).
 The server inserts an `auth_codes` row (`PENDING`, 15-minute expiry) and
 returns `authorize_url` (panel `/cli/authorize?request_id=...`).
 
+Anybody who can reach the server may call `BeginLogin`, so what it stores is
+bounded. A field has at most 255 bytes. Each call deletes the rows that expired
+more than an hour ago, and the oldest `PENDING` ones when there are more than
+10,000.
+
 The CLI opens that URL (auto-open with print fallback) and listens on
 127.0.0.1 for the redirect. After you sign into the panel (if needed) and
 click **Authorize this device**, the panel calls `ApproveLogin` (admin
-token) and redirects the browser to the CLI with `?code=...&state=...`.
+token) with your email address and redirects the browser to the CLI with
+`?code=...&state=...`.
 
 The CLI calls `ExchangeCode` with the code, verifier, and redirect URI.
-The server verifies PKCE, upserts `devices`, inserts `device_tokens`
-(sha256 only), marks the auth code `USED`, and returns the plaintext bearer
-once. The CLI writes `~/.config/prosa/auth.json`.
+The server verifies PKCE, upserts `devices`, inserts `device_tokens` (sha256
+only) with the address of whoever approved the login (`approved_by`), marks the
+auth code `USED`, and returns the plaintext bearer once. The CLI writes
+`~/.config/prosa/auth.json`.
 
 Tokens are revocable: `DevicesService.Revoke` sets
 `device_tokens.revoked_at`. The Connect interceptor rejects revoked
-tokens on every request.
+tokens on every request. When the server has `PROSA_OWNER_EMAILS`, it also
+rejects the tokens whose `approved_by` is not on that list, in any case of
+letters, and accepts them again when the address is back. An empty `approved_by`
+belongs to a login from before migration `0052`. Its token works until it is
+revoked.
 
 ### Interceptor
 
@@ -256,8 +268,8 @@ A Connect interceptor runs on every request:
 - If it starts with `App `, looks up `sha256(token)` in `app_tokens`,
   verifies the token is live, and permits analytics reports only.
 - If it starts with `Bearer `, looks up `sha256(token)` in
-  `device_tokens`, verifies not revoked, attaches a `(device_id, ...)`
-  context.
+  `device_tokens`, verifies that it is not revoked and that whoever approved it
+  is still an owner, attaches a `(device_id, ...)` context.
 - Otherwise rejects with `Unauthenticated`.
 
 Handlers read the context to decide who the caller is.
@@ -282,6 +294,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
 | `0051_copies_apart` | `storage_copies.apart` |
+| `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:

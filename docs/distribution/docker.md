@@ -116,34 +116,10 @@ pre-release.
 
 ## Running
 
-### As a server
+### As a server and a panel
 
-```sh
-docker run --rm \
-  -e PROSA_DB_URL=postgres://prosa:prosa@db:5432/prosa?sslmode=disable \
-  -e PROSA_STORAGE=file:///var/lib/prosa/raw \
-  -v prosa-raw:/var/lib/prosa/raw \
-  -e PROSA_ADMIN_TOKEN=changeme \
-  -e PROSA_PANEL_BASE_URL=https://panel.example.com \
-  -p 7070:7070 \
-  ghcr.io/c3-oss/prosa-server:latest
-```
-
-### As the panel
-
-```sh
-docker run --rm \
-  -e PROSA_PANEL_SERVER_URL=http://server:7070 \
-  -e PROSA_ADMIN_TOKEN=changeme \
-  -e PROSA_PANEL_OAUTH_GH_CLIENT_ID=... \
-  -e PROSA_PANEL_OAUTH_GH_SECRET=... \
-  -e PROSA_PANEL_COOKIE_KEY=$(openssl rand -hex 32) \
-  -e PROSA_PANEL_COOKIE_SECURE=true \
-  -e PROSA_OWNER_EMAILS=you@example.com \
-  -e PROSA_PANEL_PUBLIC_URL=https://panel.example.com \
-  -p 8080:8080 \
-  ghcr.io/c3-oss/prosa-panel:latest
-```
+[`../self-hosting.md`](../self-hosting.md#docker) has the commands: both containers on
+one Docker network, with HTTPS from a proxy in front.
 
 ### As the CLI
 

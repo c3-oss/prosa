@@ -444,7 +444,8 @@ The open session's conversation. Turns are grouped on the server by
   chip, and the rest folds into named blocks below. A turn taller than
   560 px opens short, with **Show the whole message**.
 - **The agent's turns** sit on the left, rendered as Markdown. Raw HTML in a
-  model's answer never reaches the page as markup.
+  model's answer never reaches the page as markup, and a picture is a link to
+  its address.
 - **[Tool calls](#tool-calls)** in a row form a group, and
   [subagents](#subagents-in-the-transcript) a card.
 - **Thinking** folds into a quiet "Processed" line.

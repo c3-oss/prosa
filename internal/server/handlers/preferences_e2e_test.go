@@ -25,7 +25,7 @@ func TestPreferencesConnectEndToEnd(t *testing.T) {
 		adminToken = "admin-token"
 		bearer     = "device-bearer"
 		deviceID   = "device-a"
-		owner      = "hi@caian.org"
+		owner      = "owner@example.com"
 	)
 	insertDeviceToken(t, ctx, pool, deviceID, bearer)
 

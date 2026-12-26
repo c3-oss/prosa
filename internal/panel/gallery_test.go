@@ -211,6 +211,7 @@ func TestTheGalleryIsOnlyForDevelopment(t *testing.T) {
 			require.NotContains(t, bar, `href="/design`, path)
 			framed := w.Code == http.StatusOK && strings.HasPrefix(path, "/design/window/")
 			require.Equal(t, map[bool]string{true: "SAMEORIGIN", false: "DENY"}[framed], w.Header().Get("X-Frame-Options"), path)
+			require.Contains(t, w.Header().Get("Content-Security-Policy"), "img-src 'self'", path)
 		}
 	}
 }
