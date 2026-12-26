@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -108,13 +110,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	if g.JSON {
-		enc := json.NewEncoder(os.Stdout)
-		for i := range hits {
-			if err := enc.Encode(hits[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return emitSearchJSON(os.Stdout, hits)
 	}
 
 	if len(hits) == 0 {
@@ -136,6 +132,33 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		HideDevice:   hideDevice,
 		HideProject:  hideProject,
 	})
+}
+
+// searchHitJSON is one line of `prosa search --json`: the session, and the turn that matched.
+type searchHitJSON struct {
+	Session    timelineSessionJSON `json:"session"`
+	TurnID     int64               `json:"turn_id"`
+	Role       string              `json:"role"`
+	Kind       string              `json:"kind"`
+	ToolName   string              `json:"tool_name,omitempty"`
+	Timestamp  time.Time           `json:"timestamp,omitzero"`
+	Snippet    string              `json:"snippet"`
+	MatchField string              `json:"match_field"`
+	Rank       float64             `json:"rank"`
+}
+
+func emitSearchJSON(w io.Writer, hits []store.SearchHit) error {
+	enc := json.NewEncoder(w)
+	for _, h := range hits {
+		if err := enc.Encode(searchHitJSON{
+			Session: timelineSessionPayload(h.Session),
+			TurnID:  h.TurnID, Role: h.Role, Kind: cmp.Or(h.Kind, session.KindMessage), ToolName: h.ToolName, Timestamp: h.TurnTS,
+			Snippet: h.Snippet, MatchField: h.MatchField, Rank: h.Rank,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // searchEmptyHint suggests the next-widest search; it skips `--all`
@@ -235,13 +258,7 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 	}
 	hits := remoteHitsToLocal(resp.Msg.Hits)
 	if g.JSON {
-		enc := json.NewEncoder(os.Stdout)
-		for i := range hits {
-			if err := enc.Encode(hits[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return emitSearchJSON(os.Stdout, hits)
 	}
 	if len(hits) == 0 {
 		if interactive {
@@ -275,38 +292,8 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 func remoteHitsToLocal(in []*prosav1.SearchHit) []store.SearchHit {
 	out := make([]store.SearchHit, 0, len(in))
 	for _, h := range in {
-		s := session.Session{
-			ID:             h.Session.Id,
-			Agent:          h.Session.Agent,
-			DeviceID:       h.Session.DeviceId,
-			StartedAt:      h.Session.StartedAt.AsTime(),
-			LastActivityAt: h.Session.LastActivityAt.AsTime(),
-			RawPath:        h.Session.RawUri,
-			RawHash:        h.Session.RawHash,
-			RawSize:        h.Session.RawSize,
-		}
-		if h.Session.ProjectPath != "" {
-			v := h.Session.ProjectPath
-			s.ProjectPath = &v
-		}
-		if h.Session.ProjectRemote != "" {
-			v := h.Session.ProjectRemote
-			s.ProjectRemote = &v
-		}
-		if h.Session.ProjectMarker != "" {
-			v := h.Session.ProjectMarker
-			s.ProjectMarker = &v
-		}
-		if h.Session.FirstPrompt != "" {
-			v := h.Session.FirstPrompt
-			s.FirstPrompt = &v
-		}
-		if h.Session.Model != "" {
-			v := h.Session.Model
-			s.Model = &v
-		}
 		hit := store.SearchHit{
-			Session:    s,
+			Session:    remoteSessionToLocal(h.Session),
 			Snippet:    h.Snippet,
 			Role:       h.Role,
 			TurnID:     h.TurnId,

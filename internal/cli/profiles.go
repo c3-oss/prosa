@@ -75,7 +75,7 @@ func newProfilesSetPathCmd() *cobra.Command {
 type profileRow struct {
 	Agent    string   `json:"agent"`
 	Name     string   `json:"profile"`
-	Base     string   `json:"base,omitempty"` // empty for the synthesized default
+	Path     string   `json:"path,omitempty"` // empty for the synthesized default
 	Roots    []string `json:"roots"`
 	Sessions int      `json:"sessions"`
 }
@@ -115,7 +115,7 @@ func runProfilesList(cmd *cobra.Command, _ []string) error {
 			rows = append(rows, profileRow{
 				Agent:    agent,
 				Name:     r.Name,
-				Base:     r.Path,
+				Path:     r.Path,
 				Roots:    r.Roots,
 				Sessions: counts[agent][r.Name],
 			})
@@ -132,6 +132,7 @@ func runProfilesList(cmd *cobra.Command, _ []string) error {
 			rows = append(rows, profileRow{
 				Agent:    agent,
 				Name:     name,
+				Roots:    []string{},
 				Sessions: counts[agent][name],
 			})
 		}

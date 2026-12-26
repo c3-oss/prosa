@@ -73,8 +73,10 @@ Three audiences, picked once per command and threaded through the renderer:
   headings. See [`../cli/rendering-contract.md`](../cli/rendering-contract.md).
 - **Plain** — `os.Stdout` is not a terminal. No ANSI, no day-header
   repeats, no spinners.
-- **JSON** (`--json`) — NDJSON, one record per line. Stable schema per
-  command; documented inline in the command's handler.
+- **JSON** (`--json`) — NDJSON, one record per line. The shapes are a promise to
+  users ([`../usage.md`](../usage.md#json-output)): fields may be added, and existing
+  ones keep their names and types. `internal/cli/json_output_test.go` holds one
+  golden test per command.
 
 Human-facing logs (project scoping hints, progress) always go to stderr.
 `stdout` carries only the command's primary result, so pipelines and

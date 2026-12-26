@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -263,13 +265,46 @@ func parseAnalyticsCount(v any) int64 {
 	return n
 }
 
-// emitAnalyticsJSON writes one JSON object per row with lowercased header keys.
-func emitAnalyticsJSON(w *os.File, r store.AnalyticsResult) error {
+// analyticsJSONNames has the columns whose name in the other commands is not
+// their header in lower case.
+var analyticsJSONNames = map[string]string{
+	"TOOL": "tool_name", "SESSION": "session_id", "STARTED": "started_at",
+	"TOTAL": "total_tokens", "INPUT": "input_tokens", "OUTPUT": "output_tokens", "CACHED": "cached_tokens",
+}
+
+// analyticsJSONValue gives the text of a cell its type. A number that is not known is null.
+func analyticsJSONValue(header, text string) (any, error) {
+	switch header {
+	case "STARTED":
+		t, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			// The server writes UTC without a zone.
+			t, err = time.Parse("2006-01-02 15:04", text)
+		}
+		return t, err
+	case "SESSIONS", "TURNS", "USES", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "PRICED_TOKENS",
+		"UNPRICED_TOKENS", "HOUR", "PARENTS", "CHILDREN", "MAX_FANOUT":
+		return strconv.ParseInt(text, 10, 64)
+	case "EST_COST_USD":
+		if text == "" {
+			return nil, nil
+		}
+		return strconv.ParseFloat(text, 64)
+	}
+	return text, nil
+}
+
+// emitAnalyticsJSON writes one JSON object per row.
+func emitAnalyticsJSON(w io.Writer, r store.AnalyticsResult) error {
 	enc := json.NewEncoder(w)
 	for _, row := range r.Rows {
 		obj := make(map[string]any, len(r.Headers))
 		for i, h := range r.Headers {
-			obj[strings.ToLower(h)] = row.Values[i]
+			value, err := analyticsJSONValue(h, fmt.Sprint(row.Values[i]))
+			if err != nil {
+				return fmt.Errorf("column %s: %w", h, err)
+			}
+			obj[cmp.Or(analyticsJSONNames[h], strings.ToLower(h))] = value
 		}
 		if err := enc.Encode(obj); err != nil {
 			return err

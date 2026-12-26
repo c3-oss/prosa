@@ -248,7 +248,7 @@ honor:
 | `--profile <name>` | | Match `sessions.profile` exactly (e.g. `default`, `work`). |
 | `--all` | | Drop the auto cwd-based project scoping. |
 | `--remote` | | Query the server instead of the local store. |
-| `--json` | | NDJSON output, one record per line. |
+| `--json` | | NDJSON output, one record per line. See [JSON output](#json-output). |
 | `--no-color` | | Suppress ANSI even on a TTY. |
 | `--help` | | Per-command help. |
 
@@ -274,12 +274,66 @@ prosa renders for three audiences:
   the full token palette and truncation rules.
 - **Plain** (when stdout is redirected) — no ANSI, no day grouping repeats,
   no spinners. Safe for cron, scripts, pagers.
-- **JSON** (`--json`) — NDJSON, one session/result per line, stable schema
-  per command.
+- **JSON** (`--json`) — see [JSON output](#json-output).
 
 Logs that aren't part of the command's primary output go to stderr —
 including project scope hints ("scoped to c3-oss/prosa · use --all for every
 project").
+
+## JSON output
+
+You can build on the output of `--json`. A later version may add fields; the fields
+that are there keep their names and types. Names are in snake_case, numbers are
+numbers, times are in RFC 3339, and the same thing has the same name in every
+command. A field can be missing when it has no value, and a cost that is not known is
+`null`.
+
+`prosa show` prints one object. The other commands print one object per line. Each
+example here is one of them, shortened with `…` and wrapped to fit:
+
+```text
+prosa --json
+{"id":"0197…","agent":"codex","device_id":"d41d…","project":"git@github.com:c3-oss/prosa.git",
+ "project_path":"/work/prosa","started_at":"2026-06-22T12:00:00Z","last_activity_at":"2026-06-22T12:30:00Z",
+ "first_prompt":"fix the build","model":"gpt-5-codex","raw_path":"…","raw_hash":"…","raw_size":42,
+ "usage":{"total_tokens":10,"input_tokens":7,"output_tokens":3,…},"profile":"default"}
+
+prosa search linker --json
+{"session":{"id":"0197…",…},"turn_id":3,"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z",
+ "snippet":"an error in the «linker»","match_field":"turn.content","rank":-1.5}
+
+prosa show 0197… --json
+{"session":{"id":"0197…",…},"tools":[{"tool_name":"Bash","uses":2}],
+ "turns":[{"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},…]}
+
+prosa analytics usage --json
+{"agent":"codex","sessions":2,"measured":1,"total_tokens":10,"input_tokens":7,"output_tokens":3,"cached_tokens":2,
+ "est_cost_usd":0.0125,"cost_status":"estimated","priced_tokens":10,"unpriced_tokens":0}
+
+prosa sync --json
+{"type":"session","phase":"local","agent":"codex","session_id":"0197…","status":"imported","push":"sent"}
+
+prosa prune --json
+{"type":"session","session_id":"0197…","agent":"codex","status":"pruned","reclaimed_bytes":42}
+
+prosa profiles list --json
+{"agent":"codex","profile":"work","path":"/home/me/.codex-work","roots":["/home/me/.codex-work/sessions"],"sessions":3}
+
+prosa profiles add codex work ~/.codex-work --json
+{"action":"add","agent":"codex","profile":"work","path":"/home/me/.codex-work"}
+
+prosa devices list --json
+{"id":"d41d…","friendly_name":"Laptop","hostname":"laptop","sessions":3,"revoked":false,
+ "fingerprinted_at":"2026-06-01T09:00:00Z","last_sync":"2026-06-22T12:31:00Z"}
+
+prosa schedule status --json
+{"status":"installed","installed":true,"unit":"…","interval":"15m0s"}
+```
+
+`session` in `search` and `show` is the object that the timeline prints. The fields
+of a report are its columns; the ID of a session is `session_id`, and `hour` counts
+from 0 to 23 in UTC. `prosa sync` and `prosa prune` end with a line whose `type` is
+`summary`.
 
 ## Environment variables
 
