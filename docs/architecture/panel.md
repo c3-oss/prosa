@@ -254,8 +254,9 @@ without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
 A search runs on the server, which puts the best matches first. It runs once per
-page. All matches come in one answer, so a push cannot move one while they are
-read. The filter menus wait up to two seconds for the index and then list what is in memory.
+page and reads all matches, a thousand at a time. When a push moves the matches between
+two of these reads, one that comes twice is listed once, and one that moves ahead of what
+was read is missing until the page is loaded again. The filter menus wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 
