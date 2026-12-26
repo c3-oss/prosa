@@ -659,3 +659,27 @@ func TestParsePatchNumbersLines(t *testing.T) {
 	require.Equal(t, diffLine{Kind: "+", New: "5", Text: "c"}, lines[3])
 	require.Equal(t, "6", lines[4].New)
 }
+
+func TestModeChangesAppearInReview(t *testing.T) {
+	for _, tc := range []struct {
+		old, new, word string
+	}{
+		{"100644", "100755", "is executable now"},
+		{"100755", "100644", "is no longer executable"},
+		{"100644", "120000", "is a link now"},
+		{"120000", "100644", "is a file now"},
+	} {
+		patch := "old mode " + tc.old + "\nnew mode " + tc.new + "\n"
+		views := newChangeViews(i18n.English, []*prosav1.RunChange{{Path: "script", Kind: "changed", Patch: patch}}, false)
+		require.Len(t, views, 1)
+		require.Equal(t, tc.word, views[0].Word)
+		require.True(t, views[0].Open)
+		require.Equal(t, []diffLine{{Kind: "@", Text: "Mode " + tc.old + " → " + tc.new}}, views[0].Lines)
+	}
+	withLines := "old mode 100644\nnew mode 100755\n@@ -1 +1 @@\n-one\n+two\n"
+	lines := parsePatch(i18n.English, withLines)
+	require.Len(t, lines, 3)
+	require.Equal(t, "Mode 100644 → 100755", lines[0].Text)
+	require.Equal(t, "one", lines[1].Text)
+	require.Equal(t, "two", lines[2].Text)
+}

@@ -243,7 +243,35 @@ func changeWord(l *i18n.Locale, c *prosav1.RunChange) string {
 	case "renamed":
 		return l.T("was {name} // the old name of a file", "name", c.OldPath)
 	}
-	return ""
+	oldMode, newMode, _ := modePatch(c.Patch)
+	switch {
+	case oldMode == "":
+		return ""
+	case newMode == "120000":
+		return l.T("is a link now // a file")
+	case oldMode == "120000":
+		return l.T("is a file now // a link")
+	case oldMode == "100644" && newMode == "100755":
+		return l.T("is executable now // a file")
+	case oldMode == "100755" && newMode == "100644":
+		return l.T("is no longer executable // a file")
+	default:
+		return l.T("mode changed // a file")
+	}
+}
+
+func modePatch(patch string) (oldMode, newMode, body string) {
+	old, rest, ok := strings.Cut(patch, "\n")
+	oldWords := strings.Fields(old)
+	if !ok || len(oldWords) != 3 || oldWords[0] != "old" || oldWords[1] != "mode" {
+		return "", "", patch
+	}
+	new, body, ok := strings.Cut(rest, "\n")
+	newWords := strings.Fields(new)
+	if !ok || len(newWords) != 3 || newWords[0] != "new" || newWords[1] != "mode" {
+		return "", "", patch
+	}
+	return oldWords[2], newWords[2], body
 }
 
 // newChangeViews opens the files by themselves, as long as they are short. At
@@ -265,13 +293,17 @@ func newChangeViews(l *i18n.Locale, in []*prosav1.RunChange, working bool) []cha
 }
 
 func parsePatch(l *i18n.Locale, patch string) []diffLine {
-	if patch == "" {
+	oldMode, newMode, patch := modePatch(patch)
+	if patch == "" && oldMode == "" {
 		return nil
 	}
 	var (
 		out        []diffLine
 		was, is, n int
 	)
+	if oldMode != "" {
+		out = append(out, diffLine{Kind: "@", Text: l.T("Mode {old} → {new}", "old", oldMode, "new", newMode)})
+	}
 	for line := range strings.Lines(patch) {
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
