@@ -322,7 +322,7 @@ message SearchRequest {
   string project_marker = 5;
   string agent = 6;
   string device_name = 7;
-  int32 limit = 8;
+  int32 limit = 8; // hits: 20 when it is 0, and never more than 200
   // device_names is the panel-side multi-select equivalent of
   // device_name. When non-empty, the server matches any device whose
   // id or friendly_name is in the list (device_name is ignored).

@@ -168,6 +168,14 @@ func TestListHasAMaximum(t *testing.T) {
 	got, total := list(&prosav1.ListRequest{Limit: math.MaxInt32, Until: timestamppb.New(at), AfterId: all[999]})
 	require.Equal(t, all[1000:], got)
 	require.EqualValues(t, 200, total)
+
+	for limit, want := range map[int32]int{0: 20, 200: 200, 500: 200} {
+		req := connect.NewRequest(&prosav1.SearchRequest{Query: "needle", Limit: limit, Since: timestamppb.New(at.Add(-time.Hour)), Until: timestamppb.New(at.Add(time.Hour))})
+		req.Header().Set("Authorization", "Admin admin-token")
+		resp, err := client.Search(ctx, req)
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Hits, want)
+	}
 }
 
 // A client that keeps the list asks for what changed since its last read.

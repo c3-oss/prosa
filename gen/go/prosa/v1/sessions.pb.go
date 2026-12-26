@@ -1486,7 +1486,7 @@ type SearchRequest struct {
 	ProjectMarker string                 `protobuf:"bytes,5,opt,name=project_marker,json=projectMarker,proto3" json:"project_marker,omitempty"`
 	Agent         string                 `protobuf:"bytes,6,opt,name=agent,proto3" json:"agent,omitempty"`
 	DeviceName    string                 `protobuf:"bytes,7,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"`
-	Limit         int32                  `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit         int32                  `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"` // hits: 20 when it is 0, and never more than 200
 	// device_names is the panel-side multi-select equivalent of
 	// device_name. When non-empty, the server matches any device whose
 	// id or friendly_name is in the list (device_name is ignored).

@@ -21,8 +21,10 @@ import (
 const syncOverlap = time.Minute
 
 const (
-	listDefaultLimit = 200
-	listMaxLimit     = 1000
+	listDefaultLimit   = 200
+	listMaxLimit       = 1000
+	searchDefaultLimit = 20
+	searchMaxLimit     = 200
 )
 
 func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1.ListRequest]) (*connect.Response[prosav1.ListResponse], error) {
@@ -373,9 +375,9 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	if req.Msg.Since == nil || req.Msg.Until == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("since", "until"))
 	}
-	limit := req.Msg.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 20
+	limit := min(req.Msg.Limit, searchMaxLimit)
+	if limit <= 0 {
+		limit = searchDefaultLimit
 	}
 
 	conds := []string{
