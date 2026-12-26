@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -69,7 +70,7 @@ func peekSessionID(path string) (string, error) {
 	return strings.TrimSuffix(filepath.Base(path), ".json"), nil
 }
 
-func parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
+func (i *Importer) parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
@@ -77,7 +78,7 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 
 	if id, env, ok := readEnvelopeID(data); ok {
 		sess, turns, tools, state, err := projectEnvelope(ctx, env)
-		if last := lastPrompt(path, id); last.After(sess.LastActivityAt) {
+		if last := i.lastPrompt(path, id); last.After(sess.LastActivityAt) {
 			sess.LastActivityAt = last
 		}
 		return sess, turns, tools, state, err
@@ -92,19 +93,30 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 
 // lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
 // later than the chat, which has no slash commands.
-func lastPrompt(chat, id string) time.Time {
-	var last time.Time
-	var rows []message
+func (i *Importer) lastPrompt(chat, id string) time.Time {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
-	if err != nil || json.Unmarshal(data, &rows) != nil {
-		return last
+	if err != nil {
+		return time.Time{}
+	}
+
+	// Chats in a project share one log. Reuse its index only for identical bytes.
+	i.logMu.Lock()
+	defer i.logMu.Unlock()
+	if bytes.Equal(data, i.logData) {
+		return i.lastPrompts[id]
+	}
+	i.logData = data
+	i.lastPrompts = make(map[string]time.Time)
+	var rows []message
+	if json.Unmarshal(data, &rows) != nil {
+		return time.Time{}
 	}
 	for _, r := range rows {
-		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && r.SessionID == id && ts.After(last) {
-			last = ts
+		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && ts.After(i.lastPrompts[r.SessionID]) {
+			i.lastPrompts[r.SessionID] = ts
 		}
 	}
-	return last
+	return i.lastPrompts[id]
 }
 
 func readEnvelopeID(data []byte) (string, envelope, bool) {
