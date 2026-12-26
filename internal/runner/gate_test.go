@@ -51,6 +51,23 @@ func TestLookingNeverRunsWhatCouldChangeSomething(t *testing.T) {
 	}
 }
 
+func TestLookingOnlyIgnoresWholeStderrRedirects(t *testing.T) {
+	dir := t.TempDir()
+	for _, line := range []string{
+		"echo ok 2>&1", "ls 2>/dev/null", "echo ok 2>&1; ls",
+		"echo ok 2>&1 | wc -c", "echo ok 2>/dev/null && ls",
+		`echo ' 2>&1-not-a-redirect'`,
+	} {
+		require.Equal(t, allow, judge(runs.Look, dir, bash(line)), line)
+	}
+	for _, line := range []string{
+		"echo ok 2>&1-intro.md", "ls missing 2>&1x", "ls 2>/dev/nullx",
+		"echo ok 2>&1.txt", "echo ok 2>/dev/null.out",
+	} {
+		require.Equal(t, refuse, judge(runs.Look, dir, bash(line)), line)
+	}
+}
+
 func TestAPatternInAFolderWithBrackets(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "[id]")
 	require.NoError(t, os.Mkdir(dir, 0o700))

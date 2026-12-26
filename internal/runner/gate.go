@@ -247,7 +247,7 @@ func leaves(path, dir string) bool {
 // simpleCommands splits a shell line at |, ;, && and ||. It gives up on
 // everything else that a shell would act on.
 func simpleCommands(line string) ([][]string, bool) {
-	line = strings.TrimSpace(strings.NewReplacer(" 2>/dev/null", " ", " 2>&1", " ").Replace(line))
+	line = strings.TrimSpace(line)
 	var (
 		out   [][]string
 		words []string
@@ -275,6 +275,21 @@ func simpleCommands(line string) ([][]string, bool) {
 		return true
 	}
 	for i := 0; i < len(line); i++ {
+		skipped := false
+		if !in {
+			for _, redirect := range []string{"2>/dev/null", "2>&1"} {
+				end := i + len(redirect)
+				if strings.HasPrefix(line[i:], redirect) &&
+					(end == len(line) || strings.ContainsRune(" \t|;&", rune(line[end]))) {
+					i = end - 1
+					skipped = true
+					break
+				}
+			}
+		}
+		if skipped {
+			continue
+		}
 		c := line[i]
 		switch c {
 		case ' ', '\t':
