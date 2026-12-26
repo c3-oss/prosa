@@ -229,9 +229,9 @@ func (sc *syncCounts) printSummaryTTY() {
 
 func (sc *syncCounts) earlierText() string {
 	if sc.earlier == 1 {
-		return "1 session is more complete in prosa than in the files of its agent"
+		return "1 file of an agent ends before the version of its session that prosa has"
 	}
-	return fmt.Sprintf("%d sessions are more complete in prosa than in the files of their agents", sc.earlier)
+	return fmt.Sprintf("%d files of agents end before the versions of their sessions that prosa has", sc.earlier)
 }
 
 func (sc *syncCounts) prunableText() string {
