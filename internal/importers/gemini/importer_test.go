@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -380,4 +381,22 @@ func TestImportEnvelopeSanitizesFirstPrompt(t *testing.T) {
 	s := sink.Sessions[dirtyID]
 	require.NotNil(t, s.FirstPrompt)
 	require.Equal(t, "now refactor sync", *s.FirstPrompt)
+}
+
+func TestWalkSkipsSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "logs.json"), 0o600))
+	require.NoError(t, os.Symlink("/dev/zero", filepath.Join(dir, "session-1.json")))
+	good := writeEnvelopeFixture(t, dir)
+	files, err := New().Walk(t.Context(), dir)
+	require.NoError(t, err)
+	require.Equal(t, []string{good}, files)
+}
+
+func TestScanLogStopsBetweenRecords(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	path := writeLiveFixture(t, t.TempDir())
+	_, err := scanLog(ctx, path, func(logHeader) { cancel() })
+	require.ErrorIs(t, err, context.Canceled)
 }

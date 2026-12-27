@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,7 +52,7 @@ type geminiTokens struct {
 
 // peekSessionID extracts the sessionId without fully parsing the messages.
 func peekSessionID(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := importerutil.ReadJSONFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -70,14 +69,14 @@ func peekSessionID(path string) (string, error) {
 }
 
 func parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	data, err := os.ReadFile(path)
+	data, err := importerutil.ReadJSONFile(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
 
 	if id, env, ok := readEnvelopeID(data); ok {
 		sess, turns, tools, state, err := projectEnvelope(ctx, env)
-		if last := lastPrompt(path, id); last.After(sess.LastActivityAt) {
+		if last := lastPrompt(ctx, path, id); last.After(sess.LastActivityAt) {
 			sess.LastActivityAt = last
 		}
 		return sess, turns, tools, state, err
@@ -92,17 +91,16 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 
 // lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
 // later than the chat, which has no slash commands.
-func lastPrompt(chat, id string) time.Time {
+func lastPrompt(ctx context.Context, chat, id string) time.Time {
 	var last time.Time
-	var rows []message
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
-	if err != nil || json.Unmarshal(data, &rows) != nil {
-		return last
-	}
-	for _, r := range rows {
+	path := filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json")
+	_, err := scanLog(ctx, path, func(r logHeader) {
 		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && r.SessionID == id && ts.After(last) {
 			last = ts
 		}
+	})
+	if err != nil {
+		return time.Time{}
 	}
 	return last
 }
@@ -207,19 +205,11 @@ func projectEnvelope(ctx context.Context, env envelope) (session.Session, []sess
 // liveSessionID is the session with the most records, and the first of them when
 // several have as many.
 func liveSessionID(rows []message) string {
-	count := map[string]int{}
+	var ids logIDs
 	for _, r := range rows {
-		if r.SessionID != "" {
-			count[r.SessionID]++
-		}
+		ids.add(r.SessionID)
 	}
-	best := ""
-	for _, r := range rows {
-		if count[r.SessionID] > count[best] {
-			best = r.SessionID
-		}
-	}
-	return best
+	return ids.best()
 }
 
 // projectLiveArray projects the records of liveSessionID. The legacy bundle never hits this path; live

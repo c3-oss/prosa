@@ -48,11 +48,14 @@ func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
 			return nil, err
 		}
 		for _, sess := range sessions {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if !sess.IsDir() || !sessionDirRE.MatchString(sess.Name()) {
 				continue
 			}
 			anchor := filepath.Join(projectDir, sess.Name(), "summary.json")
-			if _, err := os.Stat(anchor); err != nil {
+			if info, err := os.Stat(anchor); err != nil || !info.Mode().IsRegular() {
 				continue
 			}
 			out = append(out, anchor)

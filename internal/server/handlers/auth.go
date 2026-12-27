@@ -5,6 +5,9 @@ package handlers
 import (
 	"context"
 	"errors"
+	"net"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -19,10 +22,35 @@ import (
 type AuthHandler struct {
 	prosav1connect.UnimplementedAuthServiceHandler
 	Svc *auth.Service
+
+	mu        sync.Mutex
+	windowEnd time.Time
+	begins    map[string]int
 }
 
 func NewAuthHandler(svc *auth.Service) *AuthHandler {
 	return &AuthHandler{Svc: svc}
+}
+
+const beginsPerMinute = 30
+
+// Count the direct peer, never client-supplied forwarding headers or device names.
+func (h *AuthHandler) allowBegin(addr string, now time.Time) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !now.Before(h.windowEnd) {
+		h.windowEnd = now.Add(time.Minute)
+		h.begins = make(map[string]int)
+	}
+	if h.begins[host] >= beginsPerMinute || (h.begins[host] == 0 && len(h.begins) >= 10_000) {
+		return false
+	}
+	h.begins[host]++
+	return true
 }
 
 func (h *AuthHandler) BeginLogin(ctx context.Context, req *connect.Request[prosav1.BeginLoginRequest]) (*connect.Response[prosav1.BeginLoginResponse], error) {
@@ -31,9 +59,15 @@ func (h *AuthHandler) BeginLogin(ctx context.Context, req *connect.Request[prosa
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			missingFields("hostname", "device_fingerprint", "code_challenge", "redirect_uri", "client_state"))
 	}
+	if !h.allowBegin(req.Peer().Addr, time.Now()) {
+		return nil, connect.NewError(connect.CodeResourceExhausted, auth.ErrTooManyLogins)
+	}
 	res, err := h.Svc.Begin(ctx,
 		req.Msg.Hostname, req.Msg.DeviceFingerprint,
 		req.Msg.CodeChallenge, req.Msg.RedirectUri, req.Msg.ClientState)
+	if errors.Is(err, auth.ErrTooManyLogins) {
+		return nil, connect.NewError(connect.CodeResourceExhausted, err)
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}

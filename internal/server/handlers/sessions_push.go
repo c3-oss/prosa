@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -647,17 +648,21 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	); err != nil {
 		return fmt.Errorf("clear session_kinds: %w", err)
 	}
+	var known []string
 	for _, k := range kinds {
-		if k == sessionkind.KindOrchestrator {
-			continue
+		switch k {
+		case sessionkind.KindGoal, sessionkind.KindWorkflow, sessionkind.KindRalphLoop:
+			if !slices.Contains(known, k) {
+				known = append(known, k)
+			}
 		}
-		if _, err := tx.Exec(
-			ctx,
-			`INSERT INTO session_kinds(session_id, kind) VALUES ($1, $2)
-			 ON CONFLICT (session_id, kind) DO NOTHING`,
-			sessionID, pgText(k),
+	}
+	if len(known) > 0 {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO session_kinds(session_id, kind) SELECT $1, unnest($2::text[])`,
+			sessionID, known,
 		); err != nil {
-			return fmt.Errorf("insert session_kinds(%s,%s): %w", sessionID, k, err)
+			return fmt.Errorf("insert session_kinds: %w", err)
 		}
 	}
 	return nil
@@ -768,29 +773,29 @@ func replaceTurns(ctx context.Context, tx pgx.Tx, sessionID string, turns []*pro
 	); err != nil {
 		return fmt.Errorf("clear turns: %w", err)
 	}
-	rows := make([][]any, 0, len(turns))
-	for _, t := range turns {
+	if len(turns) == 0 {
+		return nil
+	}
+	rows := pgx.CopyFromSlice(len(turns), func(i int) ([]any, error) {
+		t := turns[i]
 		kind := t.Kind
 		if kind == "" {
 			kind = session.KindMessage
 		}
-		rows = append(rows, []any{
+		return []any{
 			sessionID,
 			pgText(t.Role),
 			pgText(t.Content),
 			tsToTime(t.Ts),
 			pgText(kind),
 			nullIfEmpty(t.ToolName),
-		})
-	}
-	if len(rows) == 0 {
-		return nil
-	}
+		}, nil
+	})
 	if _, err := tx.CopyFrom(
 		ctx,
 		pgx.Identifier{"turns"},
 		[]string{"session_id", "role", "content", "ts", "kind", "tool_name"},
-		pgx.CopyFromRows(rows),
+		rows,
 	); err != nil {
 		return fmt.Errorf("copy turns: %w", err)
 	}

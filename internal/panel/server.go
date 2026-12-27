@@ -165,9 +165,8 @@ func (p *Panel) Serve(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:    p.cfg.ListenAddr,
 		Handler: p.securityHeaders(p.mux),
-		// ReadHeaderTimeout blocks slowloris-style slow-header attacks.
-		// No ReadTimeout/WriteTimeout: /events proxies a long-lived SSE
-		// stream, so bounding the write side would cut it off.
+		// Leave writes unbounded for the long-lived /events stream.
+		ReadTimeout:       30 * time.Second,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
@@ -209,7 +208,7 @@ func (p *Panel) routes() {
 
 	p.mux.HandleFunc("/login", p.handleLogin)
 	p.mux.HandleFunc("/oauth/github/callback", p.handleGitHubCallback)
-	p.mux.HandleFunc("/logout", p.csrfProtected(p.handleLogout))
+	p.mux.HandleFunc("/logout", p.requireSession(p.csrfProtected(p.handleLogout)))
 	if p.cfg.DevLoginEmail != "" {
 		slog.Warn("dev-login enabled — DO NOT use in production",
 			"email", p.cfg.DevLoginEmail)

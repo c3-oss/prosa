@@ -372,3 +372,17 @@ func randomHex(t *testing.T, n int) string {
 	require.NoError(t, err)
 	return hex.EncodeToString(b)
 }
+
+func TestBeginPreservesLivePendingRequestsAtCapacity(t *testing.T) {
+	svc, ctx := newPostgresService(t)
+	_, err := svc.Pool.Exec(ctx, `
+        INSERT INTO auth_codes(request_id, code_challenge, redirect_uri, client_state, hostname, fingerprint, state, expires_at)
+        SELECT 'waiting' || i, 'ch', 'http://127.0.0.1:1/callback', 'state', 'host', 'fp', 'PENDING', now() + interval '30 seconds'
+        FROM generate_series(1, $1::int) i`, maxWaiting)
+	require.NoError(t, err)
+	_, err = svc.Begin(ctx, "other", "fp", "ch", "http://127.0.0.1:1/callback", "state")
+	require.ErrorIs(t, err, ErrTooManyLogins)
+	var n int
+	require.NoError(t, svc.Pool.QueryRow(ctx, `SELECT count(*) FROM auth_codes WHERE request_id LIKE 'waiting%'`).Scan(&n))
+	require.Equal(t, maxWaiting, n)
+}

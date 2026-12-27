@@ -234,9 +234,12 @@ The server inserts an `auth_codes` row (`PENDING`, 15-minute expiry) and
 returns `authorize_url` (panel `/cli/authorize?request_id=...`).
 
 Anybody who can reach the server may call `BeginLogin`, so what it stores is
-bounded. A field has at most 255 bytes. Each call deletes the rows that expired
-more than an hour ago, and the oldest `PENDING` ones when there are more than
-10,000.
+bounded. A field has at most 255 bytes. Each server accepts up to 30 attempts per
+minute from one peer IP. The database admits at most 10,000 pending requests
+across servers. When all slots are in use, a new login receives
+`resource_exhausted` and existing requests remain available until expiry.
+Admission removes rows that expired more than an hour ago and the oldest
+expired pending rows above the cap.
 
 The CLI opens that URL (auto-open with print fallback) and listens on
 127.0.0.1 for the redirect. After you sign into the panel (if needed) and

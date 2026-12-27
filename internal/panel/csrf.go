@@ -10,10 +10,32 @@ import (
 	"strings"
 )
 
+const maxFormBytes = 1 << 20
+
 const loginCSRFName = "prosa_panel_login_csrf"
 
 func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if r.Method == http.MethodPost {
+			if r.ContentLength > maxFormBytes {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			// Parse both form encodings explicitly. FormValue ignores read errors.
+			err := r.ParseForm()
+			if err == nil {
+				err = r.ParseMultipartForm(maxFormBytes)
+			}
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			if err != nil && !errors.Is(err, http.ErrNotMultipart) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		}
 		if r.Method == http.MethodPost && !p.validCSRF(r) {
 			if _, ok := p.cookie.FromRequest(r); !ok {
 				p.loginPage(w, r, http.StatusForbidden, "expired", "")

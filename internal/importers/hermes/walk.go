@@ -36,7 +36,7 @@ func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
 
 	// The sibling state.db sits one directory up from the sessions/ root.
 	stateDB := filepath.Join(filepath.Dir(root), "state.db")
-	if info, err := os.Stat(stateDB); err == nil && !info.IsDir() {
+	if info, err := os.Stat(stateDB); err == nil && info.Mode().IsRegular() {
 		out = append(out, stateDB)
 	}
 
