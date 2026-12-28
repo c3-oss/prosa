@@ -172,7 +172,7 @@ func TestGroupTurnsInsertsDividerOnLongGap(t *testing.T) {
 		{Role: "user", Ts: base},
 		{Role: "assistant", Ts: base.Add(2 * time.Second)},
 		// 2-minute gap → divider expected.
-		{Role: "user", Ts: base.Add(2 * time.Minute)},
+		{Role: "assistant", Ts: base.Add(2 * time.Minute)},
 		{Role: "assistant", Ts: base.Add(2*time.Minute + 5*time.Second)},
 	}
 	got := GroupTurns(i18n.English, in)
@@ -180,7 +180,7 @@ func TestGroupTurnsInsertsDividerOnLongGap(t *testing.T) {
 	require.Equal(t, "single", got[0].Kind)
 	require.Equal(t, "single", got[1].Kind)
 	require.Equal(t, "divider", got[2].Kind)
-	require.Contains(t, got[2].Summary, "Worked for")
+	require.Equal(t, "Worked for 1m 58s", got[2].Summary)
 	require.Equal(t, "single", got[3].Kind)
 	require.Equal(t, "single", got[4].Kind)
 }
@@ -217,7 +217,7 @@ func TestGroupTurnsDividerSitsAfterPendingGroups(t *testing.T) {
 		{Role: "tool", ToolName: "Read", Ts: base.Add(time.Second)},
 		// 90s gap → divider must appear AFTER the tool-group, not
 		// inside it.
-		{Role: "user", Ts: base.Add(90 * time.Second)},
+		{Role: "assistant", Ts: base.Add(90 * time.Second)},
 	}
 	got := GroupTurns(i18n.English, in)
 	require.Len(t, got, 3)
@@ -226,17 +226,25 @@ func TestGroupTurnsDividerSitsAfterPendingGroups(t *testing.T) {
 	require.Equal(t, "single", got[2].Kind)
 }
 
-func TestGroupTurnsPreservesOrderWithinTools(t *testing.T) {
-	in := []Turn{
-		{Role: "tool", ToolName: "Read", Body: "a"},
-		{Role: "tool", ToolName: "Read", Body: "b"},
-		{Role: "tool", ToolName: "Read", Body: "c"},
+func TestGroupTurnsTellsWorkFromWaitingForThePerson(t *testing.T) {
+	base := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
+	after := func(gap time.Duration, next Turn) string {
+		next.Ts = base.Add(gap)
+		for _, g := range GroupTurns(i18n.English, []Turn{{Role: "assistant", Ts: base}, next}) {
+			if g.Kind == "divider" {
+				return g.Summary
+			}
+		}
+		return ""
 	}
-	got := GroupTurns(i18n.English, in)
-	require.Len(t, got, 1)
-	require.Equal(t, "a", string(got[0].Tools[0].Body))
-	require.Equal(t, "b", string(got[0].Tools[1].Body))
-	require.Equal(t, "c", string(got[0].Tools[2].Body))
+	person := Turn{Role: "user"}
+	require.Empty(t, after(9*time.Minute, person))
+	require.Equal(t, "3h 5m later", after(3*time.Hour+5*time.Minute, person))
+	require.Equal(t, "3h 5m later", after(3*time.Hour+5*time.Minute, Turn{Role: "tool", Tool: &ToolCall{Kind: ToolAsk}}), "the answer to a question")
+	require.Empty(t, after(time.Minute, Turn{Role: "tool", ToolName: "ExitPlanMode", Tool: &ToolCall{Kind: ToolPlan}}))
+	require.Equal(t, "2h later", after(2*time.Hour, Turn{Role: "user", Notice: &Notice{WithPrompt: true}}))
+	require.Equal(t, "Worked for 2h", after(2*time.Hour, Turn{Role: "user", Notice: &Notice{}}), "background work that ended")
+	require.Equal(t, "Worked for 40s", after(40*time.Second, Turn{Role: "tool", Tool: &ToolCall{Kind: ToolRun}}))
 }
 
 func TestGroupTurnsFoldsNotices(t *testing.T) {
@@ -250,4 +258,17 @@ func TestGroupTurnsFoldsNotices(t *testing.T) {
 	require.Equal(t, "4 automatic messages", got[3].Summary)
 	require.False(t, got[3].Open)
 	require.Equal(t, "single", got[4].Kind)
+}
+
+func TestGroupTurnsPreservesOrderWithinTools(t *testing.T) {
+	in := []Turn{
+		{Role: "tool", ToolName: "Read", Body: "a"},
+		{Role: "tool", ToolName: "Read", Body: "b"},
+		{Role: "tool", ToolName: "Read", Body: "c"},
+	}
+	got := GroupTurns(i18n.English, in)
+	require.Len(t, got, 1)
+	require.Equal(t, "a", string(got[0].Tools[0].Body))
+	require.Equal(t, "b", string(got[0].Tools[1].Body))
+	require.Equal(t, "c", string(got[0].Tools[2].Body))
 }

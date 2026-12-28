@@ -453,8 +453,9 @@ The open session's conversation. Turns are grouped on the server by
 - **[Tool calls](#tool-calls)** in a row form a group, and
   [subagents](#subagents-in-the-transcript) a card.
 - **Thinking** folds into a quiet "Processed" line.
-- Between turns more than 30 seconds apart, a divider says how long the work
-  took.
+- A divider says how long the agent worked, from 30 seconds on. The time before
+  your own message, or before your answer to the agent, is yours: from 10
+  minutes on the divider says "3h 15m later".
 - The row above a message folds it, and **Collapse all** folds every one.
 
 All of it runs on a fixed number of delegated listeners in `transcript.js`,

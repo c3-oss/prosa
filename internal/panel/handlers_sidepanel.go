@@ -111,6 +111,11 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		TurnGroups: groupTurns(l, turns),
 		OlderCount: offset,
 	}
+	if len(turns) > 0 && end < int64(len(read)) {
+		if d, ok := render.Divider(l, read[end-1], read[end]); ok {
+			data.TurnGroups = append(data.TurnGroups, d)
+		}
+	}
 	if offset > 0 {
 		data.OlderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", sid, offset)
 	}
