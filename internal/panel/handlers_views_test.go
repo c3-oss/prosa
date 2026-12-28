@@ -428,3 +428,9 @@ func TestSessionsOfOnePlaceDoNotSortByProject(t *testing.T) {
 	require.Contains(t, folder, `<a class="line-place" href=`, "a folder can hold several")
 	require.NotContains(t, folder, "is-one-place")
 }
+
+func TestACommandHasOneSlash(t *testing.T) {
+	t.Parallel()
+	got := buildDisplayTurns(en, []*prosav1.Turn{{Role: "user", Content: "<command-name>/model</command-name>\n<command-args>opus</command-args>"}}, "")
+	require.Equal(t, "model", got[0].UserExtras.Command, "the page writes the slash")
+}

@@ -491,7 +491,7 @@ func userExtrasFromParsed(p sessiontext.UserMessage) *render.UserExtras {
 		return nil
 	}
 	return &render.UserExtras{
-		Command:                 p.Command,
+		Command:                 strings.TrimPrefix(p.Command, "/"),
 		CommandArgs:             p.CommandArgs,
 		CommandMessage:          p.CommandMessage,
 		Reminders:               p.Reminders,
