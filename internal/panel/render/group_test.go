@@ -238,3 +238,16 @@ func TestGroupTurnsPreservesOrderWithinTools(t *testing.T) {
 	require.Equal(t, "b", string(got[0].Tools[1].Body))
 	require.Equal(t, "c", string(got[0].Tools[2].Body))
 }
+
+func TestGroupTurnsFoldsNotices(t *testing.T) {
+	notice := Turn{Role: "user", Notice: &Notice{Name: "Subagent"}}
+	got := GroupTurns(i18n.English, []Turn{{Role: "tool", ToolName: "Read"}, notice, notice, {Role: "assistant"}, notice, notice, notice, notice, {Role: "user"}})
+	require.Len(t, got, 5)
+	require.Equal(t, "notice-group", got[1].Kind)
+	require.Len(t, got[1].Tools, 2)
+	require.True(t, got[1].Open)
+	require.Equal(t, "notice-group", got[3].Kind)
+	require.Equal(t, "4 automatic messages", got[3].Summary)
+	require.False(t, got[3].Open)
+	require.Equal(t, "single", got[4].Kind)
+}

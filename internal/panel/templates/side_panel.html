@@ -196,6 +196,18 @@
                 {{range .Tools}}{{template "tool-entry" .}}{{end}}
               </div>
             </div>
+          {{else if eq .Kind "notice-group"}}
+            <div class="tool-group{{if .Open}} is-short{{end}}">
+              {{if not .Open}}
+                <button type="button" class="tool-group-summary" aria-expanded="false">
+                  <span class="tool-group-caret" aria-hidden="true">{{template "i-chevron"}}</span>
+                  <span class="tool-group-label">{{.Summary}}</span>
+                </button>
+              {{end}}
+              <div class="tool-group-entries"{{if not .Open}} hidden{{end}}>
+                {{range .Tools}}{{template "notice-entry" .}}{{end}}
+              </div>
+            </div>
           {{else if eq .Kind "divider"}}
             <div class="time-divider" role="separator" aria-label="{{.Summary}}">
               <span>{{.Summary}}</span>
@@ -233,6 +245,30 @@
   </summary>
   <div class="tool-entry-body">{{.Body}}</div>
 </details>
+{{end}}
+
+{{/* notice-entry is a message that nobody typed; it opens to its text, if it
+     has more than the line says. Dot is a render.Turn. */}}
+{{define "notice-entry"}}
+{{if .Body}}
+<details class="tool-entry notice-entry">
+  <summary class="tool-entry-summary">{{template "notice-line" .}}</summary>
+  <div class="tool-entry-body{{if .Notice.Written}} spawn-report{{end}}">{{.Body}}</div>
+  {{template "json-source" .Source}}
+</details>
+{{else}}
+<div class="tool-entry notice-entry"><div class="tool-entry-summary">{{template "notice-line" .}}</div></div>
+{{end}}
+{{end}}
+
+{{define "notice-line"}}
+{{with .Notice}}
+  {{template "tool-icon" .Icon}}
+  <span class="tool-entry-name">{{.Name}}</span>
+  {{if .Detail}}<span class="tool-entry-detail" title="{{.Detail}}">{{.Detail}}</span>{{end}}
+  {{if .Failed}}<span class="tag is-bad">{{.Failed}}</span>{{else if .Note}}<small>{{.Note}}</small>{{end}}
+{{end}}
+{{if not .Ts.IsZero}}<time class="tool-entry-time">{{clockSeconds .Ts}}</time>{{end}}
 {{end}}
 
 {{/* json-source has the document that an answer was drawn from. Dot is its text. */}}

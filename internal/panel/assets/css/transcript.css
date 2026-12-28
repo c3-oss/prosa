@@ -319,6 +319,22 @@
   padding: 0 12px 10px;
 }
 
+/* A question of the agent above your answer to it */
+.bubble-user .asked {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.bubble-user .answered {
+  display: block;
+}
+
+.bubble-user .answered + .asked {
+  margin-top: 14px;
+}
+
 /* Boilerplate that came with your message */
 .user-extras {
   display: flex;
@@ -539,7 +555,73 @@
 }
 
 .tool-entry-time {
+  flex: none;
   margin-left: auto;
+  white-space: nowrap;
+}
+
+/* A message that nobody typed. Without more to say it does not open. */
+.notice-entry .tool-entry-name {
+  max-width: none;
+}
+
+/* Nothing opens to the rest of a line that has no more to say. */
+div.notice-entry .tool-entry-detail,
+.notice-entry[open] .tool-entry-detail {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.notice-entry .json-source {
+  padding-left: 38px;
+}
+
+div.notice-entry > .tool-entry-summary {
+  cursor: default;
+}
+
+div.notice-entry > .tool-entry-summary:hover {
+  background: none;
+}
+
+.notice-entry .spawn-report {
+  max-height: none;
+  padding: 4px 16px 14px 38px;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: normal;
+}
+
+.notice-entry .spawn-report pre {
+  background: var(--bg-elev-1);
+}
+
+.tool-group-entries:has(> .notice-entry) {
+  container: notices / inline-size;
+}
+
+@container notices (max-width: 560px) {
+  .notice-entry .tool-entry-summary {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto auto;
+    row-gap: 0;
+  }
+
+  .notice-entry .tool-entry-name {
+    white-space: normal;
+  }
+
+  .notice-entry .tool-entry-detail {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    white-space: normal;
+  }
+
+  .notice-entry .tool-entry-time {
+    grid-row: 1;
+    grid-column: 4;
+  }
 }
 
 /* Subagents: a card in the project's color, on the agent's side. */

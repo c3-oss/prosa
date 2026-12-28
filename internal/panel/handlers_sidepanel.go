@@ -431,7 +431,7 @@ func sessionDurationLabel(l *i18n.Locale, s *prosav1.Session) string {
 // buildDisplayTurns converts the connect Turn slice into the panel's
 // render-ready render.Turn slice. Assistant content is rendered as
 // markdown, or as fields when it is JSON; user and tool content is escaped
-// plain text with newlines preserved.
+// plain text with newlines preserved, and what nobody typed becomes a notice.
 // ANSI escapes and control characters are stripped first
 // so terminal-leaked output stays readable.
 //
@@ -465,6 +465,18 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 				dt.Body, dt.Source = render.Answer(l, text)
 			}
 		case "user":
+			if n, ok := sessiontext.ParseNotice(t.Content); ok {
+				describeNotice(l, &dt, n)
+				break
+			}
+			if answers, ok := questionReplies(t.Content); ok {
+				dt.Body = answers
+				break
+			}
+			// Boilerplate (system-reminders, slash command wrappers,
+			// env_context, …) gets peeled off so the bubble body shows
+			// just the human-authored prompt; the wrappers attach as
+			// UserExtras for the template to surface as chips/details.
 			parsed := sessiontext.ParseUserMessage(t.Content)
 			dt.Body = render.PlainText(parsed.Body)
 			dt.UserExtras = userExtrasFromParsed(parsed)
