@@ -26,6 +26,7 @@ type Turn struct {
 	ToolName   string
 	Ts         time.Time
 	Body       template.HTML
+	Source     string // the JSON that Body was made of
 	UserExtras *UserExtras
 	Tool       *ToolCall // set on tool turns
 }

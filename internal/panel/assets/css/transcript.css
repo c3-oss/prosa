@@ -235,6 +235,90 @@
   border-top: 1px solid var(--divider);
 }
 
+/* An answer written as JSON: how it stands, then its fields in their order. */
+.answer > :last-child,
+.answer-cards > li > :last-child {
+  margin-bottom: 0;
+}
+
+.answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin: 0 0 0.6em;
+}
+
+.answer-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0 0 0.75em;
+}
+
+.answer-facts dt {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.answer-facts dd {
+  margin: 0;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer h4 {
+  margin: 0.9em 0 0.2em;
+  font-size: var(--text-sm);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer > section:first-child > h4,
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards > li > section:first-child > h4 {
+  margin-top: 0;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards h4 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.answer section > :is(p, ul, pre) {
+  margin: 0 0 0.5em;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards {
+  display: grid;
+  gap: 6px;
+  margin: 0.3em 0 0.75em;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards > li {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-box);
+  background: var(--bg-elev-1);
+}
+
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards .answer-cards > li,
+:is(.bubble-assistant .bubble-body, .spawn-report) .answer-cards pre {
+  background: var(--bg-elev-2);
+}
+
+.bubble.is-collapsed .json-source {
+  display: none;
+}
+
+.json-source summary {
+  width: fit-content;
+}
+
+.tool-entry .json-source {
+  padding: 0 12px 10px;
+}
+
 /* Boilerplate that came with your message */
 .user-extras {
   display: flex;

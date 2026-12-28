@@ -445,7 +445,8 @@ The open session's conversation. Turns are grouped on the server by
   560 px opens short, with **Show the whole message**.
 - **The agent's turns** sit on the left, rendered as Markdown. Raw HTML in a
   model's answer never reaches the page as markup, and a picture is a link to
-  its address.
+  its address. An answer that is one JSON document reads as
+  [fields](#answers-in-json).
 - **[Tool calls](#tool-calls)** in a row form a group, and
   [subagents](#subagents-in-the-transcript) a card.
 - **Thinking** folds into a quiet "Processed" line.
@@ -471,6 +472,22 @@ kind gives the icon and its color.
 - Up to three calls in a row stand open. A longer run folds into its counts,
   such as "11 edits, 5 commands, 1 read", with a tick per call in the color of
   its kind. A failed call has a taller red tick.
+
+### Answers in JSON
+
+`render.Answer` draws a message that is one JSON object, or a list of them, with
+or without a code fence around it. Reports of subagents get the same.
+
+- A verdict, status or severity leads as a tag, red when it means trouble, then
+  the name and `file:line`.
+- Short values stand side by side under their names. Long text is Markdown under
+  a heading. A list of objects becomes cards. The first 20 show, and the rest
+  on demand.
+- The order is the one of the document. `risk_level` reads "Risk level", in the
+  language of the agent. Empty text and `null` are left out.
+- **Original JSON** below the message has the whole document, indented.
+- Text with JSON in the middle, a document that was cut and one with more than
+  4,000 values or 32 levels are Markdown.
 
 ### Subagents in the transcript
 

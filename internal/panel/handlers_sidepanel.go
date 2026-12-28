@@ -430,8 +430,9 @@ func sessionDurationLabel(l *i18n.Locale, s *prosav1.Session) string {
 
 // buildDisplayTurns converts the connect Turn slice into the panel's
 // render-ready render.Turn slice. Assistant content is rendered as
-// markdown; user and tool content is escaped plain text with newlines
-// preserved. ANSI escapes and control characters are stripped first
+// markdown, or as fields when it is JSON; user and tool content is escaped
+// plain text with newlines preserved.
+// ANSI escapes and control characters are stripped first
 // so terminal-leaked output stays readable.
 //
 // Returning fresh render.Turn structs means we never share the
@@ -458,12 +459,12 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 		}
 		switch t.Role {
 		case "assistant":
-			dt.Body = render.Markdown(sessiontext.SanitizeForDisplay(t.Content))
+			if text := sessiontext.SanitizeForDisplay(t.Content); t.Kind == "thinking" {
+				dt.Body = render.Markdown(text)
+			} else {
+				dt.Body, dt.Source = render.Answer(l, text)
+			}
 		case "user":
-			// Boilerplate (system-reminders, slash command wrappers,
-			// env_context, …) gets peeled off so the bubble body shows
-			// just the human-authored prompt; the wrappers attach as
-			// UserExtras for the template to surface as chips/details.
 			parsed := sessiontext.ParseUserMessage(t.Content)
 			dt.Body = render.PlainText(parsed.Body)
 			dt.UserExtras = userExtrasFromParsed(parsed)
@@ -473,7 +474,7 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 			if t.Role == "tool" {
 				dt.Tool = describeTool(l, t.ToolName, text, root)
 				if a := dt.Tool.Agent; a != nil && a.Report {
-					dt.Body = render.Markdown(agentReport(text))
+					dt.Body, dt.Source = render.Answer(l, agentReport(text))
 				}
 			}
 		}
