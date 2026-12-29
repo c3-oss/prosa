@@ -111,6 +111,11 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		TurnGroups: groupTurns(l, turns),
 		OlderCount: offset,
 	}
+	if len(turns) > 0 && end < int64(len(read)) {
+		if d, ok := render.Divider(l, read[end-1], read[end]); ok {
+			data.TurnGroups = append(data.TurnGroups, d)
+		}
+	}
 	if offset > 0 {
 		data.OlderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", sid, offset)
 	}
@@ -430,8 +435,9 @@ func sessionDurationLabel(l *i18n.Locale, s *prosav1.Session) string {
 
 // buildDisplayTurns converts the connect Turn slice into the panel's
 // render-ready render.Turn slice. Assistant content is rendered as
-// markdown; user and tool content is escaped plain text with newlines
-// preserved. ANSI escapes and control characters are stripped first
+// markdown, or as fields when it is JSON; user and tool content is escaped
+// plain text with newlines preserved, and what nobody typed becomes a notice.
+// ANSI escapes and control characters are stripped first
 // so terminal-leaked output stays readable.
 //
 // Returning fresh render.Turn structs means we never share the
@@ -458,8 +464,20 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 		}
 		switch t.Role {
 		case "assistant":
-			dt.Body = render.Markdown(sessiontext.SanitizeForDisplay(t.Content))
+			if text := sessiontext.SanitizeForDisplay(t.Content); t.Kind == "thinking" {
+				dt.Body = render.Markdown(text)
+			} else {
+				dt.Body, dt.Source = render.Answer(l, text)
+			}
 		case "user":
+			if n, ok := sessiontext.ParseNotice(t.Content); ok {
+				describeNotice(l, &dt, n)
+				break
+			}
+			if answers, ok := questionReplies(t.Content); ok {
+				dt.Body = answers
+				break
+			}
 			// Boilerplate (system-reminders, slash command wrappers,
 			// env_context, …) gets peeled off so the bubble body shows
 			// just the human-authored prompt; the wrappers attach as
@@ -473,7 +491,7 @@ func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render
 			if t.Role == "tool" {
 				dt.Tool = describeTool(l, t.ToolName, text, root)
 				if a := dt.Tool.Agent; a != nil && a.Report {
-					dt.Body = render.Markdown(agentReport(text))
+					dt.Body, dt.Source = render.Answer(l, agentReport(text))
 				}
 			}
 		}
@@ -491,7 +509,7 @@ func userExtrasFromParsed(p sessiontext.UserMessage) *render.UserExtras {
 		return nil
 	}
 	return &render.UserExtras{
-		Command:                 p.Command,
+		Command:                 strings.TrimPrefix(p.Command, "/"),
 		CommandArgs:             p.CommandArgs,
 		CommandMessage:          p.CommandMessage,
 		Reminders:               p.Reminders,

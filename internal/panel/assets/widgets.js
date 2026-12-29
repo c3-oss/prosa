@@ -142,10 +142,14 @@
     return first;
   }
 
-  // Shows the rest of the list that el is folded away in.
+  // Shows the rest of every list that el is folded away in.
   window.revealInList = el => {
-    const button = el.closest('[hidden]')?.closest('ol, ul, table')?.nextElementSibling;
-    if (button?.matches('.show-more')) unfold(button);
+    for (let away = el.closest('[hidden]'); away; away = el.closest('[hidden]')) {
+      const button = away.closest('ol, ul, table')?.nextElementSibling;
+      if (!button?.matches('.show-more')) return;
+      unfold(button);
+      if (away.hidden) return;
+    }
   };
 
   document.addEventListener('click', ev => {

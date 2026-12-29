@@ -26,8 +26,20 @@ type Turn struct {
 	ToolName   string
 	Ts         time.Time
 	Body       template.HTML
+	Source     string // the JSON that Body was made of
 	UserExtras *UserExtras
 	Tool       *ToolCall // set on tool turns
+	Notice     *Notice   // set on user turns that nobody typed
+}
+
+// Notice is a message that a tool wrote by itself, as a line. Body is what it
+// opens to.
+type Notice struct {
+	Icon, Name, Detail string
+	Note               string // "finished"
+	Failed             string // "exit 1"
+	Written            bool   // Body is formatted text
+	WithPrompt         bool   // it came along with something the person sent
 }
 
 // UserExtras mirrors the renderable parts of sessiontext.UserMessage
@@ -71,9 +83,11 @@ func (e *UserExtras) HasDetails() bool {
 //     each started a subagent.
 //   - Kind == "thinking-group"  → Tools and Summary set, collapsible
 //     run of consecutive thinking turns.
-//   - Kind == "divider"         → Summary holds a "Worked for …"
-//     label inserted between turns separated by a meaningful time
-//     gap (see DividerThreshold).
+//   - Kind == "notice-group"    → Tools and Summary set, a run of messages
+//     that nobody typed.
+//   - Kind == "divider"         → Summary says how long the agent worked
+//     (see DividerThreshold), or how long the person was away (see
+//     pauseThreshold).
 type TurnGroup struct {
 	Kind    string
 	Turn    Turn
@@ -85,30 +99,53 @@ type TurnGroup struct {
 	Fleet   *Fleet
 }
 
-// openCalls is the longest tool group that needs no opening.
+// openCalls is the longest group of calls or notices that needs no opening.
 const openCalls = 3
 
 func isSpawn(t Turn) bool { return t.Tool != nil && t.Tool.Kind == ToolAgent }
 
-// DividerThreshold is the minimum gap between two surrounding
-// non-grouped turns before GroupTurns inserts a "Worked for …"
-// divider. 30 s skips the rapid-fire back-and-forth common to a
-// real session and only surfaces the genuine pauses (long agent
-// processing, human stepping away).
-const DividerThreshold = 30 * time.Second
+// DividerThreshold is the shortest work of the agent that gets a
+// "Worked for …" divider. pauseThreshold is the shortest wait for the person
+// that gets a "… later" one.
+const (
+	DividerThreshold = 30 * time.Second
+	pauseThreshold   = 10 * time.Minute
+)
+
+// waitedForPerson tells whether the time before t was the person's: t is what
+// they sent, or their answer to the agent.
+func waitedForPerson(t Turn) bool {
+	if t.Role == "user" {
+		return t.Notice == nil || t.Notice.WithPrompt
+	}
+	return t.Tool != nil && t.Tool.Kind == ToolAsk || strings.ToLower(t.ToolName) == "exitplanmode"
+}
+
+// Divider says what passed between two turns, if it was long. Both need a time.
+func Divider(l *i18n.Locale, last, next Turn) (TurnGroup, bool) {
+	if last.Ts.IsZero() || next.Ts.IsZero() {
+		return TurnGroup{}, false
+	}
+	gap, label := next.Ts.Sub(last.Ts), ""
+	switch waited := waitedForPerson(next); {
+	case waited && gap >= pauseThreshold:
+		label = l.T("{length} later // the person came back to the conversation", "length", l.Duration(gap))
+	case !waited && gap >= DividerThreshold:
+		label = l.T("Worked for {length}", "length", l.Duration(gap))
+	}
+	return TurnGroup{Kind: "divider", Summary: label}, label != ""
+}
 
 // GroupTurns walks in in order, coalescing maximal runs of
 // Role=="tool" into one TurnGroup{Kind:"tool-group"}, or "agent-group" for
 // those that start subagents, and maximal
-// runs of Kind=="thinking" into TurnGroup{Kind:"thinking-group"};
+// runs of Kind=="thinking" into TurnGroup{Kind:"thinking-group"}, and of
+// notices into TurnGroup{Kind:"notice-group"};
 // everything else stays as TurnGroup{Kind:"single"}. The original
 // order is preserved.
 //
-// When the gap between two consecutive turns exceeds
-// DividerThreshold (30s), an additional TurnGroup{Kind:"divider",
-// Summary:"Worked for 2m 14s"} is inserted between them. Both turns
-// must have a non-zero Ts for the divider to fire — zero-timestamp
-// fixtures (and test inputs) stay divider-free.
+// Between two turns some time apart goes a TurnGroup{Kind:"divider"}, such as
+// "Worked for 2m 14s". Both turns must have a non-zero Ts for it.
 func GroupTurns(l *i18n.Locale, in []Turn) []TurnGroup {
 	if len(in) == 0 {
 		return nil
@@ -116,7 +153,7 @@ func GroupTurns(l *i18n.Locale, in []Turn) []TurnGroup {
 	out := make([]TurnGroup, 0, len(in))
 	var pendingTools []Turn
 	var pendingThinking []Turn
-	var lastTs time.Time
+	var pendingNotices []Turn
 
 	flushTools := func() {
 		if len(pendingTools) == 0 {
@@ -147,26 +184,42 @@ func GroupTurns(l *i18n.Locale, in []Turn) []TurnGroup {
 		pendingThinking = nil
 	}
 
-	for _, t := range in {
+	flushNotices := func() {
+		if len(pendingNotices) == 0 {
+			return
+		}
+		out = append(out, TurnGroup{
+			Kind:    "notice-group",
+			Tools:   pendingNotices,
+			Summary: l.N(len(pendingNotices), "{n} automatic message|{n} automatic messages"),
+			Open:    len(pendingNotices) <= openCalls,
+		})
+		pendingNotices = nil
+	}
+
+	for i, t := range in {
 		// Check before adding to a pending bucket so the divider sits
 		// between groups, not inside a coalesced run.
-		if !lastTs.IsZero() && !t.Ts.IsZero() {
-			gap := t.Ts.Sub(lastTs)
-			if gap >= DividerThreshold {
+		if i > 0 {
+			if d, ok := Divider(l, in[i-1], t); ok {
 				flushTools()
 				flushThinking()
-				out = append(out, TurnGroup{
-					Kind:    "divider",
-					Summary: l.T("Worked for {length}", "length", l.Duration(gap)),
-				})
+				flushNotices()
+				out = append(out, d)
 			}
 		}
 		switch {
+		case t.Notice != nil:
+			flushTools()
+			flushThinking()
+			pendingNotices = append(pendingNotices, t)
 		case t.Kind == "thinking":
 			flushTools()
+			flushNotices()
 			pendingThinking = append(pendingThinking, t)
 		case t.Role == "tool":
 			flushThinking()
+			flushNotices()
 			if len(pendingTools) > 0 && isSpawn(t) != isSpawn(pendingTools[0]) {
 				flushTools()
 			}
@@ -174,14 +227,13 @@ func GroupTurns(l *i18n.Locale, in []Turn) []TurnGroup {
 		default:
 			flushTools()
 			flushThinking()
+			flushNotices()
 			out = append(out, TurnGroup{Kind: "single", Turn: t})
-		}
-		if !t.Ts.IsZero() {
-			lastTs = t.Ts
 		}
 	}
 	flushTools()
 	flushThinking()
+	flushNotices()
 	return out
 }
 

@@ -354,6 +354,23 @@ func TestPagesGiveASessionToTheSameCall(t *testing.T) {
 	require.Contains(t, first, link)
 }
 
+// The time between two pages belongs to the end of the earlier one.
+func TestPagesKeepTheTimeBetweenThem(t *testing.T) {
+	noon := calTime("2026-05-20", "12:00")
+	setNow(t, noon.Add(6*time.Hour))
+	turns := make([]*prosav1.Turn, 2*turnPageSize)
+	for i := range turns {
+		turns[i] = &prosav1.Turn{Role: "assistant", Content: "…", Ts: timestamppb.New(noon.Add(time.Duration(i) * time.Second))}
+		if i >= turnPageSize {
+			turns[i].Ts = timestamppb.New(noon.Add(3*time.Hour + time.Duration(i)*time.Second))
+		}
+	}
+	turns[turnPageSize].Role = "user"
+	p := newPanelWithFakeSessions(t, pagesService{session: pricedPanelSession("self", "Do it all", 1), turns: turns})
+	require.NotContains(t, getPage(t, p, "/sessions/self"), "3h later")
+	require.Contains(t, getPage(t, p, "/sessions/self/turns?before=200"), "3h later")
+}
+
 func TestTurnsOutOfSightLeaveNoLink(t *testing.T) {
 	at := calTime("2026-05-20", "12:00")
 	turns := []render.Turn{{Ts: at}, {Ts: at.Add(time.Minute)}}

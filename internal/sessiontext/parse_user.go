@@ -18,7 +18,7 @@ type UserMessage struct {
 	Command                 string   // <command-name> body
 	CommandArgs             string   // <command-args> body
 	CommandMessage          string   // <command-message> body
-	Reminders               []string // one entry per <system-reminder>
+	Reminders               []string // one entry per <system-reminder>, or block like it
 	EnvContext              string   // <environment_context> body
 	Instructions            string   // <INSTRUCTIONS> body
 	CollaborationMode       string   // <collaboration_mode> body
@@ -84,6 +84,10 @@ func ParseUserMessage(raw string) UserMessage {
 	sanitized := SanitizeForDisplay(raw)
 	working := sanitized
 	out := UserMessage{}
+	if added, own := splitAddition(strings.TrimSpace(sanitized)); added != "" && own != "" {
+		out.Reminders = []string{added}
+		sanitized, working = own, own
+	}
 
 	// Codex goal wrapper: surface the human <objective> as the body and
 	// keep the Budget readout + remaining scaffold as discrete
@@ -109,6 +113,18 @@ func ParseUserMessage(raw string) UserMessage {
 		}
 		out.PermissionsInstructions = strings.TrimSpace(afterTag[:end])
 		working = working[:idx] + afterTag[end:]
+	}
+
+	for _, tag := range []string{"system_reminder", "recommended_plugins", "fork-boilerplate"} {
+		// Only on lines above the message: elsewhere a person is quoting one.
+		inner, rest, ok := extractFirst(strings.TrimSpace(working), "<"+tag+">", "</"+tag+">")
+		if ok && strings.HasPrefix(strings.TrimSpace(working), "<"+tag+">") && (rest == "" || rest[0] == '\n') {
+			out.Reminders = append(out.Reminders, inner)
+			working = strings.TrimSpace(rest)
+		}
+	}
+	if strings.Contains(working, "</INSTRUCTIONS>") {
+		working = agentsTitle.ReplaceAllString(working, "<INSTRUCTIONS>")
 	}
 
 	for _, w := range userWrappers {
