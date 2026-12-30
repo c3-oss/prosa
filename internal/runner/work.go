@@ -212,6 +212,36 @@ func (t *task) place(ctx context.Context, dir, freedom string) error {
 	t.mu.Unlock()
 	if work.Base != "" {
 		if _, err := os.Stat(work.Dir); err == nil {
+			real, err := filepath.EvalSymlinks(work.Dir)
+			if err != nil {
+				return err
+			}
+			expected := dir
+			if work.Copy != "" {
+				relCopy, err := filepath.Rel(t.r.copies, work.Copy)
+				if err != nil || relCopy == "." || relCopy == ".." || strings.HasPrefix(relCopy, ".."+string(os.PathSeparator)) {
+					return fmt.Errorf("the folder of this run is outside its copy")
+				}
+				relDir, err := filepath.Rel(work.Copy, work.Dir)
+				if err != nil || relDir == ".." || strings.HasPrefix(relDir, ".."+string(os.PathSeparator)) {
+					return fmt.Errorf("the folder of this run is outside its copy")
+				}
+				copyRoot, err := filepath.EvalSymlinks(t.r.copies)
+				if err != nil {
+					return err
+				}
+				copy, err := filepath.EvalSymlinks(work.Copy)
+				if err != nil {
+					return fmt.Errorf("the copy of this run changed its place")
+				}
+				if copy != filepath.Join(copyRoot, relCopy) {
+					return fmt.Errorf("the copy of this run changed its place")
+				}
+				expected = filepath.Join(copy, relDir)
+			}
+			if real != expected {
+				return fmt.Errorf("the folder of this run changed its place")
+			}
 			return nil
 		}
 	}
