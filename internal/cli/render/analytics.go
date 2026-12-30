@@ -12,7 +12,9 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/c3-oss/prosa/internal/pricing"
 	"github.com/c3-oss/prosa/internal/store"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // Analytics writes a report. In a terminal it is a chart or a table with bars, fitted to
@@ -158,7 +160,7 @@ type usageRow struct {
 	total    int64
 	details  []usageDetail
 	cost     string
-	status   string
+	coverage session.CostSummary
 }
 
 type usageDetail struct {
@@ -170,7 +172,7 @@ type usageDetail struct {
 func analyticsUsageTTY(w io.Writer, r store.AnalyticsResult, width int) error {
 	rows := parseUsageRows(r)
 	sum := usageRow{name: "total"}
-	var usd float64
+	costs := make([]session.CostSummary, 0, len(rows))
 	measured := false
 	l := tableLayout{width: width, total: len(rows) > 1}
 	for _, row := range rows {
@@ -178,16 +180,14 @@ func analyticsUsageTTY(w io.Writer, r store.AnalyticsResult, width int) error {
 		sum.measured += row.measured
 		sum.total += row.total
 		measured = measured || row.measured >= 0 && row.measured != row.sessions
-		if v, err := strconv.ParseFloat(strings.TrimSpace(row.cost), 64); err == nil {
-			usd += v
-			sum.cost = strconv.FormatFloat(usd, 'f', 4, 64)
-		}
-		if sum.status == "" || row.status != "estimated" {
-			sum.status = row.status
-		}
+		costs = append(costs, row.coverage)
 		l.bars = append(l.bars, float64(row.total))
 	}
 	if l.total {
+		sum.coverage = pricing.CombineCosts(costs...)
+		if sum.coverage.USD != nil {
+			sum.cost = strconv.FormatFloat(*sum.coverage.USD, 'f', 4, 64)
+		}
 		rows = append(rows, sum)
 	}
 
@@ -200,14 +200,19 @@ func analyticsUsageTTY(w io.Writer, r store.AnalyticsResult, width int) error {
 	cells := make([][]TableCell, len(rows))
 	for i, row := range rows {
 		style := StyleSoft
-		if row.name == "total" && l.total {
+		sessions := formatInt(row.sessions)
+		if l.total && i == len(rows)-1 {
 			style = StyleMuted
+			if r.Headers[0] == "MODEL" {
+				// A session can use several models. Only the per-model counts are known.
+				sessions = ""
+			}
 		}
-		cells[i] = []TableCell{{row.name, style}, Cell(formatInt(row.sessions))}
+		cells[i] = []TableCell{{row.name, style}, Cell(sessions)}
 		if measured {
 			cells[i] = append(cells[i], Cell(formatInt(row.measured)))
 		}
-		cost := Cell(formatCostStatus(row.cost, row.status))
+		cost := Cell(formatCostStatus(row.cost, row.coverage.Status))
 		if row.cost == "" {
 			cost.Style = StyleMuted
 		}
@@ -248,7 +253,7 @@ func (u usageRow) text(write func(int64) string) string {
 func parseUsageRows(r store.AnalyticsResult) []usageRow {
 	out := make([]usageRow, 0, len(r.Rows))
 	for _, row := range r.Rows {
-		u := usageRow{measured: -1, status: "estimated"}
+		u := usageRow{measured: -1}
 		for i, v := range row.Values {
 			if i == 0 {
 				u.name = toString(v)
@@ -269,8 +274,20 @@ func parseUsageRows(r store.AnalyticsResult) []usageRow {
 			case "EST_COST_USD":
 				u.cost = toString(v)
 			case "COST_STATUS":
-				u.status = toString(v)
+				u.coverage.Status = toString(v)
+			case "PRICED_TOKENS":
+				u.coverage.PricedTokens = parseInt(v)
+			case "UNPRICED_TOKENS":
+				u.coverage.UnpricedTokens = parseInt(v)
 			}
+		}
+		if usd, err := strconv.ParseFloat(strings.TrimSpace(u.cost), 64); err == nil {
+			u.coverage.USD = &usd
+			if u.coverage.Status == "" {
+				u.coverage.Status = session.CostEstimated
+			}
+		} else if u.coverage.UnpricedTokens == 0 {
+			u.coverage.UnpricedTokens = u.total
 		}
 		out = append(out, u)
 	}
@@ -368,9 +385,9 @@ func formatCostStatus(value, status string) string {
 		return label
 	}
 	switch status {
-	case "estimated":
+	case session.CostEstimated:
 		return "~" + label
-	case "partial":
+	case session.CostPartial:
 		return label + " (partial)"
 	}
 	return label

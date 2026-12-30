@@ -79,8 +79,10 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 		items[i].Session = visibleSession(items[i].Session)
 	}
 	v := newTimelineView(items, now.Local(), opts)
+	byDay, total := runningTime(items)
 
 	days := 0
+	var previous time.Time
 	for from := 0; from < len(items); days++ {
 		day := localDay(items[from].Session.StartedAt)
 		to := from + 1
@@ -90,7 +92,14 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 		if from > 0 {
 			fmt.Fprint(w, dayGap)
 		}
-		v.day(w, day, items[from:to])
+		// Rows are newest first. An overnight session may be the next day's only activity.
+		if next := day.AddDate(0, 0, 1); byDay[next] > 0 && !next.Equal(previous) {
+			v.day(w, next, nil, byDay[next])
+			fmt.Fprint(w, dayGap)
+			days++
+		}
+		v.day(w, day, items[from:to], byDay[day])
+		previous = day
 		for _, item := range items[from:to] {
 			fmt.Fprintln(w)
 			v.row(w, item)
@@ -98,7 +107,7 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 		from = to
 	}
 	if days > 1 || len(items) > closingMinRows {
-		v.closing(w, items)
+		v.closing(w, items, total)
 	}
 	if opts.Hint != "" {
 		fmt.Fprintf(w, "\n%s\n", fitHint(opts.Hint, v.width))
@@ -181,9 +190,14 @@ func (v timelineView) shares(items []TimelineItem) []Share {
 
 // day writes the heading of one day: its name, what happened in it, and how its sessions
 // divide between projects.
-func (v timelineView) day(w io.Writer, day time.Time, items []TimelineItem) {
+func (v timelineView) day(w io.Writer, day time.Time, items []TimelineItem, running time.Duration) {
 	name, date := dayTitle(day, v.now)
-	fmt.Fprintln(w, spread(StyleHeader.Render(name)+"  "+StyleMuted.Render(date), v.totals(items, day.AddDate(0, 0, 1)), v.width))
+	title := StyleHeader.Render(name) + "  " + StyleMuted.Render(date)
+	if len(items) == 0 {
+		fmt.Fprintln(w, spread(title, []fact{{text: "continued"}, {text: shortDuration(running) + " running"}}, v.width))
+		return
+	}
+	fmt.Fprintln(w, spread(title, v.totals(items, running), v.width))
 	if bar := shareBar(v.shares(items), v.colors, v.width); v.opts.Slots.Project && bar != "" {
 		fmt.Fprintln(w, bar)
 		return
@@ -234,10 +248,11 @@ func (v timelineView) row(w io.Writer, item TimelineItem) {
 		details = append(details, tools)
 	}
 	id := StyleMuted.Render(s.ID)
-	room := v.width - indent - lipgloss.Width(s.ID)
-	if room < 0 {
+	idRoom := v.width - lipgloss.Width(s.ID)
+	room := idRoom - indent
+	if room < 0 || v.project == 0 && room < lipgloss.Width(agent)+2 {
 		fmt.Fprintln(w, second+joinFitting(details, v.width-indent))
-		fmt.Fprintln(w, strings.Repeat(" ", v.left())+id)
+		fmt.Fprintln(w, strings.Repeat(" ", max(0, min(v.left(), idRoom)))+id)
 		return
 	}
 	text := joinFitting(details, room-2)
@@ -261,13 +276,13 @@ func joinFitting(facts []string, width int) string {
 
 // closing sums the whole view up below its last row, where the eye is once the command
 // ends.
-func (v timelineView) closing(w io.Writer, items []TimelineItem) {
+func (v timelineView) closing(w io.Writer, items []TimelineItem, running time.Duration) {
 	fmt.Fprint(w, dayGap)
 	title := v.opts.Title
 	if title == "" {
 		title = "Total"
 	}
-	fmt.Fprintln(w, spread(StyleHeader.Render(title), v.totals(items, time.Time{}), v.width))
+	fmt.Fprintln(w, spread(StyleHeader.Render(title), v.totals(items, running), v.width))
 	shares := v.shares(items)
 	bar := shareBar(shares, v.colors, v.width)
 	if !v.opts.Slots.Project || bar == "" {
@@ -279,26 +294,23 @@ func (v timelineView) closing(w io.Writer, items []TimelineItem) {
 	}
 }
 
-// totals are the numbers of a heading, the most telling first. until, when set, is where
-// the time running stops counting.
-func (v timelineView) totals(items []TimelineItem, until time.Time) []fact {
+// totals are the numbers of a heading, the most telling first.
+func (v timelineView) totals(items []TimelineItem, running time.Duration) []fact {
 	var active int
 	var tokens int64
-	spans := make([]span, 0, len(items))
 	for _, item := range items {
 		s := item.Session
 		if IsActive(s.LastActivityAt, v.now) {
 			active++
 		}
 		tokens += sessionTokens(s)
-		spans = append(spans, span{s.StartedAt, s.LastActivityAt})
 	}
 	facts := []fact{{text: plural(len(items), "session")}}
 	if active > 0 {
 		facts = append(facts, fact{text: fmt.Sprintf("%d active", active), style: StyleSuccess})
 	}
-	if d := runningTime(spans, until); d >= time.Minute {
-		facts = append(facts, fact{text: shortDuration(d) + " running"})
+	if running >= time.Minute {
+		facts = append(facts, fact{text: shortDuration(running) + " running"})
 	}
 	if tokens > 0 {
 		facts = append(facts, fact{text: compactInt(tokens) + " tokens"})

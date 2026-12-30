@@ -150,17 +150,49 @@ func TestTimelineFitsEveryWidth(t *testing.T) {
 	}
 	labels := map[string]string{"dev0": "a-computer-with-a-long-name", "dev1": "tbox"}
 	slots, _ := ResolveSlots(items, TimelineGlobal)
-	for _, width := range []int{40, 60, 80, 100, 140, 220} {
+	for _, width := range []int{40, 46, 60, 80, 100, 140, 220} {
 		for _, opts := range []TimelineOptions{
 			{Width: width, Slots: slots, DeviceLabels: labels, Layout: TimelineGlobal, Title: "Last 7 days"},
 			{Width: width, Slots: RowSlots{}, Layout: TimelineScoped, Title: "Last 7 days"},
 		} {
 			lines := timelineLines(t, items, now, opts)
+			require.Equal(t, len(items), strings.Count(strings.Join(lines, "\n"), "claude"), "agent names at %d", width)
 			for _, item := range items {
 				require.True(t, slices.ContainsFunc(lines, func(l string) bool { return strings.HasSuffix(l, item.Session.ID) }), "whole ids, at %d", width)
 			}
 		}
 	}
+}
+
+func TestTimelineRunningTimeAcrossMidnight(t *testing.T) {
+	midnight := time.Date(2026, 5, 30, 0, 0, 0, 0, time.Local)
+	now := midnight.Add(12 * time.Hour)
+	item := func(start, end time.Duration) TimelineItem {
+		return TimelineItem{Session: session.Session{
+			ID: "s", Agent: "codex", StartedAt: midnight.Add(start), LastActivityAt: midnight.Add(end),
+			Usage: &session.TokenUsage{TotalTokens: 500_000},
+		}}
+	}
+	items := []TimelineItem{
+		item(3*time.Hour, 4*time.Hour),
+		item(5*time.Minute, 25*time.Minute), // overlaps the overnight session
+		item(-time.Hour, time.Hour),
+		item(-6*time.Hour, 6*time.Hour), // left open, even though each half is short
+	}
+	opts := TimelineOptions{Width: 100}
+	out := strings.Join(timelineLines(t, items, now, opts), "\n")
+	require.Regexp(t, `Today  Saturday, May 30 +2 sessions · 2h 00m running · 1M tokens`, out)
+	require.Regexp(t, `Yesterday  Friday, May 29 +2 sessions · 1h 00m running · 1M tokens`, out)
+	require.Regexp(t, `Total +4 sessions · 3h 00m running · 2M tokens`, out)
+	require.NotContains(t, out, "continued")
+
+	out = strings.Join(timelineLines(t, items[2:3], now, opts), "\n")
+	require.Regexp(t, `^Today  Saturday, May 30 +continued · 1h 00m running\n\n\nYesterday`, out)
+	require.Regexp(t, `Total +1 session · 2h 00m running · 500K tokens`, out)
+	require.Equal(t, 1, strings.Count(out, "codex"))
+
+	out = strings.Join(timelineLines(t, items[3:], now, opts), "\n")
+	require.NotContains(t, out, "continued", "a session left open does not add another day")
 }
 
 func TestTimelineClosesWithTheWindow(t *testing.T) {

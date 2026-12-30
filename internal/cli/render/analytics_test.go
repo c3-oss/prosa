@@ -183,3 +183,24 @@ func TestFormatNumericText(t *testing.T) {
 	require.Equal(t, "7", formatNumericText("7"))
 	require.Equal(t, "-", formatNumericText("-"))
 }
+
+func TestUsageByModelTotalDoesNotDoubleCountSessions(t *testing.T) {
+	headers := []string{"MODEL", "SESSIONS", "TOTAL", "EST_COST_USD", "COST_STATUS", "PRICED_TOKENS", "UNPRICED_TOKENS"}
+	calculated := []any{"alpha", 1, 2_000_000, "0.30", "calculated", 2_000_000, 0}
+	unpriced := []any{"unknown", 1, 100, "", "unavailable", 0, 100}
+	for _, tc := range []struct {
+		left, right []any
+		want        string
+	}{
+		{calculated, unpriced, "total 2,000,100 $0.30 (partial)"},
+		{calculated, []any{"beta", 1, 100, "0.20", "estimated", 100, 0}, "total 2,000,100 ~$0.50"},
+		{calculated, []any{"gamma", 1, 100, "0.20", "partial", 50, 50}, "total 2,000,100 $0.50 (partial)"},
+		{calculated, []any{"delta", 1, 100, "0.20", "calculated", 100, 0}, "total 2,000,100 $0.50"},
+		{unpriced, []any{"other", 1, 100, "", "unavailable", 0, 100}, "total 200 n/a"},
+	} {
+		for _, rows := range [][]store.AnalyticsRow{rowsOf(tc.left, tc.right), rowsOf(tc.right, tc.left)} {
+			lines := analyticsLines(t, store.AnalyticsResult{Headers: headers, Rows: rows}, 100)
+			require.Equal(t, tc.want, strings.Join(strings.Fields(lines[len(lines)-1]), " "))
+		}
+	}
+}

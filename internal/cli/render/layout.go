@@ -136,29 +136,38 @@ type span struct{ from, to time.Time }
 // long was waiting for most of it, so it adds no time.
 const openCutoff = 12 * time.Hour
 
-// runningTime is the time with at least one session running. Two sessions side by side
-// count once.
-func runningTime(spans []span, until time.Time) time.Duration {
-	spans = slices.Clone(spans)
+// runningTime counts overlapping sessions once, both per local day and in total.
+func runningTime(items []TimelineItem) (map[time.Time]time.Duration, time.Duration) {
+	spans := make([]span, 0, len(items))
+	for _, item := range items {
+		s := item.Session
+		if d := s.LastActivityAt.Sub(s.StartedAt); d > 0 && d < openCutoff {
+			spans = append(spans, span{s.StartedAt, s.LastActivityAt})
+		}
+	}
 	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
+	byDay := make(map[time.Time]time.Duration)
 	var total time.Duration
 	var end time.Time
 	for _, s := range spans {
-		if s.to.Sub(s.from) >= openCutoff {
+		if !s.to.After(end) {
 			continue
-		}
-		if !until.IsZero() && s.to.After(until) {
-			s.to = until
 		}
 		if s.from.Before(end) {
 			s.from = end
 		}
-		if s.to.After(s.from) {
-			total += s.to.Sub(s.from)
-			end = s.to
+		total += s.to.Sub(s.from)
+		end = s.to
+
+		// A session shorter than openCutoff can cross at most one midnight.
+		day := localDay(s.from)
+		if next := day.AddDate(0, 0, 1); s.to.After(next) {
+			byDay[next] += s.to.Sub(next)
+			s.to = next
 		}
+		byDay[day] += s.to.Sub(s.from)
 	}
-	return total
+	return byDay, total
 }
 
 func localDay(t time.Time) time.Time {
