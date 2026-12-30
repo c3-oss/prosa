@@ -182,16 +182,6 @@ func PreserveProjectedJSONL(agent, sessionID string, startedAt time.Time, lines 
 	return dst, hex.EncodeToString(hasher.Sum(nil)), size, nil
 }
 
-// ReadJSONFile verifies the descriptor again even when the file was hashed before.
-func ReadJSONFile(path string) ([]byte, error) {
-	f, err := paths.OpenRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	return io.ReadAll(f)
-}
-
 // ReadMetadata bounds whole-file reads of auxiliary JSON, including growing files.
 func ReadMetadata(path string) ([]byte, error) {
 	f, err := paths.OpenRegular(path)

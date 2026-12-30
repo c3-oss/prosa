@@ -114,7 +114,7 @@ type toolCall struct {
 // peekSnapshotID returns the session id from a snapshot file, falling back
 // to the filename stem with the leading `session_` stripped.
 func peekSnapshotID(path string) (string, error) {
-	data, err := importerutil.ReadJSONFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +163,7 @@ func parseSnapshot(ctx context.Context, path string) (session.Session, []session
 	if err := ctx.Err(); err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
-	data, err := importerutil.ReadJSONFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}

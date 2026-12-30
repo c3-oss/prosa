@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -53,7 +54,7 @@ type geminiTokens struct {
 
 // peekSessionID extracts the sessionId without fully parsing the messages.
 func peekSessionID(path string) (string, error) {
-	data, err := importerutil.ReadJSONFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -70,7 +71,7 @@ func peekSessionID(path string) (string, error) {
 }
 
 func (i *Importer) parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	data, err := importerutil.ReadJSONFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
@@ -93,7 +94,7 @@ func (i *Importer) parseSession(ctx context.Context, path string) (session.Sessi
 // lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
 // later than the chat, which has no slash commands.
 func (i *Importer) lastPrompt(chat, id string) time.Time {
-	data, err := importerutil.ReadJSONFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
+	data, err := paths.ReadRegular(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
 	if err != nil {
 		return time.Time{}
 	}
