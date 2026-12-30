@@ -145,21 +145,22 @@ func TestLoadViewsSharesCommonPartials(t *testing.T) {
 func TestRawTranscriptPaging(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
-	data := sidePanelData{
-		Session:  &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()},
-		Chunk:    "first <part>",
-		Progress: 65536,
-		Total:    200000,
-		NextURL:  "/raw/one?offset=65536",
-	}
+	sp := sidePanelData{Session: &prosav1.Session{Id: "one", StartedAt: timestamppb.Now()}}
 	var out bytes.Buffer
-	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", data))
+	require.NoError(t, views["side_panel"].ExecuteTemplate(&out, "side_panel_body", sp))
+	require.Contains(t, out.String(), `hx-get="/raw/one?offset=0" hx-trigger="toggle once"`)
+	require.NotContains(t, out.String(), `<pre class="raw"`)
+	out.Reset()
+	data := map[string]any{
+		"Chunk": "first <part>", "Progress": int64(65536), "Total": int64(200000), "NextURL": "/raw/one?offset=65536",
+	}
+	require.NoError(t, views["raw_chunk"].ExecuteTemplate(&out, "raw_chunk", data))
 	require.Contains(t, out.String(), `first &lt;part&gt;`)
 	require.Contains(t, out.String(), `hx-get="/raw/one?offset=65536"`)
 	require.Contains(t, out.String(), `<button class="btn raw-more" type="button"`)
 
 	out.Reset()
-	data.Chunk, data.Progress, data.NextURL = "middle", 131072, "/raw/one?offset=131072"
+	data["Chunk"], data["Progress"], data["NextURL"] = "middle", int64(131072), "/raw/one?offset=131072"
 	require.NoError(t, views["raw_chunk"].ExecuteTemplate(&out, "raw_chunk", data))
 	require.Contains(t, out.String(), `hx-get="/raw/one?offset=131072"`)
 	require.Contains(t, out.String(), `tabindex="-1"`)
@@ -167,7 +168,7 @@ func TestRawTranscriptPaging(t *testing.T) {
 	require.Contains(t, out.String(), "Load more (128 KB of 195 KB)")
 
 	out.Reset()
-	data.Chunk, data.Progress, data.EOF = "last", data.Total, true
+	data["Chunk"], data["Progress"], data["EOF"] = "last", data["Total"], true
 	require.NoError(t, views["raw_chunk"].ExecuteTemplate(&out, "raw_chunk", data))
 	require.Contains(t, out.String(), "last")
 	require.NotContains(t, out.String(), "raw-more")

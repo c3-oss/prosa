@@ -1,7 +1,7 @@
 {{define "side_panel"}}{{template "side_panel_body" .SidePanel}}{{end}}
 
 {{define "side_panel_body"}}
-<article class="sp {{.Land}}">
+<article class="sp {{.Land}}" data-session="{{.Session.Id}}"{{if .Anchor}} data-anchor="{{.Anchor}}"{{end}}>
   <header class="sp-header">
     <div class="sp-bar">
       <p class="sp-path">
@@ -37,6 +37,7 @@
 
   <div class="sp-body">
     <div class="sp-main">
+      {{if .AnchorGone}}<p class="notice" role="status">{{t "This turn could not be found. Showing the latest turns."}}</p>{{end}}
       {{if .TurnGroups}}
         {{if gt .TurnsCount 6}}<div class="sp-tools">
           <div class="transcript-search" x-data="transcriptSearch"
@@ -61,17 +62,18 @@
         <section class="transcript" aria-label="{{t "session transcript"}}" tabindex="-1">
           {{template "transcript_older" .}}
           {{template "turn_groups" .TurnGroups}}
+          {{template "transcript_newer" .}}
         </section>
       {{else}}
         <p class="empty empty-page">{{t "This session has no readable transcript."}}</p>
       {{end}}
 
       {{with .RawProblem}}<p class="raw-problem">{{.}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{end}}
-      {{if not (and .RawProblem .RawTrouble.Text)}}<details class="raw-toggle">
+      <details class="raw-toggle" hx-get="/raw/{{.Session.Id}}?offset=0" hx-trigger="toggle once" hx-target="#raw-stream">
         <summary class="link-btn">{{t "View raw transcript"}}</summary> <span class="note">{{fileSize .Session.RawSize}}</span>
         <p class="note mono raw-hash">SHA-256 {{.Session.RawHash}}</p>
-        {{if .RawTrouble.Text}}<div class="notice is-bad"><p>{{.RawTrouble.Text}} <a href="/settings/storage">{{t "See Storage"}}</a></p>{{with .RawTrouble.Reason}}{{template "reason" .}}{{end}}</div>{{else}}<div id="raw-stream">{{template "raw_chunk" .}}</div>{{end}}
-      </details>{{end}}
+        <div id="raw-stream"></div>
+      </details>
     </div>
 
     <aside class="sp-aside" id="sp-aside">
@@ -109,6 +111,8 @@
           <dt>{{t "Started"}}</dt><dd>{{stampSeconds .Session.StartedAt.AsTime}}</dd>
           <dt>{{t "Last activity"}}</dt><dd>{{stampSeconds .Session.LastActivityAt.AsTime}}</dd>
           {{if .Folder}}<dt{{if .FolderInHead}} class="sp-folder"{{end}}>{{t "Folder"}}</dt><dd class="mono{{if .FolderInHead}} sp-folder{{end}}">{{.Folder}}</dd>{{end}}
+          {{range .Session.Branches}}<dt>{{t "Branch"}}</dt><dd class="mono"><a href="{{$.RefURL "branch" .}}">{{.}}</a></dd>{{end}}
+          {{range .Session.PullRequests}}<dt>{{t "Pull request"}}</dt><dd class="mono"><a href="{{$.RefURL "pr" .}}">{{.}}</a></dd>{{end}}
           <dt>{{t "Profile"}}</dt><dd>{{with .Session.Profile}}{{.}}{{else}}default{{end}}</dd>
           <dt>{{t "Device"}}</dt><dd title="{{.Session.DeviceId}}">{{or .DeviceName .Session.DeviceId}}</dd>
           {{if .TokensN}}<dt>{{t "Tokens"}}</dt><dd>{{t "{tokens} in // sent to the model" "tokens" .TokensIn}}<br>{{t "{tokens} out // written by the model" "tokens" .TokensOut}}</dd>
@@ -130,6 +134,15 @@
 {{end}}
 {{end}}
 
+{{define "transcript_newer"}}
+{{if .NewerURL}}
+  <button class="btn transcript-newer" type="button"
+     hx-get="{{.NewerURL}}" hx-target="this" hx-swap="outerHTML">
+    {{n .NewerCount "Load later turns ({n} more)|Load later turns ({n} more)"}}
+  </button>
+{{end}}
+{{end}}
+
 {{/* extra is text the agent's tool added to a prompt. Dot is (list name text). */}}
 {{define "extra"}}{{if index . 1}}
 <details class="extra-details"{{if gt (len .) 2}} open{{end}}>
@@ -145,7 +158,7 @@
         {{range .}}
           {{if eq .Kind "single"}}
             {{with .Turn}}
-              <article class="bubble bubble-{{.Role}}{{if eq .Kind "tool_result"}} bubble-tool{{end}}">
+              <article class="bubble bubble-{{.Role}}{{if eq .Kind "tool_result"}} bubble-tool{{end}}"{{if .ID}} data-turn="{{.ID}}"{{end}}>
                 <button type="button" class="bubble-meta"
                         aria-expanded="true" aria-label="{{t "Collapse message"}}">
                   <span class="bubble-caret is-open" aria-hidden="true">{{template "i-chevron"}}</span>
@@ -220,7 +233,7 @@
               </button>
               <div class="thinking-entries" hidden>
                 {{range .Tools}}
-                  <div class="thinking-entry">
+                  <div class="thinking-entry"{{if .ID}} data-turn="{{.ID}}"{{end}}>
                     {{if not .Ts.IsZero}}<time class="thinking-time">{{clockSeconds .Ts}}</time>{{end}}
                     <div class="thinking-body">{{.Body}}</div>
                   </div>
@@ -233,7 +246,7 @@
 
 {{/* tool-entry is one call; it opens to what the tool returned. Dot is a render.Turn. */}}
 {{define "tool-entry"}}
-<details class="tool-entry">
+<details class="tool-entry"{{if .ID}} data-turn="{{.ID}}"{{end}}>
   <summary class="tool-entry-summary">
     {{with .Tool}}
       {{template "tool-icon" .Kind}}
@@ -251,13 +264,13 @@
      has more than the line says. Dot is a render.Turn. */}}
 {{define "notice-entry"}}
 {{if .Body}}
-<details class="tool-entry notice-entry">
+<details class="tool-entry notice-entry"{{if .ID}} data-turn="{{.ID}}"{{end}}>
   <summary class="tool-entry-summary">{{template "notice-line" .}}</summary>
   <div class="tool-entry-body{{if .Notice.Written}} spawn-report{{end}}">{{.Body}}</div>
   {{template "json-source" .Source}}
 </details>
 {{else}}
-<div class="tool-entry notice-entry"><div class="tool-entry-summary">{{template "notice-line" .}}</div></div>
+<div class="tool-entry notice-entry"{{if .ID}} data-turn="{{.ID}}"{{end}}><div class="tool-entry-summary">{{template "notice-line" .}}</div></div>
 {{end}}
 {{end}}
 
@@ -295,7 +308,7 @@
   </header>
   <ol data-more="8">
     {{range .Tools}}{{$turn := .}}{{$failed := .Tool.Failed}}{{with .Tool.Agent}}
-      <li>
+      <li{{if $turn.ID}} data-turn="{{$turn.ID}}"{{end}}>
         {{if .URL}}
           <a class="spawn-agent" href="{{.URL}}" hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-push-url="{{.URL}}" hx-swap="innerHTML" title="{{.Full}}">
             {{.Mark}}

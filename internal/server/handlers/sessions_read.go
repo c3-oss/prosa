@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -23,6 +24,9 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
+	if req.Msg.TurnId < 0 || (req.Msg.TurnId > 0 && (req.Msg.TurnLimit <= 0 || req.Msg.TurnTail || req.Msg.TurnOffset != 0)) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("turn_id needs a positive limit and no offset or tail"))
+	}
 	out := &prosav1.GetResponse{}
 	err := readAtOnce(ctx, h.Pool, func(tx pgx.Tx) (err error) {
 		out.Session, err = scanSessionRow(tx.QueryRow(ctx, `
@@ -39,23 +43,22 @@ func (h *SessionsHandler) Get(ctx context.Context, req *connect.Request[prosav1.
 		if err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
+		if err := attachSessionMetadata(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
 			return err
 		}
 		if err := attachSessionCosts(ctx, tx, []*prosav1.Session{out.Session}); err != nil {
 			return err
 		}
-		if out.TotalTurns, out.MessageTurns, err = selectTurnCounts(ctx, tx, req.Msg.Id); err != nil {
-			return err
-		}
-		window := turnWindow{limit: req.Msg.TurnLimit, offset: req.Msg.TurnOffset, tail: req.Msg.TurnTail, total: out.TotalTurns}
-		if out.Turns, err = selectTurns(ctx, tx, req.Msg.Id, window); err != nil {
+		if err := readTurnWindow(ctx, tx, req.Msg, out); err != nil {
 			return err
 		}
 		out.Tools, err = selectTools(ctx, tx, req.Msg.Id)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
+		if out.Session != nil && req.Msg.TurnId > 0 {
+			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("turn %d not found in session %s", req.Msg.TurnId, req.Msg.Id))
+		}
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
 	}
 	if err != nil {
@@ -193,7 +196,7 @@ func (h *SessionsHandler) ListChildren(ctx context.Context, req *connect.Request
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+		if err := attachSessionMetadata(ctx, tx, out.Sessions); err != nil {
 			return err
 		}
 		return attachSessionCosts(ctx, tx, out.Sessions)
@@ -234,106 +237,111 @@ func attachChildCounts(ctx context.Context, db querier, parents []*prosav1.Sessi
 	return rows.Err()
 }
 
-// attachSessionKinds batch-loads session_kinds for every session in the
-// slice and assigns them onto Session.Kinds. One query (no per-row N+1);
-// a no-op for an empty slice.
-func attachSessionKinds(ctx context.Context, db querier, sessions []*prosav1.Session) error {
+// attachSessionMetadata reads kinds and Git references in one round trip.
+func attachSessionMetadata(ctx context.Context, db querier, sessions []*prosav1.Session) error {
 	if len(sessions) == 0 {
 		return nil
 	}
 	ids := make([]string, len(sessions))
+	byID := make(map[string]*prosav1.Session, len(sessions))
 	for i, s := range sessions {
 		ids[i] = s.Id
+		byID[s.Id] = s
 	}
 	rows, err := db.Query(ctx,
-		`SELECT session_id, kind FROM session_kinds WHERE session_id = ANY($1) ORDER BY session_id, kind`,
-		ids)
+		`SELECT session_id, 'kind', kind FROM session_kinds WHERE session_id = ANY($1)
+		 UNION ALL
+		 SELECT session_id, kind, ref FROM session_refs WHERE session_id = ANY($1)
+		 ORDER BY 1, 2, 3`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	byID := make(map[string][]string, len(sessions))
 	for rows.Next() {
-		var id, kind string
-		if err := rows.Scan(&id, &kind); err != nil {
+		var id, kind, value string
+		if err := rows.Scan(&id, &kind, &value); err != nil {
 			return err
 		}
-		byID[id] = append(byID[id], kind)
+		sess := byID[id]
+		switch kind {
+		case "kind":
+			sess.Kinds = append(sess.Kinds, value)
+		case "branch":
+			sess.Branches = append(sess.Branches, value)
+		case "pr":
+			sess.PullRequests = append(sess.PullRequests, value)
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, s := range sessions {
-		s.Kinds = byID[s.Id]
-	}
-	return nil
+	return rows.Err()
 }
 
-// turnWindow describes which slice of a session's chronological turn
-// stream to return. A non-positive limit means "everything". tail
-// anchors the window at the end of the stream; total (the session's
-// full turn count) is what tail resolves against.
-type turnWindow struct {
-	limit  int32
-	offset int64
-	tail   bool
-	total  int64
-}
-
-// resolve returns the effective (offset, limit) pair, or all=true when
-// the window spans the whole stream.
-func (w turnWindow) resolve() (offset, limit int64, all bool) {
-	if w.limit <= 0 {
-		return 0, 0, true
-	}
-	limit = int64(w.limit)
-	if w.tail {
-		offset = w.total - limit
-	} else {
-		offset = w.offset
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	return offset, limit, false
-}
-
-// selectTurnCounts returns the session's full turn count alongside the
-// conversational subset (kind not in tool_result/operational — the
-// panel's "turns" KPI definition).
-func selectTurnCounts(ctx context.Context, db querier, sessionID string) (total, messages int64, err error) {
-	err = db.QueryRow(
-		ctx,
-		`SELECT COUNT(*), COUNT(*) FILTER (WHERE kind NOT IN ('tool_result', 'operational'))
-		 FROM turns WHERE session_id = $1`,
-		sessionID,
-	).Scan(&total, &messages)
-	return total, messages, err
-}
-
-func selectTurns(ctx context.Context, db querier, sessionID string, window turnWindow) ([]*prosav1.Turn, error) {
-	q := `SELECT role, content, ts, kind, tool_name FROM turns WHERE session_id = $1 ORDER BY ts ASC, id ASC`
-	args := []any{sessionID}
-	if offset, limit, all := window.resolve(); !all {
-		q += ` OFFSET $2 LIMIT $3`
-		args = append(args, offset, limit)
+// readTurnWindow counts and reads the same snapshot. With an anchor the
+// session ID is part of the lookup, so a stale link cannot cross sessions.
+func readTurnWindow(ctx context.Context, db querier, req *prosav1.GetRequest, out *prosav1.GetResponse) error {
+	const counts = `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind NOT IN ('tool_result', 'operational'))`
+	const columns = "id, role, content, ts, kind, tool_name"
+	args := []any{req.Id}
+	q := "SELECT " + columns + " FROM turns WHERE session_id = $1"
+	limit := int64(req.TurnLimit)
+	switch {
+	case req.TurnId > 0:
+		var before int64
+		err := db.QueryRow(ctx, counts+`,
+			COUNT(*) FILTER (WHERE (t.ts, t.id) < (a.ts, a.id))
+			FROM turns t JOIN (SELECT ts, id FROM turns WHERE session_id = $1 AND id = $2) a ON true
+			WHERE t.session_id = $1 HAVING COUNT(*) > 0`, req.Id, req.TurnId).
+			Scan(&out.TotalTurns, &out.MessageTurns, &before)
+		if err != nil {
+			return err
+		}
+		out.TurnOffset = max(0, before-limit/2)
+		q = `WITH anchor AS (SELECT ts, id FROM turns WHERE session_id = $1 AND id = $2),
+			adjacent AS (
+				(SELECT id FROM turns WHERE session_id = $1 AND (ts,id) < (SELECT ts,id FROM anchor)
+				 ORDER BY ts DESC, id DESC LIMIT $3)
+				UNION ALL
+				(SELECT id FROM turns WHERE session_id = $1 AND (ts,id) >= (SELECT ts,id FROM anchor)
+				 ORDER BY ts, id LIMIT $4)
+			)
+			SELECT ` + columns + ` FROM turns WHERE id IN (SELECT id FROM adjacent) ORDER BY ts, id`
+		args = append(args, req.TurnId, limit/2, limit-limit/2)
+	default:
+		err := db.QueryRow(ctx, counts+" FROM turns WHERE session_id = $1", req.Id).
+			Scan(&out.TotalTurns, &out.MessageTurns)
+		if err != nil {
+			return err
+		}
+		switch {
+		case limit <= 0:
+			q += " ORDER BY ts, id"
+		case req.TurnTail:
+			out.TurnOffset = max(out.TotalTurns-limit, 0)
+			q += " ORDER BY ts DESC, id DESC LIMIT $2"
+			args = append(args, limit)
+		default:
+			out.TurnOffset = max(req.TurnOffset, 0)
+			q += " ORDER BY ts, id LIMIT $2 OFFSET $3"
+			args = append(args, limit, out.TurnOffset)
+		}
 	}
 	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var out []*prosav1.Turn
+
 	for rows.Next() {
 		var (
+			id                  int64
 			role, content, kind string
 			ts                  time.Time
 			toolName            *string
 		)
-		if err := rows.Scan(&role, &content, &ts, &kind, &toolName); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &role, &content, &ts, &kind, &toolName); err != nil {
+			return err
 		}
 		turn := &prosav1.Turn{
+			Id:      id,
 			Role:    role,
 			Content: content,
 			Ts:      timestamppb.New(ts),
@@ -342,9 +350,12 @@ func selectTurns(ctx context.Context, db querier, sessionID string, window turnW
 		if toolName != nil {
 			turn.ToolName = *toolName
 		}
-		out = append(out, turn)
+		out.Turns = append(out.Turns, turn)
 	}
-	return out, rows.Err()
+	if req.TurnTail && limit > 0 {
+		slices.Reverse(out.Turns)
+	}
+	return rows.Err()
 }
 
 func selectTools(ctx context.Context, db querier, sessionID string) ([]*prosav1.ToolUsage, error) {

@@ -35,14 +35,16 @@ func newSearchCmd() *cobra.Command {
 			"Local results name the matching turn in each session, best match first. Local search\n" +
 			"supports AND, OR, NEAR, prefix* and \"exact phrases\".\n\n" +
 			"With --remote the server searches for all words and returns one hit per session,\n" +
-			"without turn numbers. Search separately for alternatives.",
+			"without turn numbers. Use --around with the turn ID to open either kind of hit.",
 		Example: `  prosa search sqlite index                  sessions of this project with both words in a turn
   prosa search '"rate limit"' --all --last 90d   an exact phrase, in every project
-  prosa show <id> --text --turns 12              the turn that matched`,
+  prosa show <id> --text --turns 12              the turn that matched
+  prosa show <id> --around 87                    the matching turn ID and its neighbors`,
 		SuggestFor: []string{"find", "grep", "query"},
 		Args:       searchArgs,
 		RunE:       runSearch,
 	}
+	addRefFlags(cmd)
 	cmd.Flags().IntVar(&searchLimit, "limit", defaultSearchLimit, "maximum number of sessions to return")
 	return cmd
 }
@@ -90,12 +92,18 @@ func runSearch(cmd *cobra.Command, args []string) error {
 
 	interactive := IsInteractive()
 	filter := store.SessionFilter{
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: w.Since,
 		Until: w.Until,
 	}
 
 	projectScope := ResolveProjectScope(ctx, g, s)
 	projectScope.ApplySessionFilter(&filter)
+	if g.T3 {
+		if err := filterT3(ctx, &filter); err != nil {
+			return err
+		}
+	}
 	if interactive && !g.JSON {
 		fmt.Fprintln(os.Stderr, render.SearchContextLine(render.ContextLineOptions{
 			Command:    "search",
@@ -269,7 +277,8 @@ func runSearchRemote(ctx context.Context, cmd *cobra.Command, query string, w Wi
 	client := rpc.Sessions(auth.Server, auth.Token)
 	interactive := IsInteractive()
 	req := &prosav1.SearchRequest{
-		Query: query,
+		Query:  query,
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: timestamppb.New(w.Since),
 		Until: timestamppb.New(w.Until),
 		Limit: int32(askLimit(cmd, limit)),

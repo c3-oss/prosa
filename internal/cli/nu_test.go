@@ -87,6 +87,7 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	}))
 
 	g = globalFlags{
+		Branch: "feature/login", PullRequest: "acme/rocket#42",
 		All:     true,
 		JSON:    true,
 		Agent:   "codex",
@@ -110,6 +111,8 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	require.Equal(t, "codex", sessions.got.Agent)
 	require.Equal(t, "device-b", sessions.got.DeviceName)
 	require.Equal(t, "work", sessions.got.Profile)
+	require.Equal(t, "feature/login", sessions.got.Branch)
+	require.Equal(t, "acme/rocket#42", sessions.got.PullRequest)
 	require.Equal(t, int32(1), sessions.got.Limit)
 
 	var row map[string]any

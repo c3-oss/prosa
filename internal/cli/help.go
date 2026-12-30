@@ -22,7 +22,7 @@ var flagGroups = []struct {
 	names []string
 }{
 	{"When", []string{"last", "since", "between"}},
-	{"Which sessions", []string{"project", "all", "agent", "profile", "device", "limit", "remote"}},
+	{"Which sessions", []string{"project", "all", "agent", "profile", "device", "branch", "pr", "t3", "limit", "remote"}},
 	{"Output", []string{"json", "no-color", "version", "help"}},
 }
 
@@ -30,7 +30,7 @@ var flagGroups = []struct {
 var flagValues = map[string]string{
 	"last": "window", "since": "date", "between": "date..date", "project": "text", "agent": "name", "profile": "name",
 	"device": "name", "limit": "n", "server": "url", "interval": "duration", "older-than": "window", "legacy-bundle": "path",
-	"max-output-lines": "n", "turns": "n-m",
+	"max-output-lines": "n", "turns": "n-m", "around": "turn-id", "branch": "name", "pr": "owner/repo#n",
 }
 
 // styleHelp gives the help of every command a layout for terminals. Elsewhere the help

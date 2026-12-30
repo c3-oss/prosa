@@ -502,7 +502,7 @@ func TestSearchReadsPageByPage(t *testing.T) {
 	search := func() (ids []string) {
 		found, err := p.searchFacts(t.Context(), &prosav1.ListRequest{Since: timestamppb.New(noon.AddDate(0, 0, -1)), Until: timestamppb.New(noon.Add(time.Hour)), Query: "prompt"})
 		require.NoError(t, err)
-		for _, f := range found {
+		for _, f := range found.rows {
 			ids = append(ids, f.ID)
 		}
 		return ids

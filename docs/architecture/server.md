@@ -162,6 +162,17 @@ project), and either:
 - queries Postgres FTS (`tsvector` + GIN) for `Search`, joining back to
   session metadata for the response.
 
+Full-text List and Search select one turn per session by score, breaking ties
+by turn ID. They order the winners by score, start time and session ID before
+applying the limit, unless List names a different sort. Search and List with
+`include_matches` compute excerpts only for the requested page.
+
+Get with a positive `turn_id` and `turn_limit` reads around that turn in
+`(ts, id)` order. The response includes the first turn's zero-based offset.
+IDs are local to this database and can change on reimport. A turn outside the
+requested session returns `not_found`. Tail reads start at the end of the
+index and reverse their results for display.
+
 Project identity filters are split deliberately: `project_path`,
 `project_remote`, and `project_marker` are exact and indexable, while
 `project_match` / `project_matches` are convenience substring filters that
@@ -299,6 +310,8 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
 | `0051_copies_apart` | `storage_copies.apart` |
 | `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
+| `0053_session_refs` | indexed branch names and pull request references for each session |
+| `0054_turn_window` | chronological index on `(session_id, ts, id)` for turn windows |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:

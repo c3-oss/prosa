@@ -151,17 +151,19 @@ The `«sqlite»` markers below indicate where TTY highlighting is applied.
 search · local · scoped to c3-oss/prosa · "sqlite"
 
 Today 13:42      Add a local «sqlite» store for session metadata and FTS
-                 codex                      57f476a0-8e11-4f6d-83a0-5b1e4df16337
+                 codex · --around 72        57f476a0-8e11-4f6d-83a0-5b1e4df16337
 
 Yesterday 21:18  Debug the migration of the devices table
                  claude  the «sqlite» migration needs the devices seed row…
-                 claude · turn 12           6ffc5138-41a0-426d-8058-111229e49d11
+                 claude · turn 12 · --around 53
+                 6ffc5138-41a0-426d-8058-111229e49d11
 
 Dec 23 10:04     Rank search results by recency
                  Bash  «sqlite»3 store.db "EXPLAIN QUERY PLAN SELECT …"
-                 codex · turn 5             019e240b-0ac2-7ee9-92cf-50d689faaa53
+                 codex · turn 5 · --around 16
+                 019e240b-0ac2-7ee9-92cf-50d689faaa53
 
-3 matches · prosa show <id> opens one · add --turns <n> to go to the match
+3 matches · prosa show <id> opens one · add --around <turn-id> for context
 ```
 
 In the first hit the match is the first prompt itself, so it is written once.
@@ -173,9 +175,11 @@ varies across hits, it comes back as a `·`-separated segment beside the agent.
 
 ![Search hits with the matched words, the turn and the id](screenshots/search.png)
 
-Copy the id into `prosa show <id>` to read the transcript, and add `--turns 12` to go to
-the match. `prosa show <id> --raw` prints the raw session.
-Remote results include `--remote` in the suggested command.
+Copy the session id into `prosa show <id>` to read the transcript. For the
+second hit, `--turns 12` selects just the twelfth turn. `--around 53` uses
+its id to show the match with up to five turns on each side. Remote results
+include `--remote` in the suggested command. Use `--raw` on its own for the
+original file.
 
 Plain output strips highlight markers and uses tab-separated rows.
 
@@ -479,6 +483,11 @@ BenchmarkTimeline/before-8    31   38.2 ms/op
 BenchmarkTimeline/after-8   1920    0.6 ms/op
 … 15 more lines
 ```
+
+If the sixth turn has id 42, `--around 42` prints `→ match (--around 42)`
+above it in the terminal. In a pipe or with `--text`, the heading reads
+`[6] user 2026-12-30T15:27:34Z [match]`. Use `--json` for the matching
+window as one object.
 
 ## 10. `prosa analytics <report>`
 

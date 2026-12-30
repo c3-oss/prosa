@@ -75,11 +75,17 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 	} else if opts.Cut {
 		count = "best " + count
 	}
-	show, more := "prosa show <id>", "add `--turns <n>` to go to the match"
+	show := "prosa show <id>"
 	if opts.Remote {
-		show, more = show+" --remote", "add `--raw` for the original file"
+		show += " --remote"
 	}
-	fmt.Fprintln(w, fitHint(fmt.Sprintf("%s · `%s` opens one · %s", count, show, more), opts.Width))
+	footer := fmt.Sprintf("%s · `%s`", count, show)
+	if lipgloss.Width(hint(footer+" opens one")) <= opts.Width {
+		footer += " opens one · add `--around <turn-id>` for context"
+	} else if lipgloss.Width(hint(footer)) > opts.Width {
+		footer = fmt.Sprintf("%s\n`%s`", count, show)
+	}
+	fmt.Fprintln(w, fitHint(footer, opts.Width))
 	return nil
 }
 
@@ -129,16 +135,30 @@ func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectC
 		if h.Kind == session.KindToolResult && h.ToolName != "" {
 			role = Visible(h.ToolName)
 		}
-		role = truncateWidth(role, 24)
+		role = truncateWidth(role, min(24, max(width-14, 1)))
 		text := truncateMarkedSnippet(snippet, max(width-lipgloss.Width(role)-2, 12))
 		fmt.Fprintf(w, "%s%s  %s\n", indent, StyleSoft.Render(role), highlightSnippet(text, lipgloss.NewStyle()))
 	}
 
 	// Reserve the matching turn before fitting optional metadata.
 	turn, available := "", width
-	if h.Turn > 1 {
+	if h.Turn > 0 {
 		turn = fmt.Sprintf("turn %d", h.Turn)
 		available -= len(turn) + 3
+	}
+	around := ""
+	agent := agentLabel(s.Agent)
+	separate := false
+	if h.TurnID > 0 {
+		around = fmt.Sprintf("--around %d", h.TurnID)
+		if opts.Remote {
+			around += " --remote"
+		}
+		// Keep both the agent and the argument readable on narrow terminals.
+		separate = available < lipgloss.Width(agent)+len(around)+3
+		if !separate {
+			available -= len(around) + 3
+		}
 	}
 	var facts []string
 	used := 0
@@ -152,7 +172,6 @@ func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectC
 			used += n
 		}
 	}
-	agent := agentLabel(s.Agent)
 	if !opts.HideProject {
 		label := projectLabel(s)
 		add(colors.style(label), fitProjectLabel(label, available-lipgloss.Width(agent)-3))
@@ -164,7 +183,16 @@ func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectC
 	if turn != "" {
 		facts = append(facts, StyleMuted.Render(turn))
 	}
+	if around != "" && !separate {
+		facts = append(facts, StyleMuted.Render(around))
+	}
 	meta := strings.Join(facts, StyleMuted.Render(" · "))
+	if separate {
+		fmt.Fprintf(w, "%s%s\n", indent, meta)
+		indent = indent[:min(len(indent), max(0, opts.Width-len(around)))]
+		width = opts.Width - len(indent)
+		meta = StyleMuted.Render(around)
+	}
 	if gap := width - lipgloss.Width(meta) - lipgloss.Width(s.ID); gap >= 2 {
 		fmt.Fprintf(w, "%s%s%s%s\n", indent, meta, strings.Repeat(" ", gap), StyleMuted.Render(s.ID))
 		return

@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,6 +27,7 @@ type rawRecord struct {
 	RequestID   string          `json:"requestId"`
 	Timestamp   string          `json:"timestamp"`
 	CWD         string          `json:"cwd"`
+	GitBranch   string          `json:"gitBranch"`
 	IsSidechain bool            `json:"isSidechain"`
 	IsMeta      bool            `json:"isMeta"`
 	Message     json.RawMessage `json:"message"`
@@ -124,6 +127,8 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 	var (
 		sess            session.Session
 		turns           []session.Turn
+		branches        = map[string]struct{}{}
+		pullRequests    = map[string]struct{}{}
 		toolCounts      = map[string]int{}
 		toolUseIDToName = map[string]string{}
 		usageByKey      = map[string]claudeRequest{}
@@ -192,7 +197,20 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 			}
 		}
 
+		if branch := strings.TrimSpace(r.GitBranch); session.IsBranch(branch) {
+			branches[branch] = struct{}{}
+		}
 		switch r.Type {
+		case "pr-link":
+			var link struct {
+				Repository string      `json:"prRepository"`
+				Number     json.Number `json:"prNumber"`
+			}
+			if json.Unmarshal(raw, &link) == nil {
+				if key := session.PullRequestKey(link.Repository + "#" + link.Number.String()); key != "" {
+					pullRequests[key] = struct{}{}
+				}
+			}
 		case "user":
 			if r.IsMeta {
 				continue
@@ -276,6 +294,8 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 	for name, count := range toolCounts {
 		tools = append(tools, session.ToolUsage{Name: name, Count: count})
 	}
+	sess.Branches = slices.Sorted(maps.Keys(branches))
+	sess.PullRequests = slices.Sorted(maps.Keys(pullRequests))
 	sess.RequestCoverage = session.RequestCoverageNone
 	sess.Requests = buildClaudeRequests(usageByKey)
 	if len(sess.Requests) > 0 {

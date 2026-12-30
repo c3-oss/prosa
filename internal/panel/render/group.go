@@ -21,6 +21,7 @@ import (
 // human-authored prompt. Nil for non-user turns or for bare prompts
 // with no wrappers.
 type Turn struct {
+	ID         int64
 	Role       string
 	Kind       string
 	ToolName   string

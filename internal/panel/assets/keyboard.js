@@ -61,6 +61,7 @@
     syncBackground();
     const url = new URL(window.location);
     url.searchParams.delete("session");
+    url.searchParams.delete("turn");
     window.history.replaceState({}, "", url);
     if (restoreFocus && !document.activeElement.matches(feedLink)) {
       if (opener?.isConnected) opener.focus({ preventScroll });
@@ -136,7 +137,7 @@
     document.getElementById("missing-session")?.remove();
     const source = ev.detail.requestConfig?.elt;
     if (source?.matches(feedLink)) opener = source;
-    else opener = linkFor(ev.detail.pathInfo?.requestPath.split("/").pop()) || opener;
+    else opener = linkFor(ev.target.querySelector(".sp")?.dataset.session) || opener;
     markOpen(opener);
     opener?.scrollIntoView({ block: "nearest" });
     syncBackground();

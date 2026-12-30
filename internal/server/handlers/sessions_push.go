@@ -198,6 +198,18 @@ func validatePushSession(sess *prosav1.Session) (*prosav1.Session, error) {
 	if err := validatePushedAgent(sess.Agent); err != nil {
 		return nil, err
 	}
+	for _, branch := range sess.Branches {
+		if !session.IsBranch(branch) {
+			return nil, errors.New("invalid branch name")
+		}
+	}
+	for i, pr := range sess.PullRequests {
+		key := session.PullRequestKey(pr)
+		if key == "" {
+			return nil, errors.New("expected pull request owner/repo#number")
+		}
+		sess.PullRequests[i] = key
+	}
 	if sess.ProjectionVersion == 0 {
 		sess.ProjectionVersion = session.LegacyProjectionVersion
 	}
@@ -450,6 +462,9 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 	if err := replaceSessionKinds(ctx, tx, sess.Id, sess.Kinds); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if err := replaceSessionRefs(ctx, tx, sess); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	if err := reconcileOrchestratorKinds(ctx, tx, sess.Id, sess.ParentSessionId, oldParent); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -637,6 +652,24 @@ func replaceSessionTools(ctx context.Context, tx pgx.Tx, sessionID string, tools
 	return nil
 }
 
+func replaceSessionRefs(ctx context.Context, tx pgx.Tx, sess *prosav1.Session) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM session_refs WHERE session_id = $1`, sess.Id); err != nil {
+		return fmt.Errorf("clear session_refs: %w", err)
+	}
+	if len(sess.Branches) == 0 && len(sess.PullRequests) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO session_refs(session_id, kind, ref)
+		SELECT $1, 'branch', unnest($2::text[])
+		UNION ALL
+		SELECT $1, 'pr', unnest($3::text[])
+		ON CONFLICT DO NOTHING`, sess.Id, sess.Branches, sess.PullRequests); err != nil {
+		return fmt.Errorf("insert session_refs: %w", err)
+	}
+	return nil
+}
+
 // replaceSessionKinds writes the client-projected kinds (goal / workflow /
 // ralph-loop). The orchestrator kind is intentionally dropped here and
 // owned server-side by deriveOrchestratorKinds, since it depends on
@@ -660,7 +693,8 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	if len(known) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx,
+	if _, err := tx.Exec(
+		ctx,
 		`INSERT INTO session_kinds(session_id, kind) SELECT $1, unnest($2::text[])`,
 		sessionID, known,
 	); err != nil {

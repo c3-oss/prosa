@@ -25,24 +25,25 @@ func TestSearchHitsInteractiveEvidenceBlocks(t *testing.T) {
 			LastActivityAt: now.Add(-30 * time.Minute),
 			FirstPrompt:    strp("index importer sessions"),
 		},
-		Role: "user",
-		Turn: 7,
+		Role:   "user",
+		Turn:   7,
+		TurnID: 42,
 		Snippet: `Verifique e corrija em «@iac/»
 
 Utilize newrelic, se quiser.`,
 	}}
 
 	var b bytes.Buffer
-	err := SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Width: 96})
+	err := SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Width: 108})
 	require.NoError(t, err)
 	out := b.String()
 
 	lines := strings.Split(out, "\n")
 	require.Equal(t, "Today 14:00      index importer sessions", lines[0])
 	require.Contains(t, lines[1], "you  Verifique e corrija em @iac/ Utilize newrelic")
-	require.Contains(t, lines[2], "prosa · codex · laptop · turn 7")
+	require.Contains(t, lines[2], "prosa · codex · laptop · turn 7 · --around 42")
 	require.True(t, strings.HasSuffix(lines[2], hits[0].Session.ID))
-	require.Contains(t, out, "1 match · `prosa show <id>` opens one · add `--turns <n>` to go to the match")
+	require.Contains(t, out, "1 match · `prosa show <id>` opens one · add `--around <turn-id>` for context")
 }
 
 func TestSearchHitsSayAFirstPromptThatMatchesOnce(t *testing.T) {
@@ -82,12 +83,13 @@ func TestSearchHitsNarrowHeaderKeepsTurn(t *testing.T) {
 			ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", DeviceID: "laptop", StartedAt: now,
 			ProjectPath: strp("/work/order-processing-service-longer"),
 		},
-		Turn: 2, Role: "assistant", Snippet: "a «match»",
+		Turn: 2, TurnID: 123456789, Role: "assistant", Snippet: "a «match»",
 	}}
 	for _, width := range []int{40, 60, 80} {
 		var b bytes.Buffer
 		require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Width: width}))
 		require.Contains(t, b.String(), "turn 2", "width %d", width)
+		require.Contains(t, b.String(), "--around 123456789")
 		require.Contains(t, b.String(), "codex ·")
 		require.Contains(t, b.String(), hits[0].Session.ID)
 		for line := range strings.SplitSeq(b.String(), "\n") {
@@ -120,6 +122,7 @@ func TestSearchHitsPlainStripsMarkers(t *testing.T) {
 		Role:    "user",
 		Snippet: "add a local «sqlite» store",
 		Turn:    12,
+		TurnID:  42,
 	}}
 
 	var b bytes.Buffer
@@ -156,4 +159,18 @@ func TestTruncateMarkedSnippetEarlyMatchKeepsHead(t *testing.T) {
 	got := truncateMarkedSnippet(long, 40)
 	require.True(t, strings.HasPrefix(got, "«sqlite»"), "early match keeps the snippet head, got %q", got)
 	require.True(t, strings.HasSuffix(got, "…"))
+}
+
+func TestRemoteHitKeepsAroundArgument(t *testing.T) {
+	now := time.Now()
+	hits := []store.SearchHit{{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", StartedAt: now}, TurnID: 9223372036854775807, Role: "assistant", Snippet: "a «match»"}}
+	for _, width := range []int{40, 60, 80, 100, 140} {
+		var b bytes.Buffer
+		require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Width: width}))
+		require.Contains(t, b.String(), "--around 9223372036854775807 --remote")
+		require.Contains(t, b.String(), hits[0].Session.ID)
+		for line := range strings.SplitSeq(b.String(), "\n") {
+			require.LessOrEqual(t, lipgloss.Width(line), width, line)
+		}
+	}
 }

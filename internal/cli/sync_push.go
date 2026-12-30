@@ -399,6 +399,7 @@ func sessionToProto(s session.Session) *prosav1.Session {
 		out.ParentSessionId = *s.ParentSessionID
 	}
 	out.Kinds = s.Kinds
+	out.Branches, out.PullRequests = s.Branches, s.PullRequests
 	if s.Usage != nil {
 		out.Usage = &prosav1.TokenUsage{
 			TotalTokens:         s.Usage.TotalTokens,

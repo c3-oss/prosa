@@ -85,7 +85,7 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /sessions` — the session list with search, filters, sort and pages
 - `GET /sessions/<id>` — the open session (HTMX partial). A browser that
   navigates to it is sent to `/sessions?session=<id>`;
-  `/sessions/<id>/turns?before=N` returns earlier turns
+  `/sessions/<id>/turns?before=N` returns earlier turns and `?after=N` later ones
 - `GET /projects` — the map of projects and the list by region
 - `GET /projects/<slug>` — one project or folder
 - `GET /insights` — one finding per topic
@@ -254,10 +254,11 @@ same sessions. `sortFacts` orders all of them before the page is cut. Sessions
 without a value come last, and equal ones go from the newest to the oldest and
 then by ID, so pages neither repeat nor skip a session.
 
-A search runs on the server, which puts the best matches first. It runs once per
-page and reads all matches, a thousand at a time. When a push moves the matches between
-two of these reads, one that comes twice is listed once, and one that moves ahead of what
-was read is missing until the page is loaded again. The filter menus wait up to two seconds for the index and then list what is in memory.
+The server returns one page of matches in relevance order, with an excerpt
+and turn ID for each row. A nested folder filter or a different sort order
+needs the full set in the panel. In those cases the panel reads a thousand
+matches at a time and keeps the first occurrence of each session. The filter
+menus wait up to two seconds for the index and then list what is in memory.
 
 ### Figures of a session
 
@@ -330,7 +331,7 @@ One per page: `home.html`, `sessions.html`, `projects.html`,
 and every topic), `profiles.html`, `devices.html`,
 `login.html` and `cli_authorize.html`. `settings.html` is the frame of Settings, and each
 `settings_<view>.html` a page in it. `transcript_page.html` is the
-fragment with earlier turns.
+fragment with earlier or later turns.
 
 ## Static assets
 
@@ -494,9 +495,13 @@ status, and the browser tries again every ten seconds.
   `/sessions/<id>`, `hx-target` → `#side-panel` and `hx-push-url` → the list
   with `?session=<id>`. The session opens in place and a refresh keeps it.
 - **Subagents**: the links to the parent, the siblings and the children swap
-  the same panel and keep the list's query.
-- **Earlier turns** and **raw transcript**: a button replaces itself with the
-  next page and a new button while there is more.
+  the same panel and keep the list's query. Within a tab the panel remembers
+  the visible turn ID and its position when following a related session.
+- **Search results** add `turn=<id>` to open a window around the matched turn.
+  An expired ID falls back to the end of the session with a notice.
+- **Earlier and later turns** load at the corresponding end of the transcript.
+  The first raw chunk loads when the reader expands the raw section. Further
+  chunks replace the button while there is more.
 - **Home**: **Show earlier days** appends days from the full page with
   `hx-select`, and the year loads after the page when it is not in memory.
 

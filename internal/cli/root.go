@@ -15,6 +15,7 @@ import (
 
 	"github.com/c3-oss/prosa/internal/buildinfo"
 	"github.com/c3-oss/prosa/internal/cli/render"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // globalFlags is the persistent flag set inherited by every sub-command.
@@ -33,6 +34,11 @@ type globalFlags struct {
 	NoColor bool
 	Limit   int
 	Remote  bool
+
+	// Timeline and search only.
+	Branch      string
+	PullRequest string
+	T3          bool
 }
 
 var g globalFlags
@@ -75,6 +81,7 @@ func newRootCmd() *cobra.Command {
 	pf.BoolVar(&g.All, "all", false, "show every project, ignoring the current-project auto-filter")
 	pf.BoolVar(&g.JSON, "json", false, "print one JSON object per line instead of formatted output")
 	pf.BoolVar(&g.NoColor, "no-color", false, "disable color output")
+	addRefFlags(cmd)
 	// Root-local so other subcommands don't advertise it; search treats it as
 	// a fallback when --limit appears before the subcommand.
 	cmd.Flags().IntVar(&g.Limit, "limit", 0, "cap timeline sessions returned (0 = no limit)")
@@ -126,6 +133,12 @@ const (
 	groupServer  = "server"
 )
 
+func addRefFlags(cmd *cobra.Command) {
+	cmd.Flags().BoolVar(&g.T3, "t3", false, "only sessions used by T3 Code on this device")
+	cmd.Flags().StringVar(&g.Branch, "branch", "", "filter by recorded Git branch (exact name)")
+	cmd.Flags().StringVar(&g.PullRequest, "pr", "", "filter by linked pull request (owner/repo#number)")
+}
+
 func addGrouped(root *cobra.Command, groupID string, cmds ...*cobra.Command) {
 	for _, c := range cmds {
 		c.GroupID = groupID
@@ -150,6 +163,18 @@ func configureCompletionCmd(cmd *cobra.Command) {
 func validateGlobals(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("all") && cmd.Flags().Changed("project") {
 		return errors.New("--all and --project are mutually exclusive")
+	}
+	if g.T3 && g.Remote {
+		return errors.New("--t3 is only available for local history")
+	}
+	if cmd.Flags().Changed("branch") && !session.IsBranch(g.Branch) {
+		return errors.New("--branch needs a Git branch name")
+	}
+	if cmd.Flags().Changed("pr") {
+		g.PullRequest = session.PullRequestKey(g.PullRequest)
+		if g.PullRequest == "" {
+			return errors.New("--pr needs owner/repo#number")
+		}
 	}
 	if err := validateAgentName(g.Agent); err != nil {
 		return err

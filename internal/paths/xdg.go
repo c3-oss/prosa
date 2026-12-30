@@ -110,3 +110,16 @@ func ProfilesPath() (string, error) {
 	}
 	return filepath.Join(c, "profiles.json"), nil
 }
+
+// T3Database follows the home selected by the T3 Code server.
+func T3Database() (string, error) {
+	root := os.Getenv("T3CODE_HOME")
+	if root == "" {
+		home, err := UserHome()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(home, ".t3")
+	}
+	return filepath.Abs(filepath.Join(root, "userdata", "statev2.sqlite"))
+}

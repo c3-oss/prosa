@@ -27,7 +27,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa` (bare) | `internal/cli/nu.go` | Default timeline view |
 | `prosa sync` | `internal/cli/sync.go` (+ `sync_run.go`, `sync_summary.go`, `sync_json.go`, `sync_push.go`, `sync_reconcile.go`, `sync_denoise.go`) | Import + push, idempotent by hash |
 | `prosa search` | `internal/cli/search.go` | Local FTS5 (default) or server FTS (`--remote`) |
-| `prosa show` | `internal/cli/show.go` | Read a session: transcript, text, JSON or raw JSONL |
+| `prosa show` | `internal/cli/show.go` | Read a transcript or a window around a search hit in the terminal, as text or as JSON. Read the preserved file with `--raw`. |
 | `prosa analytics` | `internal/cli/analytics.go` | Fixed reports, including heatmap, usage, and subagents. The heatmap report has a fixed trailing 53-week window and rejects `--last/--since/--between`. |
 | `prosa login` | `internal/cli/login.go` | PKCE browser auth |
 | `prosa devices …` | `internal/cli/devices.go` | `list`, `rename`, `revoke` |
@@ -77,6 +77,10 @@ Three audiences, picked once per command and threaded through the renderer:
   users ([`../usage.md`](../usage.md#json-output)): fields may be added, and existing
   ones keep their names and types. `internal/cli/json_output_test.go` holds one
   golden test per command.
+
+For `show`, a pipe receives the original bytes by default. Selecting turns with
+`--turns` or `--around` switches the pipe to the numbered transcript unless the
+caller asks for JSON. `--text` requests that transcript in a terminal or pipe.
 
 Human-facing logs (project scoping hints, progress) always go to stderr.
 `stdout` carries only the command's primary result, so pipelines and
@@ -144,6 +148,8 @@ Each query funnels into a small set of functions:
 | `SearchSummaries(ctx, query, SessionFilter, limit)` | Local search in terminal, plain and JSON output |
 | `GetSessionSummary` | Local `show`, including raw and piped output |
 | `GetTurns`, `GetSessionTools` | Local `show` in terminal, text and JSON output, and sync pushes |
+| `GetTurnsAround` | Local `show --around` in terminal, text and JSON output |
+| `TimelineTools` | Top tools for the local terminal timeline in batches of 500 sessions |
 | `GetSession` | Sync pushes with per-request usage |
 | `WriteSession`, `LastHash` | `sync` (importer `Sink`) |
 | `ListDevicesMap` | timeline column resolution |
@@ -176,6 +182,12 @@ in `gen/go/prosa/v1/`. The client:
 Connect client. The render layer doesn't care. The bare `prosa --remote` reads the list
 in pages of up to 1,000 sessions, each from the last session of the one before
 (`after_id`), until it has all of them or as many as `--limit` asks for.
+
+A local search reports both a one-based turn number for `show --turns` and a
+store-specific turn id for `show --around`. Remote hits have only the id.
+`show --remote --around` passes it to `SessionsService.Get` with a limit of
+eleven turns. Both stores return the matching turn and up to five neighbors
+on each side.
 
 ## Sync internals
 

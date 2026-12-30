@@ -848,3 +848,23 @@ func TestImportAggregatesTornAndBlankLines(t *testing.T) {
 	require.Contains(t, logs.String(), "claude-code: malformed JSONL lines skipped")
 	require.Contains(t, logs.String(), "count=2")
 }
+
+func TestParseSessionGitReferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), fixtureSessionID+".jsonl")
+	writeJSONL(t, path, []map[string]any{
+		{"type": "user", "gitBranch": "main", "message": map[string]any{"content": "owner/ignored#12"}},
+		{"type": "system", "gitBranch": "feature/login"},
+		{"type": "system", "gitBranch": "HEAD"},
+		{"type": "system", "gitBranch": "main"},
+		{"type": "pr-link", "prRepository": "Org/Repo", "prNumber": 42},
+		{"type": "pr-link", "prRepository": "org/repo", "prNumber": "42"},
+		{"type": "pr-link", "prRepository": "org/other", "prNumber": 42},
+		{"type": "pr-link", "prNumber": 42},
+		{"type": "pr-link", "prRepository": "org/bad", "prNumber": 0},
+	})
+	sess, turns, _, _, err := parseSession(t.Context(), path, slog.Default())
+	require.NoError(t, err)
+	require.Equal(t, []string{"feature/login", "main"}, sess.Branches)
+	require.Equal(t, []string{"org/other#42", "org/repo#42"}, sess.PullRequests)
+	require.Len(t, turns, 1)
+}

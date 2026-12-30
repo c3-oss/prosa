@@ -36,6 +36,8 @@ func TestShowSessionHumanView(t *testing.T) {
 			Agent:          "claude-code",
 			DeviceID:       "laptop",
 			ProjectPath:    strp("/work/prosa"),
+			Branches:       []string{"fix/login", "main"},
+			PullRequests:   []string{"acme/rocket#42"},
 			StartedAt:      now.Add(-time.Hour),
 			LastActivityAt: now.Add(-30 * time.Minute),
 			Model:          strp("claude-sonnet"),
@@ -60,6 +62,8 @@ func TestShowSessionHumanView(t *testing.T) {
 	require.Contains(t, out, "prosa")
 	require.Contains(t, out, "claude-sonnet")
 	require.Contains(t, out, "Edit 2 · Bash 1")
+	require.Contains(t, out, "fix/login, main")
+	require.Contains(t, out, "acme/rocket#42")
 	require.Contains(t, out, "/tmp/raw.jsonl")
 	require.Contains(t, out, "you ─")
 	require.Contains(t, out, "\nfix this\n\nuse tests\n\nclaude\ndone\n")
@@ -261,4 +265,26 @@ func TestShowSessionMarksPrunedRaw(t *testing.T) {
 	require.NoError(t, ShowSession(&b, detail))
 	require.Contains(t, b.String(), "pruned · raw on server")
 	require.Contains(t, b.String(), "/tmp/raw.jsonl")
+}
+
+func TestShowWindowMarksRequestedTurn(t *testing.T) {
+	turns := []session.Turn{
+		{ID: 13, Role: "user", Content: "before"},
+		{ID: 14, Role: "tool", Kind: session.KindToolResult, ToolName: "Bash", Content: "failure"},
+		{ID: 15, Role: "assistant", Content: "after"},
+	}
+	for _, width := range []int{60, 80, 100, 140} {
+		detail := SessionDetail{
+			Around: 14, Width: width, FirstTurn: 7, TurnCount: 42,
+			Session: session.Session{
+				Branches:     []string{"feature/" + strings.Repeat("x", 100)},
+				PullRequests: []string{"acme/rocket#42"},
+				RawPath:      "/work/" + strings.Repeat("long-directory/", 8) + "source.jsonl",
+			},
+		}
+		out := showTurns(t, detail, turns...)
+		require.Contains(t, out, "turns 7-9 of 42")
+		require.Contains(t, out, "→ match (--around 14)\nclaude\n  Bash\n  │ failure")
+		require.Equal(t, 1, strings.Count(out, "→ match"))
+	}
 }

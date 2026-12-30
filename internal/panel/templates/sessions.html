@@ -32,7 +32,7 @@
           {{$lastDay = .Day}}
         {{end}}
         <a class="feed-row line{{if .Open}} is-open{{end}}" href="{{.URL}}"
-           hx-get="/sessions/{{.ID}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}"
+           hx-get="/sessions/{{.ID}}{{if .TurnID}}?turn={{.TurnID}}{{end}}" hx-target="#side-panel" hx-swap="innerHTML" hx-push-url="{{.URL}}"
            title="{{.Full}}">{{template "session-cells" .}}</a>
       {{else}}
         <div class="empty empty-page">

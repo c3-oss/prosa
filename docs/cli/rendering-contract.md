@@ -286,7 +286,8 @@ Interactive search renders one evidence block per hit:
 ```text
 Today 11:58      Add a SQLite index for the timeline query and measure it
                  claude  The migration is 0014_started_index.sql, and the write path…
-                 prosa · codex · turn 5     7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
+                 prosa · codex · turn 5 · --around 42
+                 7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
 ```
 
 Rules:
@@ -296,17 +297,19 @@ Rules:
   `parent` for the agent that started a subagent;
 - when the match is the first prompt itself, the title carries the highlight and there is
   no second line;
-- the last line shows project, agent, device and the number of the turn, when it is not the
-  first, in `·`-separated metadata, and the full
-  session id for copying into `prosa show`. The id moves to a line of its own when it
-  does not fit. Reserve room for the turn number before fitting the project name;
+- the last line shows project, agent, device and, for local hits after the first
+  turn, the turn number. A match with a turn id also shows `--around <turn-id>`.
+  Remote hits add `--remote` so the id stays with its source. Reserve room for
+  the match details before fitting the project name.
+- show the full session id for copying into `prosa show`. Move it to a line
+  of its own when it does not fit.
 - highlight only matched text;
 - snippet truncation keeps the first match visible (the window shifts
   left with `…` on the cut sides) and never strips the highlight;
 - keep snippets single-line by default;
-- end with a compact match count and a hint about `--turns` for local hits. Remote
-  results link to `prosa show <id> --remote`. A count such as `20+ matches` indicates
-  more results on the server without implying a ranking across sessions.
+- end with a compact match count and a hint about opening a result in context.
+  Remote results use `prosa show <id> --remote`. A count such as `20+ matches`
+  indicates more results on the server.
 
 Plain search rows are tab-separated:
 
@@ -314,7 +317,9 @@ Plain search rows are tab-separated:
 session_id	agent	project	date	role	snippet	turn
 ```
 
-`turn` is `-` with `--remote`, because the server does not send it. New columns of a plain
+`turn` is the one-based position within the session for `show --turns`.
+With `--remote` this column contains `-`. For `show --around`, use the
+`turn_id` from `search --json` in either store. New columns of a plain
 listing go at the end, where they do not move the others.
 
 Plain snippets contain no highlight markers unless a future flag explicitly
@@ -439,7 +444,7 @@ which one the renderer uses.
      for a slash command, `interrupted` for an interruption, and a count for reminders.
 2. **JSON (`--json`)** — a single object with `session`, `tools`,
    and `turns`. Stdout carries the JSON only; nothing else.
-3. **Text (`--text`, or `--turns` without a terminal)** — the transcript for agents and
+3. **Text (`--text`, also the default for `--turns` and `--around` in a pipe)** — the transcript for agents and
    scripts, the same in a terminal and in a pipe: `key: value` lines, and every turn below
    `[number] role`, with the kind, the tool and the time in UTC where there are any. No
    color, no wrapping, no automatic folding.
@@ -447,6 +452,14 @@ which one the renderer uses.
    preserved raw JSONL bytes, byte-identical to the source. Stdout
    carries only the raw; no preface. Pipeable:
    `prosa show <id> --raw | jq`.
+
+`--around <turn-id>` selects the matching turn and up to five earlier and
+five later turns. The terminal prints `→ match (--around 42)` above a match
+with id 42. Text adds `[match]` at the end of that turn's heading. JSON includes
+`turn_id` on each turn in the window. Both `--text` and `--json` keep the
+turn numbers within the session. Use the same source for `search` and `show`,
+adding `--remote` to both for a server result. `--around` cannot be combined
+with `--turns` or `--raw`.
 
 `--max-output-lines N` limits each turn body in rendered, text and JSON output. The
 truncation marker follows the last allowed line. `0` disables both the cap and automatic

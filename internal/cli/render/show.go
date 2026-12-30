@@ -20,6 +20,7 @@ type SessionDetail struct {
 	// FirstTurn is the number of Turns[0], and TurnCount how many the session has, where
 	// Turns holds only a part of them.
 	FirstTurn, TurnCount int
+	Around               int64 // ID of the selected turn in a search window
 	Width                int
 	// MaxOutputLines caps the number of lines printed per turn. 0 means
 	// no cap.
@@ -57,6 +58,11 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 	}
 	t := transcript{w: w, SessionDetail: d}
 	for _, turn := range d.Turns {
+		if d.Around > 0 && turn.ID == d.Around {
+			t.gap()
+			fmt.Fprintln(w, StyleAccent.Render(fmt.Sprintf("→ match (--around %d)", d.Around)))
+			t.fresh = true
+		}
 		t.turn(turn)
 	}
 	if part := d.part(); part != "" {
@@ -105,6 +111,12 @@ func showHeader(w io.Writer, d SessionDetail) {
 	start := s.StartedAt.Local()
 	field("started", start.Format("2006-01-02 15:04")+StyleMuted.Render(" · "+start.Weekday().String()))
 	field("duration", shortDuration(s.LastActivityAt.Sub(s.StartedAt)))
+	wrapped := func(label string, values ...piece) {
+		lines := renderLines(wrapPieces(values, d.Width-showFieldWidth-1))
+		field(label, strings.Join(lines, "\n"+strings.Repeat(" ", showFieldWidth+1)))
+	}
+	wrapped("branches", newPiece(strings.Join(s.Branches, ", "), lipgloss.NewStyle()))
+	wrapped("PRs", newPiece(strings.Join(s.PullRequests, ", "), lipgloss.NewStyle()))
 	field("model", stringPtrValue(s.Model))
 	if u := s.Usage; u != nil && u.TotalTokens > 0 {
 		field("tokens", formatInt(u.TotalTokens)+StyleMuted.Render(fmt.Sprintf(
@@ -119,11 +131,11 @@ func showHeader(w io.Writer, d SessionDetail) {
 		field("profile", Visible(profile))
 	}
 	field("id", StyleAccent.Render(s.ID))
-	raw := AbbreviateHome(s.RawPath)
+	raw := []piece{newPiece(AbbreviateHome(s.RawPath), lipgloss.NewStyle())}
 	if s.PrunedAt != nil {
-		raw += "  " + StyleMuted.Render("(pruned · raw on server)")
+		raw = append(raw, newPiece("  (pruned · raw on server)", StyleMuted))
 	}
-	field("raw", raw)
+	wrapped("raw", raw...)
 	fmt.Fprintln(w, rule)
 }
 

@@ -96,6 +96,11 @@ type Session struct {
 	// "goal", "workflow", "ralph-loop", "orchestrator"). A session may
 	// carry several; nil/empty for an ordinary session.
 	Kinds []string
+
+	// Branches and PullRequests are distinct references recorded by the agent.
+	// PRs are repository-qualified (owner/repo#number).
+	Branches     []string
+	PullRequests []string
 }
 
 // ProjectionVersion identifies the current derived-data projection stored
@@ -163,7 +168,8 @@ type Session struct {
 //	    and persisted projection versions on the wire.
 //	v15: Codex service tier and provider read from thread_settings_applied
 //	    events as the default for the turns that follow.
-const ProjectionVersion = 15
+//	v16: branches and linked pull requests from Claude Code.
+const ProjectionVersion = 16
 
 // RequestProjectionVersion is the first projection that carries per-request usage.
 const RequestProjectionVersion = 14
@@ -256,6 +262,8 @@ func ClassifyUsage(seenUsageEvent bool, usage *TokenUsage) UsageState {
 // Thinking blocks are skipped from FTS so search results stay focused on
 // chat content. Binary artifacts are intentionally excluded.
 type Turn struct {
+	// ID belongs to the store that returned a search window. Never synced.
+	ID        int64
 	Role      string // "user" | "assistant" | "tool"
 	Content   string
 	Timestamp time.Time

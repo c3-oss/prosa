@@ -94,6 +94,9 @@ message Session {
   int64 child_count = 21;
   // Parent plus direct subagents when List requests include_child_costs.
   CostSummary grouped_cost = 22;
+  // Branch names and owner/repo#number references recorded by the agent.
+  repeated string branches = 23;
+  repeated string pull_requests = 24;
 }
 
 message RequestUsage {
@@ -138,6 +141,8 @@ message Turn {
   // tool_name carries the originating tool when kind=tool_result;
   // empty otherwise.
   string tool_name = 5;
+  // Read-only, scoped to one store and the current session projection.
+  int64 id = 6;
 }
 
 message ToolUsage {
@@ -269,6 +274,10 @@ message ListRequest {
   // its ID. A session that stays as it is while a client reads page after
   // page this way is on one of them. total_count then counts what follows.
   string after_id = 23;
+  string branch = 24;
+  string pull_request = 25;
+  // Return the best matching turn and excerpt for each result on this page.
+  bool include_matches = 26;
 }
 
 message ListResponse {
@@ -281,6 +290,8 @@ message ListResponse {
   // minute before this one began, because a push is dated shortly before it
   // can be read. A session pushed in that minute comes back once more.
   google.protobuf.Timestamp as_of = 3;
+  // Keyed by session ID. Session metadata is already in sessions.
+  map<string, SearchHit> matches = 4;
 }
 
 message GetRequest {
@@ -296,6 +307,9 @@ message GetRequest {
   // offset-anchored window. The panel opens huge sessions on the tail
   // and pages backwards from there. Ignored when turn_limit <= 0.
   bool turn_tail = 4;
+  // Positive with turn_limit selects a window centered on this session's
+  // matching turn. Missing turns return not_found after a reimport.
+  int64 turn_id = 5;
 }
 
 message GetResponse {
@@ -312,6 +326,8 @@ message GetResponse {
   int64 message_turns = 5;
   // What is wrong with the raw file, if a check found something.
   StorageProblem raw_problem = 8;
+  // Chronological position of the first returned turn, starting at zero.
+  int64 turn_offset = 9;
 }
 
 message SearchRequest {
@@ -334,14 +350,16 @@ message SearchRequest {
   string project_match = 11;
   // Exact path for projects identified from the working directory.
   string project_path = 12;
+  string branch = 13;
+  string pull_request = 14;
 }
 
 message SearchHit {
   Session session = 1;
   string snippet = 2;
   string role = 3;
-  // turn_id is the matching turn's primary key — stable within one
-  // session; lets agents fetch evidence directly.
+  // turn_id is the matching turn's primary key within this store.
+  // Reimporting a session may change its turn IDs.
   int64 turn_id = 4;
   // turn_ts is the timestamp of the matching turn.
   google.protobuf.Timestamp turn_ts = 5;

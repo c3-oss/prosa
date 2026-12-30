@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ var (
 	showMaxOutputLines int
 )
 
+const showContextRadius = 5
+
 func newShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <session-id>",
@@ -44,7 +47,8 @@ func newShowCmd() *cobra.Command {
 		Example: `  prosa show 7c1f0a52                                 read a session
   prosa show 7c1f0a52 --text --max-output-lines 8     the same in a pipe, with long output cut
   prosa show 7c1f0a52 --text --turns 12-20            only a part of it
-  prosa show 7c1f0a52 --turns -3                      how it ended`,
+  prosa show 7c1f0a52 --turns -3                      how it ended
+  prosa show 7c1f0a52 --around 87                     a search hit and its neighbors`,
 		SuggestFor: []string{"open", "view", "cat", "get", "read", "session"},
 		Args:       showArgs,
 		RunE:       runShow,
@@ -59,6 +63,8 @@ func newShowCmd() *cobra.Command {
 		"fetch from the prosa server instead of the local store")
 	cmd.Flags().IntVar(&showMaxOutputLines, "max-output-lines", 0,
 		"cap lines per turn body (0 = no limit); without it, tool output folds in a terminal")
+	cmd.Flags().Int64("around", 0,
+		"show a turn_id from search and up to five turns on either side")
 	return cmd
 }
 
@@ -83,6 +89,7 @@ type showToolJSON struct {
 }
 
 type showTurnJSON struct {
+	TurnID    int64     `json:"turn_id,omitempty"`
 	Turn      int       `json:"turn"`
 	Role      string    `json:"role"`
 	Kind      string    `json:"kind"`
@@ -110,10 +117,24 @@ func runShow(cmd *cobra.Command, args []string) error {
 	}
 
 	id := args[0]
+	var around int64
+	if cmd.Flags().Changed("around") {
+		var err error
+		around, err = cmd.Flags().GetInt64("around")
+		if err != nil {
+			return err
+		}
+		if around <= 0 {
+			return fmt.Errorf("--around needs a positive turn_id from search")
+		}
+		if showRawFlag || showTurnsFlag != "" {
+			return errors.New("--around cannot be combined with --raw or --turns")
+		}
+	}
 	if showRemoteFlag {
 		id = wholeID(ctx, id)
 	}
-	mode := selectShowOutputMode(g.JSON, showRawFlag, showRemoteFlag, IsInteractive())
+	mode := selectShowOutputMode(g.JSON, showRawFlag, showRemoteFlag, IsInteractive(), around)
 	if showTextFlag || showTurnsFlag != "" && (mode == showModeRemoteRaw || mode == showModeLocalPipeRaw) {
 		mode = showModeText
 	}
@@ -124,23 +145,26 @@ func runShow(cmd *cobra.Command, args []string) error {
 	var payload showPayload
 	var err error
 	if showRemoteFlag {
-		payload, err = loadShowRemote(ctx, id)
+		payload, err = loadShowRemote(ctx, id, around)
 	} else {
-		payload, err = loadShowLocal(ctx, id, mode)
+		payload, err = loadShowLocal(ctx, id, mode, around)
 	}
 	if err != nil {
 		return err
 	}
 
 	id = payload.Session.ID
-	if payload, err = selectTurns(payload, showTurnsFlag); err != nil {
-		return err
+	if around == 0 {
+		if payload, err = selectTurns(payload, showTurnsFlag); err != nil {
+			return err
+		}
 	}
 	detail := render.SessionDetail{
 		Session:        payload.Session,
 		Tools:          payload.Tools,
 		Turns:          payload.Turns,
 		FirstTurn:      payload.First,
+		Around:         around,
 		TurnCount:      payload.Total,
 		Width:          TerminalWidth(),
 		MaxOutputLines: showMaxOutputLines,
@@ -182,10 +206,12 @@ const (
 	showModeText
 )
 
-func selectShowOutputMode(jsonMode, raw, remote, interactive bool) showOutputMode {
+func selectShowOutputMode(jsonMode, raw, remote, interactive bool, around int64) showOutputMode {
 	switch {
 	case jsonMode:
 		return showModeJSON
+	case around > 0 && !interactive:
+		return showModeText
 	case remote && (raw || !interactive):
 		return showModeRemoteRaw
 	case raw:
@@ -214,7 +240,7 @@ func localDeviceLabels(ctx context.Context) map[string]string {
 	return labels
 }
 
-func loadShowLocal(ctx context.Context, id string, mode showOutputMode) (showPayload, error) {
+func loadShowLocal(ctx context.Context, id string, mode showOutputMode, around int64) (showPayload, error) {
 	storePath, err := paths.StorePath()
 	if err != nil {
 		return showPayload{}, err
@@ -237,7 +263,16 @@ func loadShowLocal(ctx context.Context, id string, mode showOutputMode) (showPay
 	if mode == showModeLocalRaw || mode == showModeLocalPipeRaw {
 		return showPayload{Session: sess}, nil
 	}
-	turns, err := s.GetTurns(ctx, id)
+	var turns []session.Turn
+	var first, total int
+	if around > 0 {
+		turns, first, total, err = s.GetTurnsAround(ctx, id, around, showContextRadius)
+		if errors.Is(err, sql.ErrNoRows) {
+			return showPayload{}, fmt.Errorf("turn %d not found in session %s", around, id)
+		}
+	} else {
+		turns, err = s.GetTurns(ctx, id)
+	}
 	if err != nil {
 		return showPayload{}, err
 	}
@@ -245,7 +280,7 @@ func loadShowLocal(ctx context.Context, id string, mode showOutputMode) (showPay
 	if err != nil {
 		return showPayload{}, err
 	}
-	return showPayload{Session: sess, Tools: tools, Turns: turns}, nil
+	return showPayload{Session: sess, Tools: tools, Turns: turns, First: first, Total: total}, nil
 }
 
 // completeSessionID finds the only session whose id begins with prefix.
@@ -328,7 +363,7 @@ func selectTurns(p showPayload, spec string) (showPayload, error) {
 	return p, nil
 }
 
-func loadShowRemote(ctx context.Context, id string) (showPayload, error) {
+func loadShowRemote(ctx context.Context, id string, around int64) (showPayload, error) {
 	auth, err := rpc.LoadAuth()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -337,14 +372,24 @@ func loadShowRemote(ctx context.Context, id string) (showPayload, error) {
 		return showPayload{}, err
 	}
 	client := rpc.Sessions(auth.Server, auth.Token)
-	resp, err := client.Get(ctx, connect.NewRequest(&prosav1.GetRequest{Id: id}))
+	req := &prosav1.GetRequest{Id: id}
+	if around > 0 {
+		req.TurnId = around
+		req.TurnLimit = 2*showContextRadius + 1
+	}
+	resp, err := client.Get(ctx, connect.NewRequest(req))
 	if err != nil {
 		return showPayload{}, fmt.Errorf("show rpc: %s", rpc.ConnectError(err))
+	}
+	// Older servers ignore turn_id and return the beginning of the transcript.
+	if around > 0 && !slices.ContainsFunc(resp.Msg.Turns, func(t *prosav1.Turn) bool { return t.Id == around }) {
+		return showPayload{}, fmt.Errorf("server did not return turn %d in session %s, check the server version and rerun search --remote", around, id)
 	}
 	return showPayload{
 		Session: remoteSessionToLocal(resp.Msg.Session),
 		Tools:   remoteToolsToLocal(resp.Msg.Tools),
-		Turns:   remoteTurnsToLocal(resp.Msg.Turns),
+		Turns:   remoteTurnsToLocal(resp.Msg.Turns, around > 0),
+		First:   int(resp.Msg.TurnOffset) + 1, Total: int(resp.Msg.TotalTurns),
 	}, nil
 }
 
@@ -359,7 +404,8 @@ func emitShowJSON(w io.Writer, p showPayload) error {
 	}
 	for i, t := range p.Turns {
 		out.Turns[i] = showTurnJSON{
-			Turn: max(p.First, 1) + i, Role: t.Role, Kind: cmp.Or(t.Kind, session.KindMessage), ToolName: t.ToolName,
+			TurnID: t.ID,
+			Turn:   max(p.First, 1) + i, Role: t.Role, Kind: cmp.Or(t.Kind, session.KindMessage), ToolName: t.ToolName,
 			Timestamp: t.Timestamp, Content: t.Content,
 		}
 	}
@@ -432,6 +478,7 @@ func remoteSessionToLocal(in *prosav1.Session) session.Session {
 		out.ParentSessionID = &v
 	}
 	out.Profile = session.ProfileOrDefault(in.Profile)
+	out.Branches, out.PullRequests = in.Branches, in.PullRequests
 	if len(in.Kinds) > 0 {
 		out.Kinds = append([]string(nil), in.Kinds...)
 	}
@@ -448,16 +495,19 @@ func remoteSessionToLocal(in *prosav1.Session) session.Session {
 	return out
 }
 
-func remoteTurnsToLocal(in []*prosav1.Turn) []session.Turn {
-	out := make([]session.Turn, 0, len(in))
-	for _, t := range in {
-		out = append(out, session.Turn{
+func remoteTurnsToLocal(in []*prosav1.Turn, withIDs bool) []session.Turn {
+	out := make([]session.Turn, len(in))
+	for i, t := range in {
+		out[i] = session.Turn{
 			Role:      t.Role,
 			Content:   t.Content,
 			Timestamp: t.Ts.AsTime(),
 			Kind:      t.Kind,
 			ToolName:  t.ToolName,
-		})
+		}
+		if withIDs {
+			out[i].ID = t.Id
+		}
 	}
 	return out
 }

@@ -26,6 +26,8 @@ func ShowText(w io.Writer, d SessionDetail) error {
 	fact("agent", s.Agent)
 	fact("project", projectLabel(s))
 	fact("path", stringPtrValue(s.ProjectPath))
+	fact("branches", Visible(strings.Join(s.Branches, ", ")))
+	fact("pull_requests", Visible(strings.Join(s.PullRequests, ", ")))
 	fact("device", DeviceLabel(d.DeviceLabels, s.DeviceID))
 	fact("started", s.StartedAt.UTC().Format(time.RFC3339))
 	fact("ended", s.LastActivityAt.UTC().Format(time.RFC3339))
@@ -58,6 +60,9 @@ func ShowText(w io.Writer, d SessionDetail) error {
 		}
 		if !turn.Timestamp.IsZero() {
 			head = append(head, turn.Timestamp.UTC().Format(time.RFC3339))
+		}
+		if d.Around > 0 && turn.ID == d.Around {
+			head = append(head, "[match]")
 		}
 		fmt.Fprintf(w, "\n%s\n", strings.Join(head, " "))
 		text := turn.Content

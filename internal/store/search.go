@@ -232,7 +232,7 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 	for i := range out {
 		list[i] = out[i].Session
 	}
-	if err := attachKinds(ctx, s.db, list); err != nil {
+	if err := attachSessionMetadata(ctx, s.db, list); err != nil {
 		return nil, err
 	}
 	if withRequests {

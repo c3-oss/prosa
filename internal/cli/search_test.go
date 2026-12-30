@@ -58,7 +58,9 @@ func serveSearch(t *testing.T, sessions *fakeSearchSessions) {
 func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	sessions := &fakeSearchSessions{}
 	serveSearch(t, sessions)
+	cmd := newSearchCmd()
 	g = globalFlags{
+		Branch: "feature/login", PullRequest: "acme/rocket#42",
 		JSON:    true,
 		Project: "prosa",
 		Agent:   "codex",
@@ -70,7 +72,7 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 
 	var runErr error
 	stdout, stderr := captureStdoutStderr(t, func() {
-		runErr = runSearchRemote(context.Background(), newSearchCmd(), "security issues", w, 7)
+		runErr = runSearchRemote(context.Background(), cmd, "security issues", w, 7)
 	})
 	require.NoError(t, runErr)
 	require.Empty(t, stdout)
@@ -85,6 +87,8 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	require.Equal(t, "codex", sessions.got.Agent)
 	require.Equal(t, "device-a", sessions.got.DeviceName)
 	require.Equal(t, "work", sessions.got.Profile)
+	require.Equal(t, "feature/login", sessions.got.Branch)
+	require.Equal(t, "acme/rocket#42", sessions.got.PullRequest)
 }
 
 func TestRemoteSearchLimitDoesNotPromiseRanking(t *testing.T) {
