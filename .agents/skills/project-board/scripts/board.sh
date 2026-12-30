@@ -11,82 +11,75 @@ skip() {
   exit 0
 }
 
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+api() { gh api -H "X-GitHub-Api-Version: 2026-03-10" "$@"; }
+
+read -r repo private < <(api "repos/{owner}/{repo}" --jq '"\(.full_name) \(.private)"')
 org=${repo%%/*}
 case $org in
   c3-oss) number=2 ;;
   c3-corp) number=1 ;;
   *) skip "$org has no board" ;;
 esac
+project="orgs/$org/projectsV2/$number"
 
-role=$(gh api "user/memberships/orgs/$org" --jq .role 2>/dev/null) || role=none
+role=$(api "user/memberships/orgs/$org" --jq .role 2>/dev/null) || role=none
 [ "$role" = admin ] || skip "not an admin of $org"
 
-board_public=$(gh api "orgs/$org/projectsV2/$number" --jq .public 2>/dev/null) ||
+board=$(api "$project" --jq '"\(.public) \(.node_id)"' 2>/dev/null) ||
   skip "the token cannot read projects, run: gh auth refresh -s project"
-if [ "$board_public" = true ] && [ "$(gh repo view --json isPrivate --jq .isPrivate)" = true ]; then
+if [ "${board% *}" = true ] && [ "$private" = true ]; then
   skip "$repo is private and the board is public"
 fi
 
-edit() {
-  gh project item-edit "$number" --owner "$org" --url "$1" --field "$2" "$3" "$4" >/dev/null
+# update <item id> <column> [priority] [agent]
+update() {
+  api "$project/fields?per_page=100" | jq -c --arg column "$2" --arg priority "${3:-}" --arg agent "${4:-}" '
+    def field($name): .[] | select(.name == $name);
+    def option($name; $value): field($name) | {id, value: (.options[] | select(.name.raw == $value).id)};
+    {fields: [
+      (option("Status"; $column) // error("no column named \($column)")),
+      (if $priority != "" then option("Priority"; $priority) else empty end),
+      (if $agent != "" then field("Agent") | {id, value: $agent} else empty end)
+    ]}' | api -X PATCH "$project/items/$1" --input - --silent
 }
 
 move() {
-  local ref=$1 column=$2 agent=${3:-} url priority
-  case $ref in
-    "https://github.com/$repo/"*) url=$ref ;;
-    *[!0-9]* | '') echo "board: $ref is not an issue or pull request of $repo" >&2; exit 2 ;;
-    *) url=$(gh api "repos/$repo/issues/$ref" --jq .html_url) ;;
+  local ref=${1##*/} column=$2 agent=${3:-} node priority item
+  case $1 in
+    "https://github.com/$repo/"* | [0-9]*) ;;
+    *) echo "board: $1 is not an issue or pull request of $repo" >&2; exit 2 ;;
   esac
-  gh project item-add "$number" --owner "$org" --url "$url" >/dev/null
-  edit "$url" Status --value "$column"
-  priority=$(gh api "repos/$repo/issues/${url##*/}" \
-    --jq '[.labels[].name | select(startswith("priority:")) | ltrimstr("priority:")][0] // empty')
-  if [ -n "$priority" ]; then edit "$url" Priority --value "$priority"; fi
-  if [ -n "$agent" ]; then edit "$url" Agent --text "$agent"; fi
-  echo "board: ${url##*/} is in $column"
+  read -r node priority < <(api "repos/$repo/issues/$ref" --jq '
+    [.node_id, ([.labels[].name | select(startswith("priority:")) | ltrimstr("priority:")][0] // "")] | join(" ")')
+  # Returns the existing card when there is one.
+  # shellcheck disable=SC2016
+  item=$(gh api graphql -f board="${board#* }" -f node="$node" -f query='
+    mutation($board: ID!, $node: ID!) {
+      addProjectV2ItemById(input: {projectId: $board, contentId: $node}) { item { fullDatabaseId } }
+    }' --jq .data.addProjectV2ItemById.item.fullDatabaseId)
+  update "$item" "$column" "$priority" "$agent"
+  echo "board: $ref is in $column"
 }
 
-# shellcheck disable=SC2016
-items='query($org: String!, $number: Int!, $endCursor: String) {
-  organization(login: $org) { projectV2(number: $number) {
-    items(first: 100, after: $endCursor) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        id
-        fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-        content {
-          ... on Issue { url state stateReason repository { nameWithOwner } }
-          ... on PullRequest { url state repository { nameWithOwner } }
-        }
-      }
-    }
-  } }
-}'
-
 sync() {
-  local id url end
-  gh api graphql --paginate -f query="$items" -f org="$org" -F number="$number" --jq "
-    .data.organization.projectV2.items.nodes[]
-    | select(.content.repository.nameWithOwner == \"$repo\" and .content.state != \"OPEN\")
-    | select(.fieldValueByName.name != \"Done\")
-    | [.id, .content.url,
-       (if .content.state == \"MERGED\" or .content.stateReason == \"COMPLETED\" then \"finished\" else \"archive\" end)]
-    | @tsv" |
-    while IFS=$'\t' read -r id url end; do
+  local item node ref end
+  api --paginate -X GET "$project/items" -f q="repo:$repo is:closed -status:Done" -f per_page=100 --jq '
+    .[] | [.id, .node_id, .content.number,
+      (if .content.pull_request.merged_at or .content.merged_at or .content.state_reason == "completed"
+       then "finished" else "archived" end)] | @tsv' |
+    while IFS=$'\t' read -r item node ref end; do
       if [ "$end" = finished ]; then
-        edit "$url" Status --value Done
+        update "$item" Done
       else
-        gh project item-archive "$number" --owner "$org" --id "$id" >/dev/null
+        gh project item-archive "$number" --owner "$org" --id "$node" >/dev/null
       fi
-      echo "board: ${url##*/} $end"
+      echo "board: $ref $end"
     done
 }
 
 case ${1:-} in
   can) echo "board: you may write to https://github.com/orgs/$org/projects/$number" ;;
-  move) [ $# -ge 3 ] || { sed -n '2,7p' "$0"; exit 2; }; move "$2" "$3" "${4:-}" ;;
+  move) [ $# -ge 3 ] || { sed -n '4,6p' "$0"; exit 2; }; move "$2" "$3" "${4:-}" ;;
   sync) sync ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  *) sed -n '4,6p' "$0"; exit 2 ;;
 esac
