@@ -30,8 +30,10 @@ func TestGetTurnsAroundUsesSessionAndChronologicalOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
 	id := hits[0].TurnID
-	got, err := s.GetTurnsAround(ctx, "one", id, 1)
+	got, start, total, err := s.GetTurnsAround(ctx, "one", id, 1)
 	require.NoError(t, err)
+	require.Equal(t, 2, start)
+	require.Equal(t, 5, total)
 	require.Len(t, got, 3)
 	require.Equal(t, "failure", got[0].Content)
 	require.Equal(t, "Bash", got[0].ToolName)
@@ -40,23 +42,31 @@ func TestGetTurnsAroundUsesSessionAndChronologicalOrder(t *testing.T) {
 	require.Equal(t, "needle", got[1].Content)
 	require.Equal(t, "answer", got[2].Content)
 
-	all, err := s.GetTurnsAround(ctx, "one", id, 5)
+	all, start, total, err := s.GetTurnsAround(ctx, "one", id, 5)
 	require.NoError(t, err)
+	require.Equal(t, 1, start)
+	require.Equal(t, 5, total)
 	require.Len(t, all, 5)
-	first, err := s.GetTurnsAround(ctx, "one", all[0].ID, 1)
+	first, start, total, err := s.GetTurnsAround(ctx, "one", all[0].ID, 1)
 	require.NoError(t, err)
+	require.Equal(t, 1, start)
+	require.Equal(t, 5, total)
 	require.Equal(t, all[:2], first)
-	last, err := s.GetTurnsAround(ctx, "one", all[4].ID, 1)
+	last, start, total, err := s.GetTurnsAround(ctx, "one", all[4].ID, 1)
 	require.NoError(t, err)
+	require.Equal(t, 4, start)
+	require.Equal(t, 5, total)
 	require.Equal(t, all[3:], last)
-	only, err := s.GetTurnsAround(ctx, "one", id, 0)
+	only, start, total, err := s.GetTurnsAround(ctx, "one", id, 0)
 	require.NoError(t, err)
+	require.Equal(t, 3, start)
+	require.Equal(t, 5, total)
 	require.Equal(t, all[2:3], only)
-	_, err = s.GetTurnsAround(ctx, "other", id, 1)
+	_, _, _, err = s.GetTurnsAround(ctx, "other", id, 1)
 	require.ErrorIs(t, err, sql.ErrNoRows)
-	_, err = s.GetTurnsAround(ctx, "one", 99999, 1)
+	_, _, _, err = s.GetTurnsAround(ctx, "one", 99999, 1)
 	require.ErrorIs(t, err, sql.ErrNoRows)
-	_, err = s.GetTurnsAround(ctx, "one", id, -1)
+	_, _, _, err = s.GetTurnsAround(ctx, "one", id, -1)
 	require.Error(t, err)
 }
 
@@ -143,8 +153,8 @@ func BenchmarkTurnWindow(b *testing.B) {
 	})
 	b.Run("around", func(b *testing.B) {
 		for b.Loop() {
-			got, err := s.GetTurnsAround(ctx, "one", 10_000, 5)
-			if err != nil || len(got) != 11 || got[5].ID != 10_000 {
+			got, first, total, err := s.GetTurnsAround(ctx, "one", 10_000, 5)
+			if err != nil || len(got) != 11 || got[5].ID != 10_000 || first != 9_995 || total != len(turns) {
 				b.Fatalf("got %d turns, err %v", len(got), err)
 			}
 		}

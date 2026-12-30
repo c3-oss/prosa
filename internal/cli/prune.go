@@ -448,7 +448,7 @@ func finishPruneDryRun(would []store.PruneCandidate, pruned, skipped int, reclai
 			render.Cell(c.ID),
 			render.Cell(c.Agent),
 			{Text: c.LastActivityAt.Local().Format("2006-01-02 15:04"), Style: render.StyleMuted},
-			{Text: humanBytes(c.RawSize), Style: render.StyleAccent},
+			render.Cell(humanBytes(c.RawSize)),
 		})
 	}
 	if err := render.Table(os.Stdout, cols, rows, IsInteractive()); err != nil {

@@ -193,7 +193,7 @@ func foldReconcile(counts *syncCounts, rc reconcileCounts, err error, push *push
 	counts.catchUpSent = rc.sent
 	counts.catchUpSkip = rc.skipped
 	counts.catchUpErr = rc.errs
-	counts.reconcileRan = true
+	counts.reconcileRan = err == nil
 	counts.localTotal = rc.localTotal
 	counts.remoteTotal = rc.remoteTotal
 }

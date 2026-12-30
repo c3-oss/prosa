@@ -153,7 +153,7 @@ func renderDeviceTable(w *os.File, devices []*prosav1.Device, interactive bool) 
 			render.Cell(d.Id),
 			render.Cell(d.FriendlyName),
 			render.Cell(d.Hostname),
-			{Text: fmt.Sprintf("%d", d.Sessions), Style: render.StyleAccent},
+			render.Cell(fmt.Sprintf("%d", d.Sessions)),
 			{Text: last, Style: render.StyleMuted},
 			state,
 		})

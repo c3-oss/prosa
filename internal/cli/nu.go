@@ -83,11 +83,15 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
+	if len(sessions) == 0 && (g.JSON || !IsInteractive()) {
+		fmt.Fprintln(os.Stderr, emptyNote(ctx, s, "sessions", w, projectScope, 0))
+		return nil
+	}
 	if g.JSON {
 		return emitTimelineJSON(os.Stdout, sessions)
 	}
 	if !IsInteractive() {
-		return emitTimelinePlain(sessions, w)
+		return render.TimelinePlain(os.Stdout, sessions)
 	}
 
 	tools, err := s.TimelineTools(ctx, sessions)
@@ -115,7 +119,7 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		Between:        w.BetweenLabel,
 		UniformProject: projectScope.uniformProjectSegment(uniform),
 		UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
-	}))
+	})+"\n")
 
 	if len(sessions) == 0 {
 		if projectScope.Label != "" {
@@ -134,7 +138,21 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		Layout:       layout,
 		Slots:        slots,
 		DeviceLabels: deviceLabels,
+		Title:        w.Title(g.Limit > 0 && len(sessions) == g.Limit),
+		Hint:         timelineHint(projectScope, false),
 	})
+}
+
+// timelineHint says how to open a row, and how to see the projects that the scope left out.
+func timelineHint(scope ProjectScope, remote bool) string {
+	show := "`prosa show <id>` opens a session"
+	if remote {
+		show = "`prosa show <id> --remote` opens a session"
+	}
+	if scope.Scope == render.ScopeScoped && scope.Project == "" {
+		show += " · `--all` shows every project"
+	}
+	return show
 }
 
 func (s ProjectScope) timelineLayout() render.TimelineLayout {
@@ -187,11 +205,15 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if len(sessions) == 0 && (g.JSON || !IsInteractive()) {
+		fmt.Fprintln(os.Stderr, emptyNote(ctx, nil, "sessions", w, projectScope, 0))
+		return nil
+	}
 	if g.JSON {
 		return emitTimelineJSON(os.Stdout, sessions)
 	}
 	if !IsInteractive() {
-		return emitTimelinePlain(sessions, w)
+		return render.TimelinePlain(os.Stdout, sessions)
 	}
 
 	items := make([]render.TimelineItem, len(sessions))
@@ -212,7 +234,7 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		Between:        w.BetweenLabel,
 		UniformProject: projectScope.uniformProjectSegment(uniform),
 		UniformDevice:  uniformDeviceSegment(uniform, deviceLabels),
-	}))
+	})+"\n")
 
 	if len(sessions) == 0 {
 		if projectScope.Label != "" {
@@ -230,6 +252,8 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		Layout:       layout,
 		Slots:        slots,
 		DeviceLabels: deviceLabels,
+		Title:        w.Title(g.Limit > 0 && len(sessions) == g.Limit),
+		Hint:         timelineHint(projectScope, true),
 	})
 }
 
@@ -302,14 +326,6 @@ type timelineUsageJSON struct {
 	CachedTokens        int64 `json:"cached_tokens"`
 	CacheReadTokens     int64 `json:"cache_read_tokens"`
 	CacheCreationTokens int64 `json:"cache_creation_tokens"`
-}
-
-func emitTimelinePlain(sessions []session.Session, w Window) error {
-	if len(sessions) == 0 {
-		fmt.Fprintf(os.Stderr, "no sessions %s\n", WindowDescriptor(w))
-		return nil
-	}
-	return render.TimelinePlain(os.Stdout, sessions)
 }
 
 func emitTimelineJSON(w io.Writer, sessions []session.Session) error {

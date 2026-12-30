@@ -38,12 +38,21 @@ func TestT3LocalHistory(t *testing.T) {
 		INSERT INTO orchestration_v2_projection_provider_threads VALUES
 		('a','thread:import:s1','codex','work','{"nativeThreadRef":{"nativeId":"s1"}}'),
 		('b','thread:b','claudeAgent','claudeAgent','{"nativeThreadRef":{"nativeId":"s2"}}')`)
-	list := func() string { return goldenRun(t, "--all", "--t3", "--since", "2026-06-01", "--limit", "1") }
+	list := func(extra ...string) string {
+		out, note, err := executeProfilesCommandForTest(t, append([]string{"--all", "--t3", "--since", "2026-06-01", "--limit", "1", "--json"}, extra...)...)
+		require.NoError(t, err)
+		if out == "" {
+			require.Contains(t, note, "no sessions")
+		} else {
+			require.Empty(t, note)
+		}
+		return out
+	}
 	require.Empty(t, list(), "import-only and wrong-agent IDs are excluded")
 	exec(`INSERT INTO orchestration_v2_projection_run_attempts VALUES ('a','work','{"nativeThreadId":"s1"}'),('a','work','{"nativeThreadId":"s1"}')`)
 	require.Equal(t, goldenSession+"\n", list())
 	require.Contains(t, goldenRun(t, "search", "linker", "--all", "--t3", "--since", "2026-06-01"), "linker")
-	require.Empty(t, goldenRun(t, "--all", "--t3", "--profile", "default", "--since", "2026-06-01"))
+	require.Empty(t, list("--profile", "default"))
 	exec(`INSERT INTO orchestration_v2_projection_provider_threads VALUES
 		('other','thread:other','claudeAgent','claudeAgent','{"nativeConversationHeadRef":{"nativeId":"s1"}}')`)
 	require.Empty(t, list(), "ambiguous driver association")

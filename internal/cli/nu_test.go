@@ -127,7 +127,7 @@ func TestRunNuRemoteListsWithoutLocalStore(t *testing.T) {
 	stdout, stderr = captureStdoutStderr(t, func() { err = runNuRemote(t.Context(), w, now) })
 	require.NoError(t, err)
 	require.Empty(t, stderr)
-	require.Equal(t, "2026-06-22T12:00:00Z\tdevice-b\tcodex\t/Users/cai/Projects/prosa\t1min\tremote timeline work\n", stdout)
+	require.Equal(t, "2026-06-22T12:00:00Z\tdevice-b\tcodex\t/Users/cai/Projects/prosa\t1min\tremote timeline work\tremote-session\n", stdout)
 	require.Zero(t, devices.calls.Load())
 }
 
@@ -304,12 +304,13 @@ func TestTimelineProjectSubstringShowsDistinctMatches(t *testing.T) {
 }
 
 func TestEmptyPipedTimelineUsesStderr(t *testing.T) {
-	var err error
-	w := Window{LastLabel: "7d"}
-	stdout, stderr := captureStdoutStderr(t, func() { err = emitTimelinePlain(nil, w) })
-	require.NoError(t, err)
-	require.Empty(t, stdout)
-	require.Equal(t, "no sessions "+WindowDescriptor(w)+"\n", stderr)
+	goldenStore(t)
+	for _, args := range [][]string{{"--all"}, {"--all", "--json"}} {
+		stdout, stderr, err := executeProfilesCommandForTest(t, args...)
+		require.NoError(t, err)
+		require.Empty(t, stdout)
+		require.Equal(t, "no sessions in the last 7d in any project; `--last 90d` looks further back\n", stderr)
+	}
 }
 
 func TestLocalPipedTimelineSkipsToolLookup(t *testing.T) {

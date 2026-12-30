@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 )
@@ -14,15 +13,7 @@ import (
 // would cause Run to hang indefinitely. See issue #83.
 func TestSpinnerKeepsConsumingAfterKeyPress(t *testing.T) {
 	ch := make(chan Update, 16)
-	sp := spinner.New()
-	m := model{
-		items:  []Item{{Agent: "claude-code", Path: "/x.jsonl"}},
-		local:  defaultPhaseState("local"),
-		remote: defaultPhaseState("remote"),
-		spin:   sp,
-		ch:     ch,
-		opts:   Options{RemoteEnabled: false},
-	}
+	m := newModel([]Item{{Agent: "claude-code", Path: "/x.jsonl"}}, ch, Options{})
 
 	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard))
 
@@ -49,7 +40,7 @@ func TestSpinnerKeepsConsumingAfterKeyPress(t *testing.T) {
 
 	select {
 	case r := <-done:
-		require.NoError(t, r.err)
+		require.NoError(t, syncResult(r.m, r.err))
 		fm := r.m.(model)
 		require.Equal(t, 1, fm.local.done, "import update after keypress must be consumed")
 		require.True(t, fm.local.finished)
@@ -57,4 +48,14 @@ func TestSpinnerKeepsConsumingAfterKeyPress(t *testing.T) {
 		p.Kill()
 		t.Fatal("spinner froze after a keypress: channel updates were not consumed")
 	}
+}
+
+func TestExternalQuitCancelsAnUnfinishedSync(t *testing.T) {
+	ch := make(chan Update)
+	defer close(ch)
+	m := newModel(nil, ch, Options{RemoteEnabled: true})
+	local, _ := m.Update(Update{Phase: PhaseLocal, Done: true})
+	p := tea.NewProgram(local, tea.WithInput(nil), tea.WithOutput(io.Discard))
+	go p.Quit() // SIGTERM also delivers QuitMsg while waiting for the server.
+	require.ErrorIs(t, syncResult(p.Run()), ErrCanceled)
 }

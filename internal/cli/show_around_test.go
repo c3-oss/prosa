@@ -46,6 +46,9 @@ func TestShowAroundLocalSearchHit(t *testing.T) {
 	require.Len(t, got.Turns, 11)
 	require.Equal(t, "line 2", got.Turns[0].Content)
 	require.Equal(t, hit.TurnID, got.Turns[5].TurnID)
+	require.Equal(t, 3, got.Turns[0].Turn)
+	require.Equal(t, 8, hit.Turn)
+	require.Equal(t, hit.Turn, got.Turns[5].Turn)
 	require.Equal(t, "needle\n…", got.Turns[5].Content)
 	require.Equal(t, "line 12", got.Turns[10].Content)
 	require.Len(t, got.Tools, 1)
@@ -53,7 +56,11 @@ func TestShowAroundLocalSearchHit(t *testing.T) {
 	out, stderr, err := executeProfilesCommandForTest(t, "show", "s1", "--around", id)
 	require.NoError(t, err)
 	require.Empty(t, stderr)
-	require.Contains(t, out, "> "+id+"\tuser\tneedle\nsecond line")
+	require.Contains(t, out, "[8] user 1970-01-01T00:00:07Z [match]\nneedle\nsecond line")
+	require.Contains(t, out, "turns: 15")
+	text, _, err := executeProfilesCommandForTest(t, "show", "s1", "--around", id, "--text")
+	require.NoError(t, err)
+	require.Equal(t, out, text)
 	require.NotContains(t, out, "line 13")
 	require.NotContains(t, out, "\x1b")
 	out, _, err = executeProfilesCommandForTest(t, "show", "s2", "--around", id)
@@ -62,7 +69,7 @@ func TestShowAroundLocalSearchHit(t *testing.T) {
 }
 
 func TestShowAroundRejectsInvalidFlags(t *testing.T) {
-	for _, args := range [][]string{{"--around", "0"}, {"--around", "-1"}, {"--around", "1", "--raw"}} {
+	for _, args := range [][]string{{"--around", "0"}, {"--around", "-1"}, {"--around", "1", "--raw"}, {"--around", "1", "--turns", "2"}} {
 		out, _, err := executeProfilesCommandForTest(t, append([]string{"show", "s1"}, args...)...)
 		require.Empty(t, out)
 		require.ErrorContains(t, err, "--around")
@@ -87,8 +94,9 @@ func (windowServer) Get(_ context.Context, req *connect.Request[prosav1.GetReque
 		turn.Id = 0
 	}
 	return connect.NewResponse(&prosav1.GetResponse{
-		Session: &prosav1.Session{Id: r.Id},
-		Turns:   []*prosav1.Turn{turn},
+		Session:    &prosav1.Session{Id: r.Id},
+		Turns:      []*prosav1.Turn{turn},
+		TurnOffset: 3, TotalTurns: 4,
 	}), nil
 }
 
@@ -105,7 +113,9 @@ func TestShowAroundRemoteSearchHit(t *testing.T) {
 	id := strconv.FormatInt(hit.TurnID, 10)
 	out, _, err := executeProfilesCommandForTest(t, "show", "s1", "--remote", "--around", id)
 	require.NoError(t, err)
-	require.Equal(t, "> 7\tuser\tlinker\n", out)
+	require.Contains(t, out, "[4] user")
+	require.Contains(t, out, "[match]\nlinker\n")
+	require.Contains(t, goldenRun(t, "show", "s1", "--remote", "--around", id), `"turn": 4`)
 	require.Contains(t, goldenRun(t, "show", "s1", "--remote", "--around", id), `"turn_id": 7`)
 	require.NotContains(t, goldenRun(t, "show", "full", "--remote"), "turn_id")
 	out, _, err = executeProfilesCommandForTest(t, "show", "legacy", "--remote", "--around", id)

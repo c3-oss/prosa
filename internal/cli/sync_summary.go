@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/c3-oss/prosa/internal/cli/render"
@@ -159,72 +161,88 @@ func (sc *syncCounts) printSummary() {
 	}
 }
 
+// printSummaryTTY closes the live view. It leaves out what is zero, because the rows
+// above already count the sessions of each agent.
 func (sc *syncCounts) printSummaryTTY() {
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, render.StyleHeader.Render(sc.title()))
-	fmt.Fprintln(os.Stderr)
-	printSummaryTTYRow("Live", "imported", sc.liveImp, sc.liveSkip, sc.liveErr, "")
+	mark, style := markDone, render.StyleSuccess
+	switch {
+	case sc.remoteUnavailable:
+		mark, style = markNote, render.StyleWarning
+	case sc.err() != nil:
+		mark, style = markFailed, render.StyleError
+	}
+	_, state, _ := strings.Cut(sc.title(), " · ")
+	fmt.Fprintf(os.Stderr, "\n%s\n", stepLine(mark, state, "").render(style.Bold(true)))
+
+	row := func(label, text string) {
+		if text != "" {
+			fmt.Fprintln(os.Stderr, stepLine(" ", label, text))
+		}
+	}
+	imported := countsText("imported", sc.liveImp, sc.liveSkip, sc.liveErr)
+	row("local", cmp.Or(imported, render.StyleMuted.Render("no sessions")))
 	if sc.legacyTotal > 0 {
-		printSummaryTTYRow("Legacy", "imported", sc.legacyImp, sc.legacySkip, sc.legacyErr,
-			fmt.Sprintf("of %d catalog rows", sc.legacyTotal))
+		row("legacy", joinDots(countsText("imported", sc.legacyImp, sc.legacySkip, sc.legacyErr),
+			render.StyleMuted.Render(fmt.Sprintf("of %d catalog rows", sc.legacyTotal))))
 	}
+	server := "server"
 	if sc.pushEnabled {
-		printSummaryTTYRow("Push", "sent", sc.pushImp, sc.pushSkip, sc.pushErr, "")
-	}
-	if sc.reconcileRan {
-		extra := fmt.Sprintf("local %d · remote %d", sc.localTotal, sc.remoteTotal)
-		printSummaryTTYRow("Catch-up", "sent", sc.catchUpSent, sc.catchUpSkip, sc.catchUpErr, extra)
+		sent, skipped, failed := sc.pushImp+sc.catchUpSent, sc.pushSkip+sc.catchUpSkip, sc.pushErr+sc.catchUpErr
+		totals := ""
+		if sc.reconcileRan && !sc.remoteUnavailable {
+			totals = render.StyleMuted.Render(fmt.Sprintf("%d here, %d there", sc.localTotal, sc.remoteTotal))
+		}
+		if text := joinDots(countsText("sent", sent, skipped, failed), totals); text != "" {
+			row(server, text)
+			server = ""
+		}
 	}
 	if sc.denoiseCleaned > 0 {
-		fmt.Fprintf(
-			os.Stderr, "%s %s %s %d %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(padSummaryLabel("Denoise")),
-			render.StyleSuccess.Render("cleaned"),
-			sc.denoiseCleaned,
-			render.StyleMuted.Render("prompts"),
-		)
+		row("prompts", fmt.Sprintf("%d cleaned", sc.denoiseCleaned))
 	}
 	if sc.earlier > 0 {
-		fmt.Fprintf(
-			os.Stderr, "%s %s %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(padSummaryLabel("Kept")),
-			render.StyleMuted.Render(sc.earlierText()),
-		)
-	}
-	if sc.prunableCount > 0 {
-		fmt.Fprintf(
-			os.Stderr, "%s %s %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(padSummaryLabel("Prune")),
-			render.StyleMuted.Render(sc.prunableText()),
-		)
+		row("kept", render.StyleMuted.Render(sc.earlierText()))
 	}
 	if sc.remoteUnavailable {
-		fmt.Fprintf(
-			os.Stderr, "%s %s %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(padSummaryLabel("Remote")),
-			render.StyleMuted.Render(sc.remoteUnavailableText()),
-		)
+		var lines []string
+		for line := range strings.SplitSeq(sc.remoteUnavailableText(), "\n") {
+			lines = append(lines, render.Hint(line))
+		}
+		row(server, strings.Join(lines, "\n"))
 	}
 	if sc.suppressedWarnings > 0 {
-		fmt.Fprintf(
-			os.Stderr, "%s %s %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(padSummaryLabel("Warnings")),
-			render.StyleMuted.Render(suppressedWarningsText(sc.suppressedWarnings)),
-		)
+		row("warnings", render.Hint(suppressedWarningsText(sc.suppressedWarnings)))
+	}
+	if sc.prunableCount > 0 {
+		row("prune", render.Hint(sc.prunableText()))
 	}
 	if sc.legacyTotal > 0 {
-		fmt.Fprintln(os.Stderr)
-		fmt.Fprintf(
-			os.Stderr, "%s %s\n",
-			render.StyleRail.Render("│"),
-			render.StyleMuted.Render(sc.legacySummaryText()),
-		)
+		row("bundle", render.StyleMuted.Render(sc.legacySummaryText()))
 	}
+}
+
+// countsText leaves out what is zero, and says so once when all of it is.
+func countsText(verb string, done, skipped, errs int) string {
+	var parts []string
+	if done > 0 {
+		parts = append(parts, render.StyleSuccess.Render(fmt.Sprintf("%d %s", done, verb)))
+	}
+	if skipped > 0 {
+		parts = append(parts, render.StyleMuted.Render(fmt.Sprintf("%d skipped", skipped)))
+	}
+	if errs > 0 {
+		noun := "errors"
+		if errs == 1 {
+			noun = "error"
+		}
+		parts = append(parts, render.StyleError.Render(fmt.Sprintf("%d %s", errs, noun)))
+	}
+	return joinDots(parts...)
+}
+
+func joinDots(parts ...string) string {
+	parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" })
+	return strings.Join(parts, render.StyleMuted.Render(" · "))
 }
 
 func (sc *syncCounts) earlierText() string {
@@ -255,26 +273,4 @@ func suppressedWarningsText(n int) string {
 		return "1 diagnostic log suppressed in TTY; use `--verbose` to see it"
 	}
 	return fmt.Sprintf("%d diagnostic logs suppressed in TTY; use `--verbose` to see them", n)
-}
-
-func printSummaryTTYRow(label, primaryVerb string, primary, skipped, errs int, extra string) {
-	line := fmt.Sprintf(
-		"%s %s %s %d · %s %d · %s %d",
-		render.StyleRail.Render("│"),
-		render.StyleMuted.Render(padSummaryLabel(label)),
-		render.StyleSuccess.Render(primaryVerb), primary,
-		render.StyleSkipped.Render("skipped"), skipped,
-		render.StyleError.Render("errors"), errs,
-	)
-	if extra != "" {
-		line += " · " + render.StyleMuted.Render(extra)
-	}
-	fmt.Fprintln(os.Stderr, line)
-}
-
-func padSummaryLabel(label string) string {
-	if len(label) >= 9 {
-		return label
-	}
-	return label + strings.Repeat(" ", 9-len(label))
 }

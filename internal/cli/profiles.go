@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -188,7 +189,13 @@ func renderProfileTable(w *os.File, rows []profileRow, interactive bool) error {
 	}
 	cells := make([][]render.TableCell, 0, len(rows))
 	for _, r := range rows {
-		location := render.Cell(strings.Join(r.Roots, ", "))
+		roots := slices.Clone(r.Roots)
+		if interactive {
+			for i := range roots {
+				roots[i] = render.AbbreviateHome(roots[i])
+			}
+		}
+		location := render.Cell(strings.Join(roots, ", "))
 		if location.Text == "" {
 			location = render.TableCell{Text: "(not configured)", Style: render.StyleMuted}
 		}
@@ -196,7 +203,7 @@ func renderProfileTable(w *os.File, rows []profileRow, interactive bool) error {
 			render.Cell(r.Agent),
 			render.Cell(r.Name),
 			location,
-			{Text: fmt.Sprintf("%d", r.Sessions), Style: render.StyleAccent},
+			render.Cell(fmt.Sprintf("%d", r.Sessions)),
 		})
 	}
 	return render.Table(w, cols, cells, interactive)

@@ -71,8 +71,8 @@ func runScheduleInstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if IsInteractive() {
-		fmt.Fprintf(os.Stdout, "%s scheduler installed (interval %s)\n",
-			render.StyleSuccess.Render("✓"), scheduleIntervalFlag)
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "installed",
+			fmt.Sprintf("%s, every %s", schedulerKind(), shortInterval(scheduleIntervalFlag))))
 	} else {
 		fmt.Fprintf(os.Stdout, "status\tinstalled\ninterval\t%s\n", scheduleIntervalFlag)
 	}
@@ -85,7 +85,7 @@ func runScheduleUninstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if IsInteractive() {
-		fmt.Fprintf(os.Stdout, "%s scheduler removed\n", render.StyleSuccess.Render("✓"))
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "removed", "sessions are imported only when you run "+render.Hint("`prosa sync`")))
 	} else {
 		fmt.Fprintln(os.Stdout, "status\tuninstalled")
 	}
@@ -103,19 +103,16 @@ func runScheduleStatus(cmd *cobra.Command, _ []string) error {
 	}
 	if IsInteractive() {
 		if st.Installed {
-			fmt.Fprintf(os.Stdout, "%s installed     %s\n",
-				render.StyleSuccess.Render("✓"),
-				render.StyleMuted.Render(st.UnitPath))
+			every := schedulerKind()
 			if st.Interval > 0 {
-				fmt.Fprintf(os.Stdout, "%s interval      %s\n",
-					render.StyleSuccess.Render("✓"),
-					render.StyleAccent.Render(st.Interval.String()))
+				every += ", every " + shortInterval(st.Interval)
 			}
+			fmt.Fprintln(os.Stdout, stepLine(markDone, "installed", every))
+			fmt.Fprintln(os.Stdout, stepLine(" ", "unit", render.StyleMuted.Render(render.AbbreviateHome(st.UnitPath))))
 		} else {
-			fmt.Fprintf(os.Stdout, "%s not installed\n",
-				render.StyleMuted.Render("·"))
+			fmt.Fprintln(os.Stdout, stepLine(markNote, "not installed", ""))
 			fmt.Fprintln(os.Stdout)
-			fmt.Fprintln(os.Stdout, render.StyleMuted.Render("run `prosa schedule install` to enable"))
+			fmt.Fprintln(os.Stdout, render.Hint("`prosa schedule install` syncs in the background"))
 		}
 		return nil
 	}

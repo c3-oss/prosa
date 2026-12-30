@@ -70,17 +70,22 @@ func insertTurnsTx(ctx context.Context, tx *sql.Tx, sessionID string, turns []se
 // Used by the push pipeline to mirror the local store onto the server,
 // and by show to render the human view.
 func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn, error) {
-	return s.queryTurns(ctx, sessionID,
-		`SELECT 0, role, content, ts, kind, tool_name FROM turns WHERE session_id = ? ORDER BY ts ASC, id ASC`)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT 0, role, content, ts, kind, tool_name FROM turns WHERE session_id = ? ORDER BY ts ASC, id ASC`, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("query turns %s: %w", sessionID, err)
+	}
+	defer rows.Close()
+	return scanTurns(rows, nil, nil)
 }
 
-// GetTurnsAround reads a search hit and up to radius neighbors on each side.
-func (s *Store) GetTurnsAround(ctx context.Context, sessionID string, turnID int64, radius int) ([]session.Turn, error) {
+// GetTurnsAround returns the window, its 1-based first position and the session's full turn count.
+func (s *Store) GetTurnsAround(ctx context.Context, sessionID string, turnID int64, radius int) (turns []session.Turn, first, total int, err error) {
 	if turnID <= 0 || radius < 0 {
-		return nil, fmt.Errorf("invalid turn window")
+		return nil, 0, 0, fmt.Errorf("invalid turn window")
 	}
-	// Seek both ways from the same anchor, reading bodies only for the selected IDs.
-	turns, err := s.queryTurns(ctx, sessionID, `
+	// The two uncorrelated counts use the same index and snapshot as the window.
+	rows, err := s.db.QueryContext(ctx, `
 		WITH anchor AS (
 			SELECT ts, id FROM turns WHERE session_id = ?1 AND id = ?2
 		), earlier AS (
@@ -90,38 +95,41 @@ func (s *Store) GetTurnsAround(ctx context.Context, sessionID string, turnID int
 			SELECT id FROM turns WHERE session_id = ?1 AND (ts, id) > (SELECT ts, id FROM anchor)
 			ORDER BY ts, id LIMIT ?3
 		)
-		SELECT id, role, content, ts, kind, tool_name FROM turns
+		SELECT id, role, content, ts, kind, tool_name,
+		       max(1, (SELECT count(*) FROM turns
+		               WHERE session_id = ?1 AND (ts, id) <= (SELECT ts, id FROM anchor)) - ?3),
+		       (SELECT count(*) FROM turns WHERE session_id = ?1)
+		FROM turns
 		WHERE id IN (SELECT id FROM earlier UNION ALL SELECT id FROM anchor UNION ALL SELECT id FROM later)
-		ORDER BY ts, id`, turnID, radius)
-	if err == nil && len(turns) == 0 {
-		return nil, sql.ErrNoRows
+		ORDER BY ts, id`, sessionID, turnID, radius)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("query turns around %d in %s: %w", turnID, sessionID, err)
 	}
-	return turns, err
+	defer rows.Close()
+	turns, err = scanTurns(rows, &first, &total)
+	if err == nil && len(turns) == 0 {
+		return nil, 0, 0, sql.ErrNoRows
+	}
+	return turns, first, total, err
 }
 
-func (s *Store) queryTurns(ctx context.Context, sessionID, query string, args ...any) ([]session.Turn, error) {
-	rows, err := s.db.QueryContext(ctx, query, append([]any{sessionID}, args...)...)
-	if err != nil {
-		return nil, fmt.Errorf("query turns %s: %w", sessionID, err)
+func scanTurns(rows *sql.Rows, first, total *int) ([]session.Turn, error) {
+	var (
+		out      []session.Turn
+		t        session.Turn
+		ts       string
+		toolName sql.NullString
+	)
+	dest := []any{&t.ID, &t.Role, &t.Content, &ts, &t.Kind, &toolName}
+	if first != nil {
+		dest = append(dest, first, total)
 	}
-	defer func() { _ = rows.Close() }()
-
-	var out []session.Turn
 	for rows.Next() {
-		var (
-			t        session.Turn
-			ts       string
-			toolName sql.NullString
-		)
-		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &ts, &t.Kind, &toolName); err != nil {
+		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("scan turn: %w", err)
 		}
-		if tt, ok := parseTime(ts); ok {
-			t.Timestamp = tt
-		}
-		if toolName.Valid {
-			t.ToolName = toolName.String
-		}
+		t.Timestamp, _ = parseTime(ts)
+		t.ToolName = toolName.String
 		out = append(out, t)
 	}
 	return out, rows.Err()

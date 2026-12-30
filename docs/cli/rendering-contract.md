@@ -23,45 +23,45 @@ file (`--raw`, or `prosa show` in a pipe) stay exact.
 
 ## Semantic Tokens
 
-TTY color is semantic, not decorative. Use a soft palette by default. Avoid
-pure bright ANSI colors for normal UI because they dominate dense terminal
-output and vary aggressively across terminal themes.
+TTY color is semantic, not decorative. Every token has a dark and a light value, and
+Lipgloss picks one from the background of the terminal. The hues are those of the web
+panel. `internal/cli/render/styles.go` holds them.
 
-Primary prose and prompts should use the terminal's default foreground. The
-palette below is for metadata, state, and visual structure.
-
-| Token | Meaning | Truecolor | 256-color | Treatment |
+| Token | Meaning | On dark | On light | Treatment |
 | --- | --- | --- | --- | --- |
-| `foreground` | primary text | terminal default | default | normal |
-| `muted` | time, duration, paths | `#8A8F98` | `245` | normal |
-| `rail` | rails and separators | `#3A3F46` | `238` | normal |
-| `accent` | command context | `#8AB4D6` | `110` | normal |
-| `device` | device identity | `#7FB3C8` | `109` | normal |
-| `agent` | importer or agent identity | `#D6B97A` | `179` | normal |
-| `project` | project identity | `#8CBF88` | `108` | normal |
-| `active` | active session marker | `#D7827E` | `174` | bold |
-| `match` | search match | `#D6B97A` | `179` | underline or bold |
-| `success` | completed step or imported count | `#8CBF88` | `108` | normal |
-| `skipped` | no-op/skipped count | `#8A8F98` | `245` | normal |
-| `warning` | recoverable warning | `#D6B97A` | `179` | normal |
-| `error` | fatal or per-item error | `#D7827E` | `174` | normal or bold for fatal |
-| `header` | day or command header | terminal default | default | bold |
+| `foreground` | prompts, answers, numbers that matter | terminal default | terminal default | normal |
+| `header` | day, title, name of an agent that speaks | terminal default | terminal default | bold |
+| `soft` | names that support the text: agents in a table, scope | `#aabdc0` | `#39585e` | normal |
+| `muted` | time, duration, ids, paths, hints | `#8fa5a8` | `#4b676d` | normal |
+| `rail` | rules, rails and empty tracks | `#3d555d` | `#b4c6ca` | normal |
+| `accent` | commands to type, the person's turns, bars | `#82cdcd` | `#005e66` | normal |
+| `active` | a session that still runs | `#8ac596` | `#2e663c` | bold |
+| `match` | search match | `#e0b771` | `#8d5d1c` | bold and underline |
+| `success` | completed step or imported count | `#8ac596` | `#2e663c` | normal |
+| `warning` | what a person should know before going on | `#e0b771` | `#8d5d1c` | normal |
+| `error` | something failed | `#ec8d7a` | `#a63a2d` | normal, bold for fatal |
 
-Plain/script mode emits no ANSI sequences.
+Two palettes stand beside the tokens:
+
+- **Project hues.** The six largest projects of a view get one hue each. The name of a
+  project picks its hue, not its rank, so a filter does not repaint the others. Smaller
+  projects share a gray.
+- **Heat ramp.** Four steps of one hue show how much happened on a day.
+
+Both were checked for contrast and for color blindness on dark and light backgrounds.
 
 ### Palette Rules
 
-- Prefer terminal default foreground for readable content.
-- Use dim gray for metadata before adding hue.
-- Use hue sparingly: one semantic accent per segment is enough.
-- Do not use saturated ANSI `31`, `32`, `33`, `36`, or `196` as default UI
-  colors.
-- Do not use red for search matches; reserve rose/error tones for active,
-  failed, or risky state.
-- Underline or bold can carry emphasis when color is unavailable.
-- The UI must remain understandable with color disabled.
-- If truecolor is unavailable, use the listed 256-color indices through
-  Lipgloss.
+- Readable content keeps the default foreground of the terminal.
+- Color marks what a person looks for: the project, the match, the failure, the command
+  to type next. An id is muted, because it is there to be copied.
+- The color of a project always stands beside its name.
+- Red is for what failed. A count of zero errors is not written at all.
+- The UI must remain understandable with color disabled. Commands in hints then stand
+  between backticks, and the heatmap uses shades of one glyph.
+- If truecolor is unavailable, Lipgloss picks the nearest of the 256 colors.
+
+Plain/script mode emits no ANSI sequences.
 
 ## Structural Symbols
 
@@ -69,14 +69,16 @@ Allowed symbols and meanings:
 
 | Symbol | Meaning |
 | --- | --- |
-| `│` | grouped output rail |
-| `├` | intermediate child detail |
-| `└` | final child detail |
-| `─` | separator in animated status surfaces |
-| `→` | active step |
-| `⤷` | derived metadata or snippet |
-| `·` | compact metadata separator |
-| `*` | active session |
+| `─` | rule below a heading, empty part of a track |
+| `━` `╸` | bar; colored segments divide a day between projects |
+| `│` | rail beside output, code and quotes |
+| `■` | key of a legend, day of the heatmap |
+| `▁` to `█` | columns of the hours report |
+| `●` | active session |
+| `✓` | completed step |
+| `✗` | failed step |
+| `·` | separator between facts, step that does not apply |
+| `•` | item of a list in a transcript |
 | `…` | truncation |
 
 Do not use emoji.
@@ -112,63 +114,57 @@ result remains pipeable on `stdout`.
 
 ## Timeline
 
-Interactive timeline output groups sessions by day.
-
-Header rules:
-
-- today: `Today`;
-- yesterday: `Yesterday`;
-- 2 to 7 days old: `N days ago`;
-- 7 to 30 days old: weekday name;
-- older than 30 days: absolute date such as `May 02`.
-
-Scoped row grammar:
+Interactive timeline output groups sessions by day. A day has a heading, a line that
+divides it, and two lines per session:
 
 ```text
-Today
-│ HH:MM[*] device  agent  project  "first prompt"
-│        ├ id        <session-id>
-│        └ duration · tool, tool, tool
+Today  Wednesday, December 30          5 sessions · 4h 06m running · 4.3M tokens
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━
+HH:MM ● project     first prompt                                duration  tokens
+        agent       device · tool, tool, tool                         session-id
 ```
 
-Global row grammar:
+Day headings:
 
-```text
-Today
-│ HH:MM[*] project  device  agent  "first prompt"
-│        ├ id        <session-id>
-│        └ duration · tool, tool, tool
-```
+- today and yesterday: `Today`, `Yesterday`, with the date beside it;
+- 2 to 6 days old: `N days ago`, with the date;
+- 7 to 30 days old: the weekday, with the date;
+- older: the date, with the weekday, and the year when it is not this one.
 
-The `id` row carries the session id verbatim (no truncation) so it is
-copy-pasteable into `prosa show <id>`. The label is `muted`; the id
-itself is `accent`. The row is only emitted in TTY mode; plain output
-already exposes the id as the first tab-separated column.
+The totals of a day count its sessions, those that still run, the time in which at least
+one session ran, and tokens. Count a session and its tokens on the local day it started.
+Split running time at local midnight and count overlapping intervals once. A day with
+only activity carried over from yesterday shows `continued` and the running time.
+A session left open for twelve hours or more adds no time. Totals that do not fit are
+dropped from the right.
 
-Rules:
+The line below the heading divides the day between its projects, in their colors. In a
+view of one project it is a plain rule, and the project column goes away.
 
-- The active marker is `*` immediately after the time.
+Rules for rows:
+
+- The first line says what the session was about. The second says how to find it again.
+- The session id is always whole, so that it can be pasted into `prosa show <id>`. It
+  moves to a line of its own when the terminal is too narrow.
 - A session is active when `last_activity` is less than 10 minutes old.
 - Show up to three top tools, comma-separated.
-- Missing project renders as `-` in rows and `(unscoped)` in analytics.
-- The first prompt is quoted and truncated with `…`.
-- Use a light left rail only in TTY mode.
-- Metadata columns size themselves to the widest value in the rendered
-  set, capped per column (device 18, agent 12, project 32). When the
-  terminal is too narrow to keep at least 24 columns of prompt, device
-  gives width back first, then project.
-- A project label that overflows its column drops the owner segment
-  first (`mz-codes/mz-operator-1` → `mz-operator-1`); anything still
-  too long truncates from the left (`…rator-1`).
-- The prompt absorbs the remaining row width up to 96 columns.
+- The first prompt is truncated with `…`. The project column shrinks, down to 12 columns, to
+  leave the prompt 40.
+- A project label that overflows its column drops the owner segment first
+  (`mz-codes/mz-operator-1` → `mz-operator-1`), unless two projects would then share a
+  name; anything still too long truncates from the left (`…rator-1`).
+- The view is at most 120 columns wide, so that the numbers stay near their row.
+
+A view of several days closes with its own totals, the same bar and a legend, because the
+end of the output is what a person sees first. The last line says which command comes next.
 
 Plain timeline rows are tab-separated:
 
 ```text
-started_at_utc	device	agent	project	duration	first_prompt
+started_at_utc	device	agent	project	duration	first_prompt	id
 ```
 
-Do not print day headers or rails in plain mode.
+Do not print day headings, bars, totals or hints in plain mode.
 
 ## Scope-Aware Suppression
 
@@ -210,7 +206,7 @@ column shape.
 `<local-command-caveat>…</local-command-caveat>`, "You are Codex,
 a coding agent", "Knowledge cutoff: …"). When the value matches one
 of those known prefixes — or wraps a real prompt inside a known tag —
-the renderer substitutes the muted placeholder `(meta)` so the row
+the renderer substitutes the muted placeholder `(no prompt)` so the row
 is honest about the absence of real user content. The classifier
 lives in `internal/sessiontext` and is shared by importers, the
 renderer, and the SQL denoise sweep so the pattern list never
@@ -254,7 +250,8 @@ Search:
 search · local · scoped to c3-oss/prosa · "sqlite"
 ```
 
-Do not print scope notices in JSON/NDJSON mode.
+Do not print scope notices in JSON/NDJSON mode, except when nothing was found: see
+[Empty States](#empty-states).
 
 ## Width And Density
 
@@ -264,92 +261,97 @@ Preservation order:
 
 1. command meaning;
 2. time and active marker;
-3. project;
-4. agent;
+3. session id;
+4. project;
 5. prompt or search snippet;
 6. duration;
-7. tools;
-8. device;
-9. absolute paths.
+7. agent;
+8. tokens;
+9. tools and device;
+10. absolute paths.
 
 Compression rules:
 
 - Truncate prompt and snippet text before structural metadata.
-- Shorten device names before project names: when the prompt would
-  drop below its minimum, the device column shrinks in place first
-  (floor 8), then the project column (floor 14).
+- Drop a fact whole rather than cut it. Totals and hints lose their last parts first.
 - Truncate paths from the left.
 - Use `…` as the only truncation marker.
-- Avoid wrapping rows unless the content is raw output.
+- Avoid wrapping rows. Transcripts, checklists and help wrap at spaces and keep their
+  indentation.
 
 ## Search
 
 Interactive search renders one evidence block per hit:
 
 ```text
-│ <session-id>  prosa · codex · laptop · Today 13:42
-│   user       add a local sqlite store for session metadata and FTS
-│   session    "index importer sessions"
+Today 11:58      Add a SQLite index for the timeline query and measure it
+                 claude  The migration is 0014_started_index.sql, and the write path…
+                 prosa · codex · turn 5 · --around 42
+                 7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
 ```
 
 Rules:
 
-- the header starts with the full session id and `--around <turn-id>` for copying into `prosa show`.
-  A remote result adds `--remote` to keep the turn id with its source.
-  Metadata moves to the following line when the header exceeds terminal width.
-- show project, agent, device, and timestamp in `·`-separated metadata;
-- show the matching role, such as `user` or `assistant`, in the body;
-- the body uses plain indent (no `├` / `└` branches) for visual quietness;
+- the date stands in a column of its own, and the title of the session beside it in bold;
+- the second line says who wrote the match: `you`, the agent, a tool by its name, or
+  `parent` for the agent that started a subagent;
+- when the match is the first prompt itself, the title carries the highlight and there is
+  no second line;
+- the last line shows project, agent, device and, for local hits after the first
+  turn, the turn number. A match with a turn id also shows `--around <turn-id>`.
+  Remote hits add `--remote` so the id stays with its source. Reserve room for
+  the match details before fitting the project name.
+- show the full session id for copying into `prosa show`. Move it to a line
+  of its own when it does not fit.
 - highlight only matched text;
 - snippet truncation keeps the first match visible (the window shifts
   left with `…` on the cut sides) and never strips the highlight;
 - keep snippets single-line by default;
-- end with a compact match count and raw-view hint when useful.
+- end with a compact match count and a hint about opening a result in context.
+  Remote results use `prosa show <id> --remote`. A count such as `20+ matches`
+  indicates more results on the server.
 
 Plain search rows are tab-separated:
 
 ```text
-session_id	agent	project	date	role	snippet
+session_id	agent	project	date	role	snippet	turn
 ```
+
+`turn` is the one-based position within the session for `show --turns`.
+With `--remote` this column contains `-`. For `show --around`, use the
+`turn_id` from `search --json` in either store. New columns of a plain
+listing go at the end, where they do not move the others.
 
 Plain snippets contain no highlight markers unless a future flag explicitly
 requests them.
 
 ## Sync
 
-Interactive sync uses compact progressive feedback.
-
-Progress grammar (two checklist rows; active `→`, completed `✓`). One blank
-line precedes the header after the shell prompt.
+Interactive sync shows one row per agent and one for the server. [Motion](motion.md)
+describes how the rows move.
 
 ```text
 
-prosa sync · local store
-────────────────────────────────────────────────────────────────────────
-found          codex 48 · claude-code 41 · cursor 7 · gemini 0
+prosa sync                                             401 of 561 · 2s · 1s left
+────────────────────────────────────────────────────────────────────────────────
+✓ claude-code  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━      357  357 new
+⠹ codex        ━━━━────────────────                 44/204  43 new · 1 error
+· server       waiting
 
-→ local        importing  17 / 96 · imported 12 · skipped 5 · errors 0 · 8s · eta 36s
-· remote       pending
-  current      codex · …/2026/05/30/session-a.jsonl
+  codex · …/rollout-2026-04-02T22-32-00-f0e47a9b.jsonl
 ```
 
-When catch-up runs after local import (local row collapses to elapsed time):
+The track of an agent is as long as its number of sessions next to the others. Once the
+import ends, the rows are a chart of the sessions per agent. The last frame stays on
+screen, and a short result follows:
 
 ```text
-✓ local        24s
-→ remote       reconciling  12 / 37 · sent 10 · skipped 2 · errors 0 · 4s · eta 8s
-  current      remote · sess-9a3c…
+✓ complete
+  local       561 imported
+  server      561 sent · 561 here, 561 there
 ```
 
-When both phases finish, checklist rows stay compact; imported/skipped/sent
-counts appear only in the summary below.
-
-```text
-✓ local        17s
-✓ remote       18s · local 2 912 · remote 2 799
-```
-
-Final summary grammar (authoritative counts):
+The TTY result leaves out what is zero. Plain output always has the same rows:
 
 ```text
 prosa sync · complete
@@ -359,12 +361,14 @@ Legacy:   imported N · skipped N · errors N (of N catalog rows)
 Push:     sent N · skipped N · errors N
 Catch-up: sent N · skipped N · errors N  (local L · remote R)
 Prune:    N sessions (X GiB) already on the server — run `prosa prune` to reclaim disk
-Warnings: N diagnostic logs suppressed in TTY; use `--verbose` to see them
 Remote:   server unavailable at <server>; local import is saved. Run `prosa sync` again when it is back.
 ```
 
+The rows of the TTY have other names: `Live` is `local`, `Push`, `Catch-up` and `Remote` are
+`server`, and `Denoise` is `prompts`. The others are the same in lowercase.
+
 The title is `prosa sync · saved here, not sent` when `Remote` appears.
-`Warnings` appears in the TTY summary when the run raised warn-level
+`warnings` appears in the TTY result when the run raised warn-level
 diagnostics — from the importers or from the catch-up phase — that the
 in-place frame could not display. `Legacy` only appears when
 `--legacy-bundle` was passed. `Push` and
@@ -389,17 +393,21 @@ spinners, cursor movement, alternate screen, or ANSI escapes.
 
 ## Setup And Login
 
-Setup and login use a checklist grammar:
+Setup, login, schedule and the result of sync use one checklist grammar:
 
 ```text
 prosa setup
-cwd    /path/to/project
-store  ~/.local/share/prosa
 
-✓ agents       claude-code · codex
-✓ server       https://prosa.example.com
-· notice       sessions are sent to this server unredacted, secrets included
-→ auth         waiting for browser approval
+✓ store       ~/.local/share/prosa/store.db
+✓ agents      claude-code · codex
+              not found: cursor, gemini
+✓ server      https://prosa.example.com
+· notice      sessions are sent to this server unredacted, secrets included
+
+Open this URL if the browser did not start:
+https://prosa.example.com/cli/authorize?request_id=abc123
+
+⠹ auth        waiting for browser approval · ctrl+c cancels
 ```
 
 Without a server, setup has no `notice` and `auth` rows, and its last line says how
@@ -407,40 +415,59 @@ to connect one.
 
 Rules:
 
-- Use `✓` for completed steps.
-- Use `→` for the active step.
-- Use a muted `·` for a step that does not apply.
+- Use `✓` for completed steps, `✗` for failed ones, and a spinner for the active step.
+- Use `·` for a step that does not apply or for a note.
 - Use short nouns for labels.
-- Show recovery URLs plainly.
+- Print a URL once, without indentation, and never redraw it: a terminal wraps a long one,
+  and a person has to be able to copy it.
+- Text that does not fit wraps below itself, not below the label.
 - In plain mode, print stable key/value rows.
 
 ## Show
 
-`prosa show <session-id>` chooses an output shape based on flags and TTY context.
+`prosa show <session-id>` has four output shapes. Flags and TTY context determine
+which one the renderer uses.
 
-1. **Rendered (default in a TTY)** — a structured human view:
-   header line with project · agent · device (friendly name when
-   known), a metadata block (`id`, `started`, `duration`, `model`,
-   `tokens` when usage was measured, `tools`, `raw`), then a
-   `turns` section. Tool projections appear as
-   `tool:<name>` rows (e.g. `tool:Bash npm test failed with exit 1`);
-   chat turns show the bare role.
+1. **Rendered (default in a TTY)** — a transcript to read. The title comes first, then
+   project, agent and device, a block of facts (`started`, `duration`, `model`, `tokens`
+   when usage was measured, `tools`, `parent`, `profile`, `id`, `raw`), and the turns:
+   - `you` opens a turn of a person, in `accent` and with a rule, so that it is easy to
+     find while scrolling. In a subagent this is `parent`. The agent has its name in bold.
+   - A heading appears when the speaker changes, with the time of the turn.
+   - Answers are Markdown: headings, lists, tables, quotes, code beside a rail. Text wraps
+     at spaces. When a table cannot fit across the terminal, show each row as a list
+     of values with their column headings.
+   - What tools print and what the agent thinks stand behind a rail, below the name of the
+     tool. Longer output folds after 8 lines into `… N more lines`, and lines are cut at the width.
+     The last line then names the flag that shows everything.
+   - What programs add to a prompt is told apart from what the person wrote: `/review`
+     for a slash command, `interrupted` for an interruption, and a count for reminders.
 2. **JSON (`--json`)** — a single object with `session`, `tools`,
    and `turns`. Stdout carries the JSON only; nothing else.
-3. **Raw (`--raw`, `--remote --raw`, or non-TTY without flags)** —
+3. **Text (`--text`, also the default for `--turns` and `--around` in a pipe)** — the transcript for agents and
+   scripts, the same in a terminal and in a pipe: `key: value` lines, and every turn below
+   `[number] role`, with the kind, the tool and the time in UTC where there are any. No
+   color, no wrapping, no automatic folding.
+4. **Raw (`--raw`, `--remote --raw`, or non-TTY without flags)** —
    preserved raw JSONL bytes, byte-identical to the source. Stdout
    carries only the raw; no preface. Pipeable:
    `prosa show <id> --raw | jq`.
-4. **Plain window (`--around` in a pipe)** — each turn starts with a
-   marker, turn id, role or tool name, and text. The marker is `>` for
-   the selected turn and blank for its neighbors.
 
-`--around <turn-id>` includes up to five earlier and five later turns.
-In a TTY, `→` marks the selected turn. JSON adds `turn_id` to each turn
-in this window. The flag cannot be combined with `--raw`.
+`--around <turn-id>` selects the matching turn and up to five earlier and
+five later turns. The terminal prints `→ match (--around 42)` above a match
+with id 42. Text adds `[match]` at the end of that turn's heading. JSON includes
+`turn_id` on each turn in the window. Both `--text` and `--json` keep the
+turn numbers within the session. Use the same source for `search` and `show`,
+adding `--remote` to both for a server result. `--around` cannot be combined
+with `--turns` or `--raw`.
 
-`--max-output-lines N` caps per-turn rendered/JSON line count;
-`0` means no cap. `--remote` fetches the same payload from
+`--max-output-lines N` limits each turn body in rendered, text and JSON output. The
+truncation marker follows the last allowed line. `0` disables both the cap and automatic
+folding. `--turns` selects turns by number in every shape except raw. An empty selection
+is an error and leaves stdout empty.
+
+The start of an id stands for the whole id when
+only one session of this computer has it; otherwise the error lists the candidates. `--remote` fetches the same payload from
 prosa-server; when combined with `--raw`, raw bytes stream through
 `GetRaw`.
 
@@ -452,23 +479,38 @@ pipeable. Without a login, the raw shape fails with an actionable
 
 ## Analytics
 
-Analytics output is a dense table.
+Analytics output is a dense table with a bar beside the number it is about.
+
+```text
+agent        sessions      tokens                                           cost
+────────────────────────────────────────────────────────────────────────────────
+claude-code        19  23,921,937  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  ~$11.74
+codex              13  10,935,585  ━━━━━━━━━━━━━━━━╸                      ~$7.44
+────────────────────────────────────────────────────────────────────────────────
+total              32  34,857,522                                        ~$19.18
+```
 
 Rules:
 
-- headers are muted and bold in TTY;
-- numeric columns are right-aligned, thousands-separated, and may use
-  the soft `accent` token;
-- in TTY, `PROJECT` values collapse git remotes to `owner/repo` and
+- headers are muted and lowercase in TTY, above one rule;
+- numeric columns are right-aligned and thousands-separated;
+- bars start at zero and share one scale. They go away when fewer than 8 columns are left;
+- names shrink before numbers do;
+- `usage` and `usage_by_model` have a row with the sum, and a line per row with input,
+  output and cached tokens. `measured` appears only when it differs from `sessions`.
+  A session can use several models, so `usage_by_model` leaves the total sessions cell
+  blank. Mark the combined cost as partial when it covers only some tokens, or as
+  estimated when all tokens have prices and any amount is an estimate;
+- `projects` uses the hues of the projects;
+- `PROJECT` values collapse git remotes to `owner/repo` and
   abbreviate `$HOME` paths to `~/…`; `STARTED` renders as local
   wall-clock time; `EST_COST_USD` renders as `$1,234.56`, with `~` for
   estimates and `(partial)` when some tokens are unpriced. Plain and JSON
   output retain numeric costs plus `COST_STATUS`, `PRICED_TOKENS` and
   `UNPRICED_TOKENS`;
-- no chart glyphs;
-- no progress bars (exception: the `usage` report's proportional
-  token bar and the `heatmap` grid, which are those reports' point);
-- no decorative dashboard framing;
+- `heatmap` draws one column per week below the names of the months, and a legend with the
+  counts of each step. A narrow terminal gets the newest weeks that fit;
+- `hours` draws 24 columns with their counts on top, or a table when they do not fit;
 - align columns by display width, not byte length.
 
 Plain analytics output is tab-separated with a header row and keeps
@@ -477,13 +519,21 @@ scripts never see the TTY humanizations.
 
 ## Command Tables
 
-`prosa devices list` and `prosa profiles list` share the analytics
-table shape: muted bold headers, columns aligned by display width
-(styling never shifts alignment), numeric columns (`SESSIONS`)
-right-aligned with the `accent` token. Device `LAST SYNC` renders as
-local wall-clock time in TTY and RFC3339 in plain mode; device state
-uses the `success` / `error` tokens. Plain output is tab-separated,
-same as analytics.
+`prosa devices list`, `prosa profiles list` and `prosa prune` share the analytics
+table shape: muted headers above a rule, columns aligned by display width
+(styling never shifts alignment), numeric columns right-aligned. Device `LAST SYNC` renders
+as local wall-clock time in TTY and RFC3339 in plain mode; device state
+uses the `success` / `error` tokens. Paths abbreviate `$HOME` to `~` in a TTY. Plain output
+is tab-separated, same as analytics.
+
+## Help
+
+`--help` in a TTY groups the commands and sorts the flags by the question they answer:
+when, which sessions, output. Descriptions wrap in a column of their own. A command lists
+only the global flags that it accepts. Everywhere else, help stays as Cobra writes it.
+
+`prosa`, `search`, `show` and `analytics` have examples. `prosa help agents` is a topic, not a command: one page
+that says how to find and read sessions without a terminal.
 
 ## Empty States
 
@@ -523,12 +573,30 @@ Analytics:
 no rows
 ```
 
+Without a terminal or with `--json` there is no context line, so one line on `stderr` says
+where the command looked and how to look further:
+
+```text
+no matches for "lock" in the last 7d in c3-oss/prosa (9 sessions); `--all` looks in every project, `--last 90d` looks further back
+```
+
+It never suggests what the command did already or a flag that conflicts with one in use. A `--project` that matches no session at all
+is named as such, because it is probably a typo. A search that stops at its default limit
+says so on `stderr` too.
+
 ## Errors
 
-Fatal errors use the root command format:
+Fatal errors use the root command format, with `error:` in bold `error` in a TTY:
 
 ```text
 error: session abc123 not found
+```
+
+An error about the command line is one line too, and names what would work:
+
+```text
+error: unknown command "usage"; did you mean `prosa analytics usage`?
+error: there is no report "cost"; use one of sessions, tools, models, …
 ```
 
 Prefer object-first errors:

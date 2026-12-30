@@ -81,7 +81,7 @@ func TestSelectShowOutputMode(t *testing.T) {
 			name:   "remote window in pipe avoids raw stream",
 			remote: true,
 			around: 7,
-			want:   showModePlainWindow,
+			want:   showModeText,
 		},
 		{
 			name:        "interactive window renders",

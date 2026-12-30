@@ -14,10 +14,10 @@ func TestUsageCostMarkersKeepPlainNumbers(t *testing.T) {
 		{Values: []any{"claude-code", 1, 1, 200, 200, 0, 0, "2.50", "partial", 100, 100}},
 	}}
 	var tty, plain bytes.Buffer
-	require.NoError(t, Analytics(&tty, result, true))
+	require.NoError(t, Analytics(&tty, result, true, 80))
 	require.Contains(t, tty.String(), "~$1.25")
 	require.Contains(t, tty.String(), "$2.50 (partial)")
-	require.NoError(t, Analytics(&plain, result, false))
+	require.NoError(t, Analytics(&plain, result, false, 80))
 	require.Contains(t, plain.String(), "1.25\testimated\t100\t0")
 	require.Contains(t, plain.String(), "2.50\tpartial\t100\t100")
 	require.NotContains(t, plain.String(), "\x1b[")
