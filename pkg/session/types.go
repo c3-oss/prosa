@@ -163,7 +163,9 @@ type Session struct {
 //	    and persisted projection versions on the wire.
 //	v15: Codex service tier and provider read from thread_settings_applied
 //	    events as the default for the turns that follow.
-const ProjectionVersion = 15
+//	v16: a forked session counts only its own requests, without those it
+//	    took over from the session it was forked from (Claude Code, Codex).
+const ProjectionVersion = 16
 
 // RequestProjectionVersion is the first projection that carries per-request usage.
 const RequestProjectionVersion = 14

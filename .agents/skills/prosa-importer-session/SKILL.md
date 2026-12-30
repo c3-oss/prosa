@@ -24,6 +24,8 @@ Registered importers are listed in `registeredImporters()`
   `Import(ctx, path, sink, opts)`.
 - `Sink`: `WriteSession`, `LastHash`.
 - `SkipCache`: optional `Sink` extension that remembers policy skips.
+- `SourceFiles`: optional `Sink` extension that remembers what source files
+  looked like, so `RunSingleFile` does not read an unchanged one.
 
 Importers that map one source file to one session go through
 `importerutil.RunSingleFile`, which owns hashing, idempotency, skips, raw
@@ -44,7 +46,7 @@ because their sources do not map one file to one session.
    and hash in one transaction.
 
 A new hash means a full re-import of that session. This keeps importers
-simple, and whole-file hashing is fast enough.
+simple.
 
 ## Raw preservation
 
