@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,14 +40,26 @@ type Manager struct {
 	secure bool
 }
 
-// NewManager builds a Manager. hexKey is the hex-encoded HMAC secret;
-// fall back to using its raw bytes if it isn't actually hex.
-func NewManager(hexKey string, secure bool) *Manager {
-	key, err := decodeHex(hexKey)
+// ParseKey decodes a session signing key. The documented setting is at least
+// 32 random bytes encoded as hex.
+func ParseKey(hexKey string) ([]byte, error) {
+	key, err := hex.DecodeString(hexKey)
 	if err != nil {
-		key = []byte(hexKey)
+		return nil, fmt.Errorf("decode hex key: %w", err)
 	}
-	return &Manager{key: key, secure: secure}
+	if len(key) < 32 {
+		return nil, errors.New("key must contain at least 32 bytes")
+	}
+	return key, nil
+}
+
+// NewManager builds a Manager from a validated hex-encoded HMAC secret.
+func NewManager(hexKey string, secure bool) (*Manager, error) {
+	key, err := ParseKey(hexKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{key: key, secure: secure}, nil
 }
 
 // Issue mints a fresh signed cookie for email and writes it to w.
@@ -157,32 +170,4 @@ func (m *Manager) decode(value string) (Session, error) {
 		return Session{}, fmt.Errorf("unmarshal: %w", err)
 	}
 	return s, nil
-}
-
-func decodeHex(s string) ([]byte, error) {
-	out := make([]byte, len(s)/2)
-	for i := 0; i < len(out); i++ {
-		hi, ok := hexVal(s[2*i])
-		if !ok {
-			return nil, errors.New("not hex")
-		}
-		lo, ok := hexVal(s[2*i+1])
-		if !ok {
-			return nil, errors.New("not hex")
-		}
-		out[i] = hi<<4 | lo
-	}
-	return out, nil
-}
-
-func hexVal(b byte) (byte, bool) {
-	switch {
-	case b >= '0' && b <= '9':
-		return b - '0', true
-	case b >= 'a' && b <= 'f':
-		return b - 'a' + 10, true
-	case b >= 'A' && b <= 'F':
-		return b - 'A' + 10, true
-	}
-	return 0, false
 }
