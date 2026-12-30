@@ -647,18 +647,30 @@ func replaceSessionKinds(ctx context.Context, tx pgx.Tx, sessionID string, kinds
 	); err != nil {
 		return fmt.Errorf("clear session_kinds: %w", err)
 	}
+	seen := make(map[string]struct{})
+	var unique []string
 	for _, k := range kinds {
 		if k == sessionkind.KindOrchestrator {
 			continue
 		}
-		if _, err := tx.Exec(
-			ctx,
-			`INSERT INTO session_kinds(session_id, kind) VALUES ($1, $2)
-			 ON CONFLICT (session_id, kind) DO NOTHING`,
-			sessionID, pgText(k),
-		); err != nil {
-			return fmt.Errorf("insert session_kinds(%s,%s): %w", sessionID, k, err)
+		k = pgText(k)
+		if _, exists := seen[k]; exists {
+			continue
 		}
+		seen[k] = struct{}{}
+		unique = append(unique, k)
+	}
+	if len(unique) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(
+		ctx,
+		`INSERT INTO session_kinds(session_id, kind)
+		 SELECT $1, proposed.kind FROM unnest($2::text[]) AS proposed(kind)
+		 ON CONFLICT (session_id, kind) DO NOTHING`,
+		sessionID, unique,
+	); err != nil {
+		return fmt.Errorf("insert session_kinds(%s): %w", sessionID, err)
 	}
 	return nil
 }
