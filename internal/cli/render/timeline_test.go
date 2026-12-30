@@ -100,6 +100,17 @@ func TestFitProjectLabelDropsOwnerThenTruncatesLeft(t *testing.T) {
 	require.Equal(t, "…rator-1", fitProjectLabel("mz-codes/mz-operator-1", 8))
 }
 
+func TestTruncateWidthRespectsDisplayCells(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, "abc…", truncateWidth("abcdef", 4))
+	require.Equal(t, "abcd", truncateWidth("abcd", 4))
+	require.Equal(t, "abc\u0301…", truncateWidth("abc\u0301def", 4))
+	require.Equal(t, "a界…", truncateWidth("a界bc", 4))
+	require.Equal(t, "ab\tc…", truncateWidth("ab\tcde", 4))
+	require.Equal(t, "\x1b[1mtext\x1b[0m", truncateWidth("\x1b[1mtext\x1b[0m", 4))
+}
+
 func TestTimelineWidthsSizeToContent(t *testing.T) {
 	t.Parallel()
 

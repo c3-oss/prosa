@@ -140,7 +140,9 @@ var ptBR = &Locale{
 		"{kind} session // kind: workflow, goal": "Sessão {kind}",
 
 		// When something goes wrong
-		"This page is out of date": "Esta página está desatualizada",
+		"This form is too large":             "Este formulário é grande demais",
+		"Send a smaller form and try again.": "Envie um formulário menor e tente de novo.",
+		"This page is out of date":           "Esta página está desatualizada",
 		"You logged in again since it was opened. Open it once more and try again.": "Você entrou de novo depois que ela foi aberta. Abra a página outra vez e tente novamente.",
 		"Go to Home":                       "Ir para o início",
 		"There is nothing at this address": "Não há nada neste endereço",

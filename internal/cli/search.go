@@ -104,7 +104,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		filter.Profile = &p
 	}
 
-	hits, err := s.Search(ctx, query, filter, limit)
+	hits, err := s.SearchSummaries(ctx, query, filter, limit)
 	if err != nil {
 		return err
 	}

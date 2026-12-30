@@ -14,14 +14,22 @@ func replaceRequestsTx(ctx context.Context, tx *sql.Tx, sess session.Session) er
 	if _, err := tx.ExecContext(ctx, `DELETE FROM session_requests WHERE session_id = ?`, sess.ID); err != nil {
 		return fmt.Errorf("clear requests for %s: %w", sess.ID, err)
 	}
+	if len(sess.Requests) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx,
+		`INSERT INTO session_requests(session_id, ordinal, payload) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare requests for %s: %w", sess.ID, err)
+	}
+	defer stmt.Close()
+
 	for i, request := range sess.Requests {
 		payload, err := json.Marshal(request)
 		if err != nil {
 			return fmt.Errorf("encode request %d for %s: %w", i, sess.ID, err)
 		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO session_requests(session_id, ordinal, payload) VALUES (?, ?, ?)`,
-			sess.ID, i, string(payload)); err != nil {
+		if _, err := stmt.ExecContext(ctx, sess.ID, i, string(payload)); err != nil {
 			return fmt.Errorf("insert request %d for %s: %w", i, sess.ID, err)
 		}
 	}

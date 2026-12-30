@@ -288,7 +288,7 @@ func TestBuildDisplayTurnsSanitizesAndDoesNotMutateInput(t *testing.T) {
 		{Role: "assistant", Content: "ok\x00 trailing"},
 		nil, // nil turn skipped
 	}
-	got := buildDisplayTurns(en, original, "")
+	got := buildDisplayTurns(t.Context(), en, original, "")
 	require.Len(t, got, 2, "nil turn is dropped, not preserved as zero value")
 	require.Equal(t, "user", got[0].Role)
 	require.Equal(t, "assistant", got[1].Role)
@@ -305,7 +305,7 @@ func TestBuildDisplayTurnsAssistantUsesMarkdown(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "assistant", Content: "**bold** and `code` ![chart](https://example.com/seen.png?note=text)"},
 	}
-	got := buildDisplayTurns(en, in, "")
+	got := buildDisplayTurns(t.Context(), en, in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.NotContains(t, body, "<img")
@@ -318,7 +318,7 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 	in := []*prosav1.Turn{
 		{Role: "user", Content: "**not bold**\n<script>x</script>"},
 	}
-	got := buildDisplayTurns(en, in, "")
+	got := buildDisplayTurns(t.Context(), en, in, "")
 	require.Len(t, got, 1)
 	body := string(got[0].Body)
 	require.NotContains(t, body, "<strong>")
@@ -328,8 +328,8 @@ func TestBuildDisplayTurnsUserStaysEscapedPlain(t *testing.T) {
 }
 
 func TestBuildDisplayTurnsEmpty(t *testing.T) {
-	require.Empty(t, buildDisplayTurns(en, nil, ""))
-	require.Empty(t, buildDisplayTurns(en, []*prosav1.Turn{}, ""))
+	require.Empty(t, buildDisplayTurns(t.Context(), en, nil, ""))
+	require.Empty(t, buildDisplayTurns(t.Context(), en, []*prosav1.Turn{}, ""))
 }
 
 // usageRow shapes the eight-column AnalyticsRow the server emits for the
@@ -431,6 +431,6 @@ func TestSessionsOfOnePlaceDoNotSortByProject(t *testing.T) {
 
 func TestACommandHasOneSlash(t *testing.T) {
 	t.Parallel()
-	got := buildDisplayTurns(en, []*prosav1.Turn{{Role: "user", Content: "<command-name>/model</command-name>\n<command-args>opus</command-args>"}}, "")
+	got := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "user", Content: "<command-name>/model</command-name>\n<command-args>opus</command-args>"}}, "")
 	require.Equal(t, "model", got[0].UserExtras.Command, "the page writes the slash")
 }

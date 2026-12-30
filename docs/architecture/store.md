@@ -263,12 +263,14 @@ Selected functions (full list in `internal/store/`):
 | `InsertTurns(ctx, sessionID, turns)` | Append turns (triggers FTS index); persists kind/tool_name |
 | `LastHash(ctx, sessionID)` | Read `sync_state.last_hash` |
 | `RecordSync(ctx, sessionID, hash)` | Update `sync_state` |
-| `GetSession(ctx, id)` | Read one session |
+| `GetSessionSummary(ctx, id)` | Read one session with aggregate usage and kinds |
+| `GetSession(ctx, id)` | Read one session with per-request usage |
 | `GetTurns(ctx, sessionID)` | Read all turns (with kind/tool_name) |
 | `GetSessionTools(ctx, sessionID)` | Read tool aggregates |
 | `ListSessionSummaries(ctx, filter)` | Timeline metadata, aggregate usage and kinds, newest first, up to `SessionFilter.Limit` |
 | `ListSessions(ctx, filter)` | Session summaries with per-request usage for pricing |
-| `Search(ctx, query, filter, limit)` | FTS5 query → `SearchHit` (snippet + turn metadata + rank) |
+| `SearchSummaries(ctx, query, filter, limit)` | FTS5 hits with session summaries, snippets, turn metadata and rank |
+| `Search(ctx, query, filter, limit)` | Same hits with per-request usage |
 | `ListSessionsWithBoilerplatePrompt(ctx, limit)` | Denoise sweep — iterates `internal/sessiontext.Prefixes` so SQL stays in lockstep with the Go classifier; skips pruned rows |
 | `ListSessionsManifest(ctx, deviceID, after, limit)` | Reconcile cursor; carries `Pruned` and `PushedHash` per row |
 | `RecordPushed(ctx, sessionID, hash, uri)` | Persist a server-confirmed push into `sync_state` |
