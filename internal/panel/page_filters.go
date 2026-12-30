@@ -63,7 +63,7 @@ func windowTitle(l *i18n.Locale, last string) string {
 var filterParams = []string{"agent", "project", "profile", "device", "device_name", "device_id"}
 
 func newPageFilters(r *http.Request, action, last string, active []activeFilter, defaultLast string, menus ...filterMenu) pageFilters {
-	l, q := langOf(r), stripQuery(r.URL.Query(), "page", "session", "day", "year")
+	l, q := langOf(r), stripQuery(r.URL.Query(), "page", "session", "turn", "day", "year")
 	pf := pageFilters{Action: action, Window: windowTitle(l, last)}
 	for _, m := range menus {
 		if len(m.Options) > 1 || m.Active { // one option filters nothing

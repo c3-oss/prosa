@@ -6,8 +6,15 @@
 }
 
 .transcript-older,
+.transcript-newer,
 .raw-more {
   align-self: center;
+}
+
+.transcript [data-turn][aria-current="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-small);
 }
 
 /* Your side is right, the agent's is left. */

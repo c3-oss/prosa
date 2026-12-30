@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -64,6 +65,7 @@ type feedRow struct {
 	sessionLine
 	Day      string
 	DayCount string // set on the first row of a day
+	TurnID   int64
 }
 
 // handleSessions renders the Sessions list with its project index: search,
@@ -82,6 +84,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	asked := pickDeviceNames(r.URL.Query())
 	r, devices := p.withDevices(r)
 	q := r.URL.Query()
+	turn := q.Get("turn")
+	q.Del("turn")
 	sel := pickFilters(q)
 	// A session opened from here takes its links from the address of the page.
 	if slices.ContainsFunc(asked, func(d string) bool { return !slices.Contains(sel.Devices, d) }) {
@@ -89,6 +93,7 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kindsSel := pickMulti(q, "kind")
+	branch, pr := strings.TrimSpace(q.Get("branch")), strings.ToLower(strings.TrimSpace(q.Get("pr")))
 	placeSel := strings.Trim(q.Get("place"), "/ ")
 	queryStr := strings.TrimSpace(q.Get("q"))
 	activeSort, activeDir := resolveSessionsSort(q.Get("sort"), q.Get("dir"), queryStr != "")
@@ -101,6 +106,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	pageLimit := resolveSessionsLimit(q.Get("limit"))
 
+	// Only the panel understands nested folders and display-specific sorts.
+	// Ordinary relevance searches can go straight to the requested page.
+	serverPage := queryStr != "" && placeSel == "" && activeSort == sortRelevance
+	var found searchResults
 	var held *sessionList
 	var scoped, matches []*fact // the rows of every project, and those of the chosen one
 	var hidden int              // subagents that a grouped list leaves out
@@ -110,11 +119,19 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return len(kindsSel) == 0 || slices.ContainsFunc(f.Kinds, func(k string) bool { return slices.Contains(kindsSel, k) })
 	}
 	if queryStr != "" {
-		scoped, err = p.searchFacts(r.Context(), &prosav1.ListRequest{
+		req := &prosav1.ListRequest{
 			Since: timestamppb.New(since), Until: timestamppb.New(until),
 			Agents: sel.Agents, ProjectMatches: sel.Projects, DeviceNames: sel.Devices,
 			Profiles: sel.Profiles, Kinds: kindsSel, Query: queryStr,
-		})
+			Branch: branch, PullRequest: pr,
+			IncludeMatches: true,
+		}
+		if serverPage {
+			req.Limit = int32(pageLimit)
+			req.Offset = int32(min(page-1, math.MaxInt32/pageLimit) * pageLimit)
+		}
+		found, err = p.searchFacts(r.Context(), req)
+		scoped = found.rows
 		if err != nil {
 			slog.Error("sessions search failed", "err", err)
 			p.unavailable(w, r, err)
@@ -134,6 +151,12 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		filtered := factFilter{
 			Agents: sel.Agents, Projects: sel.Projects, Devices: sel.Devices, Profiles: sel.Profiles, Since: since, Until: until,
 		}.apply(window)
+		if branch != "" || pr != "" {
+			filtered = slices.DeleteFunc(filtered, func(f *fact) bool {
+				return branch != "" && !slices.Contains(f.S.GetBranches(), branch) ||
+					pr != "" && !slices.Contains(f.S.GetPullRequests(), pr)
+			})
+		}
 		rows := func(in []*fact) (out []*fact, subagents int) {
 			for _, f := range in {
 				switch {
@@ -153,7 +176,15 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		sortFacts(l, matches, activeSort, activeDir, devices, groupSubagents)
 	}
 	total := len(matches)
-	listed, page, pageCount := pageOf(matches, page, pageLimit)
+	listed := matches
+	var pageCount int
+	if serverPage {
+		total = found.total
+		pageCount = max(1, (total+pageLimit-1)/pageLimit)
+		page = min(page, pageCount)
+	} else {
+		listed, page, pageCount = pageOf(matches, page, pageLimit)
+	}
 	_, regions := sumPlaces(scoped, measureSessions)
 	names := make([]string, 0, len(regions))
 	for _, rs := range regions {
@@ -183,6 +214,13 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	lastDay := ""
 	for _, f := range listed {
 		row := buildFeedRow(l, f, r.URL, devices, groupSubagents)
+		if hit := found.hits[f.ID]; hit.GetTurnId() > 0 {
+			row.TurnID = hit.TurnId
+			row.URL = withQuery(r.URL.Path, q, "session", f.ID, "turn", strconv.FormatInt(hit.TurnId, 10))
+			if hit.Snippet != "" {
+				row.Title, row.Plain = strings.Join(strings.Fields(hit.Snippet), " "), true
+			}
+		}
 		row.Land = fam.land(*f.Place)
 		row.Open = f.ID == q.Get("session")
 		if len(devices.all()) < 2 {
@@ -262,6 +300,9 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 	// ?session=<id> renders the opened session in the same response the HTMX
 	// swap would fetch, so a shared link lands on it.
 	if sid := q.Get("session"); sid != "" {
+		if turn != "" {
+			q.Set("turn", turn)
+		}
 		sp, err := p.loadSidePanel(r.Context(), l, sid, q)
 		if err != nil {
 			slog.Warn("side panel load failed", "id", sid, "err", err)
@@ -353,7 +394,7 @@ func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace bool)
 // searchFields repeats the current filters in the search form.
 func searchFields(q url.Values, last string) []hiddenField {
 	out := []hiddenField{{"last", last}}
-	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
+	for _, key := range []string{"agent", "project", "device", "profile", "kind", "branch", "pr", "place", "limit", "group_subagents"} {
 		for _, v := range pickMulti(q, key) {
 			out = append(out, hiddenField{key, v})
 		}
@@ -382,28 +423,46 @@ func factsIn(facts []*fact, slug string) []*fact {
 	return out
 }
 
-// searchFacts returns every match of a full-text search, best first. A push between two
-// pages can move a match to the later one, which then has it again.
-func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*fact, error) {
-	req.Limit = sessionsListBatch
+type searchResults struct {
+	rows  []*fact
+	hits  map[string]*prosav1.SearchHit
+	total int
+}
+
+// With no limit the caller needs every result for local filtering or sorting.
+// A push between batches may repeat a session, so keep its first appearance.
+func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) (searchResults, error) {
+	paged := req.Limit > 0
+	if !paged {
+		req.Limit = sessionsListBatch
+	}
 	places, seen := map[string]*place{}, map[string]bool{}
-	var out []*fact
+	out := searchResults{hits: make(map[string]*prosav1.SearchHit)}
+	retried := false
 	for {
 		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
 		if err != nil {
-			return nil, err
+			return searchResults{}, err
 		}
 		found := resp.Msg.Sessions
+		out.total = int(resp.Msg.TotalCount)
+		if paged && !retried && len(found) == 0 && out.total > 0 && int(req.Offset) >= out.total {
+			// A bookmarked page may have disappeared since the last visit.
+			req.Offset = int32((out.total-1)/int(req.Limit)) * req.Limit
+			retried = true
+			continue
+		}
 		for _, s := range found {
 			if !seen[s.Id] {
 				seen[s.Id] = true
-				out = append(out, newFact(s, places))
+				out.rows = append(out.rows, newFact(s, places))
+				out.hits[s.Id] = resp.Msg.Matches[s.Id]
 			}
 		}
-		req.Offset += int32(len(found))
-		if len(found) == 0 || int64(req.Offset) >= resp.Msg.TotalCount {
+		if paged || len(found) == 0 || int(req.Offset)+len(found) >= out.total {
 			return out, nil
 		}
+		req.Offset += int32(len(found))
 	}
 }
 
@@ -503,6 +562,12 @@ func buildSessionsActiveFilters(l *i18n.Locale, q url.Values, queryStr, last, de
 			removeURL += "?" + encoded
 		}
 		return activeFilter{Param: param, Label: label, Value: value, RemoveURL: removeURL}
+	}
+	if branch := strings.TrimSpace(q.Get("branch")); branch != "" {
+		out = append(out, mk("branch", l.T("Branch"), branch, stripQuery(q, "branch")))
+	}
+	if pr := strings.TrimSpace(q.Get("pr")); pr != "" {
+		out = append(out, mk("pr", l.T("Pull request"), pr, stripQuery(q, "pr")))
 	}
 	if queryStr != "" {
 		next := cloneValues(q)
@@ -607,7 +672,7 @@ func sessionStartedAt(s *prosav1.Session) time.Time {
 // buildFeedRow shapes one session for the list. Its URL keeps the current
 // query and adds ?session=<id>.
 func buildFeedRow(l *i18n.Locale, f *fact, current *url.URL, devices deviceNames, grouped bool) feedRow {
-	line := newSessionLine(l, f, withQuery(current.Path, current.Query(), "session", f.ID))
+	line := newSessionLine(l, f, withQuery(current.Path, current.Query(), "session", f.ID, "turn", ""))
 	if !grouped {
 		line = line.alone(l, f)
 	}

@@ -1,4 +1,11 @@
 {{define "raw_chunk"}}
+{{with .RawTrouble}}
+  <div class="notice is-bad" role="alert">
+    <p>{{.Text}} <a href="/settings/storage">{{t "See Storage"}}</a></p>
+    {{with .Reason}}{{template "reason" .}}{{end}}
+    <button class="btn" type="button" hx-get="{{$.NextURL}}" hx-target="closest .notice" hx-swap="outerHTML" hx-disabled-elt="this">{{t "Try again"}}</button>
+  </div>
+{{else}}
   <pre class="raw" tabindex="-1">{{.Chunk}}</pre>
   {{if not .EOF}}
     <button class="btn raw-more" type="button" hx-get="{{.NextURL}}"
@@ -6,4 +13,5 @@
       {{t "Load more ({part} of {whole})" "part" (fileSize .Progress) "whole" (fileSize .Total)}}
     </button>
   {{end}}
+{{end}}
 {{end}}

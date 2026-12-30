@@ -63,8 +63,77 @@
     body.parentElement.querySelector('.bubble-more')?.remove();
   }
 
-  clampPrompts(document);
-  document.addEventListener('htmx:afterSwap', () => clampPrompts(document));
+  // Only a turn ID and its position, never transcript content. The server
+  // sends the matching window again, including on a trip through history.
+  const places = new Map();
+  document.addEventListener('htmx:configRequest', ev => {
+    const { elt, target, parameters } = ev.detail;
+    if (target?.id !== 'side-panel') return;
+    if (!target.contains(elt)) {
+      places.clear();
+      return;
+    }
+    const previous = places.get(new URL(elt.href).searchParams.get('session'));
+    if (previous) parameters.turn = previous.turn;
+  });
+
+  document.addEventListener('htmx:beforeSwap', ev => {
+    const panel = ev.target;
+    if (panel.id !== 'side-panel' || !ev.detail.shouldSwap || !panel.contains(ev.detail.requestConfig.elt)) return;
+    const session = panel.querySelector('.sp').dataset.session;
+    const top = panel.getBoundingClientRect().top;
+    const visible = top + (panel.querySelector('.sp-tools')?.offsetHeight || 0);
+    const inView = el => {
+      const box = el.getBoundingClientRect();
+      return box.height && box.bottom > visible && box.top < top + panel.clientHeight;
+    };
+    const hit = panel.querySelector('[data-turn][aria-current=true]');
+    const at = hit && inView(hit) ? hit : Array.from(panel.querySelectorAll('[data-turn]')).find(inView);
+    if (!at || !panel.scrollTop) {
+      places.delete(session);
+      return;
+    }
+    const turn = at.dataset.turn;
+    places.set(session, { turn, offset: at.getBoundingClientRect().top - top, hit: at === hit, open: at.open });
+    const url = new URL(location.href);
+    url.searchParams.set('turn', turn);
+    history.replaceState(history.state, '', url);
+  });
+
+  function openTranscript() {
+    clampPrompts(document);
+    const panel = document.getElementById('side-panel');
+    const sp = panel?.querySelector('.sp[data-anchor]');
+    if (!sp) return;
+    const { session, anchor } = sp.dataset;
+    const turn = sp.querySelector('[data-turn="' + anchor + '"]');
+    if (!turn) return;
+    const group = turn.closest('.tool-group, .thinking-group');
+    if (group) setGroupOpen(group, true);
+    revealInList(turn);
+    const saved = places.get(session);
+    const returning = saved?.turn === anchor;
+    if (returning) {
+      const url = new URL(location.href);
+      url.searchParams.set('turn', anchor);
+      history.replaceState(history.state, '', url);
+    }
+    if (turn.matches('details')) turn.open = !returning || saved.open;
+    if (!returning || saved.hit) {
+      unclamp(turn.querySelector('.bubble-body'));
+      turn.setAttribute('aria-current', 'true');
+      turn.tabIndex = -1;
+      turn.focus({ preventScroll: true });
+    }
+    const offset = returning ? saved.offset : Math.max(72, (panel.clientHeight - turn.offsetHeight) / 2);
+    panel.scrollTop += turn.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
+  }
+  openTranscript();
+  document.addEventListener('htmx:historyRestore', openTranscript);
+  document.addEventListener('htmx:afterSwap', ev => {
+    if (ev.target.id === 'side-panel') openTranscript();
+    else clampPrompts(document);
+  });
 
   document.addEventListener('click', function (ev) {
     const more = ev.target.closest('.bubble-more');
@@ -147,7 +216,8 @@
       init() {
         this.transcript = this.$root.closest('.sp-body').querySelector('section.transcript');
         this.firstGroup = this.transcript.querySelector(':scope > :not(.transcript-older)');
-        this.partial = !!this.transcript.querySelector('.transcript-older');
+        this.lastGroup = this.transcript.querySelector('.transcript-newer')?.previousElementSibling || this.transcript.lastElementChild;
+        this.partial = !!this.transcript.querySelector('.transcript-older, .transcript-newer');
         this.clearHighlights();
         this.$watch('query', () => {
           clearTimeout(this.debounceId);
@@ -170,21 +240,24 @@
 
       pageLoaded(event) {
         if (event.target !== this.transcript || !event.detail.successful) return;
-        if (!event.detail.target?.matches('.transcript-older')) return;
+        const earlier = event.detail.target?.matches('.transcript-older');
+        if (!earlier && !event.detail.target?.matches('.transcript-newer')) return;
         const older = this.transcript.querySelector('.transcript-older');
-        this.partial = !!older;
+        const newer = this.transcript.querySelector('.transcript-newer');
+        this.partial = !!(older || newer);
         if (document.activeElement === document.body) {
-          (older || this.transcript).focus({ preventScroll: true });
+          ((earlier ? older : newer) || this.transcript).focus({ preventScroll: true });
         }
-        // The new page ends just before the previous first turn.
-        const end = this.firstGroup;
-        this.firstGroup = older ? older.nextElementSibling : this.transcript.firstElementChild;
+        const start = earlier ? older?.nextElementSibling || this.transcript.firstElementChild : this.lastGroup.nextElementSibling;
+        const end = earlier ? this.firstGroup : newer;
+        this.firstGroup = older?.nextElementSibling || this.transcript.firstElementChild;
+        this.lastGroup = newer?.previousElementSibling || this.transcript.lastElementChild;
         if (!this.query.trim() || this.pending) return;
-        const added = findMatches(this.firstGroup, end, this.query.trim());
+        const added = findMatches(start, end, this.query.trim());
         if (!added.length) return;
-        this.matches = added.concat(this.matches);
+        this.matches = earlier ? added.concat(this.matches) : this.matches.concat(added);
         if (this.activeIndex < 0) this.select(0);
-        else this.activeIndex += added.length;
+        else if (earlier) this.activeIndex += added.length;
       },
 
       runSearch() {

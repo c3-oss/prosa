@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -22,9 +23,7 @@ import (
 )
 
 // turnPageSize bounds how many turns the side panel renders per page.
-// The transcript opens on the tail (most recent window) and pages
-// backwards via the "load earlier turns" HTMX button, so a session
-// with hundreds of thousands of turns never lands in the DOM at once.
+// A transcript opens at the last turns or around a selected turn.
 const turnPageSize = 200
 
 // turnMargin is how many turns around a page are read with it, so that two
@@ -32,8 +31,8 @@ const turnPageSize = 200
 const turnMargin = 40
 
 // handleSessionDetail handles HTMX swap requests like
-// GET /sessions/<id> → partial fragment that fills #side-panel, and
-// GET /sessions/<id>/turns?before=N → an earlier transcript page.
+// GET /sessions/<id>?turn=N fills #side-panel, and
+// GET /sessions/<id>/turns?before=N or ?after=N adds the adjacent page.
 func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	sid := strings.TrimPrefix(r.URL.Path, "/sessions/")
 	if rest, ok := strings.CutSuffix(sid, "/turns"); ok {
@@ -44,13 +43,17 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	q := stripQuery(sessionListQuery(r), "turn")
+	if anchor := r.URL.Query().Get("turn"); anchor != "" {
+		q.Set("turn", anchor)
+	}
 	// The fragment has no styles of its own, so an address typed by hand opens
 	// the session on its page.
 	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		http.Redirect(w, r, withQuery("/sessions", url.Values{"session": {sid}}), http.StatusFound)
+		http.Redirect(w, r, withQuery("/sessions", q, "session", sid), http.StatusFound)
 		return
 	}
-	sp, err := p.loadSidePanel(r.Context(), langOf(r), sid, sessionListQuery(r))
+	sp, err := p.loadSidePanel(r.Context(), langOf(r), sid, q)
 	if err != nil {
 		slog.Warn("side panel load failed", "id", sid, "err", err)
 		p.unavailable(w, r, err)
@@ -62,35 +65,38 @@ func (p *Panel) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// transcriptPageData feeds the transcript_page partial: one page of
-// turn groups plus the (possibly absent) button to the page before it.
-// Field names match sidePanelData so the shared turn-group templates
-// bind against either.
+// Each page replaces the button on the side it came from.
 type transcriptPageData struct {
 	TurnGroups []render.TurnGroup
 	OlderURL   string
 	OlderCount int64
+	NewerURL   string
+	NewerCount int64
 }
 
-// handleTranscriptPage serves GET /sessions/<id>/turns?before=N — the
-// window of up to turnPageSize turns immediately preceding chronological
-// index N. HTMX swaps the fragment in place of the "load earlier turns"
-// button, so older pages stack above the already-rendered transcript.
+// The boundary is the number of turns preceding the split. A page extends
+// the transcript from there in one direction, with context on both sides.
 func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid string) {
 	if sid == "" {
 		http.NotFound(w, r)
 		return
 	}
-	before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	if err != nil || before <= 0 {
-		http.Error(w, "invalid before offset", http.StatusBadRequest)
+	q := r.URL.Query()
+	older := q.Has("before")
+	boundary, err := strconv.ParseInt(cmp.Or(q.Get("before"), q.Get("after")), 10, 64)
+	if older == q.Has("after") || err != nil || boundary <= 0 {
+		http.Error(w, "invalid transcript offset", http.StatusBadRequest)
 		return
 	}
-	offset := max(before-turnPageSize, 0)
+	offset, count := boundary, int64(turnPageSize)
+	if older {
+		count = min(boundary, count)
+		offset -= count
+	}
 	from := max(offset-turnMargin, 0)
 	getResp, err := p.clients.Sessions.Get(r.Context(), connect.NewRequest(&prosav1.GetRequest{
 		Id:         sid,
-		TurnLimit:  int32(before + turnMargin - from),
+		TurnLimit:  int32(offset - from + count + turnMargin),
 		TurnOffset: from,
 	}))
 	if err != nil {
@@ -103,24 +109,32 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	if r.Context().Err() != nil {
 		return
 	}
-	end := min(before-from, int64(len(read)))
-	turns := read[min(offset-from, end):end]
+	start := min(offset-from, int64(len(read)))
+	end := min(start+count, int64(len(read)))
+	turns := read[start:end]
 	if getResp.Msg.Session != nil && hasAgents(turns) {
 		sp := sidePanelData{listQuery: sessionListQuery(r)}
 		cut := turnCut{before: from > 0, after: from+int64(len(read)) < getResp.Msg.TotalTurns}
 		p.linkAgents(read, cut, p.relativesOf(r.Context(), getResp.Msg.Session), l, sp.RelatedURL)
 	}
-	data := transcriptPageData{
-		TurnGroups: groupTurns(l, turns),
-		OlderCount: offset,
-	}
-	if len(turns) > 0 && end < int64(len(read)) {
+	data := transcriptPageData{TurnGroups: groupTurns(l, turns)}
+	if older && len(turns) > 0 && end < int64(len(read)) {
 		if d, ok := render.Divider(l, read[end-1], read[end]); ok {
 			data.TurnGroups = append(data.TurnGroups, d)
 		}
 	}
-	if offset > 0 {
+	if !older && len(turns) > 0 && start > 0 {
+		if d, ok := render.Divider(l, read[start-1], read[start]); ok {
+			data.TurnGroups = append([]render.TurnGroup{d}, data.TurnGroups...)
+		}
+	}
+	if older && offset > 0 && len(turns) > 0 {
+		data.OlderCount = offset
 		data.OlderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", sid, offset)
+	}
+	if !older && len(turns) > 0 && from+end < getResp.Msg.TotalTurns {
+		data.NewerCount = getResp.Msg.TotalTurns - (from + end)
+		data.NewerURL = fmt.Sprintf("/sessions/%s/turns?after=%d", sid, from+end)
 	}
 	p.render(w, r, "transcript_page", data)
 }
@@ -140,6 +154,13 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 		Limit:  65536,
 	}))
 	if err != nil {
+		if away := troubleOf(err); away != nil {
+			p.render(w, r, "raw_chunk", map[string]any{
+				"RawTrouble": notDone(langOf(r), away),
+				"NextURL":    fmt.Sprintf("/raw/%s?offset=%d", sid, offset),
+			})
+			return
+		}
 		slog.Warn("raw chunk failed", "id", sid, "err", err)
 		p.unavailable(w, r, err)
 		return
@@ -164,7 +185,7 @@ func (p *Panel) handleRawChunk(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// sidePanelData bundles the metadata + first raw chunk the side panel
+// sidePanelData bundles the metadata and the page of turns the side panel
 // renders inline. TurnsCount/ToolsCount/DurationLabel feed the stats
 // cluster at the top of the panel; TurnGroups is what the transcript
 // section iterates over. Children is the (possibly empty) list of
@@ -190,20 +211,14 @@ type sidePanelData struct {
 	TurnsCount    int
 	ToolsCount    int
 	DurationLabel string
-	RawTrouble    trouble // why the raw file cannot be read now
-	RawProblem    string  // what a check found
-	Chunk         string
-	NextURL       string
-	EOF           bool
-	Total         int64
-	Progress      int64
+	RawProblem    string // what a check found
 
-	// Transcript windowing: the panel renders only the last
-	// turnPageSize turns up front. OlderURL (when non-empty) is the
-	// HTMX endpoint for the page of turns preceding the rendered
-	// window; OlderCount is how many turns that leaves unloaded.
+	Anchor     int64
+	AnchorGone bool
 	OlderURL   string
 	OlderCount int64
+	NewerURL   string
+	NewerCount int64
 
 	// Sibling navigation, populated only when this session is a subagent
 	// (it has a parent). The detail panel renders a pager that steps
@@ -242,48 +257,62 @@ func sessionListQuery(r *http.Request) url.Values {
 	return current.Query()
 }
 
+// RefURL opens all sessions for this reference. Only a branch needs the
+// current project, since each PR already identifies its own repository.
+func (sp sidePanelData) RefURL(param, value string) string {
+	q := url.Values{"last": {"all"}, "group_subagents": {"off"}}
+	if param == "branch" && sp.Place.Slug != "" {
+		q.Set("place", sp.Place.Slug)
+	}
+	return withQuery("/sessions", q, param, value)
+}
+
 func (sp sidePanelData) RelatedURL(id string) string {
-	return "/sessions?" + appendKey(cloneValues(sp.listQuery), "session", id)
+	return "/sessions?" + appendKey(stripQuery(sp.listQuery, "turn"), "session", id)
 }
 
 func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, listQuery url.Values) (sidePanelData, error) {
-	getResp, err := p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
-		Id:        id,
-		TurnLimit: turnPageSize + turnMargin,
-		TurnTail:  true,
-	}))
-	if err != nil {
-		return sidePanelData{}, err
-	}
-	rawResp, err := p.clients.Sessions.GetRaw(ctx, connect.NewRequest(&prosav1.GetRawRequest{
-		Id:     id,
-		Offset: 0,
-		Limit:  65536,
-	}))
-	var rawTrouble trouble
-	if err != nil {
-		away := troubleOf(err)
-		if away == nil {
+	anchor, parseErr := strconv.ParseInt(listQuery.Get("turn"), 10, 64)
+	var getResp *connect.Response[prosav1.GetResponse]
+	var err error
+	position := -1
+	if parseErr == nil && anchor > 0 {
+		getResp, err = p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
+			Id: id, TurnId: anchor, TurnLimit: turnPageSize + 2*turnMargin,
+		}))
+		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			return sidePanelData{}, err
 		}
-		rawTrouble = notDone(l, away)
-		rawResp = connect.NewResponse(&prosav1.GetRawResponse{Eof: true})
+		if err == nil {
+			position = slices.IndexFunc(getResp.Msg.Turns, func(t *prosav1.Turn) bool { return t.GetId() == anchor })
+		}
 	}
-	chunk := rawPageBytes(rawResp.Msg)
-	chunkText := string(chunk)
-	eof := rawResp.Msg.Eof
-	if isBinaryChunk(chunk) {
-		chunkText = binaryPlaceholder(l, rawResp.Msg.TotalSize)
-		eof = true
+	// A fresh import may have replaced the turn. An older server may have
+	// ignored the anchor. Both still have a readable transcript.
+	if position < 0 {
+		anchor = 0
+		getResp, err = p.clients.Sessions.Get(ctx, connect.NewRequest(&prosav1.GetRequest{
+			Id: id, TurnLimit: turnPageSize + turnMargin, TurnTail: true,
+		}))
+		if err != nil {
+			return sidePanelData{}, err
+		}
 	}
 	read := buildDisplayTurns(ctx, l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
 	if err := ctx.Err(); err != nil {
 		return sidePanelData{}, err
 	}
-	turns := read
-	if getResp.Msg.TotalTurns > 0 {
-		turns = read[max(len(read)-turnPageSize, 0):]
+	total := getResp.Msg.TotalTurns
+	from := max(total-int64(len(read)), 0)
+	start, end := 0, len(read)
+	if position >= 0 {
+		from = getResp.Msg.TurnOffset
+		start = max(0, position-turnPageSize/2)
+		end = min(position+turnPageSize/2, len(read))
+	} else if total > 0 {
+		start = max(len(read)-turnPageSize, 0)
 	}
+	turns := read[start:end]
 	rel := p.relativesOf(ctx, getResp.Msg.Session)
 	sess, children := rel.self, rel.children
 	// When this session is a subagent, resolve its position among its
@@ -323,11 +352,7 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 	}
 	// windowStart is the chronological index of the first rendered
 	// turn; anything before it stays server-side until the reader asks.
-	windowStart := getResp.Msg.TotalTurns - int64(len(turns))
-	olderURL := ""
-	if windowStart > 0 {
-		olderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
-	}
+	windowStart, windowEnd := from+int64(start), from+int64(end)
 	sp := sidePanelData{
 		listQuery:     listQuery,
 		Session:       sess,
@@ -345,21 +370,24 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		TurnsCount:    turnsCount,
 		ToolsCount:    sumToolCounts(getResp.Msg.Tools),
 		DurationLabel: sessionDurationLabel(l, sess),
-		OlderURL:      olderURL,
+		Anchor:        anchor,
+		AnchorGone:    anchor == 0 && listQuery.Get("turn") != "",
 		OlderCount:    windowStart,
+		NewerCount:    max(total-windowEnd, 0),
 		ParentId:      parentID,
 		SiblingIndex:  sibIndex,
 		SiblingCount:  len(rel.siblings),
 		PrevSiblingId: prevSib,
 		NextSiblingId: nextSib,
-		RawTrouble:    rawTrouble,
 		RawProblem:    rawProblem(l, getResp.Msg.RawProblem),
-		Chunk:         chunkText,
-		EOF:           eof,
-		Total:         rawResp.Msg.TotalSize,
-		Progress:      int64(len(chunk)),
 	}
-	p.linkAgents(read, turnCut{before: getResp.Msg.TotalTurns > int64(len(read))}, rel, l, sp.RelatedURL)
+	if sp.OlderCount > 0 {
+		sp.OlderURL = fmt.Sprintf("/sessions/%s/turns?before=%d", id, windowStart)
+	}
+	if sp.NewerCount > 0 {
+		sp.NewerURL = fmt.Sprintf("/sessions/%s/turns?after=%d", id, windowEnd)
+	}
+	p.linkAgents(read, turnCut{before: from > 0, after: from+int64(len(read)) < total}, rel, l, sp.RelatedURL)
 	sp.TurnGroups = groupTurns(l, turns)
 	sp.Title, sp.Plain = promptTitle(l, sess.GetFirstPrompt())
 	sp.Branches = buildBranchMap(l, trunk, family, id, sp.RelatedURL)
@@ -368,9 +396,6 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		slog.Warn("devices.list failed", "err", err)
 	}
 	sp.DeviceName = names.of(sess.GetDeviceId())
-	if !sp.EOF {
-		sp.NextURL = fmt.Sprintf("/raw/%s?offset=%d", id, sp.Progress)
-	}
 	return sp, nil
 }
 
@@ -466,6 +491,7 @@ func buildDisplayTurns(ctx context.Context, l *i18n.Locale, in []*prosav1.Turn, 
 			ts = t.Ts.AsTime()
 		}
 		dt := render.Turn{
+			ID:       t.Id,
 			Role:     t.Role,
 			Kind:     t.Kind,
 			ToolName: t.ToolName,

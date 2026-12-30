@@ -140,7 +140,9 @@ The list has the whole width, and an open session stands beside it.
   narrower one has every order under **Filter and sort**.
 - **Search** is full text over prompts and transcripts, sorted by
   **Relevance** until another order is chosen. Results are not grouped by
-  parent, so a match inside a subagent shows up.
+  parent, so a match inside a subagent shows up. Select the excerpt to open
+  the matching turn in context. You can load earlier and later turns from
+  there. If the turn has been replaced, the session opens at the end.
 - **Subagents** are left out. The page says how many the filters match and
   links to the list with them (`?group_subagents=off`), where each session
   shows its own tokens and cost.
@@ -162,17 +164,22 @@ On phones the session takes the full screen.
   duration, turns, tool calls, tokens and cost, each when it has a value. A
   subagent also has a link back to its parent and arrows to its siblings.
 - **Transcript**: a chat with your turns on the right and the agent's on the
-  left. The last 200 turns load first, and a button on top brings the 200
+  left. By default the last 200 turns load first, and a button on top brings the 200
   before them. A run of tool calls is a line of counts, and subagents are a card
   that opens each of them. See [the transcript pieces](components.md#transcript).
 - **Search in transcript** steps through matches with `Enter` and
   `Shift+Enter`, and says when earlier turns are still to load. It and
   **Collapse all** show from the seventh turn on.
 - **Subagents**: each one on a shared time axis, so it is clear which ran at
-  the same time. A click opens it in place.
+  the same time. A click opens it in place. Returning to the parent brings
+  you back to the turn you were reading.
 - **Tools** with the number of calls, and **Details** with dates, folder,
-  profile, device, tokens, estimated cost and ID.
-- **Raw transcript** has its size and hash, and loads in pieces of up to 64 KB.
+  profile, device, tokens, estimated cost and ID. When Claude Code recorded a
+  branch or a pull request, its link opens the full history for that reference,
+  including subagents. A branch stays within its project. Each pull request
+  includes the repository name. Both filters carry over into search.
+- **Raw transcript** shows its size and hash. Open the section to load the
+  first 64 KiB, then ask for more as needed.
 
 When the session has less than 860 px, the side column folds behind a
 **Details** button.
