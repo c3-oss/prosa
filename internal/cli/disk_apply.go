@@ -103,6 +103,11 @@ func runDiskApply(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := disk.LockPlan()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	server := rpc.NormalizeServerURL(a.Server)
 	plan, err := disk.LoadPlan()
 	if errors.Is(err, os.ErrNotExist) {
@@ -175,6 +180,14 @@ func runDiskApply(cmd *cobra.Command, _ []string) error {
 		disk: client, scanID: scan.Id, confirmed: scan.ConfirmedAt, serverHas: serverHas, total: len(todo),
 		live: !g.JSON && IsInteractive(),
 	}
+	current, err := measureDisk(ctx, todo)
+	if err != nil {
+		return err
+	}
+	if len(current.Problems) > 0 {
+		return errors.New("could not check all session files; nothing was removed")
+	}
+	run.added = current.Additions(todo)
 	// From here on the owner cannot take the choice back in the panel.
 	if err := run.report(ctx, false); err != nil {
 		if connect.CodeOf(err) == connect.CodeAborted {
@@ -192,7 +205,7 @@ func chosenItems(plan disk.Plan, scan *prosav1.DiskScan) ([]disk.Item, error) {
 	for _, item := range plan.Items {
 		byNumber[item.Number] = item
 	}
-	var out []disk.Item
+	out := []disk.Item{}
 	for _, chosen := range scan.Items {
 		if !chosen.Chosen || chosen.Outcome != "" {
 			continue
@@ -210,7 +223,7 @@ func chosenItems(plan disk.Plan, scan *prosav1.DiskScan) ([]disk.Item, error) {
 				item.Stay = append(item.Stay, f)
 			}
 		}
-		if len(item.Files) > 0 {
+		if slices.ContainsFunc(item.Files, func(f disk.File) bool { return f.Size > 0 }) {
 			out = append(out, item)
 		}
 	}
@@ -313,7 +326,8 @@ type diskApply struct {
 	scanID    string
 	confirmed *timestamppb.Timestamp
 	serverHas map[string]serverManifestRow
-	live      bool // draws one line of progress
+	added     map[int]bool // groups that gained a file after the scan
+	live      bool         // draws one line of progress
 
 	total, removed, skipped, errs int
 	freed                         int64
@@ -441,8 +455,17 @@ func (d *diskApply) item(ctx context.Context, item disk.Item) (int64, error) {
 	if err := asScanned(item); err != nil {
 		return 0, err
 	}
+	if d.added[item.Number] {
+		return 0, &kept{diskChanged, errors.New("the session has new files since the scan")}
+	}
 	held := map[string]store.PruneCandidate{}
-	for _, f := range item.Files {
+	files := item.Files
+	if slices.ContainsFunc(files, func(f disk.File) bool { return f.Part == disk.Extra }) {
+		// Extras have no backup. Every transcript must still have one,
+		// even when only the extras were selected.
+		files = slices.Concat(files, item.Stay)
+	}
+	for _, f := range files {
 		c, done := held[f.Session]
 		if !done {
 			var err error
@@ -454,8 +477,31 @@ func (d *diskApply) item(ctx context.Context, item disk.Item) (int64, error) {
 		if f.Hash != "" && f.Hash != c.RawHash {
 			return 0, &kept{diskChanged, errors.New("prosa has another version of it since the scan")}
 		}
+		if f.Part == disk.Copy && f.Path != c.RawPath {
+			return 0, &kept{diskChanged, errors.New("prosa's copy moved since the scan")}
+		}
 	}
-	if err := asScanned(item); err != nil { // the server may have taken a while
+	// Verify the entire group before unlinking the first file. Checking
+	// each file only as it goes would discover a damaged copy too late.
+	for _, f := range slices.Concat(item.Files, item.Stay) {
+		if f.Hash == "" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		hash, _, err := importerutil.HashAndSize(f.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if hash != f.Hash {
+			return 0, &kept{diskChanged, errors.New("a file differs from the version sent to the server")}
+		}
+	}
+	if err := asScanned(item); err != nil { // the checks may have taken a while
 		return 0, err
 	}
 
@@ -483,16 +529,16 @@ func (d *diskApply) item(ctx context.Context, item disk.Item) (int64, error) {
 	return freed, failed
 }
 
-// asScanned looks at every file that the agent has for an item, also at those that stay:
+// asScanned looks at every file of an item, also at those that stay:
 // somebody who goes on with a session needs all of it. Files that are gone are fine, since
 // an interrupted run may have removed them.
 func asScanned(item disk.Item) error {
 	for _, f := range slices.Concat(item.Files, item.Stay) {
-		if f.Part == disk.Copy {
-			continue
-		}
 		info, err := os.Lstat(f.Path)
 		if errors.Is(err, fs.ErrNotExist) {
+			if f.Part == disk.Copy {
+				continue
+			}
 			if _, err := os.Stat(f.Root); errors.Is(err, fs.ErrNotExist) {
 				return &kept{diskChanged, fmt.Errorf("the folder %s is not there anymore", f.Root)}
 			}
@@ -503,7 +549,7 @@ func asScanned(item disk.Item) error {
 			return err
 		case !info.Mode().IsRegular():
 			return &kept{diskChanged, errors.New("one of its files is not a regular file anymore")}
-		case time.Since(info.ModTime()) < disk.InUse:
+		case f.Part != disk.Copy && time.Since(info.ModTime()) < disk.InUse:
 			return &kept{diskRecent, errors.New("the agent wrote to it in the last 24 hours")}
 		case info.Size() != f.Size || !info.ModTime().Equal(f.ModTime):
 			return &kept{diskChanged, errors.New("its files changed since the scan")}
@@ -547,9 +593,6 @@ func (d *diskApply) confirm(ctx context.Context, id string) (store.PruneCandidat
 func (d *diskApply) remove(ctx context.Context, f disk.File, c store.PruneCandidate) error {
 	switch f.Part {
 	case disk.Copy:
-		if c.RawPath != f.Path {
-			return &kept{diskChanged, errors.New("prosa's copy moved since the scan")}
-		}
 		status, err := pruneOne(ctx, d.store, d.serverHas, c)
 		if errors.Is(err, errRawChanged) {
 			return &kept{diskChanged, err}

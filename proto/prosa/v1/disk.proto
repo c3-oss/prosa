@@ -116,6 +116,7 @@ message ConfirmDiskScanRequest {
   // by now.
   int64 items = 3;
   int64 bytes = 4;
+  string selection = 5; // identifies the exact parts and item numbers shown to the owner
 }
 
 message ConfirmDiskScanResponse {}

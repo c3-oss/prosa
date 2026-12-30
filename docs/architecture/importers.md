@@ -177,9 +177,11 @@ files of its agent. That is only right when all of this is true:
 - the raw file on the server is that file, byte for byte, and not a projection;
 - the agent works on when the file is gone.
 
-Claude Code and Codex implement it. `SessionIn` reads which session a file from `Walk`
-holds. `SessionOf` tells from its path which session another file belongs to, and has to
-return `""` for whatever belongs to a project or to the agent itself, such as its memory.
+Claude Code and Codex implement it. `SessionIn` returns the session ID and, for a subagent,
+the parent ID from the Claude Code path or the Codex `session_meta` record. This lets
+`prosa disk` group subagents with their parents even before the first import.
+`SessionOf` tells from its path which session another file belongs to, and has to return
+`""` for whatever belongs to a project or to the agent itself, such as its memory.
 
 ## Mapping into canonical session
 

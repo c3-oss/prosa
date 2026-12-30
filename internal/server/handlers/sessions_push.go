@@ -474,11 +474,11 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeAborted, errMoved)
 	}
 
-	// What another device sent, or what is later, may hold turns that this version lacks,
-	// so it stays as an old copy. So does one with a start that this version lacks, because
-	// the device may have removed its own file.
-	apart := old.hash != sess.RawHash && (old.device != deviceID || old.later)
-	if !apart && old.sooner && rawversion.OnlyGrows(sess.Agent) {
+	// Even on the same device a restored backup may have continued from an
+	// earlier turn. After disk apply only the server may have the other turns.
+	changed := old.uri != "" && old.hash != sess.RawHash
+	apart := changed && (old.device != deviceID || old.later)
+	if changed && !apart && rawversion.OnlyGrows(sess.Agent) {
 		goesOn, err := continues(raw, old)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -496,7 +496,7 @@ func (h *SessionsHandler) tryPush(ctx context.Context, deviceID string, sess *pr
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// A server of an earlier version may be writing to the key it has for the session.
-	if !apart && strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
+	if old.uri != "" && !apart && strings.TrimSuffix(path.Base(old.uri), path.Ext(old.uri)) != sess.Id {
 		unnamed = old.uri
 	}
 	h.touchDeviceLastSync(ctx, deviceID, time.Now().UTC())
@@ -677,7 +677,6 @@ type rawFile struct {
 	uri, hash, device string
 	size, stored      int64
 	later             bool // than the version that replaces it
-	sooner            bool // it began before that one did
 }
 
 // continues reports whether raw begins with all of old.
@@ -693,9 +692,9 @@ func continues(raw io.ReadSeeker, old rawFile) (bool, error) {
 // upsert.
 func selectReplaced(ctx context.Context, tx pgx.Tx, sess *prosav1.Session) (parent string, old rawFile, err error) {
 	err = tx.QueryRow(ctx, `SELECT COALESCE(parent_session_id, ''), raw_uri, raw_hash, device_id, raw_size, COALESCE(raw_stored, raw_size),
-			(last_activity_at, raw_size) > ($2::timestamptz, $3::bigint), started_at < $4::timestamptz
-		FROM sessions WHERE id = $1`, sess.Id, tsToTime(sess.LastActivityAt), sess.RawSize, tsToTime(sess.StartedAt)).
-		Scan(&parent, &old.uri, &old.hash, &old.device, &old.size, &old.stored, &old.later, &old.sooner)
+			(last_activity_at, raw_size) > ($2::timestamptz, $3::bigint)
+		FROM sessions WHERE id = $1`, sess.Id, tsToTime(sess.LastActivityAt), sess.RawSize).
+		Scan(&parent, &old.uri, &old.hash, &old.device, &old.size, &old.stored, &old.later)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", rawFile{}, fmt.Errorf("read what %s replaces: %w", sess.Id, err)
 	}

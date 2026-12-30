@@ -339,6 +339,100 @@ func TestApplyKeepsPartsThatWereNotChosen(t *testing.T) {
 
 // Whatever happened after the scan, a file only goes when the server holds the same bytes
 // and nobody uses it.
+func TestDiskScanAndApplyShareThePlanLock(t *testing.T) {
+	f := newDiskFixture(t)
+	own, raw := f.session(diskMain, "")
+	f.confirm()
+	unlock, err := disk.LockPlan()
+	require.NoError(t, err)
+	for _, args := range [][]string{{"scan"}, {"apply", "--yes"}} {
+		_, _, err := f.run(args...)
+		require.ErrorContains(t, err, "another disk scan or apply")
+	}
+	unlock()
+	require.FileExists(t, own)
+	require.FileExists(t, raw)
+	_, _, err = f.run("apply", "--yes")
+	require.NoError(t, err)
+	require.NoFileExists(t, own)
+	require.NoFileExists(t, raw)
+}
+
+func TestApplyKeepsTheGroupWhenACopyHasDifferentBytes(t *testing.T) {
+	for _, parts := range [][]string{{"agent", "copy"}, {"agent"}} {
+		f := newDiskFixture(t)
+		own, raw := f.session(diskMain, "")
+		f.confirm(parts...)
+		info, err := os.Stat(raw)
+		require.NoError(t, err)
+		f.write(raw, strings.Repeat("x", int(info.Size())))
+		require.NoError(t, os.Chtimes(raw, info.ModTime(), info.ModTime()))
+		_, _, err = f.run("apply", "--yes")
+		require.NoError(t, err)
+		require.Equal(t, []string{"changed"}, f.outcomes())
+		require.Zero(t, f.server.results[1].FreedBytes)
+		require.FileExists(t, own)
+		require.FileExists(t, raw)
+	}
+}
+
+func TestApplyKeepsTheParentWhenASubagentArrivesAfterTheScan(t *testing.T) {
+	f := newDiskFixture(t)
+	own, raw := f.session(diskMain, "")
+	f.confirm()
+	child := f.write(filepath.Join(f.project, diskMain, "subagents", diskSub+".jsonl"), "{}\n")
+	f.add(child)
+	_, _, err := f.run("apply", "--yes")
+	require.NoError(t, err)
+	require.Equal(t, []string{"changed"}, f.outcomes())
+	require.Zero(t, f.server.results[1].FreedBytes)
+	require.FileExists(t, own)
+	require.FileExists(t, raw)
+	require.FileExists(t, child)
+}
+
+func TestApplySkipsItemsThatFreeNothingWithTheChosenParts(t *testing.T) {
+	f := newDiskFixture(t)
+	f.session(diskMain, "")
+	f.session(diskOther, "")
+	empty := f.write(filepath.Join(f.project, diskMain, "tool-results", "a.txt"), "")
+	saved := f.write(filepath.Join(f.project, diskOther, "tool-results", "b.txt"), "output")
+	f.confirm("extra")
+	_, _, err := f.run("apply", "--yes")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"", "removed"}, f.outcomes())
+	require.FileExists(t, empty)
+	require.NoFileExists(t, saved)
+}
+
+func TestApplyChecksTheTranscriptBeforeRemovingOnlyExtras(t *testing.T) {
+	f := newDiskFixture(t)
+	own, _ := f.session(diskMain, "")
+	body, err := os.ReadFile(own)
+	require.NoError(t, err)
+	f.write(own, strings.Replace(string(body), "sessionId", "sessionID", 1)) // same size
+	saved := f.write(filepath.Join(f.project, diskMain, "tool-results", "a.txt"), "output")
+	f.confirm("extra")
+	_, _, err = f.run("apply", "--yes")
+	require.NoError(t, err)
+	require.Equal(t, []string{"changed"}, f.outcomes())
+	require.Zero(t, f.server.results[1].FreedBytes)
+	require.FileExists(t, saved)
+}
+
+func TestApplyChecksTheSubagentsBeforeRemovingOnlyExtras(t *testing.T) {
+	f := newDiskFixture(t)
+	f.session(diskMain, "")
+	f.session(diskSub, diskMain)
+	saved := f.write(filepath.Join(f.project, diskMain, "tool-results", "a.txt"), "output")
+	f.confirm("extra")
+	delete(f.server.holds, diskSub)
+	_, _, err := f.run("apply", "--yes")
+	require.NoError(t, err)
+	require.Equal(t, []string{"not_held"}, f.outcomes())
+	require.FileExists(t, saved)
+}
+
 func TestApplyKeepsWhatIsNotAsItWas(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spoil   func(f *diskFixture, own string)

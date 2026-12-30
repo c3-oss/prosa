@@ -11,6 +11,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/diskchoice"
 	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
@@ -130,7 +131,10 @@ func TestADeviceOnlyReachesItsOwnDiskScan(t *testing.T) {
 	require.Equal(t, "http://panel.test/devices/device%2Fb/disk", none.Msg.Url)
 
 	require.NoError(t, diskCalls(ctx, f.owner, made.Id)["items"]())
-	_, err = f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{ScanId: made.Id, Confirmed: true, Items: 1, Bytes: 200}))
+	_, err = f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{
+		ScanId: made.Id, Confirmed: true, Items: 1, Bytes: 200,
+		Selection: diskchoice.Selection([]string{"agent", "copy"}, []int32{1}),
+	}))
 	require.NoError(t, err)
 	_, err = f.b.ReportDiskScan(ctx, connect.NewRequest(&prosav1.ReportDiskScanRequest{ScanId: made.Id}))
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
@@ -158,12 +162,19 @@ func TestDiskScanFromTheDeviceAndBack(t *testing.T) {
 		}))
 		return err
 	}
-	confirm := func(yes bool, items, bytes int64) error {
-		_, err := f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{ScanId: made.Id, Confirmed: yes, Items: items, Bytes: bytes}))
+	confirm := func(bytes int64, numbers ...int32) error {
+		_, err := f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{
+			ScanId: made.Id, Confirmed: true, Items: int64(len(numbers)), Bytes: bytes,
+			Selection: diskchoice.Selection(scan.Parts, numbers),
+		}))
+		return err
+	}
+	reopen := func() error {
+		_, err := f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{ScanId: made.Id}))
 		return err
 	}
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(report(false)), "nothing is confirmed yet")
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(confirm(true, 0, 0)), "nothing is chosen yet")
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(confirm(0)), "nothing is chosen yet")
 
 	_, err := f.owner.ChooseDiskItems(ctx, connect.NewRequest(&prosav1.ChooseDiskItemsRequest{ScanId: made.Id, Numbers: []int32{1, 2, 3}, Chosen: true}))
 	require.NoError(t, err)
@@ -172,30 +183,31 @@ func TestDiskScanFromTheDeviceAndBack(t *testing.T) {
 	require.False(t, scan.Items[1].Chosen, "nothing of it can go")
 	require.True(t, scan.Items[2].Chosen)
 
-	require.Equal(t, connect.CodeAborted, connect.CodeOf(confirm(true, 2, 200)), "the owner saw another number")
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(confirm(200, 1, 3)), "the owner saw another number")
 	_, err = f.owner.ChooseDiskParts(ctx, connect.NewRequest(&prosav1.ChooseDiskPartsRequest{ScanId: made.Id, Parts: []string{"extra", "agent"}}))
 	require.NoError(t, err)
 	_, err = f.owner.ChooseDiskParts(ctx, connect.NewRequest(&prosav1.ChooseDiskPartsRequest{ScanId: made.Id, Parts: []string{"home"}}))
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	require.NoError(t, confirm(true, 1, 130), "only the copy of the third could go")
+	scan = f.scan(t, "device-a")
+	require.NoError(t, confirm(130, 1), "only the copy of the third could go")
 
 	for _, call := range diskCalls(ctx, f.owner, made.Id) {
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(call()), "a confirmed choice does not change")
 	}
-	require.NoError(t, confirm(false, 0, 0))
+	require.NoError(t, reopen())
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(report(false)), "it was taken back")
-	require.NoError(t, confirm(true, 1, 130))
+	require.NoError(t, confirm(130, 1))
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(report(false)), "the device does not say what it acts on")
 	first := f.scan(t, "device-a")
-	require.NoError(t, confirm(false, 0, 0))
-	require.NoError(t, confirm(true, 1, 130))
+	require.NoError(t, reopen())
+	require.NoError(t, confirm(130, 1))
 	scan = first
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(report(false)), "it was confirmed again since")
 	scan = f.scan(t, "device-a")
 	require.Nil(t, scan.StartedAt)
 
 	require.NoError(t, report(false))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(confirm(false, 0, 0)), "the device has begun")
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(reopen()), "the device has begun")
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(report(false, &prosav1.DiskResult{Number: 1, Outcome: "eaten"})))
 	require.NoError(t, report(true, &prosav1.DiskResult{Number: 1, Outcome: "removed", FreedBytes: 130}, &prosav1.DiskResult{Number: 2, Outcome: "removed", FreedBytes: 9}))
 	scan = f.scan(t, "device-a")
@@ -204,6 +216,47 @@ func TestDiskScanFromTheDeviceAndBack(t *testing.T) {
 	require.Equal(t, "removed", scan.Items[0].Outcome)
 	require.EqualValues(t, 130, scan.Items[0].FreedBytes)
 	require.Empty(t, scan.Items[1].Outcome, "it was never chosen")
+}
+
+func TestDiskConfirmationRejectsAnotherChoiceWithTheSameTotals(t *testing.T) {
+	f := newDiskFixture(t)
+	ctx := t.Context()
+	scan := aDiskScan()
+	scan.Items[2].CopyBytes = scan.Items[0].CopyBytes
+	made, err := f.a.CreateDiskScan(ctx, connect.NewRequest(&prosav1.CreateDiskScanRequest{Scan: scan}))
+	require.NoError(t, err)
+	id := made.Msg.Id
+	choose := func(number int32, chosen bool) {
+		t.Helper()
+		_, err := f.owner.ChooseDiskItems(ctx, connect.NewRequest(&prosav1.ChooseDiskItemsRequest{
+			ScanId: id, Numbers: []int32{number}, Chosen: chosen,
+		}))
+		require.NoError(t, err)
+	}
+	part := func(name string) {
+		t.Helper()
+		_, err := f.owner.ChooseDiskParts(ctx, connect.NewRequest(&prosav1.ChooseDiskPartsRequest{ScanId: id, Parts: []string{name}}))
+		require.NoError(t, err)
+	}
+	confirm := func(selection string) error {
+		_, err := f.owner.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{
+			ScanId: id, Confirmed: true, Items: 1, Bytes: 100, Selection: selection,
+		}))
+		return err
+	}
+
+	choose(1, true)
+	part("copy")
+	shown := diskchoice.Selection([]string{"copy"}, []int32{1})
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(confirm("")), "a confirmation without a selection")
+	part("agent")
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(confirm(shown)), "the original is the same size as the copy")
+	part("copy")
+	choose(1, false)
+	choose(3, true)
+	require.Equal(t, connect.CodeAborted, connect.CodeOf(confirm(shown)), "another session has the same size")
+	require.Nil(t, f.scan(t, "device-a").ConfirmedAt)
+	require.NoError(t, confirm(diskchoice.Selection([]string{"copy"}, []int32{3})))
 }
 
 func TestANewDiskScanReplacesTheLastOne(t *testing.T) {

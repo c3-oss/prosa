@@ -197,10 +197,14 @@ total                         666     13.7 GiB     14.6 GiB   25.6 GiB  25.1 GiB
    profile, size and last use of every session, and never the path of a file. Only the link
    goes to stdout.
    A new scan replaces the last one of this computer.
-3. In the panel, filter the sessions by agent, profile, project, size and last use, tick
-   those that go, and confirm. Nothing is ticked at first, and nothing is removed yet.
+3. In the panel, filter the sessions by agent, profile, project and last use. The list
+   starts with the biggest sessions. **Not used for** counts back from the time of the
+   scan. Tick the sessions that go and confirm. Nothing is ticked at first.
 4. `prosa disk apply`, on the same computer, gets what you confirmed, asks once more and
    removes it. The page in the panel follows along.
+
+Run one `disk scan` or `disk apply` at a time on this computer. A second one stops
+without changing the scan.
 
 You choose which files of a session go:
 
@@ -210,21 +214,25 @@ You choose which files of a session go:
 | Copies of prosa | yes | The same files that `prosa prune` deletes. |
 | Files that only this device has | no | Saved tool output and other files that the agent keeps beside a session. They were never sent to the server, so they are gone for good. |
 
-What always stays:
+The following files and sessions always stay on the device.
 
-- a session whose latest version the server does not have. Run `prosa sync`, and scan again;
-- a session used in the last 24 hours, with its subagents;
-- a session of which any file has changed since the scan, also one that you did not choose;
-- a session without any tokens, which prosa does not keep;
-- the files of every agent but Claude Code and Codex. The other agents share files between
+- Transcripts and prosa copies whose current bytes the server does not have.
+  Run `prosa sync` and scan again.
+- A session used in the last 24 hours, including by a subagent.
+- A session that gained a file or whose files changed since the scan, even if the
+  change was to a file you chose to keep.
+- A session without any tokens, which prosa does not keep.
+- The files of every agent but Claude Code and Codex. The other agents share files between
   sessions, or can still change them. prosa only measures those, and its own copies of
-  their sessions can go;
-- the settings, memory and history of an agent, and the database of prosa.
+  their sessions can go.
+- The settings, memory and history of an agent, and the database of prosa.
 
-`apply` checks everything again. Right before a session goes, the server reads its own
-copy whole and compares it, and the file on this computer has to be the one that was sent.
-When you change the choice in the panel while the command waits for your answer, it removes
-nothing.
+`apply` looks for new files, including subagents that have yet to sync. Before removing
+the first file of a session, it checks the local transcripts and prosa copies together.
+The server reads back its copies even when you choose only saved tool output.
+If you change the choice in the panel while the command waits for your answer, it
+removes nothing.
+
 A session that does not pass stays, and the command says why. When it is interrupted, or
 the server stops answering, run it again to go on. It exits non-zero when a file could not
 be deleted. Without a terminal it needs `--yes` or `--dry-run`.
@@ -238,9 +246,10 @@ prosa show --raw 0197… > ~/.claude/projects/-work-prosa/0197….jsonl
 ```
 
 Close a session in its agent before you remove it. An agent that still has it open may write
-what comes next to a new file without the start, or to the file that is gone. prosa does not
-let such a new file take the place of the whole session, here or on the server. To add it, put
-the removed file in front of it, and run `prosa sync`.
+what comes next to a new file without the start, or to the file that is gone. If the new
+file starts later than the original, `prosa sync` skips it. To add it, put the removed
+file in front of it and run `prosa sync`. If you resume an older backup and send a
+different history, the server keeps the previous transcript as an old copy until Clean.
 
 `disk` and `scan` accept `--agent` and `--profile`. The other filters are rejected, and
 `apply` rejects these two as well, since it removes just what you confirmed.

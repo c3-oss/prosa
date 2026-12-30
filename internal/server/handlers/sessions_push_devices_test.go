@@ -118,7 +118,34 @@ func TestAVersionWithoutTheStartKeepsTheOneBefore(t *testing.T) {
 	require.Equal(t, "four, and what came after that", p.raw())
 	require.ElementsMatch(t, []string{"one two three", "four, and what came after that"}, p.fake.bodies())
 	begun(8, "five, but from the same moment on")
-	require.ElementsMatch(t, []string{"one two three", "five, but from the same moment on"}, p.fake.bodies())
+	require.ElementsMatch(t, []string{"one two three", "four, and what came after that", "five, but from the same moment on"}, p.fake.bodies())
+}
+
+// After disk apply, the same device can resume an old backup that lacks the last turn.
+func TestPushOfADivergentVersionWithTheSameStart(t *testing.T) {
+	for _, agent := range []string{"codex", "claude-code", "gemini"} {
+		t.Run(agent, func(t *testing.T) {
+			p := newPushed(t)
+			for i, body := range []string{"A B", "A C"} {
+				req := kindSessionPush("bearer-a", "one", "", body)
+				s := req.Msg.Session
+				s.Agent = agent
+				s.LastActivityAt = timestamppb.New(s.LastActivityAt.AsTime().Add(time.Duration(i) * time.Hour))
+				_, err := p.client.Push(t.Context(), req)
+				require.NoError(t, err)
+			}
+			if agent == "gemini" { // its files can be rewritten
+				p.requireStored("A C")
+				require.Empty(t, p.noted())
+				return
+			}
+			require.Equal(t, "A C", p.raw())
+			require.ElementsMatch(t, []string{"A B", "A C"}, p.fake.bodies())
+			var apart bool
+			require.NoError(t, p.pool.QueryRow(t.Context(), `SELECT apart FROM storage_copies WHERE raw_hash = $1`, sha256Hex([]byte("A B"))).Scan(&apart))
+			require.True(t, apart)
+		})
+	}
 }
 
 // A file that cannot be reached now may come back. Only its owner can say that it is lost.

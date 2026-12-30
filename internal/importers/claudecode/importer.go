@@ -40,7 +40,10 @@ func (i *Importer) RootsUnder(base string) []string {
 }
 
 // SessionIn implements importer.SessionFiles.
-func (i *Importer) SessionIn(path string) (string, error) { return peekSessionID(path) }
+func (i *Importer) SessionIn(path string) (id, parent string, err error) {
+	id, err = peekSessionID(path)
+	return id, parentSessionIDFromPath(path), err
+}
 
 // SessionOf implements importer.SessionFiles. Claude Code keeps the tool output and the
 // subagents of a session in `<project>/<session-uuid>/`. Everything else in a project

@@ -17,6 +17,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/diskchoice"
 	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
@@ -308,20 +309,23 @@ func (h *DiskHandler) ConfirmDiskScan(ctx context.Context, req *connect.Request[
 		if err := at.open(); err != nil {
 			return err
 		}
-		var items, bytes int64
-		if err := tx.QueryRow(ctx, `
-			SELECT COUNT(*), COALESCE(SUM(`+chosenBytes+`), 0)::BIGINT
+		var parts []string
+		var numbers []int32
+		var bytes int64
+		err := tx.QueryRow(ctx, `
+			SELECT c.parts, array_agg(i.number), SUM(`+chosenBytes+`)::BIGINT
 			FROM disk_scan_items i JOIN disk_scans c ON c.id = i.scan_id
-			WHERE i.scan_id = $1 AND i.chosen AND `+chosenBytes+` > 0`, req.Msg.ScanId).Scan(&items, &bytes); err != nil {
-			return err
-		}
+			WHERE i.scan_id = $1 AND i.chosen AND `+chosenBytes+` > 0
+			GROUP BY c.id`, req.Msg.ScanId).Scan(&parts, &numbers, &bytes)
 		switch {
-		case items == 0:
+		case errors.Is(err, pgx.ErrNoRows):
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("nothing is chosen"))
-		case items != req.Msg.Items || bytes != req.Msg.Bytes:
+		case err != nil:
+			return err
+		case int64(len(numbers)) != req.Msg.Items || bytes != req.Msg.Bytes || diskchoice.Selection(parts, numbers) != req.Msg.Selection:
 			return connect.NewError(connect.CodeAborted, errors.New("the choice has changed since it was shown"))
 		}
-		_, err := tx.Exec(ctx, `UPDATE disk_scans SET confirmed_at = NOW() WHERE id = $1`, req.Msg.ScanId)
+		_, err = tx.Exec(ctx, `UPDATE disk_scans SET confirmed_at = NOW() WHERE id = $1`, req.Msg.ScanId)
 		return err
 	})
 	if err != nil {

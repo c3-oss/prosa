@@ -63,6 +63,13 @@ type sessionMetaThreadSpawn struct {
 	ParentThreadID string `json:"parent_thread_id"`
 }
 
+func (p sessionMetaPayload) parentID() string {
+	if p.Source == nil || p.Source.Subagent == nil || p.Source.Subagent.ThreadSpawn == nil {
+		return ""
+	}
+	return p.Source.Subagent.ThreadSpawn.ParentThreadID
+}
+
 type turnContextPayload struct {
 	Model         string  `json:"model"`
 	CWD           string  `json:"cwd"`
@@ -126,12 +133,17 @@ type tokenUsageJSON struct {
 	CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
 }
 
-// peekSessionID returns the session ID from the first session_meta record,
-// falling back to the UUID suffix in the filename.
 func peekSessionID(path string) (string, error) {
+	id, _, err := peekSession(path)
+	return id, err
+}
+
+// peekSession reads the session and its parent from the first session_meta
+// record, falling back to the UUID suffix in the filename.
+func peekSession(path string) (id, parent string, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer func() { _ = f.Close() }()
 
@@ -145,19 +157,19 @@ func peekSessionID(path string) (string, error) {
 		if r.Type == "session_meta" && len(r.Payload) > 0 {
 			var p sessionMetaPayload
 			if err := json.Unmarshal(r.Payload, &p); err == nil && p.ID != "" {
-				return p.ID, nil
+				return p.ID, p.parentID(), nil
 			}
 		}
 	}
 	if err := sc.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
-		return "", err
+		return "", "", err
 	}
 
 	base := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	if m := uuidSuffixRE.FindStringSubmatch(base); m != nil {
-		return m[1], nil
+		return m[1], "", nil
 	}
-	return base, nil
+	return base, "", nil
 }
 
 // parseSession streams the JSONL once and returns the projected session,
@@ -245,11 +257,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 				sess.ProjectPath = &cwd
 				cwdSet = true
 			}
-			if sess.ParentSessionID == nil &&
-				p.Source != nil && p.Source.Subagent != nil &&
-				p.Source.Subagent.ThreadSpawn != nil &&
-				p.Source.Subagent.ThreadSpawn.ParentThreadID != "" {
-				parent := p.Source.Subagent.ThreadSpawn.ParentThreadID
+			if parent := p.parentID(); sess.ParentSessionID == nil && parent != "" {
 				sess.ParentSessionID = &parent
 			}
 

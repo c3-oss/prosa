@@ -124,10 +124,14 @@ A device may replace its own version with any other. When the version before was
 later one, its file stays as an old copy until Clean. That of another device needs
 the second rule, because that device may have pruned its file: the server then has
 the only copy. When a later version does take its place, the file before stays as an
-old copy too, since both devices may have gone on from the same start. The same goes for a
-transcript of Claude Code or Codex that began before the new one and is not its beginning: the
-device may have removed its own file, and only the server has that start. The
-bytes that are stored are always welcome, and repair a file that has a problem. They
+old copy too, since both devices may have gone on from the same start.
+
+For Claude Code and Codex, even on the same device, the new transcript must begin
+with every byte of the old one for the server to discard the old one. A restored
+backup can have the same start time and still lack turns that only the server has
+after `disk apply`.
+
+The bytes that are stored are always welcome, and repair a file that has a problem. They
 leave the session with its device, profile and project, whoever sends them. A different version that is not
 later waits until the owner has accepted that the file is lost.
 
@@ -229,12 +233,14 @@ creates, reads and reports only its own. Only the owner, through the panel, choo
 confirms.
 
 A scan goes from open to confirmed to started to finished. The choice can change while the
-scan is open. `ConfirmDiskScan` carries the number of sessions and bytes that the owner saw,
-and answers `Aborted` when the choice is another one by now. The owner can take the
-confirmation back until the device has reported for the first time, which it does before it
-removes anything. Both lock the row of the scan, so only one of them wins. A report names the
-confirmation that the device acts on by its time, and fails with `Aborted` when the owner has
-confirmed again since.
+scan is open. To confirm it, the panel sends the totals the owner saw and a hash of the
+chosen parts and item numbers (`internal/diskchoice`). `ConfirmDiskScan` recomputes both
+under the scan's row lock. A different choice gets `Aborted` even if it frees the same
+number of bytes across as many sessions.
+
+The owner can take the confirmation back until the device's first report, which comes
+before any removal. Both actions lock the scan row, so only one wins. A report names
+the confirmation by its time and fails with `Aborted` if the owner has confirmed again.
 
 Items have a number and no path. The device looks the number up in the scan that it kept, so
 neither a mistake nor a break-in on the server can name another file. It could still confirm

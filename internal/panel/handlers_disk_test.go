@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
+	"github.com/c3-oss/prosa/internal/diskchoice"
 )
 
 type fakeDiskService struct {
@@ -143,6 +145,16 @@ func TestDiskPageBeforeAScan(t *testing.T) {
 	require.Contains(t, w.Body.String(), "prosa disk scan")
 }
 
+func TestDiskPageTellsDevicesWithTheSameNameApart(t *testing.T) {
+	p := newDiskPanel(t, &fakeDiskService{scan: scanned()},
+		&prosav1.Device{Id: "dev-1", FriendlyName: "Laptop"},
+		&prosav1.Device{Id: "dev-2", FriendlyName: "Laptop"})
+	w := askDisk(t, p, http.MethodGet, diskAddress, nil, false)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "Disk space on Laptop (dev-1)")
+	require.Contains(t, w.Body.String(), "Let Laptop (dev-1) remove")
+}
+
 func TestDiskTicksAreSentWhenTheyChange(t *testing.T) {
 	svc := &fakeDiskService{scan: scanned()}
 	p := newDiskPanel(t, svc)
@@ -156,6 +168,8 @@ func TestDiskTicksAreSentWhenTheyChange(t *testing.T) {
 	w := askDisk(t, p, http.MethodPost, diskAddress+"/choose", form("shown", "1", "shown", "2", "go", "1"), true)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Body.String(), "1 session chosen, 550 MB")
+	require.Contains(t, w.Body.String(), `name="selection" value="`+diskchoice.Selection(svc.scan.Parts, []int32{1})+`"`)
+	require.Empty(t, w.Header().Get("HX-Refresh"))
 	require.NotContains(t, w.Body.String(), "<html")
 	require.Len(t, svc.items, 2)
 	for _, req := range svc.items {
@@ -181,10 +195,75 @@ func TestDiskTicksAreSentWhenTheyChange(t *testing.T) {
 	require.Equal(t, []string{"agent", "extra"}, svc.parts)
 }
 
+func TestDiskChooseAllUsesAgeAtScan(t *testing.T) {
+	svc := &fakeDiskService{scan: scanned()}
+	at := svc.scan.CreatedAt.AsTime()
+	svc.scan.Items[1].Chosen = false
+	svc.scan.Items[1].LastActivityAt = timestamppb.New(at.AddDate(0, 0, -7).Add(10 * time.Second))
+	p := newDiskPanel(t, svc)
+	setNow(t, at)
+	page := askDisk(t, p, http.MethodGet, diskAddress+"?days=7", nil, false)
+	require.Equal(t, http.StatusOK, page.Code)
+	require.NotContains(t, page.Body.String(), "s-new")
+	require.Contains(t, page.Body.String(), "Choose this one")
+
+	setNow(t, at.Add(time.Minute))
+	form := url.Values{"scan": {"scan-1"}, "all": {"1"}, "shown": {"1"}}
+	w := askDisk(t, p, http.MethodPost, diskAddress+"/choose?days=7", form, false)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Len(t, svc.items, 1)
+	require.Equal(t, []int32{1}, svc.items[0].Numbers)
+}
+
+func TestDiskChosenRefreshesTheListAfterUnticking(t *testing.T) {
+	svc := &fakeDiskService{scan: scanned()}
+	svc.scan.Items = nil
+	form := url.Values{"scan": {"scan-1"}}
+	id := func(n int) string { return fmt.Sprintf("sid-%03d", n) }
+	for n := 1; n <= diskRowsPerPage+2; n++ {
+		svc.scan.Items = append(svc.scan.Items, &prosav1.DiskItem{
+			Number: int32(n), SessionId: id(n), Agent: "codex", Profile: "default", AgentBytes: 12, Chosen: true, Sessions: 1,
+		})
+		if n <= diskRowsPerPage {
+			form.Add("shown", fmt.Sprint(n))
+			if n != 1 {
+				form.Add("go", fmt.Sprint(n))
+			}
+		}
+	}
+	p := newDiskPanel(t, svc)
+	page := func(query string) string {
+		w := askDisk(t, p, http.MethodGet, diskAddress+"?show=chosen"+query, nil, false)
+		require.Equal(t, http.StatusOK, w.Code)
+		return w.Body.String()
+	}
+	first := page("")
+	require.Contains(t, first, id(diskRowsPerPage))
+	require.NotContains(t, first, id(diskRowsPerPage+1))
+	reply := askDisk(t, p, http.MethodPost, diskAddress+"/choose?show=chosen", form, true)
+	require.Equal(t, http.StatusOK, reply.Code)
+	require.Equal(t, "true", reply.Header().Get("HX-Refresh"))
+	require.Len(t, svc.items, 1)
+	require.False(t, svc.items[0].Chosen)
+	require.Equal(t, []int32{1}, svc.items[0].Numbers)
+
+	svc.scan.Items[0].Chosen = false
+	require.Contains(t, page(""), id(diskRowsPerPage+1), "the first page must now show the session that would be skipped")
+	require.Contains(t, page("&page=2"), id(diskRowsPerPage+2))
+}
+
 func TestDiskConfirmSendsWhatWasShown(t *testing.T) {
 	svc := &fakeDiskService{scan: scanned()}
+	svc.scan.Parts = []string{"agent"}
+	svc.scan.Items[0].Chosen = true
+	svc.scan.Items[0].AgentBytes = 0 // ticked, but no file of the chosen part
 	p := newDiskPanel(t, svc)
-	form := func() url.Values { return url.Values{"scan": {"scan-1"}, "items": {"1"}, "bytes": {"104857600"}} }
+	selection := diskchoice.Selection(svc.scan.Parts, []int32{2})
+	page := askDisk(t, p, http.MethodGet, diskAddress, nil, false)
+	require.Contains(t, page.Body.String(), `name="selection" value="`+selection+`"`)
+	form := func() url.Values {
+		return url.Values{"scan": {"scan-1"}, "items": {"1"}, "bytes": {"104857600"}, "selection": {selection}}
+	}
 
 	bad := form()
 	bad.Set("csrf", "wrong")
@@ -197,6 +276,7 @@ func TestDiskConfirmSendsWhatWasShown(t *testing.T) {
 	require.True(t, svc.confirmed[0].Confirmed)
 	require.EqualValues(t, 1, svc.confirmed[0].Items)
 	require.EqualValues(t, 104857600, svc.confirmed[0].Bytes)
+	require.Equal(t, selection, svc.confirmed[0].Selection)
 
 	svc.refuse = connect.NewError(connect.CodeAborted, errors.New("the choice has changed since it was shown"))
 	w = askDisk(t, p, http.MethodPost, diskAddress+"/confirm", form(), false)

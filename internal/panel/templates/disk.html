@@ -108,6 +108,7 @@
   <p>{{if .Items}}<b>{{n .Items "{n} session chosen, {size}|{n} sessions chosen, {size}" "size" .Size}}</b><small>{{.Text}}</small>{{else}}<b>{{t "Nothing chosen yet"}}</b><small>{{t "Tick the sessions that may go. Nothing is removed before you confirm and run a command on the device."}}</small>{{end}}</p>
   {{if .Items}}<form method="post" action="{{.Path}}/confirm" data-confirm="{{.Ask}}">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="scan" value="{{.Scan}}">
+    <input type="hidden" name="selection" value="{{.Selection}}">
     <input type="hidden" name="items" value="{{.Items}}"><input type="hidden" name="bytes" value="{{.Bytes}}">
     <button class="btn btn-primary" type="submit">{{t "Confirm the removal"}}</button>
   </form>{{end}}

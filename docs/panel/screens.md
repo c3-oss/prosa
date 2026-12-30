@@ -293,10 +293,13 @@ Where the link of `prosa disk scan` leads. It is one page with three steps: **Ch
 - **What to remove of each session**: files of the agent, copies of prosa, and files that
   only this device has. The last one is off until the owner ticks it.
 - **Sessions**: the tabs **Can go**, **Chosen** and **Stays**, biggest first, 100 on a page.
-  Filters for agent, profile, project and time without use. **Choose all** covers
-  every page of the filtered list. A session that stays says why.
+  Filter by agent, profile, project and time without use. **Not used for** counts back
+  from the scan, so waiting to click **Choose all** cannot add sessions to the list.
+  The choice covers every page of the filtered list. Unticking a session in **Chosen**
+  refreshes the list so the next session moves into view. A session that stays says why.
 - A bar at the bottom has the total of the choice. **Confirm the removal** asks first, and
-  says how much of it is gone for good.
+  says how much of it is gone for good. Changing the sessions or file types in another
+  tab invalidates the confirmation even when the totals stay the same.
 - After that, the page shows `prosa disk apply` with **Copy**, and **Change the choice**
   until the device begins. It then follows the progress, and ends with what was freed and
   the sessions that stayed.

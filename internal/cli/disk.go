@@ -108,7 +108,7 @@ func rejectDiskFlags(cmd *cobra.Command, also ...string) error {
 	return nil
 }
 
-func measureDisk(ctx context.Context) (*disk.Report, error) {
+func measureDisk(ctx context.Context, recheck []disk.Item) (*disk.Report, error) {
 	cfg, err := profiles.Load()
 	if err != nil {
 		return nil, fmt.Errorf("load profiles: %w", err)
@@ -119,7 +119,7 @@ func measureDisk(ctx context.Context) (*disk.Report, error) {
 	}
 	in := disk.Input{
 		Importers: registeredImporters(), Profiles: cfg, Home: home, Now: time.Now(),
-		OnlyAgent: g.Agent, OnlyProfile: g.Profile,
+		OnlyAgent: g.Agent, OnlyProfile: g.Profile, Recheck: recheck,
 		NoUsage: func(context.Context, string) (bool, error) { return false, nil },
 	}
 	storePath, err := paths.StorePath()
@@ -163,7 +163,7 @@ func runDisk(cmd *cobra.Command, _ []string) error {
 	if err := rejectDiskFlags(cmd); err != nil {
 		return err
 	}
-	report, err := measureDisk(rpc.ContextOrBackground(cmd.Context()))
+	report, err := measureDisk(rpc.ContextOrBackground(cmd.Context()), nil)
 	if err != nil {
 		return err
 	}
@@ -283,7 +283,12 @@ func runDiskScan(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	report, err := measureDisk(ctx)
+	unlock, err := disk.LockPlan()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	report, err := measureDisk(ctx, nil)
 	if err != nil {
 		return err
 	}

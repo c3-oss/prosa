@@ -41,7 +41,9 @@ func (i *Importer) RootsUnder(base string) []string {
 }
 
 // SessionIn implements importer.SessionFiles.
-func (i *Importer) SessionIn(path string) (string, error) { return peekSessionID(path) }
+func (i *Importer) SessionIn(path string) (id, parent string, err error) {
+	return peekSession(path)
+}
 
 // SessionOf implements importer.SessionFiles. Codex keeps nothing beside its rollouts.
 func (i *Importer) SessionOf(string) string { return "" }

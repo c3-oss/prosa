@@ -192,9 +192,13 @@ notes the file before it in `storage_copies`, with its hash and size. Only then 
 removed, and its note after it. So a server that dies in between leaves a file that Clean gets.
 One without a random part in its name is only noted, because a server of an earlier version may
 still be writing to it. Clean and a move that removes the old copies take it, so no such server
-may run then. A file with other bytes that another device had sent, that is later, or that has a start which
-the new one lacks is noted as `apart`, because it may hold turns that the new one lacks. Only Clean takes that one. A push that cannot tell
-whether its commit went through does not note its new file, which may be in use.
+may run then.
+
+When the bytes differ, the old copy is marked `apart` if another device sent it or it is
+later. For Claude Code and Codex it is also marked `apart` whenever the new transcript
+does not begin with all the old bytes, even if both began at the same time. Only Clean
+removes these copies. A push that cannot tell whether its commit went through does not
+note its new file, which may be in use.
 
 ## Jobs
 

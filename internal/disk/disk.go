@@ -51,7 +51,7 @@ type File struct {
 	Root    string    `json:"root,omitempty"` // folders left empty go too, up to this one
 	Part    Part      `json:"part"`
 	Session string    `json:"session"`
-	Hash    string    `json:"hash,omitempty"` // unset for an extra, which nothing confirms
+	Hash    string    `json:"hash,omitempty"` // expected bytes of a synced transcript or copy
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"mod_time"`
 }
@@ -134,6 +134,7 @@ type Input struct {
 	Now     time.Time
 
 	OnlyAgent, OnlyProfile string // empty for all
+	Recheck                []Item // when set, only look for changes in the chosen profiles
 }
 
 type profileKey struct{ agent, name string }
@@ -159,6 +160,7 @@ type group struct {
 type measurer struct {
 	Input
 	byID     map[string]store.DiskSession
+	parents  map[itemKey]string // subagent relationships not yet imported
 	profiles map[profileKey]*Profile
 	order    []profileKey
 	items    map[itemKey]*group
@@ -171,17 +173,24 @@ type measurer struct {
 func Measure(ctx context.Context, in Input) (*Report, error) {
 	m := &measurer{
 		Input: in, byID: make(map[string]store.DiskSession, len(in.Sessions)),
-		profiles: map[profileKey]*Profile{}, items: map[itemKey]*group{},
+		parents: map[itemKey]string{}, profiles: map[profileKey]*Profile{}, items: map[itemKey]*group{},
 		seen: map[string]bool{}, seenIn: map[string]profileKey{}, report: &Report{},
 	}
 	for _, s := range in.Sessions {
 		m.byID[s.ID] = s
+	}
+	chosen := map[profileKey]bool{}
+	for _, item := range in.Recheck {
+		chosen[profileKey{item.Agent, item.Profile}] = true
 	}
 	for _, imp := range in.Importers {
 		if in.OnlyAgent != "" && in.OnlyAgent != imp.Name() {
 			continue
 		}
 		for _, p := range in.Profiles.Resolve(imp.Name(), imp) {
+			if in.Recheck != nil && !chosen[profileKey{imp.Name(), p.Name}] {
+				continue
+			}
 			if in.OnlyProfile != "" && in.OnlyProfile != p.Name {
 				continue
 			}
@@ -190,8 +199,8 @@ func Measure(ctx context.Context, in Input) (*Report, error) {
 			}
 		}
 	}
-	m.copies()
-	if in.OnlyAgent == "" && in.OnlyProfile == "" {
+	m.copies(chosen)
+	if in.Recheck == nil && in.OnlyAgent == "" && in.OnlyProfile == "" {
 		if err := m.own(); err != nil {
 			return nil, err
 		}
@@ -221,6 +230,7 @@ func (m *measurer) agentFiles(ctx context.Context, imp importer.Importer, p prof
 	holds, removable := imp.(importer.SessionFiles)
 	sum.Removable = removable
 
+	var files []found
 	for _, root := range p.Roots {
 		// The importers do not follow a root that is a link, so neither does this.
 		if info, err := os.Lstat(root); err != nil || !info.IsDir() {
@@ -272,67 +282,85 @@ func (m *measurer) agentFiles(ctx context.Context, imp importer.Importer, p prof
 				return nil
 			}
 			f := File{Path: path, Root: real, Size: info.Size(), ModTime: info.ModTime().UTC()}
-			return m.agentFile(ctx, key, holds, f, transcripts[path])
+			one, err := m.agentFile(ctx, key, holds, f, transcripts[path])
+			if one.Session != "" {
+				files = append(files, one)
+			}
+			return err
 		})
 		if err != nil {
 			return err
 		}
 	}
+	// A subagent can appear in the walk before its own parent.
+	for _, f := range files {
+		m.add(key, m.top(key, f.Session), f)
+	}
 	return nil
 }
 
-func (m *measurer) agentFile(ctx context.Context, key profileKey, holds importer.SessionFiles, f File, transcript bool) error {
+func (m *measurer) agentFile(ctx context.Context, key profileKey, holds importer.SessionFiles, f File, transcript bool) (found, error) {
 	rel, err := filepath.Rel(f.Root, f.Path)
 	if err != nil {
-		return err
+		return found{}, err
 	}
 	beside := holds.SessionOf(rel)
 	if !transcript {
 		// Another .jsonl may be a transcript in a form that prosa does not know.
 		if _, known := m.byID[beside]; known && filepath.Ext(f.Path) != ".jsonl" {
 			f.Part, f.Session = Extra, beside
-			m.add(key, m.top(beside), found{File: f})
+			return found{File: f}, nil
 		}
-		return nil
+		return found{}, nil
 	}
 
 	f.Part = Agent
-	if f.Session, err = holds.SessionIn(f.Path); err != nil {
+	var parent string
+	if f.Session, parent, err = holds.SessionIn(f.Path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return found{}, nil
 		}
 		m.problem(err)
 		f.Session = strings.TrimSuffix(filepath.Base(f.Path), filepath.Ext(f.Path))
-		m.add(key, m.top(cmp.Or(beside, f.Session)), found{File: f, why: Unsynced})
-		return nil
 	}
 	s, known := m.byID[f.Session]
+	if !known && parent == "" {
+		parent = beside
+	}
+	if parent != "" && parent != f.Session && s.ParentID == "" {
+		m.parents[itemKey{key, f.Session}] = parent
+	}
+	if err != nil {
+		return found{File: f, why: Unsynced}, nil
+	}
 	if !known {
 		skipped, err := m.NoUsage(ctx, f.Session)
 		if err != nil {
-			return err
+			return found{}, err
 		}
 		why := Unsynced
 		if skipped {
 			why = NoUsage
 		}
-		m.add(key, m.top(cmp.Or(beside, f.Session)), found{File: f, why: why})
-		return nil
+		return found{File: f, why: why}, nil
 	}
-	f.Hash = s.RawHash
 	one := found{File: f, synced: s.Synced() && f.Size == s.RawSize}
-	if !one.synced {
+	if one.synced {
+		one.Hash = s.RawHash
+	} else {
 		one.why = Unsynced
 	}
-	m.add(key, m.top(s.ID), one)
-	return nil
+	return one, nil
 }
 
 // top is the session that a subagent works for, or the session itself. prosa may not have
 // that one yet.
-func (m *measurer) top(id string) string {
-	for range m.byID { // a parent can lead back to its own subagent
+func (m *measurer) top(key profileKey, id string) string {
+	for range len(m.byID) + len(m.parents) { // a parent can lead back to its own subagent
 		parent := m.byID[id].ParentID
+		if parent == "" {
+			parent = m.parents[itemKey{key, id}]
+		}
 		if parent == "" {
 			break
 		}
@@ -366,14 +394,17 @@ func (m *measurer) add(key profileKey, top string, f found) {
 
 // copies adds the raw files that prosa keeps. A copy goes with the agent's file of the
 // same session, also when that one is in another profile by now.
-func (m *measurer) copies() {
+func (m *measurer) copies(chosen map[profileKey]bool) {
 	for _, s := range m.Sessions {
 		if s.Pruned || m.OnlyAgent != "" && m.OnlyAgent != s.Agent {
 			continue
 		}
 		key := profileKey{s.Agent, cmp.Or(s.Profile, session.DefaultProfile)}
-		if at, ok := m.seenIn[s.ID]; ok && m.items[itemKey{key, m.top(s.ID)}] == nil {
+		if at, ok := m.seenIn[s.ID]; ok && m.items[itemKey{key, m.top(key, s.ID)}] == nil {
 			key = at
+		}
+		if m.Recheck != nil && !chosen[key] {
+			continue
 		}
 		if m.OnlyProfile != "" && m.OnlyProfile != key.name {
 			continue
@@ -389,7 +420,7 @@ func (m *measurer) copies() {
 		if !f.synced {
 			f.why = Unsynced
 		}
-		m.add(key, m.top(s.ID), f)
+		m.add(key, m.top(key, s.ID), f)
 	}
 }
 

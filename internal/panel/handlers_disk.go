@@ -35,7 +35,7 @@ func (p *Panel) diskOf(w http.ResponseWriter, r *http.Request) *diskView {
 		p.unavailable(w, r, err)
 		return nil
 	}
-	return &diskView{l: langOf(r), scan: got.Msg.Scan, device: names[id], path: diskPage(id)}
+	return &diskView{l: langOf(r), scan: got.Msg.Scan, device: names.of(id), path: diskPage(id)}
 }
 
 // withSessions adds what the server knows about the sessions of the scan.
@@ -147,6 +147,11 @@ func (p *Panel) handleDiskAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err = p.chooseDiskItems(ctx, r, v); err == nil && part {
+			// Unticking a chosen session can pull one from the next page into this one.
+			if r.URL.Query().Get("show") == "chosen" {
+				w.Header().Set("HX-Refresh", "true")
+				return
+			}
 			p.render(w, r, "disk_choice", map[string]any{"Choice": v.choice(), "CSRF": p.csrfFromRequest(r)})
 			return
 		}
@@ -155,7 +160,9 @@ func (p *Panel) handleDiskAction(w http.ResponseWriter, r *http.Request) {
 	case "confirm":
 		items, _ := strconv.ParseInt(form.Get("items"), 10, 64)
 		bytes, _ := strconv.ParseInt(form.Get("bytes"), 10, 64)
-		_, err = p.clients.Disk.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{ScanId: scan, Confirmed: true, Items: items, Bytes: bytes}))
+		_, err = p.clients.Disk.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{
+			ScanId: scan, Confirmed: true, Items: items, Bytes: bytes, Selection: form.Get("selection"),
+		}))
 		back = diskPage(r.PathValue("id"))
 	case "reopen":
 		_, err = p.clients.Disk.ConfirmDiskScan(ctx, connect.NewRequest(&prosav1.ConfirmDiskScanRequest{ScanId: scan}))

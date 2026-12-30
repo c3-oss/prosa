@@ -204,6 +204,39 @@ func TestARecentSubagentKeepsTheWholeSession(t *testing.T) {
 	require.EqualValues(t, 130, item.Kept)
 }
 
+func TestRecentCodexSubagentBeforeFirstImport(t *testing.T) {
+	const root = "33333333-3333-4333-8333-333333333333"
+	for _, nested := range []bool{false, true} {
+		c := newComputer(t)
+		rollout := func(id, parent string, days int) int64 {
+			t.Helper()
+			body := `{"type":"session_meta","payload":{"id":"` + id + `"`
+			if parent != "" {
+				body += `,"source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parent + `"}}}`
+			}
+			body += "}}\n"
+			path := filepath.Join(os.Getenv("HOME"), ".codex", "sessions", "rollout-2026-06-07T10-15-12-"+id+".jsonl")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+			at := now.AddDate(0, 0, -days)
+			require.NoError(t, os.Chtimes(path, at, at))
+			return int64(len(body))
+		}
+		c.session(root, "", rollout(root, "", 40), 40).Agent = "codex"
+		parent := root
+		if nested {
+			// The grandchild sorts before its unimported parent in the walk.
+			rollout(main2, root, 30)
+			parent = main2
+		}
+		rollout(main1, parent, 0)
+		item := c.only1()
+		require.Equal(t, root, item.Session)
+		require.Empty(t, item.Files)
+		require.Equal(t, Recent, item.Why)
+	}
+}
+
 func TestSessionsThatLeadToEachOther(t *testing.T) {
 	c := newComputer(t)
 	c.session(main1, main2, 100, 40)
@@ -354,4 +387,17 @@ func TestPlanKeepsOnlyWhatCanGo(t *testing.T) {
 	require.Len(t, p.Items, 1)
 	require.Equal(t, r.Items[1], p.Items[0])
 	require.Equal(t, 2, p.Items[0].Number, "the server knows it by this number")
+}
+
+func TestAdditionsKeepsBothGroupsWhenAnImportJoinsThem(t *testing.T) {
+	parent := File{Path: "parent.jsonl", Session: main1}
+	child := File{Path: "child.jsonl", Session: sub1}
+	chosen := []Item{
+		{Number: 1, Session: main1, Files: []File{parent}},
+		{Number: 2, Session: sub1, Files: []File{child}},
+	}
+	current := &Report{Items: []Item{{Session: main1, Files: []File{parent}, Stay: []File{child}}}}
+	require.Equal(t, map[int]bool{1: true, 2: true}, current.Additions(chosen))
+	current.Items[0].Stay = nil
+	require.Empty(t, current.Additions(chosen), "a retry can find fewer files")
 }

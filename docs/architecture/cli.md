@@ -140,7 +140,7 @@ Each query funnels into a small set of functions:
 | `RebindDevicesByMachineID` | `sync` and `prune`: collapse other device rows that share this machine id |
 | `RecordPushed`, `RecordPushedBatch` | `sync` (push confirmation + manifest backfill) |
 | `ListPruneCandidates`, `MarkPruned`, `ClearPruned` | `prune`; `disk apply` uses the last two |
-| `ListDiskSessions` | `disk` and `disk scan` |
+| `ListDiskSessions` | `disk`, `disk scan` and `disk apply` |
 | `CountOldUnconfirmed` | `prune`, when no candidate is confirmed |
 | `PruneAdvisory` | `sync` (post-run Prune summary line) |
 
@@ -164,14 +164,20 @@ and puts each file into one of these:
 An **item** is a session with its subagents in one profile. The items go to the server by
 number, with sizes and without paths. The files of each number stay in `disk-scan.json` in the
 folder of prosa (`paths.DiskScanPath`), and `disk apply` only ever removes files that are
-listed there.
+listed there. `disk scan` and `disk apply` hold an exclusive lock on `disk-scan.json.lock`.
+A second command that needs the lock exits immediately.
 
-`disk apply` first looks at every file that the agent has for an item, also at those that
-stay. When one was written to in the last 24 hours, or has another size or time than in the
-scan, the whole item stays. Then come the checks of `prune`: the manifest, `ConfirmRaw`, the
-raw lock and the hash of the file, which has to be the one of the scan too. A file of an agent
-is also read whole right before it goes. An extra goes only after the rest of its item. Empty folders go up
-to the root of the agent. The command reports to `DiskService` before the first file, every
+After confirmation, `disk apply` walks the folders again. The whole item stays if it
+gained a file, including a subagent that has yet to be imported, or if the agent
+wrote to any of its files in the last 24 hours. Before removing the first file of
+each item, the command checks sizes and modification times and verifies the hashes
+of the transcripts and copies, including those that will stay. Missing files are
+allowed so an interrupted run can resume. Any mismatch keeps the item.
+
+The manifest and `ConfirmRaw` check the server's copies. Choosing extras requires this
+check for every session in the item. Each transcript or prosa copy is checked again
+under its raw lock just before removal. Extras go last. Empty folders go up to the
+root of the agent. The command reports to `DiskService` before the first file, every
 two seconds and at the end, and a later run takes up the items without a report.
 
 ## Connect client

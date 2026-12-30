@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/diskchoice"
 	"github.com/c3-oss/prosa/internal/i18n"
 )
 
@@ -159,7 +160,8 @@ func (v *diskView) matches(i *prosav1.DiskItem, c diskQuery) bool {
 	if !in(c.Agents, i.Agent) || !in(c.Profiles, i.Profile) {
 		return false
 	}
-	if c.Days > 0 && (i.LastActivityAt == nil || i.LastActivityAt.AsTime().After(nowFn().AddDate(0, 0, -c.Days))) {
+	// A session must not age into "Choose all" between displaying and submitting the list.
+	if c.Days > 0 && (i.LastActivityAt == nil || i.LastActivityAt.AsTime().After(v.scan.CreatedAt.AsTime().AddDate(0, 0, -c.Days))) {
 		return false
 	}
 	if len(c.Projects) == 0 {
@@ -257,22 +259,26 @@ func (v *diskView) state() storageState {
 // diskChoice is what the owner has chosen so far.
 type diskChoice struct {
 	Scan, Size, Text, Ask, Path string
+	Selection                   string
 	Items, Bytes                int64
 }
 
 func (v *diskView) choice() diskChoice {
 	l, out := v.l, diskChoice{Scan: v.scan.Id, Path: v.path}
 	sums := map[string]int64{}
+	var numbers []int32
 	for _, i := range v.scan.Items {
 		if !v.belongs(i, "chosen") {
 			continue
 		}
-		out.Items++
+		numbers = append(numbers, i.Number)
 		out.Bytes += v.free(i)
 		for _, part := range v.scan.Parts {
 			sums[part] += partBytes(i, part)
 		}
 	}
+	out.Items = int64(len(numbers))
+	out.Selection = diskchoice.Selection(v.scan.Parts, numbers)
 	out.Size = l.Size(out.Bytes)
 	var texts []string
 	for _, part := range diskParts {
