@@ -140,7 +140,7 @@ func TestRequestProjectionLoadsMultipleBatchesAndCascades(t *testing.T) {
 	require.Zero(t, n)
 }
 
-func TestListSessionSummariesKeepsAggregatesAndSkipsRequests(t *testing.T) {
+func TestSessionSummariesKeepAggregatesAndSkipRequests(t *testing.T) {
 	t.Parallel()
 	ctx, s := newStore(t)
 	at := time.Now().UTC()
@@ -149,7 +149,8 @@ func TestListSessionSummariesKeepsAggregatesAndSkipsRequests(t *testing.T) {
 	sess.Usage = &session.TokenUsage{TotalTokens: 25, InputTokens: 20, OutputTokens: 5}
 	sess.Requests = []session.RequestUsage{{ID: "req", Usage: *sess.Usage}}
 	sess.RequestCoverage = session.RequestCoverageComplete
-	require.NoError(t, s.UpsertSession(ctx, sess, nil))
+	turns := []session.Turn{{Role: "user", Content: "find the evidence", Timestamp: at}}
+	require.NoError(t, s.WriteSession(ctx, sess, nil, turns, sess.RawHash))
 	require.NoError(t, s.UpsertSession(ctx, newSession("older", at.Add(-time.Hour)), nil))
 
 	f := SessionFilter{Since: at.Add(-24 * time.Hour), Until: at, Limit: 1}
@@ -163,4 +164,17 @@ func TestListSessionSummariesKeepsAggregatesAndSkipsRequests(t *testing.T) {
 	summaries, err := s.ListSessionSummaries(ctx, f)
 	require.NoError(t, err)
 	require.Equal(t, full, summaries)
+	summary, err := s.GetSessionSummary(ctx, sess.ID)
+	require.NoError(t, err)
+	require.Equal(t, full[0], summary)
+
+	hits, err := s.Search(ctx, "evidence", f, 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, sess.Requests, hits[0].Session.Requests)
+	hits[0].Session.Requests = nil
+	require.Equal(t, summary, hits[0].Session)
+	matches, err := s.SearchSummaries(ctx, "evidence", f, 10)
+	require.NoError(t, err)
+	require.Equal(t, hits, matches)
 }

@@ -138,8 +138,14 @@ func peekSessionID(path string) (string, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, importerutil.ScanBufferInitial), importerutil.ScanBufferMax)
 	for sc.Scan() {
+		// Older files can lack a usable header. Only decode candidate lines,
+		// including JSON strings with escaped characters in the record type.
+		raw := sc.Bytes()
+		if !bytes.Contains(raw, []byte("session_meta")) && !bytes.Contains(raw, []byte(`\u`)) {
+			continue
+		}
 		var r rawRecord
-		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			continue
 		}
 		if r.Type == "session_meta" && len(r.Payload) > 0 {
@@ -289,12 +295,13 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 
 		case r.Type == "event_msg" && len(r.Payload) > 0:
 			var event eventMsgPayload
-			decodeErr := json.Unmarshal(r.Payload, &event)
-			// info is null on rate-limit-only refreshes, which carry no usage.
-			if event.Type == "token_count" && decodeErr != nil {
-				requestGap = true
+			if err := json.Unmarshal(r.Payload, &event); err != nil {
+				if event.Type == "token_count" {
+					requestGap = true
+				}
+				continue
 			}
-			if decodeErr == nil && event.Type == "thread_settings_applied" && event.ThreadSettings != nil {
+			if event.Type == "thread_settings_applied" && event.ThreadSettings != nil {
 				threadTier = event.ThreadSettings.ServiceTier
 				// Settings applied mid-turn take effect on the next turn.
 				if !turnMeasured && !turnTierPinned {
@@ -304,7 +311,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 					currentProvider = event.ThreadSettings.ModelProviderID
 				}
 			}
-			if decodeErr == nil && event.Type == "token_count" && event.Info != nil {
+			if event.Type == "token_count" && event.Info != nil {
 				if total := event.Info.TotalTokenUsage; total != nil {
 					cumulative := total.canonical()
 					if cumulative != previousUsage {
@@ -330,7 +337,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 					requestGap = true
 				}
 			}
-			usage, isUsageEvent, hasUsage := tokenUsageFromEvent(r.Payload)
+			usage, isUsageEvent, hasUsage := tokenUsageFromEvent(event)
 			if isUsageEvent {
 				// Any token_count event counts as "we saw usage",
 				// even when its totals come back zero — that's
@@ -415,15 +422,14 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 	return sess, turns, tools, state, nil
 }
 
-// tokenUsageFromEvent decodes a Codex event_msg payload. isUsageEvent
+// tokenUsageFromEvent reads a decoded event_msg payload. isUsageEvent
 // is true whenever the payload type is "token_count" regardless of
 // whether the totals are present or zero — callers use that to
 // distinguish "session ran without token reporting" (no event) from
 // "session reported zero tokens" (event with zeros). hasUsage is true
 // only when at least one token field is positive.
-func tokenUsageFromEvent(raw json.RawMessage) (usage session.TokenUsage, isUsageEvent, hasUsage bool) {
-	var p eventMsgPayload
-	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "token_count" {
+func tokenUsageFromEvent(p eventMsgPayload) (usage session.TokenUsage, isUsageEvent, hasUsage bool) {
+	if p.Type != "token_count" {
 		return session.TokenUsage{}, false, false
 	}
 	if p.Info == nil {

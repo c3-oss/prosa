@@ -414,6 +414,10 @@ func truncateWidth(s string, n int) string {
 	if n <= 0 {
 		return ""
 	}
+	// With n+1 printable ASCII bytes, the cut is known even for a long line.
+	if len(s) > n && strings.IndexFunc(s[:n+1], func(r rune) bool { return r < ' ' || r > '~' }) < 0 {
+		return s[:n-1] + "…"
+	}
 	if lipgloss.Width(s) <= n {
 		return s
 	}

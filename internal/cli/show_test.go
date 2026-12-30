@@ -45,6 +45,17 @@ func TestStreamRemoteRawWritesChunks(t *testing.T) {
 	require.Equal(t, int32(showRemoteRawChunkLimit), client.requests[0].Limit)
 }
 
+func TestLoadShowLocalSkipsTranscriptForRawOutput(t *testing.T) {
+	goldenStore(t)
+	for _, mode := range []showOutputMode{showModeLocalRaw, showModeLocalPipeRaw} {
+		got, err := loadShowLocal(t.Context(), "s1", mode)
+		require.NoError(t, err)
+		require.Equal(t, "/raw/s1.jsonl", got.Session.RawPath)
+		require.Nil(t, got.Tools)
+		require.Nil(t, got.Turns)
+	}
+}
+
 func TestCapShowPayloadLines(t *testing.T) {
 	payload := showPayload{
 		Turns: []session.Turn{

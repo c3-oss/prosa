@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"io"
 	"testing"
 	"time"
 
@@ -9,6 +10,19 @@ import (
 
 	"github.com/c3-oss/prosa/pkg/session"
 )
+
+func BenchmarkShowSessionLongLines(b *testing.B) {
+	d := SessionDetail{Width: 120, Turns: make([]session.Turn, 100)}
+	const line = "The SQLite query now uses the session index to find matching turns before loading the full transcript for display."
+	for i := range d.Turns {
+		d.Turns[i] = session.Turn{Role: "assistant", Content: line}
+	}
+	for b.Loop() {
+		if err := ShowSession(io.Discard, d); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func TestShowSessionHumanView(t *testing.T) {
 	now := time.Date(2026, 5, 30, 15, 0, 0, 0, time.Local)

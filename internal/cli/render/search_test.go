@@ -76,6 +76,7 @@ func TestSearchHitsPlainStripsMarkers(t *testing.T) {
 			Agent:          "codex",
 			DeviceID:       "laptop",
 			ProjectPath:    strp("/work/prosa"),
+			FirstPrompt:    strp("index importer sessions"),
 			StartedAt:      now.Add(-time.Hour),
 			LastActivityAt: now.Add(-30 * time.Minute),
 		},
