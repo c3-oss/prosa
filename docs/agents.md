@@ -168,7 +168,10 @@ skills are:
 - **prosa-panel-rendering** — `html/template` + HTMX + Alpine, charts drawn
   in Go as SVG, no build step, single binary.
 - **project-board** — format of issues and pull requests, labels, cards on the
-  board, questions to the owner and handoffs.
+  board, questions to the owner and handoffs. It comes from
+  [c3-oss/skills](https://github.com/c3-oss/skills) with the instructions of
+  `project-manager`, and `npx skills update project-board -y` brings the current
+  version.
 
 ## Prompts
 

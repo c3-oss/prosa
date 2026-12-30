@@ -1,4 +1,4 @@
-# Labels of this repository. Apply with .agents/skills/project-board/scripts/labels.sh
+# Labels of this repository. Apply with the labels.sh of the project-board skill.
 
 # Type
 - name: bug

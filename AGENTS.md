@@ -144,10 +144,9 @@ INTENT and updating it.
 
 - `.agents/agents/` — shared specialist instructions
   (`prosa-architect`, `prosa-cli-ux-reviewer`, `prosa-importer-reviewer`,
-  `prosa-test-runner`, `prosa-panel-ui-reviewer`, `prosa-docs-reviewer`,
-  `project-manager`).
+  `prosa-test-runner`, `prosa-panel-ui-reviewer`, `prosa-docs-reviewer`).
 - `.codex/agents/` and `.claude/agents/` — native definitions that load the
-  shared roles. `.codex/config.toml` sets Codex concurrency.
+  shared roles, and `project-manager`, which loads the project-board skill. `.codex/config.toml` sets Codex concurrency.
 - `.agents/skills/` — reusable skills (CLI rendering, dev workflow, importer
   session, panel rendering, project board). `.claude/skills` is a symlink to it.
 - `.agents/prompts/` — task-shaped prompts (importer change, release check).

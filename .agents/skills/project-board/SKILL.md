@@ -1,17 +1,18 @@
 ---
 name: project-board
-description: "Open, label and update GitHub issues, pull requests and cards on the organization board. Use when work is asked for, found, started, blocked, handed over, put in review or finished, and before writing any issue or pull request."
+description: "Open, label and update GitHub issues, pull requests and cards on the organization board. Use when the repository has a `.github/board` file and work is asked for, found, started, blocked, handed over, put in review or finished, and before writing any issue or pull request there."
 ---
 
 # Issues, pull requests and the board
 
-An issue says what is wanted, a pull request says what changed, and the
-[C3 OSS board](https://github.com/orgs/c3-oss/projects/2) shows where each stands. Keep the three true while you
+An issue says what is wanted, a pull request says what changed, and the board
+named in `.github/board` shows where each stands. Keep the three true while you
 work, without asking. People read the board to see what is going on, and
 other agents read it to take over.
 
-Run the scripts from the root of the repository. `S` stands for
-`.agents/skills/project-board/scripts`.
+Run the scripts from inside the repository. `S` stands for the `scripts` folder
+of this skill, usually `.agents/skills/project-board/scripts`. For a repository
+without `.github/board`, see [Setup](references/setup.md).
 
 ## What to do when
 
@@ -42,8 +43,8 @@ Move cards with `board.sh`. All agents of an account share one GraphQL quota of
 ## Labels
 
 Give every issue one type, one priority and at least one scope. A pull request
-takes the labels of its issue. [`.github/labels.yml`](../../../.github/labels.yml)
-has all of them, and `$S/labels.sh` creates what is missing.
+takes the labels of its issue. `.github/labels.yml` has all of
+them, and `$S/labels.sh` creates what is missing.
 
 | Dimension | How many | Labels |
 | --- | --- | --- |
@@ -84,8 +85,8 @@ The title is `type(scope): subject`. The headings are always **Evidence**,
 
 **Evidence** proves the change. When a screen changed, show it before and after,
 with made-up data. Wide prints go in rows, prints of a phone side by side. Add a
-short video when the change moves. Everything else gets numbers or the output of
-a terminal.
+short video when the change moves. Everything else gets numbers before and
+after, or the output of a terminal.
 
 ```markdown
 | | |
@@ -131,3 +132,8 @@ conversation before it. Write one when you stop, change sessions or pass work on
 | **Open question** | What nobody has answered, or "None" |
 | **Watch out** | What already failed or costs time |
 ```
+
+## Triage
+
+To go through a whole repository at once, follow [Triage](references/triage.md).
+The `project-manager` subagent does that.

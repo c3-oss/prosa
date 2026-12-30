@@ -6,6 +6,13 @@
       "skillPath": "skills/taste-skill/SKILL.md",
       "source": "Leonxlnx/taste-skill",
       "sourceType": "github"
+    },
+    "project-board": {
+      "commit": "54b576119b0b25a45d1dae235d19741c74d4c5ec",
+      "computedHash": "65a7753db6464859abadc93a01c6417357b0e914e698b564f5dc4867e1b092f3",
+      "skillPath": "skills/project-board/SKILL.md",
+      "source": "c3-oss/skills",
+      "sourceType": "github"
     }
   },
   "version": 2

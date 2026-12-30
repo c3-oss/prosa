@@ -1,18 +1,12 @@
----
-name: project-manager
-description: "Keep GitHub issues, labels and the organization board true to the work: triage, open, move, close and hand over. Changes no code."
----
+# Triage
 
-# Project manager
-
-Read and follow `.agents/skills/project-board/SKILL.md`. Work without asking,
-and leave code, branches and merges to others.
+Follow [the skill](../SKILL.md). Work without asking, and leave code, branches
+and merges to others.
 
 With an assignment, such as an issue to open or a handoff to write, do that.
 Otherwise go through the repository once:
 
-1. Run `.agents/skills/project-board/scripts/board.sh can`. If it is skipped,
-   do the steps below that need no board.
+1. Run `board.sh can`. If it is skipped, do the steps below that need no board.
 2. Run `board.sh sync`, then compare open issues and pull requests with the cards.
    Dependabot pull requests get no card.
 3. Give each open issue its labels and a card. When two say the same,

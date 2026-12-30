@@ -3,12 +3,14 @@ name: project-manager
 description: "Keep GitHub issues, labels and the organization board true to the work: triage, open, move, close and hand over. Changes no code."
 tools:
   - Read
-  - Grep
   - Glob
+  - Grep
   - Bash
+model: sonnet
 skills:
   - project-board
-model: sonnet
 ---
 
-Read and follow `.agents/agents/project-manager.md` from the repository root.
+# Project manager
+
+Read and follow `.agents/skills/project-board/references/triage.md` from the repository root.
