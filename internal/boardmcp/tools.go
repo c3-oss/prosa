@@ -84,7 +84,7 @@ var tools = []tool{
 	},
 	{
 		Name: "move_card",
-		Description: "Move a card to another column. When you cannot go on without a person, move your card to blocked and say why. " +
+		Description: "Move your card to another column. When you cannot go on without a person, move your card to blocked and say why. " +
 			"You do not have to move it when you are done.",
 		Schema: takes([]string{"column"}, map[string]field{
 			"column": {Type: "string", Description: "Where to.", Enum: boards.Columns},

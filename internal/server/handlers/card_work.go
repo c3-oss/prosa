@@ -938,13 +938,12 @@ func noteAnswer(ctx context.Context, tx pgx.Tx, run *prosav1.Run, a *prosav1.Ans
 // agentMoves decides about a move that an agent wants. When it says something,
 // the card stays where it is.
 func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c *card, col, reason string) (said string, err error) {
+	if c.id != who.run.Card {
+		return "", refused("you may move only your card; write a comment on %s instead", c.ref())
+	}
 	var placed bool
 	if err := tx.QueryRow(ctx, `SELECT placed_by_you FROM cards WHERE id = $1`, c.id).Scan(&placed); err != nil {
 		return "", err
-	}
-	own := c.id == who.run.Card
-	if !own && c.active {
-		return "", refused("other agents are at work on %s, so it is theirs to move", c.ref())
 	}
 	if col == boards.Blocked {
 		if reason == "" {
@@ -964,15 +963,6 @@ func (h *BoardsHandler) agentMoves(ctx context.Context, tx pgx.Tx, who actor, c 
 			return "A person put this card where it is, so it stays there. What you need is written on it.", tellCard(ctx, tx, c.BoardId, c.Number)
 		}
 		return "", refused("a person put this card in %s, so it stays there until a person starts it again", boards.ColumnName(c.Column))
-	}
-	if !own {
-		if col == boards.Doing {
-			return "", refused("a card is in In progress while an agent works on it, and only a person starts one")
-		}
-		if col == boards.Done && c.Review == runs.ReviewOpen {
-			return "", refused("the changes of this card wait for a person")
-		}
-		return "", nil
 	}
 	switch col {
 	case boards.Backlog, boards.Todo, boards.Doing:

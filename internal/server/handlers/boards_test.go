@@ -747,6 +747,36 @@ func TestTheOrderSurvivesAQuestion(t *testing.T) {
 	require.Equal(t, "Reviewer", l.start().Run.AgentName)
 }
 
+func TestAnAgentCannotMoveAnotherCard(t *testing.T) {
+	l := newBoardLab(t)
+	work := l.newCard("Build the sign")
+	other := l.newCard("Check the prices")
+	require.NoError(t, l.give(work, limits(), "Builder now"))
+	o := l.start()
+	move := func(col string) error {
+		_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{
+			Card: other, Column: col, Reason: "I need a person to decide",
+		}))
+		return err
+	}
+
+	for _, col := range []string{boards.Done, boards.Blocked} {
+		before := l.read(other)
+		require.ErrorContains(t, move(col), "you may move only your card")
+		require.Equal(t, before, l.read(other), "a refused move must not change the other card")
+	}
+
+	l.move(other, boards.Todo)
+	before := l.read(other)
+	require.ErrorContains(t, move(boards.Blocked), "you may move only your card")
+	require.Equal(t, before, l.read(other), "a person's placement and the card's reason stay intact")
+
+	_, err := l.board(o).MoveCard(l.ctx, connect.NewRequest(&prosav1.MoveCardRequest{
+		Column: boards.Blocked, Reason: "I need a person to decide",
+	}))
+	require.NoError(t, err, "an agent can still ask for help on its own card")
+}
+
 // answered has the agent of an order ask, and a person answer.
 func (l *boardLab) answered(o *prosav1.RunOrder, q *prosav1.RunQuestion, a *prosav1.AnswerRunRequest) {
 	l.t.Helper()
