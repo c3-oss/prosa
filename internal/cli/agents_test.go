@@ -39,6 +39,17 @@ func TestShowReadsAPartOfASessionInAPipe(t *testing.T) {
 	require.Equal(t, "more than one session begins with s: s2, s1", problem)
 	_, problem = run("nope", "--text")
 	require.Contains(t, problem, "session nope not found; `prosa` and `prosa search` print ids")
+	for _, args := range [][]string{
+		{"s1", "--turns", ""},
+		{"s1", "--turns="},
+		{"s1", "--turns", "  ", "--text"},
+		{"s1", "--turns=", "--json"},
+		{"s1", "--turns=", "--remote"},
+		{"s1", "--turns=", "--raw"},
+	} {
+		_, problem = run(args...)
+		require.Contains(t, problem, "--turns needs a turn or range", args)
+	}
 	_, problem = run("s1", "--turns", "4")
 	require.Equal(t, "--turns 4: the session has 3 turns", problem)
 	for _, args := range [][]string{{}, {""}, {"a", "b"}, {"s1", "--text", "--json"}, {"s1", "--text", "--raw"}, {"s1", "--raw", "--turns", "1"}} {

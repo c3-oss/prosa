@@ -69,7 +69,7 @@ func ShowText(w io.Writer, d SessionDetail) error {
 			continue
 		}
 		lines := strings.Split(text, "\n")
-		if hidden := len(lines) - d.MaxOutputLines; d.MaxOutputLines > 0 && hidden > 1 {
+		if hidden := len(lines) - d.MaxOutputLines; d.MaxOutputLines > 0 && hidden > 0 {
 			lines = append(lines[:d.MaxOutputLines], "… "+plural(hidden, "more line"))
 		}
 		fmt.Fprintln(w, strings.Join(lines, "\n"))

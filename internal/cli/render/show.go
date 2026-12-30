@@ -262,8 +262,7 @@ func (t *transcript) output(name, content string) {
 		limit = foldedLines
 	}
 	hidden := 0
-	// A single line more is not worth a line that says so.
-	if limit > 0 && len(lines) > limit+1 {
+	if limit > 0 && len(lines) > limit {
 		hidden = len(lines) - limit
 		lines = lines[:limit]
 	}

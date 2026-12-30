@@ -47,7 +47,7 @@ turns: 12 (here 4-9)
 [4] user 2026-05-30T14:00:00Z
 fix the `+"`build`"+`
 (reminder)
-be brief
+… 1 more line
 
 [5] tool Bash 2026-05-30T14:00:00Z
 one

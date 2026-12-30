@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,32 @@ func TestShowSessionRendersToolKindLabel(t *testing.T) {
 	require.Contains(t, out, "\nclaude\n  Bash\n  │ build failed: undefined Foo\n", "a tool belongs to the agent that ran it")
 }
 
+func TestShowOutputLineBoundaries(t *testing.T) {
+	for name, show := range map[string]func(io.Writer, SessionDetail) error{"terminal": ShowSession, "text": ShowText} {
+		t.Run(name, func(t *testing.T) {
+			for _, limit := range []int{0, 1, 2, 3, math.MaxInt} {
+				d := SessionDetail{
+					Width: 80, MaxOutputLines: limit,
+					Turns: []session.Turn{{Role: "tool", Kind: session.KindToolResult, ToolName: "Bash", Content: "first\nsecond\nthird"}},
+				}
+				var b bytes.Buffer
+				require.NoError(t, show(&b, d))
+				out := b.String()
+				require.Contains(t, out, "first")
+				require.Equal(t, limit != 1, strings.Contains(out, "second"), "limit %d", limit)
+				switch limit {
+				case 1, 2:
+					require.NotContains(t, out, "third")
+					require.Contains(t, out, "… "+plural(3-limit, "more line"))
+				default:
+					require.Contains(t, out, "third")
+					require.NotContains(t, out, "more line")
+				}
+			}
+		})
+	}
+}
+
 func TestShowSessionRespectsMaxOutputLines(t *testing.T) {
 	now := time.Date(2026, 5, 30, 15, 0, 0, 0, time.Local)
 	body := "line1\nline2\nline3\nline4\nline5"
@@ -174,6 +201,9 @@ func TestShowSessionFoldsWhatToolsPrint(t *testing.T) {
 	require.Contains(t, folded, "… 32 more lines")
 	require.Contains(t, folded, "`--max-output-lines 0`")
 
+	nine := long
+	nine.Content = strings.Join(lines[:9], "\n")
+	require.Contains(t, showTurns(t, SessionDetail{FoldOutput: true}, nine), "… 1 more line")
 	require.Contains(t, showTurns(t, SessionDetail{FoldOutput: true}, said), "line 39", "only output folds")
 	whole := showTurns(t, SessionDetail{}, long)
 	require.Contains(t, whole, "line 39")

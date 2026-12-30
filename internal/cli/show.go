@@ -99,6 +99,9 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if showMaxOutputLines < 0 {
 		return fmt.Errorf("--max-output-lines must be >= 0")
 	}
+	if cmd.Flags().Changed("turns") && strings.TrimSpace(showTurnsFlag) == "" {
+		return errors.New("--turns needs a turn or range, such as 12, 12-20, 12- or -5")
+	}
 	if showTextFlag && (g.JSON || showRawFlag) {
 		return errors.New("--text, --json and --raw are different outputs; use one of them")
 	}
