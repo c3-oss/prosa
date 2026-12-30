@@ -86,7 +86,7 @@ lint:
 
 # lint agent-facing configuration and prompts
 lint-agents:
-    pnpm exec agnix .claude/agents .claude/settings.json .codex .agents/agents .agents/review.md .agents/prompts .agents/skills/prosa-*
+    pnpm exec agnix .claude/agents .claude/settings.json .codex .agents/agents .agents/review.md .agents/prompts .agents/skills/prosa-* .agents/skills/project-board
 
 # lint tracked Markdown files
 lint-md:
