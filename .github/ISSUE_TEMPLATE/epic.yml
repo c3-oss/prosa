@@ -1,0 +1,46 @@
+name: Epic
+description: Large work in steps, each an issue of its own
+type: Feature
+labels: [enhancement]
+projects: ["c3-oss/2"]
+body:
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: One sentence that stands on its own
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem, and who has it
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: In order. Each one becomes a sub-issue
+      value: |
+        | | Step | State |
+        | ---: | --- | --- |
+        | 1 |  | Next |
+        | 2 |  | After 1 |
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Things that somebody can check
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
+      description: What this leaves as it is
