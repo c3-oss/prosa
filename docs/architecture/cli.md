@@ -25,7 +25,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | Command | Handler file | Notes |
 | --- | --- | --- |
 | `prosa` (bare) | `internal/cli/nu.go` | Default timeline view |
-| `prosa sync` | `internal/cli/sync.go` (+ `sync_run.go`, `sync_summary.go`, `sync_json.go`, `sync_push.go`, `sync_reconcile.go`, `sync_denoise.go`) | Import + push, idempotent by hash. Files that did not change are not read |
+| `prosa sync` | `internal/cli/sync.go` (+ `sync_run.go`, `sync_summary.go`, `sync_json.go`, `sync_push.go`, `sync_reconcile.go`, `sync_denoise.go`) | Import + push, idempotent by hash. Files that did not change are not read, and pushes are sent with gzip |
 | `prosa search` | `internal/cli/search.go` | Local FTS5 (default) or server FTS (`--remote`) |
 | `prosa show` | `internal/cli/show.go` | Print preserved raw JSONL |
 | `prosa analytics` | `internal/cli/analytics.go` | Fixed reports, including heatmap, usage, and subagents. The heatmap report has a fixed trailing 53-week window and rejects `--last/--since/--between`. |
