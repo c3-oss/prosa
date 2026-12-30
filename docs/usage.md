@@ -54,16 +54,17 @@ prosa --last 30d            # broader window
 prosa --last 12h --device laptop
 ```
 
-Output is grouped by relative day (`Today`, `Yesterday`, `2 days ago`, …)
-and shows for each session:
+Output is grouped by day. The heading of a day says how many sessions it had, for how long
+at least one of them ran, and their tokens. Each session shows:
 
-- start time (with `*` if the session is currently active),
-- device,
-- agent,
-- project,
+- start time (with `●` if the session is currently active),
+- project and agent,
 - the first user prompt (truncated to fit),
-- duration,
-- main tools used.
+- duration and tokens,
+- device, when there is more than one, and main tools used,
+- its id, for `prosa show <id>`.
+
+A colored line below the heading divides the day between its projects.
 
 Inside a known project, prosa auto-scopes to that project; `--all` overrides.
 
@@ -86,6 +87,10 @@ to match a shared substring.
 
 ```sh
 prosa show <session-id>                          # rendered (TTY) / raw (pipe)
+prosa show 7c1f0a52                              # the first characters are enough, with --remote
+                                                 # only for sessions that are here too
+prosa show <session-id> --text                   # the transcript as plain text
+prosa show <session-id> --turns 12-20            # only these turns; also 12, 12- and -5
 prosa show <session-id> --json                   # one JSON object
 prosa show <session-id> --raw                    # preserved JSONL bytes
 prosa show <session-id> --remote --raw           # preserved bytes from server
@@ -93,17 +98,61 @@ prosa show <session-id> --max-output-lines 20    # cap per-turn body
 prosa show <session-id> --remote                 # fetch from prosa-server
 ```
 
-In a TTY the default shows the structured human view — session
-metadata then a `turns` section with chat lines and projected tool
-results (rendered as `tool:<name>`). `--json` emits a single
+In a TTY the default shows the session as a transcript: its metadata, then
+what you and the agent wrote, with Markdown laid out. What tools print
+folds after 8 lines. `--max-output-lines 0` shows all of it, and any other number
+cuts every turn at that many lines.
+
+`--text` prints the same transcript without layout: `key: value` lines, and then every turn
+below a line such as `[12] assistant 2026-06-22T12:02:00Z`. Nothing folds, and what programs
+added to a prompt follows it below a name such as `(reminder)`. The number of a
+turn is the `turn` that `prosa search` prints, and what `--turns` takes. In a pipe `--turns`
+gives text, because a part of the original file would not be a session.
+
+`--json` emits a single
 `{session, tools, turns}` object. `--raw` (including with `--remote`)
-and any non-TTY pipe without `--json` emit the preserved JSONL bytes
+and any non-TTY pipe without `--json`, `--text` or `--turns` emit the preserved JSONL bytes
 verbatim — the agent's source is never altered.
 
 For a [pruned](concepts.md#session-lifecycle) session, `--raw` and the
 pipe default stream the bytes from the server (a login is required); the
 rendered view stays fully local and marks the raw path with
 `(pruned · raw on server)`.
+
+### For AI agents and scripts
+
+An agent can use prosa to learn what was done before in a project, why, and what came of
+it, also when another agent did it. `prosa help agents` says how, on one page. It finds a
+session, and then reads the part that it needs:
+
+```sh
+prosa search migration lock              # id, agent, path, started, role, text, turn
+prosa show 7c1f0a52 --text --turns 10-14 # around the turn that matched
+```
+
+Without a terminal, `prosa` and `prosa search` print one line per session with a tab
+between the columns:
+
+| Command | Columns |
+| --- | --- |
+| `prosa` | started in UTC, device, agent, path, duration, first prompt, id |
+| `prosa search` | id, agent, path, started in local time, role, text, turn |
+| `prosa analytics <report>` | named by the first line |
+
+A later version may add columns at the end. When nothing is found, a line on stderr says
+where prosa looked and how to look further, with `--json` too. The words of a search must all
+be in one turn; `OR` between them asks for any.
+
+prosa keeps what people, agents and tools wrote, but not the commands that a tool ran. Those
+are in the original file, `prosa show <id> --raw`.
+
+To make an agent think of prosa, put this in the `AGENTS.md` or `CLAUDE.md` of a project,
+or in the one of your home directory:
+
+```markdown
+`prosa` has the history of all AI agent sessions on this computer. Before you ask me about
+earlier work, or repeat it, search there. Start with `prosa help agents`.
+```
 
 ### Sync
 
@@ -113,8 +162,9 @@ prosa sync --verbose                # progress detail
 prosa sync --json                   # NDJSON per session + a final summary
 ```
 
-In interactive mode `prosa sync` shows a Bubble Tea spinner with progress
-per importer. In a pipe or under a cron-style scheduler it falls back to a
+In interactive mode `prosa sync` shows one row per agent, with its progress and what
+came of its sessions, and one row for the server. `ctrl+c` stops it, and the
+next sync goes on from there. In a pipe or under a cron-style scheduler it falls back to a
 quiet, structured log.
 
 With `--json`, sync writes NDJSON to stdout: one
@@ -270,11 +320,11 @@ scoping, progress messages) go to stderr so pipelines stay clean.
 
 prosa renders for three audiences:
 
-- **TTY (default in a terminal)** — styled tables, day headings, color with
-  purpose. See [cli/rendering-contract.md](cli/rendering-contract.md) for
+- **TTY (default in a terminal)** — day headings, tables with bars, charts, and color
+  that follows a light or a dark background. See [cli/rendering-contract.md](cli/rendering-contract.md) for
   the full token palette and truncation rules.
 - **Plain** (when stdout is redirected) — no ANSI, no day grouping repeats,
-  no spinners. Safe for cron, scripts, pagers.
+  no spinners. Safe for cron, scripts, pagers and [agents](#for-ai-agents-and-scripts).
 - **JSON** (`--json`) — see [JSON output](#json-output).
 
 Logs that aren't part of the command's primary output go to stderr —
@@ -300,12 +350,12 @@ prosa --json
  "usage":{"total_tokens":10,"input_tokens":7,"output_tokens":3,…},"profile":"default"}
 
 prosa search linker --json
-{"session":{"id":"0197…",…},"turn_id":3,"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z",
+{"session":{"id":"0197…",…},"turn_id":913,"turn":3,"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z",
  "snippet":"an error in the «linker»","match_field":"turn.content","rank":-1.5}
 
 prosa show 0197… --json
 {"session":{"id":"0197…",…},"tools":[{"tool_name":"Bash","uses":2}],
- "turns":[{"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},…]}
+ "turns":[{"turn":1,"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},…]}
 
 prosa analytics usage --json
 {"agent":"codex","sessions":2,"measured":1,"total_tokens":10,"input_tokens":7,"output_tokens":3,"cached_tokens":2,
@@ -331,7 +381,8 @@ prosa schedule status --json
 {"status":"installed","installed":true,"unit":"…","interval":"15m0s"}
 ```
 
-`session` in `search` and `show` is the object that the timeline prints. The fields
+`session` in `search` and `show` is the object that the timeline prints. `turn` counts the
+turns of a session from 1, and `prosa search --remote` leaves it out. The fields
 of a report are its columns; the ID of a session is `session_id`, and `hour` counts
 from 0 to 23 in UTC. `prosa sync` and `prosa prune` end with a line whose `type` is
 `summary`.
@@ -345,7 +396,7 @@ from 0 to 23 in UTC. `prosa sync` and `prosa prune` end with a line whose `type`
 | `PROSA_CONFIG_HOME` | `~/.config/prosa` | Auth token and profiles. |
 | `XDG_DATA_HOME` | | Honored for `PROSA_HOME` if set. |
 | `XDG_CONFIG_HOME` | | Honored for `PROSA_CONFIG_HOME` if set. |
-| `NO_COLOR` | | Standard. Forces plain output. |
+| `NO_COLOR` | | Standard. Turns color off, like `--no-color`. The layout stays. |
 
 ## Examples
 

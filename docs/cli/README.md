@@ -7,7 +7,8 @@ The CLI exists to answer one question quickly:
 > What did I work on in the last few days?
 
 The interface should feel like a quiet command surface: dense, readable,
-scriptable, and carefully paced. Prosa should borrow the polish of modern
+scriptable, and carefully paced. It has two kinds of readers, people and AI agents, and no
+change may serve one at the cost of the other. Prosa should borrow the polish of modern
 agent CLIs without adopting their resident chat UI shape.
 
 ## Design Direction
@@ -73,12 +74,16 @@ Human TTY output should usually follow this shape:
 ```text
 context line
 
-group header
-  content row
-    supporting row
+heading                                                   totals of the group
+─────────────────────────────────────────────────────────────────────────────
+content row                                                           numbers
+  supporting row                                            id to copy
 
-summary or hint
+hint about the next command
 ```
+
+What a person reads stands on the left, in the default foreground. Numbers stand on the
+right, where they line up. What supports them is muted.
 
 The context line is optional and belongs on `stderr` when it describes scope,
 source, warnings, or diagnostics. Command data belongs on `stdout`.
@@ -108,24 +113,12 @@ terminals:
 - no color-only meaning;
 - no bold red search snippets unless the terminal is already high-contrast.
 
-Recommended tone:
+Every color has a value for dark and one for light backgrounds. The hues are those of the
+web panel, and the [rendering contract](rendering-contract.md#semantic-tokens) lists them.
+Projects are the only identities with a color of their own, because the question is what a
+person worked on. Agents and devices are told apart by their names.
 
-```text
-foreground  default terminal foreground
-muted       soft gray
-rail        low-contrast gray
-accent      desaturated blue
-device      soft blue-cyan
-agent       muted amber
-project     sage green
-success     sage green
-warning     muted amber
-error       soft rose
-match       muted amber, underline or bold
-```
-
-When truecolor is available, use the hex palette in the rendering contract. For
-256-color terminals, use the nearest xterm indices. When color support is weak,
+For 256-color terminals, use the nearest xterm indices. When color support is weak,
 fall back to default foreground, bold, underline, and spacing.
 
 ## Command Surfaces
@@ -136,36 +129,23 @@ project, agent, and prompt.
 `prosa search` renders evidence blocks. Each result should answer: where was
 this match, who said it, and why is it relevant?
 
-`prosa sync` is the primary animated surface. It should show bounded progress,
-current work, errors, and a factual final summary.
+`prosa sync` is the primary animated surface. It should show the progress of each agent,
+current work, errors, and a factual final result.
 
 `prosa setup` and `prosa login` may use a short checklist flow. They should
 feel like configuration commands, not onboarding screens.
 
-`prosa show <session-id>` is an audit command. It must keep raw output easy to
-pipe and preserve.
+`prosa show <session-id>` renders a transcript to read. It must keep raw output easy to
+pipe and preserve, because it is also the audit command.
 
-`prosa analytics <report>` is a compact operational table. It should support
-comparison, not decoration.
+`prosa analytics <report>` is a compact operational table. Bars and charts are there to
+compare numbers, not to decorate them.
 
 ## Terminal Grammar
 
-Allowed structural symbols:
-
-```text
-│  ├  └  ─  →  ⤷  ·  *  …
-```
-
-Recommended meanings:
-
-- `│` creates a light visual rail for grouped output.
-- `├` marks intermediate detail under a row.
-- `└` marks the final detail under a row.
-- `→` marks the current active step.
-- `⤷` marks derived metadata or a snippet.
-- `·` separates compact metadata.
-- `*` marks an active session.
-- `…` is the only truncation marker.
+Symbols carry structure, and each has one meaning. The
+[rendering contract](rendering-contract.md#structural-symbols) lists them. `…` is the only
+truncation marker.
 
 Do not use emoji.
 
@@ -174,8 +154,9 @@ Do not use emoji.
 Interactive TTY output may use:
 
 - semantic color;
-- day headers;
-- left rails;
+- day headings with totals;
+- rules, bars and charts;
+- rails beside output, code and quotes;
 - responsive truncation;
 - compact spinners;
 - in-place status updates;
@@ -191,6 +172,21 @@ Plain/script output must use:
 
 When output is piped, redirected, or requested with `--json`, Prosa should
 prefer boring and parseable over pretty.
+
+## Agents As Readers
+
+An agent runs a command without a terminal, reads everything it prints, and decides from
+that alone what to run next. So:
+
+- every row leads somewhere: listings print the id that `show` takes, and hits the turn;
+- an empty result says where prosa looked and how to look further, because "nothing" would
+  read as "it never happened";
+- an error is one line that names the fix, such as the valid reports or the command that
+  was meant;
+- output is as small as the question: `--limit`, `--turns` and `--max-output-lines` cut it,
+  and a cut is always marked;
+- help has examples that run as they stand, and `prosa help agents` explains the rest on
+  one page. A test checks that its commands, flags and columns exist.
 
 ## Stdout And Stderr
 
