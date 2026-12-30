@@ -60,5 +60,5 @@ func TestSyncCountsSayWhatWasLeftOut(t *testing.T) {
 	counts.record(syncJob{}, importer.ImportResult{Skipped: true, SkipReason: importer.SkipReasonEarlier}, nil)
 	require.NoError(t, counts.err())
 	require.Equal(t, 1, counts.liveSkip)
-	require.Contains(t, counts.earlierText(), "1 file of an agent ends before")
+	require.Contains(t, counts.earlierText(), "1 file of an agent lacks part of the session")
 }

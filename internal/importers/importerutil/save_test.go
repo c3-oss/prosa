@@ -24,6 +24,7 @@ type source struct {
 	agent string
 	path  string
 	sink  importer.Sink
+	start time.Time // when unset, began
 }
 
 func newSource(t *testing.T, agent string, sink importer.Sink) source {
@@ -39,7 +40,11 @@ func (s source) try(content string, minutes int, overwrite bool) (importer.Impor
 		Hash:   HashAndSize,
 		PeekID: func(string) (string, error) { return "s1", nil },
 		Parse: func(context.Context, string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-			return session.Session{StartedAt: began, LastActivityAt: began.Add(time.Duration(minutes) * time.Minute)}, nil, nil, session.UsageStateUnknown, nil
+			start := s.start
+			if start.IsZero() {
+				start = began
+			}
+			return session.Session{StartedAt: start, LastActivityAt: began.Add(time.Duration(minutes) * time.Minute)}, nil, nil, session.UsageStateUnknown, nil
 		},
 		PreserveRaw: func(src, id string, started time.Time) (string, error) {
 			return PreserveRaw(s.agent, id, ".jsonl", started, src)
@@ -82,6 +87,26 @@ func TestAnEarlierVersionReplacesNothing(t *testing.T) {
 	require.EqualValues(t, len("one two three"), sink.Sessions["s1"].RawSize)
 
 	require.False(t, s.imports("one two three four", 4, false).Skipped)
+	require.Equal(t, []string{"one two three four"}, s.raws())
+}
+
+// The file of the agent was removed while the session was still open, so the agent began a
+// new one with what came next.
+func TestAFileWithoutTheStartReplacesNothing(t *testing.T) {
+	sink := importertest.NewSink()
+	s := newSource(t, "claude-code", sink)
+	s.imports("one two three", 3, false)
+
+	later := s
+	later.start = began.Add(4 * time.Minute)
+	for _, body := range []string{"four", "four and more than there was before"} {
+		res := later.imports(body, 9, false)
+		require.Equal(t, importer.SkipReasonEarlier, res.SkipReason)
+	}
+	require.Equal(t, []string{"one two three"}, s.raws())
+
+	// With the start back in front, it goes on.
+	require.False(t, s.imports("one two three four", 9, false).Skipped)
 	require.Equal(t, []string{"one two three four"}, s.raws())
 }
 

@@ -100,6 +100,27 @@ func TestADeviceReplacesItsOwnVersionWithAnyOther(t *testing.T) {
 	require.ElementsMatch(t, []string{"one two three", "one 2 three 4"}, p.fake.bodies(), "an earlier one goes")
 }
 
+// The device may have removed its own file, so nothing but the server has the start.
+func TestAVersionWithoutTheStartKeepsTheOneBefore(t *testing.T) {
+	p := newPushedByTwo(t)
+	begun := func(minute int, body string) {
+		req := kindSessionPush("bearer-a", "one", "", body)
+		sess := req.Msg.Session
+		sess.StartedAt = timestamppb.New(sess.StartedAt.AsTime().Add(time.Duration(minute) * time.Minute))
+		sess.LastActivityAt = timestamppb.New(sess.StartedAt.AsTime().Add(time.Second))
+		_, err := p.client.Push(t.Context(), req)
+		require.NoError(t, err)
+	}
+	begun(0, "one two")
+	begun(4, "one two three")
+	require.Equal(t, []string{"one two three"}, p.fake.bodies(), "it has all of the one before, whatever its times say")
+	begun(8, "four, and what came after that")
+	require.Equal(t, "four, and what came after that", p.raw())
+	require.ElementsMatch(t, []string{"one two three", "four, and what came after that"}, p.fake.bodies())
+	begun(8, "five, but from the same moment on")
+	require.ElementsMatch(t, []string{"one two three", "five, but from the same moment on"}, p.fake.bodies())
+}
+
 // A file that cannot be reached now may come back. Only its owner can say that it is lost.
 func TestAnOlderVersionWaitsUntilALossIsAccepted(t *testing.T) {
 	p := newPushedByTwo(t)
