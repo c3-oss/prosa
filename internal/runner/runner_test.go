@@ -535,6 +535,51 @@ func TestLimitsStopARun(t *testing.T) {
 	require.Contains(t, l.wait("money0003", in(runs.Failed)).Run.Error, "for today")
 }
 
+func TestLoweringMachineFreedomStopsWorkAndAnAnswer(t *testing.T) {
+	t.Run("work in progress", func(t *testing.T) {
+		l := newLab(t, nil)
+		l.ask("lowerwork1", runs.Edit, "say started\nsleep 60000\nwrite b.txt too late", nil)
+		l.wait("lowerwork1", func(r *prosav1.ReportRequest) bool {
+			return r.Run.State == runs.Running && r.Run.SessionId != ""
+		})
+		conf, err := LoadConfig()
+		require.NoError(t, err)
+		conf.Freedom = runs.Look
+		require.NoError(t, conf.Save())
+		got := l.wait("lowerwork1", in(runs.Stopped)).Run
+		require.Contains(t, got.Error, "no more freedom than")
+		require.NoFileExists(t, filepath.Join(l.repo, "b.txt"))
+	})
+
+	t.Run("waiting answer", func(t *testing.T) {
+		l := newLab(t, nil)
+		l.ask("lowerask01", runs.Edit, `use Bash {"command":"npm test"}`, nil)
+		q := l.wait("lowerask01", in(runs.Waiting)).Run
+		conf, err := LoadConfig()
+		require.NoError(t, err)
+		conf.Freedom = runs.Look
+		require.NoError(t, conf.Save())
+		l.order(q.Id, runs.OrderAnswer, &prosav1.AnswerRunRequest{QuestionId: q.Question.Id, Allow: true})
+		got := l.wait(q.Id, in(runs.Stopped)).Run
+		require.Contains(t, got.Error, "no more freedom than")
+		require.NotContains(t, strings.Join(l.conversation(got), " "), `"behavior":"allow"`)
+	})
+}
+
+func TestLoweringMachineRunLimitStopsWork(t *testing.T) {
+	l := newLab(t, func(c *Config) { c.MaxCostRun = 5 })
+	l.ask("lowercost1", runs.Look, "say started\nsleep 60000", nil)
+	l.wait("lowercost1", func(r *prosav1.ReportRequest) bool {
+		return r.Run.State == runs.Running && r.Run.CostUsd >= 1
+	})
+	conf, err := LoadConfig()
+	require.NoError(t, err)
+	conf.MaxCostRun = 0.5
+	require.NoError(t, conf.Save())
+	got := l.wait("lowercost1", in(runs.Stopped)).Run
+	require.Contains(t, got.Error, "limit of $0.50")
+}
+
 func TestHowItCanFail(t *testing.T) {
 	l := newLab(t, func(c *Config) { c.MaxCostRun, c.MaxCostDay = 0, 0 })
 	for id, tc := range map[string][2]string{

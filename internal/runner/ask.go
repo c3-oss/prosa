@@ -112,6 +112,13 @@ func (l *live) deliver() {
 		return
 	}
 	if l.t.r.resume(l.t) {
+		if why := l.stopReason(); why != "" {
+			select {
+			case l.t.halt <- ending{state: runs.Stopped, why: why}:
+			default:
+			}
+			return
+		}
 		a := l.given
 		l.given = nil
 		l.answered(a)
