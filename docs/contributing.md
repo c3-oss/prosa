@@ -130,6 +130,16 @@ Use the smallest accepted scope that helps a future reader.
 For large refactors, prefer **several smaller commits** grouped by category
 of change over one mega-commit. Each commit should be reviewable on its own.
 
+## Issues and pull requests
+
+Open an issue from one of the forms. A pull request keeps the five headings of
+[its template](../.github/pull_request_template.md) in their order: Evidence,
+Why, What changed, Checked and Review notes. A change to a screen shows prints
+from before and after, with made-up data.
+
+The [C3 OSS board](https://github.com/orgs/c3-oss/projects/2) shows what is
+under way. [`.github/labels.yml`](../.github/labels.yml) describes the labels.
+
 ## Adding a new importer
 
 Importers live in `internal/importers/<agent>/`. They implement the

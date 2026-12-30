@@ -146,6 +146,7 @@ in front matter.
 | `prosa-panel-ui-reviewer` | Panel templates, HTMX, Alpine, server-drawn charts | no | panel-rendering skill, panel design docs |
 | `prosa-docs-reviewer` | Drift between docs and code, hierarchy of truth | no | this file, INTENT |
 | `prosa-test-runner` | Run the validation suite, report concisely | no | dev-workflow skill |
+| `project-manager` | Issues, labels and cards on the organization board | no | project-board skill |
 
 For a focused review, supply the matching reviewer with the files or
 comparison range. Use `prosa-test-runner` for independent validation.
@@ -166,6 +167,8 @@ skills are:
   truncation, Bubble Tea fallback for cron.
 - **prosa-panel-rendering** — `html/template` + HTMX + Alpine, charts drawn
   in Go as SVG, no build step, single binary.
+- **project-board** — format of issues and pull requests, labels, cards on the
+  board, questions to the owner and handoffs.
 
 ## Prompts
 
