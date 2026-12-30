@@ -103,6 +103,7 @@ applied.
 | `0011_push_prune` | `sync_state.pushed_at/pushed_hash/remote_uri` + `sessions.pruned_at` + partial index |
 | `0012_request_usage` | `session_requests`, `sessions.request_coverage`, and the session's actual `projection_version` |
 | `0013_copied_requests` | Index on the request id; takes the requests that a forked Claude Code session copied out of its usage |
+| `0014_source_files` | `source_files`: inode, size and modification time of each source file when it was last read, with its session and hash |
 
 Each migration has an up and down `.sql` file. The store applies up only;
 down is for manual recovery.
