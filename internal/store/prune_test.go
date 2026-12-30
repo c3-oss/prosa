@@ -362,3 +362,39 @@ func TestBoilerplateCandidatesExcludePruned(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, "bp-live", got[0].ID)
 }
+
+func TestListDiskSessions(t *testing.T) {
+	t.Parallel()
+	ctx, s := newStore(t)
+	now := time.Now().UTC()
+	parent := "a-sent"
+	for _, id := range []string{parent, "b-changed", "c-pruned", "d-never-sent"} {
+		sess := newSession(id, now)
+		if id == "b-changed" {
+			sess.ParentSessionID = &parent
+		}
+		require.NoError(t, s.UpsertSession(ctx, sess, nil))
+		require.NoError(t, s.RecordSync(ctx, id, sess.RawHash))
+		if id != "d-never-sent" {
+			require.NoError(t, s.RecordPushed(ctx, id, sess.RawHash, ""))
+		}
+	}
+	changed := newSession("b-changed", now)
+	changed.ParentSessionID, changed.RawHash = &parent, "newer"
+	require.NoError(t, s.UpsertSession(ctx, changed, nil))
+	pruned, err := s.MarkPruned(ctx, "c-pruned", newSession("c-pruned", now).RawHash)
+	require.NoError(t, err)
+	require.True(t, pruned)
+
+	got, err := s.ListDiskSessions(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 4)
+	synced, gone := map[string]bool{}, map[string]bool{}
+	for _, d := range got {
+		synced[d.ID], gone[d.ID] = d.Synced(), d.Pruned
+		require.WithinDuration(t, now, d.LastActivityAt, 24*time.Hour)
+	}
+	require.Equal(t, map[string]bool{parent: true, "b-changed": false, "c-pruned": true, "d-never-sent": false}, synced)
+	require.Equal(t, map[string]bool{parent: false, "b-changed": false, "c-pruned": true, "d-never-sent": false}, gone)
+	require.Equal(t, parent, got[1].ParentID)
+}

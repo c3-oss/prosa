@@ -54,12 +54,24 @@ func Home() (string, error) {
 	return filepath.Join(home, ".local", "share", "prosa"), nil
 }
 
+// StoreName is the local database. SQLite keeps files beside it that begin with it.
+const StoreName = "store.db"
+
 func StorePath() (string, error) {
 	h, err := Home()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(h, "store.db"), nil
+	return filepath.Join(h, StoreName), nil
+}
+
+// DiskScanPath is where `prosa disk scan` keeps which files its last scan was about.
+func DiskScanPath() (string, error) {
+	h, err := Home()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h, "disk-scan.json"), nil
 }
 
 // RawRoot returns the raw preservation directory for the given agent

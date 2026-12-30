@@ -77,6 +77,18 @@ type Importer interface {
 	Import(ctx context.Context, jsonlPath string, sink Sink, opts ImportOptions) (ImportResult, error)
 }
 
+// SessionFiles is an optional Importer extension for an agent that keeps each session in
+// a file of its own and only adds to its end. The server gets that file as it is, so
+// `prosa disk` can offer to remove it. No other file of an agent is ever removed.
+type SessionFiles interface {
+	// SessionIn returns the session that a file from Walk holds.
+	SessionIn(path string) (string, error)
+
+	// SessionOf returns the session that some other file belongs to, such as saved tool
+	// output, or "". The path is relative to the root it was found under.
+	SessionOf(rel string) string
+}
+
 // Sink absorbs the projection produced by an importer.
 //
 // WriteSession is atomic: session row, usage, tools, turns, and sync_state

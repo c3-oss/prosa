@@ -1,0 +1,160 @@
+/* Disk space of a device */
+.disk-profiles .bar-cell {
+  width: 26%;
+}
+
+.disk-list {
+  container: disk / inline-size;
+}
+
+.disk-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.disk-head > .tabs {
+  flex: 1 1 60%;
+}
+
+.disk-head .tab[aria-current] {
+  background: var(--btn);
+}
+
+.disk-head > .active-filters {
+  order: 1;
+  width: 100%;
+}
+
+.disk-list > .note {
+  margin-bottom: var(--space-3);
+}
+
+.disk-sessions {
+  margin-top: var(--space-3);
+  table-layout: fixed;
+}
+
+.disk-sessions :is(th, td):is(.disk-mid, .disk-wide) {
+  width: 104px;
+}
+
+.disk-sessions .disk-size {
+  width: 92px;
+  font-weight: var(--w-medium);
+}
+
+.disk-sessions .disk-tick {
+  width: 30px;
+}
+
+.disk-sessions .disk-tick input {
+  vertical-align: middle;
+}
+
+/* Headings may take two lines, the figures below them never do. */
+.disk-sessions thead th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.disk-sessions tbody tr {
+  border-top: 1px solid var(--divider);
+}
+
+.disk-sessions tbody th {
+  padding-block: 8px;
+  white-space: normal;
+}
+
+.disk-sessions tbody th > :is(a, .mono) {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  text-decoration: none;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.disk-sessions tbody th > a:hover {
+  text-decoration: underline;
+}
+
+.disk-sessions :is(label, small) {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--w-regular);
+}
+
+.disk-sessions.is-open label {
+  cursor: pointer;
+}
+
+.disk-sessions tr:has(:checked) {
+  background: var(--hover);
+}
+
+.disk-slim {
+  display: none;
+}
+
+/* It stays at the bottom of the window, over the list. */
+.disk-choice {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.16);
+}
+
+.disk-choice small {
+  display: block;
+  color: var(--text-2);
+}
+
+@container disk (max-width: 860px) {
+  .disk-sessions .disk-wide {
+    display: none;
+  }
+}
+
+@container disk (max-width: 520px) {
+  .disk-sessions .disk-mid {
+    display: none;
+  }
+
+  .disk-slim {
+    display: inline;
+  }
+}
+
+@media (max-width: 1080px) {
+  .disk-profiles .disk-wide {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .disk-profiles .disk-mid {
+    display: none;
+  }
+
+  /* The row around it scrolls, so it does not have to fit. */
+  .disk-head .seg {
+    max-width: none;
+  }
+
+  .disk-choice {
+    bottom: 74px;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+}

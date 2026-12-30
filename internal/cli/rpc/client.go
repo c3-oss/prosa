@@ -188,6 +188,10 @@ func Devices(server, token string) prosav1connect.DevicesServiceClient {
 	return prosav1connect.NewDevicesServiceClient(httpClient(token), NormalizeServerURL(server))
 }
 
+func Disk(server, token string) prosav1connect.DiskServiceClient {
+	return prosav1connect.NewDiskServiceClient(httpClient(token), NormalizeServerURL(server))
+}
+
 // ConnectError unwraps connect.Error for display.
 func ConnectError(err error) string {
 	if err == nil {

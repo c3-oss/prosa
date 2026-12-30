@@ -1,0 +1,138 @@
+syntax = "proto3";
+
+package prosa.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/c3-oss/prosa/gen/go/prosa/v1;prosav1";
+
+// DiskService carries what `prosa disk scan` found on a device to the panel, and what the
+// owner chose there back to `prosa disk apply`. A device only reaches its own scan, and
+// only the owner chooses and confirms. No message has the path of a file: the device
+// looks up the number of an item in the scan that it kept.
+service DiskService {
+  // CreateDiskScan keeps the scan of the calling device in place of its last one.
+  rpc CreateDiskScan(CreateDiskScanRequest) returns (CreateDiskScanResponse);
+  // GetDiskScan returns the last scan of a device.
+  rpc GetDiskScan(GetDiskScanRequest) returns (GetDiskScanResponse);
+  // ChooseDiskItems marks sessions as leaving or staying, until the scan is confirmed.
+  rpc ChooseDiskItems(ChooseDiskItemsRequest) returns (ChooseDiskItemsResponse);
+  // ChooseDiskParts says which files of the chosen sessions leave, until the scan is
+  // confirmed.
+  rpc ChooseDiskParts(ChooseDiskPartsRequest) returns (ChooseDiskPartsResponse);
+  // ConfirmDiskScan lets the device remove what was chosen, or takes that back while the
+  // device has not begun.
+  rpc ConfirmDiskScan(ConfirmDiskScanRequest) returns (ConfirmDiskScanResponse);
+  // ReportDiskScan tells what the device did. The first call has no results and comes
+  // before anything is removed. It fails when the scan is not confirmed anymore.
+  rpc ReportDiskScan(ReportDiskScanRequest) returns (ReportDiskScanResponse);
+}
+
+// DiskProfile is what one profile of an agent takes up on the device.
+message DiskProfile {
+  string agent = 1;
+  string profile = 2;
+  bool configured = 3; // unset when only prosa's copies are left of it
+  bool removable = 4; // the agent keeps each session in a file of its own, so those can go
+  int64 sessions = 5; // with subagents
+  int64 agent_bytes = 6; // everything in the folders of the agent
+  int64 copy_bytes = 7; // prosa's raw copies
+  int64 synced_bytes = 8; // of both, what the server has too
+}
+
+// DiskItem is a session with its subagents. The byte counts are of files that can go.
+message DiskItem {
+  int32 number = 1; // unique in the scan
+  string agent = 2;
+  string profile = 3;
+  string session_id = 4;
+  int64 sessions = 5; // with subagents
+  google.protobuf.Timestamp last_activity_at = 6;
+  int64 agent_bytes = 7; // files of the agent
+  int64 copy_bytes = 8; // prosa's raw copies
+  int64 extra_bytes = 9; // what else the agent keeps with the session, which the server does not have
+  int64 kept_bytes = 10; // files that cannot go
+  string kept_reason = 11; // unsynced, recent or no_usage
+  bool chosen = 12;
+  // Unset until the device has reported it: removed, changed (since the scan), recent,
+  // not_held (by the server) or failed.
+  string outcome = 13;
+  int64 freed_bytes = 14;
+}
+
+message DiskScan {
+  string id = 1;
+  string device_id = 2;
+  google.protobuf.Timestamp created_at = 3;
+  repeated DiskProfile profiles = 4;
+  int64 database_bytes = 5; // prosa's store on the device
+  int64 other_bytes = 6; // what else is in prosa's folder
+  repeated string parts = 7; // which files of the chosen sessions leave: agent, copy, extra
+  google.protobuf.Timestamp confirmed_at = 8;
+  google.protobuf.Timestamp started_at = 9; // the device began to remove files
+  google.protobuf.Timestamp finished_at = 10;
+  repeated DiskItem items = 11; // biggest first
+}
+
+message CreateDiskScanRequest {
+  // The server sets the id, the device, the times and the choices.
+  DiskScan scan = 1;
+}
+
+message CreateDiskScanResponse {
+  string id = 1;
+  string url = 2; // where the owner chooses, in the panel
+}
+
+message GetDiskScanRequest {
+  // Empty or "self" for the calling device.
+  string device_id = 1;
+}
+
+message GetDiskScanResponse {
+  DiskScan scan = 1; // unset when the device has none
+  string url = 2;
+}
+
+message ChooseDiskItemsRequest {
+  string scan_id = 1;
+  repeated int32 numbers = 2;
+  bool chosen = 3;
+}
+
+message ChooseDiskItemsResponse {}
+
+message ChooseDiskPartsRequest {
+  string scan_id = 1;
+  repeated string parts = 2;
+}
+
+message ChooseDiskPartsResponse {}
+
+message ConfirmDiskScanRequest {
+  string scan_id = 1;
+  bool confirmed = 2;
+  // What the owner saw when they confirmed. The call fails when the choice is another one
+  // by now.
+  int64 items = 3;
+  int64 bytes = 4;
+}
+
+message ConfirmDiskScanResponse {}
+
+message DiskResult {
+  int32 number = 1;
+  string outcome = 2; // as in DiskItem
+  int64 freed_bytes = 3;
+}
+
+message ReportDiskScanRequest {
+  string scan_id = 1;
+  repeated DiskResult results = 2;
+  bool finished = 3;
+  // The confirmation that the device acts on. The call fails when there is another one by
+  // now, because the choice may have changed with it.
+  google.protobuf.Timestamp confirmed_at = 4;
+}
+
+message ReportDiskScanResponse {}

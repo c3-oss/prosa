@@ -21,6 +21,7 @@ const (
 type deviceDetail struct {
 	ID, Name, Friendly, Hostname string
 	InWindow, SessionsURL        string
+	DiskURL                      string
 	Sessions                     int64 // since the device was added
 	AllTimeURL                   string
 	LastSync, SyncedAt, Added    string
@@ -114,7 +115,7 @@ func (p *Panel) deviceDetails(r *http.Request, devices []*prosav1.Device, win fa
 		places, _ := now.places(measureSessions)
 		v := deviceDetail{
 			ID: d.Id, Name: names.of(d.Id), Friendly: d.FriendlyName, Hostname: d.Hostname,
-			InWindow: startedOrRan(l, now.sum()), SessionsURL: withQuery("/sessions", query),
+			InWindow: startedOrRan(l, now.sum()), SessionsURL: withQuery("/sessions", query), DiskURL: diskPage(d.Id),
 			Sessions: int64(d.Sessions), AllTimeURL: withQuery("/sessions", query, "last", "all"),
 			LastSync: l.T("never // synced"), Added: tokenTime(l, d.FingerprintedAt), Revoked: d.Revoked, HasData: !now.empty(), Started: len(own) > 0,
 			Figures:  fleetFigures(l, now.sum(), win.before(mine).sum(), total, win.Compare),
