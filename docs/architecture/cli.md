@@ -34,6 +34,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa profiles …` | `internal/cli/profiles.go` | `list`, `add`, `remove`, `set-path` — manage per-agent import locations (local `profiles.json`) |
 | `prosa schedule …` | `internal/cli/schedule_cmd.go` + `internal/cli/schedule/` | `install`, `status`, `uninstall` |
 | `prosa prune` | `internal/cli/prune.go` | Delete local raw copies of old sessions a prior sync confirmed (`pushed_hash` equals `raw_hash`). `--older-than`, `--dry-run`, `--limit`, and the global `--agent`, `--profile` and `--project`. When none qualify, reports how many older sessions still lack that confirmation. |
+| `prosa disk …` | `internal/cli/disk.go`, `internal/cli/disk_apply.go` + `internal/disk/` | Without a subcommand, what each profile takes. `scan` sends it to the server, and `apply` removes what the owner confirmed in the panel (`--yes`, `--dry-run`). See [Disk](#disk) |
 | `prosa setup` | `internal/cli/setup.go` | Schedule + first sync, and a login when a server is set |
 
 Each handler:
@@ -140,12 +141,46 @@ Each query funnels into a small set of functions:
 | `RebindLocalSessions` | `sync` and `prune`: move seed `local` sessions onto this machine's fingerprint |
 | `RebindDevicesByMachineID` | `sync` and `prune`: collapse other device rows that share this machine id |
 | `RecordPushed`, `RecordPushedBatch` | `sync` (push confirmation + manifest backfill) |
-| `ListPruneCandidates`, `MarkPruned`, `ClearPruned` | `prune` |
+| `ListPruneCandidates`, `MarkPruned`, `ClearPruned` | `prune`; `disk apply` uses the last two |
+| `ListDiskSessions` | `disk`, `disk scan` and `disk apply` |
 | `CountOldUnconfirmed` | `prune`, when no candidate is confirmed |
 | `PruneAdvisory` | `sync` (post-run Prune summary line) |
 
 The CLI never builds SQL by hand. If a query doesn't exist, add a function
 in `internal/store/<area>.go` first.
+
+## Disk
+
+`internal/disk` measures. It walks the folders of every profile and the folder of prosa,
+and puts each file into one of these:
+
+- a **transcript** of an agent whose importer implements `importer.SessionFiles`, today
+  Claude Code and Codex. It can go when the server has the same bytes;
+- a **copy** in `raw/`, with the same condition;
+- an **extra**: another file that `SessionOf` gives to a session, such as saved tool
+  output. The server does not have it, so it is only offered beside a session of which
+  everything else can go;
+- anything else, which counts in the total and always stays. That includes a `.jsonl` that
+  the importer does not know, and everything in a folder that it could not walk.
+
+An **item** is a session with its subagents in one profile. The items go to the server by
+number, with sizes and without paths. The files of each number stay in `disk-scan.json` in the
+folder of prosa (`paths.DiskScanPath`), and `disk apply` only ever removes files that are
+listed there. `disk scan` and `disk apply` hold an exclusive lock on `disk-scan.json.lock`.
+A second command that needs the lock exits immediately.
+
+After confirmation, `disk apply` walks the folders again. The whole item stays if it
+gained a file, including a subagent that has yet to be imported, or if the agent
+wrote to any of its files in the last 24 hours. Before removing the first file of
+each item, the command checks sizes and modification times and verifies the hashes
+of the transcripts and copies, including those that will stay. Missing files are
+allowed so an interrupted run can resume. Any mismatch keeps the item.
+
+The manifest and `ConfirmRaw` check the server's copies. Choosing extras requires this
+check for every session in the item. Each transcript or prosa copy is checked again
+under its raw lock just before removal. Extras go last. Empty folders go up to the
+root of the agent. The command reports to `DiskService` before the first file, every
+two seconds and at the end, and a later run takes up the items without a report.
 
 ## Connect client
 

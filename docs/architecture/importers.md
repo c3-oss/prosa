@@ -131,9 +131,12 @@ copy from another machine. prosa keeps the later version of each session:
 
 - The same bytes are always welcome.
 - A file that begins with all of the stored bytes continues it, and replaces it.
+- A file of Claude Code or Codex that does not, and that begins later than the stored
+  version, lacks the start. The agent began it anew when the file before was gone. It is
+  left out, however recent it is.
 - Otherwise a version replaces the stored one when its last activity is more recent,
   or as recent with at least as many bytes.
-- Any other version is left out with the skip reason `earlier_version`. The stored
+- Any other version is left out too. The skip reason is `earlier_version`. The stored
   session stays as it is, and `prosa sync` counts it in the line `Kept`.
 
 `prosa sync --overwrite` takes the version of the source in every case.
@@ -161,8 +164,24 @@ Side effects an importer must perform:
   projected artifact, and `sync --overwrite` re-imports from the source
   roots, never from raw — the projection is about raw completeness, not
   rebuildability.
-- **Never alter the source** — prosa does not delete, rename, or rewrite
-  the agent's files.
+- **Never alter the source** — an importer does not delete, rename, or rewrite
+  the agent's files. Only `prosa disk apply` deletes some, when the owner has
+  chosen them.
+
+### Files that can be removed
+
+An importer can also implement `importer.SessionFiles`, which lets `prosa disk` offer the
+files of its agent. That is only right when all of this is true:
+
+- each session is in a file of its own, and the agent only adds to the end of it;
+- the raw file on the server is that file, byte for byte, and not a projection;
+- the agent works on when the file is gone.
+
+Claude Code and Codex implement it. `SessionIn` returns the session ID and, for a subagent,
+the parent ID from the Claude Code path or the Codex `session_meta` record. This lets
+`prosa disk` group subagents with their parents even before the first import.
+`SessionOf` tells from its path which session another file belongs to, and has to return
+`""` for whatever belongs to a project or to the agent itself, such as its memory.
 
 ## Mapping into canonical session
 

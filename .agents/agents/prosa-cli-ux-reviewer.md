@@ -27,13 +27,14 @@ internal/cli cmd/prosa docs/usage.md docs/cli
    JSON or NDJSON format for each command.
 4. Notices, progress, warnings, and logs go to stderr. Auto-scoping is
    announced there on a TTY and is silent in piped and JSON output.
-5. Motion stays within `sync`, `setup`, and `login`, with a plain fallback.
+5. Motion stays within `sync`, `setup`, `login`, and `disk apply`, with a plain
+   fallback.
 6. Renderer tests cover the modes the change affects.
 
 When rendering changed, build to a temporary directory
 (`go build -o "$(mktemp -d)/prosa" ./cmd/prosa`) and run read commands such as
-`--help`, the timeline, or `search`. `sync`, `prune`, `setup`, and `login`
-change user data, so review those from code and tests.
+`--help`, the timeline, or `search`. `sync`, `prune`, `disk scan`, `disk apply`,
+`setup`, and `login` change user data, so review those from code and tests.
 
 ## Severity
 

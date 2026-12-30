@@ -152,6 +152,49 @@ func (s *Store) ListPruneCandidates(ctx context.Context, deviceID string, before
 	return out, rows.Err()
 }
 
+// DiskSession is a session as `prosa disk` looks at it: where its raw copy is, and
+// whether the server has the same bytes.
+type DiskSession struct {
+	PruneCandidate
+	Profile    string
+	ParentID   string
+	PushedHash string
+	Pruned     bool
+}
+
+// Synced reports whether the server confirmed the current bytes of the session.
+func (d DiskSession) Synced() bool { return d.RawHash != "" && d.PushedHash == d.RawHash }
+
+// ListDiskSessions returns every session in the store, those with a pruned copy too.
+func (s *Store) ListDiskSessions(ctx context.Context) ([]DiskSession, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT s.id, s.agent, s.raw_path, s.raw_hash, s.raw_size, s.last_activity_at, s.projection_version,
+		       s.profile, COALESCE(s.parent_session_id, ''), COALESCE(ss.pushed_hash, ''), s.pruned_at IS NOT NULL
+		FROM sessions s
+		LEFT JOIN sync_state ss ON ss.session_id = s.id
+		ORDER BY s.id`)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions on disk: %w", err)
+	}
+	defer rows.Close()
+	var out []DiskSession
+	for rows.Next() {
+		var (
+			d       DiskSession
+			lastAct string
+		)
+		if err := rows.Scan(&d.ID, &d.Agent, &d.RawPath, &d.RawHash, &d.RawSize, &lastAct, &d.ProjectionVersion,
+			&d.Profile, &d.ParentID, &d.PushedHash, &d.Pruned); err != nil {
+			return nil, fmt.Errorf("list sessions on disk: %w", err)
+		}
+		if t, ok := parseTime(lastAct); ok {
+			d.LastActivityAt = t
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 // CountOldUnconfirmed counts sessions on deviceID that are inactive before
 // the cutoff, not pruned, and not confirmed: pushed_hash is NULL or differs
 // from raw_hash. ListPruneCandidates leaves these rows out.

@@ -848,3 +848,17 @@ func TestImportAggregatesTornAndBlankLines(t *testing.T) {
 	require.Contains(t, logs.String(), "claude-code: malformed JSONL lines skipped")
 	require.Contains(t, logs.String(), "count=2")
 }
+
+func TestSessionOfLeavesTheProjectAlone(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	for rel, want := range map[string]string{
+		"-work/" + id + "/tool-results/a.txt":          id,
+		"-work/" + id + "/subagents/agent-1.meta.json": id,
+		"-work/" + id + ".jsonl":                       "",
+		"-work/" + id:                                  "",
+		"-work/memory/MEMORY.md":                       "",
+		"-work/sessions-index.json":                    "",
+	} {
+		require.Equal(t, want, New().SessionOf(filepath.FromSlash(rel)), rel)
+	}
+}

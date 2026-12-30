@@ -50,6 +50,7 @@ async function findPages() {
     '/profiles?last=30d', noDevices ? '/devices' : '/devices?last=30d', '/settings', '/settings/appearance', '/settings/app-tokens', '/settings/app-tokens/new', '/settings/account', '/settings/storage', '/settings/storage/change', '/settings/storage/change?kind=s3&of=cloudflare', '/settings/storage/change?kind=folder', '/settings/storage/checks', '/nowhere', '/cli/authorize?request_id=none',
     await first('/projects?last=30d', /class="tile [^>]*href="([^"]+)"/), await first('/projects?last=30d', /class="map-region" href="([^"]+)"/),
     await first('/profiles?last=30d', /href="(\/profiles\?agent[^"]+)"/), !noDevices && await first('/devices?last=30d', /href="(\/devices[/?][^"]+)"/),
+    !noDevices && await first('/devices?last=30d', /href="(\/devices\/[^"]+\/disk)"/),
     await first('/settings/storage/change', /href="(\/settings\/storage\/change\?to=[^"]+)"/),
     await first('/sessions?last=30d', /class="[^"]*feed-row[^"]*"[^>]*href="([^"]+)"/),
   ].filter(page => page && page.includes(filter));

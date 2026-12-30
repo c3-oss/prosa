@@ -12,6 +12,7 @@ server-side equivalent see [server.md](server.md).
 ```
 ~/.local/share/prosa/                       (overridable via PROSA_HOME)
 ├── store.db                                SQLite — metadata + FTS
+├── disk-scan.json                          the files of the last `prosa disk scan`
 └── raw/
     ├── claude-code/
     │   └── 2026/05/<session-id>.jsonl     raw transcript, byte-identical
@@ -35,7 +36,7 @@ server-side equivalent see [server.md](server.md).
   lookup goes through the store's `raw_path` column.
 
 The raw layer is authoritative for content until a session is pruned by
-`prosa prune`; the server's copy then takes over, reachable by session
+`prosa prune` or `prosa disk apply`; the server's copy then takes over, reachable by session
 id via `SessionsService.GetRaw`. The SQLite layer is an index of sessions
 whose agent source is still on disk. The next `prosa sync` rebuilds those
 rows by re-importing that source. A pruned session whose agent source is
@@ -49,6 +50,7 @@ Resolved via `internal/paths/`:
 - `paths.Home()` → data root.
 - `paths.StorePath()` → `Home()/store.db`.
 - `paths.RawRoot(agent)` → `Home()/raw/<agent>/`.
+- `paths.DiskScanPath()` → `Home()/disk-scan.json`.
 
 `PROSA_HOME` overrides `Home()`. Standard `XDG_DATA_HOME` is honored when
 `PROSA_HOME` is not set. No other package should know about these layouts.
@@ -143,7 +145,7 @@ deletes those rows. Rows with an empty `machine_id` stay in place.
 | `raw_size` | INTEGER | Bytes |
 | `parent_session_id` | TEXT NULL | Parent on subagent/spawned sessions (`0008`) |
 | `profile` | TEXT NOT NULL DEFAULT `'default'` | Per-agent, per-device profile the session was imported from (`0009`) |
-| `pruned_at` | TEXT NULL | Set when the local raw copy was deleted by `prosa prune`; raw reads stream from the server (`0011`) |
+| `pruned_at` | TEXT NULL | Set when the local raw copy was deleted by `prosa prune` or `prosa disk apply`; raw reads stream from the server (`0011`) |
 
 Indexes:
 
@@ -279,6 +281,7 @@ Selected functions (full list in `internal/store/`):
 | `ListPruneCandidates(ctx, deviceID, before, scope, limit)` | Pushed, unpruned sessions inactive since `before`, narrowed by agent, profile and project |
 | `CountOldUnconfirmed(ctx, deviceID, before, scope)` | Older unpruned sessions whose `pushed_hash` is missing or differs from `raw_hash` |
 | `MarkPruned(ctx, sessionID, rawHash)` / `ClearPruned(ctx, sessionID)` | Guarded prune flip and its revert |
+| `ListDiskSessions(ctx)` | Every session with its raw file, parent and push state, for `prosa disk` |
 | `PruneAdvisory(ctx, deviceID, before, pushedBefore)` | Count + bytes behind the sync summary's Prune line |
 | `ListDevicesMap(ctx)` | `id → friendly_name` lookup |
 | `RebindLocalSessions(ctx, deviceID)` | Move `device_id = 'local'` sessions onto a fingerprint |
@@ -330,9 +333,9 @@ The folder of the store has mode `0700` and new files have `0600`. Every
 `prosa sync` takes the rights of other users away from the folder and from the
 database.
 
-The supported way to remove raw files is `prosa prune`: it deletes only
-raws the server re-confirmed holding. It holds the per-session raw lock
-(the same lock an importer holds from rewriting the raw through the store
+The supported ways to remove raw files are `prosa prune` and
+`prosa disk apply`: they delete only raws the server re-confirmed holding.
+Each holds the per-session raw lock (the same lock an importer holds from rewriting the raw through the store
 commit), re-checks that the file bytes still hash to that raw, flips
 `sessions.pruned_at`, then unlinks. Empty `YYYY/MM` shard directories are
 swept afterwards.

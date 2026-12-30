@@ -152,6 +152,8 @@ it can detect one, and shows the last 7 days. `--all` lifts the scope.
 | `prosa devices list \| rename \| revoke` | Manage known machines (cross-device)             |
 | `prosa schedule install \| status \| uninstall` | Manage the background sync job              |
 | `prosa prune`                        | Delete local raws of old sessions already on the server |
+| `prosa disk`                         | Show the disk space of each profile, and what can go |
+| `prosa disk scan \| apply`           | Choose in the panel what to remove, then remove it here |
 | `prosa setup`                        | First run: find agents, schedule sync, import      |
 | `prosa login --server <URL>`         | Connect this computer to a server                  |
 

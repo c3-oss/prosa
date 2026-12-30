@@ -1,0 +1,115 @@
+{{define "disk"}}{{template "base" .}}{{end}}
+{{define "side"}}{{end}}
+
+{{define "content"}}
+<div class="page page-disk">
+  {{with .Notice}}<p class="notice is-warn" role="alert">{{.}}</p>{{end}}
+  <header class="head">
+    <div class="head-line"><h1>{{t "Disk space on {device}" "device" .Device}}</h1><a class="btn btn-quiet head-action" href="{{.DeviceURL}}">{{t "See the device"}}</a></div>
+    {{if ne .Step "none"}}{{template "stages" (list (t "Free disk space") .Stages)}}{{end}}
+    {{if eq .Step "choose"}}<p class="head-note"><span title="{{.MadeAt}}">{{t "Measured {ago}." "ago" .Made}}</span> {{rich "For new numbers, run `prosa disk scan` there again."}}</p>{{end}}
+  </header>
+
+  <div class="stack">
+  {{if ne .Step "choose"}}
+  <section class="sheet"{{if ne .Step "done"}} hx-get="{{.Path}}/live?seen={{.Seen}}" hx-trigger="every 3s" hx-swap="none"{{end}}>
+    {{template "storage-state" .State}}
+    {{with .Progress}}<div hx-get="{{$.Path}}/live?seen={{$.Seen}}" hx-trigger="every 2s" hx-swap="innerHTML">{{template "storage_progress" .}}</div>{{end}}
+    <div class="storage-do">{{template "copy" .State.Do.Command}}</div>
+    {{if eq .Step "run"}}<form method="post" action="{{.Path}}/reopen">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="scan" value="{{.Scan}}">
+      <button class="btn" type="submit">{{t "Change the choice"}}</button>
+    </form>{{end}}
+  </section>
+  {{else}}
+  {{template "figures" .Figures}}
+
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Where it is"))}}
+    <table class="table fleet-rank disk-profiles" data-sort>
+      <thead><tr><th>{{t "Profile"}}</th><th>{{t "Takes // disk space"}}</th><th class="n disk-wide">{{t "Sessions"}}</th><th class="n disk-wide">{{t "Files of the agent"}}</th><th class="n disk-wide">{{t "Copies of prosa"}}</th><th class="n disk-mid">{{t "On the server too"}}</th><th class="n">{{t "Can go"}}</th></tr></thead>
+      <tbody>
+        {{range .Profiles}}<tr>
+          <th><a href="{{.URL}}">{{.Mark}}<b>{{.Name}}</b> <small>{{.Agent}}{{with .Note}}, {{.}}{{end}}</small></a></th>
+          <td class="bar-cell" data-worth="{{.TakesN}}"><i class="bar" style="width: {{.Percent}}%"></i><span>{{.Takes}}</span></td>
+          <td class="n disk-wide" data-worth="{{.SessionsN}}">{{.Sessions}}</td>
+          <td class="n disk-wide" data-worth="{{.FilesN}}">{{.Files}}</td>
+          <td class="n disk-wide" data-worth="{{.CopiesN}}">{{.Copies}}</td>
+          <td class="n disk-mid" data-worth="{{.SyncedN}}">{{.Synced}}</td>
+          <td class="n" data-worth="{{.FreeN}}">{{.Free}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+    {{with .Rest}}<p class="note">{{.}}</p>{{end}}
+  </section>
+
+  {{if .Parts}}<form class="sheet" method="post" action="{{.Path}}/parts" hx-post="{{.Path}}/parts" hx-trigger="change" hx-swap="none">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="scan" value="{{.Scan}}">
+    {{template "sheet-head" (list (t "What to remove of each session"))}}
+    <div class="ticks" role="group" aria-label="{{t "What to remove of each session"}}">
+      {{range .Parts}}<label class="tick"><input type="checkbox" name="part" value="{{.Value}}"{{if .Checked}} checked{{end}}><span>{{.Name}} <b>{{.Size}}</b> <small>{{.Text}}</small></span></label>{{end}}
+    </div>
+    <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+  </form>{{end}}
+  {{end}}
+
+  {{with .List}}
+  <section class="sheet disk-list" id="sessions">
+    <header class="disk-head">
+      <h2>{{t "Sessions"}}</h2>
+      {{if .Tabs}}{{template "tabs" (list (t "Sessions") .Tabs)}}{{end}}
+      {{template "filters" .Filters}}
+      {{if .Ages}}{{template "named-choices" (list (t "Not used for") .Ages)}}{{end}}
+      {{template "named-choices" (list (t "Sort by") .Sorts)}}
+    </header>
+    {{if .Unsynced}}<p class="note">{{richn .Unsynced "The server does not have the latest version of {n} session. To let it go, run `prosa sync` there, then `prosa disk scan`.|The server does not have the latest version of {n} sessions. To let them go, run `prosa sync` there, then `prosa disk scan`."}}</p>{{end}}
+
+    {{if .Rows}}
+    <form id="disk-ticks" method="post" action="{{.Post}}"{{if .Open}} hx-post="{{.Post}}" hx-trigger="change" hx-target="#disk-choice" hx-swap="outerHTML" hx-sync="this:queue last"{{end}}>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="scan" value="{{$.Scan}}">
+      {{if .Open}}<div class="btn-row">
+        <button class="btn" type="submit" name="all" value="1">{{n .Count "Choose this one, {size}|Choose all {n}, {size}" "size" .Size}}</button>
+        <button class="btn btn-quiet" type="submit" name="all" value="0">{{t "Choose none"}}</button>
+        <noscript><button class="btn" type="submit">{{t "Save"}}</button></noscript>
+      </div>{{end}}
+      <table class="table disk-sessions{{if .Open}} is-open{{end}}">
+        <thead><tr>{{if .Open}}<th class="disk-tick"><span class="sr-only">{{t "Remove"}}</span></th>{{end}}<th>{{t "Session"}}</th><th class="n disk-mid">{{t "Last used"}}</th><th class="n disk-wide">{{t "Files of the agent"}}</th><th class="n disk-wide">{{t "Copies of prosa"}}</th><th class="n disk-wide">{{t "Only here // files that the server does not have"}}</th><th class="n disk-size">{{t "Size // of files"}}</th></tr></thead>
+        <tbody>
+          {{$open := .Open}}
+          {{range .Rows}}{{$bad := .Bad}}<tr>
+            {{if $open}}<td class="disk-tick"><input type="hidden" name="shown" value="{{.Number}}"><input type="checkbox" id="disk-{{.Number}}" name="go" value="{{.Number}}"{{if .Chosen}} checked{{end}} aria-label="{{t "Remove {name}" "name" .Title}}"></td>{{end}}
+            <th scope="row">{{if .URL}}<a href="{{.URL}}" title="{{.Title}}">{{.Title}}</a>{{else}}<span class="mono" title="{{.Title}}">{{.Title}}</span>{{end}}{{with .Tag}} <span class="tag{{if $bad}} is-bad{{end}}">{{.}}</span>{{end}}<label{{if $open}} for="disk-{{.Number}}"{{end}}>{{.Note}}{{with .Last}}<span class="disk-slim">, {{.}}</span>{{end}}</label>{{with .Why}}<small>{{.}}</small>{{end}}</th>
+            <td class="n disk-mid"><time title="{{.LastFull}}">{{.Last}}</time></td>
+            <td class="n disk-wide">{{.Agent}}</td><td class="n disk-wide">{{.Copy}}</td><td class="n disk-wide">{{.Extra}}</td>
+            <td class="n disk-size">{{.Size}}</td>
+          </tr>{{end}}
+        </tbody>
+      </table>
+    </form>
+    {{else}}<p class="empty">{{if .Filters.Active}}{{t "No sessions match these filters."}} <a href="{{.Filters.Clear}}">{{t "Clear all filters"}}</a>{{else}}{{t "No sessions here."}}{{end}}</p>{{end}}
+
+    {{if gt .PageCount 1}}<footer class="pager">
+      <span>{{t "Page {page} of {pages}" "page" .Page "pages" .PageCount}}</span>
+      <span class="pager-links">
+        {{if .PrevURL}}<a class="btn" href="{{.PrevURL}}">{{t "Previous"}}</a>{{end}}
+        {{if .NextURL}}<a class="btn" href="{{.NextURL}}">{{t "Next"}}</a>{{end}}
+      </span>
+    </footer>{{end}}
+  </section>
+  {{end}}
+
+  {{if .Choice}}{{template "disk_choice" .}}{{end}}
+  </div>
+</div>
+{{end}}
+
+{{/* disk_choice stays in view while sessions are ticked. Dot has the Choice and the CSRF. */}}
+{{define "disk_choice"}}{{with .Choice}}<section class="sheet disk-choice" id="disk-choice" aria-live="polite">
+  <p>{{if .Items}}<b>{{n .Items "{n} session chosen, {size}|{n} sessions chosen, {size}" "size" .Size}}</b><small>{{.Text}}</small>{{else}}<b>{{t "Nothing chosen yet"}}</b><small>{{t "Tick the sessions that may go. Nothing is removed before you confirm and run a command on the device."}}</small>{{end}}</p>
+  {{if .Items}}<form method="post" action="{{.Path}}/confirm" data-confirm="{{.Ask}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="scan" value="{{.Scan}}">
+    <input type="hidden" name="selection" value="{{.Selection}}">
+    <input type="hidden" name="items" value="{{.Items}}"><input type="hidden" name="bytes" value="{{.Bytes}}">
+    <button class="btn btn-primary" type="submit">{{t "Confirm the removal"}}</button>
+  </form>{{end}}
+</section>{{end}}{{end}}

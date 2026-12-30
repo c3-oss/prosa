@@ -129,11 +129,17 @@ func storedSession(ctx context.Context, sink importer.Sink, id string) (session.
 }
 
 // isEarlier goes by the last activity and then by the size, as the server does. A
-// file that begins with all of the stored one is never earlier.
+// file that begins with all of the stored one is never earlier. One that begins later than
+// the stored one lacks its start, however recent it is: the agent began its file anew when
+// the one before was gone.
 func (v Version) isEarlier(stored session.Session) bool {
 	sess := v.Session
 	if stored.ID == "" || stored.RawHash == sess.RawHash {
 		return false
+	}
+	if v.Source != "" && rawversion.OnlyGrows(sess.Agent) && !stored.StartedAt.IsZero() &&
+		sess.StartedAt.After(stored.StartedAt) && !continues(v.Source, stored) {
+		return true
 	}
 	c := sess.LastActivityAt.Compare(stored.LastActivityAt)
 	if c > 0 || c == 0 && sess.RawSize >= stored.RawSize {

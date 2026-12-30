@@ -3,7 +3,7 @@
 {{define "filters"}}
 <form class="filters" method="get" action="{{.Action}}">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-  {{template "choices" (list (t "Time window") .Windows)}}
+  {{if .Windows}}{{template "choices" (list (t "Time window") .Windows)}}{{end}}
   <div class="menus">
     {{range .Menus}}
       {{$param := .Param}}

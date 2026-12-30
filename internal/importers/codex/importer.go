@@ -40,6 +40,14 @@ func (i *Importer) RootsUnder(base string) []string {
 	return []string{filepath.Join(base, "sessions")}
 }
 
+// SessionIn implements importer.SessionFiles.
+func (i *Importer) SessionIn(path string) (id, parent string, err error) {
+	return peekSession(path)
+}
+
+// SessionOf implements importer.SessionFiles. Codex keeps nothing beside its rollouts.
+func (i *Importer) SessionOf(string) string { return "" }
+
 // Import is the per-file entry point used by the CLI sync command.
 func (i *Importer) Import(ctx context.Context, jsonlPath string, sink importer.Sink, opts importer.ImportOptions) (importer.ImportResult, error) {
 	return importerutil.RunSingleFile(ctx, importerutil.SingleFileConfig{

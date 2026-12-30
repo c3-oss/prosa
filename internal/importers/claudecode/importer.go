@@ -7,6 +7,7 @@ package claudecode
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
@@ -36,6 +37,23 @@ func (i *Importer) DefaultRoots() []string {
 
 func (i *Importer) RootsUnder(base string) []string {
 	return []string{filepath.Join(base, "projects")}
+}
+
+// SessionIn implements importer.SessionFiles.
+func (i *Importer) SessionIn(path string) (id, parent string, err error) {
+	id, err = peekSessionID(path)
+	return id, parentSessionIDFromPath(path), err
+}
+
+// SessionOf implements importer.SessionFiles. Claude Code keeps the tool output and the
+// subagents of a session in `<project>/<session-uuid>/`. Everything else in a project
+// folder, its memory first of all, belongs to the project.
+func (i *Importer) SessionOf(rel string) string {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) < 3 || !uuidLikeRE.MatchString(parts[1]) {
+		return ""
+	}
+	return parts[1]
 }
 
 // Import is the per-file entry point used by the CLI sync command.

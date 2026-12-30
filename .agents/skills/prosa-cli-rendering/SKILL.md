@@ -11,7 +11,7 @@ description: Use when implementing or reviewing prosa CLI flags, TTY rendering, 
 `go run ./cmd/prosa <command> --help` shows the current flags. Commands:
 
 - Read: `prosa` (timeline), `search`, `show`, `analytics <report>`.
-- Import and sync: `sync`, `prune`, `profiles`, `schedule`.
+- Import and sync: `sync`, `prune`, `disk`, `profiles`, `schedule`.
 - Server: `setup`, `login`, `logout`, `devices`.
 
 Report names live in `validAnalyticsReports`
@@ -40,7 +40,7 @@ it, and update `docs/usage.md` in the same change.
 
 ## Motion
 
-`sync`, `setup`, and `login` may animate on a TTY, each with a plain
+`sync`, `setup`, `login`, and `disk apply` may animate on a TTY, each with a plain
 fallback for cron, LaunchAgent, and systemd. Read commands render once and
 exit. While a progress frame is live, only the renderer writes to the
 terminal, because any other line desyncs its cursor accounting.

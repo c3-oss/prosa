@@ -328,7 +328,7 @@ func TestPushesAndAMove(t *testing.T) {
 	go files.Work(ctx)
 	for i := range 4 { // these are replaced while they move
 		id := fmt.Sprintf("s%d", i)
-		bodies[id] = "second " + id
+		bodies[id] += " second " + id // an append, so the first file can go
 		require.NoError(t, push(id, bodies[id]))
 	}
 	require.Eventually(t, func() bool {

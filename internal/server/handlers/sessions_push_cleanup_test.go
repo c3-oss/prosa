@@ -97,14 +97,14 @@ func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
 	require.Empty(t, p.noted())
-	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "old new"))
 	require.Error(t, err)
-	require.Equal(t, "new", p.raw())
-	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Equal(t, "old new", p.raw())
+	require.Equal(t, []string{"old", "old new"}, p.fake.bodies())
 	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "and not the new one, which is in use")
 
-	require.NoError(t, p.push("newer"))
-	require.Equal(t, []string{"newer", "old"}, p.fake.bodies())
+	require.NoError(t, p.push("old newer"))
+	require.Equal(t, []string{"old", "old newer"}, p.fake.bodies())
 	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "what is removed is not noted anymore")
 }
 
@@ -121,10 +121,10 @@ func TestPushReplacesARowAndItsObjectTogether(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
 	p.requireStored("old")
-	require.Error(t, p.fail("new"))
+	require.Error(t, p.fail("old new"))
 	p.requireStored("old")
-	require.NoError(t, p.push("new"))
-	p.requireStored("new")
+	require.NoError(t, p.push("old new"))
+	p.requireStored("old new")
 }
 
 // Two pushes have both stored their transcript, perhaps on two servers, before
@@ -142,18 +142,18 @@ func TestPushesOfASessionDoNotTouchEachOther(t *testing.T) {
 	together()
 	failed, done := make(chan error, 1), make(chan error, 1)
 	go func() { failed <- p.fail("bad") }()
-	go func() { done <- p.push("new") }()
+	go func() { done <- p.push("old new") }()
 	require.Error(t, <-failed)
 	require.NoError(t, <-done)
-	p.requireStored("new")
+	p.requireStored("old new")
 
 	together()
 	for range 2 {
-		go func() { done <- p.push("newer") }()
+		go func() { done <- p.push("old newer") }()
 	}
 	require.NoError(t, <-done)
 	require.NoError(t, <-done)
-	p.requireStored("newer")
+	p.requireStored("old newer")
 }
 
 // A client that hangs up after its transcript is stored takes nothing from the
@@ -240,9 +240,9 @@ func (p *pushed) losing(asked bool) *pgxpool.Pool {
 func TestPushAsksWhetherItWasCommitted(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
-	_, err := newPushClient(t, p.losing(true), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	_, err := newPushClient(t, p.losing(true), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "old new"))
 	require.NoError(t, err)
-	p.requireStored("new")
+	p.requireStored("old new")
 }
 
 func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
@@ -267,7 +267,7 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 				_, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", id, "", body))
 				require.NoError(t, err)
 			}
-			push("first")
+			push("sec")
 			push("second")
 			require.Equal(t, []string{"second"}, p.fake.bodies())
 			key := "device-a/codex/2026/06/" + id + ".jsonl"
@@ -278,8 +278,8 @@ func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
 			require.NoError(t, err)
 			_, err = p.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0)`, "s3://prosa-test/"+key, id)
 			require.NoError(t, err)
-			push("third")
-			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
+			push("second third")
+			require.Equal(t, []string{"second", "second third", "shared"}, p.fake.bodies())
 			require.Equal(t, []string{sha256Hex([]byte("second")) + " 6"}, p.noted(), "the owner can remove it")
 		})
 	}
@@ -310,8 +310,8 @@ func TestGetRawFollowsAReplacedTranscript(t *testing.T) {
 	p := newPushed(t)
 	require.NoError(t, p.push("old"))
 	var once sync.Once
-	p.fake.asked = func() { once.Do(func() { assert.NoError(t, p.push("new")) }) }
-	require.Equal(t, "new", p.raw())
+	p.fake.asked = func() { once.Do(func() { assert.NoError(t, p.push("old new")) }) }
+	require.Equal(t, "old new", p.raw())
 
 	for _, key := range p.fake.keys() {
 		require.NoError(t, p.obj.Remove(t.Context(), "s3://prosa-test/"+key))

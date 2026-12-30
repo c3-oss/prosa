@@ -67,6 +67,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerAppTokens(authSvc, authed...)
 	s.registerSessions(authed...)
 	s.registerDevices(authed...)
+	s.registerDisk(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
 	s.registerStorage(authed...)
@@ -162,6 +163,12 @@ func (s *Server) registerSessions(opts ...connect.HandlerOption) {
 func (s *Server) registerDevices(opts ...connect.HandlerOption) {
 	h := handlers.NewDevicesHandler(s.pool)
 	path, handler := prosav1connect.NewDevicesServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerDisk(opts ...connect.HandlerOption) {
+	h := handlers.NewDiskHandler(s.pool, s.cfg.PanelBaseURL)
+	path, handler := prosav1connect.NewDiskServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }
 

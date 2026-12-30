@@ -72,7 +72,11 @@
             <div><dt>{{t "Added"}}</dt><dd>{{or .Added (t "unknown")}}</dd></div>
             <div><dt>{{t "Device ID"}}</dt><dd class="mono">{{.ID}}</dd></div>
           </dl>
-          {{if not .Revoked}}<form class="setting-row" method="post" action="/devices/{{.ID}}/revoke" data-confirm="{{t "Revoke {device}? Its token stops working and it can no longer send sessions." "device" .Name}}">
+          {{if not .Revoked}}<div class="setting-row">
+            <p>{{t "See what its sessions take up on disk, and remove what the server has too."}}</p>
+            <a class="btn" href="{{.DiskURL}}">{{t "Disk space"}}</a>
+          </div>
+          <form class="setting-row" method="post" action="/devices/{{.ID}}/revoke" data-confirm="{{t "Revoke {device}? Its token stops working and it can no longer send sessions." "device" .Name}}">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <p>{{t "Revoking stops its access and keeps the sessions it already sent."}}</p>
             <button class="btn btn-danger" type="submit">{{t "Revoke"}}</button>

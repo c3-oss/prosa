@@ -76,8 +76,12 @@ informally. Prosa lets you have a conversation with your own work history.
   not tomorrow's.
 - **Not a place that mutates your data.** Raw `.jsonl` from each agent is
   preserved as-is, hash-addressed, never altered. The preserved copy lives
-  locally until an explicit `prosa prune` hands custody of old, already
-  synced raws to the server — the bytes themselves are never rewritten. Two source shapes carry
+  locally until an explicit `prosa prune` or `prosa disk apply` hands custody of
+  already synced raws to the server — the bytes themselves are never rewritten.
+  The files of the agents are only read, with one exception that the owner asks
+  for: `prosa disk apply` removes those of the Claude Code and Codex sessions that
+  the owner chose and confirmed, after the server has read back the same bytes.
+  Two source shapes carry
   a canonical per-session JSONL **projection** instead of a verbatim copy:
   multi-session containers (Hermes `state.db`, OpenCode `opencode.db` —
   copying the container N times has exhausted disk in real installs) and
@@ -138,6 +142,9 @@ informally. Prosa lets you have a conversation with your own work history.
 - Auto project scoping from the current working directory when inside a known
   project; `--all` overrides.
 - Drill-down: `prosa show <session-id>` prints the preserved raw.
+- Disk space: `prosa disk` shows what the sessions of each profile take on this
+  computer and what the server has too. The owner chooses in the panel what goes,
+  and the device removes it only when they run `prosa disk apply` there.
 - A fixed set of analytics: `sessions`, `tools`, `errors`, `models`,
   `projects`, plus compact usage views (`heatmap`, `usage`) when they help
   answer how much work happened and roughly what it cost.
@@ -165,9 +172,11 @@ them.
   session); nothing is ever written back into the local store.
 - **Automatic retention.** Cleanup exists but stays explicit: `prosa prune`
   deletes local raw copies the server already confirmed holding, and only
-  when invoked. `prosa sync` may advertise what a prune would reclaim; it
-  never deletes on its own. Metadata, turns, and search stay local either
-  way.
+  when invoked. `prosa disk apply` can delete the files of the agents too, but
+  only of the sessions that the owner confirmed in the panel, and the server never
+  makes a device delete anything by itself. `prosa sync` may advertise what
+  a prune would reclaim; it never deletes on its own. Metadata, turns, and search
+  stay local either way.
 - **Tiers for raw files.** New files go to one place. No rules by age or project.
 - **Typing storage passwords into the panel.** Places and their secrets come from the
   settings of the server.
