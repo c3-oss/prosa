@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -41,9 +42,9 @@ type Manager struct {
 }
 
 // ParseKey decodes a session signing key. The documented setting is at least
-// 32 random bytes encoded as hex.
+// 32 random bytes encoded as hex. A secret read from a file may end with a newline.
 func ParseKey(hexKey string) ([]byte, error) {
-	key, err := hex.DecodeString(hexKey)
+	key, err := hex.DecodeString(strings.TrimSpace(hexKey))
 	if err != nil {
 		return nil, fmt.Errorf("decode hex key: %w", err)
 	}

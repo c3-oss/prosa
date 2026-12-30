@@ -19,7 +19,7 @@ func TestNewManagerRejectsInvalidKeys(t *testing.T) {
 }
 
 func TestNewManagerAcceptsHexKeysAndSignsSession(t *testing.T) {
-	for _, key := range []string{strings.Repeat("ab", 32), strings.Repeat("AB", 33)} {
+	for _, key := range []string{strings.Repeat("ab", 32), strings.Repeat("AB", 33), strings.Repeat("ab", 32) + "\r\n"} {
 		t.Run(key, func(t *testing.T) {
 			manager, err := NewManager(key, true)
 			require.NoError(t, err)
