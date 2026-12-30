@@ -54,8 +54,11 @@ prosa --last 30d            # broader window
 prosa --last 12h --device laptop
 ```
 
-Output is grouped by day. The heading of a day says how many sessions it had, for how long
-at least one of them ran, and their tokens. Each session shows:
+The timeline groups sessions and tokens by the local day each session started.
+Running time is split at midnight, with overlapping sessions counted once. A day
+marked `continued` has activity from the previous day and no new sessions.
+
+Each session shows:
 
 - start time (with `●` if the session is currently active),
 - project and agent,
@@ -100,14 +103,15 @@ prosa show <session-id> --remote                 # fetch from prosa-server
 
 In a TTY the default shows the session as a transcript: its metadata, then
 what you and the agent wrote, with Markdown laid out. What tools print
-folds after 8 lines. `--max-output-lines 0` shows all of it, and any other number
-cuts every turn at that many lines.
+folds after 8 lines. `--max-output-lines 0` shows all of it. A positive limit
+cuts the turn body at that many lines and marks the cut, including in `--text` and `--json`.
 
 `--text` prints the same transcript without layout: `key: value` lines, and then every turn
-below a line such as `[12] assistant 2026-06-22T12:02:00Z`. Nothing folds, and what programs
-added to a prompt follows it below a name such as `(reminder)`. The number of a
-turn is the `turn` that `prosa search` prints, and what `--turns` takes. In a pipe `--turns`
-gives text, because a part of the original file would not be a session.
+below a line such as `[12] assistant 2026-06-22T12:02:00Z`. There is no automatic folding.
+What programs added to a prompt follows it below a name such as `(reminder)`.
+Pass the `turn` from a local search to `--turns` to read that turn. In a pipe,
+`--turns` defaults to text. An empty value such as `--turns=` exits with status 1
+and prints nothing to stdout.
 
 `--json` emits a single
 `{session, tools, turns}` object. `--raw` (including with `--remote`)
@@ -140,8 +144,10 @@ between the columns:
 | `prosa analytics <report>` | named by the first line |
 
 A later version may add columns at the end. When nothing is found, a line on stderr says
-where prosa looked and how to look further, with `--json` too. The words of a search must all
-be in one turn; `OR` between them asks for any.
+where prosa looked and how to look further, with `--json` too. By default all search
+words must appear in one turn. Locally, `OR` between words asks for any of them.
+With `--remote`, search separately for each alternative. The server omits turn numbers,
+so the last column of a remote search contains `-` and JSON omits `turn`.
 
 prosa keeps what people, agents and tools wrote, but not the commands that a tool ran. Those
 are in the original file, `prosa show <id> --raw`.
@@ -239,6 +245,11 @@ prosa analytics subagents           # subagent fan-out per parent agent
 filters below, including `--last`, `--since`, `--between`, `--project`,
 `--agent`, `--device`, `--profile`, and `--all`. Exception: `heatmap` has a
 fixed trailing 53-week window and rejects `--last`, `--since`, and `--between`.
+
+In a terminal, `usage_by_model` leaves the session count blank in the total row
+because a session can use several models. Use `usage` for the session total.
+A cost marked `(partial)` excludes some tokens with unknown prices. A leading `~`
+marks an estimate.
 
 ### Profiles (per-agent locations)
 

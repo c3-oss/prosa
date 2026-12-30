@@ -59,8 +59,10 @@ Required parts:
 - the bounded error region.
 
 The states are a spinner while a row works, `·` before that, `✓` after it, and `✗` when
-something in the row failed. The server row says `waiting`, `comparing`, `up to date` or
-`unavailable`.
+something in the row failed. The server row goes from `waiting` to `comparing`.
+Only a successful comparison with no work left shows `up to date`. If the server
+cannot be reached, the row says `unavailable`. Other comparison errors show
+`comparison failed` and the summary omits unknown session counts.
 
 A track is as long as the number of sessions of its agent next to the others. Tracks go
 away in terminals too narrow for them, and the numbers stay.
@@ -100,7 +102,7 @@ as they happen.
 
 ## Cancellation
 
-`ctrl+c` and `q` cancel a sync. What is saved or sent stays, the session on its way is left
+In a terminal, `ctrl+c`, `q` and `SIGTERM` cancel a sync. What is saved or sent stays, the session on its way is left
 for the next sync, and nothing is half written. The command waits until the work has
 stopped, releases the terminal, prints one short line to `stderr`, and exits with status 1:
 
@@ -108,7 +110,7 @@ stopped, releases the terminal, prints one short line to `stderr`, and exits wit
 error: sync canceled
 ```
 
-`ctrl+c` cancels a login that waits for the browser in the same way.
+Both `ctrl+c` and `SIGTERM` cancel a login waiting for browser approval, including during setup.
 
 Do not leave alternate-screen artifacts, hidden cursors, or partial control
 sequences behind.

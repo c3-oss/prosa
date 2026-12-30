@@ -132,8 +132,11 @@ Day headings:
 - older: the date, with the weekday, and the year when it is not this one.
 
 The totals of a day count its sessions, those that still run, the time in which at least
-one session ran, and tokens. Sessions side by side count once. A session left open for
-twelve hours or more adds no time. Totals that do not fit are dropped from the right.
+one session ran, and tokens. Count a session and its tokens on the local day it started.
+Split running time at local midnight and count overlapping intervals once. A day with
+only activity carried over from yesterday shows `continued` and the running time.
+A session left open for twelve hours or more adds no time. Totals that do not fit are
+dropped from the right.
 
 The line below the heading divides the day between its projects, in their colors. In a
 view of one project it is a plain rule, and the project column goes away.
@@ -296,12 +299,14 @@ Rules:
 - the last line shows project, agent, device and the number of the turn, when it is not the
   first, in `·`-separated metadata, and the full
   session id for copying into `prosa show`. The id moves to a line of its own when it
-  does not fit;
+  does not fit. Reserve room for the turn number before fitting the project name;
 - highlight only matched text;
 - snippet truncation keeps the first match visible (the window shifts
   left with `…` on the cut sides) and never strips the highlight;
 - keep snippets single-line by default;
-- end with a compact match count and a hint about `--turns`.
+- end with a compact match count and a hint about `--turns` for local hits. Remote
+  results link to `prosa show <id> --remote`. A count such as `20+ matches` indicates
+  more results on the server without implying a ranking across sessions.
 
 Plain search rows are tab-separated:
 
@@ -415,8 +420,8 @@ Rules:
 
 ## Show
 
-`prosa show <session-id>` has three output shapes; the renderer
-picks one based on flags and TTY context:
+`prosa show <session-id>` has four output shapes. Flags and TTY context determine
+which one the renderer uses.
 
 1. **Rendered (default in a TTY)** — a transcript to read. The title comes first, then
    project, agent and device, a block of facts (`started`, `duration`, `model`, `tokens`
@@ -425,7 +430,8 @@ picks one based on flags and TTY context:
      find while scrolling. In a subagent this is `parent`. The agent has its name in bold.
    - A heading appears when the speaker changes, with the time of the turn.
    - Answers are Markdown: headings, lists, tables, quotes, code beside a rail. Text wraps
-     at spaces, so no line of an answer is cut.
+     at spaces. When a table cannot fit across the terminal, show each row as a list
+     of values with their column headings.
    - What tools print and what the agent thinks stand behind a rail, below the name of the
      tool. Longer output folds after 8 lines into `… N more lines`, and lines are cut at the width.
      The last line then names the flag that shows everything.
@@ -436,15 +442,18 @@ picks one based on flags and TTY context:
 3. **Text (`--text`, or `--turns` without a terminal)** — the transcript for agents and
    scripts, the same in a terminal and in a pipe: `key: value` lines, and every turn below
    `[number] role`, with the kind, the tool and the time in UTC where there are any. No
-   color, no wrapping, no folding.
+   color, no wrapping, no automatic folding.
 4. **Raw (`--raw`, `--remote --raw`, or non-TTY without flags)** —
    preserved raw JSONL bytes, byte-identical to the source. Stdout
    carries only the raw; no preface. Pipeable:
    `prosa show <id> --raw | jq`.
 
-`--max-output-lines N` caps per-turn rendered/JSON line count;
-`0` means no cap, and turns the folding of the rendered view off. `--turns` selects turns by
-their number in every shape but the raw one. The start of an id stands for the whole id when
+`--max-output-lines N` limits each turn body in rendered, text and JSON output. The
+truncation marker follows the last allowed line. `0` disables both the cap and automatic
+folding. `--turns` selects turns by number in every shape except raw. An empty selection
+is an error and leaves stdout empty.
+
+The start of an id stands for the whole id when
 only one session of this computer has it; otherwise the error lists the candidates. `--remote` fetches the same payload from
 prosa-server; when combined with `--raw`, raw bytes stream through
 `GetRaw`.
@@ -475,7 +484,10 @@ Rules:
 - bars start at zero and share one scale. They go away when fewer than 8 columns are left;
 - names shrink before numbers do;
 - `usage` and `usage_by_model` have a row with the sum, and a line per row with input,
-  output and cached tokens. `measured` appears only when it differs from `sessions`;
+  output and cached tokens. `measured` appears only when it differs from `sessions`.
+  A session can use several models, so `usage_by_model` leaves the total sessions cell
+  blank. Mark the combined cost as partial when it covers only some tokens, or as
+  estimated when all tokens have prices and any amount is an estimate;
 - `projects` uses the hues of the projects;
 - `PROJECT` values collapse git remotes to `owner/repo` and
   abbreviate `$HOME` paths to `~/…`; `STARTED` renders as local
