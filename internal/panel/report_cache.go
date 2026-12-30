@@ -66,20 +66,21 @@ func (p *Panel) loadReports(ctx context.Context, specs []reportSpec) error {
 
 // report answers from the cache when it can.
 func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*prosav1.GetReportResponse, error) {
-	if p.reports == nil {
+	reports := p.memory(ctx).reports
+	if reports == nil {
 		return p.fetchReport(ctx, req)
 	}
 	key := reportKey(req)
-	p.reports.mu.Lock()
-	hit := p.reports.entries[key]
-	p.reports.mu.Unlock()
+	reports.mu.Lock()
+	hit := reports.entries[key]
+	reports.mu.Unlock()
 	if hit != nil && time.Since(hit.at) < reportFresh {
 		return hit.resp, nil
 	}
 
 	// Pages that need the same report wait for one request, which goes on if
 	// they are closed. A stale report is shown without waiting for it.
-	done := p.reports.flight.DoChan(key, func() (any, error) {
+	done := reports.flight.DoChan(key, func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		resp, err := p.fetchReport(ctx, req)
@@ -87,7 +88,7 @@ func (p *Panel) report(ctx context.Context, req *prosav1.GetReportRequest) (*pro
 			slog.Warn("report failed", "report", req.Report, "err", err)
 			return nil, err
 		}
-		p.reports.put(key, &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)})
+		reports.put(key, &cachedReport{resp: resp, at: time.Now(), stale: staleAfter(req)})
 		return resp, nil
 	})
 	if hit != nil && time.Since(hit.at) < hit.stale {

@@ -319,7 +319,8 @@
     order: 1;
   }
 
-  .filter-line > .active-filters {
+  .filter-line > :is(.active-filters, .who-note) {
+    flex-basis: 100%;
     order: 2;
   }
 

@@ -69,8 +69,8 @@ CREATE TABLE storage_problems (
   accepted_at TIMESTAMPTZ
 );
 
--- Files that a move or a push has left where they were. job_id is the clean that takes
--- them away.
+-- Good files that a move or a repair has left where they were. job_id is the clean that
+-- takes them away. What no session has waits in raw_removals.
 CREATE TABLE storage_copies (
   uri        TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,

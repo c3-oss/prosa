@@ -121,10 +121,10 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		matches = factsIn(scoped, placeSel)
-		if held, err = p.index.soon(r.Context(), since); err != nil {
+		if held, err = p.memory(r.Context()).index.soon(r.Context(), since); err != nil {
 			slog.Warn("filter menus go by an older list", "err", err)
 		}
-	} else if held, err = p.index.Read(r.Context(), since); err != nil {
+	} else if held, err = p.memory(r.Context()).index.Read(r.Context(), since); err != nil {
 		slog.Error("sessions index failed", "err", err)
 		p.unavailable(w, r, err)
 		return
@@ -187,6 +187,8 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 		row.Open = f.ID == q.Get("session")
 		if len(devices.all()) < 2 {
 			row.Device = ""
+		} else if row.Hidden {
+			row.Device = "\u00a0" // the column stays
 		}
 		if dayCounts == nil {
 			row.When, row.Day = dayTime(l, row.at), ""
@@ -225,18 +227,20 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 	sorts := sortChoices(l, base, activeSort, activeDir)
 	onePlace := placeSel != "" && !slices.ContainsFunc(matches, func(f *fact) bool { return f.Place.Slug != matches[0].Place.Slug })
-	heads := sessionHeads(l, sorts, dayCounts != nil, len(devices.all()) > 1, onePlace)
+	heads := sessionHeads(l, sorts, dayCounts != nil, len(devices.all()) > 1, onePlace, viewerFrom(r.Context()).Who != "")
 	var deviceHead *sessionHead // for the width that has no room for the column
 	if i := slices.IndexFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" }); i >= 0 && total > 0 {
 		deviceHead = &heads[i]
 	}
 	data := map[string]any{
 		"Title":        l.T("Sessions"),
+		"Own":          viewerFrom(r.Context()).Who == "",
 		"Nav":          "sessions",
 		"CSRF":         p.csrfFromRequest(r),
 		"Filters":      newPageFilters(r, "/sessions", lastRaw, active, defaultLast, menus...),
 		"SearchFields": searchFields(q, lastRaw),
 		"Q":            queryStr,
+		"Unread":       viewerFrom(r.Context()).figuresOnly() > 0,
 		"Sessions":     rows,
 		"Page":         page,
 		"PageCount":    pageCount,
@@ -268,11 +272,24 @@ func (p *Panel) handleSessions(w http.ResponseWriter, r *http.Request) {
 			data["Notice"] = l.T("The session in this address did not load.")
 			if connect.CodeOf(err) == connect.CodeNotFound {
 				data["Notice"] = l.T("The session in this address was not found.")
+				if there := p.placeOf(r.Context(), sid); there != nil {
+					name := viewerFrom(r.Context()).nameOf(l, there)
+					data["Notice"] = l.T("The session in this address is in {organization}, your other organization.", "organization", name)
+					data["GoTo"] = choice{Value: there.Id, Label: l.T("Go to {organization}", "organization", name), URL: withQuery("/sessions", nil, "session", sid)}
+				}
 			}
 		} else {
 			p.locate(r, &sp)
 			data["SidePanel"] = sp
 			data["Title"] = sp.Title
+			if err, _ := r.Context().Value(notSharedKey{}).(error); connect.CodeOf(err) == connect.CodeAborted {
+				data["Notice"], _ = refusal(l, err)
+			} else if err != nil { // the one above it is private
+				data["Notice"] = l.T("The session that started this one is private, so this one is too. Share that one first.")
+				if there := p.placeOf(r.Context(), sp.Session.GetParentSessionId()); there != nil {
+					data["Notice"] = l.T("The session that started this one is private, so this one is too. It is in {organization}. Share it there first.", "organization", viewerFrom(r.Context()).nameOf(l, there))
+				}
+			}
 		}
 	}
 	p.render(w, r, "sessions", data)
@@ -316,7 +333,7 @@ type sessionHead struct {
 	Class string
 }
 
-func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace bool) []sessionHead {
+func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace, people bool) []sessionHead {
 	by := map[string]choice{}
 	for _, c := range sorts {
 		by[c.Value] = c
@@ -338,11 +355,15 @@ func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace bool)
 		{when, "line-when"},
 		{project, "line-place"},
 		{prompt, "line-title"},
+		{choice{Label: l.T("Person // column: whose session")}, "line-person"},
 		{by["agent"], "line-agent"},
 		{by["device"], "line-device"},
 		{by["length"], "line-length"},
 		{by["total_tokens"], "line-tokens"},
 		{by["cost"], "line-spend"},
+	}
+	if !people {
+		heads = slices.DeleteFunc(heads, func(h sessionHead) bool { return h.Class == "line-person" })
 	}
 	if !devices {
 		heads = slices.DeleteFunc(heads, func(h sessionHead) bool { return h.Class == "line-device" })
@@ -353,7 +374,7 @@ func sessionHeads(l *i18n.Locale, sorts []choice, byDay, devices, onePlace bool)
 // searchFields repeats the current filters in the search form.
 func searchFields(q url.Values, last string) []hiddenField {
 	out := []hiddenField{{"last", last}}
-	for _, key := range []string{"agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
+	for _, key := range []string{"who", "agent", "project", "device", "profile", "kind", "place", "limit", "group_subagents"} {
 		for _, v := range pickMulti(q, key) {
 			out = append(out, hiddenField{key, v})
 		}
@@ -386,7 +407,7 @@ func factsIn(facts []*fact, slug string) []*fact {
 // pages can move a match to the later one, which then has it again.
 func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*fact, error) {
 	req.Limit = sessionsListBatch
-	places, seen := map[string]*place{}, map[string]bool{}
+	places, seen, names := map[string]*place{}, map[string]bool{}, viewerFrom(ctx).names()
 	var out []*fact
 	for {
 		resp, err := p.clients.Sessions.List(ctx, connect.NewRequest(req))
@@ -397,7 +418,9 @@ func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*f
 		for _, s := range found {
 			if !seen[s.Id] {
 				seen[s.Id] = true
-				out = append(out, newFact(s, places))
+				f := newFact(s, places)
+				f.Who = names[s.PersonId]
+				out = append(out, f)
 			}
 		}
 		req.Offset += int32(len(found))
@@ -410,7 +433,7 @@ func (p *Panel) searchFacts(ctx context.Context, req *prosav1.ListRequest) ([]*f
 // placeQuery is the part of a feed's query that a project page understands.
 func placeQuery(q url.Values) url.Values {
 	out := url.Values{}
-	for _, key := range []string{"last", "agent", "profile", "device"} {
+	for _, key := range []string{"last", "who", "agent", "profile", "device"} {
 		if v := q[key]; len(v) > 0 {
 			out[key] = v
 		}

@@ -13,7 +13,6 @@ import (
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
-	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/rawstore"
 )
 
@@ -25,17 +24,7 @@ type StorageHandler struct {
 
 func NewStorageHandler(raw *rawstore.Files) *StorageHandler { return &StorageHandler{Raw: raw} }
 
-func ownerOnly(ctx context.Context) error {
-	if !auth.IsOwner(ctx) {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
-	return nil
-}
-
 func (h *StorageHandler) GetStorage(ctx context.Context, _ *connect.Request[prosav1.GetStorageRequest]) (*connect.Response[prosav1.GetStorageResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	out := &prosav1.GetStorageResponse{}
 	held, err := h.Raw.Holdings(ctx)
 	if err != nil {
@@ -158,9 +147,6 @@ func whenProto(t *time.Time) *timestamppb.Timestamp {
 }
 
 func (h *StorageHandler) GetStorageJob(ctx context.Context, req *connect.Request[prosav1.GetStorageJobRequest]) (*connect.Response[prosav1.GetStorageJobResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	job, err := h.Raw.Job(ctx, req.Msg.Id)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -171,10 +157,7 @@ func (h *StorageHandler) GetStorageJob(ctx context.Context, req *connect.Request
 	return connect.NewResponse(&prosav1.GetStorageJobResponse{Job: h.jobProto(job)}), nil
 }
 
-func (h *StorageHandler) named(ctx context.Context, name string) (*rawstore.Place, error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
+func (h *StorageHandler) named(name string) (*rawstore.Place, error) {
 	p, err := h.Raw.Named(name)
 	if err != nil {
 		return nil, troubled(connect.CodeNotFound, err, &prosav1.StorageTrouble{Kind: "unknown"})
@@ -183,7 +166,7 @@ func (h *StorageHandler) named(ctx context.Context, name string) (*rawstore.Plac
 }
 
 func (h *StorageHandler) TestStoragePlace(ctx context.Context, req *connect.Request[prosav1.TestStoragePlaceRequest]) (*connect.Response[prosav1.TestStoragePlaceResponse], error) {
-	p, err := h.named(ctx, req.Msg.Name)
+	p, err := h.named(req.Msg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +178,7 @@ func (h *StorageHandler) TestStoragePlace(ctx context.Context, req *connect.Requ
 }
 
 func (h *StorageHandler) PlanStorageMove(ctx context.Context, req *connect.Request[prosav1.PlanStorageMoveRequest]) (*connect.Response[prosav1.PlanStorageMoveResponse], error) {
-	p, err := h.named(ctx, req.Msg.To)
+	p, err := h.named(req.Msg.To)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +202,7 @@ func (h *StorageHandler) PlanStorageMove(ctx context.Context, req *connect.Reque
 }
 
 func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Request[prosav1.ChooseStoragePlaceRequest]) (*connect.Response[prosav1.ChooseStoragePlaceResponse], error) {
-	p, err := h.named(ctx, req.Msg.Name)
+	p, err := h.named(req.Msg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +213,7 @@ func (h *StorageHandler) ChooseStoragePlace(ctx context.Context, req *connect.Re
 }
 
 func (h *StorageHandler) AcceptStoragePlace(ctx context.Context, req *connect.Request[prosav1.AcceptStoragePlaceRequest]) (*connect.Response[prosav1.AcceptStoragePlaceResponse], error) {
-	p, err := h.named(ctx, req.Msg.Name)
+	p, err := h.named(req.Msg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -241,14 +224,11 @@ func (h *StorageHandler) AcceptStoragePlace(ctx context.Context, req *connect.Re
 }
 
 func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Request[prosav1.StartStorageJobRequest]) (*connect.Response[prosav1.StartStorageJobResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	var job *rawstore.Job
 	var err error
 	switch req.Msg.Kind {
 	case rawstore.JobMove:
-		p, e := h.named(ctx, req.Msg.To)
+		p, e := h.named(req.Msg.To)
 		if e != nil {
 			return nil, e
 		}
@@ -271,9 +251,6 @@ func (h *StorageHandler) StartStorageJob(ctx context.Context, req *connect.Reque
 }
 
 func (h *StorageHandler) SetStorageJobState(ctx context.Context, req *connect.Request[prosav1.SetStorageJobStateRequest]) (*connect.Response[prosav1.SetStorageJobStateResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	switch req.Msg.State {
 	case rawstore.Running, rawstore.Paused, rawstore.Stopped:
 	default:
@@ -286,9 +263,6 @@ func (h *StorageHandler) SetStorageJobState(ctx context.Context, req *connect.Re
 }
 
 func (h *StorageHandler) SetStorageRoutine(ctx context.Context, req *connect.Request[prosav1.SetStorageRoutineRequest]) (*connect.Response[prosav1.SetStorageRoutineResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	every, reads := req.Msg.Every, rawstore.Reads(req.Msg.Reads)
 	if !slices.Contains([]string{rawstore.Weekly, rawstore.Monthly, rawstore.Never}, every) || (reads != rawstore.ReadAll && reads != rawstore.ReadNear) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a check cannot begin every %q and read %q", every, reads))
@@ -300,9 +274,6 @@ func (h *StorageHandler) SetStorageRoutine(ctx context.Context, req *connect.Req
 }
 
 func (h *StorageHandler) AcceptStorageLoss(ctx context.Context, req *connect.Request[prosav1.AcceptStorageLossRequest]) (*connect.Response[prosav1.AcceptStorageLossResponse], error) {
-	if err := ownerOnly(ctx); err != nil {
-		return nil, err
-	}
 	if len(req.Msg.SessionIds) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("session_ids"))
 	}

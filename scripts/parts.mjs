@@ -139,6 +139,12 @@ const flows = {
     await Promise.all([p.loaded(), p.click('.settings-back')]);
     await p.is('and leads back to the list', `${list} && !${page}`);
   },
+  async 'a form of another organization'(p) {
+    await p.open('/settings/app-tokens');
+    await p.run(`document.querySelectorAll('[name="csrf"]').forEach(one => one.value = 'of-another-one')`);
+    await Promise.all([p.loaded(), p.click('main a[data-dialog]')]);
+    await p.is('it opens as a page, which names the organization', `!document.querySelector('.form-dialog') && location.pathname !== '/settings/app-tokens' && document.querySelector('main .form')`);
+  },
   async 'a form in a dialog'(p) {
     const open = 'main a[data-dialog]', box = `document.querySelector('.form-dialog')`;
     await p.open('/settings/app-tokens');

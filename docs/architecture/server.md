@@ -49,8 +49,9 @@ Optional: `PROSA_OWNER_EMAILS`, and `PROSA_LISTEN_ADDR` (default `:7070`).
 | Service | Methods | Purpose |
 | --- | --- | --- |
 | `AuthService` | `BeginLogin`, `ExchangeCode`, `GetLoginRequest`, `ApproveLogin`, `Whoami` | PKCE CLI login |
-| `AppTokensService` | `Create`, `List`, `Revoke` | Owner-managed read-only automation tokens |
-| `SessionsService` | `Push`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ConfirmRaw`, `ListChildren` | Session CRUD + reconcile |
+| `AppTokensService` | `Create`, `List`, `Revoke` | Read-only automation tokens of a person |
+| `SessionsService` | `Push`, `PushChunk`, `List`, `Get`, `Search`, `Manifest`, `GetRaw`, `ConfirmRaw`, `ListChildren`, `SetPrivate` | Sessions, and which only their person sees |
+| `OrganizationsService` | `SignIn`, `Me`, `Get`, `Invite`, `SaveTeam`, `SetAccess` and more | People, teams, rules and activity |
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState`, `SetStorageRoutine`, `AcceptStorageLoss` | Where the raw files are. Owner only |
@@ -130,14 +131,17 @@ later waits until the owner has accepted that the file is lost.
 
 Every push stores its transcript as a file of its own. The transaction that
 writes the metadata makes the row name it, and the file that the row named
-before goes after the commit, unless it stays as an old copy. So the
-row, its hash and its transcript always belong together, also when a push
-fails, its client hangs up or two servers take pushes of one session. A push
-that fails removes its file. When the answer to the commit is lost, the push
-asks Postgres which file the row names, and leaves both where it cannot tell.
-The same transaction notes the file before as an old copy, so it is known until
-it is gone. A key without a random part is from an earlier version, which may
-still write to it, so a push only notes that file.
+before goes after the commit, unless it stays as an old copy. So the row, its hash and
+its transcript always belong together, also when a push fails, its client hangs up or two
+servers take pushes of one session. The new file is on the [list of files to
+remove](storage.md#files-to-remove) before its upload begins, due in a day, and the
+transaction that saves the session takes it off. The same transaction puts the file before
+on the list, or notes it as an old copy. A push
+that fails after the upload makes its file due at once. When the upload itself fails,
+the entry stays as it is, because the storage may still be saving the file. When the
+answer to the commit is lost, the push asks Postgres which file the row names. So a
+file is never in the storage without a row, a note or an entry on the list, wherever a
+server stops.
 
 The handler enforces a max raw size (configured in code) and a max content
 length per turn (Postgres tsvector has a 1 MiB ceiling — see
@@ -200,14 +204,17 @@ request facts in batches of 500. Responses carry the summary and actual
 projection version. The panel consumes this summary for display and cost
 sorting; uploads supply the measured facts that determine it.
 
-There's no Redis, no in-memory cache. Postgres is fast enough for
-single-user volumes.
+There's no Redis, no in-memory cache. Postgres is fast enough.
 
 ### Manifest
 
 `Manifest` returns a paginated catalog of `(session_id, raw_hash,
 last_synced_at)` for a device. The CLI uses it during `prosa sync` to
-detect what's missing or stale on the server. A session whose raw file cannot be
+detect what's missing or stale on the server. A session of the same person and
+computer that is in another organization comes with `elsewhere` and without a
+hash: sync does not send it again, and `prosa prune` keeps its file. With
+`ask_ids` the device names sessions that no page had, and those that are there
+from any other login come back the same way. A session whose raw file cannot be
 counted on comes without its hash.
 
 A session belongs to the device whose push stored it last, so one that is on two
@@ -217,7 +224,8 @@ outside its manifest by ID, through `Get`.
 ### ConfirmRaw
 
 Reads the raw file of a session whole and compares it with a hash. `prosa prune` calls
-it for each session right before it deletes the local file.
+it for each session right before it deletes the local file. Of a session that the login
+does not read it says the same as of one that is not there.
 
 ### GetRaw
 
@@ -253,18 +261,22 @@ auth code `USED`, and returns the plaintext bearer once. The CLI writes
 Tokens are revocable: `DevicesService.Revoke` sets
 `device_tokens.revoked_at`. The Connect interceptor rejects revoked
 tokens on every request. When the server has `PROSA_OWNER_EMAILS`, it also
-rejects the tokens whose `approved_by` is not on that list, in any case of
-letters, and accepts them again when the address is back. An empty `approved_by`
-belongs to a login from before migration `0052`. Its token works until it is
-revoked.
+rejects the tokens of its owner (`people.founder`) whose `approved_by` is not on that
+list, in any case of letters, and accepts them again when the address is back. The list
+says nothing about anyone else: their devices work while they are in the organization. An
+empty `approved_by` belongs to a login from before migration `0052`. Its token works
+until it is revoked.
 
 ### Interceptor
 
 A Connect interceptor runs on every request:
 
 - Extracts the `Authorization` header.
-- If it starts with `Admin `, verifies against `PROSA_ADMIN_TOKEN` and
-  attaches a `(role=owner)` context.
+- Looks up the rule of the procedure in `auth.Rules`. One without a rule is
+  refused.
+- If it starts with `Admin `, verifies against `PROSA_ADMIN_TOKEN`, and reads the
+  person in `Prosa-Email` and the organization in `Prosa-Organization`. The token
+  alone reads no session.
 - If it starts with `App `, looks up `sha256(token)` in `app_tokens`,
   verifies the token is live, and permits analytics reports only.
 - If it starts with `Bearer `, looks up `sha256(token)` in
@@ -272,13 +284,13 @@ A Connect interceptor runs on every request:
   is still an owner, attaches a `(device_id, ...)` context.
 - Otherwise rejects with `Unauthenticated`.
 
-Handlers read the context to decide who the caller is.
+Handlers take the caller from the context, and their **scope** from the snapshot
+they read in: whose sessions they read, and of whom they see only the usage. Every
+query over sessions runs through `Scope.Reader`, so a filter or a count cannot tell anything about the rest.
+[access.md](access.md) has the rules and how they are applied.
 
-Because the MVP is single-user, bearer (device) callers are not scoped to
-their own sessions on read paths: `List`, `Get`, `Search`, `GetRaw`,
-`ListChildren`, and `GetReport` return data across every device. The device
-identity is used only to attribute pushes and to scope `Push` and
-`Manifest`, which stay device-scoped.
+A device and an app token read what their own person has in their own
+organization, on every device of theirs, and nothing of others.
 
 ## Schema
 
@@ -292,6 +304,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0002_manifest_index` | composite `(device_id, started_at DESC)` index on `sessions` |
 | `0003_turns_tsvector_cap` | guards against the 1 MiB tsvector ceiling |
 | `0004_session_notify` | `pg_notify` trigger feeding the SSE stream |
+| `0030_organizations` | `people`, `person_emails`, `organizations`, `organization_people`, `teams`, `team_people`, `team_access`, `invitations`, `organization_activity`, `deleted_sessions`, `raw_removals`; the person and organization of `sessions`, `devices` and `app_tokens` |
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
 | `0051_copies_apart` | `storage_copies.apart` |
 | `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
@@ -311,9 +324,14 @@ For the session-level field mapping (importer → canonical), see
 
 ## Raw files
 
-`internal/server/rawstore` keeps them in a folder, a bucket or Postgres. [storage.md](storage.md) explains places, moves, checks and
-compression. `sessions.raw_uri` says where the file of a session is. `PushResponse`
-returns it for audit, but it only means something inside the deployment: the panel
+`internal/server/rawstore` keeps them in a folder, a bucket or Postgres. [storage.md](storage.md) explains places, moves, checks,
+compression, and how a file goes. They are named
+`<device-id>/<agent>/<YYYY>/<MM>/<session-id>/<random>.<ext>`, with `.json` for
+Gemini, `.db` for Cursor and Antigravity and `.jsonl` for the others, and one place holds
+those of all organizations. Only the server reads it, and it looks up the row of a session
+within the scope first. `sessions.raw_uri` says where the file of a session is. `PushResponse`
+returns it for audit, but it only means something inside the deployment, and all but the
+owner of the server get it without the place: the panel
 always fetches raw bytes through `GetRaw`, which looks the file up again when a push
 has just replaced it.
 
@@ -321,7 +339,7 @@ has just replaced it.
 
 `/sse/events` is a server-sent events stream. Listeners (the panel
 proxies the stream to browsers) receive a `session.changed` event with the ID of
-each session whose row in `sync_state` a push has written: the session itself,
+each session they read whose row in `sync_state` a push has written: the session itself,
 new or updated, and the parent that a subagent has left. An update counts even
 when the transcript is the same and only what was read from it changed.
 
@@ -343,7 +361,9 @@ long it takes and whatever the clocks say. All batches of a read end at the
 moment of the first one, and what is pushed in between comes with the next read.
 A moment is the `id` of the events before it. A browser that connects again
 sends its last one as `Last-Event-ID` and is served by the same read, so it gets
-what it would have got live. A new page starts at the present moment.
+what it would have got live. A new page starts at the present moment. The stream
+also names each moment in a `moment` event, for a page that the browser keeps
+while someone is elsewhere.
 
 ## Concurrency
 
@@ -356,7 +376,7 @@ server uses short upsert / read transactions.
 - Built-in TLS termination. Put a reverse proxy in front.
 - Built-in metrics. Front it with a proxy that handles Prometheus.
 - Backup / restore CLI.
-- Multi-tenant data partitioning (intentional; see INTENT).
+- A schema or a bucket per organization. Rows carry the organization.
 - Server-side redaction (intentional; see INTENT).
 
 ## When changing the server

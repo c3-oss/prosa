@@ -26,5 +26,9 @@ only when the central question demands it.
   than the panel and the log when a place is in trouble.
 - Importers for Cursor and Gemini checked against more real captures.
 - An optional MCP server.
+- Single sign-on for organizations: another way to prove an address, and a place
+  to say which domains join which organization
+  ([what it needs](docs/architecture/access.md#what-a-single-sign-on-needs)).
+- Invitations by mail. Today the panel gives a link to pass on.
 
 When something here graduates to active work, it moves up under **Next**.

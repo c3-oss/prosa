@@ -18,9 +18,10 @@ func joinAnd(parts []string) string {
 	return out
 }
 
-func derefInt64(v *int64) int64 {
+func deref[T any](v *T) T {
 	if v == nil {
-		return 0
+		var zero T
+		return zero
 	}
 	return *v
 }

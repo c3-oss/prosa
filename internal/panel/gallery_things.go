@@ -72,7 +72,7 @@ func galleryThings() []part {
 			},
 		},
 		{
-			ID: "stages", Name: "Stages", Also: "wizard, stepper, onboarding, progress", Group: forms, Defines: []string{"stages"}, Proposal: true,
+			ID: "stages", Name: "Stages", Also: "wizard, stepper, onboarding, progress", Group: forms, Defines: []string{"stages"},
 			To:    "do something in two to four steps",
 			When:  "At the top of a form that is too long for one screen, or where a step takes time.",
 			Not:   "One screen that fits. Going to the previous or next of many (steps).",
@@ -149,7 +149,7 @@ func galleryThings() []part {
 			},
 		},
 		{
-			ID: "faces", Name: "Stack of avatars", Also: "avatar group, assignees, members", Group: things, Small: true, Defines: []string{"faces"}, Proposal: true,
+			ID: "faces", Name: "Stack of avatars", Also: "avatar group, assignees, members", Group: things, Small: true, Defines: []string{"faces"},
 			To:    "show who is in it without a list",
 			When:  "In a row or on a card, where the names are one step away.",
 			Not:   "Where people need the names (table of things).",
@@ -178,7 +178,7 @@ func galleryThings() []part {
 			},
 		},
 		{
-			ID: "row-menu", Name: "Row menu", Also: "actions, kebab, overflow, more, dots", Group: things, Defines: []string{"row-menu"}, Small: true, Proposal: true,
+			ID: "row-menu", Name: "Row menu", Also: "actions, kebab, overflow, more, dots", Group: things, Defines: []string{"row-menu"}, Small: true,
 			To:    "keep the rare actions of a row out of sight",
 			When:  "At the end of a row, and beside the title of the page of that thing, for two actions or more.",
 			Not:   "The main action of a page (button). One single action, which can be a button.",

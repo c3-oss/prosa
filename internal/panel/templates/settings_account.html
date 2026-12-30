@@ -3,10 +3,13 @@
 <section class="sheet">
   <div class="setting">
     <div class="thing">{{avatar "person" .Me.Called "is-large"}}<div><h2>{{.Me.Called}}</h2>{{if .GitHub}}<p>{{t "You sign in with GitHub."}}</p>{{else if .Me.Name}}<p>{{.Me.Email}}</p>{{end}}</div></div>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn" type="submit">{{t "Log out"}}</button>
-    </form>
+    <div class="btn-row">
+      {{if .Frame.Places}}<a class="btn" href="/settings/account/name" data-dialog>{{t "Change name"}}</a>{{end}}
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn" type="submit">{{t "Log out"}}</button>
+      </form>
+    </div>
   </div>
 </section>
 {{end}}

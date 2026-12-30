@@ -96,7 +96,7 @@ func newStoragePanel(t *testing.T, svc *fakeStorageService) *Panel {
 func askStorage(t *testing.T, p *Panel, method, path string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	issued := httptest.NewRecorder()
-	require.NoError(t, p.cookie.Issue(issued, "owner@example.com"))
+	require.NoError(t, p.cookie.Issue(issued, "owner@example.com", ""))
 	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(issued.Result().Cookies()[0])
@@ -127,7 +127,7 @@ func storageText(t *testing.T, now *prosav1.GetStorageResponse, path string) str
 	return w.Body.String()
 }
 
-func refusal(t *testing.T, kind string) error {
+func storageRefusal(t *testing.T, kind string) error {
 	t.Helper()
 	refuse := connect.NewError(connect.CodeFailedPrecondition, errors.New(kind))
 	detail, err := connect.NewErrorDetail(&prosav1.StorageTrouble{Kind: kind, Say: "The server says why."})
@@ -339,7 +339,7 @@ func TestStorageChangesNeedTheForm(t *testing.T) {
 	post("/state", url.Values{"id": {"4"}, "state": {"paused"}, "back": {"checks"}}, "/settings/storage/checks")
 	require.EqualValues(t, 4, svc.states[0].Id)
 
-	svc.refuse = refusal(t, "busy")
+	svc.refuse = storageRefusal(t, "busy")
 	w := askStorage(t, p, http.MethodPost, "/settings/storage/clean", url.Values{})
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), "Something else is running. Wait for it, or stop it.")
@@ -430,7 +430,7 @@ func TestReviewAMove(t *testing.T) {
 	require.Contains(t, test(), "Send only new files there")
 	require.NotContains(t, test(), "Move 12 files")
 
-	svc.refuse = refusal(t, "unknown")
+	svc.refuse = storageRefusal(t, "unknown")
 	require.Equal(t, http.StatusNotFound, askStorage(t, p, http.MethodGet, "/settings/storage/change?to=nowhere", nil).Code)
 }
 
@@ -479,7 +479,7 @@ func TestStorageChecks(t *testing.T) {
 	require.Contains(t, w.Body.String(), "Saved. Next on ")
 	require.Equal(t, "week", svc.routines[0].Every)
 	require.Equal(t, "all", svc.routines[0].Reads)
-	svc.refuse = refusal(t, "other")
+	svc.refuse = storageRefusal(t, "other")
 	w = askStorage(t, p, http.MethodPost, "/settings/storage/routine", url.Values{"every": {"never"}})
 	require.Contains(t, w.Body.String(), "Not saved. Try again.")
 }
@@ -525,4 +525,57 @@ func TestASessionSaysThatItsOriginalIsLost(t *testing.T) {
 	require.Empty(t, rawProblem(l, nil))
 	require.Contains(t, rawProblem(l, &prosav1.StorageProblem{Kind: "missing"}), "is missing")
 	require.Contains(t, rawProblem(l, &prosav1.StorageProblem{Kind: "missing", AcceptedAt: timestamppb.Now()}), "is lost")
+}
+
+// An owner of an organization is not the one who runs the server.
+func TestStorageIsForWhoRunsTheServer(t *testing.T) {
+	t.Parallel()
+	for _, runs := range []bool{true, false} {
+		s, p := newPeople(t)
+		s.founder, s.broken = runs, true
+		ana := cookieIn(t, p, "ana", "acme")
+		if runs {
+			require.Contains(t, visit(p, ana, "/").Body.String(), "/settings/storage/alert")
+			require.Contains(t, visit(p, ana, "/settings/general").Body.String(), `href="/settings/storage"`)
+			require.Contains(t, visit(p, ana, "/sessions/one").Body.String(), `<a href="/settings/storage">See Storage</a>`)
+			require.Equal(t, http.StatusNotFound, visit(p, cookieIn(t, p, "bia", "acme"), storagePath).Code)
+			continue
+		}
+		for _, page := range []string{"/", "/settings/general", "/sessions/one"} {
+			seen := visit(p, ana, page)
+			require.Equal(t, http.StatusOK, seen.Code, page)
+			require.NotContains(t, seen.Body.String(), "/settings/storage", page)
+		}
+		require.Contains(t, visit(p, ana, "/sessions/one").Body.String(), "The original file of this session cannot be read now.")
+		csrf := url.Values{"csrf": {p.tokenOf(ana)}}
+		require.Equal(t, http.StatusNotFound, visit(p, ana, storagePath).Code)
+		tried := 0
+		for _, group := range settingsGroups() {
+			for _, entry := range group.Entries {
+				for below := range entry.Below {
+					if entry.ID == "storage" {
+						tried++
+						require.Equal(t, http.StatusNotFound, visit(p, ana, storagePath+"/"+below).Code, below)
+						require.Equal(t, http.StatusNotFound, submit(p, ana, storagePath+"/"+below, csrf).Code, below)
+					}
+				}
+			}
+		}
+		require.Greater(t, tried, 10)
+	}
+}
+
+// A file can be of a session that whoever runs the server may not read.
+func TestAProblemOfSomebodyElseHasNoTitle(t *testing.T) {
+	held := &sessionList{ids: map[string]*fact{
+		"mine":  {ID: "mine", Prompt: "Fix the build", Place: &place{}, S: &prosav1.Session{Id: "mine"}},
+		"usage": {ID: "usage", Prompt: "", S: &prosav1.Session{Id: "usage", FiguresOnly: true}},
+	}}
+	v := &storageView{l: en, held: held}
+	require.Equal(t, "Fix the build", v.file(&prosav1.StorageProblem{SessionId: "mine", Kind: "missing"}).Title)
+	for _, id := range []string{"usage", "elsewhere"} {
+		one := v.file(&prosav1.StorageProblem{SessionId: id, Kind: "missing"})
+		require.Equal(t, "A session of somebody else", one.Title)
+		require.Empty(t, one.URL)
+	}
 }

@@ -1,0 +1,28 @@
+{{define "setting"}}
+<header class="head">
+  <a class="settings-up link-btn" href="/settings/teams">{{template "i-left"}}{{t "Teams"}}</a>
+  <div class="head-line"><h1 class="thing">{{avatar "team" .Team.Name}}<span>{{.Team.Name}}</span></h1>
+    <div class="head-action btn-row">{{if .CanAdd}}<a class="btn btn-primary" href="/settings/teams/{{.Team.Id}}/add" data-dialog>{{template "i-plus"}}{{t "Add people"}}</a>{{end}}{{template "row-menu" .Menu}}</div>
+  </div>
+</header>
+<div class="team">
+  <section class="sheet things">
+    {{template "sheet-head" (list (t "Members"))}}
+    {{if .People}}<table>
+      <thead class="sr-only"><tr><th>{{t "Person"}}</th><th>{{t "Actions"}}</th></tr></thead>
+      <tbody>{{range .People}}<tr><th scope="row">{{template "thing" .Row}}</th><td class="things-end">{{template "row-menu" .Menu}}</td></tr>{{end}}</tbody>
+    </table>{{else}}<p class="empty">{{t "Nobody is in this team yet."}}</p>{{end}}
+    {{with .Former}}<p class="note">{{t "Left, with their sessions still in this team: {names}" "names" .}}</p>{{end}}
+  </section>
+  <section class="sheet">
+    {{template "sheet-head" (list (t "Access"))}}
+    {{template "access-said" .Said}}
+    <table class="cross" id="access">
+      <thead><tr><th><span class="sr-only">{{t "Team"}}</span></th><th scope="col">{{t "{team} sees // above a list of teams" "team" .Team.Name}}</th><th scope="col">{{t "Sees {team} // above a list of teams" "team" .Team.Name}}</th></tr></thead>
+      <tbody>{{range .Cross}}<tr><th scope="row">{{template "thing" .Row}}</th>{{range .Cells}}<td{{if .Wide}} colspan="2"{{end}}>{{template "level-cell" .}}</td>{{end}}</tr>{{end}}</tbody>
+    </table>
+    {{template "level-legend"}}
+  </section>
+</div>
+{{if .Manages}}{{template "set-access" (list .CSRF .Team.Id)}}{{end}}
+{{end}}

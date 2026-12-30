@@ -1,0 +1,5 @@
+{{define "task"}}
+<h1>{{t "This link does not work any more"}}</h1>
+<p>{{t "Someone has used the invitation or cancelled it. Ask the person who sent it for a new one."}}</p>
+<div class="door-actions">{{if .Me.Email}}<a class="btn btn-primary btn-large" href="/">{{t "Go to Home"}}</a>{{else}}<a class="btn btn-primary btn-large" href="/login">{{t "Sign in"}}</a>{{end}}</div>
+{{end}}

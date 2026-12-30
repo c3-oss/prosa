@@ -53,7 +53,7 @@ func (p *Panel) showStorage(w http.ResponseWriter, r *http.Request, wrong troubl
 	p.storagePage(w, r, "storage", func(v *storageView) map[string]any {
 		if len(v.now.Problems)+len(v.now.Losses) > 0 {
 			v.names = p.deviceNames(r)
-			held, err := p.index.soon(r.Context(), indexFrom)
+			held, err := p.memory(r.Context()).index.soon(r.Context(), indexFrom)
 			if err != nil {
 				slog.Warn("storage page without sessions", "err", err)
 			}

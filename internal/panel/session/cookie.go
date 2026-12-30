@@ -23,13 +23,14 @@ const (
 	DefaultTTL = 30 * 24 * time.Hour
 )
 
-// Session is the payload we sign into the cookie. Email is the
-// verified owner email; everything else is derived.
+// Session is the payload we sign into the cookie. Email is a verified
+// address, and Organization the ID of the one they are in.
 type Session struct {
-	Email     string    `json:"email"`
-	IssuedAt  time.Time `json:"iat"`
-	ExpiresAt time.Time `json:"exp"`
-	CSRF      string    `json:"csrf"`
+	Email        string    `json:"email"`
+	Organization string    `json:"org,omitempty"`
+	IssuedAt     time.Time `json:"iat"`
+	ExpiresAt    time.Time `json:"exp"`
+	CSRF         string    `json:"csrf"`
 }
 
 // Manager produces and validates cookies. Construct once with the
@@ -49,18 +50,20 @@ func NewManager(hexKey string, secure bool) *Manager {
 	return &Manager{key: key, secure: secure}
 }
 
-// Issue mints a fresh signed cookie for email and writes it to w.
-func (m *Manager) Issue(w http.ResponseWriter, email string) error {
+// Issue mints a fresh signed cookie and writes it to w. Its CSRF token is new,
+// so forms of the one before stop working.
+func (m *Manager) Issue(w http.ResponseWriter, email, organization string) error {
 	now := time.Now().UTC()
 	csrf, err := newCSRFToken()
 	if err != nil {
 		return err
 	}
 	s := Session{
-		Email:     email,
-		IssuedAt:  now,
-		ExpiresAt: now.Add(DefaultTTL),
-		CSRF:      csrf,
+		Email:        email,
+		Organization: organization,
+		IssuedAt:     now,
+		ExpiresAt:    now.Add(DefaultTTL),
+		CSRF:         csrf,
 	}
 	val, err := m.encode(s)
 	if err != nil {

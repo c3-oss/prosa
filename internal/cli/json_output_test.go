@@ -205,7 +205,7 @@ func TestRecordsJSONGolden(t *testing.T) {
 			Type: "session", Phase: "local", Agent: "codex", SessionID: "s1", Status: "error", Push: "failed", Err: "why",
 		},
 		`{"type":"summary","imported":0,"skipped":0,"errors":0,"push_sent":0,"push_skipped":0,"push_errors":0,"catchup_sent":0,` +
-			`"catchup_skipped":0,"catchup_errors":0,"prunable_sessions":0,"prunable_bytes":0}`: syncJSONSummary{Type: "summary"},
+			`"catchup_skipped":0,"catchup_errors":0,"elsewhere":0,"prunable_sessions":0,"prunable_bytes":0}`: syncJSONSummary{Type: "summary"},
 		`{"type":"session","session_id":"s1","agent":"codex","status":"pruned","reclaimed_bytes":42,"err":"why"}`: pruneJSONRecord{
 			Type: "session", SessionID: "s1", Agent: "codex", Status: "pruned", ReclaimedBytes: 42, Err: "why",
 		},

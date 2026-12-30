@@ -1,0 +1,19 @@
+{{define "setting"}}
+<header class="head">
+  <a class="settings-up link-btn" href="/settings/members">{{template "i-left"}}{{t "Members"}}</a>
+  <h1>{{t "Former members"}}</h1>
+  <p class="head-note">{{t "Their sessions stay, for those who could see them."}}</p>
+</header>
+<div class="sheet things">
+  <table>
+    <thead><tr><th>{{t "Person"}}</th><th>{{t "Teams"}}</th>{{if .Manages}}<th>{{t "Sessions"}}</th>{{end}}<th>{{t "Left // an organization"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>
+      {{range .People}}<tr>
+        <th scope="row">{{template "thing" .Row}}</th>
+        <td>{{.Teams}}</td>{{if $.Manages}}<td data-name="{{t "Sessions"}}">{{.Sessions}}</td>{{end}}<td data-name="{{t "Left // an organization"}}">{{.Joined}}</td>
+        <td class="things-end">{{template "row-menu" .Menu}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

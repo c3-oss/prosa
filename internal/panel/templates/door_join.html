@@ -1,0 +1,22 @@
+{{define "task"}}
+{{template "door-refused" .Refused}}
+<div class="door-title">{{avatar "org" .Name "is-large"}}<h1>{{t "Join {organization}" "organization" .Name}}</h1></div>
+<p>{{if .Teams}}{{t "{name} invited you as {role}, in {teams}." "name" .By "role" .Role "teams" .Teams}}{{else}}{{t "{name} invited you as {role}." "name" .By "role" .Role}}{{end}}</p>
+<section class="door-sees">
+  <h2>{{t "Who will see your sessions"}}</h2>
+  {{if or .Readers .Counters}}
+  <ul>
+    {{with .Readers}}<li><span>{{.}}</span><b>{{t "Full sessions"}}</b></li>{{end}}
+    {{with .Counters}}<li><span>{{.}}</span><b>{{t "Usage only"}}</b></li>{{end}}
+  </ul>
+  {{if .Counters}}<p class="note">{{t "Usage is when, how long, agent, model, project and cost."}} {{t "You can make any session private."}}</p>{{else}}<p class="note">{{t "You can make any session private."}}</p>{{end}}
+  {{else}}<p>{{t "Nobody but you."}}</p>{{end}}
+</section>
+<form class="door-actions" method="post" action="/join/answer">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="terms" value="{{.Terms}}">{{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+  <button class="btn btn-primary btn-large" type="submit" name="answer" value="yes">{{t "Join {organization}" "organization" .Name}}</button>
+  <button class="btn btn-quiet btn-large" type="submit" name="answer" value="no">{{t "Decline"}}</button>
+</form>
+{{range .Others}}<p class="note">{{rich "You also have an [invitation to {organization}]({url})." "organization" .Label "url" .URL}}</p>{{end}}
+<p class="note">{{if .Homeless}}{{rich "Or [make an organization of your own]({url}). The invitation waits." "url" .Own}}{{else}}{{rich "[Not now]({url}). The invitation waits." "url" "/"}}{{end}}</p>
+{{end}}

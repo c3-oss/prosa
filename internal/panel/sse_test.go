@@ -56,8 +56,7 @@ func TestHandleSSESetsAlignedHeaders(t *testing.T) {
 	p.cfg.ServerURL = upstream.URL
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx)
-	req.Header.Set("Last-Event-ID", "42")
+	req := httptest.NewRequest(http.MethodGet, "/events?after=42", nil).WithContext(ctx) // a page that the browser kept
 	rec := httptest.NewRecorder()
 	sw := &signalWriter{ResponseWriter: rec, wrote: make(chan struct{})}
 

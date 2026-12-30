@@ -1,0 +1,10 @@
+{{define "task"}}
+<h1>{{t "This invitation is for someone else"}}</h1>
+<p>{{rich "It is for *{email}*, and you are signed in as *{you}*." "email" .Invitation.Email "you" .Me.Email}}</p>
+<p class="note">{{t "If that address is yours too, add it to your GitHub account, confirm it there and sign in again."}}</p>
+<div class="door-actions">
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Again}}">
+    <button class="btn btn-primary btn-large" type="submit">{{t "Use another account"}}</button></form>
+  <a class="btn btn-quiet btn-large" href="/">{{t "Go to Home"}}</a>
+</div>
+{{end}}

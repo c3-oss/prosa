@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -23,10 +22,7 @@ func NewAppTokensHandler(svc *auth.Service) *AppTokensHandler {
 }
 
 func (h *AppTokensHandler) Create(ctx context.Context, req *connect.Request[prosav1.AppTokensServiceCreateRequest]) (*connect.Response[prosav1.AppTokensServiceCreateResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
-	tok, secret, err := h.Svc.CreateAppToken(ctx, req.Msg.Name)
+	tok, secret, err := h.Svc.CreateAppToken(ctx, auth.CallerFrom(ctx), req.Msg.Name)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -37,10 +33,7 @@ func (h *AppTokensHandler) Create(ctx context.Context, req *connect.Request[pros
 }
 
 func (h *AppTokensHandler) List(ctx context.Context, _ *connect.Request[prosav1.AppTokensServiceListRequest]) (*connect.Response[prosav1.AppTokensServiceListResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
-	tokens, err := h.Svc.ListAppTokens(ctx)
+	tokens, err := h.Svc.ListAppTokens(ctx, auth.CallerFrom(ctx))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -52,13 +45,10 @@ func (h *AppTokensHandler) List(ctx context.Context, _ *connect.Request[prosav1.
 }
 
 func (h *AppTokensHandler) Revoke(ctx context.Context, req *connect.Request[prosav1.AppTokensServiceRevokeRequest]) (*connect.Response[prosav1.AppTokensServiceRevokeResponse], error) {
-	if !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner context required"))
-	}
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
-	if err := h.Svc.RevokeAppToken(ctx, req.Msg.Id); err != nil {
+	if err := h.Svc.RevokeAppToken(ctx, auth.CallerFrom(ctx), req.Msg.Id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&prosav1.AppTokensServiceRevokeResponse{}), nil

@@ -21,6 +21,7 @@ type syncCounts struct {
 	localTotal, remoteTotal              int
 	denoiseCleaned                       int
 	prunableCount                        int
+	elsewhere                            int
 	prunableBytes                        int64
 	pushEnabled                          bool
 	remoteUnavailable                    bool
@@ -86,7 +87,7 @@ func (sc *syncCounts) recordPush(outcome pushOutcome, err error) {
 	switch outcome {
 	case pushImported:
 		sc.pushImp++
-	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedOutdated:
+	case pushAlreadyHashed, pushSkippedNoUsage, pushSkippedPruned, pushSkippedElsewhere, pushSkippedOutdated:
 		sc.pushSkip++
 	case pushFailed:
 		sc.pushErr++
@@ -151,6 +152,9 @@ func (sc *syncCounts) printSummary() {
 	if sc.prunableCount > 0 {
 		fmt.Fprintf(os.Stderr, "Prune:    %s\n", sc.prunableText())
 	}
+	if sc.elsewhere > 0 {
+		fmt.Fprintf(os.Stderr, "Kept:     %s\n", sc.elsewhereText())
+	}
 	if sc.remoteUnavailable {
 		fmt.Fprintf(os.Stderr, "Remote:   %s\n", sc.remoteUnavailableText())
 	}
@@ -201,6 +205,14 @@ func (sc *syncCounts) printSummaryTTY() {
 			render.StyleMuted.Render(sc.prunableText()),
 		)
 	}
+	if sc.elsewhere > 0 {
+		fmt.Fprintf(
+			os.Stderr, "%s %s %s\n",
+			render.StyleRail.Render("│"),
+			render.StyleMuted.Render(padSummaryLabel("Kept")),
+			render.StyleMuted.Render(sc.elsewhereText()),
+		)
+	}
 	if sc.remoteUnavailable {
 		fmt.Fprintf(
 			os.Stderr, "%s %s %s\n",
@@ -241,6 +253,13 @@ func (sc *syncCounts) prunableText() string {
 	}
 	return fmt.Sprintf("%d %s (%s) already on the server — run `prosa prune` to reclaim disk",
 		sc.prunableCount, noun, humanBytes(sc.prunableBytes))
+}
+
+func (sc *syncCounts) elsewhereText() string {
+	if sc.elsewhere == 1 {
+		return "1 session is on the server under another login, and stays there"
+	}
+	return fmt.Sprintf("%d sessions are on the server under another login, and stay there", sc.elsewhere)
 }
 
 func (sc *syncCounts) legacySummaryText() string {

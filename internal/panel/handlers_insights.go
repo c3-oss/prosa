@@ -127,6 +127,7 @@ type insightsScope struct {
 	before  *tally
 	fam     *families
 	held    *sessionList
+	viewer  *viewer
 	carry   func(path string, set ...string) string // path with this page's window and filters
 	pick    func(since, until time.Time) []*fact    // the filters over another window
 }
@@ -155,8 +156,8 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		loadFrom = win.prevSince
 	}
 	sel := pickFilters(q)
-	s := &insightsScope{l: l, insightsWindow: win}
-	s.held, err = p.index.Read(r.Context(), loadFrom)
+	s := &insightsScope{l: viewerFrom(r.Context()).voice(l), insightsWindow: win}
+	s.held, err = p.memory(r.Context()).index.Read(r.Context(), loadFrom)
 	if err == nil {
 		err = p.loadReports(r.Context(), s.reports.specs(sel, win, slug))
 	}
@@ -207,7 +208,7 @@ func (p *Panel) handleInsights(w http.ResponseWriter, r *http.Request) {
 		data["View"] = s.view(slug)
 	}
 	p.render(w, r, "insights", data)
-	if p.reports != nil && slug == topicSummary && len(s.facts) > 0 {
+	if p.memory(r.Context()).reports != nil && slug == topicSummary && len(s.facts) > 0 {
 		go p.warmInsights(context.WithoutCancel(r.Context()), sel, last)
 	}
 }

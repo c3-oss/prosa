@@ -2,7 +2,8 @@
 
 `internal/server/rawstore` keeps the raw file of every session as the agent wrote
 it. This page explains the design. How an owner sets it up is in
-[`../self-hosting.md`](../self-hosting.md#where-the-raw-files-go).
+[`../self-hosting.md`](../self-hosting.md#where-the-raw-files-go). It holds the files of
+every organization, so all of it is for the [owner of the server](access.md#the-server-itself) alone.
 
 Two rules come before everything else:
 
@@ -212,8 +213,9 @@ it follows the job. When that process dies, the next one goes on 15 seconds late
 2. writes it under a new key, reads it back and compares again,
 3. changes the row if it still names the old file, and notes the old copy in
    `storage_copies`,
-4. removes the old copy, if that was asked. One that could not be removed is counted in
-   `kept_files` and stays for Clean.
+4. removes the old copy, if that was asked, by way of the [list](#files-to-remove). One
+   that its place did not let go is counted in `kept_files`, and the server tries it again.
+   One in a place that takes no changes now stays for Clean.
 
 A move is over when no file is left elsewhere but the ones that it could not read in its last
 pass. A file that a repair or a push put elsewhere meanwhile gets another pass.
@@ -241,8 +243,9 @@ another server may know it.
 
 A file that is missing or damaged, or that cannot be read, is repaired from an old copy when
 a good one is left. Its bytes are stored under a new key where new files go, and read back.
-The old copy itself is never used again, because a removal of it whose answer was lost may
-still arrive. A move that begins in between makes the repair start over, so that no file lands
+The session never gets the old copy itself, because a removal of it whose answer was lost may
+still arrive, and a file that is to be removed repairs nothing. A damaged file goes on the list, and one that cannot
+be read becomes an old copy. A move that begins in between makes the repair start over, so that no file lands
 behind it. When there is no good copy, or it cannot be stored, the file goes into
 `storage_problems`, and `sync_state.last_hash` of its session is emptied. From then on the
 manifest no longer confirms the file: `prosa prune` keeps the device's copy, and the next
@@ -283,8 +286,9 @@ where it is, and the session says that its original is lost.
 first, because this may be the last good copy, and looks again when the session gets another
 file meanwhile. When it begins, it writes its `job_id` on the copies that are there, and goes
 over those. A copy that prosa did not write, or whose
-place is not set up, is counted in `kept_files`, stays, and can still repair a file. One that
-its place refuses to delete is counted there too, after a few tries.
+place is not set up or takes no changes, is counted in `kept_files`, stays, and can still repair
+a file. Any other goes on the list. One that its place refuses to delete after a few tries is
+counted there too, and the server goes on trying.
 
 Trouble with a place says nothing about its files, so a job waits until the place is
 back, also when a connection ends in the middle of a file. When the place answers and one
@@ -292,17 +296,47 @@ file still cannot be read, such as on a bad part of a disk, the job tries it aga
 15 seconds, or once when a right is missing. Then it notes the file and goes on. Any other
 error is tried three times and then pauses the job, and so does a panic. The server goes on.
 
+## Files to remove
+
+`raw_removals` lists the files that no session has any more, and the server removes them
+by itself (`Removals`). Whatever takes the name of a file away puts it there in the same
+transaction: a push that replaces the file of a session, deleting sessions, with their old
+copies, a repair of a damaged file, and the removal of an old copy. The request then removes
+files for two seconds, and the server goes on with the rest.
+
+- A push and a job list a new file before they write it, for a day ahead. The transaction that
+  gives it to its session takes it off.
+- The server counts a try before it removes a file, and only a file without a try is taken off
+  the list again. So one row decides between the two: the session has its file, or the
+  push is refused and the device sends it again.
+- Every file is tried on its own. One that fails waits a minute, then two, then
+  four, up to six hours, and is in the way of no other.
+- A file in a place that is read only, away or not set up waits for it, and that counts as
+  no try. The log says how many there are. One that prosa did not write is left to the owner.
+- A file leaves the list only when its place says that it is gone.
+
 ## Locks
 
-Postgres advisory locks keep pushes, jobs and servers out of each other's way:
+Postgres advisory locks keep pushes, jobs, changes to an organization and servers out of
+each other's way. A number has one meaning:
 
 | Lock | Held by | For |
 | --- | --- | --- |
-| `hashtext(session)` | push, move, repair, removal | one change of `raw_uri` at a time; also asked when a commit got no answer |
-| `(2, 0)` shared | a push while it commits | the current place stays while it does. If it changed during the upload, the push stores its file again |
-| `(2, 0)` | choosing a place, starting a move | waits for those pushes, so a move sees their files |
-| `(3, 0)` | giving a place its ID | two servers that start together agree on one |
-| `(4, 0)` | applying a migration | of two servers that start together, one applies it and the other goes on |
+| `hashtext(session)` | push, move, repair, removal of an old copy | one change of `raw_uri` at a time; also asked when a commit got no answer |
+| `(1, family)` | push | the subagents of one session are saved one after the other |
+| `(2, fingerprint)` | finishing a login | a computer that logs in twice at once stays one device |
+| `(3, 0)` | the first sign-in of a person | two at once make one person |
+| `(4, person)` | a push while it commits, marking sessions as private, deleting an organization | a subagent finds out that the one above it is private, and nobody ends up without an organization |
+| `(5, organization)` shared | whatever saves a session or gives out a token | nobody who was removed lands anything |
+| `(5, organization)` | a change to an organization | what it is compared with stays as it was read |
+| `(6, person)` | naming or making an organization | nobody has two with one name |
+| `(7, 0)` shared | a push while it commits | the current place stays while it does. If it changed during the upload, the push stores its file again |
+| `(7, 0)` | choosing a place, starting a move | waits for those pushes, so a move sees their files |
+| `(8, 0)` | giving a place its ID | two servers that start together agree on one |
+| `(9, 0)` | applying a migration | of two servers that start together, one applies it and the other goes on |
+
+Deleting sessions locks their rows instead, since a lock for each would fill the lock table. A
+push, a move and a repair change that row, so they wait too.
 
 ## Tables
 
@@ -314,11 +348,13 @@ Postgres advisory locks keep pushes, jobs and servers out of each other's way:
 | `storage_routine` | How often a check begins by itself, and what it reads |
 | `storage_problems` | Sessions whose file is missing, damaged, unreadable or out of reach, when their device heard of it, and when the owner accepted the loss |
 | `storage_copies` | Files that no session names anymore, from moves, repairs and pushes. `apart` marks what another device had sent |
+| `raw_removals` | [Files to remove](#files-to-remove). It is from migration `0030` |
 | `storage_blobs` | The files themselves, for the `postgres` place |
 
 Going back to the version before these tables is refused while any file is where that
 version cannot read it: in Postgres, packed, outside one bucket of one S3 service, or in
-a place that got another address. Move the files to the bucket of `PROSA_S3_*` first.
+a place that got another address. Move the files to the bucket of `PROSA_S3_*` first. The same
+goes for the files on the list, which has to be empty of them.
 `storage_places` stays when the other tables go, so the next upgrade knows the mark that
 is in the bucket.
 
@@ -336,8 +372,6 @@ the size of the files give.
 
 ## Not here
 
-- Files that no session names and no table knows, from a server that died between
-  writing a file and its row, or never heard how the commit of that row ended. They take room and do no harm.
 - Rules that move files by age, or a place for each project.
 
 ## Adding a backend

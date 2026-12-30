@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/c3-oss/prosa/internal/server/auth"
 )
 
 const (
@@ -250,4 +252,23 @@ func (f *sessionFeed) changed(ctx context.Context, since, until, after string) (
 	}
 	err = f.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&now)
 	return nil, now, err
+}
+
+// readable keeps the sessions that the caller may read, or only their own.
+func (f *sessionFeed) readable(ctx context.Context, caller auth.Caller, mine bool, sessions []string) ([]string, error) {
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), feedTimeout)
+	defer cancel()
+	var people []string
+	if mine {
+		people = []string{caller.Person}
+	}
+	var out []string
+	err := readAtOnce(auth.WithCaller(ctx, caller), f.pool, people, func(db auth.Reader) (err error) {
+		out, err = collect(ctx, db, pgx.RowTo[string], `SELECT id FROM sessions WHERE id = ANY($1) AND readable ORDER BY id`, sessions)
+		return err
+	})
+	return out, err
 }

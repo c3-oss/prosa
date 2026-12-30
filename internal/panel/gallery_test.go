@@ -188,8 +188,10 @@ func TestExamplesSayWhatThePanelSays(t *testing.T) {
 
 func galleryPanel(t *testing.T, devLogin string) (*Panel, *http.Cookie) {
 	t.Helper()
+	server := httptest.NewServer(http.NotFoundHandler()) // one without organizations
+	t.Cleanup(server.Close)
 	p, err := New(Config{
-		ServerURL: "http://127.0.0.1:1", AdminToken: "secret", CookieKey: strings.Repeat("0123456789abcdef", 4),
+		ServerURL: server.URL, AdminToken: "secret", CookieKey: strings.Repeat("0123456789abcdef", 4),
 		OwnerEmails: []string{"a@example.com"}, ListenAddr: ":0", PublicBaseURL: "http://panel.test", DevLoginEmail: devLogin,
 	})
 	require.NoError(t, err)

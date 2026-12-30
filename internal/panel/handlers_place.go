@@ -49,7 +49,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if compare {
 		loadFrom = since.Add(-until.Sub(since))
 	}
-	held, err := p.index.Read(r.Context(), loadFrom.Add(-openCutoff))
+	held, err := p.memory(r.Context()).index.Read(r.Context(), loadFrom.Add(-openCutoff))
 	if err != nil {
 		slog.Error("place session index failed", "slug", slug, "err", err)
 		p.unavailable(w, r, err)
@@ -130,6 +130,15 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 			toolsNote = l.T("The tool report did not load. Reload the page to try again.")
 		}
 	}
+	if toolsNote == "" {
+		toolsNote = notShown(l, facts, noToolCalls)
+		if len(tools) > 0 {
+			toolsNote = ""
+			if unread(facts) > 0 {
+				toolsNote = l.T("Of the sessions you can read.")
+			}
+		}
+	}
 	sessionsQuery := cloneValues(carry)
 	sessionsQuery.Set("place", slug)
 	agents, _ := countBy(l, facts, 8, func(f *fact) string { return f.Agent }, func(k string) barRow {
@@ -145,6 +154,10 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		return barRow{Name: k, URL: withQuery("/sessions", sessionsQuery, "profile", k)}
 	})
 
+	alone := allWith(l, agents, models, profiles, devices)
+	if unread(facts) > 0 { // their profile and device are not known
+		alone = allWith(l, agents, models, nil, nil)
+	}
 	active := buildDashboardActiveFilters(l, stripQuery(q, "project"), placeURL(slug), last, defaultLast, sel.Agents, nil, sel.Devices, sel.Profiles)
 	menus := p.menus(r, sel, factFilter{Since: since, Until: until}.pick(all).where(inside).every(), machines)
 	menus = append(menus[:1], menus[2:]...)
@@ -164,7 +177,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"RegionURL":   opts.RegionURL(here.Region),
 		"RepoIcon":    providerIcon(here.Provider),
 		"Figures":     placeFigures(l, sum, prev.sum(), total, compare),
-		"Standing":    placeStanding(l, rank, len(ranked), here.Slug == slug),
+		"Standing":    placeStanding(viewerFrom(r.Context()).voice(l), rank, len(ranked), here.Slug == slug),
 		"LastSeen":    lastSeen,
 		"LastSeenRel": relativeTime(l, lastSeen),
 		"Known":       known,
@@ -173,7 +186,7 @@ func (p *Panel) handlePlace(w http.ResponseWriter, r *http.Request) {
 		"Days":        buildPlaceDays(l, facts, held.up, sessionsQuery),
 		"DayLimit":    placeDays,
 		"SessionsURL": withQuery("/sessions", sessionsQuery),
-		"Alone":       allWith(l, agents, models, profiles, devices),
+		"Alone":       alone,
 		"Agents":      agents,
 		"Models":      models, "ModelCount": modelCount,
 		"Tools": tools, "ToolsNote": toolsNote,

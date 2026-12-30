@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -474,7 +475,7 @@ func (b *breaking) Seek(offset int64, whence int) (int64, error) {
 	return at, err
 }
 
-// testPool is a schema of its own with the tables that storage needs.
+// testPool is a schema of its own, where all sessions are of one person.
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	at := os.Getenv("PROSA_TEST_PG_URL")
@@ -497,12 +498,16 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		_, _ = admin.Exec(context.Background(), `DROP SCHEMA `+schema+` CASCADE`)
 		admin.Close()
 	})
-	for _, name := range []string{"0001_init.up.sql", "0050_storage.up.sql", "0051_copies_apart.up.sql"} {
+	ups, err := fs.Glob(migrations.FS, "*.up.sql")
+	require.NoError(t, err)
+	for _, name := range ups {
 		sql, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = pool.Exec(t.Context(), string(sql))
-		require.NoError(t, err)
+		require.NoError(t, err, name)
 	}
+	_, err = pool.Exec(t.Context(), `ALTER TABLE sessions ALTER organization_id SET DEFAULT 'org-1', ALTER person_id SET DEFAULT 'person-1'`)
+	require.NoError(t, err)
 	return pool
 }
 

@@ -146,6 +146,9 @@ func messages(t *testing.T) []message {
 			return true
 		})
 	})
+	for _, text := range refusals(t) {
+		add("T", text, "refused by the server")
+	}
 	eachTemplate(t, func(name string, tree *parse.Tree) {
 		eachCommand(tree.Root, func(cmd *parse.CommandNode) {
 			fun, ok := cmd.Args[0].(*parse.IdentifierNode)
@@ -165,6 +168,64 @@ func messages(t *testing.T) []message {
 		out = append(out, message{text: text, where: "scripts", forms: strings.Contains(text, "|")})
 	}
 	return out
+}
+
+// refusals are what the server says to a person who may not do something, or did
+// it wrong. The panel says it in their language.
+func refusals(t *testing.T) []string {
+	t.Helper()
+	names, err := filepath.Glob("../server/handlers/*.go")
+	require.NoError(t, err)
+	var out []string
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, name, nil, 0)
+		require.NoError(t, err)
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			fun, ok := call.Fun.(*ast.Ident)
+			if !ok || fun.Name != "refuse" && fun.Name != "givenName" {
+				return true
+			}
+			lit, ok := call.Args[1].(*ast.BasicLit)
+			if !ok { // givenName passes on what it was given
+				require.Equal(t, "ask", call.Args[1].(*ast.Ident).Name, set.Position(call.Pos()))
+				return true
+			}
+			text, err := strconv.Unquote(lit.Value)
+			require.NoError(t, err)
+			out = append(out, text)
+			return true
+		})
+	}
+	require.Contains(t, out, "Type your name.")
+	require.Contains(t, out, "This team is gone.")
+	return out
+}
+
+// A page about others says nothing of "your sessions".
+func TestPagesAboutOthersHaveTheirOwnWords(t *testing.T) {
+	t.Parallel()
+	mine := regexp.MustCompile(`\b([Yy]our\*? (sessions|tokens|spend|busiest)|you worked|by you)\b`)
+	used := map[string]bool{}
+	for _, m := range messages(t) {
+		used[m.text] = true
+		file, _, _ := strings.Cut(m.where, ":")
+		if slices.Contains([]string{"measures.go", "insights_wording.go", "handlers_projects.go", "handlers_place.go"}, file) && mine.MatchString(i18n.Plain(m.text)) {
+			require.Contains(t, ofOthers, m.text, m.where)
+		}
+	}
+	for text, others := range ofOthers {
+		require.True(t, used[text], "no page says %q anymore", text)
+		require.Equal(t, placeholders(text), placeholders(others))
+		require.NotRegexp(t, mine, i18n.Plain(others))
+	}
 }
 
 var (
@@ -355,7 +416,7 @@ func reads(text string) bool {
 }
 
 // Names that are the same in every language.
-var sameEverywhere = []string{"prosa", "SHA-256", "ID", "default"}
+var sameEverywhere = []string{"prosa", "SHA-256", "ID", "default", "ana@example.com"}
 
 var (
 	visibleAttrs = regexp.MustCompile(`\s(?:title|aria-label|aria-description|aria-valuetext|aria-roledescription|placeholder|alt|label|data-confirm|data-tip|data-short|data-unit|data-label)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)`)
@@ -564,6 +625,7 @@ var sameInCode = []string{
 	"Escape", "Enter", "Arrow", "AltGraph", "pop failure", "btn btn-primary", "btn btn-quiet", "btn btn-quiet btn-icon", "btn btn-danger", "btn show-more", "pop ask", "pop form-dialog", "notice is-bad", "avatar is-", "pop menu-pop day-pop", "T00:00:00Z", "n project-last",
 	// drawings, logs and the event stream
 	"Content-Language", "grid-area:%d/%d/auto/span %d", "C%s %s %s %s", "M%s %sH%sV%sH%sZ", "A%s %s 0 0 0", "M%s %sH%sV%s%s%s %sH%s%s%s %sZ",
+	"%q %q %q", "device device_name device_id", "prosa setup --server", "prosa login --server", "brew install c3-oss/prosa/prosa",
 	"%q %s %s %t %q %q %q %q %q %q %q", "retry: 10000", "SQLite format 3\x00",
 	// models, agents and themes
 	"GPT-", "Gemini", "OpenCode", "Atlas", "Nord", "Solarized Dark", "Solarized Light", "Dracula", "Gruvbox",

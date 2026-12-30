@@ -170,6 +170,9 @@ func newDayEntry(day time.Time, sel selection, o dayOptions) dayEntry {
 			}
 			if dp.Works = works; rest > 0 {
 				dp.More = l.N(rest, "{n} more session|{n} more sessions")
+				if len(works) == 0 {
+					dp.More = l.N(rest, "{n} session|{n} sessions")
+				}
 			}
 			if ps.Sessions == 0 {
 				dp.More = l.T("Started earlier that day")
@@ -219,7 +222,7 @@ type dayPick struct {
 
 func dayFormFields(q url.Values) []hiddenField {
 	var out []hiddenField
-	for _, key := range []string{"view", "last", "by", "agent", "project", "profile", "device"} {
+	for _, key := range []string{"view", "who", "last", "by", "agent", "project", "profile", "device"} {
 		for _, v := range q[key] {
 			out = append(out, hiddenField{key, v})
 		}

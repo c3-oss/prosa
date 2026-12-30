@@ -228,7 +228,7 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 	for at := range 7 {
 		for back := at + 1; back < 8; back++ {
 			d.between(at, back)
-			uri, _, err := d.place.put(t.Context(), "", fmt.Sprintf("dev/%d-%d", at, back), strings.NewReader("body"), 4, "")
+			uri, _, err := d.place.put(t.Context(), "", fmt.Sprintf("dev/%d-%d", at, back), strings.NewReader("body"), 4, "", unlisted)
 			other := d.settle()
 			require.Zero(t, inside(t, other), "%d %d", at, back)
 			if err != nil {
@@ -245,7 +245,7 @@ func TestADiskSwappedDuringAWrite(t *testing.T) {
 func TestADiskSwappedDuringARemoval(t *testing.T) {
 	t.Parallel()
 	d := newDisks(t)
-	uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "")
+	uri, _, err := d.place.put(t.Context(), "", "dev/k", strings.NewReader("body"), 4, "", unlisted)
 	require.NoError(t, err)
 	key := strings.TrimPrefix(uri, d.place.Base())
 	d.copied()
@@ -300,7 +300,7 @@ func TestADiskSwappedBeforeARemoval(t *testing.T) {
 	h := newHouse(t, 0)
 	h.other()
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
-	uri, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	uri, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.NoError(t, err)
 	h.swap()
 	theirs := strings.TrimPrefix(uri, "file://")
@@ -359,7 +359,7 @@ func TestAMarkThatCannotBeReadStays(t *testing.T) {
 			require.Equal(t, Denied, AsProblem(err).Kind)
 			require.ErrorContains(t, err, "the right to list")
 		}
-		_, _, err := p.put(t.Context(), "", "k", strings.NewReader("x"), 1, "")
+		_, _, err := p.put(t.Context(), "", "k", strings.NewReader("x"), 1, "", unlisted)
 		require.Equal(t, Denied, AsProblem(err).Kind)
 		after, err := os.ReadFile(at)
 		require.NoError(t, err)
@@ -399,7 +399,7 @@ func TestTheMarkOfAnotherProsa(t *testing.T) {
 				require.Error(t, err)
 				_, _, err = f.ReadURI(t.Context(), main.Base()+"dev/x", 1, 0, -1)
 				require.Equal(t, Stranger, AsProblem(err).Kind)
-				_, _, err = f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+				_, _, err = f.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 			}
 			require.Equal(t, Stranger, AsProblem(err).Kind)
 			require.Equal(t, before, h.text(`SELECT count(*)::text FROM storage_places`))
@@ -428,7 +428,7 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 		_, _, err = read(t.Context(), h.text(`SELECT raw_uri FROM sessions LIMIT 1`), 1, 0, -1)
 		require.Equal(t, Unmarked, AsProblem(err).Kind)
 	}
-	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 
 	// Put back, they are found again.
@@ -446,7 +446,7 @@ func TestAnUpgradeThatFindsNoFileAsks(t *testing.T) {
 	_, err = h.place(files, "main").Accept(t.Context())
 	require.NoError(t, err)
 	require.False(t, h.held(files, "s000"))
-	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.NoError(t, err)
 	job, err := files.Active(t.Context())
 	require.NoError(t, err)
@@ -495,7 +495,7 @@ func TestAPlaceWithoutItsMarkIsReadOnly(t *testing.T) {
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.False(t, h.held(files, "s000"))
 	require.Error(t, files.Remove(t.Context(), uri))
-	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.Equal(t, 1, inside(t, h.old))
 	require.NoFileExists(t, filepath.Join(h.old, markName))
@@ -533,7 +533,7 @@ func TestAMarkThatChangesStopsTheNextWrite(t *testing.T) {
 	p := h.files.places[0]
 	p.backend = struct{ Backend }{p.backend} // not a disk
 	require.NoError(t, os.WriteFile(filepath.Join(h.old, markName), []byte(`{"id":"somebodyelse"}`), 0o600))
-	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Stranger, AsProblem(err).Kind)
 	require.Zero(t, inside(t, h.old))
 }
@@ -627,7 +627,7 @@ func TestAPlaceWithoutConditionsWaitsForTheOwner(t *testing.T) {
 	check, err := p.Accept(t.Context())
 	require.NoError(t, err)
 	require.Nil(t, check)
-	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.NoError(t, err)
 }
 
@@ -820,11 +820,11 @@ func TestAServerThatDoesNotKnowTheChoice(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(behind.Close)
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
-	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Unset, AsProblem(err).Kind)
 	require.ErrorContains(t, err, h.new)
 	require.NoError(t, behind.Choose(t.Context(), behind.places[0]))
-	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err = behind.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.NoError(t, err)
 }
 
@@ -866,7 +866,7 @@ func TestADiskThatWasReplaced(t *testing.T) {
 	require.NoError(t, os.MkdirAll(h.old, 0o700))
 	files := h.open()
 	main := h.place(files, "main")
-	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+	_, _, err := files.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Unmarked, AsProblem(err).Kind)
 	require.False(t, h.held(files, "s000"))
 	_, err = main.Accept(t.Context())
@@ -896,25 +896,25 @@ func TestOneConnectionIsEnoughToStart(t *testing.T) {
 }
 
 // The answer to a removal was lost, and the next try was refused. The first one can still
-// arrive after a repair.
+// arrive, so no session gets that file again.
 func TestARemovalThatArrivesLateTakesNoRepairedFile(t *testing.T) {
 	h := newHouse(t, 1)
-	old := h.path("s000")
 	h.do(h.files.Move(t.Context(), h.place(h.files, "new"), false))
 	p := h.files.places[0]
-	right := p.backend
+	right, old := p.backend, h.text(`SELECT uri FROM storage_copies`)
 	for _, answer := range []Kind{Unreachable, Denied} {
 		p.backend = answering{right, answer}
-		uri := h.text(`SELECT raw_uri FROM sessions`)
-		_, err := h.files.discard(t.Context(), "s000", h.text(`SELECT uri FROM storage_copies`), uri)
+		free, err := h.files.discard(t.Context(), "s000", old, h.text(`SELECT raw_uri FROM sessions`))
+		require.True(t, free)
 		require.Equal(t, answer, AsProblem(err).Kind)
 	}
 	p.backend = right
+	require.Equal(t, old+" 2", h.text(`SELECT uri || ' ' || tries FROM raw_removals`))
 	h.spoil(h.path("s000"))
 	require.NoError(t, h.files.Choose(t.Context(), p), "the old copy is where new files go")
-	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), ReadAll)).Fixed)
-	require.NoError(t, os.Remove(old))
-	h.requireWhole(h.files)
+	job := h.do(h.files.Check(t.Context(), ReadAll))
+	require.Zero(t, job.Fixed)
+	require.EqualValues(t, 1, job.Failed, "its device is asked for it")
 }
 
 // answering answers a removal with trouble of a kind.
@@ -1037,9 +1037,9 @@ func TestServersThatStartTogetherAgree(t *testing.T) {
 func TestAFileThatChangesIsNotStored(t *testing.T) {
 	h := newHouse(t, 0)
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
-	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("cut sho"), 9, "")
+	_, _, err := h.files.Put(t.Context(), "k", strings.NewReader("cut sho"), 9, "", unlisted)
 	require.ErrorIs(t, err, errOther)
-	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("different"), 9, strings.Repeat("0", 64))
+	_, _, err = h.files.Put(t.Context(), "k", strings.NewReader("different"), 9, strings.Repeat("0", 64), unlisted)
 	require.ErrorIs(t, err, errOther)
 	require.Zero(t, inside(t, h.new))
 	require.Nil(t, h.place(h.files, "new").Health().Problem, "the place is not to blame")
@@ -1210,7 +1210,7 @@ func TestAPlaceThatKeepsEverythingTakesNewFiles(t *testing.T) {
 		require.False(t, p.stuck)
 	}
 	require.Equal(t, 1, inside(t, h.old), "the next test uses the same name")
-	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM storage_copies WHERE starts_with(uri, $1)`, p.Base()+p.ID()+"-"), "clean knows it")
+	require.Equal(t, "1", h.text(`SELECT count(*)::text FROM raw_removals WHERE starts_with(uri, $1)`, p.Base()+p.ID()+"-"), "it goes when it can")
 	steps := p.Test(t.Context())
 	require.Equal(t, Denied, steps[len(steps)-1].Err.Kind)
 	require.NoError(t, h.files.Choose(t.Context(), p), "it takes new files")
@@ -1479,7 +1479,7 @@ func TestAPlaceThatHaltsIsGivenUp(t *testing.T) {
 	require.Len(t, got, 3)
 	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
 	require.NoError(t, rc.Close())
-	_, _, err = h.files.Put(t.Context(), "dev/codex/2026/01/x/y.jsonl", strings.NewReader("x"), 1, "")
+	_, _, err = h.files.Put(t.Context(), "dev/codex/2026/01/x/y.jsonl", strings.NewReader("x"), 1, "", unlisted)
 	require.Equal(t, Unreachable, AsProblem(err).Kind, err)
 	require.Equal(t, Unreachable, AsProblem(h.files.Choose(t.Context(), p)).Kind)
 }
@@ -1790,9 +1790,14 @@ func TestACleanGoesOnWhenACopyCannotBeDeleted(t *testing.T) {
 	require.EqualValues(t, 3, job.Kept)
 	require.Zero(t, job.DoneFiles)
 	require.Equal(t, 3, inside(t, h.old))
-	require.Equal(t, "3", h.text(`SELECT count(*)::text FROM storage_copies`), "the next one tries again")
-	h.spoil(h.path("s001"))
-	require.EqualValues(t, 1, h.do(h.files.Check(t.Context(), ReadAll)).Fixed, "a copy that stays can repair")
+	require.Equal(t, "0 3", h.text(`SELECT (SELECT count(*) FROM storage_copies) || ' ' || (SELECT count(*) FROM raw_removals)`))
+
+	p.backend = p.backend.(keeping).Backend
+	p.look(t.Context())
+	h.exec(`UPDATE raw_removals SET next_at = NOW()`)
+	h.files.removals().Due(t.Context())
+	require.Zero(t, inside(t, h.old), "the server tries again by itself")
+	require.Equal(t, "0", h.text(`SELECT count(*)::text FROM raw_removals`))
 	h.requireWhole(h.files)
 }
 

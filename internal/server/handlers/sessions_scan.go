@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -12,7 +13,18 @@ type scannable interface {
 	Scan(dest ...any) error
 }
 
-func scanSessionRow(r scannable) (*prosav1.Session, error) {
+// sessionColumns are what scanSessionRow reads, from sessions s and
+// session_usage su.
+const sessionColumns = `s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
+	s.started_at, s.last_activity_at, s.first_prompt, s.model,
+	s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
+	s.person_id, s.private, s.readable,
+	su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
+	su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
+
+// scanSessionRow reads sessionColumns, and into more what a query selects after
+// them.
+func scanSessionRow(r scannable, more ...any) (*prosav1.Session, error) {
 	var (
 		s                                                             prosav1.Session
 		projectPath, projectRemote, projectMarker, firstPrompt, model *string
@@ -21,122 +33,54 @@ func scanSessionRow(r scannable) (*prosav1.Session, error) {
 		totalTokens, inputTokens, outputTokens                        *int64
 		cachedTokens, cacheReadTokens, cacheCreationTokens            *int64
 		started, lastAct                                              time.Time
+		readable                                                      bool
 	)
-	if err := r.Scan(
+	if err := r.Scan(slices.Concat([]any{
 		&s.Id, &s.Agent, &s.DeviceId,
 		&projectPath, &projectRemote, &projectMarker,
 		&started, &lastAct,
 		&firstPrompt, &model,
 		&s.RawUri, &s.RawHash, &s.RawSize,
 		&parentSessionID, &s.Profile,
+		&s.PersonId, &s.Private, &readable,
 		&usageSession, &totalTokens, &inputTokens, &outputTokens,
 		&cachedTokens, &cacheReadTokens, &cacheCreationTokens,
-	); err != nil {
+	}, more)...); err != nil {
 		return nil, err
 	}
-	if projectPath != nil {
-		s.ProjectPath = *projectPath
-	}
-	if projectRemote != nil {
-		s.ProjectRemote = *projectRemote
-	}
-	if projectMarker != nil {
-		s.ProjectMarker = *projectMarker
-	}
-	if firstPrompt != nil {
-		s.FirstPrompt = *firstPrompt
-	}
-	if model != nil {
-		s.Model = *model
-	}
-	if parentSessionID != nil {
-		s.ParentSessionId = *parentSessionID
-	}
+	s.FiguresOnly = !readable
+	s.ProjectPath = deref(projectPath)
+	s.ProjectRemote = deref(projectRemote)
+	s.ProjectMarker = deref(projectMarker)
+	s.FirstPrompt = deref(firstPrompt)
+	s.Model = deref(model)
+	s.ParentSessionId = deref(parentSessionID)
 	s.StartedAt = timestamppb.New(started)
 	s.LastActivityAt = timestamppb.New(lastAct)
 	if usageSession != nil {
 		s.Usage = &prosav1.TokenUsage{
-			TotalTokens:         derefInt64(totalTokens),
-			InputTokens:         derefInt64(inputTokens),
-			OutputTokens:        derefInt64(outputTokens),
-			CachedTokens:        derefInt64(cachedTokens),
-			CacheReadTokens:     derefInt64(cacheReadTokens),
-			CacheCreationTokens: derefInt64(cacheCreationTokens),
+			TotalTokens:         deref(totalTokens),
+			InputTokens:         deref(inputTokens),
+			OutputTokens:        deref(outputTokens),
+			CachedTokens:        deref(cachedTokens),
+			CacheReadTokens:     deref(cacheReadTokens),
+			CacheCreationTokens: deref(cacheCreationTokens),
 		}
 	}
 	return &s, nil
 }
 
 func scanSearchHit(r scannable) (*prosav1.SearchHit, error) {
+	hit := &prosav1.SearchHit{MatchField: "turn.content"}
 	var (
-		s                                                             prosav1.Session
-		projectPath, projectRemote, projectMarker, firstPrompt, model *string
-		parentSessionID                                               *string
-		usageSession                                                  *string
-		totalTokens, inputTokens, outputTokens                        *int64
-		cachedTokens, cacheReadTokens, cacheCreationTokens            *int64
-		started, lastAct, turnTS                                      time.Time
-		role, kind, snippet                                           string
-		toolName                                                      *string
-		turnID                                                        int64
-		rank                                                          float64
+		at       time.Time
+		toolName *string
+		err      error
 	)
-	if err := r.Scan(
-		&s.Id, &s.Agent, &s.DeviceId,
-		&projectPath, &projectRemote, &projectMarker,
-		&started, &lastAct,
-		&firstPrompt, &model,
-		&s.RawUri, &s.RawHash, &s.RawSize,
-		&parentSessionID, &s.Profile,
-		&usageSession, &totalTokens, &inputTokens, &outputTokens,
-		&cachedTokens, &cacheReadTokens, &cacheCreationTokens,
-		&turnID, &turnTS, &role, &kind, &toolName,
-		&snippet, &rank,
-	); err != nil {
+	hit.Session, err = scanSessionRow(r, &hit.TurnId, &at, &hit.Role, &hit.Kind, &toolName, &hit.Snippet, &hit.Rank)
+	if err != nil {
 		return nil, err
 	}
-	if parentSessionID != nil {
-		s.ParentSessionId = *parentSessionID
-	}
-	if projectPath != nil {
-		s.ProjectPath = *projectPath
-	}
-	if projectRemote != nil {
-		s.ProjectRemote = *projectRemote
-	}
-	if projectMarker != nil {
-		s.ProjectMarker = *projectMarker
-	}
-	if firstPrompt != nil {
-		s.FirstPrompt = *firstPrompt
-	}
-	if model != nil {
-		s.Model = *model
-	}
-	s.StartedAt = timestamppb.New(started)
-	s.LastActivityAt = timestamppb.New(lastAct)
-	if usageSession != nil {
-		s.Usage = &prosav1.TokenUsage{
-			TotalTokens:         derefInt64(totalTokens),
-			InputTokens:         derefInt64(inputTokens),
-			OutputTokens:        derefInt64(outputTokens),
-			CachedTokens:        derefInt64(cachedTokens),
-			CacheReadTokens:     derefInt64(cacheReadTokens),
-			CacheCreationTokens: derefInt64(cacheCreationTokens),
-		}
-	}
-	hit := &prosav1.SearchHit{
-		Session:    &s,
-		Snippet:    snippet,
-		Role:       role,
-		TurnId:     turnID,
-		TurnTs:     timestamppb.New(turnTS),
-		Kind:       kind,
-		MatchField: "turn.content",
-		Rank:       rank,
-	}
-	if toolName != nil {
-		hit.ToolName = *toolName
-	}
+	hit.TurnTs, hit.ToolName = timestamppb.New(at), deref(toolName)
 	return hit, nil
 }

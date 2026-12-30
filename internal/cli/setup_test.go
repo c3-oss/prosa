@@ -65,11 +65,13 @@ func TestSetupWithoutServerStaysOnThisComputer(t *testing.T) {
 
 func TestSetupUsesTheSavedLogin(t *testing.T) {
 	freshComputer(t)
-	require.NoError(t, rpc.SaveAuth(rpc.AuthFile{Server: "http://prosa.example.com", Token: "made-up"}))
+	server := httptest.NewServer(http.NotFoundHandler()) // an older one, that cannot say whose the login is
+	t.Cleanup(server.Close)
+	require.NoError(t, rpc.SaveAuth(rpc.AuthFile{Server: server.URL, Token: "made-up"}))
 
 	stdout, stderr, err := executeProfilesCommandForTest(t, "setup", "--non-interactive", "--skip-scan")
 	require.NoError(t, err)
-	require.Contains(t, stdout, "step=server\tvalue=http://prosa.example.com\n")
+	require.Contains(t, stdout, "step=server\tvalue="+server.URL+"\n")
 	require.Contains(t, stdout, "step=auth\tstatus=cached\n")
 	require.Empty(t, stderr)
 }

@@ -22,10 +22,6 @@ const (
 // GetRaw streams a byte-range window of the session's raw transcript
 // from wherever it is kept.
 func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosav1.GetRawRequest]) (*connect.Response[prosav1.GetRawResponse], error) {
-	_, isDevice := auth.DeviceFromContext(ctx)
-	if !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
 	if req.Msg.Id == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
 	}
@@ -44,15 +40,14 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 	for {
 		var rawURI string
 		var size int64
-		err := h.Pool.QueryRow(
-			ctx,
-			`SELECT raw_uri, raw_size FROM sessions WHERE id = $1`, req.Msg.Id,
-		).Scan(&rawURI, &size)
+		err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) error {
+			return db.QueryRow(ctx, `SELECT raw_uri, raw_size FROM sessions WHERE id = $1 AND readable`, req.Msg.Id).Scan(&rawURI, &size)
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no session %s", req.Msg.Id))
+			return nil, noSession(req.Msg.Id)
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("lookup session: %w", err))
+			return nil, asConnect(fmt.Errorf("lookup session: %w", err))
 		}
 		out, err := h.readRaw(ctx, rawURI, size, req.Msg.Offset, limit)
 		if errors.Is(err, rawstore.ErrNotFound) && rawURI != gone {
@@ -60,19 +55,25 @@ func (h *SessionsHandler) GetRaw(ctx context.Context, req *connect.Request[prosa
 			continue
 		}
 		if err != nil {
-			return nil, storageError("read the raw file", err)
+			return nil, storageError(auth.CallerFrom(ctx), "read the raw file", err)
 		}
 		return connect.NewResponse(out), nil
 	}
 }
 
 func (h *SessionsHandler) ConfirmRaw(ctx context.Context, req *connect.Request[prosav1.ConfirmRawRequest]) (*connect.Response[prosav1.ConfirmRawResponse], error) {
-	if _, isDevice := auth.DeviceFromContext(ctx); !isDevice && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
+	var theirs bool
+	if err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) error {
+		return db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND readable)`, req.Msg.Id).Scan(&theirs)
+	}); err != nil {
+		return nil, asConnect(fmt.Errorf("lookup session: %w", err))
+	}
+	if !theirs {
+		return connect.NewResponse(&prosav1.ConfirmRawResponse{}), nil
 	}
 	held, err := h.Raw.Confirm(ctx, req.Msg.Id, req.Msg.RawHash)
 	if err != nil {
-		return nil, storageError("read the raw file", err)
+		return nil, storageError(auth.CallerFrom(ctx), "read the raw file", err)
 	}
 	return connect.NewResponse(&prosav1.ConfirmRawResponse{Held: held}), nil
 }

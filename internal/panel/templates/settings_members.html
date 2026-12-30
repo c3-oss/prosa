@@ -1,0 +1,25 @@
+{{define "setting"}}
+<header class="head">
+  <div class="head-line"><h1>{{t "Members"}}</h1>{{if .Manages}}<a class="btn btn-primary head-action" href="/settings/members/invite" data-dialog>{{template "i-plus"}}{{t "Invite people"}}</a>{{end}}</div>
+</header>
+<div class="sheet things">
+  {{if .Find}}<input class="input input-find" type="search" data-find-in="#members tbody" placeholder="{{t "Find a person"}}" aria-label="{{t "Find a person"}}" autocomplete="off">{{end}}
+  <table id="members">
+    <thead><tr><th>{{t "Person"}}</th><th>{{t "Role"}}</th>{{if .HasTeams}}<th>{{t "Teams"}}</th>{{end}}<th>{{t "Joined // an organization"}}</th><th><span class="sr-only">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>
+      {{range .Invited}}<tr data-find="{{.Row.Name}}">
+        <th scope="row">{{template "thing" .Row}}</th>
+        <td>{{.Role}}</td>{{if $.HasTeams}}<td>{{.Teams}}</td>{{end}}<td><span class="tag">{{t "Invited // a person who has yet to answer"}}</span></td>
+        <td class="things-end">{{with .Link}}{{template "copy-link" .}}{{end}}{{template "row-menu" .Menu}}</td>
+      </tr>{{end}}
+      {{if .MoreInvited}}<tr class="things-more"><td colspan="5"><a class="link-btn" href="/settings/members?invitations=all">{{n .MoreInvited "{n} more invitation|{n} more invitations"}}</a></td></tr>{{end}}
+      {{range .People}}<tr data-find="{{.Row.Name}} {{.Row.Note}} {{.Teams}}">
+        <th scope="row">{{template "thing" .Row}}</th>
+        <td>{{.Role}}</td>{{if $.HasTeams}}<td>{{.Teams}}</td>{{end}}<td data-name="{{t "Joined // an organization"}}">{{.Joined}}</td>
+        <td class="things-end">{{template "row-menu" .Menu}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Former}}<p class="settings-more"><a class="link-btn" href="/settings/members/former">{{n .Former "{n} former member|{n} former members"}}</a></p>{{end}}
+{{end}}

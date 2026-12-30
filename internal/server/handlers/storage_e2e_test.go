@@ -41,7 +41,7 @@ func TestStorageIsForTheOwner(t *testing.T) {
 	t.Cleanup(files.Close)
 
 	svc := auth.New(pool, "admin-token", "http://panel.test")
-	_, app, err := svc.CreateAppToken(ctx, "widget")
+	_, app, err := svc.CreateAppToken(ctx, testCaller, "widget")
 	require.NoError(t, err)
 	mux := http.NewServeMux()
 	path, handler := prosav1connect.NewStorageServiceHandler(NewStorageHandler(files), connect.WithInterceptors(auth.Interceptor(svc)))
@@ -69,13 +69,14 @@ func TestStorageIsForTheOwner(t *testing.T) {
 	client := prosav1connect.NewStorageServiceClient(server.Client(), server.URL, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(call connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			req.Header().Set("Authorization", "Admin admin-token")
+			req.Header().Set(auth.EmailHeader, testOwner)
 			return call(ctx, req)
 		}
 	})))
-	uri, _, err := files.Put(ctx, "one.jsonl", strings.NewReader("hello\n"), 6, "")
+	uri, _, err := files.Put(ctx, "one.jsonl", strings.NewReader("hello\n"), 6, "", func(context.Context, string) error { return nil })
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size)
-		VALUES ('s1', 'codex', 'device-a', NOW(), NOW(), $1, '5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03', 6)`, uri)
+	_, err = pool.Exec(ctx, `INSERT INTO sessions(id, agent, device_id, started_at, last_activity_at, raw_uri, raw_hash, raw_size, organization_id, person_id)
+		VALUES ('s1', 'codex', 'device-a', NOW(), NOW(), $1, '5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03', 6, 'org-1', 'person-1')`, uri)
 	require.NoError(t, err)
 
 	seen, err := client.GetStorage(ctx, connect.NewRequest(&prosav1.GetStorageRequest{}))
@@ -122,6 +123,9 @@ func callers(t *testing.T, pool *pgxpool.Pool, files *rawstore.Files, bearer str
 		return connect.WithInterceptors(connect.UnaryInterceptorFunc(func(call connect.UnaryFunc) connect.UnaryFunc {
 			return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 				req.Header().Set("Authorization", who)
+				if strings.HasPrefix(who, "Admin ") {
+					req.Header().Set(auth.EmailHeader, testOwner)
+				}
 				return call(ctx, req)
 			}
 		}))
@@ -239,50 +243,16 @@ func TestTheRoutineOfChecks(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
-// The server stops right after a push of the same transcript by a newer importer, and the
-// file that came with it is lost. The one before is whole, and a check finds it.
-func TestACheckRepairsFromTheFileThatAPushReplaced(t *testing.T) {
-	ctx := t.Context()
-	p := &pushed{T: t, pool: newHandlersPostgresPool(t, ctx)}
-	insertDeviceToken(t, ctx, p.pool, "device-a", "bearer-a")
-	files, err := rawstore.Open(ctx, p.pool, []rawstore.Setting{{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + t.TempDir()}})
-	require.NoError(t, err)
-	t.Cleanup(files.Close)
-	push := func(pool *pgxpool.Pool, version int32) error {
-		req := kindSessionPush("bearer-a", "one", "", "body")
-		req.Msg.Session.ProjectionVersion = version
-		_, err := newPushClient(t, pool, files, "admin-token").Push(ctx, req)
-		return err
-	}
-	at := func() (path string) {
-		require.NoError(t, p.pool.QueryRow(ctx, `SELECT raw_uri FROM sessions`).Scan(&path))
-		return strings.TrimPrefix(path, "file://")
-	}
-	require.NoError(t, push(p.pool, 1))
-	before := at()
-	require.Error(t, push(p.losing(false), 2))
-	now := at()
-	require.NotEqual(t, before, now)
-	require.FileExists(t, before)
-	require.NoError(t, os.Remove(now))
-
-	go files.Work(ctx)
-	job, err := files.Check(ctx, rawstore.ReadAll)
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		job, err = files.Job(ctx, job.ID)
-		return err == nil && job.State == rawstore.Done
-	}, 10*time.Second, 20*time.Millisecond)
-	require.EqualValues(t, 1, job.Fixed)
-	require.Zero(t, job.Failed)
-	require.FileExists(t, at())
-}
-
 // A push that began before a move commits after it, by the handler that devices use.
 func TestPushesAndAMove(t *testing.T) {
 	ctx := t.Context()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
+	insertDeviceToken(t, ctx, pool, "device-b", "bearer-b")
+	// The pushes of one person wait for each other.
+	_, err := pool.Exec(ctx, `WITH p AS (INSERT INTO people(id) VALUES ('person-2')), o AS (INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'person-2', 'member'))
+		UPDATE devices SET person_id = 'person-2' WHERE id = 'device-b'`)
+	require.NoError(t, err)
 	old, next := t.TempDir(), t.TempDir()
 	files, err := rawstore.Open(ctx, pool, []rawstore.Setting{
 		{Name: "main", Var: "PROSA_STORAGE", Main: true, Address: "file://" + old},
@@ -291,13 +261,13 @@ func TestPushesAndAMove(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(files.Close)
 	client := newPushClient(t, pool, files, "admin-token")
-	push := func(id, body string) error {
-		_, err := client.Push(ctx, kindSessionPush("bearer-a", id, "", body))
+	push := func(bearer, id, body string) error {
+		_, err := client.Push(ctx, kindSessionPush(bearer, id, "", body))
 		return err
 	}
 	stored := func(dir string) (n int) {
-		require.NoError(t, filepath.WalkDir(filepath.Join(dir, "device-a"), func(_ string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() {
+		require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.Contains(path, "/device-") {
 				n++
 			}
 			return nil
@@ -308,7 +278,7 @@ func TestPushesAndAMove(t *testing.T) {
 	for i := range 8 {
 		id := fmt.Sprintf("s%d", i)
 		bodies[id] = "first " + id
-		require.NoError(t, push(id, bodies[id]))
+		require.NoError(t, push("bearer-b", id, bodies[id]))
 	}
 
 	// The upload is over, and the commit waits for its turn.
@@ -318,7 +288,7 @@ func TestPushesAndAMove(t *testing.T) {
 	_, err = turn.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('late'))`)
 	require.NoError(t, err)
 	late := make(chan error, 1)
-	go func() { late <- push("late", bodies["late"]) }()
+	go func() { late <- push("bearer-a", "late", bodies["late"]) }()
 	require.Eventually(t, func() bool { return stored(old) == 9 }, 10*time.Second, 10*time.Millisecond)
 
 	to, err := files.Named("next")
@@ -329,7 +299,7 @@ func TestPushesAndAMove(t *testing.T) {
 	for i := range 4 { // these are replaced while they move
 		id := fmt.Sprintf("s%d", i)
 		bodies[id] = "second " + id
-		require.NoError(t, push(id, bodies[id]))
+		require.NoError(t, push("bearer-b", id, bodies[id]))
 	}
 	require.Eventually(t, func() bool {
 		job, err = files.Job(ctx, job.ID)

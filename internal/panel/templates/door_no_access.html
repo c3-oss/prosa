@@ -1,0 +1,10 @@
+{{define "task"}}
+{{if .Invitation}}
+<h1>{{t "This invitation is for another address"}}</h1>
+<p>{{rich "It is for *{email}*. The GitHub account that you used does not have it, or it is not confirmed there." "email" .Invitation.Email}}</p>
+{{else}}
+<h1>{{t "You need an invitation"}}</h1>
+<p>{{if .Email}}{{rich "*{email}* has no access to this prosa." "email" .Email}}{{else}}{{t "This account has no access to this prosa."}}{{end}} {{t "Ask someone who uses it to invite that address, then sign in again."}}</p>
+{{end}}
+<div class="door-actions"><a class="btn btn-primary btn-large" href="{{.Again}}">{{t "Use another account"}}</a></div>
+{{end}}

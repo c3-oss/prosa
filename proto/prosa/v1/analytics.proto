@@ -60,6 +60,9 @@ message GetReportRequest {
   // usage_by_model, usage_by_day, subagent_usage_by_day and profile_usage
   // refuse it.
   google.protobuf.Timestamp compare_since = 16;
+  // people restricts the answer to the sessions of these people, by ID, out of
+  // those the caller sees. Empty means all of them.
+  repeated string people = 40;
 }
 
 message GetReportResponse {

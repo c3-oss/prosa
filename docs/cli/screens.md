@@ -328,8 +328,19 @@ step=first_scan	status=skipped
 status	ready
 ```
 
-With a server, that row is `step=server	value=<URL>` and a `step=auth` row
-follows. The notice and the hint about a server go to `stderr`.
+With a server, that row is `step=server	value=<URL>`, and `step=auth` rows follow. The
+notice and the hint about a server go to `stderr`.
+
+```text
+step=server	value=https://prosa.example.com
+step=auth	status=cached
+step=auth	person=Marlow Reyes (marlow@example.com), Harborline
+```
+
+`setup` asks the server about the login it already has. `cached` is one that still
+works, and `person` says whose it is when others use the server too. `ended` is one
+that the server refuses, and a new login follows. `unchecked` means that the server
+did not answer: the login is kept.
 
 The browser ends on a page that says the device is approved, in the language of
 the browser. The terminal says whether the login worked. What the CLI prints is

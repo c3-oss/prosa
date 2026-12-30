@@ -15,19 +15,36 @@ const loginCSRFName = "prosa_panel_login_csrf"
 func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && !p.validCSRF(r) {
-			if _, ok := p.cookie.FromRequest(r); !ok {
-				p.loginPage(w, r, http.StatusForbidden, "expired", "")
-				return
-			}
-			l := langOf(r)
-			p.answer(w, r, http.StatusForbidden, trouble{
-				Title: l.T("This page is out of date"), Text: l.T("You logged in again since it was opened. Open it once more and try again."),
-				URL: "/", Action: l.T("Go to Home"),
-			})
+			p.staleForm(w, r)
 			return
 		}
 		next(w, r)
 	}
+}
+
+// posted keeps a handler that changes something away from links.
+func posted(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Redirect(w, r, "/", http.StatusFound)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// staleForm answers a form of a page from before the last sign-in or the last
+// change of organization.
+func (p *Panel) staleForm(w http.ResponseWriter, r *http.Request) {
+	if _, ok := p.cookie.FromRequest(r); !ok {
+		p.loginPage(w, r, http.StatusForbidden, "expired")
+		return
+	}
+	l := langOf(r)
+	p.answer(w, r, http.StatusForbidden, trouble{
+		Title: l.T("This page is out of date"), Text: l.T("You logged in again or changed organization since it was opened, so nothing was saved. Open it once more and try again."),
+		URL: "/", Action: l.T("Go to Home"),
+	})
 }
 
 func (p *Panel) validCSRF(r *http.Request) bool {

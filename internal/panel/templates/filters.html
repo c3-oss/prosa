@@ -5,6 +5,7 @@
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   {{template "choices" (list (t "Time window") .Windows)}}
   <div class="menus">
+    {{with .Who}}{{template "who-menu" .}}{{end}}
     {{range .Menus}}
       {{$param := .Param}}
       <details class="menu{{if .Active}} is-active{{end}}" data-popup data-param="{{.Param}}">
@@ -24,6 +25,7 @@
     {{end}}
   </div>
 </form>
+{{with .Who}}{{with .Note}}<p class="note who-note">{{.}}</p>{{end}}{{end}}
 {{if .Active}}
   <div class="active-filters" aria-label="{{t "Active filters"}}">
     {{range .Active}}
@@ -32,4 +34,20 @@
     {{if .Clear}}<a class="link-btn" href="{{.Clear}}">{{t "Clear all"}}</a>{{end}}
   </div>
 {{end}}
+{{end}}
+
+{{/* who-menu chooses whose sessions the page is about. Dot is a whoMenu. */}}
+{{define "who-menu"}}
+<details class="menu who{{if .Active}} is-active{{end}}" data-popup>
+  <summary aria-label="{{t "Whose sessions: {who}" "who" .Summary}}"><span class="menu-value">{{.Summary}}</span>{{template "i-chevron"}}</summary>
+  <div class="pop menu-pop">
+    {{if .Search}}<input class="input menu-find" type="search" placeholder="{{t "Find"}}" aria-label="{{t "Find a person or a team"}}" autocomplete="off">{{end}}
+    <nav class="menu-list" aria-label="{{t "Whose sessions"}}">
+      {{range .Groups}}
+        {{with .Label}}<p class="menu-group">{{.}}</p>{{end}}
+        {{range .Choices}}<a class="menu-option" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}><span>{{.Label}}</span>{{with .Note}}<small>{{.}}</small>{{end}}</a>{{end}}
+      {{end}}
+    </nav>
+  </div>
+</details>
 {{end}}

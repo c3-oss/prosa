@@ -24,6 +24,7 @@ import (
 	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/internal/server/rawstore"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 // A row and the object it names change together, whatever becomes of a push.
@@ -82,32 +83,6 @@ func (p *pushed) requireStored(body string) {
 	require.Equal(p, []string{body}, p.fake.bodies())
 }
 
-// noted are the files that count as old copies, with what is known of each.
-func (p *pushed) noted() (out []string) {
-	p.Helper()
-	rows, err := p.pool.Query(p.Context(), `SELECT raw_hash || ' ' || size FROM storage_copies ORDER BY size DESC`)
-	require.NoError(p, err)
-	out, err = pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(p, err)
-	return out
-}
-
-// The server stops right after the commit, so it does nothing about the file before.
-func TestAFileThatAPushReplacesIsNeverForgotten(t *testing.T) {
-	p := newPushed(t)
-	require.NoError(t, p.push("old"))
-	require.Empty(t, p.noted())
-	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
-	require.Error(t, err)
-	require.Equal(t, "new", p.raw())
-	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
-	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "and not the new one, which is in use")
-
-	require.NoError(t, p.push("newer"))
-	require.Equal(t, []string{"newer", "old"}, p.fake.bodies())
-	require.Equal(t, []string{sha256Hex([]byte("old")) + " 3"}, p.noted(), "what is removed is not noted anymore")
-}
-
 func TestPushLeavesNothingBehindWhenItFails(t *testing.T) {
 	p := newPushed(t)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(p.fail("raw")))
@@ -164,13 +139,28 @@ func TestPushWithoutItsClientLeavesTheOneBefore(t *testing.T) {
 	require.NoError(t, p.push("old"))
 	calling, hangUp := context.WithCancel(t.Context())
 	defer hangUp()
-	p.fake.stored = func() {
+	late, saved := make(chan struct{}), make(chan struct{})
+	p.fake.stored = func() { // the storage saves the file long after the client is gone
+		key := p.fake.hide("new")
 		hangUp()
-		<-ended // the server knows
+		<-late
+		p.fake.mu.Lock()
+		p.fake.objects[key] = []byte("new")
+		p.fake.mu.Unlock()
+		close(saved)
 	}
 	_, err := client.Push(calling, kindSessionPush("bearer-a", "one", "", "new"))
 	require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-	require.Eventually(t, func() bool { return len(p.fake.bodies()) == 1 }, 5*time.Second, time.Millisecond)
+	<-ended
+	_, err = p.pool.Exec(t.Context(), `UPDATE raw_removals SET next_at = next_at - interval '20 hours'`)
+	require.NoError(t, err)
+	rawstore.Removals{Pool: p.pool, Files: p.obj}.Due(t.Context())
+	close(late)
+	<-saved
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Len(t, p.listed(), 1)
+	p.removes()
+	require.Empty(t, p.listed())
 	p.requireStored("old")
 }
 
@@ -250,39 +240,196 @@ func TestPushKeepsATranscriptThatMayBeCommitted(t *testing.T) {
 	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	p.requireStored("raw")
-	require.Empty(t, p.noted(), "it is in use")
+	require.Empty(t, p.listed(), "it is in use")
 	again, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
 	require.NoError(t, err)
 	require.True(t, again.Msg.Skipped)
 }
 
-// A server of an earlier version stores every transcript of a session under one
-// key.
-func TestPushRemovesOnlyKeysOfItsOwnKind(t *testing.T) {
-	for _, id := range []string{"one", "06", "a.b"} {
-		t.Run(id, func(t *testing.T) {
-			p := newPushed(t)
-			push := func(body string) {
-				t.Helper()
-				_, err := p.client.Push(t.Context(), kindSessionPush("bearer-a", id, "", body))
-				require.NoError(t, err)
-			}
-			push("first")
-			push("second")
-			require.Equal(t, []string{"second"}, p.fake.bodies())
-			key := "device-a/codex/2026/06/" + id + ".jsonl"
-			p.fake.mu.Lock()
-			p.fake.objects[key] = []byte("shared")
-			p.fake.mu.Unlock()
-			_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, "s3://prosa-test/"+key)
-			require.NoError(t, err)
-			_, err = p.pool.Exec(t.Context(), `INSERT INTO storage_copies(uri, session_id, raw_hash, size) VALUES ($1, $2, '', 0)`, "s3://prosa-test/"+key, id)
-			require.NoError(t, err)
-			push("third")
-			require.Equal(t, []string{"second", "shared", "third"}, p.fake.bodies())
-			require.Equal(t, []string{sha256Hex([]byte("second")) + " 6"}, p.noted(), "the owner can remove it")
-		})
+// noted are the files that count as old copies, with what is known of each.
+func (p *pushed) noted() (out []string) {
+	p.Helper()
+	rows, err := p.pool.Query(p.Context(), `SELECT raw_hash || ' ' || size FROM storage_copies ORDER BY size DESC`)
+	require.NoError(p, err)
+	out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(p, err)
+	return out
+}
+
+// listed is what waits to be removed.
+func (p *pushed) listed() []string {
+	p.Helper()
+	uris, err := collect(p.Context(), p.pool, pgx.RowTo[string], `SELECT uri FROM raw_removals ORDER BY uri`)
+	require.NoError(p, err)
+	return uris
+}
+
+func (p *pushed) named() (uri string) {
+	p.Helper()
+	require.NoError(p, p.pool.QueryRow(p.Context(), `SELECT raw_uri FROM sessions WHERE id = 'one'`).Scan(&uri))
+	return uri
+}
+
+// removes does what the server does of its list in the background.
+func (p *pushed) removes() {
+	p.Helper()
+	_, err := p.pool.Exec(p.Context(), `UPDATE raw_removals SET next_at = NOW()`)
+	require.NoError(p, err)
+	rawstore.Removals{Pool: p.pool, Files: p.obj}.Due(p.Context())
+}
+
+// A server that stops right after the commit has done nothing else of the push.
+func TestPushThatEndsAtTheCommitForgetsNoFile(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	old := p.named()
+	_, err := newPushClient(t, p.losing(false), p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, []string{old}, p.listed())
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("new")
+}
+
+func TestPushRemembersAFileOfAnotherBucket(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	const old = "s3://before/device-a/codex/2026/06/one/x.jsonl"
+	_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, old)
+	require.NoError(t, err)
+	require.NoError(t, p.push("new"))
+	p.removes()
+	require.Equal(t, []string{old}, p.listed())
+	require.Equal(t, "new", p.raw())
+}
+
+// The list never takes the file that a session has.
+func TestPushKeepsTheFileOfTheSession(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("same"))
+	kept := p.named()
+
+	require.NoError(t, p.push("same"))
+	require.Empty(t, p.listed(), "nothing was replaced")
+	require.Equal(t, kept, p.named())
+
+	// The same transcript, read by a newer importer, is stored again.
+	p.fake.keeps = true
+	req := kindSessionPush("bearer-a", "one", "", "same")
+	req.Msg.Session.ProjectionVersion = session.LegacyProjectionVersion + 1
+	_, err := p.client.Push(t.Context(), req)
+	require.NoError(t, err)
+	require.NotEqual(t, kept, p.named())
+	require.Equal(t, []string{kept}, p.listed())
+	kept = p.named()
+
+	// A push that fails before the commit replaces nothing.
+	require.Error(t, p.fail("new"))
+	require.Len(t, p.listed(), 2)
+	require.NotContains(t, p.listed(), kept)
+	require.Equal(t, kept, p.named())
+	p.fake.keeps = false
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("same")
+}
+
+// The key of a session was once the same for every transcript.
+func TestPushReplacesAFileUnderAnOldKey(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("first"))
+	require.NoError(t, p.obj.Remove(t.Context(), p.named()))
+	const key = "device-a/codex/2026/06/one.jsonl"
+	p.fake.mu.Lock()
+	p.fake.objects[key] = []byte("shared")
+	p.fake.mu.Unlock()
+	_, err := p.pool.Exec(t.Context(), `UPDATE sessions SET raw_uri = $1`, "s3://prosa-test/"+key)
+	require.NoError(t, err)
+	require.NoError(t, p.push("second"))
+	p.requireStored("second")
+	require.Empty(t, p.listed())
+}
+
+// A server that stops reaches neither the database nor the storage any more.
+func TestPushThatStopsAfterTheUploadLeavesItsFileOnTheList(t *testing.T) {
+	p := newPushed(t)
+	require.NoError(t, p.push("old"))
+	kept := p.named()
+	stopping := tracedPool(t, t.Context(), p.pool, nil, nil)
+	p.fake.stored = stopping.Close
+	_, err := newPushClient(t, stopping, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "new"))
+	require.Error(t, err)
+	require.Equal(t, []string{"new", "old"}, p.fake.bodies())
+	require.Len(t, p.listed(), 1)
+	require.NotContains(t, p.listed(), kept)
+	p.removes()
+	require.Empty(t, p.listed())
+	p.requireStored("old")
+}
+
+func TestPushThatTakesLongKeepsItsFile(t *testing.T) {
+	p := newPushed(t)
+	files := rawstore.Removals{Pool: p.pool, Files: p.obj}
+	p.fake.stored = func() {
+		assert.Len(t, p.listed(), 1)
+		assert.False(t, files.Due(t.Context()))
+		assert.Equal(t, 1, files.Now(t.Context(), p.listed()))
+		assert.Equal(t, []string{"raw"}, p.fake.bodies())
 	}
+	require.NoError(t, p.push("raw"))
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
+
+	// One that takes a day finds its file gone, and is sent again.
+	p.fake.stored = p.removes
+	require.Error(t, p.push("late"))
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
+
+	// So does one whose file the server has begun to remove.
+	p.fake.stored = func() {
+		p.fake.keeps = true
+		p.removes()
+	}
+	require.Error(t, p.push("late"))
+	p.fake.stored, p.fake.keeps = nil, false
+	require.NoError(t, p.push("late"))
+	p.removes()
+	p.requireStored("late")
+}
+
+// The server has read its list and wants a file whose session is being saved.
+func TestPushThatIsBeingSavedKeepsItsFile(t *testing.T) {
+	p := newPushed(t)
+	p.fake.stored = func() {
+		_, err := p.pool.Exec(t.Context(), `UPDATE raw_removals SET next_at = NOW()`)
+		assert.NoError(t, err)
+	}
+	wants, done := make(chan struct{}, 1), make(chan struct{})
+	removing := tracedPool(t, t.Context(), p.pool, func(_ *pgx.Conn, sql string) {
+		if strings.HasPrefix(sql, "UPDATE raw_removals") {
+			wants <- struct{}{}
+		}
+	}, nil)
+	saving := tracedPool(t, t.Context(), p.pool, func(_ *pgx.Conn, sql string) {
+		if sql != "commit" {
+			return
+		}
+		go func() {
+			defer close(done)
+			rawstore.Removals{Pool: removing, Files: p.obj}.Due(t.Context())
+		}()
+		select {
+		case <-wants:
+		case <-done:
+		}
+	}, nil)
+	_, err := newPushClient(t, saving, p.obj, "admin-token").Push(t.Context(), kindSessionPush("bearer-a", "one", "", "raw"))
+	require.NoError(t, err)
+	<-done
+	require.Empty(t, p.listed())
+	p.requireStored("raw")
 }
 
 // A server with one connection notes the device of a push that comes second.

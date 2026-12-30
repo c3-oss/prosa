@@ -214,7 +214,7 @@ func (f *Files) Choose(ctx context.Context, p *Place) error {
 
 // choose waits for the pushes that are committing, and those after it see p.
 func (f *Files) choose(ctx context.Context, tx pgx.Tx, p *Place) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(2, 0)`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7, 0)`); err != nil {
 		return fmt.Errorf("lock the choice: %w", err)
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO storage_choice(place_id) VALUES ($1) ON CONFLICT (one) DO UPDATE SET place_id = EXCLUDED.place_id`, p.ID())
@@ -231,7 +231,7 @@ func (f *Files) StillCurrent(ctx context.Context, tx pgx.Tx, uri string) (bool, 
 	if f.pool == nil {
 		return true, nil
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(2, 0)`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(7, 0)`); err != nil {
 		return false, fmt.Errorf("lock the choice: %w", err)
 	}
 	now, err := f.current(ctx, tx)
@@ -247,13 +247,13 @@ func (f *Files) StillCurrent(ctx context.Context, tx pgx.Tx, uri string) (bool, 
 	return in == now, nil
 }
 
-// Put stores a new file in the current place.
-func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size int64, hash string) (uri string, stored int64, err error) {
+// Put stores a new file in the current place. expect hears its address before that.
+func (f *Files) Put(ctx context.Context, key string, body io.ReadSeeker, size int64, hash string, expect expecting) (uri string, stored int64, err error) {
 	p, err := f.Current(ctx)
 	if err != nil {
 		return "", 0, err
 	}
-	return p.put(ctx, "", key, body, size, hash)
+	return p.put(ctx, "", key, body, size, hash, expect)
 }
 
 // find returns the place that uri is in and its base.

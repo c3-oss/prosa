@@ -4,7 +4,7 @@
 {{define "storage-state"}}<div class="storage-state"><span class="storage-mark{{with .Tone}} is-{{.}}{{end}}">{{icon .Icon}}</span><div><h2>{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}</div></div>{{end}}
 
 {{/* storage-files lists files by their session. Dot is []storageFile. */}}
-{{define "storage-files"}}<ul class="storage-files" data-more="10">{{range .}}<li>{{with .Tag}}<span class="tag is-bad">{{.}}</span>{{end}}<p><a href="{{.URL}}">{{.Title}}</a>{{with .Note}}<small>{{.}}</small>{{end}}</p></li>{{end}}</ul>{{end}}
+{{define "storage-files"}}<ul class="storage-files" data-more="10">{{range .}}<li>{{with .Tag}}<span class="tag is-bad">{{.}}</span>{{end}}<p>{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</p></li>{{end}}</ul>{{end}}
 
 {{/* storage-job follows a job and can change it. Dot is (list csrf storageJob back). */}}
 {{define "storage-job"}}{{$csrf := index . 0}}{{$back := index . 2}}{{with index . 1}}

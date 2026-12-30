@@ -55,6 +55,9 @@ const (
 	// SessionsServiceListChildrenProcedure is the fully-qualified name of the SessionsService's
 	// ListChildren RPC.
 	SessionsServiceListChildrenProcedure = "/prosa.v1.SessionsService/ListChildren"
+	// SessionsServiceSetPrivateProcedure is the fully-qualified name of the SessionsService's
+	// SetPrivate RPC.
+	SessionsServiceSetPrivateProcedure = "/prosa.v1.SessionsService/SetPrivate"
 )
 
 // SessionsServiceClient is a client for the prosa.v1.SessionsService service.
@@ -93,6 +96,10 @@ type SessionsServiceClient interface {
 	// expansion on Claude Code Agent tool results and on Codex sessions
 	// spawned via thread_spawn.
 	ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error)
+	// SetPrivate keeps sessions of the caller to themselves, or stops doing so.
+	// Nobody else sees a private session, not even in a total. The subagents of a
+	// session go with it.
+	SetPrivate(context.Context, *connect.Request[v1.SetPrivateRequest]) (*connect.Response[v1.SetPrivateResponse], error)
 }
 
 // NewSessionsServiceClient constructs a client for the prosa.v1.SessionsService service. By
@@ -160,6 +167,12 @@ func NewSessionsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(sessionsServiceMethods.ByName("ListChildren")),
 			connect.WithClientOptions(opts...),
 		),
+		setPrivate: connect.NewClient[v1.SetPrivateRequest, v1.SetPrivateResponse](
+			httpClient,
+			baseURL+SessionsServiceSetPrivateProcedure,
+			connect.WithSchema(sessionsServiceMethods.ByName("SetPrivate")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -174,6 +187,7 @@ type sessionsServiceClient struct {
 	getRaw       *connect.Client[v1.GetRawRequest, v1.GetRawResponse]
 	confirmRaw   *connect.Client[v1.ConfirmRawRequest, v1.ConfirmRawResponse]
 	listChildren *connect.Client[v1.ListChildrenRequest, v1.ListChildrenResponse]
+	setPrivate   *connect.Client[v1.SetPrivateRequest, v1.SetPrivateResponse]
 }
 
 // Push calls prosa.v1.SessionsService.Push.
@@ -221,6 +235,11 @@ func (c *sessionsServiceClient) ListChildren(ctx context.Context, req *connect.R
 	return c.listChildren.CallUnary(ctx, req)
 }
 
+// SetPrivate calls prosa.v1.SessionsService.SetPrivate.
+func (c *sessionsServiceClient) SetPrivate(ctx context.Context, req *connect.Request[v1.SetPrivateRequest]) (*connect.Response[v1.SetPrivateResponse], error) {
+	return c.setPrivate.CallUnary(ctx, req)
+}
+
 // SessionsServiceHandler is an implementation of the prosa.v1.SessionsService service.
 type SessionsServiceHandler interface {
 	// Push uploads one session's metadata + turns + tool counters along
@@ -257,6 +276,10 @@ type SessionsServiceHandler interface {
 	// expansion on Claude Code Agent tool results and on Codex sessions
 	// spawned via thread_spawn.
 	ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error)
+	// SetPrivate keeps sessions of the caller to themselves, or stops doing so.
+	// Nobody else sees a private session, not even in a total. The subagents of a
+	// session go with it.
+	SetPrivate(context.Context, *connect.Request[v1.SetPrivateRequest]) (*connect.Response[v1.SetPrivateResponse], error)
 }
 
 // NewSessionsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -320,6 +343,12 @@ func NewSessionsServiceHandler(svc SessionsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(sessionsServiceMethods.ByName("ListChildren")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionsServiceSetPrivateHandler := connect.NewUnaryHandler(
+		SessionsServiceSetPrivateProcedure,
+		svc.SetPrivate,
+		connect.WithSchema(sessionsServiceMethods.ByName("SetPrivate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/prosa.v1.SessionsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionsServicePushProcedure:
@@ -340,6 +369,8 @@ func NewSessionsServiceHandler(svc SessionsServiceHandler, opts ...connect.Handl
 			sessionsServiceConfirmRawHandler.ServeHTTP(w, r)
 		case SessionsServiceListChildrenProcedure:
 			sessionsServiceListChildrenHandler.ServeHTTP(w, r)
+		case SessionsServiceSetPrivateProcedure:
+			sessionsServiceSetPrivateHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -383,4 +414,8 @@ func (UnimplementedSessionsServiceHandler) ConfirmRaw(context.Context, *connect.
 
 func (UnimplementedSessionsServiceHandler) ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.SessionsService.ListChildren is not implemented"))
+}
+
+func (UnimplementedSessionsServiceHandler) SetPrivate(context.Context, *connect.Request[v1.SetPrivateRequest]) (*connect.Response[v1.SetPrivateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("prosa.v1.SessionsService.SetPrivate is not implemented"))
 }

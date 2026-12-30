@@ -19,11 +19,33 @@ import (
 type deviceNames map[string]string
 
 func (p *Panel) loadDeviceNames(ctx context.Context) (deviceNames, error) {
+	devices, err := p.listDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return newDeviceNames(devices), nil
+}
+
+// allDeviceNames is for a session, whoever it is of.
+func (p *Panel) allDeviceNames(ctx context.Context) (deviceNames, error) {
 	resp, err := p.clients.Devices.List(ctx, connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
 	if err != nil {
 		return nil, err
 	}
 	return newDeviceNames(resp.Msg.Devices), nil
+}
+
+// listDevices has the devices of the people that a page is about.
+func (p *Panel) listDevices(ctx context.Context) ([]*prosav1.Device, error) {
+	resp, err := p.clients.Devices.List(ctx, connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	v := viewerFrom(ctx)
+	people, _ := v.about(v.Who)
+	return slices.DeleteFunc(resp.Msg.Devices, func(d *prosav1.Device) bool {
+		return d.PersonId != "" && len(people) > 0 && !slices.Contains(people, d.PersonId)
+	}), nil
 }
 
 func newDeviceNames(devices []*prosav1.Device) deviceNames {

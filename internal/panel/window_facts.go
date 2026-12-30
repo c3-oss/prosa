@@ -123,7 +123,7 @@ func (p *Panel) loadWindow(r *http.Request, last string, reach func(since time.T
 			from = far
 		}
 	}
-	if win.held, err = p.index.Read(r.Context(), from); err != nil {
+	if win.held, err = p.memory(r.Context()).index.Read(r.Context(), from); err != nil {
 		return win, err
 	}
 	win.Facts = win.held.since(first)
@@ -202,7 +202,7 @@ func (p *Panel) pageOf(q url.Values, win factWindow, last string) *pageFacts {
 	}
 	wf.Now, wf.Prev = win.now(wf.Scope), win.before(wf.Scope)
 	wf.Query = url.Values{"last": {last}}
-	for _, key := range []string{"agent", "project", "profile", "device"} {
+	for _, key := range []string{"who", "agent", "project", "profile", "device"} {
 		if v := q[key]; len(v) > 0 {
 			wf.Query[key] = v
 		}

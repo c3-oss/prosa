@@ -106,6 +106,20 @@
   font-weight: var(--w-bold);
 }
 
+/* Who else reads the session, and the way to keep it. */
+.sp-seen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  align-items: baseline;
+  margin-top: 6px;
+  font-size: var(--text-sm);
+}
+
+.sp-seen .link-btn {
+  color: inherit;
+}
+
 .sp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 276px;

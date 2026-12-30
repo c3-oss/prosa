@@ -1,0 +1,24 @@
+{{define "setting"}}
+<header class="head"><h1>{{t "Access"}}</h1></header>
+{{if .Teams}}
+{{template "access-said" .Said}}
+<section id="access">
+  <div class="sheet">
+    <div class="access-scroll">
+    <table class="access{{if .Many}} is-many{{end}}">
+      <thead>
+        <tr><th scope="col" rowspan="2">{{t "People in // a team, before: can see the sessions of"}}</th><th scope="colgroup" colspan="{{len .Teams}}">{{t "can see the sessions of // a team"}}</th></tr>
+        <tr>{{range .Teams}}<th scope="col" title="{{.}}"><span>{{.}}</span></th>{{end}}</tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}<tr><th scope="row">{{template "thing" .Row}}</th>{{range .Cells}}<td>{{template "level-cell" .}}</td>{{end}}</tr>
+        {{end}}<tr class="is-roles"><th scope="row"><span class="thing"><span>{{t "Owners and admins"}}<small>{{t "By their role"}}</small></span></span></th>{{range .Teams}}<td><span class="level is-fixed" title="{{t "Usage only"}}">{{template "i-usage"}}<span>{{t "Usage only"}}</span></span></td>{{end}}</tr>
+      </tbody>
+    </table>
+    </div>
+    {{template "level-legend"}}
+  </div>
+</section>
+{{if .Manages}}{{template "set-access" (list .CSRF "")}}{{end}}
+{{else}}{{template "blank" .Blank}}{{end}}
+{{end}}

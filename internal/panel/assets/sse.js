@@ -12,8 +12,10 @@
   }
 
   let events;
+  let moment = ""; // up to which this page has all changes
   function listen() {
-    events = new EventSource("/events");
+    events = new EventSource(moment ? `/events?after=${encodeURIComponent(moment)}` : "/events");
+    events.addEventListener("moment", event => { moment = event.data; });
     events.addEventListener("session.changed", event => {
       seen.add(event.data);
       paint();
@@ -21,7 +23,8 @@
   }
   listen();
   // A page that the browser keeps for the way back would hold its connection,
-  // and a browser opens only six to one address.
+  // and a browser opens only six to one address. Back here, it asks for what
+  // came meanwhile.
   window.addEventListener("pagehide", () => events.close());
   window.addEventListener("pageshow", event => { if (event.persisted) listen(); });
   document.addEventListener("htmx:historyRestore", paint);

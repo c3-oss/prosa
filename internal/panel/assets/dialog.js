@@ -36,10 +36,18 @@
     return box;
   }
 
+  // The token is another one when a second tab went to another organization. A page of
+  // its own then says which one the form is for.
+  const isOfHere = form => {
+    const here = document.querySelector('[name="csrf"]:not(dialog *)')?.value, there = form.querySelector('[name="csrf"]')?.value;
+    return !here || !there || here === there;
+  };
+
   async function open(link) {
     link.classList.add('is-used');
     const answer = await fetch(link.href).catch(() => null);
-    const form = answer?.ok && !answer.redirected && read(await answer.text());
+    let form = answer?.ok && !answer.redirected && read(await answer.text());
+    if (form && !isOfHere(form)) form = null;
     link.classList.remove('is-used');
     if (form) fill(link.closest('.form-dialog') ?? newBox(link), form);
     else location.assign(link.href);

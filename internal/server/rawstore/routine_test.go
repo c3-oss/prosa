@@ -521,7 +521,7 @@ func TestARepairDoesNotComeInBehindAMove(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, h.files.copyOut(t.Context(), o, &s))
 	require.NoError(t, h.files.Choose(t.Context(), h.place(h.files, "new")))
-	_, err = h.files.shift(t.Context(), o, h.place(h.files, "main"), "", &s, 7)
+	_, err = h.files.shift(t.Context(), o, h.place(h.files, "main"), "", &s, &repair{job: 7})
 	require.ErrorIs(t, err, errMoved)
 	require.Equal(t, o.uri, h.text(`SELECT raw_uri FROM sessions WHERE id = 's001'`))
 	require.Equal(t, 2, inside(t, h.old), "what it wrote is gone again")

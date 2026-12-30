@@ -84,7 +84,7 @@ func (h *house) open() *Files {
 // push writes a file and its row as the handler does. The file before stays and is not noted.
 func (h *house) push(id, body string) {
 	h.Helper()
-	uri, stored, err := h.files.Put(h.Context(), NewKey("dev", "codex", id, time.Now()), strings.NewReader(body), int64(len(body)), "")
+	uri, stored, err := h.files.Put(h.Context(), NewKey("dev", "codex", id, time.Now()), strings.NewReader(body), int64(len(body)), "", unlisted)
 	require.NoError(h, err)
 	sum := sha256.Sum256([]byte(body))
 	hash := hex.EncodeToString(sum[:])
@@ -224,6 +224,8 @@ func TestMoveGoesOnAfterARestart(t *testing.T) {
 	require.EqualValues(t, 300, job.DoneFiles)
 	h.requireWhole(next)
 	require.Equal(t, 300, inside(t, h.new), "nothing half done stays behind")
+	h.exec(`UPDATE raw_removals SET next_at = NOW()`) // what the crash interrupted waits a minute
+	next.removals().Due(t.Context())
 	require.Zero(t, inside(t, h.old))
 }
 
@@ -340,7 +342,7 @@ func TestADiskThatIsNotMounted(t *testing.T) {
 	require.NoError(t, os.Mkdir(h.old, 0o700))
 
 	put := func(f *Files) error {
-		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1, "")
+		_, _, err := f.Put(t.Context(), "k", strings.NewReader("x"), 1, "", unlisted)
 		return err
 	}
 	require.Equal(t, Unmarked, AsProblem(put(h.files)).Kind)
@@ -451,10 +453,11 @@ func TestAPanicEndsTheJobAndNotTheServer(t *testing.T) {
 	for name, at := range map[string]int64{"with a file": 1, "after the files": 3} {
 		t.Run(name, func(t *testing.T) {
 			h := newHouse(t, 1)
-			main, next := h.place(h.files, "main"), h.place(h.files, "new")
-			main.backend = keeping{main.backend} // so that the move looks at the file again in its end
+			next := h.place(h.files, "new")
 			job, err := h.files.Move(t.Context(), next, true)
 			require.NoError(t, err)
+			// An old copy from before an interruption, so that the move looks at the file again in its end.
+			h.exec(`INSERT INTO storage_copies(uri, session_id, raw_hash, size) SELECT raw_uri || '.before', id, raw_hash, raw_size FROM sessions`)
 			right := next.backend
 			next.backend = panicking{struct{ Backend }{right}, at, new(atomic.Int64)}
 			job = h.run(h.files, job)
@@ -537,7 +540,7 @@ func TestTwoPlacesWithOneName(t *testing.T) {
 	f := h.open()
 	p := h.place(f, "new")
 	require.Contains(t, p.Base(), "~")
-	uri, _, err := p.put(t.Context(), "", "a/b.jsonl", strings.NewReader("mine"), 4, "")
+	uri, _, err := p.put(t.Context(), "", "a/b.jsonl", strings.NewReader("mine"), 4, "", unlisted)
 	require.NoError(t, err)
 	rc, _, err := f.OpenURI(t.Context(), uri, 4, 0, -1)
 	require.NoError(t, err)
@@ -645,6 +648,9 @@ func TestPackedFileThatIsDamaged(t *testing.T) {
 		require.ErrorIs(t, err, ErrDamaged, name)
 	}
 }
+
+// unlisted stores a file that no session is to get.
+func unlisted(context.Context, string) error { return nil }
 
 // A table is not read before its length was compared with that of the original.
 func TestPackedFileWithTooManyFrames(t *testing.T) {

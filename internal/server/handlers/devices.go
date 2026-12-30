@@ -26,86 +26,93 @@ func NewDevicesHandler(pool *pgxpool.Pool) *DevicesHandler {
 	return &DevicesHandler{Pool: pool}
 }
 
-// List returns every device row known to the server. Revoked devices
-// are included with the revoked field set so the panel can show them
-// dimmed; clients usually filter.
+// List returns the devices of the caller, also the revoked ones, and the names
+// of those with a session of someone else that the caller may read.
 func (h *DevicesHandler) List(ctx context.Context, _ *connect.Request[prosav1.DevicesServiceListRequest]) (*connect.Response[prosav1.DevicesServiceListResponse], error) {
-	if _, ok := auth.DeviceFromContext(ctx); !ok && !auth.IsOwner(ctx) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
-	rows, err := h.Pool.Query(ctx, `
+	caller := auth.CallerFrom(ctx)
+	var devices []*prosav1.Device
+	err := readAtOnce(ctx, h.Pool, nil, func(db auth.Reader) (err error) {
+		devices, err = collect(ctx, db, scanDevice, `
 		SELECT d.id, d.hostname, d.friendly_name, d.fingerprinted_at, d.last_sync,
 		       COALESCE(s.cnt, 0) AS sessions,
-		       d.revoked_at IS NOT NULL AS revoked
+		       d.revoked_at IS NOT NULL AS revoked, d.person_id
 		FROM devices d
 		LEFT JOIN (
-			SELECT device_id, COUNT(*) AS cnt FROM sessions GROUP BY device_id
+			SELECT device_id, COUNT(*) AS cnt FROM sessions WHERE readable GROUP BY device_id
 		) s ON s.device_id = d.id
-		ORDER BY d.fingerprinted_at DESC NULLS LAST
-	`)
+		WHERE d.person_id = $1 OR s.cnt > 0
+		ORDER BY d.fingerprinted_at DESC NULLS LAST, d.id
+	`, caller.Person)
+		return err
+	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, asConnect(err)
 	}
-	defer rows.Close()
+	for i, d := range devices {
+		if d.PersonId != caller.Person {
+			devices[i] = &prosav1.Device{Id: d.Id, FriendlyName: d.FriendlyName, PersonId: d.PersonId}
+		}
+	}
+	return connect.NewResponse(&prosav1.DevicesServiceListResponse{Devices: devices}), nil
+}
 
-	out := &prosav1.DevicesServiceListResponse{}
-	for rows.Next() {
-		var (
-			d                      prosav1.Device
-			fingerprinted          time.Time
-			lastSync               *time.Time
-			revoked                bool
-			sessions               int32
-			id, hostname, friendly string
-		)
-		if err := rows.Scan(&id, &hostname, &friendly, &fingerprinted, &lastSync, &sessions, &revoked); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		d.Id = id
-		d.Hostname = hostname
-		d.FriendlyName = friendly
-		d.FingerprintedAt = timestamppb.New(fingerprinted)
-		if lastSync != nil {
-			d.LastSync = timestamppb.New(*lastSync)
-		}
-		d.Sessions = sessions
-		d.Revoked = revoked
-		out.Devices = append(out.Devices, &d)
+func scanDevice(row pgx.CollectableRow) (*prosav1.Device, error) {
+	var (
+		d             prosav1.Device
+		fingerprinted time.Time
+		lastSync      *time.Time
+	)
+	if err := row.Scan(&d.Id, &d.Hostname, &d.FriendlyName, &fingerprinted, &lastSync, &d.Sessions, &d.Revoked, &d.PersonId); err != nil {
+		return nil, err
 	}
-	return connect.NewResponse(out), rows.Err()
+	d.FingerprintedAt = timestamppb.New(fingerprinted)
+	if lastSync != nil {
+		d.LastSync = timestamppb.New(*lastSync)
+	}
+	return &d, nil
+}
+
+// targetDevice is the device that a call is about. A device may only name
+// itself, and a person only their own ones.
+func targetDevice(caller auth.Caller, id string) (string, error) {
+	if caller.Device == "" {
+		if id == "" || id == "self" {
+			return "", connect.NewError(connect.CodeInvalidArgument, missingFields("id"))
+		}
+		return id, nil
+	}
+	if id != "" && id != "self" && id != caller.Device {
+		return "", connect.NewError(connect.CodePermissionDenied, errors.New("a device can only change itself"))
+	}
+	return caller.Device, nil
+}
+
+func noDevice(id string) error {
+	return connect.NewError(connect.CodeNotFound, fmt.Errorf("no device %s", id))
 }
 
 // Rename sets devices.friendly_name. Accepts id="self" → caller's id.
-// Device callers can only rename themselves; owner callers (panel) may
-// rename any device.
 func (h *DevicesHandler) Rename(ctx context.Context, req *connect.Request[prosav1.RenameRequest]) (*connect.Response[prosav1.RenameResponse], error) {
-	caller, isDevice := auth.DeviceFromContext(ctx)
-	isOwner := auth.IsOwner(ctx)
-	if !isDevice && !isOwner {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
-	target := req.Msg.Id
-	if target == "" || target == "self" {
-		if !isDevice {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("owner caller must specify an explicit id"))
-		}
-		target = caller
-	}
-	if !isOwner && target != caller {
-		return nil, connect.NewError(connect.CodePermissionDenied,
-			fmt.Errorf("can only rename own device; got %s", target))
+	caller := auth.CallerFrom(ctx)
+	target, err := targetDevice(caller, req.Msg.Id)
+	if err != nil {
+		return nil, err
 	}
 	if req.Msg.FriendlyName == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, missingFields("friendly_name"))
 	}
-	if _, err := h.Pool.Exec(
-		ctx,
-		`UPDATE devices SET friendly_name = $1 WHERE id = $2`,
-		req.Msg.FriendlyName, target,
-	); err != nil {
+	rows, err := h.Pool.Query(ctx, `
+		UPDATE devices SET friendly_name = $1 WHERE id = $2 AND organization_id = $3 AND person_id = $4
+		RETURNING id, hostname, friendly_name, fingerprinted_at, last_sync,
+		          (SELECT COUNT(*) FROM sessions s WHERE s.device_id = devices.id), revoked_at IS NOT NULL, person_id`,
+		req.Msg.FriendlyName, target, caller.Organization, caller.Person)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	d, err := readDevice(ctx, h.Pool, target)
+	d, err := pgx.CollectExactlyOneRow(rows, scanDevice)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, noDevice(target)
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -113,85 +120,30 @@ func (h *DevicesHandler) Rename(ctx context.Context, req *connect.Request[prosav
 }
 
 // Revoke marks all device_tokens for the target as revoked and stamps
-// devices.revoked_at. Device callers can only revoke themselves; owner
-// callers (panel) may revoke any device.
+// devices.revoked_at.
 func (h *DevicesHandler) Revoke(ctx context.Context, req *connect.Request[prosav1.RevokeRequest]) (*connect.Response[prosav1.RevokeResponse], error) {
-	caller, isDevice := auth.DeviceFromContext(ctx)
-	isOwner := auth.IsOwner(ctx)
-	if !isDevice && !isOwner {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing device or owner context"))
-	}
-	target := req.Msg.Id
-	if target == "" || target == "self" {
-		if !isDevice {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("owner caller must specify an explicit id"))
-		}
-		target = caller
-	}
-	if !isOwner && target != caller {
-		return nil, connect.NewError(connect.CodePermissionDenied,
-			fmt.Errorf("can only revoke own device; got %s", target))
-	}
-	tx, err := h.Pool.Begin(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	now := time.Now().UTC()
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE device_tokens SET revoked_at = $1 WHERE device_id = $2 AND revoked_at IS NULL`,
-		now, target,
-	); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE devices SET revoked_at = $1 WHERE id = $2`,
-		now, target,
-	); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	return connect.NewResponse(&prosav1.RevokeResponse{}), nil
-}
-
-func readDevice(ctx context.Context, pool *pgxpool.Pool, id string) (*prosav1.Device, error) {
-	var (
-		hostname, friendly string
-		fingerprinted      time.Time
-		lastSync           *time.Time
-		revoked            bool
-		sessions           int32
-	)
-	err := pool.QueryRow(ctx, `
-		SELECT d.hostname, d.friendly_name, d.fingerprinted_at, d.last_sync,
-		       COALESCE(s.cnt, 0) AS sessions,
-		       d.revoked_at IS NOT NULL AS revoked
-		FROM devices d
-		LEFT JOIN (
-			SELECT device_id, COUNT(*) AS cnt FROM sessions GROUP BY device_id
-		) s ON s.device_id = d.id
-		WHERE d.id = $1
-	`, id).Scan(&hostname, &friendly, &fingerprinted, &lastSync, &sessions, &revoked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("device %s not found", id)
-	}
+	caller := auth.CallerFrom(ctx)
+	target, err := targetDevice(caller, req.Msg.Id)
 	if err != nil {
 		return nil, err
 	}
-	d := &prosav1.Device{
-		Id:              id,
-		Hostname:        hostname,
-		FriendlyName:    friendly,
-		FingerprintedAt: timestamppb.New(fingerprinted),
-		Sessions:        sessions,
-		Revoked:         revoked,
+	err = pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
+		if err := auth.Hold(ctx, tx, caller.Organization, caller.Person); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE devices SET revoked_at = NOW() WHERE id = $1 AND organization_id = $2 AND person_id = $3`,
+			target, caller.Organization, caller.Person)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return noDevice(target)
+		}
+		_, err = tx.Exec(ctx, `UPDATE device_tokens SET revoked_at = NOW() WHERE device_id = $1 AND revoked_at IS NULL`, target)
+		return err
+	})
+	if err != nil {
+		return nil, asConnect(err)
 	}
-	if lastSync != nil {
-		d.LastSync = timestamppb.New(*lastSync)
-	}
-	return d, nil
+	return connect.NewResponse(&prosav1.RevokeResponse{}), nil
 }

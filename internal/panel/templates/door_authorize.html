@@ -1,0 +1,42 @@
+{{define "task"}}
+{{/* A page that the browser kept may be in the language of before. An address without a request answers a form. */}}
+<script>addEventListener('pageshow', ev => { if (ev.persisted && location.search) location.reload(); });</script>
+{{if .Error}}
+<h1>{{t "This computer was not connected"}}</h1>
+<p class="notice is-bad" role="alert">{{.Error}}</p>
+<p>{{rich "Run `prosa login` on the device to start again."}}</p>
+<div class="door-actions"><a class="btn btn-large" href="/">{{t "Go to Home"}}</a></div>
+{{else}}
+{{template "door-refused" .Problem}}
+<h1>{{t "Connect this computer?"}}</h1>
+<p>{{t "A device is asking for access to your prosa server. Approve it only if you started this login."}}</p>
+<dl class="facts">
+  <dt>{{t "Hostname"}}</dt><dd>{{.Hostname}}</dd>
+  <dt>{{t "Your account"}}</dt><dd>{{with .Person}}{{.}}, {{end}}{{.Email}}</dd>
+  {{if and .Shared (not .Places)}}<dt>{{t "Its sessions go to"}}</dt><dd>{{.Name}}</dd>{{end}}
+  <dt>{{t "Device ID"}}</dt><dd class="mono">{{.Fingerprint}}</dd>
+  <dt>{{t "Expires"}}</dt><dd>{{.ExpiresAt}}</dd>
+</dl>
+<form class="door-form" method="post" action="/cli/authorize/approve">
+  <input type="hidden" name="request_id" value="{{.RequestID}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .Places}}
+  <fieldset class="ticks"><legend>{{t "Its sessions go to"}}</legend>
+    {{range .Places}}<label class="tick"><input type="radio" name="organization" value="{{.Value}}"{{if .Current}} checked{{end}}><span>{{.Label}}</span></label>{{end}}
+  </fieldset>
+  {{else}}<input type="hidden" name="organization" value="{{.Organization}}">{{end}}
+  {{if .Shared}}
+  <fieldset class="ticks"><legend>{{t "Earlier sessions on this device"}}</legend>
+    <label class="tick"><input type="radio" name="earlier" value="keep" checked><span>{{t "Private"}}<small>{{t "Nobody else sees the ones from before now. New ones follow your teams."}}</small></span></label>
+    <label class="tick"><input type="radio" name="earlier" value="share"><span>{{t "Share them like new ones"}}<small>{{t "The people who can see your sessions see these too."}}</small></span></label>
+  </fieldset>
+  {{end}}
+  <button class="btn btn-primary btn-large" type="submit">{{t "Authorize this device"}}</button>
+</form>
+<div class="door-actions">
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Again}}">
+    <button class="btn btn-quiet btn-large" type="submit">{{t "Use another account"}}</button></form>
+  <a class="btn btn-quiet btn-large" href="/">{{t "Cancel"}}</a>
+</div>
+{{end}}
+{{end}}

@@ -40,6 +40,7 @@ direct CLI ↔ panel communication. Each binary is independently deployable.
 | --- | --- |
 | CLI internals — subcommands, flags, render pipeline | [cli.md](cli.md) |
 | Server internals — HTTP, Connect, schema | [server.md](server.md) |
+| Who sees what — organizations, teams, rules | [access.md](access.md) |
 | Raw files on the server: places, moves, checks, compression | [storage.md](storage.md) |
 | Panel internals — templates, HTMX, OAuth, SSE | [panel.md](panel.md) |
 | Importer plugin interface and contract | [importers.md](importers.md) |
@@ -165,7 +166,8 @@ and Husky hooks are installed. `just build` produces the three binaries into
 | Importer interface | `pkg/importer/importer.go` |
 | Local store query | `internal/store/<area>.go` |
 | Local migration | `migrations/local/<n>_*.sql` |
-| Server Connect handler | `internal/server/<service>.go` |
+| Server Connect handler | `internal/server/handlers/<service>.go` |
+| Who sees what | `internal/server/auth/`, `docs/architecture/access.md` |
 | Server migration | `migrations/server/<n>_*.sql` |
 | Panel template | `internal/panel/templates/<name>.html` |
 | Panel route | `internal/panel/server.go` |

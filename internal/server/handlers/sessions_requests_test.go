@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/server/auth"
 	"github.com/c3-oss/prosa/pkg/session"
 )
 
@@ -105,7 +106,7 @@ func TestPushRequestProjectionAndLegacyDowngrade(t *testing.T) {
 
 	an := NewAnalyticsHandler(pool)
 	for _, report := range []string{"usage", "usage_by_model", "usage_by_day", "subagent_usage_by_day", "profile_usage"} {
-		resp, err := runPricedUsage(ctx, an.Pool, &prosav1.GetReportRequest{Report: report, Since: listReq.Msg.Since, Until: listReq.Msg.Until})
+		resp, err := runPricedUsage(auth.WithCaller(ctx, testCaller), an.Pool, &prosav1.GetReportRequest{Report: report, Since: listReq.Msg.Since, Until: listReq.Msg.Until})
 		require.NoError(t, err)
 		var sum float64
 		for _, row := range resp.Msg.Rows {

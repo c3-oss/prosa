@@ -18,12 +18,13 @@ export async function enter(base) {
     return res.text();
   };
   const post = async (path, fields) => {
-    const form = path.startsWith('/dev') ? '/login' : '/settings';
+    const form = path.startsWith('/dev') ? '/login?switch=1' : '/settings';
     const csrf = (await read(form)).match(/name="csrf" value="([^"]*)"/)?.[1];
     if (!csrf) throw new Error(`${base}${form} has no form to send.`);
     return get(path, { method: 'POST', body: new URLSearchParams({ csrf, ...fields }), headers: { origin: base } });
   };
   await post('/dev-login', {});
+  await get('/'); // the first page names the organization in the cookie
   return { base, jar, post, read };
 }
 

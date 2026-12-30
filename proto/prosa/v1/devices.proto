@@ -25,6 +25,8 @@ message Device {
   google.protobuf.Timestamp last_sync = 5;
   int32 sessions = 6;
   bool revoked = 7;
+  // person_id is whose device it is. sessions is 0 for those of others.
+  string person_id = 40;
 }
 
 message DevicesServiceListRequest {}

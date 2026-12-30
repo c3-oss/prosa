@@ -24,7 +24,7 @@ where it should be.
 
 | Setting | What to do |
 | --- | --- |
-| `PROSA_OWNER_EMAILS` | The panel does not start without it. Give the server the same line, and it refuses the devices of people who are [no longer on the list](self-hosting.md#take-access-away). |
+| `PROSA_OWNER_EMAILS` | The panel does not start without it. All the addresses are one person, the owner of the server. Give the server the same line, and it refuses the devices that an address approved [which is no longer on the list](self-hosting.md#take-access-away). |
 | `PROSA_PANEL_PUBLIC_URL` | With an `https://` address, browsers send the session cookie over HTTPS only. Open the panel at this address. Over plain HTTP it keeps no login. |
 | `PROSA_PANEL_DEV_LOGIN` | The panel does not start when it is set together with an `https://` address. |
 | `PROSA_S3_*` | They keep working, and the files stay where and as they are. `PROSA_STORAGE` offers [more places](self-hosting.md#where-the-raw-files-go) and compression. |

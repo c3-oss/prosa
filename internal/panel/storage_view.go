@@ -547,7 +547,9 @@ func (v *storageView) file(p *prosav1.StorageProblem) storageFile {
 	if v.held == nil {
 		return out
 	}
-	if f := v.held.ids[p.SessionId]; f != nil {
+	if f := v.held.ids[p.SessionId]; f == nil || f.S.GetFiguresOnly() { // of somebody else, and not theirs to open
+		out.Title, out.Note, out.URL = l.T("A session of somebody else"), p.SessionId, ""
+	} else {
 		out.Title, _ = promptTitle(l, f.Prompt)
 		out.Note, out.Device = commas(f.Place.label(l), l.Format(localDay(f.Start), l.Dates.Day)), v.names.of(f.DeviceID)
 	}

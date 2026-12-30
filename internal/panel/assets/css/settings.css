@@ -102,80 +102,6 @@
   background: var(--land);
 }
 
-/* Sign-in pages */
-.gate {
-  display: grid;
-  min-height: 100dvh;
-  place-items: center;
-  padding: 20px;
-}
-
-.gate-map {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template: 1.4fr 1fr 0.8fr / 1.5fr 1fr 0.7fr 1.2fr;
-  gap: 4px;
-}
-
-.gate-map i {
-  background: var(--land);
-}
-
-.gate-map i:first-child {
-  grid-row: span 2;
-}
-
-.gate-map i:nth-child(4) {
-  grid-row: span 2;
-}
-
-.gate-box {
-  position: relative;
-  display: grid;
-  gap: 14px;
-  width: min(410px, 100%);
-  padding: 30px 32px 32px;
-  border-radius: var(--radius-box);
-  background: var(--bg-elev-1);
-  outline: 4px solid var(--bg);
-}
-
-.gate-box h1 {
-  font-size: var(--text-2xl);
-  font-weight: 800;
-}
-
-.gate-box :is(form, .note) {
-  margin: 0;
-}
-
-/* The email of the dev login can be long. */
-.gate-box .btn {
-  padding-block: 6px;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.gate-languages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-}
-
-.gate-languages a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.gate-languages a[aria-current] {
-  color: var(--text-1);
-  font-weight: var(--w-bold);
-}
-
 @media (max-width: 1020px) {
   .settings {
     grid-template-columns: 172px minmax(0, 1fr);
@@ -219,7 +145,7 @@
     height: 12px;
   }
 
-  .settings-back {
+  .settings-page:not(:has(.settings-up)) > .settings-back {
     display: flex;
     gap: 6px;
     align-items: center;

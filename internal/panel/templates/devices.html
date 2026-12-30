@@ -7,7 +7,7 @@
 
   {{if not .Device}}
     <header class="head"><h1>{{t "No devices yet"}}</h1></header>
-    <p class="empty empty-page">{{rich "Run `prosa login` on a machine to add it."}}</p>
+    {{if .Connect}}{{template "connect" .Connect}}{{else}}<p class="empty empty-page">{{rich "Run `prosa login` on a machine to add it."}}</p>{{end}}
   {{else}}
   <header class="head">{{template "filters" .Filters}}</header>
   <div class="fleet{{if eq (len .List) 1}} is-alone{{end}}">

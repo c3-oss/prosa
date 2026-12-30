@@ -39,6 +39,14 @@ type Locale struct {
 	Letters map[string]string
 
 	Words map[string]string
+	swaps map[string]string
+}
+
+// Swapping returns the language with some messages in the place of others.
+func (l *Locale) Swapping(swaps map[string]string) *Locale {
+	one := *l
+	one.swaps = swaps
+	return &one
 }
 
 // English is the language of the keys and the default.
@@ -136,10 +144,13 @@ func Msg(msg string) string { return msg }
 
 // word is the message in this language, or in English while it has none.
 func (l *Locale) word(msg string) string {
+	if other, ok := l.swaps[msg]; ok {
+		msg = other
+	}
 	if out, ok := l.Words[msg]; ok {
 		return out
 	}
-	if l == Pseudo {
+	if l.Tag == Pseudo.Tag {
 		return stretch(Plain(msg))
 	}
 	return Plain(msg)

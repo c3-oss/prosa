@@ -108,7 +108,7 @@ func TestBinaryPlaceholderMentionsSize(t *testing.T) {
 func TestLoadViewsParsesAllTemplates(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
-	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings_appearance", "devices", "login", "cli_authorize", "side_panel", "raw_chunk", "transcript_page"} {
+	for _, name := range []string{"home", "insights", "sessions", "projects", "profiles", "settings_appearance", "devices", "door_login", "door_authorize", "side_panel", "raw_chunk", "transcript_page"} {
 		require.Contains(t, views, name, "view %q should be parsed", name)
 	}
 }
@@ -116,9 +116,9 @@ func TestLoadViewsParsesAllTemplates(t *testing.T) {
 func TestStandaloneViewsUseDeviceViewport(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
-	for _, name := range []string{"login", "cli_authorize"} {
+	for _, name := range []string{"door_choose", "door_no_access"} {
 		var out bytes.Buffer
-		require.NoError(t, views[name].ExecuteTemplate(&out, name, nil))
+		require.NoError(t, views[name].ExecuteTemplate(&out, "door", map[string]any{"Me": person{}, "Name": formField{}, "Email": formField{}}))
 		require.Contains(t, out.String(), `<meta name="viewport" content="width=device-width, initial-scale=1">`)
 	}
 }
@@ -127,7 +127,7 @@ func TestAKeptAuthorizePageLoadsAgain(t *testing.T) {
 	views, err := loadViews()
 	require.NoError(t, err)
 	var out bytes.Buffer
-	require.NoError(t, views["cli_authorize"].ExecuteTemplate(&out, "cli_authorize", nil))
+	require.NoError(t, views["door_authorize"].ExecuteTemplate(&out, "door", map[string]any{"Me": person{}}))
 	require.Contains(t, out.String(), "if (ev.persisted && location.search) location.reload()")
 }
 

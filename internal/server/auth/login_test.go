@@ -125,7 +125,7 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.Equal(t, fingerprint, req.Fingerprint)
 	require.Equal(t, StatePending, req.State)
 
-	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 	require.Equal(t, redirect, approved.RedirectURI)
 	require.Equal(t, clientState, approved.ClientState)
@@ -136,9 +136,9 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 	require.NotEmpty(t, exchanged.Token)
 	require.Equal(t, fingerprint, exchanged.DeviceID)
 
-	deviceID, err := svc.DeviceFromBearer(ctx, exchanged.Token)
+	caller, err := svc.deviceFromBearer(ctx, exchanged.Token)
 	require.NoError(t, err)
-	require.Equal(t, fingerprint, deviceID)
+	require.Equal(t, fingerprint, caller.Device)
 
 	_, err = svc.Exchange(ctx, approved.Code, verifier, redirect)
 	require.Error(t, err)
@@ -147,22 +147,36 @@ func TestLoginLifecycleWithPostgres(t *testing.T) {
 
 func TestDevicesOfARemovedOwnerAreRefused(t *testing.T) {
 	svc, ctx := newPostgresService(t)
-	login := func(fingerprint, approvedBy string) string {
+	member := Caller{Person: "person-2", Organization: founder.Organization, Email: "member@example.com"}
+	for _, q := range []string{
+		`INSERT INTO people(id) VALUES ('person-2')`,
+		`INSERT INTO organization_people(organization_id, person_id, role) VALUES ('org-1', 'person-2', 'member')`,
+	} {
+		_, err := svc.Pool.Exec(ctx, q)
+		require.NoError(t, err)
+	}
+	loginOf := func(who Caller, fingerprint string) string {
 		t.Helper()
 		verifier, challenge := testPKCEPair()
 		redirect := "http://127.0.0.1:48128/callback"
 		begin, err := svc.Begin(ctx, "host", fingerprint, challenge, redirect, "state")
 		require.NoError(t, err)
-		approved, err := svc.Approve(ctx, begin.RequestID, approvedBy)
+		approved, err := svc.Approve(ctx, who, begin.RequestID, ShareEarlier)
 		require.NoError(t, err)
 		exchanged, err := svc.Exchange(ctx, approved.Code, verifier, redirect)
 		require.NoError(t, err)
 		return exchanged.Token
 	}
+	login := func(fingerprint, approvedBy string) string {
+		who := founder
+		who.Email = approvedBy
+		return loginOf(who, fingerprint)
+	}
+	ofMember := loginOf(member, "fp-member")
 	mine, theirs, before := login("fp-mine", "Owner@Example.com"), login("fp-theirs", "second@example.com"), login("fp-before", "")
 	refused := func(token string) bool {
 		t.Helper()
-		_, err := svc.DeviceFromBearer(ctx, token)
+		_, err := svc.deviceFromBearer(ctx, token)
 		if err != nil {
 			require.ErrorIs(t, err, ErrUnknownToken)
 		}
@@ -181,6 +195,7 @@ func TestDevicesOfARemovedOwnerAreRefused(t *testing.T) {
 		svc.OwnerEmails = tc.owners
 		require.False(t, refused(mine), "%v", tc.owners)
 		require.False(t, refused(before), "%v", tc.owners)
+		require.False(t, refused(ofMember), "the list is for the owner of the server: %v", tc.owners)
 		require.Equal(t, tc.theirs, refused(theirs), "%v", tc.owners)
 	}
 
@@ -195,7 +210,7 @@ func TestExchangeRejectsInvalidInputsWithoutConsumingCode(t *testing.T) {
 	redirect := "http://127.0.0.1:48124/callback"
 	begin, err := svc.Begin(ctx, "host-b", "fp-"+randomHex(t, 6), challenge, redirect, "state-b")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	_, err = svc.Exchange(ctx, approved.Code, "wrong-verifier", redirect)
@@ -244,7 +259,7 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	fingerprint := "fp-" + randomHex(t, 6)
 	begin, err := svc.Begin(ctx, "host-d", fingerprint, challenge, redirect, "state-d")
 	require.NoError(t, err)
-	approved, err := svc.Approve(ctx, begin.RequestID, "owner@example.com")
+	approved, err := svc.Approve(ctx, founder, begin.RequestID, ShareEarlier)
 	require.NoError(t, err)
 
 	const attempts = 8
@@ -281,6 +296,8 @@ func TestExchangeCodeSingleUseUnderConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, tokenRows)
 }
+
+var founder = Caller{Person: "person-1", Organization: "org-1"}
 
 func newPostgresService(t *testing.T) (*Service, context.Context) {
 	t.Helper()

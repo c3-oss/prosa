@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/internal/i18n"
 )
 
 const (
@@ -32,12 +34,50 @@ type deviceDetail struct {
 	Latest                       []sessionLine
 }
 
+// connecting says how to send sessions from a computer.
+type connecting struct {
+	Command string
+	Known   bool   // the panel knows the address of the server
+	Here    string // the organization, for someone who has a choice of them
+}
+
+// connect is for the empty page of someone who has no device yet. For anyone else
+// it is nil.
+func (p *Panel) connect(r *http.Request) *connecting {
+	if viewerFrom(r.Context()).Who != "" {
+		return nil
+	}
+	if devices, err := p.listDevices(r.Context()); err != nil || len(devices) > 0 {
+		return nil
+	}
+	return p.connecting(langOf(r), viewerFrom(r.Context()))
+}
+
+func (p *Panel) connecting(l *i18n.Locale, v *viewer) *connecting {
+	server := cmp.Or(p.cfg.SyncURL, l.T("<address> // stands for the address of a server"))
+	c := &connecting{Command: v.setup(server), Known: p.cfg.SyncURL != ""}
+	if len(v.All) > 1 {
+		c.Here = v.nameOf(l, v.Organization)
+	}
+	return c
+}
+
+// setup is what connects a computer. It may be logged in for someone else, or for
+// another organization, and prosa setup keeps that. So only who has never shared
+// the server, and has one organization, goes without.
+func (v *viewer) setup(server string) string {
+	command := "prosa setup --server " + server
+	if v.OnlyPerson && len(v.All) < 2 {
+		return command
+	}
+	return "prosa login --server " + server + " &&\n" + command
+}
+
 // handleDevices renders one device beside the list of all: the one that
 // ?device= names, or the last to sync.
 func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 	l := langOf(r)
-	resp, err := p.clients.Devices.List(r.Context(),
-		connect.NewRequest(&prosav1.DevicesServiceListRequest{}))
+	mine, err := p.listDevices(r.Context())
 	if err != nil {
 		slog.Error("devices.list failed", "err", err)
 		p.unavailable(w, r, err)
@@ -49,7 +89,7 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 		p.windowFailed(w, r, win, err)
 		return
 	}
-	devices := p.deviceDetails(r, resp.Msg.Devices, win, last)
+	devices := p.deviceDetails(r, mine, win, last)
 	at := max(0, slices.IndexFunc(devices, func(d deviceDetail) bool { return d.ID == r.URL.Query().Get("device") }))
 	list := make([]sideItem, 0, len(devices))
 	for i, d := range devices {
@@ -80,10 +120,14 @@ func (p *Panel) handleDevices(w http.ResponseWriter, r *http.Request) {
 			filters.Windows[i].URL = withQuery("/devices", url.Values{"last": {filters.Windows[i].Value}, "device": {one.ID}})
 		}
 	}
-	p.render(w, r, "devices", map[string]any{
+	data := map[string]any{
 		"Title": l.T("Devices"), "Nav": "devices", "CSRF": p.csrfFromRequest(r), "Notice": notice, "Problem": r.URL.Query().Get("notice") == "name",
 		"Filters": filters, "List": list, "Device": one, "Window": windowTitle(l, last),
-	})
+	}
+	if one == nil {
+		data["Connect"] = p.connect(r)
+	}
+	p.render(w, r, "devices", data)
 }
 
 // deviceDetails puts the devices in use first, the last synced on top.

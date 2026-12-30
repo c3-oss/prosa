@@ -58,6 +58,7 @@ const (
 	joinTimeout = 20 * time.Second
 	rejoinAfter = 2 * time.Second
 	testSize    = 1 << 20
+	testExt     = ".test"
 )
 
 // ID and Base are empty for a place that has never answered.
@@ -336,7 +337,7 @@ func (p *Place) lock(ctx context.Context) (unlock func(), err error) {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
 	}
 	unlock = func() { _ = conn.Close(context.WithoutCancel(ctx)) }
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(3, 0)`); err != nil {
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(8, 0)`); err != nil {
 		unlock()
 		return nil, fmt.Errorf("lock the mark of the place: %w", err)
 	}
@@ -612,10 +613,13 @@ func (p *Place) swapped() error {
 	return &Problem{Kind: Other, Say: "Another place of prosa came to " + p.Where + " meanwhile.", Fix: "Put the right one back, or try again to use this one."}
 }
 
+// expecting is told of a file before it is stored, see Removals.Expect.
+type expecting func(ctx context.Context, uri string) error
+
 // put stores a file, packed when the place wants that.
 // It fails when body is not what size and hash say. An empty hash is not compared.
 // With want, it also fails when the place has another base.
-func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, size int64, hash string) (uri string, stored int64, err error) {
+func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, size int64, hash string, expect expecting) (uri string, stored int64, err error) {
 	if err := p.ready(ctx); err != nil {
 		return "", 0, err
 	}
@@ -624,8 +628,9 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		return "", 0, &Problem{Kind: Stranger, Say: p.subject() + " is another place of prosa now, not the one that the files go to.", Fix: "Put the right disk back, or stop the move."}
 	}
 	key = path.Join(path.Dir(key), id+"-"+path.Base(key))
+	listed := true
 	defer func() {
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errOther) {
+		if err != nil && listed && !errors.Is(err, context.Canceled) && !errors.Is(err, errOther) {
 			err = p.failed(err)
 		}
 	}()
@@ -641,13 +646,17 @@ func (p *Place) put(ctx context.Context, want, key string, body io.ReadSeeker, s
 		}
 		key, body, size = key+packExt, s.Reader(), s.size
 	}
+	if err := expect(ctx, base+key); err != nil {
+		listed = false
+		return "", 0, fmt.Errorf("list the new file: %w", err)
+	}
 	// A write is not tried again under the same key: a removal of the first one may be on its way.
 	if err := p.hold(ctx, base, func(g grip) error {
 		sending, w := p.watch(ctx)
 		defer w.end()
 		err := w.why(g.Put(sending, key, w.body(body), size))
 		if err != nil && unclear(err) {
-			p.undo(ctx, g, base, key)
+			_ = p.undo(ctx, g, base, key) // it is on the list for a day, since the write may still be on its way
 		}
 		return err
 	}); err != nil {
@@ -672,18 +681,15 @@ func unclear(err error) bool {
 	return kind == Unreachable || kind == Other
 }
 
-// undo removes a file that may have been stored although its write failed. When it is
-// not certain that it is gone, Clean gets it.
-func (p *Place) undo(ctx context.Context, g grip, base, key string) {
+// undo removes a file that may have been stored although its write failed.
+func (p *Place) undo(ctx context.Context, g grip, base, key string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	err := g.Remove(ctx, key)
 	if err == nil && !g.sure {
 		err = p.still(ctx, base)
 	}
-	if err != nil {
-		p.files.leave(ctx, "", base+key)
-	}
+	return err
 }
 
 // failed keeps the reason of a write that did not work.
@@ -912,6 +918,10 @@ func (p *Place) removable(ctx context.Context, base, key string) error {
 // remove deletes a file of the place with this base. Another disk can come to the
 // address at any moment, and may be a copy of this one with the same files.
 func (p *Place) remove(ctx context.Context, base, key string) error {
+	if strings.HasSuffix(key, testExt) { // a test may be using it again
+		p.trying.Lock()
+		defer p.trying.Unlock()
+	}
 	if err := p.removable(ctx, base, key); err != nil {
 		return err
 	}
@@ -1026,7 +1036,7 @@ func (p *Place) try(ctx context.Context, steps *[]Step) error {
 	defer p.trying.Unlock()
 	id, base := p.who()
 	if !strings.HasPrefix(p.trial, id+"-") {
-		p.trial = id + "-" + strings.ToLower(rand.Text()) + ".test"
+		p.trial = id + "-" + strings.ToLower(rand.Text()) + testExt
 	}
 	return p.hold(ctx, base, func(g grip) error { return p.tryOn(ctx, g, base, steps) })
 }
@@ -1055,8 +1065,13 @@ func (p *Place) tryOn(ctx context.Context, g grip, base string, steps *[]Step) e
 	}
 	wrote, removed := false, false
 	defer func() {
-		if wrote && !removed {
-			p.undo(ctx, g, base, key)
+		if !wrote || removed || p.undo(ctx, g, base, key) == nil || p.files.pool == nil {
+			return
+		}
+		noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := ToRemove(noting, p.files.pool, base+key); err != nil {
+			p.files.log.Warn("storage: a file stays behind", "uri", base+key, "err", err)
 		}
 	}()
 	for _, step := range []struct {

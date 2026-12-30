@@ -48,6 +48,10 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 
+	return build(cfg, pool, raw), nil
+}
+
+func build(cfg Config, pool *pgxpool.Pool, raw *rawstore.Files) *Server {
 	s := &Server{cfg: cfg, pool: pool, raw: raw, mux: http.NewServeMux()}
 	authSvc := auth.New(pool, cfg.AdminToken, cfg.PanelBaseURL)
 	authSvc.OwnerEmails = cfg.OwnerEmails
@@ -69,10 +73,11 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	s.registerDevices(authed...)
 	s.registerAnalytics(authed...)
 	s.registerPreferences(authed...)
+	s.registerOrganizations(authed...)
 	s.registerStorage(authed...)
-	s.events = handlers.NewSSEHandler(s.pool, cfg.AdminToken)
+	s.events = handlers.NewSSEHandler(authSvc)
 	s.mux.Handle("/sse/events", s.events)
-	return s, nil
+	return s
 }
 
 // Close releases backing resources. Idempotent.
@@ -113,6 +118,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	go s.raw.Watch(ctx)
 	go s.raw.Keep(ctx)
+	go rawstore.Removals{Pool: s.pool, Files: s.raw}.Run(ctx)
 	worked := make(chan struct{})
 	go func() { s.raw.Work(ctx); close(worked) }()
 	defer func() { // a job that leaves writes down how far it got
@@ -167,6 +173,12 @@ func (s *Server) registerAnalytics(opts ...connect.HandlerOption) {
 func (s *Server) registerPreferences(opts ...connect.HandlerOption) {
 	h := handlers.NewPreferencesHandler(s.pool)
 	path, handler := prosav1connect.NewPreferencesServiceHandler(h, opts...)
+	s.mux.Handle(path, handler)
+}
+
+func (s *Server) registerOrganizations(opts ...connect.HandlerOption) {
+	h := handlers.NewOrganizationsHandler(s.pool, s.raw)
+	path, handler := prosav1connect.NewOrganizationsServiceHandler(h, opts...)
 	s.mux.Handle(path, handler)
 }
 
