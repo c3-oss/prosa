@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 	"github.com/c3-oss/prosa/pkg/importer"
 )
 
-// runSyncInteractive drives the two-phase Bubble Tea checklist (local
+// runSyncInteractive drives the two-phase Bubble Tea view (local
 // import + optional remote catch-up). The driver goroutine runs
 // sequentially and feeds updates into a channel the Bubble Tea program
 // consumes. Reconcile runs inside the same program lifetime so the remote
@@ -38,10 +37,15 @@ func runSyncInteractive(
 	}
 	updates := make(chan spinner.Update, len(work)*2+16)
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	driven := make(chan struct{})
+
 	var suppressedWarnings atomic.Int64
 	opts = quietSyncLogging(opts, push, &suppressedWarnings)
 
 	go func() {
+		defer close(driven)
 		defer close(updates)
 		send := func(u spinner.Update) bool {
 			select {
@@ -163,38 +167,24 @@ func runSyncInteractive(
 	}()
 
 	spinnerOpts := spinner.Options{
-		Title:         "prosa sync · local store",
-		Found:         syncFoundSummary(items),
 		RemoteEnabled: push != nil,
 	}
 	if counts.legacyTotal > 0 {
 		spinnerOpts.Banner = fmt.Sprintf("legacy bundle: %s", legacyBundleFlag)
 	}
 	fmt.Fprintln(os.Stdout)
-	if err := spinner.Run(ctx, items, updates, spinnerOpts); err != nil && !errors.Is(err, context.Canceled) {
+	err := spinner.Run(ctx, items, updates, spinnerOpts)
+	if errors.Is(err, spinner.ErrCanceled) {
+		// Nothing may write to the store after the command says that it stopped.
+		cancel()
+		<-driven
+		return errors.New("sync canceled")
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	counts.suppressedWarnings = int(suppressedWarnings.Load())
 	return nil
-}
-
-func syncFoundSummary(items []spinner.Item) string {
-	if len(items) == 0 {
-		return ""
-	}
-	counts := map[string]int{}
-	var order []string
-	for _, item := range items {
-		if _, ok := counts[item.Agent]; !ok {
-			order = append(order, item.Agent)
-		}
-		counts[item.Agent]++
-	}
-	parts := make([]string, 0, len(order))
-	for _, agent := range order {
-		parts = append(parts, fmt.Sprintf("%s %d", agent, counts[agent]))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // runSyncPlain is the non-TTY fallback used by LaunchAgent/cron and by

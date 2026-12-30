@@ -36,8 +36,8 @@ func TestCleanFirstPromptFlagsBoilerplate(t *testing.T) {
 func TestRenderFirstPromptMutedForBoilerplate(t *testing.T) {
 	out := RenderFirstPrompt("# AGENTS.md instructions for /tmp/x")
 	// The output is styled, but the underlying token must be present.
-	require.True(t, strings.Contains(out, MetaPlaceholder),
-		"expected MetaPlaceholder in styled output, got %q", out)
+	require.True(t, strings.Contains(out, NoPromptPlaceholder),
+		"expected NoPromptPlaceholder in styled output, got %q", out)
 }
 
 func TestRenderFirstPromptPassesThroughRealContent(t *testing.T) {

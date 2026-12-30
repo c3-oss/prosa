@@ -21,6 +21,7 @@ import (
 	"github.com/c3-oss/prosa/internal/cli/browser"
 	"github.com/c3-oss/prosa/internal/cli/render"
 	"github.com/c3-oss/prosa/internal/cli/rpc"
+	"github.com/c3-oss/prosa/internal/cli/spinner"
 	"github.com/c3-oss/prosa/internal/device"
 	"github.com/c3-oss/prosa/internal/paths"
 )
@@ -178,7 +179,7 @@ func newLogoutCmd() *cobra.Command {
 				return err
 			}
 			if IsInteractive() {
-				fmt.Fprintf(os.Stdout, "%s auth cleared\n", render.StyleSuccess.Render("✓"))
+				fmt.Fprintln(os.Stdout, stepLine(markDone, "logged out", render.StyleMuted.Render("the token of this device is gone")))
 				return nil
 			}
 			fmt.Fprintln(os.Stdout, "logged out")
@@ -187,55 +188,58 @@ func newLogoutCmd() *cobra.Command {
 	}
 }
 
-var (
-	styleURL    = render.StyleAccent
-	styleSubtle = render.StyleMuted
-)
-
 func runLogin(cmd *cobra.Command, _ []string) error {
 	ctx := rpc.ContextOrBackground(cmd.Context())
 	server := loginServerFlag
 	if server == "" {
 		return errors.New("--server is required (e.g. --server http://localhost:7070)")
 	}
-	interactive := IsInteractive()
-	onPending := func(url string) {
-		if interactive {
-			fmt.Fprintln(os.Stdout, "prosa login")
-			fmt.Fprintln(os.Stdout)
-			fmt.Fprintf(os.Stdout, "%s device       %s\n", render.StyleSuccess.Render("✓"), device.Hostname())
-			fmt.Fprintf(os.Stdout, "%s server       %s\n", render.StyleSuccess.Render("✓"), styleURL.Render(server))
-			sayWhatIsSent(server, interactive)
-			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-				render.StyleAccent.Render("→"),
-				styleSubtle.Render("waiting for browser approval"))
-			fmt.Fprintln(os.Stdout)
-			fmt.Fprintln(os.Stdout, styleSubtle.Render("Open this URL if the browser did not start:"))
-			fmt.Fprintf(os.Stdout, "  %s\n", styleURL.Render(url))
-		} else {
-			fmt.Fprintf(os.Stdout, "device\t%s\n", device.Hostname())
-			fmt.Fprintf(os.Stdout, "server\t%s\n", server)
-			sayWhatIsSent(server, interactive)
-			fmt.Fprintf(os.Stdout, "auth_url\t%s\n", url)
-			fmt.Fprintln(os.Stdout, "status\twaiting_for_approval")
+	if IsInteractive() {
+		fmt.Fprintln(os.Stdout, render.StyleHeader.Render("prosa login"))
+		fmt.Fprintln(os.Stdout)
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "device", device.Hostname()))
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "server", render.StyleAccent.Render(server)))
+		sayWhatIsSent(server, true)
+		if err := loginInteractive(ctx, server); err != nil {
+			return err
 		}
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "token", render.StyleMuted.Render(render.AbbreviateHome(authPathLabel()))))
+		fmt.Fprintln(os.Stdout)
+		fmt.Fprintln(os.Stdout, render.Hint("`prosa sync` sends the sessions of this computer"))
+		return nil
 	}
-	onApproved := func() {
-		if interactive {
-			fmt.Fprint(os.Stdout, "\033[4F\033[J")
-			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-				render.StyleSuccess.Render("✓"),
-				render.StyleSuccess.Render("approved"))
-			fmt.Fprintf(os.Stdout, "%s token        %s\n",
-				render.StyleSuccess.Render("✓"),
-				styleSubtle.Render(authPathLabel()))
-			fmt.Fprintln(os.Stdout)
-			fmt.Fprintln(os.Stdout, styleSubtle.Render("ready"))
-		} else {
-			fmt.Fprintln(os.Stdout, "status\tapproved")
-		}
+	return pkceLogin(ctx, server, func(url string) {
+		fmt.Fprintf(os.Stdout, "device\t%s\n", device.Hostname())
+		fmt.Fprintf(os.Stdout, "server\t%s\n", server)
+		sayWhatIsSent(server, false)
+		fmt.Fprintf(os.Stdout, "auth_url\t%s\n", url)
+		fmt.Fprintln(os.Stdout, "status\twaiting_for_approval")
+	}, func() {
+		fmt.Fprintln(os.Stdout, "status\tapproved")
+	})
+}
+
+// loginInteractive prints the address once, whole, so that it can be copied, and animates
+// only the line below it.
+func loginInteractive(ctx context.Context, server string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var waiting *spinner.Waiting
+	err := pkceLogin(ctx, server, func(url string) {
+		fmt.Fprintf(os.Stdout, "\n%s\n%s\n\n",
+			render.StyleMuted.Render("Open this URL if the browser did not start:"),
+			render.StyleAccent.Render(url))
+		waiting = spinner.Wait(fmt.Sprintf("%-*s", stepLabel, "auth"), "waiting for browser approval", cancel)
+	}, nil)
+	waiting.Stop()
+	if errors.Is(err, context.Canceled) {
+		return errors.New("login canceled")
 	}
-	return pkceLogin(ctx, server, onPending, onApproved)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stdout, stepLine(markDone, "auth", "approved"))
+	return nil
 }
 
 func authPathLabel() string {

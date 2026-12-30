@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -11,20 +12,22 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/c3-oss/prosa/internal/store"
+	"github.com/c3-oss/prosa/pkg/session"
 )
 
 const (
 	snippetMarkStart = "«"
 	snippetMarkEnd   = "»"
-	// searchLabelWidth shares the label column across the search hit
-	// body so the role and the "session" label align flush.
-	searchLabelWidth = 9
+	// searchTimeWidth fits "Yesterday 15:04".
+	searchTimeWidth = 15
 )
 
 type SearchOptions struct {
 	Interactive bool
 	Remote      bool
-	Width       int
+	// Cut says that more sessions match than there are hits.
+	Cut   bool
+	Width int
 	// DeviceLabels maps device_id → friendly_name so search hits show
 	// "Studio M4" instead of the raw fingerprint hex.
 	DeviceLabels map[string]string
@@ -37,8 +40,8 @@ type SearchOptions struct {
 	HideDevice bool
 }
 
-// SearchHits prints one block per hit: a session header line followed by
-// a snippet sub-line with the matched terms highlighted.
+// SearchHits prints one block per hit: the session, the text that matched with its terms
+// highlighted, and where to find the session again.
 func SearchHits(w io.Writer, hits []store.SearchHit, now time.Time, interactive bool) error {
 	return SearchHitsWithOptions(w, hits, now, SearchOptions{Interactive: interactive, Width: 80})
 }
@@ -47,111 +50,136 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 	if opts.Width <= 0 {
 		opts.Width = 80
 	}
+	if !opts.Interactive {
+		for _, h := range hits {
+			searchHitPlain(w, h)
+		}
+		return nil
+	}
+	shares := make([]Share, len(hits))
+	for i, h := range hits {
+		shares[i] = Share{Label: projectLabel(visibleSession(h.Session)), Count: 1}
+	}
+	colors := projectColors(mergeShares(shares))
+	opts.Width = min(opts.Width, viewMaxWidth)
 	for _, h := range hits {
-		h.Session, h.Role = visibleSession(h.Session), Visible(h.Role)
-		startLocal := h.Session.StartedAt.Local()
-		date := searchTimeLabel(startLocal, now.Local())
-
-		project := projectLabel(h.Session)
-		if !opts.Interactive && h.Session.ProjectPath != nil {
-			project = *h.Session.ProjectPath
-		}
-		first := ""
-		firstIsMeta := false
-		if h.Session.FirstPrompt != nil {
-			candidate := normalizeDisplayText(*h.Session.FirstPrompt)
-			cleaned, ok := CleanFirstPrompt(candidate)
-			switch {
-			case ok && cleaned != "":
-				first = truncateWidth(cleaned, 60)
-			case !ok:
-				firstIsMeta = true
-			}
-		}
-
-		if opts.Interactive {
-			segs := []string{}
-			if !opts.HideProject {
-				segs = append(segs, StyleProject.Render(project))
-			}
-			segs = append(segs, StyleAgent.Render(agentLabel(h.Session.Agent)))
-			if !opts.HideDevice {
-				segs = append(segs, StyleDevice.Render(DeviceLabel(opts.DeviceLabels, h.Session.DeviceID)))
-			}
-			segs = append(segs, StyleMuted.Render(date))
-			rail := StyleRail.Render("│")
-			id := StyleAccent.Render(h.Session.ID)
-			meta := strings.Join(segs, " · ")
-			if lipgloss.Width(id)+lipgloss.Width(meta)+4 > opts.Width {
-				fmt.Fprintf(w, "%s %s\n%s   %s\n", rail, id, rail, meta)
-			} else {
-				fmt.Fprintf(w, "%s %s  %s\n", rail, id, meta)
-			}
-			fmt.Fprintf(
-				w, "%s   %s %s\n",
-				StyleRail.Render("│"),
-				StyleAgent.Render(padTrunc(h.Role, searchLabelWidth)),
-				highlightSnippet(truncateMarkedSnippet(h.Snippet, opts.Width-16)),
-			)
-			switch {
-			case first != "":
-				fmt.Fprintf(
-					w, "%s   %s \"%s\"\n",
-					StyleRail.Render("│"),
-					StyleMuted.Render(padRight("session", searchLabelWidth)),
-					first,
-				)
-			case firstIsMeta:
-				fmt.Fprintf(
-					w, "%s   %s %s\n",
-					StyleRail.Render("│"),
-					StyleMuted.Render(padRight("session", searchLabelWidth)),
-					StyleMuted.Render(MetaPlaceholder),
-				)
-			}
-			fmt.Fprintf(w, "%s\n", StyleRail.Render("│"))
-		} else {
-			fmt.Fprintf(
-				w, "%s\t%s\t%s\t%s\t%s\t%s\n",
-				h.Session.ID,
-				h.Session.Agent,
-				project,
-				startLocal.Format("2006-01-02 15:04"),
-				h.Role,
-				flattenSnippet(h.Snippet),
-			)
-		}
+		searchHitTTY(w, h, now, colors, opts)
+		fmt.Fprintln(w)
 	}
-	if opts.Interactive {
-		count := fmt.Sprintf("%d matches", len(hits))
-		if len(hits) == 1 {
-			count = "1 match"
-		}
-		show := "prosa show <id>"
-		if opts.Remote {
-			show += " --remote"
-		}
-		fmt.Fprintf(w, "%s · `%s` · add `--raw` for the original file\n", StyleMuted.Render(count), show)
+	count := "1 match"
+	if len(hits) != 1 {
+		count = fmt.Sprintf("%d matches", len(hits))
 	}
+	if opts.Cut {
+		count = "best " + count
+	}
+	show, more := "prosa show <id>", "add `--turns <n>` to go to the match"
+	if opts.Remote {
+		show, more = show+" --remote", "add `--raw` for the original file"
+	}
+	fmt.Fprintln(w, fitHint(fmt.Sprintf("%s · `%s` opens one · %s", count, show, more), opts.Width))
 	return nil
 }
 
-func highlightSnippet(s string) string {
-	// Manual scan — avoids a regex import for such a tight loop.
+func searchHitPlain(w io.Writer, h store.SearchHit) {
+	s := visibleSession(h.Session)
+	project := projectLabel(s)
+	if s.ProjectPath != nil {
+		project = *s.ProjectPath
+	}
+	turn := "-"
+	if h.Turn > 0 {
+		turn = strconv.Itoa(h.Turn)
+	}
+	fmt.Fprintf(
+		w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		s.ID,
+		s.Agent,
+		project,
+		s.StartedAt.Local().Format("2006-01-02 15:04"),
+		Visible(h.Role),
+		flattenSnippet(h.Snippet),
+		turn,
+	)
+}
+
+func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectColors, opts SearchOptions) {
+	s := visibleSession(h.Session)
+	indent := strings.Repeat(" ", searchTimeWidth+2)
+	width := max(opts.Width-len(indent), 12)
+
+	title := sessionTitle(s)
+	snippet := normalizeDisplayText(h.Snippet)
+	matched := title != NoPromptPlaceholder && flattenSnippet(snippet) == title
+	switch {
+	case title == NoPromptPlaceholder:
+		title = StyleMuted.Render(title)
+	case matched:
+		title = highlightSnippet(truncateMarkedSnippet(snippet, width), StyleHeader)
+	default:
+		title = StyleHeader.Render(truncateWidth(title, width))
+	}
+	when := padRight(searchTimeLabel(s.StartedAt.Local(), now.Local()), searchTimeWidth)
+	fmt.Fprintf(w, "%s  %s\n", StyleMuted.Render(when), title)
+
+	if !matched {
+		role := speaker(h.Role, s)
+		if h.Kind == session.KindToolResult && h.ToolName != "" {
+			role = Visible(h.ToolName)
+		}
+		role = truncateWidth(role, 24)
+		text := truncateMarkedSnippet(snippet, max(width-lipgloss.Width(role)-2, 12))
+		fmt.Fprintf(w, "%s%s  %s\n", indent, StyleSoft.Render(role), highlightSnippet(text, lipgloss.NewStyle()))
+	}
+
+	var facts []string
+	used := 0
+	add := func(st lipgloss.Style, text string) {
+		n := lipgloss.Width(text)
+		if len(facts) > 0 {
+			n += 3
+		}
+		if used+n <= width {
+			facts = append(facts, st.Render(text))
+			used += n
+		}
+	}
+	if !opts.HideProject {
+		label := projectLabel(s)
+		add(colors.style(label), fitProjectLabel(label, width))
+	}
+	add(StyleMuted, agentLabel(s.Agent))
+	if !opts.HideDevice {
+		add(StyleMuted, DeviceLabel(opts.DeviceLabels, s.DeviceID))
+	}
+	if h.Turn > 1 {
+		add(StyleMuted, fmt.Sprintf("turn %d", h.Turn))
+	}
+	meta := strings.Join(facts, StyleMuted.Render(" · "))
+	if gap := width - used - lipgloss.Width(s.ID); gap >= 2 {
+		fmt.Fprintf(w, "%s%s%s%s\n", indent, meta, strings.Repeat(" ", gap), StyleMuted.Render(s.ID))
+		return
+	}
+	fmt.Fprintf(w, "%s%s\n%s%s\n", indent, meta, indent, StyleMuted.Render(s.ID))
+}
+
+// highlightSnippet renders the marked terms of s in the match style and the text around
+// them in base.
+func highlightSnippet(s string, base lipgloss.Style) string {
 	var b strings.Builder
 	rest := s
 	for {
 		i := strings.Index(rest, snippetMarkStart)
 		if i < 0 {
-			b.WriteString(rest)
+			b.WriteString(base.Render(rest))
 			return b.String()
 		}
 		j := strings.Index(rest[i+len(snippetMarkStart):], snippetMarkEnd)
 		if j < 0 {
-			b.WriteString(rest)
+			b.WriteString(base.Render(rest))
 			return b.String()
 		}
-		b.WriteString(rest[:i])
+		b.WriteString(base.Render(rest[:i]))
 		match := rest[i+len(snippetMarkStart) : i+len(snippetMarkStart)+j]
 		b.WriteString(StyleMatch.Render(match))
 		rest = rest[i+len(snippetMarkStart)+j+len(snippetMarkEnd):]
@@ -286,7 +314,9 @@ func searchTimeLabel(t, now time.Time) string {
 	switch day {
 	case "Today", "Yesterday":
 		return day + " " + t.Format("15:04")
-	default:
-		return t.Format("2006-01-02 15:04")
 	}
+	if t.Year() == now.Year() {
+		return t.Format("Jan 02 15:04")
+	}
+	return t.Format("Jan 02, 2006")
 }

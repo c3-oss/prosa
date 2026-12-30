@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 var (
 	showRawFlag        bool
 	showRemoteFlag     bool
+	showTextFlag       bool
+	showTurnsFlag      string
 	showMaxOutputLines int
 )
 
@@ -33,17 +36,28 @@ func newShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <session-id>",
 		Short: "Print a session's transcript",
-		Long: "Renders the session view by default. Use --raw for the original session " +
-			"file, --json for a structured dump, --remote to fetch from the server.",
-		Args: cobra.ExactArgs(1),
-		RunE: runShow,
+		Long: "In a terminal, renders the conversation. In a pipe, prints the original session file;\n" +
+			"use --text for a transcript that is easy to read there, or --json for its data.\n\n" +
+			"The first characters of an id are enough when no other session begins with them. With --remote\n" +
+			"that works for sessions that this computer has too.",
+		Example: `  prosa show 7c1f0a52                                 read a session
+  prosa show 7c1f0a52 --text --max-output-lines 8     the same in a pipe, with long output cut
+  prosa show 7c1f0a52 --text --turns 12-20            only a part of it
+  prosa show 7c1f0a52 --turns -3                      how it ended`,
+		SuggestFor: []string{"open", "view", "cat", "get", "read", "session"},
+		Args:       showArgs,
+		RunE:       runShow,
 	}
 	cmd.Flags().BoolVar(&showRawFlag, "raw", false,
 		"print the original session file, unmodified")
+	cmd.Flags().BoolVar(&showTextFlag, "text", false,
+		"print the transcript as plain text with numbered turns, also in a pipe")
+	cmd.Flags().StringVar(&showTurnsFlag, "turns", "",
+		"only these turns: 12, 12-20, 12- (to the end) or -5 (the last five)")
 	cmd.Flags().BoolVar(&showRemoteFlag, "remote", false,
 		"fetch from the prosa server instead of the local store")
 	cmd.Flags().IntVar(&showMaxOutputLines, "max-output-lines", 0,
-		"cap lines per turn body (0 = no limit)")
+		"cap lines per turn body (0 = no limit); without it, tool output folds in a terminal")
 	return cmd
 }
 
@@ -51,6 +65,8 @@ type showPayload struct {
 	Session session.Session
 	Tools   []session.ToolUsage
 	Turns   []session.Turn
+	// First is the number of Turns[0] and Total how many turns the session has.
+	First, Total int
 }
 
 // showJSON is the single object of `prosa show --json`.
@@ -66,6 +82,7 @@ type showToolJSON struct {
 }
 
 type showTurnJSON struct {
+	Turn      int       `json:"turn"`
 	Role      string    `json:"role"`
 	Kind      string    `json:"kind"`
 	ToolName  string    `json:"tool_name,omitempty"`
@@ -81,9 +98,21 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if showMaxOutputLines < 0 {
 		return fmt.Errorf("--max-output-lines must be >= 0")
 	}
+	if showTextFlag && (g.JSON || showRawFlag) {
+		return errors.New("--text, --json and --raw are different outputs; use one of them")
+	}
+	if showTurnsFlag != "" && showRawFlag {
+		return errors.New("--raw prints the whole file; use --turns with --text or --json")
+	}
 
 	id := args[0]
+	if showRemoteFlag {
+		id = wholeID(ctx, id)
+	}
 	mode := selectShowOutputMode(g.JSON, showRawFlag, showRemoteFlag, IsInteractive())
+	if showTextFlag || showTurnsFlag != "" && (mode == showModeRemoteRaw || mode == showModeLocalPipeRaw) {
+		mode = showModeText
+	}
 	if mode == showModeRemoteRaw {
 		return copyRemoteRaw(ctx, id, os.Stdout)
 	}
@@ -99,7 +128,25 @@ func runShow(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	id = payload.Session.ID
+	if payload, err = selectTurns(payload, showTurnsFlag); err != nil {
+		return err
+	}
+	detail := render.SessionDetail{
+		Session:        payload.Session,
+		Tools:          payload.Tools,
+		Turns:          payload.Turns,
+		FirstTurn:      payload.First,
+		TurnCount:      payload.Total,
+		Width:          TerminalWidth(),
+		MaxOutputLines: showMaxOutputLines,
+		FoldOutput:     !cmd.Flags().Changed("max-output-lines"),
+	}
+
 	switch mode {
+	case showModeText:
+		detail.DeviceLabels = localDeviceLabels(ctx)
+		return render.ShowText(os.Stdout, detail)
 	case showModeJSON:
 		payload = capShowPayloadLines(payload, showMaxOutputLines)
 		return emitShowJSON(os.Stdout, payload)
@@ -109,14 +156,8 @@ func runShow(cmd *cobra.Command, args []string) error {
 		}
 		return copyRaw(payload.Session.RawPath)
 	case showModeRendered:
-		return render.ShowSession(os.Stdout, render.SessionDetail{
-			Session:        payload.Session,
-			Tools:          payload.Tools,
-			Turns:          payload.Turns,
-			Width:          TerminalWidth(),
-			MaxOutputLines: showMaxOutputLines,
-			DeviceLabels:   localDeviceLabels(ctx),
-		})
+		detail.DeviceLabels = localDeviceLabels(ctx)
+		return render.ShowSession(os.Stdout, detail)
 	default:
 		// Non-TTY without --json or --raw: stay pipeable (`prosa show <id> | jq`).
 		if payload.Session.PrunedAt != nil {
@@ -134,6 +175,7 @@ const (
 	showModeLocalRaw
 	showModeRendered
 	showModeLocalPipeRaw
+	showModeText
 )
 
 func selectShowOutputMode(jsonMode, raw, remote, interactive bool) showOutputMode {
@@ -180,10 +222,12 @@ func loadShowLocal(ctx context.Context, id string) (showPayload, error) {
 	defer func() { _ = s.Close() }()
 
 	sess, err := s.GetSession(ctx, id)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return showPayload{}, fmt.Errorf("session %s not found", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		if id, err = completeSessionID(ctx, s, id); err == nil {
+			sess, err = s.GetSession(ctx, id)
 		}
+	}
+	if err != nil {
 		return showPayload{}, err
 	}
 	turns, err := s.GetTurns(ctx, id)
@@ -195,6 +239,86 @@ func loadShowLocal(ctx context.Context, id string) (showPayload, error) {
 		return showPayload{}, err
 	}
 	return showPayload{Session: sess, Tools: tools, Turns: turns}, nil
+}
+
+// completeSessionID finds the only session whose id begins with prefix.
+func completeSessionID(ctx context.Context, s *store.Store, prefix string) (string, error) {
+	const listed = 5
+	ids, err := s.SessionIDs(ctx, prefix, listed+1)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case len(ids) == 0:
+		return "", fmt.Errorf("session %s not found; `prosa` and `prosa search` print ids, and --remote asks the server", prefix)
+	case len(ids) == 1:
+		return ids[0], nil
+	}
+	more := ""
+	if len(ids) > listed {
+		ids, more = ids[:listed], ", …"
+	}
+	return "", fmt.Errorf("more than one session begins with %s: %s%s", prefix, strings.Join(ids, ", "), more)
+}
+
+// wholeID completes an id for the server, which knows only whole ones, from the sessions of
+// this computer. An id that is not here goes to the server as it is.
+func wholeID(ctx context.Context, id string) string {
+	storePath, err := paths.StorePath()
+	if err != nil {
+		return id
+	}
+	s, err := store.OpenReadOnly(ctx, storePath)
+	if err != nil {
+		return id
+	}
+	defer func() { _ = s.Close() }()
+	if ids, err := s.SessionIDs(ctx, id, 2); err == nil && len(ids) == 1 {
+		return ids[0]
+	}
+	return id
+}
+
+func showArgs(_ *cobra.Command, args []string) error {
+	if len(args) != 1 || args[0] == "" {
+		return errors.New("show takes one session id; `prosa` and `prosa search` print ids")
+	}
+	return nil
+}
+
+// selectTurns keeps the turns that --turns asks for.
+func selectTurns(p showPayload, spec string) (showPayload, error) {
+	p.First, p.Total = 1, len(p.Turns)
+	if spec == "" {
+		return p, nil
+	}
+	from, to, isRange := strings.Cut(spec, "-")
+	first, last := 1, p.Total
+	var err error
+	if from != "" {
+		first, err = strconv.Atoi(from)
+	}
+	switch {
+	case err != nil:
+	case !isRange:
+		last = first
+	case to != "":
+		last, err = strconv.Atoi(to)
+		if err == nil && from == "" {
+			first, last = max(p.Total-last+1, 1), p.Total
+		}
+	case from == "":
+		err = strconv.ErrSyntax
+	}
+	if err != nil || first < 1 || last < first && first <= p.Total {
+		return p, fmt.Errorf("--turns %q is not a part of a session; use 12, 12-20, 12- or -5", spec)
+	}
+	if first > p.Total {
+		return p, fmt.Errorf("--turns %s: the session has %d turns", spec, p.Total)
+	}
+	p.First = first
+	p.Turns = p.Turns[first-1 : min(last, p.Total)]
+	return p, nil
 }
 
 func loadShowRemote(ctx context.Context, id string) (showPayload, error) {
@@ -228,7 +352,7 @@ func emitShowJSON(w io.Writer, p showPayload) error {
 	}
 	for i, t := range p.Turns {
 		out.Turns[i] = showTurnJSON{
-			Role: t.Role, Kind: cmp.Or(t.Kind, session.KindMessage), ToolName: t.ToolName,
+			Turn: max(p.First, 1) + i, Role: t.Role, Kind: cmp.Or(t.Kind, session.KindMessage), ToolName: t.ToolName,
 			Timestamp: t.Timestamp, Content: t.Content,
 		}
 	}

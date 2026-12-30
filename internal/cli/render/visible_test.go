@@ -56,6 +56,11 @@ func TestNoViewPassesControlsOfASession(t *testing.T) {
 				{Role: bad, Content: bad}, {Kind: session.KindToolResult, ToolName: bad, Content: bad},
 			}})
 		},
+		"show as text": func(b *bytes.Buffer) error {
+			return ShowText(b, SessionDetail{Session: s, Tools: tools, Turns: []session.Turn{
+				{Role: "user", Content: bad}, {Role: bad, Kind: bad, ToolName: bad, Content: bad},
+			}})
+		},
 		"timeline": func(b *bytes.Buffer) error {
 			return TimelineItems(b, items, now, TimelineOptions{
 				Interactive: true, Width: 200, Slots: RowSlots{Device: true, Project: true}, DeviceLabels: map[string]string{bad: bad},
@@ -64,9 +69,10 @@ func TestNoViewPassesControlsOfASession(t *testing.T) {
 		"timeline in a pipe": func(b *bytes.Buffer) error { return TimelinePlain(b, []session.Session{s}) },
 		"search":             func(b *bytes.Buffer) error { return SearchHits(b, hits, now, true) },
 		"search in a pipe":   func(b *bytes.Buffer) error { return SearchHits(b, hits, now, false) },
-		"report":             func(b *bytes.Buffer) error { return Analytics(b, report("PROJECT", "MODEL"), true) },
-		"report in a pipe":   func(b *bytes.Buffer) error { return Analytics(b, report("PROJECT", "MODEL"), false) },
-		"usage":              func(b *bytes.Buffer) error { return Analytics(b, usage, true) },
+		"report":             func(b *bytes.Buffer) error { return Analytics(b, report("PROJECT", "MODEL"), true, 80) },
+		"report in a pipe":   func(b *bytes.Buffer) error { return Analytics(b, report("PROJECT", "MODEL"), false, 80) },
+		"usage":              func(b *bytes.Buffer) error { return Analytics(b, usage, true, 80) },
+		"hours":              func(b *bytes.Buffer) error { return Analytics(b, report("TOOL", "USES"), true, 80) },
 		"devices": func(b *bytes.Buffer) error {
 			return Table(b, []TableColumn{{Header: "FRIENDLY"}}, [][]TableCell{{Cell(bad)}}, true)
 		},

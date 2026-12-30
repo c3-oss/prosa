@@ -62,7 +62,7 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 
 	var runErr error
 	stdout, _ := captureStdoutStderr(t, func() {
-		runErr = runSearchRemote(context.Background(), "security issues", w, 7)
+		runErr = runSearchRemote(context.Background(), newSearchCmd(), "security issues", w, 7)
 	})
 	require.NoError(t, runErr)
 	require.Empty(t, stdout)

@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 
 func strp(s string) *string { return &s }
 
-func TestTimelineItemsInteractiveRailAndTools(t *testing.T) {
+func TestTimelineItemsInteractiveRow(t *testing.T) {
 	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.Local)
 	item := TimelineItem{
 		Session: session.Session{
@@ -48,18 +49,11 @@ func TestTimelineItemsInteractiveRailAndTools(t *testing.T) {
 	require.NoError(t, err)
 	out := b.String()
 
-	require.Contains(t, out, "Today")
-	require.Contains(t, out, "│")
-	require.Contains(t, out, "11:50")
-	require.Contains(t, out, "*")
-	require.Contains(t, out, "claude")
-	require.Contains(t, out, "prosa")
-	require.Contains(t, out, `"setup importer tests"`)
-	require.NotContains(t, out, "setup importer\n\ntests")
-	require.Contains(t, out, "id")
-	require.Contains(t, out, "12345678-abcd-4ef0-9012-3456789abcde")
-	require.Contains(t, out, "└")
-	require.Contains(t, out, "5min · write, grep, bash")
+	lines := strings.Split(out, "\n")
+	require.True(t, strings.HasPrefix(lines[0], "Today  Saturday, May 30 "))
+	require.True(t, strings.HasSuffix(lines[0], " 1 session · 1 active · 5m running"))
+	require.Regexp(t, `^11:50 ● prosa   setup importer tests +5m$`, lines[2])
+	require.Regexp(t, `^ {8}claude  laptop · write, grep, bash +12345678-abcd-4ef0-9012-3456789abcde$`, lines[3])
 	require.NotContains(t, out, "read")
 }
 
@@ -100,37 +94,99 @@ func TestFitProjectLabelDropsOwnerThenTruncatesLeft(t *testing.T) {
 	require.Equal(t, "…rator-1", fitProjectLabel("mz-codes/mz-operator-1", 8))
 }
 
-func TestTimelineWidthsSizeToContent(t *testing.T) {
+func TestFitProjectLabels(t *testing.T) {
 	t.Parallel()
 
-	items := []TimelineItem{
-		{Session: session.Session{Agent: "codex", DeviceID: "laptop", ProjectRemote: strp("git@github.com:mz-codes/mz-operator-1.git")}},
-		{Session: session.Session{Agent: "claude-code", DeviceID: "tbox", ProjectRemote: strp("git@github.com:c3-oss/q.git")}},
-	}
-	w := timelineColumnWidths(items, TimelineOptions{
-		Width: 120,
-		Slots: RowSlots{Device: true, Project: true},
-	})
-	require.Equal(t, len("mz-codes/mz-operator-1"), w.project)
-	require.Equal(t, len("laptop"), w.device)
-	require.Equal(t, len("claude"), w.agent) // claude-code renders as "claude"
+	labels := []string{"c3-oss/prosa", "northwind/atlas-api"}
+	fitted, width := fitProjectLabels(labels, 28)
+	require.Equal(t, "northwind/atlas-api", fitted["northwind/atlas-api"])
+	require.Equal(t, 19, width)
+
+	fitted, width = fitProjectLabels(labels, 12)
+	require.Equal(t, map[string]string{"c3-oss/prosa": "prosa", "northwind/atlas-api": "atlas-api"}, fitted)
+	require.Equal(t, 9, width)
+
+	fitted, _ = fitProjectLabels([]string{"northwind/api", "southwind/api"}, 12)
+	require.NotEqual(t, fitted["northwind/api"], fitted["southwind/api"], "two projects never share a name")
 }
 
-func TestTimelineWidthsShrinkDeviceBeforeProjectWhenNarrow(t *testing.T) {
-	t.Parallel()
+func timelineLines(t *testing.T, items []TimelineItem, now time.Time, opts TimelineOptions) []string {
+	t.Helper()
+	opts.Interactive = true
+	var b bytes.Buffer
+	require.NoError(t, TimelineItems(&b, items, now, opts))
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	for _, line := range lines {
+		require.LessOrEqual(t, lipgloss.Width(line), max(opts.Width, 45), line)
+	}
+	return lines
+}
 
-	labels := map[string]string{
-		"d1": "ip-192-168-0-16-long",
-		"d2": "another-long-device",
+func TestTimelineFitsEveryWidth(t *testing.T) {
+	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.Local)
+	var items []TimelineItem
+	for i := range 9 {
+		start := now.Add(-time.Duration(i) * 9 * time.Hour)
+		items = append(items, TimelineItem{
+			Session: session.Session{
+				ID: fmt.Sprintf("12345678-abcd-4ef0-9012-34567890000%d", i), Agent: "claude-code", DeviceID: fmt.Sprintf("dev%d", i%2),
+				ProjectRemote: strp(fmt.Sprintf("git@github.com:some-long-owner/project-number-%d.git", i)),
+				StartedAt:     start, LastActivityAt: start.Add(95 * time.Minute), Usage: &session.TokenUsage{TotalTokens: 1_234_567},
+				FirstPrompt: strp(strings.Repeat("日本語 and more ", 20)),
+			},
+			Tools: []session.ToolUsage{{Name: "Bash"}, {Name: "a_tool_with_a_very_long_name"}},
+		})
+	}
+	labels := map[string]string{"dev0": "a-computer-with-a-long-name", "dev1": "tbox"}
+	slots, _ := ResolveSlots(items, TimelineGlobal)
+	for _, width := range []int{40, 60, 80, 100, 140, 220} {
+		for _, opts := range []TimelineOptions{
+			{Width: width, Slots: slots, DeviceLabels: labels, Layout: TimelineGlobal, Title: "Last 7 days"},
+			{Width: width, Slots: RowSlots{}, Layout: TimelineScoped, Title: "Last 7 days"},
+		} {
+			lines := timelineLines(t, items, now, opts)
+			for _, item := range items {
+				require.True(t, slices.ContainsFunc(lines, func(l string) bool { return strings.HasSuffix(l, item.Session.ID) }), "whole ids, at %d", width)
+			}
+		}
+	}
+}
+
+func TestTimelineClosesWithTheWindow(t *testing.T) {
+	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.Local)
+	item := func(project string, start time.Time, long time.Duration) TimelineItem {
+		return TimelineItem{Session: session.Session{
+			ID: "s", Agent: "codex", ProjectMarker: strp(project), StartedAt: start, LastActivityAt: start.Add(long), FirstPrompt: strp("work"),
+			Usage: &session.TokenUsage{TotalTokens: 500_000},
+		}}
 	}
 	items := []TimelineItem{
-		{Session: session.Session{Agent: "claude-code", DeviceID: "d1", ProjectRemote: strp("git@github.com:mz-codes/mz-operator-1.git")}},
-		{Session: session.Session{Agent: "codex", DeviceID: "d2", ProjectRemote: strp("git@github.com:c3-oss/prosa.git")}},
+		item("a", now.Add(-2*time.Hour), time.Hour),
+		item("a", now.Add(-150*time.Minute), time.Hour),
+		item("b", now.AddDate(0, 0, -1), 13*time.Hour),
 	}
-	wide := timelineColumnWidths(items, TimelineOptions{Width: 200, Slots: RowSlots{Device: true, Project: true}, DeviceLabels: labels})
-	narrow := timelineColumnWidths(items, TimelineOptions{Width: 80, Slots: RowSlots{Device: true, Project: true}, DeviceLabels: labels})
-	require.Less(t, narrow.device, wide.device, "device should shrink first on narrow terminals")
-	require.LessOrEqual(t, narrow.project, wide.project)
+	opts := TimelineOptions{Width: 100, Layout: TimelineGlobal, Slots: RowSlots{Project: true}, Title: "Last 7 days", Hint: "`prosa show <id>` opens a session"}
+	out := strings.Join(timelineLines(t, items, now, opts), "\n")
+	require.Regexp(t, `Today  Saturday, May 30 +2 sessions · 1h 30m running · 1M tokens`, out, "side by side counts once")
+	require.Regexp(t, `Yesterday  Friday, May 29 +1 session · 500K tokens`, out, "a session left open adds no time")
+	require.Regexp(t, `Last 7 days +3 sessions · 1h 30m running · 1.5M tokens\n━+ ━+\n■ a 2   ■ b 1\n\n`, out)
+	require.True(t, strings.HasSuffix(out, "`prosa show <id>` opens a session"))
+
+	out = strings.Join(timelineLines(t, items[:2], now, opts), "\n")
+	require.NotContains(t, out, "Last 7 days", "one short day is its own sum")
+}
+
+func TestTimelineSeparatesDaysWithOneName(t *testing.T) {
+	now := time.Date(2026, 5, 30, 12, 0, 0, 0, time.Local)
+	var items []TimelineItem
+	for _, days := range []int{8, 15, 22, 40, 365 + 40} {
+		start := now.AddDate(0, 0, -days)
+		items = append(items, TimelineItem{Session: session.Session{ID: "s", Agent: "codex", StartedAt: start, LastActivityAt: start}})
+	}
+	out := strings.Join(timelineLines(t, items, now, TimelineOptions{Width: 80}), "\n")
+	for _, want := range []string{"Friday  May 22", "Friday  May 15", "Friday  May 8", "April 20  Monday", "April 20, 2025  Sunday"} {
+		require.Contains(t, out, want)
+	}
 }
 
 func TestTimelineItemsShowsFullProjectWhenSpaceAllows(t *testing.T) {

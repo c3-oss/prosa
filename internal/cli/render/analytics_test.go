@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c3-oss/prosa/internal/store"
@@ -13,7 +14,7 @@ import (
 
 func TestAnalyticsTTYEmptyState(t *testing.T) {
 	var b bytes.Buffer
-	err := Analytics(&b, store.AnalyticsResult{Headers: []string{"AGENT", "SESSIONS"}}, true)
+	err := Analytics(&b, store.AnalyticsResult{Headers: []string{"AGENT", "SESSIONS"}}, true, 80)
 	require.NoError(t, err)
 	require.Equal(t, "no rows\n", b.String())
 }
@@ -25,12 +26,127 @@ func TestAnalyticsPlainHasNoANSI(t *testing.T) {
 		Rows: []store.AnalyticsRow{
 			{Values: []any{"codex", "2"}},
 		},
-	}, false)
+	}, false, 80)
 	require.NoError(t, err)
 	out := b.String()
 
 	require.Equal(t, "AGENT\tSESSIONS\ncodex\t2\n", out)
 	require.False(t, strings.Contains(out, "\x1b["), "plain output must not contain ANSI escapes")
+}
+
+func rowsOf(rows ...[]any) []store.AnalyticsRow {
+	out := make([]store.AnalyticsRow, len(rows))
+	for i, values := range rows {
+		out[i] = store.AnalyticsRow{Values: values}
+	}
+	return out
+}
+
+func analyticsLines(t *testing.T, r store.AnalyticsResult, width int) []string {
+	t.Helper()
+	var b bytes.Buffer
+	require.NoError(t, Analytics(&b, r, true, width))
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	for _, line := range lines {
+		require.LessOrEqual(t, lipgloss.Width(line), width, line)
+	}
+	return lines
+}
+
+func TestAnalyticsTTYDrawsBarsInProportion(t *testing.T) {
+	r := store.AnalyticsResult{Headers: []string{"TOOL", "USES", "SESSIONS"}, Rows: rowsOf(
+		[]any{"Bash", "2000", "19"}, []any{"Read", "1000", "17"}, []any{"Glob", "1", "1"},
+	)}
+	lines := analyticsLines(t, r, 80)
+	require.Len(t, lines, 5)
+	require.Contains(t, lines[2], "2,000")
+	full, half := strings.Count(lines[2], "━"), strings.Count(lines[3], "━")
+	require.InDelta(t, full, 2*half, 1)
+	require.Contains(t, lines[4], "╸", "a value next to nothing still shows")
+	require.True(t, strings.HasSuffix(lines[2], "19"))
+
+	require.NotContains(t, strings.Join(analyticsLines(t, r, 28), ""), "━", "no room, no bars")
+}
+
+func TestAnalyticsTTYCutsNamesNotNumbers(t *testing.T) {
+	long := strings.Repeat("very-long-model-name-", 5)
+	lines := analyticsLines(t, store.AnalyticsResult{
+		Headers: []string{"MODEL", "SESSIONS"}, Rows: rowsOf([]any{long, "1234567"}),
+	}, 60)
+	require.Contains(t, lines[2], "1,234,567")
+	require.Contains(t, lines[2], "…")
+}
+
+func TestAnalyticsUsageTTYSumsUp(t *testing.T) {
+	headers := []string{"AGENT", "SESSIONS", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "EST_COST_USD", "COST_STATUS", "PRICED_TOKENS", "UNPRICED_TOKENS"}
+	out := strings.Join(analyticsLines(t, store.AnalyticsResult{Headers: headers, Rows: rowsOf(
+		[]any{"codex", 2, 2, 100, 90, 10, 0, "1.25", "estimated", 100, 0},
+		[]any{"claude-code", 3, 3, 200, 180, 20, 50, "2.50", "partial", 100, 100},
+	)}, 100), "\n")
+	require.Regexp(t, `total +5 +300 +\$3\.75 \(partial\)`, out)
+	require.Contains(t, out, "input 180 · output 20 · cached 50")
+	require.NotContains(t, out, "measured", "every session is measured")
+	require.NotContains(t, out, "priced")
+
+	out = strings.Join(analyticsLines(t, store.AnalyticsResult{Headers: headers, Rows: rowsOf(
+		[]any{"claude-code", 3, 3, 123_456_789, 120_000_000, 3_456_789, 110_000_000, "2.50", "estimated", 100, 0},
+	)}, 60), "\n")
+	require.Contains(t, out, "input 120M · output 3.5M · cached 110M", "whole numbers do not fit")
+
+	out = strings.Join(analyticsLines(t, store.AnalyticsResult{Headers: headers, Rows: rowsOf(
+		[]any{"cursor", 4, 1, 100, 90, 10, 0, "", "unpriced", 0, 100},
+	)}, 100), "\n")
+	require.Contains(t, out, "measured")
+	require.Contains(t, out, "n/a")
+	require.NotContains(t, out, "total", "one row needs no sum")
+}
+
+func heatmapYear() store.AnalyticsResult {
+	r := store.AnalyticsResult{Headers: []string{"DATE", "SESSIONS"}}
+	day := time.Date(2025, 5, 25, 0, 0, 0, 0, time.UTC)
+	for i := range 53*7 - 3 {
+		r.Rows = append(r.Rows, store.AnalyticsRow{Values: []any{day.AddDate(0, 0, i).Format("2006-01-02"), i % 9}})
+	}
+	return r
+}
+
+func TestHeatmapFitsItsWidth(t *testing.T) {
+	for width, cells := range map[int]int{40: 36, 60: 53, 80: 53, 120: 53} {
+		lines := analyticsLines(t, heatmapYear(), width)
+		require.Contains(t, lines[2], "Jan", "months above the weeks")
+		monday := lines[4]
+		require.True(t, strings.HasPrefix(monday, "Mon"))
+		require.Equal(t, cells, strings.Count(monday, "·")+strings.Count(monday, "░")+strings.Count(monday, "▒")+
+			strings.Count(monday, "▓")+strings.Count(monday, "█"), "width %d", width)
+	}
+	require.Contains(t, analyticsLines(t, heatmapYear(), 40)[0], "newest 36 weeks")
+}
+
+func TestHeatmapLegendCoversEveryCount(t *testing.T) {
+	for most := int64(1); most <= 40; most++ {
+		next := int64(1)
+		for step := range int64(len(heatRamp)) {
+			from, to := heatmapRange(step, most)
+			for n := from; n <= to; n++ {
+				require.Equal(t, next, n)
+				require.Equal(t, step, heatmapStep(n, most))
+				next++
+			}
+		}
+		require.Equal(t, most+1, next)
+	}
+}
+
+func TestHoursChart(t *testing.T) {
+	r := store.AnalyticsResult{Headers: []string{"HOUR", "SESSIONS"}, Rows: rowsOf([]any{"09", "8"}, []any{"14", "4"})}
+	lines := analyticsLines(t, r, 80)
+	out := strings.Join(lines, "\n")
+	require.Contains(t, lines[0], "UTC")
+	require.Contains(t, lines[0], "12 sessions · most at 09:00")
+	require.Contains(t, lines[len(lines)-1], "00 01 02")
+	require.Equal(t, hoursHeight*2+hoursHeight, strings.Count(out, "█"), "the columns are as high as their counts")
+
+	require.Contains(t, strings.Join(analyticsLines(t, r, 50), "\n"), "hour", "a table when the columns do not fit")
 }
 
 func TestFormatCostHumanizesDollars(t *testing.T) {

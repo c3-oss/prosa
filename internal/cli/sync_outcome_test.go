@@ -62,3 +62,22 @@ func TestSyncCountsSayWhatWasLeftOut(t *testing.T) {
 	require.Equal(t, 1, counts.liveSkip)
 	require.Contains(t, counts.earlierText(), "1 file of an agent ends before")
 }
+
+func TestSyncSummaryTTYLeavesOutZeros(t *testing.T) {
+	_, clean := captureStdoutStderr(t, (&syncCounts{liveImp: 3, liveSkip: 12}).printSummaryTTY)
+	require.Contains(t, clean, "✓ complete\n")
+	require.Contains(t, clean, "local       3 imported · 12 skipped\n")
+	require.NotContains(t, clean, "error")
+	require.NotContains(t, clean, "server")
+
+	_, partial := captureStdoutStderr(t, (&syncCounts{
+		liveSkip: 12, liveErr: 1, pushEnabled: true, pushImp: 1, catchUpSent: 2, catchUpErr: 3, reconcileRan: true, localTotal: 13, remoteTotal: 10,
+	}).printSummaryTTY)
+	require.Contains(t, partial, "✗ done with errors\n")
+	require.Contains(t, partial, "local       12 skipped · 1 error\n")
+	require.Contains(t, partial, "server      3 sent · 3 errors · 13 here, 10 there\n")
+
+	_, away := captureStdoutStderr(t, (&syncCounts{liveImp: 1, pushEnabled: true, remoteUnavailable: true}).printSummaryTTY)
+	require.Contains(t, away, "· saved here, not sent\n")
+	require.Contains(t, away, "  server      server unavailable at the configured server;")
+}

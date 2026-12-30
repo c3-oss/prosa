@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 )
@@ -14,15 +13,7 @@ import (
 // would cause Run to hang indefinitely. See issue #83.
 func TestSpinnerKeepsConsumingAfterKeyPress(t *testing.T) {
 	ch := make(chan Update, 16)
-	sp := spinner.New()
-	m := model{
-		items:  []Item{{Agent: "claude-code", Path: "/x.jsonl"}},
-		local:  defaultPhaseState("local"),
-		remote: defaultPhaseState("remote"),
-		spin:   sp,
-		ch:     ch,
-		opts:   Options{RemoteEnabled: false},
-	}
+	m := newModel([]Item{{Agent: "claude-code", Path: "/x.jsonl"}}, ch, Options{})
 
 	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard))
 

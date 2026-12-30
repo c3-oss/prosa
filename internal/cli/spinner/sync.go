@@ -1,7 +1,7 @@
-// Package spinner provides a Bubble Tea progress display for `prosa sync`.
-// The view is compact and fixed-height: one header, one found-summary, two
-// phase rows, one current line, and up to 5 rolling error blocks.
-// View() runs in O(K) where K = visible error slots — independent of N.
+// Package spinner provides the Bubble Tea displays of the commands that take time.
+// The view of `prosa sync` is compact: one header, one row per agent and one for the
+// server, one current line, and up to 5 rolling error blocks. Its height and the work of
+// View() depend on the number of agents, never on the number of sessions.
 //
 // Callers outside an interactive TTY must NOT call Run — sync.go gates on
 // cli.IsInteractive() and falls back to slog-linear output instead.
@@ -9,6 +9,7 @@ package spinner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -61,13 +62,9 @@ type Update struct {
 
 // Options tune the compact view's framing.
 type Options struct {
-	// Title prints on the very top line (defaults to "prosa sync · local store").
-	Title string
-	// Banner is a free-form fragment displayed after Title (legacy bundle path).
+	// Banner is a free-form fragment displayed after the title (legacy bundle path).
 	Banner string
-	// Found summarizes discovered work per agent. Optional.
-	Found string
-	// RemoteEnabled shows the remote catch-up row and waits for it before quit.
+	// RemoteEnabled shows the row of the server and waits for it before quit.
 	RemoteEnabled bool
 }
 
@@ -79,13 +76,38 @@ type errLine struct {
 	msg   string
 }
 
+// agentRow is the progress of one agent. Its sessions come one after the other.
+type agentRow struct {
+	name  string
+	total int
+	phaseCounts
+}
+
+type phaseCounts struct {
+	done     int
+	skipped  int
+	errCount int
+}
+
+func (c phaseCounts) finishedCount() int {
+	return c.done + c.skipped + c.errCount
+}
+
+func (c *phaseCounts) add(u Update) {
+	switch {
+	case u.Err != nil:
+		c.errCount++
+	case u.Skipped:
+		c.skipped++
+	default:
+		c.done++
+	}
+}
+
 type phaseState struct {
-	label       string
+	phaseCounts
 	verb        string
 	total       int
-	done        int
-	skipped     int
-	errCount    int
 	started     bool
 	finished    bool
 	unavailable bool
@@ -97,6 +119,8 @@ type phaseState struct {
 
 type model struct {
 	items       []Item
+	agents      []agentRow
+	agentAt     map[string]int
 	local       phaseState
 	remote      phaseState
 	active      *Item
@@ -117,8 +141,20 @@ const defaultWidth = 80
 // View; the truncation budget is the terminal width minus this.
 const errMsgIndent = 15
 
-func defaultPhaseState(label string) phaseState {
-	return phaseState{label: label}
+func newModel(items []Item, ch <-chan Update, opts Options) model {
+	sp := spinner.New()
+	sp.Spinner = spinner.MiniDot
+	m := model{items: items, agentAt: map[string]int{}, spin: sp, ch: ch, opts: opts}
+	for _, item := range items {
+		i, ok := m.agentAt[item.Agent]
+		if !ok {
+			i = len(m.agents)
+			m.agentAt[item.Agent] = i
+			m.agents = append(m.agents, agentRow{name: item.Agent})
+		}
+		m.agents[i].total++
+	}
+	return m
 }
 
 type closedMsg struct{}
@@ -215,19 +251,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, recvCmd(m.ch)
 		}
 		// Per-item completion.
-		switch {
-		case v.Err != nil:
-			ps.errCount++
-			if v.Phase == PhaseLocal && v.Index >= 0 && v.Index < len(m.items) {
-				it := m.items[v.Index]
-				m.recordError(errLine{agent: it.Agent, path: it.Path, msg: v.Err.Error()})
-			} else if v.Active != nil {
-				m.recordError(errLine{agent: v.Active.Agent, path: v.Active.Path, msg: v.Err.Error()})
-			}
-		case v.Skipped:
-			ps.skipped++
-		default:
-			ps.done++
+		ps.add(v)
+		item := v.Active
+		if v.Phase == PhaseLocal && v.Index >= 0 && v.Index < len(m.items) {
+			item = &m.items[v.Index]
+			m.agents[m.agentAt[item.Agent]].add(v)
+		}
+		if v.Err != nil && item != nil {
+			m.recordError(errLine{agent: item.Agent, path: item.Path, msg: v.Err.Error()})
 		}
 		if m.finished() {
 			return m, tea.Quit
@@ -240,7 +271,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case tea.KeyMsg:
 		if v.String() == "ctrl+c" || v.String() == "q" {
-			return m, tea.Quit
+			return m, tea.Interrupt
 		}
 	}
 	// Non-Update messages (key presses, resize, stray ticks) fall through
@@ -275,80 +306,176 @@ func (m *model) evictError() {
 	m.errHidden++
 }
 
-func (ps phaseState) finishedCount() int {
-	return ps.done + ps.skipped + ps.errCount
-}
-
 var (
-	styleHeader   = render.StyleHeader
-	styleBanner   = render.StyleMuted
-	styleSep      = render.StyleRail
-	styleSpin     = render.StyleAccent
-	styleDone     = render.StyleSuccess
-	styleSkip     = render.StyleSkipped
-	styleErr      = render.StyleError
-	styleAgent    = render.StyleAgent
-	styleProgress = render.StyleAccent
-	styleTime     = render.StyleMuted
-	stylePending  = render.StyleMuted
+	styleHeader = render.StyleHeader
+	styleMuted  = render.StyleMuted
+	styleAgent  = render.StyleSoft
+	styleRail   = render.StyleRail
+	styleActive = render.StyleAccent
+	styleDone   = render.StyleSuccess
+	styleErr    = render.StyleError
 )
 
-const pathMax = 70
+const (
+	pathMax     = 70
+	viewMax     = 100
+	serverLabel = "server"
+	barMin      = 8
+	barMax      = 44
+	resultWidth = 20 // "1234 new · 12 errors"
+)
 
 func (m model) View() string {
 	var b strings.Builder
+	width := m.viewWidth()
 
-	title := m.opts.Title
-	if title == "" {
-		title = "prosa sync · local store"
-	}
-	b.WriteString(styleHeader.Render(title))
+	title := styleHeader.Render("prosa sync")
+	clock := styleMuted.Render(m.clock())
+	room := width - lipgloss.Width(title) - lipgloss.Width(clock) - 2
 	if m.opts.Banner != "" {
-		b.WriteString(styleBanner.Render(" · " + m.opts.Banner))
+		title += styleMuted.Render(truncateWidth(" · "+m.opts.Banner, room))
 	}
-	b.WriteString("\n")
-	b.WriteString(styleSep.Render(strings.Repeat("─", 72)))
-	b.WriteString("\n")
+	gap := max(width-lipgloss.Width(title)-lipgloss.Width(clock), 2)
+	b.WriteString(title + strings.Repeat(" ", gap) + clock + "\n")
+	b.WriteString(styleRail.Render(strings.Repeat("─", width)) + "\n")
 
-	if m.opts.Found != "" {
-		fmt.Fprintf(&b, "%s          %s\n", styleBanner.Render("found"), m.opts.Found)
+	label, most := len(serverLabel), 1
+	for _, a := range m.agents {
+		label, most = max(label, lipgloss.Width(a.name)), max(most, a.total)
 	}
-	b.WriteString("\n")
-
-	m.writePhaseRow(&b, &m.local, "imported")
+	count := 2*len(fmt.Sprint(most)) + 1
+	bar := min(width-2-label-2-2-count-2-resultWidth, barMax)
+	if bar < barMin {
+		bar = 0
+	}
+	row := func(glyph, name string, total, ended, scale int, result string) {
+		counted := fmt.Sprint(total)
+		if ended < total {
+			counted = fmt.Sprintf("%d/%d", ended, total)
+		}
+		line := glyph + " " + styleAgent.Render(pad(name, label)) + "  "
+		if bar > 0 {
+			line += progressBar(ended, total, scale, bar) + "  "
+		}
+		line += strings.Repeat(" ", max(count-len(counted), 0)) + counted
+		if result != "" {
+			line += "  " + result
+		}
+		b.WriteString(line + "\n")
+	}
+	for _, a := range m.agents {
+		glyph := styleMuted.Render("·")
+		switch {
+		case a.finishedCount() >= a.total && a.errCount > 0:
+			glyph = styleErr.Render("✗")
+		case a.finishedCount() >= a.total:
+			glyph = styleDone.Render("✓")
+		case m.active != nil && m.activePhase == PhaseLocal && m.active.Agent == a.name:
+			glyph = styleActive.Render(m.spin.View())
+		}
+		row(glyph, a.name, a.total, a.finishedCount(), most, results(a.phaseCounts, "new"))
+	}
 	if m.opts.RemoteEnabled {
-		m.writePhaseRow(&b, &m.remote, "sent")
+		ps := m.remote
+		glyph, state := styleMuted.Render("·"), "waiting"
+		switch {
+		case ps.finished && ps.unavailable:
+			glyph, state = styleErr.Render("✗"), "unavailable"
+		case ps.finished && ps.errCount > 0:
+			glyph, state = styleErr.Render("✗"), "incomplete"
+		case ps.finished:
+			glyph, state = styleDone.Render("✓"), "up to date"
+		case ps.started:
+			glyph, state = styleActive.Render(m.spin.View()), "comparing"
+		}
+		if ps.determinate && ps.total > 0 && !ps.unavailable {
+			row(glyph, serverLabel, ps.total, ps.finishedCount(), max(most, ps.total), results(ps.phaseCounts, "sent"))
+		} else {
+			b.WriteString(glyph + " " + styleAgent.Render(pad(serverLabel, label)) + "  " + styleMuted.Render(state) + "\n")
+		}
 	}
 
 	if m.active != nil && !m.phaseFor(m.activePhase).finished {
-		fmt.Fprintf(
-			&b,
-			"%s        %s · %s\n",
-			styleBanner.Render("current"),
-			styleAgent.Render(m.active.Agent),
-			styleBanner.Render(shortPath(render.Visible(m.active.Path))),
-		)
+		path := shortPath(render.Visible(m.active.Path))
+		b.WriteString("\n  " + styleMuted.Render(truncateWidth(m.active.Agent+" · "+path, width-2)) + "\n")
 	}
 
 	if len(m.errs) > 0 {
-		b.WriteString("\n")
-		b.WriteString(styleErr.Render("errors"))
-		b.WriteString("\n")
+		b.WriteString("\n" + styleErr.Render("errors") + "\n")
 	}
 	if m.errHidden > 0 {
-		fmt.Fprintf(&b, "  %s\n", styleBanner.Render(fmt.Sprintf("+%d earlier errors hidden", m.errHidden)))
+		fmt.Fprintf(&b, "  %s\n", styleMuted.Render(fmt.Sprintf("+%d earlier errors hidden", m.errHidden)))
 	}
 	for _, e := range m.errs {
-		fmt.Fprintf(
-			&b,
-			"  %s       %s\n",
-			styleAgent.Render(e.agent),
-			styleBanner.Render(shortPath(render.Visible(e.path))),
-		)
-		fmt.Fprintf(&b, "               %s\n", styleErr.Render(truncateWidth(render.Visible(e.msg), m.errMsgBudget())))
+		fmt.Fprintf(&b, "  %s%s\n", styleAgent.Render(pad(e.agent, errMsgIndent-2)),
+			styleMuted.Render(truncateWidth(shortPath(render.Visible(e.path)), m.errMsgBudget())))
+		msg := e.msg
+		if e.path != "" {
+			msg = strings.ReplaceAll(msg, e.path, "…") // the line above says it
+		}
+		fmt.Fprintf(&b, "%s%s\n", strings.Repeat(" ", errMsgIndent),
+			styleErr.Render(truncateWidth(render.Visible(msg), m.errMsgBudget())))
 	}
 
 	return b.String()
+}
+
+// clock is how far the run is, how long it has taken and how long it still needs.
+func (m model) clock() string {
+	ps := m.phaseFor(m.activePhase)
+	var elapsed time.Duration
+	for _, p := range []phaseState{m.local, m.remote} {
+		switch {
+		case p.finished:
+			elapsed += p.elapsed
+		case p.started && !p.start.IsZero():
+			elapsed += nowFn().Sub(p.start)
+		}
+	}
+	text := humanDur(elapsed)
+	if ps.started && !ps.finished && ps.determinate && ps.total > 0 {
+		text = fmt.Sprintf("%d of %d · %s", ps.finishedCount(), ps.total, text)
+		if left := phaseETA(ps); left != "" {
+			text += " · " + left + " left"
+		}
+	}
+	return text
+}
+
+// results says what came of the sessions so far. Those that did not change go unsaid.
+func results(c phaseCounts, verb string) string {
+	var parts []string
+	if c.done > 0 {
+		parts = append(parts, styleDone.Render(fmt.Sprintf("%d %s", c.done, verb)))
+	}
+	if c.errCount > 0 {
+		noun := "errors"
+		if c.errCount == 1 {
+			noun = "error"
+		}
+		parts = append(parts, styleErr.Render(fmt.Sprintf("%d %s", c.errCount, noun)))
+	}
+	return strings.Join(parts, styleMuted.Render(" · "))
+}
+
+// progressBar draws a track as long as total is next to scale, filled up to ended. All
+// tracks full, the rows are a chart of the sessions per agent.
+func progressBar(ended, total, scale, width int) string {
+	track := min(max(width*total/max(scale, 1), 1), width)
+	full := min(track*ended/max(total, 1), track)
+	return styleActive.Render(strings.Repeat("━", full)) +
+		styleRail.Render(strings.Repeat("─", track-full)) + strings.Repeat(" ", width-track)
+}
+
+func pad(s string, n int) string {
+	return s + strings.Repeat(" ", max(n-lipgloss.Width(s), 0))
+}
+
+func (m model) viewWidth() int {
+	if m.width <= 0 {
+		return defaultWidth
+	}
+	return min(m.width, viewMax)
 }
 
 // errMsgBudget returns columns available for an error-detail line (terminal
@@ -389,79 +516,15 @@ func truncateWidth(s string, n int) string {
 	return b.String() + "…"
 }
 
-func (m model) writePhaseRow(b *strings.Builder, ps *phaseState, doneLabel string) {
-	glyph := m.phaseGlyph(ps)
-	var elapsed time.Duration
-	switch {
-	case ps.finished:
-		elapsed = ps.elapsed
-	case ps.started && !ps.start.IsZero():
-		elapsed = nowFn().Sub(ps.start)
-	}
-
-	var progress string
-	if ps.finished {
-		if ps.unavailable {
-			progress = fmt.Sprintf(
-				"%s · %s %d · %s %d · %s %d",
-				styleProgress.Render(ps.verb),
-				styleDone.Render(doneLabel), ps.done,
-				styleSkip.Render("skipped"), ps.skipped,
-				styleErr.Render("errors"), ps.errCount,
-			)
-		} else {
-			progress = styleTime.Render(humanDur(elapsed))
-		}
-		if ps.extra != "" {
-			progress += " · " + styleBanner.Render(ps.extra)
-		}
-	} else if ps.started {
-		var parts strings.Builder
-		fmt.Fprintf(&parts, "%s  ", styleProgress.Render(ps.verb))
-		if ps.determinate && ps.total > 0 {
-			fmt.Fprintf(&parts, "%d / %d · ", ps.finishedCount(), ps.total)
-		}
-		fmt.Fprintf(
-			&parts,
-			"%s %d · %s %d · %s %d · %s",
-			styleDone.Render(doneLabel), ps.done,
-			styleSkip.Render("skipped"), ps.skipped,
-			styleErr.Render("errors"), ps.errCount,
-			styleTime.Render(humanDur(elapsed)),
-		)
-		if ps.determinate && ps.total > 0 {
-			fmt.Fprintf(&parts, " · %s", styleTime.Render("eta "+phaseETA(ps)))
-		}
-		progress = parts.String()
-	} else {
-		progress = stylePending.Render("pending")
-	}
-
-	fmt.Fprintf(b, "%s %-13s%s\n", glyph, ps.label, progress)
-}
-
-func (m model) phaseGlyph(ps *phaseState) string {
-	switch {
-	case ps.finished && ps.unavailable:
-		return styleErr.Render("✗")
-	case ps.finished:
-		return styleDone.Render("✓")
-	case ps.started:
-		return styleSpin.Render("→")
-	default:
-		return stylePending.Render("·")
-	}
-}
-
 func phaseETA(ps *phaseState) string {
 	completed := ps.finishedCount()
 	if completed == 0 || ps.total <= 0 {
-		return "—"
+		return ""
 	}
 	elapsed := nowFn().Sub(ps.start)
 	rate := float64(completed) / elapsed.Seconds()
-	if rate <= 0 {
-		return "—"
+	if elapsed <= 0 || rate <= 0 {
+		return ""
 	}
 	remaining := time.Duration(float64(ps.total-completed) / rate * float64(time.Second))
 	if remaining < 0 {
@@ -500,24 +563,18 @@ func shortPath(p string) string {
 	return "…" + tail
 }
 
+// ErrCanceled is a run that the person ended with ctrl+c or q.
+var ErrCanceled = errors.New("canceled")
+
 // Run blocks until all phases finish or the updates channel is closed.
 // Does not use the alternate screen so the final frame remains visible after exit.
 func Run(ctx context.Context, items []Item, updates <-chan Update, opts Options) error {
-	sp := spinner.New()
-	sp.Spinner = spinner.Dot
-	m := model{
-		items:  items,
-		local:  defaultPhaseState("local"),
-		remote: defaultPhaseState("remote"),
-		spin:   sp,
-		ch:     updates,
-		opts:   opts,
-	}
-
-	p := tea.NewProgram(m, tea.WithContext(ctx))
+	p := tea.NewProgram(newModel(items, updates, opts), tea.WithContext(ctx))
 	defer func() { _ = p.ReleaseTerminal() }()
 
-	if _, err := p.Run(); err != nil {
+	if _, err := p.Run(); errors.Is(err, tea.ErrInterrupted) {
+		return ErrCanceled
+	} else if err != nil {
 		return err
 	}
 	return nil

@@ -25,6 +25,7 @@ func TestSearchHitsInteractiveEvidenceBlocks(t *testing.T) {
 			FirstPrompt:    strp("index importer sessions"),
 		},
 		Role: "user",
+		Turn: 7,
 		Snippet: `Verifique e corrija em «@iac/»
 
 Utilize newrelic, se quiser.`,
@@ -35,22 +36,27 @@ Utilize newrelic, se quiser.`,
 	require.NoError(t, err)
 	out := b.String()
 
-	require.Contains(t, out, "│")
-	require.Contains(t, strings.SplitN(out, "\n", 2)[0], StyleAccent.Render(hits[0].Session.ID)+"  "+StyleProject.Render("prosa"))
-	require.Contains(t, out, "`prosa show <id>` · add `--raw` for the original file")
-	require.Contains(t, out, "prosa")
-	require.Contains(t, out, "codex")
-	require.Contains(t, out, "laptop")
-	require.Contains(t, out, "user")
-	require.Contains(t, out, "@iac/")
-	require.Contains(t, out, "Utilize newrelic")
-	require.NotContains(t, out, "\n\nUtilize")
-	require.Contains(t, out, "session")
-	require.Contains(t, out, `"index importer sessions"`)
-	require.Contains(t, out, "1 match ·")
-	// New shape: no ├/└ branches in the body — only the rail │.
-	require.NotContains(t, out, "├",
-		"new search body should not use ├ branches")
+	lines := strings.Split(out, "\n")
+	require.Equal(t, "Today 14:00      index importer sessions", lines[0])
+	require.Contains(t, lines[1], "you  Verifique e corrija em @iac/ Utilize newrelic")
+	require.Contains(t, lines[2], "prosa · codex · laptop · turn 7")
+	require.True(t, strings.HasSuffix(lines[2], hits[0].Session.ID))
+	require.Contains(t, out, "1 match · `prosa show <id>` opens one · add `--turns <n>` to go to the match")
+}
+
+func TestSearchHitsSayAFirstPromptThatMatchesOnce(t *testing.T) {
+	now := time.Date(2026, 5, 30, 15, 0, 0, 0, time.Local)
+	hits := []store.SearchHit{
+		{Session: session.Session{ID: "a", Agent: "codex", StartedAt: now, FirstPrompt: strp("use sqlite here")}, Role: "user", Snippet: "use «sqlite» here"},
+		{Session: session.Session{ID: "b", Agent: "codex", StartedAt: now, FirstPrompt: strp("add a store")}, Kind: session.KindToolResult, Role: "tool", ToolName: "Bash", Snippet: "opened «sqlite»"},
+		{Session: session.Session{ID: "c", Agent: "codex", StartedAt: now, ParentSessionID: strp("a")}, Role: "user", Snippet: "look at «sqlite»"},
+	}
+	var b bytes.Buffer
+	require.NoError(t, SearchHits(&b, hits, now, true))
+	require.Equal(t, 1, strings.Count(b.String(), "use sqlite here"))
+	require.Contains(t, b.String(), "Bash  opened sqlite")
+	require.Contains(t, b.String(), NoPromptPlaceholder)
+	require.Contains(t, b.String(), "parent  look at sqlite", "another agent wrote to a subagent")
 }
 
 func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
@@ -62,7 +68,7 @@ func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Width: 40, HideProject: true, HideDevice: true}))
 	for _, h := range hits {
-		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n"+StyleRail.Render("│")+"   "+StyleAgent.Render("codex"))
+		require.Regexp(t, "(?m)^ +"+h.Session.ID+"$", b.String())
 	}
 	require.Contains(t, b.String(), "2 matches")
 	require.Contains(t, b.String(), "`prosa show <id> --remote`")
@@ -81,6 +87,7 @@ func TestSearchHitsPlainStripsMarkers(t *testing.T) {
 		},
 		Role:    "user",
 		Snippet: "add a local «sqlite» store",
+		Turn:    12,
 	}}
 
 	var b bytes.Buffer
@@ -88,7 +95,7 @@ func TestSearchHitsPlainStripsMarkers(t *testing.T) {
 	require.NoError(t, err)
 	out := b.String()
 
-	require.Equal(t, "codex-2026-05-30-1342\tcodex\t/work/prosa\t2026-05-30 14:00\tuser\tadd a local sqlite store\n", out)
+	require.Equal(t, "codex-2026-05-30-1342\tcodex\t/work/prosa\t2026-05-30 14:00\tuser\tadd a local sqlite store\t12\n", out)
 	require.NotContains(t, out, "«")
 	require.NotContains(t, out, "»")
 	require.False(t, strings.Contains(out, "\x1b["), "plain output must not contain ANSI escapes")

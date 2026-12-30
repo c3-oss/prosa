@@ -133,6 +133,24 @@ func WindowDescriptor(w Window) string {
 	}
 }
 
+// Title names the window as a heading. limited reports a list that stopped at its limit,
+// so that it need not reach back to the start of the window.
+func (w Window) Title(limited bool) string {
+	switch {
+	case limited:
+		return "Newest sessions"
+	case w.BetweenLabel != "":
+		return strings.Replace(w.BetweenLabel, " and ", " to ", 1)
+	case w.SinceLabel != "":
+		return "Since " + w.SinceLabel
+	}
+	d, err := ParseLast(w.LastLabel)
+	if days := int(d / (24 * time.Hour)); err == nil && days > 1 && d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("Last %d days", days)
+	}
+	return "Last " + w.LastSegment()
+}
+
 // LastSegment returns the label for the "last X" context line tail,
 // collapsing LastLabel and HeatmapLabel so call sites don't branch.
 func (w Window) LastSegment() string {

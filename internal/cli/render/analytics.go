@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,54 +15,69 @@ import (
 	"github.com/c3-oss/prosa/internal/store"
 )
 
-// Analytics writes the result as a fixed-width table. In TTY mode the
-// header is bold/dim, numeric columns use a soft accent; out of TTY the same
-// data is tab-separated with no styling so shell pipelines parse it
-// trivially.
-func Analytics(w io.Writer, r store.AnalyticsResult, interactive bool) error {
+// Analytics writes a report. In a terminal it is a chart or a table with bars, fitted to
+// width; elsewhere the same data is tab-separated with no styling so shell pipelines
+// parse it trivially.
+func Analytics(w io.Writer, r store.AnalyticsResult, interactive bool, width int) error {
 	if !interactive {
 		return analyticsPlain(w, r)
 	}
-	return analyticsTTY(w, r)
-}
-
-func analyticsTTY(w io.Writer, r store.AnalyticsResult) error {
 	if len(r.Rows) == 0 {
 		fmt.Fprintln(w, "no rows")
 		return nil
 	}
-	if isHeatmapResult(r) {
-		return analyticsHeatmapTTY(w, r)
+	if width <= 0 {
+		width = 80
 	}
-	if isUsageResult(r) {
-		return analyticsUsageTTY(w, r)
+	width = min(width, viewMaxWidth)
+	switch {
+	case isHeatmapResult(r):
+		return analyticsHeatmapTTY(w, r, width)
+	case sameHeaders(r.Headers, []string{"HOUR", "SESSIONS"}):
+		return analyticsHoursTTY(w, r, width)
+	case slices.Contains(r.Headers, "TOTAL"):
+		return analyticsUsageTTY(w, r, width)
+	}
+	analyticsTableTTY(w, r, width)
+	return nil
+}
+
+func analyticsTableTTY(w io.Writer, r store.AnalyticsResult, width int) {
+	l := tableLayout{width: width, bar: -1}
+	for _, primary := range []string{"USES", "CHILDREN", "SESSIONS"} {
+		if l.bar = slices.Index(r.Headers, primary); l.bar >= 0 {
+			break
+		}
 	}
 	cols := make([]TableColumn, len(r.Headers))
 	for i, h := range r.Headers {
-		cols[i] = TableColumn{Header: h, Right: isNumericCol(h)}
+		cols[i] = TableColumn{Header: h, Right: isNumericCol(h), shrink: !isNumericCol(h) && h != "SESSION" && h != "STARTED"}
 	}
+	project := slices.Index(r.Headers, "PROJECT")
+	var shares []Share
 	rows := make([][]TableCell, 0, len(r.Rows))
 	for _, row := range r.Rows {
-		cells := make([]TableCell, len(row.Values))
-		for i, v := range row.Values {
-			if i < len(r.Headers) {
-				cells[i] = analyticsCell(r.Headers[i], toString(v))
-				if r.Headers[i] == "EST_COST_USD" {
-					status := "estimated"
-					for j, h := range r.Headers {
-						if h == "COST_STATUS" && j < len(row.Values) {
-							status = toString(row.Values[j])
-						}
-					}
-					cells[i].Text = formatCostStatus(toString(v), status)
-				}
-			} else {
-				cells[i] = Cell(toString(v))
+		cells := make([]TableCell, min(len(row.Values), len(cols)))
+		for i := range cells {
+			cells[i] = analyticsCell(r.Headers[i], toString(row.Values[i]))
+		}
+		if l.bar >= 0 && l.bar < len(cells) {
+			cells[l.bar].Style = StyleHeader
+			n := parseInt(row.Values[l.bar])
+			l.bars = append(l.bars, float64(n))
+			if project >= 0 {
+				shares = append(shares, Share{cells[project].Text, int(n)})
 			}
 		}
 		rows = append(rows, cells)
 	}
-	return Table(w, cols, rows, true)
+	if project >= 0 {
+		colors := projectColors(mergeShares(shares))
+		for _, s := range shares {
+			l.hues = append(l.hues, colors.style(s.Label))
+		}
+	}
+	tableTTY(w, cols, rows, l)
 }
 
 // analyticsCell applies the TTY-only humanizations: numeric columns
@@ -76,10 +92,14 @@ func analyticsCell(header, s string) TableCell {
 	case "STARTED":
 		return TableCell{Text: displayTimestamp(s), Style: StyleMuted}
 	case "EST_COST_USD":
-		return TableCell{Text: formatCost(s), Style: StyleAccent}
+		return Cell(formatCost(s))
+	case "AGENT", "DEVICE":
+		return TableCell{Text: s, Style: StyleSoft}
+	case "SESSION":
+		return TableCell{Text: s, Style: StyleMuted}
 	}
 	if isNumericCol(header) {
-		return TableCell{Text: formatNumericText(s), Style: StyleAccent}
+		return Cell(formatNumericText(s))
 	}
 	return Cell(s)
 }
@@ -131,235 +151,130 @@ func displayTimestamp(s string) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-type heatmapDay struct {
-	date  time.Time
-	label string
-	count int64
-}
-
-func analyticsHeatmapTTY(w io.Writer, r store.AnalyticsResult) error {
-	days := parseHeatmapDays(r)
-	if len(days) == 0 {
-		fmt.Fprintln(w, "no rows")
-		return nil
-	}
-	counts := make(map[string]int64, len(days))
-	var total, max int64
-	for _, d := range days {
-		counts[d.label] = d.count
-		total += d.count
-		if d.count > max {
-			max = d.count
-		}
-	}
-
-	first := days[0].date
-	last := days[len(days)-1].date
-	fmt.Fprintf(
-		w, "%s  %s\n",
-		StyleHeader.Render("sessions/day"),
-		StyleMuted.Render(fmt.Sprintf(
-			"%s .. %s · %s sessions",
-			first.Format("2006-01-02"),
-			last.Format("2006-01-02"),
-			formatInt(total),
-		)),
-	)
-	fmt.Fprintln(w)
-
-	start := first.AddDate(0, 0, -int(first.Weekday()))
-	end := last.AddDate(0, 0, 6-int(last.Weekday()))
-	weekdays := []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
-	for weekday, label := range weekdays {
-		fmt.Fprintf(w, "%s ", StyleMuted.Render(label))
-		for d := start.AddDate(0, 0, weekday); !d.After(end); d = d.AddDate(0, 0, 7) {
-			if d.Before(first) || d.After(last) {
-				fmt.Fprint(w, " ")
-				continue
-			}
-			fmt.Fprint(w, heatmapCell(counts[d.Format("2006-01-02")], max))
-		}
-		fmt.Fprintln(w)
-	}
-	fmt.Fprintln(w)
-	fmt.Fprintf(
-		w, "%s %s%s%s%s %s\n",
-		StyleMuted.Render("less"),
-		StyleRail.Render("■"),
-		heatmapCell(max/4, max),
-		heatmapCell(max/2, max),
-		heatmapCell(max, max),
-		StyleMuted.Render("more"),
-	)
-	return nil
-}
-
-func parseHeatmapDays(r store.AnalyticsResult) []heatmapDay {
-	out := make([]heatmapDay, 0, len(r.Rows))
-	for _, row := range r.Rows {
-		if len(row.Values) < 2 {
-			continue
-		}
-		label := toString(row.Values[0])
-		d, err := time.Parse("2006-01-02", label)
-		if err != nil {
-			continue
-		}
-		out = append(out, heatmapDay{
-			date:  d,
-			label: label,
-			count: parseInt(row.Values[1]),
-		})
-	}
-	return out
-}
-
-func heatmapCell(count, max int64) string {
-	if count <= 0 || max <= 0 {
-		return StyleRail.Render("■")
-	}
-	colors := []lipgloss.Color{
-		lipgloss.Color("#3E5E4C"),
-		lipgloss.Color("#5F8B68"),
-		lipgloss.Color("#8CBF88"),
-		lipgloss.Color("#D6B97A"),
-	}
-	bucket := int((count - 1) * int64(len(colors)) / max)
-	if bucket < 0 {
-		bucket = 0
-	}
-	if bucket >= len(colors) {
-		bucket = len(colors) - 1
-	}
-	return lipgloss.NewStyle().Foreground(colors[bucket]).Render("■")
-}
-
 type usageRow struct {
-	agent    string
+	name     string
 	sessions int64
-	measured int64
+	measured int64 // -1 when the report does not say
 	total    int64
-	input    int64
-	output   int64
-	cached   int64
+	details  []usageDetail
 	cost     string
 	status   string
 }
 
-func analyticsUsageTTY(w io.Writer, r store.AnalyticsResult) error {
+type usageDetail struct {
+	name   string
+	tokens int64
+}
+
+// analyticsUsageTTY writes the tokens and the cost of each agent or model, and their sum.
+func analyticsUsageTTY(w io.Writer, r store.AnalyticsResult, width int) error {
 	rows := parseUsageRows(r)
-	if len(rows) == 0 {
-		fmt.Fprintln(w, "no rows")
-		return nil
-	}
-	var maxTotal int64
+	sum := usageRow{name: "total"}
+	var usd float64
+	measured := false
+	l := tableLayout{width: width, total: len(rows) > 1}
 	for _, row := range rows {
-		if row.total > maxTotal {
-			maxTotal = row.total
+		sum.sessions += row.sessions
+		sum.measured += row.measured
+		sum.total += row.total
+		measured = measured || row.measured >= 0 && row.measured != row.sessions
+		if v, err := strconv.ParseFloat(strings.TrimSpace(row.cost), 64); err == nil {
+			usd += v
+			sum.cost = strconv.FormatFloat(usd, 'f', 4, 64)
 		}
+		if sum.status == "" || row.status != "estimated" {
+			sum.status = row.status
+		}
+		l.bars = append(l.bars, float64(row.total))
+	}
+	if l.total {
+		rows = append(rows, sum)
 	}
 
-	widths := []int{len("AGENT"), len("SESS"), len("MEASURED"), len("TOTAL"), len("COST")}
-	for _, row := range rows {
-		widths[0] = max(widths[0], lipgloss.Width(row.agent))
-		widths[1] = max(widths[1], lipgloss.Width(formatInt(row.sessions)))
-		widths[2] = max(widths[2], lipgloss.Width(formatInt(row.measured)))
-		widths[3] = max(widths[3], lipgloss.Width(formatInt(row.total)))
-		widths[4] = max(widths[4], lipgloss.Width(formatCostStatus(row.cost, row.status)))
+	cols := []TableColumn{{Header: r.Headers[0], shrink: true}, {Header: "SESSIONS", Right: true}}
+	if measured {
+		cols = append(cols, TableColumn{Header: "MEASURED", Right: true})
 	}
-
-	headers := []string{"AGENT", "SESS", "MEASURED", "TOTAL", "COST"}
-	for i, h := range headers {
-		if i > 0 {
-			fmt.Fprint(w, "  ")
+	l.bar = len(cols)
+	cols = append(cols, TableColumn{Header: "TOKENS", Right: true}, TableColumn{Header: "COST", Right: true})
+	cells := make([][]TableCell, len(rows))
+	for i, row := range rows {
+		style := StyleSoft
+		if row.name == "total" && l.total {
+			style = StyleMuted
 		}
-		aligned := padRight(h, widths[i])
-		if i > 0 {
-			aligned = padLeft(h, widths[i])
+		cells[i] = []TableCell{{row.name, style}, Cell(formatInt(row.sessions))}
+		if measured {
+			cells[i] = append(cells[i], Cell(formatInt(row.measured)))
 		}
-		fmt.Fprint(w, StyleHeader.Foreground(ColorMuted).Render(aligned))
+		cost := Cell(formatCostStatus(row.cost, row.status))
+		if row.cost == "" {
+			cost.Style = StyleMuted
+		}
+		cells[i] = append(cells[i], TableCell{formatInt(row.total), StyleHeader}, cost)
 	}
-	fmt.Fprintf(w, "  %s\n", StyleHeader.Foreground(ColorMuted).Render("TOKENS"))
+	tableTTY(w, cols, cells, l)
 
+	fmt.Fprintln(w)
+	name := 0
 	for _, row := range rows {
-		values := []string{
-			row.agent,
-			formatInt(row.sessions),
-			formatInt(row.measured),
-			formatInt(row.total),
-			formatCostStatus(row.cost, row.status),
+		if len(row.details) > 0 {
+			name = max(name, lipgloss.Width(row.name))
 		}
-		for i, v := range values {
-			if i > 0 {
-				fmt.Fprint(w, "  ")
-			}
-			if i == 0 {
-				fmt.Fprint(w, padRight(v, widths[i]))
-				continue
-			}
-			cell := padLeft(v, widths[i])
-			if i == 4 && row.cost == "" {
-				fmt.Fprint(w, StyleMuted.Render(cell))
-				continue
-			}
-			fmt.Fprint(w, StyleAccent.Render(cell))
+	}
+	name = min(name, width/2)
+	write, room := formatInt, width-name-2
+	for _, row := range rows {
+		if lipgloss.Width(row.text(formatInt)) > room {
+			write = compactInt
 		}
-		fmt.Fprintf(w, "  %s\n", usageBar(row.total, maxTotal, 18))
-		fmt.Fprintf(
-			w, "%s%s\n",
-			strings.Repeat(" ", widths[0]+2),
-			StyleMuted.Render(fmt.Sprintf(
-				"input %s · output %s · cached %s",
-				formatInt(row.input),
-				formatInt(row.output),
-				formatInt(row.cached),
-			)),
-		)
+	}
+	for _, row := range rows {
+		if len(row.details) > 0 {
+			fmt.Fprintln(w, StyleMuted.Render(padTrunc(row.name, name)+"  "+truncateWidth(row.text(write), room)))
+		}
 	}
 	return nil
+}
+
+func (u usageRow) text(write func(int64) string) string {
+	parts := make([]string, len(u.details))
+	for i, d := range u.details {
+		parts[i] = d.name + " " + write(d.tokens)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func parseUsageRows(r store.AnalyticsResult) []usageRow {
 	out := make([]usageRow, 0, len(r.Rows))
 	for _, row := range r.Rows {
-		if len(row.Values) < 8 {
-			continue
+		u := usageRow{measured: -1, status: "estimated"}
+		for i, v := range row.Values {
+			if i == 0 {
+				u.name = toString(v)
+				continue
+			}
+			if i >= len(r.Headers) {
+				break
+			}
+			switch h := r.Headers[i]; h {
+			case "SESSIONS":
+				u.sessions = parseInt(v)
+			case "MEASURED":
+				u.measured = parseInt(v)
+			case "TOTAL":
+				u.total = parseInt(v)
+			case "INPUT", "OUTPUT", "CACHED":
+				u.details = append(u.details, usageDetail{strings.ToLower(h), parseInt(v)})
+			case "EST_COST_USD":
+				u.cost = toString(v)
+			case "COST_STATUS":
+				u.status = toString(v)
+			}
 		}
-		status := "estimated"
-		if len(row.Values) >= 11 {
-			status = toString(row.Values[8])
-		}
-		out = append(out, usageRow{
-			status:   status,
-			agent:    toString(row.Values[0]),
-			sessions: parseInt(row.Values[1]),
-			measured: parseInt(row.Values[2]),
-			total:    parseInt(row.Values[3]),
-			input:    parseInt(row.Values[4]),
-			output:   parseInt(row.Values[5]),
-			cached:   parseInt(row.Values[6]),
-			cost:     toString(row.Values[7]),
-		})
+		out = append(out, u)
 	}
 	return out
-}
-
-func usageBar(value, max int64, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	if value <= 0 || max <= 0 {
-		return StyleRail.Render(strings.Repeat("░", width))
-	}
-	filled := int((value*int64(width) + max - 1) / max)
-	if filled < 1 {
-		filled = 1
-	}
-	if filled > width {
-		filled = width
-	}
-	return StyleAccent.Render(strings.Repeat("█", filled)) +
-		StyleRail.Render(strings.Repeat("░", width-filled))
 }
 
 func analyticsPlain(w io.Writer, r store.AnalyticsResult) error {
@@ -376,7 +291,8 @@ func analyticsPlain(w io.Writer, r store.AnalyticsResult) error {
 
 func isNumericCol(name string) bool {
 	switch name {
-	case "SESSIONS", "TURNS", "USES", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "EST_COST_USD":
+	case "SESSIONS", "TURNS", "USES", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "EST_COST_USD",
+		"PARENTS", "CHILDREN", "MAX_FANOUT":
 		return true
 	}
 	return false
@@ -384,11 +300,6 @@ func isNumericCol(name string) bool {
 
 func isHeatmapResult(r store.AnalyticsResult) bool {
 	return sameHeaders(r.Headers, []string{"DATE", "SESSIONS"})
-}
-
-func isUsageResult(r store.AnalyticsResult) bool {
-	headers := []string{"AGENT", "SESSIONS", "MEASURED", "TOTAL", "INPUT", "OUTPUT", "CACHED", "EST_COST_USD"}
-	return len(r.Headers) >= len(headers) && sameHeaders(r.Headers[:len(headers)], headers)
 }
 
 func sameHeaders(got, want []string) bool {

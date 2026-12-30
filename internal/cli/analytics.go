@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,10 +44,26 @@ func newAnalyticsCmd() *cobra.Command {
 			"  errors_by_model  flagged sessions by model\n" +
 			"  subagents        subagent fan-out per parent agent\n\n" +
 			"All reports honor the global filters. heatmap rejects --last, --since, and --between.",
-		ValidArgs: validAnalyticsReports,
-		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
-		RunE:      runAnalytics,
+		Example: `  prosa analytics usage --last 30d        tokens and cost of this project
+  prosa analytics usage --project api     the same of the projects with api in their name
+  prosa analytics projects --all          how many sessions every project had
+  prosa analytics errors --all --json     sessions to look into, as data`,
+		SuggestFor: []string{"stats", "report", "reports", "cost"},
+		ValidArgs:  validAnalyticsReports,
+		Args:       analyticsArgs,
+		RunE:       runAnalytics,
 	}
+}
+
+func analyticsArgs(_ *cobra.Command, args []string) error {
+	if len(args) == 1 && slices.Contains(validAnalyticsReports, args[0]) {
+		return nil
+	}
+	problem := "analytics takes one report"
+	if len(args) == 1 {
+		problem = fmt.Sprintf("there is no report %q", args[0])
+	}
+	return fmt.Errorf("%s; use one of %s", problem, strings.Join(validAnalyticsReports, ", "))
 }
 
 func runAnalytics(cmd *cobra.Command, args []string) error {
@@ -105,14 +122,14 @@ func runAnalytics(cmd *cobra.Command, args []string) error {
 	}
 	if IsInteractive() && !g.JSON {
 		fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
-			Command:    "analytics",
+			Command:    "analytics " + report,
 			Source:     "local",
 			Scope:      projectScope.Scope,
 			ScopeLabel: projectScope.Label,
 			Last:       w.LastSegment(),
 			Since:      w.SinceLabel,
 			Between:    w.BetweenLabel,
-		}))
+		})+"\n")
 	}
 
 	result, err := dispatchAnalytics(ctx, s, report, filter)
@@ -121,10 +138,13 @@ func runAnalytics(cmd *cobra.Command, args []string) error {
 	}
 	result = rollupHeatmapForDisplay(report, result)
 
+	if len(result.Rows) == 0 && (g.JSON || !IsInteractive()) {
+		fmt.Fprintln(os.Stderr, emptyNote(ctx, s, "sessions for this report", w, projectScope, 0))
+	}
 	if g.JSON {
 		return emitAnalyticsJSON(os.Stdout, result)
 	}
-	return render.Analytics(os.Stdout, result, IsInteractive())
+	return render.Analytics(os.Stdout, result, IsInteractive(), TerminalWidth())
 }
 
 func dispatchAnalytics(ctx context.Context, s *store.Store, report string, f store.SessionFilter) (store.AnalyticsResult, error) {
@@ -184,14 +204,14 @@ func runAnalyticsRemote(ctx context.Context, report string, w Window) error {
 	}
 	if IsInteractive() && !g.JSON {
 		fmt.Fprintln(os.Stderr, render.ContextLine(render.ContextLineOptions{
-			Command:    "analytics",
+			Command:    "analytics " + report,
 			Source:     "remote",
 			Scope:      projectScope.Scope,
 			ScopeLabel: projectScope.Label,
 			Last:       w.LastSegment(),
 			Since:      w.SinceLabel,
 			Between:    w.BetweenLabel,
-		}))
+		})+"\n")
 	}
 	client := rpc.Analytics(auth.Server, auth.Token)
 	resp, err := client.GetReport(ctx, connect.NewRequest(req))
@@ -199,10 +219,13 @@ func runAnalyticsRemote(ctx context.Context, report string, w Window) error {
 		return fmt.Errorf("analytics rpc: %s", rpc.ConnectError(err))
 	}
 	result := rollupHeatmapForDisplay(report, analyticsProtoResult(resp.Msg))
+	if len(result.Rows) == 0 && (g.JSON || !IsInteractive()) {
+		fmt.Fprintln(os.Stderr, emptyNote(ctx, nil, "sessions for this report", w, projectScope, 0))
+	}
 	if g.JSON {
 		return emitAnalyticsJSON(os.Stdout, result)
 	}
-	return render.Analytics(os.Stdout, result, IsInteractive())
+	return render.Analytics(os.Stdout, result, IsInteractive(), TerminalWidth())
 }
 
 func analyticsProtoResult(resp *prosav1.GetReportResponse) store.AnalyticsResult {
