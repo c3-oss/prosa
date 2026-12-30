@@ -32,7 +32,7 @@ func (s *Store) AnalyticsSessions(ctx context.Context, f SessionFilter) (Analyti
 		       COUNT(*) AS sessions,
 		       SUM((SELECT COUNT(*) FROM turns t WHERE t.session_id = s.id)) AS turns
 		FROM sessions s
-	`, ` GROUP BY s.agent ORDER BY sessions DESC`, f)
+	`, ` GROUP BY s.agent ORDER BY sessions DESC, s.agent ASC`, f)
 	return scanAnalytics(ctx, s.db, q, args, []string{"AGENT", "SESSIONS", "TURNS"})
 }
 
