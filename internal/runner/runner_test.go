@@ -346,6 +346,49 @@ func TestPermissionAndRules(t *testing.T) {
 	require.Contains(t, said[4], "The person said no. Leave it.")
 }
 
+func TestAnUnshownCommandCannotBeAllowed(t *testing.T) {
+	l := newLab(t, nil)
+	command := "echo " + strings.Repeat("x", maxDetail) + "; touch /tmp/example-outside"
+	input, err := json.Marshal(map[string]string{"command": command})
+	require.NoError(t, err)
+	l.ask("hidden0001", runs.Edit, "use Bash "+string(input), nil)
+	done := l.wait("hidden0001", in(runs.Done)).Run
+	require.Nil(t, done.Question)
+	said := strings.Join(l.conversation(done), " ")
+	require.Contains(t, said, `"behavior":"deny"`)
+	require.Contains(t, said, "shorter command")
+	require.NotContains(t, said, `"behavior":"allow"`)
+}
+
+func TestPermissionRejectsTextThatCouldHideItsMeaning(t *testing.T) {
+	l := &live{dir: t.TempDir()}
+	for name, command := range map[string]string{
+		"terminal control":  "echo safe\x1b[2J; touch /tmp/example-outside",
+		"carriage return":   "echo safe\r; touch /tmp/example-outside",
+		"direction control": "echo safe\u202e; touch /tmp/example-outside",
+		"blank lines":       "echo safe" + strings.Repeat("\n", 40) + "; touch /tmp/example-outside",
+		"wide blank":        "echo safe" + strings.Repeat(" ", 513) + "; touch /tmp/example-outside",
+	} {
+		t.Run(name, func(t *testing.T) {
+			input, err := json.Marshal(map[string]string{"command": command})
+			require.NoError(t, err)
+			r := request{use: use{Tool: "Bash", Input: input}}
+			require.Nil(t, l.permission(&r))
+		})
+	}
+	input, err := json.Marshal(map[string]string{"command": "go test ./...\nls"})
+	require.NoError(t, err)
+	r := request{use: use{Tool: "Bash", Input: input}}
+	require.Equal(t, "go test ./...\nls", l.permission(&r).Detail)
+
+	input, err = json.Marshal(map[string]string{"command": "go test ./...", "description": strings.Repeat("x", 201)})
+	require.NoError(t, err)
+	r = request{use: use{Tool: "Bash", Input: input}}
+	require.Nil(t, l.permission(&r), "a clipped description cannot hide text")
+	r = request{use: use{Tool: strings.Repeat("x", 81), Input: json.RawMessage(`{}`)}}
+	require.Nil(t, l.permission(&r), "a clipped tool name cannot hide text")
+}
+
 // An answer makes an agent work again, so it takes a place like a start does.
 func TestAnAnswerWaitsForRoom(t *testing.T) {
 	l := newLab(t, func(c *Config) { c.MaxRunning = 1 })

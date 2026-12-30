@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -13,6 +15,8 @@ import (
 )
 
 const maxDetail = 20 << 10
+
+const unreviewable = "The request is too long or contains text that cannot be shown safely. Use a shorter command or a file, and ask again."
 
 // question handles what Claude asks its host. The gate answers what it can,
 // and the rest waits for a person.
@@ -44,6 +48,11 @@ func (l *live) question(raw json.RawMessage) {
 	} else {
 		v := judge(l.freedom, l.dir, r.use)
 		if v == ask {
+			r.q = l.permission(&r)
+			if r.q == nil {
+				l.reply(r.id, false, nil, unreviewable)
+				return
+			}
 			for _, known := range l.t.rec.Rules {
 				if known.covers(r.use, l.dir) {
 					v = allow
@@ -54,7 +63,6 @@ func (l *live) question(raw json.RawMessage) {
 			l.reply(r.id, v == allow, r.Input, refusal(r.use))
 			return
 		}
-		r.q = l.permission(&r)
 	}
 	l.asked++
 	r.q.Id = fmt.Sprintf("%d-%d", l.t.rec.Message, l.asked)
@@ -174,10 +182,17 @@ func orElse(s, other string) string {
 
 // permission describes what the agent wants to do so that a person can decide.
 func (l *live) permission(r *request) *prosav1.RunQuestion {
+	if len(r.Input) > maxDetail || utf8.RuneCountInString(r.Tool) > 80 || !reviewableText(r.Tool) || !reviewableInput(r.Input) {
+		return nil
+	}
 	q := &prosav1.RunQuestion{Kind: runs.Permission, Tool: r.Tool}
 	switch r.Tool {
 	case "Bash":
-		q.Title, q.Detail = clip(orElse(r.field("description"), "Run a command"), 200), r.field("command")
+		description := orElse(r.field("description"), "Run a command")
+		if utf8.RuneCountInString(strings.Join(strings.Fields(description), " ")) > 200 {
+			return nil
+		}
+		q.Title, q.Detail = clip(description, 200), r.field("command")
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		q.Title = "Change a file outside the project"
 		path := orElse(r.field("file_path"), r.field("notebook_path"))
@@ -203,12 +218,67 @@ func (l *live) permission(r *request) *prosav1.RunQuestion {
 			}
 		}
 	}
-	if len(q.Detail) > maxDetail {
-		// Nobody can agree to what they cannot see, so it says so.
-		q.Detail = strings.ToValidUTF8(q.Detail[:maxDetail], "") + "\n\n(There is more. It is too long to show here.)"
+	if len(q.Detail) > maxDetail || !reviewableText(q.Title) || !reviewableText(q.Detail) {
+		return nil
 	}
 	r.rule, q.Rule = ruleFor(r.use, l.dir)
 	return q
+}
+
+func reviewableInput(raw json.RawMessage) bool {
+	var value any
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &value) != nil {
+		return false
+	}
+	return reviewableValue(value)
+}
+
+func reviewableValue(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return reviewableText(v)
+	case []any:
+		for _, one := range v {
+			if !reviewableValue(one) {
+				return false
+			}
+		}
+	case map[string]any:
+		for key, one := range v {
+			if !reviewableText(key) || !reviewableValue(one) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func reviewableText(s string) bool {
+	spaces, blank := 0, 0
+	for line := range strings.SplitSeq(s, "\n") {
+		if strings.TrimSpace(line) == "" {
+			blank++
+			if blank > 32 {
+				return false
+			}
+		} else {
+			blank = 0
+		}
+	}
+	for _, ch := range s {
+		if (unicode.IsControl(ch) && ch != '\n' && ch != '\t') || unicode.Is(unicode.Cf, ch) {
+			return false
+		}
+		if unicode.IsSpace(ch) {
+			spaces++
+			if spaces > 512 {
+				return false
+			}
+		} else {
+			spaces = 0
+		}
+	}
+	return true
 }
 
 type wireChoice struct {
