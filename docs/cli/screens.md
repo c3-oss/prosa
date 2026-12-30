@@ -17,22 +17,31 @@ prosa · local · scoped to c3-oss/prosa · last 2d · device vm
 
 Today  Wednesday, December 30          3 sessions · 2h 39m running · 2.7M tokens
 ────────────────────────────────────────────────────────────────────────────────
+
 14:44 ● Speed up the first sync of a large Codex history              24m   1.5M
         claude · Bash, Read, Glob           892f902b-d23f-4824-928b-2f330c5c7fd0
+
 11:58   Add a SQLite index for the timeline query and measure it      40m   692K
         claude · Bash, Read                 7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
+
 10:23   Speed up the first sync of a large Codex history           1h 35m   499K
         claude · Read, Bash, Edit           81f98b52-1905-4591-85b2-e75a0acd8be1
 
+
 Yesterday  Tuesday, December 29            1 session · 32m running · 446K tokens
 ────────────────────────────────────────────────────────────────────────────────
+
 18:38   Add a SQLite index for the timeline query and measure it      32m   446K
         codex · shell, apply_patch          9088ec8a-d3f1-4f19-95d4-e7c20e9bac31
+
 
 Last 2 days                            4 sessions · 3h 11m running · 3.1M tokens
 
 prosa show <id> opens a session · --all shows every project
 ```
+
+One empty line separates two sessions and two separate the days, so that the two lines of
+a session stay together and a day reads as one block.
 
 Scope-aware suppression drops `device` (cardinality 1) and `project`
 (already named in the context line) from each row. The id is whole, so
@@ -73,19 +82,26 @@ prosa · local · all projects · last 7d · device vm
 
 Today  Wednesday, December 30          5 sessions · 4h 06m running · 4.3M tokens
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━
+
 14:44   prosa       Speed up the first sync of a large Codex hist…    24m   1.5M
         claude      Bash, Read, Glob        892f902b-d23f-4824-928b-2f330c5c7fd0
+
 11:58   prosa       Add a SQLite index for the timeline query and…    40m   692K
         claude      Bash, Read              7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
+
 10:40   atlas-api   Why does the orders endpoint return 500 when … 2h 20m   1.1M
         claude      Bash, Edit, TodoWrite   56d2a68c-02f4-4342-b42a-80631f2642aa
 
+
 Yesterday  Tuesday, December 29        2 sessions · 1h 23m running · 1.9M tokens
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 11:25   harbor      Add keyboard navigation to the command palette    18m   933K
         claude      Bash, Read, Grep        1be7f3cf-4b80-4828-a3ab-6283c2ae35d2
+
 09:43   infra-live  Terraform wants to recreate the load balancer… 1h 05m     1M
         codex                               cae5a871-a3a6-40a9-841f-8d71831ef5c3
+
 
 Last 7 days                            7 sessions · 5h 29m running · 6.2M tokens
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━━ ━━━━━━━━━━━━━━
@@ -114,8 +130,10 @@ project column shrinks to leave room for the prompt. At 60 columns:
 ```text
 Today  Wednesday, December 30    5 sessions · 4h 06m running
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━━━━━━━━━ ━━━━━━━━━━━━
+
 14:44   prosa      Speed up the first sync of a larg…    24m
         claude          892f902b-d23f-4824-928b-2f330c5c7fd0
+
 11:58   prosa      Add a SQLite index for the timeli…    40m
         claude          7c1f0a52-3d1e-4b8a-9a55-0e6f2b9d4c10
 ```
