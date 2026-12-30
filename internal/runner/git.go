@@ -406,15 +406,34 @@ func (w workspace) changes(ctx context.Context) ([]*prosav1.RunChange, error) {
 	return out, nil
 }
 
-// hunks drops the header of a patch, which the page says in its own way.
+// hunks keeps mode changes alongside the line changes for the review page.
 func hunks(patch string) string {
-	if strings.HasPrefix(patch, "@@") {
-		return patch
+	var body strings.Builder
+	var oldMode, newMode string
+	inHunk := false
+	for line := range strings.Lines(patch) {
+		switch {
+		case strings.HasPrefix(line, "old mode "):
+			oldMode = strings.TrimSpace(strings.TrimPrefix(line, "old mode "))
+		case strings.HasPrefix(line, "deleted file mode "):
+			oldMode = strings.TrimSpace(strings.TrimPrefix(line, "deleted file mode "))
+		case strings.HasPrefix(line, "new mode "):
+			newMode = strings.TrimSpace(strings.TrimPrefix(line, "new mode "))
+		case strings.HasPrefix(line, "new file mode "):
+			newMode = strings.TrimSpace(strings.TrimPrefix(line, "new file mode "))
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
+		case strings.HasPrefix(line, "@@"):
+			inHunk = true
+		}
+		if inHunk {
+			body.WriteString(line)
+		}
 	}
-	if i := strings.Index(patch, "\n@@"); i >= 0 {
-		return patch[i+1:]
+	if oldMode != "" && newMode != "" {
+		return "old mode " + oldMode + "\nnew mode " + newMode + "\n" + body.String()
 	}
-	return ""
+	return body.String()
 }
 
 func atoi32(s string) int32 {
