@@ -35,6 +35,14 @@ func (s *Store) InsertTurns(ctx context.Context, sessionID string, turns []sessi
 // transaction. InsertTurns wraps it in its own tx; WriteSession reuses it
 // so the session row, turns, and sync_state all commit together.
 func insertTurnsTx(ctx context.Context, tx *sql.Tx, sessionID string, turns []session.Turn) error {
+	// SQLite may reuse the last rowid when a session is replaced. Reserve
+	// the new range before deleting anything, including rows an older CLI wrote.
+	var lastID int64
+	if err := tx.QueryRowContext(ctx, `
+		UPDATE turn_sequence SET last_id = max(last_id, (SELECT coalesce(max(id), 0) FROM turns)) + ?
+		WHERE singleton = 1 RETURNING last_id`, len(turns)).Scan(&lastID); err != nil {
+		return fmt.Errorf("reserve turn ids for %s: %w", sessionID, err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM turns WHERE session_id = ?`, sessionID); err != nil {
 		return fmt.Errorf("delete prior turns for %s: %w", sessionID, err)
 	}
@@ -43,12 +51,13 @@ func insertTurnsTx(ctx context.Context, tx *sql.Tx, sessionID string, turns []se
 		return nil
 	}
 	stmt, err := tx.PrepareContext(ctx,
-		`INSERT INTO turns(session_id, role, content, ts, kind, tool_name) VALUES (?, ?, ?, ?, ?, ?)`)
+		`INSERT INTO turns(id, session_id, role, content, ts, kind, tool_name) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare turns for %s: %w", sessionID, err)
 	}
 	defer stmt.Close()
 
+	firstID := lastID - int64(len(turns)) + 1
 	for i, t := range turns {
 		kind := t.Kind
 		if kind == "" {
@@ -58,7 +67,7 @@ func insertTurnsTx(ctx context.Context, tx *sql.Tx, sessionID string, turns []se
 		if t.ToolName != "" {
 			toolName = t.ToolName
 		}
-		if _, err := stmt.ExecContext(ctx, sessionID, t.Role, t.Content, formatTime(t.Timestamp), kind, toolName); err != nil {
+		if _, err := stmt.ExecContext(ctx, firstID+int64(i), sessionID, t.Role, t.Content, formatTime(t.Timestamp), kind, toolName); err != nil {
 			return fmt.Errorf("insert turn %d for %s: %w", i, sessionID, err)
 		}
 	}

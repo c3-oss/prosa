@@ -70,6 +70,25 @@ func TestGetTurnsAroundUsesSessionAndChronologicalOrder(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestTurnWindowRejectsReplacedHit(t *testing.T) {
+	t.Parallel()
+	ctx, s := newStore(t)
+	at := time.Now().UTC()
+	turn := session.Turn{Role: "user", Content: "needle", Timestamp: at}
+	require.NoError(t, s.WriteSession(ctx, newSession("last", at), nil, []session.Turn{turn}, "hash"))
+	hits, err := s.SearchSummaries(ctx, "needle", SessionFilter{Since: at.Add(-time.Hour), Until: at.Add(time.Hour)}, 1)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+
+	// Even if every row was removed between imports, a bookmark must not
+	// silently start pointing at a different turn in the same session.
+	require.NoError(t, s.InsertTurns(ctx, "last", nil))
+	turn.Content = "unrelated"
+	require.NoError(t, s.InsertTurns(ctx, "last", []session.Turn{turn}))
+	_, _, _, err = s.GetTurnsAround(ctx, "last", hits[0].TurnID, 5)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
 func TestTimelineToolsAcrossBatches(t *testing.T) {
 	t.Parallel()
 	ctx, s := newStore(t)

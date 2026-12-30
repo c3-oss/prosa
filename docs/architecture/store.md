@@ -104,6 +104,7 @@ applied.
 | `0012_request_usage` | `session_requests`, `sessions.request_coverage`, and the session's actual `projection_version` |
 | `0013_turn_window` | Replace the session index on turns with `(session_id, ts, id)` for ordered reads around a hit |
 | `0014_session_refs` | Branch and pull request history by session with exact lookup indexes |
+| `0015_turn_sequence` | Reserve turn IDs across reimports so old hits cannot point to new text |
 
 Each migration has an up and down `.sql` file. The store applies up only;
 down is for manual recovery.
@@ -202,6 +203,11 @@ Index: `idx_session_tools_name`.
 | `ts` | TEXT | RFC3339 UTC |
 | `kind` | TEXT NOT NULL DEFAULT `'message'` | `message` \| `tool_result` \| `operational` |
 | `tool_name` | TEXT NULL | Originating tool when `kind = 'tool_result'` |
+
+The importer reserves a range of IDs in the single row of `turn_sequence`
+before replacing a session's turns. The reservation and replacement share a
+transaction. This keeps SQLite from reusing IDs when the last rows disappear.
+After a reimport, run the search again to get a current ID.
 
 The `idx_turns_session_ts_id` index supports session lookups in either
 chronological direction. The other indexes are `idx_turns_kind` and
