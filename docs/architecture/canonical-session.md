@@ -89,7 +89,7 @@ tariff selection uses each inference's own timestamp and model.
 
 ## Projection version
 
-`session.ProjectionVersion = 16`. Each stored session records its actual
+`session.ProjectionVersion = 17`. Each stored session records its actual
 projection version, and uploads and manifests transport that version.
 Same-hash uploads are current when the server's stored version is at least
 the uploaded version. Payloads without a version are legacy projection 13.
@@ -124,6 +124,7 @@ them as a leading `session_usage` line.
 | 14 | Request-level usage and billing parameters, inference coverage, Gemini thinking output, Claude executor/advisor/compaction usage, and persisted projection versions on the wire. |
 | 15 | Codex service tier and provider read from `thread_settings_applied` events as the default for the turns that follow. |
 | 16 | A forked Claude Code or Codex session counts only its own requests. Migration `0013_copied_requests` applies the Claude Code rule to the sessions that are stored already, also when their source is gone. Codex sessions follow when their source is read again. |
+| 17 | Codex id, cwd and provider read from `session_meta` also when `source` is a string, which it is for every session that is not a subagent. Before, their requests had no provider until a `thread_settings_applied` event. Only the first `session_meta` of a file counts, because a fork copies the one of the other session. |
 
 ## Import eligibility
 

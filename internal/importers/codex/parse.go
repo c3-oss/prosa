@@ -42,25 +42,25 @@ type rawRecord struct {
 }
 
 type sessionMetaPayload struct {
-	ID            string             `json:"id"`
-	CWD           string             `json:"cwd"`
-	ModelProvider *string            `json:"model_provider"`
-	Source        *sessionMetaSource `json:"source"`
+	ID            string          `json:"id"`
+	CWD           string          `json:"cwd"`
+	ModelProvider *string         `json:"model_provider"`
+	Source        json.RawMessage `json:"source"`
 }
 
-// sessionMetaSource carries the optional subagent / spawn metadata
-// emitted by Codex when a session was started by another session
-// (its agent_tool, exec_command, etc.). Nil for top-level sessions.
-type sessionMetaSource struct {
-	Subagent *sessionMetaSubagent `json:"subagent"`
-}
-
-type sessionMetaSubagent struct {
-	ThreadSpawn *sessionMetaThreadSpawn `json:"thread_spawn"`
-}
-
-type sessionMetaThreadSpawn struct {
-	ParentThreadID string `json:"parent_thread_id"`
+// parentID returns the session that spawned this one, or "". Codex writes source as a
+// string for ordinary sessions ("cli", "vscode", "exec"), and source.subagent as a string
+// for subagents that no thread spawned ("review").
+func (p sessionMetaPayload) parentID() string {
+	var source struct {
+		Subagent struct {
+			ThreadSpawn struct {
+				ParentThreadID string `json:"parent_thread_id"`
+			} `json:"thread_spawn"`
+		} `json:"subagent"`
+	}
+	_ = json.Unmarshal(p.Source, &source)
+	return source.Subagent.ThreadSpawn.ParentThreadID
 }
 
 type turnContextPayload struct {
@@ -244,10 +244,15 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
 				continue
 			}
+			// Only the first one describes this session. Codex repeats it as it was when the
+			// metadata changes, and a fork copies the one of the other session.
+			if sessIDSet {
+				continue
+			}
 			if p.ModelProvider != nil {
 				currentProvider = p.ModelProvider
 			}
-			if !sessIDSet && p.ID != "" {
+			if p.ID != "" {
 				sess.ID = p.ID
 				sessIDSet = true
 			}
@@ -256,11 +261,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 				sess.ProjectPath = &cwd
 				cwdSet = true
 			}
-			if sess.ParentSessionID == nil &&
-				p.Source != nil && p.Source.Subagent != nil &&
-				p.Source.Subagent.ThreadSpawn != nil &&
-				p.Source.Subagent.ThreadSpawn.ParentThreadID != "" {
-				parent := p.Source.Subagent.ThreadSpawn.ParentThreadID
+			if parent := p.parentID(); sess.ParentSessionID == nil && parent != "" {
 				sess.ParentSessionID = &parent
 			}
 

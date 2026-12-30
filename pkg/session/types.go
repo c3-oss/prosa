@@ -165,7 +165,9 @@ type Session struct {
 //	    events as the default for the turns that follow.
 //	v16: a forked session counts only its own requests, without those it
 //	    took over from the session it was forked from (Claude Code, Codex).
-const ProjectionVersion = 16
+//	v17: Codex id, cwd and provider read from the first session_meta also
+//	    when its source is a string, as in every session but subagents.
+const ProjectionVersion = 17
 
 // RequestProjectionVersion is the first projection that carries per-request usage.
 const RequestProjectionVersion = 14
