@@ -2,10 +2,14 @@ package render
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c3-oss/prosa/pkg/session"
@@ -50,17 +54,15 @@ func TestShowSessionHumanView(t *testing.T) {
 	require.NoError(t, err)
 	out := b.String()
 
-	require.Contains(t, out, "session")
+	require.True(t, strings.HasPrefix(out, NoPromptPlaceholder+"\nprosa · claude · laptop\n"))
 	require.Contains(t, out, "57f476a0-8e11-4f6d-83a0-5b1e4df16337")
 	require.Contains(t, out, "claude")
 	require.Contains(t, out, "prosa")
 	require.Contains(t, out, "claude-sonnet")
-	require.Contains(t, out, "Edit, Bash")
+	require.Contains(t, out, "Edit 2 · Bash 1")
 	require.Contains(t, out, "/tmp/raw.jsonl")
-	require.Contains(t, out, "turns")
-	require.Contains(t, out, "fix this")
-	require.Contains(t, out, "use tests")
-	require.NotContains(t, out, "fix this use tests")
+	require.Contains(t, out, "you ─")
+	require.Contains(t, out, "\nfix this\n\nuse tests\n\nclaude\ndone\n")
 }
 
 func TestShowSessionRendersToolKindLabel(t *testing.T) {
@@ -88,8 +90,33 @@ func TestShowSessionRendersToolKindLabel(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, ShowSession(&b, detail))
 	out := b.String()
-	require.Contains(t, out, "tool:Bash", "tool turn should render with tool:<name> label")
-	require.Contains(t, out, "build failed")
+	require.Contains(t, out, "\nclaude\n  Bash\n  │ build failed: undefined Foo\n", "a tool belongs to the agent that ran it")
+}
+
+func TestShowOutputLineBoundaries(t *testing.T) {
+	for name, show := range map[string]func(io.Writer, SessionDetail) error{"terminal": ShowSession, "text": ShowText} {
+		t.Run(name, func(t *testing.T) {
+			for _, limit := range []int{0, 1, 2, 3, math.MaxInt} {
+				d := SessionDetail{
+					Width: 80, MaxOutputLines: limit,
+					Turns: []session.Turn{{Role: "tool", Kind: session.KindToolResult, ToolName: "Bash", Content: "first\nsecond\nthird"}},
+				}
+				var b bytes.Buffer
+				require.NoError(t, show(&b, d))
+				out := b.String()
+				require.Contains(t, out, "first")
+				require.Equal(t, limit != 1, strings.Contains(out, "second"), "limit %d", limit)
+				switch limit {
+				case 1, 2:
+					require.NotContains(t, out, "third")
+					require.Contains(t, out, "… "+plural(3-limit, "more line"))
+				default:
+					require.Contains(t, out, "third")
+					require.NotContains(t, out, "more line")
+				}
+			}
+		})
+	}
 }
 
 func TestShowSessionRespectsMaxOutputLines(t *testing.T) {
@@ -144,6 +171,73 @@ func TestShowSessionZeroMaxOutputLinesDoesNotCap(t *testing.T) {
 	require.Contains(t, out, "line2")
 	require.Contains(t, out, "line3")
 	require.NotContains(t, out, "…")
+}
+
+func showTurns(t *testing.T, d SessionDetail, turns ...session.Turn) string {
+	t.Helper()
+	d.Session.Agent, d.Turns = "claude-code", turns
+	if d.Width == 0 {
+		d.Width = 60
+	}
+	var b bytes.Buffer
+	require.NoError(t, ShowSession(&b, d))
+	for _, line := range strings.Split(b.String(), "\n") {
+		require.LessOrEqual(t, lipgloss.Width(line), d.Width, line)
+	}
+	return b.String()
+}
+
+func TestShowSessionFoldsWhatToolsPrint(t *testing.T) {
+	var lines []string
+	for i := range 40 {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	long := session.Turn{Role: "tool", Kind: session.KindToolResult, ToolName: "Bash", Content: strings.Join(lines, "\n")}
+	said := session.Turn{Role: "assistant", Content: strings.Join(lines, "\n\n")}
+
+	folded := showTurns(t, SessionDetail{FoldOutput: true}, long)
+	require.Contains(t, folded, "line 7\n")
+	require.NotContains(t, folded, "line 8\n")
+	require.Contains(t, folded, "… 32 more lines")
+	require.Contains(t, folded, "`--max-output-lines 0`")
+
+	nine := long
+	nine.Content = strings.Join(lines[:9], "\n")
+	require.Contains(t, showTurns(t, SessionDetail{FoldOutput: true}, nine), "… 1 more line")
+	require.Contains(t, showTurns(t, SessionDetail{FoldOutput: true}, said), "line 39", "only output folds")
+	whole := showTurns(t, SessionDetail{}, long)
+	require.Contains(t, whole, "line 39")
+	require.NotContains(t, whole, "more line")
+	require.NotContains(t, whole, "--max-output-lines")
+}
+
+func TestShowSessionKeepsLongLinesWhole(t *testing.T) {
+	long := strings.Repeat("a long sentence that does not fit. ", 8)
+	out := showTurns(t, SessionDetail{}, session.Turn{Role: "user", Content: long}, session.Turn{Role: "assistant", Content: long})
+	require.Equal(t, 16, strings.Count(strings.Join(strings.Fields(out), " "), "a long sentence that does not fit."))
+
+	url := "https://example.com/" + strings.Repeat("x", 100)
+	out = showTurns(t, SessionDetail{}, session.Turn{Role: "tool", Kind: session.KindToolResult, Content: url})
+	require.Contains(t, strings.ReplaceAll(out, "\n  │ ", ""), url, "without folding, no text is cut")
+}
+
+func TestShowSessionTellsPeopleFromPrograms(t *testing.T) {
+	out := showTurns(
+		t, SessionDetail{},
+		session.Turn{Role: "user", Content: "<command-name>/review</command-name><command-args>the store</command-args>"},
+		session.Turn{Role: "user", Content: "<system-reminder>be brief</system-reminder>go on"},
+		session.Turn{Role: "user", Content: "[Request interrupted by user]"},
+		session.Turn{Role: "assistant", Kind: session.KindThinking, Content: "hm"},
+	)
+	require.Contains(t, out, "/review the store")
+	require.Contains(t, out, "\ngo on\n+ 1 reminder added by the agent\n")
+	require.Contains(t, out, "\n  interrupted\n")
+	require.Contains(t, out, "\nclaude\n  thinking\n  │ hm\n")
+	require.NotContains(t, out, "<system-reminder>")
+	require.Equal(t, 1, strings.Count(out, "you ─"), "one heading while the same person speaks")
+
+	child := SessionDetail{Session: session.Session{ParentSessionID: strp("p1")}}
+	require.Contains(t, showTurns(t, child, session.Turn{Role: "user", Content: "look at it"}), "parent ─")
 }
 
 func TestShowSessionMarksPrunedRaw(t *testing.T) {

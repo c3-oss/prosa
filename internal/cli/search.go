@@ -31,12 +31,27 @@ func newSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search <query>",
 		Short: "Full-text search across imported sessions",
-		Long:  "Searches user and assistant messages. Supports AND, OR, NEAR, and prefix* operators.",
-		Args:  cobra.MinimumNArgs(1),
-		RunE:  runSearch,
+		Long: "Searches what you, the agents and their tools wrote. All words must be in one turn.\n" +
+			"Local results name the matching turn in each session, best match first. Local search\n" +
+			"supports AND, OR, NEAR, prefix* and \"exact phrases\".\n\n" +
+			"With --remote the server searches for all words and returns one hit per session,\n" +
+			"without turn numbers. Search separately for alternatives.",
+		Example: `  prosa search sqlite index                  sessions of this project with both words in a turn
+  prosa search '"rate limit"' --all --last 90d   an exact phrase, in every project
+  prosa show <id> --text --turns 12              the turn that matched`,
+		SuggestFor: []string{"find", "grep", "query"},
+		Args:       searchArgs,
+		RunE:       runSearch,
 	}
-	cmd.Flags().IntVar(&searchLimit, "limit", defaultSearchLimit, "maximum number of hits to return")
+	cmd.Flags().IntVar(&searchLimit, "limit", defaultSearchLimit, "maximum number of sessions to return")
 	return cmd
+}
+
+func searchArgs(_ *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return errors.New("search needs something to look for: prosa search <words>")
+	}
+	return nil
 }
 
 func runSearch(cmd *cobra.Command, args []string) error {
@@ -60,7 +75,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	if g.Remote {
-		return runSearchRemote(ctx, query, w, limit)
+		return runSearchRemote(ctx, cmd, query, w, limit)
 	}
 
 	storePath, err := paths.StorePath()
@@ -88,7 +103,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 			Scope:      projectScope.Scope,
 			ScopeLabel: projectScope.Label,
 			Query:      query,
-		}))
+		})+"\n")
 	}
 
 	if g.Agent != "" {
@@ -104,22 +119,26 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		filter.Profile = &p
 	}
 
-	hits, err := s.SearchSummaries(ctx, query, filter, limit)
+	hits, err := s.SearchSummaries(ctx, query, filter, askLimit(cmd, limit))
 	if err != nil {
 		return err
 	}
+	hits, cut := cutHits(cmd, hits, limit)
 
-	if g.JSON {
+	if cut && (g.JSON || !interactive) {
+		fmt.Fprintf(os.Stderr, "these are the best %d sessions; `--limit %d` shows more\n", limit, 10*limit)
+	}
+	if g.JSON && len(hits) > 0 {
 		return emitSearchJSON(os.Stdout, hits)
 	}
 
 	if len(hits) == 0 {
-		if interactive {
+		if interactive && !g.JSON {
 			fmt.Fprintln(os.Stderr, "no matches")
 			fmt.Fprintln(os.Stderr, searchEmptyHint())
 			return nil
 		}
-		fmt.Fprintf(os.Stderr, "no matches for %q\n", query)
+		fmt.Fprintln(os.Stderr, noMatchNote(ctx, s, query, w, projectScope, filter))
 		return nil
 	}
 	deviceLabels, _ := s.ListDevicesMap(ctx)
@@ -127,6 +146,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	hideProject := projectScope.Scope == render.ScopeScoped && countDistinctProjects(hits) <= 1
 	return render.SearchHitsWithOptions(os.Stdout, hits, now, render.SearchOptions{
 		Interactive:  interactive,
+		Cut:          cut,
 		Width:        TerminalWidth(),
 		DeviceLabels: deviceLabels,
 		HideDevice:   hideDevice,
@@ -138,6 +158,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 type searchHitJSON struct {
 	Session    timelineSessionJSON `json:"session"`
 	TurnID     int64               `json:"turn_id"`
+	Turn       int                 `json:"turn,omitempty"`
 	Role       string              `json:"role"`
 	Kind       string              `json:"kind"`
 	ToolName   string              `json:"tool_name,omitempty"`
@@ -152,7 +173,7 @@ func emitSearchJSON(w io.Writer, hits []store.SearchHit) error {
 	for _, h := range hits {
 		if err := enc.Encode(searchHitJSON{
 			Session: timelineSessionPayload(h.Session),
-			TurnID:  h.TurnID, Role: h.Role, Kind: cmp.Or(h.Kind, session.KindMessage), ToolName: h.ToolName, Timestamp: h.TurnTS,
+			TurnID:  h.TurnID, Turn: h.Turn, Role: h.Role, Kind: cmp.Or(h.Kind, session.KindMessage), ToolName: h.ToolName, Timestamp: h.TurnTS,
 			Snippet: h.Snippet, MatchField: h.MatchField, Rank: h.Rank,
 		}); err != nil {
 			return err
@@ -162,9 +183,9 @@ func emitSearchJSON(w io.Writer, hits []store.SearchHit) error {
 }
 
 // searchEmptyHint suggests the next-widest search; it skips `--all`
-// when the caller already opted out of project scoping.
+// when the caller already opted out of project scoping, or chose the project.
 func searchEmptyHint() string {
-	if g.All {
+	if g.All || g.Project != "" {
 		return "widen the window (e.g. --last 30d) or search a broader term"
 	}
 	return "try `--all`, widen the window, or search a broader term"
@@ -195,6 +216,27 @@ func countDistinctProjects(hits []store.SearchHit) int {
 	return len(seen)
 }
 
+// limitGiven reports a limit that the caller chose, and so knows about.
+func limitGiven(cmd *cobra.Command) bool {
+	own, root := cmd.Flags().Lookup("limit"), cmd.Root().Flags().Lookup("limit")
+	return own != nil && own.Changed && searchLimit > 0 || root != nil && root.Changed && g.Limit > 0
+}
+
+// askLimit asks for one hit more than the default limit, to learn whether there are more.
+func askLimit(cmd *cobra.Command, limit int) int {
+	if limit == defaultSearchLimit && !limitGiven(cmd) {
+		return limit + 1
+	}
+	return limit
+}
+
+func cutHits(cmd *cobra.Command, hits []store.SearchHit, limit int) ([]store.SearchHit, bool) {
+	if askLimit(cmd, limit) > limit && len(hits) > limit {
+		return hits[:limit], true
+	}
+	return hits, false
+}
+
 func effectiveSearchLimit(cmd *cobra.Command) (int, error) {
 	limit := searchLimit
 	if cmd != nil {
@@ -216,7 +258,7 @@ func effectiveSearchLimit(cmd *cobra.Command) (int, error) {
 	return limit, nil
 }
 
-func runSearchRemote(ctx context.Context, query string, w Window, limit int) error {
+func runSearchRemote(ctx context.Context, cmd *cobra.Command, query string, w Window, limit int) error {
 	auth, err := rpc.LoadAuth()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -230,7 +272,7 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 		Query: query,
 		Since: timestamppb.New(w.Since),
 		Until: timestamppb.New(w.Until),
-		Limit: int32(limit),
+		Limit: int32(askLimit(cmd, limit)),
 	}
 	if g.Agent != "" {
 		req.Agent = g.Agent
@@ -250,23 +292,26 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 			Scope:      projectScope.Scope,
 			ScopeLabel: projectScope.Label,
 			Query:      query,
-		}))
+		})+"\n")
 	}
 	resp, err := client.Search(ctx, connect.NewRequest(req))
 	if err != nil {
 		return fmt.Errorf("search rpc: %s", rpc.ConnectError(err))
 	}
-	hits := remoteHitsToLocal(resp.Msg.Hits)
-	if g.JSON {
+	hits, cut := cutHits(cmd, remoteHitsToLocal(resp.Msg.Hits), limit)
+	if cut && (g.JSON || !interactive) {
+		fmt.Fprintf(os.Stderr, "showing %d sessions; `--limit %d` shows more\n", limit, 10*limit)
+	}
+	if g.JSON && len(hits) > 0 {
 		return emitSearchJSON(os.Stdout, hits)
 	}
 	if len(hits) == 0 {
-		if interactive {
+		if interactive && !g.JSON {
 			fmt.Fprintln(os.Stderr, "no matches")
 			fmt.Fprintln(os.Stderr, searchEmptyHint())
 			return nil
 		}
-		fmt.Fprintf(os.Stderr, "no matches for %q (remote)\n", query)
+		fmt.Fprintln(os.Stderr, noMatchNote(ctx, nil, query, w, projectScope, store.SessionFilter{}))
 		return nil
 	}
 	// Open local store only to fetch friendly device labels for rendering.
@@ -282,6 +327,7 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 	return render.SearchHitsWithOptions(os.Stdout, hits, w.Until, render.SearchOptions{
 		Remote:       true,
 		Interactive:  interactive,
+		Cut:          cut,
 		Width:        TerminalWidth(),
 		DeviceLabels: deviceLabels,
 		HideDevice:   hideDevice,

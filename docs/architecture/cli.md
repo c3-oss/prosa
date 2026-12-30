@@ -27,7 +27,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa` (bare) | `internal/cli/nu.go` | Default timeline view |
 | `prosa sync` | `internal/cli/sync.go` (+ `sync_run.go`, `sync_summary.go`, `sync_json.go`, `sync_push.go`, `sync_reconcile.go`, `sync_denoise.go`) | Import + push, idempotent by hash |
 | `prosa search` | `internal/cli/search.go` | Local FTS5 (default) or server FTS (`--remote`) |
-| `prosa show` | `internal/cli/show.go` | Print preserved raw JSONL |
+| `prosa show` | `internal/cli/show.go` | Read a session: transcript, text, JSON or raw JSONL |
 | `prosa analytics` | `internal/cli/analytics.go` | Fixed reports, including heatmap, usage, and subagents. The heatmap report has a fixed trailing 53-week window and rejects `--last/--since/--between`. |
 | `prosa login` | `internal/cli/login.go` | PKCE browser auth |
 | `prosa devices …` | `internal/cli/devices.go` | `list`, `rename`, `revoke` |
@@ -86,12 +86,21 @@ scripts stay clean.
 
 `internal/cli/render/` provides:
 
-- **timeline.go / timeline_test.go** — the default `prosa` view, day-grouped.
+- **timeline.go** — the default `prosa` view: days, rows and the closing totals.
 - **search.go** — search hit rendering with snippet highlighting.
+- **text.go** — the same transcript as plain text for agents and scripts (`show --text`).
+- **show.go** — the transcript of a session. **markdown.go** lays out answers from the
+  Goldmark syntax tree, and **pieces.go** wraps styled text.
 - **table.go** — the shared width-aligned table primitive used by
-  analytics, devices, and profiles.
-- **device.go**, **prompt.go**, **cardinality.go**, **analytics.go** — small
-  shared helpers for the various tabular outputs.
+  analytics, devices, profiles and prune, with an optional bar.
+- **analytics.go**, **heatmap.go** — the reports, and the two that are charts.
+- **share.go** — how a set of sessions divides between projects, and their colors.
+- **styles.go** — the only file with colors. **layout.go** has the small parts that views
+  share: facts on the right of a heading, hints, short numbers and durations.
+
+`internal/cli/checklist.go` writes the steps of setup, login, schedule and the result of
+sync. `internal/cli/help.go` lays out `--help` in a terminal, and
+`internal/cli/agents_topic.go` is the page `prosa help agents`.
 
 Renderers do not call Cobra, do not touch the filesystem, and do not open
 the store. They take typed inputs and produce output strings or stream
@@ -99,10 +108,12 @@ bytes. This keeps them testable and keeps each command file small.
 
 ## Long-running commands
 
-`prosa sync` is the only command that uses Bubble Tea. The pattern:
+`internal/cli/spinner/` holds everything that uses Bubble Tea: the view of `prosa sync`
+(`sync.go`) and the line of `login` and `setup` that waits for the browser (`wait.go`).
+The pattern:
 
-- **Interactive TTY**: a spinner with per-importer progress lines, updated
-  in place.
+- **Interactive TTY**: a view below the prompt, updated in place, without the alternate
+  screen. Its last frame stays.
 - **Non-interactive (cron, systemd, pipe)**: structured slog text. No
   spinner, no in-place updates. The scheduler invokes prosa this way, so
   this is the default for the production install.
@@ -132,7 +143,7 @@ Each query funnels into a small set of functions:
 | `ListSessions(ctx, SessionFilter)` | Usage reports with per-request pricing |
 | `SearchSummaries(ctx, query, SessionFilter, limit)` | Local search in terminal, plain and JSON output |
 | `GetSessionSummary` | Local `show`, including raw and piped output |
-| `GetTurns`, `GetSessionTools` | Local `show` in terminal and JSON output, and sync pushes |
+| `GetTurns`, `GetSessionTools` | Local `show` in terminal, text and JSON output, and sync pushes |
 | `GetSession` | Sync pushes with per-request usage |
 | `WriteSession`, `LastHash` | `sync` (importer `Sink`) |
 | `ListDevicesMap` | timeline column resolution |

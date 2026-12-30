@@ -29,6 +29,7 @@ it, and update `docs/usage.md` in the same change.
 | TTY | interactive terminal | Lipgloss semantic tokens, responsive truncation |
 | Plain | piped or redirected | no ANSI, no cursor movement, no spinner |
 | JSON | `--json` | only documented JSON/NDJSON on stdout, no scope notice |
+| Text | `show --text` | the transcript without layout, equal in a terminal and a pipe |
 
 - stdout carries the command's result. Notices, progress, warnings, and logs
   go to stderr, so pipelines stay parseable.
@@ -37,6 +38,10 @@ it, and update `docs/usage.md` in the same change.
   disabled.
 - 80 columns is the baseline. Truncate prompt and snippet text before
   structural metadata, with `…` as the only marker.
+
+- People and AI agents read this CLI. For an agent, a listing prints ids, an empty
+  result says where it looked, and an error names the fix. New columns go at the end.
+  Keep `prosa help agents` (`internal/cli/agents_topic.go`) true.
 
 ## Motion
 

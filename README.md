@@ -122,21 +122,13 @@ for the full matrix (including `PROSA_VERSION`, `INSTALL_DIR`, and
 
 ## First timeline
 
-```text
-Today
-  11:24  laptop   claude-code   prosa       "refactor sync logic"
-         -> 32min
-
-  09:02* laptop   codex         mz-iac      "setup terraform module"
-         -> 18min
-
-Yesterday
-  23:55  laptop   claude-code   prosa       "intent doc"
-         -> 1h12
-```
+[![The timeline: sessions by day, with a bar that divides each day between projects](docs/cli/screenshots/timeline.png)](docs/cli/screenshots/timeline.png)
 
 By default `prosa` reads the local store, scopes to the current project when
 it can detect one, and shows the last 7 days. `--all` lifts the scope.
+
+AI agents can use it too, to learn what was done before in a project. Point them to
+`prosa help agents`, or see [For AI agents and scripts](docs/usage.md#for-ai-agents-and-scripts).
 
 
 ## Commands
@@ -147,7 +139,7 @@ it can detect one, and shows the last 7 days. `--all` lifts the scope.
 | `prosa --all`                        | Timeline across every project                      |
 | `prosa sync`                         | Import local agent sessions, push to the server    |
 | `prosa search <query>`               | Full-text search across turns (FTS5 local)         |
-| `prosa show <session-id>`            | Print the preserved raw JSONL                      |
+| `prosa show <session-id>`            | Read a session as a transcript; raw JSONL in a pipe |
 | `prosa analytics <report>`           | Fixed reports: `sessions`/`tools`/`errors`/`models`/`projects` |
 | `prosa devices list \| rename \| revoke` | Manage known machines (cross-device)             |
 | `prosa schedule install \| status \| uninstall` | Manage the background sync job              |

@@ -245,7 +245,7 @@ metadata-rich version with tool-call summaries.
   a real prompt inside `<local-command-caveat>…</local-command-caveat>`
   resolves to the human content, not the wrapper. Wholly-meta user
   messages (`<command-name>`, `<system-reminder>`, etc.) fall through
-  and the renderer shows `(meta)` instead.
+  and the renderer shows `(no prompt)` instead.
 - `tool_result` blocks inside user-role messages project as
   separate `Role: "tool"`, `Kind: "tool_result"` turns. `ToolName`
   comes from the matching assistant `tool_use.id` → `name` map.

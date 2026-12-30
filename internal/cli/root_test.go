@@ -100,3 +100,18 @@ func TestCompletionWithoutShellShowsHelp(t *testing.T) {
 	require.Contains(t, out.String(), "Generate the autocompletion script")
 	require.Contains(t, out.String(), "bash")
 }
+
+func TestNoColorOnArgumentError(t *testing.T) {
+	profile, flags := lipgloss.ColorProfile(), g
+	t.Cleanup(func() {
+		lipgloss.SetColorProfile(profile)
+		g = flags
+	})
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	for _, name := range []string{"usage", "show"} {
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"--no-color", name})
+		require.Error(t, cmd.Execute())
+		require.Equal(t, "error:", errorLabel(true))
+	}
+}

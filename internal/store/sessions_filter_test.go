@@ -202,6 +202,27 @@ func TestListSessionsComposedFilters(t *testing.T) {
 	require.Equal(t, "x1", got[0].ID)
 }
 
+func TestCountSessionsUsesScopeBeforeLimit(t *testing.T) {
+	t.Parallel()
+	ctx, s, now := seedFilterStore(t)
+	filter := SessionFilter{
+		Since: now.Add(-24 * time.Hour), Until: now,
+		ProjectMatch: ptrStr("alpha"), DeviceName: ptrStr("local"), Profile: ptrStr(session.DefaultProfile),
+		Limit: 1,
+	}
+	count, err := s.CountSessions(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	filter.Agent = ptrStr("codex")
+	count, err = s.CountSessions(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	filter.Since = now.Add(-10 * time.Minute)
+	count, err = s.CountSessions(ctx, filter)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
 func TestListSessionsRangeNarrowing(t *testing.T) {
 	t.Parallel()
 	ctx, s, now := seedFilterStore(t)

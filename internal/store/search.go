@@ -21,6 +21,8 @@ type SearchHit struct {
 	Role    string // "user" | "assistant" | "tool"
 	// TurnID is the matching turn's primary key (turns.id).
 	TurnID int64
+	// Turn is the 1-based position in GetTurns, or zero for a remote hit.
+	Turn int
 	// TurnTS is the timestamp of the matching turn.
 	TurnTS time.Time
 	// Kind mirrors Turn.Kind for the matched turn ("message" |
@@ -71,39 +73,9 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 		limit = 20
 	}
 
-	conds := []string{"s.started_at >= ?", "s.started_at <= ?"}
+	join, where, filterArgs := f.clauses()
 	matchQuery := fts5SearchQuery(query)
-	args := []any{matchQuery, formatTime(f.Since), formatTime(f.Until)}
-
-	if f.ProjectExact != nil {
-		conds = append(conds, "s.project_path = ?")
-		args = append(args, *f.ProjectExact)
-	}
-	if f.ProjectMatch != nil {
-		conds, args = applyProjectMatch(conds, args, *f.ProjectMatch)
-	}
-	if f.ProjectRemote != nil {
-		conds = append(conds, "s.project_remote = ?")
-		args = append(args, *f.ProjectRemote)
-	}
-	if f.ProjectMarker != nil {
-		conds = append(conds, "s.project_marker = ?")
-		args = append(args, *f.ProjectMarker)
-	}
-	if f.Agent != nil {
-		conds = append(conds, "s.agent = ?")
-		args = append(args, *f.Agent)
-	}
-	if f.Profile != nil {
-		conds = append(conds, "s.profile = ?")
-		args = append(args, *f.Profile)
-	}
-	join := ""
-	if f.DeviceName != nil {
-		join = " JOIN devices d ON d.id = s.device_id"
-		conds = append(conds, "(s.device_id = ? OR d.friendly_name = ?)")
-		args = append(args, *f.DeviceName, *f.DeviceName)
-	}
+	args := append([]any{matchQuery}, filterArgs...)
 
 	// SQLite takes the bare t.id from a row with the minimum rank.
 	score, ordering := "min(turns_fts.rank)", "GROUP BY t.session_id ORDER BY score, t.id"
@@ -112,7 +84,8 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 		score, ordering = "turns_fts.rank", "ORDER BY score"
 	}
 
-	// The outer MATCH lets FTS5 build snippets only for those winners.
+	// Build snippets and count positions only for the winners. A sync can replace
+	// turn IDs, so read both in the same snapshot, in GetTurns order.
 	q := fmt.Sprintf(
 		`
 		WITH best AS MATERIALIZED (
@@ -133,6 +106,8 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
 		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens,
 		       t.id, t.ts, t.role, t.kind, t.tool_name,
+		       (SELECT count(*) FROM turns p
+		        WHERE p.session_id = t.session_id AND (p.ts, p.id) <= (t.ts, t.id)),
 		       snippet(turns_fts, 1, '%s', '%s', '…', 16) AS snippet,
 		       best.score
 		FROM best
@@ -143,7 +118,7 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 		WHERE turns_fts MATCH ?
 		ORDER BY best.score, best.id
 	`,
-		score, join, strings.Join(conds, " AND "), ordering,
+		score, join, where, ordering,
 		SnippetMarkStart, SnippetMarkEnd,
 	)
 	args = append(args, limit, matchQuery)
@@ -190,7 +165,7 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 			&parentID, &profile, &prunedAt, &h.Session.RequestCoverage, &h.Session.ProjectionVersion,
 			&usageSession, &totalTokens, &inputTokens, &outputTokens,
 			&cachedTokens, &cacheRead, &cacheCreate,
-			&h.TurnID, &turnTS, &h.Role, &h.Kind, &toolName,
+			&h.TurnID, &turnTS, &h.Role, &h.Kind, &toolName, &h.Turn,
 			&h.Snippet, &h.Rank,
 		); err != nil {
 			return nil, err

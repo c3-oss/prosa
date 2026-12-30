@@ -86,7 +86,7 @@ func TestSearchJSONGolden(t *testing.T) {
 	goldenStore(t)
 	got := goldenRun(t, "search", "linker", "--all", "--since", "2026-06-01")
 	got = regexp.MustCompile(`"rank":-?[0-9][0-9.e-]*`).ReplaceAllString(got, `"rank":0`)
-	require.Equal(t, `{"session":`+goldenSession+`,"turn_id":3,"role":"assistant","kind":"message",`+
+	require.Equal(t, `{"session":`+goldenSession+`,"turn_id":3,"turn":3,"role":"assistant","kind":"message",`+
 		`"timestamp":"2026-06-22T12:02:00Z","snippet":"a fatal error in the «linker»","match_field":"turn.content","rank":0}`+"\n", got)
 }
 
@@ -95,9 +95,9 @@ func TestShowJSONGolden(t *testing.T) {
 	var got bytes.Buffer
 	require.NoError(t, json.Compact(&got, []byte(goldenRun(t, "show", "s1"))))
 	require.Equal(t, `{"session":`+goldenSession+`,"tools":[{"tool_name":"Bash","uses":2}],"turns":[`+
-		`{"role":"user","kind":"message","timestamp":"2026-06-22T12:00:00Z","content":"fix the build"},`+
-		`{"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},`+
-		`{"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z","content":"a fatal error in the linker"}]}`,
+		`{"turn":1,"role":"user","kind":"message","timestamp":"2026-06-22T12:00:00Z","content":"fix the build"},`+
+		`{"turn":2,"role":"tool","kind":"tool_result","tool_name":"Bash","timestamp":"2026-06-22T12:01:00Z","content":"exit 1"},`+
+		`{"turn":3,"role":"assistant","kind":"message","timestamp":"2026-06-22T12:02:00Z","content":"a fatal error in the linker"}]}`,
 		strings.TrimSpace(got.String()))
 	require.Contains(t, goldenRun(t, "show", "s2"), "\"tools\": [],\n  \"turns\": []")
 }

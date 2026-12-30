@@ -28,7 +28,7 @@ func TestSyncSummaryTTYShowsSuppressedWarnings(t *testing.T) {
 	stdout, stderr := captureStdoutStderr(t, counts.printSummaryTTY)
 
 	require.Empty(t, stdout)
-	require.Contains(t, stderr, "Warnings")
+	require.Contains(t, stderr, "warnings")
 	require.Contains(t, stderr, "2 diagnostic logs suppressed in TTY")
 	require.Contains(t, stderr, "--verbose")
 }

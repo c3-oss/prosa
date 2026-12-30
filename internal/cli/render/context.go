@@ -70,7 +70,22 @@ func ContextLine(opts ContextLineOptions) string {
 	if opts.UniformDevice != "" {
 		parts = append(parts, "device "+opts.UniformDevice)
 	}
-	return Visible(strings.Join(parts, " · "))
+	return contextLine(parts)
+}
+
+// contextLine keeps the command and the scope readable and lets the rest recede.
+func contextLine(parts []string) string {
+	for i, part := range parts {
+		style := StyleMuted
+		switch i {
+		case 0:
+			style = StyleAccent
+		case 2:
+			style = StyleSoft
+		}
+		parts[i] = style.Render(Visible(part))
+	}
+	return strings.Join(parts, StyleMuted.Render(" · "))
 }
 
 // SearchContextLine is the variant used by `prosa search`. It carries
@@ -86,7 +101,7 @@ func SearchContextLine(opts ContextLineOptions) string {
 	if opts.Query != "" {
 		parts = append(parts, fmt.Sprintf("%q", opts.Query))
 	}
-	return Visible(strings.Join(parts, " · "))
+	return contextLine(parts)
 }
 
 func scopeSegment(opts ContextLineOptions) string {

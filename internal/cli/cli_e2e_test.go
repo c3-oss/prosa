@@ -40,6 +40,11 @@ func TestCLIEndToEnd(t *testing.T) {
 	require.Contains(t, firstSync.stderr, "prosa sync · complete")
 	require.Contains(t, firstSync.stderr, "Live:     imported 1 · skipped 0 · errors 0")
 
+	emptySelection := runProsa(t, exe, env, "show", e2eSessionID, "--turns", "")
+	require.Equal(t, 1, emptySelection.code)
+	require.Empty(t, emptySelection.stdout)
+	require.Contains(t, emptySelection.stderr, "--turns needs a turn or range")
+
 	secondSync := runProsa(t, exe, env, "sync")
 	require.Equal(t, 0, secondSync.code, secondSync.stderr)
 	require.Empty(t, secondSync.stdout)

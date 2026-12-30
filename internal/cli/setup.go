@@ -99,24 +99,13 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 
 	if interactive {
 		fmt.Fprintln(os.Stdout, render.StyleHeader.Render("prosa setup"))
-		fmt.Fprintf(os.Stdout, "%s    %s\n",
-			render.StyleMuted.Render("cwd"),
-			render.StyleAccent.Render(cwd))
-		fmt.Fprintf(os.Stdout, "%s  %s\n",
-			render.StyleMuted.Render("store"),
-			render.StyleAccent.Render(storePath))
 		fmt.Fprintln(os.Stdout)
-		fmt.Fprintf(os.Stdout, "%s agents       %s\n",
-			render.StyleSuccess.Render("✓"),
-			renderAgentSummary(reports))
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "store", render.StyleMuted.Render(render.AbbreviateHome(storePath))))
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "agents", renderAgentSummary(reports)))
 		if server == "" {
-			fmt.Fprintf(os.Stdout, "%s server       %s\n",
-				render.StyleMuted.Render("·"),
-				render.StyleMuted.Render("none, sessions stay on this computer"))
+			fmt.Fprintln(os.Stdout, stepLine(markNote, "server", "none, sessions stay on this computer"))
 		} else {
-			fmt.Fprintf(os.Stdout, "%s server       %s\n",
-				render.StyleSuccess.Render("✓"),
-				render.StyleAccent.Render(server))
+			fmt.Fprintln(os.Stdout, stepLine(markDone, "server", render.StyleAccent.Render(server)))
 		}
 	} else {
 		fmt.Fprintf(os.Stdout, "step=cwd\tvalue=%s\n", cwd)
@@ -142,18 +131,12 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 
 	if setupSkipScanFlag {
 		if interactive {
-			fmt.Fprintf(os.Stdout, "%s first scan   %s\n",
-				render.StyleMuted.Render("·"),
-				render.StyleMuted.Render("skipped"))
+			fmt.Fprintln(os.Stdout, stepLine(markNote, "first sync", render.StyleMuted.Render("skipped")))
 		} else {
 			fmt.Fprintln(os.Stdout, "step=first_scan\tstatus=skipped")
 		}
 	} else {
-		if interactive {
-			fmt.Fprintf(os.Stdout, "%s first scan\n",
-				render.StyleAccent.Render("→"))
-			fmt.Fprintln(os.Stdout)
-		} else {
+		if !interactive {
 			fmt.Fprintln(os.Stdout, "step=first_scan\tstatus=running")
 		}
 		if err := runSync(cmd, nil); err != nil && !errors.Is(err, errSyncPartial) {
@@ -164,10 +147,11 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	if interactive {
 		fmt.Fprintln(os.Stdout)
 		fmt.Fprintf(os.Stdout, "%s · next sync in %s\n",
-			render.StyleSuccess.Render("ready"),
-			setupIntervalFlag.String())
+			render.StyleActive.Render("ready"),
+			shortInterval(setupIntervalFlag))
+		fmt.Fprintln(os.Stdout, render.Hint("`prosa` lists the sessions of the project you are in"))
 		if server == "" {
-			fmt.Fprintln(os.Stdout, render.StyleMuted.Render(connectServerHint))
+			fmt.Fprintln(os.Stdout, render.Hint(connectServerHint))
 		}
 	} else {
 		fmt.Fprintln(os.Stdout, "status\tready")
@@ -203,9 +187,8 @@ func setupServer() (string, error) {
 // sayWhatIsSent comes before a login, while a person can still stop.
 func sayWhatIsSent(server string, interactive bool) {
 	if interactive {
-		fmt.Fprintf(os.Stdout, "%s notice       %s\n",
-			render.StyleWarning.Render("·"),
-			render.StyleWarning.Render("sessions are sent to this server unredacted, secrets included"))
+		fmt.Fprintln(os.Stdout, stepLine(markNote, "notice",
+			render.StyleWarning.Render("sessions are sent to this server unredacted, secrets included")))
 		return
 	}
 	fmt.Fprintf(os.Stderr, "sessions are sent to %s unredacted, secrets included\n", server)
@@ -216,9 +199,7 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 	if existing, err := rpc.LoadAuth(); err == nil {
 		if rpc.NormalizeServerURL(existing.Server) == rpc.NormalizeServerURL(server) {
 			if interactive {
-				fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-					render.StyleSuccess.Render("✓"),
-					render.StyleMuted.Render("already approved"))
+				fmt.Fprintln(os.Stdout, stepLine(markDone, "auth", "already approved"))
 			} else {
 				fmt.Fprintln(os.Stdout, "step=auth\tstatus=cached")
 			}
@@ -227,38 +208,14 @@ func runSetupAuth(ctx context.Context, server string, interactive bool) error {
 	}
 	sayWhatIsSent(server, interactive)
 	if interactive {
-		fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-			render.StyleAccent.Render("→"),
-			render.StyleMuted.Render("waiting for browser approval"))
-	} else {
-		fmt.Fprintln(os.Stdout, "step=auth\tstatus=waiting")
+		return loginInteractive(ctx, server)
 	}
-
-	var urlBlockLines int
-	onPending := func(url string) {
-		if interactive {
-			fmt.Fprintln(os.Stdout)
-			fmt.Fprintln(os.Stdout, render.StyleMuted.Render("Open this URL if the browser did not start:"))
-			fmt.Fprintf(os.Stdout, "  %s\n", render.StyleAccent.Render(url))
-			// blank + hint + url
-			urlBlockLines = 3
-		} else {
-			fmt.Fprintf(os.Stdout, "step=auth\tauth_url=%s\n", url)
-		}
-	}
-	onApproved := func() {
-		if interactive {
-			// Jump back over the URL block and the "→ auth waiting" line; same
-			// redraw trick as runLogin but with the line count computed dynamically.
-			fmt.Fprintf(os.Stdout, "\033[%dF\033[J", urlBlockLines+1)
-			fmt.Fprintf(os.Stdout, "%s auth         %s\n",
-				render.StyleSuccess.Render("✓"),
-				render.StyleSuccess.Render("approved"))
-		} else {
-			fmt.Fprintln(os.Stdout, "step=auth\tstatus=approved")
-		}
-	}
-	return pkceLogin(ctx, server, onPending, onApproved)
+	fmt.Fprintln(os.Stdout, "step=auth\tstatus=waiting")
+	return pkceLogin(ctx, server, func(url string) {
+		fmt.Fprintf(os.Stdout, "step=auth\tauth_url=%s\n", url)
+	}, func() {
+		fmt.Fprintln(os.Stdout, "step=auth\tstatus=approved")
+	})
 }
 
 // runSetupScheduler skips silently on platforms with no native scheduler.
@@ -270,9 +227,7 @@ func runSetupScheduler(ctx context.Context, interactive bool) error {
 	if err := installSchedule(ctx, binary, setupIntervalFlag); err != nil {
 		if errors.Is(err, schedule.ErrUnsupported) {
 			if interactive {
-				fmt.Fprintf(os.Stdout, "%s scheduler    %s\n",
-					render.StyleWarning.Render("·"),
-					render.StyleMuted.Render("not supported on this platform"))
+				fmt.Fprintln(os.Stdout, stepLine(markNote, "scheduler", "not supported on this platform"))
 			} else {
 				fmt.Fprintln(os.Stdout, "step=scheduler\tstatus=skipped\treason=unsupported_platform")
 			}
@@ -281,10 +236,8 @@ func runSetupScheduler(ctx context.Context, interactive bool) error {
 		return fmt.Errorf("scheduler install: %w", err)
 	}
 	if interactive {
-		fmt.Fprintf(os.Stdout, "%s scheduler    %s · every %s\n",
-			render.StyleSuccess.Render("✓"),
-			render.StyleAccent.Render(schedulerKind()),
-			render.StyleAccent.Render(setupIntervalFlag.String()))
+		fmt.Fprintln(os.Stdout, stepLine(markDone, "scheduler",
+			fmt.Sprintf("%s, every %s", schedulerKind(), shortInterval(setupIntervalFlag))))
 	} else {
 		fmt.Fprintf(os.Stdout, "step=scheduler\tstatus=installed\tkind=%s\tinterval=%s\n",
 			schedulerKind(), setupIntervalFlag)
@@ -292,20 +245,37 @@ func runSetupScheduler(ctx context.Context, interactive bool) error {
 	return nil
 }
 
-// renderAgentSummary returns a "·"-separated agent list with found/missing styling.
-func renderAgentSummary(reports []agentReport) string {
-	if len(reports) == 0 {
-		return render.StyleMuted.Render("none detected")
+// shortInterval drops the parts that are zero: 15m, not 15m0s.
+func shortInterval(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
 	}
-	parts := make([]string, 0, len(reports))
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+// renderAgentSummary lists the agents found, and on a line below them those that are not
+// on this computer.
+func renderAgentSummary(reports []agentReport) string {
+	var found, missing []string
 	for _, a := range reports {
 		if a.foundAny {
-			parts = append(parts, render.StyleAgent.Render(a.name))
+			found = append(found, a.name)
 		} else {
-			parts = append(parts, render.StyleMuted.Render(a.name))
+			missing = append(missing, a.name)
 		}
 	}
-	return strings.Join(parts, render.StyleMuted.Render(" · "))
+	out := joinDots(found...)
+	if len(found) == 0 {
+		out = "none detected"
+	}
+	if len(missing) == 0 {
+		return out
+	}
+	return out + "\n" + render.StyleMuted.Render("not found: "+strings.Join(missing, ", "))
 }
 
 // schedulerKind returns the OS-native scheduler label for the interactive checklist.

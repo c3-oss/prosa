@@ -29,14 +29,14 @@ func TestTableInteractiveAlignsHeaderWithRows(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, Table(&b, tableFixtureCols(), tableFixtureRows(), true))
 	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
-	require.Len(t, lines, 3)
+	require.Len(t, lines, 4)
 
-	// Styled cells must not shift columns: every LOCATION cell starts at
-	// the same rune offset as the LOCATION header.
-	headerAt := strings.Index(lines[0], "LOCATION")
+	// Styled cells must not shift columns: every location cell starts at
+	// the same rune offset as its header.
+	headerAt := strings.Index(lines[0], "location")
 	require.Positive(t, headerAt)
-	require.Equal(t, headerAt, strings.Index(lines[1], "/home/x/.claude"))
-	require.Equal(t, headerAt, strings.Index(lines[2], "(not configured)"))
+	require.Equal(t, headerAt, strings.Index(lines[2], "/home/x/.claude"))
+	require.Equal(t, headerAt, strings.Index(lines[3], "(not configured)"))
 }
 
 func TestTableInteractiveRightAlignsNumbers(t *testing.T) {
@@ -48,8 +48,8 @@ func TestTableInteractiveRightAlignsNumbers(t *testing.T) {
 
 	// SESSIONS is right-aligned: all rows end at the same column, with
 	// the shorter number padded from the left.
-	require.True(t, strings.HasSuffix(lines[1], "3172"))
-	require.True(t, strings.HasSuffix(lines[2], "   9"), "short number should be left-padded, got %q", lines[2])
+	require.True(t, strings.HasSuffix(lines[2], "3172"))
+	require.True(t, strings.HasSuffix(lines[3], "   9"), "short number should be left-padded, got %q", lines[3])
 }
 
 func TestTablePlainIsTabSeparatedWithoutANSI(t *testing.T) {
