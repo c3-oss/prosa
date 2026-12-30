@@ -2,16 +2,18 @@ package hermes
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -112,7 +114,7 @@ type toolCall struct {
 // peekSnapshotID returns the session id from a snapshot file, falling back
 // to the filename stem with the leading `session_` stripped.
 func peekSnapshotID(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +128,7 @@ func peekSnapshotID(path string) (string, error) {
 
 // parseJSONL streams one JSON object per line and projects the canonical session.
 func parseJSONL(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
@@ -161,7 +163,7 @@ func parseSnapshot(ctx context.Context, path string) (session.Session, []session
 	if err := ctx.Err(); err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
@@ -661,15 +663,15 @@ func rawStringToJSON(s string) string {
 // siblingHasMore reports whether a sibling transcript exists with more
 // messages than the state.db row claims. Used to defer to the dedicated
 // .jsonl / .json Import call when present.
-func siblingHasMore(sessionsDir, id string, claimed sql.NullInt64) bool {
+func siblingHasMore(ctx context.Context, sessionsDir, id string, claimed sql.NullInt64) bool {
 	jsonlPath := filepath.Join(sessionsDir, id+".jsonl")
-	if n, ok := countJSONLLines(jsonlPath); ok {
+	if n, ok := countJSONLLines(ctx, jsonlPath); ok {
 		if !claimed.Valid || int64(n) > claimed.Int64 {
 			return true
 		}
 	}
 	snapPath := filepath.Join(sessionsDir, "session_"+id+".json")
-	if n, ok := countSnapshotMessages(snapPath); ok {
+	if n, ok := countSnapshotMessages(ctx, snapPath); ok {
 		if !claimed.Valid || int64(n) > claimed.Int64 {
 			return true
 		}
@@ -677,8 +679,8 @@ func siblingHasMore(sessionsDir, id string, claimed sql.NullInt64) bool {
 	return false
 }
 
-func countJSONLLines(path string) (int, bool) {
-	f, err := os.Open(path)
+func countJSONLLines(ctx context.Context, path string) (int, bool) {
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return 0, false
 	}
@@ -687,7 +689,10 @@ func countJSONLLines(path string) (int, bool) {
 	sc.Buffer(make([]byte, 0, importerutil.ScanBufferInitial), importerutil.ScanBufferMax)
 	n := 0
 	for sc.Scan() {
-		if len(strings.TrimSpace(sc.Text())) > 0 {
+		if ctx.Err() != nil {
+			return 0, false
+		}
+		if len(bytes.TrimSpace(sc.Bytes())) > 0 {
 			n++
 		}
 	}
@@ -697,16 +702,51 @@ func countJSONLLines(path string) (int, bool) {
 	return n, true
 }
 
-func countSnapshotMessages(path string) (int, bool) {
-	data, err := os.ReadFile(path)
+// Count one message at a time so a large sibling need not fit in memory.
+func countSnapshotMessages(ctx context.Context, path string) (int, bool) {
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return 0, false
 	}
-	var env struct {
-		Messages []json.RawMessage `json:"messages"`
-	}
-	if err := json.Unmarshal(data, &env); err != nil {
+	defer func() { _ = f.Close() }()
+	dec := json.NewDecoder(f)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return 0, false
 	}
-	return len(env.Messages), true
+	n := 0
+	for dec.More() {
+		if ctx.Err() != nil {
+			return 0, false
+		}
+		field, err := dec.Token()
+		if err != nil {
+			return 0, false
+		}
+		var discard json.RawMessage
+		name, ok := field.(string)
+		if !ok || !strings.EqualFold(name, "messages") {
+			if dec.Decode(&discard) != nil {
+				return 0, false
+			}
+			continue
+		}
+		if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
+			return 0, false
+		}
+		n = 0
+		for dec.More() {
+			if ctx.Err() != nil || dec.Decode(&discard) != nil {
+				return 0, false
+			}
+			n++
+		}
+		if _, err := dec.Token(); err != nil {
+			return 0, false
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return 0, false
+	}
+	_, err = dec.Token()
+	return n, err == io.EOF
 }

@@ -148,7 +148,9 @@ var esES = &Locale{
 		"{kind} session // kind: workflow, goal": "Sesión {kind}",
 
 		// When something goes wrong
-		"This page is out of date": "Esta página está desactualizada",
+		"This form is too large":             "Este formulario es demasiado grande",
+		"Send a smaller form and try again.": "Envía un formulario más pequeño e inténtalo de nuevo.",
+		"This page is out of date":           "Esta página está desactualizada",
 		"You logged in again since it was opened. Open it once more and try again.": "Has vuelto a iniciar sesión desde que se abrió. Ábrela otra vez e inténtalo de nuevo.",
 		"Go to Home":                       "Ir al inicio",
 		"There is nothing at this address": "No hay nada en esta dirección",

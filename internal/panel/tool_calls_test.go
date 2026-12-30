@@ -86,7 +86,7 @@ func TestSubagentsOpenTheirSessions(t *testing.T) {
 	p := newAtlasPanel(t, nil)
 	link := func(id string) string { return "/sessions?session=" + id }
 
-	turns := buildDisplayTurns(en, calls, "")
+	turns := buildDisplayTurns(t.Context(), en, calls, "")
 	p.linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{named, timed}}, en, link)
 	require.Equal(t, "/sessions?session=agent-a1", turns[0].Tool.Agent.URL)
 	require.Equal(t, "/sessions?session=c3", turns[1].Tool.Agent.URL, "the session that began with the call")
@@ -120,7 +120,7 @@ func TestSubagentsInACopiedHistoryStayUnlinked(t *testing.T) {
 	self.ParentSessionId, self.StartedAt = "parent", timestamppb.New(start)
 	child := pricedPanelSession("child", "Part of it", 1)
 	child.StartedAt, child.LastActivityAt = timestamppb.New(start), timestamppb.New(start)
-	turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
+	turns := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "tool", ToolName: "spawn_agent", Content: `{"task_name":"/root/a"}`, Ts: timestamppb.New(start)}}, "")
 	newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, en, func(id string) string { return id })
 	require.Empty(t, turns[0].Tool.Agent.URL)
 	require.True(t, groupTurns(en, turns)[0].Fleet.Inherited)
@@ -141,7 +141,7 @@ func TestSubagentsWithNamesAlikeKeepTheirSessions(t *testing.T) {
 			child.StartedAt, child.LastActivityAt = timestamppb.New(noon), timestamppb.New(noon.Add(time.Minute))
 			rel.children = append(rel.children, child)
 		}
-		turns := buildDisplayTurns(en, []*prosav1.Turn{
+		turns := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{
 			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"a"}`, Ts: timestamppb.New(noon)},
 			{Role: "tool", ToolName: "spawn_agent", Content: `{"agent_id":"agent-a","nickname":"agentId: a"}`, Ts: timestamppb.New(noon.Add(3 * time.Second))},
 		}, "")
@@ -181,7 +181,7 @@ func TestACardSaysWhichFailedCallsAreCopies(t *testing.T) {
 	self.Agent, self.ParentSessionId, self.StartedAt = "codex", "parent", timestamppb.New(noon)
 	const failed, started = "collab spawn failed: agent thread limit reached", `{"task_name":"/root/a"}`
 	card := func(calls ...*prosav1.Turn) string {
-		turns := buildDisplayTurns(en, calls, "")
+		turns := buildDisplayTurns(t.Context(), en, calls, "")
 		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self}, en, func(id string) string { return id })
 		views, err := loadViews()
 		require.NoError(t, err)
@@ -219,7 +219,7 @@ func TestAnEarlyCallIsNotAlwaysACopy(t *testing.T) {
 	} {
 		self := pricedPanelSession("self", "Do it", 1)
 		self.Agent, self.ParentSessionId, self.StartedAt = one.agent, "parent", timestamppb.New(noon)
-		turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon)}}, "")
+		turns := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: one.output, Ts: timestamppb.New(noon)}}, "")
 		newAtlasPanel(t, nil).linkAgents(turns, turnCut{}, relatives{self: self, children: []*prosav1.Session{child}}, en, func(id string) string { return id })
 		require.Equal(t, one.copied, turns[0].Tool.Agent.Inherited, one)
 		require.Empty(t, turns[0].Tool.Agent.URL, one)
@@ -253,7 +253,7 @@ func TestSubagentLinksAreSureOrMissing(t *testing.T) {
 		for _, c := range calls {
 			in = append(in, &prosav1.Turn{Role: "tool", ToolName: "Agent", Content: c.output, Ts: timestamppb.New(c.at)})
 		}
-		turns := buildDisplayTurns(en, in, "")
+		turns := buildDisplayTurns(t.Context(), en, in, "")
 		p.linkAgents(turns, turnCut{}, relatives{self, children, siblings}, en, func(id string) string { return id })
 		var out []string
 		for _, turn := range turns {
@@ -392,7 +392,7 @@ func TestFailedSpawnsKeepTheirOutput(t *testing.T) {
 		{"spawn_agent", "collab spawn failed: agent thread limit reached", "agent thread limit reached", false},
 		{"spawn_agent", "agent path `/root/a` already exists\nPick another", "agent path `/root/a` already exists", true},
 	} {
-		turns := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: one.tool, Content: one.output}}, "")
+		turns := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "tool", ToolName: one.tool, Content: one.output}}, "")
 		require.Equal(t, one.reason, turns[0].Tool.Failed)
 		fleet := groupTurns(en, turns)[0].Fleet
 		require.Equal(t, "No subagent started", fleet.Title)
@@ -431,4 +431,18 @@ func TestACardSaysWhatItIsAbout(t *testing.T) {
 	out.Reset()
 	require.NoError(t, views["transcript_page"].ExecuteTemplate(&out, "agent-group", render.TurnGroup{Fleet: f, Tools: calls}))
 	require.NotContains(t, out.String(), "data-whole", "the output below has the reason too")
+}
+
+func TestLargeAssistantTurnsAndCancellation(t *testing.T) {
+	long := strings.Repeat("[", 1<<19) + "<x>" + strings.Repeat("]", 1<<19)
+	normal := strings.Repeat("word ", 8000) + "**done**"
+	in := []*prosav1.Turn{{Role: "assistant", Content: long}, {Role: "assistant", Content: normal}}
+	start := time.Now()
+	turns := buildDisplayTurns(t.Context(), en, in, "")
+	require.Less(t, time.Since(start), 2*time.Second)
+	require.Equal(t, render.PlainText(long), turns[0].Body)
+	require.Contains(t, string(turns[1].Body), "<strong>done</strong>")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Empty(t, buildDisplayTurns(ctx, en, in, ""))
 }

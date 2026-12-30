@@ -15,6 +15,7 @@ package gemini
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
@@ -26,7 +27,11 @@ import (
 const Name = "gemini"
 
 // Importer satisfies importer.Importer for Gemini.
-type Importer struct{}
+type Importer struct {
+	logMu       sync.Mutex
+	logData     []byte
+	lastPrompts map[string]time.Time
+}
 
 // New returns an Importer; the type carries no configuration.
 func New() *Importer { return &Importer{} }
@@ -53,7 +58,7 @@ func (i *Importer) Import(ctx context.Context, jsonPath string, sink importer.Si
 		Opts:   opts,
 		Hash:   importerutil.HashAndSize,
 		PeekID: peekSessionID,
-		Parse:  parseSession,
+		Parse:  i.parseSession,
 		PreserveRaw: func(srcPath, sessionID string, startedAt time.Time) (string, error) {
 			return importerutil.PreserveRaw(Name, sessionID, ".json", startedAt, srcPath)
 		},

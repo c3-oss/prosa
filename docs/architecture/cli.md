@@ -131,8 +131,10 @@ Each query funnels into a small set of functions:
 | --- | --- |
 | `ListSessionSummaries(ctx, SessionFilter)` | Local timeline in terminal, plain and JSON output |
 | `ListSessions(ctx, SessionFilter)` | Usage reports with per-request pricing |
-| `Search(ctx, query, SessionFilter, limit)` | `search` |
-| `GetSession`, `GetTurns`, `GetSessionTools` | `show`, panel-side reads |
+| `SearchSummaries(ctx, query, SessionFilter, limit)` | Local search in terminal, plain and JSON output |
+| `GetSessionSummary` | Local `show`, including raw and piped output |
+| `GetTurns`, `GetSessionTools` | Local `show` in terminal and JSON output, and sync pushes |
+| `GetSession` | Sync pushes with per-request usage |
 | `WriteSession`, `LastHash` | `sync` (importer `Sink`) |
 | `ListDevicesMap` | timeline column resolution |
 | `Analytics*` | `analytics` |

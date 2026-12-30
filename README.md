@@ -1,6 +1,6 @@
 [![CI][ci-shield]][ci-url]
 [![Release][rel-shield]][rel-url]
-[![GitHub tag][tag-shield]][tag-url]
+[Releases][tag-url]
 
 # `prosa`
 
@@ -23,11 +23,10 @@ timeline. It is built around a single load-bearing question:
 — and the natural follow-ups around it: where, on which projects, with which
 agents and models, using which tools, taking how long, costing roughly what.
 
-[ci-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/ci.yml?label=ci&logo=github&style=flat-square
+[ci-shield]: https://github.com/c3-oss/prosa/actions/workflows/ci.yml/badge.svg
 [ci-url]: https://github.com/c3-oss/prosa/actions/workflows/ci.yml
-[rel-shield]: https://img.shields.io/github/actions/workflow/status/c3-oss/prosa/release.yml?label=release&logo=github&style=flat-square
+[rel-shield]: https://github.com/c3-oss/prosa/actions/workflows/release.yml/badge.svg
 [rel-url]: https://github.com/c3-oss/prosa/actions/workflows/release.yml
-[tag-shield]: https://img.shields.io/github/tag/c3-oss/prosa.svg?logo=git&logoColor=FFF&style=flat-square
 [tag-url]: https://github.com/c3-oss/prosa/releases
 
 

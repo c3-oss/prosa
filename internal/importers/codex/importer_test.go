@@ -183,6 +183,20 @@ func writeFixtureLegacy(t *testing.T, root string) string {
 	return path
 }
 
+func TestPeekSessionIDFindsEscapedMetadataAfterOtherRecords(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), codexFixtureFilename(time.Now(), fixtureSessionID))
+	data := `{"type":"event_msg","payload":{"type":"task_started"}}
+{"type":"message","content":"session_meta","payload":{"id":"decoy"}}
+{"type":"session_meta","payload":
+{"type":"session_\u006deta","payload":{"id":"actual"}}
+`
+	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+	id, err := peekSessionID(path)
+	require.NoError(t, err)
+	require.Equal(t, "actual", id)
+}
+
 func TestImportEnvelopeSession(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("PROSA_HOME", filepath.Join(t.TempDir(), "prosa-home"))

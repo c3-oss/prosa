@@ -1,0 +1,4 @@
+name = "project-manager"
+description = "Keep GitHub issues, labels and the organization board true to the work: triage, open, move, close and hand over. Changes no code."
+developer_instructions = "Read and follow `.agents/skills/project-board/references/triage.md` from the repository root."
+model_reasoning_effort = "low"

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/projectid"
 	"github.com/c3-oss/prosa/internal/rawlock"
 	"github.com/c3-oss/prosa/internal/rawversion"
@@ -207,7 +208,7 @@ func settle(before string, stored, sess session.Session, earlier bool) {
 }
 
 func continues(path string, stored session.Session) bool {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return false
 	}

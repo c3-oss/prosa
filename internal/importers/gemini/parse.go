@@ -1,16 +1,17 @@
 package gemini
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -53,7 +54,7 @@ type geminiTokens struct {
 
 // peekSessionID extracts the sessionId without fully parsing the messages.
 func peekSessionID(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -69,15 +70,15 @@ func peekSessionID(path string) (string, error) {
 	return strings.TrimSuffix(filepath.Base(path), ".json"), nil
 }
 
-func parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	data, err := os.ReadFile(path)
+func (i *Importer) parseSession(ctx context.Context, path string) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
+	data, err := paths.ReadRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}
 
 	if id, env, ok := readEnvelopeID(data); ok {
 		sess, turns, tools, state, err := projectEnvelope(ctx, env)
-		if last := lastPrompt(path, id); last.After(sess.LastActivityAt) {
+		if last := i.lastPrompt(path, id); last.After(sess.LastActivityAt) {
 			sess.LastActivityAt = last
 		}
 		return sess, turns, tools, state, err
@@ -92,19 +93,30 @@ func parseSession(ctx context.Context, path string) (session.Session, []session.
 
 // lastPrompt is the time of the last prompt in the logs.json of a chat. It can be
 // later than the chat, which has no slash commands.
-func lastPrompt(chat, id string) time.Time {
-	var last time.Time
+func (i *Importer) lastPrompt(chat, id string) time.Time {
+	data, err := paths.ReadRegular(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
+	if err != nil {
+		return time.Time{}
+	}
+
+	// Chats in a project share one log. Reuse its index only for identical bytes.
+	i.logMu.Lock()
+	defer i.logMu.Unlock()
+	if bytes.Equal(data, i.logData) {
+		return i.lastPrompts[id]
+	}
+	i.logData = data
+	i.lastPrompts = make(map[string]time.Time)
 	var rows []message
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(chat)), "logs.json"))
-	if err != nil || json.Unmarshal(data, &rows) != nil {
-		return last
+	if json.Unmarshal(data, &rows) != nil {
+		return time.Time{}
 	}
 	for _, r := range rows {
-		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && r.SessionID == id && ts.After(last) {
-			last = ts
+		if ts, ok := importerutil.ParseRFC3339(r.Timestamp); ok && ts.After(i.lastPrompts[r.SessionID]) {
+			i.lastPrompts[r.SessionID] = ts
 		}
 	}
-	return last
+	return i.lastPrompts[id]
 }
 
 func readEnvelopeID(data []byte) (string, envelope, bool) {
@@ -207,19 +219,11 @@ func projectEnvelope(ctx context.Context, env envelope) (session.Session, []sess
 // liveSessionID is the session with the most records, and the first of them when
 // several have as many.
 func liveSessionID(rows []message) string {
-	count := map[string]int{}
+	var ids logIDs
 	for _, r := range rows {
-		if r.SessionID != "" {
-			count[r.SessionID]++
-		}
+		ids.add(r.SessionID)
 	}
-	best := ""
-	for _, r := range rows {
-		if count[r.SessionID] > count[best] {
-			best = r.SessionID
-		}
-	}
-	return best
+	return ids.best()
 }
 
 // projectLiveArray projects the records of liveSessionID. The legacy bundle never hits this path; live

@@ -165,7 +165,7 @@ func TestParseLiveLogs(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "gemini-root")
 	src := writeLiveFixture(t, root)
 
-	s, turns, tools, _, err := parseSession(ctx, src)
+	s, turns, tools, _, err := New().parseSession(ctx, src)
 	require.NoError(t, err)
 
 	require.Equal(t, fixtureLiveID, s.ID)
@@ -308,6 +308,34 @@ func TestChatTakesThePlaceOfItsLogs(t *testing.T) {
 	require.Equal(t, quit, sink.Sessions[fixtureEnvelopeID].LastActivityAt.Format(time.RFC3339))
 }
 
+func TestLastPromptFromSharedLog(t *testing.T) {
+	t.Parallel()
+	imp := New()
+	root := t.TempDir()
+	chat := filepath.Join(root, "chats", "session-a.json")
+	logs := filepath.Join(root, "logs.json")
+	write := func(hour string) {
+		data := `[{"sessionId":"a","timestamp":"2026-01-22T` + hour + `:00:00Z"},
+			{"sessionId":"b","timestamp":"2026-01-22T18:00:00Z"},
+			{"sessionId":"a","timestamp":"2026-01-22T15:00:00Z"},
+			{"sessionId":"b","timestamp":"bad"}]`
+		require.NoError(t, os.WriteFile(logs, []byte(data), 0o600))
+	}
+	write("16")
+	require.Equal(t, 16, imp.lastPrompt(chat, "a").Hour())
+	require.Equal(t, 18, imp.lastPrompt(filepath.Join(root, "chats", "session-b.json"), "b").Hour())
+	require.Zero(t, imp.lastPrompt(chat, "other"))
+	require.Zero(t, imp.lastPrompt(filepath.Join(t.TempDir(), "chats", "session-a.json"), "a"))
+
+	info, err := os.Stat(logs)
+	require.NoError(t, err)
+	write("17")
+	require.NoError(t, os.Chtimes(logs, info.ModTime(), info.ModTime()))
+	require.Equal(t, 17, imp.lastPrompt(chat, "a").Hour())
+	require.NoError(t, os.WriteFile(logs, []byte(`[{"sessionId":"a"},`), 0o600))
+	require.Zero(t, imp.lastPrompt(chat, "a"))
+}
+
 func TestLiveSessionIDIsTheSameInEveryImport(t *testing.T) {
 	t.Parallel()
 	rows := []message{{}, {}, {}, {SessionID: "b"}, {SessionID: "a"}, {SessionID: "a"}, {SessionID: "b"}}
@@ -380,4 +408,12 @@ func TestImportEnvelopeSanitizesFirstPrompt(t *testing.T) {
 	s := sink.Sessions[dirtyID]
 	require.NotNil(t, s.FirstPrompt)
 	require.Equal(t, "now refactor sync", *s.FirstPrompt)
+}
+
+func TestScanLogStopsBetweenRecords(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	path := writeLiveFixture(t, t.TempDir())
+	_, err := scanLog(ctx, path, func(logHeader) { cancel() })
+	require.ErrorIs(t, err, context.Canceled)
 }

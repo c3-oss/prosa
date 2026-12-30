@@ -47,6 +47,10 @@ type Panel struct {
 // its own clone so per-view `{{define "content"}}` / `{{define "side"}}`
 // blocks don't collide, while shared templates are parsed once.
 func New(cfg Config) (*Panel, error) {
+	cookie, err := session.NewManager(cfg.CookieKey, cfg.CookieSecure)
+	if err != nil {
+		return nil, fmt.Errorf("invalid panel cookie key: %w", err)
+	}
 	views, err := allViews()
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
@@ -55,7 +59,7 @@ func New(cfg Config) (*Panel, error) {
 		cfg:     cfg,
 		mux:     http.NewServeMux(),
 		views:   views,
-		cookie:  session.NewManager(cfg.CookieKey, cfg.CookieSecure),
+		cookie:  cookie,
 		clients: rpc.New(cfg.ServerURL, cfg.AdminToken),
 	}
 	p.index = newSessionIndex(p.clients.Sessions)
@@ -167,10 +171,10 @@ func (p *Panel) Serve(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:    p.cfg.ListenAddr,
 		Handler: p.securityHeaders(p.mux),
-		// ReadHeaderTimeout blocks slowloris-style slow-header attacks.
-		// No ReadTimeout/WriteTimeout: /events proxies a long-lived SSE
-		// stream, so bounding the write side would cut it off.
+		// ReadTimeout bounds slow form bodies. It does not limit the SSE
+		// response; a WriteTimeout would cut that stream off.
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
@@ -211,7 +215,16 @@ func (p *Panel) routes() {
 
 	p.mux.HandleFunc("/login", p.handleLogin)
 	p.mux.HandleFunc("/oauth/github/callback", p.handleGitHubCallback)
-	p.mux.HandleFunc("/logout", p.csrfProtected(p.handleLogout))
+	logout := p.csrfProtected(p.handleLogout)
+	p.mux.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if _, ok := p.cookie.FromRequest(r); !ok {
+				p.loginPage(w, r, http.StatusForbidden, "expired", "")
+				return
+			}
+		}
+		logout(w, r)
+	})
 	if p.cfg.DevLoginEmail != "" {
 		slog.Warn("dev-login enabled — DO NOT use in production",
 			"email", p.cfg.DevLoginEmail)

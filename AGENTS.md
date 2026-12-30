@@ -115,6 +115,14 @@ goes through `just` (the project's task runner). There is no Makefile.
 4. Find an analogous file in the same lane and follow its shape.
 5. For decision support, see [`docs/agents.md`](docs/agents.md).
 
+## Issues, pull requests and the board
+
+Use the [`project-board`](.agents/skills/project-board/SKILL.md) skill when
+work is asked for, found, started, blocked, handed over or finished. It has the
+format of issues and pull requests, the labels and the cards on the
+[C3 OSS board](https://github.com/orgs/c3-oss/projects/2). Merge only when the
+owner says so explicitly.
+
 ## What is intentionally not here
 
 INTENT § **Out of scope, intentionally** is the source of truth. Highlights:
@@ -139,9 +147,9 @@ INTENT and updating it.
   (`prosa-architect`, `prosa-cli-ux-reviewer`, `prosa-importer-reviewer`,
   `prosa-test-runner`, `prosa-panel-ui-reviewer`, `prosa-docs-reviewer`).
 - `.codex/agents/` and `.claude/agents/` — native definitions that load the
-  shared roles. `.codex/config.toml` sets Codex concurrency.
+  shared roles, and `project-manager`, which loads the project-board skill. `.codex/config.toml` sets Codex concurrency.
 - `.agents/skills/` — reusable skills (CLI rendering, dev workflow, importer
-  session, panel rendering). `.claude/skills` is a symlink to it.
+  session, panel rendering, project board). `.claude/skills` is a symlink to it.
 - `.agents/prompts/` — task-shaped prompts (importer change, release check).
 - `.claude/settings.json` — Claude Code project settings.
 

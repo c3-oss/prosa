@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -18,6 +19,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	gmhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -38,11 +40,138 @@ func Markdown(s string) template.HTML {
 	if s == "" {
 		return ""
 	}
+	// Deeply nested markup can monopolize a request. Keep the entire
+	// answer readable without running the Markdown parser on large turns.
+	if len(s) > 64<<10 {
+		return PlainText(s)
+	}
 	var buf bytes.Buffer
-	if err := md.Convert([]byte(s), &buf); err != nil {
+	if err := md.Convert([]byte(limitBracketDepth(s)), &buf); err != nil {
 		return template.HTML(escapePreserveLines(s))
 	}
 	return template.HTML(buf.String())
+}
+
+// Deeply nested link labels can make goldmark spend seconds on one turn.
+// Only ordinary inline text may need escaping; code and raw HTML stay intact.
+const maxBracketDepth = 256
+
+var inlineTextParser = parser.NewParser(
+	parser.WithBlockParsers(parser.DefaultBlockParsers()...),
+	parser.WithInlineParsers(util.Prioritized(parser.NewCodeSpanParser(), 100), util.Prioritized(parser.NewRawHTMLParser(), 400)),
+)
+
+type inlineRange struct {
+	start, stop int
+}
+
+func limitBracketDepth(s string) string {
+	if !deepBrackets(s) {
+		return s
+	}
+	ranges := inlineTextRanges(s)
+	depth, slashes, last, at := 0, 0, 0, 0
+	blank := true
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\n' {
+			if blank {
+				depth = 0
+			}
+			blank = true
+		} else if ch != ' ' && ch != '\t' && ch != '\r' {
+			blank = false
+		}
+		for at < len(ranges) && i >= ranges[at].stop {
+			at++
+		}
+		if at == len(ranges) || i < ranges[at].start {
+			slashes = 0
+			continue
+		}
+		if ch == '\\' {
+			slashes++
+			continue
+		}
+		escaped := slashes%2 != 0
+		slashes = 0
+		if escaped {
+			continue
+		}
+		switch ch {
+		case '[':
+			if depth == maxBracketDepth {
+				out.WriteString(s[last:i])
+				out.WriteByte('\\')
+				last = i
+			} else {
+				depth++
+			}
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	if last == 0 {
+		return s
+	}
+	out.WriteString(s[last:])
+	return out.String()
+}
+
+func deepBrackets(s string) bool {
+	depth, slashes := 0, 0
+	blank := true
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\n' {
+			if blank {
+				depth = 0
+			}
+			blank = true
+		} else if ch != ' ' && ch != '\t' && ch != '\r' {
+			blank = false
+		}
+		if ch == '\\' {
+			slashes++
+			continue
+		}
+		escaped := slashes%2 != 0
+		slashes = 0
+		if escaped {
+			continue
+		}
+		switch ch {
+		case '[':
+			depth++
+			if depth > maxBracketDepth {
+				return true
+			}
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return false
+}
+
+func inlineTextRanges(s string) []inlineRange {
+	root := inlineTextParser.Parse(text.NewReader([]byte(s)))
+	var ranges []inlineRange
+	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		if part, ok := n.(*ast.Text); ok && n.Parent().Kind() != ast.KindCodeSpan {
+			ranges = append(ranges, inlineRange{part.Segment.Start, part.Segment.Stop})
+		}
+		return ast.WalkContinue, nil
+	})
+	slices.SortFunc(ranges, func(a, b inlineRange) int { return a.start - b.start })
+	return ranges
 }
 
 type imageLinks struct{}
