@@ -85,7 +85,7 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 	older := q.Has("before")
 	boundary, err := strconv.ParseInt(cmp.Or(q.Get("before"), q.Get("after")), 10, 64)
 	if older == q.Has("after") || err != nil || boundary <= 0 {
-		http.Error(w, "invalid transcript offset", http.StatusBadRequest)
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	offset, count := boundary, int64(turnPageSize)

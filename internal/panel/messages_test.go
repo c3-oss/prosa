@@ -320,7 +320,7 @@ func TestWrongTranslationsAreFound(t *testing.T) {
 func TestPlainErrorsAreNotForReaders(t *testing.T) {
 	t.Parallel()
 	known := []string{
-		"internal error", "internal panel error", "invalid before offset", "invalid redirect_uri from server", "method not allowed",
+		"internal error", "internal panel error", "invalid redirect_uri from server", "method not allowed",
 		"missing token id", "no session", "unknown choice", "unknown language", "unknown window",
 	}
 	goSource(t, func(name string, set *token.FileSet, file *ast.File) {
