@@ -186,6 +186,34 @@ func TestAnalyticsProjectMatchSpansPathRemoteMarker(t *testing.T) {
 	require.Equal(t, []string{"AGENT", "SESSIONS", "TURNS"}, r.Headers)
 	require.Len(t, r.Rows, 1)
 	require.Equal(t, []any{"claude-code", "3", "0"}, r.Rows[0].Values)
+
+	turns := []session.Turn{{Role: "user", Content: "test", Timestamp: started}, {Role: "assistant", Content: "done", Timestamp: started}}
+	require.NoError(t, s.InsertTurns(ctx, "path", turns))
+	require.NoError(t, s.InsertTurns(ctx, "remote", turns[:1]))
+	require.NoError(t, s.InsertTurns(ctx, "miss", turns))
+	f.DeviceName = ptrStr("local")
+	r, err = s.AnalyticsSessions(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, r.Rows, 1)
+	require.Equal(t, []any{"claude-code", "3", "3"}, r.Rows[0].Values)
+}
+
+func TestAnalyticsSessionsOrdersTiesByAgent(t *testing.T) {
+	t.Parallel()
+	ctx, s := openAnalyticsTestStore(t)
+	at := time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)
+	for _, agent := range []string{"hermes", "codex", "gemini"} {
+		require.NoError(t, s.UpsertSession(ctx, session.Session{
+			ID: agent, Agent: agent, DeviceID: "local", StartedAt: at, LastActivityAt: at, RawHash: agent, RawPath: "/" + agent,
+		}, nil))
+	}
+	r, err := s.AnalyticsSessions(ctx, wideAnalyticsFilter())
+	require.NoError(t, err)
+	var agents []any
+	for _, row := range r.Rows {
+		agents = append(agents, row.Values[0])
+	}
+	require.Equal(t, []any{"codex", "gemini", "hermes"}, agents)
 }
 
 func TestAnalyticsErrorsByModel(t *testing.T) {

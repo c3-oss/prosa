@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,7 +13,7 @@ import (
 )
 
 func displayed(role, content string) render.Turn {
-	return buildDisplayTurns(en, []*prosav1.Turn{{Role: role, Content: content}}, "")[0]
+	return buildDisplayTurns(context.Background(), en, []*prosav1.Turn{{Role: role, Content: content}}, "")[0]
 }
 
 func TestMessagesNobodyTypedBecomeLines(t *testing.T) {
@@ -66,7 +67,7 @@ func TestAnswersToQuestionsReadAsText(t *testing.T) {
 
 func TestAReportInJSONReadsAsFields(t *testing.T) {
 	t.Parallel()
-	got := buildDisplayTurns(en, []*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: `{"status":"failed","reason":"no access"}`}}, "")[0]
+	got := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "tool", ToolName: "Agent", Content: `{"status":"failed","reason":"no access"}`}}, "")[0]
 	require.Contains(t, string(got.Body), `<span class="tag is-bad" title="Status">failed</span>`)
 	require.NotEmpty(t, got.Source)
 }
@@ -82,7 +83,7 @@ func TestALongTitleOpensWhole(t *testing.T) {
 
 func TestThoughtsAreNoAnswers(t *testing.T) {
 	t.Parallel()
-	got := buildDisplayTurns(en, []*prosav1.Turn{{Role: "assistant", Kind: "thinking", Content: `{"note":"check the store"}`}}, "")[0]
+	got := buildDisplayTurns(t.Context(), en, []*prosav1.Turn{{Role: "assistant", Kind: "thinking", Content: `{"note":"check the store"}`}}, "")[0]
 	require.Empty(t, got.Source, "a thought has no place for it")
 	require.Contains(t, string(got.Body), "note")
 }

@@ -29,11 +29,10 @@ type AnalyticsResult struct {
 func (s *Store) AnalyticsSessions(ctx context.Context, f SessionFilter) (AnalyticsResult, error) {
 	q, args := analyticsQuery(`
 		SELECT s.agent,
-		       COUNT(DISTINCT s.id) AS sessions,
-		       COUNT(t.id)          AS turns
+		       COUNT(*) AS sessions,
+		       SUM((SELECT COUNT(*) FROM turns t WHERE t.session_id = s.id)) AS turns
 		FROM sessions s
-		LEFT JOIN turns t ON t.session_id = s.id
-	`, ` GROUP BY s.agent ORDER BY sessions DESC`, f)
+	`, ` GROUP BY s.agent ORDER BY sessions DESC, s.agent ASC`, f)
 	return scanAnalytics(ctx, s.db, q, args, []string{"AGENT", "SESSIONS", "TURNS"})
 }
 

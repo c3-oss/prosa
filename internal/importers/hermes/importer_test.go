@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -994,4 +995,15 @@ func TestImportJSONLSanitizesFirstPrompt(t *testing.T) {
 	s := sink.Sessions["sess-dirty"]
 	require.NotNil(t, s.FirstPrompt)
 	require.Equal(t, "now refactor the sync", *s.FirstPrompt)
+}
+
+func TestSiblingChecksSkipSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "one.jsonl"), 0o600))
+	path := filepath.Join(dir, "session_one.json")
+	require.NoError(t, os.Symlink("/dev/zero", path))
+	require.False(t, siblingHasMore(t.Context(), dir, "one", sql.NullInt64{}))
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.WriteFile(path, []byte(`{"id":"one","messages":[{},{}]}`), 0o600))
+	require.True(t, siblingHasMore(t.Context(), dir, "one", sql.NullInt64{Int64: 1, Valid: true}))
 }

@@ -438,6 +438,15 @@ func (s *Store) ListChildren(ctx context.Context, parentID string) ([]session.Se
 
 // GetSession returns a single session by id, or sql.ErrNoRows if missing.
 func (s *Store) GetSession(ctx context.Context, id string) (session.Session, error) {
+	return s.getSession(ctx, id, true)
+}
+
+// GetSessionSummary includes aggregate usage and kinds, but skips per-request usage.
+func (s *Store) GetSessionSummary(ctx context.Context, id string) (session.Session, error) {
+	return s.getSession(ctx, id, false)
+}
+
+func (s *Store) getSession(ctx context.Context, id string, withRequests bool) (session.Session, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.id, s.agent, s.device_id, s.project_path,
 		       s.project_remote, s.project_marker,
@@ -466,8 +475,10 @@ func (s *Store) GetSession(ctx context.Context, id string) (session.Session, err
 	if err := attachKinds(ctx, s.db, list); err != nil {
 		return session.Session{}, err
 	}
-	if err := attachRequests(ctx, s.db, list); err != nil {
-		return session.Session{}, err
+	if withRequests {
+		if err := attachRequests(ctx, s.db, list); err != nil {
+			return session.Session{}, err
+		}
 	}
 	return list[0], nil
 }

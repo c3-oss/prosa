@@ -115,3 +115,57 @@ func TestMarkdownLoadsNoImages(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownDeepBracketsHaveBoundedCost(t *testing.T) {
+	input := strings.Repeat("[", 1<<19) + "x" + strings.Repeat("]", 1<<19)
+	require.Contains(t, limitBracketDepth(input), `\[`)
+	got := string(Markdown(input))
+	require.Equal(t, 1<<19, strings.Count(got, "["))
+	require.Equal(t, 1<<19, strings.Count(got, "]"))
+}
+
+func TestMarkdownLeavesBracketsInCodeUntouched(t *testing.T) {
+	brackets := strings.Repeat("[", 1<<19) + "x" + strings.Repeat("]", 1<<19)
+	for name, input := range map[string]string{
+		"fenced":   "```text\n" + brackets + "\n```",
+		"indented": "    " + brackets + "\n",
+		"inline":   "`" + brackets + "`",
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.True(t, limitBracketDepth(input) == input, "code source changed")
+			got := string(Markdown(input))
+			require.True(t, strings.Contains(got, brackets), "code content changed")
+		})
+	}
+}
+
+func TestMarkdownLeavesBracketsInRawAndTableCodeUntouched(t *testing.T) {
+	brackets := strings.Repeat("[", 300) + "x" + strings.Repeat("]", 300)
+	for name, input := range map[string]string{
+		"html block":  "<!--\n" + brackets + "\n-->\n",
+		"html inline": "before <!-- " + brackets + " --> after",
+		"table code":  "| value |\n| --- |\n| `" + brackets + "` |\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.True(t, limitBracketDepth(input) == input, "source bytes changed")
+		})
+	}
+}
+
+func TestMarkdownLongAnswerKeepsItsTailFormatting(t *testing.T) {
+	part := "## Update\n\nA **bold** point, a [link](https://example.com), and a list:\n- one\n- two\n\n"
+	input := strings.Repeat(part, 1<<9) + "## The end\n\nThe **last bold point**."
+	require.True(t, limitBracketDepth(input) == input, "ordinary Markdown source changed")
+	got := string(Markdown(input))
+	require.Contains(t, got, "The end</h2>")
+	require.Contains(t, got, "<strong>last bold point</strong>")
+	require.Equal(t, 1<<9, strings.Count(got, `href="https://example.com"`))
+}
+
+func TestMarkdownDeepBracketsDoNotAffectNextParagraph(t *testing.T) {
+	input := strings.Repeat("[", 300) + "\n\n## The end\n\nA **bold** [link](https://example.com)."
+	got := string(Markdown(input))
+	require.Contains(t, got, "The end</h2>")
+	require.Contains(t, got, "<strong>bold</strong>")
+	require.Contains(t, got, `<a href="https://example.com"`)
+}

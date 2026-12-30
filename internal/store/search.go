@@ -58,6 +58,15 @@ const (
 // SessionFilter reuses the same filter semantics as ListSessions so
 // `prosa search` honors --project / --agent / --device / --last.
 func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit int) ([]SearchHit, error) {
+	return s.search(ctx, query, f, limit, true)
+}
+
+// SearchSummaries returns the same ranked evidence without per-request usage.
+func (s *Store) SearchSummaries(ctx context.Context, query string, f SessionFilter, limit int) ([]SearchHit, error) {
+	return s.search(ctx, query, f, limit, false)
+}
+
+func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit int, withRequests bool) ([]SearchHit, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, fmt.Errorf("empty search query")
 	}
@@ -254,8 +263,10 @@ func (s *Store) Search(ctx context.Context, query string, f SessionFilter, limit
 	if err := attachKinds(ctx, s.db, list); err != nil {
 		return nil, err
 	}
-	if err := attachRequests(ctx, s.db, list); err != nil {
-		return nil, err
+	if withRequests {
+		if err := attachRequests(ctx, s.db, list); err != nil {
+			return nil, err
+		}
 	}
 	for i := range out {
 		out[i].Session = list[i]

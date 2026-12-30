@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -664,4 +665,25 @@ func TestImportPrefersSummaryIDOverDirName(t *testing.T) {
 	again := importSession(t, summaryPath, sink, importer.ImportOptions{})
 	require.True(t, again.Skipped)
 	require.Equal(t, uuidB, again.SessionID)
+}
+
+func TestSpecialAndOversizedSessionFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, encodedCwd, uuidA)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	summary := filepath.Join(dir, "summary.json")
+	require.NoError(t, syscall.Mkfifo(summary, 0o600))
+	files, err := New().Walk(t.Context(), root)
+	require.NoError(t, err)
+	require.Empty(t, files)
+	_, err = New().Import(t.Context(), summary, newSink(), importer.ImportOptions{})
+	require.ErrorContains(t, err, "not a regular file")
+	require.NoError(t, os.Remove(summary))
+	require.NoError(t, os.WriteFile(summary, []byte("{}"), 0o600))
+	require.NoError(t, os.Symlink("/dev/zero", filepath.Join(dir, "chat_history.jsonl")))
+	_, err = New().Import(t.Context(), summary, newSink(), importer.ImportOptions{})
+	require.ErrorContains(t, err, "not a regular file")
+	require.NoError(t, os.Truncate(summary, 1<<30))
+	_, err = New().Import(t.Context(), summary, newSink(), importer.ImportOptions{})
+	require.ErrorContains(t, err, "metadata limit")
 }

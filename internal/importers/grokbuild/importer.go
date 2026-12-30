@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"os"
 	"path/filepath"
 
 	"github.com/c3-oss/prosa/internal/device"
@@ -67,7 +66,7 @@ func (i *Importer) Import(ctx context.Context, summaryPath string, sink importer
 	dir := filepath.Dir(summaryPath)
 	log := importerutil.Logger(opts)
 
-	summaryRaw, err := os.ReadFile(summaryPath)
+	summaryRaw, err := importerutil.ReadMetadata(summaryPath)
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("read summary %s: %w", summaryPath, err)
 	}
@@ -95,11 +94,11 @@ func (i *Importer) Import(ctx context.Context, summaryPath string, sink importer
 		parentID, parentMetaRaw = resolveParentMeta(dir, id, log)
 	}
 
-	chatLines, err := readJSONLines(filepath.Join(dir, "chat_history.jsonl"), log)
+	chatLines, err := readJSONLines(ctx, filepath.Join(dir, "chat_history.jsonl"), log)
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("read chat history %s: %w", dir, err)
 	}
-	updateLines, err := readJSONLines(filepath.Join(dir, "updates.jsonl"), log)
+	updateLines, err := readJSONLines(ctx, filepath.Join(dir, "updates.jsonl"), log)
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("read updates %s: %w", dir, err)
 	}
@@ -252,7 +251,7 @@ func resolveParentMeta(dir, childID string, log *slog.Logger) (string, json.RawM
 		if err != nil || len(matches) == 0 {
 			continue
 		}
-		raw, err := os.ReadFile(matches[0])
+		raw, err := importerutil.ReadMetadata(matches[0])
 		if err != nil {
 			continue
 		}

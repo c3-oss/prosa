@@ -100,10 +100,8 @@ func (s *Server) Serve(ctx context.Context) error {
 		Addr:      s.cfg.ListenAddr,
 		Handler:   s.mux,
 		Protocols: protocols,
-		// ReadHeaderTimeout blocks slowloris-style slow-header attacks if
-		// the h2c port is reachable directly (dev/local). No ReadTimeout or
-		// WriteTimeout: Push bodies can be large and /sse/events is a
-		// long-lived stream — bounding either would break legitimate use.
+		// Apply body deadlines to public RPCs separately so slow uploads
+		// and long-running SSE responses remain unrestricted.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
@@ -131,14 +129,23 @@ func (s *Server) Serve(ctx context.Context) error {
 	return httpserver.Run(ctx, srv, 5*time.Second)
 }
 
+func publicRPC(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != http.NoBody {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) registerHealth(opts ...connect.HandlerOption) {
 	path, handler := prosav1connect.NewHealthServiceHandler(healthHandler{}, opts...)
-	s.mux.Handle(path, handler)
+	s.mux.Handle(path, publicRPC(handler, 30*time.Second))
 }
 
 func (s *Server) registerAuth(svc *auth.Service, opts ...connect.HandlerOption) {
 	path, handler := prosav1connect.NewAuthServiceHandler(handlers.NewAuthHandler(svc), opts...)
-	s.mux.Handle(path, handler)
+	s.mux.Handle(path, publicRPC(handler, 30*time.Second))
 }
 
 func (s *Server) registerAppTokens(svc *auth.Service, opts ...connect.HandlerOption) {
