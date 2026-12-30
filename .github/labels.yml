@@ -1,0 +1,80 @@
+# Labels of this repository. Apply with .agents/skills/project-board/scripts/labels.sh
+
+# Type
+- name: bug
+  color: "d73a4a"
+  description: Something isn't working
+- name: enhancement
+  color: "a2eeef"
+  description: New feature or request
+- name: documentation
+  color: "0075ca"
+  description: Improvements or additions to documentation
+- name: question
+  color: "d876e3"
+  description: Further information is requested
+
+# Priority
+- name: priority:P0
+  color: "b60205"
+  description: Critical, such as security, data loss or a blocked release
+- name: priority:P1
+  color: "d93f0b"
+  description: Important, next in line
+- name: priority:P2
+  color: "fbca04"
+  description: Can wait
+
+# Scope
+- name: scope:agents
+  color: "c9d7f2"
+  description: Agent guidance, skills, subagents and the project board
+- name: scope:architecture
+  color: "c9d7f2"
+  description: Module layout, package boundaries, and typed contracts
+- name: scope:cli
+  color: "c9d7f2"
+  description: prosa CLI commands, flags, rendering, setup, and scheduled sync
+- name: scope:distribution
+  color: "c9d7f2"
+  description: GoReleaser, Homebrew, npm, Docker images, install.sh, and release workflows
+- name: scope:docs
+  color: "c9d7f2"
+  description: README, docs, examples, and agent-facing guidance
+- name: scope:go-idioms
+  color: "c9d7f2"
+  description: Cross-cutting Go quality, errors, context, dependencies, and lint
+- name: scope:importers
+  color: "c9d7f2"
+  description: Agent importers for Claude Code, Codex, Cursor, Gemini, Antigravity, and Hermes
+- name: scope:panel
+  color: "c9d7f2"
+  description: prosa-panel web UI, HTML, HTMX, and panel views
+- name: scope:security
+  color: "c9d7f2"
+  description: Auth, permissions, path safety, privacy, and hardening
+- name: scope:server
+  color: "c9d7f2"
+  description: prosa-server Connect API, sync endpoints, auth, and object storage integration
+- name: scope:store
+  color: "c9d7f2"
+  description: SQLite, Postgres, migrations, FTS, and raw-object metadata
+- name: scope:testing
+  color: "c9d7f2"
+  description: Tests, smoke checks, lints, and acceptance coverage
+
+# Source
+- name: source:audit
+  color: "e4e7ec"
+  description: Found by an audit or a validation pass
+- name: source:tech-debt
+  color: "e4e7ec"
+  description: Known debt that we chose to track
+- name: source:agent
+  color: "e4e7ec"
+  description: Found by an agent during other work
+
+# Notice
+- name: needs-human
+  color: "bf1a7a"
+  description: Waits for the owner to decide

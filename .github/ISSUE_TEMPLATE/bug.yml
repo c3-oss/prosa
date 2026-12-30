@@ -1,0 +1,51 @@
+name: Bug
+description: Something does not work as it should
+type: Bug
+labels: [bug]
+projects: ["c3-oss/2"]
+body:
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: One sentence that stands on its own
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who is affected, where, and what it takes
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual
+      value: |
+        | Expected | Actual |
+        | --- | --- |
+        |  |  |
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Things that somebody can check
+      value: |
+        - [ ]
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Prints, a short video, logs or lines of code. No keys and no private data
