@@ -93,9 +93,10 @@ services and for panel forms. Limit panel forms to 1 MiB. Apply these limits
 even if the proxy buffers requests before forwarding them. Give session uploads
 time to finish and keep the response streams for events open.
 
-The server allows 30 login attempts per minute per direct peer IP. Behind a
-proxy, clients share the proxy's allowance. Rate-limit `/prosa.v1.AuthService/BeginLogin`
-by client IP at the proxy too. The server ignores forwarded addresses.
+The server allows 30 login attempts per minute per public IP that connects to it. It
+ignores forwarded addresses and does not limit loopback and private ones, because behind
+a proxy all clients have the same. Rate-limit `/prosa.v1.AuthService/BeginLogin` by
+client IP at the proxy.
 
 ## Where the raw files go
 

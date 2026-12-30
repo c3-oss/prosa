@@ -35,10 +35,15 @@ func NewAuthHandler(svc *auth.Service) *AuthHandler {
 const beginsPerMinute = 30
 
 // Count the direct peer, never client-supplied forwarding headers or device names.
+// A private address is most often the proxy in front, where one stranger could use up
+// the allowance of everybody.
 func (h *AuthHandler) allowBegin(addr string, now time.Time) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		host = addr
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		return true
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

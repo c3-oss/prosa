@@ -235,7 +235,8 @@ returns `authorize_url` (panel `/cli/authorize?request_id=...`).
 
 Anybody who can reach the server may call `BeginLogin`, so what it stores is
 bounded. A field has at most 255 bytes. Each server accepts up to 30 attempts per
-minute from one peer IP. The database admits at most 10,000 pending requests
+minute from one public peer IP. Loopback and private peers have no such limit, because
+clients behind a proxy share its address. The database admits at most 10,000 pending requests
 across servers. When all slots are in use, a new login receives
 `resource_exhausted` and existing requests remain available until expiry.
 Admission removes rows that expired more than an hour ago and the oldest
