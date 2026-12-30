@@ -12,6 +12,7 @@ type SessionDetail struct {
 	Session session.Session
 	Tools   []session.ToolUsage
 	Turns   []session.Turn
+	Around  int64
 	Width   int
 	// MaxOutputLines caps the number of lines printed per turn. 0 means
 	// no cap; negative values use the legacy single-line collapse.
@@ -35,43 +36,35 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 		StyleDevice.Render(DeviceLabel(d.DeviceLabels, s.DeviceID)),
 	)
 
-	fields := []struct {
-		label string
-		value string
-	}{
+	type field struct{ label, value string }
+	fields := []field{
 		{"id", StyleAccent.Render(s.ID)},
 		{"started", s.StartedAt.Local().Format("2006-01-02 15:04")},
 		{"duration", humanDuration(s.LastActivityAt.Sub(s.StartedAt))},
 	}
+	if len(s.Branches) > 0 {
+		fields = append(fields, field{"branches", Visible(strings.Join(s.Branches, ", "))})
+	}
+	if len(s.PullRequests) > 0 {
+		fields = append(fields, field{"PRs", Visible(strings.Join(s.PullRequests, ", "))})
+	}
 	if s.Model != nil && *s.Model != "" {
-		fields = append(fields, struct {
-			label string
-			value string
-		}{"model", *s.Model})
+		fields = append(fields, field{"model", *s.Model})
 	}
 	if u := s.Usage; u != nil && u.TotalTokens > 0 {
-		fields = append(fields, struct {
-			label string
-			value string
-		}{"tokens", fmt.Sprintf(
+		fields = append(fields, field{"tokens", fmt.Sprintf(
 			"%s · input %s · output %s",
 			formatInt(u.TotalTokens), formatInt(u.InputTokens), formatInt(u.OutputTokens),
 		)})
 	}
 	if tools := topTools(d.Tools, 5); tools != "" {
-		fields = append(fields, struct {
-			label string
-			value string
-		}{"tools", tools})
+		fields = append(fields, field{"tools", tools})
 	}
 	rawValue := s.RawPath
 	if s.PrunedAt != nil {
 		rawValue += "  " + StyleMuted.Render("(pruned · raw on server)")
 	}
-	fields = append(fields, struct {
-		label string
-		value string
-	}{"raw", rawValue})
+	fields = append(fields, field{"raw", rawValue})
 
 	for i, field := range fields {
 		branch := "├"
@@ -88,7 +81,11 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 	}
 
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, StyleHeader.Render("turns"))
+	title := "turns"
+	if d.Around > 0 {
+		title = fmt.Sprintf("turns around %d", d.Around)
+	}
+	fmt.Fprintln(w, StyleHeader.Render(title))
 	if len(d.Turns) == 0 {
 		fmt.Fprintf(w, "%s %s\n", StyleRail.Render("│"), StyleMuted.Render("no projected turns; use `prosa show --raw <id>` for preserved source"))
 		return nil
@@ -100,14 +97,16 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 	}
 	for i, turn := range d.Turns {
 		label := turnLabel(turn)
-		branch := "├"
-		if i+1 == len(d.Turns) {
-			branch = "└"
+		branch := StyleRail.Render("├")
+		if d.Around > 0 && turn.ID == d.Around {
+			branch = StyleAccent.Render("→")
+		} else if i+1 == len(d.Turns) {
+			branch = StyleRail.Render("└")
 		}
 		railHead := fmt.Sprintf(
 			"%s %s %s ",
 			StyleRail.Render("│"),
-			StyleRail.Render(branch),
+			branch,
 			StyleAgent.Render(padTrunc(label, 11)),
 		)
 		railCont := fmt.Sprintf(
@@ -123,6 +122,20 @@ func ShowSession(w io.Writer, d SessionDetail) error {
 				head = railCont
 			}
 			fmt.Fprintf(w, "%s%s\n", head, truncateWidth(ln, contentWidth))
+		}
+	}
+	return nil
+}
+
+// ShowTurnsPlain prints the requested window without width truncation or color.
+func ShowTurnsPlain(w io.Writer, turns []session.Turn, around int64) error {
+	for _, t := range turns {
+		mark := " "
+		if t.ID == around {
+			mark = ">"
+		}
+		if _, err := fmt.Fprintf(w, "%s %d\t%s\t%s\n", mark, t.ID, turnLabel(t), Visible(t.Content)); err != nil {
+			return err
 		}
 	}
 	return nil

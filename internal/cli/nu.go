@@ -52,12 +52,18 @@ func runNu(cmd *cobra.Command, _ []string) error {
 	defer func() { _ = s.Close() }()
 
 	filter := store.SessionFilter{
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: w.Since,
 		Until: w.Until,
 		Limit: g.Limit,
 	}
 	projectScope := ResolveProjectScope(ctx, g, s)
 	projectScope.ApplySessionFilter(&filter)
+	if g.T3 {
+		if err := filterT3(ctx, &filter); err != nil {
+			return err
+		}
+	}
 
 	if g.Agent != "" {
 		a := g.Agent
@@ -84,13 +90,13 @@ func runNu(cmd *cobra.Command, _ []string) error {
 		return emitTimelinePlain(sessions, w)
 	}
 
+	tools, err := s.TimelineTools(ctx, sessions)
+	if err != nil {
+		return err
+	}
 	items := make([]render.TimelineItem, len(sessions))
 	for i := range sessions {
-		tools, err := s.GetSessionTools(ctx, sessions[i].ID)
-		if err != nil {
-			return err
-		}
-		items[i] = render.TimelineItem{Session: sessions[i], Tools: tools}
+		items[i] = render.TimelineItem{Session: sessions[i], Tools: tools[sessions[i].ID]}
 	}
 	layout := projectScope.timelineLayout()
 	slots, uniform := render.ResolveSlots(items, layout)
@@ -161,6 +167,7 @@ func runNuRemote(ctx context.Context, w Window, now time.Time) error {
 		return err
 	}
 	req := &prosav1.ListRequest{
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: timestamppb.New(w.Since),
 		Until: timestamppb.New(w.Until),
 	}
@@ -284,6 +291,8 @@ type timelineSessionJSON struct {
 	ParentID       string             `json:"parent_session_id,omitempty"`
 	Profile        string             `json:"profile"`
 	Kinds          []string           `json:"kinds,omitempty"`
+	Branches       []string           `json:"branches,omitempty"`
+	PullRequests   []string           `json:"pull_requests,omitempty"`
 }
 
 type timelineUsageJSON struct {
@@ -332,6 +341,8 @@ func timelineSessionPayload(s session.Session) timelineSessionJSON {
 		Usage:          timelineUsagePayload(s.Usage),
 		ParentID:       ptrText(s.ParentSessionID),
 		Profile:        session.ProfileOrDefault(s.Profile),
+		Branches:       s.Branches,
+		PullRequests:   s.PullRequests,
 	}
 	out.Project = timelineProject(out.ProjectPath, out.ProjectRemote, out.ProjectMarker)
 	if len(s.Kinds) > 0 {

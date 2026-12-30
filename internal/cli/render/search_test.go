@@ -24,7 +24,8 @@ func TestSearchHitsInteractiveEvidenceBlocks(t *testing.T) {
 			LastActivityAt: now.Add(-30 * time.Minute),
 			FirstPrompt:    strp("index importer sessions"),
 		},
-		Role: "user",
+		TurnID: 42,
+		Role:   "user",
 		Snippet: `Verifique e corrija em «@iac/»
 
 Utilize newrelic, se quiser.`,
@@ -36,7 +37,7 @@ Utilize newrelic, se quiser.`,
 	out := b.String()
 
 	require.Contains(t, out, "│")
-	require.Contains(t, strings.SplitN(out, "\n", 2)[0], StyleAccent.Render(hits[0].Session.ID)+"  "+StyleProject.Render("prosa"))
+	require.Contains(t, strings.SplitN(out, "\n", 2)[0], StyleAccent.Render(hits[0].Session.ID)+" "+StyleMuted.Render("--around 42"))
 	require.Contains(t, out, "`prosa show <id>` · add `--raw` for the original file")
 	require.Contains(t, out, "prosa")
 	require.Contains(t, out, "codex")
@@ -56,14 +57,16 @@ Utilize newrelic, se quiser.`,
 func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
 	now := time.Now()
 	hits := []store.SearchHit{
-		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", StartedAt: now}},
+		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", StartedAt: now}, TurnID: 12},
 		{Session: session.Session{ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16338", Agent: "codex", StartedAt: now}},
 	}
 	var b bytes.Buffer
 	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Width: 40, HideProject: true, HideDevice: true}))
 	for _, h := range hits {
-		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n"+StyleRail.Render("│")+"   "+StyleAgent.Render("codex"))
+		require.Contains(t, b.String(), StyleAccent.Render(h.Session.ID)+"\n"+StyleRail.Render("│")+"   ")
 	}
+	require.Contains(t, b.String(), StyleMuted.Render("--around 12 --remote")+" · "+StyleAgent.Render("codex"))
+	require.Contains(t, b.String(), StyleRail.Render("│")+"   "+StyleAgent.Render("codex"))
 	require.Contains(t, b.String(), "2 matches")
 	require.Contains(t, b.String(), "`prosa show <id> --remote`")
 }
@@ -80,6 +83,7 @@ func TestSearchHitsPlainStripsMarkers(t *testing.T) {
 			StartedAt:      now.Add(-time.Hour),
 			LastActivityAt: now.Add(-30 * time.Minute),
 		},
+		TurnID:  42,
 		Role:    "user",
 		Snippet: "add a local «sqlite» store",
 	}}

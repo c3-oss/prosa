@@ -52,6 +52,8 @@ prosa                       # last 7 days, scoped to the current project if know
 prosa --all                 # every project
 prosa --last 30d            # broader window
 prosa --last 12h --device laptop
+prosa --branch fix/login --last 30d
+prosa --pr 'acme/rocket#42' --all
 ```
 
 Output is grouped by relative day (`Today`, `Yesterday`, `2 days ago`, …)
@@ -66,6 +68,37 @@ and shows for each session:
 - main tools used.
 
 Inside a known project, prosa auto-scopes to that project; `--all` overrides.
+
+### Find sessions by branch or pull request
+
+The timeline and `prosa search` accept `--branch` and `--pr`, locally and with
+`--remote`. The branch name is exact and case-sensitive. Give the repository
+with the PR number, as in `prosa search "deploy" --pr 'acme/rocket#42'`.
+These filters combine with the time window and project scope.
+
+Claude Code can record several branches and linked pull requests in one
+session. A match on any recorded reference includes the session. In JSON
+they appear as `branches` and `pull_requests` when present. Run `prosa sync`
+after upgrading to include older sessions whose source files are still
+available. Upgrade the server first for remote queries.
+
+### Find work done in T3 Code
+
+```sh
+prosa --t3 --all --last 30d
+prosa search "payment" --t3 --profile work
+```
+
+The local timeline and search can limit results to Codex, Claude Code and
+OpenCode sessions used in T3 Code on this computer. Run `prosa sync` to index
+the agent histories first. The filter reads native IDs from the T3 Code v2
+database at `~/.t3/userdata/statev2.sqlite`. Set `T3CODE_HOME` if the server
+uses another home. A missing or incompatible database affects only `--t3`.
+
+A conversation imported into T3 Code counts once it has a run there. The
+filter returns each matching session once, with the original agent and its
+whole usage, including work before the first T3 Code run. It writes nothing
+to either database and cannot be combined with `--remote`.
 
 ### Search across turns
 
@@ -86,6 +119,8 @@ to match a shared substring.
 
 ```sh
 prosa show <session-id>                          # rendered (TTY) / raw (pipe)
+prosa show <session-id> --around 42              # read a search hit in context
+prosa show <session-id> --remote --around 42     # use a turn from remote search
 prosa show <session-id> --json                   # one JSON object
 prosa show <session-id> --raw                    # preserved JSONL bytes
 prosa show <session-id> --remote --raw           # preserved bytes from server
@@ -97,8 +132,20 @@ In a TTY the default shows the structured human view — session
 metadata then a `turns` section with chat lines and projected tool
 results (rendered as `tool:<name>`). `--json` emits a single
 `{session, tools, turns}` object. `--raw` (including with `--remote`)
-and any non-TTY pipe without `--json` emit the preserved JSONL bytes
-verbatim — the agent's source is never altered.
+and pipes without `--json` or `--around` emit the preserved JSONL bytes
+verbatim.
+
+Copy the session id and `--around` number from a search result, or use
+`session.id` and `turn_id` from `prosa search --json`. You get the matching
+turn and up to five turns on each side. Use `--remote` on both commands
+for a server result. Turn ids belong to one store and can change on
+reimport, so repeat the search if the session has changed.
+
+With `--around`, the terminal marks the selected turn with an arrow. A pipe
+gets plain text with `>` on the selected turn, and `--json` includes
+`turn_id` on each turn in the window. Tools and usage still describe the
+whole session. You can combine `--around` with `--max-output-lines`.
+Use `--raw` separately to read the full source.
 
 For a [pruned](concepts.md#session-lifecycle) session, `--raw` and the
 pipe default stream the bytes from the server (a login is required); the

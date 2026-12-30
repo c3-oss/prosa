@@ -133,15 +133,15 @@ The `«sqlite»` markers below indicate where TTY highlighting is applied.
 ```text
 search · local · scoped to c3-oss/prosa · "sqlite"
 
-│ 57f476a0-8e11-4f6d-83a0-5b1e4df16337  codex · Today 13:42
+│ 57f476a0-8e11-4f6d-83a0-5b1e4df16337 --around 72  codex · Today 13:42
 │   user       add a local «sqlite» store for session metadata and FTS
 │   session    "index importer sessions"
 │
-│ 6ffc5138-41a0-426d-8058-111229e49d11  claude-code · Yesterday 21:18
+│ 6ffc5138-41a0-426d-8058-111229e49d11 --around 53  claude-code · Yesterday 21:18
 │   assistant  the «sqlite» migration needs the devices seed row before sessions
 │   session    "debug migration"
 │
-│ 019e240b-0ac2-7ee9-92cf-50d689faaa53  codex · Wednesday 10:04
+│ 019e240b-0ac2-7ee9-92cf-50d689faaa53 --around 16  codex · Wednesday 10:04
 │   user       can FTS5 rank «sqlite» snippets by recency too?
 │   session    "search ranking"
 
@@ -154,8 +154,9 @@ because every hit shares the same device. When either dimension
 varies across hits, that column comes back as a `·`-separated
 segment in the header.
 
-The header shows the complete session id. Copy it into `prosa show <id>`
-to read the transcript or `prosa show <id> --raw` for the raw session.
+Copy the session id and `--around` number after `prosa show` to read
+the matching turn with up to five turns on each side. Copy just the
+session id for the full transcript, or add `--raw` for the original file.
 Remote results include `--remote` in the suggested command.
 
 Plain output strips highlight markers and uses tab-separated rows.

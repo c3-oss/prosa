@@ -48,7 +48,7 @@ func TestStreamRemoteRawWritesChunks(t *testing.T) {
 func TestLoadShowLocalSkipsTranscriptForRawOutput(t *testing.T) {
 	goldenStore(t)
 	for _, mode := range []showOutputMode{showModeLocalRaw, showModeLocalPipeRaw} {
-		got, err := loadShowLocal(t.Context(), "s1", mode)
+		got, err := loadShowLocal(t.Context(), "s1", mode, 0)
 		require.NoError(t, err)
 		require.Equal(t, "/raw/s1.jsonl", got.Session.RawPath)
 		require.Nil(t, got.Tools)
@@ -74,8 +74,21 @@ func TestSelectShowOutputMode(t *testing.T) {
 		raw         bool
 		remote      bool
 		interactive bool
+		around      int64
 		want        showOutputMode
 	}{
+		{
+			name:   "remote window in pipe avoids raw stream",
+			remote: true,
+			around: 7,
+			want:   showModePlainWindow,
+		},
+		{
+			name:        "interactive window renders",
+			interactive: true,
+			around:      7,
+			want:        showModeRendered,
+		},
 		{
 			name:        "json wins over remote raw",
 			jsonMode:    true,
@@ -115,7 +128,7 @@ func TestSelectShowOutputMode(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := selectShowOutputMode(tc.jsonMode, tc.raw, tc.remote, tc.interactive)
+			got := selectShowOutputMode(tc.jsonMode, tc.raw, tc.remote, tc.interactive, tc.around)
 			require.Equal(t, tc.want, got)
 		})
 	}

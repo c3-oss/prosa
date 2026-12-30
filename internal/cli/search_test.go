@@ -51,6 +51,7 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	}))
 
 	g = globalFlags{
+		Branch: "feature/login", PullRequest: "acme/rocket#42",
 		JSON:    true,
 		Project: "prosa",
 		Agent:   "codex",
@@ -75,6 +76,8 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	require.Equal(t, "codex", sessions.got.Agent)
 	require.Equal(t, "device-a", sessions.got.DeviceName)
 	require.Equal(t, "work", sessions.got.Profile)
+	require.Equal(t, "feature/login", sessions.got.Branch)
+	require.Equal(t, "acme/rocket#42", sessions.got.PullRequest)
 }
 
 func TestSearchLimitResolution(t *testing.T) {

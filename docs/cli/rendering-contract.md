@@ -294,7 +294,8 @@ Interactive search renders one evidence block per hit:
 
 Rules:
 
-- the header starts with the full session id for copying into `prosa show`.
+- the header starts with the full session id and `--around <turn-id>` for copying into `prosa show`.
+  A remote result adds `--remote` to keep the turn id with its source.
   Metadata moves to the following line when the header exceeds terminal width.
 - show project, agent, device, and timestamp in `·`-separated metadata;
 - show the matching role, such as `user` or `assistant`, in the body;
@@ -415,8 +416,7 @@ Rules:
 
 ## Show
 
-`prosa show <session-id>` has three output shapes; the renderer
-picks one based on flags and TTY context:
+`prosa show <session-id>` chooses an output shape based on flags and TTY context.
 
 1. **Rendered (default in a TTY)** — a structured human view:
    header line with project · agent · device (friendly name when
@@ -431,6 +431,13 @@ picks one based on flags and TTY context:
    preserved raw JSONL bytes, byte-identical to the source. Stdout
    carries only the raw; no preface. Pipeable:
    `prosa show <id> --raw | jq`.
+4. **Plain window (`--around` in a pipe)** — each turn starts with a
+   marker, turn id, role or tool name, and text. The marker is `>` for
+   the selected turn and blank for its neighbors.
+
+`--around <turn-id>` includes up to five earlier and five later turns.
+In a TTY, `→` marks the selected turn. JSON adds `turn_id` to each turn
+in this window. The flag cannot be combined with `--raw`.
 
 `--max-output-lines N` caps per-turn rendered/JSON line count;
 `0` means no cap. `--remote` fetches the same payload from

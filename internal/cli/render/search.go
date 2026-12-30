@@ -63,6 +63,18 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 			segs = append(segs, StyleMuted.Render(date))
 			rail := StyleRail.Render("│")
 			id := StyleAccent.Render(h.Session.ID)
+			if h.TurnID > 0 {
+				flag := fmt.Sprintf("--around %d", h.TurnID)
+				if opts.Remote {
+					flag += " --remote"
+				}
+				flag = StyleMuted.Render(flag)
+				if lipgloss.Width(id)+lipgloss.Width(flag)+3 <= opts.Width {
+					id += " " + flag
+				} else {
+					segs = append([]string{flag}, segs...)
+				}
+			}
 			meta := strings.Join(segs, " · ")
 			if lipgloss.Width(id)+lipgloss.Width(meta)+4 > opts.Width {
 				fmt.Fprintf(w, "%s %s\n%s   %s\n", rail, id, rail, meta)

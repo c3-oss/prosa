@@ -27,7 +27,7 @@ is the Connect-Go client in `internal/cli` that talks to `prosa-server`.
 | `prosa` (bare) | `internal/cli/nu.go` | Default timeline view |
 | `prosa sync` | `internal/cli/sync.go` (+ `sync_run.go`, `sync_summary.go`, `sync_json.go`, `sync_push.go`, `sync_reconcile.go`, `sync_denoise.go`) | Import + push, idempotent by hash |
 | `prosa search` | `internal/cli/search.go` | Local FTS5 (default) or server FTS (`--remote`) |
-| `prosa show` | `internal/cli/show.go` | Print preserved raw JSONL |
+| `prosa show` | `internal/cli/show.go` | Read a session, a window around a search hit or the preserved file |
 | `prosa analytics` | `internal/cli/analytics.go` | Fixed reports, including heatmap, usage, and subagents. The heatmap report has a fixed trailing 53-week window and rejects `--last/--since/--between`. |
 | `prosa login` | `internal/cli/login.go` | PKCE browser auth |
 | `prosa devices …` | `internal/cli/devices.go` | `list`, `rename`, `revoke` |
@@ -133,6 +133,8 @@ Each query funnels into a small set of functions:
 | `SearchSummaries(ctx, query, SessionFilter, limit)` | Local search in terminal, plain and JSON output |
 | `GetSessionSummary` | Local `show`, including raw and piped output |
 | `GetTurns`, `GetSessionTools` | Local `show` in terminal and JSON output, and sync pushes |
+| `GetTurnsAround` | Local `show --around` in terminal, pipe and JSON output |
+| `TimelineTools` | Top tools for the local terminal timeline in batches of 500 sessions |
 | `GetSession` | Sync pushes with per-request usage |
 | `WriteSession`, `LastHash` | `sync` (importer `Sink`) |
 | `ListDevicesMap` | timeline column resolution |

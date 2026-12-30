@@ -35,6 +35,7 @@ func newSearchCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE:  runSearch,
 	}
+	addRefFlags(cmd)
 	cmd.Flags().IntVar(&searchLimit, "limit", defaultSearchLimit, "maximum number of hits to return")
 	return cmd
 }
@@ -75,12 +76,18 @@ func runSearch(cmd *cobra.Command, args []string) error {
 
 	interactive := IsInteractive()
 	filter := store.SessionFilter{
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: w.Since,
 		Until: w.Until,
 	}
 
 	projectScope := ResolveProjectScope(ctx, g, s)
 	projectScope.ApplySessionFilter(&filter)
+	if g.T3 {
+		if err := filterT3(ctx, &filter); err != nil {
+			return err
+		}
+	}
 	if interactive && !g.JSON {
 		fmt.Fprintln(os.Stderr, render.SearchContextLine(render.ContextLineOptions{
 			Command:    "search",
@@ -227,7 +234,8 @@ func runSearchRemote(ctx context.Context, query string, w Window, limit int) err
 	client := rpc.Sessions(auth.Server, auth.Token)
 	interactive := IsInteractive()
 	req := &prosav1.SearchRequest{
-		Query: query,
+		Query:  query,
+		Branch: g.Branch, PullRequest: g.PullRequest,
 		Since: timestamppb.New(w.Since),
 		Until: timestamppb.New(w.Until),
 		Limit: int32(limit),
