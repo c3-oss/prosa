@@ -52,8 +52,8 @@ func TestTimelineItemsInteractiveRow(t *testing.T) {
 	lines := strings.Split(out, "\n")
 	require.True(t, strings.HasPrefix(lines[0], "Today  Saturday, May 30 "))
 	require.True(t, strings.HasSuffix(lines[0], " 1 session · 1 active · 5m running"))
-	require.Regexp(t, `^11:50 ● prosa   setup importer tests +5m$`, lines[2])
-	require.Regexp(t, `^ {8}claude  laptop · write, grep, bash +12345678-abcd-4ef0-9012-3456789abcde$`, lines[3])
+	require.Regexp(t, `^11:50 ● prosa   setup importer tests +5m$`, lines[3])
+	require.Regexp(t, `^ {8}claude  laptop · write, grep, bash +12345678-abcd-4ef0-9012-3456789abcde$`, lines[4])
 	require.NotContains(t, out, "read")
 }
 
@@ -182,6 +182,8 @@ func TestTimelineClosesWithTheWindow(t *testing.T) {
 	require.Regexp(t, `Yesterday  Friday, May 29 +1 session · 500K tokens`, out, "a session left open adds no time")
 	require.Regexp(t, `Last 7 days +3 sessions · 1h 30m running · 1.5M tokens\n━+ ━+\n■ a 2   ■ b 1\n\n`, out)
 	require.True(t, strings.HasSuffix(out, "`prosa show <id>` opens a session"))
+	require.Regexp(t, `s\n\n09:30`, out, "an empty line between two sessions")
+	require.Regexp(t, `s\n\n\nYesterday`, out, "and two between two days")
 
 	out = strings.Join(timelineLines(t, items[:2], now, opts), "\n")
 	require.NotContains(t, out, "Last 7 days", "one short day is its own sum")

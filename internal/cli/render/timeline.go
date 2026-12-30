@@ -88,10 +88,11 @@ func TimelineItems(w io.Writer, items []TimelineItem, now time.Time, opts Timeli
 			to++
 		}
 		if from > 0 {
-			fmt.Fprintln(w)
+			fmt.Fprint(w, dayGap)
 		}
 		v.day(w, day, items[from:to])
 		for _, item := range items[from:to] {
+			fmt.Fprintln(w)
 			v.row(w, item)
 		}
 		from = to
@@ -110,9 +111,12 @@ const (
 	// terminal.
 	viewMaxWidth = 120
 	// closingMinRows is how many rows of one day push its header off the screen.
-	closingMinRows = 12
+	closingMinRows = 8
 	// tokensMinWidth is the narrowest view with a column for tokens.
 	tokensMinWidth = 72
+
+	// dayGap is wider than the empty line between two sessions, so that a day reads as one.
+	dayGap = "\n\n"
 
 	projectMaxWidth = 28
 	projectMinWidth = 12
@@ -258,7 +262,7 @@ func joinFitting(facts []string, width int) string {
 // closing sums the whole view up below its last row, where the eye is once the command
 // ends.
 func (v timelineView) closing(w io.Writer, items []TimelineItem) {
-	fmt.Fprintln(w)
+	fmt.Fprint(w, dayGap)
 	title := v.opts.Title
 	if title == "" {
 		title = "Total"
