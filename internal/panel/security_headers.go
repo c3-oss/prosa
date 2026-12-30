@@ -2,6 +2,10 @@ package panel
 
 import "net/http"
 
+// Forms on the panel are small, even when several session IDs are selected.
+// Cap POST bodies before FormValue can spool multipart file parts to disk.
+const maxFormBodyBytes = 1 << 20
+
 // securityHeaders wraps the panel mux and sets defense-in-depth response
 // headers on every response (issue #117):
 //
@@ -29,6 +33,18 @@ func (p *Panel) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		if p.cfg.CookieSecure {
 			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
+		if r.Method == http.MethodPost {
+			if r.ContentLength > maxFormBodyBytes {
+				r = withLanguage(r, p.browserLanguage(r))
+				l := langOf(r)
+				p.answer(w, r, http.StatusRequestEntityTooLarge, trouble{
+					Title: l.T("This form is too large"), Text: l.T("Send a smaller form and try again."),
+					URL: "/", Action: l.T("Go to Home"),
+				})
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxFormBodyBytes)
 		}
 		next.ServeHTTP(w, r)
 	})

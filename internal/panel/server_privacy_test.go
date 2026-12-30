@@ -29,7 +29,7 @@ func TestTheBrowserKeepsNoPages(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
-	p.mux.ServeHTTP(rec, req)
+	p.securityHeaders(p.mux).ServeHTTP(rec, req)
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Equal(t, `"cache", "storage"`, rec.Header().Get("Clear-Site-Data"))
 }
