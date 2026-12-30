@@ -233,6 +233,9 @@ region, and cache-write duration. A session's usage can therefore include
 several models and tariffs. Reports group these charges after calculation;
 calendar filters and buckets use the session's start time.
 
+A forked Claude Code or Codex session begins with the history of another one. Its
+tokens and cost are only what it added, so a total never counts a request twice.
+
 The result carries a cost status and priced/unpriced token coverage:
 
 | Status | Meaning |

@@ -37,6 +37,20 @@ type SingleFileConfig struct {
 }
 
 func RunSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportResult, error) {
+	source := lookAt(ctx, cfg) // before reading, so that a write in between shows next time
+	if source.unchanged {
+		if res, ok, err := alreadyImported(ctx, cfg.Sink, source.SessionID, source.Hash, source.Size); err != nil || ok {
+			return res, err
+		}
+	}
+	res, err := importSingleFile(ctx, cfg)
+	if err == nil {
+		source.remember(ctx, cfg, res)
+	}
+	return res, err
+}
+
+func importSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportResult, error) {
 	hash, size, err := cfg.Hash(cfg.Path)
 	if err != nil {
 		return importer.ImportResult{}, fmt.Errorf("hash %s: %w", cfg.Path, err)
@@ -48,18 +62,8 @@ func RunSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportRe
 	}
 
 	if !cfg.Opts.Overwrite {
-		if prev, found, err := cfg.Sink.LastHash(ctx, peekID); err == nil && found && prev == hash {
-			return importer.ImportResult{
-				SessionID: peekID,
-				RawHash:   hash,
-				RawSize:   size,
-				Skipped:   true,
-			}, nil
-		}
-		if res, ok, err := importpolicy.PreviouslySkipped(ctx, cfg.Sink, peekID, hash, size); err != nil {
-			return importer.ImportResult{}, fmt.Errorf("read import skip %s: %w", peekID, err)
-		} else if ok {
-			return res, nil
+		if res, ok, err := alreadyImported(ctx, cfg.Sink, peekID, hash, size); err != nil || ok {
+			return res, err
 		}
 	}
 
@@ -98,6 +102,19 @@ func RunSingleFile(ctx context.Context, cfg SingleFileConfig) (importer.ImportRe
 		Session: sess, Tools: tools, Turns: turns, Hash: hash, Source: cfg.Path,
 		Preserve: func() (string, error) { return cfg.PreserveRaw(cfg.Path, writeID, sess.StartedAt) },
 	}, cfg.Opts.Overwrite)
+}
+
+// alreadyImported returns the result for bytes that are in the store, or were left out,
+// at the current projection.
+func alreadyImported(ctx context.Context, sink importer.Sink, sessionID, hash string, size int64) (importer.ImportResult, bool, error) {
+	if prev, found, err := sink.LastHash(ctx, sessionID); err == nil && found && prev == hash {
+		return importer.ImportResult{SessionID: sessionID, RawHash: hash, RawSize: size, Skipped: true}, true, nil
+	}
+	res, ok, err := importpolicy.PreviouslySkipped(ctx, sink, sessionID, hash, size)
+	if err != nil {
+		return importer.ImportResult{}, false, fmt.Errorf("read import skip %s: %w", sessionID, err)
+	}
+	return res, ok, nil
 }
 
 // ToolNames projects the tool-usage slice to bare names for the kind

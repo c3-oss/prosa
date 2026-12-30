@@ -27,6 +27,9 @@ func (s *Store) WriteSession(
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := dropCopiedRequestsTx(ctx, tx, &sess); err != nil {
+		return err
+	}
 	if err := upsertSessionTx(ctx, tx, sess, tools); err != nil {
 		return err
 	}

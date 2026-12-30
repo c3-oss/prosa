@@ -53,7 +53,13 @@ handles both shapes.
 ### `session_meta`
 Identity and start-of-session metadata: `id`, `timestamp`, `cwd`,
 `cli_version`, `originator`, `model_provider`, optional `git`, optional
-`source` (string for normal sessions, object for subagents).
+`source`. That is a string for normal sessions (`"cli"`, `"vscode"`, `"exec"`)
+and an object for subagents: `{"subagent":{"thread_spawn":{…}}}`, or
+`{"subagent":"review"}` for one that no thread spawned.
+
+Only the first one of a file describes its session. Codex 0.121 and 0.138 append
+it again when metadata of the thread changes, still with the first provider. They
+also copy the one of the other session into a fork, right after the fork's own.
 
 ### `turn_context`
 One per turn. Holds the execution context for that turn:
@@ -305,7 +311,10 @@ coverage `partial`; transcripts carrying only aggregate usage have coverage
 `none`.
 
 Each request retains the active turn model, provider and available billing
-parameters, plus the event timestamp. The service tier is the thread default
+parameters, plus the event timestamp. The provider is the `model_provider` of
+the first `session_meta` until a `thread_settings_applied` event names another.
+A session that Codex 0.121 or 0.138 resumed with another provider does not say
+so, and keeps the first one. The service tier is the thread default
 from the latest `thread_settings_applied` event, taken when a turn starts and
 held across turns until the next settings event. Settings applied after a
 turn's first measured request take effect on the following turn. A

@@ -42,28 +42,29 @@ type rawRecord struct {
 }
 
 type sessionMetaPayload struct {
-	ID            string             `json:"id"`
-	CWD           string             `json:"cwd"`
-	ModelProvider *string            `json:"model_provider"`
-	Source        *sessionMetaSource `json:"source"`
+	ID            string          `json:"id"`
+	CWD           string          `json:"cwd"`
+	ModelProvider *string         `json:"model_provider"`
+	Source        json.RawMessage `json:"source"`
 }
 
-// sessionMetaSource carries the optional subagent / spawn metadata
-// emitted by Codex when a session was started by another session
-// (its agent_tool, exec_command, etc.). Nil for top-level sessions.
-type sessionMetaSource struct {
-	Subagent *sessionMetaSubagent `json:"subagent"`
-}
-
-type sessionMetaSubagent struct {
-	ThreadSpawn *sessionMetaThreadSpawn `json:"thread_spawn"`
-}
-
-type sessionMetaThreadSpawn struct {
-	ParentThreadID string `json:"parent_thread_id"`
+// parentID returns the session that spawned this one, or "". Codex writes source as a
+// string for ordinary sessions ("cli", "vscode", "exec"), and source.subagent as a string
+// for subagents that no thread spawned ("review").
+func (p sessionMetaPayload) parentID() string {
+	var source struct {
+		Subagent struct {
+			ThreadSpawn struct {
+				ParentThreadID string `json:"parent_thread_id"`
+			} `json:"thread_spawn"`
+		} `json:"subagent"`
+	}
+	_ = json.Unmarshal(p.Source, &source)
+	return source.Subagent.ThreadSpawn.ParentThreadID
 }
 
 type turnContextPayload struct {
+	TurnID        string  `json:"turn_id"`
 	Model         string  `json:"model"`
 	CWD           string  `json:"cwd"`
 	ModelProvider *string `json:"model_provider"`
@@ -101,6 +102,7 @@ type contentBlock struct {
 
 type eventMsgPayload struct {
 	Type           string          `json:"type"`
+	TurnID         string          `json:"turn_id"`
 	Info           *tokenCountInfo `json:"info"`
 	ThreadSettings *threadSettings `json:"thread_settings"`
 }
@@ -185,6 +187,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 		callIDToName                                           = map[string]string{}
 		bestUsage                                              *session.TokenUsage
 		previousUsage                                          session.TokenUsage
+		origin                                                 fork
 		requestGap                                             bool
 		currentModel                                           string
 		currentProvider, currentTier, currentSpeed, currentGeo *string
@@ -224,6 +227,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 
 		if r.Timestamp != "" {
 			if t, ok := importerutil.ParseRFC3339(r.Timestamp); ok {
+				origin.at(t)
 				if sess.StartedAt.IsZero() || t.Before(sess.StartedAt) {
 					sess.StartedAt = t
 				}
@@ -235,14 +239,20 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 
 		switch {
 		case r.Type == "session_meta" && len(r.Payload) > 0:
+			origin.meta(r.Payload, seenUsageEvent)
 			var p sessionMetaPayload
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
+				continue
+			}
+			// Only the first one describes this session. Codex repeats it as it was when the
+			// metadata changes, and a fork copies the one of the other session.
+			if sessIDSet {
 				continue
 			}
 			if p.ModelProvider != nil {
 				currentProvider = p.ModelProvider
 			}
-			if !sessIDSet && p.ID != "" {
+			if p.ID != "" {
 				sess.ID = p.ID
 				sessIDSet = true
 			}
@@ -251,11 +261,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 				sess.ProjectPath = &cwd
 				cwdSet = true
 			}
-			if sess.ParentSessionID == nil &&
-				p.Source != nil && p.Source.Subagent != nil &&
-				p.Source.Subagent.ThreadSpawn != nil &&
-				p.Source.Subagent.ThreadSpawn.ParentThreadID != "" {
-				parent := p.Source.Subagent.ThreadSpawn.ParentThreadID
+			if parent := p.parentID(); sess.ParentSessionID == nil && parent != "" {
 				sess.ParentSessionID = &parent
 			}
 
@@ -264,6 +270,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
 				continue
 			}
+			origin.turn(p.TurnID)
 			if p.Model != "" {
 				currentModel = p.Model
 			}
@@ -311,9 +318,19 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 					currentProvider = event.ThreadSettings.ModelProviderID
 				}
 			}
+			if event.Type == "task_started" {
+				origin.turn(event.TurnID)
+			}
+			if event.Type == "token_count" && origin.copying {
+				if event.Info != nil && event.Info.TotalTokenUsage != nil {
+					previousUsage = event.Info.TotalTokenUsage.canonical()
+				}
+				continue
+			}
 			if event.Type == "token_count" && event.Info != nil {
 				if total := event.Info.TotalTokenUsage; total != nil {
 					cumulative := total.canonical()
+					previousUsage = origin.start(previousUsage, cumulative, event.Info.LastTokenUsage)
 					if cumulative != previousUsage {
 						turnMeasured = true
 						if last := event.Info.LastTokenUsage; last != nil && matchesUsageDelta(cumulative, previousUsage, last.canonical()) {
@@ -403,6 +420,13 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 	tools := make([]session.ToolUsage, 0, len(toolCounts))
 	for name, count := range toolCounts {
 		tools = append(tools, session.ToolUsage{Name: name, Count: count})
+	}
+	if bestUsage != nil && origin.before != nil {
+		own := bestUsage.Sub(*origin.before)
+		if bestUsage = &own; !session.HasTokenUsage(bestUsage) {
+			// The counter of the other session is no sign that this one used nothing.
+			bestUsage, seenUsageEvent = nil, false
+		}
 	}
 	if bestUsage != nil {
 		sess.Usage = bestUsage

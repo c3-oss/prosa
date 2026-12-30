@@ -53,6 +53,21 @@ collections reconcile with the session aggregate. Claude Code, Codex, Gemini,
 Antigravity, and OpenCode project measured inferences. Hermes and Grok Build
 preserve their aggregate usage; Cursor records sessions without token usage.
 
+A request counts once, in one session. A fork takes over the history of the session it
+comes from, and its usage is only what it adds:
+
+- **Claude Code** copies the transcript, with the ids and times of its requests.
+  `Store.WriteSession` leaves out every request that another session has already, so
+  the session that was imported first keeps it. `Walk` returns older files first.
+  Recent versions name the original in `requestSessionId`, versions up to 2.1.300 do not.
+- **Codex** copies the history with its token counters, or goes on from the last
+  counter without a copy, or copies the history without the counters, depending on the
+  version. The parser subtracts the counter that the session began with. A record is
+  copied until a turn starts whose id is newer than the session, or until a pause of a
+  second, because the copy is one burst and versions up to 0.98 have no turn ids.
+
+A fork that made no request of its own has no usage, and stays in the timeline.
+
 SQLite and Postgres replace `session_requests` with the rest of a session's
 projection in one transaction. The cost engine prices complete collections
 per inference and aggregates the resulting charges. A partial collection
@@ -74,7 +89,7 @@ tariff selection uses each inference's own timestamp and model.
 
 ## Projection version
 
-`session.ProjectionVersion = 15`. Each stored session records its actual
+`session.ProjectionVersion = 17`. Each stored session records its actual
 projection version, and uploads and manifests transport that version.
 Same-hash uploads are current when the server's stored version is at least
 the uploaded version. Payloads without a version are legacy projection 13.
@@ -108,6 +123,8 @@ them as a leading `session_usage` line.
 | 13 | Hermes usage from `state.db` session-row counters, preserved in a leading `session_usage` projection line. |
 | 14 | Request-level usage and billing parameters, inference coverage, Gemini thinking output, Claude executor/advisor/compaction usage, and persisted projection versions on the wire. |
 | 15 | Codex service tier and provider read from `thread_settings_applied` events as the default for the turns that follow. |
+| 16 | A forked Claude Code or Codex session counts only its own requests. Migration `0013_copied_requests` applies the Claude Code rule to the sessions that are stored already, also when their source is gone. Codex sessions follow when their source is read again. |
+| 17 | Codex id, cwd and provider read from `session_meta` also when `source` is a string, which it is for every session that is not a subagent. Before, their requests had no provider until a `thread_settings_applied` event. Only the first `session_meta` of a file counts, because a fork copies the one of the other session. |
 
 ## Import eligibility
 

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	prosav1 "github.com/c3-oss/prosa/gen/go/prosa/v1"
+	"github.com/c3-oss/prosa/gen/go/prosa/v1/prosav1connect"
 )
 
 // A server that reads a large file before it answers takes longer than any other call.
@@ -84,4 +85,33 @@ func TestRedirectStaysOnSchemeHostAndPort(t *testing.T) {
 			require.Len(t, sent, 1)
 		})
 	}
+}
+
+type pushRecorder struct {
+	prosav1connect.UnimplementedSessionsServiceHandler
+	raw []byte
+}
+
+func (p *pushRecorder) Push(_ context.Context, req *connect.Request[prosav1.PushRequest]) (*connect.Response[prosav1.PushResponse], error) {
+	p.raw = req.Msg.Raw
+	return connect.NewResponse(&prosav1.PushResponse{}), nil
+}
+
+func TestPushIsCompressed(t *testing.T) {
+	raw := []byte(strings.Repeat(`{"type":"user","message":"hello"}`+"\n", 10_000))
+	var got pushRecorder
+	_, handler := prosav1connect.NewSessionsServiceHandler(&got, connect.WithReadMaxBytes(2*len(raw)))
+	var encoding string
+	var sent int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		encoding, sent = r.Header.Get("Content-Encoding"), r.ContentLength
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := Sessions(srv.URL, "token").Push(context.Background(), connect.NewRequest(&prosav1.PushRequest{Raw: raw}))
+	require.NoError(t, err)
+	require.Equal(t, "gzip", encoding)
+	require.Less(t, sent, int64(len(raw)/10))
+	require.Equal(t, raw, got.raw)
 }
