@@ -60,12 +60,16 @@ func noMatchNote(ctx context.Context, s *store.Store, query string, w Window, sc
 	what, searched := fmt.Sprintf("matches for %q", query), 0
 	if s == nil {
 		what += " on the server"
-	} else if sessions, err := s.ListSessionSummaries(ctx, filter); err == nil {
-		searched = len(sessions)
+	} else if count, err := s.CountSessions(ctx, filter); err == nil {
+		searched = count
 	}
 	note := emptyNote(ctx, s, what, w, scope, searched)
-	if len(strings.Fields(query)) > 1 && !strings.ContainsAny(query, `"()`) && !strings.Contains(query, " OR ") {
-		note += "; the words must all be in one turn, `OR` between them asks for any"
+	if len(strings.Fields(query)) > 1 {
+		if s == nil {
+			note += "; the server looks for all words in one turn, try searching for each word separately"
+		} else if !strings.ContainsAny(query, `"()`) && !strings.Contains(query, " OR ") {
+			note += "; the words must all be in one turn, `OR` between them asks for any"
+		}
 	}
 	return note
 }

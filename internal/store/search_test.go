@@ -596,7 +596,28 @@ func TestSearchExcludesThinkingFromFTS(t *testing.T) {
 	require.Len(t, chatHits, 1)
 }
 
-func TestNumberHitsFollowsGetTurns(t *testing.T) {
+func TestSearchSummariesNumbersTurnsBeforeReimport(t *testing.T) {
+	t.Parallel()
+	ctx, s, now := seedSearchStore(t)
+	filter := SessionFilter{Since: now.Add(-24 * time.Hour), Until: now}
+	hits, err := s.SearchSummaries(ctx, "deploy", filter, 1)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+
+	// A sync between search and display can give the matching turn a new ID.
+	turns, err := s.GetTurns(ctx, "b")
+	require.NoError(t, err)
+	turns = append(turns, session.Turn{Role: "assistant", Content: "done", Timestamp: now})
+	require.NoError(t, s.InsertTurns(ctx, "b", turns))
+	again, err := s.SearchSummaries(ctx, "deploy", filter, 1)
+	require.NoError(t, err)
+	require.Len(t, again, 1)
+	require.NotEqual(t, hits[0].TurnID, again[0].TurnID)
+	require.Equal(t, 1, hits[0].Turn)
+	require.Equal(t, 1, again[0].Turn)
+}
+
+func TestSearchTurnFollowsGetTurns(t *testing.T) {
 	ctx, s := newStore(t)
 	at := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
 	for _, id := range []string{"abc-1", "abc-2", "a_c-3"} {
@@ -614,7 +635,6 @@ func TestNumberHitsFollowsGetTurns(t *testing.T) {
 	hits, err := s.Search(ctx, "needle", SessionFilter{Until: at.Add(time.Hour)}, 10)
 	require.NoError(t, err)
 	require.Len(t, hits, 3)
-	require.NoError(t, s.NumberHits(ctx, hits))
 	for _, hit := range hits {
 		n := hit.Turn
 		require.Equal(t, 3, n)

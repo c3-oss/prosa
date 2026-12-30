@@ -70,7 +70,9 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 	if len(hits) != 1 {
 		count = fmt.Sprintf("%d matches", len(hits))
 	}
-	if opts.Cut {
+	if opts.Cut && opts.Remote {
+		count = fmt.Sprintf("%d+ matches", len(hits))
+	} else if opts.Cut {
 		count = "best " + count
 	}
 	show, more := "prosa show <id>", "add `--turns <n>` to go to the match"
@@ -132,6 +134,12 @@ func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectC
 		fmt.Fprintf(w, "%s%s  %s\n", indent, StyleSoft.Render(role), highlightSnippet(text, lipgloss.NewStyle()))
 	}
 
+	// Reserve the matching turn before fitting optional metadata.
+	turn, available := "", width
+	if h.Turn > 1 {
+		turn = fmt.Sprintf("turn %d", h.Turn)
+		available -= len(turn) + 3
+	}
 	var facts []string
 	used := 0
 	add := func(st lipgloss.Style, text string) {
@@ -139,28 +147,30 @@ func searchHitTTY(w io.Writer, h store.SearchHit, now time.Time, colors ProjectC
 		if len(facts) > 0 {
 			n += 3
 		}
-		if used+n <= width {
+		if text != "" && used+n <= available {
 			facts = append(facts, st.Render(text))
 			used += n
 		}
 	}
+	agent := agentLabel(s.Agent)
 	if !opts.HideProject {
 		label := projectLabel(s)
-		add(colors.style(label), fitProjectLabel(label, width))
+		add(colors.style(label), fitProjectLabel(label, available-lipgloss.Width(agent)-3))
 	}
-	add(StyleMuted, agentLabel(s.Agent))
+	add(StyleMuted, agent)
 	if !opts.HideDevice {
 		add(StyleMuted, DeviceLabel(opts.DeviceLabels, s.DeviceID))
 	}
-	if h.Turn > 1 {
-		add(StyleMuted, fmt.Sprintf("turn %d", h.Turn))
+	if turn != "" {
+		facts = append(facts, StyleMuted.Render(turn))
 	}
 	meta := strings.Join(facts, StyleMuted.Render(" · "))
-	if gap := width - used - lipgloss.Width(s.ID); gap >= 2 {
+	if gap := width - lipgloss.Width(meta) - lipgloss.Width(s.ID); gap >= 2 {
 		fmt.Fprintf(w, "%s%s%s%s\n", indent, meta, strings.Repeat(" ", gap), StyleMuted.Render(s.ID))
 		return
 	}
-	fmt.Fprintf(w, "%s%s\n%s%s\n", indent, meta, indent, StyleMuted.Render(s.ID))
+	idIndent := min(len(indent), max(0, opts.Width-lipgloss.Width(s.ID)))
+	fmt.Fprintf(w, "%s%s\n%s%s\n", indent, meta, indent[:idIndent], StyleMuted.Render(s.ID))
 }
 
 // highlightSnippet renders the marked terms of s in the match style and the text around

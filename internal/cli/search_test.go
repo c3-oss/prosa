@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,24 +21,27 @@ import (
 
 type fakeSearchSessions struct {
 	prosav1connect.UnimplementedSessionsServiceHandler
-	got *prosav1.SearchRequest
+	got  *prosav1.SearchRequest
+	hits []*prosav1.SearchHit
 }
 
 func (f *fakeSearchSessions) Search(_ context.Context, req *connect.Request[prosav1.SearchRequest]) (*connect.Response[prosav1.SearchResponse], error) {
 	f.got = req.Msg
-	return connect.NewResponse(&prosav1.SearchResponse{}), nil
+	return connect.NewResponse(&prosav1.SearchResponse{Hits: f.hits}), nil
 }
 
-func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
+func serveSearch(t *testing.T, sessions *fakeSearchSessions) {
+	t.Helper()
 	originalFlags := g
+	originalLimit := searchLimit
 	t.Cleanup(func() {
 		g = originalFlags
+		searchLimit = originalLimit
 	})
 	tmp := t.TempDir()
 	t.Setenv("PROSA_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("PROSA_HOME", filepath.Join(tmp, "data"))
 
-	sessions := &fakeSearchSessions{}
 	mux := http.NewServeMux()
 	sessionsPath, sessionsHandler := prosav1connect.NewSessionsServiceHandler(sessions)
 	mux.Handle(sessionsPath, sessionsHandler)
@@ -49,7 +53,11 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 		DeviceID: "device-a",
 		Token:    "token",
 	}))
+}
 
+func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
+	sessions := &fakeSearchSessions{}
+	serveSearch(t, sessions)
 	g = globalFlags{
 		JSON:    true,
 		Project: "prosa",
@@ -61,11 +69,13 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	w := Window{Since: now.Add(-24 * time.Hour), Until: now}
 
 	var runErr error
-	stdout, _ := captureStdoutStderr(t, func() {
+	stdout, stderr := captureStdoutStderr(t, func() {
 		runErr = runSearchRemote(context.Background(), newSearchCmd(), "security issues", w, 7)
 	})
 	require.NoError(t, runErr)
 	require.Empty(t, stdout)
+	require.Contains(t, stderr, "searching for each word separately")
+	require.NotContains(t, stderr, "OR")
 	require.NotNil(t, sessions.got)
 	require.Equal(t, "security issues", sessions.got.Query)
 	require.Equal(t, int32(7), sessions.got.Limit)
@@ -75,6 +85,19 @@ func TestRunSearchRemoteAppliesExplicitProject(t *testing.T) {
 	require.Equal(t, "codex", sessions.got.Agent)
 	require.Equal(t, "device-a", sessions.got.DeviceName)
 	require.Equal(t, "work", sessions.got.Profile)
+}
+
+func TestRemoteSearchLimitDoesNotPromiseRanking(t *testing.T) {
+	sessions := &fakeSearchSessions{}
+	for i := range defaultSearchLimit + 1 {
+		sessions.hits = append(sessions.hits, &prosav1.SearchHit{TurnId: int64(i + 1), Snippet: "needle"})
+	}
+	serveSearch(t, sessions)
+	out, note, err := executeProfilesCommandForTest(t, "search", "needle", "--all", "--remote")
+	require.NoError(t, err)
+	require.Equal(t, defaultSearchLimit, strings.Count(out, "\n"))
+	require.Contains(t, note, "--limit 200")
+	require.NotContains(t, note, "best")
 }
 
 func TestSearchLimitResolution(t *testing.T) {

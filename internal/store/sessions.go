@@ -269,10 +269,10 @@ func (s *Store) ListSessions(ctx context.Context, f SessionFilter) ([]session.Se
 	return list, nil
 }
 
-// ListSessionSummaries returns session metadata, aggregate usage and kinds, newest first.
-func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]session.Session, error) {
+// clauses keeps the search, count and timeline filters in sync. Sessions are aliased as s.
+func (f SessionFilter) clauses() (join, where string, args []any) {
 	conds := []string{"s.started_at >= ?", "s.started_at <= ?"}
-	args := []any{formatTime(f.Since), formatTime(f.Until)}
+	args = []any{formatTime(f.Since), formatTime(f.Until)}
 
 	if f.ProjectExact != nil {
 		conds = append(conds, "s.project_path = ?")
@@ -301,13 +301,26 @@ func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]se
 		conds, args = applyKindsFilter(conds, args, f.Kinds)
 	}
 
-	join := ""
 	if f.DeviceName != nil {
 		join = " JOIN devices d ON d.id = s.device_id"
 		conds = append(conds, "(s.device_id = ? OR d.friendly_name = ?)")
 		args = append(args, *f.DeviceName, *f.DeviceName)
 	}
 
+	return join, strings.Join(conds, " AND "), args
+}
+
+// CountSessions counts the sessions in scope before applying any result limit.
+func (s *Store) CountSessions(ctx context.Context, f SessionFilter) (int, error) {
+	join, where, args := f.clauses()
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sessions s"+join+" WHERE "+where, args...).Scan(&count)
+	return count, err
+}
+
+// ListSessionSummaries returns session metadata, aggregate usage and kinds, newest first.
+func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]session.Session, error) {
+	join, where, args := f.clauses()
 	query := `
 		SELECT s.id, s.agent, s.device_id, s.project_path,
 		       s.project_remote, s.project_marker,
@@ -320,7 +333,7 @@ func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]se
 		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens
 		FROM sessions s
 		LEFT JOIN session_usage su ON su.session_id = s.id` + join + `
-		WHERE ` + strings.Join(conds, " AND ") + `
+		WHERE ` + where + `
 		ORDER BY s.started_at DESC
 	`
 	if f.Limit > 0 {

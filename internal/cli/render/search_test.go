@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c3-oss/prosa/internal/store"
@@ -72,6 +73,36 @@ func TestSearchHitsNarrowHeaderKeepsCopyableIDs(t *testing.T) {
 	}
 	require.Contains(t, b.String(), "2 matches")
 	require.Contains(t, b.String(), "`prosa show <id> --remote`")
+}
+
+func TestSearchHitsNarrowHeaderKeepsTurn(t *testing.T) {
+	now := time.Now()
+	hits := []store.SearchHit{{
+		Session: session.Session{
+			ID: "57f476a0-8e11-4f6d-83a0-5b1e4df16337", Agent: "codex", DeviceID: "laptop", StartedAt: now,
+			ProjectPath: strp("/work/order-processing-service-longer"),
+		},
+		Turn: 2, Role: "assistant", Snippet: "a «match»",
+	}}
+	for _, width := range []int{40, 60, 80} {
+		var b bytes.Buffer
+		require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Width: width}))
+		require.Contains(t, b.String(), "turn 2", "width %d", width)
+		require.Contains(t, b.String(), "codex ·")
+		require.Contains(t, b.String(), hits[0].Session.ID)
+		for line := range strings.SplitSeq(b.String(), "\n") {
+			require.LessOrEqual(t, lipgloss.Width(line), width, line)
+		}
+	}
+}
+
+func TestSearchHitsRemoteLimitDoesNotPromiseRanking(t *testing.T) {
+	now := time.Now()
+	hits := []store.SearchHit{{Session: session.Session{ID: "a"}}, {Session: session.Session{ID: "b"}}}
+	var b bytes.Buffer
+	require.NoError(t, SearchHitsWithOptions(&b, hits, now, SearchOptions{Interactive: true, Remote: true, Cut: true}))
+	require.Contains(t, b.String(), "2+ matches")
+	require.NotContains(t, b.String(), "best")
 }
 
 func TestSearchHitsPlainStripsMarkers(t *testing.T) {

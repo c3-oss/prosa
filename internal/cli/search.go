@@ -31,9 +31,11 @@ func newSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search <query>",
 		Short: "Full-text search across imported sessions",
-		Long: "Searches what you, the agents and their tools wrote. Every hit names its session and the turn\n" +
-			"that matched, one hit per session, best match first. All words must be in one turn;\n" +
-			"supports AND, OR, NEAR, prefix* and \"exact phrases\".",
+		Long: "Searches what you, the agents and their tools wrote. All words must be in one turn.\n" +
+			"Local results name the matching turn in each session, best match first. Local search\n" +
+			"supports AND, OR, NEAR, prefix* and \"exact phrases\".\n\n" +
+			"With --remote the server searches for all words and returns one hit per session,\n" +
+			"without turn numbers. Search separately for alternatives.",
 		Example: `  prosa search sqlite index                  sessions of this project with both words in a turn
   prosa search '"rate limit"' --all --last 90d   an exact phrase, in every project
   prosa show <id> --text --turns 12              the turn that matched`,
@@ -122,9 +124,6 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	hits, cut := cutHits(cmd, hits, limit)
-	if err := s.NumberHits(ctx, hits); err != nil {
-		return err
-	}
 
 	if cut && (g.JSON || !interactive) {
 		fmt.Fprintf(os.Stderr, "these are the best %d sessions; `--limit %d` shows more\n", limit, 10*limit)
@@ -301,7 +300,7 @@ func runSearchRemote(ctx context.Context, cmd *cobra.Command, query string, w Wi
 	}
 	hits, cut := cutHits(cmd, remoteHitsToLocal(resp.Msg.Hits), limit)
 	if cut && (g.JSON || !interactive) {
-		fmt.Fprintf(os.Stderr, "these are the best %d sessions; `--limit %d` shows more\n", limit, 10*limit)
+		fmt.Fprintf(os.Stderr, "showing %d sessions; `--limit %d` shows more\n", limit, 10*limit)
 	}
 	if g.JSON && len(hits) > 0 {
 		return emitSearchJSON(os.Stdout, hits)
