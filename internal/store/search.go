@@ -21,6 +21,9 @@ type SearchHit struct {
 	Role    string // "user" | "assistant" | "tool"
 	// TurnID is the matching turn's primary key (turns.id).
 	TurnID int64
+	// Turn is the place of the matching turn in its session, from 1. Search leaves it 0,
+	// and NumberHits finds it.
+	Turn int
 	// TurnTS is the timestamp of the matching turn.
 	TurnTS time.Time
 	// Kind mirrors Turn.Kind for the matched turn ("message" |

@@ -595,3 +595,41 @@ func TestSearchExcludesThinkingFromFTS(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, chatHits, 1)
 }
+
+func TestNumberHitsFollowsGetTurns(t *testing.T) {
+	ctx, s := newStore(t)
+	at := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
+	for _, id := range []string{"abc-1", "abc-2", "a_c-3"} {
+		require.NoError(t, s.UpsertDevice(ctx, Device{ID: "d", FingerprintedAt: at}))
+		require.NoError(t, s.UpsertSession(ctx, session.Session{ID: id, Agent: "codex", DeviceID: "d", StartedAt: at, LastActivityAt: at}, nil))
+		at = at.Add(time.Minute)
+		// The needle comes first by insertion and third by time; one turn shares its time.
+		require.NoError(t, s.InsertTurns(ctx, id, []session.Turn{
+			{Role: "tool", Content: "needle", Timestamp: at.Add(2 * time.Second)},
+			{Role: "user", Content: "one", Timestamp: at},
+			{Role: "assistant", Content: "two", Timestamp: at.Add(time.Second)},
+			{Role: "assistant", Content: "four", Timestamp: at.Add(2 * time.Second)},
+		}))
+	}
+	hits, err := s.Search(ctx, "needle", SessionFilter{Until: at.Add(time.Hour)}, 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 3)
+	require.NoError(t, s.NumberHits(ctx, hits))
+	for _, hit := range hits {
+		n := hit.Turn
+		require.Equal(t, 3, n)
+		turns, err := s.GetTurns(ctx, hit.Session.ID)
+		require.NoError(t, err)
+		require.Equal(t, "needle", turns[n-1].Content)
+	}
+
+	ids := func(prefix string, limit int) []string {
+		ids, err := s.SessionIDs(ctx, prefix, limit)
+		require.NoError(t, err)
+		return ids
+	}
+	require.Equal(t, []string{"abc-2", "abc-1"}, ids("ab", 5))
+	require.Equal(t, []string{"abc-2"}, ids("ab", 1))
+	require.Equal(t, []string{"a_c-3"}, ids("a_", 5), "a wildcard of LIKE is a letter here")
+	require.Empty(t, ids("%", 5))
+}

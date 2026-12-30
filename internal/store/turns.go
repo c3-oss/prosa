@@ -97,6 +97,20 @@ func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn,
 	return out, rows.Err()
 }
 
+// NumberHits fills in the Turn of every hit: the place of its turn in GetTurns, from 1.
+func (s *Store) NumberHits(ctx context.Context, hits []SearchHit) error {
+	for i := range hits {
+		err := s.db.QueryRowContext(ctx, `
+			SELECT count(*) FROM turns hit
+			JOIN turns t ON t.session_id = hit.session_id AND (t.ts < hit.ts OR (t.ts = hit.ts AND t.id <= hit.id))
+			WHERE hit.id = ?`, hits[i].TurnID).Scan(&hits[i].Turn)
+		if err != nil {
+			return fmt.Errorf("number of turn %d: %w", hits[i].TurnID, err)
+		}
+	}
+	return nil
+}
+
 // GetSessionTools returns the (name, count) tool-usage rows for sessionID.
 func (s *Store) GetSessionTools(ctx context.Context, sessionID string) ([]session.ToolUsage, error) {
 	rows, err := s.db.QueryContext(

@@ -472,6 +472,26 @@ func (s *Store) GetSession(ctx context.Context, id string) (session.Session, err
 	return list[0], nil
 }
 
+// SessionIDs returns the ids that begin with prefix, newest session first, up to limit.
+func (s *Store) SessionIDs(ctx context.Context, prefix string, limit int) ([]string, error) {
+	rows, err := s.db.QueryContext(
+		ctx, `SELECT id FROM sessions WHERE substr(id, 1, length(?1)) = ?1 ORDER BY started_at DESC, id LIMIT ?2`, prefix, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query session ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan session id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // ProfileCount is one (agent, profile) group with its session count.
 type ProfileCount struct {
 	Agent   string
