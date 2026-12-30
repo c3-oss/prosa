@@ -125,8 +125,9 @@ INTENT § **Out of scope, intentionally** is the source of truth. Highlights:
 - No multi-user / multi-tenant in the MVP (post-MVP direction; no hooks
   pre-baked).
 - No redaction at upload time.
-- No automatic retention — `prosa prune` is explicit and server-verified;
-  sync only advertises what it would reclaim.
+- No automatic retention — `prosa prune` and `prosa disk apply` are explicit and
+  server-verified; sync only advertises what a prune would reclaim. Only
+  `prosa disk apply` may delete a file of an agent.
 
 Developer hooks are intentionally present now as repo-local quality guardrails.
 Adding new runtime scope is still a product decision that requires reading

@@ -54,6 +54,7 @@ Optional: `PROSA_OWNER_EMAILS`, and `PROSA_LISTEN_ADDR` (default `:7070`).
 | `DevicesService` | `List`, `Rename`, `Revoke` | Device registry |
 | `AnalyticsService` | `GetReport` | Fixed timeline, usage, issue, and activity reports |
 | `StorageService` | `GetStorage`, `GetStorageJob`, `TestStoragePlace`, `PlanStorageMove`, `ChooseStoragePlace`, `AcceptStoragePlace`, `StartStorageJob`, `SetStorageJobState`, `SetStorageRoutine`, `AcceptStorageLoss` | Where the raw files are. Owner only |
+| `DiskService` | `CreateDiskScan`, `GetDiskScan`, `ChooseDiskItems`, `ChooseDiskParts`, `ConfirmDiskScan`, `ReportDiskScan` | What sessions take up on a device, and what the owner chose to remove there |
 | `HealthService` | standard gRPC health | Liveness probe |
 
 Proto in `proto/prosa/v1/`. Generated Go in `gen/go/prosa/v1/`, committed.
@@ -123,7 +124,9 @@ A device may replace its own version with any other. When the version before was
 later one, its file stays as an old copy until Clean. That of another device needs
 the second rule, because that device may have pruned its file: the server then has
 the only copy. When a later version does take its place, the file before stays as an
-old copy too, since both devices may have gone on from the same start. The
+old copy too, since both devices may have gone on from the same start. The same goes for a
+transcript of Claude Code or Codex that began before the new one and is not its beginning: the
+device may have removed its own file, and only the server has that start. The
 bytes that are stored are always welcome, and repair a file that has a problem. They
 leave the session with its device, profile and project, whoever sends them. A different version that is not
 later waits until the owner has accepted that the file is lost.
@@ -216,8 +219,27 @@ outside its manifest by ID, through `Get`.
 
 ### ConfirmRaw
 
-Reads the raw file of a session whole and compares it with a hash. `prosa prune` calls
-it for each session right before it deletes the local file.
+Reads the raw file of a session whole and compares it with a hash. `prosa prune` and
+`prosa disk apply` call it for each session right before they delete the local file.
+
+### Disk scans
+
+`DiskService` keeps the last scan of each device, and a new one replaces it. A device
+creates, reads and reports only its own. Only the owner, through the panel, chooses and
+confirms.
+
+A scan goes from open to confirmed to started to finished. The choice can change while the
+scan is open. `ConfirmDiskScan` carries the number of sessions and bytes that the owner saw,
+and answers `Aborted` when the choice is another one by now. The owner can take the
+confirmation back until the device has reported for the first time, which it does before it
+removes anything. Both lock the row of the scan, so only one of them wins. A report names the
+confirmation that the device acts on by its time, and fails with `Aborted` when the owner has
+confirmed again since.
+
+Items have a number and no path. The device looks the number up in the scan that it kept, so
+neither a mistake nor a break-in on the server can name another file. It could still confirm
+sessions of the scan that the owner did not choose, which is why `prosa disk apply` shows the
+total and asks once more.
 
 ### GetRaw
 
@@ -295,6 +317,7 @@ Migrations in `migrations/server/`, applied at startup via `embed.FS`.
 | `0050_storage` | the `storage_*` tables and `sessions.raw_stored` ([storage.md](storage.md#tables)) |
 | `0051_copies_apart` | `storage_copies.apart` |
 | `0052_login_approver` | `approved_by` in `auth_codes` and `device_tokens` |
+| `0053_disk_scans` | `disk_scans`, `disk_scan_profiles` and `disk_scan_items`, the last disk scan of each device |
 
 The shape mirrors the local SQLite schema where it matters; the
 differences are:

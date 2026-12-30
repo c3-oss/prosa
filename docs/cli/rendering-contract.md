@@ -478,6 +478,11 @@ local wall-clock time in TTY and RFC3339 in plain mode; device state
 uses the `success` / `error` tokens. Plain output is tab-separated,
 same as analytics.
 
+`prosa disk` and `prosa disk apply --dry-run` use the same shape. Sizes are
+binary (`16.0 MiB`) in both modes, a size of zero is a muted `-`, and `CAN GO`
+has the `accent` token. Scripts read bytes from `--json`. `prosa disk scan`
+prints only the link to stdout.
+
 ## Empty States
 
 Empty states are short and diagnostic.

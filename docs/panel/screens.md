@@ -275,11 +275,31 @@ the left picks it, when there are two or more.
 - Name with **Rename**, last sync and sessions of all time.
 - For the window: figures, sessions by agent over time, projects, profiles when
   there are two or more, and latest sessions.
-- **This device**: hostname, date added, ID and **Revoke**.
+- **This device**: hostname, date added, ID, **Disk space** and **Revoke**.
 - Two devices with one name show the start of their ID after it, also in the
   question before revoking.
 - **Revoke** asks first. The device loses access and the sessions it sent
   stay.
+
+### Disk space `/devices/<id>/disk`
+
+Where the link of `prosa disk scan` leads. It is one page with three steps: **Choose**,
+**Remove on the device** and **Done**. Before the first scan it only explains the command.
+
+- Figures: what is on the disk, what the server has too, what can go, and what can go
+  although only this device has it.
+- **Where it is**: a row for each profile, with the files of the agent, the copies of
+  prosa, what the server has and what can go.
+- **What to remove of each session**: files of the agent, copies of prosa, and files that
+  only this device has. The last one is off until the owner ticks it.
+- **Sessions**: the tabs **Can go**, **Chosen** and **Stays**, biggest first, 100 on a page.
+  Filters for agent, profile, project and time without use. **Choose all** covers
+  every page of the filtered list. A session that stays says why.
+- A bar at the bottom has the total of the choice. **Confirm the removal** asks first, and
+  says how much of it is gone for good.
+- After that, the page shows `prosa disk apply` with **Copy**, and **Change the choice**
+  until the device begins. It then follows the progress, and ends with what was freed and
+  the sessions that stayed.
 
 ---
 

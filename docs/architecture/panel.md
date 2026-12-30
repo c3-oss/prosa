@@ -96,6 +96,11 @@ Routes (current MVP cut), all served from the same mux:
 - `GET /devices` — one device with its activity (`?device=`) and the list of all
 - `POST /devices/<id>/rename`
 - `POST /devices/<id>/revoke`
+- `GET /devices/<id>/disk` — the last disk scan of a device (`?agent=`, `?profile=`,
+  `?project=`, `?days=`, `?show=`, `?sort=`, `?page=`)
+- `GET /devices/<id>/disk/live` — the same page, asked again while the device removes files
+- `POST /devices/<id>/disk/choose`, `parts`, `confirm` and `reopen` — change the choice of
+  the scan
 - `GET /settings` — the list of Settings with its first page. `settingsGroups` holds the
   entries, and `settingsRoutes` serves each at `/settings/<id>` for whoever may see it
 - `GET /settings/appearance`, `GET /settings/app-tokens` and `GET /settings/account`

@@ -14,6 +14,7 @@ Motion is allowed for:
 - `prosa sync`;
 - `prosa setup`;
 - `prosa login`;
+- `prosa disk apply`, one line that is erased at the end;
 - future long-running import or upload commands.
 
 Motion is not allowed for:

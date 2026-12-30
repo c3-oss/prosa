@@ -72,8 +72,8 @@ fact (rare — agents usually rotate to a new session).
 A session is **orphaned** if the source agent deletes or rotates the
 original `.jsonl`. prosa keeps the raw copy it already preserved.
 
-A session is **pruned** when `prosa prune` deletes its local raw copy after
-the server confirms it holds the same `raw_hash`. Pruning is always an
+A session is **pruned** when `prosa prune` or `prosa disk apply` deletes its local
+raw copy after the server confirms it holds the same `raw_hash`. Pruning is always an
 explicit command — nothing is deleted automatically. A pruned session keeps
 its metadata, turns, FTS entries, and analytics locally; only raw reads
 (`prosa show --raw`, the non-TTY pipe default) stream from the server. A
@@ -88,6 +88,14 @@ equals the current `raw_hash`, the row is not pruned, and last activity is
 older than the window. Older sessions that still lack that confirmation stay
 on disk. Prune reports their count and names `prosa sync`, which records the
 confirmation from the server manifest.
+
+`prosa disk` looks at the files of the agents too. `prosa disk scan` numbers every
+session with its subagents and sends the sizes to the server, the owner chooses and
+confirms in the panel, and `prosa disk apply` looks the numbers up in the scan that this
+device kept. The server never names a file, so it cannot make a device delete another
+one. A session whose agent file is gone is **orphaned** as well: it stays in prosa, and
+the next sync leaves it alone. [usage.md](usage.md#choosing-what-leaves-the-disk) says
+what can go and what always stays.
 
 ## Project identity
 
@@ -174,8 +182,8 @@ is down" failure mode for everyday queries.
 - `--remote` is opt-in. When you pass it, the same command runs against the
   server (Postgres FTS, server-side analytics).
 - `prosa sync` is the only command that always touches the server;
-  `prosa prune` requires it (deletion only happens after the server
-  re-confirms it holds the raw).
+  `prosa prune` and `prosa disk apply` require it (deletion only happens after
+  the server re-confirms it holds the raw), and `prosa disk scan` sends it sizes.
 - Raw reads of a **pruned** session stream from the server — the one local
   read that needs the network.
 
@@ -193,7 +201,7 @@ Sync is one-way: client → server. The server stores; it does not push back.
   stores the raw file, upserts Postgres, and returns the URI of the file.
 - The client updates `sync_state.last_hash` and records the confirmed push
   (`pushed_at`, `pushed_hash`, `remote_uri`) — the local evidence
-  `prosa prune` and the sync advisory rely on.
+  `prosa prune`, `prosa disk` and the sync advisory rely on.
 
 Re-syncs are cheap: every session re-hashes in milliseconds; unchanged
 sessions become no-ops.
@@ -304,8 +312,8 @@ Specifically out of scope (today):
 - Pull-down of remote sessions to the local store. Push-only stays
   push-only for sync; the one read-back is streaming a pruned session's
   raw on demand, and it never re-enters the local store.
-- Automatic retention. Pruning exists (`prosa prune`) but only runs when
-  you invoke it; `prosa sync` merely advertises what it would reclaim.
+- Automatic retention. Pruning exists (`prosa prune`, `prosa disk apply`) but only
+  runs when you invoke it; `prosa sync` merely advertises what a prune would reclaim.
 - Rules that move raw files by age. The owner moves all of them, or none.
 - Incremental upload by byte range or turn. Whole-file hash is fast enough.
 - DuckDB / Parquet / columnar sidecars.

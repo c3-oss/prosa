@@ -168,6 +168,83 @@ Prune covers every project of this device, whatever the current directory, unles
 `--agent`, `--profile` or `--project` narrows it. It rejects `--last`, `--since` and
 `--between`, since its window is `--older-than`, and `--device` and `--remote`.
 
+### Choosing what leaves the disk
+
+`prosa prune` only deletes the copies of prosa. The files of the agents often take as
+much space again, in every profile. `prosa disk` measures both, and lets you choose in
+the panel which sessions go:
+
+```sh
+prosa disk                          # what each profile takes, and how much can go
+prosa disk --agent claude-code      # one agent; --profile narrows it too
+prosa disk scan                     # send the sizes to the server and print a link
+prosa disk apply --dry-run          # list the files that you confirmed in the panel
+prosa disk apply                    # ask once more, then remove them
+prosa disk apply --yes              # remove them without asking
+```
+
+```text
+AGENT        PROFILE     SESSIONS  AGENT FILES  PROSA FILES  ON SERVER    CAN GO
+claude-code  default          412      9.1 GiB      8.7 GiB   17.2 GiB  16.8 GiB
+claude-code  work             158      3.4 GiB      3.1 GiB    6.0 GiB   5.9 GiB
+codex        default           96      1.2 GiB      1.2 GiB    2.4 GiB   2.4 GiB
+prosa        (database)         -            -      1.6 GiB          -         -
+total                         666     13.7 GiB     14.6 GiB   25.6 GiB  25.1 GiB
+```
+
+1. `prosa disk` reads local files only, and needs no server.
+2. `prosa disk scan` needs a [login](#connect-a-server). It sends the ID, agent,
+   profile, size and last use of every session, and never the path of a file. Only the link
+   goes to stdout.
+   A new scan replaces the last one of this computer.
+3. In the panel, filter the sessions by agent, profile, project, size and last use, tick
+   those that go, and confirm. Nothing is ticked at first, and nothing is removed yet.
+4. `prosa disk apply`, on the same computer, gets what you confirmed, asks once more and
+   removes it. The page in the panel follows along.
+
+You choose which files of a session go:
+
+| Files | Chosen at first | What it means |
+| --- | --- | --- |
+| Files of the agent | yes | The transcript that the agent wrote. The agent can no longer resume the session. |
+| Copies of prosa | yes | The same files that `prosa prune` deletes. |
+| Files that only this device has | no | Saved tool output and other files that the agent keeps beside a session. They were never sent to the server, so they are gone for good. |
+
+What always stays:
+
+- a session whose latest version the server does not have. Run `prosa sync`, and scan again;
+- a session used in the last 24 hours, with its subagents;
+- a session of which any file has changed since the scan, also one that you did not choose;
+- a session without any tokens, which prosa does not keep;
+- the files of every agent but Claude Code and Codex. The other agents share files between
+  sessions, or can still change them. prosa only measures those, and its own copies of
+  their sessions can go;
+- the settings, memory and history of an agent, and the database of prosa.
+
+`apply` checks everything again. Right before a session goes, the server reads its own
+copy whole and compares it, and the file on this computer has to be the one that was sent.
+When you change the choice in the panel while the command waits for your answer, it removes
+nothing.
+A session that does not pass stays, and the command says why. When it is interrupted, or
+the server stops answering, run it again to go on. It exits non-zero when a file could not
+be deleted. Without a terminal it needs `--yes` or `--dry-run`.
+
+A removed session stays in the timeline, the search and the analytics, and
+`prosa show --raw` gets its file from the server. To resume it with its agent, put that
+file back where it was:
+
+```sh
+prosa show --raw 0197… > ~/.claude/projects/-work-prosa/0197….jsonl
+```
+
+Close a session in its agent before you remove it. An agent that still has it open may write
+what comes next to a new file without the start, or to the file that is gone. prosa does not
+let such a new file take the place of the whole session, here or on the server. To add it, put
+the removed file in front of it, and run `prosa sync`.
+
+`disk` and `scan` accept `--agent` and `--profile`. The other filters are rejected, and
+`apply` rejects these two as well, since it removes just what you confirmed.
+
 ### Analytics
 
 ```sh
@@ -234,7 +311,7 @@ On macOS this writes a LaunchAgent plist into
 ## Global flags
 
 Parsed by all commands (and used as defaults for `prosa` with no
-subcommand). `profiles` and `prune` reject the filters that they cannot
+subcommand). `profiles`, `prune` and `disk` reject the filters that they cannot
 honor:
 
 | Flag | Default | Notes |
@@ -317,6 +394,26 @@ prosa sync --json
 prosa prune --json
 {"type":"session","session_id":"0197…","agent":"codex","status":"pruned","reclaimed_bytes":42}
 
+prosa disk --json
+{"type":"profile","agent":"codex","profile":"work","sessions":3,"agent_bytes":900,"copy_bytes":900,
+ "synced_bytes":1800,"removable_bytes":1200,"only_here_bytes":0}
+{"type":"summary","sessions":3,"used_bytes":2350,"agent_bytes":900,"copy_bytes":900,"database_bytes":500,
+ "other_bytes":50,"synced_bytes":1800,"removable_bytes":1200,"only_here_bytes":0}
+
+prosa disk scan --json
+{"id":"…","url":"https://prosa.example.com/devices/d41d…/disk","sessions":3,"used_bytes":2350,
+ "synced_bytes":1800,"removable_bytes":1200,"only_here_bytes":0}
+
+prosa disk apply --yes --json
+{"type":"session","session_id":"0197…","agent":"codex","profile":"work","status":"removed","reclaimed_bytes":600}
+{"type":"session","session_id":"0198…","agent":"codex","profile":"work","status":"skipped","reason":"recent",
+ "err":"it was used in the last 24 hours"}
+{"type":"summary","removed":1,"skipped":1,"errors":0,"reclaimed_bytes":600,"dry_run":false}
+
+prosa disk apply --dry-run --json
+{"type":"file","session_id":"0197…","agent":"codex","profile":"work","status":"would_remove","path":"…",
+ "reclaimed_bytes":300}
+
 prosa profiles list --json
 {"agent":"codex","profile":"work","path":"/home/me/.codex-work","roots":["/home/me/.codex-work/sessions"],"sessions":3}
 
@@ -333,8 +430,10 @@ prosa schedule status --json
 
 `session` in `search` and `show` is the object that the timeline prints. The fields
 of a report are its columns; the ID of a session is `session_id`, and `hour` counts
-from 0 to 23 in UTC. `prosa sync` and `prosa prune` end with a line whose `type` is
-`summary`.
+from 0 to 23 in UTC. `prosa sync`, `prosa prune`, `prosa disk` and `prosa disk apply` end
+with a line whose `type` is `summary`. The `reason` of a session that `prosa disk apply`
+skips is `changed`, `recent` or `not_held` (by the server), and `failed` comes with the
+status `error`.
 
 ## Environment variables
 
