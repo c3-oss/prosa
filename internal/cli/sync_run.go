@@ -38,7 +38,6 @@ func runSyncInteractive(
 	updates := make(chan spinner.Update, len(work)*2+16)
 
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	driven := make(chan struct{})
 
 	var suppressedWarnings atomic.Int64
@@ -48,6 +47,9 @@ func runSyncInteractive(
 		defer close(driven)
 		defer close(updates)
 		send := func(u spinner.Update) bool {
+			if ctx.Err() != nil {
+				return false
+			}
 			select {
 			case <-ctx.Done():
 				return false
@@ -161,6 +163,7 @@ func runSyncInteractive(
 		send(spinner.Update{
 			Phase: spinner.PhaseRemote,
 			Done:  true,
+			Err:   reconcileErr,
 			Verb:  "sent",
 			Extra: extra,
 		})
@@ -174,13 +177,13 @@ func runSyncInteractive(
 	}
 	fmt.Fprintln(os.Stdout)
 	err := spinner.Run(ctx, items, updates, spinnerOpts)
-	if errors.Is(err, spinner.ErrCanceled) {
-		// Nothing may write to the store after the command says that it stopped.
-		cancel()
-		<-driven
+	// Always stop the driver before the caller closes the store, even on a UI failure.
+	cancel()
+	<-driven
+	if errors.Is(err, spinner.ErrCanceled) || errors.Is(err, context.Canceled) {
 		return errors.New("sync canceled")
 	}
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil {
 		return err
 	}
 	counts.suppressedWarnings = int(suppressedWarnings.Load())

@@ -51,10 +51,15 @@ func TestSyncCountsSayWhatWasLeftOut(t *testing.T) {
 	require.NoError(t, (&syncCounts{liveImp: 1, remoteUnavailable: true}).err())
 	require.ErrorContains(t, (&syncCounts{liveErr: 2, catchUpErr: 1}).err(), "2 not imported, 1 not sent")
 
-	counts := &syncCounts{}
+	counts := &syncCounts{pushEnabled: true, pushImp: 1}
 	foldReconcile(counts, reconcileCounts{}, errors.New("token was revoked"), nil)
 	require.ErrorContains(t, counts.err(), "token was revoked")
 	require.Equal(t, "prosa sync · done with errors", counts.title())
+	_, tty := captureStdoutStderr(t, counts.printSummaryTTY)
+	require.Contains(t, tty, "server      1 sent\n")
+	require.NotContains(t, tty, "here")
+	_, plain := captureStdoutStderr(t, counts.printSummary)
+	require.NotContains(t, plain, "Catch-up:")
 
 	counts = &syncCounts{}
 	counts.record(syncJob{}, importer.ImportResult{Skipped: true, SkipReason: importer.SkipReasonEarlier}, nil)

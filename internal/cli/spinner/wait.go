@@ -49,7 +49,7 @@ func (m waitModel) View() string {
 	return styleActive.Render(m.spin.View()) + " " + styleMuted.Render(m.label) + m.text + styleMuted.Render(" · ctrl+c cancels")
 }
 
-// Wait shows the line until Stop. When the person presses ctrl+c it calls cancel.
+// Wait shows the line until Stop. An interrupt or SIGTERM cancels the pending operation.
 func Wait(label, text string, cancel func(), opts ...tea.ProgramOption) *Waiting {
 	sp := spinner.New()
 	sp.Spinner = spinner.MiniDot
@@ -59,7 +59,9 @@ func Wait(label, text string, cancel func(), opts ...tea.ProgramOption) *Waiting
 	}
 	go func() {
 		defer close(w.ended)
-		if _, err := w.program.Run(); errors.Is(err, tea.ErrInterrupted) {
+		// SIGTERM produces a normal QuitMsg without going through Stop.
+		final, err := w.program.Run()
+		if errors.Is(err, tea.ErrInterrupted) || (err == nil && !final.(waitModel).gone) {
 			cancel()
 		}
 	}()

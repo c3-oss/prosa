@@ -209,6 +209,20 @@ func TestServerRowShowsThatASessionWasNotSent(t *testing.T) {
 	require.Regexp(t, `✗ server +━+ +2  1 sent · 1 error\n`, m.View())
 }
 
+func TestServerRowDistinguishesFailedAndEmptyComparisons(t *testing.T) {
+	m := beginLocal(newTestModel(0, true), 0)
+	local, _ := m.Update(Update{Phase: PhaseLocal, Done: true})
+	comparing, _ := local.Update(Update{Phase: PhaseRemote, Begin: true})
+
+	failed, _ := comparing.Update(Update{Phase: PhaseRemote, Done: true, Err: errors.New("device revoked")})
+	require.Regexp(t, `✗ server +comparison failed\n`, failed.View())
+	require.NotContains(t, failed.View(), "up to date")
+
+	empty, _ := comparing.Update(Update{Phase: PhaseRemote, SetTotal: true, Total: 0})
+	done, _ := empty.Update(Update{Phase: PhaseRemote, Done: true})
+	require.Regexp(t, `✓ server +up to date\n`, done.View())
+}
+
 func TestViewFitsItsWidth(t *testing.T) {
 	m := beginLocal(newTestModel(12_345, true), 12_345)
 	m.opts.Banner = "legacy bundle: /home/a/.prosa"
@@ -233,7 +247,7 @@ func TestCtrlCInterrupts(t *testing.T) {
 	require.IsType(t, tea.InterruptMsg{}, cmd())
 }
 
-func TestWaitCallsCancelOnlyForThePerson(t *testing.T) {
+func TestWaitCancelsOnInterruptAndExternalQuit(t *testing.T) {
 	var out bytes.Buffer
 	canceled := make(chan struct{})
 	stop := func() { close(canceled) }
@@ -253,6 +267,15 @@ func TestWaitCallsCancelOnlyForThePerson(t *testing.T) {
 		t.Fatal("ctrl+c did not cancel")
 	}
 	w.Stop()
+	canceled = make(chan struct{})
+	w = Wait("auth  ", "waiting", stop, tea.WithInput(nil), tea.WithOutput(&out))
+	w.program.Quit() // Bubble Tea sends the same QuitMsg on SIGTERM.
+	w.Stop()
+	select {
+	case <-canceled:
+	default:
+		t.Fatal("external quit left login running")
+	}
 	(*Waiting)(nil).Stop()
 }
 

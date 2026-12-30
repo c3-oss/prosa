@@ -111,6 +111,7 @@ type phaseState struct {
 	started     bool
 	finished    bool
 	unavailable bool
+	failed      bool
 	determinate bool
 	start       time.Time
 	elapsed     time.Duration
@@ -229,6 +230,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.Done {
 			ps.finished = true
 			ps.unavailable = v.Unavailable
+			ps.failed = v.Err != nil
 			ps.extra = v.Extra
 			if !ps.start.IsZero() {
 				ps.elapsed = nowFn().Sub(ps.start)
@@ -381,6 +383,8 @@ func (m model) View() string {
 		switch {
 		case ps.finished && ps.unavailable:
 			glyph, state = styleErr.Render("✗"), "unavailable"
+		case ps.failed:
+			glyph, state = styleErr.Render("✗"), "comparison failed"
 		case ps.finished && ps.errCount > 0:
 			glyph, state = styleErr.Render("✗"), "incomplete"
 		case ps.finished:
@@ -388,7 +392,7 @@ func (m model) View() string {
 		case ps.started:
 			glyph, state = styleActive.Render(m.spin.View()), "comparing"
 		}
-		if ps.determinate && ps.total > 0 && !ps.unavailable {
+		if ps.determinate && ps.total > 0 && !ps.unavailable && !ps.failed {
 			row(glyph, serverLabel, ps.total, ps.finishedCount(), max(most, ps.total), results(ps.phaseCounts, "sent"))
 		} else {
 			b.WriteString(glyph + " " + styleAgent.Render(pad(serverLabel, label)) + "  " + styleMuted.Render(state) + "\n")
@@ -563,7 +567,7 @@ func shortPath(p string) string {
 	return "…" + tail
 }
 
-// ErrCanceled is a run that the person ended with ctrl+c or q.
+// ErrCanceled is a run interrupted by a key or a signal.
 var ErrCanceled = errors.New("canceled")
 
 // Run blocks until all phases finish or the updates channel is closed.
@@ -571,11 +575,13 @@ var ErrCanceled = errors.New("canceled")
 func Run(ctx context.Context, items []Item, updates <-chan Update, opts Options) error {
 	p := tea.NewProgram(newModel(items, updates, opts), tea.WithContext(ctx))
 	defer func() { _ = p.ReleaseTerminal() }()
+	return syncResult(p.Run())
+}
 
-	if _, err := p.Run(); errors.Is(err, tea.ErrInterrupted) {
+func syncResult(final tea.Model, err error) error {
+	// Bubble Tea also sends QuitMsg for SIGTERM, with no error.
+	if errors.Is(err, tea.ErrInterrupted) || (err == nil && !final.(model).finished()) {
 		return ErrCanceled
-	} else if err != nil {
-		return err
 	}
-	return nil
+	return err
 }
