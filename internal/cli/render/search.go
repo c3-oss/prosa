@@ -50,29 +50,11 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 	for _, h := range hits {
 		h.Session, h.Role = visibleSession(h.Session), Visible(h.Role)
 		startLocal := h.Session.StartedAt.Local()
-		date := searchTimeLabel(startLocal, now.Local())
-
-		project := projectLabel(h.Session)
-		if !opts.Interactive && h.Session.ProjectPath != nil {
-			project = *h.Session.ProjectPath
-		}
-		first := ""
-		firstIsMeta := false
-		if h.Session.FirstPrompt != nil {
-			candidate := normalizeDisplayText(*h.Session.FirstPrompt)
-			cleaned, ok := CleanFirstPrompt(candidate)
-			switch {
-			case ok && cleaned != "":
-				first = truncateWidth(cleaned, 60)
-			case !ok:
-				firstIsMeta = true
-			}
-		}
-
 		if opts.Interactive {
+			date := searchTimeLabel(startLocal, now.Local())
 			segs := []string{}
 			if !opts.HideProject {
-				segs = append(segs, StyleProject.Render(project))
+				segs = append(segs, StyleProject.Render(projectLabel(h.Session)))
 			}
 			segs = append(segs, StyleAgent.Render(agentLabel(h.Session.Agent)))
 			if !opts.HideDevice {
@@ -89,28 +71,28 @@ func SearchHitsWithOptions(w io.Writer, hits []store.SearchHit, now time.Time, o
 			}
 			fmt.Fprintf(
 				w, "%s   %s %s\n",
-				StyleRail.Render("│"),
+				rail,
 				StyleAgent.Render(padTrunc(h.Role, searchLabelWidth)),
 				highlightSnippet(truncateMarkedSnippet(h.Snippet, opts.Width-16)),
 			)
-			switch {
-			case first != "":
-				fmt.Fprintf(
-					w, "%s   %s \"%s\"\n",
-					StyleRail.Render("│"),
-					StyleMuted.Render(padRight("session", searchLabelWidth)),
-					first,
-				)
-			case firstIsMeta:
-				fmt.Fprintf(
-					w, "%s   %s %s\n",
-					StyleRail.Render("│"),
-					StyleMuted.Render(padRight("session", searchLabelWidth)),
-					StyleMuted.Render(MetaPlaceholder),
-				)
+			if h.Session.FirstPrompt != nil {
+				first, ok := CleanFirstPrompt(normalizeDisplayText(*h.Session.FirstPrompt))
+				label := StyleMuted.Render(padRight("session", searchLabelWidth))
+				switch {
+				case ok && first != "":
+					fmt.Fprintf(w, "%s   %s \"%s\"\n", rail, label, truncateWidth(first, 60))
+				case !ok:
+					fmt.Fprintf(w, "%s   %s %s\n", rail, label, StyleMuted.Render(MetaPlaceholder))
+				}
 			}
-			fmt.Fprintf(w, "%s\n", StyleRail.Render("│"))
+			fmt.Fprintln(w, rail)
 		} else {
+			var project string
+			if h.Session.ProjectPath != nil {
+				project = *h.Session.ProjectPath
+			} else {
+				project = projectLabel(h.Session)
+			}
 			fmt.Fprintf(
 				w, "%s\t%s\t%s\t%s\t%s\t%s\n",
 				h.Session.ID,

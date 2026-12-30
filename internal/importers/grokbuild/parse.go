@@ -2,6 +2,7 @@ package grokbuild
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -90,8 +92,8 @@ const subagentCompletedPrefix = "subagent-completed-"
 // file. Malformed or torn lines are warned and dropped so they never
 // reach the raw projection (a torn tail would change on the next append
 // anyway). A missing file returns nil with no error.
-func readJSONLines(path string, log *slog.Logger) ([]json.RawMessage, error) {
-	f, err := os.Open(path)
+func readJSONLines(ctx context.Context, path string, log *slog.Logger) ([]json.RawMessage, error) {
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -108,6 +110,9 @@ func readJSONLines(path string, log *slog.Logger) ([]json.RawMessage, error) {
 	malformed := 0
 	malformedAt := 0
 	for sc.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		line++
 		b := sc.Bytes()
 		if len(b) == 0 {

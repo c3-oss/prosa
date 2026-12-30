@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/c3-oss/prosa/internal/panel/session"
 )
 
 // Config carries every knob the panel binary reads from the
@@ -40,8 +42,8 @@ type Config struct {
 	// Env: PROSA_PANEL_PUBLIC_URL (optional).
 	PublicBaseURL string
 
-	// CookieKey is the HMAC key for session cookies. Hex-encoded; 32+
-	// bytes recommended. Required.
+	// CookieKey is the HMAC key for session cookies. Hex-encoded; at least
+	// 32 bytes are required.
 	// Env: PROSA_PANEL_COOKIE_KEY.
 	CookieKey string
 
@@ -88,6 +90,9 @@ func Load() (Config, error) {
 	}
 	if cfg.CookieKey == "" {
 		return Config{}, errors.New("PROSA_PANEL_COOKIE_KEY is required (use `openssl rand -hex 32`)")
+	}
+	if _, err := session.ParseKey(cfg.CookieKey); err != nil {
+		return Config{}, fmt.Errorf("PROSA_PANEL_COOKIE_KEY must be 32+ bytes of hex (use `openssl rand -hex 32`): %w", err)
 	}
 	if len(cfg.OwnerEmails) == 0 {
 		return Config{}, errors.New("PROSA_OWNER_EMAILS is required: the email addresses that may sign in, separated by commas")

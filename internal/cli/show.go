@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"database/sql"
@@ -93,7 +94,7 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if showRemoteFlag {
 		payload, err = loadShowRemote(ctx, id)
 	} else {
-		payload, err = loadShowLocal(ctx, id)
+		payload, err = loadShowLocal(ctx, id, mode)
 	}
 	if err != nil {
 		return err
@@ -103,22 +104,21 @@ func runShow(cmd *cobra.Command, args []string) error {
 	case showModeJSON:
 		payload = capShowPayloadLines(payload, showMaxOutputLines)
 		return emitShowJSON(os.Stdout, payload)
-	case showModeLocalRaw:
-		if payload.Session.PrunedAt != nil {
-			return copyPrunedRemoteRaw(ctx, id)
-		}
-		return copyRaw(payload.Session.RawPath)
 	case showModeRendered:
-		return render.ShowSession(os.Stdout, render.SessionDetail{
+		out := bufio.NewWriter(os.Stdout)
+		if err := render.ShowSession(out, render.SessionDetail{
 			Session:        payload.Session,
 			Tools:          payload.Tools,
 			Turns:          payload.Turns,
 			Width:          TerminalWidth(),
 			MaxOutputLines: showMaxOutputLines,
 			DeviceLabels:   localDeviceLabels(ctx),
-		})
+		}); err != nil {
+			return err
+		}
+		return out.Flush()
 	default:
-		// Non-TTY without --json or --raw: stay pipeable (`prosa show <id> | jq`).
+		// Both --raw and the default piped output stream the original file.
 		if payload.Session.PrunedAt != nil {
 			return copyPrunedRemoteRaw(ctx, id)
 		}
@@ -168,7 +168,7 @@ func localDeviceLabels(ctx context.Context) map[string]string {
 	return labels
 }
 
-func loadShowLocal(ctx context.Context, id string) (showPayload, error) {
+func loadShowLocal(ctx context.Context, id string, mode showOutputMode) (showPayload, error) {
 	storePath, err := paths.StorePath()
 	if err != nil {
 		return showPayload{}, err
@@ -179,12 +179,15 @@ func loadShowLocal(ctx context.Context, id string) (showPayload, error) {
 	}
 	defer func() { _ = s.Close() }()
 
-	sess, err := s.GetSession(ctx, id)
+	sess, err := s.GetSessionSummary(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return showPayload{}, fmt.Errorf("session %s not found", id)
 		}
 		return showPayload{}, err
+	}
+	if mode == showModeLocalRaw || mode == showModeLocalPipeRaw {
+		return showPayload{Session: sess}, nil
 	}
 	turns, err := s.GetTurns(ctx, id)
 	if err != nil {

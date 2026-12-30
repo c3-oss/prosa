@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -21,9 +22,15 @@ func TestOpenRegularRefusesWhatMayNeverEnd(t *testing.T) {
 		f, err := OpenRegular(path)
 		require.NoError(t, err)
 		require.NoError(t, f.Close())
+		data, err := ReadRegular(path)
+		require.NoError(t, err)
+		require.Equal(t, []byte("x"), data)
 	}
 	for _, path := range []string{device, pipe, dir} {
 		_, err := OpenRegular(path)
 		require.ErrorContains(t, err, "not a regular file")
+		require.True(t, errors.Is(err, ErrNotRegular))
+		_, err = ReadRegular(path)
+		require.True(t, errors.Is(err, ErrNotRegular))
 	}
 }
