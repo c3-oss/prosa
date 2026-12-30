@@ -106,8 +106,8 @@ func TestFitProjectLabels(t *testing.T) {
 	require.Equal(t, map[string]string{"c3-oss/prosa": "prosa", "northwind/atlas-api": "atlas-api"}, fitted)
 	require.Equal(t, 9, width)
 
-	fitted, _ = fitProjectLabels([]string{"northwind/api", "southwind/api"}, 12)
-	require.NotEqual(t, fitted["northwind/api"], fitted["southwind/api"], "two projects never share a name")
+	fitted, _ = fitProjectLabels([]string{"northwind/web", "southwind/web"}, 12)
+	require.NotEqual(t, fitted["northwind/web"], fitted["southwind/web"], "two projects never share a name")
 }
 
 func timelineLines(t *testing.T, items []TimelineItem, now time.Time, opts TimelineOptions) []string {
