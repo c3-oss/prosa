@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -68,11 +70,37 @@ func insertTurnsTx(ctx context.Context, tx *sql.Tx, sessionID string, turns []se
 // Used by the push pipeline to mirror the local store onto the server,
 // and by show to render the human view.
 func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn, error) {
-	rows, err := s.db.QueryContext(
-		ctx,
-		`SELECT role, content, ts, kind, tool_name FROM turns WHERE session_id = ? ORDER BY ts ASC, id ASC`,
-		sessionID,
-	)
+	return s.queryTurns(ctx, sessionID,
+		`SELECT 0, role, content, ts, kind, tool_name FROM turns WHERE session_id = ? ORDER BY ts ASC, id ASC`)
+}
+
+// GetTurnsAround reads a search hit and up to radius neighbors on each side.
+func (s *Store) GetTurnsAround(ctx context.Context, sessionID string, turnID int64, radius int) ([]session.Turn, error) {
+	if turnID <= 0 || radius < 0 {
+		return nil, fmt.Errorf("invalid turn window")
+	}
+	// Seek both ways from the same anchor, reading bodies only for the selected IDs.
+	turns, err := s.queryTurns(ctx, sessionID, `
+		WITH anchor AS (
+			SELECT ts, id FROM turns WHERE session_id = ?1 AND id = ?2
+		), earlier AS (
+			SELECT id FROM turns WHERE session_id = ?1 AND (ts, id) < (SELECT ts, id FROM anchor)
+			ORDER BY ts DESC, id DESC LIMIT ?3
+		), later AS (
+			SELECT id FROM turns WHERE session_id = ?1 AND (ts, id) > (SELECT ts, id FROM anchor)
+			ORDER BY ts, id LIMIT ?3
+		)
+		SELECT id, role, content, ts, kind, tool_name FROM turns
+		WHERE id IN (SELECT id FROM earlier UNION ALL SELECT id FROM anchor UNION ALL SELECT id FROM later)
+		ORDER BY ts, id`, turnID, radius)
+	if err == nil && len(turns) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return turns, err
+}
+
+func (s *Store) queryTurns(ctx context.Context, sessionID, query string, args ...any) ([]session.Turn, error) {
+	rows, err := s.db.QueryContext(ctx, query, append([]any{sessionID}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("query turns %s: %w", sessionID, err)
 	}
@@ -85,7 +113,7 @@ func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn,
 			ts       string
 			toolName sql.NullString
 		)
-		if err := rows.Scan(&t.Role, &t.Content, &ts, &t.Kind, &toolName); err != nil {
+		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &ts, &t.Kind, &toolName); err != nil {
 			return nil, fmt.Errorf("scan turn: %w", err)
 		}
 		if tt, ok := parseTime(ts); ok {
@@ -97,6 +125,41 @@ func (s *Store) GetTurns(ctx context.Context, sessionID string) ([]session.Turn,
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// TimelineTools keeps the three most-used named tools per session for the terminal.
+func (s *Store) TimelineTools(ctx context.Context, list []session.Session) (map[string][]session.ToolUsage, error) {
+	byID := make(map[string][]session.ToolUsage, len(list))
+	for batch := range slices.Chunk(list, 500) {
+		args := make([]any, len(batch))
+		for i := range batch {
+			args[i] = batch[i].ID
+		}
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT session_id, name, count FROM session_tools
+			WHERE session_id IN (`+placeholders+`) AND name <> ''
+			ORDER BY session_id, count DESC, name ASC`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("query timeline tools: %w", err)
+		}
+		for rows.Next() {
+			var id string
+			var tool session.ToolUsage
+			if err := rows.Scan(&id, &tool.Name, &tool.Count); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("scan timeline tool: %w", err)
+			}
+			if len(byID[id]) < 3 {
+				byID[id] = append(byID[id], tool)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return byID, nil
 }
 
 // GetSessionTools returns the (name, count) tool-usage rows for sessionID.

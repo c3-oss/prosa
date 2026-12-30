@@ -114,7 +114,10 @@ Operational events, **not** system prompts. Subtypes include
 - `attachment` — `attachment.type ∈ {file, task_reminder, deferred_tools_delta, skill_listing, nested_memory, queued_command, hook_success, plan_mode, …}`.
 - `file-history-snapshot` — projection of a file at a moment; goes to `artifacts`.
 - `permission-mode`, `last-prompt`, `queue-operation`, `agent-name`,
-  `custom-title`, `pr-link` — small operational events.
+  `custom-title` — small operational events.
+- `pr-link` — `prRepository` and `prNumber` identify a pull request. Keep each
+  distinct pair alongside the `gitBranch` names recorded in the session.
+  A mention in a prompt alone does not establish a link.
 
 ## Tool-results artifacts
 

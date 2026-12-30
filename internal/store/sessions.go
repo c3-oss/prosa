@@ -153,6 +153,19 @@ func upsertSessionTx(ctx context.Context, tx *sql.Tx, sess session.Session, tool
 		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_refs WHERE session_id = ?`, sess.ID); err != nil {
+		return fmt.Errorf("clear session_refs %s: %w", sess.ID, err)
+	}
+	for _, group := range []struct {
+		kind string
+		refs []string
+	}{{"branch", sess.Branches}, {"pr", sess.PullRequests}} {
+		for _, ref := range group.refs {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO session_refs(session_id, kind, ref) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, sess.ID, group.kind, ref); err != nil {
+				return fmt.Errorf("insert session_refs %s: %w", sess.ID, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -186,7 +199,11 @@ type SessionFilter struct {
 	Profile *string
 	// Kinds restricts results to sessions carrying at least one of the
 	// listed session_kinds (OR semantics). Empty means no kind filter.
-	Kinds []string
+	Kinds               []string
+	Branch, PullRequest string
+	// NativeSessions maps native IDs to agent names in JSON, scoped to NativeDevice.
+	// An empty object matches nothing. An empty string disables this filter.
+	NativeSessions, NativeDevice string
 	// Limit caps the number of rows returned. 0 means no limit.
 	Limit int
 }
@@ -214,39 +231,64 @@ func applyKindsFilter(conds []string, args []any, kinds []string) ([]string, []a
 	return conds, args
 }
 
-// attachKinds loads session classifications in bounded batches.
-func attachKinds(ctx context.Context, db *sql.DB, list []session.Session) error {
+func applyRefFilters(conds []string, args []any, f SessionFilter) ([]string, []any) {
+	if f.NativeSessions != "" {
+		conds = append(conds, "s.device_id = ? AND (s.id, s.agent) IN (SELECT key, value FROM json_each(?))")
+		args = append(args, f.NativeDevice, f.NativeSessions)
+	}
+	if f.Branch != "" {
+		conds = append(conds, "s.id IN (SELECT session_id FROM session_refs WHERE kind = 'branch' AND ref = ?)")
+		args = append(args, f.Branch)
+	}
+	if f.PullRequest != "" {
+		conds = append(conds, "s.id IN (SELECT session_id FROM session_refs WHERE kind = 'pr' AND ref = ?)")
+		args = append(args, strings.ToLower(f.PullRequest))
+	}
+	return conds, args
+}
+
+// attachSessionMetadata loads kinds and Git references in the same bounded batches.
+func attachSessionMetadata(ctx context.Context, db *sql.DB, list []session.Session) error {
 	const batchSize = 500
-	byID := make(map[string][]string, len(list))
 	for start := 0; start < len(list); start += batchSize {
 		end := min(start+batchSize, len(list))
 		batch := list[start:end]
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
 		args := make([]any, len(batch))
+		byID := make(map[string]*session.Session, len(batch))
 		for i := range batch {
 			args[i] = batch[i].ID
+			byID[batch[i].ID] = &batch[i]
 		}
 		rows, err := db.QueryContext(ctx,
-			`SELECT session_id, kind FROM session_kinds WHERE session_id IN (`+placeholders+`) ORDER BY session_id, kind`,
-			args...)
+			`SELECT session_id, 'kind', kind FROM session_kinds WHERE session_id IN (`+placeholders+`)
+			 UNION ALL
+			 SELECT session_id, kind, ref FROM session_refs WHERE session_id IN (`+placeholders+`)
+			 ORDER BY 1, 2, 3`,
+			append(args, args...)...)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id, kind string
-			if err := rows.Scan(&id, &kind); err != nil {
+			var id, kind, value string
+			if err := rows.Scan(&id, &kind, &value); err != nil {
 				rows.Close()
 				return err
 			}
-			byID[id] = append(byID[id], kind)
+			sess := byID[id]
+			switch kind {
+			case "kind":
+				sess.Kinds = append(sess.Kinds, value)
+			case "branch":
+				sess.Branches = append(sess.Branches, value)
+			case "pr":
+				sess.PullRequests = append(sess.PullRequests, value)
+			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
-	}
-	for i := range list {
-		list[i].Kinds = byID[list[i].ID]
 	}
 	return nil
 }
@@ -297,6 +339,7 @@ func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]se
 		conds = append(conds, "s.profile = ?")
 		args = append(args, *f.Profile)
 	}
+	conds, args = applyRefFilters(conds, args, f)
 	if len(f.Kinds) > 0 {
 		conds, args = applyKindsFilter(conds, args, f.Kinds)
 	}
@@ -337,7 +380,7 @@ func (s *Store) ListSessionSummaries(ctx context.Context, f SessionFilter) ([]se
 	if err != nil {
 		return nil, err
 	}
-	if err := attachKinds(ctx, s.db, list); err != nil {
+	if err := attachSessionMetadata(ctx, s.db, list); err != nil {
 		return nil, err
 	}
 	return list, nil
@@ -427,7 +470,7 @@ func (s *Store) ListChildren(ctx context.Context, parentID string) ([]session.Se
 	if err != nil {
 		return nil, err
 	}
-	if err := attachKinds(ctx, s.db, list); err != nil {
+	if err := attachSessionMetadata(ctx, s.db, list); err != nil {
 		return nil, err
 	}
 	if err := attachRequests(ctx, s.db, list); err != nil {
@@ -472,7 +515,7 @@ func (s *Store) getSession(ctx context.Context, id string, withRequests bool) (s
 	if len(list) == 0 {
 		return session.Session{}, sql.ErrNoRows
 	}
-	if err := attachKinds(ctx, s.db, list); err != nil {
+	if err := attachSessionMetadata(ctx, s.db, list); err != nil {
 		return session.Session{}, err
 	}
 	if withRequests {

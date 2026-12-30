@@ -102,6 +102,8 @@ applied.
 | `0009_session_profile` | `sessions.profile` (default `'default'`) + `(device_id, agent, profile)` index |
 | `0011_push_prune` | `sync_state.pushed_at/pushed_hash/remote_uri` + `sessions.pruned_at` + partial index |
 | `0012_request_usage` | `session_requests`, `sessions.request_coverage`, and the session's actual `projection_version` |
+| `0013_turn_window` | Replace the session index on turns with `(session_id, ts, id)` for ordered reads around a hit |
+| `0014_session_refs` | Branch and pull request history by session with exact lookup indexes |
 
 Each migration has an up and down `.sql` file. The store applies up only;
 down is for manual recovery.
@@ -157,6 +159,13 @@ Indexes:
 - `idx_sessions_profile` on `(device_id, agent, profile)`.
 - `idx_sessions_pruned` (partial: `WHERE pruned_at IS NOT NULL`).
 
+### `session_refs`
+
+Each row records a session ID, a kind (`branch` or `pr`) and a unique reference
+within that session and kind. The index on `(kind, ref, session_id)` supports
+exact filters in lists and search. A reimport replaces these rows along with
+the session's other metadata.
+
 ### `session_requests`
 
 Each row carries `(session_id, ordinal, payload)`, with a cascading foreign
@@ -194,8 +203,9 @@ Index: `idx_session_tools_name`.
 | `kind` | TEXT NOT NULL DEFAULT `'message'` | `message` \| `tool_result` \| `operational` |
 | `tool_name` | TEXT NULL | Originating tool when `kind = 'tool_result'` |
 
-Indexes: `idx_turns_session`, `idx_turns_kind`,
-`idx_turns_tool_name` (partial: `WHERE tool_name IS NOT NULL`).
+The `idx_turns_session_ts_id` index supports session lookups in either
+chronological direction. The other indexes are `idx_turns_kind` and
+`idx_turns_tool_name` (partial, `WHERE tool_name IS NOT NULL`).
 
 ### `turns_fts` (virtual, FTS5)
 
@@ -266,6 +276,8 @@ Selected functions (full list in `internal/store/`):
 | `GetSessionSummary(ctx, id)` | Read one session with aggregate usage and kinds |
 | `GetSession(ctx, id)` | Read one session with per-request usage |
 | `GetTurns(ctx, sessionID)` | Read all turns (with kind/tool_name) |
+| `GetTurnsAround(ctx, sessionID, turnID, radius)` | Seek earlier and later turns in `(ts, id)` order around a search hit |
+| `TimelineTools(ctx, sessions)` | Read the three most-used named tools per session in batches |
 | `GetSessionTools(ctx, sessionID)` | Read tool aggregates |
 | `ListSessionSummaries(ctx, filter)` | Timeline metadata, aggregate usage and kinds, newest first, up to `SessionFilter.Limit` |
 | `ListSessions(ctx, filter)` | Session summaries with per-request usage for pricing |

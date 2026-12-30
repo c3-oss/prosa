@@ -74,7 +74,7 @@ tariff selection uses each inference's own timestamp and model.
 
 ## Projection version
 
-`session.ProjectionVersion = 15`. Each stored session records its actual
+`session.ProjectionVersion = 16`. Each stored session records its actual
 projection version, and uploads and manifests transport that version.
 Same-hash uploads are current when the server's stored version is at least
 the uploaded version. Payloads without a version are legacy projection 13.
@@ -108,6 +108,7 @@ them as a leading `session_usage` line.
 | 13 | Hermes usage from `state.db` session-row counters, preserved in a leading `session_usage` projection line. |
 | 14 | Request-level usage and billing parameters, inference coverage, Gemini thinking output, Claude executor/advisor/compaction usage, and persisted projection versions on the wire. |
 | 15 | Codex service tier and provider read from `thread_settings_applied` events as the default for the turns that follow. |
+| 16 | Claude Code Git branches and repository-qualified pull requests. |
 
 ## Import eligibility
 
@@ -148,6 +149,8 @@ Workflow-tool spawns). Each line is a JSON object discriminated by
 | `Agent` | constant `"claude-code"` |
 | `DeviceID` | `device.IDOnce()` |
 | `ProjectPath` | first non-empty `cwd` encountered on any record |
+| `Branches` | distinct `gitBranch` values, excluding empty and detached names |
+| `PullRequests` | distinct `prRepository` and `prNumber` pairs from `pr-link` events, as lowercase `owner/repo#number` |
 | `StartedAt` | `min(timestamp)` over all records (RFC 3339, UTC after parse) |
 | `LastActivityAt` | `max(timestamp)` over all records |
 | `FirstPrompt` | first `type:user` record whose `message.content` is a string and `isMeta != true`; truncated to 200 runes with a trailing `…` |

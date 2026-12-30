@@ -109,11 +109,21 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	}
 	if len(req.Msg.Kinds) > 0 {
 		// EXISTS (not a JOIN) keeps one row per session, composing cleanly
-		// with the FTS join + GROUP BY below. OR semantics across kinds.
+		// with full-text search. OR semantics across kinds.
 		conds = append(conds, fmt.Sprintf(
 			"EXISTS (SELECT 1 FROM session_kinds sk WHERE sk.session_id = s.id AND sk.kind = ANY($%d))", idx,
 		))
 		args = append(args, req.Msg.Kinds)
+		idx++
+	}
+	if req.Msg.Branch != "" {
+		conds = append(conds, fmt.Sprintf("s.id IN (SELECT session_id FROM session_refs WHERE kind = 'branch' AND ref = $%d)", idx))
+		args = append(args, req.Msg.Branch)
+		idx++
+	}
+	if req.Msg.PullRequest != "" {
+		conds = append(conds, fmt.Sprintf("s.id IN (SELECT session_id FROM session_refs WHERE kind = 'pr' AND ref = $%d)", idx))
+		args = append(args, strings.ToLower(req.Msg.PullRequest))
 		idx++
 	}
 	if devices := chosenDevices(req.Msg); len(devices) > 0 {
@@ -144,8 +154,8 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	ftsQuery := strings.TrimSpace(req.Msg.Query)
 	ftsJoin := ""
 	if ftsQuery != "" {
-		ftsJoin = " JOIN turns ft ON ft.session_id = s.id"
-		conds = append(conds, fmt.Sprintf("ft.content_tsv @@ plainto_tsquery('simple', $%d)", idx))
+		ftsJoin = " JOIN turns t ON t.session_id = s.id"
+		conds = append(conds, fmt.Sprintf("t.content_tsv @@ plainto_tsquery('simple', $%d)", idx))
 		args = append(args, ftsQuery)
 		idx++
 	}
@@ -168,34 +178,13 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	`, ftsJoin, joinAnd(conds))
 	totalArgs := append([]any{}, args...)
 
-	var (
-		orderBy     string
-		selectExtra string
-		groupBy     string
-	)
+	var orderBy string
 	join, byDevice := "", sortBy == "device"
 	if byDevice {
 		join = " LEFT JOIN devices d ON d.id = s.device_id"
 	}
-	if ftsQuery != "" {
-		// rank by FTS, falling back to started_at for determinism. GROUP BY
-		// all scalar columns we SELECT so MAX(ts_rank) lets us collapse the
-		// turns-join multiplicity into one row per session.
-		selectExtra = ",\n		       MAX(ts_rank(ft.content_tsv, plainto_tsquery('simple', $" + fmt.Sprint(idx) + "))) AS _rank"
-		args = append(args, ftsQuery)
-		idx++
-		groupBy = `
-		GROUP BY s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		         s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		         s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
-		         su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		         su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
-		if byDevice {
-			groupBy += ", d.friendly_name"
-		}
-	}
 	if ftsQuery != "" && req.Msg.SortBy == "" {
-		orderBy = "_rank DESC, s.started_at DESC, s.id ASC"
+		orderBy = relevanceOrder
 	} else if sortBy == "total_tokens" {
 		orderBy = fmt.Sprintf("su.total_tokens %s NULLS LAST, s.started_at DESC, s.id ASC", sortDir)
 	} else if sortBy == "agent" {
@@ -210,19 +199,16 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 	} else {
 		orderBy = fmt.Sprintf("s.started_at %s, s.id ASC", sortDir)
 	}
-	q := fmt.Sprintf(`
-		SELECT s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens%s
-		FROM sessions s
-		LEFT JOIN session_usage su ON su.session_id = s.id%s%s
-		WHERE %s%s
-		ORDER BY %s
-		LIMIT $%d OFFSET $%d
-	`, selectExtra, join, ftsJoin, joinAnd(conds), groupBy, orderBy, idx, idx+1)
+	withHits := ftsQuery != "" && req.Msg.IncludeMatches
+	var q string
+	if ftsQuery != "" {
+		q = searchPageSQL(joinAnd(conds), join, orderBy, idx-1, idx, withHits)
+	} else {
+		q = fmt.Sprintf(`SELECT %s FROM sessions s
+			LEFT JOIN session_usage su ON su.session_id = s.id%s
+			WHERE %s ORDER BY %s LIMIT $%d OFFSET $%d`,
+			sessionListColumns, join, joinAnd(conds), orderBy, idx, idx+1)
+	}
 	args = append(args, limit, offset)
 
 	out := &prosav1.ListResponse{AsOf: timestamppb.New(asOf)}
@@ -235,12 +221,25 @@ func (h *SessionsHandler) List(ctx context.Context, req *connect.Request[prosav1
 			return err
 		}
 		out.Sessions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*prosav1.Session, error) {
-			return scanSessionListRow(row, ftsQuery != "")
+			if !withHits {
+				return scanSessionRow(row)
+			}
+			hit, err := scanSearchHit(row)
+			if err != nil {
+				return nil, err
+			}
+			if out.Matches == nil {
+				out.Matches = make(map[string]*prosav1.SearchHit)
+			}
+			s := hit.Session
+			hit.Session = nil
+			out.Matches[s.Id] = hit
+			return s, nil
 		})
 		if err != nil {
 			return err
 		}
-		if err := attachSessionKinds(ctx, tx, out.Sessions); err != nil {
+		if err := attachSessionMetadata(ctx, tx, out.Sessions); err != nil {
 			return err
 		}
 		if err := attachSessionCosts(ctx, tx, out.Sessions); err != nil {
@@ -301,67 +300,41 @@ func normalizeSortDir(raw, sortBy string) (string, error) {
 	}
 }
 
-// scanSessionListRow extends scanSessionRow with the optional FTS rank
-// column. The rank value is discarded after scan — we only need it for
-// ORDER BY.
-func scanSessionListRow(r scannable, withRank bool) (*prosav1.Session, error) {
-	if !withRank {
-		return scanSessionRow(r)
+const sessionListColumns = `s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
+	s.started_at, s.last_activity_at, s.first_prompt, s.model,
+	s.raw_uri, s.raw_hash, s.raw_size, s.parent_session_id, s.profile,
+	su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
+	su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens`
+
+const relevanceOrder = "best.score DESC, s.started_at DESC, s.id ASC"
+
+// Keep the winning turn ID for each session. Rank those winners before
+// applying the page limit, then read the transcript text only for the page.
+func searchPageSQL(where, join, order string, query, limit int, withHits bool) string {
+	extra, turns := "", ""
+	if withHits {
+		extra = fmt.Sprintf(`, t.id, t.ts, t.role, t.kind, t.tool_name,
+			ts_headline('simple', t.content, plainto_tsquery('simple', $%d),
+				'StartSel=«, StopSel=», MaxFragments=1, MaxWords=16, MinWords=3, ShortWord=2'),
+			best.score`, query)
+		turns = " JOIN turns t ON t.id = best.turn_id"
 	}
-	var (
-		s                                                             prosav1.Session
-		projectPath, projectRemote, projectMarker, firstPrompt, model *string
-		parentSessionID                                               *string
-		usageSession                                                  *string
-		totalTokens, inputTokens, outputTokens                        *int64
-		cachedTokens, cacheReadTokens, cacheCreationTokens            *int64
-		started, lastAct                                              time.Time
-		rank                                                          float64
-	)
-	if err := r.Scan(
-		&s.Id, &s.Agent, &s.DeviceId,
-		&projectPath, &projectRemote, &projectMarker,
-		&started, &lastAct,
-		&firstPrompt, &model,
-		&s.RawUri, &s.RawHash, &s.RawSize,
-		&parentSessionID, &s.Profile,
-		&usageSession, &totalTokens, &inputTokens, &outputTokens,
-		&cachedTokens, &cacheReadTokens, &cacheCreationTokens,
-		&rank,
-	); err != nil {
-		return nil, err
-	}
-	if projectPath != nil {
-		s.ProjectPath = *projectPath
-	}
-	if projectRemote != nil {
-		s.ProjectRemote = *projectRemote
-	}
-	if projectMarker != nil {
-		s.ProjectMarker = *projectMarker
-	}
-	if firstPrompt != nil {
-		s.FirstPrompt = *firstPrompt
-	}
-	if model != nil {
-		s.Model = *model
-	}
-	if parentSessionID != nil {
-		s.ParentSessionId = *parentSessionID
-	}
-	s.StartedAt = timestamppb.New(started)
-	s.LastActivityAt = timestamppb.New(lastAct)
-	if usageSession != nil {
-		s.Usage = &prosav1.TokenUsage{
-			TotalTokens:         derefInt64(totalTokens),
-			InputTokens:         derefInt64(inputTokens),
-			OutputTokens:        derefInt64(outputTokens),
-			CachedTokens:        derefInt64(cachedTokens),
-			CacheReadTokens:     derefInt64(cacheReadTokens),
-			CacheCreationTokens: derefInt64(cacheCreationTokens),
-		}
-	}
-	return &s, nil
+	return fmt.Sprintf(`
+		WITH winners AS (
+			SELECT DISTINCT ON (s.id) s.id, t.id AS turn_id,
+			       ts_rank(t.content_tsv, plainto_tsquery('simple', $%d)) AS score
+			FROM sessions s JOIN turns t ON t.session_id = s.id
+			WHERE %s
+			ORDER BY s.id, score DESC, t.id
+		), page AS MATERIALIZED (
+			SELECT best.* FROM winners best JOIN sessions s ON s.id = best.id
+			LEFT JOIN session_usage su ON su.session_id = s.id%s
+			ORDER BY %s LIMIT $%d OFFSET $%d
+		)
+		SELECT %s%s FROM page best JOIN sessions s ON s.id = best.id
+		LEFT JOIN session_usage su ON su.session_id = s.id%s%s
+		ORDER BY %s`, query, where, join, order, limit, limit+1,
+		sessionListColumns, extra, join, turns, order)
 }
 
 func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosav1.SearchRequest]) (*connect.Response[prosav1.SearchResponse], error) {
@@ -416,33 +389,24 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	if req.Msg.Profile != "" {
 		addEq("profile", req.Msg.Profile)
 	}
+	if req.Msg.Branch != "" {
+		conds = append(conds, fmt.Sprintf("s.id IN (SELECT session_id FROM session_refs WHERE kind = 'branch' AND ref = $%d)", idx))
+		args = append(args, req.Msg.Branch)
+		idx++
+	}
+	if req.Msg.PullRequest != "" {
+		conds = append(conds, fmt.Sprintf("s.id IN (SELECT session_id FROM session_refs WHERE kind = 'pr' AND ref = $%d)", idx))
+		args = append(args, strings.ToLower(req.Msg.PullRequest))
+		idx++
+	}
 	if devices := chosenDevices(req.Msg); len(devices) > 0 {
 		conds = append(conds, deviceCond(idx))
 		args = append(args, devices)
 		idx++
 	}
 
-	q := fmt.Sprintf(`
-		SELECT DISTINCT ON (s.id)
-		       s.id, s.agent, s.device_id, s.project_path, s.project_remote, s.project_marker,
-		       s.started_at, s.last_activity_at, s.first_prompt, s.model,
-		       s.raw_uri, s.raw_hash, s.raw_size,
-		       s.parent_session_id, s.profile,
-		       su.session_id, su.total_tokens, su.input_tokens, su.output_tokens,
-		       su.cached_tokens, su.cache_read_tokens, su.cache_creation_tokens,
-		       t.id, t.ts, t.role, t.kind, t.tool_name,
-		       ts_headline('simple', t.content,
-		                   plainto_tsquery('simple', $3),
-		                   'StartSel=«, StopSel=», MaxFragments=1, MaxWords=16, MinWords=3, ShortWord=2') AS snippet,
-		       ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) AS rank
-		FROM sessions s
-		JOIN turns t ON t.session_id = s.id
-		LEFT JOIN session_usage su ON su.session_id = s.id
-		WHERE %s
-		ORDER BY s.id, ts_rank(t.content_tsv, plainto_tsquery('simple', $3)) DESC
-		LIMIT $%d
-	`, joinAnd(conds), idx)
-	args = append(args, limit)
+	q := searchPageSQL(joinAnd(conds), "", relevanceOrder, 3, idx, true)
+	args = append(args, limit, 0)
 
 	rows, err := h.Pool.Query(ctx, q, args...)
 	if err != nil {
@@ -465,6 +429,9 @@ func (h *SessionsHandler) Search(ctx context.Context, req *connect.Request[prosa
 	sessions := make([]*prosav1.Session, len(out.Hits))
 	for i, hit := range out.Hits {
 		sessions[i] = hit.Session
+	}
+	if err := attachSessionMetadata(ctx, h.Pool, sessions); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if err := attachSessionCosts(ctx, h.Pool, sessions); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

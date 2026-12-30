@@ -98,6 +98,7 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 		conds = append(conds, "s.profile = ?")
 		args = append(args, *f.Profile)
 	}
+	conds, args = applyRefFilters(conds, args, f)
 	join := ""
 	if f.DeviceName != nil {
 		join = " JOIN devices d ON d.id = s.device_id"
@@ -257,7 +258,7 @@ func (s *Store) search(ctx context.Context, query string, f SessionFilter, limit
 	for i := range out {
 		list[i] = out[i].Session
 	}
-	if err := attachKinds(ctx, s.db, list); err != nil {
+	if err := attachSessionMetadata(ctx, s.db, list); err != nil {
 		return nil, err
 	}
 	if withRequests {
