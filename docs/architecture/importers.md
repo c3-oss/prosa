@@ -29,6 +29,11 @@ type SkipCache interface {
     LastImportSkip(ctx context.Context, sessionID, reason string) (string, bool, error)
     RecordImportSkip(ctx context.Context, sessionID, hash, reason string) error
 }
+
+type SourceFiles interface {
+    SourceFile(ctx context.Context, path string) (SourceFile, bool, error)
+    RecordSourceFile(ctx context.Context, path string, file SourceFile) error
+}
 ```
 
 - **`Name()`** — short agent key (`"claude-code"`, `"codex"`, etc.). Used
@@ -58,7 +63,8 @@ type SkipCache interface {
 The `Sink` is implemented by `internal/store` (locally) and by an in-memory
 fake for tests. Importers never know about SQLite, Postgres, or the server.
 `SkipCache` is an optional `Sink` extension used for policy skips that do
-not create a session row.
+not create a session row. `SourceFiles` is another one: it remembers the inode, size and
+modification time of a source file, with the session and hash it had when it was read.
 
 Importers that project one source file into one session should route their
 `Import` implementation through `internal/importers/importerutil.RunSingleFile`.
@@ -88,7 +94,13 @@ which compares `sha256(raw artifact)` against the pushed `RawHash`.
 
 ## Idempotency contract
 
-An importer must:
+A file that did not change is not read at all. `RunSingleFile` compares its inode, size
+and modification time with what `SourceFiles` remembers, and then asks steps 2 and 3 about
+the remembered hash. A new `session.ProjectionVersion` therefore still imports every file
+again. A file that changed less than two seconds ago is always read, because two writes
+that close can leave the same size and time.
+
+For every other file an importer must:
 
 1. Compute `sha256(raw)` before doing any parse work.
 2. **When `opts.Overwrite` is false:** ask `sink.LastHash(ctx, sessionID)`.
@@ -120,7 +132,7 @@ An importer must:
    transaction. When that fails, the raw file from before comes back, so the row and
    the file always belong together.
 
-`--overwrite` bypasses steps 2 and 3 and the comparison in step 5. Step 4's
+`--overwrite` reads every file, and bypasses steps 2 and 3 and the comparison in step 5. Step 4's
 classification still applies because we only want to keep sessions whose
 authors meant for them to be tracked.
 
@@ -144,8 +156,7 @@ the raw file from before stays beside the new one as `<session-id>.<hash>.jsonl`
 prosa does not read or remove these files.
 
 There is **no per-turn incremental sync**. A new hash always means "full
-re-import of this session." Hashing the whole file is fast enough; this
-keeps importer code simple.
+re-import of this session." This keeps importer code simple.
 
 Side effects an importer must perform:
 

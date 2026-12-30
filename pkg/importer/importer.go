@@ -9,6 +9,7 @@ package importer
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -106,6 +107,23 @@ type SkipCache interface {
 // sql.ErrNoRows. With it, an import can tell an earlier version from a later one.
 type SessionReader interface {
 	GetSession(ctx context.Context, sessionID string) (session.Session, error)
+}
+
+// SourceFile is what a source file looked like when an import read it, and the session
+// and hash that it had.
+type SourceFile struct {
+	Inode     uint64
+	Size      int64
+	ModTime   time.Time
+	SessionID string
+	Hash      string
+}
+
+// SourceFiles is an optional Sink extension that remembers them by path. With it, an
+// import does not have to read a file again to see that it did not change.
+type SourceFiles interface {
+	SourceFile(ctx context.Context, path string) (SourceFile, bool, error)
+	RecordSourceFile(ctx context.Context, path string, file SourceFile) error
 }
 
 func PreviouslySkipped(ctx context.Context, sink Sink, sessionID, hash, reason string) (bool, error) {

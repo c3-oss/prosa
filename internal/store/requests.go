@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -34,6 +36,81 @@ func replaceRequestsTx(ctx context.Context, tx *sql.Tx, sess session.Session) er
 		}
 	}
 	return nil
+}
+
+// dropCopiedRequestsTx leaves out the requests that another session has already: a
+// forked Claude Code session begins with a copy of the transcript it came from. The usage
+// of the session is what remains.
+func dropCopiedRequestsTx(ctx context.Context, tx *sql.Tx, sess *session.Session) error {
+	if sess.Agent != "claude-code" || len(sess.Requests) == 0 {
+		return nil
+	}
+	// These rows are replaced anyway. Doing it before the reads below takes the write lock
+	// first, because SQLite cannot upgrade a read that another process wrote after.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_requests WHERE session_id = ?`, sess.ID); err != nil {
+		return fmt.Errorf("clear requests for %s: %w", sess.ID, err)
+	}
+	var own []session.RequestUsage
+	var usage session.TokenUsage
+	for batch := range slices.Chunk(sess.Requests, 500) {
+		held, err := heldRequestsTx(ctx, tx, batch)
+		if err != nil {
+			return fmt.Errorf("find copied requests of %s: %w", sess.ID, err)
+		}
+		for _, request := range batch {
+			if !held[keyOf(request)] {
+				own = append(own, request)
+				usage.Add(request.Usage)
+			}
+		}
+	}
+	if len(own) == len(sess.Requests) {
+		return nil
+	}
+	sess.Requests, sess.Usage = own, nil
+	if session.HasTokenUsage(&usage) {
+		sess.Usage = &usage
+	}
+	if len(own) == 0 {
+		sess.RequestCoverage = session.RequestCoverageNone
+	}
+	return nil
+}
+
+// requestKey has the time as well, which a copy keeps, because a proxy may give the same
+// id to every answer.
+type requestKey struct{ id, at string }
+
+func keyOf(r session.RequestUsage) requestKey {
+	key := requestKey{id: r.ID}
+	if r.Timestamp != nil {
+		key.at = r.Timestamp.Format(time.RFC3339Nano)
+	}
+	return key
+}
+
+func heldRequestsTx(ctx context.Context, tx *sql.Tx, requests []session.RequestUsage) (map[requestKey]bool, error) {
+	ids := make([]any, len(requests))
+	for i, request := range requests {
+		ids[i] = request.ID
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT json_extract(payload, '$.ID'), COALESCE(json_extract(payload, '$.Timestamp'), '')
+		FROM session_requests
+		WHERE json_extract(payload, '$.ID') IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	held := map[requestKey]bool{}
+	for rows.Next() {
+		var key requestKey
+		if err := rows.Scan(&key.id, &key.at); err != nil {
+			return nil, err
+		}
+		held[key] = !strings.HasPrefix(key.id, "line:") // a position in the file, not an id
+	}
+	return held, rows.Err()
 }
 
 func attachRequests(ctx context.Context, db *sql.DB, list []session.Session) error {

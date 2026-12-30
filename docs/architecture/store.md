@@ -102,6 +102,8 @@ applied.
 | `0009_session_profile` | `sessions.profile` (default `'default'`) + `(device_id, agent, profile)` index |
 | `0011_push_prune` | `sync_state.pushed_at/pushed_hash/remote_uri` + `sessions.pruned_at` + partial index |
 | `0012_request_usage` | `session_requests`, `sessions.request_coverage`, and the session's actual `projection_version` |
+| `0013_copied_requests` | Index on the request id; takes the requests that a forked Claude Code session copied out of its usage |
+| `0014_source_files` | `source_files`: inode, size and modification time of each source file when it was last read, with its session and hash |
 
 Each migration has an up and down `.sql` file. The store applies up only;
 down is for manual recovery.
@@ -165,6 +167,11 @@ nullable billing fields retain their presence. A session's collection is
 replaced in the same transaction as its aggregate usage, tools, turns and
 sync state. Sessions store request coverage and their actual projection
 version, initialized from existing sync state during migration.
+
+A Claude Code request belongs to the session that was stored first. `WriteSession`
+drops the ones that another session has, by id and time, and takes the usage from what
+remains. `idx_session_requests_id` is the index on `json_extract(payload, '$.ID')` that
+finds them. See [canonical session](canonical-session.md#request-usage-and-token-costs).
 
 Usage analytics load inference collections in bounded batches and price
 them through `internal/pricing` before aggregation. Results include cost

@@ -169,9 +169,9 @@ func Auth(server string) prosav1connect.AuthServiceClient {
 
 // Sessions / Devices clients pull token from the loaded auth file. If
 // the file is missing the caller gets an error so the command can
-// suggest `prosa login`.
+// suggest `prosa login`. A pushed transcript is text that gzip makes several times smaller.
 func Sessions(server, token string) prosav1connect.SessionsServiceClient {
-	return prosav1connect.NewSessionsServiceClient(httpClient(token), NormalizeServerURL(server))
+	return prosav1connect.NewSessionsServiceClient(httpClient(token), NormalizeServerURL(server), connect.WithSendGzip())
 }
 
 // PatientSessions is for a call that the server only answers after it has read a whole
