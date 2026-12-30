@@ -62,6 +62,24 @@ func TestHelpSaysOnlyTheFiltersACommandTakes(t *testing.T) {
 	require.Contains(t, help("search"), "--since <date>")
 	require.NotContains(t, help("sync"), "--since", "sync refuses it")
 	require.Contains(t, help("sync"), "--json")
+	prune := help("prune")
+	for _, name := range []string{"last", "since", "between", "device", "remote", "all"} {
+		require.NotContains(t, prune, "--"+name)
+	}
+	for _, name := range []string{"older-than", "agent", "project", "profile", "json", "no-color"} {
+		require.Contains(t, prune, "--"+name)
+	}
+	show := help("show")
+	require.Contains(t, show, "--remote")
+	require.Contains(t, show, "--json")
+	require.NotContains(t, show, "--project")
+	require.NotContains(t, show, "--since")
+	require.Contains(t, help("devices", "list"), "--json")
+	require.NotContains(t, help("devices", "rename"), "--json")
+	require.Contains(t, help("schedule", "status"), "--json")
+	require.NotContains(t, help("schedule", "install"), "--json")
+	require.Contains(t, help("profiles", "add"), "--json")
+	require.NotContains(t, help("login"), "--json")
 }
 
 func TestHelpStaysPlainWhereNobodyReadsIt(t *testing.T) {

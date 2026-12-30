@@ -168,12 +168,17 @@ func applyGlobalFlags() {
 func Execute() int {
 	cmd := newRootCmd()
 	if err := cmd.Execute(); err != nil {
-		label := "error:"
-		if IsInteractive() {
-			label = render.StyleError.Bold(true).Render(label)
-		}
-		fmt.Fprintln(os.Stderr, label, render.Visible(err.Error()))
+		fmt.Fprintln(os.Stderr, errorLabel(IsInteractive()), render.Visible(err.Error()))
 		return 1
 	}
 	return 0
+}
+
+// Argument errors can occur before PersistentPreRunE applies --no-color.
+func errorLabel(interactive bool) string {
+	const label = "error:"
+	if interactive && !g.NoColor {
+		return render.StyleError.Bold(true).Render(label)
+	}
+	return label
 }

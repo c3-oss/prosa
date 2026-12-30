@@ -155,16 +155,19 @@ func (m markdownView) table(n *extast.Table, width int, style lipgloss.Style) []
 		}
 		rows = append(rows, cells)
 	}
-	for total := 0; ; {
-		total = 2 * (len(widths) - 1)
-		for _, w := range widths {
-			total += w
-		}
+	total := 2 * (len(widths) - 1)
+	minimum := total
+	for _, w := range widths {
+		total += w
+		minimum += min(w, 4)
+	}
+	if minimum > width {
+		return stackedTable(rows, width)
+	}
+	for total > width {
 		widest := slices.Index(widths, slices.Max(widths))
-		if total <= width || widths[widest] <= 4 {
-			break
-		}
 		widths[widest]--
+		total--
 	}
 
 	var out []string
@@ -199,6 +202,26 @@ func (m markdownView) table(n *extast.Table, width int, style lipgloss.Style) []
 				rules[c] = StyleRail.Render(strings.Repeat("─", w))
 			}
 			out = append(out, strings.Join(rules, "  "))
+		}
+	}
+	return out
+}
+
+// stackedTable pairs each value with its heading when the columns cannot fit side by side.
+func stackedTable(rows [][][]piece, width int) []string {
+	var out []string
+	for i, row := range rows {
+		if i == 0 && len(rows) > 1 {
+			continue
+		}
+		if i > 1 {
+			out = append(out, "")
+		}
+		for c, cell := range row {
+			if i > 0 {
+				cell = slices.Concat(rows[0][c], []piece{newPiece(": ", StyleMuted)}, cell)
+			}
+			out = append(out, renderLines(wrapPieces(cell, width))...)
 		}
 	}
 	return out

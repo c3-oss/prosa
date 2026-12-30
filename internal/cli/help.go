@@ -133,19 +133,12 @@ func helpFlags(w io.Writer, cmd *cobra.Command, width int) {
 		}
 	}
 	cmd.LocalFlags().VisitAll(add)
-	if takesFilters(cmd) {
-		cmd.InheritedFlags().VisitAll(func(f *pflag.Flag) {
+	cmd.InheritedFlags().VisitAll(func(f *pflag.Flag) {
+		if !f.Hidden && usesGlobalFlag(cmd, f.Name) {
 			flags[f.Name] = f
 			column = max(column, lipgloss.Width(flagName(f)))
-		})
-	} else {
-		for _, name := range []string{"json", "no-color"} {
-			if f := cmd.InheritedFlags().Lookup(name); f != nil {
-				flags[name] = f
-				column = max(column, lipgloss.Width(flagName(f)))
-			}
 		}
-	}
+	})
 
 	groups := []group{own}
 	for _, g := range flagGroups {
@@ -178,10 +171,31 @@ func helpFlags(w io.Writer, cmd *cobra.Command, width int) {
 	}
 }
 
-// takesFilters reports a command that reads sessions, and so honors the global flags that
-// select them.
-func takesFilters(cmd *cobra.Command) bool {
-	return !cmd.HasParent() || cmd.GroupID == groupExplore || cmd.Name() == "prune"
+// Cobra inherits every persistent flag, including filters some commands reject.
+func usesGlobalFlag(cmd *cobra.Command, name string) bool {
+	if !cmd.HasParent() || name == "no-color" {
+		return true
+	}
+	switch cmd.Name() {
+	case "search", "analytics":
+		return true
+	case "prune":
+		return name == "project" || name == "agent" || name == "profile" || name == "json"
+	case "show", "sync":
+		return name == "json"
+	}
+	if name != "json" {
+		return false
+	}
+	switch cmd.Parent().Name() {
+	case "profiles":
+		return true
+	case "devices":
+		return cmd.Name() == "list"
+	case "schedule":
+		return cmd.Name() == "status"
+	}
+	return false
 }
 
 func flagName(f *pflag.Flag) string {
