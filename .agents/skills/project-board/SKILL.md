@@ -32,8 +32,9 @@ request explains needs no issue: give the pull request the card.
 `project` scope. For everybody else it prints `board: skipped`. Go on with the
 issue and the pull request then, and leave the board alone.
 
-Move cards with `board.sh`. One move costs it one point of the GraphQL quota
-that all agents of an account share, and `gh project item-edit` about 80.
+Move cards with `board.sh`. All agents of an account share one GraphQL quota of
+5,000 points an hour. A move takes one point of it, and one field changed with
+`gh project item-edit` about 100.
 
 **Merge only when the owner says so explicitly**, in the conversation or in
 `AGENTS.md`. A green check or an approval of the plan is not that.
