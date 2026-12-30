@@ -11,6 +11,7 @@ import (
 var (
 	agentSays  = regexp.MustCompile(`(?s)(?:^|\n\n)([^\n>][^\n]*) (?:asks|answered) you on this card:\n\n(>.*)$`)
 	agentMade  = regexp.MustCompile(`^This is card \S+, ("(?:[^"\\]|\\.)*")\.\n([^\n]+), an agent, wrote its description\.`)
+	agentCard  = regexp.MustCompile(`(?s)^([^\n]+), an agent, made this card\. Its title and description are quoted below:\n\n<agent-card>\n(>.*?)\n</agent-card>(?:\n\n(.*))?$`)
 	quoteMarks = regexp.MustCompile(`(?m)^> ?`)
 )
 
@@ -26,6 +27,13 @@ func cardParts(body, card string) []cardPart {
 	}
 	if body == "" && said != nil {
 		return out
+	}
+	if made, m := agentMade.FindStringSubmatch(card), agentCard.FindStringSubmatch(body); m != nil && made != nil && m[1] == made[2] {
+		parts := []cardPart{{from: m[1], text: quoteMarks.ReplaceAllString(m[2], "")}}
+		if m[3] != "" {
+			parts = append(parts, cardPart{text: m[3]})
+		}
+		return append(parts, out...)
 	}
 	first := cardPart{text: body}
 	if m := agentMade.FindStringSubmatch(card); m != nil {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -253,6 +252,5 @@ func (k *kit) has(u use) bool {
 // between sets a text apart from the words of a person with a mark that
 // nothing in the text can close.
 func between(mark, text string) string {
-	inside := regexp.MustCompile(`(?i)<(\s*/?\s*`+regexp.QuoteMeta(mark)+`)`).ReplaceAllString(text, "&lt;$1")
-	return "\n\n<" + mark + ">\n" + inside + "\n</" + mark + ">"
+	return boards.Frame(mark, text)
 }

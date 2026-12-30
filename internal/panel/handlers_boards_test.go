@@ -243,6 +243,27 @@ func TestACardOpensOverItsBoard(t *testing.T) {
 	require.NotContains(t, alone, `data-list="backlog"`, "the open card asks for itself alone")
 }
 
+func TestAgentCardShowsItsAuthorBesideStart(t *testing.T) {
+	t.Parallel()
+	f := testBoard()
+	f.cards[1].WaitsFor = ""
+	f.cards[1].WaitsAgentId = ""
+	f.cards[1].WaitsAgent = ""
+	f.cards[1].WaitsText = ""
+	f.cards[1].Agents[0].RunId = ""
+	f.cards[1].Agents[0].State = ""
+	p := boardsWith(t, f)
+	board := getPage(t, p, "/boards/dungeon")
+	require.Contains(t, board, "Made by Wren, an agent.")
+	require.Contains(t, board, `action="/boards/dungeon/2/start"`)
+	agent := getPage(t, p, "/boards/dungeon/2?only=card")
+	note := strings.Index(agent, "Made by Wren, an agent. Review the description before starting.")
+	start := strings.Index(agent, `<form class="card-go"`)
+	require.GreaterOrEqual(t, note, 0)
+	require.Greater(t, start, note, "the attribution stays next to Start")
+	require.NotContains(t, getPage(t, p, "/boards/dungeon/1?only=card"), "Review the description before starting.")
+}
+
 func TestWhatWaitsOnACardIsInTheInbox(t *testing.T) {
 	t.Parallel()
 	r := &fakeRuns{machines: []*prosav1.Machine{testMachine()}, runs: []*prosav1.Run{

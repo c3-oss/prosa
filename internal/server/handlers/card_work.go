@@ -154,7 +154,7 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 	}
 	body := t.body
 	if run == "" {
-		body = strings.TrimSpace(c.Title + "\n\n" + strings.TrimSpace(c.Body+"\n\n"+t.body))
+		body = firstCardTurn(c, t.body)
 		if run, err = h.createCardRun(ctx, tx, c, a, m, folder, freedom, t.who); err != nil {
 			return err
 		}
@@ -178,6 +178,18 @@ func (h *RunsHandler) startTurn(ctx context.Context, tx pgx.Tx, id int64, t turn
 		return err
 	}
 	return tellMachine(ctx, tx, device, run)
+}
+
+func firstCardTurn(c *card, asked string) string {
+	if c.MadeBy.GetKind() != "agent" {
+		return strings.TrimSpace(c.Title + "\n\n" + strings.TrimSpace(c.Body+"\n\n"+asked))
+	}
+	text := c.Title
+	if body := strings.TrimSpace(c.Body); body != "" {
+		text += "\n\n" + body
+	}
+	return fmt.Sprintf("%s, an agent, made this card. Its title and description are quoted below:%s\n\n%s",
+		c.MadeBy.Name, boards.Frame("agent-card", boards.Quote(text)), cmp.Or(strings.TrimSpace(asked), "Go on with this card."))
 }
 
 func (h *RunsHandler) createCardRun(ctx context.Context, tx pgx.Tx, c *card, a *made, m *prosav1.Machine, folder, freedom string, who actor) (string, error) {

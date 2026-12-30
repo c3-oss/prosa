@@ -4,6 +4,7 @@ package boards
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,6 +123,12 @@ func ParseRef(s string) (board string, number int32, ok bool) {
 func Quote(s string) string {
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(s)
 	return "> " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n> ")
+}
+
+// Frame marks text so it cannot close its own frame.
+func Frame(mark, text string) string {
+	inside := regexp.MustCompile(`(?i)<(\s*/?\s*`+regexp.QuoteMeta(mark)+`)`).ReplaceAllString(text, "&lt;$1")
+	return "\n\n<" + mark + ">\n" + inside + "\n</" + mark + ">"
 }
 
 // Slug makes a short name for an address. Empty when nothing is left of s.
