@@ -690,6 +690,29 @@ func TestImportSubagentWithoutUUIDParentDirKeepsOwnIdentity(t *testing.T) {
 		"embedded sessionId must not become a session row")
 }
 
+func TestWalkPutsOriginalsBeforeTheirForks(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const fork, original = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	names := []string{ // from the oldest to the newest
+		filepath.Join(original, "subagents", "agent-a189cf08bb8bed417.jsonl"),
+		original + ".jsonl",
+		fork + ".jsonl",
+	}
+	for i, name := range names {
+		path := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o644))
+		at := time.Date(2026, 12, 30, 10, i, 0, 0, time.UTC)
+		require.NoError(t, os.Chtimes(path, at, at))
+	}
+	got, err := New().Walk(context.Background(), root)
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		filepath.Join(root, names[1]), filepath.Join(root, names[2]), filepath.Join(root, names[0]),
+	}, got)
+}
+
 func TestWalkMissingRootReturnsEmpty(t *testing.T) {
 	t.Parallel()
 	imp := New()

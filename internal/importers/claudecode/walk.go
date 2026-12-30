@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 )
 
 // uuidFileRE matches the UUID-shaped basename Claude Code uses for main
@@ -31,10 +33,19 @@ var subagentFileRE = regexp.MustCompile(`^agent-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a
 //   - subagent files whose basename does not match the agent-UUID
 //     pattern (defensive against unknown layouts)
 //
+// Main sessions come before subagents, and older files before newer ones: the store
+// leaves a request that several files have to the first of them, which should be the
+// session that made it and not a fork of it.
+//
 // A missing root returns an empty slice with no error — typical for
 // machines that never installed Claude Code.
 func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
-	var out []string
+	type file struct {
+		path     string
+		subagent bool
+		mtime    time.Time
+	}
+	var files []file
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -52,21 +63,35 @@ func (i *Importer) Walk(ctx context.Context, root string) ([]string, error) {
 			}
 			return nil
 		}
-		slash := filepath.ToSlash(path)
-		if strings.Contains(slash, "/subagents/") {
-			if subagentFileRE.MatchString(d.Name()) {
-				out = append(out, path)
-			}
+		f := file{path: path, subagent: strings.Contains(filepath.ToSlash(path), "/subagents/")}
+		re := uuidFileRE
+		if f.subagent {
+			re = subagentFileRE
+		}
+		if !re.MatchString(d.Name()) {
 			return nil
 		}
-		if !uuidFileRE.MatchString(d.Name()) {
-			return nil
+		if info, err := d.Info(); err == nil {
+			f.mtime = info.ModTime()
 		}
-		out = append(out, path)
+		files = append(files, f)
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	slices.SortStableFunc(files, func(a, b file) int {
+		if a.subagent != b.subagent {
+			if a.subagent {
+				return 1
+			}
+			return -1
+		}
+		return a.mtime.Compare(b.mtime)
+	})
+	var out []string
+	for _, f := range files {
+		out = append(out, f.path)
 	}
 	return out, nil
 }

@@ -64,6 +64,7 @@ type sessionMetaThreadSpawn struct {
 }
 
 type turnContextPayload struct {
+	TurnID        string  `json:"turn_id"`
 	Model         string  `json:"model"`
 	CWD           string  `json:"cwd"`
 	ModelProvider *string `json:"model_provider"`
@@ -101,6 +102,7 @@ type contentBlock struct {
 
 type eventMsgPayload struct {
 	Type           string          `json:"type"`
+	TurnID         string          `json:"turn_id"`
 	Info           *tokenCountInfo `json:"info"`
 	ThreadSettings *threadSettings `json:"thread_settings"`
 }
@@ -185,6 +187,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 		callIDToName                                           = map[string]string{}
 		bestUsage                                              *session.TokenUsage
 		previousUsage                                          session.TokenUsage
+		origin                                                 fork
 		requestGap                                             bool
 		currentModel                                           string
 		currentProvider, currentTier, currentSpeed, currentGeo *string
@@ -224,6 +227,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 
 		if r.Timestamp != "" {
 			if t, ok := importerutil.ParseRFC3339(r.Timestamp); ok {
+				origin.at(t)
 				if sess.StartedAt.IsZero() || t.Before(sess.StartedAt) {
 					sess.StartedAt = t
 				}
@@ -235,6 +239,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 
 		switch {
 		case r.Type == "session_meta" && len(r.Payload) > 0:
+			origin.meta(r.Payload, seenUsageEvent)
 			var p sessionMetaPayload
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
 				continue
@@ -264,6 +269,7 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
 				continue
 			}
+			origin.turn(p.TurnID)
 			if p.Model != "" {
 				currentModel = p.Model
 			}
@@ -311,9 +317,19 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 					currentProvider = event.ThreadSettings.ModelProviderID
 				}
 			}
+			if event.Type == "task_started" {
+				origin.turn(event.TurnID)
+			}
+			if event.Type == "token_count" && origin.copying {
+				if event.Info != nil && event.Info.TotalTokenUsage != nil {
+					previousUsage = event.Info.TotalTokenUsage.canonical()
+				}
+				continue
+			}
 			if event.Type == "token_count" && event.Info != nil {
 				if total := event.Info.TotalTokenUsage; total != nil {
 					cumulative := total.canonical()
+					previousUsage = origin.start(previousUsage, cumulative, event.Info.LastTokenUsage)
 					if cumulative != previousUsage {
 						turnMeasured = true
 						if last := event.Info.LastTokenUsage; last != nil && matchesUsageDelta(cumulative, previousUsage, last.canonical()) {
@@ -403,6 +419,13 @@ func parseSession(ctx context.Context, path string, log *slog.Logger) (session.S
 	tools := make([]session.ToolUsage, 0, len(toolCounts))
 	for name, count := range toolCounts {
 		tools = append(tools, session.ToolUsage{Name: name, Count: count})
+	}
+	if bestUsage != nil && origin.before != nil {
+		own := bestUsage.Sub(*origin.before)
+		if bestUsage = &own; !session.HasTokenUsage(bestUsage) {
+			// The counter of the other session is no sign that this one used nothing.
+			bestUsage, seenUsageEvent = nil, false
+		}
 	}
 	if bestUsage != nil {
 		sess.Usage = bestUsage

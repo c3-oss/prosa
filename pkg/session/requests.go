@@ -43,3 +43,15 @@ func (u *TokenUsage) Add(v TokenUsage) {
 	u.CacheReadTokens += v.CacheReadTokens
 	u.CacheCreationTokens += v.CacheCreationTokens
 }
+
+// Sub returns what u counts beyond v, never less than zero.
+func (u TokenUsage) Sub(v TokenUsage) TokenUsage {
+	return TokenUsage{
+		TotalTokens:         max(0, u.TotalTokens-v.TotalTokens),
+		InputTokens:         max(0, u.InputTokens-v.InputTokens),
+		OutputTokens:        max(0, u.OutputTokens-v.OutputTokens),
+		CachedTokens:        max(0, u.CachedTokens-v.CachedTokens),
+		CacheReadTokens:     max(0, u.CacheReadTokens-v.CacheReadTokens),
+		CacheCreationTokens: max(0, u.CacheCreationTokens-v.CacheCreationTokens),
+	}
+}
