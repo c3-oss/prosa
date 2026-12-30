@@ -86,10 +86,11 @@ func TestOversizedAnonymousMultipartPosts(t *testing.T) {
 			req.Body = counted
 			rec := httptest.NewRecorder()
 			p.securityHeaders(p.mux).ServeHTTP(rec, req)
-			require.Equal(t, http.StatusForbidden, rec.Code)
 			if path == "/logout" {
+				require.Equal(t, http.StatusForbidden, rec.Code)
 				require.Zero(t, counted.reads, "logout must check the session before parsing the form")
 			} else {
+				require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 				require.LessOrEqual(t, counted.bytes, maxFormBodyBytes+1)
 			}
 		})

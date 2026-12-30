@@ -66,8 +66,9 @@ type BeginResult struct {
 	ExpiresIn    int32
 }
 
-// Begin inserts a fresh PENDING auth_codes row and deletes the ones that are too
-// old or too many.
+var ErrTooManyLogins = errors.New("too many login requests, try again later")
+
+// Begin admits a pending request without displacing an unexpired one.
 func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, redirectURI, clientState string) (BeginResult, error) {
 	if err := validateLoopbackRedirect(redirectURI); err != nil {
 		return BeginResult{}, err
@@ -90,8 +91,25 @@ func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, r
 	if err != nil {
 		return BeginResult{}, err
 	}
-	expiresAt := time.Now().UTC().Add(s.ExpiresIn)
-	if _, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return BeginResult{}, fmt.Errorf("begin login: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Serialize admission across server instances sharing the same database.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('auth_codes'), 0)"); err != nil {
+		return BeginResult{}, fmt.Errorf("lock login requests: %w", err)
+	}
+	now := time.Now().UTC()
+	var pending int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM auth_codes WHERE state = $1 AND expires_at > $2`, StatePending, now).Scan(&pending); err != nil {
+		return BeginResult{}, fmt.Errorf("count pending logins: %w", err)
+	}
+	if pending >= maxWaiting {
+		return BeginResult{}, ErrTooManyLogins
+	}
+	expiresAt := now.Add(s.ExpiresIn)
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO auth_codes(
 			request_id, code_challenge, code_challenge_method,
 			redirect_uri, client_state, hostname, fingerprint, state, expires_at
@@ -100,12 +118,15 @@ func (s *Service) Begin(ctx context.Context, hostname, fingerprint, challenge, r
 		hostname, fingerprint, StatePending, expiresAt); err != nil {
 		return BeginResult{}, fmt.Errorf("insert auth_code: %w", err)
 	}
-	if _, err := s.Pool.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		DELETE FROM auth_codes WHERE expires_at < $1 OR request_id IN (
 			SELECT request_id FROM auth_codes WHERE state = $2 ORDER BY expires_at DESC OFFSET $3
 		)
-	`, time.Now().UTC().Add(-keepExpired), StatePending, maxWaiting); err != nil {
+	`, now.Add(-keepExpired), StatePending, maxWaiting); err != nil {
 		return BeginResult{}, fmt.Errorf("delete old auth_codes: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return BeginResult{}, fmt.Errorf("commit login: %w", err)
 	}
 	authURL := s.PanelBaseURL + "/cli/authorize?request_id=" + url.QueryEscape(requestID)
 	return BeginResult{

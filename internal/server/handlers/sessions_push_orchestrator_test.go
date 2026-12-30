@@ -191,3 +191,21 @@ func kindSessionPush(bearer, id, parent, body string) *connect.Request[prosav1.P
 	req.Header().Set("Authorization", "Bearer "+bearer)
 	return req
 }
+
+func TestPushManyTurnsAndRepeatedKinds(t *testing.T) {
+	ctx := t.Context()
+	pool := newHandlersPostgresPool(t, ctx)
+	insertDeviceToken(t, ctx, pool, "device-many", "bearer-many")
+	client := newPushClient(t, pool, newTestObjectStore(t), "admin-token")
+	req := kindSessionPush("bearer-many", "many", "", "body")
+	req.Msg.Session.Kinds = append(slices.Repeat([]string{"goal"}, 2000), "workflow", "ralph-loop", "future", "orchestrator")
+	req.Msg.Turns = slices.Repeat(req.Msg.Turns, 10000)
+	_, err := client.Push(ctx, req)
+	require.NoError(t, err)
+	var kinds []string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT array_agg(kind) FROM session_kinds WHERE session_id='many'`).Scan(&kinds))
+	require.ElementsMatch(t, []string{"goal", "workflow", "ralph-loop"}, kinds)
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM turns WHERE session_id='many'`).Scan(&n))
+	require.Equal(t, len(req.Msg.Turns), n)
+}

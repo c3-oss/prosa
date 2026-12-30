@@ -99,7 +99,10 @@ func (p *Panel) handleTranscriptPage(w http.ResponseWriter, r *http.Request, sid
 		return
 	}
 	l := langOf(r)
-	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	read := buildDisplayTurns(r.Context(), l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	if r.Context().Err() != nil {
+		return
+	}
 	end := min(before-from, int64(len(read)))
 	turns := read[min(offset-from, end):end]
 	if getResp.Msg.Session != nil && hasAgents(turns) {
@@ -273,7 +276,10 @@ func (p *Panel) loadSidePanel(ctx context.Context, l *i18n.Locale, id string, li
 		chunkText = binaryPlaceholder(l, rawResp.Msg.TotalSize)
 		eof = true
 	}
-	read := buildDisplayTurns(l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	read := buildDisplayTurns(ctx, l, getResp.Msg.Turns, getResp.Msg.Session.GetProjectPath())
+	if err := ctx.Err(); err != nil {
+		return sidePanelData{}, err
+	}
 	turns := read
 	if getResp.Msg.TotalTurns > 0 {
 		turns = read[max(len(read)-turnPageSize, 0):]
@@ -443,12 +449,15 @@ func sessionDurationLabel(l *i18n.Locale, s *prosav1.Session) string {
 // Returning fresh render.Turn structs means we never share the
 // connect response's protobuf pointers — concurrent requests don't
 // race on Content and the proto's embedded sync state stays untouched.
-func buildDisplayTurns(l *i18n.Locale, in []*prosav1.Turn, root string) []render.Turn {
+func buildDisplayTurns(ctx context.Context, l *i18n.Locale, in []*prosav1.Turn, root string) []render.Turn {
 	if len(in) == 0 {
 		return nil
 	}
 	out := make([]render.Turn, 0, len(in))
 	for _, t := range in {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if t == nil {
 			continue
 		}

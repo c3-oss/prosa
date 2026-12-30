@@ -108,6 +108,13 @@ func HashProjectedLines(lines []json.RawMessage) (string, int64) {
 }
 
 func OpenSQLiteReadOnly(path string) (*sql.DB, error) {
+	f, err := paths.OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
 	dsn := "file:" + url.PathEscape(path) + "?mode=ro&immutable=1"
 	return sql.Open("sqlite", dsn)
 }
@@ -173,4 +180,34 @@ func PreserveProjectedJSONL(agent, sessionID string, startedAt time.Time, lines 
 		return "", "", 0, fmt.Errorf("rename projected jsonl: %w", err)
 	}
 	return dst, hex.EncodeToString(hasher.Sum(nil)), size, nil
+}
+
+// ReadJSONFile verifies the descriptor again even when the file was hashed before.
+func ReadJSONFile(path string) ([]byte, error) {
+	f, err := paths.OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
+}
+
+// ReadMetadata bounds whole-file reads of auxiliary JSON, including growing files.
+func ReadMetadata(path string) ([]byte, error) {
+	f, err := paths.OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() <= ScanBufferMax {
+		data, err := io.ReadAll(io.LimitReader(f, ScanBufferMax+1))
+		if len(data) <= ScanBufferMax {
+			return data, err
+		}
+	}
+	return nil, fmt.Errorf("%s exceeds the %d-byte metadata limit", path, ScanBufferMax)
 }

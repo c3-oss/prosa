@@ -40,6 +40,11 @@ func Markdown(s string) template.HTML {
 	if s == "" {
 		return ""
 	}
+	// Deeply nested markup can monopolize a request. Keep the entire
+	// answer readable without running the Markdown parser on large turns.
+	if len(s) > 64<<10 {
+		return PlainText(s)
+	}
 	var buf bytes.Buffer
 	if err := md.Convert([]byte(limitBracketDepth(s)), &buf); err != nil {
 		return template.HTML(escapePreserveLines(s))

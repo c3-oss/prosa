@@ -36,12 +36,7 @@ func (p *Panel) securityHeaders(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodPost {
 			if r.ContentLength > maxFormBodyBytes {
-				r = withLanguage(r, p.browserLanguage(r))
-				l := langOf(r)
-				p.answer(w, r, http.StatusRequestEntityTooLarge, trouble{
-					Title: l.T("This form is too large"), Text: l.T("Send a smaller form and try again."),
-					URL: "/", Action: l.T("Go to Home"),
-				})
+				p.formTooLarge(w, r)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxFormBodyBytes)

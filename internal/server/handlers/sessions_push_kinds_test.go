@@ -13,7 +13,7 @@ import (
 	"github.com/c3-oss/prosa/internal/sessionkind"
 )
 
-func TestPushBatchesRepeatedKindsAndKeepsUnknownKinds(t *testing.T) {
+func TestPushBatchesRepeatedKindsAndDropsUnknownKinds(t *testing.T) {
 	ctx := t.Context()
 	pool := newHandlersPostgresPool(t, ctx)
 	insertDeviceToken(t, ctx, pool, "device-a", "bearer-a")
@@ -41,7 +41,7 @@ func TestPushBatchesRepeatedKindsAndKeepsUnknownKinds(t *testing.T) {
 	get.Header().Set("Authorization", "Bearer bearer-a")
 	response, err := client.Get(ctx, get)
 	require.NoError(t, err)
-	require.Equal(t, []string{"future kind", sessionkind.KindGoal}, response.Msg.Session.Kinds)
+	require.Equal(t, []string{sessionkind.KindGoal}, response.Msg.Session.Kinds)
 
 	second := kindSessionPush("bearer-a", "one", "", "second")
 	second.Msg.Session.Kinds = []string{sessionkind.KindOrchestrator}

@@ -33,3 +33,27 @@ func TestTheBrowserKeepsNoPages(t *testing.T) {
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Equal(t, `"cache", "storage"`, rec.Header().Get("Clear-Site-Data"))
 }
+
+func TestLogoutRejectsAnonymousMultipartBeforeReading(t *testing.T) {
+	p := newPanelWithOwners(t, "owner@example.com")
+	body := strings.NewReader(strings.Repeat("x", maxFormBodyBytes+1))
+	req := httptest.NewRequest(http.MethodPost, "/logout", body)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=test")
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Equal(t, maxFormBodyBytes+1, body.Len())
+}
+
+func TestFormLimitWithUnknownLength(t *testing.T) {
+	p := newPanelWithOwners(t, "owner@example.com")
+	for _, path := range []string{"/logout", "/settings/theme"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("name="+strings.Repeat("x", maxFormBodyBytes)))
+		req.ContentLength = -1
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(cookieFor(t, p, "owner@example.com"))
+		rec := httptest.NewRecorder()
+		p.securityHeaders(p.mux).ServeHTTP(rec, req)
+		require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	}
+}

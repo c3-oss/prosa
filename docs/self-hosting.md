@@ -88,6 +88,15 @@ tokens of the devices in it. When the proxy is on another machine, keep that way
   to every network.
 - With an SSH tunnel, leave `PROSA_BIND` out.
 
+At the proxy, allow 30 seconds to read the request body for the health and auth
+services and for panel forms. Limit panel forms to 1 MiB. Apply these limits
+even if the proxy buffers requests before forwarding them. Give session uploads
+time to finish and keep the response streams for events open.
+
+The server allows 30 login attempts per minute per direct peer IP. Behind a
+proxy, clients share the proxy's allowance. Rate-limit `/prosa.v1.AuthService/BeginLogin`
+by client IP at the proxy too. The server ignores forwarded addresses.
+
 ## Where the raw files go
 
 The server keeps the raw file of every session as the agent wrote it. One

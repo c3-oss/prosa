@@ -154,12 +154,12 @@ func TestMarkdownLeavesBracketsInRawAndTableCodeUntouched(t *testing.T) {
 
 func TestMarkdownLongAnswerKeepsItsTailFormatting(t *testing.T) {
 	part := "## Update\n\nA **bold** point, a [link](https://example.com), and a list:\n- one\n- two\n\n"
-	input := strings.Repeat(part, 1<<13) + "## The end\n\nThe **last bold point**."
+	input := strings.Repeat(part, 1<<9) + "## The end\n\nThe **last bold point**."
 	require.True(t, limitBracketDepth(input) == input, "ordinary Markdown source changed")
 	got := string(Markdown(input))
 	require.Contains(t, got, "The end</h2>")
 	require.Contains(t, got, "<strong>last bold point</strong>")
-	require.Equal(t, 1<<13, strings.Count(got, `href="https://example.com"`))
+	require.Equal(t, 1<<9, strings.Count(got, `href="https://example.com"`))
 }
 
 func TestMarkdownDeepBracketsDoNotAffectNextParagraph(t *testing.T) {

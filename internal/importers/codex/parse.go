@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/c3-oss/prosa/internal/importers/importerutil"
+	"github.com/c3-oss/prosa/internal/paths"
 	"github.com/c3-oss/prosa/internal/sessiontext"
 	"github.com/c3-oss/prosa/pkg/session"
 )
@@ -129,7 +129,7 @@ type tokenUsageJSON struct {
 // peekSessionID returns the session ID from the first session_meta record,
 // falling back to the UUID suffix in the filename.
 func peekSessionID(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -169,7 +169,7 @@ func peekSessionID(path string) (string, error) {
 // parseSession streams the JSONL once and returns the projected session,
 // turns, tool usages, and a UsageState. Hash + size are computed by Import.
 func parseSession(ctx context.Context, path string, log *slog.Logger) (session.Session, []session.Turn, []session.ToolUsage, session.UsageState, error) {
-	f, err := os.Open(path)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return session.Session{}, nil, nil, session.UsageStateUnknown, err
 	}

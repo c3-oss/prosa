@@ -14,6 +14,21 @@ const loginCSRFName = "prosa_panel_login_csrf"
 
 func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			// Parse both form encodings explicitly. FormValue ignores read errors.
+			err := r.ParseForm()
+			if err == nil {
+				err = r.ParseMultipartForm(maxFormBodyBytes)
+			}
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				p.formTooLarge(w, r)
+				return
+			}
+			if err != nil && !errors.Is(err, http.ErrNotMultipart) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		}
 		if r.Method == http.MethodPost && !p.validCSRF(r) {
 			if _, ok := p.cookie.FromRequest(r); !ok {
 				p.loginPage(w, r, http.StatusForbidden, "expired", "")
@@ -28,6 +43,15 @@ func (p *Panel) csrfProtected(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func (p *Panel) formTooLarge(w http.ResponseWriter, r *http.Request) {
+	r = withLanguage(r, p.browserLanguage(r))
+	l := langOf(r)
+	p.answer(w, r, http.StatusRequestEntityTooLarge, trouble{
+		Title: l.T("This form is too large"), Text: l.T("Send a smaller form and try again."),
+		URL: "/", Action: l.T("Go to Home"),
+	})
 }
 
 func (p *Panel) validCSRF(r *http.Request) bool {
