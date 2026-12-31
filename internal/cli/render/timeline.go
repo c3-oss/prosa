@@ -127,21 +127,22 @@ const (
 	// dayGap is wider than the empty line between two sessions, so that a day reads as one.
 	dayGap = "\n\n"
 
-	projectMaxWidth = 28
-	projectMinWidth = 12
-	titleMinWidth   = 40
-	durationWidth   = 7
-	tokensWidth     = 6
+	projectMaxWidth  = 28
+	projectMinWidth  = 12
+	titleMinWidth    = 40
+	durationMinWidth = 7
+	tokensWidth      = 6
 )
 
 type timelineView struct {
-	opts    TimelineOptions
-	now     time.Time
-	width   int
-	project int // width of the project column, 0 without one
-	tokens  bool
-	colors  ProjectColors
-	labels  map[string]string // full project label -> the one that fits
+	opts          TimelineOptions
+	now           time.Time
+	width         int
+	project       int // width of the project column, 0 without one
+	durationWidth int
+	tokens        bool
+	colors        ProjectColors
+	labels        map[string]string // full project label -> the one that fits
 }
 
 func newTimelineView(items []TimelineItem, now time.Time, opts TimelineOptions) timelineView {
@@ -150,11 +151,14 @@ func newTimelineView(items []TimelineItem, now time.Time, opts TimelineOptions) 
 	}
 	v := timelineView{opts: opts, now: now, width: min(opts.Width, viewMaxWidth)}
 	v.colors = projectColors(v.shares(items))
-	if v.width >= tokensMinWidth {
-		for _, item := range items {
-			v.tokens = v.tokens || sessionTokens(item.Session) > 0
-		}
+	var longest time.Duration
+	for _, item := range items {
+		s := item.Session
+		longest = max(longest, s.LastActivityAt.Sub(s.StartedAt))
+		v.tokens = v.tokens || v.width >= tokensMinWidth && sessionTokens(s) > 0
 	}
+	// Leave a space between even a truncated prompt and the longest duration.
+	v.durationWidth = max(durationMinWidth, 1+len(shortDuration(longest)))
 	if opts.Slots.Project {
 		var labels []string
 		agents := 0
@@ -175,9 +179,9 @@ func (v timelineView) left() int { return len("15:04 ") + 2 }
 // right is the width of the numbers.
 func (v timelineView) right() int {
 	if v.tokens {
-		return durationWidth + tokensWidth + 1
+		return v.durationWidth + tokensWidth + 1
 	}
-	return durationWidth
+	return v.durationWidth
 }
 
 func (v timelineView) shares(items []TimelineItem) []Share {
@@ -228,7 +232,7 @@ func (v timelineView) row(w io.Writer, item TimelineItem) {
 	if title == NoPromptPlaceholder {
 		title = StyleMuted.Render(title)
 	}
-	numbers := padLeft(shortDuration(s.LastActivityAt.Sub(s.StartedAt)), durationWidth)
+	numbers := padLeft(shortDuration(s.LastActivityAt.Sub(s.StartedAt)), v.durationWidth)
 	if v.tokens {
 		numbers += " " + padLeft(compactInt(sessionTokens(s)), tokensWidth)
 	}

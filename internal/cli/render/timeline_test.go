@@ -164,6 +164,37 @@ func TestTimelineFitsEveryWidth(t *testing.T) {
 	}
 }
 
+func TestTimelineAlignsLongDurations(t *testing.T) {
+	start := time.Date(2026, 5, 30, 12, 0, 0, 0, time.Local)
+	var items []TimelineItem
+	for _, duration := range []time.Duration{5 * time.Minute, 123*time.Hour + 49*time.Minute} {
+		items = append(items, TimelineItem{Session: session.Session{
+			ID: "s", Agent: "codex", StartedAt: start, LastActivityAt: start.Add(duration),
+			FirstPrompt: strp(strings.Repeat("long prompt ", 12)),
+			Usage:       &session.TokenUsage{TotalTokens: 1_000},
+		}})
+	}
+	for _, width := range []int{60, 80, 100, 140} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			lines := timelineLines(t, items, start.Add(6*24*time.Hour), TimelineOptions{Width: width})
+			var rows []string
+			for _, line := range lines {
+				if strings.HasPrefix(line, "12:00 ") {
+					rows = append(rows, line)
+				}
+			}
+			require.Len(t, rows, 2)
+			for i, want := range []string{" 5m", " 123h 49m"} {
+				require.Equal(t, min(width, viewMaxWidth), lipgloss.Width(rows[i]), rows[i])
+				if width >= tokensMinWidth {
+					want += "     1K"
+				}
+				require.True(t, strings.HasSuffix(rows[i], want), rows[i])
+			}
+		})
+	}
+}
+
 func TestTimelineRunningTimeAcrossMidnight(t *testing.T) {
 	midnight := time.Date(2026, 5, 30, 0, 0, 0, 0, time.Local)
 	now := midnight.Add(12 * time.Hour)
